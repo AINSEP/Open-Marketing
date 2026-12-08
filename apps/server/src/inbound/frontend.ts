@@ -6,12 +6,13 @@ import { mcpUiSurfaceFrameSchema, watchCapability, studioPageToolIds, watchMessa
 import { a2uiSurfacePayloadSchema, boundedJsonSchema, idSchema, parseBoundary, surfaceAcknowledgementSchema } from '@open-marketing/contracts';
 import type { AssistantRunRequest, CallContext, ClockPort, IdPort, Outcome } from '@open-marketing/contracts';
 import type { HttpRequest, HttpResponse } from '../ports.js';
-import type { UiFrontendPort } from '../ui-tools.js';
+import { prepareUiSurface, type UiFrontendPort } from '../ui-tools.js';
+import { createLiveChartSurfaces } from '../chart-surfaces.js';
 import { localFailure } from '../composition/local-auth.js';
 
 type Schedule = (required: { delayMs: number; callback(): void }) => () => void;
-type Session = { id: string; token: string; context: CallContext; capabilities: ReadonlySet<string>; frames: { bytes: Uint8Array; runId?: string }[]; wake?: () => void; closed: boolean; close(): void };
-type Binding = { session: Session; context: CallContext; expiresAt: number; completed: boolean; watch: boolean };
+type Session = { charts: ReturnType<typeof createLiveChartSurfaces>; id: string; token: string; context: CallContext; capabilities: ReadonlySet<string>; frames: { bytes: Uint8Array; runId?: string }[]; wake?: () => void; closed: boolean; close(): void };
+type Binding = { session: Session; conversationId?: string; context: CallContext; expiresAt: number; completed: boolean; watch: boolean };
 type Pending = { binding: Binding; surfaceId?: string; finish(result: Outcome<unknown>): void };
 const responseSchema = z.discriminatedUnion('ok', [
     z.strictObject({ invocationId: idSchema, ok: z.literal(true), output: boundedJsonSchema }),
@@ -23,7 +24,7 @@ export interface FrontendSessions {
     addonsChanged(required: { context: CallContext }): void;
     surface(required: { context: CallContext; emission: SurfaceEmission }): Promise<void>;
     handle(required: { request: HttpRequest; context: CallContext }): Promise<HttpResponse>;
-    bindRun(required: { context: CallContext; runId: string; expiresAt: number } & Pick<AssistantRunRequest, 'frontendSessionId' | 'frontendBindToken' | 'watch'>): Outcome<void>;
+    bindRun(required: { context: CallContext; runId: string; expiresAt: number; conversationId?: string } & Pick<AssistantRunRequest, 'frontendSessionId' | 'frontendBindToken' | 'watch'>): Outcome<void>;
     watch(required: { context: CallContext; signal?: AbortSignal; message: WatchMessage }): Promise<Outcome<unknown>>;
     actionContext(required: { context: CallContext; runId: string; frontendSessionId: string; watchToken?: string }): Outcome<CallContext>;
     endRun(required: { context: CallContext; runId: string; status: 'completed' | 'cancelled' | 'interrupted' }): Promise<void>;
@@ -152,7 +153,7 @@ export function createFrontendSessions(required: {
         if (capabilities.some(id => id !== watchCapability && !studioPageToolIds.includes(id)))
             return response({ result: localFailure({ code: 'invalid_input', message: 'Unknown page capability' }) });
         if (disposed || sessions.size >= 32) return response({ result: localFailure({ code: 'limit_exceeded', message: 'Frontend session limit reached' }) });
-        const session: Session = { id: required.ids.next({}), token: required.randomToken({}), context: input.context,
+        const session: Session = { charts: createLiveChartSurfaces(), id: required.ids.next({}), token: required.randomToken({}), context: input.context,
             capabilities: new Set(capabilities), frames: [], closed: false, close() {
                 if (session.closed) return;
                 session.closed = true; sessions.delete(session.id);
@@ -166,6 +167,13 @@ export function createFrontendSessions(required: {
         return { status: 200, body: undefined, contentType: 'text/event-stream; charset=utf-8',
             headers: { 'x-accel-buffering': 'no' }, stream: { chunks: sessionFrames({ session, settleDisconnects }), async cancel() { session.close(); await settleDisconnects(); } } };
     }
+    async function relaySurface(input: Parameters<UiFrontendPort['render']>[0]): ReturnType<UiFrontendPort['render']> {
+        const result = await invocation({ ...input, value: ({ invocationId, binding }) => parseBoundary({ schema: a2uiSurfacePayloadSchema,
+            input: { type: 'a2ui', version: 'v1.0', surfaceId: input.surfaceId, invocationId, runId: binding.context.runId,
+                frontendSessionId: binding.session.id, messages: input.messages } }) });
+        return result.ok ? parseBoundary({ schema: surfaceAcknowledgementSchema, input: result.value }) : result;
+    }
+
     const frontend: UiFrontendPort = {
         page(input) { return invocation({ ...input, value: ({ invocationId, binding }) => {
             if (!binding.session.capabilities.has(input.name)) return localFailure({ code: 'unavailable', message: 'Frontend does not serve this page capability' });
@@ -175,10 +183,25 @@ export function createFrontendSessions(required: {
                 : localFailure({ code: 'invalid_input', message: 'Invalid page input' });
         } }); },
         async render(input) {
-            const result = await invocation({ ...input, value: ({ invocationId, binding }) => parseBoundary({ schema: a2uiSurfacePayloadSchema,
-                input: { type: 'a2ui', version: 'v1.0', surfaceId: input.surfaceId, invocationId, runId: binding.context.runId,
-                    frontendSessionId: binding.session.id, messages: input.messages } }) });
-            return result.ok ? parseBoundary({ schema: surfaceAcknowledgementSchema, input: result.value }) : result;
+            const binding = liveBinding(input);
+            const result = await relaySurface(input);
+            if (binding.ok && binding.value.conversationId && result.ok)
+                binding.value.session.charts.remember({ conversationId: binding.value.conversationId, result: result.value, messages: input.messages });
+            return result;
+        },
+        async chartSurface(input) {
+            const authorized = required.authorize(input);
+            if (!authorized.ok) return authorized;
+            const binding = liveBinding(input);
+            if (!binding.ok) return binding;
+            const { session, conversationId } = binding.value;
+            if (!conversationId) return localFailure({ code: 'unavailable', message: 'No live conversation is bound to this run' });
+            if (input.input.action === 'read') return session.charts.read({ conversationId });
+            return session.charts.removeNote({ conversationId, edit: input.input, replace: replacement => {
+                const messages = prepareUiSurface({ ...required, input: { components: replacement.components }, surfaceId: replacement.surfaceId });
+                if (!messages.ok) return Promise.resolve(messages);
+                return relaySurface({ ...input, surfaceId: replacement.surfaceId, messages: messages.value });
+            } });
         },
         async acknowledge(input) {
             const parsed = parseBoundary({ schema: surfaceAcknowledgementSchema, input: input.result });
@@ -234,7 +257,7 @@ export function createFrontendSessions(required: {
                 return localFailure({ code: 'forbidden', message: 'Frontend attachment is stale or belongs to another owner/session' });
             for (const [runId, binding] of bindings) if (binding.completed || binding.expiresAt <= required.clock.now({})) removeBinding({ runId, binding });
             if (bindings.size >= 32) return localFailure({ code: 'limit_exceeded', message: 'Frontend run binding limit reached' });
-            bindings.set(input.runId, { session, context: { ...input.context, runId: input.runId }, expiresAt: input.expiresAt, completed: false, watch: input.watch === true });
+            bindings.set(input.runId, { session, conversationId: input.conversationId, context: { ...input.context, runId: input.runId }, expiresAt: input.expiresAt, completed: false, watch: input.watch === true });
             const sent = enqueue({ session, runId: input.runId, value: { type: 'bound', runId: input.runId, frontendSessionId: session.id, expiresAt: input.expiresAt } });
             if (!sent.ok) return sent;
             return { ok: true, value: undefined };

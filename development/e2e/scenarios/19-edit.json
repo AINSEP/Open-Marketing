@@ -1,0 +1,297 @@
+{
+  "id": "19-edit",
+  "why": "Removing a note keeps the same Playground chart, its campaign values and its source.",
+  "guards": "Use scripted model responses and no vendor writes or approval cards.",
+  "surfaces": [
+    "web"
+  ],
+  "live": false,
+  "seed": [
+    {
+      "do": "api",
+      "path": "/api/addons/v1/set-enabled",
+      "body": {
+        "kind": "plugin",
+        "id": "charts-chartjs",
+        "enabled": false
+      }
+    },
+    {
+      "do": "api",
+      "path": "/api/addons/v1/set-enabled",
+      "body": {
+        "kind": "plugin",
+        "id": "charts-echarts",
+        "enabled": false
+      }
+    },
+    {
+      "do": "api",
+      "path": "/api/addons/v1/set-enabled",
+      "body": {
+        "kind": "plugin",
+        "id": "charts-recharts",
+        "enabled": true
+      }
+    }
+  ],
+  "steps": [
+    {
+      "do": "click",
+      "target": {
+        "role": "link",
+        "name": "Playground"
+      }
+    },
+    {
+      "do": "prompt",
+      "text": "Show a Playground chart from the fixture campaign report. Tune-up had 23 clicks and Winter check had 7. Add a source and a note to compare again next month.",
+      "reply": "The campaign clicks chart is on Playground."
+    },
+    {
+      "do": "chartMarks",
+      "chart": ".playground-render-target .jini-chart-host",
+      "labels": [
+        {
+          "label": "Tune-up",
+          "value": 23
+        },
+        {
+          "label": "Winter check",
+          "value": 7
+        }
+      ]
+    },
+    {
+      "do": "visible",
+      "target": {
+        "text": "Note: compare again next month.",
+        "within": ".playground-render-target"
+      }
+    },
+    {
+      "do": "visible",
+      "target": {
+        "text": "Source: fixture campaign report",
+        "within": ".playground-render-target"
+      }
+    },
+    {
+      "do": "prompt",
+      "text": "Remove just the note from that chart. Keep the source and both bars.",
+      "reply": "I removed the note from the existing Playground chart."
+    },
+    {
+      "do": "hidden",
+      "target": {
+        "text": "Note: compare again next month.",
+        "within": ".playground-render-target"
+      }
+    },
+    {
+      "do": "visible",
+      "target": {
+        "text": "Source: fixture campaign report",
+        "within": ".playground-render-target"
+      }
+    },
+    {
+      "do": "visible",
+      "target": {
+        "css": ":scope > .playground-drawn-surface:only-child .jini-chart-host",
+        "within": ".playground-render-target"
+      }
+    },
+    {
+      "do": "chartMarks",
+      "chart": ".playground-render-target .jini-chart-host",
+      "labels": [
+        {
+          "label": "Tune-up",
+          "value": 23
+        },
+        {
+          "label": "Winter check",
+          "value": 7
+        }
+      ]
+    },
+    {
+      "do": "hidden",
+      "target": {
+        "css": ".jini-chart-host",
+        "within": "#om-chat"
+      }
+    }
+  ],
+  "modelTurns": [
+    {
+      "calls": [
+        {
+          "name": "assistant_render_ui",
+          "input": {
+            "components": [
+              {
+                "id": "root",
+                "component": "Column",
+                "children": [
+                  "title",
+                  "clicks",
+                  "note",
+                  "source"
+                ]
+              },
+              {
+                "id": "title",
+                "component": "Text",
+                "text": "Campaign clicks"
+              },
+              {
+                "id": "clicks",
+                "component": "recharts.bar-chart",
+                "data": [
+                  {
+                    "campaign": "Tune-up",
+                    "clicks": 23
+                  },
+                  {
+                    "campaign": "Winter check",
+                    "clicks": 7
+                  }
+                ],
+                "categoryKey": "campaign",
+                "valueKey": "clicks"
+              },
+              {
+                "id": "note",
+                "component": "Text",
+                "text": "Note: compare again next month."
+              },
+              {
+                "id": "source",
+                "component": "Text",
+                "text": "Source: fixture campaign report"
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "after": "assistant_render_ui",
+      "resultIncludes": [
+        "plugin.recharts"
+      ],
+      "text": [
+        "The campaign clicks chart is on Playground."
+      ]
+    },
+    {
+      "calls": [
+        {
+          "name": "execute_tool",
+          "input": {
+            "name": "assistant_chart_surface",
+            "operationId": "e2e-edit-read",
+            "input": {
+              "action": "read"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "after": "assistant_chart_surface",
+      "calls": [
+        {
+          "name": "execute_tool",
+          "input": {
+            "name": "assistant_chart_surface",
+            "operationId": "e2e-edit-note",
+            "input": {
+              "action": "remove_note",
+              "surfaceId": "{{result.assistant_chart_surface.surfaceId}}",
+              "revision": "{{result.assistant_chart_surface.revision}}",
+              "componentId": "note"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "after": "assistant_chart_surface",
+      "resultIncludes": [
+        "\"revision\":2",
+        "\"placement\":\"playground\"",
+        "plugin.recharts"
+      ],
+      "text": [
+        "I removed the note from the existing Playground chart."
+      ]
+    }
+  ],
+  "expect": {
+    "noPost": true,
+    "calls": [
+      {
+        "name": "assistant_render_ui",
+        "result": {
+          "status": "completed",
+          "output": {
+            "status": "rendered",
+            "charts": [
+              {
+                "renderer": "plugin.recharts"
+              }
+            ]
+          }
+        }
+      },
+      {
+        "name": "assistant_chart_surface",
+        "input": {
+          "action": "read"
+        },
+        "result": {
+          "status": "completed",
+          "output": {
+            "revision": 1,
+            "placement": "playground"
+          }
+        }
+      },
+      {
+        "name": "assistant_chart_surface",
+        "input": {
+          "action": "remove_note",
+          "componentId": "note",
+          "revision": 1
+        },
+        "result": {
+          "status": "completed",
+          "output": {
+            "status": "rendered",
+            "revision": 2,
+            "placement": "playground",
+            "charts": [
+              {
+                "renderer": "plugin.recharts"
+              }
+            ]
+          }
+        }
+      }
+    ],
+    "db": [
+      {
+        "sql": "SELECT COUNT(*) AS receipts, COUNT(DISTINCT json_extract(event_json, '$.payload.result.output.surfaceId')) AS surface_ids FROM om_assistant_events WHERE json_extract(event_json, '$.payload.type')='tool_result' AND json_extract(event_json, '$.payload.result.output.status')='rendered' AND json_extract(event_json, '$.payload.result.output.placement')='playground'",
+        "rows": [
+          {
+            "receipts": 2,
+            "surface_ids": 1
+          }
+        ]
+      }
+    ]
+  }
+}

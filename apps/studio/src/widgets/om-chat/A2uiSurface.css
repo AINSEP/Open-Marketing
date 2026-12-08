@@ -1,0 +1,5 @@
+/* Give the published Jini caption Row its layout in both chat and Playground. */
+.a2ui-surface-card .a2ui-row:has(> .a2ui-text + .a2ui-text) {
+  display: flex;
+  column-gap: var(--jini-space-2);
+}

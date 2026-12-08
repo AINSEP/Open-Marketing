@@ -11,12 +11,14 @@ import { boundedJsonSchema, chatDisplayActionHandle, chatDisplaySchema, chatWatc
 import type { CallContext, ClockPort, IdPort, Outcome, SurfaceAcknowledgement } from '@open-marketing/contracts';
 import type { OmToolDefinition } from './om-tool-types.js';
 import { localFailure } from './composition/local-auth.js';
+import { chartSurfaceInputSchema, type ChartSurfaceInput } from './chart-surfaces.js';
 
 /** Host binds the current run to exactly one authenticated frontend; headless calls fail closed.
  * Implementations retain the run deadline/signal, recheck authority before delivery, and validate
  * response identity. They must never turn missing acknowledgements into rendered/completed.
  */
 export interface UiFrontendPort {
+    chartSurface?(required: { context: CallContext; input: ChartSurfaceInput; signal?: AbortSignal }): Promise<Outcome<unknown>>;
     acknowledge(required: { context: CallContext; result: SurfaceAcknowledgement }): Promise<Outcome<void>>;
     page(required: { context: CallContext; name: string; input: unknown; signal?: AbortSignal }): Promise<Outcome<unknown>>;
     render(required: { context: CallContext; surfaceId: string; messages: readonly unknown[]; signal?: AbortSignal }): Promise<Outcome<SurfaceAcknowledgement>>;
@@ -25,9 +27,10 @@ const searchSchema = z.strictObject({ query: z.string().min(1).max(1024), limit:
 const describeSchema = z.strictObject({ id: idSchema });
 const renderSchema = z.strictObject({ components: z.array(boundedJsonSchema).min(1).max(100) });
 const renderUiToolName = 'assistant_render_ui';
+const chartSurfaceToolName = 'assistant_chart_surface';
 const studioCapabilities = [...PAGE_CAPABILITIES, ...NAVIGATION_CAPABILITIES].filter(({ id }) => studioPageToolIds.includes(id));
 const localReadEffects = ['page.highlight', 'page.scroll_to', 'page.scroll', 'page.go_back'];
-export const assistantUiToolNames = [searchComponentsTool.name, describeComponentTool.name, renderUiToolName];
+export const assistantUiToolNames = [searchComponentsTool.name, describeComponentTool.name, renderUiToolName, chartSurfaceToolName];
 
 /** The built-in drawing tools never require plugin or vendor discovery. */
 export function targetsAssistantUi({ name, names }: { name?: string; names?: readonly string[] }): boolean {
@@ -122,7 +125,7 @@ export function buildUiToolDefinitions(required: { runtime: { clock: ClockPort; 
                 const propsSchema = toJsonSchemaCompat(component.propsSchema as unknown as Parameters<typeof toJsonSchemaCompat>[0]);
                 return parseBoundary({ schema: boundedJsonSchema, input: { ...componentSummary({ id }), propsSchema } });
             } }),
-        definition({ name: renderUiToolName, description: 'Present a chart or table using retrieved rows. Pass a flat array of {id, component, ...props} with exactly one id "root"; reference children by ID. Use search_components and describe_component for exact chart and table props. Read the returned charts array in display order. Each renderer is either the provider ID that drew the chart or "table fallback". Never claim a chart was drawn based only on rendered status.', schema: renderSchema, policy: 'write', frontend: true,
+        definition({ name: renderUiToolName, description: 'Present a chart or table using retrieved rows. Pass a flat array of {id, component, ...props} with exactly one id "root"; reference children by ID. Use search_components and describe_component for exact chart and table props. Read the returned charts array in display order. Each renderer is either the provider ID that drew the chart or "table fallback". Never claim a chart was drawn based only on rendered status. To remove a note from an existing chart, use assistant_chart_surface instead of drawing a new one.', schema: renderSchema, policy: 'write', frontend: true,
             invoke: async input => {
                 if (!required.frontend || !required.runtime || !input.context.runId) return localFailure({ code: 'unavailable', message: 'No live frontend is bound to this run' });
                 const surfaceId = required.runtime.ids.next({});
@@ -132,6 +135,9 @@ export function buildUiToolDefinitions(required: { runtime: { clock: ClockPort; 
                 if (!result.ok) return result;
                 return checkedSurfaceAcknowledgement({ input: result.value, surfaceId, runId: input.context.runId ?? '' });
             } }),
+        definition({ name: chartSurfaceToolName, description: 'Read the latest chart in this live conversation and its last acknowledged placement. To remove one note without changing the chart, first pass {action:"read"}. Then pass {action:"remove_note", surfaceId, revision, componentId} using that readback, choosing only the text note requested by the user. Check placement, revision and renderer in the replacement receipt. This does not save charts for reopening.', schema: chartSurfaceInputSchema, policy: 'write', frontend: true,
+            invoke: async input => required.frontend?.chartSurface?.({ ...input, input: chartSurfaceInputSchema.parse(input.input) })
+                ?? localFailure({ code: 'unavailable', message: 'No live chart transport is bound to this run' }) }),
         ...studioCapabilities.map((capability): OmToolDefinition => ({ name: capability.id, capability: capability.description,
             description: capability.description + (capability.id === 'page.fill' ? ` In an open Studio chat, handle ${chatDisplayActionHandle} sets device-local display preferences. Pass text as JSON with tools (${chatDisplaySchema.shape.tools.options.join(', ')}), done (boolean) and thinking (boolean). Handle ${chatWatchPreferenceHandle} saves the device-local assistant work mode for subsequent turns. Pass text as one of ${watchPreferenceSchema.options.join(', ')}. The returned field value confirms the saved preference.` : ''),
             revision: 'a5-1', effects: [capability.risk], policy: capability.risk, sideEffects: capability.risk === 'write' || localReadEffects.includes(capability.id) ? 'local' : 'none',

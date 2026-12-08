@@ -45,18 +45,22 @@
     },
     {"do": "visible", "target": {"text": "Campaign clicks on Playground", "within": ".playground-render-target"}},
     {"do": "visible", "target": {"css": ".a2ui-surface-card:has-text(\"Campaign clicks on Playground\") [data-chart-provider=\"plugin.recharts\"]", "within": ".playground-render-target"}},
+    {"do":"chartMarks","chart":".playground-render-target .a2ui-surface-card:has-text(\"Campaign clicks on Playground\") .jini-chart-host","labels":[{"label":"201","value":23}]},
     {"do": "visible", "target": {"role": "cell", "name": "23", "within": ".playground-render-target .a2ui-surface-card:has-text(\"Campaign clicks on Playground\") [data-table-provider=shadcn]"}},
     {"do": "hidden", "target": {"text": "Campaign clicks on Playground", "within": "#om-chat"}},
     {"do": "click", "target": {"role": "link", "name": "Dashboard"}},
+    {"do":"api","path":"/api/addons/v1/set-enabled","body":{"kind":"plugin","id":"charts-recharts","enabled":false}},
     {
       "do": "prompt",
       "text": "Chart my last 3 months of campaign clicks for fixture Meta account 123.",
-      "reply": "The chart is inline in chat."
+      "reply": "The data is shown in a table in chat."
     },
     {"do": "visible", "target": {"text": "Campaign clicks in chat", "within": "#om-chat"}},
     {"do": "visible", "target": {"css": ".a2ui-surface-card:has-text(\"Campaign clicks in chat\") .jini-chart-host", "within": "#om-chat"}},
+    {"do":"visible","target":{"role":"cell","name":"23","within":"#om-chat .a2ui-surface-card:has-text(\"Campaign clicks in chat\") [data-chart-fallback]:not([hidden])"}},
     {"do": "visible", "target": {"role": "cell", "name": "23", "within": "#om-chat .a2ui-surface-card:has-text(\"Campaign clicks in chat\") [data-table-provider=shadcn]"}},
-    {"do": "hidden", "target": {"css": ".playground-render-target"}}
+    {"do": "hidden", "target": {"css": ".playground-render-target"}},
+    {"do": "hidden", "target": {"text": "Browser acknowledgement could not reach the server.", "within": "#om-chat"}}
   ],
   "modelTurns": [
     {
@@ -133,8 +137,9 @@
     },
     {
       "after": "assistant_render_ui",
+      "resultIncludes": ["table fallback"],
       "text": [
-        "The chart is inline in chat."
+        "The data is shown in a table in chat."
       ]
     }
   ],
