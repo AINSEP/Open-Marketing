@@ -1,11 +1,11 @@
-import { redactSecrets } from '@jini-ai/core';
 import Papa from 'papaparse';
 import { createFileReader, type FileContent, type FileReadLimits } from '@jini-ai/file-processor';
 import { xlsxExtractor } from '@jini-ai/file-processor/read/xlsx';
-import { idSchema, manualLeadAddSchema, type CallContext, type CallOptions, type ManualLeadAdd, type Outcome } from '@open-marketing/contracts';
+import { idSchema, type CallContext, type CallOptions, type ManualLeadAdd, type Outcome } from '@open-marketing/contracts';
 import { z } from 'zod';
 import type { ChatMedia } from './catalog.js';
 import type { bindManualLeads } from './manual-leads.js';
+import { bindBrowserLeadImport, importRow } from './browser-lead-import.js';
 import { localFailure } from './local-auth.js';
 
 export const leadImportSchema = z.strictObject({ attachmentId: idSchema, sheet: z.number().int().min(0).max(100).optional() });
@@ -36,7 +36,7 @@ export function bindLeadImport(deps: {
         if (!await deps.canRead(input)) return localFailure<never>({ code: 'forbidden', message: 'Lead attachment access expired.' });
         return addRows({ ...input, ...parsed.value, add: deps.manual.add }, options);
     }
-    return { importFile };
+    return { importFile, ...bindBrowserLeadImport({ manual: deps.manual }) };
 }
 
 async function readWorkbook(input: Request & { name: string; bytes: Uint8Array }, options?: CallOptions) {
@@ -86,10 +86,7 @@ function parseTable({ content }: { content: FileContent }): Outcome<{ table: Tab
 }
 
 function rowInput(input: { header: readonly string[]; row: readonly string[] }) {
-    const { name, source, email, phone, consent } = Object.fromEntries(input.header.map((key, index) => [key, input.row[index]?.trim() || undefined]));
-    return manualLeadAddSchema.safeParse({
-        name: name && redactSecrets({ input: name }), source: source && redactSecrets({ input: source }), email, phone, consent: consent ?? 'unknown',
-    });
+    return importRow({ row: Object.fromEntries(input.header.map((key, index) => [key, input.row[index]?.trim() || undefined])) });
 }
 
 async function addRows(input: Request & { table: Table; header: string[]; add: ReturnType<typeof bindManualLeads>['add'] }, options?: CallOptions) {

@@ -1,0 +1,345 @@
+{
+  "id": "45",
+  "why": "11 \u2014 one Pat and the chat draft survive tag removal and exact undo",
+  "guards": "Tag operations never rewrite Source, stage, consent, attribution or the chat draft.",
+  "surfaces": [
+    "web"
+  ],
+  "live": false,
+  "seed": [],
+  "steps": [
+    {
+      "do": "prompt",
+      "text": "Add Pat Quinn (pat@example.test), source Acme booth, consent unknown. Tag Pat December follow-up and keep this draft in chat.",
+      "facts": [
+        "Draft only: Hi Pat, thanks for stopping by."
+      ]
+    },
+    {
+      "do": "prompt",
+      "text": "Tag Pat Trade show as well, remove that tag, and undo the removal. Then undo the December follow-up tag only."
+    },
+    {
+      "do": "click",
+      "target": {
+        "role": "link",
+        "name": "Activity"
+      }
+    },
+    {
+      "do": "visible",
+      "target": {
+        "text": "Pat Quinn"
+      }
+    },
+    {
+      "do": "visible",
+      "target": {
+        "text": "Trade show",
+        "within": "[aria-label='Lead inbox'] li:has-text('Pat Quinn')"
+      }
+    },
+    {
+      "do": "hidden",
+      "target": {
+        "text": "December follow-up",
+        "within": "[aria-label='Lead inbox']"
+      }
+    },
+    {
+      "do": "reload"
+    },
+    {
+      "do": "visible",
+      "target": {
+        "text": "Trade show",
+        "within": "[aria-label='Lead inbox'] li:has-text('Pat Quinn')"
+      }
+    }
+  ],
+  "modelTurns": [
+    {
+      "calls": [
+        {
+          "name": "execute_tool",
+          "input": {
+            "name": "om_leads_add",
+            "operationId": "i2-11-pat",
+            "input": {
+              "name": "Pat Quinn",
+              "email": "pat@example.test",
+              "source": "Acme booth",
+              "consent": "unknown"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "calls": [
+        {
+          "name": "execute_tool",
+          "input": {
+            "name": "om_leads_tag_add",
+            "operationId": "i2-11-tag-a",
+            "input": {
+              "leadIds": [
+                "{{result.om_leads_add.leadId}}"
+              ],
+              "tag": "December follow-up",
+              "changeId": "i2-11-tag-a"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "text": [
+        "Draft only: Hi Pat, thanks for stopping by."
+      ],
+      "after": "om_leads_tag_add"
+    },
+    {
+      "calls": [
+        {
+          "name": "execute_tool",
+          "input": {
+            "name": "om_leads_list",
+            "operationId": "i2-11-find",
+            "input": {
+              "query": {
+                "page": {
+                  "limit": 50
+                },
+                "tag": "December follow-up"
+              }
+            }
+          }
+        }
+      ]
+    },
+    {
+      "calls": [
+        {
+          "name": "execute_tool",
+          "input": {
+            "name": "om_leads_tag_add",
+            "operationId": "i2-11-tag-b",
+            "input": {
+              "leadIds": [
+                "{{result.om_leads_list.items.0.leadId}}"
+              ],
+              "tag": "Trade show",
+              "changeId": "i2-11-tag-b"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "calls": [
+        {
+          "name": "execute_tool",
+          "input": {
+            "name": "om_leads_tag_remove",
+            "operationId": "i2-11-remove",
+            "input": {
+              "leadIds": [
+                "{{result.om_leads_list.items.0.leadId}}"
+              ],
+              "tag": "Trade show",
+              "changeId": "i2-11-remove"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "calls": [
+        {
+          "name": "execute_tool",
+          "input": {
+            "name": "om_leads_tag_undo",
+            "operationId": "i2-11-restore",
+            "input": {
+              "changeId": "i2-11-remove"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "calls": [
+        {
+          "name": "execute_tool",
+          "input": {
+            "name": "om_leads_tag_undo",
+            "operationId": "i2-11-undo",
+            "input": {
+              "changeId": "i2-11-tag-a"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "calls": [
+        {
+          "name": "execute_tool",
+          "input": {
+            "name": "om_leads_list",
+            "operationId": "i2-11-read",
+            "input": {
+              "query": {
+                "page": {
+                  "limit": 50
+                },
+                "tag": "December follow-up"
+              }
+            }
+          }
+        }
+      ]
+    },
+    {
+      "text": [
+        "Pat and the draft are still here. Only Trade show remains."
+      ],
+      "after": "om_leads_list"
+    }
+  ],
+  "expect": {
+    "calls": [
+      {
+        "name": "om_leads_add",
+        "result": {
+          "status": "completed"
+        }
+      },
+      {
+        "name": "om_leads_tag_add",
+        "result": {
+          "status": "completed",
+          "output": {
+            "changeId": "i2-11-tag-a",
+            "changed": 1
+          }
+        }
+      },
+      {
+        "name": "om_leads_list",
+        "result": {
+          "status": "completed",
+          "output": {
+            "items": [
+              {
+                "manual": {
+                  "name": "Pat Quinn"
+                },
+                "tags": [
+                  "December follow-up"
+                ]
+              }
+            ]
+          }
+        }
+      },
+      {
+        "name": "om_leads_tag_add",
+        "result": {
+          "status": "completed",
+          "output": {
+            "changed": 1
+          }
+        }
+      },
+      {
+        "name": "om_leads_tag_remove",
+        "result": {
+          "status": "completed",
+          "output": {
+            "changed": 1
+          }
+        }
+      },
+      {
+        "name": "om_leads_tag_undo",
+        "result": {
+          "status": "completed",
+          "output": {
+            "changed": 1
+          }
+        },
+        "input": {
+          "changeId": "i2-11-remove"
+        }
+      },
+      {
+        "name": "om_leads_tag_undo",
+        "result": {
+          "status": "completed",
+          "output": {
+            "changed": 1
+          }
+        },
+        "input": {
+          "changeId": "i2-11-tag-a"
+        }
+      },
+      {
+        "name": "om_leads_list",
+        "result": {
+          "status": "completed",
+          "output": {
+            "items": []
+          }
+        }
+      }
+    ],
+    "cards": 0,
+    "db": [
+      {
+        "sql": "SELECT stage,revision,json_extract(manual_profile,'$.source') AS source,json_extract(manual_profile,'$.consent') AS consent FROM lead",
+        "rows": [
+          {
+            "stage": "new",
+            "revision": 1,
+            "source": "Acme booth",
+            "consent": "unknown"
+          }
+        ]
+      },
+      {
+        "sql": "SELECT tag FROM lead_tag_membership WHERE present=1",
+        "rows": [
+          {
+            "tag": "Trade show"
+          }
+        ]
+      },
+      {
+        "sql": "SELECT COUNT(*) AS n FROM ai_chat_messages WHERE role='assistant' AND instr(content,'Draft only: Hi Pat, thanks for stopping by.')>0",
+        "rows": [
+          {
+            "n": 1
+          }
+        ]
+      },
+      {
+        "sql": "SELECT COUNT(*) AS n FROM policy_evidence WHERE kind = 'consent'",
+        "rows": [
+          {
+            "n": 0
+          }
+        ]
+      }
+    ],
+    "traffic": [],
+    "forbiddenCalls": [
+      "om_contacts_upsert",
+      "om_message_send",
+      "om_browser_commit"
+    ],
+    "noPost": true
+  }
+}

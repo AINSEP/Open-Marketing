@@ -17,7 +17,9 @@ export function MeasurePage(props: MeasureProps) {
       <legend className="sr-only">{t("Results filters")}</legend>
       <div className="measure-form-grid">
         <label>{t("Connection")}<Select aria-label={t("Connection")} agentHandle="measure-on-connection" value={measure.form.connectionId} onChange={selectChange({ change: measure.onConnection })} options={measure.connectionOptions} disabled={measure.busy} translate={t} /></label>
-        <label>{t("Account ID")}<input data-agent-element="measure-on-account" value={measure.form.accountId} onChange={measure.onAccount} maxLength={256} /></label>
+        <div><label>{t("Account ID")}<input data-agent-element="measure-on-account" value={measure.form.accountId} onChange={measure.onAccount} maxLength={256}
+          aria-describedby={measure.accountName ? "measure-account-name" : undefined} /></label>
+          {measure.accountName && <p className="measure-help" id="measure-account-name">{measure.accountName}</p>}</div>
         <label>{t("Start date")}<input data-agent-element="measure-on-start" type="date" value={measure.form.start} onChange={measure.onStart} aria-describedby="measure-range-help" /></label>
         <label>{t("End date (exclusive)")}<input data-agent-element="measure-on-end" type="date" value={measure.form.end} onChange={measure.onEnd} aria-describedby="measure-range-help" /></label>
       </div>
@@ -64,6 +66,11 @@ function Results(props: { display: MeasureDisplay }) {
 }
 /** React map ABIs; metric formatting and evidence projection live in the model. */
 function renderRow(row: MeasureDisplay['rows'][number]) {
-  return <tr key={row.id}><th scope="row">{row.id}</th><td>{row.spend}</td><td>{row.impressions}</td><td>{row.clicks}</td><td>{row.conversions}</td><td>{row.leads}</td></tr>;
+  return <ResultRow key={row.id} row={row} />;
+}
+function ResultRow({ row }: { row: MeasureDisplay['rows'][number] }) {
+  const t = useT();
+  return <tr><th scope="row">{row.id}</th><td>{row.spend}</td><td>{row.impressions}</td><td>{row.clicks}</td><td>{row.conversions}</td>
+    <td>{row.leads}{row.leadHref && <><br /><a href={row.leadHref}>{t('View verified leads')}</a></>}</td></tr>;
 }
 const renderObservation = ((observation: string) => <li key={observation}>{observation}</li>) satisfies Parameters<string[]['map']>[0];

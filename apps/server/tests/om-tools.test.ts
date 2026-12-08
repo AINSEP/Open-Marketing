@@ -2045,7 +2045,7 @@ it('direct conversations/settings bindings keep scope, pagination, output valida
     } finally { await f.tools.dispose({}); }
 });
 
-it('agent lead changes apply immediately without a card', async () => {
+it('requires evidence for agent qualification and still applies explicit owner and other local stage changes without a card', async () => {
     const f = fixture({});
     const leads = createLeadsService({ repo: createMemoryLeadsRepo({}), clock: f.clock, ids: f.ids });
     const lead = value({ result: await leads.capture({ context: owner, subjectId: 'lead-subject', source: { kind: 'manual', ref: 'agent-stage' },
@@ -2054,7 +2054,10 @@ it('agent lead changes apply immediately without a card', async () => {
         definitions: input => buildOmToolDefinitions({ ...input, services: { ...f.services, leads } }) });
     try {
         const call = { name: 'om_leads_set_stage', operationId: 'lead-change-1', input: { leadId: lead.leadId, to: 'qualified', expectedRevision: 1, changeId: 'lead-change-1' } };
-        expect(await tools.dispatch({ context: agent, call })).toMatchObject({ ok: true, value: { status: 'completed' } });
+        expect(await tools.dispatch({ context: agent, call })).toMatchObject({ ok: false, error: { code: 'forbidden' } });
+        expect(await leads.get({ context: owner, leadId: lead.leadId })).toMatchObject({ ok: true, value: { stage: 'new', revision: 1 } });
+        const ownerChange = { ...call, operationId: 'owner-change-1', input: { ...call.input, changeId: 'owner-change-1' } };
+        expect(await tools.dispatch({ context: owner, call: ownerChange })).toMatchObject({ ok: true, value: { status: 'completed' } });
         expect(await tools.card({ context: owner, operationId: call.operationId })).toEqual({ ok: true, value: null });
         expect(await leads.get({ context: owner, leadId: lead.leadId })).toMatchObject({ ok: true, value: { stage: 'qualified', revision: 2 } });
         expect(await tools.dispatch({ context: agent, call: { ...call, operationId: 'lead-change-2', input: { ...call.input, to: 'won', expectedRevision: 2, changeId: 'lead-change-2' } } }))

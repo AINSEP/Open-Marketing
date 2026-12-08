@@ -12,6 +12,13 @@ import { localFailure } from './local-auth.js';
 const inputSchema = z.strictObject({ pluginId: idSchema, connectionId: idSchema, accountId: idSchema });
 const discoverySchema = z.object({ accounts: z.array(z.object({ accountId: idSchema })).max(100), hasMore: z.boolean() });
 
+/** Use only the plugin's admitted connection-only read. Never infer names from account IDs. */
+export function accountDiscoveryDefinition({ definitions, pluginId }: { definitions: readonly OmToolDefinition[]; pluginId: string }) {
+    const name = 'vendor_' + pluginId.replaceAll('-', '_') + '_accounts_discover';
+    const [tool, duplicate] = definitions.filter(item => item.name === name);
+    return tool && !duplicate && !tool.unavailableReason && tool.connectionOnly && tool.effects.join() === 'read' ? tool : undefined;
+}
+
 /** Bind only a freshly discovered account in the boot owner's authenticated scope.
  * The workspace service resolves and rechecks the local identity; no login or second approval.
  * @complexity One bounded plugin read (<=100 accounts), then scoped workspace service calls.
@@ -30,10 +37,8 @@ export function bindAccountTool(required: { context: CallContext; repo: Workspac
         const definitions = await required.plugins?.definitions({ context: input.context });
         if (!definitions) return localFailure<never>({ code: 'unavailable', message: 'Plugin account discovery unavailable' });
         if (!definitions.ok) return definitions;
-        const name = 'vendor_' + selection.value.pluginId.replaceAll('-', '_') + '_accounts_discover';
-        const [tool, duplicate] = definitions.value.filter(tool => tool.name === name);
-        if (!tool || duplicate || tool.unavailableReason || !tool.connectionOnly || tool.effects.join() !== 'read')
-            return localFailure<never>({ code: 'forbidden', message: 'Admitted plugin account discovery required' });
+        const tool = accountDiscoveryDefinition({ definitions: definitions.value, pluginId: selection.value.pluginId });
+        if (!tool) return localFailure<never>({ code: 'forbidden', message: 'Admitted plugin account discovery required' });
         return { ok: true as const, value: { tool, selection: selection.value } };
     }
     async function existing(input: z.infer<typeof inputSchema> & { context: CallContext; signal?: AbortSignal }) {

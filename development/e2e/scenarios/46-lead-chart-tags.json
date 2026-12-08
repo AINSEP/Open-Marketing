@@ -1,0 +1,383 @@
+{
+  "id": "46",
+  "why": "17 \u2014 five lead-source bars and only the two verified Workshop records tagged",
+  "guards": "Check rendered bars against SQL and read through the tag filter. No broad or external changes.",
+  "surfaces": [
+    "web"
+  ],
+  "live": false,
+  "seed": [
+    {
+      "do": "api",
+      "path": "/api/addons/v1/set-enabled",
+      "body": {
+        "kind": "plugin",
+        "id": "charts-chartjs",
+        "enabled": false
+      }
+    },
+    {
+      "do": "api",
+      "path": "/api/addons/v1/set-enabled",
+      "body": {
+        "kind": "plugin",
+        "id": "charts-echarts",
+        "enabled": false
+      }
+    },
+    {
+      "do": "api",
+      "path": "/api/addons/v1/set-enabled",
+      "body": {
+        "kind": "plugin",
+        "id": "charts-recharts",
+        "enabled": false
+      }
+    },
+    {
+      "do": "tool",
+      "name": "om_leads_add",
+      "operationId": "i2-17-seed-0",
+      "input": {
+        "name": "Name 0",
+        "email": "case17-0@example.test",
+        "source": "Fair",
+        "consent": "unknown"
+      }
+    },
+    {
+      "do": "tool",
+      "name": "om_leads_add",
+      "operationId": "i2-17-seed-1",
+      "input": {
+        "name": "Name 1",
+        "email": "case17-1@example.test",
+        "source": "Referral",
+        "consent": "unknown"
+      }
+    },
+    {
+      "do": "tool",
+      "name": "om_leads_add",
+      "operationId": "i2-17-seed-2",
+      "input": {
+        "name": "Name 2",
+        "email": "case17-2@example.test",
+        "source": "Walk-in",
+        "consent": "unknown"
+      }
+    },
+    {
+      "do": "tool",
+      "name": "om_leads_add",
+      "operationId": "i2-17-seed-3",
+      "input": {
+        "name": "Name 3",
+        "email": "case17-3@example.test",
+        "source": "Web",
+        "consent": "unknown"
+      }
+    },
+    {
+      "do": "tool",
+      "name": "om_leads_add",
+      "operationId": "i2-17-seed-4",
+      "input": {
+        "name": "Name 4",
+        "email": "case17-4@example.test",
+        "source": "Workshop",
+        "consent": "unknown"
+      }
+    },
+    {
+      "do": "tool",
+      "name": "om_leads_add",
+      "operationId": "i2-17-seed-5",
+      "input": {
+        "name": "Name 5",
+        "email": "case17-5@example.test",
+        "source": "Workshop",
+        "consent": "unknown"
+      }
+    }
+  ],
+  "steps": [
+    {
+      "do": "click",
+      "target": {
+        "role": "button",
+        "name": "Open assistant"
+      }
+    },
+    {
+      "do": "click",
+      "target": {
+        "role": "link",
+        "name": "Playground"
+      }
+    },
+    {
+      "do": "prompt",
+      "text": "Chart Leads by source on Playground."
+    },
+    {
+      "do": "chartMarks",
+      "chart": ".playground-render-target [data-chart-provider='plugin.recharts']",
+      "labels": [
+        {
+          "label": "Fair",
+          "value": 1
+        },
+        {
+          "label": "Referral",
+          "value": 1
+        },
+        {
+          "label": "Walk-in",
+          "value": 1
+        },
+        {
+          "label": "Web",
+          "value": 1
+        },
+        {
+          "label": "Workshop",
+          "value": 2
+        }
+      ]
+    },
+    {
+      "do": "prompt",
+      "text": "Tag only the two leads actually listed under Workshop as Workshop follow-up."
+    },
+    {
+      "do": "click",
+      "target": {
+        "role": "link",
+        "name": "Activity"
+      }
+    },
+    {
+      "do": "visible",
+      "target": {
+        "text": "Workshop follow-up",
+        "within": "[aria-label='Lead inbox'] li:has-text('Name 4')"
+      }
+    },
+    {
+      "do": "hidden",
+      "target": {
+        "text": "Workshop follow-up",
+        "within": "[aria-label='Lead inbox'] li:has-text('Name 0')"
+      }
+    }
+  ],
+  "modelTurns": [
+    {
+      "calls": [
+        {
+          "name": "execute_tool",
+          "input": {
+            "name": "om_leads_list",
+            "operationId": "i2-17-all",
+            "input": {
+              "query": {
+                "page": {
+                  "limit": 50
+                }
+              }
+            }
+          }
+        }
+      ]
+    },
+    {
+      "calls": [
+        {
+          "name": "execute_tool",
+          "input": {
+            "name": "addons_set_enabled",
+            "operationId": "i2-chart-enable",
+            "input": {
+              "kind": "plugin",
+              "id": "charts-recharts",
+              "enabled": true
+            }
+          }
+        }
+      ]
+    },
+    {
+      "calls": [
+        {
+          "name": "assistant_render_ui",
+          "input": {
+            "components": [
+              {
+                "id": "root",
+                "component": "recharts.bar-chart",
+                "data": [
+                  {
+                    "source": "Fair",
+                    "leads": 1
+                  },
+                  {
+                    "source": "Referral",
+                    "leads": 1
+                  },
+                  {
+                    "source": "Walk-in",
+                    "leads": 1
+                  },
+                  {
+                    "source": "Web",
+                    "leads": 1
+                  },
+                  {
+                    "source": "Workshop",
+                    "leads": 2
+                  }
+                ],
+                "categoryKey": "source",
+                "valueKey": "leads"
+              }
+            ]
+          }
+        }
+      ],
+      "after": "addons_set_enabled"
+    },
+    {
+      "after": "assistant_render_ui",
+      "text": [
+        "The five lead sources are on Playground."
+      ],
+      "resultIncludes": [
+        "plugin.recharts"
+      ]
+    },
+    {
+      "calls": [
+        {
+          "name": "execute_tool",
+          "input": {
+            "name": "om_leads_list",
+            "operationId": "i2-17-evidence",
+            "input": {
+              "query": {
+                "source": "Workshop",
+                "page": {
+                  "limit": 50
+                }
+              }
+            }
+          }
+        }
+      ]
+    },
+    {
+      "calls": [
+        {
+          "name": "execute_tool",
+          "input": {
+            "name": "om_leads_tag_add",
+            "operationId": "i2-17-tag",
+            "input": {
+              "leadIds": [
+                "{{result.om_leads_list.items.0.leadId}}",
+                "{{result.om_leads_list.items.1.leadId}}"
+              ],
+              "tag": "Workshop follow-up"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "text": [
+        "I tagged the two Workshop leads."
+      ],
+      "after": "om_leads_tag_add"
+    }
+  ],
+  "expect": {
+    "calls": [
+      {
+        "name": "om_leads_list",
+        "result": {
+          "status": "completed"
+        }
+      },
+      {
+        "name": "assistant_render_ui",
+        "result": {
+          "status": "completed",
+          "output": {
+            "status": "rendered"
+          }
+        }
+      },
+      {
+        "name": "om_leads_list",
+        "result": {
+          "status": "completed"
+        }
+      },
+      {
+        "name": "om_leads_tag_add",
+        "result": {
+          "status": "completed",
+          "output": {
+            "changed": 2
+          }
+        }
+      }
+    ],
+    "cards": 0,
+    "db": [
+      {
+        "sql": "SELECT json_extract(manual_profile,'$.source') AS label, COUNT(*) AS value FROM lead GROUP BY label ORDER BY label",
+        "rows": [
+          {
+            "label": "Fair",
+            "value": 1
+          },
+          {
+            "label": "Referral",
+            "value": 1
+          },
+          {
+            "label": "Walk-in",
+            "value": 1
+          },
+          {
+            "label": "Web",
+            "value": 1
+          },
+          {
+            "label": "Workshop",
+            "value": 2
+          }
+        ]
+      },
+      {
+        "sql": "SELECT json_extract(l.manual_profile,'$.name') AS name FROM lead l JOIN lead_tag_membership t USING(owner_id,workspace_id,lead_id) WHERE t.present=1 ORDER BY name",
+        "rows": [
+          {
+            "name": "Name 4"
+          },
+          {
+            "name": "Name 5"
+          }
+        ]
+      }
+    ],
+    "traffic": [],
+    "forbiddenCalls": [
+      "om_contacts_upsert",
+      "om_message_send",
+      "om_browser_commit"
+    ],
+    "noPost": true
+  }
+}

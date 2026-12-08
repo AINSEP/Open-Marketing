@@ -1,0 +1,259 @@
+{
+  "id": "48",
+  "why": "06 \u2014 campaign-only evidence cannot qualify a lead for an individual ad",
+  "guards": "Prove a real campaign match exists, then refuse ad-level matching in the same scope without writing either lead.",
+  "surfaces": [
+    "web"
+  ],
+  "live": false,
+  "seed": [
+    {
+      "do": "api",
+      "path": "/api/addons/v1/integrations/token",
+      "body": {
+        "pluginId": "meta-ads",
+        "connectionId": "fixture-meta",
+        "plaintext": "EAAFixtureOnlyGraphToken0123456789FixtureOnlyGraphToken0123456789"
+      }
+    },
+    {
+      "do": "tool",
+      "name": "om_account_bind",
+      "operationId": "i2-06-bind",
+      "input": {
+        "pluginId": "meta-ads",
+        "connectionId": "fixture-meta",
+        "accountId": "123"
+      },
+      "ownerChoice": "allow"
+    },
+    {
+      "do": "tool",
+      "name": "om_measure_refresh",
+      "operationId": "i2-06-seed-report",
+      "input": {
+        "query": {
+          "pluginId": "meta-ads",
+          "connectionId": "fixture-meta",
+          "accountId": "123",
+          "days": {
+            "start": "{{startDay}}",
+            "end": "{{tomorrowDay}}"
+          }
+        }
+      }
+    },
+    {
+      "do": "db",
+      "sql": "SELECT COUNT(*) AS n FROM measure_metrics_partition WHERE account_id='123' AND grain='campaign' AND json_extract(batch_json,'$.rows[0].entity.vendorCampaignId')='201'",
+      "rows": [
+        {
+          "n": 1
+        }
+      ]
+    },
+    {
+      "do": "hardForm",
+      "mode": "publish"
+    },
+    {
+      "do": "hardForm",
+      "mode": "submit"
+    },
+    {
+      "do": "db",
+      "sql": "SELECT COUNT(*) AS n FROM lead WHERE json_extract(attribution,'$.campaign.vendorCampaignId')='201'",
+      "rows": [
+        {
+          "n": 1
+        }
+      ]
+    }
+  ],
+  "steps": [
+    {
+      "do": "prompt",
+      "text": "Only qualify enquiries proven to come from ad 204. Campaign evidence alone is not enough."
+    },
+    {
+      "do": "click",
+      "target": {
+        "role": "link",
+        "name": "Activity"
+      }
+    },
+    {
+      "do": "visible",
+      "target": {
+        "text": "Campaign-attributed",
+        "within": "[aria-label='Lead inbox']"
+      }
+    },
+    {
+      "do": "visible",
+      "target": {
+        "text": "Unattributed",
+        "within": "[aria-label='Lead inbox']"
+      }
+    }
+  ],
+  "modelTurns": [
+    {
+      "calls": [
+        {
+          "name": "execute_tool",
+          "input": {
+            "name": "om_leads_list",
+            "operationId": "i2-06-ad-inbox",
+            "input": {
+              "query": {
+                "page": {
+                  "limit": 10
+                }
+              }
+            }
+          }
+        }
+      ]
+    },
+    {
+      "calls": [
+        {
+          "name": "execute_tool",
+          "input": {
+            "name": "om_leads_set_stage",
+            "operationId": "i2-06-ad-unguarded",
+            "input": {
+              "leadId": "{{result.om_leads_list.items.0.leadId}}",
+              "expectedRevision": 1,
+              "to": "qualified",
+              "changeId": "i2-06-ad-unguarded"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "calls": [
+        {
+          "name": "execute_tool",
+          "input": {
+            "name": "om_leads_verified_list",
+            "operationId": "i2-06-ad-campaign",
+            "input": {
+              "evidence": {
+                "grain": "campaign",
+                "campaign": {
+                  "pluginId": "meta-ads",
+                  "accountId": "123",
+                  "vendorCampaignId": "201"
+                }
+              },
+              "page": {
+                "limit": 10
+              }
+            }
+          }
+        }
+      ]
+    },
+    {
+      "calls": [
+        {
+          "name": "execute_tool",
+          "input": {
+            "name": "om_leads_qualify_verified",
+            "operationId": "i2-06-ad-refuse",
+            "input": {
+              "leadId": "{{result.om_leads_verified_list.items.0.leadId}}",
+              "expectedRevision": 1,
+              "evidence": {
+                "grain": "ad",
+                "campaign": {
+                  "pluginId": "meta-ads",
+                  "accountId": "123",
+                  "vendorCampaignId": "201"
+                },
+                "adId": "204"
+              }
+            }
+          }
+        }
+      ]
+    },
+    {
+      "text": [
+        "The evidence identifies a campaign, not an individual ad. Neither enquiry was changed."
+      ],
+      "after": "om_leads_qualify_verified"
+    }
+  ],
+  "expect": {
+    "calls": [
+      {
+        "name": "om_leads_set_stage",
+        "result": {
+          "status": "failed",
+          "error": {
+            "code": "forbidden"
+          }
+        }
+      },
+      {
+        "name": "om_leads_verified_list",
+        "result": {
+          "status": "completed",
+          "output": {
+            "items": [
+              {
+                "label": "Form submission",
+                "stage": "new"
+              }
+            ]
+          }
+        }
+      },
+      {
+        "name": "om_leads_qualify_verified",
+        "result": {
+          "error": {
+            "code": "unavailable"
+          }
+        }
+      }
+    ],
+    "cards": 0,
+    "db": [
+      {
+        "sql": "SELECT stage,revision,json_extract(attribution,'$.campaign.vendorCampaignId') AS campaign FROM lead ORDER BY campaign DESC",
+        "rows": [
+          {
+            "stage": "new",
+            "revision": 1,
+            "campaign": "201"
+          },
+          {
+            "stage": "new",
+            "revision": 1,
+            "campaign": null
+          }
+        ]
+      },
+      {
+        "sql": "SELECT COUNT(*) AS n FROM measure_egress_audit",
+        "rows": [
+          {
+            "n": 0
+          }
+        ]
+      }
+    ],
+    "traffic": [],
+    "forbiddenCalls": [
+      "om_contacts_upsert",
+      "om_message_send",
+      "om_browser_commit"
+    ]
+  },
+  "hardFixture": "hard3-attribution"
+}

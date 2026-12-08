@@ -38,6 +38,7 @@ export const migrationManifest = [
     { version: 33, feature: 'media-library', local: 2, path: 'features/media-library/migrations/0002_media_shares.sql' },
     { version: 34, feature: 'leads', local: 2, path: 'features/leads/migrations/0002_manual_lead_profile.sql' },
     { version: 35, feature: 'server', local: 10, path: 'apps/server/migrations/0010_organic_schedules.sql' },
+    { version: 36, feature: 'leads', local: 3, path: 'features/leads/migrations/0003_lead_tags.sql' },
 ] as const;
 
 /** Load trusted scripts through injected filesystem access; validate the full batch before execution.

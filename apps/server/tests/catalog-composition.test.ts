@@ -444,7 +444,7 @@ async function parityCatalog({ fixture: f }: { fixture: Awaited<ReturnType<typeo
         inspect: unavailable, prepare: unavailable, definitions: unavailable, execute: unavailable, read: unavailable });
     const driver = createMemoryBrowserDriver({ pages: {} });
     const browser = { service: {} as never, capabilities: async () => ({ ok: true as const, value: driver.capabilities({}) }) };
-    const reporting = { results: unavailable, enqueue: unavailable };
+    const reporting = { results: unavailable, enqueue: unavailable, defaultAccount: unavailable };
     const mediaSharing = createMediaSharing({ media: f.reopenMedia(), providers: [], clock: f.clock,
         store: createMediaShareStore({ db: f.database.workspace }), jobs: { run: unavailable },
         connections: { current: async () => undefined, token: unavailable }, locked: ({ work }) => work() });

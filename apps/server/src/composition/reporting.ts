@@ -12,6 +12,7 @@ import type { EgressAttempt } from './egress-lane.js';
 import type { bindAgentPluginBackends } from './agent-plugin-backends.js';
 import { formRetryPolicy } from './forms.js';
 import { localFailure } from './local-auth.js';
+import { bindReportingAccount } from './reporting-account.js';
 import { enqueueWeeklyReport, weeklyReportSlot } from '../alerts/jobs.js';
 import { accountLocalDay } from '../alerts/rules.js';
 
@@ -92,11 +93,12 @@ export async function withDeadline<T>(required: {
 export function bindReporting(required: {
     database: SqlSession; unit: UnitOfWork; host: Pick<ReturnType<typeof bindAgentPluginBackends>, 'invokeCapability' | 'preflightCapability'> | undefined;
     clock: ClockPort; ids: IdPort; observer: ObserverPort; schedule: HttpEffects['schedule'];
-}, optional?: { leads?: Pick<LeadsService, 'readCohort'> }) {
+}, optional?: { leads?: Pick<LeadsService, 'readCohort'>; accounts?: Omit<Parameters<typeof bindReportingAccount>[0], 'ids'> }) {
     const repo = createSqlMetricsRepo({ database: required.database }, { observer: required.observer });
     const jobs = createSqlJobRepo({ database: required.unit, clock: required.clock, ids: required.ids, retryPolicy: formRetryPolicy });
     return {
         repo,
+        defaultAccount: optional?.accounts && bindReportingAccount({ ...optional.accounts, ids: required.ids }),
         /** Interactive callers check the worker's eligibility before a card or outbox enqueue. */
         preflight(input: { context: CallContext; query: CampaignResultsQuery }, options?: CallOptions): Promise<Outcome<void>> {
             if (!required.host) return Promise.resolve(localFailure({ code: 'unavailable', message: 'Reporting host unavailable' }));
