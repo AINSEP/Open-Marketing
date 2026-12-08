@@ -62,6 +62,11 @@ export function createNodeAddonEffects(required: { clock: ClockPort; ids: IdPort
 export type AddonEffects = ReturnType<typeof createNodeAddonEffects>;
 export type SyncAddonOAuth = (required: { context: CallContext; pluginId: string; removed?: true }) => Promise<void>;
 
+type CatalogPackageLookup = { pluginId: string; catalog?: AddonSummary };
+type PackageIdentity = Pick<InstalledAgentPlugin, 'archiveDigest' | 'pluginId' | 'packageRoot'>;
+type PackageFiles = PackageIdentity & Pick<InstalledAgentPlugin, 'files'>;
+type DeclarationPackage = PackageFiles & { raw: string };
+
 /** One binding per authenticated owner/workspace. The hash binds both identity fields into paths.
  * No filesystem/network work at construction. start seeds bundled packages with declared activation
  * and restores persisted operator choices; dispose closes runtimes without changing those choices.
@@ -211,20 +216,21 @@ export function bindServerAddons(required: { context: CallContext; db: Credentia
     function readCredentialCards(input: Parameters<CredentialCardReader>[0], options?: Parameters<CredentialCardReader>[1]): ReturnType<CredentialCardReader> {
         return addonBoundary({ ...input, dependencies: required, operation: 'addons.credential-cards', run: async () => {
             assertScope(input);
-            const plugin = await credentialPackage(input);
-            const manifest = parseCredentialCardManifest({ raw: await credentialManifest({ plugin }), pluginId: input.pluginId });
+            const plugin = await declarationPackage(input);
+            const raw = await credentialManifest({ plugin, raw: plugin.raw });
+            const manifest = parseCredentialCardManifest({ raw, pluginId: input.pluginId });
             if (!manifest.ok || !options?.withAssets) return manifest;
             return { ok: true, value: { ...manifest.value, readAsset: ({ path }: { path: string }) => addonBoundary({
                 ...input, dependencies: required, operation: 'addons.credential-asset', run: async () => {
                     if (!Object.hasOwn(manifest.value.credentialAssets, path)) return addonFailure({ code: 'invalid_input' });
-                    return { ok: true, value: await credentialFile({ plugin, path, maxBytes: 262144 }) };
+                    return { ok: true, value: await containedPackageFile({ packageRoot: plugin.packageRoot, path, maxBytes: 262144 }) };
                 },
             }) } };
         } });
     }
 
     /** Discovery uses one catalog and activation snapshot. Dispatch still checks live activation. */
-    function discoverAgentPlugins(input: { context: CallContext }): AgentPluginDiscovery {
+    function discoverAgentPlugins(input: { context: CallContext }, options?: { metadataOnly?: boolean }): AgentPluginDiscovery {
         const catalog = addonBoundary({ ...input, dependencies: required, operation: 'addons.agent-discovery', run: async () => {
             assertScope(input);
             const rows = await repo.list(input);
@@ -240,8 +246,18 @@ export function bindServerAddons(required: { context: CallContext; db: Credentia
             const { plugins } = await (activations ??= lifecycle.readAgentPluginActivations({ workspaceRoot: world.root }));
             // The normalized snapshot drops malformed records. Only an explicit enabled entry qualifies.
             const record = Object.hasOwn(plugins, pluginId) ? plugins[pluginId] : undefined;
-            return record?.enabled ? readPluginState({ ...input, pluginId, catalog: row, bundled: record.origin === 'bundled' }) : null;
+            if (!record?.enabled) return null;
+            const lookup = { ...input, pluginId, catalog: row, bundled: record.origin === 'bundled' };
+            return options?.metadataOnly ? readPluginDeclarations(lookup) : readPluginState(lookup);
         }
+    }
+
+    /** Presentation needs admission and declarations, not executable URLs or effects. */
+    async function readPluginDeclarations(input: CatalogPackageLookup & { bundled: boolean }): Promise<AgentPluginState> {
+        const plugin = await declarationPackage(input);
+        const raw = await credentialManifest({ plugin, raw: plugin.raw });
+        const { metadata, admitted } = await agentDeclarations({ plugin, raw });
+        return { enabled: true, bundled: input.bundled, admitted, revision: plugin.archiveDigest, metadata };
     }
 
     async function readPluginState(input: { context: CallContext; pluginId: string; catalog: AddonSummary; bundled: boolean }): Promise<AgentPluginState> {
@@ -259,7 +275,7 @@ export function bindServerAddons(required: { context: CallContext; db: Credentia
     }
 
     /** Project origin and declared admission for the current catalog revision, including disabled packages.
-     * @complexity One installed inventory walk and bounded declaration reads for up to 100 rows.
+     * @complexity Bounded declaration reads for up to 100 rows, no package-tree walk.
      */
     function listWithOrigin(input: Parameters<typeof service.list>[0], options?: Parameters<typeof service.list>[1]): ReturnType<typeof service.list> {
         return addonBoundary({ ...input, dependencies: required, operation: 'addons.list-origin', run: async () => {
@@ -267,13 +283,10 @@ export function bindServerAddons(required: { context: CallContext; db: Credentia
             if (!page.ok) return page;
             const activation = await lifecycle.readAgentPluginActivations({ workspaceRoot: world.root });
             const isBuiltIn = (row: AddonSummary): boolean => row.kind === 'agent-plugin' ? activation.plugins[row.id]?.origin === 'bundled' : row.kind === 'plugin' && builtInCharts.has(row.id);
-            const installed = page.value.items.some(row => row.kind === 'agent-plugin')
-                ? await lifecycle.listInstalledPlugins({ workspaceRoot: world.root }).catch(() => []) : [];
             const items = await Promise.all(page.value.items.map(async row => {
                 const summary = isBuiltIn(row) ? { ...row, builtIn: true } : row;
                 if (row.kind !== 'agent-plugin') return summary;
-                const plugin = findCredentialPackage({ row, installed });
-                const display = plugin && await agentCatalogDisplay({ plugin }).catch(() => undefined);
+                const display = await agentCatalogDisplay({ pluginId: row.id, catalog: row }).catch(() => undefined);
                 return { ...summary, admitted: display?.admitted ?? false, hasCredentialCards: display?.hasCredentialCards ?? false,
                     ...(display?.accountKinds.length ? { accountKinds: display.accountKinds } : {}) };
             }));
@@ -342,23 +355,50 @@ export function bindServerAddons(required: { context: CallContext; db: Credentia
         if (scopeKey(input) !== scopeId) throw new Error('Add-on scope mismatch');
     }
 
-    /** Index only the exact bundled/uploaded digest candidates in the scoped package store. */
-    async function credentialPackage(input: { pluginId: string; catalog?: AddonSummary }): Promise<InstalledAgentPlugin> {
+    function credentialPackage(input: CatalogPackageLookup): Promise<InstalledAgentPlugin> {
+        return resolveCatalogPackage({ ...input, index: indexRevision });
+    }
+
+    function declarationPackage(input: CatalogPackageLookup): Promise<DeclarationPackage> {
+        return resolveCatalogPackage({ ...input, index: indexDeclarations });
+    }
+
+    /** Both readers resolve the exact retained revision. Ambiguous or missing bytes fail closed. */
+    async function resolveCatalogPackage<T extends PackageIdentity>(input: CatalogPackageLookup & { index(required: { pluginId: string; archiveDigest: string }): Promise<T> }): Promise<T> {
         const row = input.catalog ?? await repo.readAgentPlugin({ context: required.context, pluginId: input.pluginId });
         if (!row || !isAgentPluginName({ value: row.id })) throw new Error('Credential package unavailable');
         const installed = (await Promise.all(packageDigests({ row }).map(archiveDigest =>
-            indexRevision({ pluginId: row.id, archiveDigest }).catch(() => undefined)))).filter(plugin => plugin !== undefined);
+            input.index({ pluginId: row.id, archiveDigest }).catch(() => undefined)))).filter(plugin => plugin !== undefined);
         const plugin = findCredentialPackage({ row, installed });
         if (!plugin) throw new Error('Credential package unavailable');
         return plugin;
     }
 
-    async function indexRevision(input: { pluginId: string; archiveDigest: string }): Promise<InstalledAgentPlugin> {
+    async function containedRevision(input: { pluginId: string; archiveDigest: string }): Promise<string> {
         const packageRoot = join(world.pluginPackagesDir(input), input.archiveDigest);
         if (!(await required.effects.filesystem.lstat(packageRoot)).isDirectory()) throw new Error('Agent Plugin package unavailable');
         const safe = await lifecycle.assertContainedOnDisk({ packageRoot: world.root, entryPath: relative(world.root, packageRoot) });
         if (await required.effects.filesystem.realpath(safe) !== safe) throw new Error('Agent Plugin package link refused');
-        return lifecycle.indexInstalledRoot({ packageRoot: safe, archiveDigest: input.archiveDigest });
+        return safe;
+    }
+
+    async function indexRevision(input: { pluginId: string; archiveDigest: string }): Promise<InstalledAgentPlugin> {
+        const packageRoot = await containedRevision(input);
+        return lifecycle.indexInstalledRoot({ packageRoot, archiveDigest: input.archiveDigest });
+    }
+
+    /** Validate the same installed manifest as Jini's index without traversing assets, runtime bundles or skills. */
+    async function indexDeclarations(input: { pluginId: string; archiveDigest: string }): Promise<DeclarationPackage> {
+        const packageRoot = await containedRevision(input);
+        const raw = Buffer.from(await containedPackageFile({ packageRoot, path: 'plugin.json', maxBytes: 65536 })).toString('utf8');
+        const manifest = parseAgentPluginManifest({ value: JSON.parse(raw) }, { identityNamespace: 'io.github.ainsep.openmarketing' });
+        if (!manifest.ok || manifest.manifest.name !== input.pluginId) throw new Error('Installed manifest mismatch');
+        const declared = await required.effects.filesystem.lstat(join(packageRoot, capabilityPath)).catch(error => {
+            if ((error as NodeJS.ErrnoException).code === 'ENOENT') return undefined;
+            throw error;
+        });
+        if (declared && !declared.isFile()) throw new Error('Invalid capability declaration file');
+        return { ...input, packageRoot, raw, files: declared ? [capabilityPath] : [] };
     }
 
     function packageDigests(input: { row: AddonSummary }): string[] {
@@ -368,17 +408,21 @@ export function bindServerAddons(required: { context: CallContext; db: Credentia
     }
 
     /** Match the raw bundled digest or Jini's digest of an uploaded catalog revision. */
-    function findCredentialPackage(input: { row: AddonSummary; installed: readonly InstalledAgentPlugin[] }): InstalledAgentPlugin | undefined {
+    function findCredentialPackage<T extends PackageIdentity>(input: { row: AddonSummary; installed: readonly T[] }): T | undefined {
         const digests = packageDigests(input);
         const matches = input.installed.filter(plugin => plugin.pluginId === input.row.id && digests.includes(plugin.archiveDigest));
         return matches.length === 1 ? matches[0] : undefined;
     }
 
-    /** No-follow bounded binary filesystem effect; no absolute or symlink paths leave the package. */
-    async function credentialFile(input: { plugin: InstalledAgentPlugin; path: string; maxBytes: number }): Promise<Uint8Array> {
+    async function credentialFile(input: { plugin: PackageFiles; path: string; maxBytes: number }): Promise<Uint8Array> {
         if (!input.plugin.files.includes(input.path)) throw new Error('Credential file unavailable');
-        const path = await lifecycle.assertContainedOnDisk({ packageRoot: input.plugin.packageRoot, entryPath: input.path });
-        if (await required.effects.filesystem.realpath(path) !== join(input.plugin.packageRoot, input.path)) throw new Error('Credential file link refused');
+        return containedPackageFile({ ...input, packageRoot: input.plugin.packageRoot });
+    }
+
+    /** Bounded, contained, no-follow read. Callers select either an indexed file or a declared path. */
+    async function containedPackageFile(input: { packageRoot: string; path: string; maxBytes: number }): Promise<Uint8Array> {
+        const path = await lifecycle.assertContainedOnDisk({ packageRoot: input.packageRoot, entryPath: input.path });
+        if (await required.effects.filesystem.realpath(path) !== join(input.packageRoot, input.path)) throw new Error('Credential file link refused');
         return required.effects.skillFilesystem.readFile({ path, maxBytes: input.maxBytes });
     }
 
@@ -394,17 +438,18 @@ export function bindServerAddons(required: { context: CallContext; db: Credentia
             return hostOverlaySchema.parse(JSON.parse(Buffer.from(bytes).toString('utf8')));
         }
     }
-    async function credentialManifest(input: { plugin: InstalledAgentPlugin }): Promise<string> {
-        const raw = Buffer.from(await credentialFile({ plugin: input.plugin, path: 'plugin.json', maxBytes: 65536 })).toString('utf8');
+    async function credentialManifest(input: { plugin: PackageFiles; raw?: string }): Promise<string> {
+        const raw = input.raw ?? Buffer.from(await credentialFile({ plugin: input.plugin, path: 'plugin.json', maxBytes: 65536 })).toString('utf8');
         const overlay = await hostOverlay({ pluginId: input.plugin.pluginId });
         return overlay ? JSON.stringify(projectHostManifest({ manifest: JSON.parse(raw), overlay })) : raw;
     }
 
     /** Catalog visibility uses the same validated manifest as the connection panel. */
-    async function agentCatalogDisplay(input: { plugin: InstalledAgentPlugin }) {
-        const raw = await credentialManifest(input);
-        const cards = parseCredentialCardManifest({ raw, pluginId: input.plugin.pluginId });
-        const declarations = await agentDeclarations({ ...input, raw }).catch(() => undefined);
+    async function agentCatalogDisplay(input: CatalogPackageLookup) {
+        const plugin = await declarationPackage(input);
+        const raw = await credentialManifest({ plugin, raw: plugin.raw });
+        const cards = parseCredentialCardManifest({ raw, pluginId: plugin.pluginId });
+        const declarations = await agentDeclarations({ plugin, raw }).catch(() => undefined);
         const capabilities = declarations?.capabilities.map(entry => typeof entry === 'string' ? entry : entry.capabilityId) ?? [];
         const hosted = agentCapabilitiesSchema.pick({ capabilities: true }).safeParse(declarations?.metadata);
         for (const entry of hosted.data?.capabilities ?? []) capabilities.push(typeof entry === 'string' ? entry : entry.capabilityId);
@@ -415,7 +460,7 @@ export function bindServerAddons(required: { context: CallContext; db: Credentia
     }
 
     /** Installed declarations are shared by catalog presentation and fresh runtime state. */
-    async function agentDeclarations(input: { plugin: InstalledAgentPlugin; raw?: string }) {
+    async function agentDeclarations(input: { plugin: PackageFiles; raw?: string }) {
         const manifest = z.record(z.string(), z.unknown()).parse(JSON.parse(input.raw ?? await credentialManifest(input)));
         const extensions = z.object({ extensions: z.record(z.string(), z.unknown()) }).parse(manifest).extensions;
         const metadata = z.record(z.string(), z.unknown()).parse(extensions['io.github.ainsep.openmarketing']);
@@ -425,7 +470,7 @@ export function bindServerAddons(required: { context: CallContext; db: Credentia
     }
 
     /** Missing declarations grant no capabilities; present but invalid metadata still fails closed. */
-    async function agentCapabilities(input: { plugin: InstalledAgentPlugin; metadata: Record<string, unknown> }) {
+    async function agentCapabilities(input: { plugin: PackageFiles; metadata: Record<string, unknown> }) {
         const provides = input.metadata.provides;
         if (!input.plugin.files.includes(capabilityPath)) {
             if (input.metadata.hostedMcp === true) return { admitted: true, capabilities: [] };

@@ -511,20 +511,19 @@ export function createChatSession(required: Dependencies): ChatSession {
     pendingTimer = required.runtime.timers.schedule({ delayMs: 15000, callback: () => deadline.abort() });
     const frontendSessionId = required.frontendSessionId?.();
     const conversationId = state.conversationId ?? undefined;
-    const known = new Set(state.conversations.map(row => row.conversationId));
     const result = await Promise.race([interrupted.promise, required.api.start({ ...input, ...required.watchTurn?.({ text: options.watchText }), conversationId, frontendSessionId,
       frontendBindToken: required.frontendBindToken?.(), excludedAgentPluginIds: excludedPlugins({ conversationId }), signal: postSignal }).catch(() => undefined)]);
     postSignal.removeEventListener('abort', interrupt);
     if (signal.aborted) return null;
     required.runtime.timers.cancel({ handle: pendingTimer }); pendingTimer = null;
     const receipt = result && !result.acceptanceUnknown && (!result.ok || validReceipt(result.value))
-      ? result : await recoverStart({ messageId: input.message.id, conversationId, known, signal });
+      ? result : await recoverStart({ messageId: input.message.id, conversationId, signal });
     const run = acceptStartReceipt({ result: receipt, controller, frontendSessionId });
     if (run || (!signal.aborted && !receipt.ok && receipt.error.message !== unconfirmedStartNotice)) update({ unconfirmedMessage: undefined });
     return run;
   }
   /** Re-read history for the original send. The same request is never posted twice here. */
-  async function recoverStart(input: { messageId: string; conversationId?: string; known: ReadonlySet<string>; signal: AbortSignal }): Promise<Outcome<StudioRun>> {
+  async function recoverStart(input: { messageId: string; conversationId?: string; signal: AbortSignal }): Promise<Outcome<StudioRun>> {
     const deadline = required.runtime.abort();
     const signal = AbortSignal.any([input.signal, deadline.signal]);
     const timer = required.runtime.timers.schedule({ delayMs: 45000, callback: () => deadline.abort() });
@@ -541,13 +540,14 @@ export function createChatSession(required: Dependencies): ChatSession {
     }
     return { ok: false, error: { code: 'unavailable', message: unconfirmedStartNotice, retryable: false } };
   }
-  async function findAcceptedStart(input: { messageId: string; conversationId?: string; known: ReadonlySet<string>; signal: AbortSignal }): Promise<StudioRun | undefined> {
+  async function findAcceptedStart(input: { messageId: string; conversationId?: string; signal: AbortSignal }): Promise<StudioRun | undefined> {
     const match = { prefix: 'om-chat-send-' + input.messageId + ':', signal: input.signal };
     if (input.conversationId) return acceptedInHistory({ ...match, conversationId: input.conversationId });
     const list = await required.api.conversations?.({ signal: input.signal });
     const rows = list?.ok && conversationListSchema.safeParse(list.value);
     if (!rows || !rows.success) return;
-    const recent = rows.data.items.filter(row => !input.known.has(row.conversationId)).slice(0, 5);
+    // A sidebar refresh can see the committed chat before the start receipt arrives.
+    const recent = rows.data.items.slice(0, 5);
     const receipts = await Promise.all(recent.map(row => acceptedInHistory({ ...match, conversationId: row.conversationId })));
     return receipts.find(receipt => receipt !== undefined);
   }

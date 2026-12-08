@@ -208,9 +208,19 @@ async function startAssistantRun(required: { deps: Dependencies } & Parameters<A
  const owned = required.deps.conversations.store({ context: required.context });
  const conversation = await owned.get({ id: prepared.value.conversationId });
  if (conversation) await nameConversation({ store: owned, conversation, prompt: required.prompt });
- const receipt = await required.launch(dispatch);
- if (!receipt.ok) await interruptRun({ deps: required.deps, context: required.context, runId: dispatch.runId });
- return receipt;
+ void dispatchAcceptedRun({ ...required, dispatch });
+ return { ok: true, value: { ...dispatch, status: 'pending' } };
+}
+
+/** A committed turn survives the HTTP request. A refused launch becomes a terminal event, not a retry. */
+function dispatchAcceptedRun(required: Pick<Parameters<AssistantRuns['start']>[0], 'context' | 'launch'> & { deps: Dependencies; dispatch: LaunchInput }) {
+ const { context, deps, dispatch } = required;
+ return conversationBoundary({ context, observer: deps.observer, operation: 'assistant.run.dispatch', work: async () => {
+  const result = await Promise.resolve().then(() => required.launch(dispatch)).catch(() => localFailure({ message: 'Agent start unavailable' }));
+  if (result.ok) return { ok: true, value: undefined };
+  await interruptRun({ deps, context, runId: dispatch.runId });
+  return result;
+ } });
 }
 
 /** Validate canonical files sequentially before accepting any reference from this turn. */

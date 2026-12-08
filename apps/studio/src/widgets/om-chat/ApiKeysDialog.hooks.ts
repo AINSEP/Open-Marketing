@@ -17,11 +17,16 @@ export function useApiKeysDialog(required: KeysHost & { close(): void }) {
   useEffect(() => {
     const active = required.runtime.abort();
     const addons = required.api.addons;
-    const failure = { rows: [], message: 'API keys could not be loaded.' };
-    if (!addons) { setCatalog(failure); return; }
-    void readKeysCatalog({ addons, signal: active.signal }).then(rows => {
-      if (!active.signal.aborted) setCatalog({ rows, message: rows.length ? '' : 'No enabled plugins need credentials.' });
-    }).catch(() => { if (!active.signal.aborted) setCatalog(failure); });
+    const failure = 'API keys could not be loaded.';
+    if (!addons) { setCatalog({ rows: [], message: failure }); return; }
+    setCatalog({ rows: [], message: 'Loading API keys…' });
+    const finish = (complete: boolean) => {
+      if (active.signal.aborted) return;
+      setCatalog(current => ({ ...current, message: !complete ? failure : current.rows.length ? '' : 'No enabled plugins need credentials.' }));
+    };
+    void readKeysCatalog({ addons, signal: active.signal }, { onRow({ row }) {
+      setCatalog(current => ({ rows: [...current.rows, row].sort(compareRows), message: '' }));
+    } }).then(finish, () => finish(false));
     return () => active.abort();
   }, [required.api, required.runtime]);
   const keyDown = (event: KeyboardEvent<HTMLDialogElement>): void => {

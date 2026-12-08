@@ -241,11 +241,12 @@ it('bounds strict model choices and accepts settings responses without choices',
 });
 
 async function accepted(required: { f: Awaited<ReturnType<typeof fixture>> }) {
+ const launched = Promise.withResolvers<JiniMessage[]>();
  const receipt = value({ result: await required.f.runs.start({ context, prompt: 'question', async launch(input) {
-  const messages = await required.f.conversations.store({ context }).messages({ conversationId: input.conversationId });
-  expect(messages.map(message => [message.role, message.content])).toEqual([['user', 'question'], ['assistant', '']]);
-  return { ok: true, value: { runId: input.runId, status: 'pending', expiresAt: input.expiresAt, conversationId: input.conversationId, mode: input.mode } };
+  await required.f.conversations.store({ context }).messages({ conversationId: input.conversationId }).then(launched.resolve, launched.reject);
+  return { ok: true, value: { ...input, status: 'pending' } };
  } }) });
+ expect((await launched.promise).map(message => [message.role, message.content])).toEqual([['user', 'question'], ['assistant', '']]);
  return receipt;
 }
 function event(required: { runId: string; sequence: number; kind: RunEvent['kind']; text?: string }): RunEvent {
@@ -628,10 +629,12 @@ it('durable CLI acceptance stores the exact selection and restrictions in settin
  const selection: AssistantSettings = { mode: 'cli', provider: 'openai', runtimeId: 'codex', model: 'offline-codex-model', effort: 'high', connectionId: null };
  try {
   value({ result: await f.conversations.setSettings({ context, settings: selection }) });
+  const settingsChanged = Promise.withResolvers<Awaited<ReturnType<typeof f.conversations.setSettings>>>();
   const receipt = value({ result: await f.runs.start({ context, prompt: 'offline acceptance', async launch(input) {
-   await f.conversations.setSettings({ context, settings: { mode: 'sandbox', model: 'sandbox', connectionId: null } });
+   settingsChanged.resolve(await f.conversations.setSettings({ context, settings: { mode: 'sandbox', model: 'sandbox', connectionId: null } }));
    return { ok: true, value: { runId: input.runId, conversationId: input.conversationId, status: 'pending', mode: input.mode } };
   } }) });
+  value({ result: await settingsChanged.promise });
   const row = f.native.prepare('SELECT settings_json FROM om_assistant_runs WHERE run_id=?').get(receipt.runId) as { settings_json: string };
   expect(JSON.parse(row.settings_json)).toMatchObject({ settings: selection, cliLaunch: { permissionMode: 'bypass', nativeToolAccess: true } });
   value({ result: await f.conversations.setSettings({ context, settings: { ...selection, fullCliAccess: false } }) });
@@ -684,10 +687,12 @@ it('defaults the owner’s browser on, freezes it at acceptance and keeps an opt
  const selection: AssistantSettings = { mode: 'cli', provider: 'anthropic', runtimeId: 'claude', model: claude.models[0].id, connectionId: null };
  try {
   value({ result: await f.conversations.setSettings({ context, settings: selection }) });
+  const settingsChanged = Promise.withResolvers<Awaited<ReturnType<typeof f.conversations.setSettings>>>();
   const receipt = value({ result: await f.runs.start({ context, prompt: 'offline browser acceptance', async launch(input) {
-   await f.conversations.setSettings({ context, settings: { ...selection, nativeBrowserExtensions: { claude: false } } });
+   settingsChanged.resolve(await f.conversations.setSettings({ context, settings: { ...selection, nativeBrowserExtensions: { claude: false } } }));
    return { ok: true, value: { runId: input.runId, conversationId: input.conversationId, status: 'pending', mode: input.mode } };
   } }) });
+  value({ result: await settingsChanged.promise });
   const row = f.native.prepare('SELECT settings_json FROM om_assistant_runs WHERE run_id=?').get(receipt.runId) as { settings_json: string };
   expect(JSON.parse(row.settings_json).cliLaunch).toMatchObject({ nativeBrowserExtension: true });
   value({ result: await f.conversations.setSettings({ context, settings: { mode: 'sandbox', model: 'sandbox', connectionId: null } }) });
@@ -712,7 +717,7 @@ it('a discovery exception keeps API choices selectable and never claims that a C
  try {
   const result = value({ result: await f.conversations.settings({ context }) });
   expect(result.runtimes).toContainEqual(expect.objectContaining({ id: 'openai' }));
-  expect(result.runtimes).toContainEqual(expect.objectContaining({ id: 'cli:codex', available: false, diagnostic: expect.stringContaining('status are unknown') }));
+  expect(result.runtimes).toContainEqual(expect.objectContaining({ id: 'cli:codex', available: false, authStatus: 'unknown', discoveryPending: true, diagnostic: expect.stringContaining('Checking local CLI') }));
   expect(JSON.stringify(result)).not.toContain('private discovery failure');
  } finally { f.close(); }
 });

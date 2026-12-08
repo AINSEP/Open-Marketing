@@ -7,7 +7,7 @@ export type AgentPluginDiscovery = {
     catalog: Promise<Outcome<AddonSummary[]>>;
     state(required: { pluginId: string }): Promise<AgentPluginState | null>;
 };
-export type DiscoverAgentPlugins = (required: { context: CallContext }) => AgentPluginDiscovery;
+export type DiscoverAgentPlugins = (required: { context: CallContext }, options?: { metadataOnly?: boolean }) => AgentPluginDiscovery;
 export type AgentPluginReaders = {
     addons: Pick<Addons, 'list'>;
     agentPluginState(required: PluginLookup): Promise<AgentPluginState | null>;
@@ -15,9 +15,9 @@ export type AgentPluginReaders = {
 };
 
 /** Open a fresh discovery scope. Adapters without a native inventory can use the paged port. */
-export function discoverAgentPlugins(required: { context: CallContext; readers?: AgentPluginReaders }): AgentPluginDiscovery {
+export function discoverAgentPlugins(required: { context: CallContext; readers?: AgentPluginReaders }, options?: { metadataOnly?: boolean }): AgentPluginDiscovery {
     const { context, readers } = required;
-    return readers?.discoverAgentPlugins?.({ context }) ?? memoizePluginStates({
+    return readers?.discoverAgentPlugins?.({ context }, options) ?? memoizePluginStates({
         catalog: readers ? readAddonCatalog({ context, addons: readers.addons, kind: 'agent-plugin' }) : Promise.resolve({ ok: true, value: [] }),
         state: async ({ pluginId }) => readers?.agentPluginState({ context, pluginId }) ?? null,
     });

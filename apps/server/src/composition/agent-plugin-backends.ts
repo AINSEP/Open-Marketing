@@ -371,9 +371,9 @@ async function messageAuthority(required: MessageCall & { authority: MessageAuth
     return outcome;
 }
 
-function backendDiscovery(required: { dependencies: Dependencies; context: CallContext }): AgentPluginDiscovery {
+function backendDiscovery(required: { dependencies: Dependencies; context: CallContext }, options?: { metadataOnly?: boolean }): AgentPluginDiscovery {
     const { dependencies, context } = required;
-    return discoverAgentPlugins({ context, readers: { ...dependencies, agentPluginState: input => dependencies.state(input) } });
+    return discoverAgentPlugins({ context, readers: { ...dependencies, agentPluginState: input => dependencies.state(input) } }, options);
 }
 
 /** Frozen deployment names select one plugin; its current exact definition must still exist. */
@@ -555,7 +555,7 @@ async function readCompanionInstallation(required: { dependencies: Dependencies;
 
 /** Studio's backend picker: first declaration per installed plugin. */
 async function browserDriverList(required: { dependencies: Dependencies; context: CallContext }): Promise<Outcome<BrowserBackendList>> {
-    const discovery = backendDiscovery(required);
+    const discovery = backendDiscovery(required, { metadataOnly: true });
     const backends = await mapEnabledAgentPlugins({ discovery, read: async ({ pluginId }) => {
         const state = await discovery.state({ pluginId });
         const metadata = state?.enabled && state.admitted ? browserManifestExtensionSchema.safeParse(state.metadata) : undefined;

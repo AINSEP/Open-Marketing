@@ -22,7 +22,7 @@ function nativeLaunchPolicy({ settings }: { settings: AssistantSettings }) {
 
 /** Catalog paging and activation reuse the server's existing model-provider source. */
 async function declarations(required: { context: CallContext; addons?: AgentPluginReaders; discovery?: AgentPluginDiscovery }): Promise<Declared[]> {
- const discovery = required.discovery ?? discoverAgentPlugins({ context: required.context, readers: required.addons });
+ const discovery = required.discovery ?? discoverAgentPlugins({ context: required.context, readers: required.addons }, { metadataOnly: true });
  const declared = await mapEnabledAgentPlugins({ discovery, read: ({ pluginId }) => pluginDeclarations({ discovery, pluginId }) });
  return declared.ok ? declared.value.flat().slice(0, 32) : [];
 }
@@ -65,7 +65,9 @@ function projectedRuntime(required: { declared: Declared; runtime?: CliRuntime; 
  * @complexity <=32 declarations and <=64 detected entries, no secret reads or inference.
  */
 export async function readCliRuntimes(required: { context: CallContext; addons?: AgentPluginReaders; discovery?: AgentPluginDiscovery; inventory?: CliInventoryReader; refresh?: boolean }): Promise<CliCatalog> {
- const [declared, found] = await Promise.all([declarations(required), required.inventory?.({ refresh: required.refresh }).catch(() => undefined)]);
+ const [declared, found] = await Promise.all([declarations(required), required.inventory?.({ refresh: required.refresh }).catch(() => ({
+  ok: false as const, error: { retryable: true },
+ }))]);
  const parsed = found?.ok ? cliInventorySchema.safeParse(found.value) : undefined;
  const detected = parsed?.success ? parsed.data.runtimes : [];
  const unique = declared.filter(item => declared.filter(other => other.declaration.runtimeId === item.declaration.runtimeId).length === 1);

@@ -100,10 +100,22 @@ export function createCliRuntime(required: Dependencies): CliTurnRunner & { inve
  let detected: DetectedAgent[] | undefined;
  let detecting: Promise<void> | undefined;
  let discoveryFailed = false;
+ let forcing = false;
  function scan(input: { force?: boolean }): Promise<void> {
-  detecting ??= required.native.detectAgents({}, { force: input.force }).then(value => { detected = value; discoveryFailed = false; }, () => { discoveryFailed = true; })
-   .finally(() => { detecting = undefined; });
-  return detecting;
+  if (detecting && (!input.force || forcing)) return detecting;
+  // Jini queues its forced probes behind in-flight probes. Superseded snapshots must not win.
+  const pending = required.native.detectAgents({}, { force: input.force }).then(value => {
+   if (detecting !== pending) return;
+   detected = value;
+   discoveryFailed = false;
+  }, () => { if (detecting === pending) discoveryFailed = true; }).finally(() => {
+   if (detecting !== pending) return;
+   detecting = undefined;
+   forcing = false;
+  });
+  detecting = pending;
+  forcing = input.force === true;
+  return pending;
  }
  function snapshot(): Outcome<CliInventory> {
   if (discoveryFailed && !detecting) return { ok: false, error: { code: 'unavailable', message: 'Local CLI discovery unavailable', retryable: false } };

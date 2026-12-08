@@ -23,16 +23,19 @@ async function readPages<T>(required: { read(cursor: { cursor?: string }): Promi
   throw new Error('Catalog limit reached.');
 }
 
-export async function readKeysCatalog(required: { addons: KeysApi; signal: AbortSignal }): Promise<KeysRow[]> {
+export async function readKeysCatalog(required: { addons: KeysApi; signal: AbortSignal }, options: { onRow(required: { row: KeysRow }): void }): Promise<boolean> {
   const { addons, signal } = required;
   const plugins = await readPages({ read: query => addons.list({ query: { ...query, kind: 'agent-plugin', limit: 100 }, signal }) });
   const installed = plugins.filter(plugin => plugin.enabled && plugin.hasCredentialCards !== false);
-  const rows: KeysRow[] = [];
+  let complete = true;
   for (let offset = 0; offset < installed.length && !signal.aborted; offset += 20) {
-    const batch = await Promise.all(installed.slice(offset, offset + 20).map(plugin => readKeysRow({ ...required, plugin })));
-    rows.push(...batch.filter(row => row !== null));
+    const batch = await Promise.allSettled(installed.slice(offset, offset + 20).map(async plugin => {
+      const row = await readKeysRow({ ...required, plugin });
+      if (row && !signal.aborted) options.onRow({ row });
+    }));
+    complete &&= batch.every(result => result.status === 'fulfilled');
   }
-  return rows.sort(compareRows);
+  return complete;
 }
 
 async function readKeysRow(required: { addons: KeysApi; signal: AbortSignal; plugin: AddonSummary }): Promise<KeysRow | null> {

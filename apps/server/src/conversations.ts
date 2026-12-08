@@ -84,7 +84,7 @@ export function createConversations(required: Dependencies): Conversations {
   } });
  }
  function readChoices(input: { context: CallContext; refresh?: boolean }) {
-  const discovery = discoverAgentPlugins({ context: input.context, readers: required.addons });
+  const discovery = discoverAgentPlugins({ context: input.context, readers: required.addons }, { metadataOnly: true });
   return assistantChoices({ ...input, discovery, integrations: required.integrations, cliInventory: required.cliInventory });
  }
  return { store, settings,
