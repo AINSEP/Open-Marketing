@@ -36,12 +36,15 @@ import { localFailure } from './local-auth.js';
 import { processingAllowed } from './identity.js';
 import { bindCampaignActivation, type CampaignActivationHost, type ActivationBinding, type ActivationCapability } from './campaign-activation.js';
 import type { createSubjectLane } from './subject-lane.js';
+import { organicImageDefinitions, type OrganicImageDestination } from './organic-image-review.js';
+import { emailReadinessDefinition } from './email-readiness.js';
+import { emailDraftDefinitions } from './email-drafts.js';
 import { bindCatalogAudit } from './catalog.js';
 import { bindCampaignActivationJobs, pluginOperationKey, type ActivationIntent, type ActivationReadback } from './campaign-activation-jobs.js';
 
 export type { AgentPluginState } from '../addons.js';
 /** Native namespace import and fetch are injected by serve; fixtures replace both without networking. */
-export type AgentPluginEffects = { fetch: typeof fetch; loadModule(required: { moduleUrl: string }): Promise<object>;
+export type AgentPluginEffects = { organicImageDestination?: OrganicImageDestination; fetch: typeof fetch; loadModule(required: { moduleUrl: string }): Promise<object>;
     moduleDigest(required: { moduleUrl: string }): Promise<string>;
     wait(required: { milliseconds: number }, optional?: CallOptions): Promise<Outcome<void>> };
 type ConversionStorage = { unit: UnitOfWork; policyForTransaction(required: { unit: UnitOfWork }): PolicyService };
@@ -158,11 +161,20 @@ export function bindAgentPluginBackends(required: Dependencies) {
             if (!installed.ok) return installed;
             const definitions = installed.value.flat();
             if (activation) definitions.push(activation.definition);
+            if (required.unit || required.organicImageDestination) definitions.push(...organicImageDefinitions(required));
+            if (required.unit) definitions.push(...emailDefinitions({ dependencies: required, unit: required.unit }));
             definitions.push(campaignReconciliation({ dependencies: required, activationReadback: activation?.readback }), messageSendDefinition({ dependencies: required }),
                 messageConnectionsDefinition({ dependencies: required }), messagePreviewDefinition({ dependencies: required }));
             return { ok: true, value: definitions };
         },
     };
+}
+
+function emailDefinitions({ dependencies, unit }: { dependencies: Dependencies; unit: UnitOfWork }) {
+    const readers = { ...dependencies, unit, agentPluginState: dependencies.state };
+    return [...emailDraftDefinitions(readers), emailReadinessDefinition({ ...readers,
+        load: input => mailProvider({ ...input, dependencies }), current: input => current({ ...input, dependencies }),
+    })];
 }
 
 const messageSendSchema = z.strictObject({ operationId: idSchema, pluginId: idSchema, connectionId: idSchema, accountId: idSchema,

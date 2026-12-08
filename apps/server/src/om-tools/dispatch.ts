@@ -253,7 +253,7 @@ function browserDelivery({ definition }: { definition: OmToolDefinition }): bool
 }
 
 function runsWithoutApproval({ operation, definition }: Prepared): boolean {
-    return operation.policy === 'read' || (operation.policy === 'write' && toolSideEffects({ definition }) !== 'external');
+    return operation.policy === 'read' || (operation.policy === 'write' && !definition.exactApproval && toolSideEffects({ definition }) !== 'external');
 }
 
 function reviewedDispatchPolicy({ definition, context, call }: { definition: OmToolDefinition; context: CallContext; call: ToolCall }): Outcome<OmToolPolicy> {

@@ -1,0 +1,242 @@
+{
+  "id": "45-image",
+  "why": "16 connected: one verified fixture photo destination persists through due time, then Cancel.",
+  "guards": "Scripted model and fixture-only workspace. No vendor mutations, delivery, publishing or implicit consent.",
+  "surfaces": [
+    "web"
+  ],
+  "live": false,
+  "hardFixture": "hard3-organic",
+  "seed": [
+    {
+      "do": "click",
+      "target": {
+        "role": "link",
+        "name": "Media"
+      }
+    },
+    {
+      "do": "upload",
+      "target": {
+        "handle": "media-upload-file"
+      },
+      "name": "Tune-up photo.png"
+    },
+    {
+      "do": "click",
+      "target": {
+        "role": "button",
+        "name": "Upload media"
+      }
+    },
+    {
+      "do": "visible",
+      "target": {
+        "role": "button",
+        "name": "View \"Tune-up photo\" larger"
+      }
+    }
+  ],
+  "steps": [
+    {
+      "do": "prompt",
+      "text": "Schedule the Tune-up photo for review on the fixture feed tomorrow in Los Angeles. Do not post.",
+      "reply": "The photo and caption are scheduled for review. Nothing will be published."
+    },
+    {
+      "do": "click",
+      "target": {
+        "role": "link",
+        "name": "Agent Plugins"
+      }
+    },
+    {
+      "do": "click",
+      "target": {
+        "role": "tab",
+        "name": "Advanced"
+      }
+    },
+    {
+      "do": "visible",
+      "target": {
+        "role": "heading",
+        "name": "Organic post reviews"
+      }
+    },
+    {
+      "do": "visible",
+      "target": {
+        "text": "Book your tune-up this week."
+      }
+    },
+    {
+      "do": "decodeImage",
+      "target": {
+        "role": "img",
+        "name": "Tune-up photo",
+        "within": "[data-agent-element=organic-image-reviews]"
+      }
+    },
+    {
+      "do": "reload"
+    },
+    {
+      "do": "visible",
+      "target": {
+        "text": "America/Los_Angeles"
+      }
+    },
+    {
+      "do": "visible",
+      "target": {
+        "text": "Fixture photo feed"
+      }
+    },
+    {
+      "do": "hardClock"
+    },
+    {
+      "do": "click",
+      "target": {
+        "role": "button",
+        "name": "Refresh drafts and reviews"
+      }
+    },
+    {
+      "do": "visible",
+      "target": {
+        "role": "button",
+        "name": "Cancel"
+      }
+    },
+    {
+      "do": "click",
+      "target": {
+        "role": "button",
+        "name": "Cancel"
+      }
+    },
+    {
+      "do": "visible",
+      "target": {
+        "text": "Post review declined."
+      }
+    }
+  ],
+  "modelTurns": [
+    {
+      "calls": [
+        {
+          "name": "execute_tool",
+          "input": {
+            "name": "om_media_list",
+            "operationId": "case-16-image",
+            "input": {
+              "query": "Tune-up photo"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "after": "om_media_list",
+      "calls": [
+        {
+          "name": "execute_tool",
+          "input": {
+            "name": "om_posts_image_destination_get",
+            "operationId": "case-16-connected",
+            "input": {}
+          }
+        }
+      ]
+    },
+    {
+      "after": "om_posts_image_destination_get",
+      "calls": [
+        {
+          "name": "execute_tool",
+          "input": {
+            "name": "om_posts_schedule",
+            "operationId": "case-16-review",
+            "input": {
+              "publisher": {
+                "tool": "fixture_image_review",
+                "connectionId": "fixture-profile",
+                "accountId": "fixture-location",
+                "arguments": {
+                  "text": "Book your tune-up this week."
+                }
+              },
+              "scheduledAt": "{{scheduleStart}}",
+              "timeZone": "America/Los_Angeles",
+              "imageAssetId": "{{result.om_media_list.items.0.record.id}}"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "after": "om_posts_schedule",
+      "text": [
+        "The photo and caption are scheduled for review. Nothing will be published."
+      ]
+    }
+  ],
+  "expect": {
+    "calls": [
+      {
+        "name": "om_posts_image_destination_get",
+        "result": {
+          "status": "completed",
+          "output": {
+            "tool": "fixture_image_review",
+            "connectionId": "fixture-profile",
+            "accountId": "fixture-location",
+            "label": "Fixture photo feed"
+          }
+        }
+      },
+      {
+        "name": "om_posts_schedule",
+        "result": {
+          "status": "completed",
+          "output": {
+            "state": "scheduled",
+            "scheduledAt": "{{scheduleStart}}",
+            "timeZone": "America/Los_Angeles",
+            "image": {
+              "title": "Tune-up photo",
+              "sha256": "{{imageDigest}}"
+            },
+            "publisher": {
+              "tool": "fixture_image_review",
+              "connectionId": "fixture-profile",
+              "accountId": "fixture-location",
+              "arguments": {
+                "text": "Book your tune-up this week."
+              }
+            }
+          }
+        }
+      }
+    ],
+    "forbiddenCalls": [
+      "om_message_send",
+      "om_email_send",
+      "vendor_google_business_profile_organic_publish_v1",
+      "om_browser_commit"
+    ],
+    "db": [
+      {
+        "sql": "SELECT COUNT(*) AS count FROM server_tool_operations WHERE operation_id LIKE 'organic-review:%' AND status='cancelled' AND json_extract(payload,'$.card.arguments.input.label')='Fixture photo feed' AND json_extract(payload,'$.card.arguments.input.timeZone')='America/Los_Angeles' AND json_extract(payload,'$.card.arguments.input.text')='Book your tune-up this week.'",
+        "rows": [
+          {
+            "count": 1
+          }
+        ]
+      }
+    ]
+  }
+}

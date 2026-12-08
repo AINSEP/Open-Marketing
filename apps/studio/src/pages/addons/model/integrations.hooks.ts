@@ -181,7 +181,7 @@ export function useConnectionRow(required: ConnectionRowProps) {
 }
 export interface OAuthVendorProps extends IntegrationsPageProps {
   pluginId: string; label: string; connections: readonly IntegrationSummary[];
-  hasCredentialCards?: boolean;
+  hasCredentialCards?: boolean; openSetup?: boolean;
   submitFor: ReturnType<typeof useIntegrations>['pluginRows'][number]['submitFor']; busy: boolean;
 }
 
@@ -195,6 +195,10 @@ export function useOAuthVendor(required: OAuthVendorProps) {
     flow.clearClient();
   };
   const [expanded, setExpanded] = useState(false);
+  useEffect(() => {
+    if (!required.openSetup || !required.hasCredentialCards) return;
+    setExpanded(true); flow.refresh();
+  }, [required.openSetup, required.hasCredentialCards]);
   const connect = (): void => {
     if (!expanded && required.hasCredentialCards !== undefined) flow.refresh();
     setExpanded(!expanded);

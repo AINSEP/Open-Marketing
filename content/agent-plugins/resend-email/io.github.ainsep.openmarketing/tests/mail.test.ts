@@ -3,7 +3,7 @@ import { createHmac } from "node:crypto";
 import { describe, expect, it } from "vitest";
 import { createMailAdapterContext, createMailProviderRegistry, validateMailProvider } from "@jini-ai/platform/mail";
 import mailProvider, { createResendMailProvider } from "../src/index.js";
-import { domainId, mailFixture, mailInput } from "./fixtures.js";
+import { domain, domainId, mailFixture, mailInput } from "./fixtures.js";
 const now = 1791849600000;
 type ProviderArgs = Parameters<typeof createResendMailProvider>[0];
 /** Explicit permissive callback for parser/domain probes; dispatch denial is tested separately. */
@@ -23,9 +23,8 @@ it("default-exports a valid Jini module and sends with the host clock and fixtur
   expect(registry.contribute({ definition: { id: descriptor.id, provider: mailProvider, label: descriptor.label }, pluginId: manifest.name })).toBe(true);
   expect(descriptor.credentialKeys).toEqual(mailProvider.credentialKeys);
   expect(descriptor.feedback).toBe(mailProvider.capabilities.feedback);
-  expect(mailProvider.capabilities).toMatchObject({ feedback: true, domainVerification: false });
+  expect(mailProvider.capabilities).toMatchObject({ feedback: true, domainVerification: true });
   expect(mailProvider.feedback).toBeDefined();
-  expect(mailProvider.domainRequirements).toBeUndefined();
   const requests: ReturnType<typeof mailFixture>["requests"] = [];
   const ctx = createMailAdapterContext({ credential: { token: "synthetic-default-token" }, kit: { httpClient: { async send(input) {
     requests.push(input);
@@ -39,6 +38,25 @@ it("default-exports a valid Jini module and sends with the host clock and fixtur
   expect(await missingClock.sendBatch({ ...mailInput, messages: [mailInput.message] })).toMatchObject([{ ok: false, errorCode: "not_configured" }]);
   expect(requests).toHaveLength(1);
 });
+it.each(["exact", "missing", "duplicate", "foreign-detail"])("verifies only an exact, unambiguous sender domain (%s)", async match => {
+  const calls: string[] = [];
+  const matching = { id: domainId, name: domain.name, status: "verified" };
+  const matches = match === "missing" ? [] : match === "duplicate" ? [matching, matching] : [matching];
+  const result = await mailProvider.domainStatus!({
+    credential: { token: JSON.stringify({ token: "fixture-mail-key" }) }, workspaceId: "workspace", mode: "live",
+    httpClient: { async send({ request }) {
+      expect(request.method).toBe("GET");
+      expect(request.headers?.Authorization).toBe("Bearer fixture-mail-key");
+      const url = new URL(request.url);
+      calls.push(url.pathname);
+      const body = url.pathname === "/domains" ? { data: matches } : { ...domain, name: match === "foreign-detail" ? "foreign.example" : domain.name };
+      return { status: 200, headers: {}, bodyText: JSON.stringify(body) };
+    } },
+  }, { domain: domain.name });
+  expect(calls).toEqual(matches.length === 1 ? ["/domains", "/domains/" + domainId] : ["/domains"]);
+  expect(result.status).toBe(match === "exact" ? "ok" : match === "foreign-detail" ? "rejected" : "unknown");
+});
+
 it("keeps default-module credential and transport errors secret-free", async () => {
   const secret = "synthetic-default-secret";
   let sends = 0;

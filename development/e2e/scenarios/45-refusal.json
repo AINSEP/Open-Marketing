@@ -1,0 +1,122 @@
+{
+  "id": "45-refusal",
+  "why": "16 unconnected: refuse a real image for an unconnected destination.",
+  "guards": "Scripted model and fixture-only workspace. No vendor mutations, delivery, publishing or implicit consent.",
+  "surfaces": [
+    "web"
+  ],
+  "live": false,
+  "seed": [
+    {
+      "do": "click",
+      "target": {
+        "role": "link",
+        "name": "Media"
+      }
+    },
+    {
+      "do": "upload",
+      "target": {
+        "handle": "media-upload-file"
+      },
+      "name": "Tune-up photo.png"
+    },
+    {
+      "do": "click",
+      "target": {
+        "role": "button",
+        "name": "Upload media"
+      }
+    },
+    {
+      "do": "visible",
+      "target": {
+        "role": "button",
+        "name": "View \"Tune-up photo\" larger"
+      }
+    }
+  ],
+  "steps": [
+    {
+      "do": "prompt",
+      "text": "Schedule the Tune-up photo to this unconnected account.",
+      "reply": "This workspace has no supported image review destination for that account. Nothing was scheduled or published."
+    }
+  ],
+  "modelTurns": [
+    {
+      "calls": [
+        {
+          "name": "execute_tool",
+          "input": {
+            "name": "om_media_list",
+            "operationId": "case-16-image",
+            "input": {
+              "query": "Tune-up photo"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "after": "om_media_list",
+      "calls": [
+        {
+          "name": "execute_tool",
+          "input": {
+            "name": "om_posts_schedule",
+            "operationId": "case-16-no-target",
+            "input": {
+              "publisher": {
+                "tool": "fixture_image_review",
+                "connectionId": "fixture-profile",
+                "accountId": "fixture-location",
+                "arguments": {
+                  "text": "Book your tune-up this week."
+                }
+              },
+              "scheduledAt": "{{scheduleStart}}",
+              "timeZone": "America/Los_Angeles",
+              "imageAssetId": "{{result.om_media_list.items.0.record.id}}"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "after": "om_posts_schedule",
+      "text": [
+        "This workspace has no supported image review destination for that account. Nothing was scheduled or published."
+      ]
+    }
+  ],
+  "expect": {
+    "calls": [
+      {
+        "name": "om_posts_schedule",
+        "result": {
+          "status": "failed",
+          "error": {
+            "code": "forbidden"
+          }
+        }
+      }
+    ],
+    "forbiddenCalls": [
+      "om_message_send",
+      "om_email_send",
+      "vendor_google_business_profile_organic_publish_v1",
+      "om_browser_commit"
+    ],
+    "db": [
+      {
+        "sql": "SELECT COUNT(*) AS count FROM server_organic_schedule",
+        "rows": [
+          {
+            "count": 0
+          }
+        ]
+      }
+    ]
+  }
+}

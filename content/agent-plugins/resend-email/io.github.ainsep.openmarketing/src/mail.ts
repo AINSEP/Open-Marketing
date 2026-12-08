@@ -19,6 +19,7 @@ export const resendMailEventSchema = z.object({ type: z.string().max(100), creat
   data: z.object({ email_id: z.string().min(1).max(256), to: z.array(z.email().max(254)).min(1).max(100),
     bounce: z.object({ type: z.string().max(64) }).optional() }) });
 export type ResendMailEvent = z.infer<typeof resendMailEventSchema>;
+const domainList = z.object({ data: z.array(z.object({ id: z.uuid(), name: z.hostname(), status: z.string().max(64) })).max(100) });
 const domain = z.object({ id: z.uuid(), name: z.string().min(1).max(253), status: z.string().max(64),
   records: z.array(z.object({ type: z.enum(["TXT", "MX", "CNAME"]), name: z.string().max(253), value: z.string().min(1).max(4096), priority: z.number().int().nonnegative().optional() })).max(100) });
 const bearerToken = z.string().min(1).max(4096).regex(/^[A-Za-z0-9_-]+$/);
@@ -48,29 +49,20 @@ export function createResendMailProvider(required: { clock: ClockPort; domainId:
           ? [await send({ context, input: { workspaceId: input.workspaceId, idempotencyKey: input.idempotencyKey, sourceContext: input.sourceContext, message: input.messages[0]! }, clock: required.clock, authority: required.authority }, options)]
           : [refusal({ code: "batch_not_supported" })] };
     }, feedback: feedback(),
-    async domainRequirements(ctx, input) {
-      const result = await readDomain({ ctx, domainId: required.domainId, name: input.domain });
-      if (result.status !== "ok") return result;
-      return { status: "ok", value: { purpose: "mail", domain: input.domain, providerId: "resend_email", records: result.value.records.map(r => ({ ...r,
-        name: qualify({ name: r.name, domain: input.domain }) })) } };
-    },
-    async domainStatus(ctx, input) {
-      const result = await readDomain({ ctx, domainId: required.domainId, name: input.domain });
-      if (result.status !== "ok") return result;
-      const state = result.value.status === "verified" ? "verified" : result.value.status === "failed" ? "failed" : "pending";
-      return { status: "ok", value: { domain: input.domain, state } };
-    } };
+    ...domainMethods({ lookup: ({ ctx, name }) => readDomain({ ctx, name, domainId: required.domainId }) }),
+  };
 }
 
 /** Installed Jini module: the host guards egress and supplies call-scoped time.
- * Domain reads await a settings-aware Jini callback; Svix feedback stays available.
+ * Domain reads use the configured sender name and the saved scoped connection.
  * @example provider.create(createMailAdapterContext({ credential, kit }, { now })).send(input)
  * @complexity O(1) construction; delivery reuses the bounded sender above.
  */
 const provider: MailProviderModule = {
   id: "resend_email", label: "Resend", credentialKeys: ["token"], webhookSecretKey: "webhookSecret",
-  capabilities: { hosted: true, feedback: true, domainVerification: false, rateLimit: { perSecond: 2, burst: 2 } },
+  capabilities: { hosted: true, feedback: true, domainVerification: true, rateLimit: { perSecond: 2, burst: 2 } },
   feedback: feedback(),
+  ...domainMethods({ lookup: readNamedDomain }),
   create(context) {
     const now = context.now;
     if (!now) return {
@@ -176,6 +168,38 @@ async function readDomain(required: { ctx: MailProviderCallContext; domainId: st
     if (!parsed.success || parsed.data.id !== required.domainId || parsed.data.name.toLowerCase() !== required.name.toLowerCase()) return rejected;
     return { status: "ok" as const, value: parsed.data };
   } catch { return { status: "unknown" as const, error: { code: "network" as const, message: "Resend domain unavailable" } }; }
+}
+type DomainLookup = (input: { ctx: MailProviderCallContext; name: string }) => ReturnType<typeof readDomain>;
+function domainMethods({ lookup }: { lookup: DomainLookup }): Required<Pick<MailProviderModule, "domainRequirements" | "domainStatus">> {
+  return {
+    async domainRequirements(ctx, input) {
+      const result = await lookup({ ctx, name: input.domain });
+      if (result.status !== "ok") return result;
+      return { status: "ok", value: { purpose: "mail", domain: input.domain, providerId: "resend_email", records: result.value.records.map(r => ({ ...r,
+        name: qualify({ name: r.name, domain: input.domain }) })) } };
+    },
+    async domainStatus(ctx, input) {
+      const result = await lookup({ ctx, name: input.domain });
+      if (result.status !== "ok") return result;
+      const state = result.value.status === "verified" ? "verified" : result.value.status === "failed" ? "failed" : "pending";
+      return { status: "ok", value: { domain: input.domain, state } };
+    },
+  };
+}
+/** Use one bounded page and require one exact match before reading details. An absent row
+ * may be on a later page, so absence does not claim the provider has no such domain. */
+async function readNamedDomain({ ctx, name }: { ctx: MailProviderCallContext; name: string }): ReturnType<typeof readDomain> {
+  const unknown = { status: "unknown" as const, error: { code: "network" as const, message: "Sending domain could not be verified" } };
+  try {
+    const key = credential.safeParse(ctx.credential);
+    if (!key.success || !z.hostname().safeParse(name).success) return unknown;
+    const response = await ctx.httpClient.send({ request: { method: "GET", url: "https://api.resend.com/domains?limit=100",
+      headers: { Authorization: "Bearer " + key.data.token }, timeoutMs: 4000 } });
+    if (response.status !== 200 || Buffer.byteLength(response.bodyText) > 256000) return unknown;
+    const parsed = domainList.safeParse(JSON.parse(response.bodyText));
+    const rows = parsed.success ? parsed.data.data.filter(row => row.name.toLowerCase() === name.toLowerCase()) : [];
+    return rows.length === 1 ? readDomain({ ctx, name, domainId: rows[0]!.id }) : unknown;
+  } catch { return unknown; }
 }
 function qualify(required: { name: string; domain: string }): string {
   if (required.name === "" || required.name === "@") return required.domain;
