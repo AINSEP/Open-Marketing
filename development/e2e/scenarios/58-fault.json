@@ -1,0 +1,14 @@
+{
+  "id": "58",
+  "why": "A model stream can show progress, then a safe interruption and one recovery action without replaying the tool.",
+  "guards": "The synthetic provider disconnects after the real tool receipt, and no vendor operation is allowed.",
+  "surfaces": ["web"],
+  "live": false,
+  "seed": [],
+  "steps": [{"do": "faultWitness"}],
+  "modelTurns": [
+    {"calls": [{"name": "execute_tool", "input": {"name": "om_workspace_current", "operationId": "e2e-fault-read", "input": {}}}]},
+    {"after": "om_workspace_current", "text": ["Fixture partial report.", " This terminal content must not arrive."], "hold": true, "failAfterHold": true}
+  ],
+  "expect": {"noPost": true}
+}

@@ -63,7 +63,9 @@ async function bundledManifest({ directory }) {
     path = createRequire(join(root, 'apps/server/package.json')).resolve(source.registryPackage);
   }
   const manifest = await readJson({ path });
-  return { id: manifest.name, provider: manifest.extensions?.['io.github.ainsep.openmarketing']?.modelProvider };
+  const extension = manifest.extensions?.['io.github.ainsep.openmarketing'];
+  return { id: manifest.name, provider: extension?.modelProvider,
+    credentialCards: extension?.credentialCards ?? manifest.extensions?.jini?.credentialCards ?? [] };
 }
 
 function selectModel({ plugins, env, live, replayModel }) {
@@ -115,7 +117,8 @@ async function setup({ pair, options, config, plugins, isolated, sites, dates })
   await writeFile(files.config, JSON.stringify({ ...config, values, fixtureOrigin: sites.origin, northstar: sites.northstar,
     landing: sites.landing, fixture: pair.scenario.hardFixture, scenario: pair.scenario.id, turns: options.liveCli ? [] : pair.scenario.modelTurns, replay: options.replay,
     live: !!options.live, liveCli: !!options.liveCli }), { mode: 0o600 });
-  ctx.launch = () => pair.surface === 'desktop' ? openDesktop(isolated) : openWeb({ ...isolated, headed: options.liveCli || options.headed });
+  ctx.launch = ({ deferBootstrap = false } = {}) => pair.surface === 'desktop' ? openDesktop(isolated)
+    : openWeb({ ...isolated, headed: options.liveCli || options.headed, deferBootstrap });
   ctx.api = ownerApi({ ctx });
   ctx.configureModel = () => options.liveCli ? configureCli({ ctx, runtime: options.runtime }) : configureModel({ ctx, config, options });
   return ctx;

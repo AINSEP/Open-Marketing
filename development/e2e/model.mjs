@@ -133,7 +133,7 @@ function scriptedFrames({ turn, body, index, config }) {
   const usage = turn.unpriced ? [] : [JSON.stringify({ choices: [], usage: { prompt_tokens: 100, completion_tokens: 20 } })];
   return [frame({ delta: { role: 'assistant' } }), ...content, ...(toolCalls.length ? [frame({ delta: { tool_calls: toolCalls } })] : []),
     frame({ delta: {}, finish: toolCalls.length ? 'tool_calls' : 'stop' }), ...usage, '[DONE]']
-    .map((data, position) => ({ data: 'data: ' + data + '\n\n', hold: position === 2 && turn.hold === true }));
+    .map((data, position) => ({ data: 'data: ' + data + '\n\n', hold: position === 2 && turn.hold === true, fail: position === 2 && turn.failAfterHold === true }));
 }
 
 function streamFrames({ frames, signal, release }) {
@@ -144,6 +144,7 @@ function streamFrames({ frames, signal, release }) {
       const { done, value } = queue.next();
       if (done) { controller.close(); return; }
       if (value.hold) await release({ signal });
+      if (value.fail) { controller.error(new Error('fixture-upstream-private-detail')); return; }
       signal.throwIfAborted();
       controller.enqueue(encoder.encode(value.data));
     },

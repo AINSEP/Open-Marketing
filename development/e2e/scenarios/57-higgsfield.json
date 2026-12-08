@@ -1,0 +1,18 @@
+{
+  "id": "57",
+  "why": "A hosted fixture callback verifies the connection and the same chat rediscovers and reads the image model tool.",
+  "guards": "OAuth and MCP are in-process fixtures. No real account, generated asset, credit spend or automatic retry.",
+  "hardFixture": "higgsfield",
+  "surfaces": ["web"],
+  "live": false,
+  "seed": [],
+  "steps": [{"do": "higgsfieldConnect"}],
+  "modelTurns": [
+    {"calls": [{"name": "search_tools", "input": {"query": "models_explore", "limit": 2}}]},
+    {"after": "search_tools", "text": ["First catalog check completed."]},
+    {"calls": [{"name": "search_tools", "input": {"query": "models_explore", "limit": 2}}]},
+    {"after": "search_tools", "calls": [{"name": "execute_tool", "input": {"name": "{{result.search_tools.0.name}}", "operationId": "fixture-higgsfield-models", "input": {"operationId": "fixture-higgsfield-models", "arguments": {}}}}]},
+    {"text": ["Second catalog check completed."]}
+  ],
+  "expect": {"noPost": true}
+}

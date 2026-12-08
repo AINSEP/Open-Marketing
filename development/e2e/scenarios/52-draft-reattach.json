@@ -1,0 +1,21 @@
+{
+  "id": "52",
+  "why": "A missing start response and reload preserve the same active chat, unsent draft and one complete reply.",
+  "guards": "The actual server accepts the first run. Rediscovery, reattachment and transcript storage are not mocked.",
+  "surfaces": ["web"],
+  "live": false,
+  "seed": [],
+  "steps": [{
+    "do": "prompt",
+    "text": "Give me the two-part fixture response in the background.",
+    "midstream": {"reload": true, "dropStartReceipt": true, "rememberDraft": "Unsent follow-up in the original chat"}
+  }],
+  "modelTurns": [{"text": ["Fixture start.", " Fixture finish."], "hold": true}],
+  "expect": {
+    "noPost": true,
+    "db": [
+      {"sql": "SELECT COUNT(*) AS runs, COUNT(DISTINCT conversation_id) AS chats FROM om_assistant_runs", "rows": [{"runs": 1, "chats": 1}]},
+      {"sql": "SELECT COUNT(*) AS replies FROM ai_chat_messages WHERE role='assistant' AND run_status='succeeded'", "rows": [{"replies": 1}]}
+    ]
+  }
+}

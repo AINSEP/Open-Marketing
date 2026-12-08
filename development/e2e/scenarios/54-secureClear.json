@@ -1,0 +1,19 @@
+{
+  "id": "54",
+  "why": "The owner verifies a sealed credential save and clears it with exact approval.",
+  "guards": "Fresh owner profile and synthetic credentials only. External I/O is blocked.",
+  "surfaces": [
+    "web"
+  ],
+  "live": false,
+  "seed": [],
+  "steps": [
+    {
+      "do": "secureClear"
+    }
+  ],
+  "modelTurns": [],
+  "expect": {
+    "noPost": true
+  }
+}
