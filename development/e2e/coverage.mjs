@@ -4,6 +4,7 @@ import ts from 'typescript';
 import { until } from './environment.mjs';
 import { openChat } from './chat.mjs';
 import { coverage } from './coverage-list.mjs';
+import { captureStudioActions } from './tool-coverage/om-evidence.mjs';
 
 const aliases = { connections: '/addons/agent-plugins', '/addons/integrations': '/addons/agent-plugins' };
 const locator = ({ scope, handle }) => scope.locator('[data-agent-element=' + JSON.stringify(handle) + ']');
@@ -156,18 +157,24 @@ async function mountTab({ scope, id }) {
   return panel;
 }
 
-async function routeCoverage({ session: { page, origin }, audit }, { route, tabs }) {
+async function routeCoverage({ session: { page, origin }, audit, capture }, { route, tabs }) {
   const scope = page.locator('main[data-agent-page=' + JSON.stringify(aliases[route] ?? route) + ']');
   await page.goto(origin + '/#' + route);
   await scope.getByRole('heading', { level: 1 }).waitFor();
   await loadedTabs({ scope, expected: Object.keys(tabs) });
   if (audit) await audit({ scope, label: route });
-  for (const [id, behavior] of Object.entries(tabs)) {
-    const panel = await mountTab({ scope, id });
-    if (audit) await audit({ scope: panel, label: route + ' / ' + id });
-    else await tabChecks[behavior]({ scope: panel, canvas: scope });
-  }
+  if (capture) await capture({ scope, label: route });
+  for (const [id, behavior] of Object.entries(tabs))
+    await coverTab({ scope, id, behavior, route, audit, capture });
   if (!audit) await routeChecks[route]?.({ scope, page });
+}
+
+async function coverTab({ scope, id, behavior, route, audit, capture }) {
+  const panel = await mountTab({ scope, id });
+  const label = route + ' / ' + id;
+  if (audit) await audit({ scope: panel, label });
+  else await tabChecks[behavior]({ scope: panel, canvas: scope });
+  if (capture) await capture({ scope: panel, label });
 }
 
 // The sidebar's Back and Forward walk hash history without reloading the page, so the chat dock stays mounted.
@@ -187,14 +194,14 @@ async function historyButtons({ ctx }) {
   assert(await page.evaluate(() => window.__historyNavMarker === true), 'Back or Forward reloaded the page');
 }
 
-export async function visitCoverage({ ctx, audit }) {
+export async function visitCoverage({ ctx, audit, capture }) {
   // The public settings write causes the otherwise conditional Advanced tab to mount.
   await ctx.api({ path: '/api/addons/v1/provider-settings/mail', body: { selected: null, alertFrom: 'owner@example.invalid' } });
-  for (const [route, [, tabs]] of Object.entries(coverage)) await routeCoverage({ session: ctx.session, audit }, { route, tabs });
+  for (const [route, [, tabs]] of Object.entries(coverage)) await routeCoverage({ session: ctx.session, audit, capture }, { route, tabs });
 }
 
 export async function exerciseCoverage({ ctx }) {
-  await visitCoverage({ ctx });
+  await visitCoverage({ ctx, capture: ({ scope, label }) => captureStudioActions({ ctx, scope, label }) });
   for (const [route, tab] of [['/addons/plugins', 'plugins'], ['/addons/agent-plugins', 'agent-plugins']]) {
     const { page, origin } = ctx.session;
     await page.goto(origin + '/#' + route);
