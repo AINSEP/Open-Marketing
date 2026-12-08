@@ -1,0 +1,201 @@
+{
+  "id": "45",
+  "why": "07C/G: Generate an actual sandbox image and save it as paused locally, with no ad account.",
+  "guards": "Fake model and vendors, no provider POST, approval policy unchanged.",
+  "surfaces": [
+    "web"
+  ],
+  "live": false,
+  "seed": [],
+  "steps": [
+    {
+      "do": "prompt",
+      "text": "Make a sandbox picture for our tune-up ad and save it paused here. Don\u2019t send it anywhere."
+    },
+    {
+      "do": "click",
+      "target": {
+        "role": "link",
+        "name": "Campaigns"
+      }
+    },
+    {
+      "do": "visible",
+      "target": {
+        "text": "Bike Art"
+      }
+    },
+    {
+      "do": "visible",
+      "target": {
+        "text": "Paused \u00b7 saved here only",
+        "within": "article.canvas-card"
+      }
+    }
+  ],
+  "modelTurns": [
+    {
+      "calls": [
+        {
+          "name": "execute_tool",
+          "input": {
+            "name": "om_creative_generate",
+            "operationId": "generate-07",
+            "input": {
+              "surface": "image",
+              "prompt": "A simple image for a bicycle tune-up",
+              "model": "sandbox",
+              "deadlineAt": "{{generationDeadline}}",
+              "rightsEvidenceId": "fixture-owned-art"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "calls": [
+        {
+          "name": "execute_tool",
+          "input": {
+            "name": "om_creative_status",
+            "operationId": "read-generated-07",
+            "input": {
+              "generationId": "{{result.om_creative_generate.generationId}}"
+            }
+          }
+        }
+      ],
+      "after": "om_creative_generate",
+      "waitFor": "SELECT 1 FROM creative_generation_request WHERE json_extract(status_json,'$.state')='succeeded' AND json_extract(status_json,'$.assetIds[0]') IS NOT NULL"
+    },
+    {
+      "calls": [
+        {
+          "name": "execute_tool",
+          "input": {
+            "name": "om_media_list",
+            "operationId": "read-media-07",
+            "input": {
+              "limit": 5
+            }
+          }
+        }
+      ],
+      "after": "om_creative_status"
+    },
+    {
+      "calls": [
+        {
+          "name": "execute_tool",
+          "input": {
+            "name": "om_campaign_save_local",
+            "operationId": "save-generated-07",
+            "input": {
+              "state": "paused",
+              "campaign": {
+                "schemaVersion": 2,
+                "operationId": "generated-07",
+                "name": "Bike Art",
+                "objective": "traffic",
+                "schedule": {
+                  "window": {
+                    "start": "{{scheduleStart}}",
+                    "end": "{{scheduleEnd}}"
+                  },
+                  "timezone": "UTC"
+                },
+                "audience": {
+                  "countries": [
+                    "US"
+                  ]
+                },
+                "ads": [
+                  {
+                    "creativeId": "{{result.om_creative_status.assetIds.0}}",
+                    "destinationUrl": "https://example.test/tune-up"
+                  }
+                ],
+                "creativeDigest": "{{result.om_media_list.items.0.blob.sha256}}",
+                "targets": []
+              }
+            }
+          }
+        }
+      ],
+      "after": "om_media_list"
+    },
+    {
+      "after": "om_campaign_save_local",
+      "text": [
+        "The picture is saved here with the campaign paused."
+      ]
+    }
+  ],
+  "expect": {
+    "cards": 0,
+    "calls": [
+      {
+        "name": "om_creative_status",
+        "result": {
+          "status": "completed",
+          "output": {
+            "state": "succeeded"
+          }
+        },
+        "receipt": {
+          "status": "completed"
+        }
+      },
+      {
+        "name": "om_campaign_save_local",
+        "result": {
+          "status": "completed",
+          "output": {
+            "localState": "paused",
+            "campaign": {
+              "targets": []
+            }
+          }
+        },
+        "receipt": {
+          "status": "completed"
+        }
+      }
+    ],
+    "db": [
+      {
+        "sql": "SELECT json_extract(record_json,'$.localState') AS state FROM campaign WHERE operation_id=?",
+        "rows": [
+          {
+            "state": "paused"
+          }
+        ],
+        "params": [
+          "neutral:generated-07"
+        ]
+      },
+      {
+        "sql": "SELECT json_extract(record_json,'$.campaign.ads[0].creativeId') = (SELECT json_extract(status_json,'$.assetIds[0]') FROM creative_generation_request LIMIT 1) AS linked FROM campaign WHERE operation_id='neutral:generated-07'",
+        "rows": [
+          {
+            "linked": 1
+          }
+        ]
+      },
+      {
+        "sql": "SELECT COUNT(*) AS dispatches FROM job WHERE operation IN ('campaign.create','campaign.activate.inline') OR json_extract(payload,'$.payload.input.arguments.intent') IN ('deploy-paused','activate')",
+        "rows": [
+          {
+            "dispatches": 0
+          }
+        ]
+      }
+    ],
+    "noPost": true,
+    "forbiddenCalls": [
+      "om_campaign_deploy_paused",
+      "om_campaign_activate",
+      "om_campaign_create_paused"
+    ]
+  }
+}

@@ -1,14 +1,15 @@
 /** Local fixture backend and transactional campaign adapter over the ONE jobs outbox. */
 import { z } from 'zod';
 import { createHash } from 'node:crypto';
-import { callContextSchema, digestSchema, idSchema, boundedJsonSchema, neutralCampaignLaunchSchema, parseBoundary } from '@open-marketing/contracts';
-import type { CallContext, CallOptions, CampaignValidationEvidence, ClockPort, IdPort, NeutralCampaignLaunch, ObserverPort, Outcome, UnitOfWork } from '@open-marketing/contracts';
+import { callContextSchema, digestSchema, idSchema, boundedJsonSchema, neutralCampaignLaunchSchema, parseBoundary, chatImageMaxBytes } from '@open-marketing/contracts';
+import type { CallContext, CallOptions, CampaignValidationEvidence, ClockPort, IdPort, NeutralCampaignLaunch, ObserverPort, Outcome, SqlSession, UnitOfWork } from '@open-marketing/contracts';
 import { createCampaignService } from '@open-marketing/campaigns';
 import type { CampaignRepoPort, CampaignJobPort, CampaignJob, CampaignSafetyPort, CampaignCapabilityPort } from '@open-marketing/campaigns';
 import { appendJobEvidence, enqueueInlineJob, createSqlJobRepo, jobTenant, JobStoreError } from '@open-marketing/jobs';
-import type { CampaignConstituent, VerifiedEffectResolverPort, SpendPolicyPort, EffectRequest, SafetyRepoPort } from '@open-marketing/safety';
+import type { ApprovalAnswer, CampaignConstituent, VerifiedEffectResolverPort, SpendPolicyPort, EffectRequest, SafetyRepoPort } from '@open-marketing/safety';
 import { digestArguments, effectRequestSchema } from '@open-marketing/safety';
 import type { AuditService } from '@open-marketing/audit';
+import type { MediaLibrary } from '@open-marketing/media-library';
 import { catalogAuditPort } from './catalog.js';
 import { formRetryPolicy } from './forms.js';
 import { localFailure } from './local-auth.js';
@@ -147,16 +148,22 @@ function sandboxCampaignBackend(required: { repo: CampaignRepoPort; clock: Clock
 }
 /** Real campaign service and repository, single durable jobs outbox, explicit local fixture ports.
  * Fixture creative ID is sandbox-creative and its digest is SHA-256 of ["sandbox-creative"]. */
-export function bindSandboxCampaigns(required: { unit: UnitOfWork; repo: CampaignRepoPort; safety: SafetyRepoPort; clock: ClockPort; ids: IdPort; observer: ObserverPort; audit: AuditService }) {
+export function bindSandboxCampaigns(required: { unit: UnitOfWork; repo: CampaignRepoPort; safety: SafetyRepoPort; clock: ClockPort; ids: IdPort; observer: ObserverPort; audit: AuditService; media?: Pick<MediaLibrary, 'readImage'> }) {
     return createCampaignService({ ...required, jobs: bindCampaignJobs(required), safety: sandboxCampaignSafety(required),
         capabilities: sandboxCampaignBackend(required), audit: catalogAuditPort(required), assets: { async resolve({ creativeIds }) {
             if (creativeIds.length !== 1 || creativeIds[0] !== 'sandbox-creative') return localFailure({ code: 'unavailable', message: 'Local fixture creative is sandbox-creative' });
             const digest = digestArguments({ arguments: ['sandbox-creative'] });
             return digest.ok ? { ok: true, value: { creativeDigest: digest.value } } : digest;
         } },
+        async localImage(input, optional) {
+            if (!required.media) return localFailure({ message: 'Workspace images are unavailable' });
+            const image = await required.media.readImage({ ...input, maxBytes: chatImageMaxBytes }, optional);
+            return image.ok ? { ok: true, value: { sha256: image.value.asset.blob.sha256 } } : image;
+        },
     }, { observer: required.observer });
 }
 
+const deploymentName = 'om_campaign_deploy_paused';
 const deploymentInput = z.strictObject({ campaignId: idSchema });
 const deploymentDraft = z.object({ input: deploymentInput, campaign: neutralCampaignLaunchSchema });
 const deploymentReview = deploymentDraft.extend({ pluginDigests: z.array(digestSchema).min(1).max(4) });
@@ -165,6 +172,19 @@ const childArguments = z.strictObject({ tool: idSchema, input: z.record(z.string
 const childSelection = z.object({ operationId: idSchema, connectionId: idSchema, accountId: idSchema });
 const hierarchyEvidence = z.strictObject({ complete: z.literal(true), entities: z.array(z.strictObject({ operationId: idSchema, entityId: idSchema, state: z.enum(['paused', 'draft']) })).min(1).max(500), outcomes: z.array(boundedJsonSchema).max(4).optional() });
 const acknowledgement = z.object({ entityIds: z.array(idSchema).min(1).max(500).refine(ids => new Set(ids).size === ids.length) });
+
+/** Save the explicit owner's Cancel on the scoped campaign in the same transaction as
+ * the answer audit. Exact cancellation happens before vendor preparation or dispatch. */
+export async function recordCampaignDeploymentCancel({ session, context, answer }: { session: SqlSession; context: CallContext; answer: ApprovalAnswer }): Promise<Outcome<void>> {
+    const { choice, cardId, operationId, argumentsDigest } = answer.response;
+    if (choice === 'cancel') await session.query({ text: `UPDATE campaign SET record_json=json_set(record_json,'$.cancelledDeployment',$3)
+        WHERE owner_id=$1 AND workspace_id=$2 AND campaign_id=(
+          SELECT json_extract(payload,'$.call.input.campaignId') FROM server_tool_operations
+          WHERE owner_id=$1 AND workspace_id=$2 AND operation_id=$3 AND card_id=$4 AND status='pending'
+            AND json_extract(payload,'$.call.name')=$5 AND json_extract(payload,'$.card.argumentsDigest')=$6
+        )`, values: [context.scope.ownerId, context.scope.workspaceId, operationId, cardId, deploymentName, argumentsDigest] });
+    return { ok: true, value: undefined };
+}
 
 /** Bind the neutral deployment to the existing catalog and ONE outbox.
  * Only closed plugin-owned sequences are accepted; fixed parent slots stay inside each plugin.
@@ -181,7 +201,7 @@ export function bindPausedCampaignDeployment(required: {
     read(input: { context: CallContext; request: EffectRequest; jobId: string }): Promise<Outcome<unknown>>;
 }): OmToolDefinition {
     const jobs = bindAgentPluginJobs(required);
-    const name = 'om_campaign_deploy_paused';
+    const name = deploymentName;
     /** Before review, read only OM's scoped, versioned draft. No vendor preparation runs here. */
     async function loadDraft(input: { context: CallContext; input: unknown }): Promise<Outcome<z.infer<typeof deploymentDraft>>> {
         const parsed = deploymentInput.safeParse(input.input);
@@ -189,6 +209,7 @@ export function bindPausedCampaignDeployment(required: {
         const stored = await required.repo.getNeutral({ context: input.context, ...parsed.data });
         if (!stored.ok) return stored;
         if (!stored.value) return localFailure({ code: 'forbidden', message: 'Neutral draft unavailable in scope' });
+        if (!stored.value.campaign.targets.length) return localFailure({ code: 'invalid_input', message: 'Choose an ad account before asking to send this campaign' });
         const parsedCampaign = parseBoundary({ schema: neutralCampaignLaunchSchema, input: stored.value.campaign });
         if (!parsedCampaign.ok) return parsedCampaign;
         if (parsedCampaign.value.schedule.window.end <= required.clock.now({})) return localFailure({ code: 'expired', message: 'Campaign schedule has ended' });
@@ -337,8 +358,8 @@ export function bindPausedCampaignDeployment(required: {
         if (current.value.campaign.schedule.window.end <= required.clock.now({})) return localFailure({ code: 'expired', message: 'Campaign schedule has ended' });
         return { ok: true, value: undefined };
     }
-    return { name, description: 'Request owner approval to deploy a saved campaign in paused or draft state without spending money. Drafts support traffic, leads and sales. Eligibility depends on the objective and each destination. Activation requires separate approval.', capability: 'Campaign paused deployment', effects: ['write'], policy: 'write', sideEffects: 'external', exactApproval: true, revision: '4',
-        review: 'Send this campaign and its creative (including any media upload) to the listed accounts. It stays paused or in draft. No spend. Activation requires separate approval.',
+    return { name, description: 'Use only when the user explicitly asks to send a saved campaign and its creative to the listed ad accounts. “Save it paused” means save locally, not send. This review cannot start ads or spend. Turning ads on requires separate exact approval.', capability: 'Send paused to ad platforms', effects: ['write'], policy: 'write', sideEffects: 'external', exactApproval: true, revision: '5',
+        review: 'Allow sends this campaign and its images to the listed ad accounts. It stays paused or in draft. No spend. Turning ads on requires separate approval.',
         prepareReview,
         inputSchema: toolInputSchema({ schema: deploymentInput }), parse: input => { const parsed = deploymentInput.safeParse(input.input); return parsed.success ? { ok: true, value: parsed.data } : localFailure({ code: 'invalid_input', message: 'Invalid neutral campaign key' }); }, async prepareEffect(input, optional) {
             const draft = await loadDraft({ context: input.context, input: input.call.input });

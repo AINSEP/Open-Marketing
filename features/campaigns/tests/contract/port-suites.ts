@@ -28,6 +28,19 @@ export function CampaignRepoPortSuite(required: { create: () => CampaignRepoPort
       expect(value({ outcome: await port.get({ context, campaignId: first.campaignId }) })).toBeNull();
       expect(await port.saveNeutral({ context, campaign }, { signal: AbortSignal.abort() })).toMatchObject({ ok: false, error: { code: 'cancelled' } });
     });
+    it("promotes one local draft without overwriting its dates, cap, or other owners", async () => {
+      const port = await required.create();
+      const original = value({ outcome: await port.saveNeutral({ context, campaign: neutral }) });
+      const paused = { context, campaign: neutral, localState: 'paused' as const, dailySpendCap: { minorUnits: 500, currency: 'USD' } };
+      const saved = value({ outcome: await port.saveNeutral(paused) });
+      expect(saved).toEqual({ ...original, localState: 'paused', dailySpendCap: paused.dailySpendCap });
+      expect(value({ outcome: await port.saveNeutral({ context, campaign: neutral }) })).toEqual(saved);
+      expect(value({ outcome: await port.saveNeutral(paused) })).toEqual(saved);
+      expect(await port.saveNeutral({ ...paused, dailySpendCap: { minorUnits: 800, currency: 'USD' } }))
+        .toMatchObject({ ok: false, error: { code: 'conflict' } });
+      expect(value({ outcome: await port.getNeutral({ context: otherContext, campaignId: saved.campaignId }) })).toBeNull();
+      expect(value({ outcome: await port.list({ context, query: { limit: 10 } }) }).items).toEqual([saved]);
+    });
     it("lists mixed neutral and legacy scoped keyset pages with latest observations and no duplicates", async () => {
       const port = await required.create();
       const receipts = [];

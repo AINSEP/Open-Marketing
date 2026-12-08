@@ -93,8 +93,10 @@ function campaignRow(required: { record: CampaignRecord | NeutralCampaignRecord;
     const { record, deployment } = required;
     if ('campaign' in record) {
         const references = deployment?.references.slice(0, 3).join(', ');
-        return { id: record.campaignId, title: record.campaign.name, detail: references ? record.campaign.objective + ' · References: ' + references : record.campaign.objective,
-            status: deployment?.status ?? 'draft', ...(deployment ? { deploymentOperationId: deployment.operationId } : {}) };
+        const detail = references ? record.campaign.objective + ' · References: ' + references : record.campaign.objective;
+        return { id: record.campaignId, title: record.campaign.name, detail: record.cancelledDeployment && !deployment
+            ? 'Sending cancelled. Nothing was sent to the ad platform.' : detail,
+            status: deployment?.status ?? record.localState ?? 'draft', ...(deployment ? { deploymentOperationId: deployment.operationId } : {}) };
     }
     return { id: record.receipt.campaignId, title: record.draft.name, detail: record.draft.objective,
         status: record.observation?.state ?? 'unknown' };

@@ -6,11 +6,19 @@ Vendor-neutral campaign drafts, verified PAUSED creation, one-call exact launch
 proposals, durable intent and read-only reconciliation. Factories start no services.
 All methods return typed outcomes; denials return errors and uncertainty is explicit in receipts.
 
+Use `saveLocal` with `localState: "paused"` to save an owned Media image and
+campaign plan here only. The transition may promote an unchanged local Draft.
+It preserves dates and an optional requested daily spend cap, permits no
+destination yet, and creates no provider job or approval. A requested cap is
+not billing evidence. Explicit send uses the server's exact paused-deployment
+card. The verified platform Paused and Active states are separate from local
+planning. The legacy sandbox fixture is not the local-save path.
+
 Server composition supplies repository, capabilities, assets, safety, the single
 jobs outbox, clock, IDs and audit. Optional observers receive correlation/trace/run
 IDs. Production never uses the memory safety/provider/job doubles as authority.
 
-Typical flow (check each outcome before using its value):
+Legacy capability flow (check each outcome before using its value):
 
 ```ts
 import { createCampaignService } from "@open-marketing/campaigns";

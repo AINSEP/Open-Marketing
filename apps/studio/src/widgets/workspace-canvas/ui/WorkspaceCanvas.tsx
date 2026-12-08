@@ -4,7 +4,7 @@ import type { StudioRow } from "../../../shared/api/index.js";
 import type { NavigationTarget } from "@open-marketing/contracts";
 import type { ReactElement } from "react";
 import { CreativeMediaCanvas } from "./CreativeMediaCanvas.js";
-import { CampaignSafetyCanvas, CampaignLaunchReview, CampaignLaunchAction, GenerationAllowanceCard } from "./CampaignSafetyCanvas.js";
+import { CampaignSafetyCanvas, CampaignLaunchReview, CampaignLaunchAction, CampaignStatus, GenerationAllowanceCard } from "./CampaignSafetyCanvas.js";
 import { OperationsCanvas } from "./OperationsCanvas.js";
 import { CanvasEmptyState } from "./CanvasEmptyState.js";
 import { BrandProfile } from "./BrandProfile.js";
@@ -89,7 +89,7 @@ function renderRows({ rows, campaign }: { rows: readonly StudioRow[]; campaign?:
 }
 
 function SnapshotRowBody({ row, campaign }: { row: StudioRow; campaign?: Pick<WorkspaceCanvasProps, 'api' | 'runtime'> }) {
-  return <div className="canvas-card-body"><span className="row-status">{row.status}</span>
+  return <div className="canvas-card-body">{campaign ? <CampaignStatus status={row.status} deployed={!!row.deploymentOperationId} /> : <span className="row-status">{row.status}</span>}
     <h3>{row.title}</h3><p>{row.detail}</p>
     {campaign && row.status === 'paused' && row.deploymentOperationId && <CampaignLaunchAction key={row.deploymentOperationId} {...campaign} campaignId={row.id} deploymentOperationId={row.deploymentOperationId} />}
   </div>;

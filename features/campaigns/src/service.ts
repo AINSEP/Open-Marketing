@@ -5,6 +5,7 @@ import { createAndDispatch } from "./create-and-dispatch.js";
 import { proposeLaunch, queueLaunch } from "./launch.js";
 import { dispatchOperation, reconcileOperation } from "./dispatch.js";
 import { fail } from "./rules.js";
+import { saveLocalCampaign } from "./save-local.js";
 
 /** Inert service. Inject scoped ports; call createPaused, proposeLaunch, approve its exact
  * operation through safety, launch, then drive dispatch/reconcile from a server worker.
@@ -13,7 +14,7 @@ import { fail } from "./rules.js";
  */
 export function createCampaignService(required: CampaignDependencies, optional: CampaignInstrumentation = {}): CampaignService {
   return {
-    saveLocal(input, options) { return boundary({ context: input?.context, operation: "campaigns.saveLocal", instrumentation: optional, execute: () => required.repo.saveNeutral(input, options) }, options); },
+    saveLocal(input, options) { return boundary({ context: input?.context, operation: "campaigns.saveLocal", instrumentation: optional, execute: () => saveLocalCampaign({ dependencies: required, input }, options) }, options); },
     getLocal(input, options) { return boundary({ context: input?.context, operation: "campaigns.getLocal", instrumentation: optional, execute: () => required.repo.getNeutral(input, options) }, options); },
     createPaused(input, options) { return boundary({ context: input?.context, operation: "campaigns.createPaused", instrumentation: optional, execute: () => createAndDispatch({ dependencies: required, input }, options) }, options); },
     proposeLaunch(input, options) { return boundary({ context: input?.context, operation: "campaigns.proposeLaunch", instrumentation: optional, execute: () => proposeLaunch({ dependencies: required, input }, options) }, options); },

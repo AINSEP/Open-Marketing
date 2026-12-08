@@ -89,8 +89,8 @@ it('shows precise budgets and flight estimates on their own destination across s
     const jpy = 509 + (seed >>> 12) % 320;
     view.rerender(createElement(ApprovalCard, { ...props, card: groupedCard({ card, usd, jpy }) }));
     const [west, east] = launch().getAllByRole('listitem').map(item => item.textContent);
-    expect(west).toBe(`google-adswest / display-usPaused · non-servingDaily budget: $${(usd / 100).toFixed(2)} · Nominal flight estimate: $${(usd * 2 / 100).toFixed(2)}Ages 23–49Geography: US, excluding CANot vendor-validated`);
-    expect(east).toBe(`linkedin-adseast / display-jpPaused or draft · non-servingDaily budget: ¥${jpy} · Nominal flight estimate: ¥${(jpy * 2).toLocaleString('en-US')}Not vendor-validated`);
+    expect(west).toBe(`Google AdsAccount display-usWestPaused · non-servingDaily budget: $${(usd / 100).toFixed(2)} · Nominal flight estimate: $${(usd * 2 / 100).toFixed(2)}Ages 23–49Geography: US, excluding CANot vendor-validated`);
+    expect(east).toBe(`Linkedin AdsAccount display-jpEastPaused or draft · non-servingDaily budget: ¥${jpy} · Nominal flight estimate: ¥${(jpy * 2).toLocaleString('en-US')}Not vendor-validated`);
   }
 });
 
@@ -111,11 +111,11 @@ it('shows grouped schedule, expiry, creatives and the separate activation review
   render(createElement(ApprovalCard, { ...props, card: { ...groupedCard({ card, usd: 247, jpy: 302 }), expiresAt } }));
   const summary = launch();
   expect(summary.getByRole('heading', { name: 'Spring traffic' }).textContent).toBe('Spring traffic');
-  expect(summary.getByText(/^traffic/).textContent).toBe('traffic · 2 destination sequences');
+  expect(summary.getByText(/^traffic/).textContent).toBe('traffic · 2 ad accounts');
   expect(summary.getByText(/^1970-01-01T/).textContent).toBe('1970-01-01T00:00:01.000Z → 1970-01-03T00:00:01.000Z · Asia/Tokyo');
-  expect(summary.getByText(/^Creatives:/).textContent).toBe('Creatives: spring-banner');
+  expect(summary.getByText(/^Images to send:/).textContent).toBe('Images to send: 1');
   expect(summary.getByText(/^Expires:/).textContent).toBe('Expires: 1970-01-01T00:05:01.000Z');
-  expect(summary.getByText(/Activation requires/).textContent).toBe('The nominal flight estimate multiplies the daily budget by elapsed days rounded up. Activation requires another exact review.');
+  expect(summary.getByText(/Turning ads on/).textContent).toBe('The budgets shown are settings for later. Turning ads on requires a separate approval.');
 });
 
 it('shows the exact review to the owner and publishes only public state to page tools', async () => {

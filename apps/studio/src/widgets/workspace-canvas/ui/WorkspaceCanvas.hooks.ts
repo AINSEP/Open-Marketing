@@ -209,11 +209,12 @@ function vendorLabel(required: { tool: string }): string {
  * @example useCampaignOutcome({ operationId, api, runtime });
  * @complexity O(1) request state, one bounded request per click with injected HTTP cancellation.
  */
-export function useCampaignOutcome(required: { operationId: string | null; api: StudioApiPort; runtime: StudioRuntime }) {
+export function useCampaignOutcome(required: { operationId: string | null; api: StudioApiPort; runtime: StudioRuntime; readOnResolution?: boolean }) {
   const t = useT();
   const [rows, setRows] = useState<readonly LaunchOutcomeRow[]>([]);
   const [status, setStatus] = useState('Read the launch operation after recording your choice.');
   const [busy, setBusy] = useState(false);
+  const [cancelled, setCancelled] = useState(false);
   const controller = useRef<AbortController | null>(null);
   const lock = useRef(false);
   useEffect(() => { const active = required.runtime.abort(); controller.current = active; lock.current = false; return () => active.abort(); }, [required.runtime]);
@@ -235,11 +236,15 @@ export function useCampaignOutcome(required: { operationId: string | null; api: 
       if (signal?.aborted) return;
       if (!result?.ok) { setStatus('Outcome unavailable · previous references retained; reconcile before another launch'); return; }
       if (result.value.status === 'completed') { accept({ output: result.value.output }); return; }
+      setCancelled(result.value.status === 'cancelled');
       setStatus(result.value.status === "failed" ? result.value.error.message : operationStatusText[result.value.status]);
     } catch { if (!signal?.aborted) setStatus('Outcome unavailable · previous references retained'); }
     finally { lock.current = false; if (!signal?.aborted) setBusy(false); }
   };
   const refresh = (): void => { void read({ action: 'refresh' }); };
   const reconcile = (): void => { void read({ action: 'reconcile' }); };
-  return { rows, status: t(status), busy, available: required.operationId !== null, refresh, reconcile };
+  useEffect(() => {
+    if (required.readOnResolution) refresh();
+  }, [required.readOnResolution, required.operationId]);
+  return { rows, status: t(status), busy, cancelled, available: required.operationId !== null, refresh, reconcile };
 }

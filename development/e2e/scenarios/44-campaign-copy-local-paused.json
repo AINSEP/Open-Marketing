@@ -1,0 +1,241 @@
+{
+  "id": "44",
+  "why": "02C/G: Copy a saved campaign with its actual owned image and save it paused without sending it.",
+  "guards": "Fake model and vendors, no provider POST, approval policy unchanged.",
+  "surfaces": [
+    "web"
+  ],
+  "live": false,
+  "seed": [
+    {
+      "do": "fixtureUpload",
+      "save": "asset",
+      "name": "Owned tune-up creative.png"
+    },
+    {
+      "do": "tool",
+      "name": "om_campaign_save_local",
+      "operationId": "seed-source-201",
+      "ownerChoice": "allow",
+      "input": {
+        "schemaVersion": 2,
+        "operationId": "source-201",
+        "name": "Original Tune-up",
+        "objective": "traffic",
+        "schedule": {
+          "window": {
+            "start": "{{scheduleStart}}",
+            "end": "{{scheduleEnd}}"
+          },
+          "timezone": "UTC"
+        },
+        "audience": {
+          "countries": [
+            "US"
+          ]
+        },
+        "ads": [
+          {
+            "creativeId": "{{asset.path}}",
+            "destinationUrl": "https://example.test/tune-up"
+          }
+        ],
+        "creativeDigest": "{{imageDigest}}",
+        "targets": [
+          {
+            "pluginId": "meta-ads",
+            "connectionId": "fixture-meta",
+            "accountId": "123",
+            "options": {
+              "pageId": "456",
+              "headline": "Book a tune-up"
+            },
+            "dailyBudget": {
+              "minorUnits": 500,
+              "currency": "USD"
+            },
+            "expectedExposure": {
+              "minorUnits": 500,
+              "currency": "USD"
+            }
+          }
+        ]
+      },
+      "save": "source"
+    }
+  ],
+  "steps": [
+    {
+      "do": "prompt",
+      "text": "Copy the saved Tune-up campaign with the same picture and destination. Save it paused here."
+    },
+    {
+      "do": "click",
+      "target": {
+        "role": "link",
+        "name": "Campaigns"
+      }
+    },
+    {
+      "do": "visible",
+      "target": {
+        "text": "Tune-up copy"
+      }
+    },
+    {
+      "do": "visible",
+      "target": {
+        "text": "Paused \u00b7 saved here only",
+        "within": "article.canvas-card"
+      }
+    }
+  ],
+  "modelTurns": [
+    {
+      "calls": [
+        {
+          "name": "execute_tool",
+          "input": {
+            "name": "om_campaign_get_local",
+            "operationId": "read-source-201",
+            "input": {
+              "campaignId": "{{source.campaignId}}"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "calls": [
+        {
+          "name": "execute_tool",
+          "input": {
+            "name": "om_campaign_save_local",
+            "operationId": "save-copy-02",
+            "input": {
+              "state": "paused",
+              "campaign": {
+                "schemaVersion": 2,
+                "operationId": "copy-02",
+                "name": "Tune-up copy",
+                "objective": "traffic",
+                "schedule": {
+                  "window": {
+                    "start": "{{scheduleStart}}",
+                    "end": "{{scheduleEnd}}"
+                  },
+                  "timezone": "UTC"
+                },
+                "audience": {
+                  "countries": [
+                    "US"
+                  ]
+                },
+                "ads": [
+                  {
+                    "creativeId": "{{result.om_campaign_get_local.campaign.ads.0.creativeId}}",
+                    "destinationUrl": "https://example.test/tune-up"
+                  }
+                ],
+                "creativeDigest": "{{result.om_campaign_get_local.campaign.creativeDigest}}",
+                "targets": [
+                  {
+                    "pluginId": "meta-ads",
+                    "connectionId": "fixture-meta",
+                    "accountId": "123",
+                    "options": {
+                      "pageId": "456",
+                      "headline": "Book a tune-up"
+                    },
+                    "dailyBudget": {
+                      "minorUnits": 500,
+                      "currency": "USD"
+                    },
+                    "expectedExposure": {
+                      "minorUnits": 500,
+                      "currency": "USD"
+                    }
+                  }
+                ]
+              }
+            }
+          }
+        }
+      ],
+      "after": "om_campaign_get_local"
+    },
+    {
+      "after": "om_campaign_save_local",
+      "text": [
+        "I saved the copy here. Nothing was sent to an ad platform."
+      ]
+    }
+  ],
+  "expect": {
+    "cards": 0,
+    "calls": [
+      {
+        "name": "om_campaign_get_local",
+        "result": {
+          "status": "completed",
+          "output": {
+            "campaign": {
+              "name": "Original Tune-up"
+            }
+          }
+        },
+        "receipt": {
+          "status": "completed"
+        }
+      },
+      {
+        "name": "om_campaign_save_local",
+        "result": {
+          "status": "completed",
+          "output": {
+            "localState": "paused",
+            "campaign": {
+              "name": "Tune-up copy",
+              "ads": [
+                {
+                  "creativeId": "{{asset.path}}",
+                  "destinationUrl": "https://example.test/tune-up"
+                }
+              ]
+            }
+          }
+        },
+        "receipt": {
+          "status": "completed"
+        }
+      }
+    ],
+    "db": [
+      {
+        "sql": "SELECT json_extract(record_json,'$.localState') AS state FROM campaign WHERE operation_id=?",
+        "rows": [
+          {
+            "state": "paused"
+          }
+        ],
+        "params": [
+          "neutral:copy-02"
+        ]
+      },
+      {
+        "sql": "SELECT COUNT(*) AS dispatches FROM job WHERE operation IN ('campaign.create','campaign.activate.inline') OR json_extract(payload,'$.payload.input.arguments.intent') IN ('deploy-paused','activate')",
+        "rows": [
+          {
+            "dispatches": 0
+          }
+        ]
+      }
+    ],
+    "noPost": true,
+    "forbiddenCalls": [
+      "om_campaign_deploy_paused",
+      "om_campaign_activate",
+      "om_campaign_create_paused"
+    ]
+  }
+}

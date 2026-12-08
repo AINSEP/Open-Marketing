@@ -72,15 +72,20 @@ it("pairs a crop with its original and exposes dedupe, cost and provenance evide
   expect(original.getByText("1600 × 1600")).toBeDefined();
   expect(crop.getByText("1200 × 628")).toBeDefined();
 });
-it("shows connected campaign drafts and paused references from snapshot rows", async () => {
+it("distinguishes local pause, platform pause and active campaigns from snapshot rows", async () => {
   const host = await domainHost();
   const snapshot: StudioSnapshot = { ...host.snapshot, mode: "connected", pages: undefined, cards: [], rows: { campaigns: [
     { id: "draft", title: "Trail Mug draft", status: "draft", detail: "traffic" },
-    { id: "deployed", title: "Trail Mug deployment", status: "paused", detail: "traffic · References: 8002, 8003, 8004" },
+    { id: "local", title: "Trail Mug local", status: "paused", detail: "traffic" },
+    { id: "deployed", title: "Trail Mug deployment", status: "paused", deploymentOperationId: "deployment", detail: "traffic · References: 8002, 8003, 8004" },
+    { id: "serving", title: "Trail Mug active", status: "active", detail: "traffic" },
   ] } };
   show({ host, target: "campaigns", snapshot });
   expect(screen.getByRole("heading", { name: "Trail Mug draft" })).toBeDefined();
-  expect(screen.getByText("paused")).toBeDefined();
+  expect(screen.getByText("Paused · saved here only")).toBeDefined();
+  expect(screen.getByText("Paused · at ad platform")).toBeDefined();
+  expect(screen.getByText("Active")).toBeDefined();
+  expect(screen.getAllByRole("button", { name: "Review launch" })).toHaveLength(1);
   expect(screen.getByText("traffic · References: 8002, 8003, 8004")).toBeDefined();
   expect(screen.queryByRole("article", { name: "Get started" })).toBeNull();
 });
@@ -384,7 +389,7 @@ it.each(['standalone', 'draft'] as const)('delivers a live %s launch card and re
     await act(async () => { resolveCard.resolve(); await sending; });
     expect(session.getSnapshot().cards).toEqual([]);
     expect(canvas.queryByRole('button', { name: /^Allow$/ })).toBeNull();
-    fireEvent.click(canvas.getByRole('button', { name: 'Refresh launch outcome' }));
+    if (placement === 'draft') fireEvent.click(canvas.getByRole('button', { name: 'Refresh launch outcome' }));
     await waitFor(() => expect(canvas.getByText('Unknown · reconciling')).toBeDefined());
     expect(reads).toEqual(['live-deployment']); expect(snapshotReads).toBe(1);
     expect(canvas.getByText(/"campaign":"partial-ref"/)).toBeDefined();

@@ -4,6 +4,19 @@ import type { CallContext, CallOptions, Outcome } from "@open-marketing/contract
 import type { CampaignRepoPort } from "./ports.js";
 import type { CampaignRecord, CampaignReceipt, LaunchProposal, ObservedCampaignState } from "./types.js";
 import { digest, fail, observationSchema, parseBoundary, proposalBinding, proposalSchema, recordSchema, scopeKey, success } from "./rules.js";
+import type { NeutralCampaignRecord, SaveLocalCampaign } from "./neutral-launch.js";
+
+/** A draft can be saved as Paused once without changing its plan.
+ * Retrying a draft save cannot demote it or change its requested cap. */
+export function neutralSaveResult({ saved, input }: { saved: NeutralCampaignRecord; input: SaveLocalCampaign }): Outcome<NeutralCampaignRecord> {
+  if (digest({ value: saved.campaign }) !== digest({ value: input.campaign }))
+    return fail({ code: "conflict", message: "Neutral operation reused with changed intent" });
+  if (input.localState && saved.localState !== input.localState)
+    return fail({ code: "conflict", message: "Local paused state was not saved" });
+  if (input.localState && digest({ value: saved.dailySpendCap ?? null }) !== digest({ value: input.dailySpendCap ?? null }))
+    return fail({ code: "conflict", message: "Local paused save already has a different spending limit" });
+  return success({ value: saved });
+}
 
 export const getInputSchema = z.strictObject({ context: callContextSchema, campaignId: idSchema });
 /** Both repositories validate identical bounded pagination inputs. */
