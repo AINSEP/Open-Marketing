@@ -1,0 +1,108 @@
+{
+  "id": "19-precision",
+  "why": "The visible spend ring total retains 74.04 instead of rounding to 74.",
+  "knownRed": "development/cloud-briefs/2026-12-08-fix1.md — Jini ring center rounds the visible total",
+  "knownRedReason": "step 4 (visible): locator.waitFor: Timeout",
+  "guards": "Use scripted model responses and no vendor writes or approval cards.",
+  "surfaces": [
+    "web"
+  ],
+  "live": false,
+  "seed": [
+    {
+      "do": "api",
+      "path": "/api/addons/v1/set-enabled",
+      "body": {
+        "kind": "plugin",
+        "id": "charts-chartjs",
+        "enabled": false
+      }
+    },
+    {
+      "do": "api",
+      "path": "/api/addons/v1/set-enabled",
+      "body": {
+        "kind": "plugin",
+        "id": "charts-echarts",
+        "enabled": false
+      }
+    },
+    {
+      "do": "api",
+      "path": "/api/addons/v1/set-enabled",
+      "body": {
+        "kind": "plugin",
+        "id": "charts-recharts",
+        "enabled": true
+      }
+    }
+  ],
+  "steps": [
+    {
+      "do": "click",
+      "target": {
+        "role": "link",
+        "name": "Playground"
+      }
+    },
+    {
+      "do": "prompt",
+      "text": "Draw a spend ring for the fixture with values 68.04 and 6.00 USD.",
+      "reply": "The spend ring is on Playground."
+    },
+    {
+      "do": "visible",
+      "target": {
+        "css": ".jini-chart-total tspan:first-child",
+        "within": ".playground-render-target"
+      }
+    },
+    {
+      "do": "visible",
+      "target": {
+        "css": ".jini-chart-total tspan:first-child:text-is(\"74.04\")",
+        "within": ".playground-render-target"
+      }
+    }
+  ],
+  "modelTurns": [
+    {
+      "calls": [
+        {
+          "name": "assistant_render_ui",
+          "input": {
+            "components": [
+              {
+                "id": "root",
+                "component": "recharts.pie-chart",
+                "data": [
+                  {
+                    "name": "Tune-up",
+                    "value": 68.04
+                  },
+                  {
+                    "name": "Winter check",
+                    "value": 6
+                  }
+                ]
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "after": "assistant_render_ui",
+      "resultIncludes": [
+        "plugin.recharts"
+      ],
+      "text": [
+        "The spend ring is on Playground."
+      ]
+    }
+  ],
+  "expect": {
+    "noPost": true,
+    "calls": []
+  }
+}

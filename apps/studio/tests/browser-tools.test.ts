@@ -538,3 +538,14 @@ it('chooses Browser rules and backends through listboxes and saves through the o
   fireEvent.click(screen.getByRole('button', { name: 'Save browser settings' }));
   expect(browserCommand).toHaveBeenLastCalledWith(expect.objectContaining({ command: { kind: 'backend', body: { backendPluginId: 'fixture-backend', values: { channel: 'stable' } } } }));
 });
+
+it('renders a retained surface again without acknowledging a finished run', async () => {
+    const f = browserFixture();
+    const mounted = renderSurface({ surface: surface(), api: f.api, runtime: f.host.runtime,
+        streaming: false, succeeded: true, acknowledgementEnabled: false });
+    await waitFor(() => expect(screen.getByText('Fixture surface')).toBeTruthy());
+    f.host.advance({ ms: 50 });
+    expect(f.acknowledgements).toEqual([]);
+    mounted.unmount();
+    expect(f.host.pending()).toBe(0);
+});

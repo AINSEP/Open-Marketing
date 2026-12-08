@@ -1,0 +1,90 @@
+/** Live OM chart edits reuse the Jini A2UI messages and the browser acknowledgement channel. */
+import { z } from 'zod';
+import { parseAgentToRendererMessage, type WireComponent } from '@jini-ai/protocol/a2ui';
+import { ALL_MANIFESTS } from '@jini-ai/ui/interactive-ui/manifests';
+import { idSchema, type Outcome, type SurfaceAcknowledgement } from '@open-marketing/contracts';
+import { localFailure } from './composition/local-auth.js';
+
+export const chartSurfaceInputSchema = z.discriminatedUnion('action', [
+    z.strictObject({ action: z.literal('read') }),
+    z.strictObject({ action: z.literal('remove_note'), surfaceId: idSchema, revision: z.number().int().positive(), componentId: idSchema }),
+]);
+export type ChartSurfaceInput = z.infer<typeof chartSurfaceInputSchema>;
+type Rendered = Extract<SurfaceAcknowledgement, { status: 'rendered' }>;
+type ChartReadback = { surfaceId: string; revision: number; placement: NonNullable<Rendered['placement']>; charts: NonNullable<Rendered['charts']> };
+type Chart = { conversationId: string; receipt: ChartReadback; components: WireComponent[]; editing: boolean };
+
+function componentsFrom({ messages }: { messages: readonly unknown[] }): WireComponent[] {
+    const update = parseAgentToRendererMessage({ raw: messages[1] });
+    return update.ok && 'updateComponents' in update.message ? update.message.updateComponents.components : [];
+}
+
+function removableText({ component }: { component: WireComponent }): boolean {
+    return component.component === 'Text' && component.id !== 'root' && typeof component.text === 'string';
+}
+
+/** A remove-note edit changes only one Text leaf and its list references, never the chart data. */
+function withoutNote({ components, id }: { components: WireComponent[]; id: string }): Outcome<WireComponent[]> {
+    const note = components.find(component => component.id === id);
+    if (!note || !removableText({ component: note }) || components.some(component => component.child === id))
+        return localFailure({ code: 'invalid_input', message: 'Choose a standalone text note from the chart readback' });
+    return { ok: true, value: components.filter(component => component.id !== id).map(component => Array.isArray(component.children)
+        ? { ...component, children: component.children.filter(child => child !== id) } : component) };
+}
+
+/** A bounded live projection per authenticated frontend, not a chart persistence store.
+ * @complexity At most 20 surfaces, each already bounded by the render boundary.
+ */
+export function createLiveChartSurfaces() {
+    const byId = new Map<string, Chart>();
+    const chartTypes = new Set(ALL_MANIFESTS.filter(manifest => manifest.capabilities.includes('chart')).map(manifest => manifest.id));
+
+    function remember({ conversationId, result, messages }: { conversationId: string; result: SurfaceAcknowledgement; messages: readonly unknown[] }) {
+        if (result.status !== 'rendered' || !result.placement || !result.charts?.length) return;
+        const components = componentsFrom({ messages });
+        if (!components.some(component => chartTypes.has(component.component))) return;
+        const receipt = { surfaceId: result.surfaceId, revision: 1, placement: result.placement, charts: result.charts };
+        byId.set(result.surfaceId, { conversationId, receipt, components, editing: false });
+        if (byId.size > 20) byId.delete(byId.keys().next().value!);
+    }
+
+    function read({ conversationId }: { conversationId: string }) {
+        const chart = [...byId.values()].findLast(item => item.conversationId === conversationId);
+        if (!chart || chart.editing) return localFailure({ code: 'unavailable', message: 'No settled chart in this live conversation' });
+        const text = chart.components.filter(component => removableText({ component })).map(component => ({ id: component.id, text: component.text }));
+        return { ok: true as const, value: { ...chart.receipt, text } };
+    }
+
+    async function removeNote({ conversationId, edit, replace }: {
+        conversationId: string; edit: Extract<ChartSurfaceInput, { action: 'remove_note' }>;
+        replace(required: { surfaceId: string; components: WireComponent[] }): Promise<Outcome<SurfaceAcknowledgement>>;
+    }) {
+        const chart = byId.get(edit.surfaceId);
+        if (!chart || chart.conversationId !== conversationId)
+            return localFailure({ code: 'unavailable', message: 'Chart is not available in this live conversation' });
+        if (chart.editing || chart.receipt.revision !== edit.revision)
+            return localFailure({ code: 'conflict', message: 'Chart revision changed. Read the live chart again before editing.' });
+        const next = withoutNote({ components: chart.components, id: edit.componentId });
+        if (!next.ok) return next;
+        chart.editing = true;
+        try {
+            const result = await replace({ surfaceId: edit.surfaceId, components: next.value });
+            return confirmReplacement({ chart, result, components: next.value });
+        } finally {
+            if (chart.editing) byId.delete(edit.surfaceId);
+        }
+    }
+
+    return { remember, read, removeNote };
+}
+
+function confirmReplacement({ chart, result, components }: { chart: Chart; result: Outcome<SurfaceAcknowledgement>; components: WireComponent[] }) {
+    if (!result.ok) return result;
+    const ack = result.value;
+    if (ack.status !== 'rendered' || !ack.placement || !ack.charts?.length || ack.surfaceId !== chart.receipt.surfaceId)
+        return localFailure({ code: 'unavailable', message: 'The replacement was not confirmed by the chart renderer' });
+    chart.receipt = { surfaceId: ack.surfaceId, revision: chart.receipt.revision + 1, placement: ack.placement, charts: ack.charts };
+    chart.components = components;
+    chart.editing = false;
+    return { ok: true as const, value: { ...ack, ...chart.receipt } };
+}

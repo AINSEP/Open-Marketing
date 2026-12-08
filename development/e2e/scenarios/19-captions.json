@@ -1,0 +1,148 @@
+{
+  "id": "19-captions",
+  "why": "Adjacent source and date captions have visual separation in the chart surface.",
+  "guards": "Use scripted model responses and no vendor writes or approval cards.",
+  "surfaces": [
+    "web"
+  ],
+  "live": false,
+  "seed": [
+    {
+      "do": "api",
+      "path": "/api/addons/v1/set-enabled",
+      "body": {
+        "kind": "plugin",
+        "id": "charts-chartjs",
+        "enabled": false
+      }
+    },
+    {
+      "do": "api",
+      "path": "/api/addons/v1/set-enabled",
+      "body": {
+        "kind": "plugin",
+        "id": "charts-echarts",
+        "enabled": false
+      }
+    },
+    {
+      "do": "api",
+      "path": "/api/addons/v1/set-enabled",
+      "body": {
+        "kind": "plugin",
+        "id": "charts-recharts",
+        "enabled": true
+      }
+    }
+  ],
+  "steps": [
+    {
+      "do": "click",
+      "target": {
+        "role": "link",
+        "name": "Playground"
+      }
+    },
+    {
+      "do": "prompt",
+      "text": "Draw the fixture clicks and put the date and source next to one another below the chart.",
+      "reply": "Both captions are on Playground."
+    },
+    {
+      "do": "visible",
+      "target": {
+        "text": "Date: this month",
+        "within": ".playground-render-target"
+      }
+    },
+    {
+      "do": "visible",
+      "target": {
+        "text": "Source: fixture campaign report",
+        "within": ".playground-render-target"
+      }
+    },
+    {
+      "do": "hidden",
+      "target": {
+        "css": "[data-a2ui-component-id=\"source\"]:right-of([data-a2ui-component-id=\"period\"], 4)",
+        "within": ".playground-render-target"
+      }
+    },
+    {
+      "do": "visible",
+      "target": {
+        "css": "[data-a2ui-component-id=\"source\"]:right-of([data-a2ui-component-id=\"period\"], 80)",
+        "within": ".playground-render-target"
+      }
+    }
+  ],
+  "modelTurns": [
+    {
+      "calls": [
+        {
+          "name": "assistant_render_ui",
+          "input": {
+            "components": [
+              {
+                "id": "root",
+                "component": "Column",
+                "children": [
+                  "clicks",
+                  "captions"
+                ]
+              },
+              {
+                "id": "clicks",
+                "component": "recharts.bar-chart",
+                "data": [
+                  {
+                    "campaign": "Tune-up",
+                    "clicks": 23
+                  },
+                  {
+                    "campaign": "Winter check",
+                    "clicks": 7
+                  }
+                ],
+                "categoryKey": "campaign",
+                "valueKey": "clicks"
+              },
+              {
+                "id": "captions",
+                "component": "Row",
+                "children": [
+                  "period",
+                  "source"
+                ]
+              },
+              {
+                "id": "period",
+                "component": "Text",
+                "text": "Date: this month"
+              },
+              {
+                "id": "source",
+                "component": "Text",
+                "text": "Source: fixture campaign report"
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "after": "assistant_render_ui",
+      "resultIncludes": [
+        "rendered"
+      ],
+      "text": [
+        "Both captions are on Playground."
+      ]
+    }
+  ],
+  "expect": {
+    "noPost": true,
+    "calls": []
+  }
+}

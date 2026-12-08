@@ -29,6 +29,8 @@ export interface A2uiSurfaceProps {
     /** Chat owns one provider snapshot shared by all mounted surfaces. */
     providers?: ChartProviderRegistry;
     chartsLoading?: boolean;
+    /** A retained surface can mount again without an outstanding server invocation. */
+    acknowledgementEnabled?: boolean;
     onPendingApproval?(required: { runId: string; card: ConfirmationCard }): void;
 }
 
@@ -92,18 +94,20 @@ export function useA2uiSurface(required: { props: A2uiSurfaceProps; providers?: 
     }), [required.providers, fallback]);
     const revision = useRef(0);
     const acknowledgedInvocation = useRef<string | null>(null);
-    const cardKey = useMemo(() => ++revision.current, [registry]);
     const surface = required.props.surface;
+    // A replacement replays a complete snapshot. Jini's card consumes appended events only.
+    const cardKey = useMemo(() => ++revision.current, [registry, surface.invocationId]);
     const chartsLoading = required.props.chartsLoading;
+    const acknowledgementEnabled = required.props.acknowledgementEnabled !== false;
     useEffect(() => {
-        if (chartsLoading || acknowledgedInvocation.current === surface.invocationId) return;
+        if (!acknowledgementEnabled || chartsLoading || acknowledgedInvocation.current === surface.invocationId) return;
         const controller = required.props.runtime.abort();
         const report = async ({ status, charts }: { status: SurfaceAcknowledgement['status']; charts?: ChartReceipt[] }) => {
             if (!required.props.api.acknowledgeSurface || controller.signal.aborted) return;
             const identity = { surfaceId: surface.surfaceId, invocationId: surface.invocationId, runId: surface.runId, frontendSessionId: surface.frontendSessionId };
             const result: SurfaceAcknowledgement = status === 'failed'
                 ? { ...identity, status, error: { code: 'invalid_input', message: 'Browser renderer refused or did not mount the surface', retryable: false } }
-                : status === 'rendered' ? { ...identity, status, charts } : { ...identity, status };
+                : status === 'rendered' ? { ...identity, status, charts, placement: surfacePlacement({ root: root.current }) } : { ...identity, status };
             const acknowledged = await required.props.api.acknowledgeSurface({ result });
             if (acknowledged.ok && status !== 'sent') acknowledgedInvocation.current = surface.invocationId;
             if (!acknowledged.ok && !controller.signal.aborted) setNotice('Browser acknowledgement could not reach the server.');
@@ -125,12 +129,16 @@ export function useA2uiSurface(required: { props: A2uiSurfaceProps; providers?: 
         };
         void observe().catch(() => { if (!controller.signal.aborted) setNotice('Surface observation interrupted.'); });
         return () => controller.abort();
-    }, [surface, required.props.api, required.props.runtime, required.providers, registry, chartsLoading]);
+    }, [surface, required.props.api, required.props.runtime, required.providers, registry, chartsLoading, acknowledgementEnabled]);
     const onAgentAction = useMemo<NonNullable<A2uiSurfaceCardProps['onAgentAction']>>(() => (runId, message) =>
         dispatchSurfaceAction({ props: required.props, runId, message, t }), [required.props.api, required.props.runtime, required.props.streaming, required.props.succeeded, required.props.onPendingApproval, surface, t]);
     const sourceClock = required.props.runtime.clock;
     const clock = useMemo(() => ({ nowMs: () => sourceClock.now({}) }), [sourceClock]);
     return { root, registry, onAgentAction, notice, cardKey, clock };
+}
+
+function surfacePlacement({ root }: { root: HTMLElement | null }): 'playground' | 'chat' {
+    return root?.closest('.playground-render-target') ? 'playground' : 'chat';
 }
 
 type ChartReceipt = { renderer: string };

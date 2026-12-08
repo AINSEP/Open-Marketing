@@ -124,6 +124,7 @@ function SurfaceSlot(required: { render: ExtEventRenderProps; host: TranscriptHo
   const id = slotIdentity({ data: required.render.events.at(-1) });
   const surface = state.surfaces.find(item => a2uiSlotId(item) === id);
   return surface ? createElement(A2uiSurface, { surface, api: required.host.api, runtime: required.host.runtime, providers: required.providers, chartsLoading: required.host.chartsLoading,
+    acknowledgementEnabled: required.host.session.currentRun()?.runId === surface.runId,
     streaming: required.render.runStreaming, succeeded: required.render.runSucceeded, onPendingApproval: required.host.session.addSurfaceApproval }) : null;
 }
 

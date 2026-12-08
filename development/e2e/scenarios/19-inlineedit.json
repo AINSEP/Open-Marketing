@@ -1,0 +1,246 @@
+{
+  "id": "19-inlineedit",
+  "why": "A chart correction in the same turn replaces the inline card and its renderer receipt.",
+  "guards": "Use scripted model responses and no vendor writes or approval cards.",
+  "surfaces": [
+    "web"
+  ],
+  "live": false,
+  "seed": [
+    {
+      "do": "api",
+      "path": "/api/addons/v1/set-enabled",
+      "body": {
+        "kind": "plugin",
+        "id": "charts-chartjs",
+        "enabled": false
+      }
+    },
+    {
+      "do": "api",
+      "path": "/api/addons/v1/set-enabled",
+      "body": {
+        "kind": "plugin",
+        "id": "charts-echarts",
+        "enabled": false
+      }
+    },
+    {
+      "do": "api",
+      "path": "/api/addons/v1/set-enabled",
+      "body": {
+        "kind": "plugin",
+        "id": "charts-recharts",
+        "enabled": true
+      }
+    }
+  ],
+  "steps": [
+    {
+      "do": "prompt",
+      "text": "Show the fixture clicks (Tune-up 23 and Winter check 7) inline, keep the source, and remove the provisional comparison note before you finish.",
+      "reply": "The corrected chart is inline with the source."
+    },
+    {
+      "do": "visible",
+      "target": {
+        "css": ".a2ui-surface-card:has-text(\"Campaign clicks\") .jini-chart-host",
+        "within": "#om-chat"
+      }
+    },
+    {
+      "do": "hidden",
+      "target": {
+        "text": "Note: compare again next month.",
+        "within": "#om-chat"
+      }
+    },
+    {
+      "do": "visible",
+      "target": {
+        "text": "Source: fixture campaign report",
+        "within": "#om-chat"
+      }
+    },
+    {
+      "do": "chartMarks",
+      "chart": "#om-chat .jini-chart-host",
+      "labels": [
+        {
+          "label": "Tune-up",
+          "value": 23
+        },
+        {
+          "label": "Winter check",
+          "value": 7
+        }
+      ]
+    }
+  ],
+  "modelTurns": [
+    {
+      "calls": [
+        {
+          "name": "assistant_render_ui",
+          "input": {
+            "components": [
+              {
+                "id": "root",
+                "component": "Column",
+                "children": [
+                  "title",
+                  "clicks",
+                  "note",
+                  "source"
+                ]
+              },
+              {
+                "id": "title",
+                "component": "Text",
+                "text": "Campaign clicks"
+              },
+              {
+                "id": "clicks",
+                "component": "recharts.bar-chart",
+                "data": [
+                  {
+                    "campaign": "Tune-up",
+                    "clicks": 23
+                  },
+                  {
+                    "campaign": "Winter check",
+                    "clicks": 7
+                  }
+                ],
+                "categoryKey": "campaign",
+                "valueKey": "clicks"
+              },
+              {
+                "id": "note",
+                "component": "Text",
+                "text": "Note: compare again next month."
+              },
+              {
+                "id": "source",
+                "component": "Text",
+                "text": "Source: fixture campaign report"
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "calls": [
+        {
+          "name": "execute_tool",
+          "input": {
+            "name": "assistant_chart_surface",
+            "operationId": "e2e-edit-read",
+            "input": {
+              "action": "read"
+            }
+          }
+        }
+      ],
+      "after": "assistant_render_ui",
+      "resultIncludes": [
+        "\"placement\":\"chat\"",
+        "plugin.recharts"
+      ]
+    },
+    {
+      "after": "assistant_chart_surface",
+      "calls": [
+        {
+          "name": "execute_tool",
+          "input": {
+            "name": "assistant_chart_surface",
+            "operationId": "e2e-edit-note",
+            "input": {
+              "action": "remove_note",
+              "surfaceId": "{{result.assistant_chart_surface.surfaceId}}",
+              "revision": "{{result.assistant_chart_surface.revision}}",
+              "componentId": "note"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "after": "assistant_chart_surface",
+      "resultIncludes": [
+        "\"revision\":2",
+        "\"placement\":\"chat\"",
+        "plugin.recharts"
+      ],
+      "text": [
+        "The corrected chart is inline with the source."
+      ]
+    }
+  ],
+  "expect": {
+    "noPost": true,
+    "calls": [
+      {
+        "name": "assistant_render_ui",
+        "result": {
+          "status": "completed",
+          "output": {
+            "status": "rendered",
+            "charts": [
+              {
+                "renderer": "plugin.recharts"
+              }
+            ]
+          }
+        }
+      },
+      {
+        "name": "assistant_chart_surface",
+        "input": {
+          "action": "read"
+        },
+        "result": {
+          "status": "completed",
+          "output": {
+            "revision": 1,
+            "placement": "chat"
+          }
+        }
+      },
+      {
+        "name": "assistant_chart_surface",
+        "input": {
+          "action": "remove_note",
+          "componentId": "note",
+          "revision": 1
+        },
+        "result": {
+          "status": "completed",
+          "output": {
+            "status": "rendered",
+            "revision": 2,
+            "placement": "chat",
+            "charts": [
+              {
+                "renderer": "plugin.recharts"
+              }
+            ]
+          }
+        }
+      }
+    ],
+    "db": [
+      {
+        "sql": "SELECT COUNT(*) AS receipts, COUNT(DISTINCT json_extract(event_json, '$.payload.result.output.surfaceId')) AS surface_ids FROM om_assistant_events WHERE json_extract(event_json, '$.payload.type')='tool_result' AND json_extract(event_json, '$.payload.result.output.status')='rendered' AND json_extract(event_json, '$.payload.result.output.placement')='chat'",
+        "rows": [
+          {
+            "receipts": 2,
+            "surface_ids": 1
+          }
+        ]
+      }
+    ]
+  }
+}
