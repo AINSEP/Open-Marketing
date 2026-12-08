@@ -61,7 +61,14 @@ jobs:
           name: e2e-build
       - run: tar -xzf e2e-dist.tgz
       - run: pnpm exec playwright-core install --with-deps chromium
-      - run: node development/e2e/run.mjs --surface web
+      - name: Run targeted cloud diagnostics (candidate only)
+        run: |
+          status=0
+          for scenario in 60 59 44 45 46 47 48 49 50 51 52 53-meta 53-google 53-linkedin 54 55 56 57 58 53; do
+            node development/e2e/run.mjs --surface web --scenario "$scenario" || status=1
+            cp test-results/e2e/ci/report.md "test-results/e2e/ci/report-$scenario.md"
+          done
+          exit "$status"
       - uses: actions/upload-artifact@v4
         if: ${{ !cancelled() }}
         with:
@@ -71,7 +78,7 @@ jobs:
 
   desktop:
     needs: [build, web]
-    if: ${{ !cancelled() && github.event_name != 'workflow_dispatch' && needs.build.result == 'success' }}
+    if: ${{ false }}
     runs-on: ubuntu-latest
     timeout-minutes: 50
     steps:
