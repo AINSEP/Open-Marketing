@@ -1,7 +1,6 @@
 import assert from 'node:assert/strict';
 import { constants } from 'node:fs';
 import { access, readdir, writeFile } from 'node:fs/promises';
-import { createRequire } from 'node:module';
 import { homedir } from 'node:os';
 import { delimiter, join, resolve } from 'node:path';
 import { openChat } from './chat.mjs';
@@ -9,12 +8,9 @@ import { assertAgyArgs } from './agy-lock.mjs';
 import { assertCliArgs } from './cli-lock.mjs';
 import { assertClaudeArgs } from './claude-lock.mjs';
 import { cliSelection } from './cli-runtimes.mjs';
+import { runtimeMenuOption } from './cli-menu.mjs';
 import { rows } from './evidence.mjs';
 import { until } from './environment.mjs';
-
-// Use the same published handle encoder as Studio's Jini model menu.
-const studioRequire = createRequire(new URL('../../apps/studio/package.json', import.meta.url));
-const { agentHandleSegment } = studioRequire('@jini-ai/core/agent-handles');
 
 async function cliBinary({ executable }) {
   for (const directory of (process.env.PATH ?? '').split(delimiter).filter(Boolean)) {
@@ -114,10 +110,8 @@ async function restrictCliPolicy({ ctx, runtime, settingsPath }) {
 }
 
 async function pickMenu({ page, label, choice }) {
-  await page.getByRole('button', { name: new RegExp('^' + label + ':') }).click({ timeout: 8_000 });
-  const menu = page.getByRole('menu', { name: label, exact: true });
-  await menu.getByRole('menuitemradio').and(menu.locator('[data-agent-element="chat-runtime-' +
-    label.toLowerCase() + '-option-' + agentHandleSegment({ value: choice }) + '"]')).click({ timeout: 8_000 });
+  const option = await runtimeMenuOption({ page, label, choice, timeout: 8_000 });
+  await option.click({ timeout: 8_000 });
 }
 
 export async function verifyCliLaunches({ ctx, runtime, runs }) {
