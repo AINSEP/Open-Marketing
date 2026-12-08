@@ -41,6 +41,7 @@ export async function openWeb({ env, base, log, headed = false, deferBootstrap =
       viewport: { width: 1440, height: 900 }, serviceWorkers: 'block' });
     const page = context.pages()[0];
     const refusals = await restrictPages({ context, origin: url.origin });
+    if (timeStartup) page.setDefaultTimeout(30_000);
     const timing = timeStartup ? beginTiming({ page, origin: url.origin, serverMs }) : undefined;
     if (!deferBootstrap) await page.goto(url.href, { waitUntil: timeStartup ? 'commit' : 'load' });
     if (headed) await page.bringToFront();
