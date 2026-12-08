@@ -355,7 +355,7 @@ export function createLocalAgent(required: { effects: AgentEffects; clock: Clock
     /** Only the control acknowledgement is detached. Refusals become events on the admitted run. */
     async function dispatchRun(input: { control: AgentControl; run: LocalRun; request: StartRunRequest }): Promise<void> {
         const { control, run, request } = input;
-        const started = await control.start(request).catch(() => failure({ code: 'unavailable', message: 'Agent start unavailable' }));
+        const started = await control.start(request).catch(() => failure<never>({ code: 'unavailable', message: 'Agent start unavailable' }));
         if (!started.ok || started.value.runId !== request.runId) {
             if (!run.grant.revoked) await terminate({ run, status: 'interrupted' });
             return;
