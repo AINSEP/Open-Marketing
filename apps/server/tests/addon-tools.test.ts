@@ -265,6 +265,7 @@ it('offers the bundled playbook to a fresh agent run without enabling anything b
         const instructions = value({ result: await invokeAddonTool({ context: agent, dependencies, sourceId: source.id, revision: source.revision,
             input: { skill: 'om-playbook' } }) });
         expect(instructions).toMatchObject({ instructions: expect.stringContaining('browser-playwright'), source: { id: 'om-playbook' } });
+        expect(instructions.instructions).toMatch(/`matched: false`[^\n]*`nearest`[^\n]*alternatives[^\n]*stop searching and tell the user/i);
         for (const [file, tool] of [
             ['references/calendar.json', 'om_posts_schedule'],
             ['references/activity.json', 'om_leads_import'],
