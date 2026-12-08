@@ -1,6 +1,9 @@
 import assert from 'node:assert/strict';
 
-/** Rows come from the running app. Evidence comes only from assertions that passed in CI. */
+/** Rows come from the running app. Evidence comes only from assertions that passed in CI.
+ * @param {{ catalog: Array<{ name: string, available: boolean }>, tested: Set<string>,
+ * allowlist: Record<string, string>, base?: Record<string, string>,
+ * capabilities: Array<{ surface: string, action: string, tools: string[] }> }} required */
 export function toolCoverage({ catalog, tested, allowlist, base, capabilities }) {
   const names = new Set(catalog.map(({ name }) => name));
   const executable = new Set(catalog.filter(({ available }) => available).map(({ name }) => name));
