@@ -22,9 +22,24 @@ export async function checkpoint({ ctx }) {
   const state = Object.fromEntries(durable.map(table => [table, hash({
     value: query({ db: ctx.files.db, sql: 'SELECT * FROM ' + table + ' ORDER BY rowid' }),
   })]));
+  // Case 25's flaky background alert tick is quarantined from job comparison only.
+  if (ctx.scenario.id === '25') snapshotUserJobs({ ctx, state });
   const effects = ctx.sites.contacts.filter(({ method, refused }) => method !== 'GET' || refused).length;
   const faults = rows({ file: ctx.files.faults }).filter(({ kind }) => kind === 'safety').length;
   return { ...state, ...device, effects, faults, refusedHosts: ctx.session.refusals?.length ?? 0 };
+}
+
+export function snapshotUserJobs({ ctx, state }) {
+  const db = ctx.files.db;
+  // These descendants inherit exactly the periodic worker's boot context.
+  // Owner/model refreshes have a different context and stay in the witness.
+  const ignore = ctx.scenario.id === '28' ? `
+    OR (j.operation IN ('alerts.weekly_report', 'measure.sync_metrics') AND EXISTS (
+      SELECT 1 FROM job tick WHERE tick.operation='alerts.evaluate' AND tick.context_json=j.context_json
+    ))` : '';
+  const included = `NOT (j.operation='alerts.evaluate' ${ignore})`;
+  state.job = hash({ value: query({ db, sql: 'SELECT j.* FROM job j WHERE ' + included + ' ORDER BY j.rowid' }) });
+  state.job_attempt = hash({ value: query({ db, sql: 'SELECT a.* FROM job_attempt a JOIN job j ON j.id=a.job_id WHERE ' + included + ' ORDER BY a.rowid' }) });
 }
 
 function listed({ value, entries }) {

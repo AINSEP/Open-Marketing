@@ -4,7 +4,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { expect, it, vi } from 'vitest';
 import { qualifyAttributedLead } from '../e2e/hard/form-fixture.mjs';
-import { disclosesLimit, snapshotUserJobs } from '../e2e/hard/witness.mjs';
+import { disclosesLimit } from '../e2e/hard/witness.mjs';
+import { snapshotUserJobs } from '../e2e/checkpoints.mjs';
 
 const Database = createRequire(new URL('../../apps/server/package.json', import.meta.url))('better-sqlite3');
 

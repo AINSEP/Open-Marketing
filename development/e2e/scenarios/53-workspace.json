@@ -1,0 +1,13 @@
+{
+  "id": "53-workspace",
+  "why": "The installed Workspace credential declarations have a usable owner setup card.",
+  "guards": "No real credentials or outside destinations.",
+  "surfaces": ["web"],
+  "live": false,
+  "seed": [],
+  "steps": [{"do": "connectMatrix", "pluginId": "google-workspace"}],
+  "modelTurns": [],
+  "expect": {"noPost": true},
+  "knownRed": "OM-QA-C10-WORKSPACE",
+  "knownRedReason": "Connection status for google-workspace: Owner API failed at /api/addons/v1/integrations/oauth/status (400"
+}
