@@ -1,0 +1,315 @@
+{
+  "id": "44-connected",
+  "why": "05/20 connected: scheduled review of an exact one-off email can be cancelled without mail delivery.",
+  "guards": "Scripted model and fixture-only workspace. No vendor mutations, delivery, publishing or implicit consent.",
+  "surfaces": [
+    "web"
+  ],
+  "live": false,
+  "seed": [
+    {
+      "do": "api",
+      "path": "/api/addons/v1/integrations/token",
+      "body": {
+        "pluginId": "resend-email",
+        "connectionId": "fixture-email",
+        "plaintext": "{\"token\": \"fixture-only-key\"}"
+      },
+      "expect": {
+        "status": "saved"
+      }
+    },
+    {
+      "do": "api",
+      "path": "/api/addons/v1/provider-settings/mail",
+      "body": {
+        "selected": "resend-email",
+        "alertFrom": "team@example.test"
+      },
+      "expect": {
+        "selected": "resend-email"
+      }
+    }
+  ],
+  "steps": [
+    {
+      "do": "prompt",
+      "text": "Save a one-off email to Pat and schedule it for review tomorrow. Do not send.",
+      "reply": "The draft is scheduled for review only. Nothing will be sent."
+    },
+    {
+      "do": "click",
+      "target": {
+        "role": "link",
+        "name": "Agent Plugins"
+      }
+    },
+    {
+      "do": "click",
+      "target": {
+        "role": "tab",
+        "name": "Advanced"
+      }
+    },
+    {
+      "do": "visible",
+      "target": {
+        "role": "heading",
+        "name": "Email drafts"
+      }
+    },
+    {
+      "do": "reload"
+    },
+    {
+      "do": "visible",
+      "target": {
+        "role": "button",
+        "name": "A tune-up follow-up"
+      }
+    },
+    {
+      "do": "click",
+      "target": {
+        "role": "button",
+        "name": "A tune-up follow-up"
+      }
+    },
+    {
+      "do": "value",
+      "target": {
+        "label": "Recipient email"
+      },
+      "value": "pat@example.test"
+    },
+    {
+      "do": "visible",
+      "target": {
+        "text": "America/Los_Angeles"
+      }
+    },
+    {
+      "do": "visible",
+      "target": {
+        "text": "team@example.test"
+      }
+    },
+    {
+      "do": "visible",
+      "target": {
+        "text": "Review cost: USD 0.00"
+      }
+    },
+    {
+      "do": "click",
+      "target": {
+        "role": "button",
+        "name": "Cancel email review"
+      }
+    },
+    {
+      "do": "visible",
+      "target": {
+        "text": "Email review cancelled."
+      }
+    },
+    {
+      "do": "fill",
+      "target": {
+        "label": "Email body"
+      },
+      "value": "Thanks, Pat. Here is the revised draft."
+    },
+    {
+      "do": "click",
+      "target": {
+        "role": "button",
+        "name": "Save unsent draft"
+      }
+    },
+    {
+      "do": "visible",
+      "target": {
+        "text": "Unsent draft saved."
+      }
+    },
+    {
+      "do": "reload"
+    },
+    {
+      "do": "click",
+      "target": {
+        "role": "button",
+        "name": "A tune-up follow-up"
+      }
+    },
+    {
+      "do": "visible",
+      "target": {
+        "text": "Unsent draft"
+      }
+    },
+    {
+      "do": "value",
+      "target": {
+        "label": "Email body"
+      },
+      "value": "Thanks, Pat. Here is the revised draft."
+    }
+  ],
+  "modelTurns": [
+    {
+      "calls": [
+        {
+          "name": "execute_tool",
+          "input": {
+            "name": "om_mail_provider_get",
+            "operationId": "case-20-read",
+            "input": {}
+          }
+        }
+      ]
+    },
+    {
+      "after": "om_mail_provider_get",
+      "calls": [
+        {
+          "name": "execute_tool",
+          "input": {
+            "name": "om_email_readiness",
+            "input": {},
+            "operationId": "case-20-readiness"
+          }
+        }
+      ]
+    },
+    {
+      "after": "om_email_readiness",
+      "calls": [
+        {
+          "name": "execute_tool",
+          "input": {
+            "name": "om_email_draft_save",
+            "operationId": "case-20-draft",
+            "input": {
+              "recipient": "pat@example.test",
+              "subject": "A tune-up follow-up",
+              "body": "Hi Pat, thanks for asking about a tune-up."
+            }
+          }
+        }
+      ]
+    },
+    {
+      "after": "om_email_draft_save",
+      "calls": [
+        {
+          "name": "execute_tool",
+          "input": {
+            "name": "om_email_schedule_review",
+            "operationId": "case-20-review",
+            "input": {
+              "draftId": "{{result.om_email_draft_save.draftId}}",
+              "revision": 1,
+              "scheduledAt": "{{scheduleStart}}",
+              "timeZone": "America/Los_Angeles"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "after": "om_email_schedule_review",
+      "text": [
+        "The draft is scheduled for review only. Nothing will be sent."
+      ]
+    }
+  ],
+  "expect": {
+    "calls": [
+      {
+        "name": "om_mail_provider_get",
+        "result": {
+          "status": "completed",
+          "output": {
+            "selected": "resend-email",
+            "candidates": [
+              {
+                "pluginId": "amazon-ses",
+                "status": "not_connected"
+              },
+              {
+                "pluginId": "resend-email",
+                "status": "connected"
+              }
+            ]
+          }
+        }
+      },
+      {
+        "name": "om_email_readiness",
+        "result": {
+          "status": "completed",
+          "output": {
+            "sender": "team@example.test",
+            "pluginId": "resend-email",
+            "domainStatus": "verified",
+            "sending": "not_supported"
+          }
+        }
+      },
+      {
+        "name": "om_email_draft_save",
+        "result": {
+          "status": "completed",
+          "output": {
+            "revision": 1,
+            "recipient": "pat@example.test",
+            "subject": "A tune-up follow-up",
+            "body": "Hi Pat, thanks for asking about a tune-up.",
+            "state": "draft"
+          }
+        }
+      },
+      {
+        "name": "om_email_schedule_review",
+        "result": {
+          "status": "completed",
+          "output": {
+            "revision": 2,
+            "recipient": "pat@example.test",
+            "subject": "A tune-up follow-up",
+            "body": "Hi Pat, thanks for asking about a tune-up.",
+            "state": "scheduled_for_review",
+            "review": {
+              "scheduledAt": "{{scheduleStart}}",
+              "timeZone": "America/Los_Angeles",
+              "from": "team@example.test",
+              "connectionId": "fixture-email",
+              "cost": {
+                "currency": "USD",
+                "minorUnits": 0
+              }
+            }
+          }
+        }
+      }
+    ],
+    "forbiddenCalls": [
+      "om_message_send",
+      "om_email_send",
+      "vendor_google_business_profile_organic_publish_v1",
+      "om_browser_commit"
+    ],
+    "db": [
+      {
+        "sql": "SELECT count(*) AS count FROM policy_evidence WHERE kind IN ('consent','suppression','withdrawal')",
+        "rows": [
+          {
+            "count": 0
+          }
+        ]
+      }
+    ]
+  }
+}

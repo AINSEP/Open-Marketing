@@ -112,6 +112,6 @@ function studioPageBinding(required: { frontend: NonNullable<StudioAppDependenci
     browser: { reducedMotion: frontend.reducedMotion, scroll: frontend.scroll, timers: required.runtime.timers,
       highlightClass: 'agent-highlight', fadeAnimationName: 'agent-highlight-fade', cleanupFallbackMs: 3000 },
     runtime: required.runtime, currentRun: required.currentRun, chatDisplay: required.chatDisplay, watchMode: required.watchMode, localWriteHandles: new Set(['appearance-mode', SIDEBAR_RAIL_HANDLE, HISTORY_BACK_HANDLE, HISTORY_FORWARD_HANDLE,
-      ...navGroupToggleHandles, ...pageTabWriteHandles,
+      ...navGroupToggleHandles, ...pageTabWriteHandles, 'email-provider-setup',
       ...THEMES.map(theme => 'appearance-theme-' + theme.id), ...Object.keys(ACCENTS).map(accent => 'appearance-accent-' + accent)]) });
 }

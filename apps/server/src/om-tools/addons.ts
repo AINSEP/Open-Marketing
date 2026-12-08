@@ -74,7 +74,7 @@ export function mailProviderDefinitions(required: { readers?: ProviderReaders })
     const readers = required.readers;
     if (!readers) return [];
     return [
-        serviceDefinition({ name: 'om_mail_provider_get', capability: 'Mail provider selection', policy: 'read', schema: z.strictObject({}),
+        serviceDefinition({ name: 'om_mail_provider_get', capability: 'Read non-secret mail setup status and the selected sender. Connected means one saved connection, not verified sending or consent. For an unsent email use om_email_draft_save. Open the provider’s secure Connect control when setup is missing', policy: 'read', schema: z.strictObject({}),
             ownerRoute: 'mailProvider', outputSchema: mailProviderSettingsSchema,
             invoke: ({ context }) => readMailProviderSummary({ ...readers, context }) }),
         serviceDefinition({ name: 'om_mail_provider_set', capability: 'Mail provider selection', policy: 'write', schema: mailProviderSelectionSchema,

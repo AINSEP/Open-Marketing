@@ -1,17 +1,21 @@
 import { useT } from '@jini-ai/ui';
+import { useHashSelection } from '../../../shared/navigation/hash-selection.hooks.js';
 import { agentHandle, agentHandleSegment } from '@jini-ai/core/agent-handles';
 /** Owner-only manifest forms; private credentials go directly to the authenticated server API. */
 import { useIntegrations, useConnectionRow, useOAuthVendor, usePluginSecret, useMailProvider } from '../model/integrations.hooks.js';
 import type { ConnectionRowProps, IntegrationsPageProps, OAuthVendorProps, PluginCardRow } from '../model/integrations.hooks.js';
 import { ApprovalCard } from '../../../features/approve/index.js';
 import { ConversionGrants } from './ConversionGrants.js';
+import { DraftsAndReviews } from './DraftsAndReviews.js';
 import { MessageComposer } from './MessageComposer.js';
 import { CredentialFields } from '../../../shared/integrations/CredentialFields.js';
 
 /** Advanced tools and saved mail selection are composed into Agent Plugins. */
 export function AdvancedIntegrations(props: IntegrationsPageProps & { page: ReturnType<typeof useIntegrations>; mail: ReturnType<typeof useMailProvider> }) {
   const t = useT();
+  const tab = useHashSelection({ page: '/addons/agent-plugins', key: 'tab' });
   return <section aria-label={t('Advanced')} data-agent-element="integrations-advanced">
+    {tab === 'advanced' && <DraftsAndReviews {...props} />}
     <MailProviderCard mail={props.mail} />
     {props.page.messaging.length > 0 && <MessageComposer {...props} connections={props.page.messaging} connectionsError={props.page.messagingError} />}
     {!props.page.messaging.length && props.page.messagingError && <p role="status" className="error-notice">{props.page.messagingError}</p>}

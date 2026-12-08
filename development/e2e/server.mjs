@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { chromium } from 'playwright-core';
+import { configureItem3 } from './fake-services/item3.mjs';
 import { fakeMediaShare } from './fake-services/media-share.mjs';
 import { png } from './fake-services/sites.mjs';
 import { randomUUID } from 'node:crypto';
@@ -170,6 +171,7 @@ async function main() {
   configureAgentEffects({ io, env, config });
   guardMediaSharePlugins({ io, config, fault });
   io.agentPlugins.fetch = pluginFetch({ origin: config.fixtureOrigin, fault, fixture: config.fixture });
+  configureItem3({ io, config });
   io.addonFederation.exchange.send = async () => { throw fault({ message: 'External MCP request refused in the fixture lane' }); };
   io.addonFederation.openStdio = async () => { throw fault({ message: 'External MCP subprocess refused in the fixture lane' }); };
   const refuseOAuth = async () => { throw fault({ message: 'External OAuth request refused in the fixture lane' }); };

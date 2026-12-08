@@ -3,6 +3,7 @@ import { AddonApproval, AdvancedIntegrations, PluginConnectionDetails } from './
 import type { PackageFileNode } from '../model/package-tree.rules.js';
 import { CodeWrapToggle, RemixIcon, useT } from '@jini-ai/ui';
 import { PageTabs, PageTabIcon } from '../../../shared/ui/index.js';
+import { useHashSelection } from '../../../shared/navigation/hash-selection.hooks.js';
 import { PreviewModalShell } from '@jini-ai/ui/preview-modal-shell';
 /** Three named routes share the owner package list and upload controls. */
 import { usePackages, usePackageRow, usePackageModal } from '../model/packages.hooks.js';
@@ -18,7 +19,7 @@ export function PackagePage(props: PackagePageProps) {
     {page.notice && <p role="status">{page.notice}</p>}
     <PageTabs key={props.kind} page={packageRoutes[props.kind]} tabs={[
       { id: 'installed', label: t('Installed'), icon: <PageTabIcon path="m12 3 9 5-9 5-9-5z M3 12l9 5 9-5 M3 16l9 5 9-5" />, content: <InstalledPackages page={page} kind={props.kind} integrations={props.integrations} onOpenChat={props.onOpenChat} /> },
-      ...(props.integrations && props.mail && (props.integrations.messaging.length > 0 || props.integrations.conversionPlugins.length > 0 || props.mail.hasSavedSettings || props.mail.settings?.candidates.some(isConnectedMail)) ? [{ id: 'advanced', label: t('Advanced'), icon: <RemixIcon name="settings-3-line" />, content: <AdvancedIntegrations {...props} page={props.integrations} mail={props.mail} /> }] : []),
+      ...(props.integrations && props.mail ? [{ id: 'advanced', label: t('Advanced'), icon: <RemixIcon name="settings-3-line" />, content: <AdvancedIntegrations {...props} page={props.integrations} mail={props.mail} /> }] : []),
       { id: 'add', label: t('Add'), icon: <PageTabIcon path="M12 3v12 M7 8l5-5 5 5 M4 15v6h16v-6" />, content: <AddPackage page={page} kind={props.kind} /> },
     ]} />
     <AddonApproval operation={page.operation} />
@@ -60,14 +61,14 @@ function renderPackageRow(row: PackageRowProps) { return row.connection ? <Conne
 /** Skills-only plugins declare no credential cards, so they show no connection controls. */
 function ConnectedPackageRow(props: PackageRowProps) {
   const t = useT();
-  const plugin = useOAuthVendor({ ...props.connection!, hasCredentialCards: props.addon.hasCredentialCards });
+  const setup = useHashSelection({ page: '/addons/agent-plugins', key: 'setup' });
+  const plugin = useOAuthVendor({ ...props.connection!, hasCredentialCards: props.addon.hasCredentialCards, openSetup: setup === props.addon.id });
   if (!plugin.offersConnection) return <PackageRow {...props} />;
   return <PackageRow {...props} connectionExpanded={plugin.expanded}
     connectionBadge={<span className="integration-status">{plugin.connectionStatus}</span>}
     connectionButton={<button type="button" onClick={plugin.connect} aria-label={t('Connect {name}', { name: props.addon.name })} aria-expanded={plugin.expanded} data-agent-element="integration-connect" data-addon-id={props.addon.id}>{t('Connect')}</button>}
     connectionDetails={<PluginConnectionDetails plugin={plugin} rows={props.connectionRows ?? []} />} />;
 }
-function isConnectedMail(row: { status: string }) { return row.status === 'connected'; }
 function PackageRow(props: PackageRowProps) {
   const t = useT();
   const row = usePackageRow(props);

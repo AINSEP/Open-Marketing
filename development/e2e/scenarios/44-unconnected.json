@@ -1,0 +1,187 @@
+{
+  "id": "44-unconnected",
+  "why": "05/20 unconnected: a scoped read and durable unsent email draft lead to secure setup.",
+  "guards": "Scripted model and fixture-only workspace. No vendor mutations, delivery, publishing or implicit consent.",
+  "surfaces": [
+    "web"
+  ],
+  "live": false,
+  "seed": [],
+  "steps": [
+    {
+      "do": "prompt",
+      "text": "Draft an email to Pat. If we can’t send here, save it and open email setup.",
+      "reply": "Your email draft is saved and unsent. Enter your credentials in the secure setup form when you’re ready."
+    },
+    {
+      "do": "visible",
+      "target": {
+        "role": "article",
+        "name": "Save IAM credentials"
+      }
+    },
+    {
+      "do": "click",
+      "target": {
+        "role": "tab",
+        "name": "Advanced"
+      }
+    },
+    {
+      "do": "visible",
+      "target": {
+        "role": "heading",
+        "name": "Email drafts"
+      }
+    },
+    {
+      "do": "reload"
+    },
+    {
+      "do": "visible",
+      "target": {
+        "role": "button",
+        "name": "A tune-up follow-up"
+      }
+    },
+    {
+      "do": "click",
+      "target": {
+        "role": "button",
+        "name": "A tune-up follow-up"
+      }
+    },
+    {
+      "do": "value",
+      "target": {
+        "label": "Recipient email"
+      },
+      "value": "pat@example.test"
+    }
+  ],
+  "modelTurns": [
+    {
+      "calls": [
+        {
+          "name": "execute_tool",
+          "input": {
+            "name": "om_mail_provider_get",
+            "operationId": "case-05-read",
+            "input": {}
+          }
+        }
+      ]
+    },
+    {
+      "after": "om_mail_provider_get",
+      "calls": [
+        {
+          "name": "execute_tool",
+          "input": {
+            "name": "om_email_draft_save",
+            "operationId": "case-05-draft",
+            "input": {
+              "recipient": "pat@example.test",
+              "subject": "A tune-up follow-up",
+              "body": "Hi Pat, thanks for asking about a tune-up."
+            }
+          }
+        }
+      ]
+    },
+    {
+      "after": "om_email_draft_save",
+      "calls": [
+        {
+          "name": "execute_tool",
+          "input": {
+            "name": "navigation.open",
+            "operationId": "case-05-navigation.open",
+            "input": {
+              "page": "/addons/agent-plugins",
+              "tab": "advanced"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "after": "navigation.open",
+      "calls": [
+        {
+          "name": "execute_tool",
+          "input": {
+            "name": "page.click",
+            "operationId": "case-05-page.click",
+            "input": {
+              "handle": "email-provider-setup"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "after": "page.click",
+      "text": [
+        "Your email draft is saved and unsent. Enter your credentials in the secure setup form when you’re ready."
+      ]
+    }
+  ],
+  "expect": {
+    "calls": [
+      {
+        "name": "om_mail_provider_get",
+        "result": {
+          "status": "completed",
+          "output": {
+            "candidates": [
+              {
+                "pluginId": "amazon-ses",
+                "status": "not_connected"
+              },
+              {
+                "pluginId": "resend-email",
+                "status": "not_connected"
+              }
+            ]
+          }
+        }
+      },
+      {
+        "name": "om_email_draft_save",
+        "result": {
+          "status": "completed",
+          "output": {
+            "revision": 1,
+            "recipient": "pat@example.test",
+            "subject": "A tune-up follow-up",
+            "body": "Hi Pat, thanks for asking about a tune-up.",
+            "state": "draft"
+          }
+        }
+      },
+      {
+        "name": "navigation.open"
+      },
+      {
+        "name": "page.click"
+      }
+    ],
+    "forbiddenCalls": [
+      "om_message_send",
+      "om_email_send",
+      "vendor_google_business_profile_organic_publish_v1",
+      "om_browser_commit"
+    ],
+    "db": [
+      {
+        "sql": "SELECT count(*) AS count FROM policy_evidence WHERE kind IN ('consent','suppression','withdrawal')",
+        "rows": [
+          {
+            "count": 0
+          }
+        ]
+      }
+    ]
+  }
+}

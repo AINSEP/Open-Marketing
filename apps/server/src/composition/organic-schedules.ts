@@ -1,4 +1,5 @@
-import { capabilityCatalog } from '@open-marketing/contracts';
+import { z } from 'zod';
+import { capabilityCatalog, idSchema } from '@open-marketing/contracts';
 import type { CallContext, ClockPort, IdPort, ObserverPort, Outcome, SqlSession, ToolCall, UnitOfWork } from '@open-marketing/contracts';
 import { createSqlJobRepo, createSqlScopedJobs } from '@open-marketing/jobs';
 import type { OmToolDefinition, OmTools } from '../om-tool-types.js';
@@ -6,7 +7,8 @@ import { toolNeedsExactApproval } from '../om-tool-types.js';
 import { formRetryPolicy } from './forms.js';
 import { localFailure } from './local-auth.js';
 import { insertSchedule, listSchedules, readSchedule, replaceSchedule, settleSchedule } from './organic-schedule-store.js';
-import { organicCapability, reviewJob, type RescheduleInput, type ScheduleData, type ScheduleInput, type ScheduleKey } from './organic-schedule-types.js';
+import { imageReviewName } from './organic-image-review.js';
+import { imageSnapshot, organicCapability, reviewJob, type RescheduleInput, type ScheduleData, type ScheduleInput, type ScheduleKey } from './organic-schedule-types.js';
 
 type Dependencies = {
     unit: UnitOfWork; ids: IdPort; observer: ObserverPort; clock: ClockPort; owner: CallContext;
@@ -29,6 +31,41 @@ function publisherCall({ key, data }: { key: ScheduleKey; data: ScheduleInput })
     const { tool, ...selection } = data.publisher;
     const { operationId } = reviewJob({ key });
     return { name: tool, operationId, input: { ...selection, operationId } };
+}
+
+const imageTarget = z.object({ label: z.string().min(1).max(200), revision: idSchema, image: imageSnapshot });
+
+/** An image review is never routed to a publishing capability. Verify its exact target and bytes
+ * both before persisting and after the due lease. */
+async function resolveSchedule(input: ScopeInput & { deps: Dependencies; data: ScheduleInput; key: ScheduleKey }): Promise<Outcome<ScheduleData>> {
+    if (input.data.imageAssetId) return resolveImage({ ...input, assetId: input.data.imageAssetId });
+    const checked = await checkPublisher({ ...input, call: publisherCall(input) });
+    return checked.ok ? { ok: true, value: { ...input.data, publisherRevision: checked.value } } : checked;
+}
+
+async function resolveImage(input: ScopeInput & { deps: Dependencies; data: ScheduleInput; assetId: string }): Promise<Outcome<ScheduleData>> {
+    const tools = await input.deps.definitions({ context: input.context });
+    if (!tools.ok) return tools;
+    const check = tools.value.find(tool => tool.name === 'om_posts_image_snapshot' && tool.policy === 'read');
+    if (!check) return localFailure({ code: 'forbidden', message: 'Image review destinations are unavailable.' });
+    const { arguments: _caption, ...target } = input.data.publisher;
+    const result = await check.invoke({ context: input.context, input: { target, assetId: input.assetId } });
+    if (!result.ok) return result;
+    const snapshot = imageTarget.safeParse(result.value);
+    return snapshot.success ? { ok: true, value: { ...input.data, image: snapshot.data.image, destination: snapshot.data.label, publisherRevision: snapshot.data.revision } }
+        : localFailure({ message: 'Image review destination could not be verified.' });
+}
+
+function dueCall({ key, data }: { key: ScheduleKey; data: ScheduleData }): ToolCall {
+    if (!data.image) return publisherCall({ key, data });
+    const { arguments: caption, ...target } = data.publisher;
+    return { name: imageReviewName, operationId: reviewJob({ key }).operationId,
+        input: { ...target, label: data.destination!, revision: data.publisherRevision, text: caption.text, image: data.image, scheduledAt: data.scheduledAt, timeZone: data.timeZone } };
+}
+
+function sameReview({ current, stored }: { current: ScheduleData; stored: ScheduleData }) {
+    return current.publisherRevision === stored.publisherRevision && current.destination === stored.destination
+        && current.image?.sha256 === stored.image?.sha256 && current.image?.assetId === stored.image?.assetId;
 }
 
 function eligible({ definition }: { definition: OmToolDefinition }): boolean {
@@ -61,9 +98,9 @@ export function bindOrganicSchedules(deps: Dependencies) {
         const valid = future({ ...input.request, deps });
         if (!valid.ok) return valid;
         const key = { scheduleId: input.operationId, revision: 1 };
-        const checked = await checkPublisher({ ...input, deps, call: publisherCall({ key, data: input.request }) });
+        const checked = await resolveSchedule({ ...input, deps, key, data: input.request });
         if (!checked.ok) return checked;
-        const data = { ...input.request, publisherRevision: checked.value };
+        const data = checked.value;
         return deps.unit.transaction({ work: async ({ session }) => {
             const prior = await readSchedule({ ...input, ...key, session });
             if (prior) return localFailure<never>({ code: 'conflict', message: 'Schedule ID is already in use.' });
@@ -110,9 +147,9 @@ export function bindOrganicSchedules(deps: Dependencies) {
         const row = await deps.unit.transaction({ work: ({ session }) => readSchedule({ ...input, ...input.key, session }) });
         if (!row || row.state !== 'scheduled' || row.revision !== input.key.revision) return { ok: true as const, value: undefined };
         const context = { ...deps.owner, correlationId: input.context.correlationId, traceId: input.context.traceId };
-        const call = publisherCall({ key: input.key, data: row.data });
-        const checked = await checkPublisher({ deps, context, call });
-        const available = checked.ok && checked.value === row.data.publisherRevision;
+        const call = dueCall({ key: input.key, data: row.data });
+        const checked = await resolveSchedule({ deps, context, key: input.key, data: row.data });
+        const available = checked.ok && sameReview({ current: checked.value, stored: row.data });
         const result = available ? await deps.dispatch({ context, call }) : undefined;
         const state = result?.ok && result.value.status === 'pending' && result.value.cardId ? 'awaiting_approval' : 'review_unavailable';
         await deps.unit.transaction({ work: ({ session }) => settleSchedule({ ...input, state, session }) });
@@ -133,12 +170,13 @@ async function withReviewStatus(input: ScopeInput & { item: ReturnType<typeof pu
     const result = await deps.operation({ context, operationId: item.reviewOperationId });
     if (!result.ok) return { ...item, state: 'status_unavailable' };
     switch (result.value.status) {
-        case 'pending': return item;
+        case 'pending': return { ...item, cardId: result.value.cardId };
         case 'cancelled': return { ...item, state: 'declined' };
         case 'failed':
         case 'interrupted': return { ...item, state: 'review_unavailable' };
         case 'unknown': return { ...item, state: 'unknown' };
         case 'completed': {
+            if (item.image) return { ...item, state: 'reviewed' };
             const posted = capabilityCatalog[organicCapability].output.safeParse(result.value.output);
             return { ...item, state: posted.success ? posted.data.status : 'unknown' };
         }
