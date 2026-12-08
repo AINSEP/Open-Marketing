@@ -17,7 +17,8 @@ import { chartMarks, screenshotFreeDock, terminalComposition } from './demo-witn
 import { visualSweep } from './visual-sweep.mjs';
 import { pickerWitness } from './picker-fixture.mjs';
 import { backendFallback, fixtureSubmission, handoffRun, newChat, taskTabIsolation } from './browser-trust-witness.mjs';
-import { connectMatrix, keyPortal, keysUi, secureClear } from './connection-witness.mjs';
+import { keyPortal, keysUi, secureClear } from './connection-witness.mjs';
+import { connectMatrix } from './connection-matrix.mjs';
 import { faultWitness } from './fault-witness.mjs';
 import { higgsfieldConnect } from './higgsfield-witness.mjs';
 import { loginRecovery } from './owner-recovery.mjs';
@@ -72,7 +73,7 @@ const action = z.discriminatedUnion('do', [
   z.object({ do: z.literal('taskTabIsolation') }),
   z.object({ do: z.literal('handoffRun') }),
   z.object({ do: z.literal('compareWatch') }),
-  z.object({ do: z.literal('connectMatrix') }),
+  z.object({ do: z.literal('connectMatrix'), missingClient: z.enum(['meta-ads', 'google-ads', 'linkedin-ads']).optional() }),
   z.object({ do: z.literal('keysUi') }),
   z.object({ do: z.literal('secureClear') }),
   z.object({ do: z.literal('keyPortal') }),
@@ -173,7 +174,7 @@ export async function perform({ ctx, step: raw }) {
     case 'taskTabIsolation': return taskTabIsolation({ ctx });
     case 'handoffRun': return handoffRun({ ctx });
     case 'compareWatch': return compareWatch({ ctx });
-    case 'connectMatrix': return connectMatrix({ ctx });
+    case 'connectMatrix': return connectMatrix({ ctx, missingClient: step.missingClient });
     case 'keysUi': return keysUi({ ctx });
     case 'secureClear': return secureClear({ ctx });
     case 'keyPortal': return keyPortal({ ctx });
