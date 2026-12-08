@@ -14,7 +14,7 @@ export const savedResultsToolName = 'om_measure_results';
 const reportingQuerySchema = z.strictObject({ query: campaignResultsQuerySchema });
 
 export function savedResultsDefinition(required: { reporting: NonNullable<OmFeatureServices['reporting']> }): OmToolDefinition {
-    return serviceDefinition({ name: savedResultsToolName, capability: 'Per-campaign results', policy: 'read',
+    return serviceDefinition({ name: savedResultsToolName, capability: 'Campaign Results for lead attribution and ad performance. Read attributed and unattributed verified lead counts for enquiries, plus saved clicks, impressions and spend', policy: 'read',
         schema: reportingQuerySchema, outputSchema: campaignResultsSchema,
         invoke: ({ context, value, signal }) => required.reporting.results({ context, query: value.query }, { signal }) });
 }

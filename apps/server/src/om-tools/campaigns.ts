@@ -14,7 +14,7 @@ export function campaignReadDefinitions({ services }: { services: OwnerServices 
     return [
         serviceDefinition({ name: 'om_campaigns_list', capability: 'Campaign list with saved deployment operation IDs and statuses', schema: pageQuerySchema, policy: 'read', ownerRoute: 'campaigns', outputSchema: routes.campaigns.schema,
             invoke: ({ context, value: query, signal }) => readCampaigns({ context, services, query }, { signal }) }),
-        serviceDefinition({ name: 'om_campaigns_get', capability: 'Campaign read with saved deployment operation ID and status', schema: id, policy: 'read', ownerRoute: 'campaign', outputSchema: routes.campaign.schema,
+        serviceDefinition({ name: 'om_campaigns_get', capability: 'Campaign summary with saved deployment operation ID and status. For original ad settings use om_campaign_get_local', schema: id, policy: 'read', ownerRoute: 'campaign', outputSchema: routes.campaign.schema,
             invoke: async ({ context, value, signal }) => {
                 const found = await readCampaign({ context, services, campaignId: value.id }, { signal });
                 if (!found.ok) return found;
@@ -46,7 +46,7 @@ export function campaignDefinitions(required: { campaignWorkflow?: CampaignServi
                 message: 'Unknown targets.pluginId. Choose an installed agent plugin ID from addons_list. Put the saved connection ID from integrations_list in targets.connectionId.' });
             return { ok: true, value: undefined };
         } },
-        serviceDefinition({ name: 'om_campaign_get_local', capability: 'Neutral campaign draft lookup', policy: 'read', schema: z.strictObject({ campaignId: idSchema }),
+        serviceDefinition({ name: 'om_campaign_get_local', capability: 'Read the full saved campaign draft to reuse or copy a prior ad, including destination URL, creative, targeting countries, daily budget and account settings', policy: 'read', schema: z.strictObject({ campaignId: idSchema }),
             invoke: ({ context, value, signal }) => service.getLocal({ context, ...value }, { signal }) }),
         serviceDefinition({ name: 'om_campaign_create_paused', capability: 'Paused/draft campaign creation (local sandbox-account / sandbox-campaigns / sandbox-creative)', policy: 'write', sideEffects: 'local-record', schema: z.strictObject({ operationId: idSchema, connectionId: idSchema, accountId: idSchema, name: z.string().min(1).max(200), objective: idSchema, creativeIds: idSchema.array().min(1).max(100), creativeDigest: digestSchema, placements: idSchema.array().min(1).max(100) }),
             invoke: ({ context, value: draft, signal }) => service.createPaused({ context, draft }, { signal }) }),

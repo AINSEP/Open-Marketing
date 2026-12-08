@@ -51,6 +51,18 @@ After you verify a saved action with a visible result, make one final `page.navi
 5. Call `om_browser_capture_credential` on the result tab. Pass the plugin ID, tab ID, official origin, declared field name and exact CSS selector or label. Include the other required fields of a multi-field card in `additionalFields` so all save together. Use only locator metadata from the portal or its documentation. Send no credential values in tool arguments, chat or screenshots. Use the secure connection card for owner entry only when OM cannot capture the declared fields.
 6. Verify with an available plugin read for the intended account. Report the data returned and any missing access. If approval is pending, use `om_browser_look` on a separate owner-authorized page where the platform permits automated reads. Show the page source and retrieval time and say what can finish after review. Ask the owner only for actions OM cannot perform.
 
+## Read Campaign Results for lead attribution
+
+1. For “which ad brought enquiries?” or “what counted?”, use the read-only `om_measure_results` for the matching account and enquiry dates in the account timezone. Resolve the saved plugin, connection, and account IDs first. When setting up tracking before any enquiries exist, check `om_tracking_readiness` and return the verified next step or hosted fallback. Do not search for counts that are not in yet.
+2. Read `campaigns[].verifiedLeads` and `workspaceUnattributed` before reporting or drawing totals. These are independently verified lead counts, not vendor conversions. Keep unattributed enquiries separate, say when evidence is unavailable, and do not infer the specific ad from campaign-level attribution. Use **Chart historical marketing results** to show those verified rows in a chart or table when the owner asks to see the results.
+3. Use `om_leads_list` to identify the individual attributed lead if the owner also asks for a stage change. The inbox is evidence for that row, not a substitute for Campaign Results. Once the report and requested change are verified, reply.
+
+## Reuse last week’s ad settings
+
+1. When asked to reuse the ad with the most clicks, rank actual clicks over the requested dates using `om_measure_results`. Do not use impressions or infer an ad-level winner from a campaign with multiple ads.
+2. Find the matching saved campaign with `om_campaigns_list`, then call `om_campaign_get_local` with its local ID. The summary `om_campaigns_get` does not contain its editable settings. Copy the original objective, assets and digest, destination link, audience and countries, target account, provider options and daily budget. Apply the new dates and recalculate planned exposure from that budget and the new flight length. Ask only for a required setting genuinely absent from the saved draft and verified source reads, or for a choice between ambiguous matches.
+3. Use a fresh operation ID with `om_campaign_save_local`. For a requested paused deployment, use `om_campaign_deploy_paused` with exact owner review and never activate. If the response is lost, read the saved deployment operation ID and reconcile it rather than sending again. Once the result or its unknown state is verified, report it without additional searches.
+
 ## Chart historical marketing results
 
 1. Resolve the actual account, dates, timezone, and requested metric. For “last 3 months,” use the requested calendar interval and split it into contiguous windows that each tool accepts.
