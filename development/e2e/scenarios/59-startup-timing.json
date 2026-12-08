@@ -1,0 +1,11 @@
+{
+  "id": "59",
+  "why": "A cold Studio launch meets individual network and UI readiness budgets.",
+  "guards": "Fresh profile and SQLite state, synthetic CLI inventory and no outside accounts or model calls.",
+  "surfaces": ["web"],
+  "live": false,
+  "seed": [],
+  "steps": [{"do": "startupTiming"}],
+  "modelTurns": [],
+  "expect": {"noPost": true}
+}

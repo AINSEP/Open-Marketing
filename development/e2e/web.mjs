@@ -1,5 +1,7 @@
 import { join } from 'node:path';
 import { createInterface } from 'node:readline';
+import { performance } from 'node:perf_hooks';
+import { recordStartup } from './startup-timing.mjs';
 import { chromium } from 'playwright-core';
 import { infra, logTail, loopback, ownedChild, root } from './environment.mjs';
 
@@ -27,20 +29,23 @@ function studioReady({ child, exited, log }) {
   });
 }
 
-export async function openWeb({ env, base, log, headed = false, deferBootstrap = false }) {
+export async function openWeb({ env, base, log, headed = false, deferBootstrap = false, timeStartup = false }) {
+  const since = performance.now();
   const owned = ownedChild({ executable: env.OM_NODE_EXECUTABLE, args: [env.OM_SERVER_ENTRY], cwd: root, env, stdout: 'pipe', log });
   let context;
   try {
     const url = await studioReady({ ...owned, log });
+    const serverMs = performance.now() - since;
     context = await chromium.launchPersistentContext(join(base, 'chromium'), { env, timeout: 30_000,
       headless: !headed, slowMo: headed ? 500 : 0,
       viewport: { width: 1440, height: 900 }, serviceWorkers: 'block' });
     const page = context.pages()[0];
     const refusals = await restrictPages({ context, origin: url.origin });
-    if (!deferBootstrap) await page.goto(url.href);
+    const timing = timeStartup ? beginTiming({ page, origin: url.origin, serverMs }) : undefined;
+    if (!deferBootstrap) await page.goto(url.href, { waitUntil: timeStartup ? 'commit' : 'load' });
     if (headed) await page.bringToFront();
     const browserVersion = (await page.evaluate(() => navigator.userAgent)).match(/Chrome\/([\d.]+)/)?.[1];
-    return { page, origin: url.origin, bootstrap: url.href, refusals, headed, browserVersion, async close() {
+    return { page, timing, origin: url.origin, bootstrap: url.href, refusals, headed, browserVersion, async close() {
       try { await context.close(); } finally { await owned.stop(); }
     } };
   } catch (error) {
@@ -59,4 +64,11 @@ export async function restrictPages({ context, origin, fixtureOrigins = [] }) {
     return route.abort();
   });
   return refusals;
+}
+
+function beginTiming({ page, origin, serverMs }) {
+  const timing = recordStartup({ page, origin, requestBudget: () => 30_000,
+    ignoreRequest: ({ url }) => url.pathname.startsWith('/api/frontend-sessions/') && url.pathname.endsWith('/events') });
+  timing.observe({ name: 'server ready', budgetMs: 60_000, ms: serverMs });
+  return timing;
 }

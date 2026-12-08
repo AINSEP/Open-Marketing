@@ -94,3 +94,21 @@ cases with a `hardFixture` stay in the local CLI lane.
   unrelated failures remain blocking. Case 02 hit intermittent desktop Chrome
   unavailability on runs 48024563861 and 48035802562 and passed on 48034019776.
 - A `knownRed` must name a tracked bug. Remove it when the same scenario passes.
+
+## Copying the cold-start timing check
+
+Copy `startup-timing.mjs` into a Playwright project. Attach `recordStartup`
+to a fresh page before the first navigation. Keep account data, caches, and
+browser profiles disposable. Use fixture discovery and don't send a model
+request. Use Playwright requests and the browser Paint Timing API.
+
+Set a default request budget or supply a larger budget for a specific route.
+Exclude only named persistent transports. Use `milestone` with locator
+conditions for each usable surface and `firstPaint` for Chromium's paint
+entry. Call `observe` for process-to-readiness time if the harness boots a
+server. Store `report()` in an artifact even on failure, print `slowest`,
+and call `assertTimingBudget`. URLs are recorded without queries.
+
+In OM, case 59 wires this to the fresh web fixture, with budgets of 60 s
+for server readiness and 30 s per request and UI milestone. Timing output
+is in `59-web/1/startup-timing.json` in the cloud web artifact.
