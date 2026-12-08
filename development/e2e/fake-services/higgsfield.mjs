@@ -4,7 +4,7 @@ const origin = 'https://mcp.higgsfield.ai';
 const token = 'fixture-higgsfield-access';
 const readTool = { name: 'models_explore', inputSchema: { type: 'object' } };
 const imageTool = { name: 'generate_image', inputSchema: { type: 'object', required: ['params'],
-  properties: { params: { type: 'object', properties: { prompt: { type: 'string' }, count: { type: 'integer' } } } } };
+  properties: { params: { type: 'object', properties: { prompt: { type: 'string' }, count: { type: 'integer' } } } } } };
 
 export function installHiggsfieldFixture({ io, fault }) {
   io.oauth.fetchFn = async (input, init) => {

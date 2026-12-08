@@ -11,9 +11,13 @@ export async function loginRecovery({ ctx }) {
     await refusedLink({ page, link: ctx.session.bootstrap });
     await ctx.session.close();
     ctx.session = await ctx.launch({ deferBootstrap: true });
-    const accepted = await page.goto(ctx.session.bootstrap);
+    await other.close();
+    const fresh = await browser.newContext();
+    await restrictPages({ context: fresh, origin: ctx.session.origin });
+    const recovered = await fresh.newPage();
+    const accepted = await recovered.goto(ctx.session.bootstrap);
     assert.equal(accepted?.status(), 200, 'A fresh sign-in link did not open Studio');
-    await page.getByRole('navigation', { name: 'Features', exact: true }).waitFor();
+    await recovered.getByRole('navigation', { name: 'Features', exact: true }).waitFor();
   } finally {
     await browser.close();
   }
