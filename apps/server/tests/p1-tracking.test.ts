@@ -1,7 +1,8 @@
 /** Written-only tracking regressions; all plugins and network effects are fixtures. */
 import Database from 'better-sqlite3';
 import { readFileSync } from 'node:fs';
-import { createServer, request as nodeRequest } from 'node:http';
+import { request as nodeRequest } from 'node:http';
+import { createNodeListener } from '@jini-ai/http-kit/node-listener';
 import { expect, it, vi } from 'vitest';
 import { encodeCampaignKey, type CallContext } from '@open-marketing/contracts';
 import { bindServerDatabase } from '../src/composition/database.js';
@@ -148,7 +149,7 @@ async function publicRequest(required: { origin: string; path: string; method?: 
 
 it('admits only exact public routes and ignores forwarded host claims', async () => {
     const listener = createNodeHttpListener({ host: '127.0.0.1', port: 0, publicOrigin: 'https://public.example', ids: { next: () => 'request' }, observer: { observe() {} },
-        effects: { createServer, schedule: () => () => {} } });
+        effects: { createNodeListener, schedule: () => () => {} } });
     const handle = vi.fn(async () => ({ status: 200, body: { fixture: true } }));
     expect(await listener.start({ handle })).toEqual({ ok: true, value: undefined });
     const origin = listener.origin({})!;

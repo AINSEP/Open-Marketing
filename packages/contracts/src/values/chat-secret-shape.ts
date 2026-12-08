@@ -2,7 +2,7 @@
  * All checks are O(characters) over text already capped by the callers.
  */
 export type ChatTextRedaction = { readonly text: string; readonly secretRedacted: boolean; readonly count: number };
-export type ChatTextRedactor = (required: { readonly text: string }, optional?: { readonly secretField?: boolean }) => ChatTextRedaction;
+export type ChatTextRedactor = (required: { readonly text: string }, optional?: { readonly secretField?: boolean; readonly safeIds?: readonly (string | RegExp)[] }) => ChatTextRedaction;
 
 const MIN_WORD = 40;
 const MIN_MIXED_RUN = 32;
@@ -113,7 +113,8 @@ export function redactKeepingSafeIds(required: { text: string; redact: ChatTextR
     kept.push(id);
     return standIn + (kept.length - 1) + 'z';
   });
-  const redacted = required.redact({ text: shielded });
+  // OM shields its readable IDs first. Jini can then detect opaque tokens, including Base64.
+  const redacted = required.redact({ text: shielded }, { safeIds: [] });
   if (!kept.length) return redacted;
   const restore = new RegExp(standIn + '(\\d+)z', 'g');
   return { ...redacted, text: redacted.text.replace(restore, (_match: string, index: string) => kept[Number(index)] ?? '') };

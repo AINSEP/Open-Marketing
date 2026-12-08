@@ -11,7 +11,7 @@ import * as fs from 'node:fs/promises';
 import { constants } from 'node:fs';
 import { createRequire } from 'node:module';
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
-import { createServer } from 'node:http';
+import { createNodeListener } from '@jini-ai/http-kit/node-listener';
 import { homedir } from 'node:os';
 import { fileURLToPath } from 'node:url';
 import { setTimeout as waitFor } from 'node:timers/promises';
@@ -35,7 +35,7 @@ export async function loadAddonModule(required: { moduleUrl: string }): Promise<
  */
 export function createNodeBootIo(required: { projectRoot: string; studioRoot: string; ready: ServerBootIo['ready'] }, optional: { studioDevUrl?: string } = {}): ServerBootIo {
     const require = createRequire(import.meta.url);
-    return { ...required, fs, ...(optional.studioDevUrl ? { studioAsset: createStudioDevProxy({ devUrl: optional.studioDevUrl, fetch }) } : {}), createServer, openSqlite: ({ path }) => new Database(path),
+    return { ...required, fs, ...(optional.studioDevUrl ? { studioAsset: createStudioDevProxy({ devUrl: optional.studioDevUrl, fetch }) } : {}), createNodeListener, openSqlite: ({ path }) => new Database(path),
         randomToken: () => randomBytes(32).toString('hex'),
         addonEffects: input => createNodeAddonEffects({ ...input, loadModule: loadAddonModule }),
         addonYaml: { read: readAddonYaml }, oauth: createOAuthHttp({}),

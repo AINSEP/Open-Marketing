@@ -1,5 +1,5 @@
 /** Fixture-only broker/Node transport assertions. Written for Coordinator execution. */
-import { createServer } from 'node:http';
+import { createNodeListener } from '@jini-ai/http-kit/node-listener';
 import { readFileSync } from 'node:fs';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -87,7 +87,7 @@ async function fixture(required: { transport: 'memory' | 'http'; usage?: Paramet
             } } });
     }
     const listener = createNodeHttpListener({ host: '127.0.0.1', port: 0, ids: { next: () => 'generated-id' }, observer: { observe() {} },
-        effects: { createServer, schedule({ callback, delayMs }) { const timer = setTimeout(callback, delayMs); return () => clearTimeout(timer); } } });
+        effects: { createNodeListener, schedule({ callback, delayMs }) { const timer = setTimeout(callback, delayMs); return () => clearTimeout(timer); } } });
     if (required.transport === 'http') value({ result: await listener.start({ handle }) });
     async function request(input: { body?: unknown; headers?: Record<string, string>; method?: 'GET' | 'POST'; path?: string; signal?: AbortSignal }) {
         const headers = { 'x-api-key': token, 'content-type': 'application/json', ...input.headers };

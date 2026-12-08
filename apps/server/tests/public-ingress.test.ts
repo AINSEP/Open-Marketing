@@ -1,4 +1,5 @@
-import { createServer, request as nodeRequest } from 'node:http';
+import { request as nodeRequest } from 'node:http';
+import { createNodeListener } from '@jini-ai/http-kit/node-listener';
 import { randomUUID } from 'node:crypto';
 import { describe, expect, it, vi } from 'vitest';
 import { encodeCampaignKey } from '@open-marketing/contracts';
@@ -236,7 +237,7 @@ describe('hosted forms', () => {
         const s = services({ forms: { ...defaults.forms, forms: { ...defaults.forms.forms, renderHostedForm } } });
         const publicOrigin = 'https://public.example';
         const listener = createNodeHttpListener({ host: '127.0.0.1', port: 0, publicOrigin, ids: { next: () => 'request' },
-            observer: { observe() {} }, effects: { createServer, schedule: () => () => {} } });
+            observer: { observe() {} }, effects: { createNodeListener, schedule: () => () => {} } });
         expect(await listener.start({ handle: request => call({ s, request: { ...request }, publicOrigin }) })).toMatchObject({ ok: true });
         const send = (required: { body?: URLSearchParams; origin?: string } = {}) =>
             new Promise<{ status?: number; policy?: string | string[]; body: string }>((resolve, reject) => {

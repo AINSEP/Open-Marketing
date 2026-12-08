@@ -1,5 +1,5 @@
-import { sourceChecksum } from '@jini-ai/db/migrate';
-import { PgFoundationError, withTransaction, type PgPool, type PgQueryable, type TransactionOptions } from '@open-marketing/om-db';
+import { migrate, MigrationChecksumError, sourceChecksum, UnknownAppliedMigrationError, type LegacyLedgerMapping } from '@jini-ai/db/migrate';
+import { PgFoundationError, type PgClient, type PgEvent, type PgObserver, type PgPool, type TransactionOptions } from '@open-marketing/om-db';
 /** Trusted, transaction-compatible SQL only: no transaction control, concurrent indexes or external effects. */
 export interface Migration {
     version: number;
@@ -23,8 +23,9 @@ export function prepareMigrations({ migrations }: {
         throw new PgFoundationError({ code: 'invalid_migration', message: 'At most 1000 migrations are supported' });
     const prepared = migrations.map(prepareMigration).sort((a, b) => a.version - b.version);
     const versions = new Set(prepared.map((migration) => migration.version));
-    if (versions.size !== prepared.length)
-        throw new PgFoundationError({ code: 'duplicate_migration', message: 'Migration versions must be unique' });
+    const names = new Set(prepared.map(migration => migration.name));
+    if (versions.size !== prepared.length || names.size !== prepared.length)
+        throw new PgFoundationError({ code: 'duplicate_migration', message: 'Migration versions and names must be unique' });
     const totalBytes = prepared.reduce((sum, migration) => sum + Buffer.byteLength(migration.sql), 0);
     if (totalBytes > 16 * 1024 * 1024)
         throw new PgFoundationError({ code: 'invalid_migration', message: 'Migration batch exceeds 16 MiB' });
@@ -45,64 +46,53 @@ function prepareMigration(migration: Migration): PreparedMigration {
     }
     return { ...migration, checksum: sourceChecksum({ text: migration.sql }) };
 }
-interface AppliedMigration extends Record<string, unknown> {
-    version: string;
-    name: string;
-    checksum: string;
+function migrationId({ index, name }: { index: number; name: string }): string {
+    return String(index + 1).padStart(4, '0') + '_' + name.replaceAll('-', '_');
 }
-/** Require applied history to be an exact prefix of this release's ordered migration set.
- * @complexity O(n), O(1) auxiliary space; history bounded to 1001 rows.
- */
-function verifyHistory({ applied, migrations }: {
-    applied: AppliedMigration[];
-    migrations: PreparedMigration[];
-}): void {
-    for (let index = 0; index < applied.length; index++) {
-        const expected = migrations[index];
-        const actual = applied[index];
-        if (!expected || String(expected.version) !== String(actual.version) || expected.name !== actual.name || expected.checksum !== actual.checksum) {
-            throw new PgFoundationError({ code: 'migration_drift', message: 'Applied migration history does not match this release' });
-        }
-    }
+
+/** Jini owns the legacy ledger. SQLite still executes the whole supplied script, including trigger bodies. */
+function migrationBatch({ migrations, client, observer }: { migrations: PreparedMigration[]; client: PgClient; observer?: PgObserver }) {
+    const steps = migrations.map(({ sql, name, checksum }, index) => ({ id: migrationId({ index, name }), checksum, async up() {
+        await client.query({ text: sql, script: true });
+        observeMigration({ observer, event: { operation: 'query', status: 'succeeded' } });
+    } }));
+    const legacyLedger: LegacyLedgerMapping = {
+        columns: { version: 'version', name: 'name', checksum: 'checksum', appliedAt: 'applied_at' },
+        identities: Object.fromEntries(steps.map(({ id }, index) => [id, { version: migrations[index].version, name: migrations[index].name }])),
+    };
+    return { steps, legacyLedger };
 }
-/** SQLite's BEGIN IMMEDIATE serializes migration runners; future Postgres callers must serialize them too.
- * @complexity O(n) database round trips for n pending migrations, bounded by prepareMigrations.
- *
- *
- */
-async function applyMigrations({ tx, migrations }: {
-    tx: PgQueryable;
-    migrations: PreparedMigration[];
-}): Promise<number[]> {
-    await tx.query({ text: `CREATE TABLE IF NOT EXISTS om_schema_migrations (
-    version bigint PRIMARY KEY CHECK (version > 0), name text NOT NULL,
-    checksum text NOT NULL CHECK (length(checksum) = 64),
-    applied_at text NOT NULL DEFAULT CURRENT_TIMESTAMP
-  )` });
-    const { rows } = await tx.query<AppliedMigration>({ text: 'SELECT version, name, checksum FROM om_schema_migrations ORDER BY version LIMIT 1001' });
-    verifyHistory({ applied: rows, migrations: migrations });
-    const pending = migrations.slice(rows.length);
-    for (const migration of pending) {
-        await tx.query({ text: migration.sql, script: true });
-        await tx.query({ text: 'INSERT INTO om_schema_migrations (version, name, checksum) VALUES ($1, $2, $3)', values: [String(migration.version), migration.name, migration.checksum] });
-    }
-    return pending.map((migration) => migration.version);
+
+function observeMigration({ observer, event }: { observer?: PgObserver; event: PgEvent }): void {
+    try { observer?.(event); } catch { /* Migration outcome is independent of diagnostics. */ }
 }
-/** Atomically apply the full release migration set, recording checksums in the same transaction.
- * Supply ALL historical migrations on every run. Failure rolls back schema and ledger together.
- * @example await runMigrations({ pool, migrations: [{ version: 1, name: 'spine', sql }] });
- * @throws PgFoundationError; a transaction_failed cause may be migration_drift.
- * @complexity O(n log n + b) preprocessing and O(n) queries, bounded at 1000 migrations / 16 MiB.
- *
- *
- */
-export async function runMigrations({ pool, migrations }: {
-    pool: PgPool;
-    migrations: readonly Migration[];
-}, options: TransactionOptions = {}): Promise<{
-    appliedVersions: number[];
-}> {
+
+/** Maintain the public migration-drift code for Jini's typed checksum and legacy prefix failures. */
+function migrationCause({ cause }: { cause: unknown }): unknown {
+    const drift = cause instanceof UnknownAppliedMigrationError || cause instanceof MigrationChecksumError || (cause instanceof Error
+        && (cause.message === 'recorded migration history is not an ordered prefix' || /^legacy migration name drift at version \d+$/.test(cause.message)));
+    return drift ? new PgFoundationError({ code: 'migration_drift', message: 'Applied migration history does not match this release', options: { cause } }) : cause;
+}
+
+/** Run one Jini-owned migration batch on the same leased kernel and persisted OM ledger. */
+export async function runMigrations({ pool, migrations }: { pool: PgPool; migrations: readonly Migration[] }, options: TransactionOptions = {}): Promise<{ appliedVersions: number[] }> {
     const prepared = prepareMigrations({ migrations });
-    const appliedVersions = await withTransaction({ pool, work: (tx: PgQueryable) => applyMigrations({ tx: tx, migrations: prepared }) }, options);
-    return { appliedVersions };
+    const { kernel } = pool;
+    if (!kernel) throw new PgFoundationError({ code: 'kernel_required', message: 'SQLite composition must inject its owning Jini kernel' });
+    const { observer, statementTimeoutMs = 30000, lockTimeoutMs = 5000 } = options;
+    if (statementTimeoutMs !== 30000 || lockTimeoutMs !== 5000)
+        throw new PgFoundationError({ code: 'unsupported_timeout', message: 'Configure SQLite native timeouts at composition; per-transaction overrides are unsupported' });
+    const client = await pool.connect();
+    let destroy = false;
+    observeMigration({ observer, event: { operation: 'transaction', status: 'started' } });
+    try {
+        const { steps, legacyLedger } = migrationBatch({ migrations: prepared, client, observer });
+        const report = await migrate({ kernel, steps, ledgerTable: 'om_schema_migrations' }, { atomicity: 'batch', historyCheck: 'ordered-prefix', legacyLedger });
+        observeMigration({ observer, event: { operation: 'transaction', status: 'succeeded' } });
+        return { appliedVersions: report.applied.map(id => legacyLedger.identities[id].version) };
+    } catch (cause) {
+        destroy = cause instanceof PgFoundationError && ['commit_failed', 'rollback_failed'].includes(cause.code);
+        observeMigration({ observer, event: { operation: 'transaction', status: 'failed', errorClass: 'migration_failed' } });
+        throw new PgFoundationError({ code: 'transaction_failed', message: 'Migration transaction failed', options: { cause: migrationCause({ cause }) } });
+    } finally { client.release({ destroy }); }
 }

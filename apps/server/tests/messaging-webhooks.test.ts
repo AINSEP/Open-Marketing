@@ -2,7 +2,7 @@ import { createEgressLane } from '../src/composition/egress-lane.js';
 /** Written-only host regressions: real policy/contacts SQLite, injected plugin loader and one listener. */
 import { createHash, createHmac } from 'node:crypto';
 import { readFileSync } from 'node:fs';
-import { createServer } from 'node:http';
+import { createNodeListener } from '@jini-ai/http-kit/node-listener';
 import Database from 'better-sqlite3';
 import { expect, it, vi } from 'vitest';
 import type { CallContext, ObserverEvent, Outcome } from '@open-marketing/contracts';
@@ -186,7 +186,7 @@ it('passes original bytes through the real listener to the plugin, caches JSON/r
     const body = '{ "spacing": "\\u0041", "nonAscii": "é" }\n';
     f.loadModule.mockResolvedValue({ ingestWebhook: async ({ rawBody }: { rawBody: Uint8Array }) => { observed.push(rawBody); return { ok: true, value: { events: [] } }; } });
     const listener = createNodeHttpListener({ host: '127.0.0.1', port: 0, ids: f.ids, observer: f.observer,
-        effects: { createServer, schedule: ({ callback, delayMs }) => { const timer = setTimeout(callback, delayMs); return () => clearTimeout(timer); } } });
+        effects: { createNodeListener, schedule: ({ callback, delayMs }) => { const timer = setTimeout(callback, delayMs); return () => clearTimeout(timer); } } });
     try {
         value({ result: await listener.start({ handle: async input => {
             const parsed = await input.readBody!({});

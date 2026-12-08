@@ -1,17 +1,21 @@
 /** Node transport only: bounded metadata/body reads, static studio assets, explicit lifecycle. */
-import type { createServer, IncomingMessage, Server, ServerResponse } from 'node:http';
+import type { IncomingMessage, ServerResponse } from 'node:http';
+import { isTrustedOrigin } from '@jini-ai/http-kit';
+import { readBoundedBody } from '@jini-ai/http-kit/node-bridge';
+import type { createNodeListener, NodeListener } from '@jini-ai/http-kit/node-listener';
+import { REQUEST_ID_HEADER, resolveTraceIds, type ResolvedTraceIds } from '@jini-ai/http-kit/request-id';
 import { extname, isAbsolute, join, relative, resolve } from 'node:path';
-import { z } from 'zod';
 import { addonFolderJsonMaxBytes, addonPackageMaxBytes, chatDocumentMaxBytes, chatImageMaxBytes, chatUploadKind, modelBrokerMaxBytes } from '@open-marketing/contracts';
 import type { AppError, IdPort, ObserverPort, Outcome } from '@open-marketing/contracts';
 import type { HttpListenerPort, HttpRequest, HttpResponse } from '../ports.js';
 import { localFailure, readLocalFile, type LocalFilesystem } from '../composition/local-auth.js';
 import { libraryUploadBodyLimit } from './media.js';
 import { isSandboxProxyRequest } from './sandbox-proxy.js';
+import { sendResponse } from './http-response.js';
 
 /** Node effects are created only at composition; schedule is a cancellable shutdown deadline. */
 export interface HttpEffects {
-    createServer: typeof createServer;
+    createNodeListener: typeof createNodeListener;
     schedule(required: { callback: () => void; delayMs: number }): () => void;
 }
 /** Explicit listener port adds its actual address for ephemeral-port boot/readiness. */
@@ -87,19 +91,10 @@ async function readJsonBody(required: { incoming: IncomingMessage; readBytes(): 
 /** Read original bytes once for JSON/form parsing and signature verification, independent of MIME.
  * @returns Bounded bytes or a fixed size/interruption failure. @complexity O(b), b<=route limit. */
 async function readRawBody(required: { incoming: IncomingMessage; maxBytes: number }): Promise<Outcome<Uint8Array>> {
-    const chunks: Buffer[] = [];
-    let bytes = 0;
-    try {
-        // An over-limit response closes the connection after sending its typed error.
-        // Returning from the default iterator would destroy the socket before that reply.
-        for await (const chunk of required.incoming.iterator({ destroyOnReturn: false })) {
-            const buffer = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
-            bytes += buffer.byteLength;
-            if (bytes > required.maxBytes) return localFailure({ code: 'limit_exceeded', message: 'Request body exceeds route limit' });
-            chunks.push(buffer);
-        }
-        return { ok: true, value: Buffer.concat(chunks) };
-    } catch { return localFailure({ code: 'invalid_input', message: 'Interrupted request body' }); }
+    const result = await readBoundedBody({ incoming: required.incoming }, { maxBytes: required.maxBytes });
+    if (result.ok) return { ok: true, value: result.bytes };
+    return result.reason === 'too-large' ? localFailure({ code: 'limit_exceeded', message: 'Request body exceeds route limit' })
+        : localFailure({ code: 'invalid_input', message: 'Interrupted request body' });
 }
 
 /** URL-encoded form transport keeps scalar strings and rejects duplicate/oversized fields.
@@ -112,57 +107,16 @@ function parseFormBody(required: { text: string }): Outcome<unknown> {
     return { ok: true, value: Object.fromEntries(entries) };
 }
 
-/** Serialize trusted route outcomes. Error replies close unconsumed request bodies; no CORS grants. */
-async function sendResponse(required: { outgoing: ServerResponse; response: HttpResponse }): Promise<void> {
-    const { outgoing, response } = required;
-    outgoing.writeHead(response.status, { 'content-type': response.contentType ?? 'application/json; charset=utf-8',
-        'cache-control': 'no-store', 'x-content-type-options': 'nosniff', 'referrer-policy': 'no-referrer',
-        ...(response.status >= 400 ? { connection: 'close' } : {}), ...response.headers });
-    if (response.stream) { await sendStream({ outgoing, stream: response.stream }); return; }
-    if (response.contentType) { outgoing.end(response.body); return; }
-    outgoing.end(JSON.stringify(response.body));
-}
-
-/** Consume one chunk at a time; stop pulling while the socket applies backpressure.
- * Closing a socket destroys the stream and cancels its upstream even before the first pull.
- * @complexity O(b) time and one chunk of extra space, without accumulating a response.
- */
-async function sendStream(required: { outgoing: ServerResponse; stream: NonNullable<HttpResponse['stream']> }): Promise<void> {
-    try {
-        for await (const chunk of required.stream.chunks) {
-            if (required.outgoing.destroyed) break;
-            if (!required.outgoing.write(chunk)) await waitForDrain({ outgoing: required.outgoing });
-            if (required.outgoing.destroyed) break;
-        }
-        if (!required.outgoing.destroyed) required.outgoing.end();
-    } finally { await required.stream.cancel({}); }
-}
-
-/** Narrow wrapper around Node's event ABI; close/error also release backpressure waits. */
-function waitForDrain(required: { outgoing: ServerResponse }): Promise<void> {
-    return new Promise(resolveDrain => {
-        function finished() {
-            required.outgoing.off('drain', finished);
-            required.outgoing.off('close', finished);
-            required.outgoing.off('error', finished);
-            resolveDrain();
-        }
-        required.outgoing.once('drain', finished);
-        required.outgoing.once('close', finished);
-        required.outgoing.once('error', finished);
-        if (required.outgoing.destroyed) finished();
-    });
-}
-
 /** Exact Host/Origin checks keep owner/static routes local; the public exception is route-bound.
  * Public POSTs require an exact Origin. No proxy header supplies authority. @complexity O(1).
  */
 function trustedOrigin(required: { request: HttpRequest; origin: string; publicOrigin?: string }): boolean {
     const { request, origin, publicOrigin } = required;
-    if (request.headers?.host === new URL(origin).host) return request.headers.origin === undefined || request.headers.origin === origin;
+    const inbound = { host: request.headers?.host, origin: request.headers?.origin, method: request.method, path: request.path };
+    const ownHost = inbound.host?.toLowerCase() === new URL(origin).host;
     if (isSandboxProxyRequest({ request, origin })) return true;
-    if (!publicOrigin || request.headers?.host !== new URL(publicOrigin).host || !publicRoute({ request })) return false;
-    return request.headers.origin === publicOrigin || (request.method === 'GET' && request.headers.origin === undefined);
+    return isTrustedOrigin(inbound, { listenerOrigin: origin, publicOrigin: ownHost ? undefined : publicOrigin,
+        publicRoute: () => publicRoute({ request }) && (inbound.origin !== undefined || request.method === 'GET') });
 }
 
 /** The public host grants no owner/static access; forwarded headers never influence admission. */
@@ -175,32 +129,20 @@ function publicRoute(required: { request: HttpRequest }): boolean {
     return /^\/f\/[A-Za-z0-9_-]{1,100}$/.test(path);
 }
 
-/** Best-effort transport telemetry uses bounded generated IDs, never raw URLs, cookies or bodies. */
-function observeRequest(required: { observer: ObserverPort; ids: IdPort; incoming: IncomingMessage; outcome: string }): void {
-    try { required.observer.observe({ operation: 'server.http.request', outcome: required.outcome,
-        correlationId: traceIdentifier({ value: required.incoming.headers['x-correlation-id'], ids: required.ids }),
-        traceId: traceIdentifier({ value: required.incoming.headers['x-trace-id'], ids: required.ids }) }); }
+/** Best-effort telemetry uses only the request's checked tracing IDs. */
+function observeRequest({ observer, trace, outcome }: { observer: ObserverPort; trace: ResolvedTraceIds; outcome: string }): void {
+    try { observer.observe({ operation: 'server.http.request', outcome, correlationId: trace.correlationId, traceId: trace.traceId }); }
     catch { /* Diagnostics cannot turn a sent response into a failed operation. */ }
-}
-
-/** Validated client tracing is propagated; absent/tainted values receive server-generated IDs. */
-function traceIdentifier(required: { value: string | string[] | undefined; ids: IdPort }): string {
-    const parsed = z.string().min(1).max(256).regex(/^[A-Za-z0-9._:-]+$/).safeParse(required.value);
-    return parsed.success ? parsed.data : required.ids.next({});
 }
 
 /** Dispatch through an authenticated app handler and map opaque transport faults to typed replies. */
 async function dispatchRequest(required: {
     incoming: IncomingMessage; outgoing: ServerResponse; listener: NodeHttpListener;
-    handle: (required: HttpRequest) => Promise<HttpResponse>; observer: ObserverPort; ids: IdPort; publicOrigin?: string;
+    handle: (required: HttpRequest) => Promise<HttpResponse>; observer: ObserverPort; trace: ResolvedTraceIds; signal: AbortSignal; publicOrigin?: string;
 }): Promise<void> {
     let outcome = 'unavailable';
-    const controller = new AbortController();
-    function disconnected() { controller.abort(); }
-    required.incoming.once('aborted', disconnected);
-    required.outgoing.once('close', disconnected);
     try {
-        const request = requestMetadata({ incoming: required.incoming, signal: controller.signal });
+        const request = requestMetadata({ incoming: required.incoming, signal: required.signal });
         if (!request.ok) { outcome = '400'; await sendResponse({ outgoing: required.outgoing, response: { status: 400, body: request } }); return; }
         const origin = required.listener.origin({});
         if (!origin || !trustedOrigin({ request: request.value, origin, publicOrigin: required.publicOrigin })) {
@@ -216,91 +158,65 @@ async function dispatchRequest(required: {
         if (!required.outgoing.headersSent) await sendResponse({ outgoing: required.outgoing, response: { status: 503, body: localFailure({ message: 'HTTP request unavailable' }) } });
         else required.outgoing.destroy();
     } finally {
-        controller.abort();
-        required.incoming.off('aborted', disconnected);
-        required.outgoing.off('close', disconnected);
         observeRequest({ ...required, outcome });
     }
 }
 
-/** Bind with cleanup on error. This function wraps Node's error/listening callback ABI. */
-function listen(required: { server: Server; host: string; port: number }): Promise<Outcome<void>> {
-    return new Promise(resolveResult => {
-        function failed() { required.server.off('listening', ready); resolveResult(localFailure({ message: 'Could not bind the local HTTP listener' })); }
-        function ready() { required.server.off('error', failed); resolveResult({ ok: true, value: undefined }); }
-        required.server.once('error', failed);
-        required.server.once('listening', ready);
-        required.server.listen(required.port, required.host);
-    });
-}
-
-async function listenLocal(required: { server: Server; host: string; port: number; preferredPort?: number }): Promise<Outcome<void>> {
-    if (required.port !== 0 || !required.preferredPort) return listen(required);
-    const reused = await listen({ ...required, port: required.preferredPort });
-    return reused.ok ? reused : listen(required);
-}
-
-/** Stop admission, drain connections for at most five seconds, then force-close sockets. */
-function closeListener(required: { server: Server; effects: HttpEffects }): Promise<Outcome<void>> {
-    return new Promise(resolveResult => {
-        const cancel = required.effects.schedule({ delayMs: 5000, callback: () => required.server.closeAllConnections() });
-        required.server.close(error => {
-            cancel();
-            if (error) resolveResult(localFailure({ message: 'HTTP listener cleanup failed' }));
-            else resolveResult({ ok: true, value: undefined });
-        });
-        required.server.closeIdleConnections();
-    });
-}
-
 const maxActiveRequests = 64;
-const maxConnections = 128;
 const overloadResponse: HttpResponse = {
     status: 503, headers: { 'retry-after': '1' },
     body: { ok: false, error: { code: 'limit_exceeded', message: 'Server busy. Retry shortly.', retryable: true } satisfies AppError },
 };
 
-/** Inert factory; starts only when requested, binds loopback, and closes all owned connections.
- * @example const listener = createNodeHttpListener({ host, port, effects, ids, observer });
- * @complexity O(1) factory space; 64 active requests, 128 sockets, 16 KiB headers, 15s request timeout.
- */
+type ListenerBinding = { ids: IdPort; observer: ObserverPort; publicOrigin?: string; listener: NodeHttpListener;
+    handle(required: HttpRequest): Promise<HttpResponse> };
+
+/** Preserve OM's overload envelope within Jini's outer socket and request limits. */
+function bindRequestHandler(required: ListenerBinding): Parameters<typeof createNodeListener>[0]['dispatcher'] {
+    let active = 0;
+    return { async handle({ incoming, out }, { signal }) {
+        const trace = resolveTraceIds(incoming.headers, { mint: () => required.ids.next({}) });
+        out.setHeader(REQUEST_ID_HEADER, trace.requestId);
+        if (active >= maxActiveRequests) {
+            await sendResponse({ outgoing: out, response: overloadResponse });
+            observeRequest({ ...required, trace, outcome: '503' });
+            return;
+        }
+        active++;
+        try { await dispatchRequest({ ...required, incoming, outgoing: out, trace, signal }); }
+        finally { active--; }
+    } };
+}
+
+/** An unavailable preferred port is the only reason to try one new ephemeral listener. */
+async function startListener({ listener }: { listener: NodeListener }): Promise<boolean> {
+    try { await listener.start(); return listener.origin() !== null; }
+    catch { return false; }
+}
+
+/** Inert factory. Jini owns the loopback listener, response lifetime and graceful drain. */
 export function createNodeHttpListener(required: {
     host: '127.0.0.1'; port: number; preferredPort?: number; effects: HttpEffects; ids: IdPort; observer: ObserverPort; publicOrigin?: string;
 }): NodeHttpListener {
-    let server: Server | undefined;
-    let origin: string | null = null;
+    let owned: NodeListener | undefined;
     const listener: NodeHttpListener = {
-        origin: () => origin,
+        origin: () => owned?.origin() ?? null,
         async start({ handle }) {
-            if (server) return localFailure({ code: 'conflict', message: 'HTTP listener has already started' });
-            let activeRequests = 0;
-            server = required.effects.createServer({ maxHeaderSize: 16384, requestTimeout: 15000, headersTimeout: 5000 },
-                (incoming, outgoing) => {
-                    // Keep socket headroom to send a retryable refusal without admitting more application work.
-                    if (activeRequests >= maxActiveRequests) {
-                        void sendResponse({ outgoing, response: overloadResponse });
-                        observeRequest({ ...required, incoming, outcome: '503' });
-                        return;
-                    }
-                    activeRequests++;
-                    void dispatchRequest({ incoming, outgoing, listener, handle, observer: required.observer, ids: required.ids, publicOrigin: required.publicOrigin })
-                        .finally(() => { activeRequests--; });
-                });
-            server.maxConnections = maxConnections;
-            server.maxHeadersCount = 100;
-            const started = await listenLocal({ ...required, server });
-            if (!started.ok) { server.close(); server = undefined; return started; }
-            const address = server.address();
-            if (!address || typeof address === 'string') return localFailure({ message: 'HTTP address unavailable' });
-            origin = `http://${required.host}:${address.port}`;
-            return { ok: true, value: undefined };
+            if (owned) return localFailure({ code: 'conflict', message: 'HTTP listener has already started' });
+            const dispatcher = bindRequestHandler({ ...required, listener, handle });
+            const ports = required.port === 0 && required.preferredPort ? [required.preferredPort, 0] : [required.port];
+            for (const port of ports) {
+                owned = required.effects.createNodeListener({ host: required.host, port, dispatcher, limits: { maxInFlight: 128 } });
+                if (await startListener({ listener: owned })) return { ok: true, value: undefined };
+            }
+            owned = undefined;
+            return localFailure({ message: 'Could not bind the local HTTP listener' });
         },
         async stop() {
-            if (!server) return { ok: true, value: undefined };
-            const owned = server;
-            server = undefined;
-            origin = null;
-            return closeListener({ server: owned, effects: required.effects });
+            const current = owned;
+            owned = undefined;
+            try { await current?.stop(); return { ok: true, value: undefined }; }
+            catch { return localFailure({ message: 'HTTP listener cleanup failed' }); }
         },
     };
     return listener;
