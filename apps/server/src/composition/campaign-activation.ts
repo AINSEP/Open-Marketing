@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { campaignActivationInputSchema as selection, campaignActivationName as name, campaignActivationReviewSchema as reviewSchema, capabilityCatalog, digestSchema, neutralCampaignLaunchSchema,
-    type CallContext, type CallOptions, type ClockPort, type IdPort, type ObserverPort, type Outcome, type ToolCall } from '@open-marketing/contracts';
+    type CallContext, type CallOptions, type ClockPort, type IdPort, type Money, type ObserverPort, type Outcome, type ToolCall } from '@open-marketing/contracts';
 import type { CampaignRepoPort } from '@open-marketing/campaigns';
 import { createSafetyService, type AccountDispatchLockPort, type AdSpendCapView, type ActivationLimitEvidence, type CampaignConstituent, type ConfirmationExchangePort,
     type DispatchPermit, type EffectRequest, type FrozenDispatchRequest, type SafetyAuditPort, type SafetyRepoPort, type SpendPolicyPort } from '@open-marketing/safety';
@@ -96,7 +96,13 @@ async function pausedSource({ context, input, dependencies }: Selection & { depe
     if (!same({ left: [target.accountId, target.connectionId], right: [parent.value.call.envelope.accountId, parent.value.call.envelope.connectionId] })) return changed();
     const provider = readSchema.input.safeParse({ campaignId: parent.value.campaignId, entityIds: parent.value.entityIds });
     if (!provider.success) return localFailure<never>({ message: 'Deployment lacks a complete bounded campaign hierarchy' });
-    return { ok: true as const, value: { draft: deployed.data, draftDigest, target, provider: provider.data, pluginDigest: parent.value.call.pluginDigest } };
+    return { ok: true as const, value: { draft: deployed.data, draftDigest, target, provider: provider.data, pluginDigest: parent.value.call.pluginDigest,
+        dailySpendCap: draft.value.dailySpendCap } };
+}
+
+/** A requested local ceiling can only narrow the already-verified provider limit. */
+function overRequestedCap({ cap, ceiling }: { cap?: Money; ceiling: Money }): boolean {
+    return !!cap && (cap.currency !== ceiling.currency || cap.minorUnits < ceiling.minorUnits);
 }
 
 async function boundSource(input: Selection & { dependencies: Dependencies }, options?: CallOptions) {
@@ -168,6 +174,7 @@ async function frozenBinding({ context, request, dependencies }: Request & { dep
     const source = await boundSource({ context, input, dependencies }, options);
     if (!source.ok) return source;
     const { provider, target, binding, draftDigest } = source.value;
+    if (overRequestedCap({ cap: source.value.dailySpendCap, ceiling: review.dailyCeiling })) return changed();
     const identity = [provider.campaignId, draftDigest, target.pluginId, target.connectionId, target.accountId, binding.pluginDigest, binding.schemaFingerprint];
     const frozen = [review.campaignId, review.draftDigest, request.activation.pluginId, request.envelope.connectionId, request.envelope.accountId, request.pluginDigest, request.schemaFingerprint];
     if (!same({ left: [identity, request.activation.reviewedRoom], right: [frozen, review.accountLimit.room] }) || review.deploymentOperationId !== input.deploymentOperationId
@@ -187,8 +194,8 @@ async function safetyEvidence(input: Request & { dependencies: Dependencies }, o
         pluginId: target.pluginId, connectionId: target.connectionId, pluginDigest: binding.pluginDigest, schemaFingerprint: binding.schemaFingerprint } };
 }
 
-async function readEvidence({ binding, target, provider, signal }: { binding: ActivationBinding; target: Scope['connection'];
-    provider: z.infer<typeof readSchema.input>; signal?: AbortSignal }): Promise<Outcome<Evidence>> {
+async function readEvidence({ binding, target, provider, signal, dailySpendCap }: { binding: ActivationBinding; target: Scope['connection'];
+    provider: z.infer<typeof readSchema.input>; signal?: AbortSignal; dailySpendCap?: Money }): Promise<Outcome<Evidence>> {
     const reply = await binding.invoke({ capabilityId: readId, arguments: provider, signal });
     if (!reply.ok) return unavailable();
     const parsed = readSchema.output.safeParse(reply.value);
@@ -196,6 +203,8 @@ async function readEvidence({ binding, target, provider, signal }: { binding: Ac
     const { accountId, campaignId, entities } = parsed.data;
     if (accountId !== target.accountId || campaignId !== provider.campaignId
         || !sameIds({ left: entities.map(entity => entity.entityId), right: provider.entityIds })) return changed();
+    if (overRequestedCap({ cap: dailySpendCap, ceiling: parsed.data.dailyCeiling }))
+        return localFailure({ code: 'limit_exceeded', message: 'The verified daily maximum exceeds the saved campaign cap' });
     return { ok: true, value: parsed.data };
 }
 

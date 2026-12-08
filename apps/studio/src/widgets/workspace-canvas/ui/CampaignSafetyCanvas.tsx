@@ -15,8 +15,8 @@ const stopStatuses = { stopped: 'stopped', pending: 'pending', partial: 'partial
 export function CampaignSafetyCanvas(props: { readonly model: CampaignSafetyModel; readonly target: "campaigns" | "settings" }): ReactElement {
   const t = useT();
   return props.target === "settings" ? <AllowanceSettings model={props.model} /> : <>
-    <div className="section-heading"><h2>{t("Paused drafts and exact approvals")}</h2></div>
-    <p className="muted domain-note">{t("Review the grouped exact arguments, then inspect the server outcome. Activation requires a separate exact approval.")}</p>
+    <div className="section-heading"><h2>{t("Saved campaigns and approvals")}</h2></div>
+    <p className="muted domain-note">{t("A locally paused campaign stays here. A campaign paused at an ad platform has been sent but is still off. Turning ads on requires a separate approval.")}</p>
     <div className="canvas-grid">{props.model.drafts.map(renderDraft)}</div>
     {props.model.drafts.length === 0 && <p>{t("Your draft campaigns will appear here. Ask the assistant to prepare a draft.")}</p>}
     <section className="domain-section" aria-label={t("Account halt status")}><div className="section-heading"><h2>{t("Account halt status")}</h2></div>
@@ -92,10 +92,10 @@ function LaunchOutcome({ row }: { row: LaunchOutcomeRow }): ReactElement {
 /** Session cards supply live authority; retained operation IDs keep outcomes reachable after resolution. */
 export function CampaignLaunchReview(props: CampaignLaunchReviewProps): ReactElement {
   const t = useT();
-  const outcome = useCampaignOutcome({ operationId: props.operationId, api: props.api, runtime: props.runtime });
+  const outcome = useCampaignOutcome({ operationId: props.operationId, api: props.api, runtime: props.runtime, readOnResolution: !props.approval });
   return <section className="settings-card" aria-label={t("Campaign launch review")}>{props.approval && <ApprovalCard key={props.approval.card.cardId} {...props.approval} />}
     <section className="launch-outcomes measure-panel" aria-label={t("Launch outcomes")}><h3>{t("Per-vendor launch outcomes")}</h3><p role="status" className="measure-notice">{outcome.status}</p>
-      <ul>{outcome.rows.map(renderOutcome)}</ul><div className="integration-actions measure-actions"><button type="button" onClick={outcome.refresh} disabled={outcome.busy}>{t("Refresh launch outcome")}</button><button type="button" onClick={outcome.reconcile} disabled={outcome.busy}>{t("Reconcile deployment (read only)")}</button></div>
+      <ul>{outcome.rows.map(renderOutcome)}</ul>{!outcome.cancelled && <div className="integration-actions measure-actions"><button type="button" onClick={outcome.refresh} disabled={outcome.busy}>{t("Refresh launch outcome")}</button><button type="button" onClick={outcome.reconcile} disabled={outcome.busy}>{t("Reconcile deployment (read only)")}</button></div>}
     </section>
   </section>;
 }
@@ -114,4 +114,11 @@ export function CampaignLaunchAction(props: CampaignActivationProps) {
       <button type="button" onClick={outcome.refresh} disabled={outcome.busy}>{t("Refresh launch outcome")}</button>
       <button type="button" onClick={outcome.reconcile} disabled={outcome.busy}>{t("Reconcile deployment (read only)")}</button></>}
   </div>;
+}
+
+export function CampaignStatus({ status, deployed }: { status: string; deployed: boolean }) {
+  const t = useT();
+  const paused = deployed ? "Paused · at ad platform" : "Paused · saved here only";
+  const labels: Readonly<Record<string, string>> = { paused, active: "Active", draft: "Draft" };
+  return <span className="row-status">{t(labels[status] ?? status)}</span>;
 }

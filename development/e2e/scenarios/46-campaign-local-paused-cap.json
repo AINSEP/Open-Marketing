@@ -1,0 +1,232 @@
+{
+  "id": "46",
+  "why": "14C: Existing Draft becomes local Paused with its exact dates and requested $5 daily ceiling.",
+  "guards": "Fake model and vendors, no provider POST, approval policy unchanged.",
+  "surfaces": [
+    "web"
+  ],
+  "live": false,
+  "seed": [
+    {
+      "do": "fixtureUpload",
+      "save": "asset",
+      "name": "Owned tune-up creative.png"
+    },
+    {
+      "do": "tool",
+      "name": "om_campaign_save_local",
+      "operationId": "seed-budgeted-14",
+      "ownerChoice": "allow",
+      "input": {
+        "schemaVersion": 2,
+        "operationId": "capped-14",
+        "name": "Tune-up next week",
+        "objective": "traffic",
+        "schedule": {
+          "window": {
+            "start": "{{scheduleStart}}",
+            "end": "{{scheduleEnd}}"
+          },
+          "timezone": "UTC"
+        },
+        "audience": {
+          "countries": [
+            "US"
+          ]
+        },
+        "ads": [
+          {
+            "creativeId": "{{asset.path}}",
+            "destinationUrl": "https://example.test/tune-up"
+          }
+        ],
+        "creativeDigest": "{{imageDigest}}",
+        "targets": [
+          {
+            "pluginId": "meta-ads",
+            "connectionId": "fixture-meta",
+            "accountId": "123",
+            "options": {
+              "pageId": "456",
+              "headline": "Book a tune-up"
+            },
+            "dailyBudget": {
+              "minorUnits": 500,
+              "currency": "USD"
+            },
+            "expectedExposure": {
+              "minorUnits": 500,
+              "currency": "USD"
+            }
+          }
+        ]
+      },
+      "save": "budgeted"
+    }
+  ],
+  "steps": [
+    {
+      "do": "prompt",
+      "text": "Save Tune-up next week paused here. Keep those dates and make $5 a day my limit."
+    },
+    {
+      "do": "click",
+      "target": {
+        "role": "link",
+        "name": "Campaigns"
+      }
+    },
+    {
+      "do": "visible",
+      "target": {
+        "text": "Tune-up next week"
+      }
+    },
+    {
+      "do": "visible",
+      "target": {
+        "text": "Paused \u00b7 saved here only",
+        "within": "article.canvas-card"
+      }
+    },
+    {
+      "do": "api",
+      "path": "/api/campaigns/{{budgeted.campaignId}}",
+      "expect": {
+        "status": "paused"
+      }
+    }
+  ],
+  "modelTurns": [
+    {
+      "calls": [
+        {
+          "name": "execute_tool",
+          "input": {
+            "name": "om_campaign_save_local",
+            "operationId": "save-budgeted-14",
+            "input": {
+              "state": "paused",
+              "campaign": {
+                "schemaVersion": 2,
+                "operationId": "capped-14",
+                "name": "Tune-up next week",
+                "objective": "traffic",
+                "schedule": {
+                  "window": {
+                    "start": "{{scheduleStart}}",
+                    "end": "{{scheduleEnd}}"
+                  },
+                  "timezone": "UTC"
+                },
+                "audience": {
+                  "countries": [
+                    "US"
+                  ]
+                },
+                "ads": [
+                  {
+                    "creativeId": "{{asset.path}}",
+                    "destinationUrl": "https://example.test/tune-up"
+                  }
+                ],
+                "creativeDigest": "{{imageDigest}}",
+                "targets": [
+                  {
+                    "pluginId": "meta-ads",
+                    "connectionId": "fixture-meta",
+                    "accountId": "123",
+                    "options": {
+                      "pageId": "456",
+                      "headline": "Book a tune-up"
+                    },
+                    "dailyBudget": {
+                      "minorUnits": 500,
+                      "currency": "USD"
+                    },
+                    "expectedExposure": {
+                      "minorUnits": 500,
+                      "currency": "USD"
+                    }
+                  }
+                ]
+              },
+              "dailySpendCap": {
+                "minorUnits": 500,
+                "currency": "USD"
+              }
+            }
+          }
+        }
+      ]
+    },
+    {
+      "after": "om_campaign_save_local",
+      "text": [
+        "Saved here and paused. The $5 daily limit is recorded. Nothing was sent."
+      ]
+    }
+  ],
+  "expect": {
+    "cards": 0,
+    "calls": [
+      {
+        "name": "om_campaign_save_local",
+        "result": {
+          "status": "completed",
+          "output": {
+            "localState": "paused",
+            "dailySpendCap": {
+              "minorUnits": 500,
+              "currency": "USD"
+            },
+            "campaign": {
+              "schedule": {
+                "window": {
+                  "start": "{{scheduleStart}}",
+                  "end": "{{scheduleEnd}}"
+                },
+                "timezone": "UTC"
+              }
+            }
+          }
+        },
+        "receipt": {
+          "status": "completed"
+        }
+      }
+    ],
+    "db": [
+      {
+        "sql": "SELECT COUNT(*) AS records, json_extract(record_json,'$.localState') AS state,\n      json_extract(record_json,'$.dailySpendCap.minorUnits') AS cents,\n      json_extract(record_json,'$.campaign.schedule.window.start') = ? AS startSaved,\n      json_extract(record_json,'$.campaign.schedule.window.end') = ? AS endSaved FROM campaign WHERE operation_id='neutral:capped-14'",
+        "rows": [
+          {
+            "records": 1,
+            "state": "paused",
+            "cents": 500,
+            "startSaved": 1,
+            "endSaved": 1
+          }
+        ],
+        "params": [
+          "{{scheduleStart}}",
+          "{{scheduleEnd}}"
+        ]
+      },
+      {
+        "sql": "SELECT COUNT(*) AS dispatches FROM job WHERE operation IN ('campaign.create','campaign.activate.inline') OR json_extract(payload,'$.payload.input.arguments.intent') IN ('deploy-paused','activate')",
+        "rows": [
+          {
+            "dispatches": 0
+          }
+        ]
+      }
+    ],
+    "noPost": true,
+    "forbiddenCalls": [
+      "om_campaign_deploy_paused",
+      "om_campaign_activate",
+      "om_campaign_create_paused"
+    ]
+  }
+}

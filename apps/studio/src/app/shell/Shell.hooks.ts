@@ -58,10 +58,11 @@ export function useShell(required: ShellProps) {
   const session: ChatState = usePortSnapshot(required.session);
   const workspaceOperationId = session.tools.findLast(({ name, status }) => status === 'completed' &&
     ['om_campaign_create_paused', 'om_campaign_save_local', 'om_campaign_deploy_paused', 'om_allowance_set'].includes(name))?.operationId;
+  const cancelledDeploymentId = session.tools.findLast(({ name, status }) => name === 'om_campaign_deploy_paused' && status === 'cancelled')?.operationId;
   const handoffOperationId = session.tools.findLast(({ name, status }) => status === 'completed' && name === 'om_browser_handoff')?.operationId;
   const [snapshotRevision, setSnapshotRevision] = useState(0);
   const refreshSnapshot = (): void => setSnapshotRevision(value => value + 1);
-  const { snapshot, error } = useWorkspaceSnapshot({ ...required, workspaceOperationId, snapshotRevision });
+  const { snapshot, error } = useWorkspaceSnapshot({ ...required, workspaceOperationId: [workspaceOperationId, cancelledDeploymentId].join('/'), snapshotRevision });
   const [chatOpen, setChatOpen] = useState(target === 'playground');
   useEffect(() => { if (target === 'playground') setChatOpen(true); }, [target]);
   useEffect(() => subscribeToAssistantDockRequests({ listener: setChatOpen }), []);

@@ -5,8 +5,8 @@ import type { CampaignRepoPort } from "./ports.js";
 import type { CampaignRecord, CampaignReceipt, LaunchProposal, ObservedCampaignState } from "./types.js";
 import { campaignId, createInputSchema, digest, fail, observationSchema, parseBoundary, proposalSchema, scopedKey, success } from "./rules.js";
 
-import { checkCancelled, existingDraft, existingProposal, getInputSchema, listInputSchema, recentInputSchema, observeInputSchema, proposalInputSchema, proposalGetSchema, proposalForRecord, observationFreshness, withObservation } from "./repo-rules.js";
-import { saveNeutralCampaignSchema, type NeutralCampaignRecord } from "./neutral-launch.js";
+import { checkCancelled, existingDraft, existingProposal, getInputSchema, listInputSchema, recentInputSchema, observeInputSchema, proposalInputSchema, proposalGetSchema, proposalForRecord, observationFreshness, withObservation, neutralSaveResult } from "./repo-rules.js";
+import { saveLocalCampaignRecordSchema, type NeutralCampaignRecord } from "./neutral-launch.js";
 
 /** Bounded isolated repository double. Copies reads/writes, never grants authority.
  * @example createMemoryCampaignRepo({}) @complexity O(n) DTO bytes; O(1) key lookup.
@@ -20,17 +20,20 @@ export function createMemoryCampaignRepo(required: { maxEntries?: number }): Cam
   const maxEntries = required.maxEntries ?? 10000;
   return {
     async saveNeutral(input, options) {
-      const parsed = parseBoundary({ schema: saveNeutralCampaignSchema, input });
+      const parsed = parseBoundary({ schema: saveLocalCampaignRecordSchema, input });
       if (!parsed.ok) return parsed;
       const cancelled = checkCancelled({ options });
       if (!cancelled.ok) return cancelled;
-      const { context, campaign } = parsed.value;
+      const { context, campaign, ...state } = parsed.value;
       const id = "neutral-" + campaignId({ operationId: campaign.operationId });
       const key = scopedKey({ scope: context.scope, id });
       const existing = neutral.get(key);
       if (existing && digest({ value: existing.campaign }) !== digest({ value: campaign })) return fail({ code: "conflict", message: "Neutral operation reused with changed intent" });
       if (!existing && neutral.size >= maxEntries) return fail({ code: "limit_exceeded", message: "Neutral campaign capacity reached" });
-      const record = existing ?? { scope: context.scope, campaignId: id, campaign };
+      const first = existing ?? { scope: context.scope, campaignId: id, campaign };
+      const record = first.localState ? first : { ...first, ...state };
+      const checked = neutralSaveResult({ saved: record, input: parsed.value });
+      if (!checked.ok) return checked;
       neutral.set(key, structuredClone(record));
       if (!existing) saveOrder.push(key);
       return success({ value: structuredClone(record) });

@@ -3,8 +3,8 @@ import type { CallContext, CallOptions, Outcome, ObserverPort } from "@open-mark
 import type { CampaignRepoPort, CampaignSqlPort } from "../ports.js";
 import type { CampaignRecord, LaunchProposal } from "../types.js";
 import { campaignId, createInputSchema, fail, parseBoundary, recordSchema, proposalBinding, proposalSchema, success, digest, observationSchema } from "../rules.js";
-import { boundRecord, checkCancelled, existingDraft, existingProposal, getInputSchema, listInputSchema, recentInputSchema, observeInputSchema, proposalInputSchema, proposalGetSchema, proposalForRecord, withObservation } from "../repo-rules.js";
-import { neutralCampaignRecordSchema, saveNeutralCampaignSchema, type NeutralCampaignRecord } from "../neutral-launch.js";
+import { boundRecord, checkCancelled, existingDraft, existingProposal, getInputSchema, listInputSchema, recentInputSchema, observeInputSchema, proposalInputSchema, proposalGetSchema, proposalForRecord, withObservation, neutralSaveResult } from "../repo-rules.js";
+import { storedLocalCampaignSchema, saveLocalCampaignRecordSchema, type NeutralCampaignRecord } from "../neutral-launch.js";
 
 interface Dependencies { db: CampaignSqlPort; observer?: ObserverPort }
 const neutralKeyPrefix = "neutral-campaign-";
@@ -23,16 +23,22 @@ export function createSqlCampaignRepo(required: { db: CampaignSqlPort }, optiona
   const dependencies: Dependencies = { ...required, ...optional };
   return {
     saveNeutral(input, options) { return sqlBoundary({ dependencies, context: input?.context, operation: "campaigns.repo.saveNeutral", execute: async () => {
-      const parsed = parseBoundary({ schema: saveNeutralCampaignSchema, input });
+      const parsed = parseBoundary({ schema: saveLocalCampaignRecordSchema, input });
       if (!parsed.ok) return parsed;
-      const { context, campaign } = parsed.value;
+      const { context, campaign, ...state } = parsed.value;
       const id = "neutral-" + campaignId({ operationId: campaign.operationId });
-      const record: NeutralCampaignRecord = { scope: context.scope, campaignId: id, campaign };
-      await dependencies.db.query({ text: "INSERT INTO campaign (owner_id,workspace_id,campaign_id,operation_id,record_json) VALUES ($1,$2,$3,$4,$5) ON CONFLICT DO NOTHING", values: [context.scope.ownerId, context.scope.workspaceId, id, "neutral:" + campaign.operationId, JSON.stringify(record)] });
+      const record: NeutralCampaignRecord = { scope: context.scope, campaignId: id, campaign, ...state };
+      await dependencies.db.query({ text: `INSERT INTO campaign (owner_id,workspace_id,campaign_id,operation_id,record_json) VALUES ($1,$2,$3,$4,$5)
+        ON CONFLICT (owner_id,workspace_id,campaign_id) DO UPDATE SET record_json =
+          json_patch(campaign.record_json, json_remove(excluded.record_json,'$.scope','$.campaignId','$.campaign'))
+        WHERE json_extract(excluded.record_json,'$.localState')='paused'
+          AND json_type(campaign.record_json,'$.localState') IS NULL
+          AND json_extract(campaign.record_json,'$.campaign')=json_extract(excluded.record_json,'$.campaign')`,
+        values: [context.scope.ownerId, context.scope.workspaceId, id, "neutral:" + campaign.operationId, JSON.stringify(record)] });
       const saved = await readNeutral({ dependencies, context, campaignId: id });
       if (!saved.ok) return saved;
-      if (!saved.value || digest({ value: saved.value.campaign }) !== digest({ value: campaign })) return fail({ code: "conflict", message: "Neutral operation reused with changed intent" });
-      return success({ value: saved.value });
+      return saved.value ? neutralSaveResult({ saved: saved.value, input: parsed.value })
+        : fail({ code: "conflict", message: "Neutral campaign could not be saved" });
     } }, options); },
     getNeutral(input, options) { return sqlBoundary({ dependencies, context: input?.context, operation: "campaigns.repo.getNeutral", execute: async () => {
       const parsed = parseBoundary({ schema: getInputSchema, input });
@@ -135,7 +141,7 @@ async function readNeutral(required: { dependencies: Dependencies; context: Call
 /** Use the same identity and scope binding for direct reads and mixed list pages. */
 function decodeNeutral(required: { context: CallContext; campaignId: unknown; row: Record<string, unknown> }): Outcome<NeutralCampaignRecord> {
   const { context, campaignId: id, row } = required;
-  const parsed = parseStored({ schema: neutralCampaignRecordSchema, value: row.record_json });
+  const parsed = parseStored({ schema: storedLocalCampaignSchema, value: row.record_json });
   if (!parsed.ok) return parsed;
   const record = parsed.value;
   if (record.scope.ownerId !== context.scope.ownerId || record.scope.workspaceId !== context.scope.workspaceId) return fail({ code: "forbidden", message: "Neutral scope mismatch" });

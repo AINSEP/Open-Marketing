@@ -15,7 +15,7 @@ import { bindAccountTool } from './account-binding.js';
 import { createNoopTracker } from '@jini-ai/diagnostics/observability';
 import type { Tracker } from '@jini-ai/core/contracts/site/diagnostics-observability';
 import { createRecentEvents } from '../recent-events.js';
-import { bindSandboxCampaigns, bindPausedCampaignDeployment, campaignEffectResolver, pausedCampaignPolicy } from './campaigns.js';
+import { bindSandboxCampaigns, bindPausedCampaignDeployment, campaignEffectResolver, pausedCampaignPolicy, recordCampaignDeploymentCancel } from './campaigns.js';
 import { bindMediaSharing, provisionMediaShareClients, type ShareRuntime } from './media-sharing.js';
 import { bindCatalogAudit, catalogAuditPort, bindCatalogScope, bindCatalogMeasure, bindCatalogMedia, createCatalogMediaEffects, sandboxPlatformReports } from './catalog.js';
 import type { OmFeatureServices } from '../om-tools.js';
@@ -344,7 +344,7 @@ export async function bootServer(required: {
                 const recorded = await audit.record({ context, entry: { kind: 'approval', operationId: answer.response.operationId,
                     argumentsDigest: answer.response.argumentsDigest, references: [answer.response.cardId],
                     approval: { response: answer.response, approver: answer.approver } } });
-                return recorded.ok ? { ok: true, value: undefined } : recorded;
+                return recorded.ok ? recordCampaignDeploymentCancel({ session, context, answer }) : recorded;
             } });
         const campaignDb: CampaignSqlPort = database.workspace;
         const providers: OAuthProviderRegistry = Object.assign(new Map<string, IntegrationOAuthProvider>(), { generation: 0 });
@@ -400,7 +400,7 @@ export async function bootServer(required: {
             media: sharing.media, mediaLibrary: sharing.media, mediaSharing: sharing.sharing,
             creative: bindSandboxCreative({ unit: database.unit, media, safetyRepo: services.safety, confirmations: resources.confirmations,
                 clock: required.clock, ids: required.ids, observer: required.observer, audit, render: required.io.renderSandboxImage }),
-            campaignWorkflow: bindSandboxCampaigns({ unit: database.unit, repo: services.campaigns, safety: services.safety, clock: required.clock, ids: required.ids, observer: required.observer, audit }),
+            campaignWorkflow: bindSandboxCampaigns({ unit: database.unit, repo: services.campaigns, safety: services.safety, clock: required.clock, ids: required.ids, observer: required.observer, audit, media }),
             audit, contacts: identity.contacts, forms: forms.forms, leads: forms.leads, webEvents: identity.webEvents, privacy: resources.privacy.privacy,
             measure: bindCatalogMeasure({ repo: measure, links: publicServices.links, reports: sandboxPlatformReports(required), clock: required.clock, observer: required.observer }),
         });

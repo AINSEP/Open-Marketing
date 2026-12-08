@@ -85,8 +85,10 @@ it('shows the exact paused intent without vendor calls or validation in the exis
       review: 'This campaign stays paused or in draft. No spend.' } };
   render(createElement(ApprovalCard, { card, api: createSampleStudioApi({ runtime }), runtime, sample: false }));
   expect(screen.getByText('Autumn traffic')).toBeDefined();
-  expect(screen.getByText('google-one / account-us')).toBeDefined();
-  expect(screen.getByText('Creatives: creative-one')).toBeDefined();
+  expect(screen.getByText('Google Ads')).toBeDefined();
+  expect(screen.getByText('Account account-us')).toBeDefined();
+  expect(screen.getByText('Images to send: 1')).toBeDefined();
+  expect(screen.getByText('No ad spend')).toBeDefined();
   expect(screen.getByText('This campaign stays paused or in draft. No spend.')).toBeDefined();
   expect(screen.queryByText(/Vendor validated/)).toBeNull();
   expect(screen.getAllByRole('button').map(button => button.textContent)).toEqual(['Allow', 'Cancel']);

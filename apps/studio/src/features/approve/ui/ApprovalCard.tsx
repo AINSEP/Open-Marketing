@@ -21,24 +21,25 @@ export function ApprovalCard(props: ApprovalCardProps & { preview?: Preview; tit
     <p role="status" className="card-status">{card.statusText}</p>
   </article>;
   const handle = 'approval-card-' + agentHandleSegment({ value: props.card.cardId });
-  const title = props.preview?.title ?? card.title;
+  const title = launch ? t('Send paused to ad platforms') : props.preview?.title ?? card.title;
   return <article className={props.preview ? 'approval-card om-chat-approval' : 'approval-card'} aria-label={title} {...(!props.preview && agentHandle({ handle }, { label: title, role: 'region' }))}>
     <header>{!props.preview && <span className="eyebrow">{card.classification}</span>}<h3 id={props.titleId}>{title}</h3>
-      {props.preview?.description && <p>{props.preview.description}</p>}</header>
-    {props.preview && <PreviewDraft preview={props.preview} />}
+      {props.preview?.description && !launch && <p>{props.preview.description}</p>}</header>
+    {props.preview && !launch && <PreviewDraft preview={props.preview} />}
     {launch && <section aria-label={t('Grouped campaign launch')}>
-      <div className="approval-summary"><div><h3>{launch.name}</h3><p>{t('{objective} · {count} destination sequences', { objective: launch.objective, count: launch.callCount })}</p></div><span className="integration-status">{t('Exact launch review')}</span></div>
+      <div className="approval-summary"><div><h3>{launch.name}</h3><p>{t('{objective} · {count} ad accounts', { objective: launch.objective, count: launch.callCount })}</p></div><span className="integration-status">{t('No ad spend')}</span></div>
+      <p>{t('Allow sends the campaign and its images to the accounts below. The ads stay off. Cancel keeps them here.')}</p>
       {!props.preview && launch.notice && <p>{launch.notice}</p>}
-      <p>{launch.schedule}</p><p>{t('Creatives: {creatives}', { creatives: launch.creatives })}</p><p>{t('Expires: {date}', { date: launch.expires })}</p>
+      <p>{launch.schedule}</p><p>{t('Images to send: {count}', { count: launch.creativeCount })}</p><p>{t('Expires: {date}', { date: launch.expires })}</p>
       <ul className="approval-destinations">{launch.destinations.map(renderDestination)}</ul>
-      <p className="muted">{t('The nominal flight estimate multiplies the daily budget by elapsed days rounded up. Activation requires another exact review.')}</p>
+      <p className="muted">{t('The budgets shown are settings for later. Turning ads on requires a separate approval.')}</p>
     </section>}
     {activation && <section aria-label={t('Exact launch review')}>
       <h3>{activation.name}</h3><p>{activation.destination}</p><p>{activation.schedule}</p><p>{t('Expires: {date}', { date: activation.expires })}</p>
       <p>{activation.budget}</p><p>{activation.ceilings}</p><p>{activation.account}</p><p>{activation.workspace}</p>
       <ul>{activation.entities.map(renderActivationEntity)}</ul>
     </section>}
-    <ReviewDetails card={card} compact={Boolean(props.preview)} expanded={!summarized} />
+    <ReviewDetails card={card} compact={Boolean(props.preview || launch)} expanded={!summarized} />
     <Choices card={card} compact={Boolean(props.preview)} />
     {(!props.preview || card.disabled) && <p role="status" className="card-status">{card.statusText}</p>}
   </article>;
@@ -70,7 +71,7 @@ function oneTimeOrRemembered(button: ApprovalButton) { return button.choice !== 
 function renderApprovalButton(button: ApprovalButton) { return <button key={button.choice} type="button" className="approval-choice" data-choice={button.choice} onClick={button.onClick}>{button.label}</button>; }
 
 /** Narrow map callback for a parsed destination; exact JSON remains visible immediately below. */
-function renderDestination(item: LaunchDestinationSummary) { return <li key={item.key}><strong>{item.vendor}</strong><span>{item.account}</span>
+function renderDestination(item: LaunchDestinationSummary) { return <li key={item.key}><strong>{item.vendor}</strong><span>{item.account}</span><span>{item.connection}</span>
   <span>{item.state}</span><span>{item.budgetText}</span>
   {item.ages && <span>{item.ages}</span>}{item.geography && <span>{item.geography}</span>}{item.validation && <span>{item.validation}</span>}</li>; }
 

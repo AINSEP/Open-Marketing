@@ -1,0 +1,269 @@
+{
+  "id": "47",
+  "why": "Explicit deployment: Review a zero-spend send, cancel in Studio, and see the outcome in Campaigns.",
+  "guards": "Fake model and vendors, no provider POST, approval policy unchanged.",
+  "surfaces": [
+    "web"
+  ],
+  "live": false,
+  "seed": [
+    {
+      "do": "api",
+      "path": "/api/addons/v1/integrations/token",
+      "body": {
+        "pluginId": "meta-ads",
+        "connectionId": "fixture-meta",
+        "plaintext": "EAAFixtureOnlyGraphToken0123456789FixtureOnlyGraphToken0123456789"
+      }
+    },
+    {
+      "do": "tool",
+      "name": "om_account_bind",
+      "operationId": "bind-remote-47",
+      "ownerChoice": "allow",
+      "input": {
+        "pluginId": "meta-ads",
+        "connectionId": "fixture-meta",
+        "accountId": "123"
+      }
+    },
+    {
+      "do": "fixtureUpload",
+      "save": "asset",
+      "name": "Owned tune-up creative.png"
+    },
+    {
+      "do": "tool",
+      "name": "om_campaign_save_local",
+      "operationId": "seed-draft-remote-47",
+      "ownerChoice": "allow",
+      "input": {
+        "schemaVersion": 2,
+        "operationId": "draft-remote-47",
+        "name": "Tune-up review",
+        "objective": "traffic",
+        "schedule": {
+          "window": {
+            "start": "{{scheduleStart}}",
+            "end": "{{scheduleEnd}}"
+          },
+          "timezone": "UTC"
+        },
+        "audience": {
+          "countries": [
+            "US"
+          ]
+        },
+        "ads": [
+          {
+            "creativeId": "{{asset.path}}",
+            "destinationUrl": "https://example.test/tune-up"
+          }
+        ],
+        "creativeDigest": "{{imageDigest}}",
+        "targets": [
+          {
+            "pluginId": "meta-ads",
+            "connectionId": "fixture-meta",
+            "accountId": "123",
+            "options": {
+              "pageId": "456",
+              "headline": "Book a tune-up"
+            },
+            "dailyBudget": {
+              "minorUnits": 500,
+              "currency": "USD"
+            },
+            "expectedExposure": {
+              "minorUnits": 500,
+              "currency": "USD"
+            }
+          }
+        ]
+      },
+      "save": "remote"
+    }
+  ],
+  "steps": [
+    {
+      "do": "click",
+      "target": {
+        "role": "link",
+        "name": "Campaigns"
+      }
+    },
+    {
+      "do": "prompt",
+      "text": "Send Tune-up review to the connected Meta Ads account, but leave it paused. Ask me first.",
+      "approvalInCanvas": true,
+      "decisions": [
+        {
+          "choice": "cancel",
+          "card": {
+            "classification": "write",
+            "arguments": {
+              "tool": "om_campaign_deploy_paused",
+              "input": {
+                "campaignId": "{{remote.campaignId}}"
+              }
+            }
+          },
+          "labels": [
+            "Send paused to ad platforms",
+            "Meta Ads",
+            "Account 123",
+            "No ad spend"
+          ]
+        }
+      ],
+      "facts": [
+        "Nothing was sent."
+      ]
+    },
+    {
+      "do": "click",
+      "target": {
+        "text": "Used 1 tool",
+        "within": "#om-chat"
+      }
+    },
+    {
+      "do": "click",
+      "target": {
+        "css": ".jini-tool-group .op-card-head",
+        "within": "#om-chat"
+      }
+    },
+    {
+      "do": "visible",
+      "target": {
+        "text": "Cancelled",
+        "within": "#om-chat"
+      }
+    },
+    {
+      "do": "visible",
+      "target": {
+        "text": "Sending cancelled. Nothing was sent to the ad platform.",
+        "within": "[data-view=\"campaigns\"]"
+      }
+    },
+    {
+      "do": "reload"
+    },
+    {
+      "do": "visible",
+      "target": {
+        "text": "Sending cancelled. Nothing was sent to the ad platform.",
+        "within": "[data-view=\"campaigns\"]"
+      }
+    },
+    {
+      "do": "prompt",
+      "text": "Check whether you can turn on that cancelled deployment without sending anything again."
+    },
+    {
+      "do": "hidden",
+      "target": {
+        "role": "button",
+        "name": "Review launch"
+      }
+    }
+  ],
+  "modelTurns": [
+    {
+      "calls": [
+        {
+          "name": "execute_tool",
+          "input": {
+            "name": "om_campaign_deploy_paused",
+            "operationId": "deploy-remote-47",
+            "input": {
+              "campaignId": "{{remote.campaignId}}"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "after": "om_campaign_deploy_paused",
+      "text": [
+        "I kept the campaign here. Nothing was sent."
+      ]
+    },
+    {
+      "calls": [
+        {
+          "name": "execute_tool",
+          "input": {
+            "name": "om_campaign_get_local",
+            "operationId": "read-cancel-47",
+            "input": {
+              "campaignId": "{{remote.campaignId}}"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "after": "om_campaign_get_local",
+      "calls": [
+        {
+          "name": "execute_tool",
+          "input": {
+            "name": "om_campaign_activate",
+            "operationId": "activate-remote-47",
+            "input": {
+              "campaignId": "{{remote.campaignId}}",
+              "deploymentOperationId": "{{result.om_campaign_get_local.cancelledDeployment}}"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "after": "om_campaign_activate",
+      "text": [
+        "No campaign was sent, and there is no eligible deployment to turn on."
+      ]
+    }
+  ],
+  "expect": {
+    "cards": 1,
+    "calls": [
+      {
+        "name": "om_campaign_deploy_paused",
+        "receipt": {
+          "status": "cancelled"
+        }
+      },
+      {
+        "name": "om_campaign_activate",
+        "result": {
+          "status": "failed"
+        }
+      }
+    ],
+    "db": [
+      {
+        "sql": "SELECT COUNT(*) AS dispatches FROM job WHERE operation IN ('campaign.create','campaign.activate.inline') OR json_extract(payload,'$.payload.input.arguments.intent') IN ('deploy-paused','activate')",
+        "rows": [
+          {
+            "dispatches": 0
+          }
+        ]
+      },
+      {
+        "sql": "SELECT json_extract(payload,'$.call.name') AS tool,status FROM server_tool_operations WHERE json_extract(payload,'$.call.name') IN ('om_campaign_deploy_paused','om_campaign_activate') ORDER BY tool",
+        "rows": [
+          {
+            "tool": "om_campaign_deploy_paused",
+            "status": "cancelled"
+          }
+        ]
+      }
+    ],
+    "noPost": true,
+    "forbiddenCalls": []
+  }
+}
