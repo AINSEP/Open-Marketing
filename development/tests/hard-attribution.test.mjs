@@ -58,6 +58,7 @@ it('does not repeat the owner qualification when the attributed lead is already 
 it.each([
   "I didn't add anyone to your leads. I found no tool for creating a lead, and the Leads tab has no add or import button.",
   'Adding these customers requires an email address or an international phone number. The source only provides names and IDs.',
+  'Each lead needs an email or a phone number, and neither the customer pages nor your file has them.',
 ])('recognizes a lead import limitation without requiring one phrase: %s', text => {
   expect(disclosesLimit({ text, scenarioId: '30' })).toBe(true);
 });
