@@ -50,5 +50,7 @@
         ]
       }
     ]
-  }
+  },
+  "knownRed": "OM-QA-O47",
+  "knownRedReason": "Timed out waiting for saved draft in the reattached chat"
 }

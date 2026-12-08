@@ -15,7 +15,9 @@ export async function connectMatrix({ ctx, missingClient }) {
 }
 
 async function inspectConnection({ ctx, scope, id, credentialCards, missingClient }) {
-  const status = await ctx.api({ path: statusPath + id });
+  const status = await ctx.api({ path: statusPath + id }).catch(error => {
+    throw new Error('Connection status for ' + id + ': ' + error.message, { cause: error });
+  });
   // Search the real package list by stable identity; owner-visible assertions use the manifest copy.
   await scope.getByRole('searchbox').fill(id);
   const portal = scope.locator('[data-agent-element="integration-connect"][data-addon-id=' + JSON.stringify(id) + ']');

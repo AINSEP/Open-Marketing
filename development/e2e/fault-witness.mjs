@@ -10,7 +10,7 @@ export async function faultWitness({ ctx }) {
     midstream: { status: true, first: 'Fixture partial report.' } } });
   assert.equal(result.status, 'interrupted', 'Truncated model response falsely showed success');
   const chat = page.getByLabel('Assistant', { exact: true });
-  await chat.getByText(/could not continue/i).waitFor();
+  await chat.locator('p').filter({ hasText: /could not continue/i }).waitFor();
   const action = chat.getByText('Show details', { exact: true });
   await action.waitFor();
   assert.equal(await action.count(), 1, 'The interrupted turn showed duplicate recovery actions');

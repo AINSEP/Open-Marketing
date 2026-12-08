@@ -64,9 +64,7 @@ export async function checkCanary({ ctx, value }) {
 export async function keysUi({ ctx }) {
   const { page } = ctx.session;
   await seedKeyPages({ ctx });
-  const next = waitForKeyPage({ page });
-  const modal = await keysDialog({ page });
-  await next;
+  const [modal] = await Promise.all([keysDialog({ page }), waitForKeyPage({ page })]);
   await modal.getByRole('heading', { name: 'Apple Ads', exact: true }).waitFor();
   assert.equal(await modal.getByRole('heading', { name: 'apple-search-ads', exact: true }).count(), 0, 'Keys dialog exposes the Apple Ads manifest ID');
   const form = modal.getByRole('region', { name: 'OpenAI API key', exact: true });
@@ -76,7 +74,7 @@ export async function keysUi({ ctx }) {
   await input.fill('sk-e2e-keyboard-' + 'fixture'.repeat(7));
   await reveal.focus();
   await page.keyboard.press('Enter');
-  assert.equal(await input.getAttribute('type'), 'text', 'Keyboard did not reveal the fixture key');
+  await until({ label: 'keyboard reveal of the fixture key', check: async () => await input.getAttribute('type') === 'text' });
   await page.keyboard.press('Enter');
   assert.equal(await input.getAttribute('type'), 'password', 'Keyboard did not restore the mask');
   await modal.getByRole('button', { name: 'Close API keys' }).click();
