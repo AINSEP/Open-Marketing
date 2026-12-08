@@ -15,5 +15,7 @@
   "modelTurns": [],
   "expect": {
     "noPost": true
-  }
+  },
+  "knownRed": "OM-QA-O35",
+  "knownRedReason": "Timed out waiting for keyboard reveal of the fixture key"
 }

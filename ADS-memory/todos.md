@@ -3,6 +3,8 @@
 
 ## OWNER-REPORTED BUGS (check this list first; owner 2026-12-03: "are you just forgetting things and then fucking me over")
 Status: OPEN → IN PROGRESS (job) → FIXED (commit, verified how). Never remove a line until the owner has seen it fixed.
+- [OPEN, OM-QA-O47] Reload after a lost start acknowledgment reattaches the running chat but drops its unsent draft. Reproducer: case 52, cloud e2e 48128747885.
+- [OPEN, OM-QA-O35] Keyboard activation of Show API key in the nested dialog leaves the input masked. Reproducer: case 56, cloud e2e 48128747885.
 - [VERIFIED cloud 48128747885, OM-QA-B5] A fresh chat listed only its own titled tab after Stop and Resume. Test: case 48 in `development/e2e/hard/browser-trust.mjs`.
 - [OPEN, OM-QA-B6] A browser handoff has a completed waiting receipt but chat omits its titled link. Reproducer: case 49 in `development/e2e/hard/browser-trust.mjs`.
 - [OPEN, OM-QA-J1] Prefer watch saves the brand draft without staging the visible fields. Reproducer: case 50 in `development/e2e/hard/browser-trust.mjs`.
