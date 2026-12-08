@@ -15,7 +15,7 @@ it('rejects a new executable tool without passing behavior evidence', () => {
   expect(result.gaps.map(({ action }) => action)).toEqual(['Invisible draft']);
 });
 
-it(' rejects new, undocumented and stale exceptions'.trim(), () => {
+it('rejects new, undocumented and stale exceptions', () => {
   const result = toolCoverage({ ...snapshot,
     allowlist: { old: 'TODO-1', new: '', covered: 'TODO-3', hidden: 'TODO-4' }, base: { old: 'TODO-1' } });
   expect(result.failures).toEqual(['Exception needs a todo: new', 'Allowlist grew: new',
