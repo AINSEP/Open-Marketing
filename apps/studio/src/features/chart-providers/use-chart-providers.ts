@@ -16,8 +16,9 @@ import type { StudioChartHost } from './browser.js';
 export function useStudioChartProviders(required: { host: StudioChartHost; revision: string | number }): {
     providers: ChartProviderRegistry; error: AppError | null; loading: boolean;
 } {
+    const [empty] = useState(() => createChartProviderRegistry({ providers: [] }));
     const [snapshot, setSnapshot] = useState<{ providers: ChartProviderRegistry; error: AppError | null; revision?: string | number }>(
-        () => ({ providers: createChartProviderRegistry({ providers: [] }), error: null }));
+        () => ({ providers: empty, error: null }));
     useEffect(() => {
         const controller = required.host.runtime.abort();
         const load = async () => {
@@ -39,5 +40,6 @@ export function useStudioChartProviders(required: { host: StudioChartHost; revis
         });
         return () => controller.abort();
     }, [required.host, required.revision]);
-    return { ...snapshot, loading: snapshot.revision !== required.revision };
+    if (snapshot.revision !== required.revision) return { providers: empty, error: null, loading: true };
+    return { ...snapshot, loading: false };
 }

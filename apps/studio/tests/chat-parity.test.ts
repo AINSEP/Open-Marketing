@@ -1190,7 +1190,7 @@ it('shows reported CLI costs and preserves the server partial total without deri
  expect(events[0]).toMatchObject({ kind: 'usage', costUsd: .125, inputTokens: 12 });
  expect(events[1]).toMatchObject({ kind: 'ext', name: 'om.usage-evidence', data: { costBasis: 'reported', complete: false, totalCostUsdMicros: '375000' } });
  const unknown = usageEvents({ usage: { kind: 'usage', costBasis: 'unavailable', totalCostUsdMicros: '375000', complete: false, inputTokens: 12, durationMs: 4000 } });
- expect(unknown).toHaveLength(1);
+ expect(unknown[1]).toEqual({ kind: 'ext', name: 'om.usage-tokens', data: { count: 12 } });
  expect(unknown[0]).toMatchObject({ kind: 'usage', inputTokens: 12, durationMs: 4000 });
  expect(unknown[0]).not.toHaveProperty('costUsd');
 });

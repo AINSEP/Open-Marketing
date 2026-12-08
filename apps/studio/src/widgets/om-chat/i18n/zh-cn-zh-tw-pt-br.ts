@@ -293,7 +293,7 @@ export const copyZhcnZhtwPtbr = {
     "Opened {target} in this browser.": "{target} foi aberto neste navegador.",
     "Owner approval is pending for operation {id}. The action has not completed.": "A operação {id} aguarda a aprovação do proprietário. A ação ainda não terminou.",
     "Partial total": "Total parcial",
-    "{n} tokens": "{n} tokens",
+    "{n} tokens": "Contagem de tokens: {n}",
     "Prefer background": "Preferir segundo plano",
     "Prefer watch": "Preferir modo visível",
     "Reasoning": "Raciocínio",

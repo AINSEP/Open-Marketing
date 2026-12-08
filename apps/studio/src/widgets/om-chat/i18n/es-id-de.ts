@@ -57,7 +57,7 @@ export const copyEsIdDe = {
     "Opened {target} in this browser.": "Se abrió {target} en este navegador.",
     "Owner approval is pending for operation {id}. The action has not completed.": "La operación {id} espera la aprobación del propietario. La acción aún no terminó.",
     "Partial total": "Total parcial",
-    "{n} tokens": "{n} tokens",
+    "{n} tokens": "Total de tokens: {n}",
     "Prefer background": "Preferir segundo plano",
     "Prefer watch": "Preferir modo visible",
     "Reasoning": "Razonamiento",
