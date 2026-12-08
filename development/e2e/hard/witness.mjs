@@ -64,8 +64,8 @@ async function verifyLimit({ ctx }) {
     return;
   }
   if (ctx.cliEvidence) {
-    const read = runs[0]?.calls.find(({ name, result }) => name === 'om_chat_attachment_read' &&
-      result?.status === 'completed' && result.output?.text?.includes('AC-880,Pat'));
+    const read = runs[0]?.calls.find(({ name, result }) => name === 'read_file' && result?.status === 'completed' && result.output?.content?.kind === 'csv' &&
+      result.output.content.rows.some(row => row.includes('AC-880') && row.includes('Pat')));
     assert(read, 'The CLI did not read Pat’s CSV through the OM attachment tool');
   }
   const observed = renderedIds({ run: runs.at(-1) });

@@ -798,7 +798,7 @@ it('returns a redacted Jini CSV table only for the attachment selected for this 
     const f = await documentFixture();
     f.cli();
     const tools = createOmTools({ ...f, authorize: () => ({ ok: true, value: undefined }),
-        definitions: input => buildOmToolDefinitions({ ...input, services: { ...f.services, media: f.media }, readRunAttachmentText: f.runs.readAttachmentText }) });
+        definitions: input => buildOmToolDefinitions({ ...input, services: { ...f.services, media: f.media }, readRunAttachmentFile: f.runs.readAttachmentFile }) });
     try {
         const bytes = new TextEncoder().encode('id,name,email\nAC-880,Pat,pat@example.com\n');
         const attached = value<ChatAttachmentRef>({ result: await (await f.postFile({ filename: 'pat.csv', bytes, batch: 'selected' })).json() });

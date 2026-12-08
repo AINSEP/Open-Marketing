@@ -22,7 +22,7 @@ import { leadEntryDefinitions } from './lead-entry.js';
 import { leadDefinitions, contactDefinitions, formDefinitions, privacyDefinitions } from './contacts.js';
 import { creativeDefinitions } from './creative.js';
 import { auditDefinitions, alertDefinitions, jobDefinitions } from './activity.js';
-import { readRunAttachmentToolName, runAttachmentDefinition, type ReadRunAttachmentText } from './run-attachments.js';
+import { readRunAttachmentToolName, runAttachmentDefinition, type ReadRunAttachmentFile } from './run-attachments.js';
 import { savedResultsDefinition, reportingDefinitions, savedResultsToolName } from './reporting.js';
 
 /** Current enabled instruction sources are reloaded on discovery and again at dispatch.
@@ -30,14 +30,14 @@ import { savedResultsDefinition, reportingDefinitions, savedResultsToolName } fr
  * A failed package description marks only that source unavailable; catalog-list failures propagate.
  * @complexity Fixed read bindings plus D2's bounded source loading; no second plugin registry.
  */
-export async function buildOmToolDefinitions(required: { context: CallContext; name?: string; services: OwnerServices & OmFeatureServices; addons?: AddonToolDependencies; providerSettings?: ProviderReaders; siteGuide?: OmToolDefinition; readRunAttachmentText?: ReadRunAttachmentText; chartProviders?: (required: { context: CallContext }) => Promise<Outcome<z.infer<typeof routes.chartProviders.schema>>> }): Promise<Outcome<readonly OmToolDefinition[]>> {
+export async function buildOmToolDefinitions(required: { context: CallContext; name?: string; services: OwnerServices & OmFeatureServices; addons?: AddonToolDependencies; providerSettings?: ProviderReaders; siteGuide?: OmToolDefinition; readRunAttachmentFile?: ReadRunAttachmentFile; chartProviders?: (required: { context: CallContext }) => Promise<Outcome<z.infer<typeof routes.chartProviders.schema>>> }): Promise<Outcome<readonly OmToolDefinition[]>> {
     if (required.name === savedResultsToolName) {
         const reporting = required.services.reporting;
         return { ok: true, value: reporting ? [savedResultsDefinition({ reporting })] : [] };
     }
 
-    const { services, readRunAttachmentText } = required;
-    const attachments = readRunAttachmentText && required.context.principal.kind === 'agent' ? [runAttachmentDefinition({ read: readRunAttachmentText })] : [];
+    const { services, readRunAttachmentFile } = required;
+    const attachments = readRunAttachmentFile && required.context.principal.kind === 'agent' ? [runAttachmentDefinition({ read: readRunAttachmentFile })] : [];
     if (required.name === readRunAttachmentToolName) return { ok: true, value: attachments };
     const definitions: OmToolDefinition[] = [
         ...ownerReadDefinitions(required),

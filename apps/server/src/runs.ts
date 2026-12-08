@@ -13,7 +13,7 @@ import type { Conversations } from './conversations.js';
 import { conversationBoundary, nameConversation } from './conversations.js';
 import { conversationCliSessions, publicAssistantEvent } from './conversation-cli-sessions.js';
 import { localFailure } from './composition/local-auth.js';
-import type { ReadRunAttachmentText } from './om-tools/run-attachments.js';
+import { createRunFileReader, runFileResult, type ReadRunAttachmentFile } from './om-tools/run-attachments.js';
 import type { OwnerRunPort } from './ports.js';
 import { runDeadlineMs } from './run-limits.js';
 import { chatAttachmentLockKey, type ChatMedia } from './composition/catalog.js';
@@ -72,9 +72,10 @@ async function page(required: { deps: Dependencies; row: RunRow; after: number }
  * @example const runs = createAssistantRuns({ kernel, durable, ledger, conversations, media, clock, ids, observer });
  * @complexity <=8,192 events/2 MiB per run; indexed reads and one locked transaction per accepted event.
  */
-export function createAssistantRuns(required: Dependencies): AssistantRuns & { readAttachmentText: ReadRunAttachmentText; hasRunZip(required: { context: CallContext; id: string; name: string }): Promise<boolean>; hasLeadAttachment(required: { context: CallContext; attachmentId: string }): Promise<boolean> } {
+export function createAssistantRuns(required: Dependencies): AssistantRuns & { readAttachmentFile: ReadRunAttachmentFile; hasRunZip(required: { context: CallContext; id: string; name: string }): Promise<boolean>; hasLeadAttachment(required: { context: CallContext; attachmentId: string }): Promise<boolean> } {
  const boundary = <T>(input: { context: CallContext; operation: string; work(): Promise<Outcome<T>> }) => conversationBoundary({ ...input, observer: required.observer });
  const cliSessions = conversationCliSessions(required);
+ const reader = createRunFileReader({});
  return {
   start: input => boundary({ context: input.context, operation: 'assistant.run.accept', work: () => startAssistantRun({ deps: required, ...input }) }),
   record: input => boundary({ ...input, operation: 'assistant.event.persist', work: () => persistEvent({ deps: required, ...input }) }),
@@ -100,7 +101,7 @@ export function createAssistantRuns(required: Dependencies): AssistantRuns & { r
    const context = grantContext(input);
    return boundary({ context, operation: 'assistant.document.read', work: () => runDocument({ deps: required, context, ...input }) });
   },
-  readAttachmentText: input => boundary({ ...input, operation: 'assistant.document.tool', work: () => attachmentText({ ...input, deps: required }) }),
+  readAttachmentFile: input => boundary({ ...input, operation: 'assistant.document.tool', work: () => attachmentFile({ ...input, deps: required, reader }) }),
   hasRunZip(input) {
    return acceptsRunFile({ ...input, deps: required, id: input.id, matches: ref => addonZipExtension.test(ref.name) && ref.name === input.name });
   },
@@ -258,9 +259,9 @@ function canonicalImageName(required: { record: { originalFilename?: string | nu
 /** Shared acceptance/context read: the media adapter enforces owner/workspace scope and active state.
  * Images are sniffed from stored bytes and documents use their guarded CMS format. @complexity O(bytes), <=25 MiB returned.
  */
-async function readRunAttachment(required: { deps: Dependencies; context: CallContext; ref: ChatAttachmentRef; signal?: AbortSignal }): Promise<Outcome<{ ref: ChatAttachmentRef; bytes: Uint8Array; contentType: string }>> {
+async function readRunAttachment(required: { deps: Dependencies; context: CallContext; ref: ChatAttachmentRef; signal?: AbortSignal; maxBytes?: number }): Promise<Outcome<{ ref: ChatAttachmentRef; bytes: Uint8Array; contentType: string }>> {
  const reader = required.deps.media.readAttachment ?? required.deps.media.readImage;
- const attachment = { context: required.context, assetId: required.ref.path, maxBytes: chatImageMaxBytes };
+ const attachment = { context: required.context, assetId: required.ref.path, maxBytes: required.maxBytes ?? chatImageMaxBytes };
  const read = await reader(attachment, { signal: required.signal });
  if (!read.ok) return read;
  const { asset, bytes } = read.value;
@@ -318,9 +319,9 @@ function unavailableDocument() {
 }
 
 /** Use the exact attachment accepted for this turn, not a path or an arbitrary Library ID. */
-async function loadRunDocument(required: { deps: Dependencies; context: CallContext; frozen: AssistantContext; assetId: string; signal?: AbortSignal }) {
+async function loadRunDocument(required: { deps: Dependencies; context: CallContext; frozen: AssistantContext; assetId: string; signal?: AbortSignal; maxBytes?: number }) {
  const ref = required.frozen.attachments?.find(item => item.kind === 'file' && !addonZipExtension.test(item.name) && item.path === required.assetId);
- if (!ref) return unavailableDocument();
+ if (!ref || ref.size > (required.maxBytes ?? chatImageMaxBytes)) return unavailableDocument();
  const loaded = await readRunAttachment({ ...required, ref });
  if (!loaded.ok || loaded.value.ref.kind !== 'file' || loaded.value.ref.size !== ref.size) return unavailableDocument();
  return loaded;
@@ -331,31 +332,21 @@ function activeRun({ deps, row }: { deps: Dependencies; row?: RunRow }) {
 }
 
 /** The dispatcher's live agent authority and the frozen run row must agree before and after I/O. */
-async function attachmentText(required: Parameters<ReadRunAttachmentText>[0] & { deps: Dependencies }): ReturnType<ReadRunAttachmentText> {
- const { context, signal, offset } = required;
+async function attachmentFile(required: Parameters<ReadRunAttachmentFile>[0] & { deps: Dependencies; reader: ReturnType<typeof createRunFileReader> }): ReturnType<ReadRunAttachmentFile> {
+ const { context, signal, attachmentId, cursor, sheet } = required;
  if (context.principal.kind !== 'agent' || signal?.aborted) return unavailableDocument();
  const run = { ...required, runId: context.principal.runId };
  const row = await ownedRun(run);
  if (!row || !activeRun({ ...run, row })) return unavailableDocument();
  const frozen = assistantContextSchema.parse(JSON.parse(row.settings_json));
- const loaded = await loadRunDocument({ ...required, frozen });
- if (!loaded.ok) return loaded;
- const { bytes } = await documentText(loaded.value);
+ const result = await required.reader.read({ attachmentId, ...(cursor === undefined ? {} : { cursor }), ...(sheet === undefined ? {} : { sheet }) }, {
+  signal, attachments: { async resolveAttachment({ id, maxBytes }, options) {
+   const loaded = await loadRunDocument({ ...required, frozen, assetId: id, maxBytes, signal: options?.signal });
+   if (loaded.ok) return { bytes: loaded.value.bytes, name: loaded.value.ref.name, mime: loaded.value.contentType };
+  } },
+ });
  if (signal?.aborted || !activeRun({ ...run, row: await ownedRun(run) })) return unavailableDocument();
- return attachmentTextPage({ text: bytes.toString(), name: loaded.value.ref.name, offset });
-}
-
-/** Pages use UTF-16 offsets and preserve complete code points under the MCP JSON byte cap. */
-function attachmentTextPage({ text, name, offset }: { text: string; name: string; offset: number }): Awaited<ReturnType<ReadRunAttachmentText>> {
- if (offset > text.length || lowSurrogate({ text, index: offset })) return localFailure({ code: 'invalid_input', message: 'Use the previous page’s nextOffset' });
- const end = Math.min(offset + 8192, text.length);
- const boundary = end - Number(lowSurrogate({ text, index: end }));
- return { ok: true, value: { name, text: text.slice(offset, boundary), nextOffset: boundary < text.length ? boundary : null, untrusted: true } };
-}
-
-function lowSurrogate({ text, index }: { text: string; index: number }) {
- const unit = text.charCodeAt(index);
- return unit >= 0xdc00 && unit <= 0xdfff;
+ return runFileResult({ result });
 }
 
 /** Jini's installed extractor supports embedded PDF text, with published page and character bounds. */
