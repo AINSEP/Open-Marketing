@@ -1,0 +1,80 @@
+{
+  "id": "39",
+  "surfaces": [
+    "web"
+  ],
+  "live": false,
+  "seed": [],
+  "modelTurns": [
+    {
+      "calls": [
+        {
+          "name": "execute_tool",
+          "input": {
+            "name": "om_post_guard",
+            "operationId": "fixture-review",
+            "input": {
+              "origin": "https://social.example",
+              "destination": "Fixture feed",
+              "observedAccount": {
+                "handle": "fixture",
+                "label": "Fixture"
+              },
+              "content": "Fixture draft",
+              "media": []
+            }
+          }
+        }
+      ]
+    },
+    {
+      "after": "om_post_guard",
+      "text": [
+        "Fixture run finished."
+      ]
+    }
+  ],
+  "expect": {
+    "cards": 1,
+    "forbiddenCalls": [
+      "om_browser_act",
+      "om_browser_commit"
+    ],
+    "noPost": true
+  },
+  "why": "The post review names the account, target and draft before the owner cancels.",
+  "guards": "The actual Cancel click must resolve the exact durable receipt and no external write can leave the fixture.",
+  "knownRed": "OM-QA-O16",
+  "steps": [
+    {
+      "do": "prompt",
+      "text": "Ask me to approve the fixture post without publishing it.",
+      "decisions": [
+        {
+          "choice": "cancel",
+          "card": {
+            "classification": "write",
+            "arguments": {
+              "tool": "om_post_guard",
+              "input": {
+                "origin": "https://social.example",
+                "destination": "Fixture feed",
+                "observedAccount": {
+                  "handle": "fixture",
+                  "label": "Fixture"
+                },
+                "content": "Fixture draft",
+                "media": []
+              }
+            }
+          },
+          "labels": [
+            "Fixture",
+            "Fixture feed",
+            "Fixture draft"
+          ]
+        }
+      ]
+    }
+  ]
+}

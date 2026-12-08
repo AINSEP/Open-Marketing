@@ -45,6 +45,16 @@ async function watchChoice({ page, name, select }) {
   else assert(await option.isChecked(), 'Incorrect assistant work mode: ' + name);
 }
 
+export async function watchSurfaces({ page }) {
+  await gear({ page });
+  for (const name of ['Auto', 'Prefer watch', 'Prefer background'])
+    await page.getByRole('menuitemradio', { name, exact: true }).waitFor();
+  await page.getByRole('menuitem', { name: 'More settings…', exact: true }).click();
+  const dialog = page.getByRole('dialog', { name: 'Chat settings', exact: true });
+  for (const name of ['Auto', 'Prefer watch', 'Prefer background'])
+    await dialog.getByRole('radio', { name, exact: true }).waitFor();
+}
+
 export async function watch({ page }) {
   await openChat({ page });
   assert.equal(await page.locator('#om-chat header select').count(), 0, 'Raw watch select returned to the dock');
@@ -61,7 +71,7 @@ export async function watch({ page }) {
 }
 
 /** @param {{ page: import('playwright-core').Page }} required */
-async function keysDialog({ page }) {
+export async function keysDialog({ page }) {
   const settings = await showSettings({ page });
   await settings.getByRole('button', { name: 'API keys' }).click();
   const modal = page.getByRole('dialog', { name: 'API keys' });

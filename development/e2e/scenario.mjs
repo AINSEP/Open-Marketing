@@ -8,11 +8,13 @@ import { until } from './environment.mjs';
 import { assertCalls, dig, matches, query, runRecords } from './evidence.mjs';
 import { alternateImage, png } from './fake-services/sites.mjs';
 import { substitute } from './model.mjs';
-import { catalog, ownerHandoff, ownerTool, watch, apiKeys, branding, chromeWitness } from './journeys.mjs';
+import { catalog, ownerHandoff, ownerTool, watch, watchSurfaces, apiKeys, branding, chromeWitness } from './journeys.mjs';
 import { checkTurn, checkpoint, holdCheckpoint } from './checkpoints.mjs';
 import { hardScenarios } from './hard/scenarios.mjs';
 import { expectedRunStatus } from './hard/workflow-evidence.mjs';
 import { exerciseCoverage } from './coverage.mjs';
+import { chartMarks, screenshotFreeDock, terminalComposition } from './demo-witness.mjs';
+import { visualSweep } from './visual-sweep.mjs';
 import { advanceHardClock, hardAttachment, hardWitness } from './hard/witness.mjs';
 import { fixtureForm, qualifyAttributedLead } from './hard/form-fixture.mjs';
 import { verifyAnalytics } from './hard/analytics-evidence.mjs';
@@ -20,7 +22,7 @@ import { verifyAnalytics } from './hard/analytics-evidence.mjs';
 const text = z.string().min(1).max(4096);
 const selector = z.object({ role: text.optional(), name: text.optional(), label: text.optional(), text: text.optional(),
   handle: text.optional(), css: text.optional(), within: text.optional() }).strict();
-const decision = z.object({ choice: z.enum(['allow', 'cancel']), exact: z.boolean().optional(), optional: z.boolean().optional(), advanceMs: z.literal(345000).optional(), card: z.object({
+const decision = z.object({ choice: z.enum(['allow', 'cancel']), labels: z.array(text).max(12).optional(), exact: z.boolean().optional(), optional: z.boolean().optional(), advanceMs: z.literal(345000).optional(), card: z.object({
   classification: z.enum(['write', 'destructive', 'spend']),
   arguments: z.object({ tool: text, input: z.record(z.string(), z.json()) }).passthrough(),
 }).passthrough() }).strict();
@@ -30,7 +32,7 @@ const action = z.discriminatedUnion('do', [
     checkpoint: z.object({ calls: z.array(z.json()), required: z.array(z.json()).optional(),
       changes: z.record(z.string(), z.json()).optional(), question: z.array(text).optional(), noQuestion: z.literal(true).optional() }).optional(),
     approvalInCanvas: z.literal(true).optional(), withoutScreen: z.literal(true).optional(),
-    midstream: z.object({ first: text, layout: z.boolean().optional(), reload: z.boolean().optional(), dropStartReceipt: z.boolean().optional() }).optional() }).strict(),
+    midstream: z.object({ first: text.optional(), status: z.literal(true).optional(), layout: z.boolean().optional(), reload: z.boolean().optional(), dropStartReceipt: z.boolean().optional() }).optional() }).strict(),
   z.object({ do: z.literal('click'), target: selector }),
   z.object({ do: z.literal('visible'), target: selector }),
   z.object({ do: z.literal('hidden'), target: selector }),
@@ -54,6 +56,11 @@ const action = z.discriminatedUnion('do', [
   z.object({ do: z.literal('handoff'), path: z.enum(['/sign-in', '/captcha', '/reports?page=2']) }),
   z.object({ do: z.literal('chrome') }),
   z.object({ do: z.literal('coverage') }),
+  z.object({ do: z.literal('visualSweep'), dark: z.boolean() }),
+  z.object({ do: z.literal('chartMarks'), chart: text }),
+  z.object({ do: z.literal('dockLayout') }),
+  z.object({ do: z.literal('watchSurfaces') }),
+  z.object({ do: z.literal('terminalComposition') }),
   z.object({ do: z.literal('verifyAnalytics') }),
   z.object({ do: z.literal('hold') }),
   z.object({ do: z.literal('hardWitness'), name: text }),
@@ -75,7 +82,7 @@ const scenario = z.object({
   expect: z.object({ calls: z.array(z.json()).max(60).default([]), forbiddenCalls: list, forbidText: list,
     cards: z.number().int().nonnegative().default(0), db: z.array(z.object({ sql: text, params: z.array(z.json()).optional(),
       rows: z.array(z.json()) })).max(15).default([]),
-    guidance: list, companion: z.boolean().optional(), ui: z.array(selector).max(20).default([]), traffic: list, reopenReply: z.boolean().optional() }),
+    guidance: list, companion: z.boolean().optional(), ui: z.array(selector).max(20).default([]), traffic: list, noPost: z.literal(true).optional(), reopenReply: z.boolean().optional() }),
 }).strict();
 
 export async function loadScenarios({ directory }) {
@@ -136,6 +143,11 @@ export async function perform({ ctx, step: raw }) {
     case 'handoff': return ownerHandoff({ ctx, path: step.path });
     case 'chrome': return chromeWitness({ ctx });
     case 'coverage': return exerciseCoverage({ ctx });
+    case 'visualSweep': return visualSweep({ ctx, dark: step.dark });
+    case 'chartMarks': return chartMarks({ page, target: step.chart });
+    case 'dockLayout': return screenshotFreeDock({ page });
+    case 'watchSurfaces': return watchSurfaces({ page });
+    case 'terminalComposition': return terminalComposition({ page });
     case 'verifyAnalytics': return verifyAnalytics({ ctx });
     case 'hold': return holdCheckpoint({ ctx });
     case 'hardWitness': return hardWitness({ ctx, name: step.name });

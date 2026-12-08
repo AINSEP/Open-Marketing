@@ -1,0 +1,19 @@
+{
+  "id": "36",
+  "surfaces": [
+    "web"
+  ],
+  "live": false,
+  "seed": [],
+  "modelTurns": [],
+  "expect": {},
+  "why": "A first-time owner can read and use every mounted route and tab in light mode.",
+  "guards": "Visible DOM, computed contrast and actionable controls at the actual supported viewport.",
+  "knownRed": "OM-QA-V1",
+  "steps": [
+    {
+      "do": "visualSweep",
+      "dark": false
+    }
+  ]
+}

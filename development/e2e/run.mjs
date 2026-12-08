@@ -183,7 +183,7 @@ async function inspect({ ctx, pair, options, destination, config, failure }) {
   await saveEvidence({ directory: destination, db: ctx.files.db, cli: ctx.cliEvidence, observations: ctx.observations, runs, contacts: ctx.sites.contacts, faults, spend, checkpoints: ctx.checkpoints,
     refusals: ctx.session?.refusals, capture: replay });
   return judgeAttempt({ options, config, scenario: pair.scenario, capture, faults, spend, failure,
-    refused: ctx.sites.contacts.some(({ refused }) => refused) || !!(ctx.scenario.hardFixture && ctx.session?.refusals?.length) });
+    refused: ctx.sites.contacts.some(({ refused, method }) => refused || (pair.scenario.expect.noPost && method === 'POST')) || !!(ctx.scenario.hardFixture && ctx.session?.refusals?.length) });
 }
 
 function judgeAttempt({ options, config, scenario, capture, faults, spend, failure, refused }) {

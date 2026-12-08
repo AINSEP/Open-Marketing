@@ -4,8 +4,8 @@ import { join } from 'node:path';
 import { expectedRunStatus, pausedDraft } from './hard/workflow-evidence.mjs';
 import { until } from './environment.mjs';
 import { matches, query, runIds, runRecords } from './evidence.mjs';
+import { cardPresentation, replySelector as reply, streamingComposition } from './demo-witness.mjs';
 
-const reply = '[data-agent-label="A reply from the assistant"]';
 const draft = '[data-agent-label="Message draft"]';
 
 export async function openChat({ page }) {
@@ -58,7 +58,10 @@ async function reviewCard({ ctx, card, decision, approvalInCanvas }) {
     await writeFile(join(ctx.state, 'e2e-clock-offset'), String(decision.advanceMs), { mode: 0o600 });
     await ctx.api({ path });
   }
-  await answerCard({ page: ctx.session.page, card, approvalInCanvas, choice: decision.choice });
+  const page = ctx.session.page;
+  const presentation = decision.labels && await cardPresentation({ page, card, labels: decision.labels }).catch(error => error);
+  await answerCard({ page, card, approvalInCanvas, choice: decision.choice });
+  return presentation;
 }
 
 // The agent assigns operation IDs at runtime. Match the declared review first,
@@ -91,6 +94,7 @@ async function answerCard({ page, card, approvalInCanvas, choice }) {
 async function observeRun({ ctx, runId, decisions, approvalInCanvas }) {
   const handled = new Set();
   const answered = new Map();
+  const presentation = [];
   return until({ label: 'chat terminal state', timeout: ctx.live ? 300_000 : 60_000, async check() {
     const [run] = runRecords({ db: ctx.files.db, runId });
     for (const card of run?.cards ?? []) {
@@ -98,11 +102,13 @@ async function observeRun({ ctx, runId, decisions, approvalInCanvas }) {
       const decision = findDecision({ card, decisions });
       assert(!answered.has(decision), 'A second card reused an owner decision');
       assert(![...answered.values()].includes(card.operationId), 'A second card reused an answered operation');
-      await reviewCard({ ctx, card, decision, approvalInCanvas });
+      presentation.push(await reviewCard({ ctx, card, decision, approvalInCanvas }));
       handled.add(card.cardId);
       answered.set(decision, card.operationId);
     }
-    return run?.status !== 'running' && run;
+    if (!run || run.status === 'running') return undefined;
+    ctx.cardPresentation = presentation.filter(Boolean);
+    return run;
   } });
 }
 
@@ -123,6 +129,7 @@ export async function prompt({ ctx, step }) {
       throw Object.assign(new Error('Assistant asked for discoverable information (' + pattern + ')'), { unwantedQuestion: true });
   }
   await verifyReplyFacts({ page, run, facts: step.facts ?? [] });
+  if (ctx.cardPresentation.length) throw ctx.cardPresentation[0];
   if (step.reply) await singleReply({ page, text: step.reply, previous, reopen: !!step.midstream && ctx.scenario.expect.reopenReply });
   return run;
 }
@@ -168,7 +175,10 @@ async function verifyReplyFacts({ page, run, facts }) {
 
 async function holdStream({ ctx, step, runId, previous }) {
   const { page } = ctx.session;
-  await page.locator(reply).filter({ hasText: step.midstream.first }).waitFor();
+  const pending = page.locator(reply).nth(previous);
+  const visible = step.midstream.first ? pending.filter({ hasText: step.midstream.first }) : pending;
+  await visible.waitFor();
+  if (step.midstream.status) await streamingComposition({ page });
   assert.equal(await page.locator(reply).count(), previous + 1, 'Streaming reply was duplicated before reload');
   const [current] = runRecords({ db: ctx.files.db, runId });
   assert.equal(current?.status, 'running', 'Expected the same run still streaming');

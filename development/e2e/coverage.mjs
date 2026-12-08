@@ -146,24 +146,28 @@ async function loadedTabs({ scope, expected }) {
   assert.deepEqual(actual.sort(), expected.sort(), 'Studio tab inventory differs');
 }
 
-async function checkTab({ scope, id, behavior }) {
+async function mountTab({ scope, id }) {
   const tab = scope.locator('[role="tab"][data-tab-id=' + JSON.stringify(id) + ']');
   await tab.click();
   await tab.and(scope.locator('[aria-selected="true"]')).waitFor();
   const panel = scope.getByRole('tabpanel');
   await panel.waitFor();
   assert.equal(await panel.getAttribute('id'), await tab.getAttribute('aria-controls'), 'Tab showed the wrong panel');
-  await tabChecks[behavior]({ scope: panel, canvas: scope });
+  return panel;
 }
 
-async function routeCoverage({ ctx, route, tabs }) {
-  const { page, origin } = ctx.session;
+async function routeCoverage({ session: { page, origin }, audit }, { route, tabs }) {
   const scope = page.locator('main[data-agent-page=' + JSON.stringify(aliases[route] ?? route) + ']');
   await page.goto(origin + '/#' + route);
   await scope.getByRole('heading', { level: 1 }).waitFor();
   await loadedTabs({ scope, expected: Object.keys(tabs) });
-  for (const [id, behavior] of Object.entries(tabs)) await checkTab({ scope, id, behavior });
-  await routeChecks[route]?.({ scope, page });
+  if (audit) await audit({ scope, label: route });
+  for (const [id, behavior] of Object.entries(tabs)) {
+    const panel = await mountTab({ scope, id });
+    if (audit) await audit({ scope: panel, label: route + ' / ' + id });
+    else await tabChecks[behavior]({ scope: panel, canvas: scope });
+  }
+  if (!audit) await routeChecks[route]?.({ scope, page });
 }
 
 // The sidebar's Back and Forward walk hash history without reloading the page, so the chat dock stays mounted.
@@ -183,10 +187,14 @@ async function historyButtons({ ctx }) {
   assert(await page.evaluate(() => window.__historyNavMarker === true), 'Back or Forward reloaded the page');
 }
 
-export async function exerciseCoverage({ ctx }) {
+export async function visitCoverage({ ctx, audit }) {
   // The public settings write causes the otherwise conditional Advanced tab to mount.
   await ctx.api({ path: '/api/addons/v1/provider-settings/mail', body: { selected: null, alertFrom: 'owner@example.invalid' } });
-  for (const [route, [, tabs]] of Object.entries(coverage)) await routeCoverage({ ctx, route, tabs });
+  for (const [route, [, tabs]] of Object.entries(coverage)) await routeCoverage({ session: ctx.session, audit }, { route, tabs });
+}
+
+export async function exerciseCoverage({ ctx }) {
+  await visitCoverage({ ctx });
   for (const [route, tab] of [['/addons/plugins', 'plugins'], ['/addons/agent-plugins', 'agent-plugins']]) {
     const { page, origin } = ctx.session;
     await page.goto(origin + '/#' + route);

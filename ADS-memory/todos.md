@@ -3,6 +3,10 @@
 
 ## OWNER-REPORTED BUGS (check this list first; owner 2026-12-03: "are you just forgetting things and then fucking me over")
 Status: OPEN → IN PROGRESS (job) → FIXED (commit, verified how). Never remove a line until the owner has seen it fixed.
+- [OPEN, OM-QA-V1] The light first-use sweep finds internal dispatch language and a blank Playground without an enabled action. Evidence: `development/e2e/scenarios/36-all-routes-light.json`, `e2e-web/36-web/1/visual-audit.json` in cloud CI.
+- [OPEN, OM-QA-V2] The narrow dark first-use sweep checks the same missing Playground action, plus contrast and whether closing Settings and API keys returns focus. Evidence: `development/e2e/scenarios/37-all-routes-dark.json`, `e2e-web/37-web/1/visual-audit.json` in cloud CI.
+- [OPEN, OM-QA-O16; owner stress O16/B8] The exact Post review can expose internal identifiers rather than a plain account, destination and payload summary. Evidence: `development/e2e/scenarios/39-exact-card.json`, `e2e-web/39-web/1/failure-page.txt` in cloud CI.
+- [OPEN, OM-QA-O6; owner stress O6/O7] The in-progress label can be mixed into the reply or fail to clear when the run finishes. Evidence: `development/e2e/scenarios/43-stream-status.json`, `e2e-web/43-web/1/failure-page.txt` in cloud CI.
 - [FIXED on main 302e3b891 (CI green), owner hasn't seen it; visual check by ui-verifier pending] 24/26 bundled plugins ship "admitted": false and 19 ship "enabled": false. This violates DEFAULTS ON (11-14). The AI told the owner TikTok is "disabled pending host admission".
 - [FIXED on main 302e3b891 (CI green), owner hasn't seen it; visual check by ui-verifier pending] No browser selected by default. "Use Chrome" must mean Playwright driving the installed Chrome, not AINSEP.
 - [FIXED on main 302e3b891 (CI green), owner hasn't seen it; visual check by ui-verifier pending] ainsep-browser asked the owner to type the path to ainsep.mjs. OM must auto-detect it.

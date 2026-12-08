@@ -1,0 +1,72 @@
+import assert from 'node:assert/strict';
+import { writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
+import { visitCoverage } from './coverage.mjs';
+import { inspectDom } from './visual-dom.mjs';
+import { keysDialog } from './journeys.mjs';
+
+const settling = /^(?:Loading|Checking)(?: (?:your |the )?.+)?(?:…|\.{3})?$/i;
+
+// Only click known, reversible empty-state actions. Planned/disabled pages in
+// scenario 25 deliberately have no action. A missing action is a finding.
+const emptyStates = [
+  { text: 'No campaigns yet', action: 'Change limit', role: 'link', next: '[data-tab-id="allowance"][aria-selected=true]' },
+  { text: 'Ask the assistant to draw a chart or table. It will appear here.', action: 'Open the assistant',
+    role: 'button', next: '[data-agent-label="Message draft"]' },
+  { text: 'No skills installed', action: 'Add a skill', role: 'button', next: '[data-tab-id="add"][aria-selected=true]' },
+  { text: 'No alerts', action: 'Refresh alerts', role: 'button', next: '[data-tab-id="alerts"][aria-selected=true]' },
+];
+
+async function emptyAction({ page, scope }) {
+  for (const { text, action, role, next } of emptyStates) {
+    if (!await scope.getByText(text, { exact: true }).isVisible()) continue;
+    const trigger = page.getByRole(role, { name: action, exact: true });
+    if (!await trigger.count()) return 'Empty state has no ' + action + ' action';
+    await trigger.click();
+    await page.locator(next).waitFor();
+  }
+}
+
+async function inspectScreen({ page, scope, dark }) {
+  const findings = [];
+  const pending = scope.getByText(settling).filter({ visible: true })
+    .or(scope.locator('[aria-label]').filter({ visible: true }).and(scope.getByLabel(settling)));
+  await pending.first().waitFor({ state: 'hidden', timeout: 30_000 })
+    .catch(() => findings.push('Loading or checking did not settle'));
+  findings.push(...await page.evaluate(inspectDom, { dark }));
+  const empty = await emptyAction({ page, scope }).catch(error => 'Empty-state action failed: ' + error.message.split('\n')[0]);
+  if (empty) findings.push(empty);
+  return findings;
+}
+
+async function dialogReachability({ page }) {
+  const keys = await keysDialog({ page });
+  const save = keys.getByRole('region', { name: 'OpenAI API key', exact: true }).getByRole('button', { name: 'Save', exact: true });
+  await keys.getByRole('region', { name: 'OpenAI API key', exact: true }).getByLabel('API key', { exact: true }).fill('sk-fixture-visual-only');
+  await save.click({ trial: true });
+  const box = await save.boundingBox();
+  assert(box && box.y + box.height <= 770 && box.x + box.width <= 1026, 'Save is outside the narrow viewport');
+  await keys.getByRole('button', { name: 'Close API keys' }).click();
+  const settings = page.getByRole('dialog', { name: 'Chat settings' });
+  assert(await settings.getByRole('button', { name: 'API keys', exact: true }).evaluate(el => el === document.activeElement),
+    'Closing API keys did not restore focus');
+  await page.keyboard.press('Escape');
+  assert(await page.getByRole('button', { name: 'Chat settings', exact: true }).evaluate(el => el === document.activeElement),
+    'Closing settings did not restore focus');
+}
+
+export async function visualSweep({ ctx, dark }) {
+  const { page } = ctx.session;
+  const findings = [];
+  await page.setViewportSize(dark ? { width: 1024, height: 768 } : { width: 1440, height: 900 });
+  await page.emulateMedia({ colorScheme: dark ? 'dark' : 'light', reducedMotion: 'reduce' });
+  await page.locator('html[data-color-scheme=' + (dark ? 'dark' : 'light') + ']').waitFor();
+  await page.evaluate(async () => { await document.fonts.ready; });
+  await visitCoverage({ ctx, audit: async ({ scope, label }) => {
+    const problems = await inspectScreen({ page, scope, dark });
+    findings.push(...problems.map(problem => label + ' — ' + problem));
+  } });
+  if (dark) await dialogReachability({ page }).catch(error => findings.push(error.message.split('\n')[0]));
+  await writeFile(join(ctx.destination, 'visual-audit.json'), JSON.stringify(findings, null, 2) + '\n');
+  assert(findings.length === 0, findings.slice(0, 8).join(' | '));
+}

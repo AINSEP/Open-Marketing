@@ -105,12 +105,17 @@ it('keeps the manual runtime choice when the automatic selection is already savi
     return host.commit(settings);
   });
   host.api.setSettings = write;
-  const { result } = host.renderRuntime();
+  const { result, unmount } = host.renderRuntime();
   expect(write).toHaveBeenCalledWith(expect.objectContaining({ ifUnset: true }));
   act(() => result.current.change({ ...localSelection, agentId: 'claude' }));
   await act(async () => { defaultWrite.resolve(); });
   expect(host.saved()).toMatchObject({ runtimeId: 'claude', provider: 'anthropic' });
   expect(result.current.selection.agentId).toBe('claude');
+  expect(write).toHaveBeenCalledTimes(2);
+  unmount();
+  await host.session.refresh();
+  const reopened = host.renderRuntime();
+  await waitFor(() => expect(reopened.result.current.selection.agentId).toBe('claude'));
   expect(write).toHaveBeenCalledTimes(2);
 });
 

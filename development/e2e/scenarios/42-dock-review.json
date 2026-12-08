@@ -1,0 +1,104 @@
+{
+  "id": "42",
+  "surfaces": [
+    "web"
+  ],
+  "live": false,
+  "seed": [],
+  "modelTurns": [
+    {
+      "text": [
+        "First reply."
+      ],
+      "unpriced": true
+    },
+    {
+      "calls": [
+        {
+          "name": "search_tools",
+          "input": {
+            "query": "ainsep-browser",
+            "limit": 15
+          }
+        }
+      ]
+    },
+    {
+      "calls": [
+        {
+          "name": "execute_tool",
+          "input": {
+            "name": "{{result.search_tools.0.name}}",
+            "operationId": "e2e-05-guidance",
+            "input": {
+              "skill": "ainsep-browser"
+            }
+          }
+        }
+      ],
+      "after": "search_tools"
+    },
+    {
+      "text": [
+        "Fixture alpha.",
+        " Fixture omega."
+      ],
+      "hold": true
+    }
+  ],
+  "expect": {
+    "calls": [
+      {
+        "result": {
+          "status": "completed",
+          "output": {
+            "source": {
+              "id": "ainsep-browser"
+            }
+          }
+        },
+        "name": "addon_agent_plugin_36cf56786e10c47c168ce586d4199365",
+        "input": {
+          "skill": "ainsep-browser"
+        }
+      }
+    ],
+    "guidance": [
+      "ainsep-browser"
+    ]
+  },
+  "why": "Title, context, reply and Copy stay separate and both settings surfaces show the watch choices.",
+  "guards": "Measures DOM geometry and accessible controls in the real bound dock.",
+  "steps": [
+    {
+      "do": "prompt",
+      "text": "A deliberately long conversation title for the Open Marketing assistant dock layout regression. Do it in the background."
+    },
+    {
+      "do": "click",
+      "target": {
+        "role": "button",
+        "name": "Add context"
+      }
+    },
+    {
+      "do": "click",
+      "target": {
+        "css": "[data-agent-element$='discover-addons-ainsep-browser']"
+      }
+    },
+    {
+      "do": "prompt",
+      "text": "Use the AINSEP browser guidance for this layout check. Do it in the background.",
+      "midstream": {
+        "layout": true
+      }
+    },
+    {
+      "do": "dockLayout"
+    },
+    {
+      "do": "watchSurfaces"
+    }
+  ]
+}
