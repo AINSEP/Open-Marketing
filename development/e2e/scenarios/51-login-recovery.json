@@ -1,0 +1,11 @@
+{
+  "id": "51",
+  "why": "A used bootstrap link shows HTML recovery in a second profile, and a fresh link opens Studio.",
+  "guards": "Only scratch profiles and the owned loopback fixture. The bootstrap token must not be echoed or issue a cookie twice.",
+  "surfaces": ["web"],
+  "live": false,
+  "seed": [],
+  "steps": [{"do": "loginRecovery"}],
+  "modelTurns": [],
+  "expect": {"noPost": true}
+}

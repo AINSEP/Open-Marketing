@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { chromium } from 'playwright-core';
+import { installHiggsfieldFixture } from './fake-services/higgsfield.mjs';
 import { fakeMediaShare } from './fake-services/media-share.mjs';
 import { png } from './fake-services/sites.mjs';
 import { randomUUID } from 'node:crypto';
@@ -193,6 +194,7 @@ async function main() {
   const refuseOAuth = async () => { throw fault({ message: 'External OAuth request refused in the fixture lane' }); };
   io.oauth.fetchFn = refuseOAuth;
   io.oauth.pluginExchangeGet = refuseOAuth;
+  if (config.fixture === 'higgsfield') installHiggsfieldFixture({ io, fault });
   guardBrowserModules({ io, config, fault });
   io.modelUpstream = modelUpstream({ config, files, fault,
     release: ({ signal }) => awaitRelease({ file: join(env.OM_STATE_ROOT, 'e2e-release'), signal, exists: existsSync }) });

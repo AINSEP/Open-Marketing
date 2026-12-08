@@ -1,3 +1,5 @@
+export const portalCanary = 'sk-fixture-portal-' + 'synthetic'.repeat(8);
+
 // The fixture records focus/input count and scroll from real events. No model
 // response, synthetic product receipt or simulated submit can change the form.
 const form = `<!doctype html><meta charset="utf-8"><title>Browser trust fixture</title>
@@ -33,6 +35,8 @@ export function browserTrustSite({ contacts }) {
       if (url.pathname === '/sign-in' && request.method === 'GET') return signIn({ response, url });
       if (!url.pathname.startsWith('/browser-trust/')) return false;
       if (request.method === 'POST') return submitForm({ request, response, path: url.pathname });
+      if (url.pathname === '/browser-trust/key-portal') return send({ response, type: 'text/html',
+        body: '<title>Fixture key portal</title><label>Fixture API key<input type="password" value="' + portalCanary + '"></label>' });
       if (url.pathname === '/browser-trust/witness.js') return send({ response, type: 'text/javascript', body: script });
       if (url.pathname === '/browser-trust/edit') {
         response.setHeader('content-security-policy', "default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; form-action 'self'");

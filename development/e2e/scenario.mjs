@@ -17,6 +17,10 @@ import { chartMarks, screenshotFreeDock, terminalComposition } from './demo-witn
 import { visualSweep } from './visual-sweep.mjs';
 import { pickerWitness } from './picker-fixture.mjs';
 import { backendFallback, fixtureSubmission, handoffRun, newChat, taskTabIsolation } from './browser-trust-witness.mjs';
+import { connectMatrix, keyPortal, keysUi, secureClear } from './connection-witness.mjs';
+import { faultWitness } from './fault-witness.mjs';
+import { higgsfieldConnect } from './higgsfield-witness.mjs';
+import { loginRecovery } from './owner-recovery.mjs';
 import { compareWatch } from './watch-witness.mjs';
 import { advanceHardClock, hardAttachment, hardWitness } from './hard/witness.mjs';
 import { fixtureForm, qualifyAttributedLead } from './hard/form-fixture.mjs';
@@ -35,7 +39,7 @@ const action = z.discriminatedUnion('do', [
     checkpoint: z.object({ calls: z.array(z.json()), required: z.array(z.json()).optional(),
       changes: z.record(z.string(), z.json()).optional(), question: z.array(text).optional(), noQuestion: z.literal(true).optional() }).optional(),
     approvalInCanvas: z.literal(true).optional(), withoutScreen: z.literal(true).optional(),
-    midstream: z.object({ first: text.optional(), status: z.literal(true).optional(), layout: z.boolean().optional(), reload: z.boolean().optional(), dropStartReceipt: z.boolean().optional() }).optional() }).strict(),
+    midstream: z.object({ first: text.optional(), rememberDraft: text.optional(), status: z.literal(true).optional(), layout: z.boolean().optional(), reload: z.boolean().optional(), dropStartReceipt: z.boolean().optional() }).optional() }).strict(),
   z.object({ do: z.literal('click'), target: selector }),
   z.object({ do: z.literal('visible'), target: selector }),
   z.object({ do: z.literal('hidden'), target: selector }),
@@ -68,6 +72,13 @@ const action = z.discriminatedUnion('do', [
   z.object({ do: z.literal('taskTabIsolation') }),
   z.object({ do: z.literal('handoffRun') }),
   z.object({ do: z.literal('compareWatch') }),
+  z.object({ do: z.literal('connectMatrix') }),
+  z.object({ do: z.literal('keysUi') }),
+  z.object({ do: z.literal('secureClear') }),
+  z.object({ do: z.literal('keyPortal') }),
+  z.object({ do: z.literal('faultWitness') }),
+  z.object({ do: z.literal('higgsfieldConnect') }),
+  z.object({ do: z.literal('loginRecovery') }),
   z.object({ do: z.literal('fixtureSubmission'), path: z.literal('/browser-trust/submitted') }),
   z.object({ do: z.literal('watchSurfaces') }),
   z.object({ do: z.literal('terminalComposition') }),
@@ -82,11 +93,11 @@ const action = z.discriminatedUnion('do', [
 ]);
 
 const turn = z.object({ calls: z.array(z.object({ name: text, input: z.json() })).max(8).optional(),
-  text: z.array(text).max(20).optional(), hold: z.boolean().optional(), unpriced: z.boolean().optional(), after: text.optional(), waitFor: text.optional(),
+  text: z.array(text).max(20).optional(), hold: z.boolean().optional(), failAfterHold: z.literal(true).optional(), unpriced: z.boolean().optional(), after: text.optional(), waitFor: text.optional(),
   promptIncludes: text.optional(), resultIncludes: z.array(text).optional() });
 const list = z.array(text).max(40).default([]);
 const scenario = z.object({
-  id: z.string().regex(/^\d\d(?:-[a-z]+)?$/), why: text, guards: text, knownRed: text.optional(), knownRedReason: text.optional(), quarantine: text.optional(), hardFixture: z.enum(['browser-trust', 'analytics', 'single', 'dual', 'hard3-creative', 'hard3-deployment', 'hard3-attribution', 'hard3-organic', 'hard3-leads']).optional(),
+  id: z.string().regex(/^\d\d(?:-[a-z]+)?$/), why: text, guards: text, knownRed: text.optional(), knownRedReason: text.optional(), quarantine: text.optional(), hardFixture: z.enum(['browser-trust', 'higgsfield', 'analytics', 'single', 'dual', 'hard3-creative', 'hard3-deployment', 'hard3-attribution', 'hard3-organic', 'hard3-leads']).optional(),
   surfaces: z.array(z.enum(['web', 'desktop'])).min(1).max(2), live: z.union([z.literal(false), z.enum(['web', 'desktop'])]),
   seed: z.array(action).max(20), steps: z.array(action).min(1).max(60), modelTurns: z.array(turn).max(80),
   expect: z.object({ calls: z.array(z.json()).max(60).default([]), forbiddenCalls: list, forbidText: list,
@@ -162,6 +173,13 @@ export async function perform({ ctx, step: raw }) {
     case 'taskTabIsolation': return taskTabIsolation({ ctx });
     case 'handoffRun': return handoffRun({ ctx });
     case 'compareWatch': return compareWatch({ ctx });
+    case 'connectMatrix': return connectMatrix({ ctx });
+    case 'keysUi': return keysUi({ ctx });
+    case 'secureClear': return secureClear({ ctx });
+    case 'keyPortal': return keyPortal({ ctx });
+    case 'faultWitness': return faultWitness({ ctx });
+    case 'higgsfieldConnect': return higgsfieldConnect({ ctx });
+    case 'loginRecovery': return loginRecovery({ ctx });
     case 'fixtureSubmission': return fixtureSubmission({ ctx, path: step.path });
     case 'watchSurfaces': return watchSurfaces({ page });
     case 'terminalComposition': return terminalComposition({ page });

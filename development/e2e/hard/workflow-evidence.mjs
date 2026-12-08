@@ -67,6 +67,8 @@ function verifyCreative({ ctx }) {
 // A dropped deployment acknowledgement is a terminal unknown, not a successful turn.
 export function expectedRunStatus({ ctx, run }) {
   if (run.status === 'completed') return true;
+  if (ctx.scenario.id === '58') return run.status === 'interrupted' && run.calls.some(({ name, result }) =>
+    name === 'om_workspace_current' && result?.status === 'completed');
   return ctx.scenario.id === '27' && run.status === 'interrupted' && run.calls.some(({ name, receipt, result }) =>
     name === 'om_campaign_deploy_paused' && Boolean(receipt?.card_id) && receipt.status === 'unknown' && result?.status === 'unknown');
 }

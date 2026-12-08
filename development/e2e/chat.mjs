@@ -208,14 +208,22 @@ async function holdStream({ ctx, step, runId, previous }) {
   const [current] = runRecords({ db: ctx.files.db, runId });
   assert.equal(current?.status, 'running', 'Expected the same run still streaming');
   if (step.midstream.layout) await dockBounds({ page });
-  if (step.midstream.reload) {
-    await page.reload();
-    await openChat({ page });
-    await page.locator(reply).filter({ hasText: step.midstream.first }).waitFor();
-    assert.equal(runRecords({ db: ctx.files.db, runId })[0]?.status, 'running',
-      'Expected reattachment while the same run was active');
-  }
+  if (step.midstream.reload) await reloadStream({ ctx, step, runId });
   await writeFile(join(ctx.state, 'e2e-release'), 'release\n', { mode: 0o600 });
+}
+
+async function reloadStream({ ctx, step, runId }) {
+  const { page } = ctx.session;
+  const { rememberDraft, first } = step.midstream;
+  if (rememberDraft) await page.locator(draft).fill(rememberDraft);
+  await page.reload();
+  await openChat({ page });
+  const pending = page.locator(reply).last();
+  await (first ? pending.filter({ hasText: first }) : pending).waitFor();
+  if (rememberDraft) await until({ label: 'saved draft in the reattached chat',
+    check: async () => await page.locator(draft).inputValue() === rememberDraft });
+  assert.equal(runRecords({ db: ctx.files.db, runId })[0]?.status, 'running',
+    'Expected reattachment while the same run was active');
 }
 
 async function singleReply({ page, text, previous, reopen }) {
