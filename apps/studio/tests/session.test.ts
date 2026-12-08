@@ -1,7 +1,7 @@
 import { describe, it, expect, vi } from "vitest";
 import { chatImageMaxBytes } from "@open-marketing/contracts";
 import type { AssistantSettingsStatus, RunEvent, NavigationResult } from "@open-marketing/contracts";
-import { createChatSession } from "../src/features/chat-run/index.js";
+import { createChatSession, redactChatText } from "../src/features/chat-run/index.js";
 import { createHttpStudioApi, createSampleStudioApi } from "../src/shared/api/index.js";
 import type { StudioApiPort } from "../src/shared/api/index.js";
 import { testRuntime } from "./support/runtime.js";
@@ -15,6 +15,13 @@ function setup(required: { override?: Partial<StudioApiPort> } = {}) {
   const session = createChatSession({ api, runtime: host.runtime, async navigate(input) { return { status: "failed", actionId: input.action.actionId, error: { code: "unavailable", message: "No browser", retryable: false } }; } });
   return { host, session, acknowledgements };
 }
+it("masks a wrapped Base64 token without masking a readable campaign ID", () => {
+  const token = "/9aZQ2mX7+pL4vB8nR1tY6wC3hJ5dF0gS2eU7iO4k/8=";
+  const campaign = "campaign-40d6a98b-918c-4a31-b157-ead6774a9eb9";
+  const result = redactChatText({ text: `Review ${campaign}, not "${token}".` });
+  expect(result).toMatchObject({ text: `Review ${campaign}, not "[token removed]".`, secretRedacted: true });
+});
+
 it("full-message replay is deduplicated and completion is driven by a terminal event", async () => {
   const { session, host } = setup(); await session.send({ text: "a brief" });
   expect(session.getSnapshot().status).toBe("complete");

@@ -29,6 +29,14 @@ describe('server-owned SQLite shim', () => {
         await expect(runMigrations({ pool, migrations: [{ ...migrations[0], sql: 'CREATE TABLE other (id TEXT)' }] })).rejects.toMatchObject({ cause: { code: 'migration_drift' } });
         expect(database.prepare('SELECT COUNT(*) AS count FROM om_schema_migrations').get()).toEqual({ count: 1 });
     });
+    it('refuses duplicate legacy migration names before writing the ledger or schema', async () => {
+        const { pool, database } = fixture();
+        await expect(runMigrations({ pool, migrations: [
+            { version: 1, name: 'same', sql: 'CREATE TABLE first (id TEXT)' },
+            { version: 2, name: 'same', sql: 'CREATE TABLE second (id TEXT)' },
+        ] })).rejects.toMatchObject({ code: 'duplicate_migration' });
+        expect(database.prepare("SELECT name FROM sqlite_master WHERE type = 'table'").all()).toEqual([]);
+    });
     it('rolls back prior DDL and ledger rows when a later migration fails', async () => {
         const { pool, database } = fixture();
         await expect(runMigrations({ pool, migrations: [

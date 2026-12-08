@@ -438,7 +438,8 @@ it('bounded lazy JSON transport validates bodies only when the authenticated han
         expect((await fetch(endpoint, { method: 'POST', headers: { 'content-type': 'application/json' }, body: 'invalid' })).status).toBe(401);
         expect(reads).toBe(0);
         const headers = { authorization: 'Bearer fixture', 'content-type': 'application/json' };
-        const valid = await fetch(endpoint, { method: 'POST', headers, body: '{"fixture":true}' });
+        const valid = await fetch(endpoint, { method: 'POST', headers: { ...headers, 'x-request-id': 'body-fixture-request' }, body: '{"fixture":true}' });
+        expect(valid.headers.get('x-request-id')).toBe('body-fixture-request');
         expect(await valid.json()).toEqual({ ok: true, value: { fixture: true } });
         const malformed = await fetch(endpoint, { method: 'POST', headers, body: 'invalid' });
         expect((await malformed.json()).error.code).toBe('invalid_input');
