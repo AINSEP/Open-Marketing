@@ -23,9 +23,11 @@ export function prepareMigrations({ migrations }: {
         throw new PgFoundationError({ code: 'invalid_migration', message: 'At most 1000 migrations are supported' });
     const prepared = migrations.map(prepareMigration).sort((a, b) => a.version - b.version);
     const versions = new Set(prepared.map((migration) => migration.version));
+    if (versions.size !== prepared.length)
+        throw new PgFoundationError({ code: 'duplicate_migration', message: 'Migration versions must be unique' });
     const names = new Set(prepared.map(migration => migration.name));
-    if (versions.size !== prepared.length || names.size !== prepared.length)
-        throw new PgFoundationError({ code: 'duplicate_migration', message: 'Migration versions and names must be unique' });
+    if (names.size !== prepared.length)
+        throw new PgFoundationError({ code: 'duplicate_migration', message: 'Migration names must be unique' });
     const totalBytes = prepared.reduce((sum, migration) => sum + Buffer.byteLength(migration.sql), 0);
     if (totalBytes > 16 * 1024 * 1024)
         throw new PgFoundationError({ code: 'invalid_migration', message: 'Migration batch exceeds 16 MiB' });
