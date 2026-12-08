@@ -1,4 +1,5 @@
 import type { ToolCatalogHit } from '@jini-ai/registry/tool-catalog-builder';
+import type { DelegatedOperationReceipt } from '@jini-ai/protocol';
 import { z } from 'zod';
 import { idSchema, epochSchema, callContextSchema, toolCallSchema, toolOperationSchema, digestSchema,
     confirmationCardSchema, approvalChoiceSchema } from '@open-marketing/contracts';
@@ -18,7 +19,8 @@ export interface OmTools {
     list(required: { context: CallContext; query?: string; limit: number; names?: readonly string[] }): Promise<Outcome<readonly ToolDescriptor[]>>;
     search(required: { context: CallContext; query: string; limit: number }): Promise<Outcome<readonly OmCatalogHit[]>>;
     describe(required: { context: CallContext; name: string }): Promise<Outcome<ToolDescriptor>>;
-    dispatch(required: { context: CallContext; call: ToolCall; signal?: AbortSignal }): Promise<Outcome<ToolResult>>;
+    dispatch(required: { context: CallContext; call: ToolCall; signal?: AbortSignal;
+        onReceipt?(receipt: DelegatedOperationReceipt): void }): Promise<Outcome<ToolResult>>;
     resumeWatch?(required: { context: CallContext; call: ToolCall; signal?: AbortSignal }): Promise<Outcome<ToolResult>>;
     operation(required: { context: CallContext; operationId: string }): Promise<Outcome<ToolOperation>>;
     card(required: { context: CallContext; operationId: string }): Promise<Outcome<ConfirmationCard | null>>;

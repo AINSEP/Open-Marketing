@@ -103,6 +103,9 @@ importers:
       '@jini-ai/platform':
         specifier: 0.7.8
         version: 0.7.8(hast-util-from-parse5@8.0.3)(hast-util-to-mdast@10.1.2)(kysely@0.29.6)(mdast-util-gfm-table@2.0.0)(mdast-util-to-markdown@2.1.2)(parse5@7.3.0)
+      '@jini-ai/protocol':
+        specifier: 0.7.8
+        version: 0.7.8
       '@open-marketing/contracts':
         specifier: workspace:*
         version: link:../../packages/contracts

@@ -1,4 +1,5 @@
 import { campaignActivationName, campaignActivationReviewSchema, addonToolEffectsSchema, type AppError, type CallContext, type ClockPort, type Outcome, type ToolCall, type ToolOperation, type ToolResult } from '@open-marketing/contracts';
+import type { DelegatedOperationReceipt } from '@jini-ai/protocol';
 import { checkBrowserStopReplay } from '../browser-tools.js';
 import { digestArguments, type EffectRequest } from '@open-marketing/safety';
 import { localFailure } from '../composition/local-auth.js';
@@ -20,6 +21,16 @@ export function operationKey(required: { context: CallContext; operationId: stri
 }
 export function sameRun(required: { context: CallContext; operation: Operation }): boolean {
     return required.context.principal.kind === 'owner' || required.context.runId === required.operation.context.runId;
+}
+
+/** Jini pending means dispatch has not started. Uncertain effects never become a denial receipt. */
+export function delegatedReceipt({ call, result, operation }: { call: ToolCall; result: Outcome<ToolResult>; operation?: Operation }): DelegatedOperationReceipt | undefined {
+    const { operationId } = call;
+    if (!result.ok) return operation?.state.status === 'cancelled' ? { status: 'denied', operationId } : undefined;
+    if (result.value.status === 'completed') return { status: 'completed', operationId };
+    if (operation?.state.status === 'pending' && !operation.executing && !operation.approvalId)
+        return { status: 'pending', operationId, started: false };
+    return undefined;
 }
 /** A neutral deployment adds its frozen review to the original tool/input; all other financial
  * bindings must still equal the original arguments exactly. @complexity O(1), pure projection. */

@@ -227,7 +227,7 @@ it.each([
     try {
         await f.dispatch();
         const operation = value({ result: await f.tools.operation({ context, operationId: 'launch' }) });
-        expect(operation).toMatchObject({ status: 'unknown', error: { message: 'operationId: launch; ' + expected } });
+        expect(operation).toMatchObject({ status: 'unknown', operationId: 'launch', error: { message: expected } });
         expect(f.sends).toEqual(['1']);
     } finally { await f.close(); }
 });
@@ -295,7 +295,7 @@ it.each(['unknown', 'halt', 'revision'] as const)('stops after %s and never repl
             if (mode === 'revision') f.changeRevision();
         } });
         await f.dispatch();
-        expect(value({ result: await f.tools.operation({ context, operationId: 'launch' }) })).toMatchObject({ status: 'unknown', error: { retryable: false, message: expect.stringContaining('operationId: launch; ') } });
+        expect(value({ result: await f.tools.operation({ context, operationId: 'launch' }) })).toMatchObject({ status: 'unknown', operationId: 'launch', error: { retryable: false } });
         expect(f.sends).toEqual(mode === 'unknown' ? ['1', '2'] : ['1']);
         const acknowledgements = f.native.prepare("SELECT evidence_id FROM job_attempt WHERE event_type='campaign_ack'").all();
         expect(acknowledgements).toHaveLength(1); expect(JSON.stringify(acknowledgements)).toContain('entity-0');
@@ -306,7 +306,11 @@ it.each(['unknown', 'halt', 'revision'] as const)('stops after %s and never repl
             expect(JSON.stringify(f.native.prepare("SELECT evidence_id FROM job_attempt WHERE event_type='campaign_result'").all())).toContain('partial-child');
             expect(JSON.stringify(f.native.prepare("SELECT evidence_id FROM job_attempt WHERE event_type='campaign_outcome'").all())).toContain('not_attempted');
             const restored = createOmTools(f.toolPorts);
-            try { value({ result: await restored.restore({ context }) }); expect(await restored.dispatch({ context, call: f.call })).toMatchObject({ ok: false, error: { retryable: false, message: expect.stringContaining('operationId: launch; ') } }); }
+            try {
+                value({ result: await restored.restore({ context }) });
+                expect(await restored.dispatch({ context, call: f.call })).toMatchObject({ ok: false, error: { retryable: false } });
+                expect(await restored.operation({ context, operationId: f.call.operationId })).toMatchObject({ ok: true, value: { status: 'unknown', operationId: f.call.operationId } });
+            }
             finally { await restored.dispose({}); }
             expect(f.sends).toHaveLength(2);
         }
@@ -331,7 +335,7 @@ it('requires complete exact hierarchy evidence and does not turn acknowledgement
     const f = await fixture();
     try {
         f.setBadEvidence(); await f.dispatch();
-        expect(value({ result: await f.tools.operation({ context, operationId: 'launch' }) })).toMatchObject({ status: 'unknown', error: { retryable: false, message: expect.stringContaining('operationId: launch; ') } });
+        expect(value({ result: await f.tools.operation({ context, operationId: 'launch' }) })).toMatchObject({ status: 'unknown', operationId: 'launch', error: { retryable: false } });
         expect(f.sends).toHaveLength(3);
         expect(f.native.prepare("SELECT evidence_id FROM job_attempt WHERE event_type='campaign_ack'").all()).toHaveLength(3);
     } finally { await f.close(); }

@@ -343,12 +343,7 @@ export function bindPausedCampaignDeployment(required: {
         inputSchema: toolInputSchema({ schema: deploymentInput }), parse: input => { const parsed = deploymentInput.safeParse(input.input); return parsed.success ? { ok: true, value: parsed.data } : localFailure({ code: 'invalid_input', message: 'Invalid neutral campaign key' }); }, async prepareEffect(input, optional) {
             const draft = await loadDraft({ context: input.context, input: input.call.input });
             return draft.ok ? prepareClosedPlan({ context: input.context, operationId: input.call.operationId, draft: draft.value }, optional) : draft;
-        }, async invoke(input) {
-            const result = await deploy(input);
-            // AppError has no metadata slot: retain failure semantics and expose the recovery ID.
-            if (!result.ok && result !== zeroHandoffCampaignHalt) return { ok: false, error: { ...result.error, message: ('operationId: ' + (input.operationId ?? 'unavailable') + '; ' + result.error.message).slice(0, 1024) } };
-            return result;
-        } };
+        }, invoke: deploy };
 }
 function changedExecutable(): Outcome<never> {
     return localFailure({ code: 'conflict', message: 'Campaign destination executable changed. Request fresh approval.' });

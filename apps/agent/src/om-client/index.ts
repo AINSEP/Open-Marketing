@@ -1,8 +1,9 @@
 import { addonZipExtension } from '@open-marketing/contracts';
 import { z } from 'zod';
 import { readFetchResponseText } from '@jini-ai/platform/fetch-with-timeout';
-import { assistantContextSchema, appErrorSchema, boundedJsonSchema, chatDocumentMaxBytes, chatImageMaxBytes, chatMaxImages, confirmationCardSchema, idSchema, parseBoundary, toolDescriptorSchema, toolOperationSchema, toolResultSchema } from "@open-marketing/contracts";
-import type { Outcome, ObserverPort, StartRunRequest } from "@open-marketing/contracts";
+import { readDelegatedOperationReceipt } from '@jini-ai/protocol';
+import { assistantContextSchema, appErrorSchema, boundedJsonSchema, chatDocumentMaxBytes, chatImageMaxBytes, chatMaxImages, confirmationCardSchema, idSchema, parseBoundary, toolCallSchema, toolDescriptorSchema, toolOperationSchema, toolResultSchema } from "@open-marketing/contracts";
+import type { AppError, Outcome, ObserverPort, StartRunRequest, ToolCall, ToolResult } from "@open-marketing/contracts";
 import type { RunDocument } from '../ports.js';
 /** All tool traffic uses fixed OM routes and the same bounded callback adapter. */
 function modelPath(required: { run: StartRunRequest; operation: string; operationId?: string }): string {
@@ -21,7 +22,8 @@ const rpcToolsSchema = z.object({ jsonrpc: z.literal('2.0'), id: idSchema,
  result: z.object({ tools: z.array(z.object({ name: idSchema, description: z.string().max(4096),
   inputSchema: boundedJsonSchema.pipe(z.record(z.string(), z.json())), annotations: z.object({ readOnlyHint: z.boolean().optional() }).optional() })).max(100) }) });
 const rpcCallSchema = z.object({ jsonrpc: z.literal('2.0'), id: idSchema,
- result: z.object({ content: z.array(z.object({ type: z.literal('text'), text: z.string().max(131072) })).min(1).max(1), isError: z.boolean().optional() }) });
+ result: z.object({ content: z.array(z.object({ type: z.literal('text'), text: z.string().max(131072) })).min(1).max(1),
+  isError: z.boolean().optional(), structuredContent: boundedJsonSchema.optional() }) });
 
 /** Discover the run's model and CLI tools from the authoritative server. */
 async function modelTools(required: ModelTransport): Promise<Outcome<readonly import('@open-marketing/contracts').ToolDescriptor[]>> {
@@ -34,10 +36,10 @@ async function modelTools(required: ModelTransport): Promise<Outcome<readonly im
 }
 
 /** Schema-validate SDK content and the enclosed OM Outcome; pending has no fabricated output. */
-async function modelToolCall(required: ModelTransport & { call: import('@open-marketing/contracts').ToolCall }): Promise<Outcome<import('@open-marketing/contracts').ToolResult>> {
+async function modelToolCall(required: ModelTransport & { call: ToolCall }): Promise<Outcome<ToolResult>> {
  const result = await modelRequest({ ...required, operation: 'mcp', body: { jsonrpc: '2.0', id: required.call.operationId,
   method: 'tools/call', params: { name: required.call.name, arguments: required.call.input } }, schema: rpcCallSchema });
- if (!result.ok) return result;
+ if (!result.ok) return recoverDelegatedReply({ ...required, error: result.error });
  if (result.value.id !== required.call.operationId) return { ok: false, error: { code: 'protocol_mismatch', message: 'MCP response identity differs', retryable: false } };
  const schema = z.discriminatedUnion('ok', [z.strictObject({ ok: z.literal(true), value: boundedJsonSchema }), z.strictObject({ ok: z.literal(false), error: appErrorSchema })]);
  try {
@@ -46,8 +48,39 @@ async function modelToolCall(required: ModelTransport & { call: import('@open-ma
   if (!output.value.ok) return output.value;
   return required.call.name === 'search_tools' || required.call.name === 'describe_tool'
    ? { ok: true, value: { status: 'completed', output: output.value.value } }
-   : parseBoundary({ schema: toolResultSchema, input: output.value.value });
+   : delegatedResult({ call: required.call, value: output.value.value, receipt: result.value.result.structuredContent });
  } catch { return { ok: false, error: { code: 'protocol_mismatch', message: 'Invalid OM tool response', retryable: false } }; }
+}
+
+function delegatedId({ call }: { call: ToolCall }): string | undefined {
+ return call.name === 'execute_tool' ? toolCallSchema.safeParse(call.input).data?.operationId : call.operationId;
+}
+
+/** Jini checks receipt identity and shape. The existing wire value still carries the bounded output. */
+function delegatedResult({ call, value, receipt }: { call: ToolCall; value: unknown; receipt: unknown }): Outcome<ToolResult> {
+ const result = parseBoundary({ schema: toolResultSchema, input: value });
+ if (!result.ok || receipt === undefined) return result;
+ const operationId = delegatedId({ call });
+ const verified = operationId && readDelegatedOperationReceipt({ value: receipt, operationId });
+ if (!verified || verified.status !== result.value.status || (result.value.status === 'pending' && result.value.operationId !== operationId))
+  return { ok: false, error: { code: 'protocol_mismatch', message: 'Delegated receipt does not match the operation', retryable: false } };
+ return result;
+}
+
+/** One read after transport loss, never a second dispatch. The original error wins if readback is unavailable. */
+async function recoverDelegatedReply(required: ModelTransport & { call: ToolCall; error: AppError }): Promise<Outcome<ToolResult>> {
+ const absent = { ok: false as const, error: required.error };
+ if (required.error.code !== 'unavailable' || required.call.name !== 'execute_tool' || required.signal.aborted) return absent;
+ const operationId = delegatedId(required);
+ if (!operationId) return absent;
+ const recovered = await modelRequest({ ...required, operation: 'operations', operationId, schema: toolOperationSchema });
+ if (!recovered.ok || recovered.value.operationId !== operationId) return absent;
+ switch (recovered.value.status) {
+  case 'completed': return { ok: true, value: { status: 'completed', output: recovered.value.output } };
+  case 'pending': return { ok: true, value: recovered.value };
+  case 'failed': case 'unknown': return { ok: false, error: recovered.value.error };
+  default: return absent;
+ }
 }
 
 /** Injected timer waits >=1 second; run abort/deadline interrupts it and removes both listeners. */

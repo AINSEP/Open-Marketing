@@ -73,6 +73,23 @@ it('recovers a lost delegated reply by reading the same operation once without r
     expect(calls).toEqual(['POST /api/agent/v1/mcp', 'GET /api/agent/v1/runs/run/operations/deployment']);
 });
 
+it.each([
+    { operationId: 'deployment', started: false, valid: true },
+    { operationId: 'another-operation', started: false, valid: false },
+    { operationId: 'deployment', started: true, valid: false },
+])('accepts pending receipts only for the bound, unstarted operation / $operationId $started', async ({ operationId, started, valid }) => {
+    const pending = { status: 'pending', operationId: 'deployment' };
+    const fetch = vi.fn(async () => Response.json({ jsonrpc: '2.0', id: 'attempt', result: {
+        structuredContent: { status: 'pending', operationId, started }, content: [{ type: 'text', text: JSON.stringify({ ok: true, value: pending }) }],
+    } }));
+    const client = createOmModelClient({ serverOrigin: 'http://127.0.0.1:31000', fetch, observer: { observe() {} },
+        deadline: () => ({ signal: new AbortController().signal, dispose() {} }) });
+    const result = await client.executeTool({ run, signal: new AbortController().signal,
+        call: { name: 'execute_tool', operationId: 'attempt', input: { name: 'om_campaign_deploy_paused', operationId: 'deployment', input: {} } } });
+    expect(result).toMatchObject(valid ? { ok: true, value: pending } : { ok: false, error: { code: 'protocol_mismatch' } });
+    expect(fetch).toHaveBeenCalledTimes(1);
+});
+
 const contextCap = chatMaxImages * 4 * Math.ceil(chatImageMaxBytes / 3) + 256 * 1024;
 it.each([
     { name: 'large image context', byteLength: 200000, accepted: true },

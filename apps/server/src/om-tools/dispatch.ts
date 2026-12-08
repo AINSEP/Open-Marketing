@@ -9,7 +9,7 @@ import { localFailure } from '../composition/local-auth.js';
 import { toolPolicy, toolSideEffects, type StoredToolOperation as Operation, type OmTools, type OmToolDefinition, type OmToolPolicy } from '../om-tool-types.js';
 import type { ToolOperationStore } from '../tool-operations.js';
 import { catalogSnapshot, descriptor, listOmTools, searchCatalog } from './discovery.js';
-import { unknownState, freezeOperation, replay, resultOf } from './dispatch-operation.js';
+import { delegatedReceipt, operationKey, sameRun, unknownState, freezeOperation, replay, resultOf } from './dispatch-operation.js';
 import { prepareExactReview } from './prepare-review.js';
 import { createToolInvocation } from './invocation.js';
 import { createToolApproval } from './approval.js';
@@ -67,6 +67,17 @@ export function createOmTools(required: Dependencies): OmTools {
         if (!result.ok) return result;
         if (result.value.length > 1100 || new Set(result.value.map(tool => tool.name)).size !== result.value.length)
             return localFailure({ code: 'conflict', message: 'Tool catalog is too large or contains duplicate names' });
+        return result;
+    }
+
+    /** Publish the receipt from the admitted operation snapshot before returning its existing outcome. */
+    async function executeWithReceipt(input: Parameters<OmTools['dispatch']>[0]): Promise<Outcome<ToolResult>> {
+        const result = await execute(input);
+        if (!input.onReceipt || input.signal?.aborted) return result;
+        const stored = operations.get(operationKey({ ...input, operationId: input.call.operationId }));
+        const operation = stored && sameRun({ ...input, operation: stored }) ? stored : undefined;
+        const receipt = delegatedReceipt({ ...input, result, operation });
+        if (receipt) input.onReceipt(receipt);
         return result;
     }
     async function execute(input: { context: CallContext; call: ToolCall; signal?: AbortSignal }): Promise<Outcome<ToolResult>> {
@@ -205,7 +216,7 @@ export function createOmTools(required: Dependencies): OmTools {
             const definition = entry && result.value.find(tool => tool.name === entry.id);
             return definition ? { ok: true, value: descriptor({ definition }) } : localFailure({ code: 'not_implemented', message: 'Tool is not connected' });
         } }),
-        dispatch: input => boundary({ ...input, operation: 'om.tools.dispatch', run: () => execute(input) }),
+        dispatch: input => boundary({ ...input, operation: 'om.tools.dispatch', run: () => executeWithReceipt(input) }),
         operation: input => boundary({ ...input, operation: 'om.tools.operation', run: async () => {
             const authority = admitted(input);
             if (!authority.ok) return authority;

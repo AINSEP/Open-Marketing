@@ -699,6 +699,9 @@ for (const interruption of ['cancel', 'revoked'] as const) it('retains an in-fli
         value({ result: await f.tools.dispatch({ context: agent, call: f.call }) });
         const answering = f.answer();
         await started;
+        const onReceipt = vi.fn();
+        expect(await f.tools.dispatch({ context: agent, call: f.call, onReceipt })).toMatchObject({ ok: true, value: { status: 'pending' } });
+        expect(onReceipt).not.toHaveBeenCalled();
         if (interruption === 'cancel') await f.tools.cancel({ context: owner, runId: agent.runId! });
         else f.endRun();
         // A fresh owner dispatch runs cleanup while the first non-idempotent write is in flight.
@@ -711,7 +714,8 @@ for (const interruption of ['cancel', 'revoked'] as const) it('retains an in-fli
         finish({ ok: true, value: { saved: 7 } });
         await answering;
         expect(value({ result: await f.tools.operation({ context: owner, operationId: f.call.operationId }) }).status).toBe('unknown');
-        expect(await f.tools.dispatch({ context: owner, call: f.call })).toMatchObject({ ok: false, error: { retryable: false } });
+        expect(await f.tools.dispatch({ context: owner, call: f.call, onReceipt })).toMatchObject({ ok: false, error: { retryable: false } });
+        expect(onReceipt).not.toHaveBeenCalled();
         expect(f.effects).toEqual([{ value: 7 }]);
         expect(value({ result: await f.tools.card({ context: owner, operationId: f.call.operationId }) })).toBeNull();
     } finally { finish({ ok: false, error: { code: 'cancelled', message: 'Fixture cleanup', retryable: false } }); await f.tools.dispose({}); }
