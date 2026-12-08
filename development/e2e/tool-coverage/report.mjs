@@ -4,18 +4,23 @@ import { join } from 'node:path';
 import { toolCoverage } from './gate.mjs';
 
 const here = 'development/e2e/tool-coverage';
-const playbook = 'content/agent-plugins/om-playbook/skills/om-playbook/references';
+const skill = 'content/agent-plugins/om-playbook/skills/om-playbook';
+const playbook = join(skill, 'references');
 
 function read({ path }) {
   return JSON.parse(readFileSync(path, 'utf8'));
 }
 
 function playbookClaims() {
-  return globSync('**/*.json', { cwd: playbook }).sort().flatMap(path => {
+  const refs = globSync('**/*.json', { cwd: playbook }).sort().flatMap(path => {
     /** @type {{ tools?: string[] }} */
     const reference = read({ path: join(playbook, path) });
     return (reference.tools ?? []).map(name => ({ surface: 'Playbook', action: path + ' → ' + name, tools: [name] }));
   });
+  const guide = readFileSync(join(skill, 'SKILL.md'), 'utf8');
+  const named = /`((?:om_|integrations_|page\.|assistant_|media_share|search_components|describe_component)[a-z\d_.]*)`/g;
+  const ids = [...new Set([...guide.matchAll(named)].map(([, name]) => name))].sort();
+  return [...refs, ...ids.map(name => ({ surface: 'Playbook', action: 'SKILL.md → ' + name, tools: [name] }))];
 }
 
 function evidence({ directory }) {
