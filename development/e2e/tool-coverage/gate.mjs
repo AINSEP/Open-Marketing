@@ -1,0 +1,27 @@
+import assert from 'node:assert/strict';
+
+/** Rows come from the running app. Evidence comes only from assertions that passed in CI. */
+export function toolCoverage({ catalog, tested, allowlist, base, capabilities }) {
+  const names = new Set(catalog.map(({ name }) => name));
+  const executable = new Set(catalog.filter(({ available }) => available).map(({ name }) => name));
+  assert(catalog.length && names.size === catalog.length && executable.size, 'Empty or duplicate tool catalog');
+  const covered = [...executable].filter(name => tested.has(name)).sort();
+  const missing = [...executable].filter(name => !tested.has(name)).sort();
+  const allowed = new Set(Object.keys(allowlist));
+  const gaps = capabilities.filter(({ tools }) => !tools.some(name => executable.has(name)));
+  return {
+    covered, missing, gaps, unavailable: [...names].filter(name => !executable.has(name)).sort(),
+    failures: [
+      ...missing.filter(name => !allowed.has(name)).map(name => 'Uncovered tool: ' + name),
+      ...[...allowed].flatMap(name => exceptionFailures({ name, allowlist, base, executable, tested })),
+    ],
+  };
+}
+
+function exceptionFailures({ name, allowlist, base, executable, tested }) {
+  const failures = [];
+  if (typeof allowlist[name] !== 'string' || !allowlist[name].trim()) failures.push('Exception needs a todo: ' + name);
+  if (base && !Object.hasOwn(base, name)) failures.push('Allowlist grew: ' + name);
+  if (tested.has(name) || !executable.has(name)) failures.push('Remove stale exception: ' + name);
+  return failures;
+}
