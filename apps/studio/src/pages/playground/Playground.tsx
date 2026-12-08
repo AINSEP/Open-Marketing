@@ -12,6 +12,6 @@ export function Playground() {
   const t = useT();
   return <section className="playground-canvas" aria-label={t('Playground canvas')}>
     <div className="playground-render-target" ref={registerCanvas} data-agent-private />
-    <p className="playground-empty-state">{t('Ask the assistant to draw a chart or table. It will appear here.')}<br /><span>{t('Charts aren’t kept after a restart yet.')}</span></p>
+    <p className="playground-empty-state"><span>{t('Ask the assistant to draw a chart or table. It will appear here.')}</span><br /><span>{t('Charts aren’t kept after a restart yet.')}</span></p>
   </section>;
 }

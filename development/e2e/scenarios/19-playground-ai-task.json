@@ -7,6 +7,8 @@
   ],
   "live": false,
   "seed": [
+    {"do": "api", "path": "/api/addons/v1/set-enabled", "body": {"kind": "plugin", "id": "charts-chartjs", "enabled": false}},
+    {"do": "api", "path": "/api/addons/v1/set-enabled", "body": {"kind": "plugin", "id": "charts-echarts", "enabled": false}},
     {"do": "api", "path": "/api/addons/v1/set-enabled", "body": {"kind": "plugin", "id": "charts-recharts", "enabled": false}},
     {
       "do": "api",
