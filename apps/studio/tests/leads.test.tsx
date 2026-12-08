@@ -1,6 +1,6 @@
 /** @vitest-environment jsdom */
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { afterEach, expect, it } from 'vitest';
+import { afterEach, expect, it, vi } from 'vitest';
 import { LeadsPage } from '../src/pages/leads/index.js';
 import type { StudioApiPort } from '../src/shared/api/index.js';
 import { fixture, unattributed } from './support/leads.js';
@@ -63,4 +63,21 @@ it('shows an empty inbox, disables erased rows, and rejects malformed tool outpu
   row.unmount();
   render(<LeadsPage api={{ ...f.api, tool: malformedTool }} runtime={f.host.runtime} />);
   await screen.findByText('Lead inbox unavailable.');
+});
+
+it('sends a wire-safe email-only lead and refreshes the list', async () => {
+  const f = fixture({ items: [] });
+  const tool = vi.fn<NonNullable<StudioApiPort['tool']>>().mockResolvedValue({
+    ok: true, value: { status: 'completed', output: { items: [], cursor: null } },
+  });
+  render(<LeadsPage api={{ ...f.api, tool }} runtime={f.host.runtime} />);
+  await screen.findByText('No leads yet.');
+  fireEvent.change(screen.getByLabelText('Lead name'), { target: { value: 'Taylor Moss' } });
+  fireEvent.change(screen.getByLabelText('Lead email'), { target: { value: 'taylor@example.test' } });
+  fireEvent.change(screen.getByLabelText('Lead source'), { target: { value: 'Manual referral' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Add lead' }));
+  await waitFor(() => expect(tool).toHaveBeenCalledTimes(3));
+  const call = tool.mock.calls[1][0].call;
+  expect(call.name).toBe('om_leads_add');
+  expect(call.input).toStrictEqual({ name: 'Taylor Moss', email: 'taylor@example.test', source: 'Manual referral', consent: 'unknown' });
 });

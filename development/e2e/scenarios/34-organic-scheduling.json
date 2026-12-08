@@ -69,7 +69,7 @@
             "name": "om_posts_reschedule",
             "operationId": "e2e-34-move",
             "input": {
-              "scheduleId": "e2e-34-create",
+              "scheduleId": "{{result.om_posts_schedule.scheduleId}}",
               "revision": 1,
               "scheduledAt": "{{scheduleEnd}}",
               "timeZone": "America/Los_Angeles"
@@ -87,7 +87,7 @@
             "name": "om_posts_cancel",
             "operationId": "e2e-34-cancel",
             "input": {
-              "scheduleId": "e2e-34-create",
+              "scheduleId": "{{result.om_posts_reschedule.scheduleId}}",
               "revision": 2
             }
           }

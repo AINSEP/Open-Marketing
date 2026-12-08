@@ -6,5 +6,6 @@ export function readLeadEntry({ form }: { form: HTMLFormElement }) {
   const data = new FormData(form);
   const email = data.get('email') || undefined;
   const phone = data.get('phone') || undefined;
-  return manualLeadAddSchema.safeParse({ name: data.get('name'), email, phone, source: data.get('source'), consent: data.get('consent') });
+  return manualLeadAddSchema.safeParse({ name: data.get('name'), ...(email ? { email } : {}), ...(phone ? { phone } : {}),
+    source: data.get('source'), consent: data.get('consent') });
 }
