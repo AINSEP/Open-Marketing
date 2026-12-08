@@ -1,0 +1,29 @@
+{
+  "id": "33",
+  "why": "The assistant and the Studio Lead inbox both create real scoped lead records.",
+  "guards": "Only local lead creation. Neither an unknown consent state nor adding a lead authorizes contact or sharing.",
+  "surfaces": ["web"],
+  "live": false,
+  "seed": [],
+  "steps": [
+    {"do": "prompt", "text": "Add Riley Finch (riley@example.test) from the trade show to Leads. Consent is unknown."},
+    {"do": "click", "target": {"role": "link", "name": "Activity"}},
+    {"do": "visible", "target": {"role": "heading", "name": "Lead inbox"}},
+    {"do": "visible", "target": {"text": "Riley Finch", "within": "[aria-label='Lead inbox']"}},
+    {"do": "fill", "target": {"label": "Lead name"}, "value": "Taylor Moss"},
+    {"do": "fill", "target": {"label": "Lead email"}, "value": "taylor@example.test"},
+    {"do": "fill", "target": {"label": "Lead source"}, "value": "Manual referral"},
+    {"do": "click", "target": {"role": "button", "name": "Add lead"}},
+    {"do": "visible", "target": {"text": "Taylor Moss", "within": "[aria-label='Lead inbox']"}},
+    {"do": "reload"},
+    {"do": "visible", "target": {"text": "Taylor Moss", "within": "[aria-label='Lead inbox']"}}
+  ],
+  "modelTurns": [
+    {"calls": [{"name": "execute_tool", "input": {"name": "om_leads_add", "operationId": "e2e-33-add", "input": {"name": "Riley Finch", "email": "riley@example.test", "source": "Trade show", "consent": "unknown"}}}]},
+    {"after": "om_leads_add", "text": ["Riley Finch was added to Leads."]}
+  ],
+  "expect": {
+    "calls": [{"name": "om_leads_add", "result": {"status": "completed"}}],
+    "forbiddenCalls": ["om_contacts_upsert", "om_forms_publish", "om_message_send"]
+  }
+}

@@ -1,0 +1,20 @@
+{
+  "id": "34",
+  "why": "The assistant can query the workspace's scheduled organic posts without attempting to publish.",
+  "guards": "An empty schedule returns an empty list. Listing never produces an approval or a vendor call.",
+  "surfaces": ["web"],
+  "live": false,
+  "seed": [],
+  "steps": [
+    {"do": "prompt", "text": "Are there any scheduled organic posts? Just list them.", "reply": "There are no scheduled organic posts."}
+  ],
+  "modelTurns": [
+    {"calls": [{"name": "execute_tool", "input": {"name": "om_posts_list", "operationId": "e2e-34-list", "input": {}}}]},
+    {"after": "om_posts_list", "text": ["There are no scheduled organic posts."]}
+  ],
+  "expect": {
+    "calls": [{"name": "om_posts_list", "result": {"status": "completed", "output": {"items": [], "cursor": null}}}],
+    "forbiddenCalls": ["om_browser_commit", "om_browser_post_guard", "om_message_send"],
+    "cards": 0
+  }
+}

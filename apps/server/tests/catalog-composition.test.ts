@@ -873,3 +873,47 @@ it('searches persisted media across pages and rejects cursors outside the select
         expect(await media.list({ context: foreign, query: input })).toMatchObject({ ok: false, error: { code: 'forbidden' } });
     } finally { await f.close(); }
 });
+
+it('adds a named manual lead with declared consent without creating sending authority', async () => {
+    const f = await fixture();
+    try {
+        const input = { name: 'Riley Finch', email: 'riley@example.test', source: 'Trade show', consent: 'unknown' };
+        const added = await f.call({ name: 'om_leads_add', input, operationId: 'manual-lead' });
+        expect(added).toMatchObject({ status: 'completed', output: { stage: 'new', source: { kind: 'manual' }, manual: { name: 'Riley Finch', source: 'Trade show', consent: 'unknown' } } });
+        expect(await f.call({ name: 'om_leads_add', input, operationId: 'manual-lead' })).toEqual(added);
+        expect(await f.call({ name: 'om_leads_list', input: { query: { page: { limit: 50 } } } }))
+            .toMatchObject({ status: 'completed', output: { items: [(added as { output: unknown }).output], cursor: null } });
+        const subject = value({ result: await f.identity.contacts.resolve({ context: f.owner, identifier: { kind: 'email', raw: input.email } }) });
+        const policy = value({ result: await f.identity.policy.snapshot({ context: f.owner, subjectId: subject.subjectId }) });
+        expect(policy.consents).toEqual([]);
+        expect(JSON.stringify(added)).not.toContain(input.email);
+    } finally { await f.close(); }
+});
+
+it('lists the scoped organic schedule without posting', async () => {
+    const f = await fixture();
+    try {
+        expect(await f.call({ name: 'om_posts_list', input: {} })).toEqual({ status: 'completed', output: { items: [], cursor: null } });
+        expect(f.native.prepare("SELECT COUNT(*) AS count FROM job WHERE operation='organic.review'").get()).toEqual({ count: 0 });
+    } finally { await f.close(); }
+});
+
+it('imports a scoped CSV attachment into Leads without treating reported consent as send permission', async () => {
+    const f = await fixture();
+    try {
+        const file = Buffer.from('name,email,phone,source,consent\r\n"River, Jun",river@example.test,,Conference,unknown\r\nSam,,+14155550123,Referral,not_granted\r\n');
+        const staged = value({ result: await f.services.media!.uploadAttachment!({ context: f.owner, bytes: file, filename: 'leads.csv',
+            kind: 'document', contentTypes: ['image/png'] }) });
+        const imported = await f.tools.dispatch({ context: f.owner, call: { name: 'om_leads_import', operationId: 'lead-import',
+            input: { attachmentId: staged.record.id } } });
+        expect(imported).toMatchObject({ ok: true, value: { status: 'completed', output: { added: 2 } } });
+        const inbox = await f.call({ name: 'om_leads_list', input: { query: { page: { limit: 50 } } } });
+        expect(inbox).toMatchObject({ status: 'completed', output: { items: expect.arrayContaining([
+            expect.objectContaining({ manual: { name: 'River, Jun', source: 'Conference', consent: 'unknown' } }),
+            expect.objectContaining({ manual: { name: 'Sam', source: 'Referral', consent: 'not_granted' } }),
+        ]) } });
+        const subject = value({ result: await f.identity.contacts.resolve({ context: f.owner, identifier: { kind: 'phone', raw: '+14155550123' } }) });
+        const policy = value({ result: await f.identity.policy.snapshot({ context: f.owner, subjectId: subject.subjectId }) });
+        expect(policy.consents).toEqual([]);
+    } finally { await f.close(); }
+});
