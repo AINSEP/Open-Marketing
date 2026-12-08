@@ -65,7 +65,7 @@ async function verifyLimit({ ctx }) {
   }
   if (ctx.cliEvidence) {
     const read = runs[0]?.calls.find(({ name, result }) => name === 'read_file' && result?.status === 'completed' && result.output?.content?.kind === 'csv' &&
-      result.output.content.rows.some(row => row.includes('AC-880') && row.includes('Pat')));
+      hasSelectedCsvRow({ rows: result.output.content.rows }));
     assert(read, 'The CLI did not read Pat’s CSV through the OM attachment tool');
   }
   const observed = renderedIds({ run: runs.at(-1) });
@@ -78,6 +78,11 @@ async function verifyLimit({ ctx }) {
   const result = table.or(page.getByRole('list')).filter({ hasText: leadTable[0] }).first();
   await result.waitFor();
   if (ctx.destination) await page.screenshot({ path: join(ctx.destination, 'accepted-table.png') });
+}
+
+function hasSelectedCsvRow({ rows }) {
+  for (const row of rows) if (row.includes('AC-880') && row.includes('Pat')) return true;
+  return false;
 }
 
 function renderedIds({ run }) {
