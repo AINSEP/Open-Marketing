@@ -12,6 +12,7 @@ function read({ path }) {
 
 function playbookClaims() {
   return globSync('**/*.json', { cwd: playbook }).sort().flatMap(path => {
+    /** @type {{ tools?: string[] }} */
     const reference = read({ path: join(playbook, path) });
     return (reference.tools ?? []).map(name => ({ surface: 'Playbook', action: path + ' → ' + name, tools: [name] }));
   });
@@ -24,6 +25,7 @@ function evidence({ directory }) {
   return { catalog: read({ path: join(directory, catalogs[0]) }), tested };
 }
 
+/** @param {{ result: ReturnType<typeof toolCoverage>, allowlist: Record<string, string> }} required */
 function summary({ result, allowlist }) {
   const lines = ['## Tool behavior coverage', '',
     result.covered.length + ' covered, ' + result.missing.length + ' without passing evidence, ' +
