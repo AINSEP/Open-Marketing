@@ -1,0 +1,20 @@
+{
+  "id": "53-google",
+  "why": "A missing OAuth client shows a clear setup step without starting google-ads OAuth.",
+  "guards": "No outside networks or credential entry. Disabled sign-in must not produce an authorization link.",
+  "surfaces": [
+    "web"
+  ],
+  "live": false,
+  "seed": [],
+  "steps": [
+    {
+      "do": "connectMatrix",
+      "missingClient": "google-ads"
+    }
+  ],
+  "modelTurns": [],
+  "expect": {
+    "noPost": true
+  }
+}
