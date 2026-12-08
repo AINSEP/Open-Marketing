@@ -7,15 +7,13 @@ const imageTool = { name: 'generate_image', inputSchema: { type: 'object', requi
   properties: { params: { type: 'object', properties: { prompt: { type: 'string' }, count: { type: 'integer' } } } } } };
 
 export function installHiggsfieldFixture({ io, fault }) {
-  /** @type {typeof fetch} */
-  const fetchOAuth = async (input, init) => {
-    const url = new URL(input instanceof Request ? input.url : input);
-    if (url.origin !== origin || init?.method !== 'POST') throw fault({ message: 'Unexpected hosted OAuth fixture request' });
+  io.oauth.fetchFn = async ({ url: address }, { method } = {}) => {
+    const url = new URL(address);
+    if (url.origin !== origin || method !== 'POST') throw fault({ message: 'Unexpected hosted OAuth fixture request' });
     if (url.pathname === '/oauth2/register') return Response.json({ client_id: 'fixture-client', token_endpoint_auth_method: 'none' }, { status: 201 });
     if (url.pathname === '/oauth2/token') return Response.json({ access_token: token, refresh_token: 'fixture-refresh', token_type: 'Bearer', expires_in: 3600 });
     throw fault({ message: 'Unexpected hosted OAuth fixture path' });
   };
-  io.oauth.fetchFn = fetchOAuth;
   io.addonFederation.exchange.send = async ({ url, method, headers }, { body } = {}) => {
     if (String(url) !== origin + '/mcp' || method !== 'POST')
       throw fault({ message: 'Unexpected hosted MCP fixture request' });
