@@ -1,4 +1,6 @@
-import { createFileReader, type FileContent } from '@jini-ai/file-processor';
+import { redactSecrets } from '@jini-ai/core';
+import Papa from 'papaparse';
+import { createFileReader, type FileContent, type FileReadLimits } from '@jini-ai/file-processor';
 import { xlsxExtractor } from '@jini-ai/file-processor/read/xlsx';
 import { idSchema, manualLeadAddSchema, type CallContext, type CallOptions, type ManualLeadAdd, type Outcome } from '@open-marketing/contracts';
 import { z } from 'zod';
@@ -9,27 +11,27 @@ import { localFailure } from './local-auth.js';
 export const leadImportSchema = z.strictObject({ attachmentId: idSchema, sheet: z.number().int().min(0).max(100).optional() });
 type Request = z.infer<typeof leadImportSchema> & { context: CallContext };
 type Table = { header: readonly string[]; rows: readonly (readonly string[])[]; nextCursor?: string };
-const limits = { maxInputBytes: 1_048_576, maxOutputBytes: 160_000, maxRows: 100, maxColumns: 20, maxSheets: 1, maxExpandedBytes: 12_000_000 };
+const limits: FileReadLimits = { maxInputBytes: 1_048_576, maxOutputBytes: 160_000, maxRows: 100, maxColumns: 20, maxSheets: 1,
+    maxExpandedBytes: 12_000_000, maxLines: 100, maxPages: 1 };
 const sheetExtension = /\.(csv|xlsx)$/i;
+const csvReader = createFileReader({ roots: {} }, { limits });
 
 /** Resolve only an authenticated attachment. Jini owns both structured formats and all byte parsing. */
 export function bindLeadImport(deps: {
     manual: ReturnType<typeof bindManualLeads>; read: ChatMedia['readAttachment'];
     canRead(input: Pick<Request, 'context' | 'attachmentId'>): Promise<boolean>;
 }) {
-    const reader = createFileReader({ roots: {} }, { limits, extractors: [xlsxExtractor] });
     async function importFile(input: Request, options?: CallOptions) {
-        const { context, attachmentId, sheet } = input;
+        const { context, attachmentId } = input;
         if (!await deps.canRead(input)) return localFailure<never>({ code: 'forbidden', message: 'Lead file is not attached to this request.' });
         const loaded = await deps.read({ context, assetId: attachmentId, maxBytes: limits.maxInputBytes }, options);
         if (!loaded.ok) return loaded;
         const { asset, bytes } = loaded.value;
         const name = asset.record.originalFilename;
         if (!name || !sheetExtension.test(name) || asset.record.kind !== 'document') return invalidFile();
-        const result = await reader.read({ attachmentId, sheet }, { signal: options?.signal,
-            attachments: { resolveAttachment: () => ({ name, bytes }) } });
-        if (!result.ok) return localFailure<never>({ code: result.code === 'too_large' ? 'limit_exceeded' : 'invalid_input', message: result.message });
-        const parsed = parseTable(result.content);
+        if (bytes.byteLength > limits.maxInputBytes) return localFailure<never>({ code: 'limit_exceeded', message: 'Lead files must be 1 MiB or smaller.' });
+        const file = { ...input, name, bytes };
+        const parsed = /\.xlsx$/i.test(name) ? await readWorkbook(file, options) : await readCsv(file, options);
         if (!parsed.ok) return parsed;
         if (!await deps.canRead(input)) return localFailure<never>({ code: 'forbidden', message: 'Lead attachment access expired.' });
         return addRows({ ...input, ...parsed.value, add: deps.manual.add }, options);
@@ -37,12 +39,43 @@ export function bindLeadImport(deps: {
     return { importFile };
 }
 
+async function readWorkbook(input: Request & { name: string; bytes: Uint8Array }, options?: CallOptions) {
+    try {
+        const content = await xlsxExtractor.extract({ bytes: input.bytes, name: input.name, limits },
+            { sheet: input.sheet ?? 0, signal: options?.signal });
+        return parseTable({ content });
+    } catch {
+        return invalidFile();
+    }
+}
+
+/** Jini enforces the file, format, column and row limits, then redacts PII for its display DTO.
+ * Its public CSV reader has no raw import mode. Reuse the very same Papa Parse codec over the
+ * admitted bytes for contact fields only. Replace this bridge when Jini exposes its raw CSV port.
+ */
+async function readCsv(input: Request & { name: string; bytes: Uint8Array }, options?: CallOptions) {
+    const checked = await csvReader.read({ attachmentId: input.attachmentId }, { signal: options?.signal,
+        attachments: { resolveAttachment: () => ({ name: input.name, bytes: input.bytes }) } });
+    if (!checked.ok) return localFailure<never>({ code: checked.code === 'too_large' ? 'limit_exceeded' : 'invalid_input', message: checked.message });
+    if (checked.content.kind !== 'csv') return invalidFile();
+    const parsed = parseTable({ content: checked.content });
+    if (!parsed.ok) return parsed;
+    const csv = Papa.parse<string[]>(new TextDecoder('utf-8', { fatal: true }).decode(input.bytes), { delimiter: ',', skipEmptyLines: true });
+    if (csv.errors.length || csv.data.length !== parsed.value.table.rows.length + 1) return invalidFile();
+    const rows = parsed.value.table.rows.map((row, index) => restoreContactCells({ row, raw: csv.data[index + 1], header: parsed.value.header }));
+    return { ok: true as const, value: { ...parsed.value, table: { ...parsed.value.table, rows } } };
+}
+
+function restoreContactCells(input: { row: readonly string[]; raw: readonly string[]; header: readonly string[] }) {
+    return input.header.map((name, index) => name === 'email' || name === 'phone' ? input.raw[index] ?? '' : input.row[index] ?? '');
+}
+
 function invalidFile() {
     return localFailure<never>({ code: 'invalid_input', message: 'Attach a CSV or select a sheet from an XLSX file with name, source, and email or phone columns.' });
 }
 
 /** Reject truncation instead of silently losing rows. Only the selected worksheet is imported. */
-function parseTable(content: FileContent): Outcome<{ table: Table; header: string[] }> {
+function parseTable({ content }: { content: FileContent }): Outcome<{ table: Table; header: string[] }> {
     const table = content.kind === 'csv' ? content : content.kind === 'workbook' ? content.sheets[0] : undefined;
     if (!table) return invalidFile();
     if (table.nextCursor) return localFailure({ code: 'limit_exceeded', message: 'Split the file into sheets or files of 100 rows or fewer.' });
@@ -53,9 +86,9 @@ function parseTable(content: FileContent): Outcome<{ table: Table; header: strin
 }
 
 function rowInput(input: { header: readonly string[]; row: readonly string[] }) {
-    const cell = (key: string) => input.row[input.header.indexOf(key)]?.trim() || undefined;
+    const { name, source, email, phone, consent } = Object.fromEntries(input.header.map((key, index) => [key, input.row[index]?.trim() || undefined]));
     return manualLeadAddSchema.safeParse({
-        name: cell('name'), source: cell('source'), email: cell('email'), phone: cell('phone'), consent: cell('consent') ?? 'unknown',
+        name: name && redactSecrets({ input: name }), source: source && redactSecrets({ input: source }), email, phone, consent: consent ?? 'unknown',
     });
 }
 

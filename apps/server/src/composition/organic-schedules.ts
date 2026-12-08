@@ -1,3 +1,4 @@
+import { capabilityCatalog } from '@open-marketing/contracts';
 import type { CallContext, ClockPort, IdPort, ObserverPort, Outcome, SqlSession, ToolCall, UnitOfWork } from '@open-marketing/contracts';
 import { createSqlJobRepo, createSqlScopedJobs } from '@open-marketing/jobs';
 import type { OmToolDefinition, OmTools } from '../om-tool-types.js';
@@ -11,6 +12,7 @@ type Dependencies = {
     unit: UnitOfWork; ids: IdPort; observer: ObserverPort; clock: ClockPort; owner: CallContext;
     definitions(input: { context: CallContext }): Promise<Outcome<readonly OmToolDefinition[]>>;
     dispatch: OmTools['dispatch'];
+    operation: OmTools['operation'];
 };
 type ScopeInput = { context: CallContext };
 
@@ -29,8 +31,8 @@ function publisherCall({ key, data }: { key: ScheduleKey; data: ScheduleInput })
     return { name: tool, operationId, input: { ...selection, operationId } };
 }
 
-function eligible({ definition }: { definition?: OmToolDefinition }): definition is OmToolDefinition {
-    return definition?.typedCapability === organicCapability && !definition.unavailableReason
+function eligible({ definition }: { definition: OmToolDefinition }): boolean {
+    return definition.typedCapability === organicCapability && !definition.unavailableReason
         && definition.policy === 'write' && definition.effects.join() === 'publish' && toolNeedsExactApproval(definition);
 }
 
@@ -38,7 +40,7 @@ async function checkPublisher(input: ScopeInput & { deps: Dependencies; call: To
     const tools = await input.deps.definitions({ context: input.context });
     if (!tools.ok) return tools;
     const definition = tools.value.find(tool => tool.name === input.call.name);
-    if (!eligible({ definition })) return localFailure<never>({ code: 'forbidden', message: 'Choose an admitted organic publishing tool. No post was sent.' });
+    if (!definition || !eligible({ definition })) return localFailure<never>({ code: 'forbidden', message: 'Choose an admitted organic publishing tool. No post was sent.' });
     const parsed = definition.parse({ input: input.call.input });
     return parsed.ok ? { ok: true as const, value: definition.revision } : parsed;
 }
@@ -55,7 +57,7 @@ export function bindOrganicSchedules(deps: Dependencies) {
         const repo = createSqlJobRepo({ database: input.session, clock: deps.clock, ids: deps.ids, retryPolicy: formRetryPolicy });
         return repo.enqueue({ context: input.context, job: reviewJob({ key: input.key }), availableAt: input.data.scheduledAt });
     }
-    async function create(input: ScopeInput & { request: ScheduleInput; operationId: string }) {
+    async function create(input: ScopeInput & { request: ScheduleInput; operationId: string }): Promise<Outcome<ReturnType<typeof publicSchedule>>> {
         const valid = future({ ...input.request, deps });
         if (!valid.ok) return valid;
         const key = { scheduleId: input.operationId, revision: 1 };
@@ -72,7 +74,7 @@ export function bindOrganicSchedules(deps: Dependencies) {
             return { ok: true as const, value: publicSchedule({ row }) };
         } });
     }
-    async function revise(input: ScopeInput & { key: ScheduleKey; at?: Pick<RescheduleInput, 'scheduledAt' | 'timeZone'> }) {
+    async function revise(input: ScopeInput & { key: ScheduleKey; at?: Pick<RescheduleInput, 'scheduledAt' | 'timeZone'> }): Promise<Outcome<ReturnType<typeof publicSchedule>>> {
         if (input.at) {
             const valid = future({ ...input.at, deps });
             if (!valid.ok) return valid;
@@ -99,10 +101,10 @@ export function bindOrganicSchedules(deps: Dependencies) {
         return { ok: true as const, value: publicSchedule({ row }) };
     }
     async function list(input: ScopeInput & { limit?: number; cursor?: string }) {
-        return deps.unit.transaction({ work: async ({ session }) => {
-            const page = await listSchedules({ ...input, session, limit: input.limit ?? 20, cursor: input.cursor ?? '' });
-            return { ok: true as const, value: { items: page.items.map(row => publicSchedule({ row })), cursor: page.cursor } };
-        } });
+        const page = await deps.unit.transaction({ work: ({ session }) =>
+            listSchedules({ ...input, session, limit: input.limit ?? 20, cursor: input.cursor ?? '' }) });
+        const items = await Promise.all(page.items.map(row => withReviewStatus({ item: publicSchedule({ row }), context: input.context, deps })));
+        return { ok: true as const, value: { items, cursor: page.cursor } };
     }
     async function offerReview(input: ScopeInput & { key: ScheduleKey }) {
         const row = await deps.unit.transaction({ work: ({ session }) => readSchedule({ ...input, ...input.key, session }) });
@@ -122,6 +124,25 @@ export function bindOrganicSchedules(deps: Dependencies) {
         list: (input: Parameters<typeof list>[0]) => contained({ run: () => list(input) }),
         offerReview: (input: Parameters<typeof offerReview>[0]) => contained({ run: () => offerReview(input) }),
     };
+}
+
+/** Query the owning operation after releasing the schedule transaction. Never infer a publish from the job. */
+async function withReviewStatus(input: ScopeInput & { item: ReturnType<typeof publicSchedule>; deps: Dependencies }) {
+    const { item, context, deps } = input;
+    if (item.state !== 'awaiting_approval') return item;
+    const result = await deps.operation({ context, operationId: item.reviewOperationId });
+    if (!result.ok) return { ...item, state: 'status_unavailable' };
+    switch (result.value.status) {
+        case 'pending': return item;
+        case 'cancelled': return { ...item, state: 'declined' };
+        case 'failed':
+        case 'interrupted': return { ...item, state: 'review_unavailable' };
+        case 'unknown': return { ...item, state: 'unknown' };
+        case 'completed': {
+            const posted = capabilityCatalog[organicCapability].output.safeParse(result.value.output);
+            return { ...item, state: posted.success ? posted.data.status : 'unknown' };
+        }
+    }
 }
 
 function closedSchedule() {

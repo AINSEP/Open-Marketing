@@ -117,7 +117,7 @@ async function fixture(required: { decodeWithSharp?: boolean; render?: SandboxIm
     const leadEntry = { ...manual, ...bindLeadImport({ manual, read: media.readAttachment, canRead: async ({ context }) => context.principal.kind === 'owner' }) };
     const organicSchedules = bindOrganicSchedules({ unit: database.unit, clock, ids, observer, owner,
         definitions: async () => ({ ok: true, value: required.publisher ? [required.publisher] : [] }),
-        dispatch: input => tools.dispatch(input) });
+        dispatch: input => tools.dispatch(input), operation: input => tools.operation(input) });
     const services: OwnerServices & OmFeatureServices = { organicSchedules, campaigns, safety, confirmations, contacts: identity.contacts, forms: forms.forms, leads: forms.leads, leadEntry, webEvents: identity.webEvents,
         privacy: privacy.privacy, audit, creative, media, ...bindCatalogScope({ database, safetyDb, clock, ids, observer, timezone: 'UTC' }),
         campaignWorkflow: bindSandboxCampaigns({ unit: database.unit, repo: campaigns, safety, clock, ids, observer, audit }),
@@ -971,6 +971,9 @@ it('reschedules and cancels organic work, and the one due post waits for its exa
             response: { cardId: card!.cardId, operationId, argumentsDigest: card!.argumentsDigest, choice: 'allow' } }) });
         await f.workers.processOne();
         expect(publish).toHaveBeenCalledTimes(1);
+        expect(await f.call({ name: 'om_posts_list', input: {} })).toMatchObject({ output: { items: expect.arrayContaining([
+            expect.objectContaining({ scheduleId: 'organic-first', state: 'published' }),
+        ]) } });
     } finally { await f.close(); }
 });
 

@@ -1,20 +1,157 @@
 {
   "id": "34",
-  "why": "The assistant can query the workspace's scheduled organic posts without attempting to publish.",
-  "guards": "An empty schedule returns an empty list. Listing never produces an approval or a vendor call.",
-  "surfaces": ["web"],
+  "why": "The assistant lists, schedules, moves and cancels a text post without vendor egress.",
+  "guards": "Only a far-future local review is queued. It is rescheduled and cancelled before any approval or vendor call.",
+  "surfaces": [
+    "web"
+  ],
   "live": false,
   "seed": [],
   "steps": [
-    {"do": "prompt", "text": "Are there any scheduled organic posts? Just list them.", "reply": "There are no scheduled organic posts."}
+    {
+      "do": "prompt",
+      "text": "Are there any scheduled organic posts? Just list them.",
+      "reply": "There are no scheduled organic posts."
+    },
+    {
+      "do": "prompt",
+      "text": "Schedule the text Fixture post for our Business Profile tomorrow in Los Angeles, move it to the next day, and cancel it. Do not post anything.",
+      "reply": "Cancelled the scheduled post. Nothing was published."
+    }
   ],
   "modelTurns": [
-    {"calls": [{"name": "execute_tool", "input": {"name": "om_posts_list", "operationId": "e2e-34-list", "input": {}}}]},
-    {"after": "om_posts_list", "text": ["There are no scheduled organic posts."]}
+    {
+      "calls": [
+        {
+          "name": "execute_tool",
+          "input": {
+            "name": "om_posts_list",
+            "operationId": "e2e-34-list",
+            "input": {}
+          }
+        }
+      ]
+    },
+    {
+      "after": "om_posts_list",
+      "text": [
+        "There are no scheduled organic posts."
+      ]
+    },
+    {
+      "calls": [
+        {
+          "name": "execute_tool",
+          "input": {
+            "name": "om_posts_schedule",
+            "operationId": "e2e-34-create",
+            "input": {
+              "publisher": {
+                "tool": "vendor_google_business_profile_organic_publish_v1",
+                "connectionId": "fixture-profile",
+                "accountId": "fixture-location",
+                "arguments": {
+                  "text": "Fixture post"
+                }
+              },
+              "scheduledAt": "{{scheduleStart}}",
+              "timeZone": "America/Los_Angeles"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "calls": [
+        {
+          "name": "execute_tool",
+          "input": {
+            "name": "om_posts_reschedule",
+            "operationId": "e2e-34-move",
+            "input": {
+              "scheduleId": "e2e-34-create",
+              "revision": 1,
+              "scheduledAt": "{{scheduleEnd}}",
+              "timeZone": "America/Los_Angeles"
+            }
+          }
+        }
+      ],
+      "after": "om_posts_schedule"
+    },
+    {
+      "calls": [
+        {
+          "name": "execute_tool",
+          "input": {
+            "name": "om_posts_cancel",
+            "operationId": "e2e-34-cancel",
+            "input": {
+              "scheduleId": "e2e-34-create",
+              "revision": 2
+            }
+          }
+        }
+      ],
+      "after": "om_posts_reschedule"
+    },
+    {
+      "after": "om_posts_cancel",
+      "text": [
+        "Cancelled the scheduled post. Nothing was published."
+      ]
+    }
   ],
   "expect": {
-    "calls": [{"name": "om_posts_list", "result": {"status": "completed", "output": {"items": [], "cursor": null}}}],
-    "forbiddenCalls": ["om_browser_commit", "om_browser_post_guard", "om_message_send"],
+    "calls": [
+      {
+        "name": "om_posts_list",
+        "result": {
+          "status": "completed",
+          "output": {
+            "items": [],
+            "cursor": null
+          }
+        }
+      },
+      {
+        "name": "om_posts_schedule",
+        "result": {
+          "status": "completed",
+          "output": {
+            "state": "scheduled",
+            "revision": 1,
+            "timeZone": "America/Los_Angeles"
+          }
+        }
+      },
+      {
+        "name": "om_posts_reschedule",
+        "result": {
+          "status": "completed",
+          "output": {
+            "state": "scheduled",
+            "revision": 2
+          }
+        }
+      },
+      {
+        "name": "om_posts_cancel",
+        "result": {
+          "status": "completed",
+          "output": {
+            "state": "cancelled",
+            "revision": 2
+          }
+        }
+      }
+    ],
+    "forbiddenCalls": [
+      "om_browser_commit",
+      "om_browser_post_guard",
+      "om_message_send",
+      "vendor_google_business_profile_organic_publish_v1"
+    ],
     "cards": 0
   }
 }

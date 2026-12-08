@@ -453,7 +453,7 @@ export async function bootServer(required: {
         services.alerts = alerts;
         const organicSchedules = bindOrganicSchedules({ ...required, unit: database.unit, owner: context,
             definitions: input => pluginBackends?.definitions(input) ?? Promise.resolve({ ok: true as const, value: [] }),
-            dispatch: input => resources.tools!.dispatch(input) });
+            dispatch: input => resources.tools!.dispatch(input), operation: input => resources.tools!.operation(input) });
         services.organicSchedules = organicSchedules;
         resources.workers = createFormWorkers({ organicSchedules, alerts, reporting, alertEmail: ownerSettings.alertEmail, unit: database.unit, forms, creative: services.creative, halt, clock: required.clock, ids: required.ids, observer: required.observer, context, schedule: required.io.schedule });
         await alerts.seed({ context });

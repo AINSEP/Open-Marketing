@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { normalizeEmail, type IdentifierInput } from '@open-marketing/contacts';
+import { normalizeEmail, normalizePhoneE164, type IdentifierInput } from '@open-marketing/contacts';
 import { manualLeadAddSchema, parseBoundary, type CallContext, type CallOptions, type ManualLeadAdd, type Outcome, type SqlSession } from '@open-marketing/contracts';
 import { createLeadsService, createSqlLeadsRepo, type Lead } from '@open-marketing/leads';
 import { bindIdentity, processingAllowed } from './identity.js';
@@ -34,7 +34,11 @@ function contactIdentifiers({ row }: { row: ManualLeadAdd }): Outcome<Identifier
         if (!email.ok) return email;
         identifiers.push({ kind: 'email', raw: email.value });
     }
-    if (row.phone) identifiers.push({ kind: 'phone', raw: row.phone });
+    if (row.phone) {
+        const phone = normalizePhoneE164({ raw: row.phone });
+        if (!phone.ok) return phone;
+        identifiers.push({ kind: 'phone', raw: phone.value });
+    }
     return { ok: true, value: identifiers };
 }
 

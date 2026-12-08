@@ -2,12 +2,11 @@ import { manualLeadAddSchema } from '@open-marketing/contracts';
 import { leadImportSchema, type bindLeadImport } from '../composition/lead-import.js';
 import { localFailure } from '../composition/local-auth.js';
 import type { bindManualLeads } from '../composition/manual-leads.js';
-import type { OmFeatureServices } from './feature-services.js';
 import { serviceDefinition } from './service-definition.js';
 
 export type LeadEntry = ReturnType<typeof bindManualLeads> & ReturnType<typeof bindLeadImport>;
 
-export function leadEntryDefinitions({ leadEntry }: Pick<OmFeatureServices, 'leadEntry'>) {
+export function leadEntryDefinitions({ leadEntry }: { leadEntry?: LeadEntry }) {
     if (!leadEntry) return [];
     return [
         serviceDefinition({ name: 'om_leads_add', capability: 'Add a manual lead with a name, email or international phone, source, and declared consent',

@@ -1,13 +1,11 @@
 import { createHash } from 'node:crypto';
-import { capabilityCatalog, epochSchema, idSchema, pageQuerySchema } from '@open-marketing/contracts';
+import { capabilityCatalog, epochSchema, idSchema, pageQuerySchema, validTimezone } from '@open-marketing/contracts';
 import { z } from 'zod';
 
 export const organicCapability = 'organic.publish.v1';
 export const organicReviewHandler = 'organic.review';
-const timeZone = z.string().min(1).max(100).refine(zone => {
-    try { return !/^[+-]/.test(zone) && Boolean(new Intl.DateTimeFormat('en', { timeZone: zone }).resolvedOptions().timeZone); }
-    catch { return false; }
-}, 'Use an IANA time zone such as America/Los_Angeles.');
+const timeZone = z.string().min(1).max(100).refine(value => !/^[+-]/.test(value) && validTimezone({ value }),
+    'Use an IANA time zone such as America/Los_Angeles.');
 const time = { scheduledAt: epochSchema.max(8_640_000_000_000_000), timeZone };
 const publisher = z.strictObject({
     tool: idSchema, connectionId: idSchema, accountId: idSchema, arguments: capabilityCatalog[organicCapability].input,

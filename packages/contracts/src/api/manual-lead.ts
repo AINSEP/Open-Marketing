@@ -8,6 +8,6 @@ export const manualLeadProfileSchema = z.strictObject({
 });
 export const manualLeadAddSchema = manualLeadProfileSchema.extend({
   email: z.email().trim().max(320).optional(),
-  phone: z.string().trim().regex(/^\+[1-9][0-9]{7,14}$/).optional(),
+  phone: z.string().trim().min(4).max(128).regex(/^\+/).optional(),
 }).refine(value => value.email !== undefined || value.phone !== undefined, "Enter an email or an international phone number.");
 export type ManualLeadAdd = z.infer<typeof manualLeadAddSchema>;

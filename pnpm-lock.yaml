@@ -263,6 +263,9 @@ importers:
       '@types/better-sqlite3':
         specifier: 9.6.0
         version: 9.6.0
+      '@types/papaparse':
+        specifier: 5.5.2
+        version: 5.5.2
       better-sqlite3:
         specifier: 13.0.3
         version: 13.0.3
@@ -272,6 +275,9 @@ importers:
       kysely:
         specifier: 0.29.6
         version: 0.29.6
+      papaparse:
+        specifier: 5.7.1
+        version: 5.7.1
       semver:
         specifier: 7.8.5
         version: 7.8.5
@@ -5436,6 +5442,9 @@ packages:
     resolution: {integrity: sha512-9qv4rlDiopXg4E69k+vMHjNN63YFMe9sZMrdlvKnCjlCRWeCBswPPMPUfx+ipsAWq1LXHe70RcbaHdJJpS6hyQ==}
     engines: {node: '>= 10'}
 
+  '@types/papaparse@5.5.2':
+    resolution: {integrity: sha512-gFnFp/JMzLHCwRf7tQHrNnfhN4eYBVYYI897CGX4MY1tzY9l2aLkVyx2IlKZ/SAqDbB3I1AOZW5gTMGGsqWliA==}
+
 snapshots:
 
   '@acemir/cssom@0.9.31': {}
@@ -10480,3 +10489,7 @@ snapshots:
       archiver-utils: 3.0.4
       compress-commons: 4.1.2
       readable-stream: 3.6.2
+
+  '@types/papaparse@5.5.2':
+    dependencies:
+      '@types/node': 24.10.1
