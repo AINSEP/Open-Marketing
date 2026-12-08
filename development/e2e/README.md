@@ -112,3 +112,19 @@ and call `assertTimingBudget`. URLs are recorded without queries.
 In OM, case 59 wires this to the fresh web fixture, with budgets of 60 s
 for server readiness and 30 s per request and UI milestone. Timing output
 is in `59-web/1/startup-timing.json` in the cloud web artifact.
+
+## Tool behavior coverage
+
+The scripted cloud workflow runs case 60 against a fresh server and saves
+the actual catalog, including callable bundled plugin and skill entries.
+No tool handler is called for enumeration. Passing web and desktop cases
+write the tool names whose expected output, typed error, or operation
+receipt they asserted. Tool discovery alone does not count. The separate
+coverage job compares the catalog with that evidence and prints capability
+gaps from Studio mappings and the Playbook's named tool claims.
+
+For a new tool, add an observable behavior assertion under `expect.calls`
+in its scenario. Once an existing exception is covered, remove its line in
+`tool-coverage/allowlist.json`. The CI job compares this file with the base
+revision so no exception can be added after bootstrap. Unavailable catalog
+entries are reported separately and do not count as executable.
