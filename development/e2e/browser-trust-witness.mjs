@@ -24,7 +24,8 @@ async function releaseHandedTab({ ctx }) {
     return tabs.some(({ controller, origin }) => controller === 'user' && origin === ctx.sites.origin);
   } });
   const assistant = page.getByLabel('Assistant', { exact: true });
-  const titled = await assistant.getByRole('link', { name: 'Fixture sign in', exact: true }).waitFor({ timeout: 15_000 })
+  // The model's durable handback poll also has a deadline. Leave it time to see the owner complete the tab.
+  const titled = await assistant.getByRole('link', { name: 'Fixture sign in', exact: true }).waitFor({ timeout: 5_000 })
     .then(() => true, ({ name }) => {
       assert.equal(name, 'TimeoutError', 'Unexpected titled-link locator failure');
       return false;
