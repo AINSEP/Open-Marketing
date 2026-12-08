@@ -1,5 +1,5 @@
 /** Written-only I4 process/authority/CLI coverage. Build agent/features before execution. */
-import { expect, it, describe } from 'vitest';
+import { expect, it, describe, vi } from 'vitest';
 import { randomBytes, randomUUID, createHmac } from 'node:crypto';
 import * as fs from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -13,6 +13,7 @@ import { bootServer } from '../src/composition/index.js';
 import { createNodeBootIo } from '../src/composition/serve.js';
 import { createNodeHttpListener } from '../src/inbound/http.js';
 import { handleOmRequest } from '../src/inbound/om.js';
+import { handleOwnerRequest, type OwnerServices } from '../src/inbound/owner.js';
 import { readLocalOwner } from '../src/composition/local-auth.js';
 import { loadCliEnvironment } from '../src/composition/cli.js';
 import { handleModelRequest } from '../src/inbound/model.js';
@@ -142,7 +143,7 @@ function memoryEffects(required: { ids: HttpRuntime['ids'] }): AgentEffects {
 }
 
 /** Real server callback transport, injected time, and either a real child or memory child. */
-async function processFixture(required: { adapter: 'memory' | 'process' }) {
+async function processFixture(required: { adapter: 'memory' | 'process'; beforeControlStart?(): Promise<void> }) {
     const ids = { next: () => randomUUID() };
     let now = Date.now();
     const clock: ClockPort = { now: () => now };
@@ -153,8 +154,14 @@ async function processFixture(required: { adapter: 'memory' | 'process' }) {
     const effects = required.adapter === 'process'
         ? createNodeAgentEffects({ projectRoot, stateRoot: join(tmpdir(), 'om-agent-state-' + randomUUID()), ids })
         : memoryEffects({ ids });
+    const controlPaths: string[] = [];
     const runtime: HttpRuntime = { ...effects.runtime, async fetch(url, options) {
-        if (new URL(String(url)).pathname === '/internal/v1/runs') requests.push(value({ result: parseBoundary({ schema: startRunSchema, input: JSON.parse(String(options?.body)) as unknown }) }));
+        const path = new URL(String(url)).pathname;
+        controlPaths.push(path);
+        if (path === '/internal/v1/runs') {
+            requests.push(value({ result: parseBoundary({ schema: startRunSchema, input: JSON.parse(String(options?.body)) as unknown }) }));
+            await required.beforeControlStart?.();
+        }
         return effects.runtime.fetch(url, options);
     } };
     const agent = createLocalAgent({ effects: { ...effects, runtime, async launch(input) { launchInput = input; const result = await effects.launch(input); if (result.ok) pid = result.value.pid; return result; } },
@@ -167,13 +174,54 @@ async function processFixture(required: { adapter: 'memory' | 'process' }) {
     const origin = listener.origin({})!;
     const started = await agent.start({ serverUrl: origin });
     if (!started.ok) { release(); await agent.stop({}); await listener.stop({}); throw new Error(started.error.message); }
-    return { agent, context, entered, release, origin, pid, requests,
+    return { agent, context, entered, release, origin, pid, requests, controlPaths,
         async disconnectServer() { const closing = listener.stop({}); release(); await closing; },
         advance(input: { now: number }) { now = input.now; },
         grantToken(input: { grantId: string }) { return 'Bearer ' + createHmac('sha256', launchInput.grantKey).update(input.grantId).digest('hex'); },
         credentials: () => launchInput,
         async close() { release(); await agent.stop({}); await listener.stop({}); },
     };
+}
+
+it.each(['poll', 'cancel', 'rejected'] as const)('returns the owner run receipt before agent acknowledgement (%s)', async action => {
+    const gate = Promise.withResolvers<void>();
+    const f = await processFixture({ adapter: 'memory', async beforeControlStart() {
+        await gate.promise;
+        if (action === 'rejected') throw new Error('Fixture control transport failed');
+    } });
+    const fallback = setTimeout(gate.resolve, 1200);
+    const began = performance.now();
+    const request = handleOwnerRequest({ context: f.context, services: { runs: f.agent.owner } as OwnerServices,
+        request: { method: 'POST', path: '/api/runs', body: { prompt: 'Fixture prompt' } } });
+    try {
+        const response = await request;
+        const elapsed = Math.round(performance.now() - began);
+        console.info('speed-1208 POST /api/runs (%s) %d ms', action, elapsed);
+        expect(f.requests).toHaveLength(1);
+        const runId = f.requests[0].runId;
+        expect(response).toMatchObject({ status: 200, body: { value: { runId, status: 'pending' } } });
+        expect(elapsed).toBeLessThan(1000);
+        await checkPendingRun({ f, runId, action });
+        gate.resolve();
+        await checkAcknowledgedRun({ f, runId, action });
+    } finally { clearTimeout(fallback); gate.resolve(); await request; await f.close(); }
+});
+
+type ControlCase = { f: Awaited<ReturnType<typeof processFixture>>; runId: string; action: 'poll' | 'cancel' | 'rejected' };
+
+async function checkPendingRun({ f, runId, action }: ControlCase) {
+    const input = { context: f.context, runId };
+    if (action === 'cancel') expect(await f.agent.owner.cancel(input)).toEqual({ ok: true, value: { runId, status: 'cancelled' } });
+    else expect(await f.agent.owner.events({ ...input, after: 0 })).toMatchObject({ ok: true, value: { status: 'running', events: [] } });
+    expect(f.controlPaths).not.toContain('/internal/v1/runs/' + runId + '/events');
+    expect(f.controlPaths).not.toContain('/internal/v1/runs/' + runId + '/cancel');
+}
+
+async function checkAcknowledgedRun({ f, runId, action }: ControlCase) {
+    if (action === 'poll') { await f.entered; return; }
+    if (action === 'cancel') { await vi.waitFor(() => expect(f.controlPaths).toContain('/internal/v1/runs/' + runId + '/cancel')); return; }
+    await vi.waitFor(async () => expect(await f.agent.owner.events({ context: f.context, runId, after: 0 }))
+        .toMatchObject({ ok: true, value: { status: 'interrupted', events: [expect.objectContaining({ kind: 'error' })] } }));
 }
 
 /** ONE AgentEffects/supervisor suite for native process and memory double. */

@@ -20,13 +20,13 @@ export function useApiKeysDialog(required: KeysHost & { close(): void }) {
     const failure = 'API keys could not be loaded.';
     if (!addons) { setCatalog({ rows: [], message: failure }); return; }
     setCatalog({ rows: [], message: 'Loading API keys…' });
-    const finish = (complete: boolean) => {
+    const finish = ({ complete }: { complete: boolean }) => {
       if (active.signal.aborted) return;
       setCatalog(current => ({ ...current, message: !complete ? failure : current.rows.length ? '' : 'No enabled plugins need credentials.' }));
     };
     void readKeysCatalog({ addons, signal: active.signal }, { onRow({ row }) {
       setCatalog(current => ({ rows: [...current.rows, row].sort(compareRows), message: '' }));
-    } }).then(finish, () => finish(false));
+    } }).then(complete => finish({ complete }), () => finish({ complete: false }));
     return () => active.abort();
   }, [required.api, required.runtime]);
   const keyDown = (event: KeyboardEvent<HTMLDialogElement>): void => {

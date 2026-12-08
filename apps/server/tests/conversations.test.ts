@@ -1,5 +1,5 @@
 /** Written-only A2 persistence and real composed broker fixtures; no vendor traffic. */
-import { describe, expect, it, vi } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import { readFileSync } from 'node:fs';
 import Database from 'better-sqlite3';
 import { randomUUID } from 'node:crypto';
@@ -33,34 +33,6 @@ import type { ModelUpstream } from '../src/inbound/model.js';
 
 const projectRoot = fileURLToPath(new URL('../../../', import.meta.url));
 const context: CallContext = { scope: { ownerId: 'owner', workspaceId: 'workspace' }, principal: { kind: 'owner', ownerId: 'owner' }, correlationId: 'correlation', traceId: 'trace' };
-
-it('returns the owner run ID before the agent acknowledges dispatch', async () => {
- const f = await fixture({});
- const launchStarted = Promise.withResolvers<void>();
- const release = Promise.withResolvers<void>();
- const timestamp = performance.now();
- const request = handleOwnerRequest({ context, services: { runs: {
-  start: input => f.runs.start({ ...input, async launch() {
-   launchStarted.resolve();
-   await release.promise;
-   return { ok: false, error: { code: 'unavailable', message: 'Fixture dispatch failed', retryable: false } };
-  } }),
- } } as OwnerServices, request: { method: 'POST', path: '/api/runs', body: { prompt: 'Fixture run' } } });
- const fallback = setTimeout(release.resolve, 1200);
- try {
-  await launchStarted.promise;
-  const response = await request;
-  const ms = Math.round(performance.now() - timestamp);
-  console.info('speed-1208 POST /api/runs %d ms', ms);
-  expect(response).toMatchObject({ status: 200, body: { value: { runId: expect.any(String), status: 'pending' } } });
-  expect(ms).toBeLessThan(1000);
-  const runId = (response.body as { value: { runId: string } }).value.runId;
-  expect(await f.runs.events({ context, runId, after: 0 })).toMatchObject({ ok: true, value: { status: 'running' } });
-  release.resolve();
-  await vi.waitFor(async () => expect(await f.runs.events({ context, runId, after: 0 }))
-   .toMatchObject({ ok: true, value: { status: 'interrupted', events: [expect.objectContaining({ kind: 'error' })] } }));
- } finally { clearTimeout(fallback); release.resolve(); await request; f.close(); }
-});
 
 it('reports a lost inventory response as pending, and forwards Rescan to discovery', async () => {
  const calls: (boolean | undefined)[] = [];
@@ -241,12 +213,11 @@ it('bounds strict model choices and accepts settings responses without choices',
 });
 
 async function accepted(required: { f: Awaited<ReturnType<typeof fixture>> }) {
- const launched = Promise.withResolvers<JiniMessage[]>();
  const receipt = value({ result: await required.f.runs.start({ context, prompt: 'question', async launch(input) {
-  await required.f.conversations.store({ context }).messages({ conversationId: input.conversationId }).then(launched.resolve, launched.reject);
-  return { ok: true, value: { ...input, status: 'pending' } };
+  const messages = await required.f.conversations.store({ context }).messages({ conversationId: input.conversationId });
+  expect(messages.map(message => [message.role, message.content])).toEqual([['user', 'question'], ['assistant', '']]);
+  return { ok: true, value: { runId: input.runId, status: 'pending', expiresAt: input.expiresAt, conversationId: input.conversationId, mode: input.mode } };
  } }) });
- expect((await launched.promise).map(message => [message.role, message.content])).toEqual([['user', 'question'], ['assistant', '']]);
  return receipt;
 }
 function event(required: { runId: string; sequence: number; kind: RunEvent['kind']; text?: string }): RunEvent {
@@ -629,12 +600,10 @@ it('durable CLI acceptance stores the exact selection and restrictions in settin
  const selection: AssistantSettings = { mode: 'cli', provider: 'openai', runtimeId: 'codex', model: 'offline-codex-model', effort: 'high', connectionId: null };
  try {
   value({ result: await f.conversations.setSettings({ context, settings: selection }) });
-  const settingsChanged = Promise.withResolvers<Awaited<ReturnType<typeof f.conversations.setSettings>>>();
   const receipt = value({ result: await f.runs.start({ context, prompt: 'offline acceptance', async launch(input) {
-   settingsChanged.resolve(await f.conversations.setSettings({ context, settings: { mode: 'sandbox', model: 'sandbox', connectionId: null } }));
+   await f.conversations.setSettings({ context, settings: { mode: 'sandbox', model: 'sandbox', connectionId: null } });
    return { ok: true, value: { runId: input.runId, conversationId: input.conversationId, status: 'pending', mode: input.mode } };
   } }) });
-  value({ result: await settingsChanged.promise });
   const row = f.native.prepare('SELECT settings_json FROM om_assistant_runs WHERE run_id=?').get(receipt.runId) as { settings_json: string };
   expect(JSON.parse(row.settings_json)).toMatchObject({ settings: selection, cliLaunch: { permissionMode: 'bypass', nativeToolAccess: true } });
   value({ result: await f.conversations.setSettings({ context, settings: { ...selection, fullCliAccess: false } }) });
@@ -687,12 +656,10 @@ it('defaults the owner’s browser on, freezes it at acceptance and keeps an opt
  const selection: AssistantSettings = { mode: 'cli', provider: 'anthropic', runtimeId: 'claude', model: claude.models[0].id, connectionId: null };
  try {
   value({ result: await f.conversations.setSettings({ context, settings: selection }) });
-  const settingsChanged = Promise.withResolvers<Awaited<ReturnType<typeof f.conversations.setSettings>>>();
   const receipt = value({ result: await f.runs.start({ context, prompt: 'offline browser acceptance', async launch(input) {
-   settingsChanged.resolve(await f.conversations.setSettings({ context, settings: { ...selection, nativeBrowserExtensions: { claude: false } } }));
+   await f.conversations.setSettings({ context, settings: { ...selection, nativeBrowserExtensions: { claude: false } } });
    return { ok: true, value: { runId: input.runId, conversationId: input.conversationId, status: 'pending', mode: input.mode } };
   } }) });
-  value({ result: await settingsChanged.promise });
   const row = f.native.prepare('SELECT settings_json FROM om_assistant_runs WHERE run_id=?').get(receipt.runId) as { settings_json: string };
   expect(JSON.parse(row.settings_json).cliLaunch).toMatchObject({ nativeBrowserExtension: true });
   value({ result: await f.conversations.setSettings({ context, settings: { mode: 'sandbox', model: 'sandbox', connectionId: null } }) });
