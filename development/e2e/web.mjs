@@ -68,7 +68,7 @@ export async function restrictPages({ context, origin, fixtureOrigins = [] }) {
 
 function beginTiming({ page, origin, serverMs }) {
   const timing = recordStartup({ page, origin, requestBudget: () => 30_000,
-    ignoreRequest: ({ url }) => url.pathname.startsWith('/api/frontend-sessions/') && url.pathname.endsWith('/events') });
+    ignoreRequest: ({ url }) => url.pathname === '/api/frontend-sessions/stream' });
   timing.observe({ name: 'server ready', budgetMs: 60_000, ms: serverMs });
   return timing;
 }
