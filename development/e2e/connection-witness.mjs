@@ -15,7 +15,7 @@ export async function connectMatrix({ ctx }) {
   const catalog = ctx.manifests.filter(({ credentialCards }) => credentialCards.length);
   assert(catalog.length >= 8, 'Credential manifest inventory is unexpectedly empty');
   for (let offset = 0; offset < catalog.length; offset += 8)
-    await Promise.all(catalog.slice(offset, offset + 8).map(item => inspectConnection({ ctx, item })));
+    await Promise.all(catalog.slice(offset, offset + 8).map(({ ...item }) => inspectConnection({ ctx, item })));
   for (const pluginId of missingClient) {
     assert(catalog.some(({ id }) => id === pluginId), 'Missing-client variant is absent from credential inventory');
     await rejectMissingClient({ ctx, pluginId });
@@ -107,6 +107,7 @@ export async function keysUi({ ctx }) {
   await page.keyboard.press('Enter');
   assert.equal(await input.getAttribute('type'), 'password', 'Keyboard did not restore the mask');
   await modal.getByRole('button', { name: 'Close API keys' }).click();
+  /** @type {import('playwright-core').Locator} */
   const opener = page.getByRole('dialog', { name: 'Chat settings' }).getByRole('button', { name: 'API keys' });
   await until({ label: 'focus returned to API keys button', check: () => opener.evaluate(element => document.activeElement === element) });
 }
@@ -125,7 +126,7 @@ export async function keyPortal({ ctx }) {
     input: { pluginId: 'openai', tabId: tab.tabId, origin: ctx.sites.origin, field: 'token', element: { label: 'Fixture API key' } } } });
   assert.equal(operation.output?.saved, true, 'Sealed portal capture did not save the credential');
   const status = await ctx.api({ path });
-  assert.equal(status.connections.filter(row => row.status === 'saved').length, count + 1, 'Verification did not find the sealed portal credential');
+  assert.equal(status.connections.filter(({ status }) => status === 'saved').length, count + 1, 'Verification did not find the sealed portal credential');
   assert(!JSON.stringify(current).includes(portalCanary), 'Portal credential leaked into the transcript or events');
   await checkCanary({ ctx, value: portalCanary });
 }
