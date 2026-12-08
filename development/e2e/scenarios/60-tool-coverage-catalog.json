@@ -1,0 +1,11 @@
+{
+  "id": "60",
+  "why": "Capture unpaginated executable catalog metadata from the real server composition.",
+  "guards": "Enumerate only. No tool handlers, vendor requests or model calls.",
+  "surfaces": ["web"],
+  "live": false,
+  "seed": [],
+  "steps": [{"do": "toolCoverageCatalog"}],
+  "modelTurns": [],
+  "expect": {"noPost": true}
+}
