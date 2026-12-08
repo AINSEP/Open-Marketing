@@ -160,6 +160,7 @@ function StudioSettings(bound: KitChatSettingsDialogProps) {
 function StudioStatus() {
   const t = useT();
   const { watch, attachmentNotice, state, secureText, modeText, navigationText, statusNotice, runtime, chooseAnother } = useDockHost();
+  const blocked = !runtime.ready && !runtime.checking;
   return <>
     <div className="om-chat-status" role="status">
       {watch.status && <p>{t(watch.status)}{watch.destination && <> · {t(watch.destination)}</>}</p>}
@@ -167,8 +168,8 @@ function StudioStatus() {
       {watch.status === 'Watch paused' && <Button onPress={watch.resume} agentHandle="chat-watch-resume" attrs={{ 'data-watch-resume': '' }}>{t('Resume watch')}</Button>}
       {attachmentNotice && <div className="jini-chat-pane__error" role="alert">{attachmentNotice}</div>}
       {state.secureNotice && <p role={state.secureRefused ? 'alert' : undefined} className={state.secureRefused ? 'om-chat-refusal' : undefined}>{secureText}</p>}
-      {!runtime.ready && !runtime.checking && <Button onPress={chooseAnother} agentHandle="chat-choose-another-ai">{t('Choose another AI')}</Button>}
-      {modeText && <span>{modeText}</span>}{navigationText && <p>{navigationText}</p>}{statusNotice && <p>{statusNotice}</p>}
+      {blocked && <p className="om-chat-setup">{t('No AI connected.')} <button type="button" className="om-chat-setup-link" onClick={chooseAnother} data-agent-element="chat-choose-another-ai" data-agent-label={t('Set up AI')} data-agent-role="button">{t('Set up AI')}</button></p>}
+      {modeText && !blocked && <span>{modeText}</span>}{navigationText && <p>{navigationText}</p>}{statusNotice && <p>{statusNotice}</p>}
     </div>
   </>;
 }

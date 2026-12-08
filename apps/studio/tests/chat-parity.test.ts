@@ -95,7 +95,9 @@ it('explains how to enable chat and keeps the composer typeable in sandbox witho
     await host.props.session.refresh();
     render(createElement(OMChatPane, { ...host.props, sample: false, available: true, open: true, toggle() {} }), { wrapper: TestChatProviders });
     expect((screen.getByPlaceholderText('Ask the assistant to do something…') as HTMLTextAreaElement).disabled).toBe(false);
-    expect(screen.getByText('Chat needs a signed-in CLI or a connected API model.').closest('[role="status"]')).toBeTruthy();
+    expect(screen.getByText('No AI connected.').closest('[role="status"]')).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Set up AI' })).toBeTruthy();
+    expect(screen.queryByText(/CLI|API model|Choose another AI/)).toBeNull();
   } finally { host.dispose(); }
 });
 
@@ -408,7 +410,7 @@ it('keeps the composer typeable when the selected runtime cannot run and offers 
     expect(box).toHaveProperty('disabled', false);
     await user.type(box, 'still typing');
     expect(box).toHaveProperty('value', 'still typing');
-    expect(screen.getByRole('button', { name: 'Choose another AI' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Set up AI' })).toBeTruthy();
   } finally { host.dispose(); }
 });
 

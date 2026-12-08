@@ -16,7 +16,6 @@ export const copyHiUrBn = {
     "Chat history": "चैट का इतिहास",
     "Chat history could not be loaded.": "चैट का इतिहास लोड नहीं हो सका।",
     "Rename chat": "चैट का नाम बदलें",
-    "Chat needs a signed-in CLI or a connected API model.": "चैट के लिए साइन-इन किया हुआ सीएलआई या कनेक्ट किया गया एपीआई मॉडल चाहिए।",
     "Check sign-in status": "साइन-इन की स्थिति देखें",
     "Checking your AI tools…": "आपके एआई टूल की जाँच हो रही है…",
     "Choose AI runtime": "एआई रनटाइम चुनें",
@@ -112,7 +111,8 @@ export const copyHiUrBn = {
     "Folders added to the message: {paths}.": "फ़ोल्डर संदेश में जोड़ दिए गए: {paths}।",
     "Sign in using this CLI in your terminal.": "अपने टर्मिनल से इस कमांड-लाइन टूल में साइन इन करें।",
     "Invalid composer context.": "संदेश का संदर्भ अमान्य है।",
-    "Choose another AI": "दूसरा AI चुनें",
+    "No AI connected.": "कोई AI कनेक्ट नहीं है।",
+    "Set up AI": "AI सेट करें",
     "{name} can't work right now. Choose another AI to keep chatting.": "{name} अभी काम नहीं कर सकता। चैट जारी रखने के लिए कोई दूसरा AI चुनें।",
     "{name} can't work right now: {reason}. Choose another AI to keep chatting.": "{name} अभी काम नहीं कर सकता: {reason}। चैट जारी रखने के लिए कोई दूसरा AI चुनें।"
   },
@@ -133,7 +133,6 @@ export const copyHiUrBn = {
     "Chat history": "چیٹ کی سرگزشت",
     "Chat history could not be loaded.": "چیٹ کی سرگزشت لوڈ نہیں ہو سکی۔",
     "Rename chat": "چیٹ کا نام تبدیل کریں",
-    "Chat needs a signed-in CLI or a connected API model.": "چیٹ کے لیے سائن اِن شدہ سی ایل آئی یا جڑا ہوا اے پی آئی ماڈل چاہیے۔",
     "Check sign-in status": "سائن اِن کی حالت دیکھیں",
     "Checking your AI tools…": "آپ کے اے آئی ٹولز کی جانچ جاری ہے…",
     "Choose AI runtime": "اے آئی رن ٹائم منتخب کریں",
@@ -229,7 +228,8 @@ export const copyHiUrBn = {
     "Folders added to the message: {paths}.": "فولڈر پیغام میں شامل کر دیے گئے: {paths}۔",
     "Sign in using this CLI in your terminal.": "اپنے ٹرمینل سے اس کمانڈ لائن ٹول میں سائن ان کریں۔",
     "Invalid composer context.": "پیغام کا سیاق درست نہیں ہے۔",
-    "Choose another AI": "دوسرا AI منتخب کریں",
+    "No AI connected.": "کوئی AI منسلک نہیں ہے۔",
+    "Set up AI": "AI سیٹ اپ کریں",
     "{name} can't work right now. Choose another AI to keep chatting.": "{name} ابھی کام نہیں کر سکتا۔ چیٹ جاری رکھنے کے لیے کوئی دوسرا AI منتخب کریں۔",
     "{name} can't work right now: {reason}. Choose another AI to keep chatting.": "{name} ابھی کام نہیں کر سکتا: {reason}۔ چیٹ جاری رکھنے کے لیے کوئی دوسرا AI منتخب کریں۔"
   },
@@ -250,7 +250,6 @@ export const copyHiUrBn = {
     "Chat history": "চ্যাটের ইতিহাস",
     "Chat history could not be loaded.": "চ্যাটের ইতিহাস লোড করা যায়নি।",
     "Rename chat": "চ্যাটের নাম বদলান",
-    "Chat needs a signed-in CLI or a connected API model.": "চ্যাটের জন্য সাইন-ইন করা সিএলআই বা সংযুক্ত এপিআই মডেল দরকার।",
     "Check sign-in status": "সাইন-ইনের অবস্থা দেখুন",
     "Checking your AI tools…": "আপনার এআই টুল যাচাই করা হচ্ছে…",
     "Choose AI runtime": "এআই রানটাইম বেছে নিন",
@@ -346,7 +345,8 @@ export const copyHiUrBn = {
     "Folders added to the message: {paths}.": "বার্তায় ফোল্ডারগুলো যোগ হয়েছে: {paths}।",
     "Sign in using this CLI in your terminal.": "টার্মিনাল থেকে এই কমান্ড-লাইন টুলে সাইন ইন করুন।",
     "Invalid composer context.": "বার্তার প্রসঙ্গ সঠিক নয়।",
-    "Choose another AI": "অন্য AI বেছে নিন",
+    "No AI connected.": "কোনো AI সংযুক্ত নেই।",
+    "Set up AI": "AI সেট আপ করুন",
     "{name} can't work right now. Choose another AI to keep chatting.": "{name} এখন কাজ করতে পারছে না। চ্যাট চালিয়ে যেতে অন্য একটি AI বেছে নিন।",
     "{name} can't work right now: {reason}. Choose another AI to keep chatting.": "{name} এখন কাজ করতে পারছে না: {reason}। চ্যাট চালিয়ে যেতে অন্য একটি AI বেছে নিন।"
   }

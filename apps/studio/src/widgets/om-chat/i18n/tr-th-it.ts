@@ -16,7 +16,6 @@ export const copyTrThIt = {
     "Chat history": "Sohbet geçmişi",
     "Chat history could not be loaded.": "Sohbet geçmişi yüklenemedi.",
     "Rename chat": "Sohbeti yeniden adlandır",
-    "Chat needs a signed-in CLI or a connected API model.": "Sohbet için oturum açılmış bir CLI veya bağlı bir API modeli gerekir.",
     "Check sign-in status": "Oturum açma durumunu kontrol et",
     "Checking your AI tools…": "Yapay zekâ araçlarınız kontrol ediliyor…",
     "Choose AI runtime": "Yapay zekâ çalışma ortamını seç",
@@ -112,7 +111,8 @@ export const copyTrThIt = {
     "Folders added to the message: {paths}.": "Mesaja klasörler eklendi: {paths}.",
     "Sign in using this CLI in your terminal.": "Terminalinizden bu komut satırı aracında oturum açın.",
     "Invalid composer context.": "Mesaj bağlamı geçersiz.",
-    "Choose another AI": "Başka yapay zeka seç",
+    "No AI connected.": "Bağlı yapay zeka yok.",
+    "Set up AI": "Yapay zekayı kur",
     "{name} can't work right now. Choose another AI to keep chatting.": "{name} şu anda çalışamıyor. Sohbete devam etmek için başka bir yapay zeka seçin.",
     "{name} can't work right now: {reason}. Choose another AI to keep chatting.": "{name} şu anda çalışamıyor: {reason}. Sohbete devam etmek için başka bir yapay zeka seçin."
   },
@@ -133,7 +133,6 @@ export const copyTrThIt = {
     "Chat history": "ประวัติแชท",
     "Chat history could not be loaded.": "โหลดประวัติแชทไม่ได้",
     "Rename chat": "เปลี่ยนชื่อแชท",
-    "Chat needs a signed-in CLI or a connected API model.": "แชทต้องใช้ CLI ที่ลงชื่อเข้าใช้แล้วหรือโมเดล API ที่เชื่อมต่อแล้ว",
     "Check sign-in status": "ตรวจสอบสถานะการลงชื่อเข้าใช้",
     "Checking your AI tools…": "กำลังตรวจสอบเครื่องมือ AI ของคุณ…",
     "Choose AI runtime": "เลือกสภาพแวดล้อมการทำงานของ AI",
@@ -229,7 +228,8 @@ export const copyTrThIt = {
     "Folders added to the message: {paths}.": "เพิ่มโฟลเดอร์ในข้อความแล้ว: {paths}",
     "Sign in using this CLI in your terminal.": "ลงชื่อเข้าใช้เครื่องมือบรรทัดคำสั่งนี้ผ่านเทอร์มินัล",
     "Invalid composer context.": "บริบทของข้อความไม่ถูกต้อง",
-    "Choose another AI": "เลือก AI อื่น",
+    "No AI connected.": "ยังไม่ได้เชื่อมต่อ AI",
+    "Set up AI": "ตั้งค่า AI",
     "{name} can't work right now. Choose another AI to keep chatting.": "{name} ใช้งานไม่ได้ในขณะนี้ เลือก AI อื่นเพื่อแชทต่อ",
     "{name} can't work right now: {reason}. Choose another AI to keep chatting.": "{name} ใช้งานไม่ได้ในขณะนี้: {reason} เลือก AI อื่นเพื่อแชทต่อ"
   },
@@ -250,7 +250,6 @@ export const copyTrThIt = {
     "Chat history": "Cronologia chat",
     "Chat history could not be loaded.": "Impossibile caricare la cronologia chat.",
     "Rename chat": "Rinomina chat",
-    "Chat needs a signed-in CLI or a connected API model.": "Per usare la chat serve una CLI con accesso attivo o un modello API collegato.",
     "Check sign-in status": "Controlla lo stato di accesso",
     "Checking your AI tools…": "Verifica degli strumenti IA…",
     "Choose AI runtime": "Scegli l’ambiente IA",
@@ -346,7 +345,8 @@ export const copyTrThIt = {
     "Folders added to the message: {paths}.": "Cartelle aggiunte al messaggio: {paths}.",
     "Sign in using this CLI in your terminal.": "Accedi a questo strumento da riga di comando nel terminale.",
     "Invalid composer context.": "Il contesto del messaggio non è valido.",
-    "Choose another AI": "Scegli un'altra IA",
+    "No AI connected.": "Nessuna IA collegata.",
+    "Set up AI": "Configura l'IA",
     "{name} can't work right now. Choose another AI to keep chatting.": "{name} non funziona al momento. Scegli un'altra IA per continuare a chattare.",
     "{name} can't work right now: {reason}. Choose another AI to keep chatting.": "{name} non funziona al momento: {reason}. Scegli un'altra IA per continuare a chattare."
   }

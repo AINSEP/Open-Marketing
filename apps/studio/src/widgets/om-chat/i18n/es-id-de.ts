@@ -16,7 +16,6 @@ export const copyEsIdDe = {
     "Chat history": "Historial del chat",
     "Chat history could not be loaded.": "No se pudo cargar el historial del chat.",
     "Rename chat": "Cambiar el nombre del chat",
-    "Chat needs a signed-in CLI or a connected API model.": "El chat necesita una CLI con sesión iniciada o un modelo conectado por API.",
     "Check sign-in status": "Comprobar el estado del inicio de sesión",
     "Checking your AI tools…": "Revisando tus herramientas de IA…",
     "Choose AI runtime": "Elegir entorno de IA",
@@ -112,7 +111,8 @@ export const copyEsIdDe = {
     "Folders added to the message: {paths}.": "Carpetas añadidas al mensaje: {paths}.",
     "Sign in using this CLI in your terminal.": "Inicia sesión en esta herramienta de línea de comandos desde tu terminal.",
     "Invalid composer context.": "El contexto del mensaje no es válido.",
-    "Choose another AI": "Elegir otra IA",
+    "No AI connected.": "No hay ninguna IA conectada.",
+    "Set up AI": "Configurar IA",
     "{name} can't work right now. Choose another AI to keep chatting.": "{name} no puede funcionar ahora. Elige otra IA para seguir chateando.",
     "{name} can't work right now: {reason}. Choose another AI to keep chatting.": "{name} no puede funcionar ahora: {reason}. Elige otra IA para seguir chateando."
   },
@@ -133,7 +133,6 @@ export const copyEsIdDe = {
     "Chat history": "Riwayat obrolan",
     "Chat history could not be loaded.": "Riwayat obrolan tidak dapat dimuat.",
     "Rename chat": "Ubah nama obrolan",
-    "Chat needs a signed-in CLI or a connected API model.": "Obrolan memerlukan CLI yang sudah masuk atau model API yang terhubung.",
     "Check sign-in status": "Periksa status masuk",
     "Checking your AI tools…": "Memeriksa alat AI Anda…",
     "Choose AI runtime": "Pilih runtime AI",
@@ -229,7 +228,8 @@ export const copyEsIdDe = {
     "Folders added to the message: {paths}.": "Folder ditambahkan ke pesan: {paths}.",
     "Sign in using this CLI in your terminal.": "Masuk ke CLI ini melalui terminal Anda.",
     "Invalid composer context.": "Konteks pesan tidak valid.",
-    "Choose another AI": "Pilih AI lain",
+    "No AI connected.": "Belum ada AI yang terhubung.",
+    "Set up AI": "Siapkan AI",
     "{name} can't work right now. Choose another AI to keep chatting.": "{name} tidak bisa berfungsi saat ini. Pilih AI lain untuk terus mengobrol.",
     "{name} can't work right now: {reason}. Choose another AI to keep chatting.": "{name} tidak bisa berfungsi saat ini: {reason}. Pilih AI lain untuk terus mengobrol."
   },
@@ -250,7 +250,6 @@ export const copyEsIdDe = {
     "Chat history": "Chatverlauf",
     "Chat history could not be loaded.": "Der Chatverlauf konnte nicht geladen werden.",
     "Rename chat": "Chat umbenennen",
-    "Chat needs a signed-in CLI or a connected API model.": "Für den Chat brauchst du eine angemeldete CLI oder ein verbundenes API-Modell.",
     "Check sign-in status": "Anmeldestatus prüfen",
     "Checking your AI tools…": "Deine KI-Tools werden geprüft …",
     "Choose AI runtime": "KI-Laufzeit auswählen",
@@ -346,7 +345,8 @@ export const copyEsIdDe = {
     "Folders added to the message: {paths}.": "Ordner zur Nachricht hinzugefügt: {paths}.",
     "Sign in using this CLI in your terminal.": "Melde dich im Terminal bei diesem CLI an.",
     "Invalid composer context.": "Der Nachrichtenkontext ist ungültig.",
-    "Choose another AI": "Andere KI wählen",
+    "No AI connected.": "Keine KI verbunden.",
+    "Set up AI": "KI einrichten",
     "{name} can't work right now. Choose another AI to keep chatting.": "{name} funktioniert gerade nicht. Wähle eine andere KI, um weiterzuchatten.",
     "{name} can't work right now: {reason}. Choose another AI to keep chatting.": "{name} funktioniert gerade nicht: {reason}. Wähle eine andere KI, um weiterzuchatten."
   }

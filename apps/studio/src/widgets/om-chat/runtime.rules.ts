@@ -102,7 +102,7 @@ export function runtimeReadiness(required: { sample: boolean; status: AssistantS
   if (required.sample) return { ready: true, notice: t('Sample · no vendor calls') };
   if (!required.status) return { ready: false, checking: true, notice: t('Checking your AI tools…') };
   const configured = required.status.settings;
-  if (configured.mode === 'sandbox') return { ready: false, checking: required.status.runtimes?.some(runtime => runtime.discoveryPending), notice: t('Chat needs a signed-in CLI or a connected API model.') };
+  if (configured.mode === 'sandbox') return { ready: false, checking: required.status.runtimes?.some(runtime => runtime.discoveryPending), notice: t('No AI connected.') };
   const selectedId = configured.mode === 'cli' ? 'cli:' + configured.runtimeId : configured.provider;
   if (required.selected?.id === selectedId && required.selected?.discoveryPending) return { ready: false, checking: true, notice: t('Checking your AI tools…') };
   if (!required.selected?.available || !required.status.ready) return { ready: false,
