@@ -20,6 +20,7 @@ import { backendFallback, fixtureSubmission, handoffRun, newChat, taskTabIsolati
 import { connectMatrix, keyPortal, keysUi, secureClear } from './connection-witness.mjs';
 import { faultWitness } from './fault-witness.mjs';
 import { higgsfieldConnect } from './higgsfield-witness.mjs';
+import { copyToolCatalog, rememberToolEvidence } from './tool-coverage/om-evidence.mjs';
 import { startupWitness } from './startup-witness.mjs';
 import { loginRecovery } from './owner-recovery.mjs';
 import { compareWatch } from './watch-witness.mjs';
@@ -81,6 +82,7 @@ const action = z.discriminatedUnion('do', [
   z.object({ do: z.literal('higgsfieldConnect') }),
   z.object({ do: z.literal('loginRecovery') }),
   z.object({ do: z.literal('startupTiming') }),
+  z.object({ do: z.literal('toolCoverageCatalog') }),
   z.object({ do: z.literal('fixtureSubmission'), path: z.literal('/browser-trust/submitted') }),
   z.object({ do: z.literal('watchSurfaces') }),
   z.object({ do: z.literal('terminalComposition') }),
@@ -181,6 +183,7 @@ export async function perform({ ctx, step: raw }) {
     case 'keyPortal': return keyPortal({ ctx });
     case 'faultWitness': return faultWitness({ ctx });
     case 'higgsfieldConnect': return higgsfieldConnect({ ctx });
+    case 'toolCoverageCatalog': return copyToolCatalog({ ctx });
     case 'startupTiming': return startupWitness({ ctx });
     case 'loginRecovery': return loginRecovery({ ctx });
     case 'fixtureSubmission': return fixtureSubmission({ ctx, path: step.path });
@@ -232,6 +235,7 @@ export async function executeScenario({ ctx }) {
   await labelled({ label: 'model setup', work: () => ctx.configureModel() });
   for (const [index, step] of ctx.scenario.steps.entries()) await labelled({ label: 'step ' + (index + 1) + ' (' + step.do + ')', work: () => perform({ ctx, step }) });
   await labelled({ label: 'expectations', work: () => verify({ ctx }) });
+  rememberToolEvidence({ ctx });
 }
 
 // Name the failing step in the report while keeping the error's own flags (infrastructure, unwantedQuestion).
