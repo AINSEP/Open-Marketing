@@ -10,6 +10,7 @@ import { act, cleanup, fireEvent, screen } from '@testing-library/react';
 import { renderWithStudioUi as render } from './support/render.js';
 import { createElement, Fragment } from 'react';
 import type { ReactNode } from 'react';
+import { createRoot } from 'react-dom/client';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { Shell } from '../src/app/shell/Shell.js';
 import { StudioErrorBoundary } from '../src/app/shell/StudioErrorBoundary.js';
@@ -207,11 +208,19 @@ it.each([
 ])('renders the safe error boundary in $locale', async ({ locale, message }) => {
   const track = vi.fn();
   const onCaughtError = vi.fn();
-  await act(async () => {
-    const boundary = createElement(StudioErrorBoundary, { track, screen: () => 'settings' as const }, createElement(Crash));
-    render(localized({ locale, children: boundary }), { onCaughtError });
-  });
-  expect(onCaughtError).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ message: 'Fixture crash' }), expect.anything());
-  expect(screen.getByRole('alert').textContent).toBe(message);
-  expect(track).toHaveBeenCalledWith({ name: 'studio.render_crash' }, { properties: { screen: 'settings', errorCode: 'render_crash' } });
+  const container = document.body.appendChild(document.createElement('div'));
+  // React exposes the caught-error callback directly, but the pinned Testing Library types do not.
+  const root = createRoot(container, { onCaughtError });
+  try {
+    await act(async () => {
+      const boundary = createElement(StudioErrorBoundary, { track, screen: () => 'settings' as const }, createElement(Crash));
+      root.render(localized({ locale, children: boundary }));
+    });
+    expect(onCaughtError).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ message: 'Fixture crash' }), expect.anything());
+    expect(screen.getByRole('alert').textContent).toBe(message);
+    expect(track).toHaveBeenCalledWith({ name: 'studio.render_crash' }, { properties: { screen: 'settings', errorCode: 'render_crash' } });
+  } finally {
+    await act(async () => root.unmount());
+    container.remove();
+  }
 });
