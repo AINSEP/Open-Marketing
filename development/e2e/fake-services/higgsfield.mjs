@@ -20,6 +20,8 @@ const readTool = { name: 'models_explore', inputSchema: { type: 'object' } };
 const imageTool = { name: 'generate_image', inputSchema: { type: 'object', required: ['params'],
   properties: { params: { type: 'object', properties: { prompt: { type: 'string' }, count: { type: 'integer' } } } } } };
 
+const videoTool = { ...imageTool, name: 'generate_video' };
+
 export function installHiggsfieldFixture({ io, fault }) {
   io.oauth.fetchFn = async ({ url: address }, { method } = {}) => {
     const url = new URL(address);
@@ -42,7 +44,7 @@ function respond({ frame, headers }) {
   assert.equal(new Headers(headers).get('authorization'), 'Bearer ' + token, 'Hosted fixture did not receive the bound token');
   switch (frame.method) {
     case 'initialize': return { protocolVersion: '2025-03-26', capabilities: { tools: {} }, serverInfo: { name: 'fixture-higgsfield', version: '1' } };
-    case 'tools/list': return { tools: [readTool, imageTool] };
+    case 'tools/list': return { tools: [readTool, imageTool, videoTool] };
     case 'tools/call':
       assert.equal(frame.params.name, readTool.name, 'Image generation reached the hosted fixture without a verified quote');
       return { content: [{ type: 'text', text: 'Synthetic still-image model' }] };

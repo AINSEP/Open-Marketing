@@ -204,6 +204,7 @@ export const credentialSetupUrlSchema = httpsUrl;
 /** Secret-free integration status and host-bound cards. */
 export const credentialPluginStatusSchema = z.strictObject({
  configured: z.boolean(), clientId: z.string().min(1).max(2048).optional(), guidance: text.optional(),
+ preflight: z.discriminatedUnion('status', [z.strictObject({ status: z.literal('ready_to_sign_in'), callbackUrl: z.url().max(2048) }), z.strictObject({ status: z.literal('not_configured'), reason: z.enum(['provider_unavailable', 'callback_unavailable', 'client_required']), callbackUrl: z.url().max(2048).optional() })]).optional(),
  credentialCards: z.array(credentialCardSchema).max(32), credentialSetupUrl: credentialSetupUrlSchema.optional(),
  connections: z.array(integrationSummarySchema).max(100),
  connectionsCursor: idSchema.nullable(),

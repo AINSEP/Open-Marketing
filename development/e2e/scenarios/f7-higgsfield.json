@@ -1,0 +1,30 @@
+{
+  "id": "77-higgsfield",
+  "why": "Use the same chat after owner sign-in to verify the hosted catalog, read the exact tool, and prove unquoted image and unsupported video never dispatch.",
+  "guards": "OAuth and MCP use in-process fixtures. No credit spend, vendor generation or automatic write approvals.",
+  "hardFixture": "higgsfield",
+  "surfaces": ["web"],
+  "live": false,
+  "seed": [],
+  "steps": [{"do":"higgsfieldConnect"}],
+  "modelTurns": [
+    {"calls":[{"name":"search_tools","input":{"query":"models_explore","limit":2}}]},
+    {"after":"search_tools","text":["First catalog check completed."]},
+    {"calls":[{"name":"execute_tool","input":{"name":"agent_plugin_connect","operationId":"f7-hosted-verify","input":{"pluginId":"higgsfield-media"}}}]},
+    {"after":"agent_plugin_connect","calls":[{"name":"search_tools","input":{"query":"models_explore","limit":2}}]},
+    {"after":"search_tools","calls":[{"name":"execute_tool","input":{"name":"{{result.search_tools.0.name}}","operationId":"f7-hosted-models","input":{"operationId":"f7-hosted-models","arguments":{}}}}]},
+    {"after":"mcp_d24e7f219b4ceb96_models_explore","calls":[{"name":"execute_tool","input":{"name":"mcp_d24e7f219b4ceb96_generate_image","operationId":"f7-unquoted-image","input":{"operationId":"f7-unquoted-image","arguments":{"params":{"prompt":"Fixture image","count":1}}}}}]},
+    {"after":"mcp_d24e7f219b4ceb96_generate_image","calls":[{"name":"execute_tool","input":{"name":"mcp_d24e7f219b4ceb96_generate_video","operationId":"f7-unsupported-video","input":{"operationId":"f7-unsupported-video","arguments":{"params":{"prompt":"Fixture video","count":1}}}}}]},
+    {"text":["Second catalog check completed. No image or video was sent for generation."]}
+  ],
+  "expect": {
+    "calls":[
+      {"name":"agent_plugin_connect","result":{"status":"completed","output":{"status":"catalog_verified"}}},
+      {"name":"mcp_d24e7f219b4ceb96_models_explore","result":{"status":"completed"}},
+      {"name":"mcp_d24e7f219b4ceb96_generate_image","result":{"status":"failed","error":{"code":"not_implemented"}}},
+      {"name":"mcp_d24e7f219b4ceb96_generate_video","result":{"status":"failed","error":{"code":"not_implemented"}}}
+    ],
+    "cards":0,
+    "noPost":true
+  }
+}

@@ -198,6 +198,7 @@ async function main() {
   const refuseOAuth = async () => { throw fault({ message: 'External OAuth request refused in the fixture lane' }); };
   io.oauth.fetchFn = refuseOAuth;
   io.oauth.pluginExchangeGet = refuseOAuth;
+  if (config.scenario === '77-callbacks') (await import('./fake-services/f7-oauth.mjs')).configureFix7OAuth({ io });
   if (config.fixture === 'higgsfield') installHiggsfieldFixture({ io, fault });
   guardBrowserModules({ io, config, fault });
   io.modelUpstream = modelUpstream({ config, files, fault,

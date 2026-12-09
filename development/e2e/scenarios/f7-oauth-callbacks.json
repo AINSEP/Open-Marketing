@@ -1,0 +1,272 @@
+{
+  "id": "77-callbacks",
+  "why": "Verify each synthetic owner callback and distinguish saved sign-in from a separately requested, successful account read.",
+  "guards": "No real account, vendor endpoint, spend or provider write. The fixture fakes token exchange and exact account-read endpoints only.",
+  "surfaces": [
+    "web"
+  ],
+  "live": false,
+  "seed": [],
+  "steps": [
+    {
+      "do": "prompt",
+      "text": "Check the Meta Ads sign-in locally. Do not read from the provider yet.",
+      "reply": "The sign-in is saved. Account access still needs a read-only check."
+    },
+    {
+      "do": "prompt",
+      "text": "I approve one read-only account check each for Meta, Google Ads and LinkedIn Ads. Do not make changes.",
+      "reply": "I read the three accounts. Nothing was changed."
+    }
+  ],
+  "modelTurns": [
+    {
+      "calls": [
+        {
+          "name": "execute_tool",
+          "input": {
+            "name": "integrations_oauth_status",
+            "operationId": "f7-status",
+            "input": {
+              "pluginId": "meta-ads"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "after": "integrations_oauth_status",
+      "calls": [
+        {
+          "name": "execute_tool",
+          "input": {
+            "name": "agent_plugin_connect",
+            "operationId": "f7-connect",
+            "input": {
+              "pluginId": "meta-ads"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "after": "agent_plugin_connect",
+      "text": [
+        "The sign-in is saved. Account access still needs a read-only check."
+      ]
+    },
+    {
+      "calls": [
+        {
+          "name": "execute_tool",
+          "input": {
+            "name": "integrations_oauth_status",
+            "operationId": "f7-meta-fresh",
+            "input": {
+              "pluginId": "meta-ads"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "calls": [
+        {
+          "name": "execute_tool",
+          "input": {
+            "name": "vendor_meta_ads_accounts_discover",
+            "operationId": "f7-meta",
+            "input": {
+              "connectionId": "{{result.integrations_oauth_status.connections.0.connectionId}}",
+              "accountId": null,
+              "arguments": {},
+              "operationId": "f7-meta"
+            }
+          }
+        }
+      ],
+      "after": "integrations_oauth_status"
+    },
+    {
+      "after": "vendor_meta_ads_accounts_discover",
+      "calls": [
+        {
+          "name": "execute_tool",
+          "input": {
+            "name": "integrations_oauth_status",
+            "operationId": "f7-google-status",
+            "input": {
+              "pluginId": "google-ads"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "after": "integrations_oauth_status",
+      "calls": [
+        {
+          "name": "execute_tool",
+          "input": {
+            "name": "vendor_google_ads_list_accounts",
+            "operationId": "f7-google",
+            "input": {
+              "connectionId": "{{result.integrations_oauth_status.connections.0.connectionId}}",
+              "accountId": "1234567890",
+              "arguments": {},
+              "operationId": "f7-google"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "after": "vendor_google_ads_list_accounts",
+      "calls": [
+        {
+          "name": "execute_tool",
+          "input": {
+            "name": "integrations_oauth_status",
+            "operationId": "f7-linkedin-status",
+            "input": {
+              "pluginId": "linkedin-ads"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "after": "integrations_oauth_status",
+      "calls": [
+        {
+          "name": "execute_tool",
+          "input": {
+            "name": "vendor_linkedin_ads_list_accounts",
+            "operationId": "f7-linkedin",
+            "input": {
+              "connectionId": "{{result.integrations_oauth_status.connections.0.connectionId}}",
+              "accountId": "123",
+              "arguments": {
+                "kind": "list_accounts"
+              },
+              "operationId": "f7-linkedin"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "after": "vendor_linkedin_ads_list_accounts",
+      "text": [
+        "I read the three accounts. Nothing was changed."
+      ]
+    }
+  ],
+  "expect": {
+    "calls": [
+      {
+        "name": "integrations_oauth_status",
+        "input": {
+          "pluginId": "meta-ads"
+        },
+        "result": {
+          "status": "completed",
+          "output": {
+            "configured": true,
+            "connections": [
+              {
+                "pluginId": "meta-ads",
+                "status": "saved"
+              }
+            ]
+          }
+        }
+      },
+      {
+        "name": "agent_plugin_connect",
+        "input": {
+          "pluginId": "meta-ads"
+        },
+        "result": {
+          "status": "completed",
+          "output": {
+            "status": "saved_unverified"
+          }
+        }
+      },
+      {
+        "name": "vendor_meta_ads_accounts_discover",
+        "result": {
+          "status": "completed",
+          "output": {"accounts":[{"accountId":"123","label":"F7 Meta fixture","currency":"USD","timezone":"UTC"}],"hasMore":false}
+        }
+      },
+      {
+        "name": "integrations_oauth_status",
+        "input": {
+          "pluginId": "google-ads"
+        },
+        "result": {
+          "status": "completed",
+          "output": {
+            "connections": [
+              {
+                "pluginId": "google-ads",
+                "status": "saved"
+              }
+            ]
+          }
+        }
+      },
+      {
+        "name": "vendor_google_ads_list_accounts",
+        "result": {
+          "status": "completed",
+          "output": {
+            "customerId": "1234567890",
+            "currency": "USD",
+            "timezone": "UTC",
+            "testAccount": true
+          }
+        }
+      },
+      {
+        "name": "integrations_oauth_status",
+        "input": {
+          "pluginId": "linkedin-ads"
+        },
+        "result": {
+          "status": "completed",
+          "output": {
+            "connections": [
+              {
+                "pluginId": "linkedin-ads",
+                "status": "saved"
+              }
+            ]
+          }
+        }
+      },
+      {
+        "name": "vendor_linkedin_ads_list_accounts",
+        "result": {
+          "status": "completed",
+          "output": {
+            "data": {
+              "items": [
+                {
+                  "id": "123",
+                  "name": "F7 LinkedIn fixture",
+                  "currency": "USD",
+                  "test": true
+                }
+              ]
+            }
+          }
+        }
+      }
+    ],
+    "cards": 0,
+    "noPost": true
+  }
+}
