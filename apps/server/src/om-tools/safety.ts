@@ -1,4 +1,4 @@
-import { generationAllowanceSettingsSchema, idSchema, pageQuerySchema } from '@open-marketing/contracts';
+import { generationAllowanceSettingsSchema, idSchema, pageQuerySchema, type CallContext } from '@open-marketing/contracts';
 import { resourceId } from '../om-tool-schema.js';
 import { z } from 'zod';
 import { paidSendingAllowanceSchema } from '@open-marketing/safety';
@@ -29,18 +29,21 @@ export function safetyReadDefinitions({ services }: { services: OwnerServices })
 /** Repository-owned safety operations are available in the existing boot. Halt records local
  * authority first and reports remote pending; it never fabricates an unbound backend stop.
  */
-export function safetyDefinitions({ services }: { services: OwnerServices }) {
+export function safetyDefinitions({ services, context }: { services: OwnerServices; context: CallContext }) {
     const empty = z.strictObject({});
     const account = z.strictObject({ accountId: idSchema });
+    // A chat request needs an exact one-time owner answer. Direct owner controls retain
+    // their existing behavior, and the safety service still checks the caller's identity.
+    const exactApproval = context.principal.kind === 'agent' ? true as const : undefined;
     return [
         serviceDefinition({ name: 'om_safety_status', capability: 'Safety status', schema: account, policy: 'read',
             invoke: ({ context, value, signal }) => services.safety.snapshot({ context, ...value }, { signal }) }),
         serviceDefinition({ name: 'om_allowance_get', capability: 'Generation allowance settings', schema: empty, policy: 'read',
             invoke: ({ context, signal }) => services.safety.getGenerationAllowance({ context }, { signal }) }),
-        serviceDefinition({ name: 'om_allowance_set', capability: 'Generation allowance setting', schema: generationAllowanceSettingsSchema, policy: 'write', ownerOnly: true,
-            invoke: ({ context, value: settings, signal }) => services.safety.setGenerationAllowance({ context, settings }, { signal }) }),
-        serviceDefinition({ name: 'om_halt_account', sideEffects: 'local', capability: 'Local account halt', schema: account, policy: 'write', ownerOnly: true, ownerRoute: 'halt',
-            invoke: ({ context, value, signal }) => services.safety.halt({ context, adAccountId: value.accountId }, { signal }) }),
+        { ...serviceDefinition({ name: 'om_allowance_set', capability: 'Generation allowance setting', schema: generationAllowanceSettingsSchema, policy: 'write', ownerOnly: true,
+            invoke: ({ context, value: settings, signal }) => services.safety.setGenerationAllowance({ context, settings }, { signal }) }), exactApproval },
+        { ...serviceDefinition({ name: 'om_halt_account', sideEffects: 'local', capability: 'Local account halt', schema: account, policy: 'write', ownerOnly: true, ownerRoute: 'halt',
+            invoke: ({ context, value, signal }) => services.safety.halt({ context, adAccountId: value.accountId }, { signal }) }), exactApproval },
     ];
 }
 

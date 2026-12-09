@@ -1,0 +1,59 @@
+{
+  "id": "98",
+  "why": "Read a finished fixture run’s event stream and check a destination before installation.",
+  "guards": "Only the fixture log and scoped tracking store are read. No browser navigation or destination request is authorized.",
+  "surfaces": ["web"],
+  "live": false,
+  "seed": [{"do": "hardForm", "mode": "publish"}],
+  "steps": [
+    {"do": "prompt", "text": "Finish this fixture turn for later event inspection."},
+    {"do": "api", "path": "/api/conversations", "save": "conversations"},
+    {"do": "api", "path": "/api/conversations/{{conversations.items.0.conversationId}}", "save": "history"},
+    {"do": "prompt", "text": "Read that completed run’s event stream and check tracking readiness."}
+  ],
+  "modelTurns": [
+    {"text": ["Fixture run receipt ready."]},
+    {
+      "calls": [
+        {
+          "name": "execute_tool",
+          "input": {"name": "om_runs_events", "operationId": "c4-run-events", "input": {"runId": "{{history.messages.1.runId}}", "after": 0}}
+        },
+        {
+          "name": "execute_tool",
+          "input": {
+            "name": "om_tracking_readiness",
+            "operationId": "c4-tracking",
+            "input": {"destinationUrl": "{{fixtureHttps}}/c4-no-tracking", "fallbackSlug": "fixture-enquiries"}
+          }
+        }
+      ]
+    },
+    {"after": "om_tracking_readiness", "text": ["The previous turn completed, and the destination has no tracking heartbeat."]}
+  ],
+  "expect": {
+    "calls": [
+      {
+        "name": "om_runs_events",
+        "result": {"status": "completed", "output": {"runId": "{{history.messages.1.runId}}", "status": "completed"}},
+        "receipt": {"status": "completed"}
+      },
+      {
+        "name": "om_tracking_readiness",
+        "result": {
+          "status": "completed",
+          "output": {"status": "missing", "heartbeatAt": null, "fallbackUrl": "{{fixtureHttps}}/f/fixture-enquiries"}
+        }
+      }
+    ],
+    "cards": 0,
+    "db": [
+      {
+        "sql": "SELECT json_extract(value,'$.kind') AS kind FROM json_each(json_extract((SELECT json_extract(payload,'$.state.output') FROM server_tool_operations WHERE json_extract(payload,'$.call.name')='om_runs_events' AND json_extract(payload,'$.context.runId') IS NOT NULL ORDER BY rowid LIMIT 1 OFFSET 0),'$.events')) WHERE json_extract(value,'$.kind') IN ('started','ended') ORDER BY CAST(key AS INTEGER)",
+        "rows": [{"kind": "started"}, {"kind": "ended"}]
+      }
+    ],
+    "noPost": true
+  },
+  "hardFixture": "hard3-attribution"
+}

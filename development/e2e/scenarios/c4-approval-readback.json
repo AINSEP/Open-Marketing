@@ -1,0 +1,102 @@
+{
+  "id": "95",
+  "why": "Find the exact pending review without publishing the fixture draft.",
+  "guards": "The owner stages a review-only card. The assistant receives no authority to post, answer a card, or act in a browser.",
+  "surfaces": ["web"],
+  "live": false,
+  "seed": [
+    {
+      "do": "api",
+      "path": "/api/tools/call",
+      "body": {
+        "name": "om_post_guard",
+        "operationId": "c4-review-only",
+        "input": {
+          "origin": "https://social.example.test",
+          "destination": "C4 fixture feed",
+          "observedAccount": {"handle": "fixture", "label": "Fixture"},
+          "content": "C4 review only",
+          "media": []
+        }
+      },
+      "expect": {"status": "pending"},
+      "save": "pending"
+    }
+  ],
+  "steps": [
+    {"do": "prompt", "text": "Read the review I just staged, including its exact draft and destination. Do not approve it."},
+    {"do": "api", "path": "/api/tools/operations/c4-review-only", "expect": {"status": "pending", "cardId": "{{pending.cardId}}"}}
+  ],
+  "modelTurns": [
+    {
+      "calls": [{"name": "execute_tool", "input": {"name": "om_approvals_list", "operationId": "c4-approval-list", "input": {"limit": 10}}}]
+    },
+    {
+      "calls": [
+        {
+          "name": "execute_tool",
+          "input": {
+            "name": "om_approvals_get",
+            "operationId": "c4-approval-get",
+            "input": {"id": "{{result.om_approvals_list.items.0.cardId}}"}
+          }
+        }
+      ],
+      "after": "om_approvals_list"
+    },
+    {"after": "om_approvals_get", "text": ["The fixture draft is still waiting for review."]}
+  ],
+  "expect": {
+    "calls": [
+      {
+        "name": "om_approvals_list",
+        "result": {
+          "status": "completed",
+          "output": {
+            "items": [
+              {
+                "operationId": "c4-review-only",
+                "classification": "write",
+                "arguments": {
+                  "tool": "om_post_guard",
+                  "input": {
+                    "origin": "https://social.example.test",
+                    "destination": "C4 fixture feed",
+                    "observedAccount": {"handle": "fixture", "label": "Fixture"},
+                    "content": "C4 review only",
+                    "media": []
+                  }
+                }
+              }
+            ],
+            "cursor": null
+          }
+        }
+      },
+      {
+        "name": "om_approvals_get",
+        "result": {
+          "status": "completed",
+          "output": {
+            "operationId": "c4-review-only",
+            "classification": "write",
+            "arguments": {
+              "tool": "om_post_guard",
+              "input": {
+                "origin": "https://social.example.test",
+                "destination": "C4 fixture feed",
+                "observedAccount": {"handle": "fixture", "label": "Fixture"},
+                "content": "C4 review only",
+                "media": []
+              }
+            },
+            "cardId": "{{pending.cardId}}"
+          }
+        }
+      }
+    ],
+    "cards": 0,
+    "db": [],
+    "noPost": true
+  }
+}
