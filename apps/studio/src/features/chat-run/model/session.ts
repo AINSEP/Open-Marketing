@@ -159,15 +159,15 @@ export function createChatSession(required: Dependencies): ChatSession {
       extensionIds.add(key); emit({ kind: 'ext', name: slot.name, data: { id: slot.id } });
     }
   };
-  const finishDisplay = (): void => {
+  const finishDisplay = ({ footerOnly }: { footerOnly?: boolean } = {}): void => {
     releaseRender();
     const status = displayStatus({ status: state.status });
     if (!display || !lastRun || !status || status === 'running') return;
     const handlers = display.handlers; display.release();
     handlers.onCheckpoint?.({ id: lastRun.receipt.runId + '-reply', role: 'assistant', content: '', runId: lastRun.receipt.runId, runStatus: status, events: displayEvents });
-    if (status === 'failed') {
-      // Jini need not render an error alongside a tool-only turn. Keep confirmed
-      // interruption visible in Studio's footer even when there is no reply body.
+    // Show a confirmed interruption once, in Studio's footer. Jini's transcript
+    // error may be absent on tool-only turns.
+    if (status === 'failed' && !footerOnly) {
       update({ transcriptNotice: state.notice === runInterruptedNotice ? undefined : state.notice });
       handlers.onError(new Error(state.notice));
     }
@@ -711,11 +711,11 @@ export function createChatSession(required: Dependencies): ChatSession {
     },
     voidFrontendRun(input) {
       if (input.runId !== (active?.receipt.runId ?? frontendRun?.runId)) return;
-      // Jini only shows a cancelled run's reason from this event; a failed run gets it through onError.
+      // Cancellation displays in Jini's transcript. Interruption displays in Studio's footer.
       if (input.status === 'cancelled') emit({ kind: 'status', code: 'run_terminal', label: runStoppedNotice });
       update({ ...clearLocalRun(), status: input.status === 'cancelled' ? 'cancelled' : 'unavailable',
-        notice: input.status === 'cancelled' ? runStoppedNotice : runInterruptedNotice, secureNotice: undefined });
-      finishDisplay();
+        notice: runStoppedNotice, secureNotice: undefined });
+      finishDisplay({ footerOnly: input.status === 'interrupted' });
     },
     receiveSurface(input) {
       const mcp = mcpUiSurfaceFrameSchema.safeParse(input.input);

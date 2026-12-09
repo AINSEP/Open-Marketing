@@ -37,13 +37,14 @@ const io = createNodeBootIo({ projectRoot: root, studioRoot: env.OM_FIX9_STUDIO_
 const addonEffects = io.addonEffects;
 io.addonEffects = ({ ...input }) => {
   const effects = addonEffects(input);
-  const readdir = effects.filesystem.readdir;
-  return { ...effects, filesystem: { ...effects.filesystem,
-    /** @type {typeof readdir} */
-    readdir: (path, options) => readFixtureEntries({ path, options, readdir }),
-  } };
+  return { ...effects, filesystem: { ...effects.filesystem, readdir: bindFixtureEntries({ readdir: effects.filesystem.readdir }) } };
 };
-async function readFixtureEntries({ path, options, readdir }) {
+function bindFixtureEntries({ readdir }) {
+  /** @type {typeof import('node:fs/promises').readdir} */
+  const read = (path, options) => readFixtureEntries({ path, readdir }, { options });
+  return read;
+}
+async function readFixtureEntries({ path, readdir }, { options } = {}) {
   const entries = await readdir(path, options);
   if (path !== join(root, 'content/agent-plugins')) return entries;
   return entries.filter(({ name }) => name === 'openai' || name === 'google');
@@ -103,7 +104,7 @@ async function controlRequest({ input, init }) {
 }
 
 const result = await bootServer({ env, clock, ids, io, observer: {
-  observe(input) {
+  observe({ ...input }) {
     if (!/^server\.agent\.(start|run|event)$/.test(input.operation)) return;
     void appendFile(join(state, 'observer.jsonl'), JSON.stringify(input) + '\n', { mode: 0o600 }).catch(() => undefined);
   },

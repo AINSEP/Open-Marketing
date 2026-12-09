@@ -17,7 +17,7 @@ const draft = '[data-agent-label="Message draft"]';
 const surface = process.env.OM_FIX9_SURFACE ?? 'web';
 const model = { provider: 'openai', model: 'gpt-5.2', effort: 'default', protocol: 'openai', endpoint: 'https://api.openai.com' };
 const noProgress = 'No new progress yet. You can wait or stop this response. Check Activity before trying again.';
-const unavailable = 'This response was interrupted. Check Activity before trying again.';
+const unavailable = 'This run stopped before it finished. Anything it already started may still have gone through, so check Activity before you send a message to try again.';
 
 function runRecordsSafe({ db }) {
   try {
