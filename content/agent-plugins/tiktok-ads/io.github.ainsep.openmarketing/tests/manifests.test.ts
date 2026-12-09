@@ -4,12 +4,12 @@ import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { z } from "zod";
-import { capabilityEnvelopeSchema, credentialSetupUrlSchema, pluginConfigurationSchema } from "@open-marketing/contracts";
+import { capabilityEnvelopeSchema, boundedJsonSchema, credentialSetupUrlSchema, pluginConfigurationSchema } from "@open-marketing/contracts";
 import { createCapabilities, campaignDeploymentPlanSchema, tiktokDeploymentSchemaFingerprint, tiktokEventsSchemaFingerprint, tiktokStopSchemaFingerprint, tools } from "../src/index.js";
 
 const root = new URL("../../", import.meta.url);
 const capabilitySchema = capabilityEnvelopeSchema.omit({ pluginDigest: true });
-const extensionSchema = z.strictObject({ displayName: z.literal("TikTok Ads"), conversionSettings: z.unknown().optional(), version: z.literal(1), enabled: z.literal(true), admitted: z.literal(true), capabilities: z.array(capabilitySchema).length(15), credentialCards: z.array(z.record(z.string(), z.unknown())).max(32), credentialSetupUrl: credentialSetupUrlSchema, credentialAssets: z.record(z.string(), z.string().regex(/^[a-f0-9]{64}$/)) });
+const extensionSchema = z.strictObject({ displayName: z.literal("TikTok Ads"), conversionSettings: z.unknown().optional(), version: z.literal(1), enabled: z.literal(true), admitted: z.literal(true), capabilities: z.array(capabilitySchema).length(15), credentialCards: z.array(z.record(z.string(), z.unknown())).max(32), credentialSetupUrl: credentialSetupUrlSchema, toolInputSchemas: z.record(z.string(), z.object({ examples: z.array(boundedJsonSchema).max(4) })).optional(), credentialAssets: z.record(z.string(), z.string().regex(/^[a-f0-9]{64}$/)) });
 const manifestSchema = z.strictObject({ $schema: z.literal("https://agent-plugins.org/schemas/1.0.0/plugin.schema.json"), name: z.literal("tiktok-ads"), version: z.literal("0.1.0"), description: z.string(), license: z.literal("Apache-2.0"), extensions: z.strictObject({ "io.github.ainsep.openmarketing": extensionSchema }) });
 
 function readJson(required: { path: string }): unknown {
