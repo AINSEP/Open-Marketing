@@ -32,6 +32,7 @@ export function usePluginOAuth(required: { api: StudioApiPort; runtime: StudioRu
   const [card, setCard] = useState<ConfirmationCard | null>(null);
   const [challenge, setChallenge] = useState<z.infer<typeof oauthChallengeSchema> | null>(null);
   const operationId = useRef<string | null>(null);
+  const reconcileTransaction = useRef(false);
   const pendingCardId = useRef<string | null>(null);
   const controller = useRef<AbortController | null>(null);
   const lock = useRef(false);
@@ -41,6 +42,7 @@ export function usePluginOAuth(required: { api: StudioApiPort; runtime: StudioRu
     : cards.some(candidate => candidate.saveKind === 'oauth' && candidate.actionSupported) && (!requiresClient || configured === true);
   const remember = (input: { id: string | null }): void => {
     operationId.current = input.id;
+    reconcileTransaction.current = false;
     storeHandoff({ pluginId: required.pluginId, ...input });
   };
   /** Replace the active expiry timer; an elapsed deadline schedules the same callback immediately. */
@@ -53,6 +55,7 @@ export function usePluginOAuth(required: { api: StudioApiPort; runtime: StudioRu
     if (!parsed.success || parsed.data.expiresAt <= required.runtime.clock.now({})) { remember({ id: null }); setCard(null); setError('Sign-in link unavailable or expired. Start a new sign-in.'); return; }
     setCard(null); setChallenge(parsed.data); setNotice('Sign-in pending. Open the secure sign-in link.');
     scheduleExpiry({ expiresAt: parsed.data.expiresAt, onExpire: () => {
+      reconcileTransaction.current = true;
       setChallenge(null); setNotice('Sign-in link expired. Check sign-in status before starting again.');
     } });
   };
@@ -98,11 +101,11 @@ export function usePluginOAuth(required: { api: StudioApiPort; runtime: StudioRu
   /** Check any supplied identity before applying UI transitions; unknown outcomes retain the operation.
    * @complexity O(1) time/space, at most one identity-checked approval read; no write retries.
    */
-  const applyOperation = async (input: { id: string; value: ToolResult | ToolOperation; resume?: true }): Promise<void> => {
+  const applyOperation = async (input: { id: string; value: ToolResult | ToolOperation }): Promise<void> => {
     if ('operationId' in input.value && input.value.operationId !== input.id) { setError('Sign-in operation identity mismatch.'); return; }
     if (input.value.status === 'completed') {
       const parsed = oauthChallengeSchema.safeParse(input.value.output);
-      if (!input.resume || !parsed.success || await readStatus({ transactionId: parsed.data.transactionId })) acceptChallenge({ output: input.value.output });
+      if (!reconcileTransaction.current || !parsed.success || await readStatus({ transactionId: parsed.data.transactionId })) acceptChallenge({ output: input.value.output });
       return;
     }
     if (input.value.status === 'pending') {
@@ -114,7 +117,7 @@ export function usePluginOAuth(required: { api: StudioApiPort; runtime: StudioRu
     if (input.value.status === 'unknown') { setNotice('Sign-in outcome unresolved. Check status again before starting another sign-in.'); return; }
     remember({ id: null }); pendingCardId.current = null; setNotice('Sign-in did not complete. Start again.');
   };
-  const readOperation = async (input: { id: string; resume?: true }): Promise<void> => {
+  const readOperation = async (input: { id: string }): Promise<void> => {
     const signal = controller.current?.signal;
     const result = await required.api.operation?.({ operationId: input.id, signal });
     if (signal?.aborted) return;
@@ -126,7 +129,7 @@ export function usePluginOAuth(required: { api: StudioApiPort; runtime: StudioRu
   };
   const load = async (): Promise<void> => {
     await readStatus({ configuration: true });
-    if (operationId.current && !controller.current?.signal.aborted) await readOperation({ id: operationId.current, resume: true });
+    if (operationId.current && !controller.current?.signal.aborted) await readOperation({ id: operationId.current });
   };
   const refresh = (): void => { void perform({ work: async () => {
     if (operationId.current && !challenge) {
@@ -137,6 +140,7 @@ export function usePluginOAuth(required: { api: StudioApiPort; runtime: StudioRu
   useEffect(() => {
     const active = required.runtime.abort(); controller.current = active; lock.current = false;
     operationId.current = loadHandoff({ pluginId: required.pluginId });
+    reconcileTransaction.current = operationId.current !== null;
     if (!required.deferStatus && (!required.initial || operationId.current)) void perform({ work: load });
     return () => { active.abort(); required.runtime.timers.cancel({ handle: expiry.current }); };
   }, [required.api, required.runtime, required.pluginId, required.deferStatus]);
