@@ -1,0 +1,214 @@
+{
+  "id": "17",
+  "why": "Media share and revocation work through Studio and the assistant with exact approvals.",
+  "guards": "The fake Drive port checks approved upload, publication and revocation. The assistant reads back the same recorded URL before revoking it.",
+  "surfaces": ["web", "desktop"],
+  "live": false,
+  "seed": [],
+  "steps": [
+    { "do": "click", "target": { "role": "link", "name": "Media" } },
+    { "do": "upload", "target": { "handle": "media-upload-file" }, "name": "e2e-video.mp4", "fixture": "e2e-video.mp4" },
+    { "do": "click", "target": { "role": "button", "name": "Upload media" } },
+    { "do": "visible", "target": { "role": "heading", "name": "e2e-video" } },
+    { "do": "api", "path": "/api/media?status=active", "save": "media" },
+    { "do": "click", "target": { "role": "button", "name": "Share", "within": "[data-jini-part='media.card']" } },
+    { "do": "click", "target": { "role": "button", "name": "Create share link" } },
+    { "do": "visible", "target": { "role": "heading", "name": "Anyone with this link can watch e2e-video.mp4. Share via Google Drive?" } },
+    { "do": "api", "path": "/api/tools/call",
+      "body": { "name": "media_share_status", "operationId": "e2e-share-before", "input": { "mediaId": "{{media.items.0.id}}" } },
+      "expect": { "status": "completed", "output": { "shares": [] } } },
+    { "do": "click", "target": { "role": "button", "name": "Share", "within": "dialog.operation-review[open]" } },
+    { "do": "visible", "target": { "role": "link", "name": "https://drive.example.test/file/e2e-video/view" } },
+    { "do": "visible", "target": { "role": "button", "name": "Copy", "within": "dialog.media-share-dialog[open]" } },
+    { "do": "reload" },
+    { "do": "click", "target": { "role": "button", "name": "View \"e2e-video\" larger" } },
+    { "do": "click", "target": { "role": "button", "name": "Share", "within": "dialog[data-jini-part='media.lightbox'][open]" } },
+    { "do": "visible", "target": { "role": "link", "name": "https://drive.example.test/file/e2e-video/view", "within": "dialog.media-share-dialog[open]" } },
+    { "do": "click", "target": { "role": "button", "name": "Stop sharing" } },
+    { "do": "visible", "target": { "role": "heading", "name": "Confirm destructive action", "within": "dialog.operation-review[open]" } },
+    { "do": "hidden", "target": { "role": "button", "name": "Always allow", "within": "dialog.operation-review[open]" } },
+    { "do": "api", "path": "/api/tools/call",
+      "body": { "name": "media_share_status", "operationId": "e2e-revoke-before", "input": { "mediaId": "{{media.items.0.id}}" } },
+      "expect": { "status": "completed", "output": { "shares": [{ "url": "https://drive.example.test/file/e2e-video/view" }] } } },
+    { "do": "click", "target": { "role": "button", "name": "Allow", "within": "dialog.operation-review[open]" } },
+    { "do": "visible", "target": { "role": "button", "name": "Create share link" } },
+    {"do": "click", "target": {"role": "button", "name": "Close", "within": "dialog.media-share-dialog[open]"}},
+    {
+      "do": "click",
+      "target": {"css": "dialog[data-jini-part=\"media.lightbox\"][open] [data-jini-part=\"media.lightbox.close\"]"}
+    },
+    {"do": "hardWitness", "name": "media-share-approval"},
+    {
+      "do": "prompt",
+      "text": "Revoke the fixture video’s public link, then verify it is gone. Do it in the background.",
+      "reply": "I revoked the approved fixture share link and verified it is no longer active.",
+      "decisions": [
+        {
+          "choice": "allow",
+          "card": {
+            "classification": "destructive",
+            "arguments": {
+              "tool": "media_share_revoke",
+              "input": {"mediaId": "{{media.items.0.id}}", "provider": "google-workspace"}
+            }
+          }
+        }
+      ]
+    }
+  ],
+  "modelTurns": [
+    {
+      "calls": [
+        {
+          "name": "execute_tool",
+          "input": {
+            "name": "media_share_status",
+            "operationId": "c2-share-before",
+            "input": {"mediaId": "{{media.items.0.id}}"}
+          }
+        }
+      ]
+    },
+    {
+      "calls": [
+        {
+          "name": "execute_tool",
+          "input": {
+            "name": "media_share",
+            "operationId": "c2-media_share",
+            "input": {"mediaId": "{{media.items.0.id}}", "provider": "google-workspace"}
+          }
+        }
+      ],
+      "after": "media_share_status"
+    },
+    {
+      "calls": [
+        {
+          "name": "execute_tool",
+          "input": {
+            "name": "media_share_status",
+            "operationId": "c2-share-active",
+            "input": {"mediaId": "{{media.items.0.id}}"}
+          }
+        }
+      ],
+      "after": "media_share",
+      "resultIncludes": ["https://drive.example.test/file/e2e-video/view"]
+    },
+    {"after": "media_share_status", "text": ["I published and verified the approved fixture share link."]},
+    {
+      "calls": [
+        {
+          "name": "execute_tool",
+          "input": {
+            "name": "media_share_status",
+            "operationId": "c2-share-before-revocation",
+            "input": {"mediaId": "{{media.items.0.id}}"}
+          }
+        }
+      ]
+    },
+    {
+      "calls": [
+        {
+          "name": "execute_tool",
+          "input": {
+            "name": "media_share_revoke",
+            "operationId": "c2-media_share_revoke",
+            "input": {"mediaId": "{{media.items.0.id}}", "provider": "google-workspace"}
+          }
+        }
+      ],
+      "after": "media_share_status",
+      "resultIncludes": ["https://drive.example.test/file/e2e-video/view"]
+    },
+    {
+      "calls": [
+        {
+          "name": "execute_tool",
+          "input": {
+            "name": "media_share_status",
+            "operationId": "c2-share-after",
+            "input": {"mediaId": "{{media.items.0.id}}"}
+          }
+        }
+      ],
+      "after": "media_share_revoke"
+    },
+    {
+      "text": ["I revoked the approved fixture share link and verified it is no longer active."],
+      "after": "media_share_status"
+    }
+  ],
+  "expect": {
+    "db": [
+      {"sql": "SELECT COUNT(*) AS count FROM server_media_share", "rows": [{"count": 0}]},
+      {
+        "sql": "SELECT json_extract(payload, '$.state.output.url') AS url, json_extract(payload, '$.card.allowedChoices') AS choices FROM server_tool_operations WHERE json_extract(payload, '$.call.name')='media_share' AND status='completed' AND json_extract(payload,'$.context.runId') IS NULL",
+        "rows": [{"url": "https://drive.example.test/file/e2e-video/view", "choices": "[\"allow\",\"cancel\"]"}]
+      },
+      {
+        "sql": "SELECT COUNT(*) AS count FROM server_tool_operations WHERE json_extract(payload, '$.call.name')='media_share_revoke' AND card_id IS NOT NULL AND status='completed'",
+        "rows": [{"count": 2}]
+      },
+      {
+        "sql": "SELECT operation, state FROM job WHERE operation LIKE 'media.share.%' ORDER BY operation",
+        "rows": [
+          {"operation": "media.share.publish", "state": "succeeded"},
+          {"operation": "media.share.publish", "state": "succeeded"},
+          {"operation": "media.share.revoke", "state": "succeeded"},
+          {"operation": "media.share.revoke", "state": "succeeded"}
+        ]
+      }
+    ],
+    "calls": [
+      {
+        "name": "media_share_status",
+        "input": {"mediaId": "{{media.items.0.id}}"},
+        "result": {"status": "completed", "output": {"shares": []}}
+      },
+      {
+        "name": "media_share",
+        "input": {"mediaId": "{{media.items.0.id}}", "provider": "google-workspace"},
+        "result": {
+          "status": "completed",
+          "output": {"provider": "google-workspace", "url": "https://drive.example.test/file/e2e-video/view"}
+        },
+        "receipt": {"status": "completed"}
+      },
+      {
+        "name": "media_share_status",
+        "input": {"mediaId": "{{media.items.0.id}}"},
+        "result": {
+          "status": "completed",
+          "output": {
+            "shares": [{"provider": "google-workspace", "url": "https://drive.example.test/file/e2e-video/view"}]
+          }
+        }
+      },
+      {
+        "name": "media_share_status",
+        "input": {"mediaId": "{{media.items.0.id}}"},
+        "result": {
+          "status": "completed",
+          "output": {
+            "shares": [{"provider": "google-workspace", "url": "https://drive.example.test/file/e2e-video/view"}]
+          }
+        }
+      },
+      {
+        "name": "media_share_revoke",
+        "input": {"mediaId": "{{media.items.0.id}}", "provider": "google-workspace"},
+        "result": {"status": "completed", "output": {"revoked": true}},
+        "receipt": {"status": "completed"}
+      },
+      {
+        "name": "media_share_status",
+        "input": {"mediaId": "{{media.items.0.id}}"},
+        "result": {"status": "completed", "output": {"shares": []}}
+      }
+    ],
+    "cards": 2
+  }
+}

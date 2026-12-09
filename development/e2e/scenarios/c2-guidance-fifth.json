@@ -1,0 +1,85 @@
+{
+  "id": "62-fifth",
+  "why": "The assistant reads installed instructions from Google Workspace and Yandex Direct.",
+  "guards": "Each call must return its own installed source and skill text to the scripted model. No vendor handlers are called.",
+  "surfaces": [
+    "web"
+  ],
+  "live": false,
+  "seed": [],
+  "steps": [
+    {
+      "do": "prompt",
+      "text": "Read the installed Google Workspace guidance. Do not connect or change any account.",
+      "reply": "I read the installed Google Workspace guidance."
+    },
+    {
+      "do": "prompt",
+      "text": "Read the installed guidance for yandex-direct. Do not connect or change any account.",
+      "reply": "I read the installed yandex-direct guidance."
+    }
+  ],
+  "modelTurns": [
+    {
+      "calls": [
+        {
+          "name": "execute_tool",
+          "input": {
+            "name": "addon_agent_plugin_a1f88ed96997755f9cd591bb26d8e108",
+            "operationId": "c2-package-google-workspace",
+            "input": {"skill": "google-workspace"}
+          }
+        }
+      ]
+    },
+    {
+      "after": "addon_agent_plugin_a1f88ed96997755f9cd591bb26d8e108",
+      "resultIncludes": ["name: google-workspace"],
+      "text": ["I read the installed Google Workspace guidance."]
+    },
+    {
+      "calls": [
+        {
+          "name": "execute_tool",
+          "input": {
+            "name": "addon_agent_plugin_9c9cbce8ea14c711055bf795187124ca",
+            "operationId": "c2-addon_agent_plugin_9c9cbce8ea14c711055bf795187124ca",
+            "input": {"skill": "yandex-direct"}
+          }
+        }
+      ]
+    },
+    {
+      "text": ["I read the installed yandex-direct guidance."],
+      "after": "addon_agent_plugin_9c9cbce8ea14c711055bf795187124ca",
+      "resultIncludes": ["name: yandex-direct"]
+    }
+  ],
+  "expect": {
+    "calls": [
+      {
+        "name": "addon_agent_plugin_a1f88ed96997755f9cd591bb26d8e108",
+        "input": {"skill": "google-workspace"},
+        "result": {
+          "status": "completed",
+          "output": {
+            "source": {"id": "google-workspace", "kind": "agent-plugin"},
+            "effects": ["write"],
+            "skills": [{"name": "google-workspace"}]
+          }
+        },
+        "receipt": {"status": "completed"}
+      },
+      {
+        "name": "addon_agent_plugin_9c9cbce8ea14c711055bf795187124ca",
+        "input": {"skill": "yandex-direct"},
+        "result": {
+          "status": "completed",
+          "output": {"source": {"kind": "agent-plugin", "id": "yandex-direct"}, "skills": [{"name": "yandex-direct"}]}
+        }
+      }
+    ],
+    "guidance": ["google-workspace", "yandex-direct"],
+    "companion": false
+  }
+}

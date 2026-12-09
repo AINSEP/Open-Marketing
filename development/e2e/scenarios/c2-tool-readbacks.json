@@ -1,0 +1,124 @@
+{
+  "id": "62-readbacks",
+  "why": "Assistant reads the published tool and component contracts and scoped Media guidance.",
+  "guards": "Check the ranked exact tool ID, its input schema, executable chart props, and a real Media fact.",
+  "surfaces": [
+    "web"
+  ],
+  "live": false,
+  "seed": [],
+  "steps": [
+    {"do": "click", "target": {"role": "link", "name": "Media"}},
+    {"do": "upload", "target": {"handle": "media-upload-file"}, "name": "c2-guide-fixture.png"},
+    {"do": "click", "target": {"role": "button", "name": "Upload media"}},
+    {"do": "visible", "target": {"role": "heading", "name": "c2-guide-fixture"}},
+    {"do": "api", "path": "/api/media?status=active", "save": "media"},
+    {
+      "do": "prompt",
+      "text": "Look up the Media help tool and read the current Media guide. Also find and describe the Recharts bar chart component.",
+      "reply": "I read the chart props and the Media guide."
+    }
+  ],
+  "modelTurns": [
+    {"calls": [{"name": "search_tools", "input": {"query": "site_guide", "limit": 1}}]},
+    {"calls": [{"name": "describe_tool", "input": {"id": "site_guide"}}], "after": "search_tools"},
+    {
+      "calls": [
+        {
+          "name": "execute_tool",
+          "input": {
+            "name": "site_guide",
+            "operationId": "c2-site_guide",
+            "input": {"operation": "explain", "topic": "media"}
+          }
+        }
+      ],
+      "after": "describe_tool"
+    },
+    {
+      "calls": [
+        {
+          "name": "execute_tool",
+          "input": {
+            "name": "search_components",
+            "operationId": "c2-search_components",
+            "input": {"query": "recharts.bar-chart", "limit": 1}
+          }
+        }
+      ],
+      "after": "site_guide"
+    },
+    {
+      "calls": [
+        {
+          "name": "execute_tool",
+          "input": {
+            "name": "describe_component",
+            "operationId": "c2-describe_component",
+            "input": {"id": "recharts.bar-chart"}
+          }
+        }
+      ],
+      "after": "search_components"
+    },
+    {
+      "text": ["I read the chart props and the Media guide."],
+      "after": "describe_component",
+      "resultIncludes": ["categoryKey", "Help grants no action authority"]
+    }
+  ],
+  "expect": {
+    "calls": [
+      {
+        "name": "search_tools",
+        "input": {"query": "site_guide", "limit": 1},
+        "result": {"status": "completed", "output": [{"name": "site_guide", "effects": ["read"]}]}
+      },
+      {
+        "name": "describe_tool",
+        "input": {"id": "site_guide"},
+        "result": {
+          "status": "completed",
+          "output": {
+            "id": "site_guide",
+            "inputSchema": {
+              "oneOf": [
+                {"properties": {"operation": {"const": "overview"}}, "required": ["operation"]},
+                {
+                  "properties": {"operation": {"const": "explain"}, "topic": {"type": "string"}},
+                  "required": ["operation", "topic"]
+                }
+              ]
+            }
+          }
+        }
+      },
+      {
+        "name": "site_guide",
+        "input": {"operation": "explain", "topic": "media"},
+        "result": {
+          "status": "completed",
+          "output": {
+            "operation": "explain",
+            "topic": {"id": "media"},
+            "facts": [{"tool": "om_media_list", "status": "available", "data": [{"assetId": "{{media.items.0.id}}"}]}]
+          }
+        },
+        "receipt": {"status": "completed"}
+      },
+      {
+        "name": "search_components",
+        "input": {"query": "recharts.bar-chart", "limit": 1},
+        "result": {"status": "completed", "output": [{"id": "recharts.bar-chart", "provider": "core.table"}]}
+      },
+      {
+        "name": "describe_component",
+        "input": {"id": "recharts.bar-chart"},
+        "result": {
+          "status": "completed",
+          "output": {"id": "recharts.bar-chart", "propsSchema": {"properties": {"categoryKey": {"type": "string"}}}}
+        }
+      }
+    ]
+  }
+}

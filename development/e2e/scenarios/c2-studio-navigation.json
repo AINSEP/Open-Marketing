@@ -1,0 +1,238 @@
+{
+  "id": "62-navigation",
+  "why": "Assistant navigates published Studio routes, clicks a tab, and changes tabs with a keyboard event.",
+  "guards": "Use only Studio handles. Verify tab and route readbacks after clicks, history, and keyboard interaction.",
+  "surfaces": [
+    "web"
+  ],
+  "live": false,
+  "seed": [],
+  "steps": [
+    {
+      "do": "prompt",
+      "text": "Open installed Agent Plugins, point to Browser Playwright, then click Advanced. Open Media and go back to Agent Plugins. Use the right arrow key on the Advanced tab to open Add.",
+      "reply": "I opened Advanced, went back in Studio history, and moved to Add with the keyboard."
+    },
+    {
+      "do": "visible",
+      "target": {"css": "[data-agent-element=\"addons-agent-plugins-tab-add\"][aria-selected=\"true\"]"}
+    }
+  ],
+  "modelTurns": [
+    {
+      "calls": [{"name": "execute_tool", "input": {"name": "navigation.list", "operationId": "c2-page-0", "input": {}}}]
+    },
+    {
+      "calls": [
+        {
+          "name": "execute_tool",
+          "input": {
+            "name": "navigation.open",
+            "operationId": "c2-page-1",
+            "input": {"page": "/addons/agent-plugins", "tab": "installed"}
+          }
+        }
+      ],
+      "after": "navigation.list",
+      "resultIncludes": ["\"id\":\"/addons/agent-plugins\"", "\"id\":\"media-library\""]
+    },
+    {
+      "calls": [
+        {
+          "name": "execute_tool",
+          "input": {
+            "name": "page.wait_for",
+            "operationId": "c2-page-2",
+            "input": {"handle": "addons-details-browser-playwright", "state": "visible", "timeoutMs": 5000}
+          }
+        }
+      ],
+      "after": "navigation.open"
+    },
+    {
+      "calls": [
+        {
+          "name": "execute_tool",
+          "input": {
+            "name": "page.find_elements",
+            "operationId": "c2-page-3",
+            "input": {"query": "addons-details-browser-playwright", "withState": true}
+          }
+        }
+      ],
+      "after": "page.wait_for"
+    },
+    {
+      "calls": [
+        {
+          "name": "execute_tool",
+          "input": {
+            "name": "page.scroll",
+            "operationId": "c2-page-4",
+            "input": {"handle": "workspace-canvas", "direction": "down", "amount": "bottom"}
+          }
+        }
+      ],
+      "after": "page.find_elements"
+    },
+    {
+      "calls": [
+        {
+          "name": "execute_tool",
+          "input": {
+            "name": "page.scroll_to",
+            "operationId": "c2-page-5",
+            "input": {"handle": "addons-details-browser-playwright"}
+          }
+        }
+      ],
+      "after": "page.scroll"
+    },
+    {
+      "calls": [
+        {
+          "name": "execute_tool",
+          "input": {
+            "name": "page.highlight",
+            "operationId": "c2-page-6",
+            "input": {"handle": "addons-details-browser-playwright", "durationMs": 4000}
+          }
+        }
+      ],
+      "after": "page.scroll_to"
+    },
+    {
+      "calls": [
+        {
+          "name": "execute_tool",
+          "input": {
+            "name": "page.click",
+            "operationId": "c2-page-7",
+            "input": {"handle": "addons-agent-plugins-tab-advanced"}
+          }
+        }
+      ],
+      "after": "page.highlight"
+    },
+    {
+      "calls": [
+        {
+          "name": "execute_tool",
+          "input": {"name": "navigation.open", "operationId": "c2-page-8", "input": {"page": "media-library"}}
+        }
+      ],
+      "after": "page.click"
+    },
+    {
+      "calls": [{"name": "execute_tool", "input": {"name": "page.go_back", "operationId": "c2-page-9", "input": {}}}],
+      "after": "navigation.open"
+    },
+    {
+      "calls": [{"name": "execute_tool", "input": {"name": "page.context", "operationId": "c2-page-10", "input": {}}}],
+      "after": "page.go_back"
+    },
+    {
+      "calls": [
+        {
+          "name": "execute_tool",
+          "input": {
+            "name": "page.press_key",
+            "operationId": "c2-page-11",
+            "input": {"handle": "addons-agent-plugins-tab-advanced", "key": "ArrowRight"}
+          }
+        }
+      ],
+      "after": "page.context"
+    },
+    {
+      "calls": [
+        {
+          "name": "execute_tool",
+          "input": {
+            "name": "page.wait_for",
+            "operationId": "c2-page-12",
+            "input": {"handle": "addons-upload-zip", "state": "visible", "timeoutMs": 5000}
+          }
+        }
+      ],
+      "after": "page.press_key"
+    },
+    {
+      "calls": [{"name": "execute_tool", "input": {"name": "page.context", "operationId": "c2-page-13", "input": {}}}],
+      "after": "page.wait_for"
+    },
+    {
+      "text": ["I opened Advanced, went back in Studio history, and moved to Add with the keyboard."],
+      "after": "page.context"
+    }
+  ],
+  "expect": {
+    "calls": [
+      {"name": "navigation.list", "input": {}, "receipt": {"status": "completed"}},
+      {
+        "name": "navigation.open",
+        "input": {"page": "/addons/agent-plugins", "tab": "installed"},
+        "result": {"status": "completed", "output": {"ok": true, "page": "/addons/agent-plugins", "tab": "installed"}}
+      },
+      {
+        "name": "page.wait_for",
+        "input": {"handle": "addons-details-browser-playwright", "state": "visible", "timeoutMs": 5000},
+        "result": {"status": "completed", "output": {"status": "found"}}
+      },
+      {
+        "name": "page.find_elements",
+        "input": {"query": "addons-details-browser-playwright", "withState": true},
+        "result": {
+          "status": "completed",
+          "output": {"elements": [{"handle": "addons-details-browser-playwright", "state": {"expanded": false}}]}
+        }
+      },
+      {
+        "name": "page.scroll",
+        "input": {"handle": "workspace-canvas", "direction": "down", "amount": "bottom"},
+        "result": {"status": "completed", "output": {"scrolled": true}}
+      },
+      {
+        "name": "page.scroll_to",
+        "input": {"handle": "addons-details-browser-playwright"},
+        "result": {"status": "completed", "output": {"scrolledTo": "addons-details-browser-playwright"}}
+      },
+      {
+        "name": "page.highlight",
+        "input": {"handle": "addons-details-browser-playwright", "durationMs": 4000},
+        "result": {"status": "completed", "output": {"highlighted": "addons-details-browser-playwright"}}
+      },
+      {
+        "name": "page.click",
+        "input": {"handle": "addons-agent-plugins-tab-advanced"},
+        "result": {"status": "completed", "output": {"clicked": "addons-agent-plugins-tab-advanced"}}
+      },
+      {
+        "name": "navigation.open",
+        "input": {"page": "media-library"},
+        "result": {"status": "completed", "output": {"ok": true, "page": "media-library"}}
+      },
+      {"name": "page.go_back", "input": {}, "result": {"status": "completed", "output": {"wentBack": true}}},
+      {
+        "name": "page.context",
+        "input": {},
+        "result": {"status": "completed", "output": {"route": "/addons/agent-plugins", "tab": "advanced"}}
+      },
+      {
+        "name": "page.press_key",
+        "input": {"handle": "addons-agent-plugins-tab-advanced", "key": "ArrowRight"},
+        "result": {"status": "completed", "output": {"pressed": true}}
+      },
+      {
+        "name": "page.wait_for",
+        "input": {"handle": "addons-upload-zip", "state": "visible", "timeoutMs": 5000},
+        "result": {"status": "completed", "output": {"status": "found"}}
+      },
+      {
+        "name": "page.context",
+        "input": {},
+        "result": {"status": "completed", "output": {"route": "/addons/agent-plugins", "tab": "add"}}
+      }
+    ]
+  }
+}

@@ -1,0 +1,166 @@
+{
+  "id": "62-lifecycle",
+  "why": "The assistant installs, inspects and removes a disposable skill.",
+  "guards": "The real package host reads back the exact Markdown. Removal uses a destructive approval and leaves no installed skill.",
+  "surfaces": [
+    "web"
+  ],
+  "live": false,
+  "seed": [],
+  "steps": [
+    {
+      "do": "prompt",
+      "text": "Install this fixture skill, then read back its installed SKILL.md and list installed skills.",
+      "reply": "Installed the local fixture skill and read its file."
+    },
+    {"do": "api", "path": "/api/addons/v1/packages?kind=skill&limit=10", "save": "installed"},
+    {
+      "do": "prompt",
+      "text": "Remove the installed fixture skill, then verify it is gone. Do it in the background.",
+      "reply": "Removed the fixture skill and confirmed the list is empty.",
+      "decisions": [
+        {
+          "choice": "allow",
+          "card": {
+            "classification": "destructive",
+            "arguments": {"tool": "addons_uninstall", "input": {"kind": "skill", "id": "{{installed.items.0.id}}"}}
+          }
+        }
+      ]
+    }
+  ],
+  "modelTurns": [
+    {
+      "calls": [
+        {
+          "name": "execute_tool",
+          "input": {
+            "name": "addons_install",
+            "operationId": "c2-addons_install",
+            "input": {
+              "kind": "skill",
+              "upload": {
+                "kind": "files",
+                "files": [
+                  {
+                    "path": "SKILL.md",
+                    "base64": "LS0tCm5hbWU6IGMyLWZpeHR1cmUtc2tpbGwKZGVzY3JpcHRpb246IEEgbG9jYWwgYWRkLW9uIGxpZmVjeWNsZSBmaXh0dXJlLgotLS0KCiMgQzIgZml4dHVyZSBtYXJrZXIK"
+                  }
+                ]
+              }
+            }
+          }
+        }
+      ]
+    },
+    {
+      "calls": [
+        {
+          "name": "execute_tool",
+          "input": {
+            "name": "addons_package_files",
+            "operationId": "c2-addons_package_files",
+            "input": {"kind": "skill", "id": "{{result.addons_install.id}}", "path": "SKILL.md"}
+          }
+        }
+      ],
+      "after": "addons_install"
+    },
+    {
+      "calls": [
+        {
+          "name": "execute_tool",
+          "input": {"name": "addons_list", "operationId": "c2-addons_list", "input": {"kind": "skill", "limit": 10}}
+        }
+      ],
+      "after": "addons_package_files",
+      "resultIncludes": ["C2 fixture marker"]
+    },
+    {
+      "text": ["Installed the local fixture skill and read its file."],
+      "after": "addons_list",
+      "resultIncludes": ["c2-fixture-skill", "\"enabled\":true"]
+    },
+    {
+      "calls": [
+        {
+          "name": "execute_tool",
+          "input": {
+            "name": "addons_uninstall",
+            "operationId": "c2-addons_uninstall",
+            "input": {"kind": "skill", "id": "{{installed.items.0.id}}"}
+          }
+        }
+      ]
+    },
+    {
+      "calls": [
+        {
+          "name": "execute_tool",
+          "input": {
+            "name": "addons_list",
+            "operationId": "c2-addons-list-after",
+            "input": {"kind": "skill", "limit": 10}
+          }
+        }
+      ],
+      "after": "addons_uninstall"
+    },
+    {"text": ["Removed the fixture skill and confirmed the list is empty."], "after": "addons_list"}
+  ],
+  "expect": {
+    "calls": [
+      {
+        "name": "addons_install",
+        "input": {
+          "kind": "skill",
+          "upload": {
+            "kind": "files",
+            "files": [
+              {
+                "path": "SKILL.md",
+                "base64": "LS0tCm5hbWU6IGMyLWZpeHR1cmUtc2tpbGwKZGVzY3JpcHRpb246IEEgbG9jYWwgYWRkLW9uIGxpZmVjeWNsZSBmaXh0dXJlLgotLS0KCiMgQzIgZml4dHVyZSBtYXJrZXIK"
+              }
+            ]
+          }
+        },
+        "result": {"status": "completed", "output": {"kind": "skill", "name": "c2-fixture-skill", "enabled": true}},
+        "receipt": {"status": "completed"}
+      },
+      {
+        "name": "addons_package_files",
+        "input": {"kind": "skill", "path": "SKILL.md"},
+        "result": {
+          "status": "completed",
+          "output": {
+            "files": [
+              {
+                "relativePath": "SKILL.md",
+                "content": "---\nname: c2-fixture-skill\ndescription: A local add-on lifecycle fixture.\n---\n\n# C2 fixture marker\n"
+              }
+            ],
+            "nextOffset": null
+          }
+        }
+      },
+      {
+        "name": "addons_list",
+        "input": {"kind": "skill", "limit": 10},
+        "result": {"status": "completed", "output": {"items": [{"name": "c2-fixture-skill", "enabled": true}]}}
+      },
+      {
+        "name": "addons_uninstall",
+        "input": {"kind": "skill", "id": "{{installed.items.0.id}}"},
+        "result": {"status": "completed", "output": {"removed": true}},
+        "receipt": {"status": "completed"}
+      },
+      {
+        "name": "addons_list",
+        "input": {"kind": "skill", "limit": 10},
+        "result": {"status": "completed", "output": {"items": [], "cursor": null}}
+      }
+    ],
+    "cards": 1,
+    "db": [{"sql": "SELECT COUNT(*) AS installed FROM addon_package WHERE kind='skill'", "rows": [{"installed": 0}]}]
+  }
+}

@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { copyFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { matches, query } from '../evidence.mjs';
+import { provesExecuteTool } from './execute-evidence.mjs';
 
 export async function copyToolCatalog({ ctx }) {
   await copyFile(join(ctx.state, 'tool-catalog.json'), join(ctx.destination, 'tool-catalog.json'));
@@ -42,6 +43,7 @@ export async function captureStudioActions({ ctx, scope, label }) {
 export async function writeToolEvidence({ ctx, result }) {
   if (!result.pass || ctx.live) return;
   assert(ctx.destination, 'Missing tool coverage artifact directory');
+  if (await provesExecuteTool({ ctx })) ctx.coveredTools.push('execute_tool');
   if (ctx.coveredTools?.length) await writeFile(join(ctx.destination, 'covered-tools.json'),
     JSON.stringify([...new Set(ctx.coveredTools)]), { mode: 0o600 });
   if (ctx.studioActions?.size) await writeFile(join(ctx.destination, 'studio-actions.json'),
