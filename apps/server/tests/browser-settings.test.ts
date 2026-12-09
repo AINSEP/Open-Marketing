@@ -33,13 +33,14 @@ it('checks owner backend values against the declared fields and applies defaults
     expect(backendValues({ descriptor, input: { companionPath: '/opt/c.mjs', browser: 'safari' } })).toMatchObject({ ok: false, error: { code: 'invalid_input' } });
 });
 
-it('reads backend metadata before selection and only returns saved values to the owner', async () => {
+it('saves explicit backend settings offline, probes live switches, and only returns saved values to the owner', async () => {
     const db = ownerSettingsDb();
     const context: CallContext = { scope: { ownerId: 'owner', workspaceId: 'workspace' }, principal: { kind: 'owner', ownerId: 'owner' }, correlationId: 'browser', traceId: 'browser' };
     const agent: CallContext = { ...context, runId: 'run', principal: { kind: 'agent', agentInstanceId: 'instance', runId: 'run' } };
     const unavailable = async () => ({ ok: false as const, error: { code: 'unavailable' as const, message: 'Fixture port', retryable: false } });
     const item = { pluginId: 'fixture', label: descriptor.label };
-    const probe = vi.fn(async () => ({ ok: true, value: { tabs: [] } }));
+    let connected = false;
+    const probe = vi.fn(async () => connected ? { ok: true as const, value: { tabs: [] } } : unavailable());
     const create = vi.fn(() => ({ tabs: probe, capabilities() {}, stop: unavailable, look: unavailable, act: unavailable,
         handoff: unavailable, async dispose() {} }));
     const browser = bindBrowser({ db, stateRoot: '/unused', env: {}, ids: { next: () => 'id' }, audit: { record: unavailable }, media: { uploadImage: unavailable, readImage: unavailable },
@@ -57,15 +58,18 @@ it('reads backend metadata before selection and only returns saved values to the
         expect(await call({ who: agent, name: 'om_browser_backend_get', input: { pluginId: 'fixture' } })).toEqual({ ok: true, value: form });
         expect(await call({ who: context, name: 'om_browser_backend_get', input: { pluginId: 'fixture' } })).toEqual({ ok: true, value: { ...form, values: { companionPath: '/private/owner/companion' } } });
         expect(create).not.toHaveBeenCalled();
-        expect(await call({ who: agent, name: 'om_browser_settings', input: { op: 'set_backend', backendPluginId: 'fixture' } }))
-            .toMatchObject({ ok: true, value: { backendPluginId: 'fixture' } });
-        expect(await call({ who: context, name: 'om_browser_backend_get', input: { pluginId: 'fixture' } })).toEqual({ ok: true, value: { ...form, values: { companionPath: '/private/owner/companion' } } });
         const change = { op: 'set_backend', backendPluginId: 'fixture' };
+        expect(await call({ who: agent, name: 'om_browser_settings', input: change })).toMatchObject({ ok: false, error: { code: 'unavailable' } });
+        expect(await call({ who: agent, name: 'om_browser_state', input: {} })).toMatchObject({ ok: true, value: { settings: { backendPluginId: 'browser-playwright' } } });
         expect(await call({ who: agent, name: 'om_browser_settings', input: { ...change, values: { companionPath: '/new/path' } } }))
             .toMatchObject({ ok: false, error: { code: 'forbidden' } });
-        expect(await call({ who: agent, name: 'om_browser_settings', input: { ...change, values: { browser: 'firefox' } } })).toMatchObject({ ok: true });
+        expect(await call({ who: agent, name: 'om_browser_settings', input: { ...change, values: { browser: 'firefox' } } }))
+            .toMatchObject({ ok: true, value: { backendPluginId: 'fixture' } });
         expect(await call({ who: context, name: 'om_browser_backend_get', input: { pluginId: 'fixture' } }))
             .toEqual({ ok: true, value: { ...form, values: { companionPath: '/private/owner/companion', browser: 'firefox' } } });
+        expect(probe).toHaveBeenCalledTimes(1);
+        connected = true;
+        expect(await call({ who: agent, name: 'om_browser_settings', input: change })).toMatchObject({ ok: true, value: { backendPluginId: 'fixture' } });
         expect(probe).toHaveBeenCalledTimes(2);
     } finally { await browser.dispose(); }
 });

@@ -208,12 +208,14 @@ export function bindBrowser(required: { db: SqlSession; audit: Pick<AuditService
         const loaded = await load({ context, pluginId }).catch(() => localFailure<never>({ message: 'Browser backend unavailable' }));
         if (!loaded.ok) return loaded;
         const descriptor = loaded.value.descriptor;
-        const asked = await backendSelectionInput({ ...selection, key: valuesKey({ pluginId }), descriptor, values });
+        const save = () => saveBrowserSelection({ ...selection, descriptor, values });
+        // Configuring a backend must work offline. Only a switch using saved settings needs a live browser.
+        if (values !== undefined) return save();
+        const asked = await backendSelectionInput({ ...selection, key: valuesKey({ pluginId }), descriptor });
         if (!asked.ok) return asked;
         const checked = backendValues({ descriptor, input: asked.value });
         if (!checked.ok) return checked;
-        return backends.select({ context, backendId: pluginId, module: loaded.value, values: checked.value,
-            save: () => saveBrowserSelection({ ...selection, descriptor, values }) }, options);
+        return backends.select({ context, backendId: pluginId, module: loaded.value, values: checked.value, save }, options);
     }
     /** Declared fields before choosing a backend. Saved values are read only with owner authority. */
     async function backend(input: { context: CallContext; pluginId: string }): Promise<Outcome<unknown>> {

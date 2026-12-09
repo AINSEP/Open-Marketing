@@ -213,7 +213,7 @@ function controlSpecs(required: { binding: BrowserToolBinding }): ToolSpec[] {
                 return stopped.ok ? { ok: true, value: { stopped: true } } : stopped;
             } },
         { name: 'om_browser_settings', policy: 'write', sideEffects: 'local', ownerOnly: true, schema: settingsSchema,
-            description: 'op "set_backend" selects a browser once it responds. If it is not ready, the current browser stays selected. Use browser-playwright for Open Marketing Chrome, or ainsep-browser when the owner asks for their everyday profile. Omit values to use saved settings. The owner enters free-text settings in Studio and controls resuming stopped browsing.',
+            description: 'Use op "set_backend" with values to save settings and select the configured browser without starting it. To switch to a browser for use now, omit values. If that browser is not ready, the current browser stays selected. Use browser-playwright for Open Marketing Chrome, or ainsep-browser when the owner asks for their everyday profile. The owner enters free-text settings in Studio and controls resuming stopped browsing.',
             invoke: ({ context, value, signal }) => settingsReceipt({ binding, context, request: value as SettingsRequest, signal }) },
         ...readSpecs({ binding }),
     ];
