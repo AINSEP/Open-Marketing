@@ -42,6 +42,7 @@ function cliChild(required: { pid: number; prompts: string[] }) {
 /** Same OM runtime contract with either a structural executor or published Jini subprocess adapter. */
 export async function cliFixture(required: { adapter: 'structural' | 'jini'; runtimeId?: string; model?: string; bridgeFails?: boolean; cwd?: string; home?: string; store?: string;
  messages?: AssistantContext['messages']; prepareBridge?: CliDependencies['prepareBridge'];
+ observer?: CliDependencies['observer']; exitDeadline?: ModelClient['deadline'];
  stdio?(input: { home: string; ports: AgentExecutorRuntimePorts }): Promise<StdioFixture> }) {
  const directory = await mkdtemp(join(tmpdir(), 'om-cli-offline-'));
  const root = join(directory, 'run'); const home = required.home ?? join(directory, 'home');
@@ -98,7 +99,9 @@ export async function cliFixture(required: { adapter: 'structural' | 'jini'; run
  const catalog = { models: [{ id: model, label: model, identityKind: 'concrete' as const }], source: 'offline-fallback' as const,
   freshness: 'offline-fallback' as const, fetchedAt: '2026-11-04T00:00:00Z', expiresAt: '2026-11-05T00:00:00Z', coverage: 'configured' as const, launchFingerprint: 'offline' , diagnostics: [] };
  const bindings = createAgentRuntimeBindings({ runtime: native });
- const cli = createCliRuntime({ native, lifecycle, attachmentFiles: { mkdir, mkdtemp, writeFile, rm }, cwd: required.cwd ?? root, system: 'Use OM tools.', executorRuntime,
+ const cli = createCliRuntime({ native, lifecycle, observer: required.observer,
+  exitDeadline: required.exitDeadline ?? (() => ({ signal: AbortSignal.timeout(5000), dispose() {} })),
+  attachmentFiles: { mkdir, mkdtemp, writeFile, rm }, cwd: required.cwd ?? root, system: 'Use OM tools.', executorRuntime,
   stdioRegistration: stdio?.registration,
   agentRuntime: { ...bindings,
    strategies: stdio ? { for: input => ({ ...bindings.strategies.for(input), mcpBridge: { prepare: stdio.preparePermission } }) } : bindings.strategies,

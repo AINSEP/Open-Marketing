@@ -94,6 +94,29 @@ it('waits for the workspace language before painting and aborts it when Studio s
   expect(root.render).not.toHaveBeenCalled();
 });
 
+it('shows the French sidebar Settings link at its final position once workspace navigation is loaded', async () => {
+  const { runtime } = testRuntime();
+  const api = createSampleStudioApi({ runtime });
+  await api.setWorkspaceLanguage!({ locale: 'fr' });
+  const original = await api.snapshot({});
+  if (!original.ok) throw new Error('Expected a workspace snapshot');
+  const pending = Promise.withResolvers<Awaited<ReturnType<typeof api.snapshot>>>();
+  const root = document.createElement('div');
+  document.body.append(root);
+  const app = createStudioApp({ root: createRoot(root), api: { ...api, snapshot: () => pending.promise }, runtime, browser: browserRoutes({ host: window }), doc: document });
+  try {
+    await act(async () => app.start());
+    expect(screen.getByRole('link', { name: /^Médias$/ })).toBeDefined();
+    expect(screen.queryByRole('link', { name: /^Paramètres$/ })).toBeNull();
+    expect(document.querySelector('[data-agent-element="topbar-settings"]')).not.toBeNull();
+    await act(async () => pending.resolve({ ok: true, value: { ...original.value, contributions: [{ kind: 'admin', id: '/addons/plugins' }] } }));
+    const settings = screen.getByRole('link', { name: /^Paramètres$/ });
+    expect(document.querySelector('#studio-sidebar a[href="#/addons/plugins"]')).not.toBeNull();
+    fireEvent.click(settings);
+    expect(await screen.findByRole('tab', { name: /^Langue$/ })).toBeDefined();
+  } finally { await act(async () => app.stop()); root.remove(); }
+});
+
 it('updates the live provider and document direction only after the workspace save succeeds', async () => {
   const studio = mountWorkspace({ locale: 'en' });
   try {

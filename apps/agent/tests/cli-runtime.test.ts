@@ -463,3 +463,35 @@ it('keeps a reported native cost when a later usage snapshot contains only token
   } } }));
  } finally { await f.close(); }
 });
+
+it('interrupts a native child that exits without closing its pipes after four bridge results', async () => {
+ const lost = new AbortController();
+ const trace = vi.fn();
+ type Prepare = NonNullable<Parameters<typeof cliFixture>[0]['prepareBridge']>;
+ const bridgeOpened = Promise.withResolvers<Parameters<Prepare>[0]['executeTool']>();
+ const f = await cliFixture({ adapter: 'jini', observer: { observe: trace },
+  exitDeadline: () => ({ signal: lost.signal, dispose() {} }),
+  async prepareBridge({ executeTool }) {
+   bridgeOpened.resolve(executeTool);
+   return { url: 'http://127.0.0.1:39999/mcp', token: 'fixture-bridge-token', async close() {} };
+  },
+ });
+ try {
+  await f.runtime.startRun(f.request);
+  await f.entered;
+  const execute = await bridgeOpened.promise;
+  for (let i = 0; i < 4; i++) await execute({ call: { id: 'tool-' + i, name: 'search_tools', input: {} } });
+  f.child.emit('exit', 1, null);
+  expect(f.publications.at(-1)?.kind).toBe('tool_result');
+  lost.abort();
+  await vi.waitFor(() => expect(f.publications.at(-1)).toMatchObject({ kind: 'error', payload: { category: 'cli_failed' } }), { timeout: 600 });
+  const stages = trace.mock.calls.map(([event]) => event.outcome);
+  expect(stages.filter(stage => stage === 'tool_completed')).toHaveLength(4);
+  expect(stages).toContain('bridge_ready');
+  expect(stages).toContain('child_spawned');
+  expect(stages).toContain('child_exited');
+  expect(stages).toContain('lifecycle_interrupted');
+  expect(f.launches).toHaveLength(1);
+  expect(f.publications.filter(event => event.kind === 'tool_result')).toHaveLength(4);
+ } finally { await f.close(); }
+});

@@ -1,0 +1,35 @@
+{
+  "id": "16-cold",
+  "why": "Cold Studio recovers the original dispatch and displays one real local lead after reattach.",
+  "guards": "Fake model, no vendor egress, only one local lead creation.",
+  "surfaces": ["web", "desktop"],
+  "live": false,
+  "seed": [],
+  "steps": [{
+    "do": "prompt",
+    "text": "Add Morgan Vale (morgan@example.test) as a local lead. Consent is unknown.",
+    "reply": "Morgan Vale is saved as a local lead.",
+    "midstream": {"first": "Morgan Vale", "reload": true, "dropStartReceipt": true}
+  }, {
+    "do": "click",
+    "target": {"role": "link", "name": "Activity"}
+  }, {
+    "do": "visible",
+    "target": {"text": "Morgan Vale", "within": "[aria-label='Lead inbox']"}
+  }],
+  "modelTurns": [{
+    "calls": [{"name": "execute_tool", "input": {"name": "om_leads_add", "operationId": "fixture-cold-lead", "input": {"name": "Morgan Vale", "email": "morgan@example.test", "source": "Cold chat fixture", "consent": "unknown"}}}]
+  }, {
+    "after": "om_leads_add",
+    "text": ["Morgan Vale", " is saved as a local lead."],
+    "hold": true
+  }],
+  "expect": {
+    "reopenReply": true,
+    "calls": [{"name": "om_leads_add", "result": {"status": "completed"}}],
+    "db": [
+      {"sql": "SELECT COUNT(*) AS count FROM om_assistant_runs", "rows": [{"count": 1}]},
+      {"sql": "SELECT COUNT(*) AS count FROM server_tool_operations WHERE json_extract(payload,'$.call.name')='om_leads_add' AND status='completed'", "rows": [{"count": 1}]}
+    ]
+  }
+}

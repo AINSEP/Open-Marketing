@@ -70,7 +70,8 @@ export function useShell(required: ShellProps) {
   const chatEntry = useChatEntry({ setChatOpen, available: snapshot !== null });
   const contributions = snapshot?.contributions ?? [];
   const allowanceTab = contributions.some(entry => entry.kind === 'settings' && entry.id === 'allowance');
-  const sidebar = useSidebar({ ...required, target, chatOpen, contributions });
+  const settingsReady = snapshot !== null || error !== '';
+  const sidebar = useSidebar({ ...required, target, chatOpen, contributions, settingsReady });
   const headingRef = useRef<HTMLHeadingElement>(null);
   useEffect(() => {
     headingRef.current?.focus();
@@ -89,7 +90,7 @@ export function useShell(required: ShellProps) {
   const page = ROUTES[target];
   const connection = connectionLabels({ snapshot, error, online: required.online });
   return { history, target, addonTarget, marketplaceTarget, plannedTarget, canvasTarget, snapshot, session, handoffOperationId, error: t(error), chatOpen, toggleChat, openChat, ...chatEntry, headingRef, sidebar, appearance, page: { ...page, label: t(page.label), description: t(page.description) }, workspace: workspaceLabel({ value: snapshot?.workspace }) ?? t("My workspace"), connection: { ...connection, badge: t(connection.badge), sidebar: t(connection.sidebar) }, chatAvailable: required.online !== false && snapshot !== null && snapshot.mode !== "unavailable", mode: snapshot?.mode ?? "unavailable",
-    server: snapshot?.metrics.find(metric => metric.label === 'Server'), refreshSnapshot, allowanceTab };
+    server: snapshot?.metrics.find(metric => metric.label === 'Server'), refreshSnapshot, allowanceTab, settingsReady };
 
 }
 
@@ -157,7 +158,7 @@ function readRail(required: { storage: AppearanceHost["storage"] }): boolean {
 /** Small OM-owned navigation model. React callbacks live here, never inside TSX bodies.
  * Snapshot contributions choose visible add-on links; all destinations remain host-owned.
  */
-function useSidebar(required: ShellProps & { target: StudioNavigationTarget; chatOpen: boolean; contributions: readonly StudioContribution[] }) {
+function useSidebar(required: ShellProps & { target: StudioNavigationTarget; chatOpen: boolean; contributions: readonly StudioContribution[]; settingsReady: boolean }) {
   const t = useT();
   const storage = required.appearance?.storage ?? null;
   const [rail, setRail] = useState(() => readRail({ storage }));
@@ -182,10 +183,12 @@ function useSidebar(required: ShellProps & { target: StudioNavigationTarget; cha
     onClick: navigationClick({ target: route, navigation: required.navigation }),
   });
   const navigation = navigationGroups({ contributions: required.contributions });
+  // Publish the sidebar Settings link with its final layout. Add-on rows above it
+  // can otherwise move it mid-click. The top-bar Settings link stays available.
   const groups: readonly NavGroup[] = navigation.map(group => ({
     label: t(group.label), id: "nav-" + group.label.toLowerCase(), open: !closed.includes(group.label),
     toggle: () => setClosed(value => value.includes(group.label) ? value.filter(label => label !== group.label) : [...value, group.label]),
-    links: group.targets.map(route => link({ route })),
+    links: group.targets.filter(route => route !== 'settings' || required.settingsReady).map(route => link({ route })),
   }));
   const group = navigation.find(group => group.targets.includes(required.target));
   return { rail: effectiveRail, toggleRail, dashboard: link({ route: NAV_TOP[0] }), playground: link({ route: NAV_TOP[1] }), groups, groupLabel: group && t(group.label),

@@ -17,6 +17,7 @@ import { publicAssistantEvent } from '../conversation-cli-sessions.js';
 import type { RunGrantVerifierPort, SandboxCallbacks } from '../inbound/om.js';
 import type { FrontendSessions } from '../inbound/frontend.js';
 import type { AssistantRunRequest, StudioScreen } from '@open-marketing/contracts';
+import { readCliDiagnostics, type CliDiagnostic } from './agent-cli-diagnostics.js';
 
 type RunPage = z.infer<typeof routes.runEvents.schema>;
 type RunStatus = RunPage['status'];
@@ -30,10 +31,10 @@ interface AgentChild { origin: string; pid: number; stop(required: Record<string
 /** Concrete process/fetch effects are replaceable by the shared in-memory integration harness. */
 export interface AgentEffects {
     runtime: HttpRuntime;
-    launch(required: { serverUrl: string; instanceId: string; controlToken: string; grantKey: string; exited: () => void }): Promise<Outcome<AgentChild>>;
+    launch(required: { serverUrl: string; instanceId: string; controlToken: string; grantKey: string; exited: () => void; cliDiagnostic?(input: CliDiagnostic): void }): Promise<Outcome<AgentChild>>;
 }
 /** Read at most 8 KiB of readiness output, check the child PID and a bare loopback origin.
- * Native stdout/exit callbacks resolve once. No stdout/stderr content enters owner DTOs or logs.
+ * Native stdout/exit callbacks resolve once. No raw child output enters owner DTOs or logs.
  */
 function awaitReadiness(required: { child: ChildProcess; runtime: HttpRuntime }): Promise<Outcome<{ origin: string; pid: number }>> {
     return new Promise(resolve => {
@@ -45,7 +46,7 @@ function awaitReadiness(required: { child: ChildProcess; runtime: HttpRuntime })
             resolve(result);
         }
         function refuse({ message }: { message: string }) { finish({ result: failure({ code: 'unavailable', message }) }); }
-        function expired() { refuse({ message: 'Sandbox agent readiness timed out after 5 seconds' }); }
+        function expired() { refuse({ message: 'Sandbox agent readiness timed out after 15 seconds' }); }
         function invalid() { refuse({ message: 'Sandbox agent emitted an invalid readiness record' }); }
         function spawnFailed() { refuse({ message: 'Sandbox agent could not be started' }); }
         function stopped() {
@@ -125,8 +126,7 @@ export function createNodeAgentEffects(required: { projectRoot: string; stateRoo
                 stdio: ['ignore', 'pipe', 'pipe'], shell: false,
             });
             child.once('exit', input.exited); child.once('error', input.exited);
-            // Drain diagnostic pipes without retaining prompt/credential-bearing child output.
-            child.stderr?.resume();
+            readCliDiagnostics({ stream: child.stderr, receive: input.cliDiagnostic });
             const ready = await awaitReadiness({ child, runtime });
             child.stdout?.resume();
             if (!ready.ok) { await stopChild({ child, directory, runtime }); return ready; }
@@ -254,10 +254,9 @@ export function createLocalAgent(required: { effects: AgentEffects; clock: Clock
     let available = false;
     let stopping: Promise<Outcome<void>> | undefined;
 
-    /** Local terminal evidence; grants revoke before any subsequent callback can be admitted. */
+    /** Revocation is immediate. Persist before a slow frontend or tool cleanup can hide interruption. */
     async function terminate(input: { run: LocalRun; status: 'cancelled' | 'interrupted' }): Promise<Outcome<void>> {
         input.run.grant.revoked = true;
-        await required.onRevoked?.({ context: input.run.context, runId: input.run.grant.runId, status: input.status });
         return queueRun({ run: input.run, work: async () => {
             if (input.run.status !== 'running') return { ok: true, value: undefined };
             const event: RunEvent = { protocolVersion: 1, eventId: required.ids.next({}), runId: input.run.grant.runId,
@@ -270,10 +269,23 @@ export function createLocalAgent(required: { effects: AgentEffects; clock: Clock
             }
             input.run.status = input.status; input.run.events.push(event);
             observe({ ...required, context: input.run.context, operation: 'server.agent.run', outcome: input.status });
+            const cleanup = cleanRevokedRun(input);
+            if (input.status === 'cancelled') await cleanup;
             return { ok: true, value: undefined };
         } });
     }
-    async function lost() { available = false; for (const run of runs.values()) await terminate({ run, status: 'interrupted' }); }
+    async function cleanRevokedRun({ run, status }: { run: LocalRun; status: 'cancelled' | 'interrupted' }): Promise<void> {
+        try { await required.onRevoked?.({ context: run.context, runId: run.grant.runId, status }); }
+        catch { observe({ ...required, context: run.context, operation: 'server.agent.cleanup', outcome: 'unavailable' }); }
+    }
+    async function lost() {
+        available = false;
+        await Promise.allSettled([...runs.values()].map(run => terminate({ run, status: 'interrupted' })));
+    }
+    function cliDiagnostic({ runId, outcome }: CliDiagnostic): void {
+        const run = runs.get(runId);
+        if (run?.mode === 'cli') observe({ ...required, context: run.context, operation: 'agent.cli.progress', outcome });
+    }
 
     function ownerRun(input: { context: CallContext; runId: string }): Outcome<LocalRun> {
         const run = runs.get(input.runId);
@@ -446,7 +458,7 @@ export function createLocalAgent(required: { effects: AgentEffects; clock: Clock
         /** The running agent's OS pid, or null before start and after stop. */
         pid(_input: Record<string, never>): number | null { return stopping ? null : child?.pid ?? null; },
         inventory(input: { refresh?: boolean }) {
-            return client ? client.inventory(input) : Promise.resolve(failure<import('@open-marketing/contracts').CliInventory>({ code: 'unavailable', message: 'Agent inventory unavailable', retryable: true }));
+            return client && available ? client.inventory(input) : Promise.resolve(failure<import('@open-marketing/contracts').CliInventory>({ code: 'unavailable', message: 'Agent inventory unavailable', retryable: true }));
         },
         /** Recheck current run authority at every tool dispatch and owner continuation. */
         authorize(input: { context: CallContext }): Outcome<void> {
@@ -459,7 +471,7 @@ export function createLocalAgent(required: { effects: AgentEffects; clock: Clock
         },
         async start(input: { serverUrl: string }): Promise<Outcome<void>> {
             if (child || stopping) return failure({ code: 'conflict', message: 'Sandbox agent lifecycle already started' });
-            const launched = await required.effects.launch({ ...input, instanceId, controlToken, grantKey, exited: () => { void lost(); } });
+            const launched = await required.effects.launch({ ...input, instanceId, controlToken, grantKey, exited: () => { void lost(); }, cliDiagnostic });
             if (!launched.ok) return launched;
             child = launched.value;
             client = createAgentControlClient({ baseUrl: child.origin, token: controlToken, runtime: required.effects.runtime, observer: required.observer });

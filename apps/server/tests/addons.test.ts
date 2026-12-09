@@ -451,7 +451,8 @@ it('reads the installed catalog once for each assistant settings request and obs
     } finally { await f.dispose(); }
 });
 
-it('serves settings, Browser and add-on inventory in under one second with 30 enabled packages', { timeout: 45000 }, async () => {
+it('serves metadata-only settings, Browser and inventory with 30 gated plugin packages', { timeout: 45000 }, async () => {
+    const fullRead = Promise.withResolvers<void>();
     const f = await fixture({});
     try {
         const plugins = Array.from({ length: 30 }, (_, i) => 'fixture-model-' + i);
@@ -468,10 +469,13 @@ it('serves settings, Browser and add-on inventory in under one second with 30 en
         const filesystem = { ...f.dependencies.effects.filesystem };
         const readdir = filesystem.readdir;
         let walks = 0;
+        let backstop: ReturnType<typeof setTimeout> | undefined;
         vi.spyOn(filesystem, 'readdir').mockImplementation(async (...args) => {
             if (String(args[0]).endsWith('/skills/fixture-skill')) {
                 walks++;
-                await new Promise(resolve => setTimeout(resolve, 600));
+                backstop ??= setTimeout(fullRead.resolve, 1500);
+                await fullRead.promise;
+                clearTimeout(backstop);
             }
             return readdir(...args);
         });
@@ -496,7 +500,7 @@ it('serves settings, Browser and add-on inventory in under one second with 30 en
         expect(addonList.items).toHaveLength(30);
         expect(Math.max(get.ms, post.ms, browserList.ms, listMs)).toBeLessThan(1000);
         expect(walks).toBe(0);
-    } finally { await f.dispose(); }
+    } finally { fullRead.resolve(); await f.dispose(); }
 });
 
 function fixtureBrowser(input: { fixture: Awaited<ReturnType<typeof fixture>>; addons: ReturnType<typeof bindServerAddons> }) {

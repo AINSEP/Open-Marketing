@@ -143,7 +143,7 @@ function memoryEffects(required: { ids: HttpRuntime['ids'] }): AgentEffects {
 }
 
 /** Real server callback transport, injected time, and either a real child or memory child. */
-async function processFixture(required: { adapter: 'memory' | 'process'; beforeControlStart?(): Promise<void> }) {
+async function processFixture(required: { adapter: 'memory' | 'process'; beforeControlStart?(): Promise<void>; onRevoked?(): Promise<void> }) {
     const ids = { next: () => randomUUID() };
     let now = Date.now();
     const clock: ClockPort = { now: () => now };
@@ -165,7 +165,7 @@ async function processFixture(required: { adapter: 'memory' | 'process'; beforeC
         return effects.runtime.fetch(url, options);
     } };
     const agent = createLocalAgent({ effects: { ...effects, runtime, async launch(input) { launchInput = input; const result = await effects.launch(input); if (result.ok) pid = result.value.pid; return result; } },
-        clock, ids, observer: { observe() {} }, randomToken: () => randomBytes(32).toString('hex') });
+        clock, ids, observer: { observe() {} }, randomToken: () => randomBytes(32).toString('hex'), onRevoked: required.onRevoked });
     const { promise: entered, resolve: enter } = Promise.withResolvers<void>();
     const { promise: blocked, resolve: release } = Promise.withResolvers<void>();
     const listener = createNodeHttpListener({ host: '127.0.0.1', port: 0, ids, observer: { observe() {} }, effects: createNodeBootIo({ projectRoot, studioRoot: '', ready() {} }) });
@@ -494,4 +494,19 @@ it.each<{
   expect(value({ result: await agent.owner.events({ context, runId: 'run', after: terminal.sequence }) })).toEqual({ runId: 'run', status, events: [] });
   expect(cursors).toEqual(replay ? [prefix.length + 1] : []);
  } finally { await agent.stop({}); await listener.stop({}); }
+});
+
+it('records every interrupted run before waiting on cleanup after the runtime exits', async () => {
+    const cleanup = Promise.withResolvers<void>();
+    const f = await processFixture({ adapter: 'memory', onRevoked: () => cleanup.promise });
+    try {
+        const first = value({ result: await f.agent.owner.start({ context: f.context, prompt: 'First turn' }) });
+        const second = value({ result: await f.agent.owner.start({ context: f.context, prompt: 'Parallel turn' }) });
+        f.credentials().exited();
+        for (const { runId } of [first, second]) await vi.waitFor(async () => {
+            const result = value({ result: await f.agent.owner.events({ context: f.context, runId, after: 0 }) });
+            expect(result.status).toBe('interrupted');
+            expect(result.events.slice(-1)).toMatchObject([{ kind: 'error', runId, payload: { code: 'unavailable' } }]);
+        }, { timeout: 500 });
+    } finally { cleanup.resolve(); await f.close(); }
 });

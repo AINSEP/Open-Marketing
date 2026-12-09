@@ -98,7 +98,7 @@ it("renders the connected allowance and activity rows without optional page data
   const api = { ...host.props.api, snapshot: async () => ({ ok: true, value: { ...snapshot, mode: "connected", allowance, rows: { ...snapshot.rows, activity: [activity] } } } as const) };
   try {
     const user = userEvent.setup(); render(createElement(Shell, { ...host.props, api }));
-    await user.click(screen.getByRole("link", { name: "Settings" }));
+    await user.click(await screen.findByRole("link", { name: "Settings" }));
     expect(await screen.findByRole("heading", { name: "Generation allowance" })).toBeDefined();
     expect(screen.getByText("$11.00/day")).toBeDefined();
     expect(screen.getByText("$9.00")).toBeDefined();
