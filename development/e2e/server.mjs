@@ -4,6 +4,7 @@ import { installHiggsfieldFixture } from './fake-services/higgsfield.mjs';
 import { configureItem3 } from './fake-services/item3.mjs';
 import { fakeMediaShare } from './fake-services/media-share.mjs';
 import { png } from './fake-services/sites.mjs';
+import { fixtureDownload } from './f10-receipt-fixture.mjs';
 import { randomUUID } from 'node:crypto';
 import { appendFileSync, existsSync, readFileSync } from 'node:fs';
 import { readFile, realpath, writeFile } from 'node:fs/promises';
@@ -58,6 +59,8 @@ function browserGuard({ driver, config, fault }) {
     },
     /** @param {Record<string, any>} input @param {Record<string, unknown>} [options] */
     async act(input, options) {
+      if (config.scenario === '97-receipt' && input.action.kind === 'download' &&
+        fixtureDownload({ url: input.action.url, origin: config.fixtureOrigin }) && !input.action.ref && !input.action.pdf) return driver.act(input, options);
       if (config.northstar && await fixtureLink({ driver, input, origin: config.northstar, label: 'Dismiss reporting notice' }))
         return driver.act(input, options);
       if (config.fixture === 'browser-trust' && await trustFormInput({ driver, input, config })) return driver.act(input, options);

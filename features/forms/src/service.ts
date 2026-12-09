@@ -5,7 +5,7 @@ import { isHoneypotTripped } from "@jini-ai/cms/forms";
 import type { FormSubmissionRecord } from "@jini-ai/cms/forms";
 import type { FormAcceptancePort, FormDefinitionRepoPort, FormJobsPort, FormPublicationPort, FormReceiptPort, FormSubmissionRepoPort } from "./ports.js";
 import type { FormPublication, FormsService, PublicSubmissionResult } from "./types.js";
-import { boundedJson, checkContext, definitionView, deny, parseBody, parsePublication, parseReceipt, samePublication, submissionDigest, submissionPageSchema, visitTokenSchema } from "./rules.js";
+import { publishedFormLimit, boundedJson, checkContext, definitionView, deny, parseBody, parsePublication, parseReceipt, samePublication, submissionDigest, submissionPageSchema, visitTokenSchema } from "./rules.js";
 import { formsBoundary, renderPublication, submitWithJini, unwrap } from "./jini.js";
 
 /** Require a present, valid snapshot from the injected port. */
@@ -69,6 +69,16 @@ export function createFormsService(required: { definitions: FormDefinitionRepoPo
       if (publication.slug !== input.slug) return deny({ code: "conflict", message: "Publication slug mismatch" });
       const attemptId = unwrap({ outcome: parseBoundary({ schema: idSchema, input: required.ids.next({}) }) });
       return { ok: true, value: { html: renderPublication({ publication, attemptId }), publicationId: publication.publicationId } };
+    } }); },
+    listPublished(input, optional) { return formsBoundary({ work: async () => {
+      unwrap({ outcome: checkContext(input, optional) });
+      if (input.preferredSlug !== undefined) unwrap({ outcome: parseBoundary({ schema: idSchema, input: input.preferredSlug }) });
+      const rows = unwrap({ outcome: await required.publications.listLatest(input, optional) });
+      if (rows.length > publishedFormLimit) return deny({ code: "unavailable", message: "Published forms exceed the listing bound" });
+      return { ok: true, value: rows.map(row => {
+        const { slug, publicationId } = requirePublication({ context: input.context, publication: row });
+        return { slug, publicationId };
+      }) };
     } }); },
     listSubmissions(input, optional) { return formsBoundary<Page<FormSubmissionRecord>>({ work: async () => {
       unwrap({ outcome: checkContext(input, optional) });

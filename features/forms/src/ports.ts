@@ -9,6 +9,7 @@ export type { FormDefinitionRepoPort, FormSubmissionRepoPort };
 export interface FormPublicationPort {
   append(required: { context: CallContext; publication: FormPublication; session: SqlSession }, optional?: CallOptions): Promise<Outcome<FormPublication>>;
   find(required: { context: CallContext; publicationId: string }, optional?: CallOptions): Promise<Outcome<FormPublication | null>>;
+  listLatest(required: { context: CallContext; preferredSlug?: string }, optional?: CallOptions): Promise<Outcome<readonly FormPublication[]>>;
   findBySlug(required: { context: CallContext; slug: string }, optional?: CallOptions): Promise<Outcome<FormPublication | null>>;
 }
 /** Durable replay check and receipt insert participate in the EXACT submission transaction.

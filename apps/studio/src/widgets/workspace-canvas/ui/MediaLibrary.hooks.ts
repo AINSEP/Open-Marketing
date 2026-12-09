@@ -38,7 +38,7 @@ function useMediaFindBar(): MediaFindBarProps {
   const inputRef: MediaFindBarProps['find']['inputRef'] = node => {
     input.current = node;
     if (!node) return;
-    node.placeholder = t('Search by name or description');
+    node.placeholder = t('Search by name, description or folder');
     node.dataset.agentElement = 'media-search';
   };
   return { labels: { field, close, closeTip: close, previous, previousTip: previous, next, nextTip: next }, find: { open: true, query, countLabel: '', inputRef,

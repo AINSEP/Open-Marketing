@@ -7,6 +7,8 @@ import { validateFieldDescriptors, validateSubmissionPayload } from "@jini-ai/cm
 import type { FieldDescriptor, FormDefinitionRecord } from "@jini-ai/cms/forms";
 import type { ConsentCapture, FormPublication, SubmissionReceipt } from "./types.js";
 
+export const publishedFormLimit = 10;
+
 const scalar = z.union([z.string().max(5000), z.number().finite(), z.boolean(), z.array(z.string().max(200)).max(100)]);
 const fieldSchema = z.strictObject({
   id: idSchema, label: z.string().min(1).max(200),

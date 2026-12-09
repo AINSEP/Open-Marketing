@@ -57,9 +57,15 @@ export function TrackingPage(props: TrackingProps) {
       <h3>{t("Tracking activity")}</h3>
       <p className="measure-notice" role="status">{t('Collector: {status}', { status: t(collectorStatuses[tracking.readiness.status]) })}</p>
       <p>{t("Recent collector evidence does not prove vendor delivery or website reachability.")}</p>
+      {tracking.readiness.publishedForms.length > 0 && <ul aria-label={t("Published forms")}>{tracking.readiness.publishedForms.map(renderPublishedForm)}</ul>}
+      {tracking.readiness.testUrl && <p><a href={tracking.readiness.testUrl}>{t("Open tagged test link")}</a></p>}
       {tracking.readiness.fallbackUrl && <div className="measure-actions"><p><InlineCopy template={t("Published fallback: {link}")} values={{ "{link}": <a href={tracking.readiness.fallbackUrl}>{tracking.readiness.fallbackUrl}</a> }} /></p><button data-agent-element="tracking-select-fallback" type="button" onClick={tracking.selectFallback}>{t("Use hosted form")}</button></div>}
     </div>}
   </section>;
+}
+
+function renderPublishedForm(form: NonNullable<Tracking['readiness']>['publishedForms'][number]) {
+  return <li key={form.publicationId}><a href={form.url}>{form.slug}</a></li>;
 }
 
 /** Two fixed optional rows share native labels and the same bounded change handler. */

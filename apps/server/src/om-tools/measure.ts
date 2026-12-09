@@ -26,7 +26,10 @@ export function measureDefinitions(required: { measure?: MeasureService }) {
         serviceDefinition({ name: 'om_measure_create_link', capability: 'Tracked link creation', policy: 'write', schema: z.strictObject({ destinationUrl: z.url().max(2048), campaignId: idSchema, utm: z.record(idSchema, z.string().max(1024)).refine(value => Object.keys(value).length <= 10) }),
             invoke: ({ context, value: request, signal }) => service.createTrackedLink({ context, request }, { signal }) }),
         serviceDefinition({ name: 'om_measure_report_cac', capability: 'CAC reporting (local sandbox-account fixtures)', policy: 'read', schema: z.strictObject({ definitionId: idSchema, accountId: idSchema, attributionWindow: idSchema, window: timeWindowSchema, currency: z.string().length(3), timezone: idSchema, attributionModel: idSchema }),
-            invoke: ({ context, value: query, signal }) => service.reportCac({ context, query }, { signal }) }),
+            async invoke({ context, value: query, signal }) {
+                const result = await service.reportCac({ context, query }, { signal });
+                return result.ok ? { ok: true, value: { ...result.value, dataSource: 'sandbox_fixture', currency: result.value.spend.currency, window: query.window, timezone: query.timezone } } : result;
+            } }),
     ];
 }
 
@@ -64,7 +67,7 @@ export function trackingDefinitions(required: { tracking?: OmFeatureServices['tr
     return [
         serviceDefinition({ name: 'om_web_events_snippet', capability: 'Tracking snippet', schema: trackingSnippetInputSchema, policy: 'read', outputSchema: trackingSnippetOutputSchema,
             invoke: ({ context, value, signal }) => service.snippet({ context, ...value }, { signal }) }),
-        serviceDefinition({ name: 'om_tracking_readiness', capability: 'Destination readiness and hosted-form fallback', schema: trackingReadinessInputSchema, policy: 'read', outputSchema: trackingReadinessOutputSchema,
+        serviceDefinition({ name: 'om_tracking_readiness', capability: 'Read tracking heartbeat and published workspace forms. Select fallbackSlug if needed, and pass the exact encoded testQuery to generate a read-only hosted-form test link. Does not install, publish or submit', schema: trackingReadinessInputSchema, policy: 'read', outputSchema: trackingReadinessOutputSchema,
             invoke: ({ context, value, signal }) => service.readiness({ context, ...value }, { signal }) }),
     ];
 }

@@ -21,7 +21,7 @@ export function mediaItem(required: { asset: Asset }): MediaItem {
     const { record } = required.asset;
     return mediaItemSchema.parse({ id: record.id, title: record.title, alt: record.alt, caption: record.caption, credit: record.credit,
         filename: record.originalFilename ?? null, contentType: record.source.contentType ?? null, width: record.width, height: record.height,
-        origin: record.source.provenance?.kind ?? null, status: record.status, createdAt: record.createdAt, updatedAt: record.updatedAt });
+        ...(record.folderId ? { folderId: record.folderId } : {}), origin: record.source.provenance?.kind ?? null, status: record.status, createdAt: record.createdAt, updatedAt: record.updatedAt });
 }
 function reply<T>(required: { outcome: Outcome<T> }): HttpResponse {
     if (required.outcome.ok) return { status: 200, body: required.outcome };

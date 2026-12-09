@@ -167,7 +167,7 @@ it('exposes tracking setup/readiness as schema-bound read tools through owner HT
     const source = 'fixture installer text';
     const tracking: NonNullable<OmFeatureServices['tracking']> = {
         snippet: vi.fn(async () => ({ ok: true as const, value: { source, campaignUrlTemplates: [], consentBanner: { head: '', body: '' } } })),
-        readiness: vi.fn(async () => ({ ok: true as const, value: { status: 'missing' as const, heartbeatAt: null, fallbackUrl: null } })),
+        readiness: vi.fn(async () => ({ ok: true as const, value: { status: 'missing' as const, heartbeatAt: null, fallbackUrl: null, publishedForms: [], testUrl: null } })),
     };
     const services = { ...f.services, tracking };
     const definitions = value({ result: await buildOmToolDefinitions({ context: owner, services }) });
@@ -184,7 +184,7 @@ it('exposes tracking setup/readiness as schema-bound read tools through owner HT
             body: { name: snippet.name, input: { destinationUrl: 'https://site.example' }, operationId: 'tracking-http' } } });
         expect(response).toMatchObject({ status: 200, body: { ok: true, value: { status: 'completed', output: { source, campaignUrlTemplates: [] } } } });
         expect(await tools.dispatch({ context: owner, call: { name: 'om_tracking_readiness', input: { destinationUrl: 'https://site.example', fallbackSlug: 'lead' }, operationId: 'tracking-readiness' } }))
-            .toMatchObject({ ok: true, value: { status: 'completed', output: { status: 'missing', heartbeatAt: null, fallbackUrl: null } } });
+            .toMatchObject({ ok: true, value: { status: 'completed', output: { status: 'missing', heartbeatAt: null, fallbackUrl: null, publishedForms: [], testUrl: null } } });
     } finally { await tools.dispose({}); await f.tools.dispose({}); }
 });
 
@@ -1314,7 +1314,7 @@ it('generic CLI calls both tracking tools through the existing HTTP dispatcher',
     const f = toolCliFixture({ file: JSON.stringify({ destinationUrl: 'https://site.example' }) });
     const tracking: NonNullable<OmFeatureServices['tracking']> = {
         async snippet() { return { ok: true, value: { source: 'installer', campaignUrlTemplates: [], consentBanner: { head: '', body: '' } } }; },
-        async readiness() { return { ok: true, value: { status: 'missing', heartbeatAt: null, fallbackUrl: null } }; },
+        async readiness() { return { ok: true, value: { status: 'missing', heartbeatAt: null, fallbackUrl: null, publishedForms: [], testUrl: null } }; },
     };
     const tools = createOmTools({ ...f, confirmations: f.services.confirmations, authorize: () => ({ ok: true, value: undefined }),
         definitions: input => buildOmToolDefinitions({ ...input, services: { ...f.services, tracking } }) });
@@ -2243,10 +2243,12 @@ it('preserves bounded Media previews, exact digests and cursors without private 
         const asset = value({ result: await media.importAsset({ context: owner, request: f.request }) });
         const longText = '\u0001"\\😀漢'.repeat(200);
         const items = Array.from({ length: 25 }, (_, index) => ({ ...asset, record: { ...asset.record,
-            id: 'image-' + index, alt: longText, caption: longText, title: longText, originalFilename: longText } }));
+            id: 'image-' + index, alt: longText, caption: longText, title: longText, originalFilename: longText,
+            ...(index === 0 ? { folderId: 'Finance' } : {}) } }));
         const list = vi.spyOn(media, 'list').mockResolvedValue({ ok: true, value: { items, cursor: 'image-24' } });
         const response = await f.call({ name: 'om_media_list', input: {} });
-        expect(response).toMatchObject({ value: { output: { items: Array.from({ length: 25 }, () => expect.objectContaining({ blob: { sha256: asset.blob.sha256 } })), cursor: 'image-24' } } });
+        expect(response).toMatchObject({ value: { output: { items: Array.from({ length: 25 }, (_, index) => expect.objectContaining({ blob: { sha256: asset.blob.sha256 },
+            ...(index === 0 ? { record: expect.objectContaining({ folderId: 'Finance' }) } : {}) })), cursor: 'image-24' } } });
         expect(list).toHaveBeenCalledWith(expect.objectContaining({ query: { limit: 25, status: 'active' } }), expect.any(Object));
         expect(Buffer.byteLength(JSON.stringify(response))).toBeLessThan(65536);
         expect(JSON.stringify(response)).not.toMatch(/storageKey|provenance|byteLength/);

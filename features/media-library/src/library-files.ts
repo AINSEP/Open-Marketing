@@ -8,7 +8,7 @@ import type { ImageInspectionPort, JiniMediaDependencies } from './ports.js';
 import { createJiniMediaAdapter } from './jini-media.js';
 import { uploadCanonical } from './import-upload.js';
 import { boundary } from './boundary.js';
-import { checkContext, fail, success } from './validation.js';
+import { checkContext, fail, mediaFolderNameSchema, success } from './validation.js';
 
 import { DEFAULT_IMAGE_LIMITS, IMAGE_CONTENT_TYPES, inspectBounded } from './image-inspection.js';
 
@@ -48,6 +48,17 @@ export function createJiniLibraryFiles(required: { scope: Scope; dependencies: J
         if (result.ok) await effects.capturePoster({ storageKey: result.value.blob.storageKey, bytes: input.bytes }, options);
         return result;
       } }, optional);
+    },
+    /** Named Library grouping is separate from conversation attachments. CMS stores the folder on the private record. */
+    async uploadBrowserFile(input: { context: CallContext; bytes: Uint8Array; filename: string; folderId: string }, options?: CallOptions): Promise<Outcome<Asset>> {
+      const context = checkContext({ context: input.context, scope, options });
+      if (!context.ok) return context;
+      const folder = mediaFolderNameSchema.safeParse(input.folderId);
+      if (!folder.success || !addonAttachmentRefSchema.shape.name.safeParse(input.filename).success || !/\.pdf$/i.test(input.filename)) {
+        return fail({ code: 'invalid_input', message: 'Expected a PDF name and a Library folder name' });
+      }
+      return boundary({ context: input.context, operation: 'media.library.browser-import',
+        run: () => uploadCanonical({ ...input, folderId: folder.data, deps, kind: 'document', options }, optional) }, optional);
     },
     async readLibraryFile(input: { context: CallContext; assetId: string; poster?: boolean }, options?: CallOptions): Promise<Outcome<{ bytes: Uint8Array; contentType: string }>> {
       const asset = await media.get(input, options);

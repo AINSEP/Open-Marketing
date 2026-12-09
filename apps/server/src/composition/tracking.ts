@@ -20,16 +20,25 @@ export const trackingSnippetInputSchema = z.strictObject({ destinationUrl, campa
 export const trackingSnippetOutputSchema = z.strictObject({ source: z.string(), campaignUrlTemplates: z.array(z.strictObject({ campaignKey: campaignKeySchema, template: trackingTagOutputSchema.shape.campaignUrlTemplate })).max(2),
     consentBanner: z.strictObject({ head: z.string(), body: z.string() }) });
 /** Existing heartbeat evidence, with an optional published form selection; never updates campaigns. */
-export const trackingReadinessInputSchema = z.strictObject({ destinationUrl, fallbackSlug: z.string().regex(/^[A-Za-z0-9_-]{1,100}$/).optional() });
-export const trackingReadinessOutputSchema = destinationReadinessSchema.extend({ fallbackUrl: z.url({ protocol: /^https$/ }).nullable() });
+const formSlug = z.string().regex(/^[A-Za-z0-9_-]{1,100}$/);
+// Preserve parameter ordering, repeated keys and percent encoding. No fragment or URL is accepted.
+const testQuery = z.string().min(1).max(1024).regex(/^(?:[A-Za-z0-9_.~!$&()*+,;=:@/?-]|%[A-Fa-f0-9]{2})+$/);
+export const trackingReadinessInputSchema = z.strictObject({ destinationUrl, fallbackSlug: formSlug.optional(), testQuery: testQuery.optional() });
+const publishedFormSchema = z.strictObject({ slug: formSlug, publicationId: z.string().max(256), url: destinationUrl });
+export const trackingReadinessOutputSchema = destinationReadinessSchema.extend({ fallbackUrl: destinationUrl.nullable(),
+    publishedForms: publishedFormSchema.array().max(10), testUrl: z.url({ protocol: /^https$/ }).max(3200).nullable() });
+const publicOriginSchema = destinationUrl.refine(value => {
+    const url = new URL(value);
+    return url.pathname === '/' && !url.search && !url.hash;
+}).transform(value => new URL(value).origin);
 type Dependencies = { host: Pick<ReturnType<typeof bindAgentPluginBackends>, 'invokeCapability'> | undefined;
     accounts: AccountBindingLookupPort; webEvents: Pick<WebEventService, 'destinationReadiness'>;
-    forms: Pick<FormsService, 'renderHostedForm'>; publicOrigin?: string };
+    forms: Pick<FormsService, 'listPublished'>; publicOrigin?: string };
 
 /** One call per selected key, sequentially, with server-resolved connections and no retained authority.
  * Missing host/binding and invalid plugin output are explicit failures; generated source stays inert.
  * @example bindTracking({ host, accounts, webEvents, forms, publicOrigin }).snippet({ context, destinationUrl, campaignKeys })
- * @complexity O(tags + source bytes), <=2 capability calls; readiness performs <=1 form render.
+ * @complexity O(tags + source bytes), <=2 capability calls; readiness performs one bounded publication read.
  */
 export function bindTracking(required: Dependencies) {
     return {
@@ -56,11 +65,24 @@ export function bindTracking(required: Dependencies) {
             if (!parsed.ok) return parsed;
             const readiness = await required.webEvents.destinationReadiness({ context, destinationUrl: parsed.value.destinationUrl }, options);
             if (!readiness.ok) return readiness;
-            if (!parsed.value.fallbackSlug || !required.publicOrigin) return { ok: true, value: { ...readiness.value, fallbackUrl: null } };
-            const rendered = await required.forms.renderHostedForm({ context, slug: parsed.value.fallbackSlug }, options);
-            return { ok: true, value: { ...readiness.value, fallbackUrl: rendered.ok ? required.publicOrigin + '/f/' + parsed.value.fallbackSlug : null } };
+            const fallback = await publishedFallback({ ...parsed.value, context, forms: required.forms, publicOrigin: required.publicOrigin }, options);
+            return fallback.ok ? { ok: true, value: { ...readiness.value, ...fallback.value } } : fallback;
         },
     };
+}
+
+async function publishedFallback(input: Pick<Dependencies, 'forms' | 'publicOrigin'> & { context: CallContext; fallbackSlug?: string; testQuery?: string }, options?: CallOptions) {
+    const origin = publicOriginSchema.safeParse(input.publicOrigin);
+    if (!origin.success) return { ok: true as const, value: { publishedForms: [], fallbackUrl: null, testUrl: null } };
+    const published = await input.forms.listPublished({ context: input.context, preferredSlug: input.fallbackSlug }, options);
+    if (!published.ok) return published;
+    const publishedForms = published.value.filter(form => formSlug.safeParse(form.slug).success)
+        .map(form => ({ ...form, url: origin.data + '/f/' + form.slug }));
+    const selected = input.fallbackSlug ? publishedForms.find(form => form.slug === input.fallbackSlug)
+        : publishedForms.length === 1 ? publishedForms[0] : undefined;
+    const fallbackUrl = selected?.url ?? null;
+    const testUrl = fallbackUrl && input.testQuery ? fallbackUrl + '?' + input.testQuery : null;
+    return { ok: true as const, value: { publishedForms, fallbackUrl, testUrl } };
 }
 
 /** Scoped binding supplies the sole connection reference; the existing host owns plugin admission. */

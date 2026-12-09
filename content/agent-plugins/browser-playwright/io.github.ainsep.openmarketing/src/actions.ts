@@ -8,7 +8,7 @@ const actionTimeoutMs = 10_000;
 const settleMs = 400;
 const downloadWaitMs = 30_000;
 const popupWaitMs = 5000;
-type Dispatch = { run: () => Promise<unknown>; download?: boolean };
+type Dispatch = { run: () => Promise<unknown>; download?: boolean; downloadUrl?: string };
 
 const ok = <T>(input: { value: T }): Outcome<T> => ({ ok: true, value: input.value });
 const delay = (input: { ms: number }) => new Promise<void>(resolve => { setTimeout(resolve, input.ms); });
@@ -33,7 +33,8 @@ async function elementAction(required: { tab: TabState; action: BrowserAction })
     case "check": return ok({ value: { run: () => locator.setChecked(action.checked, options) } });
     case "press": return ok({ value: { run: () => locator.press(action.key, options) } });
     case "hover": return ok({ value: { run: () => locator.hover(options) } });
-    case "download": return ok({ value: { run: () => locator.click(options), download: true } });
+    case "download": return ok({ value: { run: () => locator.click(options), download: true,
+      downloadUrl: await locator.evaluate(element => element instanceof HTMLAnchorElement ? element.href : undefined, undefined, options).catch(() => undefined) } });
     default: return undefined;
   }
 }
@@ -60,7 +61,7 @@ async function upload(required: { tab: TabState; action: Extract<BrowserAction, 
 
 /** Downloads by URL go through a temporary download link, so the desktop's will-download saves them. */
 function downloadUrl(required: { page: Page; url: string }): Dispatch {
-  return { download: true, run: () => required.page.evaluate(url => {
+  return { download: true, downloadUrl: required.url, run: () => required.page.evaluate(url => {
     const link = document.createElement("a");
     link.href = url;
     link.download = "";
@@ -140,16 +141,32 @@ function observe(required: { tab: TabState; beforeUrl: string; newTabId?: string
     ...(dialog ? { dialog } : {}), ...(download && download.state === "completed" ? { download: { name: download.name.slice(0, 255), bytes: download.bytes } } : {}) };
 }
 
+function sameOrigin({ url, pageUrl }: { url: string; pageUrl: string }): boolean {
+  return /^https?:\/\//.test(url) && URL.canParse(url) && URL.canParse(pageUrl) && new URL(url).origin === new URL(pageUrl).origin;
+}
+
+function watchDownload({ dispatch, live, tab }: { dispatch: Dispatch; live: Live; tab: TabState }) {
+  const url = dispatch.downloadUrl;
+  const save = live.savedDownload;
+  if (!url || !save || !sameOrigin({ url, pageUrl: tab.page.url() })) return undefined;
+  return tab.page.waitForEvent('download', { timeout: downloadWaitMs, predicate: event => event.url() === url })
+    .then(download => save({ download })).catch(() => undefined);
+}
+
 /** Runs one dispatch and reports what was observed. `sent` only: a backend never confirms by itself. Errors mid-action are `unknown`. */
 export async function perform(required: { live: Live; tab: TabState; dispatch: Dispatch }): Promise<Outcome<BrowserActReceipt>> {
   const { live, tab } = required;
   const before = { url: tab.page.url(), pages: new Set(live.tabs.keys()), downloads: live.downloads.count, windows: live.windowsOpened.count };
+  const exactDownload = watchDownload(required);
   const running = required.dispatch.run();
   running.catch(() => undefined); // a click held by a dialog settles later
   let status: BrowserActReceipt["status"] = "sent";
   try { if (await settle({ tab, running }) === "done") await delay({ ms: settleMs }); }
   catch { status = "unknown"; }
-  const download = required.dispatch.download ? await awaitDownload({ live, before: before.downloads }) : undefined;
+  const staged = await exactDownload;
+  const download = exactDownload ? staged : required.dispatch.download ? await awaitDownload({ live, before: before.downloads }) : undefined;
   const newTabId = await awaitPopup({ live, before });
-  return ok({ value: { status, observed: observe({ tab, beforeUrl: before.url, newTabId, download }) } });
+  const observed = observe({ tab, beforeUrl: before.url, newTabId, download });
+  if (staged && observed.download) Object.defineProperty(observed.download, 'openBytes', { value: staged.openBytes });
+  return ok({ value: { status, observed } });
 }
