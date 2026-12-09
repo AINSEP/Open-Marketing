@@ -29,7 +29,7 @@ export type PlacementCropRequest = { readonly assetId: string; readonly placemen
 /** Jini owns rendition bytes/metadata; OM owns the placement link. */
 export type PlacementCrop = PlacementCropRequest & { readonly cropId: string; readonly rendition: AssetRenditionRecord };
 /** Bounded OM pagination over Jini workspace-scoped assets. */
-export type AssetQuery = PageQuery & { readonly status?: 'active' | 'trashed'; readonly query?: string };
+export type AssetQuery = PageQuery & { readonly status?: 'active' | 'trashed'; readonly query?: string; readonly folder?: string };
 /** Owner-editable descriptive fields; absent fields keep their stored value. */
 export type AssetDetails = { readonly title?: string; readonly alt?: string; readonly caption?: string; readonly credit?: string };
 export type AssetPage = Page<Asset>;

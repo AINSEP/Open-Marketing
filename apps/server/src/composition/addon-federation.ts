@@ -12,7 +12,7 @@ import { addonToolEffectsSchema, boundedJsonSchema, callContextSchema, idSchema,
 import { toolPolicy, type OmToolDefinition } from '../om-tool-types.js';
 import type { AgentPluginState, bindAgentPluginJobs } from './agent-plugin-backends.js';
 import { parseExternalMcpConnection, type ExternalMcpConnection, type ExternalMcpSessions } from '../external-mcp.js';
-import type { Integrations } from '../integrations.js';
+import type { Integrations, OAuthVerification } from '../integrations.js';
 import { toolArgumentConstraintsSchema } from './agent-plugin-overlay.js';
 import { parseRemoteTools, type RemoteTool } from './addon-mcp-descriptors.js';
 
@@ -26,7 +26,7 @@ type Binding = { connection: ExternalMcpConnection; active: Set<McpTransportPort
 type Dependencies = { context: CallContext; effects: AddonFederationEffects; integrations: Pick<Integrations, 'access'> & Partial<Pick<Integrations, 'list'>>; observer: ObserverPort;
   pluginState?(required: { context: CallContext; pluginId: string }): Promise<AgentPluginState | null>;
   jobs?: Pick<ReturnType<typeof bindAgentPluginJobs>, 'dispatch' | 'checkpoint' | 'history'> };
-type VerifyOAuth = (required: Parameters<Integrations['access']>[0], optional?: CallOptions) => Promise<Outcome<void>>;
+type VerifyOAuth = (required: Parameters<Integrations['access']>[0], optional?: CallOptions) => Promise<Outcome<OAuthVerification>>;
 type Sessions = ExternalMcpSessions & { invalidateCatalog(input: { pluginId: string }): void; transport: McpTransportPort; verifyOAuth: VerifyOAuth;
   definitions(required: { context: CallContext }): Promise<Outcome<readonly OmToolDefinition[]>> };
 
@@ -122,24 +122,33 @@ function denied<T>(): Outcome<T> {
   return { ok: false, error: { code: 'forbidden', message: 'Federation connection unavailable or changed', retryable: false } };
 }
 
-/** Use the existing broker for expiry/refresh and the live MCP catalog for remote authorization.
- * Never dispatch a business tool as a sign-in probe. The total remote deadline is 15 seconds.
+/** Use the existing broker and, for hosted connections, rediscover the authenticated catalog.
+ * Neither a broker read nor tools/list proves account health. Never dispatch a business tool as a probe.
  */
-async function verifyPluginOAuth(required: Parameters<VerifyOAuth>[0] & { dependencies: Dependencies; bindings: Map<string, Binding> }, optional?: CallOptions): Promise<Outcome<void>> {
+async function verifyPluginOAuth(required: Parameters<VerifyOAuth>[0] & { dependencies: Dependencies; bindings: Map<string, Binding> }, optional?: CallOptions): Promise<Outcome<OAuthVerification>> {
   const { context, dependencies, pluginId, connectionId, bindings } = required;
   if (!sameScope({ context, expected: dependencies.context })) return denied();
   const signal = AbortSignal.any([AbortSignal.timeout(15000), ...(optional?.signal ? [optional.signal] : [])]);
   const access = await dependencies.integrations.access({ pluginId, connectionId, context: federationServiceContext({ context }) }, { signal });
   if (!access.ok) return access;
   const state = await dependencies.pluginState?.({ context, pluginId });
-  const hosted = [...bindings.values()].filter(({ connection }) => connection.pluginId === pluginId && connection.server.type === 'streamable-http'
-    && (connection.credentialConnectionId === connectionId || usesPluginOAuth({ connection, metadata: state?.metadata })));
-  for (const binding of hosted) {
-    if (binding.connection.credentialConnectionId && binding.connection.credentialConnectionId !== connectionId) return denied();
-    const probed = await probeOAuthBinding({ ...required, binding, signal });
+  const hosted = oauthBindings({ bindings, pluginId, connectionId, metadata: state?.metadata });
+  return verifyHostedBindings({ ...required, hosted, signal });
+}
+
+async function verifyHostedBindings(required: Parameters<typeof verifyPluginOAuth>[0] & { hosted: Binding[]; signal: AbortSignal }): Promise<Outcome<OAuthVerification>> {
+  for (const binding of required.hosted) {
+    if (binding.connection.credentialConnectionId && binding.connection.credentialConnectionId !== required.connectionId) return denied();
+    const probed = await probeOAuthBinding({ ...required, binding });
     if (!probed.ok) return probed;
   }
-  return optional?.signal?.aborted ? { ok: false, error: { ...readCancelled } } : { ok: true, value: undefined };
+  if (required.signal.aborted) return { ok: false, error: { ...readCancelled } };
+  return { ok: true, value: required.hosted.length ? 'catalog_verified' : 'saved_unverified' };
+}
+
+function oauthBindings(required: { bindings: Map<string, Binding>; pluginId: string; connectionId: string; metadata?: AgentPluginState['metadata'] }): Binding[] {
+  return [...required.bindings.values()].filter(({ connection }) => connection.pluginId === required.pluginId && connection.server.type === 'streamable-http'
+    && (connection.credentialConnectionId === required.connectionId || usesPluginOAuth({ connection, metadata: required.metadata })));
 }
 
 async function probeOAuthBinding(required: DiscoveryInput & { signal: AbortSignal }): Promise<Outcome<void>> {
@@ -147,7 +156,7 @@ async function probeOAuthBinding(required: DiscoveryInput & { signal: AbortSigna
   const ready = await discover({ ...required, onAuthRefused: () => { authRefused = true; } })
     .then(tools => discoveredDefinitions({ ...required, tools })).catch(() => []);
   if (authRefused) return { ok: false, error: { code: 'unauthenticated', message: 'MCP authorization refused', retryable: false } };
-  if (!ready.some(tool => !tool.unavailableReason)) return { ok: false, error: { code: 'unavailable', message: 'MCP tools could not be verified', retryable: true } };
+  if (!ready.some(tool => tool.policy === 'read' && !tool.unavailableReason)) return { ok: false, error: { code: 'unavailable', message: 'MCP read tools could not be verified', retryable: true } };
   required.binding.catalog = Promise.resolve(ready);
   required.binding.retryAfter = undefined;
   required.binding.failures = 0;

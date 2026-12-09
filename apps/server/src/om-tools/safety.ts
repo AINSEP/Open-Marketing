@@ -40,7 +40,7 @@ export function safetyDefinitions({ services, context }: { services: OwnerServic
             invoke: ({ context, value, signal }) => services.safety.snapshot({ context, ...value }, { signal }) }),
         serviceDefinition({ name: 'om_allowance_get', capability: 'Generation allowance settings', schema: empty, policy: 'read',
             invoke: ({ context, signal }) => services.safety.getGenerationAllowance({ context }, { signal }) }),
-        { ...serviceDefinition({ name: 'om_allowance_set', capability: 'Generation allowance setting', schema: generationAllowanceSettingsSchema, policy: 'write', ownerOnly: true,
+        { ...serviceDefinition({ name: 'om_allowance_set', capability: 'Owner-only generation allowance setting. In Studio chat, open Settings → Allowance and stage a revision-checked owner proposal with page.fill instead of applying a change', schema: generationAllowanceSettingsSchema, policy: 'write', ownerOnly: true,
             invoke: ({ context, value: settings, signal }) => services.safety.setGenerationAllowance({ context, settings }, { signal }) }), exactApproval },
         { ...serviceDefinition({ name: 'om_halt_account', sideEffects: 'local', capability: 'Local account halt', schema: account, policy: 'write', ownerOnly: true, ownerRoute: 'halt',
             invoke: ({ context, value, signal }) => services.safety.halt({ context, adAccountId: value.accountId }, { signal }) }), exactApproval },

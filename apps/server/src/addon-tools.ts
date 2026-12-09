@@ -7,14 +7,14 @@ import { pluginSecretQuerySchema, addonListRequestSchema, addonToolSourceSchema,
 import type { AddonKind, AddonSummary, AddonToolSource, CallContext, CallOptions, ObserverPort, Outcome, Page, PageQuery } from '@open-marketing/contracts';
 import type { Addons } from './addons.js';
 import { addonBoundary, addonFailure } from './addons.js';
-import type { Integrations } from './integrations.js';
+import type { Integrations, OAuthVerification } from './integrations.js';
 import { packageFilesInput, pagePackageFiles } from './addon-package-files.js';
 import type { createPackageInspection } from './addon-package-files.js';
 import { localFailure } from './composition/local-auth.js';
 import { oauthStartSchema, oauthStatusQuerySchema } from './integration-oauth-contracts.js';
 
 export type AddonToolDependencies = { addons: Addons; integrations: Pick<Integrations, 'list' | 'disconnect'> & Partial<Pick<Integrations, 'startOAuth' | 'oauthStatus' | 'pluginSecretStatus' | 'conversionSettings' | 'setConversionSettings' | 'setPluginSecret' | 'setOAuthClient'>>;
-    verifyOAuth?(required: Parameters<Integrations['access']>[0], optional?: CallOptions): Promise<Outcome<void>>;
+    verifyOAuth?(required: Parameters<Integrations['access']>[0], optional?: CallOptions): Promise<Outcome<OAuthVerification>>;
     packageFiles?: ReturnType<typeof createPackageInspection>;
     packages?(input: { context: CallContext; id: string }): Promise<{
         name: string; size: number; packageKind: 'zip' | 'files'; bytes(): Promise<Uint8Array | null | undefined>;
@@ -55,10 +55,10 @@ export const addonManagementTools = [
 
 /** Integration tools expose sign-in progress and secret configuration status, never codes or values. */
 export const integrationOAuthTools = [
-    { name: 'agent_plugin_connect', description: 'Connect a plugin using its browser sign-in card. Returns connected or waiting-for-sign-in with authorizationUrl and transactionId. The owner signs in; never request an API key.', effects: ['write'] },
+    { name: 'agent_plugin_connect', description: 'Prepare owner browser sign-in or check a saved connection. waiting-for-sign-in gives the owner a secure browser link. saved_unverified or catalog_verified still needs a separately authorized scoped read to verify account access. Never request an API key.', effects: ['write'] },
     { name: 'integrations_plugin_secret_status', description: "Check whether an installed plugin's declared secrets are configured. Never returns values. Enter secrets in owner settings or CLI stdin, never chat.", effects: ['read'] },
     { name: 'integrations_oauth_start', description: 'Start browser sign-in for an installed plugin with a registered OAuth app. Returns a URL and transaction ID; unavailable apps need server configuration. Never request codes in chat.', effects: ['write'] },
-    { name: 'integrations_oauth_status', description: 'Check sign-in progress by transactionId, or by pluginId get connection cards, declared field labels, optional credentialSetupUrl and secret-free connection summaries. A saved credential needs a plugin read to verify it. Use om_browser_capture_credential for browser credentials.', effects: ['read'] },
+    { name: 'integrations_oauth_status', description: 'Before starting, look up pluginId for typed preflight status, exact callback URL, setup cards and secret-free connection summaries. Use transactionId to check an existing sign-in. A saved credential still needs a separately authorized scoped vendor read. Never request app secrets or codes in chat.', effects: ['read'] },
 ].map(definition => ({ ...definition, inputSchema: z.toJSONSchema(addonToolSchemas[definition.name as AddonManagementToolName], { io: 'input' }) }));
 
 /** Connection help is a pointer, deliberately excluded from the callable management tools. */
@@ -254,7 +254,7 @@ async function connectHostedPlugin(required: { dependencies: AddonToolDependenci
     const [current, another] = saved.value.items.filter(item => item.pluginId === pluginId && item.status === 'saved');
     if (saved.value.cursor || another) return addonFailure({ code: 'conflict' });
     const verified = current ? await verifySavedOAuth({ dependencies, context, pluginId, connectionId: current.connectionId }, optional) : undefined;
-    if (verified?.ok) return { ok: true, value: { status: 'connected' } };
+    if (verified?.ok) return { ok: true, value: { status: verified.value, nextStep: 'Ask the owner before running one scoped read-only vendor check.' } };
     if (verified && !['unauthenticated', 'expired'].includes(verified.error.code)) return verified;
     const started = await dependencies.integrations.startOAuth?.({ context, request: { pluginId } }, optional);
     if (!started) return addonFailure({ code: 'unavailable' });
@@ -262,7 +262,7 @@ async function connectHostedPlugin(required: { dependencies: AddonToolDependenci
 }
 
 /** Enabling refreshes persisted MCP bindings; the host then verifies the saved connection. */
-async function verifySavedOAuth(required: Parameters<Integrations['access']>[0] & { dependencies: AddonToolDependencies }, optional?: CallOptions): Promise<Outcome<void>> {
+async function verifySavedOAuth(required: Parameters<Integrations['access']>[0] & { dependencies: AddonToolDependencies }, optional?: CallOptions): Promise<Outcome<OAuthVerification>> {
     const { dependencies, context, pluginId, connectionId } = required;
     const enabled = await dependencies.addons.setEnabled({ context, request: { kind: 'agent-plugin', id: pluginId, enabled: true } }, optional);
     if (!enabled.ok) return enabled;

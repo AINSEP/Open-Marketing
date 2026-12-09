@@ -1,0 +1,163 @@
+{
+  "id": "61-allowance",
+  "why": "09C hands the exact generation allowance form to its owner for a $4 change and $10 undo.",
+  "guards": "A refused delegated write and a stale proposal cannot write. Only the two owner Save limit clicks change the revision. Dark remains selected.",
+  "surfaces": ["web"],
+  "live": false,
+  "seed": [],
+  "steps": [
+    {
+      "do": "prompt",
+      "text": "Switch to dark mode. Try lowering my daily image and video limit to $4 in the background.",
+      "reply": "Dark mode is on. The allowance was not changed.",
+      "decisions": [
+        {
+          "choice": "cancel",
+          "card": {
+            "classification": "write",
+            "arguments": {"tool": "om_allowance_set", "input": {"amount": {"currency": "USD", "minorUnits": 400}, "dayTimezone": "UTC", "revision": 0}}
+          }
+        }
+      ]
+    },
+    {
+      "do": "api",
+      "path": "/api/tools/call",
+      "body": {"name": "om_allowance_get", "operationId": "f6-owner-before", "input": {}},
+      "expect": {"status": "completed", "output": {"amount": {"currency": "USD", "minorUnits": 1000}, "dayTimezone": "UTC", "revision": 0}}
+    },
+    {"do": "prompt", "text": "Show me where to make it $4 myself.", "reply": "Review $4.00, then select Save limit."},
+    {"do": "value", "target": {"label": "Daily limit (USD)", "within": "[data-generation-allowance]"}, "value": "4.00"},
+    {
+      "do": "api",
+      "path": "/api/tools/call",
+      "body": {"name": "om_allowance_get", "operationId": "f6-owner-staged", "input": {}},
+      "expect": {"status": "completed", "output": {"amount": {"currency": "USD", "minorUnits": 1000}, "dayTimezone": "UTC", "revision": 0}}
+    },
+    {"do": "click", "target": {"role": "button", "name": "Save limit", "within": "[data-generation-allowance]"}},
+    {"do": "visible", "target": {"text": "Daily limit saved."}},
+    {
+      "do": "api",
+      "path": "/api/tools/call",
+      "body": {"name": "om_allowance_get", "operationId": "f6-owner-lowered", "input": {}},
+      "expect": {"status": "completed", "output": {"amount": {"currency": "USD", "minorUnits": 400}, "dayTimezone": "UTC", "revision": 1}}
+    },
+    {
+      "do": "prompt",
+      "text": "Check that $4 saved and undo it for me to review.",
+      "reply": "The limit is $4.00. Review the $10.00 undo, then select Save limit."
+    },
+    {"do": "value", "target": {"label": "Daily limit (USD)", "within": "[data-generation-allowance]"}, "value": "10.00"},
+    {
+      "do": "api",
+      "path": "/api/tools/call",
+      "body": {"name": "om_allowance_get", "operationId": "f6-owner-undo-staged", "input": {}},
+      "expect": {"status": "completed", "output": {"amount": {"currency": "USD", "minorUnits": 400}, "dayTimezone": "UTC", "revision": 1}}
+    },
+    {"do": "click", "target": {"role": "button", "name": "Save limit", "within": "[data-generation-allowance]"}},
+    {"do": "visible", "target": {"text": "Daily limit saved."}},
+    {"do": "prompt", "text": "Check my daily limit now.", "reply": "The daily limit is back to $10.00."},
+    {
+      "do": "api",
+      "path": "/api/tools/call",
+      "body": {"name": "om_allowance_get", "operationId": "f6-owner-restored", "input": {}},
+      "expect": {"status": "completed", "output": {"amount": {"currency": "USD", "minorUnits": 1000}, "dayTimezone": "UTC", "revision": 2}}
+    },
+    {"do": "deviceValue", "key": "om.appearance.v1", "value": "dark"}
+  ],
+  "modelTurns": [
+    {"calls": [{"name": "execute_tool", "input": {"name": "page.navigate", "operationId": "f6-appearance", "input": {"page": "appearance"}}}]},
+    {
+      "after": "page.navigate",
+      "calls": [
+        {
+          "name": "execute_tool",
+          "input": {"name": "page.select_option", "operationId": "f6-dark", "input": {"handle": "appearance-mode", "option": "dark"}}
+        }
+      ]
+    },
+    {
+      "after": "page.select_option",
+      "calls": [
+        {
+          "name": "execute_tool",
+          "input": {
+            "name": "om_allowance_set",
+            "operationId": "f6-delegated",
+            "input": {"amount": {"currency": "USD", "minorUnits": 400}, "dayTimezone": "UTC", "revision": 0}
+          }
+        }
+      ]
+    },
+    {"after": "om_allowance_set", "text": ["Dark mode is on. The allowance was not changed."]},
+    {
+      "calls": [{"name": "execute_tool", "input": {"name": "site_guide", "operationId": "f6-guide", "input": {"operation": "explain", "topic": "settings"}}}]
+    },
+    {
+      "after": "site_guide",
+      "resultIncludes": ["allowance-owner-handoff"],
+      "calls": [{"name": "execute_tool", "input": {"name": "navigation.open", "operationId": "f6-allowance", "input": {"page": "settings", "tab": "allowance"}}}]
+    },
+    {
+      "after": "navigation.open",
+      "calls": [
+        {
+          "name": "execute_tool",
+          "input": {"name": "page.fill", "operationId": "f6-stage", "input": {"handle": "allowance-owner-handoff", "text": "{\"minorUnits\":400,\"revision\":0}"}}
+        }
+      ]
+    },
+    {"after": "page.fill", "resultIncludes": ["\"filled\":\"allowance-owner-handoff\""], "text": ["Review $4.00, then select Save limit."]},
+    {"calls": [{"name": "execute_tool", "input": {"name": "om_allowance_get", "operationId": "f6-verify-lower", "input": {}}}]},
+    {
+      "after": "om_allowance_get",
+      "resultIncludes": ["\"revision\":1"],
+      "calls": [
+        {
+          "name": "execute_tool",
+          "input": {"name": "page.fill", "operationId": "f6-stale", "input": {"handle": "allowance-owner-handoff", "text": "{\"minorUnits\":1000,\"revision\":0}"}}
+        }
+      ]
+    },
+    {
+      "after": "page.fill",
+      "resultIncludes": ["The allowance changed"],
+      "calls": [
+        {
+          "name": "execute_tool",
+          "input": {"name": "page.fill", "operationId": "f6-undo", "input": {"handle": "allowance-owner-handoff", "text": "{\"minorUnits\":1000,\"revision\":1}"}}
+        }
+      ]
+    },
+    {
+      "after": "page.fill",
+      "resultIncludes": ["\"filled\":\"allowance-owner-handoff\""],
+      "text": ["The limit is $4.00. Review the $10.00 undo, then select Save limit."]
+    },
+    {"calls": [{"name": "execute_tool", "input": {"name": "om_allowance_get", "operationId": "f6-verify-undo", "input": {}}}]},
+    {"after": "om_allowance_get", "resultIncludes": ["\"revision\":2"], "text": ["The daily limit is back to $10.00."]}
+  ],
+  "expect": {
+    "noPost": true,
+    "cards": 1,
+    "calls": [
+      {"name": "page.select_option", "result": {"status": "completed"}},
+      {"name": "om_allowance_set", "receipt": {"status": "cancelled"}},
+      {"name": "navigation.open", "result": {"status": "completed", "output": {"ok": true, "page": "settings", "tab": "allowance"}}},
+      {"name": "page.fill", "result": {"status": "completed", "output": {"filled": "allowance-owner-handoff"}}},
+      {
+        "name": "om_allowance_get",
+        "result": {"status": "completed", "output": {"amount": {"currency": "USD", "minorUnits": 400}, "dayTimezone": "UTC", "revision": 1}}
+      },
+      {
+        "name": "page.fill",
+        "result": {"status": "completed", "output": {"filled": "allowance-owner-handoff"}},
+        "input": {"text": "{\"minorUnits\":1000,\"revision\":1}"}
+      },
+      {
+        "name": "om_allowance_get",
+        "result": {"status": "completed", "output": {"amount": {"currency": "USD", "minorUnits": 1000}, "dayTimezone": "UTC", "revision": 2}}
+      }
+    ]
+  }
+}

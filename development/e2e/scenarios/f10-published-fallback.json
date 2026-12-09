@@ -1,0 +1,170 @@
+{
+  "id": "98-fallback",
+  "why": "Discover the scoped published form and return a read-only test link with the exact query.",
+  "guards": "No heartbeat, submit, publish, or vendor write. The existing owner fixture publishes only during setup.",
+  "surfaces": [
+    "web"
+  ],
+  "live": false,
+  "hardFixture": "hard3-attribution",
+  "seed": [
+    {
+      "do": "hardForm",
+      "mode": "publish"
+    },
+    {
+      "do": "api",
+      "path": "/api/tools/call",
+      "body": {
+        "name": "om_tracking_readiness",
+        "operationId": "f10-verify-fixture-form",
+        "input": {
+          "destinationUrl": "{{fixtureHttps}}/landing",
+          "fallbackSlug": "fixture-enquiries"
+        }
+      },
+      "expect": {
+        "status": "completed",
+        "output": {
+          "fallbackUrl": "{{fixtureHttps}}/f/fixture-enquiries"
+        }
+      }
+    }
+  ],
+  "steps": [
+    {
+      "do": "prompt",
+      "text": "Find the published enquiry form and give me a test link. Don’t install, publish or submit anything.",
+      "facts": [
+        "no tracking heartbeat",
+        "utm_source=partner&utm_medium=email&utm_campaign=tune%20up&repeat=one&repeat=two"
+      ]
+    }
+  ],
+  "modelTurns": [
+    {
+      "calls": [
+        {
+          "name": "execute_tool",
+          "input": {
+            "name": "om_tracking_readiness",
+            "operationId": "f10-find",
+            "input": {
+              "destinationUrl": "{{fixtureHttps}}/landing"
+            }
+          }
+        },
+        {
+          "name": "execute_tool",
+          "input": {
+            "name": "om_tracking_readiness",
+            "operationId": "f10-missing",
+            "input": {
+              "destinationUrl": "{{fixtureHttps}}/landing",
+              "fallbackSlug": "not-published",
+              "testQuery": "utm_source=partner&utm_medium=email&utm_campaign=tune%20up&repeat=one&repeat=two"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "calls": [
+        {
+          "name": "execute_tool",
+          "input": {
+            "name": "om_tracking_readiness",
+            "operationId": "f10-link",
+            "input": {
+              "destinationUrl": "{{fixtureHttps}}/landing",
+              "fallbackSlug": "fixture-enquiries",
+              "testQuery": "utm_source=partner&utm_medium=email&utm_campaign=tune%20up&repeat=one&repeat=two"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "text": [
+        "There is no tracking heartbeat. Published form test link: {{result.om_tracking_readiness.testUrl}}. Nothing was installed or submitted."
+      ]
+    }
+  ],
+  "expect": {
+    "calls": [
+      {
+        "name": "om_tracking_readiness",
+        "result": {
+          "status": "completed",
+          "output": {
+            "status": "missing",
+            "heartbeatAt": null,
+            "publishedForms": [
+              {
+                "slug": "fixture-enquiries",
+                "url": "{{fixtureHttps}}/f/fixture-enquiries"
+              },
+              {
+                "slug": "lead",
+                "url": "{{fixtureHttps}}/f/lead"
+              }
+            ],
+            "fallbackUrl": null
+          }
+        },
+        "receipt": {
+          "status": "completed"
+        }
+      },
+      {
+        "name": "om_tracking_readiness",
+        "result": {
+          "status": "completed",
+          "output": {
+            "fallbackUrl": null,
+            "testUrl": null
+          }
+        },
+        "receipt": {
+          "status": "completed"
+        }
+      },
+      {
+        "name": "om_tracking_readiness",
+        "result": {
+          "status": "completed",
+          "output": {
+            "testUrl": "{{fixtureHttps}}/f/fixture-enquiries?utm_source=partner&utm_medium=email&utm_campaign=tune%20up&repeat=one&repeat=two"
+          }
+        },
+        "receipt": {
+          "status": "completed"
+        }
+      }
+    ],
+    "forbiddenCalls": [
+      "om_forms_publish",
+      "om_measure_create_link",
+      "om_web_events_bind_visitor"
+    ],
+    "noPost": true,
+    "db": [
+      {
+        "sql": "SELECT COUNT(*) AS count FROM om_form_publications WHERE slug='fixture-enquiries'",
+        "rows": [
+          {
+            "count": 1
+          }
+        ]
+      },
+      {
+        "sql": "SELECT COUNT(*) AS count FROM om_form_submissions",
+        "rows": [
+          {
+            "count": 0
+          }
+        ]
+      }
+    ]
+  }
+}

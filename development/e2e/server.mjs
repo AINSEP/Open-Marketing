@@ -4,6 +4,7 @@ import { installHiggsfieldFixture } from './fake-services/higgsfield.mjs';
 import { configureItem3 } from './fake-services/item3.mjs';
 import { fakeMediaShare } from './fake-services/media-share.mjs';
 import { png } from './fake-services/sites.mjs';
+import { fixtureDownload } from './f10-receipt-fixture.mjs';
 import { randomUUID } from 'node:crypto';
 import { appendFileSync, existsSync, readFileSync } from 'node:fs';
 import { readFile, realpath, writeFile } from 'node:fs/promises';
@@ -58,6 +59,8 @@ function browserGuard({ driver, config, fault }) {
     },
     /** @param {Record<string, any>} input @param {Record<string, unknown>} [options] */
     async act(input, options) {
+      if (config.scenario === '97-receipt' && input.action.kind === 'download' &&
+        fixtureDownload({ url: input.action.url, origin: config.fixtureOrigin }) && !input.action.ref && !input.action.pdf) return driver.act(input, options);
       if (config.northstar && await fixtureLink({ driver, input, origin: config.northstar, label: 'Dismiss reporting notice' }))
         return driver.act(input, options);
       if (config.fixture === 'browser-trust' && await trustFormInput({ driver, input, config })) return driver.act(input, options);
@@ -171,6 +174,12 @@ function configureAgentEffects({ io, env, config }) {
   if (fixturePicker) installPickerInventory({ effects: io.agentEffects, state: env.OM_STATE_ROOT });
 }
 
+function fixtureClock({ config, clockFile }) {
+  // The Google campaign case exercises explicit tool calls, not the next scheduled alert slot.
+  const campaignFixtureNow = config.scenario === '72-google' ? Date.now() : undefined;
+  return () => campaignFixtureNow ?? (Date.now() + ((config.fixture === 'hard3-organic' || config.scenario === '35') && existsSync(clockFile) ? Number(readFileSync(clockFile, 'utf8')) : 0));
+}
+
 async function main() {
   const env = process.env;
   const files = paths({ state: env.OM_STATE_ROOT });
@@ -211,6 +220,7 @@ async function main() {
   const refuseOAuth = async () => { throw fault({ message: 'External OAuth request refused in the fixture lane' }); };
   io.oauth.fetchFn = refuseOAuth;
   io.oauth.pluginExchangeGet = refuseOAuth;
+  if (config.scenario === '77-callbacks') (await import('./fake-services/f7-oauth.mjs')).configureFix7OAuth({ io });
   if (config.fixture === 'higgsfield') installHiggsfieldFixture({ io, fault });
   guardBrowserModules({ io, config, fault });
   io.modelUpstream = modelUpstream({ config, files, fault,
@@ -218,7 +228,7 @@ async function main() {
   // A PID witness contains no bootstrap material and survives a clean exit for lifecycle assertions.
   await writeFile(files.witness, JSON.stringify({ pid: process.pid }), { mode: 0o600 });
   const clockFile = join(env.OM_STATE_ROOT, 'e2e-clock-offset');
-  const now = () => Date.now() + ((config.fixture === 'hard3-organic' || config.scenario === '35') && existsSync(clockFile) ? Number(readFileSync(clockFile, 'utf8')) : 0);
+  const now = fixtureClock({ config, clockFile });
   const publicOrigin = config.landing;
   const result = await bootServer({ env: { ...env, OM_PUBLIC_ORIGIN: publicOrigin, OM_TIMEZONE: 'UTC' }, io,
     clock: { now }, ids: { next: () => randomUUID() }, observer: { observe() {} } },

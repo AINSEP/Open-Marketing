@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
-import { mkdir, stat } from "node:fs/promises";
+import { constants } from "node:fs";
+import { mkdir, open, stat } from "node:fs/promises";
 import { join } from "node:path";
 import type { BrowserContext, Download } from "playwright-core";
 
@@ -26,5 +27,18 @@ export async function saveChromeDownload(required: { profileRoot: string; downlo
   const path = join(folder, randomUUID() + "-" + safeName);
   await mkdir(folder, { recursive: true, mode: 0o700 });
   await required.download.saveAs(path);
-  return { name, bytes: (await stat(path)).size, state: "completed" };
+  const bytes = (await stat(path)).size;
+  return { name, bytes, state: "completed", openBytes: ({ maxBytes }: { maxBytes: number }) => boundedDownload({ path, bytes, maxBytes }) };
+}
+
+async function boundedDownload({ path, bytes, maxBytes }: { path: string; bytes: number; maxBytes: number }): Promise<Uint8Array | null> {
+  if (bytes <= 0 || bytes > maxBytes) return null;
+  const file = await open(path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
+  try {
+    const stored = await file.stat();
+    if (!stored.isFile() || stored.size !== bytes) return null;
+    const buffer = Buffer.alloc(bytes + 1);
+    const read = await file.read(buffer, 0, buffer.length, 0);
+    return read.bytesRead === bytes ? buffer.subarray(0, bytes) : null;
+  } finally { await file.close(); }
 }

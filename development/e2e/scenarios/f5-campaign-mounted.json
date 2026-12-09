@@ -1,0 +1,133 @@
+{
+  "id": "76-fmounted",
+  "why": "Mounted Campaigns updates after both an out-of-band owner save and an agent save without navigation or reload.",
+  "guards": "Disposable Studio with a scripted model and fixture vendors. No provider write or reload.",
+  "surfaces": [
+    "web"
+  ],
+  "live": false,
+  "seed": [],
+  "steps": [
+    {"do": "click", "target": {"role": "link", "name": "Campaigns"}},
+    {"do": "visible", "target": {"css": "[data-view=\"campaigns\"]"}},
+    {"do": "fixtureUpload", "save": "asset", "name": "December Tune-up.png"},
+    {
+      "do": "tool",
+      "name": "om_campaign_save_local",
+      "operationId": "f5-owner-winner",
+      "input": {
+        "state": "paused",
+        "campaign": {
+          "schemaVersion": 2,
+          "operationId": "f5-winner",
+          "name": "December Tune-up",
+          "objective": "traffic",
+          "schedule": {"window": {"start": "{{scheduleStart}}", "end": "{{scheduleEnd}}"}, "timezone": "UTC"},
+          "audience": {"countries": ["US"]},
+          "ads": [{"creativeId": "{{asset.path}}", "destinationUrl": "https://example.test/tune-up"}],
+          "creativeDigest": "{{imageDigest}}",
+          "targets": [
+            {
+              "pluginId": "meta-ads",
+              "connectionId": "fixture-meta",
+              "accountId": "123",
+              "options": {"pageId": "456", "headline": "December Tune-up"},
+              "dailyBudget": {"minorUnits": 500, "currency": "USD"},
+              "expectedExposure": {"minorUnits": 500, "currency": "USD"}
+            }
+          ]
+        }
+      },
+      "save": "winner",
+      "ownerChoice": "allow"
+    },
+    {
+      "do": "tool",
+      "name": "om_campaign_save_local",
+      "operationId": "f5-owner-other",
+      "input": {
+        "schemaVersion": 2,
+        "operationId": "f5-other",
+        "name": "December Browse",
+        "objective": "traffic",
+        "schedule": {"window": {"start": "{{scheduleStart}}", "end": "{{scheduleEnd}}"}, "timezone": "UTC"},
+        "audience": {"countries": ["US"]},
+        "ads": [{"creativeId": "{{asset.path}}", "destinationUrl": "https://example.test/tune-up"}],
+        "creativeDigest": "{{imageDigest}}",
+        "targets": [
+          {
+            "pluginId": "meta-ads",
+            "connectionId": "fixture-meta",
+            "accountId": "123",
+            "options": {"pageId": "456", "headline": "December Browse"},
+            "dailyBudget": {"minorUnits": 500, "currency": "USD"},
+            "expectedExposure": {"minorUnits": 500, "currency": "USD"}
+          }
+        ]
+      },
+      "save": "other",
+      "ownerChoice": "allow"
+    },
+    {
+      "do": "api",
+      "path": "/api/campaigns/{{winner.campaignId}}",
+      "expect": {"id": "{{winner.campaignId}}", "title": "December Tune-up", "status": "paused"}
+    },
+    {
+      "do": "api",
+      "path": "/api/campaigns/{{other.campaignId}}",
+      "expect": {"id": "{{other.campaignId}}", "title": "December Browse", "status": "draft"}
+    },
+    {"do": "visible", "target": {"text": "December Tune-up", "within": "[data-view=\"campaigns\"]"}},
+    {
+      "do": "prompt",
+      "text": "Save one more campaign locally. Stay here.",
+      "reply": "Saved the local follow-up."
+    },
+    {"do": "visible", "target": {"text": "December follow-up", "within": "[data-view=\"campaigns\"]"}}
+  ],
+  "modelTurns": [
+    {
+      "calls": [
+        {
+          "name": "execute_tool",
+          "input": {
+            "name": "om_campaign_save_local",
+            "operationId": "f5-agent-save",
+            "input": {
+              "schemaVersion": 2,
+              "operationId": "f5-agent-followup",
+              "name": "December follow-up",
+              "objective": "traffic",
+              "schedule": {"window": {"start": "{{scheduleStart}}", "end": "{{scheduleEnd}}"}, "timezone": "UTC"},
+              "audience": {"countries": ["US"]},
+              "ads": [{"creativeId": "{{asset.path}}", "destinationUrl": "https://example.test/tune-up"}],
+              "creativeDigest": "{{imageDigest}}",
+              "targets": [
+                {
+                  "pluginId": "meta-ads",
+                  "connectionId": "fixture-meta",
+                  "accountId": "123",
+                  "options": {"pageId": "456", "headline": "December Browse"},
+                  "dailyBudget": {"minorUnits": 500, "currency": "USD"},
+                  "expectedExposure": {"minorUnits": 500, "currency": "USD"}
+                }
+              ]
+            }
+          }
+        }
+      ]
+    },
+    {"after": "om_campaign_save_local", "text": ["Saved the local follow-up."]}
+  ],
+  "expect": {
+    "calls": [
+      {
+        "name": "om_campaign_save_local",
+        "result": {"status": "completed", "output": {"campaign": {"name": "December follow-up"}}},
+        "receipt": {"status": "completed"}
+      }
+    ],
+    "noPost": true
+  }
+}

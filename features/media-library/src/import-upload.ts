@@ -11,7 +11,7 @@ import { createJiniMediaAdapter } from './jini-media.js';
 import { blobSchema, checkContext, fail, recordSchema, success } from './validation.js';
 
 type Upload = { context: CallContext; deps: JiniMediaDependencies; filename: string; options?: CallOptions;
-  origin?: MediaProvenance; alt?: string }
+  origin?: MediaProvenance; alt?: string; folderId?: string }
   & ({ kind: 'document'; bytes: Uint8Array; contentType?: never; staged?: never }
     | { kind?: 'media'; contentType: string } & ({ bytes: Uint8Array; staged?: never } | { staged: StagedMediaFile; bytes?: never }));
 type Attempt = { media?: MediaRecord; blob?: AssetBlobRecord };
@@ -29,7 +29,8 @@ export async function uploadCanonical(required: Upload, optional?: { observer?: 
   const contentType = required.contentType ?? documentContentType({ filename });
   try {
     const input = { workspaceId: required.context.scope.workspaceId, contentType, filename, alt: required.alt,
-      createdByPrincipal: principalReference(required), provenance: required.origin };
+      createdByPrincipal: principalReference(required), provenance: required.origin, folderId: required.folderId,
+      ...(required.folderId ? { access: 'private' as const } : {}) };
     const limits = { maxUploadBytes: chatImageMaxBytes, maxVideoUploadBytes: MEDIA_MAX_UPLOAD_BYTES,
       allowedMimeTypes: new Set([contentType]), signal: required.options?.signal };
     const uploaded = required.staged

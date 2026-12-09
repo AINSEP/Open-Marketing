@@ -8,7 +8,7 @@ import { addonAttachmentRefSchema, addonFolderJsonMaxBytes, addonUploadSchema, c
 import type { AppError, ObserverPort, Outcome } from '@open-marketing/contracts';
 import type { BrowserCommand, RunEventDelivery, StudioApiPort, StudioRuntime, StudioStartResult, StudioTrace } from './types.js';
 import { createStudioToolOperations } from './tool-operation.js';
-import { leadDisplaySchema, leadStageRequestSchema, oauthClientSetSchema, oauthStatusQuerySchema, pluginOAuthStatusSchema, isSafeUiValue, parseStudioSnapshot } from './validation.js';
+import { leadDisplaySchema, leadStageRequestSchema, oauthClientSetSchema, oauthStatusQuerySchema, pluginOAuthStatusSchema, isSafeUiValue, parseStudioSnapshot, row } from './validation.js';
 
 interface Dependencies {
     readonly baseUrl: string;
@@ -22,6 +22,7 @@ const envelope = z.discriminatedUnion('ok', [z.strictObject({ ok: z.literal(true
     z.strictObject({ ok: z.literal(false), error: appErrorSchema })]);
 const recordedSchema = z.strictObject({ status: z.literal('recorded') });
 const acknowledgedSchema = z.strictObject({ status: z.literal('acknowledged') });
+const campaignPage = z.strictObject({ items: row.array().max(100), cursor: idSchema.nullable() }).transform(({ items }) => items);
 
 function failure(required: { code: AppError['code']; message: string }): Extract<Outcome<never>, { ok: false }> {
     return { ok: false, error: { ...required, retryable: false } };
@@ -242,6 +243,12 @@ export function createHttpStudioApi(required: Dependencies): StudioApiPort {
             connect: input => addonWrite({ dependencies: required, origin, ...input, path: '/api/addons/v1/integrations/token', schema: integrationSummarySchema, inputSchema: connectIntegrationTokenSchema }),
         },
         snapshot: input => request({ dependencies: required, origin, path: '/api/studio/snapshot', method: 'GET', signal: input.signal, trace: input.trace, parse: parseStudioSnapshot }),
+        campaigns: {
+            list: ({ signal }) => request({ dependencies: required, origin, method: 'GET', path: '/api/campaigns?limit=100', signal,
+                parse: value => parseBoundary({ schema: campaignPage, input: value.input }) }),
+            get: ({ id, signal }) => request({ dependencies: required, origin, method: 'GET', path: '/api/campaigns/' + encodeURIComponent(id), signal,
+                parse: value => parseBoundary({ schema: row.refine(item => item.id === id), input: value.input }) }),
+        },
         async approve(input) {
             const response = parseBoundary({ schema: approvalResponseSchema, input: input.response });
             if (!response.ok) return response;

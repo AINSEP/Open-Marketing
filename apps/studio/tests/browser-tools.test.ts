@@ -13,6 +13,7 @@ import { A2uiSurface } from '../src/widgets/om-chat/A2uiSurface.js';
 import { MeasurePage } from '../src/pages/measure/ui/MeasurePage.js';
 import { BrowserPage } from '../src/pages/browser/index.js';
 import { chatSurfaces, OMChatPane } from '../src/widgets/om-chat/OMChatPane.js';
+import { statusNotice } from '../src/widgets/om-chat/dock-chrome.hooks.js';
 import type { StudioChartHost } from '../src/features/chart-providers/index.js';
 import { dispatchSurfaceAction, surfaceRenderStatus } from '../src/widgets/om-chat/A2uiSurface.hooks.js';
 import { bindPageActions, createStudioPageDriver, createChatSession, checkedFrontendFrame } from '../src/features/chat-run/index.js';
@@ -470,10 +471,15 @@ for (const scenario of [{ voided: 'cancelled', status: 'cancelled', code: 'cance
     expect(state.notice).toContain('check Activity');
     expect(state.notice).not.toMatch(/voided|reconciliation/i);
     expect(statuses.at(-1)).toBe(scenario.code);
+    expect(errors).toEqual([]);
+    const terminal = { kind: 'status', code: 'run_terminal', label: state.notice };
     if (scenario.voided === 'interrupted') {
-      expect(errors).toEqual([state.notice]);
-      expect(state.transcriptNotice).toBe(state.notice);
-    } else expect(events).toContainEqual({ kind: 'status', code: 'run_terminal', label: state.notice });
+      expect(statusNotice({ state })).toBe(state.notice);
+      expect(events).not.toContainEqual(terminal);
+    } else {
+      expect(statusNotice({ state })).toBe('');
+      expect(events).toEqual([terminal]);
+    }
     session.dispose();
 });
 

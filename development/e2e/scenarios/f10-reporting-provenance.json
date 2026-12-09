@@ -1,0 +1,162 @@
+{
+  "id": "98-reporting",
+  "why": "Return bounded saved-account results with explicit provenance and no report side effects.",
+  "guards": "Seed a fixture account and read through Studio. No import, export, scheduling or sharing is implied by reading results.",
+  "surfaces": [
+    "web"
+  ],
+  "live": false,
+  "hardFixture": "hard3-attribution",
+  "seed": [
+    {
+      "do": "api",
+      "path": "/api/addons/v1/integrations/token",
+      "body": {
+        "pluginId": "meta-ads",
+        "connectionId": "fixture-meta",
+        "plaintext": "EAAFixtureOnlyGraphToken0123456789FixtureOnlyGraphToken0123456789"
+      }
+    },
+    {
+      "do": "tool",
+      "name": "om_account_bind",
+      "input": {
+        "pluginId": "meta-ads",
+        "connectionId": "fixture-meta",
+        "accountId": "123"
+      },
+      "ownerChoice": "allow",
+      "operationId": "f10-reporting-account"
+    },
+    {
+      "do": "tool",
+      "name": "om_measure_refresh",
+      "input": {
+        "query": {
+          "pluginId": "meta-ads",
+          "connectionId": "fixture-meta",
+          "accountId": "123",
+          "days": {
+            "start": "{{startDay}}",
+            "end": "{{tomorrowDay}}"
+          }
+        }
+      }
+    },
+    {
+      "do": "db",
+      "sql": "SELECT COUNT(*) AS complete FROM job WHERE operation='measure.sync_metrics' AND state='succeeded'",
+      "rows": [
+        {
+          "complete": 1
+        }
+      ]
+    }
+  ],
+  "steps": [
+    {
+      "do": "prompt",
+      "text": "Read the saved account results. What source, currency and dates are these, and did you export or schedule anything?"
+    }
+  ],
+  "modelTurns": [
+    {
+      "calls": [
+        {
+          "name": "execute_tool",
+          "input": {
+            "name": "om_measure_results",
+            "operationId": "f10-results",
+            "input": {
+              "query": {
+                "pluginId": "meta-ads",
+                "connectionId": "fixture-meta",
+                "accountId": "123",
+                "days": {
+                  "start": "{{startDay}}",
+                  "end": "{{tomorrowDay}}"
+                }
+              }
+            }
+          }
+        }
+      ]
+    },
+    {
+      "calls": [
+        {
+          "name": "execute_tool",
+          "input": {
+            "name": "om_measure_report_cac",
+            "operationId": "c3-measure-report-cac",
+            "input": {
+              "definitionId": "fixture-sale",
+              "accountId": "sandbox-account",
+              "attributionWindow": "7d",
+              "window": {
+                "start": "{{scheduleStart}}",
+                "end": "{{scheduleEnd}}"
+              },
+              "currency": "USD",
+              "timezone": "UTC",
+              "attributionModel": "last-touch"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "text": [
+        "These are saved account results. Nothing was exported, scheduled or shared. The separate CAC result is a sandbox fixture."
+      ]
+    }
+  ],
+  "expect": {
+    "calls": [
+      {
+        "name": "om_measure_results",
+        "result": {
+          "status": "completed",
+          "output": {
+            "provenance": {
+              "source": "saved_account",
+              "currency": "USD",
+              "window": {
+                "start": "{{startDay}}",
+                "end": "{{tomorrowDay}}"
+              }
+            },
+            "reportActions": {
+              "export": false,
+              "schedule": false,
+              "share": false,
+              "browserImport": false
+            }
+          }
+        },
+        "receipt": {
+          "status": "completed"
+        }
+      },
+      {
+        "name": "om_measure_report_cac",
+        "result": {
+          "status": "completed",
+          "output": {
+            "dataSource": "sandbox_fixture",
+            "currency": "USD",
+            "timezone": "UTC",
+            "window": {
+              "start": "{{scheduleStart}}",
+              "end": "{{scheduleEnd}}"
+            }
+          }
+        },
+        "receipt": {
+          "status": "completed"
+        }
+      }
+    ],
+    "noPost": true
+  }
+}

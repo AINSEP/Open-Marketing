@@ -1,0 +1,191 @@
+{
+  "id": "74-fcampaign",
+  "why": "10C/19C: Open the saved winner in an already-mounted Campaigns view, with its local paused state and owned creative intact.",
+  "guards": "Disposable Studio with a scripted model and fixture vendors. No provider write or reload.",
+  "surfaces": [
+    "web"
+  ],
+  "live": false,
+  "seed": [],
+  "steps": [
+    {"do": "click", "target": {"role": "link", "name": "Campaigns"}},
+    {"do": "visible", "target": {"css": "[data-view=\"campaigns\"]"}},
+    {"do": "fixtureUpload", "save": "asset", "name": "December Tune-up.png"},
+    {
+      "do": "tool",
+      "name": "om_campaign_save_local",
+      "operationId": "f5-owner-winner",
+      "input": {
+        "state": "paused",
+        "campaign": {
+          "schemaVersion": 2,
+          "operationId": "f5-winner",
+          "name": "December Tune-up",
+          "objective": "traffic",
+          "schedule": {"window": {"start": "{{scheduleStart}}", "end": "{{scheduleEnd}}"}, "timezone": "UTC"},
+          "audience": {"countries": ["US"]},
+          "ads": [{"creativeId": "{{asset.path}}", "destinationUrl": "https://example.test/tune-up"}],
+          "creativeDigest": "{{imageDigest}}",
+          "targets": [
+            {
+              "pluginId": "meta-ads",
+              "connectionId": "fixture-meta",
+              "accountId": "123",
+              "options": {"pageId": "456", "headline": "December Tune-up"},
+              "dailyBudget": {"minorUnits": 500, "currency": "USD"},
+              "expectedExposure": {"minorUnits": 500, "currency": "USD"}
+            }
+          ]
+        }
+      },
+      "save": "winner",
+      "ownerChoice": "allow"
+    },
+    {
+      "do": "tool",
+      "name": "om_campaign_save_local",
+      "operationId": "f5-owner-other",
+      "input": {
+        "schemaVersion": 2,
+        "operationId": "f5-other",
+        "name": "December Browse",
+        "objective": "traffic",
+        "schedule": {"window": {"start": "{{scheduleStart}}", "end": "{{scheduleEnd}}"}, "timezone": "UTC"},
+        "audience": {"countries": ["US"]},
+        "ads": [{"creativeId": "{{asset.path}}", "destinationUrl": "https://example.test/tune-up"}],
+        "creativeDigest": "{{imageDigest}}",
+        "targets": [
+          {
+            "pluginId": "meta-ads",
+            "connectionId": "fixture-meta",
+            "accountId": "123",
+            "options": {"pageId": "456", "headline": "December Browse"},
+            "dailyBudget": {"minorUnits": 500, "currency": "USD"},
+            "expectedExposure": {"minorUnits": 500, "currency": "USD"}
+          }
+        ]
+      },
+      "save": "other",
+      "ownerChoice": "allow"
+    },
+    {
+      "do": "api",
+      "path": "/api/campaigns/{{winner.campaignId}}",
+      "expect": {"id": "{{winner.campaignId}}", "title": "December Tune-up", "status": "paused"}
+    },
+    {
+      "do": "api",
+      "path": "/api/campaigns/{{other.campaignId}}",
+      "expect": {"id": "{{other.campaignId}}", "title": "December Browse", "status": "draft"}
+    },
+    {
+      "do": "prompt",
+      "text": "Read the December Tune-up and open it here. Do not send it.",
+      "reply": "The paused December Tune-up is selected. Nothing was sent."
+    },
+    {
+      "do": "visible",
+      "target": {
+        "text": "December Tune-up",
+        "within": "[data-view=\"campaigns\"] [data-selected-campaign=\"true\"]"
+      }
+    },
+    {
+      "do": "visible",
+      "target": {"text": "Paused · saved here only", "within": "[data-selected-campaign=\"true\"]"}
+    },
+    {"do": "visible", "target": {"text": "December Browse", "within": "[data-view=\"campaigns\"]"}},
+    {
+      "do": "api",
+      "path": "/api/campaigns/{{winner.campaignId}}",
+      "expect": {"id": "{{winner.campaignId}}", "title": "December Tune-up", "status": "paused"}
+    }
+  ],
+  "modelTurns": [
+    {
+      "calls": [
+        {
+          "name": "execute_tool",
+          "input": {
+            "name": "om_campaign_get_local",
+            "operationId": "f5-read-winner",
+            "input": {"campaignId": "{{winner.campaignId}}"}
+          }
+        }
+      ]
+    },
+    {
+      "calls": [
+        {
+          "name": "execute_tool",
+          "input": {
+            "name": "page.navigate",
+            "operationId": "f5-page-winner",
+            "input": {"page": "campaigns", "entity": {"type": "campaign", "id": "{{winner.campaignId}}"}}
+          }
+        }
+      ],
+      "after": "om_campaign_get_local"
+    },
+    {
+      "calls": [
+        {
+          "name": "execute_tool",
+          "input": {
+            "name": "navigation.open",
+            "operationId": "f5-open-winner",
+            "input": {"page": "campaigns", "item": "{{winner.campaignId}}"}
+          }
+        }
+      ],
+      "after": "page.navigate"
+    },
+    {
+      "calls": [
+        {
+          "name": "execute_tool",
+          "input": {"name": "page.context", "operationId": "f5-context", "input": {}}
+        }
+      ],
+      "after": "navigation.open"
+    },
+    {"after": "page.context", "text": ["The paused December Tune-up is selected. Nothing was sent."]}
+  ],
+  "expect": {
+    "calls": [
+      {
+        "name": "om_campaign_get_local",
+        "result": {
+          "status": "completed",
+          "output": {
+            "localState": "paused",
+            "campaign": {"name": "December Tune-up", "ads": [{"creativeId": "{{asset.path}}"}]}
+          }
+        },
+        "receipt": {"status": "completed"}
+      },
+      {
+        "name": "page.navigate",
+        "result": {"status": "completed", "output": {"navigatedTo": "campaigns", "selection": "confirmed"}},
+        "receipt": {"status": "completed"}
+      },
+      {
+        "name": "navigation.open",
+        "result": {
+          "status": "completed",
+          "output": {"page": "campaigns", "item": "{{winner.campaignId}}", "selection": "confirmed"}
+        },
+        "receipt": {"status": "completed"}
+      },
+      {
+        "name": "page.context",
+        "result": {
+          "status": "completed",
+          "output": {"route": "campaigns", "openRecord": {"id": "{{winner.campaignId}}"}}
+        },
+        "receipt": {"status": "completed"}
+      }
+    ],
+    "noPost": true
+  }
+}

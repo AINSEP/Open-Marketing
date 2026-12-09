@@ -61,11 +61,9 @@ function trackingFixture(required: { bound?: boolean; foreign?: boolean; publish
     const invoke = vi.spyOn(host, 'invokeCapability').mockResolvedValue({ ok: true, value: tag });
     const find = vi.fn(async () => ({ ok: true as const, value: required.bound === false ? null : { ...binding, scope: required.foreign ? { ...context.scope, ownerId: 'foreign' } : context.scope } }));
     const destinationReadiness = vi.fn(async () => ({ ok: true as const, value: { status: 'missing' as const, heartbeatAt: null } }));
-    const renderHostedForm = vi.fn(async () => required.published === false
-        ? { ok: false as const, error: { code: 'invalid_input' as const, message: 'Unpublished', retryable: false } }
-        : { ok: true as const, value: { html: '<form></form>', publicationId: 'publication' } });
-    return { invoke, find, renderHostedForm, destinationReadiness, tag, service: bindTracking({ host: required.hostMissing ? undefined : host,
-        accounts: { find }, webEvents: { destinationReadiness }, forms: { renderHostedForm }, publicOrigin: required.publicOrigin }) };
+    const listPublished = vi.fn(async () => ({ ok: true as const, value: required.published === false ? [] : [{ slug: 'lead', publicationId: 'publication' }] }));
+    return { invoke, find, listPublished, destinationReadiness, tag, service: bindTracking({ host: required.hostMissing ? undefined : host,
+        accounts: { find }, webEvents: { destinationReadiness }, forms: { listPublished }, publicOrigin: required.publicOrigin }) };
 }
 
 it('resolves each connection on the server and invokes plugin tags sequentially with cancellation', async () => {
@@ -130,9 +128,17 @@ it.each([
     { published: true, publicOrigin: undefined, expected: null },
 ])('returns only a published, public-origin fallback: %j', async input => {
     const f = trackingFixture(input);
-    expect(await f.service.readiness({ context, destinationUrl: 'https://site.example/landing', fallbackSlug: 'lead' })).toEqual({ ok: true, value: { status: 'missing', heartbeatAt: null, fallbackUrl: input.expected } });
+    expect(await f.service.readiness({ context, destinationUrl: 'https://site.example/landing', fallbackSlug: 'lead' })).toEqual({ ok: true, value: { status: 'missing', heartbeatAt: null, fallbackUrl: input.expected, testUrl: null,
+        publishedForms: input.expected ? [{ slug: 'lead', publicationId: 'publication', url: input.expected }] : [] } });
     expect(f.destinationReadiness).toHaveBeenCalledWith({ context, destinationUrl: 'https://site.example/landing' }, undefined);
-    expect(f.renderHostedForm).toHaveBeenCalledTimes(input.publicOrigin ? 1 : 0);
+    expect(f.listPublished).toHaveBeenCalledTimes(input.publicOrigin ? 1 : 0);
+});
+
+it('never uses an invalid configured origin to build a public test link', async () => {
+    const f = trackingFixture({ publicOrigin: 'https://private.example@public.example' });
+    expect(await f.service.readiness({ context, destinationUrl: 'https://site.example/landing', testQuery: 'utm_source=fixture' }))
+        .toMatchObject({ ok: true, value: { fallbackUrl: null, testUrl: null, publishedForms: [] } });
+    expect(f.listPublished).not.toHaveBeenCalled();
 });
 
 /** Real HTTP metadata transport with explicit Host; no reverse proxy or vendor connection. */

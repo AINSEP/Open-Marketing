@@ -23,6 +23,8 @@ type Sequence = { deadline: number; runId: string; call: ToolCall; controller: A
 const empty: Snapshot = { preference: 'auto', status: '', card: null };
 const idle = { getSnapshot: () => empty, subscribe: () => () => {} };
 const preferenceKey = 'om.watch.preference';
+// Leave the changed field visible through Studio's 1.2 s highlight before saving.
+const brandPreviewMs = 1400;
 const voiceSchema = z.object({ kit: z.object({ voice: z.object({ use: z.string().array(), avoid: z.string().array() }) }) });
 const assetSchema = z.object({ assetId: z.string() });
 const bindings = {
@@ -163,6 +165,7 @@ export function createWatchMode(required: {
     if (!matches(input, { projected: true })) return 'unsent';
     input.surface.prepare?.();
     await fill(input);
+    if (message.call.name === 'om_brand_save_draft') await runtime.timers.wait({ delayMs: brandPreviewMs, signal: input.controller.signal });
     await pointAtMedia(input);
     return await until(input, { ready: () => matches(input), attempts: 5 }) ? 'ready' : 'unsent';
   }
@@ -212,7 +215,7 @@ export function createWatchMode(required: {
   }
   async function offerBackground(): Promise<string> {
     if (offer || sequence) return 'background';
-    if (!foreground()) { update({ status: 'Working in background' }); return 'background'; }
+    if (!foreground() || snapshot.preference === 'auto') { update({ status: 'Working in background' }); return 'background'; }
     update({ status: 'This action is available in background.' });
     const choice = Promise.withResolvers<boolean>();
     const settle = ({ accepted }: { accepted: boolean }) => choice.resolve(accepted);
@@ -234,7 +237,8 @@ export function createWatchMode(required: {
     return result;
   }
   function end(): void {
-    if (sequence || offer) stop({ status: snapshot.card ? '' : sequence?.permit?.task ? 'Outcome unknown' : 'Unsent' });
+    if (sequence || offer) stop({ status: snapshot.card || sequence?.call.name === 'om_brand_save_draft' ? '' : sequence?.permit?.task ? 'Outcome unknown' : 'Unsent' });
+    else if (snapshot.status === 'Working on screen' || snapshot.status === 'Working in background') stop({});
   }
   function failSequence({ runId }: { runId: string }): void {
     if (sequence?.runId !== runId) return;
@@ -268,7 +272,7 @@ export function createWatchMode(required: {
     },
     turn({ text, attached }: { text: string; attached: boolean }) {
       const watch = attached && foreground() && snapshot.preference !== 'background' && !/\bdo (?:this|it) in (?:the )?background\b/i.test(text);
-      stop({ status: watch ? '' : 'Working in background' });
+      stop({ status: watch ? 'Working on screen' : 'Working in background' });
       const current = screen();
       const surface = [...surfaces.values()].find(surface => bindingFor(surface)?.page === current?.page && bindingFor(surface)?.tab === current?.tab);
       return { watch, screen: current ? { ...current, ...surface?.screen() } : undefined };

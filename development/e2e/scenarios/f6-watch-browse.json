@@ -1,0 +1,239 @@
+{
+  "id": "62-watch",
+  "why": "19C discovers Watch by novice wording and walks a real paused campaign, named image and Results.",
+  "guards": "The same read-only trip works in Watch and Background with no business-state changes.",
+  "surfaces": ["web"],
+  "live": false,
+  "seed": [
+    {"do": "click", "target": {"role": "link", "name": "Media"}},
+    {"do": "upload", "target": {"handle": "media-upload-file"}, "name": "f6-tune-up.png"},
+    {"do": "click", "target": {"role": "button", "name": "Upload media"}},
+    {"do": "visible", "target": {"role": "heading", "name": "f6-tune-up"}},
+    {"do": "api", "path": "/api/media?status=active", "save": "media"},
+    {
+      "do": "tool",
+      "name": "om_campaign_save_local",
+      "input": {
+        "state": "paused",
+        "campaign": {
+          "schemaVersion": 2,
+          "operationId": "f6-paused-local",
+          "name": "December Tune-up",
+          "objective": "traffic",
+          "schedule": {"window": {"start": "{{scheduleStart}}", "end": "{{scheduleEnd}}"}, "timezone": "UTC"},
+          "audience": {"countries": ["US"]},
+          "ads": [{"creativeId": "{{media.items.0.id}}", "destinationUrl": "https://example.test/tune-up"}],
+          "creativeDigest": "{{imageDigest}}",
+          "targets": []
+        }
+      },
+      "operationId": "f6-paused-owner",
+      "ownerChoice": "allow",
+      "save": "campaign"
+    },
+    {"do": "api", "path": "/api/campaigns", "save": "campaigns", "expect": {"items": [{"title": "December Tune-up", "status": "paused"}]}},
+    {"do": "click", "target": {"role": "link", "name": "Dashboard"}}
+  ],
+  "steps": [
+    {"do": "prompt", "text": "Let me watch what you do on screen next time.", "reply": "Watch is on for the next turn."},
+    {
+      "do": "prompt",
+      "text": "Show me the paused December Tune-up campaign, its picture and Results. Then return to the campaign.",
+      "reply": "I opened the paused Tune-up campaign, its image and Results, then returned to the campaign. Nothing was changed.",
+      "checkpoint": {
+        "calls": [{"name": "om_campaigns_list"}, {"name": "om_media_list"}, {"name": "navigation.open"}, {"name": "page.context"}],
+        "changes": {},
+        "noQuestion": true
+      }
+    },
+    {"do": "visible", "target": {"text": "December Tune-up", "within": "[data-selected-campaign=\"true\"]"}},
+    {
+      "do": "prompt",
+      "text": "Show me the same campaign, image and Results again, then return. Do it in the background.",
+      "reply": "In background mode I opened the same image and Results, then returned to the paused Tune-up campaign. Nothing was changed.",
+      "checkpoint": {
+        "calls": [{"name": "om_campaigns_list"}, {"name": "om_media_list"}, {"name": "navigation.open"}, {"name": "page.context"}],
+        "changes": {},
+        "noQuestion": true
+      }
+    },
+    {"do": "visible", "target": {"text": "December Tune-up", "within": "[data-selected-campaign=\"true\"]"}},
+    {"do": "api", "path": "/api/campaigns", "expect": {"items": [{"title": "December Tune-up", "status": "paused"}]}}
+  ],
+  "modelTurns": [
+    {
+      "calls": [{"name": "execute_tool", "input": {"name": "page.find_elements", "operationId": "f6-find-watch", "input": {"query": "watch", "withState": true}}}]
+    },
+    {
+      "after": "page.find_elements",
+      "resultIncludes": ["chat-watch-preference"],
+      "calls": [
+        {
+          "name": "execute_tool",
+          "input": {"name": "page.fill", "operationId": "f6-prefer-watch", "input": {"handle": "chat-watch-preference", "text": "watch"}}
+        }
+      ]
+    },
+    {"after": "page.fill", "resultIncludes": ["\"value\":\"watch\""], "text": ["Watch is on for the next turn."]},
+    {"calls": [{"name": "execute_tool", "input": {"name": "om_campaigns_list", "operationId": "f6-watch-campaigns", "input": {"limit": 10}}}]},
+    {
+      "after": "om_campaigns_list",
+      "calls": [
+        {
+          "name": "execute_tool",
+          "input": {
+            "name": "navigation.open",
+            "operationId": "f6-watch-campaign",
+            "input": {"page": "campaigns", "item": "{{result.om_campaigns_list.items.0.id}}"}
+          }
+        }
+      ]
+    },
+    {
+      "after": "navigation.open",
+      "calls": [{"name": "execute_tool", "input": {"name": "page.context", "operationId": "f6-watch-campaign-context", "input": {}}}]
+    },
+    {
+      "after": "page.context",
+      "calls": [{"name": "execute_tool", "input": {"name": "om_media_list", "operationId": "f6-watch-media", "input": {"query": "f6-tune-up"}}}]
+    },
+    {
+      "after": "om_media_list",
+      "calls": [
+        {
+          "name": "execute_tool",
+          "input": {
+            "name": "navigation.open",
+            "operationId": "f6-watch-image",
+            "input": {"page": "media-library", "tab": "library", "item": "{{result.om_media_list.items.0.record.id}}"}
+          }
+        }
+      ]
+    },
+    {
+      "after": "navigation.open",
+      "calls": [{"name": "execute_tool", "input": {"name": "page.context", "operationId": "f6-watch-image-context", "input": {}}}]
+    },
+    {
+      "after": "page.context",
+      "calls": [
+        {
+          "name": "execute_tool",
+          "input": {"name": "navigation.open", "operationId": "f6-watch-results", "input": {"page": "measure", "tab": "campaign-results"}}
+        }
+      ]
+    },
+    {
+      "after": "navigation.open",
+      "calls": [{"name": "execute_tool", "input": {"name": "page.context", "operationId": "f6-watch-results-context", "input": {}}}]
+    },
+    {
+      "after": "page.context",
+      "calls": [
+        {
+          "name": "execute_tool",
+          "input": {"name": "navigation.open", "operationId": "f6-watch-return", "input": {"page": "campaigns", "item": "{{result.om_campaigns_list.items.0.id}}"}}
+        }
+      ]
+    },
+    {
+      "after": "navigation.open",
+      "text": ["I opened the paused Tune-up campaign, its image and Results, then returned to the campaign. Nothing was changed."]
+    },
+    {"calls": [{"name": "execute_tool", "input": {"name": "om_campaigns_list", "operationId": "f6-background-campaigns", "input": {"limit": 10}}}]},
+    {
+      "after": "om_campaigns_list",
+      "calls": [
+        {
+          "name": "execute_tool",
+          "input": {
+            "name": "navigation.open",
+            "operationId": "f6-background-campaign",
+            "input": {"page": "campaigns", "item": "{{result.om_campaigns_list.items.0.id}}"}
+          }
+        }
+      ]
+    },
+    {
+      "after": "navigation.open",
+      "calls": [{"name": "execute_tool", "input": {"name": "page.context", "operationId": "f6-background-campaign-context", "input": {}}}]
+    },
+    {
+      "after": "page.context",
+      "calls": [{"name": "execute_tool", "input": {"name": "om_media_list", "operationId": "f6-background-media", "input": {"query": "f6-tune-up"}}}]
+    },
+    {
+      "after": "om_media_list",
+      "calls": [
+        {
+          "name": "execute_tool",
+          "input": {
+            "name": "navigation.open",
+            "operationId": "f6-background-image",
+            "input": {"page": "media-library", "tab": "library", "item": "{{result.om_media_list.items.0.record.id}}"}
+          }
+        }
+      ]
+    },
+    {
+      "after": "navigation.open",
+      "calls": [{"name": "execute_tool", "input": {"name": "page.context", "operationId": "f6-background-image-context", "input": {}}}]
+    },
+    {
+      "after": "page.context",
+      "calls": [
+        {
+          "name": "execute_tool",
+          "input": {"name": "navigation.open", "operationId": "f6-background-results", "input": {"page": "measure", "tab": "campaign-results"}}
+        }
+      ]
+    },
+    {
+      "after": "navigation.open",
+      "calls": [{"name": "execute_tool", "input": {"name": "page.context", "operationId": "f6-background-results-context", "input": {}}}]
+    },
+    {
+      "after": "page.context",
+      "calls": [
+        {
+          "name": "execute_tool",
+          "input": {
+            "name": "navigation.open",
+            "operationId": "f6-background-return",
+            "input": {"page": "campaigns", "item": "{{result.om_campaigns_list.items.0.id}}"}
+          }
+        }
+      ]
+    },
+    {
+      "after": "navigation.open",
+      "text": ["In background mode I opened the same image and Results, then returned to the paused Tune-up campaign. Nothing was changed."]
+    }
+  ],
+  "expect": {
+    "noPost": true,
+    "calls": [
+      {"name": "page.fill", "result": {"status": "completed", "output": {"filled": "chat-watch-preference", "after": {"value": "watch"}}}},
+      {"name": "navigation.open", "result": {"status": "completed", "output": {"page": "campaigns", "selection": "confirmed"}}},
+      {"name": "page.context", "result": {"status": "completed", "output": {"route": "campaigns", "selection": {"id": "{{campaigns.items.0.id}}"}}}},
+      {"name": "navigation.open", "result": {"status": "completed", "output": {"page": "media-library", "selection": "confirmed"}}},
+      {
+        "name": "page.context",
+        "result": {"status": "completed", "output": {"route": "media-library", "selection": {"id": "{{media.items.0.id}}", "kind": "lightbox"}}}
+      },
+      {"name": "navigation.open", "result": {"status": "completed", "output": {"page": "measure", "tab": "campaign-results"}}},
+      {"name": "page.context", "result": {"status": "completed", "output": {"route": "measure", "tab": "campaign-results"}}},
+      {"name": "navigation.open", "result": {"status": "completed", "output": {"page": "campaigns", "selection": "confirmed"}}},
+      {"name": "navigation.open", "result": {"status": "completed", "output": {"page": "campaigns", "selection": "confirmed"}}},
+      {"name": "page.context", "result": {"status": "completed", "output": {"route": "campaigns", "selection": {"id": "{{campaigns.items.0.id}}"}}}},
+      {"name": "navigation.open", "result": {"status": "completed", "output": {"page": "media-library", "selection": "confirmed"}}},
+      {
+        "name": "page.context",
+        "result": {"status": "completed", "output": {"route": "media-library", "selection": {"id": "{{media.items.0.id}}", "kind": "lightbox"}}}
+      },
+      {"name": "navigation.open", "result": {"status": "completed", "output": {"page": "measure", "tab": "campaign-results"}}},
+      {"name": "page.context", "result": {"status": "completed", "output": {"route": "measure", "tab": "campaign-results"}}},
+      {"name": "navigation.open", "result": {"status": "completed", "output": {"page": "campaigns", "selection": "confirmed"}}}
+    ]
+  }
+}

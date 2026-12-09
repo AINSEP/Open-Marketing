@@ -11,11 +11,11 @@ import { browserHandoffBodySchema, browserHandoffInput } from '../browser-handof
 import type { McpStdioChannel } from '@jini-ai/mcp/federation';
 import { spawnMcpStdioChannel, stdioLaunchResolverFromEnv } from '@jini-ai/mcp/federation/stdio';
 import { browserCapabilitiesSchema, browserTabSchema, idSchema, parseBoundary } from '@open-marketing/contracts';
-import type { BrowserBackendList, BrowserCapabilities, BrowserDriver, CallContext, CallOptions, IdPort, Outcome, SqlSession } from '@open-marketing/contracts';
-import { createBrowserService } from '@open-marketing/browser';
+import type { BrowserBackendList, BrowserCapabilities, BrowserDriver, CallContext, CallOptions, ClockPort, IdPort, Outcome, SqlSession } from '@open-marketing/contracts';
+import { createBrowserDownloadHandoff, createBrowserService } from '@open-marketing/browser';
 import type { BrowserAuditPort, BrowserBackendsPort, BrowserFilesPort, BrowserSettings } from '@open-marketing/browser';
 import type { AuditService } from '@open-marketing/audit';
-import type { MediaLibrary } from '@open-marketing/media-library';
+import type { MediaLibrary, createJiniLibraryFiles } from '@open-marketing/media-library';
 import { digestArguments } from '@open-marketing/safety';
 import type { BrowserToolBinding } from '../browser-tools.js';
 import type { HttpRequest, HttpResponse } from '../ports.js';
@@ -177,7 +177,7 @@ async function body<T>(required: { request: HttpRequest; schema: z.ZodType<T> })
 
 /** Wire the browser service. `plugins` is the agent-plugin backend loader (absent when plugins are not bound: every call then asks to pick a browser).
  * @example const browser = bindBrowser({ db, audit, media, ids, stateRoot, env, plugins }); services.browser = browser.tools; */
-export function bindBrowser(required: { db: SqlSession; audit: Pick<AuditService, 'record'>; media: Pick<MediaLibrary, 'uploadImage' | 'readImage'>; ids: IdPort;
+export function bindBrowser(required: { db: SqlSession; audit: Pick<AuditService, 'record'>; media: Pick<MediaLibrary, 'uploadImage' | 'readImage'> & Partial<Pick<ReturnType<typeof createJiniLibraryFiles>, 'uploadBrowserFile'>>; ids: IdPort; clock?: ClockPort;
     stateRoot: string; env: Readonly<Record<string, string | undefined>>; plugins?: { browserDriver: Loader; browserDrivers?: Lister }; desktop?: DesktopChannel;
     agentTask?(input: { context: CallContext }): Outcome<string> }) {
     const plugins = required.plugins;
@@ -275,7 +275,8 @@ export function bindBrowser(required: { db: SqlSession; audit: Pick<AuditService
         await backends.dispose();
         desktop.dispose();
     }
-    const tools: BrowserToolBinding = { service, capabilities, listBackends, readBackend: backend, ...(plugins ? { chooseBackend: (input, options) =>
+    const downloads = bindDownloads(required);
+    const tools: BrowserToolBinding = { service, capabilities, downloads, listBackends, readBackend: backend, ...(plugins ? { chooseBackend: (input, options) =>
         chooseBackend({ context: input.context, request: { backendPluginId: input.backendPluginId, ...(input.values ? { values: input.values } : {}) } }, options) } : {}) };
     return { tools, handleRequest, dispose };
 }
@@ -290,3 +291,13 @@ export const browserRoutes = {
     backendWrite: 'POST /api/browser/backend',
     handoff: 'POST /api/browser/handoff',
 } as const;
+
+function bindDownloads({ media, clock, ids }: Pick<Parameters<typeof bindBrowser>[0], 'media' | 'clock' | 'ids'>) {
+    const upload = media.uploadBrowserFile;
+    if (!clock || !upload) return undefined;
+    return createBrowserDownloadHandoff({ ids, clock, async upload(input, options) {
+        const result = await upload(input, options);
+        if (!result.ok) return result;
+        return ok({ value: { assetId: result.value.record.id, sha256: result.value.blob.sha256 } });
+    } });
+}

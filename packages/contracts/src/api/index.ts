@@ -74,6 +74,7 @@ export const chatAttachmentsSchema = z.array(chatAttachmentSchema).max(chatMaxAt
 export const mediaStatusSchema = z.enum(['active', 'trashed']);
 export const mediaItemSchema = z.strictObject({ id: idSchema, title: z.string().max(2048), alt: z.string().max(4096), caption: z.string().max(16000), credit: z.string().max(4096),
  filename: z.string().max(4096).nullable(), contentType: z.string().max(255).nullable(), width: z.number().int().positive().nullable(), height: z.number().int().positive().nullable(),
+ folderId: z.string().max(64).nullable().optional(),
  origin: z.enum(['url', 'picked-folder', 'upload', 'generated']).nullable(), status: mediaStatusSchema, createdAt: z.string().max(64), updatedAt: z.string().max(64) });
 export const mediaPageSchema = z.strictObject({ items: z.array(mediaItemSchema).max(100), cursor: idSchema.nullable() });
 export const mediaDetailsSchema = z.strictObject({ title: z.string().trim().min(1).max(2048), alt: z.string().max(4096), caption: z.string().max(16000), credit: z.string().max(4096) });

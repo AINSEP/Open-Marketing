@@ -20,6 +20,7 @@ import { useSidebarEmptyClickToggle } from "./sidebar-blank-click.hooks.js";
 import { stopBrowser } from '../../pages/browser/index.js';
 import { emptyOperationReview } from '../../shared/api/tool-operation.js';
 import { useHashSelection } from '../../shared/navigation/hash-selection.hooks.js';
+import { useProjectionRevision } from '../../shared/api/projections.js';
 
 import type { WatchMode } from "../../features/chat-run/index.js";
 export interface ShellProps { readonly watch?: WatchMode; readonly api: StudioApiPort; readonly runtime: StudioRuntime; readonly navigation: NavigationController; readonly session: ChatSession; readonly appearance?: AppearanceHost; readonly chatDisplay?: import('../../shared/ui/chat-display.js').ChatDisplay; readonly doc?: Document; readonly language?: WorkspaceLanguageProps; readonly charts?: { host: StudioChartHost; revision: number }; readonly online?: boolean; readonly reconnectVersion?: number; readonly addonRevision?: number }
@@ -56,13 +57,12 @@ export function useShell(required: ShellProps) {
   }, [originalTarget, target, required.doc]);
   const history = useHistoryNav({ host: required.doc?.defaultView, doc: required.doc });
   const session: ChatState = usePortSnapshot(required.session);
-  const workspaceOperationId = session.tools.findLast(({ name, status }) => status === 'completed' &&
-    ['om_campaign_create_paused', 'om_campaign_save_local', 'om_campaign_deploy_paused', 'om_allowance_set'].includes(name))?.operationId;
-  const cancelledDeploymentId = session.tools.findLast(({ name, status }) => name === 'om_campaign_deploy_paused' && status === 'cancelled')?.operationId;
+  const workspaceOperationId = session.tools.findLast(({ name, status }) => status === 'completed' && name === 'om_allowance_set')?.operationId;
   const handoffOperationId = session.tools.findLast(({ name, status }) => status === 'completed' && name === 'om_browser_handoff')?.operationId;
   const [snapshotRevision, setSnapshotRevision] = useState(0);
   const refreshSnapshot = (): void => setSnapshotRevision(value => value + 1);
-  const { snapshot, error } = useWorkspaceSnapshot({ ...required, workspaceOperationId: [workspaceOperationId, cancelledDeploymentId].join('/'), snapshotRevision });
+  const overviewRevision = useOverviewCampaignRevision({ api: required.api, target });
+  const { snapshot, error } = useWorkspaceSnapshot({ ...required, workspaceOperationId, snapshotRevision: snapshotRevision + overviewRevision });
   const [chatOpen, setChatOpen] = useState(target === 'playground');
   useEffect(() => { if (target === 'playground') setChatOpen(true); }, [target]);
   useEffect(() => subscribeToAssistantDockRequests({ listener: setChatOpen }), []);
@@ -70,7 +70,8 @@ export function useShell(required: ShellProps) {
   const chatEntry = useChatEntry({ setChatOpen, available: snapshot !== null });
   const contributions = snapshot?.contributions ?? [];
   const allowanceTab = contributions.some(entry => entry.kind === 'settings' && entry.id === 'allowance');
-  const sidebar = useSidebar({ ...required, target, chatOpen, contributions });
+  const settingsReady = snapshot !== null || error !== '';
+  const sidebar = useSidebar({ ...required, target, chatOpen, contributions, settingsReady });
   const headingRef = useRef<HTMLHeadingElement>(null);
   useEffect(() => {
     headingRef.current?.focus();
@@ -89,8 +90,16 @@ export function useShell(required: ShellProps) {
   const page = ROUTES[target];
   const connection = connectionLabels({ snapshot, error, online: required.online });
   return { history, target, addonTarget, marketplaceTarget, plannedTarget, canvasTarget, snapshot, session, handoffOperationId, error: t(error), chatOpen, toggleChat, openChat, ...chatEntry, headingRef, sidebar, appearance, page: { ...page, label: t(page.label), description: t(page.description) }, workspace: workspaceLabel({ value: snapshot?.workspace }) ?? t("My workspace"), connection: { ...connection, badge: t(connection.badge), sidebar: t(connection.sidebar) }, chatAvailable: required.online !== false && snapshot !== null && snapshot.mode !== "unavailable", mode: snapshot?.mode ?? "unavailable",
-    server: snapshot?.metrics.find(metric => metric.label === 'Server'), refreshSnapshot, allowanceTab };
+    server: snapshot?.metrics.find(metric => metric.label === 'Server'), refreshSnapshot, allowanceTab, settingsReady };
 
+}
+
+/** Only Overview uses the boot projection's recent-campaign summary. */
+function useOverviewCampaignRevision({ api, target }: { api: StudioApiPort; target: StudioNavigationTarget }) {
+  const revision = useProjectionRevision({ revisions: api.projections, projection: 'campaigns' });
+  const [overviewRevision, setOverviewRevision] = useState(revision);
+  useEffect(() => { if (target === 'workspaces') setOverviewRevision(revision); }, [revision, target]);
+  return overviewRevision;
 }
 
 function useChatEntry({ available, setChatOpen }: { available: boolean; setChatOpen: Dispatch<SetStateAction<boolean>> }) {
@@ -110,7 +119,7 @@ function useChatEntry({ available, setChatOpen }: { available: boolean; setChatO
   return { openPrompt, prefill, setupRequest };
 }
 
-/** Refresh workspace data after reconnects and campaign writes while keeping the open conversation intact. */
+/** Refresh the boot data while keeping the open conversation intact. */
 function useWorkspaceSnapshot(required: Pick<ShellProps, "api" | "runtime" | "session" | "reconnectVersion" | "appearance"> & { workspaceOperationId?: string; snapshotRevision: number }) {
   const { api, runtime, session, reconnectVersion, workspaceOperationId, snapshotRevision } = required;
   const [snapshot, setSnapshot] = useState<StudioSnapshot | null>(null);
@@ -149,7 +158,7 @@ function readRail(required: { storage: AppearanceHost["storage"] }): boolean {
 /** Small OM-owned navigation model. React callbacks live here, never inside TSX bodies.
  * Snapshot contributions choose visible add-on links; all destinations remain host-owned.
  */
-function useSidebar(required: ShellProps & { target: StudioNavigationTarget; chatOpen: boolean; contributions: readonly StudioContribution[] }) {
+function useSidebar(required: ShellProps & { target: StudioNavigationTarget; chatOpen: boolean; contributions: readonly StudioContribution[]; settingsReady: boolean }) {
   const t = useT();
   const storage = required.appearance?.storage ?? null;
   const [rail, setRail] = useState(() => readRail({ storage }));
@@ -174,10 +183,12 @@ function useSidebar(required: ShellProps & { target: StudioNavigationTarget; cha
     onClick: navigationClick({ target: route, navigation: required.navigation }),
   });
   const navigation = navigationGroups({ contributions: required.contributions });
+  // Publish the sidebar Settings link with its final layout. Add-on rows above it
+  // can otherwise move it mid-click. The top-bar Settings link stays available.
   const groups: readonly NavGroup[] = navigation.map(group => ({
     label: t(group.label), id: "nav-" + group.label.toLowerCase(), open: !closed.includes(group.label),
     toggle: () => setClosed(value => value.includes(group.label) ? value.filter(label => label !== group.label) : [...value, group.label]),
-    links: group.targets.map(route => link({ route })),
+    links: group.targets.filter(route => route !== 'settings' || required.settingsReady).map(route => link({ route })),
   }));
   const group = navigation.find(group => group.targets.includes(required.target));
   return { rail: effectiveRail, toggleRail, dashboard: link({ route: NAV_TOP[0] }), playground: link({ route: NAV_TOP[1] }), groups, groupLabel: group && t(group.label),

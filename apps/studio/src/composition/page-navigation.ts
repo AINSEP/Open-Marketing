@@ -11,7 +11,8 @@ import { studioPageTabs } from '../shared/ui/page-tab-handles.js';
 type Host = {
   api: StudioApiPort;
   navigation: NavigationController;
-  runtime: Pick<StudioRuntime, 'ids' | 'clock'>;
+  root: HTMLElement;
+  runtime: Pick<StudioRuntime, 'ids' | 'clock' | 'timers'>;
   currentRun(): { runId: string; expiresAt: number; frontendSessionId?: string } | null;
   readScreen(): StudioScreen | undefined;
   visibleItems(): PageContext['visibleItems'];
@@ -45,6 +46,10 @@ function entityLookup({ api }: { api: StudioApiPort }): PageEntityLookup {
   return async ({ type, id }): Promise<ResolvedPageEntity | null> => {
     if (!idSchema.safeParse(id).success) return null;
     if (type === 'media') return await mediaExists({ api, id }) ? { params: {}, query: { tab: 'library', item: id } } : null;
+    if (api.campaigns) {
+      const found = await api.campaigns.get({ id });
+      return found.ok ? { params: {}, query: { campaign: id } } : null;
+    }
     const snapshot = await api.snapshot({});
     if (!snapshot.ok) return null;
     const { rows } = snapshot.value;
@@ -72,6 +77,22 @@ function selectionReceipt(host: Host): AcknowledgePageSelection {
 
 class UnknownItem extends Error {}
 
+/** The controller acknowledges a mounted route, not its asynchronous selection. */
+async function waitForCampaignSelection({ host, entityId, run }: { host: Host; entityId: string; run: SelectionEffect }, options?: { signal?: AbortSignal }) {
+  const deadline = host.runtime.clock.now({}) + 4000;
+  const observe = selectionReceipt(host);
+  do {
+    options?.signal?.throwIfAborted();
+    liveRun(host, { run });
+    if (host.navigation.getSnapshot() !== 'campaigns') break;
+    const row = host.root.querySelector('[data-agent-page="campaigns"] [data-selected-campaign="true"]');
+    if (row?.getAttribute('data-agent-selection-id') === entityId && await observe({ page: 'campaigns', entityId }) === 'confirmed')
+      return 'confirmed' as const;
+    await host.runtime.timers.wait({ delayMs: 30, signal: options?.signal });
+  } while (host.runtime.clock.now({}) < deadline);
+  return 'unconfirmed' as const;
+}
+
 /** Reuse the same Jini resolver for legacy page.navigate and published navigation.open. */
 function studioDestination({ host, page, lookup }: { host: Host; page: StudioNavigationTarget; lookup: PageEntityLookup }) {
   const screen = publishedScreen({ page });
@@ -88,6 +109,8 @@ function studioDestination({ host, page, lookup }: { host: Host; page: StudioNav
     const result = await host.navigation.apply({ input: { kind: 'navigate', actionId: host.runtime.ids.next({}), target: page }, query: resolved.path.split('?')[1] });
     liveRun(host, { run });
     if (result.status !== 'completed') throw new Error(result.status === 'failed' ? result.error.message : 'Navigation did not complete');
+    if (page === 'campaigns' && input.entity)
+      return { ...resolved, selection: await waitForCampaignSelection({ host, entityId: input.entity.id, run }, options) };
     return resolved;
   }
   const dom: DomPageDriverRequired['pages'][string] = { label: screen.label, navigation: screen,
@@ -141,8 +164,8 @@ async function openItem({ target, destination }: { target: NavigationTarget; des
   }
   if (!type) return { ok: false, code: 'unknown_item', validIds: [] };
   try {
-    await destination.open({ entity: { type, id: target.item }, query }, options);
-    return { ok: true };
+    const { selection } = await destination.open({ entity: { type, id: target.item }, query }, options);
+    return { ok: true, selection };
   } catch (error) {
     if (error instanceof UnknownItem) return { ok: false, code: 'unknown_item', validIds: [] };
     throw error;

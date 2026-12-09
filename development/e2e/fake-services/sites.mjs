@@ -6,6 +6,7 @@ import { pausedAds } from './paused-ads.mjs';
 import { publicFormProxy } from './public-form.mjs';
 import { hardPage } from './hard-sites.mjs';
 import { graph } from './ads.mjs';
+import { serveReceipt } from '../f10-receipt-fixture.mjs';
 import { browserTrustSite } from './browser-trust.mjs';
 import { acmeReports, monthValues, northstarReports } from './analytics.mjs';
 
@@ -54,7 +55,7 @@ export async function startSites({ dates, fixture, tls }) {
   const landing = tls ? await listen({ site: 'landing', contacts, tls, serve: form.serve, read: ({ url }) =>
     url.pathname === '/favicon.ico' ? ['image/png', png] : html({ value: hardPage({ url }) }) }) : undefined;
   try {
-    const primary = await listen({ site: fixture === 'analytics' ? 'Acme' : 'fixture', contacts, serve: browserTrust?.serve, write: ads && (({ ...input }) => ads.write({ ...input, path: graphPath(input) })), read({ url }) {
+    const primary = await listen({ site: fixture === 'analytics' ? 'Acme' : 'fixture', contacts, serve: browserTrust?.serve ?? (fixture === 'hard3-creative' ? ({ request, response, url }) => serveReceipt({ request, response, url }, { contacts }) : undefined), write: ads && (({ ...input }) => ads.write({ ...input, path: graphPath(input) })), read({ url }) {
       const path = url.pathname;
       const remote = ads?.read({ path: graphPath({ url }) });
       if (remote) return ['application/json', JSON.stringify(remote)];

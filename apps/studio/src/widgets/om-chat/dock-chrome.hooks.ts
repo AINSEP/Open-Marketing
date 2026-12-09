@@ -155,6 +155,7 @@ export function useRefreshAfterKeys({ keysOpen, session, sample }: { session: Ch
 export function statusNotice(required: { state: ChatState }): string {
   const { status, notice, transcriptNotice, cancellationNotice } = required.state;
   if (cancellationNotice) return cancellationNotice;
+  if (status === 'running' && required.state.waitingForProgress) return 'No new progress yet. You can wait or stop this response. Check Activity before trying again.';
   if (notice === 'The assistant could not switch chats. Your current chat is still open.') return notice;
   if (notice === 'Conversation could not be safely loaded.') return 'Chat history could not be loaded.';
   return status === 'unavailable' && (notice !== transcriptNotice || required.state.unconfirmedMessage) ? notice : '';

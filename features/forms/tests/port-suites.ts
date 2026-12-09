@@ -25,6 +25,15 @@ export function formsStorageSuite(required: { name: string; create: () => Fixtur
       expect(await fixture.definitions.findById({ workspaceId: otherContext.scope.workspaceId, id })).toBeNull();
       expect(await fixture.definitions.findBySlug({ workspaceId: otherContext.scope.workspaceId, slug })).toBeNull();
     });
+    it("lists the latest publication per slug and never crosses the workspace boundary", async () => {
+      const original = publication();
+      expect(await append()).toMatchObject({ ok: true });
+      const second = { ...original, publicationId: "version-two", version: 2 };
+      expect(await append({ publication: second })).toMatchObject({ ok: true });
+      expect(await fixture.publications.listLatest({ context })).toEqual({ ok: true, value: [second] });
+      expect(await fixture.publications.listLatest({ context: otherContext })).toEqual({ ok: true, value: [] });
+    });
+
     it("hides erased and foreign submissions from point reads and pages", async () => {
       const published = publication();
       const live = { ...receipt, submissionId: "submission-two", jobId: "job-two" };

@@ -7,6 +7,7 @@ import type { RunHandlers } from '@jini-ai/chat';
 import type { ChatAttachmentRef, ConversationSummary, RunEvent } from '@open-marketing/contracts';
 import { createHttpStudioApi } from '../src/shared/api/index.js';
 import { OMChatPane } from '../src/widgets/om-chat/OMChatPane.js';
+import { statusNotice } from '../src/widgets/om-chat/dock-chrome.hooks.js';
 import { testStudio } from './support/studio.js';
 import { renderWithStudioUi as render } from './support/render.js';
 
@@ -104,7 +105,7 @@ it('keeps earlier text and refuses an entire later HTTP page with a sequence gap
     await session.transport.startRun(turn({ text: draft }), display.handlers);
     await vi.waitFor(() => {
       expect(display.deltas).toEqual(['Earlier text.']);
-      expect(host.timer.pending()).toBe(2); // Run deadline and next page poll.
+      expect(host.timer.pending()).toBe(3); // Run deadline, no-progress hint and next page poll.
     });
     host.timer.advance({ ms: 1000 });
     await vi.waitFor(() => expect(display.onDone).toHaveBeenCalledTimes(1));
@@ -446,5 +447,47 @@ it('reports the image limit before add-on validation or secure token ingress', a
     expect(tokenPaste).not.toHaveBeenCalled();
     expect(start).not.toHaveBeenCalled();
     expect(session.getSnapshot()).toMatchObject({ status: 'idle', messages: [] });
+  } finally { host.dispose(); }
+});
+
+it('keeps a silent turn attached and clears recovery when progress returns', async () => {
+  const host = testStudio();
+  const { api, session } = host.props;
+  const display = displayRecorder();
+  const release = Promise.withResolvers<void>();
+  api.start = async () => ({ ok: true, value: { ...receipt({ runId }), expiresAt: 240_000 } });
+  api.events = async function* () {
+    yield { ok: true, value: runEvent({ sequence: 1, text: 'Checked the saved records.' }) };
+    await release.promise;
+    yield { ok: true, value: runEvent({ sequence: 2, text: ' No change was needed.' }) };
+    yield { ok: true, value: runEvent({ sequence: 3 }) };
+  };
+  try {
+    await session.transport.startRun(turn({ text: draft }), display.handlers);
+    await vi.waitFor(() => expect(display.deltas).toHaveLength(1));
+    host.timer.advance({ ms: 59_000 });
+    expect(session.getSnapshot().waitingForProgress).not.toBe(true);
+    host.timer.advance({ ms: 1001 });
+    expect(session.getSnapshot()).toMatchObject({ status: 'running', waitingForProgress: true });
+    expect(session.currentRun()?.runId).toBe(runId);
+    release.resolve();
+    await vi.waitFor(() => expect(session.getSnapshot()).toMatchObject({ status: 'complete', waitingForProgress: false }));
+    expect(display.onDone).toHaveBeenCalledTimes(1);
+  } finally { release.resolve(); host.dispose(); }
+});
+
+it('keeps a confirmed interruption visible without assistant text', async () => {
+  const host = testStudio();
+  const { api, session } = host.props;
+  const display = displayRecorder();
+  api.start = async () => ({ ok: true, value: receipt({ runId }) });
+  api.events = async function* () {
+    yield { ok: true, value: { ...runEvent({ sequence: 1 }), kind: 'error', payload: { code: 'unavailable' } } };
+  };
+  try {
+    await session.transport.startRun(turn({ text: draft }), display.handlers);
+    await vi.waitFor(() => expect(display.onDone).toHaveBeenCalledTimes(1));
+    expect(statusNotice({ state: session.getSnapshot() })).toBe('This response was interrupted. Check Activity before trying again.');
+    expect(display.deltas).toEqual([]);
   } finally { host.dispose(); }
 });

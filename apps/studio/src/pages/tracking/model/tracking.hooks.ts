@@ -11,7 +11,9 @@ const destinationSchema = z.url({ protocol: /^https$/ }).max(2048);
 const campaignKeysSchema = z.array(campaignKeySchema).max(2);
 const setupOutputSchema = z.strictObject({ source: z.string().max(64512), campaignUrlTemplates: z.array(z.strictObject({ campaignKey: campaignKeySchema, template: z.string().max(4096) })).max(2),
   consentBanner: z.strictObject({ head: z.string().max(65536), body: z.string().max(65536) }) });
-const readinessSchema = z.strictObject({ status: z.enum(['missing', 'stale', 'ready']), heartbeatAt: epochSchema.nullable(), fallbackUrl: z.url({ protocol: /^https$/ }).nullable() });
+const readinessSchema = z.strictObject({ status: z.enum(['missing', 'stale', 'ready']), heartbeatAt: epochSchema.nullable(), fallbackUrl: z.url({ protocol: /^https$/ }).nullable(),
+  publishedForms: z.array(z.strictObject({ slug: z.string(), publicationId: z.string(), url: z.url({ protocol: /^https$/ }) })).max(10).default([]),
+  testUrl: z.url({ protocol: /^https$/ }).nullable().default(null) });
 export type TrackingTemplate = z.infer<typeof setupOutputSchema>['campaignUrlTemplates'][number];
 export type TrackingProps = { api: StudioApiPort; runtime: StudioRuntime };
 export type TrackingCampaignKey = z.infer<typeof campaignKeySchema>;
@@ -79,7 +81,9 @@ export function useTracking(required: TrackingProps) {
   };
   const checkReadiness = async () => {
     setReadiness(null);
-    const input = z.strictObject({ destinationUrl: destinationSchema, fallbackSlug: z.string().regex(/^[A-Za-z0-9_-]{1,100}$/).optional() }).safeParse({ destinationUrl, fallbackSlug: fallbackSlug || undefined });
+    const query = destinationSchema.safeParse(destinationUrl).success ? new URL(destinationUrl).search.slice(1) : '';
+    const input = z.strictObject({ destinationUrl: destinationSchema, fallbackSlug: z.string().regex(/^[A-Za-z0-9_-]{1,100}$/).optional(), testQuery: z.string().max(1024).optional() })
+      .safeParse({ destinationUrl, fallbackSlug: fallbackSlug || undefined, testQuery: query || undefined });
     if (!input.success) { setError('Enter an HTTPS destination and a valid optional form slug.'); return; }
     const result = await request({ name: 'om_tracking_readiness', input: input.data });
     const parsed = result.ok ? readinessSchema.safeParse(result.value) : null;

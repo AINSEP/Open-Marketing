@@ -133,11 +133,14 @@ async function saveCanonical(required: { deps: JiniMediaDependencies; asset: Ass
   return success({ value: structuredClone(asset) });
 }
 /** Parse upstream records and cap work before sorting/projecting. @complexity O(n log n); upstream list remains unpaginated. */
-async function loadRecords(required: { deps: JiniMediaDependencies; scope: Scope }): Promise<Outcome<MediaRecord[]>> {
+async function loadRecords(required: { deps: JiniMediaDependencies; scope: Scope; includeGroupedDocuments?: boolean }): Promise<Outcome<MediaRecord[]>> {
   const result = await listMedia({ deps: required.deps, input: { workspaceId: required.scope.workspaceId } });
   if (!Array.isArray(result.media)) return fail({ code: 'unavailable', message: 'Invalid canonical list' });
   if (result.media.length > 1000) return fail({ code: 'limit_exceeded', message: 'Canonical list exceeds 1,000 records' });
-  const records = recordSchema.array().safeParse(result.media);
+  const groupedDocuments = required.includeGroupedDocuments
+    ? (await listMedia({ deps: required.deps, input: { workspaceId: required.scope.workspaceId, kind: 'document' } })).media.filter(row => row.folderId)
+    : [];
+  const records = recordSchema.array().max(1000).safeParse([...result.media, ...groupedDocuments]);
   if (!records.success) return fail({ code: 'unavailable', message: 'Invalid canonical records' });
   if (records.data.some(record => record.workspaceId !== required.scope.workspaceId)) return fail({ code: 'forbidden', message: 'Canonical scope mismatch' });
   records.data.sort((left, right) => left.id.localeCompare(right.id, 'en'));
@@ -153,12 +156,12 @@ async function projectAsset(required: { deps: JiniMediaDependencies; record: Med
 }
 /** Stable ID keyset pages; inaccessible/invalid cursor IDs fail closed. @complexity O(n + limit) beyond upstream sorting. */
 async function listPage(required: { deps: JiniMediaDependencies; scope: Scope; query: AssetQuery }): Promise<Outcome<AssetPage>> {
-  const records = await loadRecords(required);
+  const records = await loadRecords({ ...required, includeGroupedDocuments: true });
   if (!records.ok) return records;
   const search = required.query.query?.toLowerCase() ?? '';
   const status = required.query.status ?? 'active';
-  const matches = records.value.filter(record => record.status === status && (!search ||
-    [record.title, record.originalFilename ?? '', record.alt, record.caption].join(' ').toLowerCase().includes(search)));
+  const matches = records.value.filter(record => record.status === status && (!required.query.folder || record.folderId === required.query.folder) && (!search ||
+    [record.title, record.originalFilename ?? '', record.alt, record.caption, record.folderId].join(' ').toLowerCase().includes(search)));
   let offset = 0;
   if (required.query.cursor) {
     const index = matches.findIndex(record => record.id === required.query.cursor);

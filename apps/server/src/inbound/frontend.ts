@@ -9,6 +9,7 @@ import type { HttpRequest, HttpResponse } from '../ports.js';
 import { prepareUiSurface, type UiFrontendPort } from '../ui-tools.js';
 import { createLiveChartSurfaces } from '../chart-surfaces.js';
 import { localFailure } from '../composition/local-auth.js';
+import type { WorkspaceProjection } from '../om-tools/projection-invalidation.js';
 
 type Schedule = (required: { delayMs: number; callback(): void }) => () => void;
 type Session = { charts: ReturnType<typeof createLiveChartSurfaces>; id: string; token: string; context: CallContext; capabilities: ReadonlySet<string>; frames: { bytes: Uint8Array; runId?: string }[]; wake?: () => void; closed: boolean; close(): void };
@@ -22,6 +23,7 @@ const responseSchema = z.discriminatedUnion('ok', [
 export interface FrontendSessions {
     readonly frontend: UiFrontendPort;
     addonsChanged(required: { context: CallContext }): void;
+    projectionChanged(required: { context: CallContext; projection: WorkspaceProjection }): void;
     surface(required: { context: CallContext; emission: SurfaceEmission }): Promise<void>;
     handle(required: { request: HttpRequest; context: CallContext }): Promise<HttpResponse>;
     bindRun(required: { context: CallContext; runId: string; expiresAt: number; conversationId?: string } & Pick<AssistantRunRequest, 'frontendSessionId' | 'frontendBindToken' | 'watch'>): Outcome<void>;
@@ -215,13 +217,15 @@ export function createFrontendSessions(required: {
             return { ok: true, value: undefined };
         },
     };
+    function notify({ context, message }: { context: CallContext; message: { type: 'addons-changed' } | { type: 'projection-changed'; projection: WorkspaceProjection } }): void {
+        for (const session of sessions.values()) {
+            if (sameOwner({ left: session.context, right: context }))
+                enqueue({ session, value: { ...message, frontendSessionId: session.id } });
+        }
+    }
     return { frontend,
-        addonsChanged({ context }) {
-            for (const session of sessions.values()) {
-                if (sameOwner({ left: session.context, right: context }))
-                    enqueue({ session, value: { type: 'addons-changed', frontendSessionId: session.id } });
-            }
-        },
+        addonsChanged: input => notify({ ...input, message: { type: 'addons-changed' } }),
+        projectionChanged: input => notify({ context: input.context, message: { type: 'projection-changed', projection: input.projection } }),
         async watch(input) {
             const binding = bindings.get(input.message.runId);
             if (!binding?.watch || !binding.session.capabilities.has(watchCapability)) return { ok: true, value: 'background' };

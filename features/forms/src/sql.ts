@@ -4,7 +4,7 @@ import { idSchema, parseBoundary } from "@open-marketing/contracts";
 import type { CallContext, Outcome, SqlSession, UnitOfWork } from "@open-marketing/contracts";
 import type { FormPublicationPort, FormReceiptPort, FormSubjectPort } from "./ports.js";
 import type { FormPublication, SubmissionReceipt, FormSubjectReceipt } from "./types.js";
-import { formSubjectSchema, checkContext, deny, parsePublication, parseReceipt, samePublication } from "./rules.js";
+import { publishedFormLimit, formSubjectSchema, checkContext, deny, parsePublication, parseReceipt, samePublication } from "./rules.js";
 import { formsBoundary, unwrap } from "./jini.js";
 
 /** Read and validate snapshot JSON from SQL before trusting it. */
@@ -48,6 +48,17 @@ export function createSqlFormsStorage(required: { unitOfWork: UnitOfWork }): { p
         const result = await session.query({ text: "SELECT publication_json FROM om_form_publications WHERE workspace_id=$1 AND publication_id=$2", values: [input.context.scope.workspaceId, input.publicationId] });
         if (!result.rows[0]) return { ok: true, value: null };
         return publicationRow({ row: result.rows[0], context: input.context });
+      } });
+    } }); },
+    listLatest(input, optional) { return formsBoundary({ work: async () => {
+      unwrap({ outcome: checkContext(input, optional) });
+      return required.unitOfWork.transaction({ work: async ({ session }) => {
+        const result = await session.query({ text: `SELECT publication_json FROM om_form_publications p
+          WHERE workspace_id=$1 AND version=(SELECT MAX(version) FROM om_form_publications
+            WHERE workspace_id=p.workspace_id AND slug=p.slug)
+          ORDER BY CASE WHEN slug=$2 THEN 0 ELSE 1 END, slug LIMIT $3`,
+          values: [input.context.scope.workspaceId, input.preferredSlug ?? null, publishedFormLimit] });
+        return { ok: true, value: result.rows.map(row => unwrap({ outcome: publicationRow({ row, context: input.context }) })) };
       } });
     } }); },
     findBySlug(input, optional) { return formsBoundary<FormPublication | null>({ work: async () => {

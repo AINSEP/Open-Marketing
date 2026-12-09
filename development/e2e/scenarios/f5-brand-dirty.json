@@ -1,0 +1,116 @@
+{
+  "id": "77-fdirty",
+  "why": "Owner edits stay local and cannot overwrite a new server revision implicitly while a mounted Brand profile continues to show live revision evidence.",
+  "guards": "Disposable Studio with a scripted model and fixture vendors. No provider write or reload.",
+  "surfaces": [
+    "web"
+  ],
+  "live": false,
+  "seed": [
+    {
+      "do": "tool",
+      "name": "om_brand_save_draft",
+      "operationId": "f5-owner-brand-1",
+      "input": {
+        "expectedRevision": 0,
+        "kit": {
+          "business": {"name": "Fixture Bikes", "facts": ["Same-day pickup"]},
+          "offers": [{"name": "Tune-up", "facts": ["Brake and gear check"]}],
+          "audience": {"pains": ["A bike out of service"], "goals": ["Ride today"]},
+          "voice": {"use": ["Plainspoken and practical"], "avoid": ["Hype"]},
+          "colours": [],
+          "fonts": [],
+          "logoAssetIds": [],
+          "assetIds": [],
+          "prohibitedClaims": ["Guaranteed repairs"]
+        }
+      },
+      "ownerChoice": "allow"
+    },
+    {
+      "do": "tool",
+      "name": "om_brand_confirm",
+      "operationId": "f5-owner-brand-2",
+      "input": {"revision": 1},
+      "ownerChoice": "allow"
+    },
+    {
+      "do": "tool",
+      "name": "om_brand_save_draft",
+      "operationId": "f5-owner-brand-3",
+      "input": {
+        "expectedRevision": 2,
+        "kit": {
+          "business": {"name": "Fixture Bikes", "facts": ["Same-day pickup"]},
+          "offers": [{"name": "Tune-up", "facts": ["Brake and gear check"]}],
+          "audience": {"pains": ["A bike out of service"], "goals": ["Ride today"]},
+          "voice": {"use": ["Warm and encouraging"], "avoid": ["Hype"]},
+          "colours": [],
+          "fonts": [],
+          "logoAssetIds": [],
+          "assetIds": [],
+          "prohibitedClaims": ["Guaranteed repairs"]
+        }
+      },
+      "ownerChoice": "allow"
+    },
+    {
+      "do": "tool",
+      "name": "om_brand_confirm",
+      "operationId": "f5-owner-brand-4",
+      "input": {"revision": 3},
+      "ownerChoice": "allow"
+    }
+  ],
+  "steps": [
+    {"do": "click", "target": {"role": "link", "name": "Creative"}},
+    {"do": "click", "target": {"role": "tab", "name": "Brand profile"}},
+    {"do": "value", "target": {"handle": "brand-voice-use"}, "value": "Warm and encouraging"},
+    {
+      "do": "visible",
+      "target": {"text": "Revision 4 · Fixture Bikes", "within": "[aria-label=\"Confirmed brand revision\"]"}
+    },
+    {"do": "fill", "target": {"handle": "brand-business-facts"}, "value": "Owner-only unsaved note"},
+    {
+      "do": "tool",
+      "name": "om_brand_save_draft",
+      "operationId": "f5-other-brand-5",
+      "input": {
+        "expectedRevision": 4,
+        "kit": {
+          "business": {"name": "Fixture Bikes", "facts": ["Same-day pickup"]},
+          "offers": [{"name": "Tune-up", "facts": ["Brake and gear check"]}],
+          "audience": {"pains": ["A bike out of service"], "goals": ["Ride today"]},
+          "voice": {"use": ["Plainspoken and practical"], "avoid": ["Hype"]},
+          "colours": [],
+          "fonts": [],
+          "logoAssetIds": [],
+          "assetIds": [],
+          "prohibitedClaims": ["Guaranteed repairs"]
+        }
+      },
+      "ownerChoice": "allow"
+    },
+    {
+      "do": "tool",
+      "name": "om_brand_confirm",
+      "operationId": "f5-other-brand-6",
+      "input": {"revision": 5},
+      "ownerChoice": "allow"
+    },
+    {
+      "do": "visible",
+      "target": {"within": "[aria-label=\"Confirmed brand revision\"]", "text": "Revision 6 · Fixture Bikes"}
+    },
+    {"do": "value", "target": {"handle": "brand-business-facts"}, "value": "Owner-only unsaved note"},
+    {"do": "value", "target": {"handle": "brand-voice-use"}, "value": "Warm and encouraging"},
+    {"do": "visible", "target": {"text": "Brand changed elsewhere. Copy your edits, then Refresh"}},
+    {"do": "click", "target": {"role": "button", "name": "Refresh", "within": ".brand-profile"}},
+    {"do": "value", "target": {"handle": "brand-business-facts"}, "value": "Same-day pickup"},
+    {"do": "value", "target": {"handle": "brand-voice-use"}, "value": "Plainspoken and practical"}
+  ],
+  "modelTurns": [],
+  "expect": {
+    "noPost": true
+  }
+}

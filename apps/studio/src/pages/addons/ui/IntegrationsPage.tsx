@@ -3,6 +3,7 @@ import { useHashSelection } from '../../../shared/navigation/hash-selection.hook
 import { agentHandle, agentHandleSegment } from '@jini-ai/core/agent-handles';
 /** Owner-only manifest forms; private credentials go directly to the authenticated server API. */
 import { useIntegrations, useConnectionRow, useOAuthVendor, usePluginSecret, useMailProvider } from '../model/integrations.hooks.js';
+import { OAuthHandoff, OAuthSetup } from '../../../shared/integrations/OAuthSetup.js';
 import type { ConnectionRowProps, IntegrationsPageProps, OAuthVendorProps, PluginCardRow } from '../model/integrations.hooks.js';
 import { ApprovalCard } from '../../../features/approve/index.js';
 import { ConversionGrants } from './ConversionGrants.js';
@@ -94,6 +95,7 @@ function PluginCard({ row }: { row: PluginCardRow }) {
     <h3>{row.credential.title}</h3><p>{row.credential.label}</p><p>{row.credential.intro}</p>
     {row.credential.keyHint && <p className="muted">{row.credential.keyHint}</p>}
     <a href={row.credential.helpUrl} target="_blank" rel="noopener noreferrer">{row.credential.helpLabel}</a>
+    {row.credential.saveKind === 'oauth' && <OAuthSetup preflight={row.preflight} />}
     {row.credential.actionSupported ? <CardAction row={row} /> : <p>{t('Setup unavailable on this server.')}</p>}
   </article>;
 }
@@ -105,7 +107,7 @@ function CardAction({ row }: { row: PluginCardRow }) {
       {row.requiresClient && <p>{row.configured === null ? t('Client status unavailable') : row.configured ? t('Client configured') : t('Client configuration required')}</p>}
       {row.guidance && <p>{row.guidance}</p>}
       <div className="integration-actions"><button type="button" className="primary-button" onClick={row.signIn} disabled={row.busy || !row.canSignIn || row.awaitingOperation}>{t('Sign in with {name}', { name: row.label })}</button><button type="button" onClick={row.refresh} disabled={row.busy}>{t('Check {name} sign-in status', { name: row.label })}</button>
-        {row.challenge && <a href={row.challenge.authorizationUrl} target="_blank" rel="noopener noreferrer">{t('Continue to {name}', { name: row.label })}</a>}</div>
+        {row.challenge && <OAuthHandoff url={row.challenge.authorizationUrl} name={row.label} copyLink={row.copyLink} />}</div>
       {row.card && <ApprovalCard key={row.card.cardId} card={row.card} api={row.api} runtime={row.runtime} sample={false} />}
     </div>;
     case 'oauth-client': return <><form onSubmit={row.saveClient} data-private="true" data-agent-private="true">

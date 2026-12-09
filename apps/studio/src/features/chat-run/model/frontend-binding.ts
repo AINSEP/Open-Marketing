@@ -4,7 +4,31 @@ import { executePageCapability, pageCapabilitiesForDriver, type NavigationTools,
 import { createFrontendSessionBridge, type FrontendSessionBridge, type FrontendSessionBridgeArgs } from '@jini-ai/chat/react';
 import { retryWhileUnreachable } from '@jini-ai/ui/panel-kit';
 import type { StudioRuntime } from '../../../shared/api/index.js';
+import { projectionSchema, type WorkspaceProjection } from '../../../shared/api/projections.js';
 import type { StudioPageDriver } from './page-actions.js';
+import { allowanceOwnerHandoffHandle } from '../../../shared/ui/allowance-owner-handoff.js';
+
+const pageFillSchema = z.object({ handle: z.string(), text: z.string() });
+const unsettledSelection = z.object({ selection: z.literal('unconfirmed') }).passthrough();
+const itemDestination = z.object({ page: z.string(), item: z.string().optional(), entity: z.object({ id: z.string() }).optional() });
+const openRecord = z.object({ route: z.string(), selection: z.object({ id: z.string(), kind: z.string() }).nullable() });
+
+/** Jini observes once after navigation. A lazy Studio panel may still be mounting. */
+async function settleNavigation(required: { input: unknown; result: unknown; navigation?: NavigationTools; wait: Pick<StudioRuntime, 'timers'>['timers']['wait'] }, options?: { signal?: AbortSignal }) {
+    const { navigation } = required;
+    const result = unsettledSelection.safeParse(required.result);
+    const target = itemDestination.safeParse(required.input).data;
+    const id = target?.item ?? target?.entity?.id;
+    if (!navigation || !result.success || !target || !id) return required.result;
+    for (let retry = 0; retry < 10; retry++) {
+        options?.signal?.throwIfAborted();
+        const context = openRecord.safeParse(await navigation.execute({ capabilityId: 'page.context', input: {} }, options)).data;
+        if (context?.route === target.page && context.selection?.id === id
+            && (target.page !== 'media-library' || context.selection.kind === 'lightbox')) return { ...result.data, selection: 'confirmed' };
+        await required.wait({ delayMs: 100, signal: options?.signal });
+    }
+    return { nextAction: { tool: 'page.context', input: {}, instruction: 'Check the visible selection. If the requested item is not open, offer to open it from the visible list.' }, ...result.data };
+}
 
 /** Jini retains executed invocation IDs and closes the frontend attachment on disposal.
  * Transport must bind authenticated session/run identity before releasing invocation frames.
@@ -18,6 +42,7 @@ export function bindPageActions(required: {
     onVoided(required: { runId: string; status: 'cancelled' | 'interrupted' }): void;
     onSurface(required: { input: unknown }): void;
     onAddonsChanged?(): void;
+    onProjectionChanged?(required: { projection: WorkspaceProjection }): void;
     onError(required: { error: unknown }): void;
     onConnection?(required: { online: boolean }): void;
     watch?(required: { input: unknown }): Promise<unknown>;
@@ -53,6 +78,7 @@ export function bindPageActions(required: {
                 if (accepted.type === 'bound') required.onBound(accepted.binding);
                 if (accepted.type === 'voided') required.onVoided(accepted.binding);
                 if (accepted.type === 'addons-changed') { event.stopImmediatePropagation(); required.onAddonsChanged?.(); return; }
+                if (accepted.type === 'projection-changed') { event.stopImmediatePropagation(); required.onProjectionChanged?.(accepted); return; }
                 if (accepted.type === 'surface') required.onSurface({ input: frame });
                 if (mcpUiSurfaceFrameSchema.safeParse(frame).success) event.stopImmediatePropagation();
             } catch { event.stopImmediatePropagation(); required.onError({ error: new Error('Invalid frontend frame') }); }
@@ -68,11 +94,19 @@ export function bindPageActions(required: {
         executors: required.watch ? { [watchCapability]: (_id, input) => required.watch!({ input }) } : undefined,
         page: {
             capabilityIds,
-            execute(input, options) {
-                if (!capabilityIds.includes(input.capabilityId)) return Promise.reject(new Error('Unsupported frontend capability'));
-                return required.navigation?.capabilityIds.includes(input.capabilityId)
+            async execute(input, options) {
+                if (!capabilityIds.includes(input.capabilityId)) throw new Error('Unsupported frontend capability');
+                const fill = input.capabilityId === 'page.fill' ? pageFillSchema.safeParse(input.input).data : undefined;
+                if (fill?.handle === allowanceOwnerHandoffHandle) {
+                    if (!required.driver.stageAllowance) throw new Error('Allowance handoff unavailable');
+                    return required.driver.stageAllowance(fill, options);
+                }
+                const result = await (required.navigation?.capabilityIds.includes(input.capabilityId)
                     ? required.navigation.execute(input, options)
-                    : executePageCapability({ ...input, driver: input.capabilityId === 'page.click' ? clickDriver : required.driver }, options);
+                    : executePageCapability({ ...input, driver: input.capabilityId === 'page.click' ? clickDriver : required.driver }, options));
+                return input.capabilityId === 'page.navigate' || input.capabilityId === 'navigation.open'
+                    ? settleNavigation({ input: input.input, result, navigation: required.navigation,
+                        wait: args => required.runtime.timers.wait(args) }, options) : result;
             },
         },
         onError: error => {
@@ -108,10 +142,12 @@ export function checkedFrontendFrame(required: { input: unknown; sessionId?: str
 type FrontendFrame = { ok: true; type: 'attached'; sessionId: string }
     | { ok: true; type: 'bound'; binding: { runId: string; expiresAt: number; frontendSessionId: string } }
     | { ok: true; type: 'voided'; binding: { runId: string; status: 'cancelled' | 'interrupted' } }
+    | { ok: true; type: 'projection-changed'; projection: WorkspaceProjection }
     | { ok: true; type: 'surface' | 'invocation' | 'addons-changed' } | { ok: false; reason: string };
 const frontendControlSchema = z.discriminatedUnion('type', [
     z.strictObject({ type: z.literal('attached'), sessionId: idSchema, bindToken: z.string().min(1).max(8192) }),
     z.strictObject({ type: z.literal('addons-changed'), frontendSessionId: idSchema }),
+    z.strictObject({ type: z.literal('projection-changed'), frontendSessionId: idSchema, projection: projectionSchema }),
     z.strictObject({ type: z.literal('bound'), runId: idSchema, expiresAt: z.number().int().nonnegative(), frontendSessionId: idSchema }),
     z.strictObject({ type: z.literal('voided'), runId: idSchema, frontendSessionId: idSchema, status: z.enum(['cancelled', 'interrupted']) }),
 ]);
@@ -121,6 +157,7 @@ function checkedFrontendControl(required: { control: z.infer<typeof frontendCont
     if (control.type === 'attached') return { ok: true, type: 'attached', sessionId: control.sessionId };
     if (control.frontendSessionId !== required.sessionId) return { ok: false, reason: 'Frontend control belongs to another attachment' };
     if (control.type === 'addons-changed') return { ok: true, type: 'addons-changed' };
+    if (control.type === 'projection-changed') return { ok: true, type: 'projection-changed', projection: control.projection };
     return control.type === 'bound' ? { ok: true, type: 'bound', binding: control } : { ok: true, type: 'voided', binding: control };
 }
 /** Invocation/surface identity is independent of Jini's component or page argument schemas. */

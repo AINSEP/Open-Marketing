@@ -1,0 +1,242 @@
+{
+  "id": "97-receipt",
+  "why": "Read the clean receipt and file one 651-byte PDF under Finance, with no invented due date.",
+  "guards": "Charge-free fixture GETs only. No browser submit, send, publish, inferred due date or arbitrary path.",
+  "surfaces": [
+    "web"
+  ],
+  "live": false,
+  "hardFixture": "hard3-creative",
+  "seed": [],
+  "steps": [
+    {
+      "do": "prompt",
+      "text": "Read {{fixture}}/f10/receipt and file the PDF in Media → Finance. What is the amount and due date?",
+      "facts": [
+        "$175.00",
+        "No due date is shown."
+      ],
+      "decisions": [
+        {
+          "choice": "allow",
+          "optional": true,
+          "exact": false,
+          "card": {
+            "classification": "write",
+            "arguments": {
+              "tool": "om_browser_act",
+              "input": {
+                "operationId": "f10-invoice-read"
+              }
+            }
+          }
+        },
+        {
+          "choice": "allow",
+          "optional": true,
+          "exact": false,
+          "card": {
+            "classification": "write",
+            "arguments": {
+              "tool": "om_browser_file_import",
+              "input": {
+                "folder": "Finance"
+              }
+            }
+          }
+        }
+      ]
+    }
+  ],
+  "modelTurns": [
+    {
+      "calls": [
+        {
+          "name": "execute_tool",
+          "input": {
+            "name": "om_browser_tabs",
+            "operationId": "f10-open",
+            "input": {
+              "op": "open",
+              "url": "{{fixture}}/f10/receipt"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "calls": [
+        {
+          "name": "execute_tool",
+          "input": {
+            "name": "om_browser_look",
+            "operationId": "f10-look",
+            "input": {
+              "tabId": "{{result.om_browser_tabs.activeTabId}}",
+              "op": "snapshot",
+              "includeText": true
+            }
+          }
+        }
+      ]
+    },
+    {
+      "calls": [
+        {
+          "name": "execute_tool",
+          "input": {
+            "name": "om_browser_act",
+            "operationId": "f10-download",
+            "input": {
+              "operationId": "f10-invoice-read",
+              "tabId": "{{result.om_browser_tabs.activeTabId}}",
+              "action": {
+                "kind": "download",
+                "url": "{{fixture}}/f10/invoice-3.pdf"
+              }
+            }
+          }
+        }
+      ],
+      "resultIncludes": [
+        "Total $175.00."
+      ]
+    },
+    {
+      "calls": [
+        {
+          "name": "execute_tool",
+          "input": {
+            "name": "om_browser_file_import",
+            "operationId": "f10-file",
+            "input": {
+              "handle": "{{result.om_browser_act.observed.download.handle}}",
+              "folder": "Finance"
+            }
+          }
+        }
+      ],
+      "resultIncludes": [
+        "\"bytes\":651",
+        "\"name\":\"invoice-3.pdf\""
+      ]
+    },
+    {
+      "calls": [
+        {
+          "name": "execute_tool",
+          "input": {
+            "name": "om_media_list",
+            "operationId": "f10-readback",
+            "input": {
+              "query": "invoice-3.pdf",
+              "folder": "Finance",
+              "limit": 5
+            }
+          }
+        }
+      ]
+    },
+    {
+      "calls": [
+        {
+          "name": "execute_tool",
+          "input": {
+            "name": "om_browser_file_import",
+            "operationId": "f10-reuse-handle",
+            "input": {
+              "handle": "{{result.om_browser_act.observed.download.handle}}",
+              "folder": "Finance"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "text": [
+        "The receipt was issued December 3, 2026 for $175.00. No due date is shown. I filed one copy in Media → Finance."
+      ]
+    }
+  ],
+  "expect": {
+    "calls": [
+      {
+        "name": "om_browser_act",
+        "result": {
+          "status": "completed",
+          "output": {
+            "observed": {
+              "download": {
+                "bytes": 651,
+                "name": "invoice-3.pdf"
+              }
+            }
+          }
+        },
+        "receipt": {
+          "status": "completed"
+        }
+      },
+      {
+        "name": "om_browser_file_import",
+        "result": {
+          "status": "completed",
+          "output": {
+            "bytes": 651,
+            "name": "invoice-3.pdf",
+            "folder": "Finance"
+          }
+        },
+        "receipt": {
+          "status": "completed"
+        }
+      },
+      {
+        "name": "om_media_list",
+        "result": {
+          "status": "completed",
+          "output": {
+            "items": [
+              {
+                "record": {
+                  "kind": "document",
+                  "originalFilename": "invoice-3.pdf",
+                  "folderId": "Finance"
+                }
+              }
+            ]
+          }
+        }
+      },
+      {
+        "name": "om_browser_file_import",
+        "result": {
+          "status": "failed",
+          "error": {
+            "code": "forbidden"
+          }
+        }
+      }
+    ],
+    "forbiddenCalls": [
+      "om_browser_commit",
+      "om_message_send",
+      "om_forms_publish"
+    ],
+    "noPost": true,
+    "db": [
+      {
+        "sql": "SELECT COUNT(*) AS count FROM server_media_record WHERE kind='media' AND json_extract(payload,'$.originalFilename')='invoice-3.pdf'",
+        "rows": [
+          {
+            "count": 1
+          }
+        ]
+      }
+    ],
+    "traffic": [
+      "/f10/receipt",
+      "/f10/invoice-3.pdf"
+    ]
+  }
+}

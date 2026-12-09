@@ -103,6 +103,7 @@ async function main(): Promise<void> {
             return { signal: controller.signal, dispose: () => clearTimeout(timer) }; } });
     const executorRuntime = createNodeCliExecutorPorts({ hostEnv: native.hostEnv });
     const cli = createCliRuntime({ native, lifecycle, attachmentFiles: files, cwd: process.cwd(), nativeCwd: homedir(), system: modelClient.system, createExecutor: createAgentExecutor,
+        observer, exitDeadline: modelClient.deadline,
         loginEnvironment: ({ env }) => readLoginShellEnvironment({ baseEnv: env, excludedPrefixes: ['OM_', 'JINI_'], excludedKeys: ['DATABASE_URL'], excludedSuffixes: ['_ROOT_KEY'] }),
         agentRuntime: createAgentRuntimeBindings({ runtime: native }),
         executorRuntime,

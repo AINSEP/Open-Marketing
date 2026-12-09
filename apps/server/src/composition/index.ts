@@ -24,6 +24,7 @@ import { readAddonCatalog } from '../addon-tools.js';
 import type { Addons } from '../addons.js';
 import { createSqlToolOperationStore } from '../tool-operations.js';
 import { buildOmToolDefinitions, createOmTools, runCancelDefinition, runCancelToolName, savedResultsDefinition, savedResultsToolName } from '../om-tools.js';
+import { withProjectionInvalidation } from '../om-tools/projection-invalidation.js';
 import { runOmSiteGuide, siteGuideDefinition } from '../site-guide.js';
 import { readSiteGuideReferences } from '../site-guide-references.js';
 import type { OmTools, OmToolDefinition } from '../om-tools.js';
@@ -437,7 +438,7 @@ export async function bootServer(required: {
             unit: database.unit, clock: required.clock, ids: required.ids, observer: required.observer });
         publicServices.webhooks = (input, options) => pluginBackends?.ingestWebhook(input, options)
             ?? Promise.resolve(localFailure({ code: 'not_implemented', message: 'Webhook unavailable' }));
-        resources.browser = bindBrowser({ db: database.workspace, audit, media, ids: required.ids, stateRoot: config.value.stateRoot, env: required.env,
+        resources.browser = bindBrowser({ db: database.workspace, audit, media, ids: required.ids, clock: required.clock, stateRoot: config.value.stateRoot, env: required.env,
             plugins: pluginBackends, desktop: optional.desktop, agentTask: resources.agent.toolConversation });
         services.browser = resources.browser.tools;
         if (resources.addons) services.browser.credentialTool = browserCredentialTool({
@@ -499,7 +500,7 @@ export async function bootServer(required: {
                 return { ok: true, value };
             };
         services.tracking = bindTracking({ host: pluginBackends, accounts: services.accountBindings!, webEvents: identity.webEvents, forms: forms.forms, publicOrigin: config.value.publicOrigin });
-        resources.tools = createOmTools({ store: createSqlToolOperationStore({ unit: database.unit }), clock: required.clock, observer: required.observer,
+        resources.tools = createOmTools({ store: withProjectionInvalidation({ store: createSqlToolOperationStore({ unit: database.unit }), changed: resources.frontend.projectionChanged }), clock: required.clock, observer: required.observer,
             confirmations: resources.confirmations, authorize, definitions, watch: resources.frontend.watch });
         await restoreTools({ tools: resources.tools, context });
         services.tools = resources.tools;

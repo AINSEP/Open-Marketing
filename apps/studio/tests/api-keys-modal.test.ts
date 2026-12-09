@@ -114,7 +114,7 @@ it('opens from chat, lists enabled credentials, validates and saves through toke
     expect(modal.queryByText('No credentials')).toBeNull();
     expect(oauthStatus).not.toHaveBeenCalledWith(expect.objectContaining({ query: { pluginId: 'no-credentials' } }));
     expect(integrations).not.toHaveBeenCalled();
-    expect(modal.getByText('Connected')).toBeTruthy();
+    expect(modal.getByText('Sign-in saved, not verified')).toBeTruthy();
     expect(modal.getByRole('link', { name: 'Open Plugins' }).getAttribute('href')).toBe('#/addons/agent-plugins');
 
     const input = modal.getByLabelText<HTMLInputElement>('Access key');
@@ -205,7 +205,7 @@ it('saves declared plugin fields and uses the existing browser sign-in flow', { 
     expect(tool).toHaveBeenCalledWith({ call: { name: 'integrations_oauth_start', operationId: expect.any(String), input: { pluginId } }, signal: expect.any(AbortSignal) });
     expect((await modal.findByRole('link', { name: 'Continue to Partner account' })).getAttribute('href')).toBe('https://example.test/sign-in');
     fireEvent.click(modal.getByRole('button', { name: 'Check sign-in status' }));
-    expect(await modal.findByText('Connected')).toBeTruthy();
+    expect(await modal.findByText('Sign-in saved, not verified')).toBeTruthy();
   } finally { host.dispose(); }
 });
 
