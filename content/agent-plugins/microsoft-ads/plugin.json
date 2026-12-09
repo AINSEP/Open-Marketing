@@ -3,6 +3,9 @@
   "name": "microsoft-ads", "version": "0.1.0", "license": "Apache-2.0",
   "description": "Microsoft Advertising reads/reporting, server-owned paused Search deployment and narrow offline conversions.",
   "extensions": { "io.github.ainsep.openmarketing": {
+    "toolInputSchemas": {
+      "campaign_deploy_paused": {"examples": [{"plan": {"accountId": "123", "currency": "USD", "timezone": "America/Los_Angeles", "campaign": {"Name": "Example traffic", "CampaignType": "Search", "Status": "Paused", "BudgetType": "DailyBudgetStandard", "DailyBudget": 12.34, "TimeZone": "PacificTimeUSCanadaTijuana", "BiddingScheme": {"Type": "MaxClicks", "MaxCpc": {"Amount": 1.23}}}, "locationIntent": "PeopleIn", "locations": [{"country": "US", "id": "190"}], "adGroup": {"Name": "Example traffic", "Status": "Paused", "AdGroupType": "SearchStandard", "Language": "English", "Network": "OwnedAndOperatedOnly", "StartDate": {"Year": 2026, "Month": 10, "Day": 12}, "EndDate": {"Year": 2026, "Month": 10, "Day": 12}}, "keywords": [{"Text": "fixture shoes", "MatchType": "Exact", "Status": "Paused"}, {"Text": "fixture boots", "MatchType": "Exact", "Status": "Paused"}], "ad": {"Type": "ResponsiveSearch", "Status": "Paused", "FinalUrls": ["https://example.com/shoes"], "Headlines": [{"Asset": {"Type": "TextAsset", "Text": "Fixture shoes"}}, {"Asset": {"Type": "TextAsset", "Text": "Find your pair"}}, {"Asset": {"Type": "TextAsset", "Text": "Shop today"}}], "Descriptions": [{"Asset": {"Type": "TextAsset", "Text": "Find your next pair of shoes."}}, {"Asset": {"Type": "TextAsset", "Text": "Browse our fixture collection today."}}]}}}]}
+    },
       "credentialSetupUrl": "https://learn.microsoft.com/en-us/advertising/guides/authentication-oauth-get-tokens?view=bingads-13",
       "credentialAssets": {"io.github.ainsep.openmarketing/assets/icon.svg": "b6beb740c0b6ca6c57b5a5e9811e1c2b1f27087abf7bedb7556d22579e273819"},
       "credentialCards": [

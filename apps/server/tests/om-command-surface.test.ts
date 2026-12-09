@@ -18,7 +18,7 @@ const callContext: CallContext = {
     principal: { kind: 'agent', runId: 'run', agentInstanceId: 'agent' },
     runId: 'run', correlationId: 'correlation', traceId: 'trace',
 };
-const context = { callContext, operationId: 'trusted-operation', visible: new Map<string, string>() as ReadonlyMap<string, string> };
+const context = { callContext, operationId: 'trusted-operation', visible: new Set<string>() as ReadonlySet<string> };
 
 it('runs Jini conformance through the OM surface with the original context and host operation ID', async () => {
     const fixture = createCommandSurfaceFixture({ context });
@@ -97,6 +97,59 @@ it('rejects shapes and revoked commands before calling OM and binds the original
     exists = false;
     expect(await binding.call({ ...host, ...request })).toMatchObject({ isError: true });
     expect(dispatches).toHaveLength(1);
+});
+
+function scopedCommand({ name }: { name: string }): OmToolDefinition {
+    return { name, description: 'Find a scope witness', capability: 'Find a scope witness', effects: ['read'], policy: 'read', revision: '1',
+        inputSchema: { type: 'object' }, parse: () => ({ ok: true, value: {} }), invoke: async () => ({ ok: true, value: {} }) };
+}
+
+it('keeps concurrent caller catalogs isolated across search and describe', async () => {
+    const owner: CallContext = { ...callContext, principal: { kind: 'owner', ownerId: 'owner' } };
+    const release = Promise.withResolvers<void>();
+    const agentTool = scopedCommand({ name: 'agent_scope_witness' });
+    const ownerTool = scopedCommand({ name: 'owner_scope_witness' });
+    const binding = createOmCommandBinding({
+        async catalog({ context: caller }) {
+            await release.promise;
+            return { ok: true, value: [caller.principal.kind === 'agent' ? agentTool : ownerTool] };
+        },
+        admitted: () => ({ ok: true, value: undefined }),
+        async dispatch() { throw new Error('Discovery must not dispatch'); },
+    });
+    const search = { operationId: context.operationId, name: META_TOOLS.search, input: { query: 'scope witness' } };
+    const pending = [binding.call({ ...search, callContext }), binding.call({ ...search, callContext: owner })];
+    release.resolve();
+    const [agent, ownerReply] = await Promise.all(pending);
+    expect(JSON.parse('text' in agent.content[0] ? agent.content[0].text : '')).toMatchObject([{ id: agentTool.name }]);
+    expect(JSON.parse('text' in ownerReply.content[0] ? ownerReply.content[0].text : '')).toMatchObject([{ id: ownerTool.name }]);
+    const describe = { ...search, name: META_TOOLS.describe, input: { id: agentTool.name } };
+    const [allowed, hidden] = await Promise.all([
+        binding.call({ ...describe, callContext }), binding.call({ ...describe, callContext: owner }),
+    ]);
+    expect(allowed.isError).not.toBe(true);
+    expect(hidden.isError).toBe(true);
+});
+
+it('returns a failed catalog read as a refusal without displacing the healthy caller catalog', async () => {
+    const failure = { code: 'unavailable', message: 'The catalog could not be read.', retryable: true } as const;
+    const tool = scopedCommand({ name: 'available_scope_witness' });
+    let fail = false;
+    const binding = createOmCommandBinding({
+        async catalog() { return fail ? { ok: false, error: failure } : { ok: true, value: [tool] }; },
+        admitted: () => ({ ok: true, value: undefined }),
+        async dispatch() { throw new Error('Discovery must not dispatch'); },
+    });
+    const describe = { callContext, operationId: context.operationId, name: META_TOOLS.describe, input: { id: tool.name } };
+    const healthy = binding.call(describe);
+    fail = true;
+    const refused = binding.call(describe);
+    const [before, error] = await Promise.all([healthy, refused]);
+    expect(before.isError).not.toBe(true);
+    expect(error).toMatchObject({ isError: true, structuredContent: { code: failure.code, message: failure.message },
+        content: [{ type: 'text', text: failure.message }] });
+    fail = false;
+    expect(await binding.call(describe)).toEqual(before);
 });
 
 it('inspects the complete boot registry, including bundled plug-ins, without dispatch', async () => {

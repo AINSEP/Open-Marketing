@@ -5,6 +5,10 @@
   "license": "Apache-2.0",
   "description": "Server-held Pinterest accounts/campaigns, internal PAUSED grouped launch/readback and backend web signup conversions. Reports await verified date semantics.",
   "extensions": {"io.github.ainsep.openmarketing": {
+    "toolInputSchemas": {
+      "campaign.status.v1": {"examples": [{"vendorCampaignIds": ["456"]}]},
+      "campaign_deploy_paused": {"examples": [{"plan": {"accountId": "123", "currency": "GBP", "timezone": "Europe/London", "campaign": {"name": "Traffic", "status": "PAUSED", "objective_type": "CONSIDERATION", "daily_spend_cap": 10000000, "start_time": 1792800000, "end_time": 1792886400, "is_campaign_budget_optimization": true, "is_flexible_daily_budgets": false, "is_automated_campaign": false, "is_performance_plus": false}, "adGroup": {"name": "Traffic", "status": "PAUSED", "campaign_id": {"from": "campaign"}, "billable_event": "CLICKTHROUGH", "bid_strategy_type": "MAX_BID", "bid_in_micro_currency": 250000, "auto_targeting_enabled": false, "is_creative_optimization": false, "targeting_spec": {"LOCATION": ["GB"]}}, "ad": {"name": "Traffic", "status": "PAUSED", "ad_group_id": {"from": "adGroup"}, "creative_type": "REGULAR", "pin_id": "789"}}}]}
+    },
       "credentialSetupUrl": "https://developers.pinterest.com/docs/getting-started/set-up-authentication-and-authorization/",
       "credentialAssets": {"io.github.ainsep.openmarketing/assets/icon.svg": "5785232c9414c59e16c1dc23d7bf777c103069c97b596f42621b2ef6b638b351"},
       "credentialCards": [

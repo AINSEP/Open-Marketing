@@ -6,6 +6,21 @@
   "license": "Apache-2.0",
   "extensions": {
     "io.github.ainsep.openmarketing": {
+      "toolInputSchemas": {
+        "activate": {"examples": [{"campaignId": "123"}]},
+        "add_negative_keyword": {"examples": [{"target": {"scope": "campaign", "campaignId": "201"}, "text": "Example keyword"}]},
+        "campaign.status.v1": {"examples": [{"vendorCampaignIds": ["201"]}]},
+        "campaign.validate.v1": {"examples": [{"operationId": "example-reference", "plan": {}}]},
+        "campaign_deploy_paused": {"examples": [{"plan": {"name": "Example campaign", "currency": "USD", "averageDailyBudgetMicros": "5000000", "startsAt": 1911945600000, "endsAt": 1912032000000, "geoTargetIds": ["2840"], "keywords": [{"text": "example product", "matchType": "EXACT"}], "headlines": ["Example Product", "Explore the Collection", "See the Details"], "descriptions": ["A sample ad description.", "Visit the sample landing page."], "finalUrl": "https://example.test/landing", "euPoliticalAdvertising": "DOES_NOT_CONTAIN_EU_POLITICAL_ADVERTISING"}}]},
+        "create_paused": {"examples": [{"plan": {"name": "Example campaign", "currency": "USD", "averageDailyBudgetMicros": "5000000", "startsAt": 1911945600000, "endsAt": 1912032000000, "geoTargetIds": ["2840"], "keywords": [{"text": "example product", "matchType": "EXACT"}], "headlines": ["Example Product", "Explore the Collection", "See the Details"], "descriptions": ["A sample ad description.", "Visit the sample landing page."], "finalUrl": "https://example.test/landing", "euPoliticalAdvertising": "DOES_NOT_CONTAIN_EU_POLITICAL_ADVERTISING"}}]},
+        "pause": {"examples": [{"campaignId": "123"}]},
+        "read_budget": {"examples": [{"campaignId": "201"}]},
+        "read_campaign": {"examples": [{"campaignId": "201"}]},
+        "report": {"examples": [{"startDate": "2026-03-08", "endDate": "2026-03-09"}]},
+        "search_terms_report": {"examples": [{"campaignId": "201", "days": {"start": "2026-03-08", "end": "2026-03-09"}}]},
+        "set_budget": {"examples": [{"campaignId": "123", "averageDailyBudgetMicros": "5000000"}]},
+        "tracking.tag.v1": {"examples": [{"campaignKey": {"pluginId": "google-ads", "accountId": "1234567890", "vendorCampaignId": "201"}, "destinationUrl": "https://example.com/offer"}]}
+      },
       "conversionSettings": {
         "fields": [{ "name": "actionIds", "label": "Conversion action IDs", "hint": "One OM conversion definition = numeric action ID per line", "kind": "string-map", "format": "decimal-id" }]
       },

@@ -6,6 +6,14 @@
   "license": "Apache-2.0",
   "extensions": {
     "io.github.ainsep.openmarketing": {
+      "toolInputSchemas": {
+        "campaign.status.v1": {"examples": [{"vendorCampaignIds": ["201"]}]},
+        "campaign_deploy_paused": {"examples": [{"plan": {"campaign": {"kind": "create-campaign", "name": "Example campaign", "objective": "OUTCOME_TRAFFIC", "specialAdCategories": []}, "adset": {"kind": "create-adset", "name": "Example group", "campaignId": {"from": "campaign"}, "targeting": {"age_min": 18, "age_max": 65}, "billingEvent": "IMPRESSIONS", "optimizationGoal": "LINK_CLICKS", "dailyBudgetMinor": 1000, "schedule": {"start": 1911945600000, "end": 1912032000000}}, "ad": {"kind": "create-ad", "name": "Example ad", "adsetId": {"from": "adset"}, "creativeId": "123", "destinationUrl": "https://example.test"}}}]},
+        "instagram_media_insights": {"examples": [{"mediaId": "804"}]},
+        "instagram_post_status": {"examples": [{"igUserId": "789", "containerId": "803"}]},
+        "instagram_publish_post": {"examples": [{"kind": "image", "igUserId": "789", "imageUrl": "https://example.com/image.png", "caption": "Example post review"}]},
+        "tracking.tag.v1": {"examples": [{"campaignKey": {"pluginId": "meta-ads", "accountId": "123", "vendorCampaignId": "201"}, "destinationUrl": "https://example.com/offer"}]}
+      },
       "conversionSettings": {
         "fields": [
           {

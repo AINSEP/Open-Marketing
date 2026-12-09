@@ -6,6 +6,9 @@
   "license": "Apache-2.0",
   "extensions": {
     "io.github.ainsep.openmarketing": {
+      "toolInputSchemas": {
+        "campaign_deploy_paused": {"examples": [{"plan": {"profile": {"accountId": "123", "country": "US", "currency": "USD", "timezone": "America/Los_Angeles"}, "campaign": {"name": "Example campaign", "state": "PAUSED", "targetingType": "AUTO", "budget": {"budget": 10.29, "budgetType": "DAILY"}, "startDate": "2030-08-03", "endDate": "2030-08-04", "dynamicBidding": {"strategy": "MANUAL"}}, "group": {"name": "Example group", "campaignId": {"from": "campaign"}, "defaultBid": 0.29, "state": "PAUSED"}, "ad": {"campaignId": {"from": "campaign"}, "adGroupId": {"from": "group"}, "product": {"type": "seller", "sku": "example-sku"}, "state": "PAUSED"}}}]}
+      },
       "credentialSetupUrl": "https://advertising.amazon.com/API/docs/en-us/guides/account-management/authorization/authorization-grants",
       "credentialAssets": {"io.github.ainsep.openmarketing/assets/icon.svg": "19cefcdba24b8a405bfe1e5e854bc3b6951dccc6a664778c438e7239a992d908"},
       "version": 1,

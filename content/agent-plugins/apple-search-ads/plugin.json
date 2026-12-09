@@ -5,6 +5,9 @@
   "description": "Apple Ads ad-account and campaign reads and PAUSED install deployment; production readiness requires verification.",
   "license": "Apache-2.0",
   "extensions": { "io.github.ainsep.openmarketing": {
+    "toolInputSchemas": {
+      "campaign_deploy_paused": {"examples": [{"plan": {"creative": {"id": "om-creative", "digest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}, "campaign": {"name": "Example install", "adAccountId": 123, "promotedObjectType": "APPSTORE_APP", "promotedObjectId": "987", "dailyBudget": {"value": {"amount": "37.01", "currency": "USD"}}, "startTime": "2026-10-25T00:00:00.000Z", "endTime": "2026-10-26T00:00:00.000Z", "status": "PAUSED", "billingEvent": "TAPS", "targeting": {"countryOrRegion": {"include": ["US", "CA"]}, "supplySource": {"include": ["APPSTORE"]}, "supplyPlacement": {"include": ["APPSTORE_SEARCH_RESULTS"]}}, "bidStrategy": {"bidStrategyType": "MANUAL_CPT", "bidStrategyGoal": "TAP"}}, "adgroup": {"name": "Example install", "startTime": "2026-10-25T00:00:00.000Z", "endTime": "2026-10-26T00:00:00.000Z", "status": "PAUSED", "automatedKeywordsOptIn": true, "pricingModel": "CPT", "bidStrategy": {"bidStrategyType": "MANUAL_CPT", "bidStrategyGoal": "TAP", "bid": {"amount": "1.01", "currency": "USD"}}, "campaignId": {"from": "campaign"}}, "ad": {"name": "Example install", "creativeId": 789, "status": "PAUSED", "adgroupId": {"from": "adgroup"}}}}]}
+    },
       "credentialSetupUrl": "https://developer.apple.com/documentation/apple-ads-platform-api/access-overview",
       "credentialAssets": {"io.github.ainsep.openmarketing/assets/icon.svg": "64cdba77cba9365f60b93acd1109042465333ec9aceddda4e390d1c1307b4452"},
       "credentialCards": [

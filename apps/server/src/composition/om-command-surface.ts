@@ -1,12 +1,11 @@
-import { CommandRefusal, createCommandSurface, type CommandSurfaceHost } from '@jini-ai/mcp';
+import { CommandRefusal, createCommandSurface, errorResult, type CommandSurfaceHost } from '@jini-ai/mcp';
 import { EMPTY_COMMAND_INPUT_SCHEMA } from '@jini-ai/core/tool-command-validation';
 import type { DelegatedOperationReceipt } from '@jini-ai/protocol';
 import { boundedJsonSchema, type CallContext, type Outcome } from '@open-marketing/contracts';
 import { omInputExamples } from '../om-tools/input-examples.js';
-import { bundledInputExamples } from '../om-tools/bundled-input-examples.js';
 import type { OmToolDefinition, OmTools } from '../om-tool-types.js';
 
-type Caller = { callContext: CallContext; operationId: string; visible: ReadonlyMap<string, string> };
+type Caller = { callContext: CallContext; operationId: string; visible: ReadonlySet<string> };
 type Request = Parameters<OmTools['model']['call']>[0];
 type Admission = NonNullable<CommandSurfaceHost<Caller>['admit']>;
 export type SurfaceCommand = Parameters<Admission>[0]['command'];
@@ -24,44 +23,47 @@ export function bindOmCommandSurface(required: CommandSurfaceHost<Caller>) {
 }
 
 export function createOmCommandBinding(required: Dependencies): OmTools['model'] {
-    let revision = 0;
-    let snapshot: readonly SurfaceCommand[] = [];
-    let signature = '';
-    const admit: Admission = ({ toolId, command, context, signal }) =>
-        context.visible.get(toolId) === JSON.stringify(command)
-        && required.admitted({ context: context.callContext, signal }).ok;
-    const surface = bindOmCommandSurface({
-        commands: { revision: () => revision, list: () => snapshot },
-        admit,
-        dispatch: (call, context) => dispatchCommand({ ...required, context, call }),
+    const admit: Admission = ({ toolId, context, signal }) =>
+        context.visible.has(toolId) && required.admitted({ context: context.callContext, signal }).ok;
+    const bind = (input: { commands: readonly SurfaceCommand[] }) => ({
+        surface: bindOmCommandSurface({
+            commands: input.commands,
+            admit,
+            dispatch: (call, context) => dispatchCommand({ ...required, context, call }),
+        }),
+        visible: new Set(input.commands.map(command => command.id)),
     });
-    return { tools: surface.tools, async call({ callContext, operationId, ...request }: Request) {
+    const empty = bind({ commands: [] });
+    const catalogs = new Map([['[]', empty]]);
+    return { tools: empty.surface.tools, async call({ callContext, operationId, ...request }: Request) {
         const found = await required.catalog({ context: callContext, signal: request.signal });
-        const commands = found.ok ? found.value.map(toOmCommand) : [];
-        const visible = new Map(commands.map(command => [command.id, JSON.stringify(command)]));
-        const next = JSON.stringify([...visible.values()]);
-        if (signature !== next) {
-            snapshot = commands;
-            signature = next;
-            revision++;
+        if (!found.ok) {
+            const { code, message } = found.error;
+            return { ...errorResult({ message }), structuredContent: { code, message } };
         }
-        return surface.call(request, { context: { callContext, operationId, visible } });
+        const commands = found.value.map(toOmCommand);
+        const key = JSON.stringify(commands);
+        const entry = catalogs.get(key) ?? bind({ commands });
+        catalogs.delete(key);
+        catalogs.set(key, entry);
+        const oldest = catalogs.keys().next().value;
+        if (catalogs.size > 8 && oldest !== undefined) catalogs.delete(oldest);
+        return entry.surface.call(request, { context: { callContext, operationId, visible: entry.visible } });
     } };
 }
 
 /** Unavailable owner/integration bindings keep their authored diagnostic. Available commands use
  * Jini structural inputs and Jini's schema/example validation, not OM argument synthesis. */
 export function toOmCommand(definition: OmToolDefinition): SurfaceCommand {
-    const { name: id, revision, description, inputSchema, inputExample, sourcePackage, unavailableReason, bindOperationId } = definition;
-    const input = modelInput({ inputSchema, bindOperationId });
+    const { name: id, revision, description, inputSchema, modelInputSchema, inputExample, sourcePackage, unavailableReason, bindOperationId } = definition;
+    const input = modelInput({ inputSchema: modelInputSchema ?? inputSchema, bindOperationId });
     const readOnly = definition.policy === 'read';
     const keywords = sourcePackage ? [sourcePackage.id, sourcePackage.name] : undefined;
     if (unavailableReason) return { id, description, inputSchema: input, readOnly, unavailableReason,
         metadata: keywords && { search: { keywords: keywords.join(' ') } } };
-    const example = inputExample ?? (Object.hasOwn(omInputExamples, id) ? omInputExamples[id] : undefined)
-        ?? (Object.hasOwn(bundledInputExamples, id) ? bundledInputExamples[id] : undefined);
+    const example = inputExample ?? (Object.hasOwn(omInputExamples, id) ? omInputExamples[id] : undefined);
     return { id, description, input, readOnly, example, keywords, bindOperationId, revision,
-        usageNotes: example ? 'Illustrative only. Replace sample identifiers, values and dates with verified workspace data.' : undefined };
+        usageNotes: example || modelInputSchema ? 'Illustrative only. Replace sample identifiers, values and dates with verified workspace data.' : undefined };
 }
 
 function modelInput({ inputSchema, bindOperationId }: Pick<OmToolDefinition, 'inputSchema' | 'bindOperationId'>) {

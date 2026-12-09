@@ -6,6 +6,15 @@
   "license": "Apache-2.0",
   "extensions": {
     "io.github.ainsep.openmarketing": {
+      "toolInputSchemas": {
+        "campaign.status.v1": {"examples": [{"vendorCampaignIds": ["11"]}]},
+        "campaign_deploy_paused": {"examples": [{"plan": {"campaign": {"kind": "create-campaign-paused", "name": "Example campaign", "budget": 50}, "adgroup": {"kind": "create-adgroup-paused", "name": "Example ad group", "campaignId": {"from": "campaign"}, "budget": 50, "locationIds": ["123"], "scheduleStart": "2030-08-03 00:00:00", "scheduleEnd": "2030-08-04 00:00:00"}, "ad": {"kind": "create-ad-paused", "name": "Example ad", "adgroupId": {"from": "adgroup"}, "text": "Example product", "identityId": "example-identity", "landingPageUrl": "https://example.test/landing", "imageIds": ["example-image"], "adFormat": "SINGLE_IMAGE", "identityType": "CUSTOMIZED_USER"}}}]},
+        "tiktok_ads.activate_entity": {"examples": [{"kind": "activate-entity", "entityType": "campaign", "entityId": "123"}]},
+        "tiktok_ads.create_ad_paused": {"examples": [{"kind": "create-ad-paused", "name": "Example ad", "adgroupId": "123", "text": "Example product", "identityId": "example-identity", "landingPageUrl": "https://example.test/landing"}]},
+        "tiktok_ads.create_adgroup_paused": {"examples": [{"kind": "create-adgroup-paused", "name": "Example ad group", "campaignId": "123", "budget": 50, "locationIds": ["123"], "scheduleStart": "2030-08-03 00:00:00"}]},
+        "tiktok_ads.create_campaign_paused": {"examples": [{"kind": "create-campaign-paused", "name": "Example campaign", "budget": 50}]},
+        "tiktok_ads.pause_entity": {"examples": [{"kind": "pause-entity", "entityType": "campaign", "entityId": "123"}]}
+      },
       "credentialSetupUrl": "https://business-api.tiktok.com/portal/docs?id=1738373141733378",
       "displayName": "TikTok Ads",
       "conversionSettings": {

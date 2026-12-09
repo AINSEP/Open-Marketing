@@ -6,6 +6,10 @@
   "license": "Apache-2.0",
   "extensions": {
     "io.github.ainsep.openmarketing": {
+      "toolInputSchemas": {
+        "campaign.status.v1": {"examples": [{"vendorCampaignIds": ["campaign_123"]}]},
+        "campaign_deploy_paused": {"examples": [{"plan": {"accountId": "abc1", "currency": "USD", "campaign": {"name": "Example traffic", "funding_instrument_id": "fund1", "entity_status": "PAUSED", "budget_optimization": "LINE_ITEM", "daily_budget_amount_local_micro": 12340000}, "lineItem": {"name": "Example traffic", "campaign_id": {"from": "campaign"}, "entity_status": "PAUSED", "objective": "WEBSITE_CLICKS", "product_type": "PROMOTED_TWEETS", "placements": "ALL_ON_TWITTER", "bid_strategy": "MAX", "goal": "LINK_CLICKS", "bid_amount_local_micro": 450000, "daily_budget_amount_local_micro": 12340000, "standard_delivery": true, "start_time": "2026-10-24T01:00:00.000Z", "end_time": "2026-10-24T02:00:00.000Z"}, "targeting": {"line_item_id": {"from": "lineItem"}, "targeting_type": "LOCATION", "operator_type": "EQ", "targeting_value": "country1"}, "promotedTweet": {"line_item_id": {"from": "lineItem"}, "tweet_ids": "1234567890123456789"}}}]}
+      },
       "credentialSetupUrl": "https://raw.githubusercontent.com/xdevplatform/docs/main/fundamentals/developer-apps.mdx",
       "credentialAssets": {"io.github.ainsep.openmarketing/assets/icon.svg": "53cf7bfaf130f697d0c5fbe081d13c9ac62928941c8667e897d7ea9e36ae815e"},
       "credentialCards": [

@@ -75,6 +75,8 @@ export interface OmToolDefinition extends ToolDescriptor {
     /** Bind a legacy top-level operation argument from the trusted host for model calls. */
     readonly bindOperationId?: true;
     readonly inputExample?: CommandDefinition['example'];
+    /** Discovery annotations only. The dispatcher retains the original schema and fingerprint. */
+    readonly modelInputSchema?: ToolDescriptor['inputSchema'];
     readonly sourcePackage?: { readonly id: string; readonly name: string };
     /** Host-owned text included in the exact card and its argument digest. */
     readonly review?: string;

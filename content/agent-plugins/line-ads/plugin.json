@@ -5,6 +5,10 @@
   "description": "LINE Ads reads and a PAUSED deployment contribution; deployment requires verified regional evidence.",
   "license": "Apache-2.0",
   "extensions": {"io.github.ainsep.openmarketing": {
+    "toolInputSchemas": {
+      "campaign.status.v1": {"examples": [{"vendorCampaignIds": ["456"]}]},
+      "campaign_deploy_paused": {"examples": [{"plan": {"metadata": {"accountId": "123", "country": "TW", "currency": "TWD", "currencyExponent": 2, "timezone": "Asia/Taipei", "creativeId": "image", "creativeDigest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "imageAccountId": "123"}, "campaign": {"name": "Traffic", "campaignObjective": "VISIT_MY_WEBSITE", "configuredStatus": "PAUSED", "spendingLimitType": "NONE", "activeCbo": false, "startDate": "2026-10-25T08:00:00+08:00", "endDate": "2026-10-26T08:00:00+08:00"}, "adgroup": {"name": "Traffic", "campaignId": {"from": "campaign"}, "configuredStatus": "PAUSED", "bidType": "CPC", "autoBidType": "MANUAL", "bidAmountMicro": 250000, "dailyBudgetMicro": 123450000, "targeting": {"country": "TW", "targetingMode": "MANUAL"}}, "ad": {"name": "Traffic", "adgroupId": {"from": "adgroup"}, "configuredStatus": "PAUSED", "generatedByAi": false, "creative": {"creativeFormat": "IMAGE", "title": "Fixture", "description": "Synthetic image", "imageHash": "synthetic-hash", "callToAction": {"landingPageUrl": "https://example.test/traffic"}}}}}]}
+    },
     "credentialSetupUrl": "https://ads.line.me/public-docs/pages/v3/3.12.0.1/reporting-general-partner/",
     "displayName": "LINE Ads",
       "credentialAssets": {"io.github.ainsep.openmarketing/assets/icon.svg": "4bde9cebd0406900c50934548717b267f28de8fc032941a79e7211dd92e0d16d"},

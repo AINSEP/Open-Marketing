@@ -5,6 +5,10 @@
   "description": "Read-only Naver Search Ads accounts, campaigns, stats and saved paused-reference verification; launches unavailable.",
   "license": "Apache-2.0",
   "extensions": {"io.github.ainsep.openmarketing": {
+    "toolInputSchemas": {
+      "campaign.status.v1": {"examples": [{"vendorCampaignIds": ["campaign_123"]}]},
+      "campaign_deploy_paused": {"examples": [{"plan": {"accountId": "222", "credentialCustomerId": "111", "creativeId": "example-creative", "creativeDigest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "channelId": "bsn-example", "campaign": {"name": "Example campaign", "campaignTp": "WEB_SITE", "userLock": true, "dailyBudget": 10000, "useDailyBudget": true, "usePeriod": true, "periodStartDt": "2030-08-03T15:00:00.000Z", "periodEndDt": "2030-08-04T15:00:00.000Z"}, "adgroup": {"name": "Example group", "adgroupType": "WEB_SITE", "userLock": true, "dailyBudget": 10000, "useDailyBudget": true, "bidAmt": 100, "systemBiddingType": "NONE", "useExpSearch": false}, "ad": {"type": "TEXT_45", "userLock": true, "ad": {"headline": "Example title", "description": "Example copy", "pc": {"final": "https://example.test/pc", "display": "https://example.test"}, "mobile": {"final": "https://example.test/mobile", "display": "https://example.test"}}}, "keywords": [{"keyword": "example product", "bidAmt": 100, "useGroupBidAmt": false, "userLock": true}]}}]}
+    },
       "credentialAssets": {"io.github.ainsep.openmarketing/assets/icon.svg": "e8311fa0fdcee4c7d0ea677b6320079debe89d9c57fb3811a1d7e6b59f078865"},
       "credentialCards": [
         {

@@ -12,8 +12,8 @@ const integer = metricValuesSchema.shape.spend.unwrap().unwrap();
 const method = z.literal("two_proportions_normal_approximation_equal_allocation_alpha_0.05_two_sided_power_0.80_no_continuity_correction");
 
 /** Planned qualified-lead probability and minimum meaningful absolute increase, not relative lift. */
-export const sampleSizeInputSchema = z.strictObject({ baseline: z.number().gt(0).lt(1).describe("Planned qualified-lead probability, between zero and one."),
-  absoluteLift: z.number().gt(0).describe("Minimum meaningful absolute increase in probability; 0.02 means two percentage points.") })
+export const sampleSizeInputSchema = z.strictObject({ baseline: z.number().gt(0).lt(1).describe("Planned qualified-lead probability, between zero and one.").meta({ examples: [0.1] }),
+  absoluteLift: z.number().gt(0).describe("Minimum meaningful absolute increase in probability; 0.02 means two percentage points.").meta({ examples: [0.02] }) })
   .refine(value => value.baseline + value.absoluteLift < 1);
 export type SampleSizeInput = z.infer<typeof sampleSizeInputSchema>;
 const sampleSizeResultSchema = z.discriminatedUnion("status", [

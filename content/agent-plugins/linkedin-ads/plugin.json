@@ -6,6 +6,16 @@
   "license": "Apache-2.0",
   "extensions": {
     "io.github.ainsep.openmarketing": {
+      "toolInputSchemas": {
+        "activate": {"examples": [{"kind": "activate", "entityType": "campaign", "entityId": "123"}]},
+        "associate_conversion_rule": {"examples": [{"kind": "associate_conversion_rule", "campaignId": "123", "conversionId": "456"}]},
+        "campaign.status.v1": {"examples": [{"vendorCampaignIds": ["321"]}]},
+        "campaign_deploy_paused": {"examples": [{"plan": {"group": {"kind": "create_campaign_group_draft", "name": "Example group", "runSchedule": {"start": 1911945600000}}, "campaign": {"kind": "create_campaign_draft", "name": "Example campaign", "campaignGroupId": {"from": "group"}, "organizationId": "456", "locale": {"country": "US", "language": "en"}, "geoIds": ["123"], "dailyBudget": {"amount": "50", "currencyCode": "USD"}, "unitCost": {"amount": "2", "currencyCode": "USD"}, "costType": "CPC", "runSchedule": {"start": 1911945600000}, "politicalIntent": "NOT_POLITICAL"}, "creative": {"kind": "create_creative_draft", "campaignId": {"from": "campaign"}, "reference": "urn:li:share:123"}}}]},
+        "create_campaign_paused": {"examples": [{"kind": "create_campaign_paused", "name": "Example campaign", "campaignGroupId": "123", "organizationId": "456", "locale": {"country": "US", "language": "en"}, "geoIds": ["123"], "dailyBudget": {"amount": "50", "currencyCode": "USD"}, "unitCost": {"amount": "2", "currencyCode": "USD"}, "costType": "CPC", "runSchedule": {"start": 1911945600000}, "politicalIntent": "NOT_POLITICAL"}]},
+        "create_creative_paused": {"examples": [{"kind": "create_creative_paused", "campaignId": "123", "reference": "urn:li:share:123"}]},
+        "pause": {"examples": [{"kind": "pause", "campaignId": "123"}]},
+        "set_budget": {"examples": [{"kind": "set_budget", "campaignId": "123", "dailyBudget": {"amount": "50", "currencyCode": "USD"}}]}
+      },
       "credentialSetupUrl": "https://learn.microsoft.com/en-us/linkedin/shared/authentication/authorization-code-flow",
       "displayName": "LinkedIn Ads",
       "credentialCards": [

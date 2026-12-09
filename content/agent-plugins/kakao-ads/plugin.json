@@ -5,6 +5,9 @@
   "description": "Kakao Moment account/campaign reads and daily BASIC reports; paste Business token only.",
   "license": "Apache-2.0",
   "extensions": {"io.github.ainsep.openmarketing": {
+    "toolInputSchemas": {
+      "campaign.status.v1": {"examples": [{"vendorCampaignIds": ["11"]}]}
+    },
       "credentialSetupUrl": "https://developers.kakao.com/docs/en/business-auth/common",
       "credentialAssets": {"io.github.ainsep.openmarketing/assets/icon.svg": "b7d4d25f19ec7d80aa870be2068aec8566414411b2cc2e1cbbe7681d7ff581ed"},
       "credentialCards": [

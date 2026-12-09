@@ -57,8 +57,6 @@ function translatedHandlers({ handlers, t }: { handlers: RunHandlers; t: Text })
 
 /** The campaign ledger prefixes uncertainty notices with the immutable operation ID. */
 function translatedToolError({ content, t }: { content: string; t: Text }): string {
-  if (content === 'The tool arguments need correction.') return t('The tool arguments need correction.');
-  if (content === 'The tool request is not in the expected format.') return t('The tool request is not in the expected format.');
   const operation = /^(operationId: [^;]+); (.+)$/.exec(content);
   return operation ? operation[1] + '; ' + t(operation[2]) : t(content);
 }

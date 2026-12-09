@@ -1348,6 +1348,22 @@ function contributions(required: { module: Namespace }): Contribution[] {
     return tools.map(tool => ({ ...tool, parse: input => parse({ name: tool.name, input: input.input }) }));
 }
 
+const toolInputAnnotations = z.record(z.string(), z.unknown());
+const argumentExampleAnnotation = z.object({ examples: z.array(boundedJsonSchema).max(4) });
+
+/** Discovery annotations never change the published owner schema or the dispatcher fingerprint. */
+function modelSelectionInput(required: { inputSchema: Record<string, unknown>; metadata: Record<string, unknown>; name: string }) {
+    const { inputSchema, metadata, name } = required;
+    const properties = inputSchema.properties as Record<string, Record<string, unknown>>;
+    const schemas = toolInputAnnotations.safeParse(metadata.toolInputSchemas).data;
+    const annotation = argumentExampleAnnotation.safeParse(schemas && Object.hasOwn(schemas, name) ? schemas[name] : undefined).data;
+    return { ...inputSchema, properties: { ...properties,
+        connectionId: { ...properties.connectionId, examples: ['connection_123'] },
+        accountId: { ...properties.accountId, examples: ['account_123'] },
+        arguments: { ...properties.arguments, ...annotation },
+    } };
+}
+
 /** A descriptor's wrapper binds the connection/account and stable operation to the exact card.
  * Exposure is never estimated here: absence denies spend before presenting a card.
  */
@@ -1369,6 +1385,7 @@ function definition(required: Omit<Execution, 'input' | 'signal'>): OmToolDefini
     const unavailableReason = contribution.unavailableReason ?? unavailable({ dependencies, pluginId, state, policy, contribution });
     return { name, description: contribution.description, sourcePackage: { id: pluginId, name: pluginId }, capability: pluginId + ': ' + contribution.name,
         effects, policy, revision: state.revision, bindOperationId: true, inputSchema: toolDescriptorSchema.shape.inputSchema.parse(inputSchema), unavailableReason,
+        modelInputSchema: toolDescriptorSchema.shape.inputSchema.safeParse(modelSelectionInput({ inputSchema, metadata: state.metadata, name: contribution.name })).data,
         safety: dependencies.safety, ownerOnly: contribution.ownerOnly, connectionOnly: contribution.connectionOnly, typedCapability: contribution.capability?.capabilityId,
         parse: input => parseSelection({ contribution, input: input.input }),
         prepareEffect: async input => {
