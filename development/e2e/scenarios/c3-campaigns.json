@@ -17,12 +17,10 @@
     {
       "calls": [
         {
-          "name": "execute_tool",
+          "name": "execute_delegated_tool",
           "input": {
-            "name": "om_campaign_create_paused",
-            "operationId": "c3-campaign-create-paused",
+            "toolId": "om_campaign_create_paused",
             "input": {
-              "operationId": "c3-paused-campaign",
               "connectionId": "sandbox-campaigns",
               "accountId": "sandbox-account",
               "name": "C3 sandbox tune-up",
@@ -42,10 +40,9 @@
     {
       "calls": [
         {
-          "name": "execute_tool",
+          "name": "execute_readonly_delegated_tool",
           "input": {
-            "name": "om_campaign_reconcile",
-            "operationId": "c3-campaign-reconcile",
+            "toolId": "om_campaign_reconcile",
             "input": {
               "operationId": "c3-paused-campaign"
             }
@@ -56,10 +53,9 @@
     {
       "calls": [
         {
-          "name": "execute_tool",
+          "name": "execute_readonly_delegated_tool",
           "input": {
-            "name": "om_campaigns_list",
-            "operationId": "c3-campaigns-list",
+            "toolId": "om_campaigns_list",
             "input": {
               "limit": 10
             }
@@ -70,10 +66,9 @@
     {
       "calls": [
         {
-          "name": "execute_tool",
+          "name": "execute_readonly_delegated_tool",
           "input": {
-            "name": "om_campaigns_get",
-            "operationId": "c3-campaigns-get",
+            "toolId": "om_campaigns_get",
             "input": {
               "id": "{{result.om_campaign_create_paused.campaignId}}"
             }
@@ -84,10 +79,9 @@
     {
       "calls": [
         {
-          "name": "execute_tool",
+          "name": "execute_delegated_tool",
           "input": {
-            "name": "om_campaign_propose_launch",
-            "operationId": "c3-campaign-propose-launch",
+            "toolId": "om_campaign_propose_launch",
             "input": {
               "campaignId": "{{result.om_campaign_create_paused.campaignId}}",
               "flight": {

@@ -373,13 +373,13 @@ it('uses only fixed authenticated OM MCP/operation routes and validates the SDK-
             const path = new URL(String(url)).pathname; paths.push(path); tokens.push(new Headers(options?.headers).get('authorization') ?? '');
             if (path.endsWith('/operations/operation')) return Response.json({ ok: true, value: { status: 'completed', operationId: 'operation', output: { saved: 7 } } });
             const rpc = JSON.parse(String(options?.body)) as { id: string; method: string };
-            if (rpc.method === 'tools/list') return Response.json({ jsonrpc: '2.0', id: rpc.id, result: { tools: [{ name: 'execute_tool',
+            if (rpc.method === 'tools/list') return Response.json({ jsonrpc: '2.0', id: rpc.id, result: { tools: [{ name: 'execute_delegated_tool',
                 description: 'Execute an OM tool', inputSchema: { type: 'object' }, annotations: { readOnlyHint: false } }] } });
-            return Response.json({ jsonrpc: '2.0', id: rpc.id, result: { content: [{ type: 'text', text: JSON.stringify({ ok: true, value: { status: 'pending', operationId: 'operation', cardId: 'card' } }) }] } });
+            return Response.json({ jsonrpc: '2.0', id: rpc.id, result: { content: [{ type: 'text', text: JSON.stringify({ status: 'pending', operationId: 'operation', cardId: 'card' }) }] } });
         } });
     const input = { run: run({}), signal: new AbortController().signal };
-    expect(value({ result: await client.loadTools!(input) }).map(tool => tool.name)).toEqual(['execute_tool']);
-    expect(await client.executeTool({ ...input, call: { name: 'execute_tool', operationId: 'operation', input: { name: 'fixture_write', input: { value: 7 }, operationId: 'operation' } } }))
+    expect(value({ result: await client.loadTools!(input) }).map(tool => tool.name)).toEqual(['execute_delegated_tool']);
+    expect(await client.executeTool({ ...input, call: { name: 'execute_delegated_tool', operationId: 'operation', input: { toolId: 'fixture_write', input: { value: 7 } } } }))
         .toEqual({ ok: true, value: { status: 'pending', operationId: 'operation', cardId: 'card' } });
     expect(await client.operation!({ ...input, operationId: 'operation' })).toEqual({ ok: true, value: { status: 'completed', operationId: 'operation', output: { saved: 7 } } });
     expect(paths).toEqual(['/api/agent/v1/mcp', '/api/agent/v1/mcp', '/api/agent/v1/runs/run/operations/operation']);
@@ -553,12 +553,12 @@ it('passes current images through the real Jini adapter only on the final user m
 it('reports an empty snapshot and deduplicates only guidance delivered to the real model callback', async () => {
     const names = ['plugin-a', 'plugin-b', 'plugin-a', 'blank', 'excluded', 'failed', 'vendor', 'metadata'];
     const calls = names.map((plugin, index) => ({
-        name: 'execute_tool', input: { name: plugin === 'vendor' ? 'om_other_tool' : 'addon_agent_plugin_' + index.toString(16).repeat(32),
-            operationId: 'model-label', input: { skill: plugin } },
+        name: 'execute_delegated_tool', input: { toolId: plugin === 'vendor' ? 'om_other_tool' : 'addon_agent_plugin_' + index.toString(16).repeat(32),
+            input: { skill: plugin } },
     }));
     const f = await fixture({ transport: 'memory', calls });
     f.client.loadTools = async () => ({ ok: true, value: [...f.client.tools,
-        { name: 'execute_tool', description: 'Execute OM tool', effects: ['read'], inputSchema: { type: 'object' } }] });
+        { name: 'execute_delegated_tool', description: 'Execute OM tool', effects: ['read'], inputSchema: { type: 'object' } }] });
     let index = 0;
     f.client.executeTool = async () => {
         const id = names[index++];
@@ -581,11 +581,11 @@ it('reports an empty snapshot and deduplicates only guidance delivered to the re
 });
 
 it('does not attribute an instruction result that arrives after cancellation', async () => {
-    const f = await fixture({ transport: 'memory', calls: [{ name: 'execute_tool', input: {
-        name: 'addon_agent_plugin_' + 'a'.repeat(32), operationId: 'model-label', input: {},
+    const f = await fixture({ transport: 'memory', calls: [{ name: 'execute_delegated_tool', input: {
+        toolId: 'addon_agent_plugin_' + 'a'.repeat(32), input: {},
     } }] });
     const entered = Promise.withResolvers<void>(), release = Promise.withResolvers<void>();
-    f.client.loadTools = async () => ({ ok: true, value: [{ name: 'execute_tool', description: 'Execute OM tool', effects: ['read'], inputSchema: { type: 'object' } }] });
+    f.client.loadTools = async () => ({ ok: true, value: [{ name: 'execute_delegated_tool', description: 'Execute OM tool', effects: ['read'], inputSchema: { type: 'object' } }] });
     f.client.executeTool = async () => {
         entered.resolve();
         await release.promise;

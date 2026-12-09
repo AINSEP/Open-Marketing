@@ -29,15 +29,14 @@
   ],
   "modelTurns": [
     {
-      "calls": [{"name": "execute_tool", "input": {"name": "om_approvals_list", "operationId": "c4-approval-list", "input": {"limit": 10}}}]
+      "calls": [{"name": "execute_readonly_delegated_tool", "input": {"toolId": "om_approvals_list", "input": {"limit": 10}}}]
     },
     {
       "calls": [
         {
-          "name": "execute_tool",
+          "name": "execute_readonly_delegated_tool",
           "input": {
-            "name": "om_approvals_get",
-            "operationId": "c4-approval-get",
+            "toolId": "om_approvals_get",
             "input": {"id": "{{result.om_approvals_list.items.0.cardId}}"}
           }
         }

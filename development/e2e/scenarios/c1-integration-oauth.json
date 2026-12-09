@@ -54,10 +54,9 @@
     {
       "calls": [
         {
-          "name": "execute_tool",
+          "name": "execute_readonly_delegated_tool",
           "input": {
-            "name": "integrations_oauth_status",
-            "operationId": "c1-62-1",
+            "toolId": "integrations_oauth_status",
             "input": {
               "pluginId": "google-ads"
             }
@@ -69,10 +68,9 @@
       "after": "integrations_oauth_status",
       "calls": [
         {
-          "name": "execute_tool",
+          "name": "execute_delegated_tool",
           "input": {
-            "name": "integrations_oauth_start",
-            "operationId": "c1-62-2",
+            "toolId": "integrations_oauth_start",
             "input": {
               "pluginId": "google-ads"
             }
@@ -84,10 +82,9 @@
       "after": "integrations_oauth_start",
       "calls": [
         {
-          "name": "execute_tool",
+          "name": "execute_readonly_delegated_tool",
           "input": {
-            "name": "integrations_oauth_status",
-            "operationId": "c1-62-3",
+            "toolId": "integrations_oauth_status",
             "input": {
               "transactionId": "{{result.integrations_oauth_start.transactionId}}"
             }
@@ -103,10 +100,9 @@
       "after": "integrations_oauth_status",
       "calls": [
         {
-          "name": "execute_tool",
+          "name": "execute_delegated_tool",
           "input": {
-            "name": "integrations_oauth_client_clear",
-            "operationId": "c1-62-4",
+            "toolId": "integrations_oauth_client_clear",
             "input": {
               "pluginId": "google-ads"
             }
@@ -118,10 +114,9 @@
       "after": "integrations_oauth_client_clear",
       "calls": [
         {
-          "name": "execute_tool",
+          "name": "execute_readonly_delegated_tool",
           "input": {
-            "name": "integrations_oauth_status",
-            "operationId": "c1-62-5",
+            "toolId": "integrations_oauth_status",
             "input": {
               "pluginId": "google-ads"
             }

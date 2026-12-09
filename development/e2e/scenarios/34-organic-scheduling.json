@@ -23,10 +23,9 @@
     {
       "calls": [
         {
-          "name": "execute_tool",
+          "name": "execute_readonly_delegated_tool",
           "input": {
-            "name": "om_posts_list",
-            "operationId": "e2e-34-list",
+            "toolId": "om_posts_list",
             "input": {}
           }
         }
@@ -41,10 +40,9 @@
     {
       "calls": [
         {
-          "name": "execute_tool",
+          "name": "execute_delegated_tool",
           "input": {
-            "name": "om_posts_schedule",
-            "operationId": "e2e-34-create",
+            "toolId": "om_posts_schedule",
             "input": {
               "publisher": {
                 "tool": "vendor_google_business_profile_organic_publish_v1",
@@ -64,10 +62,9 @@
     {
       "calls": [
         {
-          "name": "execute_tool",
+          "name": "execute_delegated_tool",
           "input": {
-            "name": "om_posts_reschedule",
-            "operationId": "e2e-34-move",
+            "toolId": "om_posts_reschedule",
             "input": {
               "scheduleId": "{{result.om_posts_schedule.scheduleId}}",
               "revision": 1,
@@ -82,10 +79,9 @@
     {
       "calls": [
         {
-          "name": "execute_tool",
+          "name": "execute_delegated_tool",
           "input": {
-            "name": "om_posts_cancel",
-            "operationId": "e2e-34-cancel",
+            "toolId": "om_posts_cancel",
             "input": {
               "scheduleId": "{{result.om_posts_reschedule.scheduleId}}",
               "revision": 2

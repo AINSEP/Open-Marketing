@@ -42,15 +42,13 @@
     {
       "calls": [
         {
-          "name": "execute_tool",
+          "name": "execute_readonly_delegated_tool",
           "input": {
-            "name": "vendor_whatsapp_business_accounts_discover",
-            "operationId": "c1-66-whatsapp-1",
+            "toolId": "vendor_whatsapp_business_accounts_discover",
             "input": {
               "connectionId": "fixture-whatsapp",
               "accountId": null,
-              "arguments": {},
-              "operationId": "c1-66-whatsapp-1"
+              "arguments": {}
             }
           }
         }
@@ -60,17 +58,15 @@
       "after": "vendor_whatsapp_business_accounts_discover",
       "calls": [
         {
-          "name": "execute_tool",
+          "name": "execute_readonly_delegated_tool",
           "input": {
-            "name": "vendor_whatsapp_business_get_account_status",
-            "operationId": "c1-66-whatsapp-2",
+            "toolId": "vendor_whatsapp_business_get_account_status",
             "input": {
               "connectionId": "fixture-whatsapp",
               "accountId": "902",
               "arguments": {
                 "kind": "get_account_status"
-              },
-              "operationId": "c1-66-whatsapp-2"
+              }
             }
           }
         }
@@ -80,18 +76,16 @@
       "after": "vendor_whatsapp_business_get_account_status",
       "calls": [
         {
-          "name": "execute_tool",
+          "name": "execute_readonly_delegated_tool",
           "input": {
-            "name": "vendor_whatsapp_business_list_senders",
-            "operationId": "c1-66-whatsapp-3",
+            "toolId": "vendor_whatsapp_business_list_senders",
             "input": {
               "connectionId": "fixture-whatsapp",
               "accountId": "902",
               "arguments": {
                 "kind": "list_senders",
                 "limit": 10
-              },
-              "operationId": "c1-66-whatsapp-3"
+              }
             }
           }
         }
@@ -101,18 +95,16 @@
       "after": "vendor_whatsapp_business_list_senders",
       "calls": [
         {
-          "name": "execute_tool",
+          "name": "execute_readonly_delegated_tool",
           "input": {
-            "name": "vendor_whatsapp_business_list_templates",
-            "operationId": "c1-66-whatsapp-4",
+            "toolId": "vendor_whatsapp_business_list_templates",
             "input": {
               "connectionId": "fixture-whatsapp",
               "accountId": "902",
               "arguments": {
                 "kind": "list_templates",
                 "limit": 10
-              },
-              "operationId": "c1-66-whatsapp-4"
+              }
             }
           }
         }

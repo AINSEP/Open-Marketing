@@ -25,10 +25,9 @@
     {
       "calls": [
         {
-          "name": "execute_tool",
+          "name": "execute_readonly_delegated_tool",
           "input": {
-            "name": "site_guide",
-            "operationId": "c2-site_guide",
+            "toolId": "site_guide",
             "input": {"operation": "explain", "topic": "media"}
           }
         }
@@ -38,10 +37,9 @@
     {
       "calls": [
         {
-          "name": "execute_tool",
+          "name": "execute_readonly_delegated_tool",
           "input": {
-            "name": "search_components",
-            "operationId": "c2-search_components",
+            "toolId": "search_components",
             "input": {"query": "recharts.bar-chart", "limit": 1}
           }
         }
@@ -51,10 +49,9 @@
     {
       "calls": [
         {
-          "name": "execute_tool",
+          "name": "execute_readonly_delegated_tool",
           "input": {
-            "name": "describe_component",
-            "operationId": "c2-describe_component",
+            "toolId": "describe_component",
             "input": {"id": "recharts.bar-chart"}
           }
         }
@@ -72,7 +69,7 @@
       {
         "name": "search_tools",
         "input": {"query": "site_guide", "limit": 1},
-        "result": {"status": "completed", "output": [{"name": "site_guide", "effects": ["read"]}]}
+        "result": {"status": "completed", "output": [{"id": "site_guide", "readOnly": true}]}
       },
       {
         "name": "describe_tool",

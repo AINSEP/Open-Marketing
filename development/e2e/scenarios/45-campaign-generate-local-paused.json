@@ -37,10 +37,9 @@
     {
       "calls": [
         {
-          "name": "execute_tool",
+          "name": "execute_delegated_tool",
           "input": {
-            "name": "om_creative_generate",
-            "operationId": "generate-07",
+            "toolId": "om_creative_generate",
             "input": {
               "surface": "image",
               "prompt": "A simple image for a bicycle tune-up",
@@ -55,10 +54,9 @@
     {
       "calls": [
         {
-          "name": "execute_tool",
+          "name": "execute_readonly_delegated_tool",
           "input": {
-            "name": "om_creative_status",
-            "operationId": "read-generated-07",
+            "toolId": "om_creative_status",
             "input": {
               "generationId": "{{result.om_creative_generate.generationId}}"
             }
@@ -71,10 +69,9 @@
     {
       "calls": [
         {
-          "name": "execute_tool",
+          "name": "execute_readonly_delegated_tool",
           "input": {
-            "name": "om_media_list",
-            "operationId": "read-media-07",
+            "toolId": "om_media_list",
             "input": {
               "limit": 5
             }
@@ -86,10 +83,9 @@
     {
       "calls": [
         {
-          "name": "execute_tool",
+          "name": "execute_delegated_tool",
           "input": {
-            "name": "om_campaign_save_local",
-            "operationId": "save-generated-07",
+            "toolId": "om_campaign_save_local",
             "input": {
               "state": "paused",
               "campaign": {

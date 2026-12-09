@@ -19,10 +19,9 @@
     {
       "calls": [
         {
-          "name": "execute_tool",
+          "name": "execute_readonly_delegated_tool",
           "input": {
-            "name": "read_file",
-            "operationId": "c2-read_file",
+            "toolId": "read_file",
             "input": {"attachmentId": "{{fixtureDocumentId}}"}
           }
         }

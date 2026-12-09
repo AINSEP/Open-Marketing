@@ -12,21 +12,20 @@
   ],
   "modelTurns": [
     {
-      "calls": [{"name": "execute_tool", "input": {"name": "page.navigate", "operationId": "f6-bad-tab", "input": {"page": "activity", "query": {"tab": "leads"}}}}]
+      "calls": [{"name": "execute_delegated_tool", "input": {"toolId": "page.navigate", "input": {"page": "activity", "query": {"tab": "leads"}}}}]
     },
     {
       "after": "page.navigate",
       "resultIncludes": ["query.tab", "navigation.open"],
-      "calls": [{"name": "execute_tool", "input": {"name": "navigation.open", "operationId": "f6-good-tab", "input": {"page": "activity", "tab": "leads"}}}]
+      "calls": [{"name": "execute_delegated_tool", "input": {"toolId": "navigation.open", "input": {"page": "activity", "tab": "leads"}}}]
     },
     {
       "after": "navigation.open",
       "calls": [
         {
-          "name": "execute_tool",
+          "name": "execute_delegated_tool",
           "input": {
-            "name": "assistant_render_ui",
-            "operationId": "f6-bad-props",
+            "toolId": "assistant_render_ui",
             "input": {"components": [{"id": "root", "component": "Text", "props": {"text": "Fixture note"}}]}
           }
         }
@@ -37,10 +36,9 @@
       "resultIncludes": ["components[0].props", "directly"],
       "calls": [
         {
-          "name": "execute_tool",
+          "name": "execute_delegated_tool",
           "input": {
-            "name": "assistant_render_ui",
-            "operationId": "f6-good-props",
+            "toolId": "assistant_render_ui",
             "input": {"components": [{"id": "root", "component": "Text", "text": "Fixture note"}]}
           }
         }

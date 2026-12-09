@@ -8,8 +8,8 @@ import { executeOmTool } from '../src/runtime/om-tools.js';
 import type { ModelClient } from '../src/runtime/model.js';
 import { cliRequest } from './support/cli.js';
 
-const descriptor: ToolDescriptor = { name: 'execute_tool', description: 'Execute through OM policy', effects: ['write'], inputSchema: {
- type: 'object', properties: { name: { type: 'string' }, operationId: { type: 'string' }, input: { type: 'object' } }, required: ['name', 'operationId', 'input'], additionalProperties: false,
+const descriptor: ToolDescriptor = { name: 'execute_delegated_tool', description: 'Execute through OM policy', effects: ['write'], inputSchema: {
+ type: 'object', properties: { toolId: { type: 'string' }, input: { type: 'object' } }, required: ['toolId', 'input'], additionalProperties: false,
 } };
 /** Structural transport calls Jini's declared handler; the real adapter exercises the SDK over loopback. */
 async function bridgeFixture(required: { adapter: 'structural' | 'http'; tools?: readonly ToolDescriptor[]; pending?: boolean; cancelled?: boolean; plugin?: boolean; excluded?: boolean }) {
@@ -69,8 +69,8 @@ for (const adapter of ['structural', 'http'] as const) describe('run-scoped MCP 
  it('uses authoritative exact arguments and mints a fresh operation identity instead of trusting CLI input', async () => {
   const f = await bridgeFixture({ adapter });
   try {
-   const result = await f.invoke({ name: 'business-write', operationId: 'forged-prior-approval', input: f.card.arguments });
-   expect(f.calls).toEqual([{ name: 'execute_tool', operationId: 'operation-1', input: { name: 'business-write', operationId: 'operation-1', input: f.card.arguments } }]);
+   const result = await f.invoke({ toolId: 'business-write', input: f.card.arguments });
+   expect(f.calls).toEqual([{ name: 'execute_delegated_tool', operationId: 'operation-1', input: { toolId: 'business-write', input: f.card.arguments } }]);
    expect(result).toMatchObject({ content: [{ type: 'text', text: JSON.stringify(f.card.arguments) }] });
   } finally { await f.close(); }
  });
@@ -78,7 +78,7 @@ for (const adapter of ['structural', 'http'] as const) describe('run-scoped MCP 
   const f = await bridgeFixture({ adapter, pending: true });
   try {
    let resolved = false;
-   const work = f.invoke({ name: 'business-spend', operationId: 'cli-says-approved', input: f.card.arguments }).then(result => { resolved = true; return result; });
+   const work = f.invoke({ toolId: 'business-spend', input: f.card.arguments }).then(result => { resolved = true; return result; });
    await f.waiting; expect(resolved).toBe(false);
    expect(f.events).toContainEqual({ kind: 'tool_requested', payload: { type: 'confirmation', card: f.card } });
    expect(f.card.allowedChoices).toEqual(['allow', 'cancel']);
@@ -89,7 +89,7 @@ for (const adapter of ['structural', 'http'] as const) describe('run-scoped MCP 
  it.each([false, true])('delivers and attributes guidance through the MCP bridge with excluded=%s', async excluded => {
   const f = await bridgeFixture({ adapter, plugin: true, excluded });
   try {
-   const input = { name: 'addon_agent_plugin_' + 'a'.repeat(32), operationId: 'cli-proposed', input: {} };
+   const input = { toolId: 'addon_agent_plugin_' + 'a'.repeat(32), input: {} };
    const result = await f.invoke(input);
    if (excluded) {
     expect(result).toMatchObject({ isError: true });
@@ -104,7 +104,7 @@ for (const adapter of ['structural', 'http'] as const) describe('run-scoped MCP 
  it('stop during approval refuses a late authoritative output', async () => {
   const f = await bridgeFixture({ adapter, pending: true });
   try {
-   const work = f.invoke({ name: 'business-spend', operationId: 'cli-approved', input: f.card.arguments }).catch(() => null);
+   const work = f.invoke({ toolId: 'business-spend', input: f.card.arguments }).catch(() => null);
    await f.waiting; f.controller.abort(); f.answer.resolve(); await work;
    expect(JSON.stringify(f.events)).not.toContain('authoritative-OM');
   } finally { await f.close(); }
@@ -115,7 +115,7 @@ for (const adapter of ['structural', 'http'] as const) describe('run-scoped MCP 
  ])('reports a cancelled $name approval without a success receipt', async ({ name, isError, message }) => {
   const f = await bridgeFixture({ adapter, pending: true, cancelled: true });
   try {
-   const work = f.invoke({ name, operationId: 'cli-proposed', input: f.card.arguments })
+   const work = f.invoke({ toolId: name, input: f.card.arguments })
     .catch(error => ({ isError: true, content: [{ type: 'text', text: error.message }] }));
    await f.waiting; f.answer.resolve(); const result = await work;
    expect(result.isError ?? false).toBe(isError);

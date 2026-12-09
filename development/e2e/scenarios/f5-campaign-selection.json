@@ -105,10 +105,9 @@
     {
       "calls": [
         {
-          "name": "execute_tool",
+          "name": "execute_readonly_delegated_tool",
           "input": {
-            "name": "om_campaign_get_local",
-            "operationId": "f5-read-winner",
+            "toolId": "om_campaign_get_local",
             "input": {"campaignId": "{{winner.campaignId}}"}
           }
         }
@@ -117,10 +116,9 @@
     {
       "calls": [
         {
-          "name": "execute_tool",
+          "name": "execute_delegated_tool",
           "input": {
-            "name": "page.navigate",
-            "operationId": "f5-page-winner",
+            "toolId": "page.navigate",
             "input": {"page": "campaigns", "entity": {"type": "campaign", "id": "{{winner.campaignId}}"}}
           }
         }
@@ -130,10 +128,9 @@
     {
       "calls": [
         {
-          "name": "execute_tool",
+          "name": "execute_delegated_tool",
           "input": {
-            "name": "navigation.open",
-            "operationId": "f5-open-winner",
+            "toolId": "navigation.open",
             "input": {"page": "campaigns", "item": "{{winner.campaignId}}"}
           }
         }
@@ -143,8 +140,8 @@
     {
       "calls": [
         {
-          "name": "execute_tool",
-          "input": {"name": "page.context", "operationId": "f5-context", "input": {}}
+          "name": "execute_readonly_delegated_tool",
+          "input": {"toolId": "page.context", "input": {}}
         }
       ],
       "after": "navigation.open"

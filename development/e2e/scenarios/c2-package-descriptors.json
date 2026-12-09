@@ -18,10 +18,9 @@
     {
       "calls": [
         {
-          "name": "execute_tool",
+          "name": "execute_readonly_delegated_tool",
           "input": {
-            "name": "addon_plugin_cebe75295abf33bd251ba5d6d4b3012e",
-            "operationId": "c2-package-charts-chartjs",
+            "toolId": "addon_plugin_cebe75295abf33bd251ba5d6d4b3012e",
             "input": {}
           }
         }
@@ -30,10 +29,9 @@
     {
       "calls": [
         {
-          "name": "execute_tool",
+          "name": "execute_readonly_delegated_tool",
           "input": {
-            "name": "addon_plugin_6de407662ac079296105a44030098ca1",
-            "operationId": "c2-package-charts-echarts",
+            "toolId": "addon_plugin_6de407662ac079296105a44030098ca1",
             "input": {}
           }
         }
@@ -43,10 +41,9 @@
     {
       "calls": [
         {
-          "name": "execute_tool",
+          "name": "execute_readonly_delegated_tool",
           "input": {
-            "name": "addon_plugin_96eefbf82d2be83d388083171d5622f5",
-            "operationId": "c2-package-charts-recharts",
+            "toolId": "addon_plugin_96eefbf82d2be83d388083171d5622f5",
             "input": {}
           }
         }
@@ -56,10 +53,9 @@
     {
       "calls": [
         {
-          "name": "execute_tool",
+          "name": "execute_readonly_delegated_tool",
           "input": {
-            "name": "addon_agent_plugin_c70eca6b0f88f44d81a41311647e50fd",
-            "operationId": "c2-package-anthropic",
+            "toolId": "addon_agent_plugin_c70eca6b0f88f44d81a41311647e50fd",
             "input": {}
           }
         }
@@ -69,10 +65,9 @@
     {
       "calls": [
         {
-          "name": "execute_tool",
+          "name": "execute_readonly_delegated_tool",
           "input": {
-            "name": "addon_agent_plugin_75170593d559f227f37d422056e701a9",
-            "operationId": "c2-package-dropbox",
+            "toolId": "addon_agent_plugin_75170593d559f227f37d422056e701a9",
             "input": {}
           }
         }
@@ -82,10 +77,9 @@
     {
       "calls": [
         {
-          "name": "execute_tool",
+          "name": "execute_readonly_delegated_tool",
           "input": {
-            "name": "addon_agent_plugin_bbdefa2950f49882f295b1285d4fa9de",
-            "operationId": "c2-package-google",
+            "toolId": "addon_agent_plugin_bbdefa2950f49882f295b1285d4fa9de",
             "input": {}
           }
         }
@@ -95,10 +89,9 @@
     {
       "calls": [
         {
-          "name": "execute_tool",
+          "name": "execute_readonly_delegated_tool",
           "input": {
-            "name": "addon_agent_plugin_7d3194f79e645c42e4396dda38be0476",
-            "operationId": "c2-package-openai",
+            "toolId": "addon_agent_plugin_7d3194f79e645c42e4396dda38be0476",
             "input": {}
           }
         }

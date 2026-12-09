@@ -20,15 +20,14 @@
   ],
   "modelTurns": [
     {
-      "calls": [{"name": "execute_tool", "input": {"name": "navigation.list", "operationId": "c2-page-0", "input": {}}}]
+      "calls": [{"name": "execute_readonly_delegated_tool", "input": {"toolId": "navigation.list", "input": {}}}]
     },
     {
       "calls": [
         {
-          "name": "execute_tool",
+          "name": "execute_delegated_tool",
           "input": {
-            "name": "navigation.open",
-            "operationId": "c2-page-1",
+            "toolId": "navigation.open",
             "input": {"page": "/addons/agent-plugins", "tab": "installed"}
           }
         }
@@ -39,10 +38,9 @@
     {
       "calls": [
         {
-          "name": "execute_tool",
+          "name": "execute_readonly_delegated_tool",
           "input": {
-            "name": "page.wait_for",
-            "operationId": "c2-page-2",
+            "toolId": "page.wait_for",
             "input": {"handle": "addons-details-browser-playwright", "state": "visible", "timeoutMs": 5000}
           }
         }
@@ -52,10 +50,9 @@
     {
       "calls": [
         {
-          "name": "execute_tool",
+          "name": "execute_readonly_delegated_tool",
           "input": {
-            "name": "page.find_elements",
-            "operationId": "c2-page-3",
+            "toolId": "page.find_elements",
             "input": {"query": "addons-details-browser-playwright", "withState": true}
           }
         }
@@ -65,10 +62,9 @@
     {
       "calls": [
         {
-          "name": "execute_tool",
+          "name": "execute_readonly_delegated_tool",
           "input": {
-            "name": "page.scroll",
-            "operationId": "c2-page-4",
+            "toolId": "page.scroll",
             "input": {"handle": "workspace-canvas", "direction": "down", "amount": "bottom"}
           }
         }
@@ -78,10 +74,9 @@
     {
       "calls": [
         {
-          "name": "execute_tool",
+          "name": "execute_readonly_delegated_tool",
           "input": {
-            "name": "page.scroll_to",
-            "operationId": "c2-page-5",
+            "toolId": "page.scroll_to",
             "input": {"handle": "addons-details-browser-playwright"}
           }
         }
@@ -91,10 +86,9 @@
     {
       "calls": [
         {
-          "name": "execute_tool",
+          "name": "execute_readonly_delegated_tool",
           "input": {
-            "name": "page.highlight",
-            "operationId": "c2-page-6",
+            "toolId": "page.highlight",
             "input": {"handle": "addons-details-browser-playwright", "durationMs": 4000}
           }
         }
@@ -104,10 +98,9 @@
     {
       "calls": [
         {
-          "name": "execute_tool",
+          "name": "execute_delegated_tool",
           "input": {
-            "name": "page.click",
-            "operationId": "c2-page-7",
+            "toolId": "page.click",
             "input": {"handle": "addons-agent-plugins-tab-advanced"}
           }
         }
@@ -117,27 +110,26 @@
     {
       "calls": [
         {
-          "name": "execute_tool",
-          "input": {"name": "navigation.open", "operationId": "c2-page-8", "input": {"page": "media-library"}}
+          "name": "execute_delegated_tool",
+          "input": {"toolId": "navigation.open", "input": {"page": "media-library"}}
         }
       ],
       "after": "page.click"
     },
     {
-      "calls": [{"name": "execute_tool", "input": {"name": "page.go_back", "operationId": "c2-page-9", "input": {}}}],
+      "calls": [{"name": "execute_readonly_delegated_tool", "input": {"toolId": "page.go_back", "input": {}}}],
       "after": "navigation.open"
     },
     {
-      "calls": [{"name": "execute_tool", "input": {"name": "page.context", "operationId": "c2-page-10", "input": {}}}],
+      "calls": [{"name": "execute_readonly_delegated_tool", "input": {"toolId": "page.context", "input": {}}}],
       "after": "page.go_back"
     },
     {
       "calls": [
         {
-          "name": "execute_tool",
+          "name": "execute_delegated_tool",
           "input": {
-            "name": "page.press_key",
-            "operationId": "c2-page-11",
+            "toolId": "page.press_key",
             "input": {"handle": "addons-agent-plugins-tab-advanced", "key": "ArrowRight"}
           }
         }
@@ -147,10 +139,9 @@
     {
       "calls": [
         {
-          "name": "execute_tool",
+          "name": "execute_readonly_delegated_tool",
           "input": {
-            "name": "page.wait_for",
-            "operationId": "c2-page-12",
+            "toolId": "page.wait_for",
             "input": {"handle": "addons-upload-zip", "state": "visible", "timeoutMs": 5000}
           }
         }
@@ -158,7 +149,7 @@
       "after": "page.press_key"
     },
     {
-      "calls": [{"name": "execute_tool", "input": {"name": "page.context", "operationId": "c2-page-13", "input": {}}}],
+      "calls": [{"name": "execute_readonly_delegated_tool", "input": {"toolId": "page.context", "input": {}}}],
       "after": "page.wait_for"
     },
     {

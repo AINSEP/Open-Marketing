@@ -63,10 +63,9 @@
     {
       "calls": [
         {
-          "name": "execute_tool",
+          "name": "execute_readonly_delegated_tool",
           "input": {
-            "name": "{{result.search_tools.0.name}}",
-            "operationId": "e2e-02-playbook",
+            "toolId": "{{result.search_tools.0.id}}",
             "input": {
               "skill": "om-playbook"
             }
@@ -78,10 +77,9 @@
     {
       "calls": [
         {
-          "name": "execute_tool",
+          "name": "execute_readonly_delegated_tool",
           "input": {
-            "name": "om_browser_tabs",
-            "operationId": "e2e-02-open",
+            "toolId": "om_browser_tabs",
             "input": {
               "op": "open",
               "url": "{{fixture}}/accounts"
@@ -93,10 +91,9 @@
     {
       "calls": [
         {
-          "name": "execute_tool",
+          "name": "execute_readonly_delegated_tool",
           "input": {
-            "name": "om_browser_look",
-            "operationId": "e2e-02-look",
+            "toolId": "om_browser_look",
             "input": {
               "op": "snapshot",
               "tabId": "{{result.om_browser_tabs.tabs.0.tabId}}",

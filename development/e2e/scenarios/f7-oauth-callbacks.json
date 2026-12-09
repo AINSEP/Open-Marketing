@@ -23,10 +23,9 @@
     {
       "calls": [
         {
-          "name": "execute_tool",
+          "name": "execute_readonly_delegated_tool",
           "input": {
-            "name": "integrations_oauth_status",
-            "operationId": "f7-status",
+            "toolId": "integrations_oauth_status",
             "input": {
               "pluginId": "meta-ads"
             }
@@ -38,10 +37,9 @@
       "after": "integrations_oauth_status",
       "calls": [
         {
-          "name": "execute_tool",
+          "name": "execute_delegated_tool",
           "input": {
-            "name": "agent_plugin_connect",
-            "operationId": "f7-connect",
+            "toolId": "agent_plugin_connect",
             "input": {
               "pluginId": "meta-ads"
             }
@@ -58,10 +56,9 @@
     {
       "calls": [
         {
-          "name": "execute_tool",
+          "name": "execute_readonly_delegated_tool",
           "input": {
-            "name": "integrations_oauth_status",
-            "operationId": "f7-meta-fresh",
+            "toolId": "integrations_oauth_status",
             "input": {
               "pluginId": "meta-ads"
             }
@@ -72,15 +69,13 @@
     {
       "calls": [
         {
-          "name": "execute_tool",
+          "name": "execute_readonly_delegated_tool",
           "input": {
-            "name": "vendor_meta_ads_accounts_discover",
-            "operationId": "f7-meta",
+            "toolId": "vendor_meta_ads_accounts_discover",
             "input": {
               "connectionId": "{{result.integrations_oauth_status.connections.0.connectionId}}",
               "accountId": null,
-              "arguments": {},
-              "operationId": "f7-meta"
+              "arguments": {}
             }
           }
         }
@@ -91,10 +86,9 @@
       "after": "vendor_meta_ads_accounts_discover",
       "calls": [
         {
-          "name": "execute_tool",
+          "name": "execute_readonly_delegated_tool",
           "input": {
-            "name": "integrations_oauth_status",
-            "operationId": "f7-google-status",
+            "toolId": "integrations_oauth_status",
             "input": {
               "pluginId": "google-ads"
             }
@@ -106,15 +100,13 @@
       "after": "integrations_oauth_status",
       "calls": [
         {
-          "name": "execute_tool",
+          "name": "execute_readonly_delegated_tool",
           "input": {
-            "name": "vendor_google_ads_list_accounts",
-            "operationId": "f7-google",
+            "toolId": "vendor_google_ads_list_accounts",
             "input": {
               "connectionId": "{{result.integrations_oauth_status.connections.0.connectionId}}",
               "accountId": "1234567890",
-              "arguments": {},
-              "operationId": "f7-google"
+              "arguments": {}
             }
           }
         }
@@ -124,10 +116,9 @@
       "after": "vendor_google_ads_list_accounts",
       "calls": [
         {
-          "name": "execute_tool",
+          "name": "execute_readonly_delegated_tool",
           "input": {
-            "name": "integrations_oauth_status",
-            "operationId": "f7-linkedin-status",
+            "toolId": "integrations_oauth_status",
             "input": {
               "pluginId": "linkedin-ads"
             }
@@ -139,17 +130,15 @@
       "after": "integrations_oauth_status",
       "calls": [
         {
-          "name": "execute_tool",
+          "name": "execute_readonly_delegated_tool",
           "input": {
-            "name": "vendor_linkedin_ads_list_accounts",
-            "operationId": "f7-linkedin",
+            "toolId": "vendor_linkedin_ads_list_accounts",
             "input": {
               "connectionId": "{{result.integrations_oauth_status.connections.0.connectionId}}",
               "accountId": "123",
               "arguments": {
                 "kind": "list_accounts"
-              },
-              "operationId": "f7-linkedin"
+              }
             }
           }
         }

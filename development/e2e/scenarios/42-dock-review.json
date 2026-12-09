@@ -28,10 +28,9 @@
     {
       "calls": [
         {
-          "name": "execute_tool",
+          "name": "execute_readonly_delegated_tool",
           "input": {
-            "name": "{{result.search_tools.0.name}}",
-            "operationId": "e2e-05-guidance",
+            "toolId": "{{result.search_tools.0.id}}",
             "input": {
               "skill": "ainsep-browser"
             }

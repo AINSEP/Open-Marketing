@@ -45,20 +45,18 @@
     {
       "calls": [
         {
-          "name": "execute_tool",
+          "name": "execute_readonly_delegated_tool",
           "input": {
-            "name": "om_tracking_readiness",
-            "operationId": "f10-find",
+            "toolId": "om_tracking_readiness",
             "input": {
               "destinationUrl": "{{fixtureHttps}}/landing"
             }
           }
         },
         {
-          "name": "execute_tool",
+          "name": "execute_readonly_delegated_tool",
           "input": {
-            "name": "om_tracking_readiness",
-            "operationId": "f10-missing",
+            "toolId": "om_tracking_readiness",
             "input": {
               "destinationUrl": "{{fixtureHttps}}/landing",
               "fallbackSlug": "not-published",
@@ -71,10 +69,9 @@
     {
       "calls": [
         {
-          "name": "execute_tool",
+          "name": "execute_readonly_delegated_tool",
           "input": {
-            "name": "om_tracking_readiness",
-            "operationId": "f10-link",
+            "toolId": "om_tracking_readiness",
             "input": {
               "destinationUrl": "{{fixtureHttps}}/landing",
               "fallbackSlug": "fixture-enquiries",

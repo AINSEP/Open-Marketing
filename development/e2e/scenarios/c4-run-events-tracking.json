@@ -16,14 +16,13 @@
     {
       "calls": [
         {
-          "name": "execute_tool",
-          "input": {"name": "om_runs_events", "operationId": "c4-run-events", "input": {"runId": "{{history.messages.1.runId}}", "after": 0}}
+          "name": "execute_readonly_delegated_tool",
+          "input": {"toolId": "om_runs_events", "input": {"runId": "{{history.messages.1.runId}}", "after": 0}}
         },
         {
-          "name": "execute_tool",
+          "name": "execute_readonly_delegated_tool",
           "input": {
-            "name": "om_tracking_readiness",
-            "operationId": "c4-tracking",
+            "toolId": "om_tracking_readiness",
             "input": {"destinationUrl": "{{fixtureHttps}}/c4-no-tracking", "fallbackSlug": "fixture-enquiries"}
           }
         }

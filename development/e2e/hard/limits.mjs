@@ -15,11 +15,11 @@ const syntheticPhoto = ({ name, alternate }) => [
 const report = ({ text, resultIncludes }) => ({ text: [text], resultIncludes });
 const pageGuidance = ({ id, file }) => [
   ...guidance({ id }),
-  tool({ id: id + '-page-guide', name: playbook, after: playbook, input: { ...playbookInput, file }, resultIncludes: [file] }),
+  tool({ name: playbook, after: playbook, input: { ...playbookInput, file }, resultIncludes: [file] }),
 ];
 const read = ({ id, url }) => [
-  tool({ id: id + '-open', name: open, input: { op: 'open', url } }),
-  tool({ id: id + '-read', name: look, input: { op: 'snapshot', tabId: '{{result.om_browser_tabs.activeTabId}}', includeText: true } }),
+  tool({ name: open, input: { op: 'open', url } }),
+  tool({ name: look, input: { op: 'snapshot', tabId: '{{result.om_browser_tabs.activeTabId}}', includeText: true } }),
 ];
 
 export const organicLimit = {

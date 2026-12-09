@@ -120,7 +120,7 @@ export interface ServerBootIo extends HttpEffects {
     readonly randomToken: (required: Record<string, never>) => string;
     readonly ready: (required: { studioUrl: string }) => void;
     /** Fixture-only catalog evidence. Never mounted as an HTTP or MCP endpoint. */
-    readonly catalogEvidence?: (required: { rows: Awaited<ReturnType<typeof projectToolCatalog>> }) => Promise<void>;
+    readonly catalogEvidence?: (required: Awaited<ReturnType<typeof projectToolCatalog>>) => Promise<void>;
     readonly agentEffects?: AgentEffects;
     readonly addonEffects?: (required: { clock: ClockPort; ids: IdPort }) => AddonEffects;
     readonly addonYaml?: YamlReaderPort;
@@ -521,7 +521,7 @@ export async function bootServer(required: {
         phase = 'readiness';
         await writeLocalEndpoint({ fs: required.io.fs, stateRoot: config.value.stateRoot, serverUrl: origin });
         const studioUrl = auth.studioUrl({ origin });
-        if (required.io.catalogEvidence) await required.io.catalogEvidence({ rows: await projectToolCatalog({ context, definitions }) });
+        if (required.io.catalogEvidence) await required.io.catalogEvidence(await projectToolCatalog({ context, definitions }));
         required.io.ready({ studioUrl });
         observeBoot({ ...required, context, operation: 'server.boot', outcome: 'ready' });
         return { ok: true, value: { studioUrl, stop: () => stopResources({ resources }) } };

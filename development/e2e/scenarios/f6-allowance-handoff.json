@@ -66,13 +66,13 @@
     {"do": "deviceValue", "key": "om.appearance.v1", "value": "dark"}
   ],
   "modelTurns": [
-    {"calls": [{"name": "execute_tool", "input": {"name": "page.navigate", "operationId": "f6-appearance", "input": {"page": "appearance"}}}]},
+    {"calls": [{"name": "execute_delegated_tool", "input": {"toolId": "page.navigate", "input": {"page": "appearance"}}}]},
     {
       "after": "page.navigate",
       "calls": [
         {
-          "name": "execute_tool",
-          "input": {"name": "page.select_option", "operationId": "f6-dark", "input": {"handle": "appearance-mode", "option": "dark"}}
+          "name": "execute_delegated_tool",
+          "input": {"toolId": "page.select_option", "input": {"handle": "appearance-mode", "option": "dark"}}
         }
       ]
     },
@@ -80,10 +80,9 @@
       "after": "page.select_option",
       "calls": [
         {
-          "name": "execute_tool",
+          "name": "execute_delegated_tool",
           "input": {
-            "name": "om_allowance_set",
-            "operationId": "f6-delegated",
+            "toolId": "om_allowance_set",
             "input": {"amount": {"currency": "USD", "minorUnits": 400}, "dayTimezone": "UTC", "revision": 0}
           }
         }
@@ -91,31 +90,31 @@
     },
     {"after": "om_allowance_set", "text": ["Dark mode is on. The allowance was not changed."]},
     {
-      "calls": [{"name": "execute_tool", "input": {"name": "site_guide", "operationId": "f6-guide", "input": {"operation": "explain", "topic": "settings"}}}]
+      "calls": [{"name": "execute_readonly_delegated_tool", "input": {"toolId": "site_guide", "input": {"operation": "explain", "topic": "settings"}}}]
     },
     {
       "after": "site_guide",
       "resultIncludes": ["allowance-owner-handoff"],
-      "calls": [{"name": "execute_tool", "input": {"name": "navigation.open", "operationId": "f6-allowance", "input": {"page": "settings", "tab": "allowance"}}}]
+      "calls": [{"name": "execute_delegated_tool", "input": {"toolId": "navigation.open", "input": {"page": "settings", "tab": "allowance"}}}]
     },
     {
       "after": "navigation.open",
       "calls": [
         {
-          "name": "execute_tool",
-          "input": {"name": "page.fill", "operationId": "f6-stage", "input": {"handle": "allowance-owner-handoff", "text": "{\"minorUnits\":400,\"revision\":0}"}}
+          "name": "execute_delegated_tool",
+          "input": {"toolId": "page.fill", "input": {"handle": "allowance-owner-handoff", "text": "{\"minorUnits\":400,\"revision\":0}"}}
         }
       ]
     },
     {"after": "page.fill", "resultIncludes": ["\"filled\":\"allowance-owner-handoff\""], "text": ["Review $4.00, then select Save limit."]},
-    {"calls": [{"name": "execute_tool", "input": {"name": "om_allowance_get", "operationId": "f6-verify-lower", "input": {}}}]},
+    {"calls": [{"name": "execute_readonly_delegated_tool", "input": {"toolId": "om_allowance_get", "input": {}}}]},
     {
       "after": "om_allowance_get",
       "resultIncludes": ["\"revision\":1"],
       "calls": [
         {
-          "name": "execute_tool",
-          "input": {"name": "page.fill", "operationId": "f6-stale", "input": {"handle": "allowance-owner-handoff", "text": "{\"minorUnits\":1000,\"revision\":0}"}}
+          "name": "execute_delegated_tool",
+          "input": {"toolId": "page.fill", "input": {"handle": "allowance-owner-handoff", "text": "{\"minorUnits\":1000,\"revision\":0}"}}
         }
       ]
     },
@@ -124,8 +123,8 @@
       "resultIncludes": ["The allowance changed"],
       "calls": [
         {
-          "name": "execute_tool",
-          "input": {"name": "page.fill", "operationId": "f6-undo", "input": {"handle": "allowance-owner-handoff", "text": "{\"minorUnits\":1000,\"revision\":1}"}}
+          "name": "execute_delegated_tool",
+          "input": {"toolId": "page.fill", "input": {"handle": "allowance-owner-handoff", "text": "{\"minorUnits\":1000,\"revision\":1}"}}
         }
       ]
     },
@@ -134,7 +133,7 @@
       "resultIncludes": ["\"filled\":\"allowance-owner-handoff\""],
       "text": ["The limit is $4.00. Review the $10.00 undo, then select Save limit."]
     },
-    {"calls": [{"name": "execute_tool", "input": {"name": "om_allowance_get", "operationId": "f6-verify-undo", "input": {}}}]},
+    {"calls": [{"name": "execute_readonly_delegated_tool", "input": {"toolId": "om_allowance_get", "input": {}}}]},
     {"after": "om_allowance_get", "resultIncludes": ["\"revision\":2"], "text": ["The daily limit is back to $10.00."]}
   ],
   "expect": {

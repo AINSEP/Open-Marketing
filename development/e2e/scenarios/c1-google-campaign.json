@@ -18,10 +18,9 @@
     {
       "calls": [
         {
-          "name": "execute_tool",
+          "name": "execute_readonly_delegated_tool",
           "input": {
-            "name": "integrations_oauth_status",
-            "operationId": "c1-72-google-1",
+            "toolId": "integrations_oauth_status",
             "input": {
               "pluginId": "google-ads"
             }
@@ -33,17 +32,15 @@
       "after": "integrations_oauth_status",
       "calls": [
         {
-          "name": "execute_tool",
+          "name": "execute_readonly_delegated_tool",
           "input": {
-            "name": "vendor_google_ads_read_campaign",
-            "operationId": "c1-72-google-2",
+            "toolId": "vendor_google_ads_read_campaign",
             "input": {
               "connectionId": "{{result.integrations_oauth_status.connections.0.connectionId}}",
               "accountId": "1234567890",
               "arguments": {
                 "campaignId": "201"
-              },
-              "operationId": "c1-72-google-2"
+              }
             }
           }
         }
@@ -53,17 +50,15 @@
       "after": "vendor_google_ads_read_campaign",
       "calls": [
         {
-          "name": "execute_tool",
+          "name": "execute_readonly_delegated_tool",
           "input": {
-            "name": "vendor_google_ads_read_budget",
-            "operationId": "c1-72-google-3",
+            "toolId": "vendor_google_ads_read_budget",
             "input": {
               "connectionId": "{{result.integrations_oauth_status.connections.0.connectionId}}",
               "accountId": "1234567890",
               "arguments": {
                 "campaignId": "201"
-              },
-              "operationId": "c1-72-google-3"
+              }
             }
           }
         }
@@ -73,10 +68,9 @@
       "after": "vendor_google_ads_read_budget",
       "calls": [
         {
-          "name": "execute_tool",
+          "name": "execute_delegated_tool",
           "input": {
-            "name": "vendor_google_ads_add_negative_keyword",
-            "operationId": "c1-72-google-4",
+            "toolId": "vendor_google_ads_add_negative_keyword",
             "input": {
               "connectionId": "{{result.integrations_oauth_status.connections.0.connectionId}}",
               "accountId": "1234567890",
@@ -86,8 +80,7 @@
                   "campaignId": "201"
                 },
                 "text": "Free Jobs"
-              },
-              "operationId": "c1-72-google-4"
+              }
             }
           }
         }
@@ -97,10 +90,9 @@
       "after": "vendor_google_ads_add_negative_keyword",
       "calls": [
         {
-          "name": "execute_tool",
+          "name": "execute_readonly_delegated_tool",
           "input": {
-            "name": "vendor_google_ads_campaign_validate_v1",
-            "operationId": "c1-72-google-5",
+            "toolId": "vendor_google_ads_campaign_validate_v1",
             "input": {
               "connectionId": "{{result.integrations_oauth_status.connections.0.connectionId}}",
               "accountId": "1234567890",
@@ -134,8 +126,7 @@
                   "euPoliticalAdvertising": "DOES_NOT_CONTAIN_EU_POLITICAL_ADVERTISING"
                 },
                 "operationId": "c1-dry-run"
-              },
-              "operationId": "c1-72-google-5"
+              }
             }
           }
         }

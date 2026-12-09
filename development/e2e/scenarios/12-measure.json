@@ -98,10 +98,9 @@
     {
       "calls": [
         {
-          "name": "execute_tool",
+          "name": "execute_delegated_tool",
           "input": {
-            "name": "om_measure_refresh",
-            "operationId": "e2e-12-refresh",
+            "toolId": "om_measure_refresh",
             "input": {
               "query": {
                 "pluginId": "meta-ads",
@@ -120,10 +119,9 @@
     {
       "calls": [
         {
-          "name": "execute_tool",
+          "name": "execute_readonly_delegated_tool",
           "input": {
-            "name": "om_measure_results",
-            "operationId": "e2e-12-results",
+            "toolId": "om_measure_results",
             "input": {
               "query": {
                 "pluginId": "meta-ads",

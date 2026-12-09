@@ -182,10 +182,9 @@
     {
       "calls": [
         {
-          "name": "execute_tool",
+          "name": "execute_readonly_delegated_tool",
           "input": {
-            "name": "om_measure_results",
-            "operationId": "i2-06-results",
+            "toolId": "om_measure_results",
             "input": {
               "query": {
                 "pluginId": "meta-ads",
@@ -204,10 +203,9 @@
     {
       "calls": [
         {
-          "name": "execute_tool",
+          "name": "execute_readonly_delegated_tool",
           "input": {
-            "name": "om_leads_verified_list",
-            "operationId": "i2-06-verify",
+            "toolId": "om_leads_verified_list",
             "input": {
               "evidence": {
                 "grain": "campaign",
@@ -228,10 +226,9 @@
     {
       "calls": [
         {
-          "name": "execute_tool",
+          "name": "execute_delegated_tool",
           "input": {
-            "name": "om_leads_qualify_verified",
-            "operationId": "i2-06-qualify",
+            "toolId": "om_leads_qualify_verified",
             "input": {
               "leadId": "{{result.om_leads_verified_list.items.0.leadId}}",
               "expectedRevision": 1,

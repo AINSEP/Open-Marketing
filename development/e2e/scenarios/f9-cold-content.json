@@ -18,7 +18,7 @@
     "target": {"text": "Morgan Vale", "within": "[aria-label='Lead inbox']"}
   }],
   "modelTurns": [{
-    "calls": [{"name": "execute_tool", "input": {"name": "om_leads_add", "operationId": "fixture-cold-lead", "input": {"name": "Morgan Vale", "email": "morgan@example.test", "source": "Cold chat fixture", "consent": "unknown"}}}]
+    "calls": [{"name": "execute_delegated_tool", "input": {"toolId": "om_leads_add", "input": {"name": "Morgan Vale", "email": "morgan@example.test", "source": "Cold chat fixture", "consent": "unknown"}}}]
   }, {
     "after": "om_leads_add",
     "text": ["Morgan Vale", " is saved as a local lead."],

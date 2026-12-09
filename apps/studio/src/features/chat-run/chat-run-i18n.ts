@@ -2,6 +2,8 @@ import type { Locale } from '@open-marketing/contracts';
 
 export const chatRunDictionaries: Record<Exclude<Locale, 'en'>, Record<string, string>> = {
   "es": {
+    "The tool arguments need correction.": "Hay que corregir los argumentos de la herramienta.",
+    "The tool request is not in the expected format.": "La solicitud de la herramienta no tiene el formato esperado.",
     "A reply is still running.": "Ya se está generando una respuesta.",
     "AI tools are not ready yet. Your draft is still here. Check the runtime picker and try again.": "Las herramientas de IA aún no están listas. Tu borrador sigue aquí. Revisa el selector de entorno e inténtalo de nuevo.",
     "Agent runtime is not connected.": "El entorno del agente no está conectado.",
@@ -71,6 +73,8 @@ export const chatRunDictionaries: Record<Exclude<Locale, 'en'>, Record<string, s
     "Your message changed while it was being checked. Press Send again.": "Tu mensaje cambió durante la revisión. Pulsa Enviar de nuevo."
   },
   "id": {
+    "The tool arguments need correction.": "Argumen alat perlu diperbaiki.",
+    "The tool request is not in the expected format.": "Format permintaan alat tidak sesuai.",
     "A reply is still running.": "Balasan masih diproses.",
     "AI tools are not ready yet. Your draft is still here. Check the runtime picker and try again.": "Alat AI belum siap. Draf Anda masih ada. Periksa pemilih runtime lalu coba lagi.",
     "Agent runtime is not connected.": "Runtime agen belum terhubung.",
@@ -140,6 +144,8 @@ export const chatRunDictionaries: Record<Exclude<Locale, 'en'>, Record<string, s
     "Your message changed while it was being checked. Press Send again.": "Pesan berubah saat diperiksa. Tekan Kirim lagi."
   },
   "de": {
+    "The tool arguments need correction.": "Die Werkzeugargumente müssen korrigiert werden.",
+    "The tool request is not in the expected format.": "Die Werkzeuganfrage hat nicht das erwartete Format.",
     "A reply is still running.": "Eine Antwort wird noch erstellt.",
     "AI tools are not ready yet. Your draft is still here. Check the runtime picker and try again.": "Die KI-Tools sind noch nicht bereit. Dein Entwurf ist noch da. Prüfe die Laufzeitauswahl und versuche es erneut.",
     "Agent runtime is not connected.": "Die Agent-Laufzeit ist nicht verbunden.",
@@ -209,6 +215,8 @@ export const chatRunDictionaries: Record<Exclude<Locale, 'en'>, Record<string, s
     "Your message changed while it was being checked. Press Send again.": "Deine Nachricht wurde während der Prüfung geändert. Drücke erneut auf Senden."
   },
   "zh-CN": {
+    "The tool arguments need correction.": "工具参数需要更正。",
+    "The tool request is not in the expected format.": "工具请求的格式不正确。",
     "A reply is still running.": "回复仍在生成中。",
     "AI tools are not ready yet. Your draft is still here. Check the runtime picker and try again.": "AI 工具尚未就绪。你的草稿还在。请检查运行时选择器后重试。",
     "Agent runtime is not connected.": "代理运行时未连接。",
@@ -278,6 +286,8 @@ export const chatRunDictionaries: Record<Exclude<Locale, 'en'>, Record<string, s
     "Your message changed while it was being checked. Press Send again.": "检查期间消息有变动。请再次点击「发送」。"
   },
   "zh-TW": {
+    "The tool arguments need correction.": "工具參數需要修正。",
+    "The tool request is not in the expected format.": "工具請求的格式不符。",
     "A reply is still running.": "仍在產生回覆。",
     "AI tools are not ready yet. Your draft is still here. Check the runtime picker and try again.": "AI 工具尚未就緒。你的草稿還在。請檢查執行環境選擇器後再試。",
     "Agent runtime is not connected.": "代理執行環境未連線。",
@@ -347,6 +357,8 @@ export const chatRunDictionaries: Record<Exclude<Locale, 'en'>, Record<string, s
     "Your message changed while it was being checked. Press Send again.": "檢查期間訊息有變動。請再次按下「傳送」。"
   },
   "pt-BR": {
+    "The tool arguments need correction.": "Os argumentos da ferramenta precisam ser corrigidos.",
+    "The tool request is not in the expected format.": "A solicitação da ferramenta não está no formato esperado.",
     "A reply is still running.": "Uma resposta ainda está sendo gerada.",
     "AI tools are not ready yet. Your draft is still here. Check the runtime picker and try again.": "As ferramentas de IA ainda não estão prontas. Seu rascunho continua aqui. Confira o seletor de ambiente e tente novamente.",
     "Agent runtime is not connected.": "O ambiente do agente não está conectado.",
@@ -416,6 +428,8 @@ export const chatRunDictionaries: Record<Exclude<Locale, 'en'>, Record<string, s
     "Your message changed while it was being checked. Press Send again.": "Sua mensagem mudou durante a verificação. Pressione Enviar novamente."
   },
   "ru": {
+    "The tool arguments need correction.": "Нужно исправить аргументы инструмента.",
+    "The tool request is not in the expected format.": "Запрос к инструменту имеет неверный формат.",
     "A reply is still running.": "Ответ ещё формируется.",
     "AI tools are not ready yet. Your draft is still here. Check the runtime picker and try again.": "Инструменты ИИ ещё не готовы. Черновик сохранён. Проверьте выбранную среду выполнения и повторите попытку.",
     "Agent runtime is not connected.": "Среда агента не подключена.",
@@ -485,6 +499,8 @@ export const chatRunDictionaries: Record<Exclude<Locale, 'en'>, Record<string, s
     "Your message changed while it was being checked. Press Send again.": "Сообщение изменилось во время проверки. Нажмите «Отправить» ещё раз."
   },
   "fa": {
+    "The tool arguments need correction.": "ورودی‌های ابزار نیاز به اصلاح دارند.",
+    "The tool request is not in the expected format.": "قالب درخواست ابزار درست نیست.",
     "A reply is still running.": "هنوز پاسخی در حال تولید است.",
     "AI tools are not ready yet. Your draft is still here. Check the runtime picker and try again.": "ابزارهای هوش مصنوعی هنوز آماده نیستند. پیش‌نویس اینجاست. انتخاب محیط اجرا را بررسی کنید و دوباره تلاش کنید.",
     "Agent runtime is not connected.": "محیط اجرای عامل وصل نیست.",
@@ -554,6 +570,8 @@ export const chatRunDictionaries: Record<Exclude<Locale, 'en'>, Record<string, s
     "Your message changed while it was being checked. Press Send again.": "پیامتان هنگام بررسی تغییر کرد. دوباره «ارسال» را بزنید."
   },
   "ar": {
+    "The tool arguments need correction.": "يجب تصحيح مدخلات الأداة.",
+    "The tool request is not in the expected format.": "طلب الأداة ليس بالتنسيق المتوقع.",
     "A reply is still running.": "لا يزال الردّ قيد الإنشاء.",
     "AI tools are not ready yet. Your draft is still here. Check the runtime picker and try again.": "أدوات الذكاء الاصطناعي غير جاهزة بعد. مسودتك ما زالت هنا. راجع إعداد بيئة التشغيل وحاول مجددًا.",
     "Agent runtime is not connected.": "بيئة تشغيل الوكيل غير متصلة.",
@@ -623,6 +641,8 @@ export const chatRunDictionaries: Record<Exclude<Locale, 'en'>, Record<string, s
     "Your message changed while it was being checked. Press Send again.": "تغيّرت رسالتك أثناء التحقّق منها. اضغط على «إرسال» مرة أخرى."
   },
   "ja": {
+    "The tool arguments need correction.": "ツールの引数を修正する必要があります。",
+    "The tool request is not in the expected format.": "ツールへのリクエストが想定された形式ではありません。",
     "A reply is still running.": "応答を生成中です。",
     "AI tools are not ready yet. Your draft is still here. Check the runtime picker and try again.": "AI ツールの準備ができていません。下書きは残っています。実行環境の選択を確認して再試行してください。",
     "Agent runtime is not connected.": "エージェントの実行環境に接続していません。",
@@ -692,6 +712,8 @@ export const chatRunDictionaries: Record<Exclude<Locale, 'en'>, Record<string, s
     "Your message changed while it was being checked. Press Send again.": "確認中にメッセージが変わりました。もう一度「送信」を押してください。"
   },
   "ko": {
+    "The tool arguments need correction.": "도구 인수를 수정해야 합니다.",
+    "The tool request is not in the expected format.": "도구 요청의 형식이 올바르지 않습니다.",
     "A reply is still running.": "아직 답변을 생성 중입니다.",
     "AI tools are not ready yet. Your draft is still here. Check the runtime picker and try again.": "AI 도구가 아직 준비되지 않았습니다. 초안은 그대로 있습니다. 런타임 선택을 확인하고 다시 시도하세요.",
     "Agent runtime is not connected.": "에이전트 런타임이 연결되지 않았습니다.",
@@ -761,6 +783,8 @@ export const chatRunDictionaries: Record<Exclude<Locale, 'en'>, Record<string, s
     "Your message changed while it was being checked. Press Send again.": "확인 중에 메시지가 변경되었습니다. 보내기를 다시 누르세요."
   },
   "pl": {
+    "The tool arguments need correction.": "Argumenty narzędzia wymagają poprawy.",
+    "The tool request is not in the expected format.": "Żądanie do narzędzia ma nieprawidłowy format.",
     "A reply is still running.": "Odpowiedź wciąż jest tworzona.",
     "AI tools are not ready yet. Your draft is still here. Check the runtime picker and try again.": "Narzędzia AI nie są jeszcze gotowe. Szkic nadal tu jest. Sprawdź wybór środowiska i spróbuj ponownie.",
     "Agent runtime is not connected.": "Środowisko agenta nie jest połączone.",
@@ -830,6 +854,8 @@ export const chatRunDictionaries: Record<Exclude<Locale, 'en'>, Record<string, s
     "Your message changed while it was being checked. Press Send again.": "Wiadomość zmieniła się podczas sprawdzania. Naciśnij ponownie „Wyślij”."
   },
   "hu": {
+    "The tool arguments need correction.": "Az eszköz argumentumait javítani kell.",
+    "The tool request is not in the expected format.": "Az eszközkérés formátuma nem megfelelő.",
     "A reply is still running.": "Még készül egy válasz.",
     "AI tools are not ready yet. Your draft is still here. Check the runtime picker and try again.": "Az AI-eszközök még nem állnak készen. A piszkozatod még itt van. Ellenőrizd a futtatókörnyezetet, majd próbáld újra.",
     "Agent runtime is not connected.": "Az ügynök futtatókörnyezete nincs csatlakoztatva.",
@@ -899,6 +925,8 @@ export const chatRunDictionaries: Record<Exclude<Locale, 'en'>, Record<string, s
     "Your message changed while it was being checked. Press Send again.": "Az üzenet megváltozott ellenőrzés közben. Nyomd meg újra a Küldés gombot."
   },
   "fr": {
+    "The tool arguments need correction.": "Les arguments de l’outil doivent être corrigés.",
+    "The tool request is not in the expected format.": "La requête envoyée à l’outil n’a pas le format attendu.",
     "A reply is still running.": "Une réponse est toujours en cours.",
     "AI tools are not ready yet. Your draft is still here. Check the runtime picker and try again.": "Les outils d’IA ne sont pas encore prêts. Votre brouillon est toujours là. Vérifiez l’environnement sélectionné et réessayez.",
     "Agent runtime is not connected.": "L’environnement de l’agent n’est pas connecté.",
@@ -968,6 +996,8 @@ export const chatRunDictionaries: Record<Exclude<Locale, 'en'>, Record<string, s
     "Your message changed while it was being checked. Press Send again.": "Votre message a changé pendant la vérification. Appuyez à nouveau sur Envoyer."
   },
   "uk": {
+    "The tool arguments need correction.": "Потрібно виправити аргументи інструмента.",
+    "The tool request is not in the expected format.": "Запит до інструмента має неправильний формат.",
     "A reply is still running.": "Відповідь ще формується.",
     "AI tools are not ready yet. Your draft is still here. Check the runtime picker and try again.": "Інструменти ШІ ще не готові. Чернетка залишилася. Перевірте вибране середовище виконання та спробуйте ще раз.",
     "Agent runtime is not connected.": "Середовище агента не підключено.",
@@ -1037,6 +1067,8 @@ export const chatRunDictionaries: Record<Exclude<Locale, 'en'>, Record<string, s
     "Your message changed while it was being checked. Press Send again.": "Повідомлення змінилося під час перевірки. Натисніть «Надіслати» ще раз."
   },
   "tr": {
+    "The tool arguments need correction.": "Araç argümanlarının düzeltilmesi gerekiyor.",
+    "The tool request is not in the expected format.": "Araç isteği beklenen biçimde değil.",
     "A reply is still running.": "Bir yanıt hâlâ hazırlanıyor.",
     "AI tools are not ready yet. Your draft is still here. Check the runtime picker and try again.": "Yapay zekâ araçları henüz hazır değil. Taslağınız duruyor. Çalışma ortamı seçimini kontrol edip yeniden deneyin.",
     "Agent runtime is not connected.": "Aracı çalışma ortamı bağlı değil.",
@@ -1106,6 +1138,8 @@ export const chatRunDictionaries: Record<Exclude<Locale, 'en'>, Record<string, s
     "Your message changed while it was being checked. Press Send again.": "Mesajınız kontrol sırasında değişti. Gönder’e tekrar basın."
   },
   "th": {
+    "The tool arguments need correction.": "ต้องแก้ไขอาร์กิวเมนต์ของเครื่องมือ",
+    "The tool request is not in the expected format.": "คำขอใช้เครื่องมือไม่อยู่ในรูปแบบที่กำหนด",
     "A reply is still running.": "ยังอยู่ระหว่างสร้างคำตอบ",
     "AI tools are not ready yet. Your draft is still here. Check the runtime picker and try again.": "เครื่องมือ AI ยังไม่พร้อม แบบร่างยังอยู่ โปรดตรวจสอบตัวเลือกสภาพแวดล้อมแล้วลองใหม่",
     "Agent runtime is not connected.": "ไม่ได้เชื่อมต่อสภาพแวดล้อมของเอเจนต์",
@@ -1175,6 +1209,8 @@ export const chatRunDictionaries: Record<Exclude<Locale, 'en'>, Record<string, s
     "Your message changed while it was being checked. Press Send again.": "ข้อความเปลี่ยนระหว่างการตรวจสอบ โปรดกดส่งอีกครั้ง"
   },
   "it": {
+    "The tool arguments need correction.": "Gli argomenti dello strumento devono essere corretti.",
+    "The tool request is not in the expected format.": "La richiesta allo strumento non è nel formato previsto.",
     "A reply is still running.": "Una risposta è ancora in corso.",
     "AI tools are not ready yet. Your draft is still here. Check the runtime picker and try again.": "Gli strumenti IA non sono ancora pronti. La bozza è ancora qui. Controlla l’ambiente selezionato e riprova.",
     "Agent runtime is not connected.": "L’ambiente dell’agente non è connesso.",
@@ -1244,6 +1280,8 @@ export const chatRunDictionaries: Record<Exclude<Locale, 'en'>, Record<string, s
     "Your message changed while it was being checked. Press Send again.": "Il messaggio è cambiato durante il controllo. Premi di nuovo Invia."
   },
   "hi": {
+    "The tool arguments need correction.": "टूल के इनपुट में सुधार करना होगा।",
+    "The tool request is not in the expected format.": "टूल का अनुरोध अपेक्षित प्रारूप में नहीं है।",
     "A reply is still running.": "एक जवाब अभी तैयार हो रहा है।",
     "AI tools are not ready yet. Your draft is still here. Check the runtime picker and try again.": "एआई टूल अभी तैयार नहीं हैं। आपका ड्राफ़्ट यहीं है। चुना हुआ रनटाइम देखकर फिर कोशिश करें।",
     "Agent runtime is not connected.": "एजेंट का रनटाइम कनेक्ट नहीं है।",
@@ -1313,6 +1351,8 @@ export const chatRunDictionaries: Record<Exclude<Locale, 'en'>, Record<string, s
     "Your message changed while it was being checked. Press Send again.": "जाँच के दौरान आपका संदेश बदल गया। फिर से भेजें दबाएँ।"
   },
   "ur": {
+    "The tool arguments need correction.": "ٹول کے ان پٹس درست کرنے کی ضرورت ہے۔",
+    "The tool request is not in the expected format.": "ٹول کی درخواست متوقع فارمیٹ میں نہیں ہے۔",
     "A reply is still running.": "ایک جواب ابھی تیار ہو رہا ہے۔",
     "AI tools are not ready yet. Your draft is still here. Check the runtime picker and try again.": "اے آئی ٹولز ابھی تیار نہیں۔ آپ کا مسودہ یہیں ہے۔ منتخب رن ٹائم دیکھیں اور دوبارہ کوشش کریں۔",
     "Agent runtime is not connected.": "ایجنٹ کا رن ٹائم جڑا نہیں۔",
@@ -1382,6 +1422,8 @@ export const chatRunDictionaries: Record<Exclude<Locale, 'en'>, Record<string, s
     "Your message changed while it was being checked. Press Send again.": "جانچ کے دوران آپ کا پیغام بدل گیا۔ دوبارہ بھیجیں دبائیں۔"
   },
   "bn": {
+    "The tool arguments need correction.": "টুলের ইনপুটগুলো সংশোধন করতে হবে।",
+    "The tool request is not in the expected format.": "টুলের অনুরোধটি প্রত্যাশিত ফরম্যাটে নেই।",
     "A reply is still running.": "একটি উত্তর এখনো তৈরি হচ্ছে।",
     "AI tools are not ready yet. Your draft is still here. Check the runtime picker and try again.": "এআই টুল এখনো প্রস্তুত নয়। আপনার খসড়া এখানেই আছে। নির্বাচিত রানটাইম দেখে আবার চেষ্টা করুন।",
     "Agent runtime is not connected.": "এজেন্টের রানটাইম সংযুক্ত নয়।",

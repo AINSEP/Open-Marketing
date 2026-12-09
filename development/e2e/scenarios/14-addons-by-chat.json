@@ -80,10 +80,9 @@
     {
       "calls": [
         {
-          "name": "execute_tool",
+          "name": "execute_delegated_tool",
           "input": {
-            "name": "addons_set_enabled",
-            "operationId": "e2e-14-off",
+            "toolId": "addons_set_enabled",
             "input": {
               "kind": "agent-plugin",
               "id": "browser-playwright",
@@ -102,10 +101,9 @@
     {
       "calls": [
         {
-          "name": "execute_tool",
+          "name": "execute_delegated_tool",
           "input": {
-            "name": "addons_set_enabled",
-            "operationId": "e2e-14-on",
+            "toolId": "addons_set_enabled",
             "input": {
               "kind": "agent-plugin",
               "id": "browser-playwright",
@@ -118,10 +116,9 @@
     {
       "calls": [
         {
-          "name": "execute_tool",
+          "name": "execute_delegated_tool",
           "input": {
-            "name": "om_browser_settings",
-            "operationId": "e2e-14-browser",
+            "toolId": "om_browser_settings",
             "input": {
               "op": "set_backend",
               "backendPluginId": "ainsep-browser",
@@ -140,8 +137,8 @@
       ]
     },
     {
-      "calls": [{ "name": "execute_tool", "input": {
-        "name": "addon_agent_plugin_b9c31bb95a75fffb98529bad30376309", "operationId": "e2e-14-guidance", "input": { "skill": "inapp-browser" }
+      "calls": [{ "name": "execute_readonly_delegated_tool", "input": {
+        "toolId": "addon_agent_plugin_b9c31bb95a75fffb98529bad30376309", "input": { "skill": "inapp-browser" }
       } }]
     },
     {

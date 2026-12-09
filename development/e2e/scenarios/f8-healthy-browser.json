@@ -11,10 +11,10 @@
     {"do": "api", "path": "/api/browser/state", "expect": {"settings": {"backendPluginId": "browser-playwright", "stopped": true}}}
   ],
   "modelTurns": [
-    {"calls": [{"name": "execute_tool", "input": {"name": "om_browser_tabs", "operationId": "f8-open", "input": {"op": "open", "url": "{{fixture}}/browser-trust/edit"}}}]},
-    {"calls": [{"name": "execute_tool", "input": {"name": "om_browser_settings", "operationId": "f8-switch", "input": {"op": "set_backend", "backendPluginId": "ainsep-browser"}}}], "after": "om_browser_tabs"},
-    {"calls": [{"name": "execute_tool", "input": {"name": "om_browser_look", "operationId": "f8-still-working", "input": {"op": "snapshot", "tabId": "{{result.om_browser_tabs.activeTabId}}", "includeText": true}}}], "after": "om_browser_settings"},
-    {"calls": [{"name": "execute_tool", "input": {"name": "om_browser_stop", "operationId": "f8-stop", "input": {}}}], "after": "om_browser_look"},
+    {"calls": [{"name": "execute_readonly_delegated_tool", "input": {"toolId": "om_browser_tabs", "input": {"op": "open", "url": "{{fixture}}/browser-trust/edit"}}}]},
+    {"calls": [{"name": "execute_delegated_tool", "input": {"toolId": "om_browser_settings", "input": {"op": "set_backend", "backendPluginId": "ainsep-browser"}}}], "after": "om_browser_tabs"},
+    {"calls": [{"name": "execute_readonly_delegated_tool", "input": {"toolId": "om_browser_look", "input": {"op": "snapshot", "tabId": "{{result.om_browser_tabs.activeTabId}}", "includeText": true}}}], "after": "om_browser_settings"},
+    {"calls": [{"name": "execute_readonly_delegated_tool", "input": {"toolId": "om_browser_stop", "input": {}}}], "after": "om_browser_look"},
     {"text": ["Your everyday Chrome isn't ready. Open Marketing Chrome stayed selected, and browsing is now stopped."], "after": "om_browser_stop"}
   ],
   "expect": {

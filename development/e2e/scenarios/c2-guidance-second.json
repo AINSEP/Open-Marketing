@@ -43,10 +43,9 @@
     {
       "calls": [
         {
-          "name": "execute_tool",
+          "name": "execute_readonly_delegated_tool",
           "input": {
-            "name": "addon_agent_plugin_1af5db3ed6dee9468ff0b4a28cb6f990",
-            "operationId": "c2-addon_agent_plugin_1af5db3ed6dee9468ff0b4a28cb6f990",
+            "toolId": "addon_agent_plugin_1af5db3ed6dee9468ff0b4a28cb6f990",
             "input": {"skill": "google-business-profile"}
           }
         }
@@ -60,10 +59,9 @@
     {
       "calls": [
         {
-          "name": "execute_tool",
+          "name": "execute_readonly_delegated_tool",
           "input": {
-            "name": "addon_agent_plugin_731eab44c344ed1b2ec71e5b99d6b0da",
-            "operationId": "c2-addon_agent_plugin_731eab44c344ed1b2ec71e5b99d6b0da",
+            "toolId": "addon_agent_plugin_731eab44c344ed1b2ec71e5b99d6b0da",
             "input": {"skill": "higgsfield-media"}
           }
         }
@@ -77,10 +75,9 @@
     {
       "calls": [
         {
-          "name": "execute_tool",
+          "name": "execute_readonly_delegated_tool",
           "input": {
-            "name": "addon_agent_plugin_aaae0ae2f87df9ba0f61bdb7b3a296cd",
-            "operationId": "c2-addon_agent_plugin_aaae0ae2f87df9ba0f61bdb7b3a296cd",
+            "toolId": "addon_agent_plugin_aaae0ae2f87df9ba0f61bdb7b3a296cd",
             "input": {"skill": "kakao-ads"}
           }
         }
@@ -94,10 +91,9 @@
     {
       "calls": [
         {
-          "name": "execute_tool",
+          "name": "execute_readonly_delegated_tool",
           "input": {
-            "name": "addon_agent_plugin_0cc0cb49cf7fd9b361dfe217f0c1445b",
-            "operationId": "c2-addon_agent_plugin_0cc0cb49cf7fd9b361dfe217f0c1445b",
+            "toolId": "addon_agent_plugin_0cc0cb49cf7fd9b361dfe217f0c1445b",
             "input": {"skill": "line-ads"}
           }
         }
@@ -111,10 +107,9 @@
     {
       "calls": [
         {
-          "name": "execute_tool",
+          "name": "execute_readonly_delegated_tool",
           "input": {
-            "name": "addon_agent_plugin_9b618ff24a4e1a32644c6006b6e83df9",
-            "operationId": "c2-addon_agent_plugin_9b618ff24a4e1a32644c6006b6e83df9",
+            "toolId": "addon_agent_plugin_9b618ff24a4e1a32644c6006b6e83df9",
             "input": {"skill": "linkedin-ads"}
           }
         }
@@ -128,10 +123,9 @@
     {
       "calls": [
         {
-          "name": "execute_tool",
+          "name": "execute_readonly_delegated_tool",
           "input": {
-            "name": "addon_agent_plugin_f95f88caa9e19195ced470c94d7e63d7",
-            "operationId": "c2-addon_agent_plugin_f95f88caa9e19195ced470c94d7e63d7",
+            "toolId": "addon_agent_plugin_f95f88caa9e19195ced470c94d7e63d7",
             "input": {"skill": "meta-ads"}
           }
         }

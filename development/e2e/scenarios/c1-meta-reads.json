@@ -43,15 +43,13 @@
     {
       "calls": [
         {
-          "name": "execute_tool",
+          "name": "execute_readonly_delegated_tool",
           "input": {
-            "name": "vendor_meta_ads_accounts_discover",
-            "operationId": "c1-63-1",
+            "toolId": "vendor_meta_ads_accounts_discover",
             "input": {
               "connectionId": "fixture-meta",
               "accountId": null,
-              "arguments": {},
-              "operationId": "c1-63-1"
+              "arguments": {}
             }
           }
         }
@@ -61,15 +59,13 @@
       "after": "vendor_meta_ads_accounts_discover",
       "calls": [
         {
-          "name": "execute_tool",
+          "name": "execute_readonly_delegated_tool",
           "input": {
-            "name": "vendor_meta_ads_token_access",
-            "operationId": "c1-63-2",
+            "toolId": "vendor_meta_ads_token_access",
             "input": {
               "connectionId": "fixture-meta",
               "accountId": null,
-              "arguments": {},
-              "operationId": "c1-63-2"
+              "arguments": {}
             }
           }
         }
@@ -79,17 +75,15 @@
       "after": "vendor_meta_ads_token_access",
       "calls": [
         {
-          "name": "execute_tool",
+          "name": "execute_readonly_delegated_tool",
           "input": {
-            "name": "vendor_meta_ads_setup_check",
-            "operationId": "c1-63-3",
+            "toolId": "vendor_meta_ads_setup_check",
             "input": {
               "connectionId": "fixture-meta",
               "accountId": "123",
               "arguments": {
                 "pageId": "456"
-              },
-              "operationId": "c1-63-3"
+              }
             }
           }
         }
@@ -99,10 +93,9 @@
       "after": "vendor_meta_ads_setup_check",
       "calls": [
         {
-          "name": "execute_tool",
+          "name": "execute_readonly_delegated_tool",
           "input": {
-            "name": "vendor_meta_ads_campaign_status_v1",
-            "operationId": "c1-63-4",
+            "toolId": "vendor_meta_ads_campaign_status_v1",
             "input": {
               "connectionId": "fixture-meta",
               "accountId": "123",
@@ -110,8 +103,7 @@
                 "vendorCampaignIds": [
                   "201"
                 ]
-              },
-              "operationId": "c1-63-4"
+              }
             }
           }
         }
@@ -121,10 +113,9 @@
       "after": "vendor_meta_ads_campaign_status_v1",
       "calls": [
         {
-          "name": "execute_tool",
+          "name": "execute_readonly_delegated_tool",
           "input": {
-            "name": "vendor_meta_ads_tracking_tag_v1",
-            "operationId": "c1-63-5",
+            "toolId": "vendor_meta_ads_tracking_tag_v1",
             "input": {
               "connectionId": "fixture-meta",
               "accountId": "123",
@@ -135,8 +126,7 @@
                   "vendorCampaignId": "201"
                 },
                 "destinationUrl": "https://fixture.example.test/offer"
-              },
-              "operationId": "c1-63-5"
+              }
             }
           }
         }

@@ -131,10 +131,9 @@
     {
       "calls": [
         {
-          "name": "execute_tool",
+          "name": "execute_readonly_delegated_tool",
           "input": {
-            "name": "om_campaign_get_local",
-            "operationId": "f5-read-tune-up",
+            "toolId": "om_campaign_get_local",
             "input": {"campaignId": "{{tuneup.campaignId}}"}
           }
         }
@@ -147,18 +146,17 @@
     {
       "calls": [
         {
-          "name": "execute_tool",
-          "input": {"name": "om_brand_get", "operationId": "f5-read-original", "input": {"revision": 2}}
+          "name": "execute_readonly_delegated_tool",
+          "input": {"toolId": "om_brand_get", "input": {"revision": 2}}
         }
       ]
     },
     {
       "calls": [
         {
-          "name": "execute_tool",
+          "name": "execute_delegated_tool",
           "input": {
-            "name": "om_brand_save_draft",
-            "operationId": "f5-restore-draft",
+            "toolId": "om_brand_save_draft",
             "input": {"expectedRevision": 4, "kit": "{{result.om_brand_get.kit}}"}
           }
         }
@@ -168,8 +166,8 @@
     {
       "calls": [
         {
-          "name": "execute_tool",
-          "input": {"name": "om_brand_confirm", "operationId": "f5-confirm-restore", "input": {"revision": 5}}
+          "name": "execute_delegated_tool",
+          "input": {"toolId": "om_brand_confirm", "input": {"revision": 5}}
         }
       ],
       "after": "om_brand_save_draft"
@@ -177,8 +175,8 @@
     {
       "calls": [
         {
-          "name": "execute_tool",
-          "input": {"name": "om_brand_confirmed", "operationId": "f5-read-restored", "input": {}}
+          "name": "execute_readonly_delegated_tool",
+          "input": {"toolId": "om_brand_confirmed", "input": {}}
         }
       ],
       "after": "om_brand_confirm"

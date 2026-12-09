@@ -12,8 +12,8 @@
     {"do": "visible", "target": {"css": ".jini-op-status-retried[title=\"Resolved\"]"}}
   ],
   "modelTurns": [
-    {"calls": [{"name": "execute_tool", "input": {"name": "site_guide", "operationId": "f8-bad-read", "input": {"operation": "explain", "topic": "browsers"}}}]},
-    {"calls": [{"name": "execute_tool", "input": {"name": "site_guide", "operationId": "f8-good-read", "input": {"operation": "explain", "topic": "browser"}}}], "after": "site_guide"},
+    {"calls": [{"name": "execute_readonly_delegated_tool", "input": {"toolId": "site_guide", "input": {"operation": "explain", "topic": "browsers"}}}]},
+    {"calls": [{"name": "execute_readonly_delegated_tool", "input": {"toolId": "site_guide", "input": {"operation": "explain", "topic": "browser"}}}], "after": "site_guide"},
     {"text": ["You can manage that in Browser."], "after": "site_guide"}
   ],
   "expect": {

@@ -17,10 +17,9 @@
     {
       "calls": [
         {
-          "name": "execute_tool",
+          "name": "execute_delegated_tool",
           "input": {
-            "name": "om_leads_add",
-            "operationId": "c3-leads-add",
+            "toolId": "om_leads_add",
             "input": {
               "name": "Robin Testwood",
               "email": "robin@example.test",
@@ -34,10 +33,9 @@
     {
       "calls": [
         {
-          "name": "execute_tool",
+          "name": "execute_readonly_delegated_tool",
           "input": {
-            "name": "om_leads_get",
-            "operationId": "c3-leads-get",
+            "toolId": "om_leads_get",
             "input": {
               "leadId": "{{result.om_leads_add.leadId}}"
             }
@@ -48,10 +46,9 @@
     {
       "calls": [
         {
-          "name": "execute_tool",
+          "name": "execute_readonly_delegated_tool",
           "input": {
-            "name": "om_leads_history",
-            "operationId": "c3-leads-history",
+            "toolId": "om_leads_history",
             "input": {
               "leadId": "{{result.om_leads_add.leadId}}",
               "page": {

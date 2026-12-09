@@ -1,3 +1,4 @@
+import { META_TOOLS } from '@jini-ai/mcp';
 // The fake runs as a real child. Extra pipes stand in for the connector it would spawn.
 import assert from 'node:assert/strict';
 import { readFileSync, writeSync } from 'node:fs';
@@ -31,8 +32,7 @@ try {
  await rpc({ id: 1, method: 'initialize', params: { protocolVersion: '2025-03-26', capabilities: {}, clientInfo: { name: 'fake-agy', version: '1' } } });
  send({ method: 'notifications/initialized' });
  const list = await rpc({ id: 2, method: 'tools/list', params: {} });
- assert.equal(list.tools.length, 1);
- assert.equal(list.tools[0].name, 'search_tools');
+ assert.deepEqual(list.tools.map(({ name }) => name).sort(), Object.values(META_TOOLS).sort());
  const result = await rpc({ id: 3, method: 'tools/call', params: { name: 'search_tools', arguments: { query: 'ads' } } });
  assert.equal(result.content[0].text, '{"from":"OM"}');
  // Emit once, at the end, like a print-mode runtime that buffers the answer.

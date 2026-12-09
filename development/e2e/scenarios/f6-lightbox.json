@@ -22,21 +22,20 @@
     {"do": "decodeImage", "target": {"css": "img", "within": "[data-jini-part='media.lightbox'][open]"}}
   ],
   "modelTurns": [
-    {"calls": [{"name": "execute_tool", "input": {"name": "om_media_list", "operationId": "f6-lightbox-list", "input": {"query": "f6-tune-up"}}}]},
+    {"calls": [{"name": "execute_readonly_delegated_tool", "input": {"toolId": "om_media_list", "input": {"query": "f6-tune-up"}}}]},
     {
       "after": "om_media_list",
       "calls": [
         {
-          "name": "execute_tool",
+          "name": "execute_delegated_tool",
           "input": {
-            "name": "page.navigate",
-            "operationId": "f6-lightbox-open",
+            "toolId": "page.navigate",
             "input": {"page": "media-library", "entity": {"type": "media", "id": "{{result.om_media_list.items.0.record.id}}"}}
           }
         }
       ]
     },
-    {"after": "page.navigate", "calls": [{"name": "execute_tool", "input": {"name": "page.context", "operationId": "f6-lightbox-context", "input": {}}}]},
+    {"after": "page.navigate", "calls": [{"name": "execute_readonly_delegated_tool", "input": {"toolId": "page.context", "input": {}}}]},
     {"after": "page.context", "text": ["The Tune-up image is open in Media. Nothing was scheduled."]}
   ],
   "expect": {

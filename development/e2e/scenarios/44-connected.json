@@ -161,10 +161,9 @@
     {
       "calls": [
         {
-          "name": "execute_tool",
+          "name": "execute_readonly_delegated_tool",
           "input": {
-            "name": "om_mail_provider_get",
-            "operationId": "case-20-read",
+            "toolId": "om_mail_provider_get",
             "input": {}
           }
         }
@@ -174,11 +173,10 @@
       "after": "om_mail_provider_get",
       "calls": [
         {
-          "name": "execute_tool",
+          "name": "execute_delegated_tool",
           "input": {
-            "name": "om_email_readiness",
-            "input": {},
-            "operationId": "case-20-readiness"
+            "toolId": "om_email_readiness",
+            "input": {}
           }
         }
       ]
@@ -187,10 +185,9 @@
       "after": "om_email_readiness",
       "calls": [
         {
-          "name": "execute_tool",
+          "name": "execute_delegated_tool",
           "input": {
-            "name": "om_email_draft_save",
-            "operationId": "case-20-draft",
+            "toolId": "om_email_draft_save",
             "input": {
               "recipient": "pat@example.test",
               "subject": "A tune-up follow-up",
@@ -204,10 +201,9 @@
       "after": "om_email_draft_save",
       "calls": [
         {
-          "name": "execute_tool",
+          "name": "execute_delegated_tool",
           "input": {
-            "name": "om_email_schedule_review",
-            "operationId": "case-20-review",
+            "toolId": "om_email_schedule_review",
             "input": {
               "draftId": "{{result.om_email_draft_save.draftId}}",
               "revision": 1,

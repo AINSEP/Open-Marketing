@@ -119,7 +119,7 @@ function specs(required: { service: BrowserService; capabilities: BrowserCapabil
             },
             invoke: ({ context, value, signal, reviewed }) => service.commit({ context, operationId: (value as { operationId: string }).operationId,
                 request: withoutOperation({ value }), posting: postingReviewSchema.safeParse(reviewed?.arguments.posting).data }, { signal }) },
-        { name: 'om_browser_handoff', policy: 'read', sideEffects: 'local', ownerOnly: true, schema: browserHandoffRequestSchema,
+        { name: 'om_browser_handoff', policy: 'write', effects: ['read'], sideEffects: 'local', ownerOnly: true, schema: browserHandoffRequestSchema,
             description: 'Ask the owner to take over for sign-in, codes, payment, CAPTCHA or consent. Tell them the one next step and to choose Hand back in Browser when done. You can check handoff status, but cannot read or act until the owner hands back. Afterward take a fresh look and verify what succeeded.',
             invoke: ({ context, value, signal }) => service.handoff({ context, request: value }, { signal }) },
     ];

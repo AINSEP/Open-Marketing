@@ -101,10 +101,9 @@
     {
       "calls": [
         {
-          "name": "execute_tool",
+          "name": "execute_readonly_delegated_tool",
           "input": {
-            "name": "om_leads_list",
-            "operationId": "i2-06-ad-inbox",
+            "toolId": "om_leads_list",
             "input": {
               "query": {
                 "page": {
@@ -119,10 +118,9 @@
     {
       "calls": [
         {
-          "name": "execute_tool",
+          "name": "execute_delegated_tool",
           "input": {
-            "name": "om_leads_set_stage",
-            "operationId": "i2-06-ad-unguarded",
+            "toolId": "om_leads_set_stage",
             "input": {
               "leadId": "{{result.om_leads_list.items.0.leadId}}",
               "expectedRevision": 1,
@@ -136,10 +134,9 @@
     {
       "calls": [
         {
-          "name": "execute_tool",
+          "name": "execute_readonly_delegated_tool",
           "input": {
-            "name": "om_leads_verified_list",
-            "operationId": "i2-06-ad-campaign",
+            "toolId": "om_leads_verified_list",
             "input": {
               "evidence": {
                 "grain": "campaign",
@@ -160,10 +157,9 @@
     {
       "calls": [
         {
-          "name": "execute_tool",
+          "name": "execute_delegated_tool",
           "input": {
-            "name": "om_leads_qualify_verified",
-            "operationId": "i2-06-ad-refuse",
+            "toolId": "om_leads_qualify_verified",
             "input": {
               "leadId": "{{result.om_leads_verified_list.items.0.leadId}}",
               "expectedRevision": 1,

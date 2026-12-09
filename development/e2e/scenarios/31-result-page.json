@@ -51,10 +51,9 @@
     {
       "calls": [
         {
-          "name": "execute_tool",
+          "name": "execute_delegated_tool",
           "input": {
-            "name": "page.navigate",
-            "operationId": "e2e-result-settings",
+            "toolId": "page.navigate",
             "input": {
               "page": "settings"
             }
@@ -65,10 +64,9 @@
     {
       "calls": [
         {
-          "name": "execute_tool",
+          "name": "execute_delegated_tool",
           "input": {
-            "name": "page.fill",
-            "operationId": "e2e-result-display",
+            "toolId": "page.fill",
             "input": {
               "handle": "chat-display-set",
               "text": "{\"tools\":\"collapsed\",\"done\":false,\"thinking\":true}"
@@ -81,10 +79,9 @@
     {
       "calls": [
         {
-          "name": "execute_tool",
+          "name": "execute_delegated_tool",
           "input": {
-            "name": "page.navigate",
-            "operationId": "e2e-result-appearance",
+            "toolId": "page.navigate",
             "input": {
               "page": "appearance"
             }
@@ -97,10 +94,9 @@
       "after": "page.navigate",
       "calls": [
         {
-          "name": "execute_tool",
+          "name": "execute_delegated_tool",
           "input": {
-            "name": "page.select_option",
-            "operationId": "e2e-result-dark",
+            "toolId": "page.select_option",
             "input": {
               "handle": "appearance-mode",
               "option": "dark"
@@ -112,12 +108,10 @@
     {
       "calls": [
         {
-          "name": "execute_tool",
+          "name": "execute_delegated_tool",
           "input": {
-            "name": "om_campaign_create_paused",
-            "operationId": "e2e-result-campaign",
+            "toolId": "om_campaign_create_paused",
             "input": {
-              "operationId": "e2e-result-local",
               "connectionId": "sandbox-campaigns",
               "accountId": "sandbox-account",
               "name": "E2E result campaign",
@@ -138,10 +132,9 @@
     {
       "calls": [
         {
-          "name": "execute_tool",
+          "name": "execute_delegated_tool",
           "input": {
-            "name": "page.navigate",
-            "operationId": "e2e-result-open",
+            "toolId": "page.navigate",
             "input": {
               "page": "campaigns",
               "entity": {

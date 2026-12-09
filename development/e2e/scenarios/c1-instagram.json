@@ -63,15 +63,13 @@
     {
       "calls": [
         {
-          "name": "execute_tool",
+          "name": "execute_readonly_delegated_tool",
           "input": {
-            "name": "vendor_meta_ads_instagram_accounts",
-            "operationId": "c1-64-instagram-1",
+            "toolId": "vendor_meta_ads_instagram_accounts",
             "input": {
               "connectionId": "fixture-meta",
               "accountId": null,
-              "arguments": {},
-              "operationId": "c1-64-instagram-1"
+              "arguments": {}
             }
           }
         }
@@ -81,18 +79,16 @@
       "after": "vendor_meta_ads_instagram_accounts",
       "calls": [
         {
-          "name": "execute_tool",
+          "name": "execute_readonly_delegated_tool",
           "input": {
-            "name": "vendor_meta_ads_instagram_post_status",
-            "operationId": "c1-64-instagram-2",
+            "toolId": "vendor_meta_ads_instagram_post_status",
             "input": {
               "connectionId": "fixture-meta",
               "accountId": "123",
               "arguments": {
                 "igUserId": "789",
                 "containerId": "803"
-              },
-              "operationId": "c1-64-instagram-2"
+              }
             }
           }
         }
@@ -102,17 +98,15 @@
       "after": "vendor_meta_ads_instagram_post_status",
       "calls": [
         {
-          "name": "execute_tool",
+          "name": "execute_readonly_delegated_tool",
           "input": {
-            "name": "vendor_meta_ads_instagram_media_insights",
-            "operationId": "c1-64-instagram-3",
+            "toolId": "vendor_meta_ads_instagram_media_insights",
             "input": {
               "connectionId": "fixture-meta",
               "accountId": "123",
               "arguments": {
                 "mediaId": "804"
-              },
-              "operationId": "c1-64-instagram-3"
+              }
             }
           }
         }
@@ -122,10 +116,9 @@
       "after": "vendor_meta_ads_instagram_media_insights",
       "calls": [
         {
-          "name": "execute_tool",
+          "name": "execute_delegated_tool",
           "input": {
-            "name": "vendor_meta_ads_instagram_publish_post",
-            "operationId": "c1-64-instagram-4",
+            "toolId": "vendor_meta_ads_instagram_publish_post",
             "input": {
               "connectionId": "fixture-meta",
               "accountId": "123",
@@ -134,8 +127,7 @@
                 "igUserId": "789",
                 "imageUrl": "https://fixture.example.test/image.png",
                 "caption": "Synthetic post review"
-              },
-              "operationId": "c1-64-instagram-4"
+              }
             }
           }
         }

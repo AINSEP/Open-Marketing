@@ -3,7 +3,7 @@ import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { Readable, Writable } from 'node:stream';
-import { installOwnedJsonAgent, startMcpHttpToolServer } from '@jini-ai/mcp';
+import { META_TOOLS, installOwnedJsonAgent, startMcpHttpToolServer } from '@jini-ai/mcp';
 import { expect, it, vi } from 'vitest';
 import { prepareCliBridge } from '../src/runtime/cli-bridge.js';
 import { serveCliStdio } from '../src/runtime/cli-stdio.js';
@@ -51,6 +51,9 @@ it('runs full-access fake agy through the registered stdio bridge and returns on
  ] });
  Object.assign(f.context.cliLaunch, { permissionMode: 'bypass', nativeToolAccess: true, cliParity: true, settingSources: undefined,
   nativeCapabilities: Object.fromEntries(Object.keys(f.context.cliLaunch.nativeCapabilities).map(key => [key, true])) });
+ f.client.loadTools = async () => ({ ok: true, value: Object.values(META_TOOLS).map(name => ({
+  name, description: name, effects: [name === META_TOOLS.execute ? 'write' : 'read'], inputSchema: { type: 'object' },
+ })) });
  const execute = f.client.executeTool;
  f.client.executeTool = vi.fn(async input => { await gate.promise; return execute(input); });
  try {

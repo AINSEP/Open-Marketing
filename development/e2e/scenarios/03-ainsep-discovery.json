@@ -26,10 +26,9 @@
     {
       "calls": [
         {
-          "name": "execute_tool",
+          "name": "execute_delegated_tool",
           "input": {
-            "name": "om_browser_settings",
-            "operationId": "e2e-03-select",
+            "toolId": "om_browser_settings",
             "input": {
               "op": "set_backend",
               "backendPluginId": "ainsep-browser"
@@ -41,10 +40,9 @@
     {
       "calls": [
         {
-          "name": "execute_tool",
+          "name": "execute_readonly_delegated_tool",
           "input": {
-            "name": "om_browser_tabs",
-            "operationId": "e2e-03-list",
+            "toolId": "om_browser_tabs",
             "input": {
               "op": "list"
             }

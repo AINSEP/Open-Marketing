@@ -81,8 +81,8 @@
     {
       "calls": [
         {
-          "name": "assistant_render_ui",
-          "input": {
+          "name": "execute_delegated_tool",
+          "input": {"toolId": "assistant_render_ui", "input": {
             "components": [
               {
                 "id": "root",
@@ -126,17 +126,16 @@
                 "text": "Source: fixture campaign report"
               }
             ]
-          }
+          }}
         }
       ]
     },
     {
       "calls": [
         {
-          "name": "execute_tool",
+          "name": "execute_delegated_tool",
           "input": {
-            "name": "assistant_chart_surface",
-            "operationId": "e2e-edit-read",
+            "toolId": "assistant_chart_surface",
             "input": {
               "action": "read"
             }
@@ -153,10 +152,9 @@
       "after": "assistant_chart_surface",
       "calls": [
         {
-          "name": "execute_tool",
+          "name": "execute_delegated_tool",
           "input": {
-            "name": "assistant_chart_surface",
-            "operationId": "e2e-edit-note",
+            "toolId": "assistant_chart_surface",
             "input": {
               "action": "remove_note",
               "surfaceId": "{{result.assistant_chart_surface.surfaceId}}",

@@ -1,3 +1,4 @@
+import { META_TOOLS } from '@jini-ai/mcp';
 /** Written-only A2 persistence and real composed broker fixtures; no vendor traffic. */
 import { describe, expect, it, vi } from 'vitest';
 import { readFileSync } from 'node:fs';
@@ -314,7 +315,7 @@ it('composes an agent Jini turn through the REAL server broker and a fixture ups
   expect(page?.value.events.map(item => item.kind)).toEqual(['started', 'agent_plugins', 'delta', 'ended']);
   expect(upstreamRequests).toHaveLength(1);
   expect(loadPluginModule).not.toHaveBeenCalled();
-  expect(JSON.parse(upstreamRequests[0].body).tools).toEqual(expect.arrayContaining([expect.objectContaining({ name: 'assistant_render_ui' })]));
+  expect(JSON.parse(upstreamRequests[0].body).tools.map(({ name }: { name: string }) => name)).toEqual(Object.values(META_TOOLS));
   expect(upstreamRequests[0].url).toBe('https://api.anthropic.com/v1/messages');
   expect(upstreamRequests[0].headers['x-api-key']).toBe('sealed-fixture-key');
   expect(JSON.parse(upstreamRequests[0].body).model).toBe('claude-sonnet-5-5');

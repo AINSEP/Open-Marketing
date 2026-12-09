@@ -1,3 +1,4 @@
+import { META_TOOLS } from '@jini-ai/mcp';
 import assert from 'node:assert/strict';
 import { analyticsSurface } from './hard/analytics-evidence.mjs';
 import { createHash } from 'node:crypto';
@@ -42,7 +43,7 @@ function decodeResult({ value }) {
 }
 
 function resultName({ name, input }) {
-  return name === 'execute_tool' ? input?.name : name;
+  return name === META_TOOLS.execute || name === META_TOOLS.executeReadonly ? input?.toolId : name;
 }
 
 function openAiResults({ messages }) {

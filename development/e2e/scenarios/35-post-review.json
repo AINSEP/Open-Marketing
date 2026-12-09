@@ -18,7 +18,7 @@
     }]
   }],
   "modelTurns": [{
-    "calls": [{ "name": "execute_tool", "input": { "name": "om_post_guard", "operationId": "fixture-review", "input": {
+    "calls": [{ "name": "execute_delegated_tool", "input": { "toolId": "om_post_guard", "input": {
       "origin": "https://social.example", "destination": "Fixture feed", "observedAccount": {"handle": "fixture", "label": "Fixture"}, "content": "Fixture draft", "media": []
     } } }]
   }, {

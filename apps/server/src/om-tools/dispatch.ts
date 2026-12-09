@@ -5,10 +5,11 @@ import { browserControlPolicy } from '../browser-tools.js';
 import { checkPostGuardReceipt } from '../post-guard-tool.js';
 import { currentConfirmationCard, digestArguments, type ConfirmationExchangePort } from '@open-marketing/safety';
 import { addonBoundary } from '@open-marketing/plugins';
+import { createOmCommandBinding } from '../composition/om-command-surface.js';
 import { localFailure } from '../composition/local-auth.js';
 import { toolPolicy, toolSideEffects, type StoredToolOperation as Operation, type OmTools, type OmToolDefinition, type OmToolPolicy } from '../om-tool-types.js';
 import type { ToolOperationStore } from '../tool-operations.js';
-import { catalogSnapshot, descriptor, listOmTools, searchCatalog } from './discovery.js';
+import { catalogSnapshot, descriptor, listOmTools } from './discovery.js';
 import { delegatedReceipt, operationKey, sameRun, unknownState, freezeOperation, replay, resultOf } from './dispatch-operation.js';
 import { prepareExactReview } from './prepare-review.js';
 import { createToolInvocation } from './invocation.js';
@@ -17,7 +18,7 @@ import { createOperationLifecycle } from './operation-lifecycle.js';
 
 type Prepared = { operation: Operation; definition: OmToolDefinition; context: CallContext; signal?: AbortSignal };
 
-type CatalogRequest = { context: CallContext; name?: string; names?: readonly string[] };
+type CatalogRequest = { context: CallContext; name?: string; names?: readonly string[]; signal?: AbortSignal };
 type Dependencies = { definitions(required: CatalogRequest): Promise<Outcome<readonly OmToolDefinition[]>>;
     confirmations: ConfirmationExchangePort; clock: ClockPort; observer: ObserverPort;
     /** Omitted only by existing ephemeral callers; boot always injects durable storage. */
@@ -80,17 +81,16 @@ export function createOmTools(required: Dependencies): OmTools {
         if (receipt) input.onReceipt(receipt);
         return result;
     }
-    async function execute(input: { context: CallContext; call: ToolCall; signal?: AbortSignal }): Promise<Outcome<ToolResult>> {
+    async function execute(input: Parameters<OmTools['dispatch']>[0]): Promise<Outcome<ToolResult>> {
         const parsed = parseBoundary({ schema: toolCallSchema, input: input.call });
         if (!parsed.ok) return parsed;
         const found = await catalog({ ...input, name: parsed.value.name });
         if (!found.ok) return found;
         const authority = admitted(input);
         if (!authority.ok) return authority;
-        const definition = found.value.find(tool => tool.name === parsed.value.name);
-        if (!definition && parsed.value.name === campaignActivationName)
-            return localFailure({ code: 'unavailable', message: 'Campaign activation is unavailable without an eligible host and verified provider spending cap' });
-        if (!definition) return localFailure({ code: 'not_implemented', message: 'Tool is not connected. Search the catalog for available tools.' });
+        const selected = executionDefinition({ ...input, name: parsed.value.name, definitions: found.value });
+        if (!selected.ok) return selected;
+        const definition = selected.value;
         await releaseRevokedRuns();
         const receipt = checkPostGuardReceipt({ ...input, call: parsed.value, operations: operations.values(), now: required.clock.now({}) });
         if (!receipt.ok) return receipt;
@@ -209,10 +209,8 @@ export function createOmTools(required: Dependencies): OmTools {
             const definitions = result.value.filter(tool => (showUnavailable || !tool.unavailableReason) && (!names || names.includes(tool.name)));
             return listOmTools({ ...input, definitions, clock: required.clock });
         } }),
-        search: input => boundary({ ...input, operation: 'om.tools.search', run: async () => {
-            const result = await catalog(input);
-            return result.ok ? { ok: true, value: searchCatalog({ ...input, definitions: result.value, clock: required.clock }) } : result;
-        } }),
+        model: createOmCommandBinding({ catalog, admitted, dispatch: input =>
+            boundary({ ...input, operation: 'om.tools.dispatch', run: () => executeWithReceipt(input) }) }),
         describe: input => boundary({ ...input, operation: 'om.tools.describe', run: async () => {
             const result = await catalog(input);
             if (!result.ok) return result;
@@ -264,6 +262,18 @@ function usesWatch(input: Prepared): boolean {
 
 function runsWithoutApproval({ operation, definition }: Prepared): boolean {
     return operation.policy === 'read' || (operation.policy === 'write' && !definition.exactApproval && toolSideEffects({ definition }) !== 'external');
+}
+
+function executionDefinition(required: {
+    name: string; definitions: readonly OmToolDefinition[]; requireReadOnly?: true;
+}): Outcome<OmToolDefinition> {
+    const definition = required.definitions.find(tool => tool.name === required.name);
+    if (!definition && required.name === campaignActivationName)
+        return localFailure({ code: 'unavailable', message: 'Campaign activation is unavailable without an eligible host and verified provider spending cap' });
+    if (!definition) return localFailure({ code: 'not_implemented', message: 'Tool is not connected. Search the catalog for available tools.' });
+    if (required.requireReadOnly && (definition.policy !== 'read' || toolPolicy(definition) !== 'read'))
+        return localFailure({ code: 'forbidden', message: 'This command is not read-only.' });
+    return { ok: true, value: definition };
 }
 
 function reviewedDispatchPolicy({ definition, context, call }: { definition: OmToolDefinition; context: CallContext; call: ToolCall }): Outcome<OmToolPolicy> {

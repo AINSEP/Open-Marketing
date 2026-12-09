@@ -31,10 +31,9 @@
     {
       "calls": [
         {
-          "name": "execute_tool",
+          "name": "execute_delegated_tool",
           "input": {
-            "name": "om_brand_save_draft",
-            "operationId": "c3-brand-save-draft",
+            "toolId": "om_brand_save_draft",
             "input": {
               "kit": {
                 "business": {
@@ -80,10 +79,9 @@
     {
       "calls": [
         {
-          "name": "execute_tool",
+          "name": "execute_readonly_delegated_tool",
           "input": {
-            "name": "om_brand_get",
-            "operationId": "c3-brand-get",
+            "toolId": "om_brand_get",
             "input": {
               "revision": 1
             }
@@ -94,10 +92,9 @@
     {
       "calls": [
         {
-          "name": "execute_tool",
+          "name": "execute_delegated_tool",
           "input": {
-            "name": "om_brand_confirm",
-            "operationId": "c3-brand-confirm",
+            "toolId": "om_brand_confirm",
             "input": {
               "revision": 1
             }
@@ -108,10 +105,9 @@
     {
       "calls": [
         {
-          "name": "execute_tool",
+          "name": "execute_readonly_delegated_tool",
           "input": {
-            "name": "om_brand_confirmed",
-            "operationId": "c3-brand-confirmed",
+            "toolId": "om_brand_confirmed",
             "input": {}
           }
         }
@@ -120,10 +116,9 @@
     {
       "calls": [
         {
-          "name": "execute_tool",
+          "name": "execute_readonly_delegated_tool",
           "input": {
-            "name": "om_paid_sending_allowance_get",
-            "operationId": "c3-paid-sending-allowance-get",
+            "toolId": "om_paid_sending_allowance_get",
             "input": {}
           }
         }
@@ -132,10 +127,9 @@
     {
       "calls": [
         {
-          "name": "execute_tool",
+          "name": "execute_delegated_tool",
           "input": {
-            "name": "om_mail_provider_set",
-            "operationId": "c3-mail-provider-set",
+            "toolId": "om_mail_provider_set",
             "input": {
               "selected": null,
               "alertFrom": "receipts@example.test"
@@ -147,10 +141,9 @@
     {
       "calls": [
         {
-          "name": "execute_tool",
+          "name": "execute_readonly_delegated_tool",
           "input": {
-            "name": "om_mail_provider_get",
-            "operationId": "c3-mail-provider-get",
+            "toolId": "om_mail_provider_get",
             "input": {}
           }
         }

@@ -28,14 +28,13 @@
     }
   ],
   "modelTurns": [
-    {"calls": [{"name": "execute_tool", "input": {"name": "om_allowance_get", "operationId": "c4-allowance-before", "input": {}}}]},
+    {"calls": [{"name": "execute_readonly_delegated_tool", "input": {"toolId": "om_allowance_get", "input": {}}}]},
     {
       "calls": [
         {
-          "name": "execute_tool",
+          "name": "execute_delegated_tool",
           "input": {
-            "name": "om_allowance_set",
-            "operationId": "c4-allowance-set",
+            "toolId": "om_allowance_set",
             "input": {"amount": {"currency": "USD", "minorUnits": 725}, "dayTimezone": "UTC", "revision": 0}
           }
         }
@@ -44,11 +43,11 @@
     },
     {
       "calls": [
-        {"name": "execute_tool", "input": {"name": "om_allowance_get", "operationId": "c4-allowance-after", "input": {}}},
-        {"name": "execute_tool", "input": {"name": "om_allowance_view", "operationId": "c4-allowance-view", "input": {}}},
+        {"name": "execute_readonly_delegated_tool", "input": {"toolId": "om_allowance_get", "input": {}}},
+        {"name": "execute_readonly_delegated_tool", "input": {"toolId": "om_allowance_view", "input": {}}},
         {
-          "name": "execute_tool",
-          "input": {"name": "om_safety_status", "operationId": "c4-safety-before", "input": {"accountId": "sandbox-account"}}
+          "name": "execute_readonly_delegated_tool",
+          "input": {"toolId": "om_safety_status", "input": {"accountId": "sandbox-account"}}
         }
       ],
       "after": "om_allowance_set"
@@ -56,8 +55,8 @@
     {
       "calls": [
         {
-          "name": "execute_tool",
-          "input": {"name": "om_halt_account", "operationId": "c4-halt", "input": {"accountId": "sandbox-account"}}
+          "name": "execute_delegated_tool",
+          "input": {"toolId": "om_halt_account", "input": {"accountId": "sandbox-account"}}
         }
       ],
       "after": "om_safety_status"
@@ -65,8 +64,8 @@
     {
       "calls": [
         {
-          "name": "execute_tool",
-          "input": {"name": "om_safety_status", "operationId": "c4-safety-after", "input": {"accountId": "sandbox-account"}}
+          "name": "execute_readonly_delegated_tool",
+          "input": {"toolId": "om_safety_status", "input": {"accountId": "sandbox-account"}}
         }
       ],
       "after": "om_halt_account"
@@ -74,10 +73,9 @@
     {
       "calls": [
         {
-          "name": "execute_tool",
+          "name": "execute_readonly_delegated_tool",
           "input": {
-            "name": "om_audit_list",
-            "operationId": "c4-audit",
+            "toolId": "om_audit_list",
             "input": {"operationId": "{{result.om_halt_account.haltId}}", "limit": 10}
           }
         }

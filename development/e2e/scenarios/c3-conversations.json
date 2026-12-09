@@ -39,10 +39,9 @@
     {
       "calls": [
         {
-          "name": "execute_tool",
+          "name": "execute_delegated_tool",
           "input": {
-            "name": "om_conversations_create",
-            "operationId": "c3-conversations-create",
+            "toolId": "om_conversations_create",
             "input": {}
           }
         }
@@ -51,10 +50,9 @@
     {
       "calls": [
         {
-          "name": "execute_tool",
+          "name": "execute_delegated_tool",
           "input": {
-            "name": "om_conversation_rename",
-            "operationId": "c3-conversation-rename",
+            "toolId": "om_conversation_rename",
             "input": {
               "conversationId": "{{result.om_conversations_create.conversationId}}",
               "title": "C3 service notes"
@@ -66,10 +64,9 @@
     {
       "calls": [
         {
-          "name": "execute_tool",
+          "name": "execute_readonly_delegated_tool",
           "input": {
-            "name": "om_conversations_list",
-            "operationId": "c3-conversations-list",
+            "toolId": "om_conversations_list",
             "input": {
               "limit": 1
             }
@@ -80,10 +77,9 @@
     {
       "calls": [
         {
-          "name": "execute_tool",
+          "name": "execute_readonly_delegated_tool",
           "input": {
-            "name": "om_conversations_list",
-            "operationId": "c3-list-next-conversation",
+            "toolId": "om_conversations_list",
             "input": {
               "limit": 1,
               "cursor": "{{result.om_conversations_list.cursor}}"
@@ -95,10 +91,9 @@
     {
       "calls": [
         {
-          "name": "execute_tool",
+          "name": "execute_readonly_delegated_tool",
           "input": {
-            "name": "om_conversations_get",
-            "operationId": "c3-conversations-get",
+            "toolId": "om_conversations_get",
             "input": {
               "id": "{{result.om_conversations_create.conversationId}}",
               "limit": 5
@@ -110,10 +105,9 @@
     {
       "calls": [
         {
-          "name": "execute_tool",
+          "name": "execute_delegated_tool",
           "input": {
-            "name": "om_conversations_delete",
-            "operationId": "c3-conversations-delete",
+            "toolId": "om_conversations_delete",
             "input": {
               "conversationId": "{{archive.conversationId}}"
             }
@@ -124,10 +118,9 @@
     {
       "calls": [
         {
-          "name": "execute_tool",
+          "name": "execute_delegated_tool",
           "input": {
-            "name": "om_conversations_open",
-            "operationId": "c3-conversations-open",
+            "toolId": "om_conversations_open",
             "input": {
               "conversationId": "{{result.om_conversations_create.conversationId}}"
             }

@@ -160,11 +160,11 @@ it('published Jini definitions prove Codex read-only and every explicit OFF; not
 it('published Jini Claude policy omits bypass, denies native tools and retains strict MCP; not yet exercised', () => {
  const native = createNativeAgentRuntime({ env: {} }); native.state.capabilities.set('claude', { partialMessages: true, effort: true });
  const def = native.getAgentDef({ id: 'claude' })!;
- const argv = def.buildArgs({ prompt: 'offline', imagePaths: [] }, { options: { ...locked, model: 'declared-model', reasoning: 'high', allowedTools: ['mcp__jini__search_tools', 'mcp__jini__describe_tool', 'mcp__jini__execute_tool'], settings: '{"autoMemoryEnabled":false}' }, runtimeContext: { mcpJsonPath: '/tmp/om-mcp.json' } });
+ const argv = def.buildArgs({ prompt: 'offline', imagePaths: [] }, { options: { ...locked, model: 'declared-model', reasoning: 'high', allowedTools: ['mcp__jini__search_tools', 'mcp__jini__describe_tool', 'mcp__jini__execute_delegated_tool', 'mcp__jini__execute_readonly_delegated_tool'], settings: '{"autoMemoryEnabled":false}' }, runtimeContext: { mcpJsonPath: '/tmp/om-mcp.json' } });
  expect(argv.slice(0, 6)).toEqual(['-p', '--input-format', 'stream-json', '--output-format', 'stream-json', '--verbose']);
  for (const flag of ['--include-partial-messages', '--effort', '--strict-mcp-config', '--mcp-config', '--setting-sources', '--disable-slash-commands', '--disallowedTools']) expect(argv).toContain(flag);
  for (const tool of ['Bash', 'Edit', 'Write', 'MultiEdit', 'NotebookEdit', 'BashOutput', 'KillShell', 'Task', 'Agent', 'WebFetch', 'WebSearch', 'CronCreate', 'RemoteTrigger']) expect(argv).toContain(tool);
- expect(argv).toContain('--allowedTools'); expect(argv).toContain('mcp__jini__execute_tool');
+ expect(argv).toContain('--allowedTools'); expect(argv).toContain('mcp__jini__execute_delegated_tool');
  expect(argv).not.toContain('--permission-mode'); expect(argv).not.toContain('bypassPermissions'); expect(argv).not.toContain('--dangerously-skip-permissions');
  expect(argv[argv.indexOf('--setting-sources') + 1]).toBe('');
 });
@@ -197,8 +197,8 @@ it('launches the signed-in browser alongside the strict OM bridge with only obse
  const f = await cliFixture({ adapter: 'jini', runtimeId: 'claude' });
  Object.assign(f.context.cliLaunch, { nativeBrowserExtension: true });
  f.client.loadTools = async () => ({ ok: true, value: [...f.client.tools,
-  { name: 'execute_tool', description: 'Execute OM tool', effects: ['write'], inputSchema: { type: 'object' } },
-  { name: 'assistant_render_ui', description: 'Render UI', effects: ['write'], inputSchema: { type: 'object' } },
+  { name: 'execute_delegated_tool', description: 'Execute OM tool', effects: ['write'], inputSchema: { type: 'object' } },
+  { name: 'execute_readonly_delegated_tool', description: 'Execute read-only tools', effects: ['write'], inputSchema: { type: 'object' } },
  ] });
  try {
   await f.runtime.startRun(f.request); await f.entered;

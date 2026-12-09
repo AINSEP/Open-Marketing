@@ -52,10 +52,9 @@
     {
       "calls": [
         {
-          "name": "execute_tool",
+          "name": "execute_readonly_delegated_tool",
           "input": {
-            "name": "om_browser_tabs",
-            "operationId": "f10-open",
+            "toolId": "om_browser_tabs",
             "input": {
               "op": "open",
               "url": "{{fixture}}/f10/receipt"
@@ -67,10 +66,9 @@
     {
       "calls": [
         {
-          "name": "execute_tool",
+          "name": "execute_readonly_delegated_tool",
           "input": {
-            "name": "om_browser_look",
-            "operationId": "f10-look",
+            "toolId": "om_browser_look",
             "input": {
               "tabId": "{{result.om_browser_tabs.activeTabId}}",
               "op": "snapshot",
@@ -83,10 +81,9 @@
     {
       "calls": [
         {
-          "name": "execute_tool",
+          "name": "execute_delegated_tool",
           "input": {
-            "name": "om_browser_act",
-            "operationId": "f10-download",
+            "toolId": "om_browser_act",
             "input": {
               "operationId": "f10-invoice-read",
               "tabId": "{{result.om_browser_tabs.activeTabId}}",
@@ -105,10 +102,9 @@
     {
       "calls": [
         {
-          "name": "execute_tool",
+          "name": "execute_delegated_tool",
           "input": {
-            "name": "om_browser_file_import",
-            "operationId": "f10-file",
+            "toolId": "om_browser_file_import",
             "input": {
               "handle": "{{result.om_browser_act.observed.download.handle}}",
               "folder": "Finance"
@@ -124,10 +120,9 @@
     {
       "calls": [
         {
-          "name": "execute_tool",
+          "name": "execute_readonly_delegated_tool",
           "input": {
-            "name": "om_media_list",
-            "operationId": "f10-readback",
+            "toolId": "om_media_list",
             "input": {
               "query": "invoice-3.pdf",
               "folder": "Finance",
@@ -140,10 +135,9 @@
     {
       "calls": [
         {
-          "name": "execute_tool",
+          "name": "execute_delegated_tool",
           "input": {
-            "name": "om_browser_file_import",
-            "operationId": "f10-reuse-handle",
+            "toolId": "om_browser_file_import",
             "input": {
               "handle": "{{result.om_browser_act.observed.download.handle}}",
               "folder": "Finance"

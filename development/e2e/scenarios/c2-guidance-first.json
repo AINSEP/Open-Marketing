@@ -43,10 +43,9 @@
     {
       "calls": [
         {
-          "name": "execute_tool",
+          "name": "execute_readonly_delegated_tool",
           "input": {
-            "name": "addon_agent_plugin_c601682136e3d0cb8ef876e68fcd001f",
-            "operationId": "c2-addon_agent_plugin_c601682136e3d0cb8ef876e68fcd001f",
+            "toolId": "addon_agent_plugin_c601682136e3d0cb8ef876e68fcd001f",
             "input": {"skill": "amazon-ads"}
           }
         }
@@ -60,10 +59,9 @@
     {
       "calls": [
         {
-          "name": "execute_tool",
+          "name": "execute_readonly_delegated_tool",
           "input": {
-            "name": "addon_agent_plugin_4d159939eeac2dab2cd5536b5255ae76",
-            "operationId": "c2-addon_agent_plugin_4d159939eeac2dab2cd5536b5255ae76",
+            "toolId": "addon_agent_plugin_4d159939eeac2dab2cd5536b5255ae76",
             "input": {"skill": "amazon-ses"}
           }
         }
@@ -77,10 +75,9 @@
     {
       "calls": [
         {
-          "name": "execute_tool",
+          "name": "execute_readonly_delegated_tool",
           "input": {
-            "name": "addon_agent_plugin_f7bb36e3c7b79ab7e1494b3bbc80040f",
-            "operationId": "c2-addon_agent_plugin_f7bb36e3c7b79ab7e1494b3bbc80040f",
+            "toolId": "addon_agent_plugin_f7bb36e3c7b79ab7e1494b3bbc80040f",
             "input": {"skill": "apple-search-ads"}
           }
         }
@@ -94,10 +91,9 @@
     {
       "calls": [
         {
-          "name": "execute_tool",
+          "name": "execute_readonly_delegated_tool",
           "input": {
-            "name": "addon_agent_plugin_b9c31bb95a75fffb98529bad30376309",
-            "operationId": "c2-addon_agent_plugin_b9c31bb95a75fffb98529bad30376309",
+            "toolId": "addon_agent_plugin_b9c31bb95a75fffb98529bad30376309",
             "input": {"skill": "inapp-browser"}
           }
         }
@@ -111,10 +107,9 @@
     {
       "calls": [
         {
-          "name": "execute_tool",
+          "name": "execute_readonly_delegated_tool",
           "input": {
-            "name": "addon_agent_plugin_f558d43f3dab3f15ea1a167669d7bbf6",
-            "operationId": "c2-addon_agent_plugin_f558d43f3dab3f15ea1a167669d7bbf6",
+            "toolId": "addon_agent_plugin_f558d43f3dab3f15ea1a167669d7bbf6",
             "input": {"skill": "email-lifecycle"}
           }
         }
@@ -128,10 +123,9 @@
     {
       "calls": [
         {
-          "name": "execute_tool",
+          "name": "execute_readonly_delegated_tool",
           "input": {
-            "name": "addon_agent_plugin_b17f86d62b42620bd7bbe0a9446f3225",
-            "operationId": "c2-addon_agent_plugin_b17f86d62b42620bd7bbe0a9446f3225",
+            "toolId": "addon_agent_plugin_b17f86d62b42620bd7bbe0a9446f3225",
             "input": {"skill": "google-ads"}
           }
         }

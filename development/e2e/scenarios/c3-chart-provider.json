@@ -17,10 +17,9 @@
     {
       "calls": [
         {
-          "name": "execute_tool",
+          "name": "execute_readonly_delegated_tool",
           "input": {
-            "name": "om_chart_providers_list",
-            "operationId": "c3-chart-providers-list",
+            "toolId": "om_chart_providers_list",
             "input": {
               "page": {}
             }

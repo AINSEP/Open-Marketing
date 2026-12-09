@@ -42,15 +42,13 @@
     {
       "calls": [
         {
-          "name": "execute_tool",
+          "name": "execute_readonly_delegated_tool",
           "input": {
-            "name": "vendor_twilio_sms_accounts_discover",
-            "operationId": "c1-65-twilio-1",
+            "toolId": "vendor_twilio_sms_accounts_discover",
             "input": {
               "connectionId": "fixture-twilio",
               "accountId": null,
-              "arguments": {},
-              "operationId": "c1-65-twilio-1"
+              "arguments": {}
             }
           }
         }
@@ -60,17 +58,15 @@
       "after": "vendor_twilio_sms_accounts_discover",
       "calls": [
         {
-          "name": "execute_tool",
+          "name": "execute_readonly_delegated_tool",
           "input": {
-            "name": "vendor_twilio_sms_om_twilio_account_status",
-            "operationId": "c1-65-twilio-2",
+            "toolId": "vendor_twilio_sms_om_twilio_account_status",
             "input": {
               "connectionId": "fixture-twilio",
               "accountId": "AC11111111111111111111111111111111",
               "arguments": {
                 "kind": "account_status"
-              },
-              "operationId": "c1-65-twilio-2"
+              }
             }
           }
         }
@@ -80,18 +76,16 @@
       "after": "vendor_twilio_sms_om_twilio_account_status",
       "calls": [
         {
-          "name": "execute_tool",
+          "name": "execute_readonly_delegated_tool",
           "input": {
-            "name": "vendor_twilio_sms_om_twilio_sender_status",
-            "operationId": "c1-65-twilio-3",
+            "toolId": "vendor_twilio_sms_om_twilio_sender_status",
             "input": {
               "connectionId": "fixture-twilio",
               "accountId": "AC11111111111111111111111111111111",
               "arguments": {
                 "kind": "sender_status",
                 "resource": "service"
-              },
-              "operationId": "c1-65-twilio-3"
+              }
             }
           }
         }

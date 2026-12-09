@@ -7,7 +7,7 @@
   "seed": [],
   "steps": [{"do": "faultWitness"}],
   "modelTurns": [
-    {"calls": [{"name": "execute_tool", "input": {"name": "om_workspace_current", "operationId": "e2e-fault-read", "input": {}}}]},
+    {"calls": [{"name": "execute_readonly_delegated_tool", "input": {"toolId": "om_workspace_current", "input": {}}}]},
     {"after": "om_workspace_current", "text": ["Fixture partial report.", " This terminal content must not arrive."], "hold": true, "failAfterHold": true}
   ],
   "expect": {"noPost": true}

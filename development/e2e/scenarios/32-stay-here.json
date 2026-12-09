@@ -33,10 +33,9 @@
     {
       "calls": [
         {
-          "name": "execute_tool",
+          "name": "execute_delegated_tool",
           "input": {
-            "name": "page.fill",
-            "operationId": "e2e-result-stay-display",
+            "toolId": "page.fill",
             "input": {
               "handle": "chat-display-set",
               "text": "{\"tools\":\"collapsed\",\"done\":false,\"thinking\":true}"

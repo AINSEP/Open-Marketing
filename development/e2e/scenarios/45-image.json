@@ -128,10 +128,9 @@
     {
       "calls": [
         {
-          "name": "execute_tool",
+          "name": "execute_readonly_delegated_tool",
           "input": {
-            "name": "om_media_list",
-            "operationId": "case-16-image",
+            "toolId": "om_media_list",
             "input": {
               "query": "Tune-up photo"
             }
@@ -143,10 +142,9 @@
       "after": "om_media_list",
       "calls": [
         {
-          "name": "execute_tool",
+          "name": "execute_readonly_delegated_tool",
           "input": {
-            "name": "om_posts_image_destination_get",
-            "operationId": "case-16-connected",
+            "toolId": "om_posts_image_destination_get",
             "input": {}
           }
         }
@@ -156,10 +154,9 @@
       "after": "om_posts_image_destination_get",
       "calls": [
         {
-          "name": "execute_tool",
+          "name": "execute_readonly_delegated_tool",
           "input": {
-            "name": "om_posts_image_snapshot",
-            "operationId": "case-16-snapshot",
+            "toolId": "om_posts_image_snapshot",
             "input": {
               "target": {
                 "tool": "fixture_image_review",
@@ -176,10 +173,9 @@
       "after": "om_posts_image_snapshot",
       "calls": [
         {
-          "name": "execute_tool",
+          "name": "execute_delegated_tool",
           "input": {
-            "name": "om_posts_schedule",
-            "operationId": "case-16-review",
+            "toolId": "om_posts_schedule",
             "input": {
               "publisher": {
                 "tool": "fixture_image_review",

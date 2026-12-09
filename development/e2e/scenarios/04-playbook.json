@@ -36,10 +36,9 @@
     {
       "calls": [
         {
-          "name": "execute_tool",
+          "name": "execute_readonly_delegated_tool",
           "input": {
-            "name": "{{result.search_tools.0.name}}",
-            "operationId": "e2e-04-guidance",
+            "toolId": "{{result.search_tools.0.id}}",
             "input": {
               "skill": "om-playbook"
             }
@@ -52,10 +51,9 @@
       "after": "addon_agent_plugin_79bbca7f9af11edc93336d6111d038a4",
       "calls": [
         {
-          "name": "execute_tool",
+          "name": "execute_readonly_delegated_tool",
           "input": {
-            "name": "addon_agent_plugin_79bbca7f9af11edc93336d6111d038a4",
-            "operationId": "e2e-04-media-reference",
+            "toolId": "addon_agent_plugin_79bbca7f9af11edc93336d6111d038a4",
             "input": {
               "skill": "om-playbook",
               "file": "references/media-library.json"

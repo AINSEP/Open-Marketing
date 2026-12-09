@@ -60,10 +60,9 @@
     {
       "calls": [
         {
-          "name": "execute_tool",
+          "name": "execute_readonly_delegated_tool",
           "input": {
-            "name": "media_share_status",
-            "operationId": "c2-share-before",
+            "toolId": "media_share_status",
             "input": {"mediaId": "{{media.items.0.id}}"}
           }
         }
@@ -72,10 +71,9 @@
     {
       "calls": [
         {
-          "name": "execute_tool",
+          "name": "execute_delegated_tool",
           "input": {
-            "name": "media_share",
-            "operationId": "c2-media_share",
+            "toolId": "media_share",
             "input": {"mediaId": "{{media.items.0.id}}", "provider": "google-workspace"}
           }
         }
@@ -85,10 +83,9 @@
     {
       "calls": [
         {
-          "name": "execute_tool",
+          "name": "execute_readonly_delegated_tool",
           "input": {
-            "name": "media_share_status",
-            "operationId": "c2-share-active",
+            "toolId": "media_share_status",
             "input": {"mediaId": "{{media.items.0.id}}"}
           }
         }
@@ -100,10 +97,9 @@
     {
       "calls": [
         {
-          "name": "execute_tool",
+          "name": "execute_readonly_delegated_tool",
           "input": {
-            "name": "media_share_status",
-            "operationId": "c2-share-before-revocation",
+            "toolId": "media_share_status",
             "input": {"mediaId": "{{media.items.0.id}}"}
           }
         }
@@ -112,10 +108,9 @@
     {
       "calls": [
         {
-          "name": "execute_tool",
+          "name": "execute_delegated_tool",
           "input": {
-            "name": "media_share_revoke",
-            "operationId": "c2-media_share_revoke",
+            "toolId": "media_share_revoke",
             "input": {"mediaId": "{{media.items.0.id}}", "provider": "google-workspace"}
           }
         }
@@ -126,10 +121,9 @@
     {
       "calls": [
         {
-          "name": "execute_tool",
+          "name": "execute_readonly_delegated_tool",
           "input": {
-            "name": "media_share_status",
-            "operationId": "c2-share-after",
+            "toolId": "media_share_status",
             "input": {"mediaId": "{{media.items.0.id}}"}
           }
         }

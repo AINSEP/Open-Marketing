@@ -24,8 +24,8 @@ export const demoChart = {
     { do: 'chartMarks', chart: '.playground-render-target [data-chart-provider="plugin.recharts"]', labels },
   ],
   modelTurns: [
-    tool({ id: 'e2e-40-list', name: 'om_leads_list', input: { query: { page: { limit: 3 } } } }),
-    tool({ id: 'e2e-40-enable', name: 'addons_set_enabled', input: { kind: 'plugin', id: 'charts-recharts', enabled: true },
+    tool({ name: 'om_leads_list', readOnly: true, input: { query: { page: { limit: 3 } } } }),
+    tool({ name: 'addons_set_enabled', input: { kind: 'plugin', id: 'charts-recharts', enabled: true },
       after: 'om_leads_list', resultIncludes: ['Trade show', 'Referral'] }),
     { after: 'addons_set_enabled', calls: [{ name: renderer, input: { components: [chart] } }] },
     { after: renderer, text: ['Fixture chart request finished.'] },

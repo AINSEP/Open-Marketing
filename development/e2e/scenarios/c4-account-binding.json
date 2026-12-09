@@ -20,10 +20,9 @@
     {
       "calls": [
         {
-          "name": "execute_tool",
+          "name": "execute_delegated_tool",
           "input": {
-            "name": "om_account_bind",
-            "operationId": "c4-bind",
+            "toolId": "om_account_bind",
             "input": {"pluginId": "meta-ads", "connectionId": "fixture-meta", "accountId": "123"}
           }
         }
@@ -32,10 +31,9 @@
     {
       "calls": [
         {
-          "name": "execute_tool",
+          "name": "execute_readonly_delegated_tool",
           "input": {
-            "name": "om_account_binding_get",
-            "operationId": "c4-binding",
+            "toolId": "om_account_binding_get",
             "input": {"pluginId": "meta-ads", "externalAccountId": "123"}
           }
         }

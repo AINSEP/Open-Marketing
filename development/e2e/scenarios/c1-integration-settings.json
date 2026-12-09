@@ -105,10 +105,9 @@
     {
       "calls": [
         {
-          "name": "execute_tool",
+          "name": "execute_readonly_delegated_tool",
           "input": {
-            "name": "integrations_list",
-            "operationId": "c1-61-1",
+            "toolId": "integrations_list",
             "input": {
               "limit": 1
             }
@@ -120,10 +119,9 @@
       "after": "integrations_list",
       "calls": [
         {
-          "name": "execute_tool",
+          "name": "execute_readonly_delegated_tool",
           "input": {
-            "name": "integrations_plugin_secret_status",
-            "operationId": "c1-61-2",
+            "toolId": "integrations_plugin_secret_status",
             "input": {
               "pluginId": "microsoft-ads"
             }
@@ -135,10 +133,9 @@
       "after": "integrations_plugin_secret_status",
       "calls": [
         {
-          "name": "execute_tool",
+          "name": "execute_readonly_delegated_tool",
           "input": {
-            "name": "integrations_conversion_settings_get",
-            "operationId": "c1-61-4",
+            "toolId": "integrations_conversion_settings_get",
             "input": {
               "pluginId": "meta-ads"
             }
@@ -150,10 +147,9 @@
       "after": "integrations_conversion_settings_get",
       "calls": [
         {
-          "name": "execute_tool",
+          "name": "execute_delegated_tool",
           "input": {
-            "name": "integrations_plugin_secret_clear",
-            "operationId": "c1-61-5",
+            "toolId": "integrations_plugin_secret_clear",
             "input": {
               "pluginId": "microsoft-ads"
             }
@@ -165,10 +161,9 @@
       "after": "integrations_plugin_secret_clear",
       "calls": [
         {
-          "name": "execute_tool",
+          "name": "execute_readonly_delegated_tool",
           "input": {
-            "name": "integrations_plugin_secret_status",
-            "operationId": "c1-61-6",
+            "toolId": "integrations_plugin_secret_status",
             "input": {
               "pluginId": "microsoft-ads"
             }
@@ -180,10 +175,9 @@
       "after": "integrations_plugin_secret_status",
       "calls": [
         {
-          "name": "execute_tool",
+          "name": "execute_delegated_tool",
           "input": {
-            "name": "integrations_disconnect",
-            "operationId": "c1-61-7",
+            "toolId": "integrations_disconnect",
             "input": {
               "connectionId": "fixture-meta"
             }

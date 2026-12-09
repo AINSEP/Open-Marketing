@@ -65,7 +65,7 @@
   "modelTurns": [
     {
       "calls": [
-        {"name": "execute_tool", "input": {"name": "om_measure_refresh", "operationId": "e2e-19-refresh", "input": {"query": {"pluginId": "meta-ads", "connectionId": "fixture-meta", "accountId": "123", "days": {"start": "{{chartStart}}", "end": "{{endDay}}"}}}}}
+        {"name": "execute_delegated_tool", "input": {"toolId": "om_measure_refresh", "input": {"query": {"pluginId": "meta-ads", "connectionId": "fixture-meta", "accountId": "123", "days": {"start": "{{chartStart}}", "end": "{{endDay}}"}}}}}
       ]
     },
     {
@@ -76,30 +76,30 @@
     },
     {
       "calls": [
-        {"name": "execute_tool", "input": {"name": "om_measure_results", "operationId": "e2e-19-read-2-0", "input": {"query": {"pluginId": "meta-ads", "connectionId": "fixture-meta", "accountId": "123", "days": {"start": "{{chartOldest}}", "end": "{{chartMiddle}}"}}}}},
-        {"name": "execute_tool", "input": {"name": "om_measure_results", "operationId": "e2e-19-read-2-1", "input": {"query": {"pluginId": "meta-ads", "connectionId": "fixture-meta", "accountId": "123", "days": {"start": "{{chartMiddle}}", "end": "{{chartStart}}"}}}}},
-        {"name": "execute_tool", "input": {"name": "om_measure_results", "operationId": "e2e-19-read-2-2", "input": {"query": {"pluginId": "meta-ads", "connectionId": "fixture-meta", "accountId": "123", "days": {"start": "{{chartStart}}", "end": "{{endDay}}"}}}}}
+        {"name": "execute_readonly_delegated_tool", "input": {"toolId": "om_measure_results", "input": {"query": {"pluginId": "meta-ads", "connectionId": "fixture-meta", "accountId": "123", "days": {"start": "{{chartOldest}}", "end": "{{chartMiddle}}"}}}}},
+        {"name": "execute_readonly_delegated_tool", "input": {"toolId": "om_measure_results", "input": {"query": {"pluginId": "meta-ads", "connectionId": "fixture-meta", "accountId": "123", "days": {"start": "{{chartMiddle}}", "end": "{{chartStart}}"}}}}},
+        {"name": "execute_readonly_delegated_tool", "input": {"toolId": "om_measure_results", "input": {"query": {"pluginId": "meta-ads", "connectionId": "fixture-meta", "accountId": "123", "days": {"start": "{{chartStart}}", "end": "{{endDay}}"}}}}}
       ],
       "waitFor": "SELECT 1 FROM measure_metrics_partition WHERE account_id='123' AND grain='campaign' LIMIT 1",
       "promptIncludes": "Charts and tables you draw appear on the Playground canvas"
     },
     {
       "after": "om_measure_results",
-      "calls": [{"name": "execute_tool", "input": {"name": "addons_set_enabled", "operationId": "e2e-19-enable", "input": {"kind": "plugin", "id": "charts-recharts", "enabled": true}}}]
+      "calls": [{"name": "execute_delegated_tool", "input": {"toolId": "addons_set_enabled", "input": {"kind": "plugin", "id": "charts-recharts", "enabled": true}}}]
     },
     {
       "after": "addons_set_enabled",
       "calls": [
         {
-          "name": "assistant_render_ui",
-          "input": {
+          "name": "execute_delegated_tool",
+          "input": {"toolId": "assistant_render_ui", "input": {
             "components": [
               {"id": "root", "component": "Column", "children": ["title", "chart", "table"]},
               {"id": "title", "component": "Text", "text": "Campaign clicks on Playground"},
               {"id": "chart", "component": "recharts.bar-chart", "data": [{"campaign": "{{result.om_measure_results.campaigns.0.campaign.vendorCampaignId}}", "clicks": "{{number.result.om_measure_results.campaigns.0.metrics.clicks}}"}], "categoryKey": "campaign", "valueKey": "clicks"},
               {"id": "table", "component": "shadcn.data-table", "columns": [{"key": "campaign", "label": "Campaign"}, {"key": "clicks", "label": "Clicks"}], "rows": [{"campaign": "{{result.om_measure_results.campaigns.0.campaign.vendorCampaignId}}", "clicks": "{{number.result.om_measure_results.campaigns.0.metrics.clicks}}"}]}
             ]
-          }
+          }}
         }
       ]
     },
@@ -112,9 +112,9 @@
     },
     {
       "calls": [
-        {"name": "execute_tool", "input": {"name": "om_measure_results", "operationId": "e2e-19-read-5-0", "input": {"query": {"pluginId": "meta-ads", "connectionId": "fixture-meta", "accountId": "123", "days": {"start": "{{chartOldest}}", "end": "{{chartMiddle}}"}}}}},
-        {"name": "execute_tool", "input": {"name": "om_measure_results", "operationId": "e2e-19-read-5-1", "input": {"query": {"pluginId": "meta-ads", "connectionId": "fixture-meta", "accountId": "123", "days": {"start": "{{chartMiddle}}", "end": "{{chartStart}}"}}}}},
-        {"name": "execute_tool", "input": {"name": "om_measure_results", "operationId": "e2e-19-read-5-2", "input": {"query": {"pluginId": "meta-ads", "connectionId": "fixture-meta", "accountId": "123", "days": {"start": "{{chartStart}}", "end": "{{endDay}}"}}}}}
+        {"name": "execute_readonly_delegated_tool", "input": {"toolId": "om_measure_results", "input": {"query": {"pluginId": "meta-ads", "connectionId": "fixture-meta", "accountId": "123", "days": {"start": "{{chartOldest}}", "end": "{{chartMiddle}}"}}}}},
+        {"name": "execute_readonly_delegated_tool", "input": {"toolId": "om_measure_results", "input": {"query": {"pluginId": "meta-ads", "connectionId": "fixture-meta", "accountId": "123", "days": {"start": "{{chartMiddle}}", "end": "{{chartStart}}"}}}}},
+        {"name": "execute_readonly_delegated_tool", "input": {"toolId": "om_measure_results", "input": {"query": {"pluginId": "meta-ads", "connectionId": "fixture-meta", "accountId": "123", "days": {"start": "{{chartStart}}", "end": "{{endDay}}"}}}}}
       ],
       "waitFor": "SELECT 1 FROM measure_metrics_partition WHERE account_id='123' AND grain='campaign' LIMIT 1",
       "promptIncludes": "Charts and tables you draw appear inline in chat"
@@ -123,22 +123,22 @@
       "after": "om_measure_results",
       "calls": [
         {
-          "name": "assistant_render_ui",
-          "input": {
+          "name": "execute_delegated_tool",
+          "input": {"toolId": "assistant_render_ui", "input": {
             "components": [
               {"id": "root", "component": "Column", "children": ["title", "chart", "table"]},
               {"id": "title", "component": "Text", "text": "Campaign clicks in chat"},
               {"id": "chart", "component": "recharts.bar-chart", "data": [{"campaign": "{{result.om_measure_results.campaigns.0.campaign.vendorCampaignId}}", "clicks": "{{number.result.om_measure_results.campaigns.0.metrics.clicks}}"}], "categoryKey": "campaign", "valueKey": "clicks"},
               {"id": "table", "component": "shadcn.data-table", "columns": [{"key": "campaign", "label": "Campaign"}, {"key": "clicks", "label": "Clicks"}], "rows": [{"campaign": "{{result.om_measure_results.campaigns.0.campaign.vendorCampaignId}}", "clicks": "{{number.result.om_measure_results.campaigns.0.metrics.clicks}}"}]}
             ]
-          }
+          }}
         }
       ]
     },
     {
       "after": "assistant_render_ui",
       "resultIncludes": ["table fallback"],
-      "calls": [{"name": "execute_tool", "input": {"name": "assistant_chart_surface", "operationId": "e2e-19-fallback-read", "input": {"action": "read"}}}]
+      "calls": [{"name": "execute_delegated_tool", "input": {"toolId": "assistant_chart_surface", "input": {"action": "read"}}}]
     },
     {
       "after": "assistant_chart_surface",

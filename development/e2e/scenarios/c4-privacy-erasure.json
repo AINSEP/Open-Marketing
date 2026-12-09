@@ -31,18 +31,17 @@
     {
       "calls": [
         {
-          "name": "execute_tool",
-          "input": {"name": "om_privacy_request_erasure", "operationId": "c4-erase", "input": {"subjectId": "{{subject.subjectId}}"}}
+          "name": "execute_delegated_tool",
+          "input": {"toolId": "om_privacy_request_erasure", "input": {"subjectId": "{{subject.subjectId}}"}}
         }
       ]
     },
     {
       "calls": [
         {
-          "name": "execute_tool",
+          "name": "execute_readonly_delegated_tool",
           "input": {
-            "name": "om_privacy_status",
-            "operationId": "c4-erasure-status",
+            "toolId": "om_privacy_status",
             "input": {"requestId": "{{result.om_privacy_request_erasure.requestId}}"}
           }
         }

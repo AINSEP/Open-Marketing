@@ -139,10 +139,9 @@
     {
       "calls": [
         {
-          "name": "execute_tool",
+          "name": "execute_readonly_delegated_tool",
           "input": {
-            "name": "om_media_list",
-            "operationId": "e2e-10-media",
+            "toolId": "om_media_list",
             "input": {
               "query": "e2e-logo"
             }
@@ -154,10 +153,9 @@
       "after": "om_media_list",
       "calls": [
         {
-          "name": "execute_tool",
+          "name": "execute_readonly_delegated_tool",
           "input": {
-            "name": "om_media_list",
-            "operationId": "e2e-10-video",
+            "toolId": "om_media_list",
             "input": {
               "query": "e2e-video"
             }

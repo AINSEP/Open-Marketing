@@ -28,10 +28,9 @@
     {
       "calls": [
         {
-          "name": "execute_tool",
+          "name": "execute_delegated_tool",
           "input": {
-            "name": "agent_plugin_connect",
-            "operationId": "c2-agent_plugin_connect",
+            "toolId": "agent_plugin_connect",
             "input": {"pluginId": "google-ads"}
           }
         }

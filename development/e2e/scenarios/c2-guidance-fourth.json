@@ -43,10 +43,9 @@
     {
       "calls": [
         {
-          "name": "execute_tool",
+          "name": "execute_readonly_delegated_tool",
           "input": {
-            "name": "addon_agent_plugin_415d08de71e1e16fa54b5eff4a004fbc",
-            "operationId": "c2-addon_agent_plugin_415d08de71e1e16fa54b5eff4a004fbc",
+            "toolId": "addon_agent_plugin_415d08de71e1e16fa54b5eff4a004fbc",
             "input": {"skill": "snapchat-ads"}
           }
         }
@@ -60,10 +59,9 @@
     {
       "calls": [
         {
-          "name": "execute_tool",
+          "name": "execute_readonly_delegated_tool",
           "input": {
-            "name": "addon_agent_plugin_fee5781a1132abfdf78bda67ffafac8b",
-            "operationId": "c2-addon_agent_plugin_fee5781a1132abfdf78bda67ffafac8b",
+            "toolId": "addon_agent_plugin_fee5781a1132abfdf78bda67ffafac8b",
             "input": {"skill": "tiktok-ads"}
           }
         }
@@ -77,10 +75,9 @@
     {
       "calls": [
         {
-          "name": "execute_tool",
+          "name": "execute_readonly_delegated_tool",
           "input": {
-            "name": "addon_agent_plugin_798be158564187de1fe3f78be0dec872",
-            "operationId": "c2-addon_agent_plugin_798be158564187de1fe3f78be0dec872",
+            "toolId": "addon_agent_plugin_798be158564187de1fe3f78be0dec872",
             "input": {"skill": "twilio-sms"}
           }
         }
@@ -94,10 +91,9 @@
     {
       "calls": [
         {
-          "name": "execute_tool",
+          "name": "execute_readonly_delegated_tool",
           "input": {
-            "name": "addon_agent_plugin_b611cb72a0129d5e9f704c6742ae1a4e",
-            "operationId": "c2-addon_agent_plugin_b611cb72a0129d5e9f704c6742ae1a4e",
+            "toolId": "addon_agent_plugin_b611cb72a0129d5e9f704c6742ae1a4e",
             "input": {"skill": "vk-ads"}
           }
         }
@@ -111,10 +107,9 @@
     {
       "calls": [
         {
-          "name": "execute_tool",
+          "name": "execute_readonly_delegated_tool",
           "input": {
-            "name": "addon_agent_plugin_fb37f51e296b1ecc646c8f372283523c",
-            "operationId": "c2-addon_agent_plugin_fb37f51e296b1ecc646c8f372283523c",
+            "toolId": "addon_agent_plugin_fb37f51e296b1ecc646c8f372283523c",
             "input": {"skill": "whatsapp-business"}
           }
         }
@@ -128,10 +123,9 @@
     {
       "calls": [
         {
-          "name": "execute_tool",
+          "name": "execute_readonly_delegated_tool",
           "input": {
-            "name": "addon_agent_plugin_d6d1095af9b54800ce11b3913cf7625f",
-            "operationId": "c2-addon_agent_plugin_d6d1095af9b54800ce11b3913cf7625f",
+            "toolId": "addon_agent_plugin_d6d1095af9b54800ce11b3913cf7625f",
             "input": {"skill": "x-ads"}
           }
         }

@@ -43,10 +43,9 @@
     {
       "calls": [
         {
-          "name": "execute_tool",
+          "name": "execute_readonly_delegated_tool",
           "input": {
-            "name": "addon_agent_plugin_e2f8da415cfacc2a4faa80f27740a9c9",
-            "operationId": "c2-addon_agent_plugin_e2f8da415cfacc2a4faa80f27740a9c9",
+            "toolId": "addon_agent_plugin_e2f8da415cfacc2a4faa80f27740a9c9",
             "input": {"skill": "microsoft-ads"}
           }
         }
@@ -60,10 +59,9 @@
     {
       "calls": [
         {
-          "name": "execute_tool",
+          "name": "execute_readonly_delegated_tool",
           "input": {
-            "name": "addon_agent_plugin_627ef2d2af85a968aa7800bedd5ea844",
-            "operationId": "c2-addon_agent_plugin_627ef2d2af85a968aa7800bedd5ea844",
+            "toolId": "addon_agent_plugin_627ef2d2af85a968aa7800bedd5ea844",
             "input": {"skill": "naver-ads"}
           }
         }
@@ -77,10 +75,9 @@
     {
       "calls": [
         {
-          "name": "execute_tool",
+          "name": "execute_readonly_delegated_tool",
           "input": {
-            "name": "addon_agent_plugin_bd6478f1b980f4f4189a884c30419d7b",
-            "operationId": "c2-addon_agent_plugin_bd6478f1b980f4f4189a884c30419d7b",
+            "toolId": "addon_agent_plugin_bd6478f1b980f4f4189a884c30419d7b",
             "input": {"skill": "pinterest-ads"}
           }
         }
@@ -94,10 +91,9 @@
     {
       "calls": [
         {
-          "name": "execute_tool",
+          "name": "execute_readonly_delegated_tool",
           "input": {
-            "name": "addon_agent_plugin_955703a1b32e3e9fdb03e3b45e548d6d",
-            "operationId": "c2-addon_agent_plugin_955703a1b32e3e9fdb03e3b45e548d6d",
+            "toolId": "addon_agent_plugin_955703a1b32e3e9fdb03e3b45e548d6d",
             "input": {"skill": "reddit-ads"}
           }
         }
@@ -111,10 +107,9 @@
     {
       "calls": [
         {
-          "name": "execute_tool",
+          "name": "execute_readonly_delegated_tool",
           "input": {
-            "name": "addon_agent_plugin_760cb964dd16c8387050d63066a2728a",
-            "operationId": "c2-addon_agent_plugin_760cb964dd16c8387050d63066a2728a",
+            "toolId": "addon_agent_plugin_760cb964dd16c8387050d63066a2728a",
             "input": {"skill": "resend-email"}
           }
         }
@@ -128,10 +123,9 @@
     {
       "calls": [
         {
-          "name": "execute_tool",
+          "name": "execute_readonly_delegated_tool",
           "input": {
-            "name": "addon_agent_plugin_30f50f7fa4fa466a13861ff1f48759cb",
-            "operationId": "c2-addon_agent_plugin_30f50f7fa4fa466a13861ff1f48759cb",
+            "toolId": "addon_agent_plugin_30f50f7fa4fa466a13861ff1f48759cb",
             "input": {"skill": "seo"}
           }
         }

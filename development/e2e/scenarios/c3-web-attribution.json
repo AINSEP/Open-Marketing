@@ -61,10 +61,9 @@
     {
       "calls": [
         {
-          "name": "execute_tool",
+          "name": "execute_readonly_delegated_tool",
           "input": {
-            "name": "om_web_events_snippet",
-            "operationId": "c3-web-events-snippet",
+            "toolId": "om_web_events_snippet",
             "input": {
               "destinationUrl": "{{fixtureHttps}}/landing",
               "campaignKeys": [
@@ -83,10 +82,9 @@
     {
       "calls": [
         {
-          "name": "execute_tool",
+          "name": "execute_readonly_delegated_tool",
           "input": {
-            "name": "om_leads_list",
-            "operationId": "c3-leads-list",
+            "toolId": "om_leads_list",
             "input": {
               "query": {
                 "page": {
@@ -110,10 +108,9 @@
     {
       "calls": [
         {
-          "name": "execute_tool",
+          "name": "execute_readonly_delegated_tool",
           "input": {
-            "name": "om_forms_submissions",
-            "operationId": "c3-forms-submissions",
+            "toolId": "om_forms_submissions",
             "input": {
               "publicationId": "fixture-enquiries-v1",
               "page": {
@@ -127,10 +124,9 @@
     {
       "calls": [
         {
-          "name": "execute_tool",
+          "name": "execute_delegated_tool",
           "input": {
-            "name": "om_web_events_bind_visitor",
-            "operationId": "c3-web-events-bind-visitor",
+            "toolId": "om_web_events_bind_visitor",
             "input": {
               "visitToken": "{{result.om_forms_submissions.items.1.data.om_vt}}",
               "subjectId": "{{result.om_leads_list.items.0.subjectId}}"
@@ -142,10 +138,9 @@
     {
       "calls": [
         {
-          "name": "execute_tool",
+          "name": "execute_readonly_delegated_tool",
           "input": {
-            "name": "om_web_events_touches",
-            "operationId": "c3-web-events-touches",
+            "toolId": "om_web_events_touches",
             "input": {
               "subjectId": "{{result.om_leads_list.items.0.subjectId}}",
               "window": {

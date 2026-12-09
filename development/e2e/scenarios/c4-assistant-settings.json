@@ -16,17 +16,16 @@
   "modelTurns": [
     {
       "calls": [
-        {"name": "execute_tool", "input": {"name": "om_assistant_settings_get", "operationId": "c4-assistant-before", "input": {}}},
-        {"name": "execute_tool", "input": {"name": "om_assistant_cli_launches", "operationId": "c4-no-cli-launch", "input": {}}}
+        {"name": "execute_readonly_delegated_tool", "input": {"toolId": "om_assistant_settings_get", "input": {}}},
+        {"name": "execute_readonly_delegated_tool", "input": {"toolId": "om_assistant_cli_launches", "input": {}}}
       ]
     },
     {
       "calls": [
         {
-          "name": "execute_tool",
+          "name": "execute_delegated_tool",
           "input": {
-            "name": "om_assistant_settings_set",
-            "operationId": "c4-assistant-set",
+            "toolId": "om_assistant_settings_set",
             "input": {"mode": "sandbox", "model": "sandbox", "connectionId": null}
           }
         }
@@ -34,7 +33,7 @@
       "after": "om_assistant_cli_launches"
     },
     {
-      "calls": [{"name": "execute_tool", "input": {"name": "om_assistant_settings_get", "operationId": "c4-assistant-after", "input": {}}}],
+      "calls": [{"name": "execute_readonly_delegated_tool", "input": {"toolId": "om_assistant_settings_get", "input": {}}}],
       "after": "om_assistant_settings_set"
     },
     {"after": "om_assistant_settings_get", "text": ["Future turns will use the local sandbox."]}

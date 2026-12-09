@@ -9,13 +9,13 @@
   "modelTurns": [
     {
       "calls": [
-        {"name": "execute_tool", "input": {"name": "om_workspace_current", "operationId": "c4-scope", "input": {}}},
-        {"name": "execute_tool", "input": {"name": "om_workspaces_list", "operationId": "c4-workspace-list", "input": {"limit": 1}}},
-        {"name": "execute_tool", "input": {"name": "om_status", "operationId": "c4-status", "input": {}}},
-        {"name": "execute_tool", "input": {"name": "om_studio_snapshot", "operationId": "c4-snapshot", "input": {}}},
-        {"name": "execute_tool", "input": {"name": "om_diagnostics_memory_get", "operationId": "c4-memory", "input": {}}},
-        {"name": "execute_tool", "input": {"name": "om_dev_events_list", "operationId": "c4-dev", "input": {}}},
-        {"name": "execute_tool", "input": {"name": "om_alerts_list", "operationId": "c4-no-alerts", "input": {"limit": 5}}}
+        {"name": "execute_readonly_delegated_tool", "input": {"toolId": "om_workspace_current", "input": {}}},
+        {"name": "execute_readonly_delegated_tool", "input": {"toolId": "om_workspaces_list", "input": {"limit": 1}}},
+        {"name": "execute_readonly_delegated_tool", "input": {"toolId": "om_status", "input": {}}},
+        {"name": "execute_readonly_delegated_tool", "input": {"toolId": "om_studio_snapshot", "input": {}}},
+        {"name": "execute_readonly_delegated_tool", "input": {"toolId": "om_diagnostics_memory_get", "input": {}}},
+        {"name": "execute_readonly_delegated_tool", "input": {"toolId": "om_dev_events_list", "input": {}}},
+        {"name": "execute_readonly_delegated_tool", "input": {"toolId": "om_alerts_list", "input": {"limit": 5}}}
       ]
     },
     {"after": "om_alerts_list", "text": ["Workspace status and diagnostics checked."]}

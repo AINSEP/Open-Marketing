@@ -96,10 +96,9 @@
     {
       "calls": [
         {
-          "name": "execute_tool",
+          "name": "execute_delegated_tool",
           "input": {
-            "name": "om_workspace_language_set",
-            "operationId": "e2e-13-set",
+            "toolId": "om_workspace_language_set",
             "input": {
               "locale": "fr"
             }
@@ -110,10 +109,9 @@
     {
       "calls": [
         {
-          "name": "execute_tool",
+          "name": "execute_readonly_delegated_tool",
           "input": {
-            "name": "om_workspace_language_get",
-            "operationId": "e2e-13-get",
+            "toolId": "om_workspace_language_get",
             "input": {}
           }
         }

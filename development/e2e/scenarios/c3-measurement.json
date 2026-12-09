@@ -17,10 +17,9 @@
     {
       "calls": [
         {
-          "name": "execute_tool",
+          "name": "execute_readonly_delegated_tool",
           "input": {
-            "name": "om_measure_experiment_sample_size",
-            "operationId": "c3-measure-experiment-sample-size",
+            "toolId": "om_measure_experiment_sample_size",
             "input": {
               "baseline": 0.1,
               "absoluteLift": 0.02
@@ -32,10 +31,9 @@
     {
       "calls": [
         {
-          "name": "execute_tool",
+          "name": "execute_readonly_delegated_tool",
           "input": {
-            "name": "om_measure_experiment_readout",
-            "operationId": "c3-measure-experiment-readout",
+            "toolId": "om_measure_experiment_readout",
             "input": {
               "baseline": 0.1,
               "absoluteLift": 0.02,
@@ -62,10 +60,9 @@
     {
       "calls": [
         {
-          "name": "execute_tool",
+          "name": "execute_readonly_delegated_tool",
           "input": {
-            "name": "om_measure_creative_fatigue",
-            "operationId": "c3-measure-creative-fatigue",
+            "toolId": "om_measure_creative_fatigue",
             "input": {
               "previous": {
                 "days": {
@@ -106,10 +103,9 @@
     {
       "calls": [
         {
-          "name": "execute_tool",
+          "name": "execute_delegated_tool",
           "input": {
-            "name": "om_measure_create_link",
-            "operationId": "c3-measure-create-link",
+            "toolId": "om_measure_create_link",
             "input": {
               "destinationUrl": "https://sandbox.example.test/tune-up",
               "campaignId": "fixture-tune-up",
@@ -125,10 +121,9 @@
     {
       "calls": [
         {
-          "name": "execute_tool",
+          "name": "execute_readonly_delegated_tool",
           "input": {
-            "name": "om_measure_report_cac",
-            "operationId": "c3-measure-report-cac",
+            "toolId": "om_measure_report_cac",
             "input": {
               "definitionId": "fixture-sale",
               "accountId": "sandbox-account",

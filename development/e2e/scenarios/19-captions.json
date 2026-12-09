@@ -87,8 +87,8 @@
     {
       "calls": [
         {
-          "name": "assistant_render_ui",
-          "input": {
+          "name": "execute_delegated_tool",
+          "input": {"toolId": "assistant_render_ui", "input": {
             "components": [
               {
                 "id": "root",
@@ -133,7 +133,7 @@
                 "text": "Source: fixture campaign report"
               }
             ]
-          }
+          }}
         }
       ]
     },

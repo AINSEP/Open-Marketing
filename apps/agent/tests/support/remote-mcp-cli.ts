@@ -1,6 +1,6 @@
 /** Cloud-only subprocess driver. Uses runtime and callback code without invoking an installed CLI. */
 import assert from 'node:assert/strict';
-import { startMcpHttpToolServer } from '@jini-ai/mcp';
+import { META_TOOLS, startMcpHttpToolServer } from '@jini-ai/mcp';
 import { connectMcpHttpSession, createFetchMcpHttpExchange, defaultFederationMessages } from '@jini-ai/mcp/federation';
 import { createOmModelClient } from '../../src/om-client/index.js';
 import { prepareCliBridge, type CliBridge } from '../../src/runtime/cli-bridge.js';
@@ -12,28 +12,27 @@ async function inspectAndCall({ bridge }: { bridge: CliBridge }) {
   messages: defaultFederationMessages, requestTimeoutMs: 5000, bearerToken: async () => bridge.token });
  try {
   const meta = await session.listTools();
-  assert.ok(meta.some(tool => tool.name === 'search_tools'));
-  assert.ok(meta.some(tool => tool.name === 'execute_tool'));
+  assert.deepEqual(meta.map(({ name }) => name).sort(), Object.values(META_TOOLS).sort());
   const [remote] = await search({ session, query: 'echo' });
-  assert.match(remote?.name ?? '', /^mcp_[a-f0-9]{16}_echo$/, 'The admitted remote read must appear in the CLI search');
-  assert.deepEqual(remote.effects, ['read']);
-  assert.match((await search({ session, query: 'other_0' }))[0]?.name ?? '', /_other_0$/, 'Long tool descriptions remain searchable');
-  const miss = await session.callTool({ name: 'search_tools', arguments: { query: 'invalid_schema', limit: 5 } });
+  assert.match(remote?.id ?? '', /^mcp_[a-f0-9]{16}_echo$/, 'The admitted remote read must appear in the CLI search');
+  assert.equal(remote.readOnly, true);
+  assert.match((await search({ session, query: 'other_0' }))[0]?.id ?? '', /_other_0$/, 'Long tool descriptions remain searchable');
+  const miss = await session.callTool({ name: META_TOOLS.search, arguments: { query: 'invalid_schema', limit: 5 } });
   assert.deepEqual(textOutput({ result: miss }), {
    matched: false, nearest: [], hint: 'This capability is not available here. Tell the user instead of searching again.',
   });
-  const result = await session.callTool({ name: 'execute_tool', arguments: {
-   name: remote.name, operationId: 'outer', input: { operationId: 'inner', arguments: { query: 'fixture' } },
+  const result = await session.callTool({ name: META_TOOLS.executeReadonly, arguments: {
+   toolId: remote.id, input: { arguments: { query: 'fixture' } },
   } });
-  assert.deepEqual(textOutput({ result }), { operationId: 'inner', status: 'succeeded', content: [{ type: 'text', text: 'fixture-result' }] });
+  assert.deepEqual(textOutput({ result }), { operationId: assertOperationId({ result }), status: 'succeeded', content: [{ type: 'text', text: 'fixture-result' }] });
  } finally { await session.close({}); }
 }
 
 type Session = Awaited<ReturnType<typeof connectMcpHttpSession>>;
 
-async function search({ session, query }: { session: Session; query: string }): Promise<{ name: string; effects: string[] }[]> {
+async function search({ session, query }: { session: Session; query: string }): Promise<{ id: string; readOnly: boolean }[]> {
  const result = await session.callTool({ name: 'search_tools', arguments: { query, limit: 5 } });
- return textOutput({ result }) as { name: string; effects: string[] }[];
+ return textOutput({ result }) as { id: string; readOnly: boolean }[];
 }
 
 function textOutput({ result }: { result: Awaited<ReturnType<Session['callTool']>> }): unknown {
@@ -42,6 +41,12 @@ function textOutput({ result }: { result: Awaited<ReturnType<Session['callTool']
  const [content] = result.content;
  assert.ok(content?.type === 'text' && typeof content.text === 'string');
  return JSON.parse(content.text);
+}
+
+function assertOperationId({ result }: { result: Awaited<ReturnType<Session['callTool']>> }) {
+ const value = textOutput({ result }) as { operationId: string };
+ assert.ok(value.operationId && value.operationId !== 'inner');
+ return value.operationId;
 }
 
 async function run({ serverOrigin }: { serverOrigin: string }) {

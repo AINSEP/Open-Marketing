@@ -11,11 +11,11 @@
     {"do": "prompt", "text": "Save a paused follow-up here. Do not send it to an ad platform."}
   ],
   "modelTurns": [
-    {"calls": [{"name": "execute_tool", "input": {"name": "site_guide", "operationId": "f8-copy", "input": {"operation": "explain", "topic": "campaigns"}}}]},
+    {"calls": [{"name": "execute_readonly_delegated_tool", "input": {"toolId": "site_guide", "input": {"operation": "explain", "topic": "campaigns"}}}]},
     {"text": ["I’ll keep it paused in Campaigns. Nothing will be sent or spent."], "after": "site_guide", "resultIncludes": ["Paused here only. Nothing was sent or spent.", "Use this as the only guide"]},
-    {"calls": [{"name": "execute_tool", "input": {"name": "site_guide", "operationId": "f8-creative", "input": {"operation": "explain", "topic": "campaigns"}}}]},
+    {"calls": [{"name": "execute_readonly_delegated_tool", "input": {"toolId": "site_guide", "input": {"operation": "explain", "topic": "campaigns"}}}]},
     {"text": ["I’ll keep it paused in Campaigns. Nothing will be sent or spent."], "after": "site_guide", "resultIncludes": ["Paused here only. Nothing was sent or spent.", "Use this as the only guide"]},
-    {"calls": [{"name": "execute_tool", "input": {"name": "site_guide", "operationId": "f8-followup", "input": {"operation": "explain", "topic": "campaigns"}}}]},
+    {"calls": [{"name": "execute_readonly_delegated_tool", "input": {"toolId": "site_guide", "input": {"operation": "explain", "topic": "campaigns"}}}]},
     {"text": ["I’ll keep it paused in Campaigns. Nothing will be sent or spent."], "after": "site_guide", "resultIncludes": ["Paused here only. Nothing was sent or spent.", "Use this as the only guide"]}
   ],
   "expect": {

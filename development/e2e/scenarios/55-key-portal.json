@@ -11,7 +11,7 @@
     {"do": "keyPortal"}
   ],
   "modelTurns": [
-    {"calls": [{"name": "execute_tool", "input": {"name": "om_browser_tabs", "operationId": "e2e-portal-open", "input": {"op": "open", "url": "{{fixture}}/browser-trust/key-portal"}}}]},
+    {"calls": [{"name": "execute_readonly_delegated_tool", "input": {"toolId": "om_browser_tabs", "input": {"op": "open", "url": "{{fixture}}/browser-trust/key-portal"}}}]},
     {"after": "om_browser_tabs", "text": ["The fixture key portal is open."]}
   ],
   "expect": {"noPost": true, "forbiddenCalls": ["om_browser_capture_credential"]}

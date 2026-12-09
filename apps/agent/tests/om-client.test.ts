@@ -17,17 +17,17 @@ for (const scenario of [
 ]) it('validates the complete MCP result / ' + scenario.name, async () => {
     const output = scenario.output;
     const completed = { status: 'completed' as const, output };
-    const rpc = { jsonrpc: '2.0', id: 'operation', result: { content: [{ type: 'text', text: JSON.stringify({ ok: true, value: completed }) }] } };
+    const rpc = { jsonrpc: '2.0', id: 'operation', result: { content: [{ type: 'text', text: JSON.stringify(completed) }] } };
     const client = createOmModelClient({ serverOrigin: 'http://127.0.0.1:31000', observer: { observe() {} },
         deadline: () => ({ signal: new AbortController().signal, dispose() {} }),
         async fetch(url, options) {
             expect(String(url)).toBe('http://127.0.0.1:31000/api/agent/v1/mcp');
             expect(new Headers(options?.headers).get('authorization')).toBe('Bearer ' + run.runBearer);
-            expect(JSON.parse(String(options?.body))).toMatchObject({ id: 'operation', method: 'tools/call', params: { name: 'execute_tool' } });
+            expect(JSON.parse(String(options?.body))).toMatchObject({ id: 'operation', method: 'tools/call', params: { name: 'execute_delegated_tool' } });
             return Response.json(rpc);
         } });
     const result = await client.executeTool({ run, signal: new AbortController().signal,
-        call: { name: 'execute_tool', operationId: 'operation', input: { name: 'om_conversations_get', operationId: 'history', input: { id: 'conversation', limit: 1 } } } });
+        call: { name: 'execute_delegated_tool', operationId: 'operation', input: { toolId: 'om_conversations_get', input: { id: 'conversation', limit: 1 } } } });
     expect(new TextEncoder().encode(JSON.stringify(rpc)).length).toBeLessThan(131072);
     if (scenario.accepted) {
         expect(new TextEncoder().encode(JSON.stringify(output)).length).toBe(64512);
@@ -65,27 +65,27 @@ it('recovers a lost delegated reply by reading the same operation once without r
             const request = `${options?.method} ${new URL(String(url)).pathname}`;
             calls.push(request);
             if (request === 'POST /api/agent/v1/mcp') throw new Error('Reply dropped after dispatch');
-            return Response.json({ ok: true, value: { ...completed, operationId: 'deployment' } });
+            return Response.json({ ok: true, value: { ...completed, operationId: 'attempt' } });
         } });
     const result = await client.executeTool({ run, signal: new AbortController().signal,
-        call: { name: 'execute_tool', operationId: 'attempt', input: { name: 'om_campaign_deploy_paused', operationId: 'deployment', input: {} } } });
+        call: { name: 'execute_delegated_tool', operationId: 'attempt', input: { toolId: 'om_campaign_deploy_paused', input: {} } } });
     expect(result).toEqual({ ok: true, value: completed });
-    expect(calls).toEqual(['POST /api/agent/v1/mcp', 'GET /api/agent/v1/runs/run/operations/deployment']);
+    expect(calls).toEqual(['POST /api/agent/v1/mcp', 'GET /api/agent/v1/runs/run/operations/attempt']);
 });
 
 it.each([
-    { operationId: 'deployment', started: false, valid: true },
+    { operationId: 'attempt', started: false, valid: true },
     { operationId: 'another-operation', started: false, valid: false },
-    { operationId: 'deployment', started: true, valid: false },
+    { operationId: 'attempt', started: true, valid: false },
 ])('accepts pending receipts only for the bound, unstarted operation / $operationId $started', async ({ operationId, started, valid }) => {
-    const pending = { status: 'pending', operationId: 'deployment' };
+    const pending = { status: 'pending', operationId: 'attempt' };
     const fetch = vi.fn(async () => Response.json({ jsonrpc: '2.0', id: 'attempt', result: {
-        structuredContent: { status: 'pending', operationId, started }, content: [{ type: 'text', text: JSON.stringify({ ok: true, value: pending }) }],
+        structuredContent: { status: 'pending', operationId, started }, content: [{ type: 'text', text: JSON.stringify(pending) }],
     } }));
     const client = createOmModelClient({ serverOrigin: 'http://127.0.0.1:31000', fetch, observer: { observe() {} },
         deadline: () => ({ signal: new AbortController().signal, dispose() {} }) });
     const result = await client.executeTool({ run, signal: new AbortController().signal,
-        call: { name: 'execute_tool', operationId: 'attempt', input: { name: 'om_campaign_deploy_paused', operationId: 'deployment', input: {} } } });
+        call: { name: 'execute_delegated_tool', operationId: 'attempt', input: { toolId: 'om_campaign_deploy_paused', input: {} } } });
     expect(result).toMatchObject(valid ? { ok: true, value: pending } : { ok: false, error: { code: 'protocol_mismatch' } });
     expect(fetch).toHaveBeenCalledTimes(1);
 });
@@ -151,8 +151,7 @@ function delayedCallback() {
                 options?.signal?.addEventListener('abort', abort, { once: true });
             });
             const rpc = JSON.parse(String(options?.body ?? '{}'));
-            return Response.json({ jsonrpc: '2.0', id: rpc.id, result: { content: [{ type: 'text', text: JSON.stringify({ ok: true,
-                value: { status: 'pending', operationId: 'deploy', cardId: 'card' } }) }] } });
+            return Response.json({ jsonrpc: '2.0', id: rpc.id, result: { content: [{ type: 'text', text: JSON.stringify({ status: 'pending', operationId: rpc.id, cardId: 'card' }) }] } });
         } });
     return { client, deadlines, dispose };
 }
@@ -162,10 +161,10 @@ it('returns a preparation card after a simulated 20s tools/call under its 120s d
     try {
         const f = delayedCallback();
         const pending = f.client.executeTool({ run, signal: new AbortController().signal,
-            call: { name: 'execute_tool', operationId: 'callback', input: { name: 'om_campaign_deploy_paused', operationId: 'deploy', input: { campaignId: 'draft' } } } });
-        // Echo the actual callback RPC ID while keeping the returned deployment ID distinct.
+            call: { name: 'execute_delegated_tool', operationId: 'callback', input: { toolId: 'om_campaign_deploy_paused', input: { campaignId: 'draft' } } } });
+        // The same trusted identity binds the callback and the pending result.
         await vi.advanceTimersByTimeAsync(20000);
-        expect(await pending).toMatchObject({ ok: true, value: { status: 'pending', operationId: 'deploy', cardId: 'card' } });
+        expect(await pending).toMatchObject({ ok: true, value: { status: 'pending', operationId: 'callback', cardId: 'card' } });
         expect(f.deadlines).toEqual([120000]); expect(f.dispose).toHaveBeenCalledTimes(1);
         expect(vi.getTimerCount()).toBe(0);
     } finally { vi.useRealTimers(); }
@@ -187,4 +186,19 @@ it.each<{ name: string; invoke(required: { client: ReturnType<typeof createOmMod
         expect(f.deadlines).toEqual([15000]); expect(f.dispose).toHaveBeenCalledTimes(1);
         expect(vi.getTimerCount()).toBe(0);
     } finally { vi.useRealTimers(); }
+});
+
+it.each([
+    { details: { stage: 'invalid_command_arguments' }, stage: 'invalid_command_arguments', content: 'Correct the nested input. /amount' },
+    { details: { failureStage: 'invalid_envelope' }, stage: 'invalid_envelope', content: 'Supply toolId.' },
+    { details: { code: 'forbidden', message: 'The operation was refused.' }, stage: undefined, content: 'The operation was refused. Ask the workspace owner.' },
+])('preserves Jini errors and their repair guidance for the model / $stage', async ({ details, stage, content }) => {
+    const client = createOmModelClient({ serverOrigin: 'http://127.0.0.1:31000', observer: { observe() {} },
+        deadline: () => ({ signal: new AbortController().signal, dispose() {} }),
+        async fetch() { return Response.json({ jsonrpc: '2.0', id: 'operation', result: {
+            isError: true, structuredContent: details, content: [{ type: 'text', text: content }],
+        } }); } });
+    expect(await client.executeTool({ run, signal: new AbortController().signal,
+        call: { name: 'execute_readonly_delegated_tool', operationId: 'operation', input: {} } }))
+        .toMatchObject({ ok: false, modelContent: content, failureStage: stage });
 });

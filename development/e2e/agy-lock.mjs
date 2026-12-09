@@ -178,8 +178,8 @@ function toolShape({ step }) {
   const error = typeof info.error === 'string' ? info.error : info.error?.message ?? '';
   const native = /^(?:run_command|read_file|view_file|list_dir|grep_search|find_by_name|search_web|read_url_content|browser_subagent|notify_user|task_boundary|write_to_file|replace_file_content)$/i;
   return { keys: safeKeys({ value: info }), name: typeof name === 'string' && native.test(name) ? name : undefined,
-    mcp: typeof name === 'string' && /mcp|search_tools|execute_tool|describe_tool/i.test(name),
-    om: typeof name === 'string' && /search_tools|execute_tool|describe_tool|assistant_render_ui/i.test(name),
+    mcp: typeof name === 'string' && /mcp|search_tools|execute_(?:readonly_)?delegated_tool|describe_tool/i.test(name),
+    om: typeof name === 'string' && /search_tools|execute_(?:readonly_)?delegated_tool|describe_tool|assistant_render_ui/i.test(name),
     refused: /not allowed|denied|permission|blocked|sandbox/i.test(error),
     unavailable: /not found|unavailable|unknown tool|no such/i.test(error), error: !!error,
   };

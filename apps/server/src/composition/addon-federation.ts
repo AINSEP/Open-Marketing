@@ -280,7 +280,7 @@ function mcpDefinition(required: Parameters<typeof federationDefinitions>[0] & {
   const validate = new AjvJsonSchemaValidator().getValidator(argumentSchema);
   const policy = toolPolicy({ effects });
   const description = required.packageLabel ? `Package ${required.packageLabel}. Tool ${tool.name}. ${tool.description ?? ''}`.trim() : tool.description || tool.name;
-  return { name, description: description.slice(0, 4096), inputSchema: toolDescriptorSchema.shape.inputSchema.parse(inputSchema), effects, policy,
+  return { name, description: description.slice(0, 4096), inputSchema: toolDescriptorSchema.shape.inputSchema.parse(inputSchema), effects, policy, bindOperationId: true,
     capability: 'External MCP ' + tool.name, revision: binding.connection.revision + ':' + sha({ value: constraint ? { ...tool, inputSchema: argumentSchema } : tool }),
     unavailableReason: required.unavailable ?? (['spend', 'generation', 'internal'].includes(policy) ? 'MCP tool requires a verified financial quote, verified exposure or typed backend workflow' : undefined),
     parse(input) { const parsed = parseBoundary({ schema, input: input.input });

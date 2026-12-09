@@ -12,11 +12,11 @@
     {"do": "visible", "target": {"handle": "integrations-ask-connect"}}
   ],
   "modelTurns": [
-    {"calls": [{"name": "execute_tool", "input": {"name": "site_guide", "operationId": "f8-setup-browser", "input": {"operation": "explain", "topic": "browser"}}}]},
-    {"calls": [{"name": "execute_tool", "input": {"name": "navigation.open", "operationId": "f8-open-browser", "input": {"page": "{{result.site_guide.route}}"}}}], "after": "site_guide", "resultIncludes": ["\"route\""]},
+    {"calls": [{"name": "execute_readonly_delegated_tool", "input": {"toolId": "site_guide", "input": {"operation": "explain", "topic": "browser"}}}]},
+    {"calls": [{"name": "execute_delegated_tool", "input": {"toolId": "navigation.open", "input": {"page": "{{result.site_guide.route}}"}}}], "after": "site_guide", "resultIncludes": ["\"route\""]},
     {"text": ["I opened Browser."], "after": "navigation.open"},
-    {"calls": [{"name": "execute_tool", "input": {"name": "site_guide", "operationId": "f8-setup-integrations", "input": {"operation": "explain", "topic": "integrations"}}}]},
-    {"calls": [{"name": "execute_tool", "input": {"name": "navigation.open", "operationId": "f8-open-integrations", "input": {"page": "{{result.site_guide.route}}"}}}], "after": "site_guide", "resultIncludes": ["\"route\""]},
+    {"calls": [{"name": "execute_readonly_delegated_tool", "input": {"toolId": "site_guide", "input": {"operation": "explain", "topic": "integrations"}}}]},
+    {"calls": [{"name": "execute_delegated_tool", "input": {"toolId": "navigation.open", "input": {"page": "{{result.site_guide.route}}"}}}], "after": "site_guide", "resultIncludes": ["\"route\""]},
     {"text": ["I opened Integrations."], "after": "navigation.open"}
   ],
   "expect": {

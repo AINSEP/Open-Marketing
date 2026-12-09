@@ -23,10 +23,9 @@
     {
       "calls": [
         {
-          "name": "execute_tool",
+          "name": "execute_readonly_delegated_tool",
           "input": {
-            "name": "addon_agent_plugin_a1f88ed96997755f9cd591bb26d8e108",
-            "operationId": "c2-package-google-workspace",
+            "toolId": "addon_agent_plugin_a1f88ed96997755f9cd591bb26d8e108",
             "input": {"skill": "google-workspace"}
           }
         }
@@ -40,10 +39,9 @@
     {
       "calls": [
         {
-          "name": "execute_tool",
+          "name": "execute_readonly_delegated_tool",
           "input": {
-            "name": "addon_agent_plugin_9c9cbce8ea14c711055bf795187124ca",
-            "operationId": "c2-addon_agent_plugin_9c9cbce8ea14c711055bf795187124ca",
+            "toolId": "addon_agent_plugin_9c9cbce8ea14c711055bf795187124ca",
             "input": {"skill": "yandex-direct"}
           }
         }

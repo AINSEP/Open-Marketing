@@ -55,10 +55,9 @@
     {
       "calls": [
         {
-          "name": "execute_tool",
+          "name": "execute_readonly_delegated_tool",
           "input": {
-            "name": "vendor_kakao_ads_campaign_status_v1",
-            "operationId": "c1-67-adstatus-1",
+            "toolId": "vendor_kakao_ads_campaign_status_v1",
             "input": {
               "connectionId": "fixture-kakao-ads",
               "accountId": "123",
@@ -66,8 +65,7 @@
                 "vendorCampaignIds": [
                   "11"
                 ]
-              },
-              "operationId": "c1-67-adstatus-1"
+              }
             }
           }
         }
@@ -77,10 +75,9 @@
       "after": "vendor_kakao_ads_campaign_status_v1",
       "calls": [
         {
-          "name": "execute_tool",
+          "name": "execute_readonly_delegated_tool",
           "input": {
-            "name": "vendor_line_ads_campaign_status_v1",
-            "operationId": "c1-67-adstatus-2",
+            "toolId": "vendor_line_ads_campaign_status_v1",
             "input": {
               "connectionId": "fixture-line-ads",
               "accountId": "123",
@@ -88,8 +85,7 @@
                 "vendorCampaignIds": [
                   "456"
                 ]
-              },
-              "operationId": "c1-67-adstatus-2"
+              }
             }
           }
         }
@@ -99,10 +95,9 @@
       "after": "vendor_line_ads_campaign_status_v1",
       "calls": [
         {
-          "name": "execute_tool",
+          "name": "execute_readonly_delegated_tool",
           "input": {
-            "name": "vendor_tiktok_ads_campaign_status_v1",
-            "operationId": "c1-67-adstatus-3",
+            "toolId": "vendor_tiktok_ads_campaign_status_v1",
             "input": {
               "connectionId": "fixture-tiktok-ads",
               "accountId": "123",
@@ -110,8 +105,7 @@
                 "vendorCampaignIds": [
                   "11"
                 ]
-              },
-              "operationId": "c1-67-adstatus-3"
+              }
             }
           }
         }
@@ -121,17 +115,15 @@
       "after": "vendor_tiktok_ads_campaign_status_v1",
       "calls": [
         {
-          "name": "execute_tool",
+          "name": "execute_readonly_delegated_tool",
           "input": {
-            "name": "vendor_tiktok_ads_tiktok_ads_get_advertiser",
-            "operationId": "c1-67-adstatus-4",
+            "toolId": "vendor_tiktok_ads_tiktok_ads_get_advertiser",
             "input": {
               "connectionId": "fixture-tiktok-ads",
               "accountId": "123",
               "arguments": {
                 "kind": "get-advertiser"
-              },
-              "operationId": "c1-67-adstatus-4"
+              }
             }
           }
         }

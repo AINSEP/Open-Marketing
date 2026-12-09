@@ -199,7 +199,7 @@ type MessageEntry = (input: { dependencies: PluginCapabilityDependencies & { dea
 function messageSendDefinition(required: { dependencies: Dependencies }): OmToolDefinition {
     const unavailableReason = required.dependencies.mode === 'read_only' ? 'Local vendor account mode is read-only'
         : !required.dependencies.messaging ? 'Messaging services unavailable' : undefined;
-    return { name: 'om_message_send', capability: 'Send one message', description: 'Send the exact message to an OM contact after owner Allow/Cancel approval. maxCost is the maximum approved USD cost in cents; a fresh plugin quote must fit. Unknown outcomes require reconciliation.',
+    return { name: 'om_message_send', bindOperationId: true, capability: 'Send one message', description: 'Send the exact message to an OM contact after owner Allow/Cancel approval. maxCost is the maximum approved USD cost in cents; a fresh plugin quote must fit. Unknown outcomes require reconciliation.',
         effects: ['send'], policy: 'write', ownerOnly: true, revision: '1', unavailableReason,
         inputSchema: toolDescriptorSchema.shape.inputSchema.parse(z.toJSONSchema(messageSendSchema, { io: 'input' })),
         parse: input => parseBoundary({ schema: messageSendSchema, input: input.input }),
@@ -977,6 +977,7 @@ function deploymentContribution(required: { module: Namespace }): Contribution[]
     if (typeof schema?.safeParse !== 'function' || typeof required.module.deployCampaignPaused !== 'function'
         || typeof required.module.readCampaignDeployment !== 'function') return [];
     const plan = z.toJSONSchema(schema, { io: 'input' });
+    if (plan.not && Object.keys(plan.not).length === 0) return []; // A reject-all placeholder is not a deployment command.
     return [{ name: deploymentName, description: 'Fixed PAUSED/DRAFT creation sequence through the owning campaign workflow', effects: ['write'],
         inputSchema: { type: 'object', properties: { plan }, required: ['plan'], additionalProperties: false },
         parse: input => { const parsed = z.strictObject({ plan: boundedJsonSchema }).safeParse(input.input);
@@ -1366,8 +1367,8 @@ function definition(required: Omit<Execution, 'input' | 'signal'>): OmToolDefini
     }
     const name = 'vendor_' + pluginId.replaceAll('-', '_') + '_' + contribution.name.replaceAll('.', '_');
     const unavailableReason = contribution.unavailableReason ?? unavailable({ dependencies, pluginId, state, policy, contribution });
-    return { name, description: contribution.description, capability: pluginId + ': ' + contribution.name,
-        effects, policy, revision: state.revision, inputSchema: toolDescriptorSchema.shape.inputSchema.parse(inputSchema), unavailableReason,
+    return { name, description: contribution.description, sourcePackage: { id: pluginId, name: pluginId }, capability: pluginId + ': ' + contribution.name,
+        effects, policy, revision: state.revision, bindOperationId: true, inputSchema: toolDescriptorSchema.shape.inputSchema.parse(inputSchema), unavailableReason,
         safety: dependencies.safety, ownerOnly: contribution.ownerOnly, connectionOnly: contribution.connectionOnly, typedCapability: contribution.capability?.capabilityId,
         parse: input => parseSelection({ contribution, input: input.input }),
         prepareEffect: async input => {

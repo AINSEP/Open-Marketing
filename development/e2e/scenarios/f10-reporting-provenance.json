@@ -63,10 +63,9 @@
     {
       "calls": [
         {
-          "name": "execute_tool",
+          "name": "execute_readonly_delegated_tool",
           "input": {
-            "name": "om_measure_results",
-            "operationId": "f10-results",
+            "toolId": "om_measure_results",
             "input": {
               "query": {
                 "pluginId": "meta-ads",
@@ -85,10 +84,9 @@
     {
       "calls": [
         {
-          "name": "execute_tool",
+          "name": "execute_readonly_delegated_tool",
           "input": {
-            "name": "om_measure_report_cac",
-            "operationId": "c3-measure-report-cac",
+            "toolId": "om_measure_report_cac",
             "input": {
               "definitionId": "fixture-sale",
               "accountId": "sandbox-account",

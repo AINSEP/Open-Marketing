@@ -90,10 +90,9 @@
     {
       "calls": [
         {
-          "name": "execute_tool",
+          "name": "execute_delegated_tool",
           "input": {
-            "name": "om_campaign_save_local",
-            "operationId": "f5-agent-save",
+            "toolId": "om_campaign_save_local",
             "input": {
               "schemaVersion": 2,
               "operationId": "f5-agent-followup",

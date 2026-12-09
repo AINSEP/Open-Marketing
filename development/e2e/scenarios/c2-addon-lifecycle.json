@@ -33,10 +33,9 @@
     {
       "calls": [
         {
-          "name": "execute_tool",
+          "name": "execute_delegated_tool",
           "input": {
-            "name": "addons_install",
-            "operationId": "c2-addons_install",
+            "toolId": "addons_install",
             "input": {
               "kind": "skill",
               "upload": {
@@ -56,10 +55,9 @@
     {
       "calls": [
         {
-          "name": "execute_tool",
+          "name": "execute_readonly_delegated_tool",
           "input": {
-            "name": "addons_package_files",
-            "operationId": "c2-addons_package_files",
+            "toolId": "addons_package_files",
             "input": {"kind": "skill", "id": "{{result.addons_install.id}}", "path": "SKILL.md"}
           }
         }
@@ -69,8 +67,8 @@
     {
       "calls": [
         {
-          "name": "execute_tool",
-          "input": {"name": "addons_list", "operationId": "c2-addons_list", "input": {"kind": "skill", "limit": 10}}
+          "name": "execute_readonly_delegated_tool",
+          "input": {"toolId": "addons_list", "input": {"kind": "skill", "limit": 10}}
         }
       ],
       "after": "addons_package_files",
@@ -84,10 +82,9 @@
     {
       "calls": [
         {
-          "name": "execute_tool",
+          "name": "execute_delegated_tool",
           "input": {
-            "name": "addons_uninstall",
-            "operationId": "c2-addons_uninstall",
+            "toolId": "addons_uninstall",
             "input": {"kind": "skill", "id": "{{installed.items.0.id}}"}
           }
         }
@@ -96,10 +93,9 @@
     {
       "calls": [
         {
-          "name": "execute_tool",
+          "name": "execute_readonly_delegated_tool",
           "input": {
-            "name": "addons_list",
-            "operationId": "c2-addons-list-after",
+            "toolId": "addons_list",
             "input": {"kind": "skill", "limit": 10}
           }
         }

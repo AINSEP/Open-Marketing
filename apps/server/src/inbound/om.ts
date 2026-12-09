@@ -2,12 +2,9 @@ import { matchesRoute } from './route-match.js';
 import { Server } from '@modelcontextprotocol/sdk/server/index.js';
 import type { Transport } from '@modelcontextprotocol/sdk/shared/transport.js';
 import { CallToolRequestSchema, ListToolsRequestSchema, ListResourcesRequestSchema, ReadResourceRequestSchema, McpError, ErrorCode } from '@modelcontextprotocol/sdk/types.js';
-import type { DelegatedOperationReceipt } from '@jini-ai/protocol';
-import { mcpRequestSchema, parseBoundary, notImplemented, runEventSchema, idSchema, toolCallSchema } from "@open-marketing/contracts";
+import { mcpRequestSchema, parseBoundary, notImplemented, runEventSchema, idSchema } from "@open-marketing/contracts";
 import type { Outcome, RunGrantMetadata, ClockPort, RunEvent, AssistantContext } from "@open-marketing/contracts";
 import type { CallContext, IdPort } from '@open-marketing/contracts';
-import { callCatalogTool, discoveryTools } from '../om-tools/mcp-discovery.js';
-import { assistantUiToolNames } from '../ui-tools.js';
 import type { OmTools } from '../om-tools.js';
 import type { HttpRequest, HttpResponse } from "../ports.js";
 export interface RunGrantVerifierPort { verify(required: { authorization: string | undefined }): Promise<Outcome<RunGrantMetadata>> }
@@ -69,33 +66,9 @@ function operationId(required: { segment: string }): Outcome<string> {
  catch { return { ok: false, error: { code: 'invalid_input', message: 'Invalid operation ID', retryable: false } }; }
 }
 
-/** Meta-tools share the same catalog/dispatcher as owner HTTP. No recursive run/history tools. */
-type DiscoveryCall = { tools: OmTools; context: CallContext; name: string; input: Record<string, unknown>; signal?: AbortSignal;
- onReceipt?(receipt: DelegatedOperationReceipt): void };
-export async function callDiscoveryTool(required: DiscoveryCall): Promise<Outcome<unknown>> {
- if (required.name !== 'execute_tool') return callCatalogTool(required);
- const parsed = parseBoundary({ schema: toolCallSchema, input: required.input });
- return parsed.ok ? required.tools.dispatch({ context: required.context, call: parsed.value, signal: required.signal, onReceipt: required.onReceipt }) : parsed;
-}
-
-async function mcpToolCatalog(required: { tools: OmTools; context: CallContext }) {
- const ui = await required.tools.list({ context: required.context, names: assistantUiToolNames, limit: assistantUiToolNames.length });
- const tools = ui.ok ? [...discoveryTools, ...ui.value] : discoveryTools;
- return { tools: tools.map(tool => ({ name: tool.name, description: tool.description,
-  inputSchema: { ...tool.inputSchema, type: 'object' as const },
-  annotations: { readOnlyHint: tool.effects.every(effect => effect === 'read'), openWorldHint: false } })) };
-}
-
-/** The CLI bridge and API runtime mint the RPC ID before calling this run-scoped endpoint. */
-function callMcpTool(required: DiscoveryCall & { operationId: string }): Promise<Outcome<unknown>> {
- if (!assistantUiToolNames.includes(required.name)) return callDiscoveryTool(required);
- const parsed = parseBoundary({ schema: toolCallSchema, input: { name: required.name, input: required.input, operationId: required.operationId } });
- return parsed.ok ? required.tools.dispatch({ ...required, call: parsed.value }) : Promise.resolve(parsed);
-}
-
 /** SDK-backed JSON-RPC on the existing authenticated JSON HTTP surface. One request owns one
  * SDK server/transport; no ambient session registry or vendor configuration crosses this boundary.
- * Disconnect closes observation; execute_tool returns pending immediately, never holds the card here.
+ * Disconnect closes observation; delegated calls return pending without holding the card here.
  * @complexity One SDK dispatch, <=100 descriptors or <=64 KiB tool output; no retries.
  */
 async function mcpRequest(required: { request: HttpRequest; tools: OmTools; context: CallContext; ids?: IdPort }): Promise<HttpResponse> {
@@ -106,14 +79,11 @@ async function mcpRequest(required: { request: HttpRequest; tools: OmTools; cont
  const server = new Server({ name: 'Open Marketing', version: '0.0.0' }, { capabilities: { tools: {}, resources: {} } });
  const transport: Transport = { async start() {}, async close() { this.onclose?.(); },
   async send(message) { response.resolve({ status: 200, body: message }); } };
- server.setRequestHandler(ListToolsRequestSchema, () => mcpToolCatalog(required));
- server.setRequestHandler(CallToolRequestSchema, async input => {
-  let receipt: DelegatedOperationReceipt | undefined;
-  const result = await callMcpTool({ ...required, operationId: String(parsed.value.id), name: input.params.name, input: input.params.arguments ?? {},
-   signal: required.request.signal, onReceipt(value) { receipt = value; } });
-  return { content: [{ type: 'text' as const, text: JSON.stringify(result) }], isError: !result.ok,
-   ...(receipt === undefined ? {} : { structuredContent: receipt }) };
- });
+ server.setRequestHandler(ListToolsRequestSchema, () => ({ tools: required.tools.model.tools }));
+ server.setRequestHandler(CallToolRequestSchema, input => required.tools.model.call({
+  callContext: required.context, operationId: String(parsed.value.id), name: input.params.name,
+  input: input.params.arguments ?? {}, signal: required.request.signal,
+ }));
  server.setRequestHandler(ListResourcesRequestSchema, async () => {
   const guide = await required.tools.describe({ context: required.context, name: 'site_guide' });
   if (!guide.ok) throw new McpError(ErrorCode.InternalError, 'Site guide unavailable');

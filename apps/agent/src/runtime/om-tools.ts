@@ -1,9 +1,10 @@
 /** Shared OM tool and approval continuation for provider turns and native CLI MCP calls. */
 import { z } from 'zod';
-import { agentPluginUsageItemSchema, addonSummarySchema, confirmationCardSchema, operationPollSchema, parseBoundary, postGuardName, toolCallSchema, toolOperationSchema, toolResultSchema } from '@open-marketing/contracts';
+import { boundedJsonSchema, idSchema, agentPluginUsageItemSchema, addonSummarySchema, confirmationCardSchema, operationPollSchema, parseBoundary, postGuardName, toolCallSchema, toolOperationSchema, toolResultSchema } from '@open-marketing/contracts';
 import type { AgentPluginUsageItem, AppError, ClockPort, ConfirmationCard, IdPort, Outcome, RunEvent, StartRunRequest, ToolCall, ToolDescriptor, ToolOperation, ToolResult, ToolResultPayload } from '@open-marketing/contracts';
 import type { ProviderToolCall, ProviderToolResult } from '@jini-ai/agent-runtime/providers/tool-turn';
-import type { ModelClient } from '../ports.js';
+import { META_TOOLS } from '@jini-ai/mcp';
+import type { ModelClient, ModelToolReply } from '../ports.js';
 interface ToolState { request: StartRunRequest; signal: AbortSignal; tools: readonly ToolDescriptor[] }
 interface ToolDependencies { client: ModelClient; clock: ClockPort; ids: IdPort }
 interface ToolExecution {
@@ -20,22 +21,20 @@ export async function executeOmTool(required: ToolExecution & { call: ProviderTo
     if (!required.isActive({})) throw new Error('Model run cancelled');
     const call = admittedToolCall(required);
     const target = targetCall({ call: call.value });
-    if (!target.ok) return { content: JSON.stringify(target.error), isError: true };
-    if (call.value.name === 'execute_tool') call.value.input = target.value;
-    required.emit({ kind: 'tool_requested', payload: { type: 'tool_requested', call: target.value } });
+    required.emit({ kind: 'tool_requested', payload: { type: 'tool_requested', call: target } });
     const result = await required.deps.client.executeTool({ run: required.state.request, call: call.value, signal: required.state.signal });
     if (!required.isActive({})) throw new Error('Model tool unavailable');
     if (!result.ok) {
-        publishToolFailure({ emit: required.emit, operationId: target.value.operationId, status: 'failed', code: result.error.code });
-        return { content: JSON.stringify(result.error), isError: true };
+        publishToolFailure({ emit: required.emit, operationId: target.operationId, status: 'failed', code: result.error.code, failureStage: result.failureStage });
+        return { content: result.modelContent ?? JSON.stringify(result.error), isError: true };
     }
     const parsed = parseBoundary({ schema: toolResultSchema, input: result.value });
     if (!parsed.ok) throw new Error('Model tool result unavailable');
-    checkPendingIdentity({ result: parsed.value, operationId: target.value.operationId });
+    checkPendingIdentity({ result: parsed.value, operationId: target.operationId });
     const completed = parsed.value.status === 'pending'
-        ? await awaitOperation({ ...required, pending: parsed.value, postReview: target.value.name === postGuardName }) : parsed.value;
-    if (completed.status !== 'completed') return notApproved({ status: completed.status, name: target.value.name });
-    return deliverResult({ ...required, target: target.value, completed, direct: parsed.value.status === 'completed' });
+        ? await awaitOperation({ ...required, pending: parsed.value, postReview: target.name === postGuardName }) : parsed.value;
+    if (completed.status !== 'completed') return notApproved({ status: completed.status, name: target.name });
+    return deliverResult({ ...required, target: target, completed, direct: parsed.value.status === 'completed' });
 }
 
 function notApproved({ status, name }: { status: 'interrupted' | 'cancelled'; name: string }): ProviderToolResult {
@@ -51,7 +50,7 @@ const guidanceSourceSchema = z.object({
 
 /** Only the reserved instruction source can establish usage or be excluded in this chat. */
 function deliveredSource(required: { call: ProviderToolCall; target: ToolCall; direct: boolean; output: unknown }) {
-    if (!required.direct || required.call.name !== 'execute_tool' || !/^addon_agent_plugin_[a-f0-9]{32}$/.test(required.target.name)) return;
+    if (!required.direct || !isDelegated({ name: required.call.name }) || !/^addon_agent_plugin_[a-f0-9]{32}$/.test(required.target.name)) return;
     return guidanceSourceSchema.safeParse(required.output).data?.source;
 }
 
@@ -70,13 +69,18 @@ function deliverResult(required: ToolExecution & { call: ProviderToolCall; targe
     return { content };
 }
 /** Keep the original diagnostic on the model path and publish only fixed text in the run log. */
-function publishToolFailure(required: Pick<ToolExecution, 'emit'> & { operationId: string; status: 'failed' | 'unknown'; code: AppError['code'] }): void {
+function publishToolFailure(required: Pick<ToolExecution, 'emit'> & { operationId: string; status: 'failed' | 'unknown'; code: AppError['code']; failureStage?: ModelToolReply['failureStage'] }): void {
     const { code, status, operationId } = required;
     const result: ToolResultPayload['result'] = status === 'unknown'
         ? { status, error: { code, message: 'OM could not verify the outcome. Reconcile before retrying.' } }
-        : { status, error: { code, message: 'OM tool call failed.' } };
+        : { status, error: { code, message: toolFailureMessage({ stage: required.failureStage }) } };
     const payload: ToolResultPayload = { type: 'tool_result', operationId, result };
     required.emit({ kind: 'tool_result', payload });
+}
+function toolFailureMessage({ stage }: { stage?: ModelToolReply['failureStage'] }) {
+    if (stage === 'invalid_command_arguments') return 'The tool arguments need correction.';
+    if (stage === 'invalid_envelope') return 'The tool request is not in the expected format.';
+    return 'OM tool call failed.';
 }
 function admittedToolCall(required: ToolExecution & { call: ProviderToolCall }): { ok: true; value: ToolCall } {
     const parsed = parseBoundary({ schema: toolCallSchema, input: { name: required.call.name, input: required.call.input, operationId: required.deps.ids.next({}) } });
@@ -88,10 +92,16 @@ function checkPendingIdentity(required: { result: ToolResult; operationId: strin
 }
 
 /** Agent mints the target identity once per invocation; model input cannot borrow a prior approval. */
-function targetCall(required: { call: ToolCall }): Outcome<ToolCall> {
-    if (required.call.name !== 'execute_tool') return { ok: true, value: required.call };
-    const parsed = parseBoundary({ schema: toolCallSchema, input: required.call.input });
-    return parsed.ok ? { ok: true, value: { ...parsed.value, operationId: required.call.operationId } } : parsed;
+const targetEnvelope = z.object({ toolId: idSchema, input: boundedJsonSchema.optional() });
+
+function targetCall({ call }: { call: ToolCall }): ToolCall {
+    if (!isDelegated({ name: call.name })) return call;
+    const target = targetEnvelope.safeParse(call.input);
+    return target.success ? { name: target.data.toolId, input: target.data.input ?? {}, operationId: call.operationId } : call;
+}
+
+function isDelegated({ name }: { name: string }): boolean {
+    return name === META_TOOLS.execute || name === META_TOOLS.executeReadonly;
 }
 
 /** Overall deadline is exactly the run deadline, capped by its grant. Cancellation wins late polls.

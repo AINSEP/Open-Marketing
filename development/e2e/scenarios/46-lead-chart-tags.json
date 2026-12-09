@@ -176,10 +176,9 @@
     {
       "calls": [
         {
-          "name": "execute_tool",
+          "name": "execute_readonly_delegated_tool",
           "input": {
-            "name": "om_leads_list",
-            "operationId": "i2-17-all",
+            "toolId": "om_leads_list",
             "input": {
               "query": {
                 "page": {
@@ -194,10 +193,9 @@
     {
       "calls": [
         {
-          "name": "execute_tool",
+          "name": "execute_delegated_tool",
           "input": {
-            "name": "addons_set_enabled",
-            "operationId": "i2-chart-enable",
+            "toolId": "addons_set_enabled",
             "input": {
               "kind": "plugin",
               "id": "charts-recharts",
@@ -210,8 +208,8 @@
     {
       "calls": [
         {
-          "name": "assistant_render_ui",
-          "input": {
+          "name": "execute_delegated_tool",
+          "input": {"toolId": "assistant_render_ui", "input": {
             "components": [
               {
                 "id": "root",
@@ -242,7 +240,7 @@
                 "valueKey": "leads"
               }
             ]
-          }
+          }}
         }
       ],
       "after": "addons_set_enabled"
@@ -259,10 +257,9 @@
     {
       "calls": [
         {
-          "name": "execute_tool",
+          "name": "execute_readonly_delegated_tool",
           "input": {
-            "name": "om_leads_list",
-            "operationId": "i2-17-evidence",
+            "toolId": "om_leads_list",
             "input": {
               "query": {
                 "source": "Workshop",
@@ -278,10 +275,9 @@
     {
       "calls": [
         {
-          "name": "execute_tool",
+          "name": "execute_delegated_tool",
           "input": {
-            "name": "om_leads_tag_add",
-            "operationId": "i2-17-tag",
+            "toolId": "om_leads_tag_add",
             "input": {
               "leadIds": [
                 "{{result.om_leads_list.items.0.leadId}}",

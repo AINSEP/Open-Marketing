@@ -14,7 +14,7 @@ export function mediaDefinitions(required: { media?: MediaLibrary }) {
     if (!media) return [];
     return [
         ...mediaCatalogDefinitions({ media }),
-        serviceDefinition({ name: 'media_import_from_url', capability: 'Import image CDN URL with operationId and rights provenance; never invent rights; returns media.id after guarded import', policy: 'write',
+        serviceDefinition({ name: 'media_import_from_url', bindOperationId: true, capability: 'Import image CDN URL with operationId and rights provenance; never invent rights; returns media.id after guarded import', policy: 'write',
             schema: z.strictObject({ url: assetImportRequestSchema.shape.sourceUrl, operationId: idSchema, provenance: assetImportRequestSchema.shape.provenance,
                 filename: z.string().max(256).optional(), alt: z.string().max(2000).optional(), caption: z.string().max(2000).optional(), credit: z.string().max(2000).optional() }),
             invoke: async ({ context, value, signal }) => {

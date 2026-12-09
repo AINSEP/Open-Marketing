@@ -1,3 +1,4 @@
+import { META_TOOLS, scriptedCall } from '@jini-ai/mcp';
 import type { UnitOfWork } from '@open-marketing/contracts';
 /** Written-only A3 contract/security/boot regressions. No vendor requests or credentials. */
 import Database from 'better-sqlite3';
@@ -14,12 +15,12 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it, vi } from 'vitest';
 import { z } from 'zod';
-import { parseBoundary, toolDescriptorSchema, toolOperationSchema, toolResultSchema, watchCapability } from '@open-marketing/contracts';
+import { appErrorSchema, parseBoundary, toolDescriptorSchema, toolOperationSchema, toolResultSchema, watchCapability } from '@open-marketing/contracts';
 import type { AddonList, ApprovalResponse, CallContext, Outcome, ToolCall, ToolResult } from '@open-marketing/contracts';
 import { createMemoryConfirmationExchange, createMemorySafetyRepo, createMemoryAccountDispatchLock, createMemoryPlatformLimitEvidence, createMemorySpendPolicy, createMemoryVerifiedEffectResolver, createMemorySafetyAudit, createSafetyService, digestArguments } from '@open-marketing/safety';
 import { createLeadsService, createMemoryLeadsRepo } from '@open-marketing/leads';
 import { createMemoryCampaignRepo } from '@open-marketing/campaigns';
-import { buildOmToolDefinitions, createOmTools, discoveryTools, toolInputSchema, toolPolicy } from '../src/om-tools.js';
+import { buildOmToolDefinitions, createOmTools, toolInputSchema, toolPolicy } from '../src/om-tools.js';
 import type { EffectRequest, PlatformLimitEvidence } from '@open-marketing/safety';
 import type { OmFeatureServices, OmToolDefinition, OmTools } from '../src/om-tools.js';
 import { handleIntegrationRequest } from '../src/inbound/integrations.js';
@@ -599,11 +600,10 @@ for (const surface of ['direct', 'owner-http', 'mcp'] as const) describe('one OM
             if (surface === 'owner-http') return (await handleOwnerRequest({ context, services: f.services,
                 request: { method: 'POST', path: '/api/tools/call', body: input.call } })).body as Outcome<ToolResult>;
             const response = await handleOmRequest({ grants: f.grants, clock: f.clock, tools: f.tools,
-                request: { method: 'POST', path: '/api/agent/v1/mcp', body: { jsonrpc: '2.0', id: 'rpc', method: 'tools/call',
-                    params: { name: 'execute_tool', arguments: input.call } } } });
+                request: { method: 'POST', path: '/api/agent/v1/mcp', body: { jsonrpc: '2.0', id: input.call.operationId, method: 'tools/call',
+                    params: { name: META_TOOLS.execute, arguments: scriptedCall(input.call.name, input.call.input as Record<string, unknown>).input } } } });
             expect(response.status).toBe(200);
-            const rpc = response.body as { result: { content: { text: string }[] } };
-            return JSON.parse(rpc.result.content[0].text) as Outcome<ToolResult>;
+            return rpcToolOutcome({ body: response.body });
         }
         const result = value({ result: await dispatch({ call: f.call }) });
         expect(toolResultSchema.safeParse(result).success).toBe(true);
@@ -764,7 +764,7 @@ it('MCP initializes/lists the declared discovery tools and validates arguments a
             request: { method: 'POST', path: '/api/agent/v1/mcp', body: { jsonrpc: '2.0', id: 'rpc', method,
                 params: method === 'initialize' ? { protocolVersion: '2025-03-26', capabilities: {}, clientInfo: { name: 'fixture', version: '1' } } : {} } } });
         expect(response.status).toBe(200);
-        if (method === 'tools/list') expect((response.body as { result: { tools: { name: string }[] } }).result.tools.map(tool => tool.name)).toEqual(discoveryTools.map(tool => tool.name));
+        if (method === 'tools/list') expect((response.body as { result: { tools: { name: string }[] } }).result.tools.map(tool => tool.name)).toEqual(Object.values(META_TOOLS));
     }
     let reads = 0;
     const revoked = await handleOmRequest({ grants: { async verify() { return { ok: true, value: { ...f.grant, revoked: true } }; } }, clock: f.clock, tools: f.tools,
@@ -774,7 +774,7 @@ it('MCP initializes/lists the declared discovery tools and validates arguments a
     await f.tools.dispose({});
 });
 
-it('returns specific unavailable tool reasons without ranking them ahead of available tools', async () => {
+it('returns specific unavailable tool reasons without changing owner HTTP inventory', async () => {
     const f = fixture({});
     const unavailable = { ...f.definition, name: 'fixture_unavailable', unavailableReason: 'Fixture is disconnected' };
     const tools = createOmTools({ ...f, confirmations: f.services.confirmations, authorize: () => ({ ok: true, value: undefined }),
@@ -784,7 +784,7 @@ it('returns specific unavailable tool reasons without ranking them ahead of avai
             body: { jsonrpc: '2.0', id: 'rpc', method: 'tools/call', params: input } } });
         expect(response.status).toBe(200);
         const rpc = response.body as { result: { content: { text: string }[] } };
-        return JSON.parse(rpc.result.content[0].text) as Outcome<unknown>;
+        return JSON.parse(rpc.result.content[0].text);
     }
     try {
         const services = { ...f.services, tools };
@@ -792,11 +792,8 @@ it('returns specific unavailable tool reasons without ranking them ahead of avai
             .toMatchObject({ status: 200, body: { ok: true, value: [{ name: unavailable.name }, { name: f.definition.name }] } });
         expect(await handleOwnerRequest({ context: owner, services, request: { method: 'GET', path: '/api/tools/describe/' + unavailable.name } }))
             .toMatchObject({ status: 200, body: { ok: true, value: { name: unavailable.name } } });
-        expect.soft(await discover({ name: 'search_tools', arguments: { query: 'fixture', limit: 1 } }))
-            .toMatchObject({ ok: true, value: [{ name: f.definition.name }] });
-        const diagnostic = { name: unavailable.name, description: expect.stringContaining('Fixture is disconnected') };
-        expect(await discover({ name: 'search_tools', arguments: { query: unavailable.name } })).toMatchObject({ ok: true, value: [diagnostic] });
-        expect(await discover({ name: 'describe_tool', arguments: { name: unavailable.name } })).toMatchObject({ ok: true, value: diagnostic });
+        expect(await discover({ name: META_TOOLS.describe, arguments: { id: unavailable.name } }))
+            .toMatchObject({ id: unavailable.name, unavailableReason: 'Fixture is disconnected' });
         expect(await tools.dispatch({ context: agent, call: { name: unavailable.name, operationId: 'blocked', input: {} } }))
             .toMatchObject({ ok: false, error: { message: 'Fixture is disconnected' } });
     } finally { await tools.dispose({}); await f.tools.dispose({}); }
@@ -806,25 +803,25 @@ it('advertises only meta tools and stages catalog signatures before the executio
     const f = fixture({});
     const rpc = async ({ params, method = 'tools/call' }: { params: Record<string, unknown>; method?: string }) => {
         const response = await handleOmRequest({ ...f, request: { method: 'POST', path: '/api/agent/v1/mcp',
-            body: { jsonrpc: '2.0', id: 'rpc', method, params } } });
+            body: { jsonrpc: '2.0', id: f.call.operationId, method, params } } });
         expect(response.status).toBe(200);
         return (response.body as { result: { tools: { name: string }[]; content: { text: string }[] } }).result;
     };
     try {
         const list = await rpc({ params: {}, method: 'tools/list' });
-        expect(list.tools.map(tool => tool.name)).toEqual(['search_tools', 'describe_tool', 'execute_tool']);
+        expect(list.tools.map(tool => tool.name)).toEqual(Object.values(META_TOOLS));
         const search = await rpc({ params: { name: 'search_tools', arguments: { query: 'save the fixture value', limit: 1 } } });
-        const [hit] = value({ result: JSON.parse(search.content[0].text) as Outcome<Record<string, unknown>[]> });
-        expect(hit).toMatchObject({ id: f.definition.name, signature: expect.stringContaining('value') });
+        const [hit] = JSON.parse(search.content[0].text) as Record<string, unknown>[];
+        expect(hit).toMatchObject({ id: f.definition.name, inputSignature: expect.stringContaining('value') });
         expect(hit).not.toHaveProperty('inputSchema');
         const describe = await rpc({ params: { name: 'describe_tool', arguments: { id: f.definition.name } } });
-        const descriptor = value({ result: JSON.parse(describe.content[0].text) as Outcome<unknown> });
-        expect(descriptor).toMatchObject({ name: f.definition.name, inputSchema: { required: ['value'] },
-            call: expect.stringContaining('execute_tool') });
-        const execute = await rpc({ params: { name: 'execute_tool', arguments: f.call } });
+        const descriptor = JSON.parse(describe.content[0].text);
+        expect(descriptor).toMatchObject({ id: f.definition.name, inputSchema: { required: ['value'] },
+            call: expect.stringContaining(META_TOOLS.execute) });
+        const execute = await rpc({ params: { name: META_TOOLS.execute, arguments: scriptedCall(f.call.name, { value: 7 }).input } });
         expect(execute).toMatchObject({ structuredContent: { status: 'pending', operationId: f.call.operationId, started: false } });
         expect(execute).not.toMatchObject({ structuredContent: { cardId: expect.any(String) } });
-        expect(JSON.parse(execute.content[0].text)).toMatchObject({ ok: true, value: { status: 'pending' } });
+        expect(JSON.parse(execute.content[0].text)).toMatchObject({ status: 'pending' });
         expect(f.effects).toEqual([]);
     } finally { await f.tools.dispose({}); }
 });
@@ -839,29 +836,20 @@ it('uses Jini MCP search defaults, bounds and argument aliases', async () => {
             const response = await handleOmRequest({ ...f, tools, request: { method: 'POST', path: '/api/agent/v1/mcp',
                 body: { jsonrpc: '2.0', id: 'rpc', method: 'tools/call', params: { name: 'search_tools', arguments: args } } } });
             expect(response.status).toBe(200);
-            const rpc = response.body as { result: { content: { text: string }[] } };
-            const outcome = JSON.parse(rpc.result.content[0].text) as Outcome<unknown[]>;
-            if (count === null) expect(outcome).toMatchObject({ ok: false, error: { code: 'invalid_input' } });
-            else expect(value({ result: outcome })).toHaveLength(count);
+            const rpc = response.body as { result: { isError?: boolean; content: { text: string }[] } };
+            if (count === null) expect(rpc.result.isError).toBe(true);
+            else expect(JSON.parse(rpc.result.content[0].text)).toHaveLength(count);
         }
     } finally { await tools.dispose({}); await f.tools.dispose({}); }
 });
 
 it('keeps Jini’s nearest alternatives separate from actionable catalog matches', async () => {
     const f = fixture({});
-    const ids = ['fixture_one', 'fixture_two', 'fixture_three', 'fixture_four'];
-    const tools: OmTools = { ...f.tools, async search(input) {
-        expect(input.context).toMatchObject({ scope: agent.scope, runId: agent.runId });
-        expect(input.limit).toBe(10);
-        return { ok: true, value: ids.map(id => ({ id, description: 'Save a fixture value.', source: 'fixture',
-            score: 0, effects: ['read'] })) };
-    } };
     try {
-        const response = await handleOmRequest({ ...f, tools, request: { method: 'POST', path: '/api/agent/v1/mcp',
-            body: { jsonrpc: '2.0', id: 'rpc', method: 'tools/call', params: { name: 'search_tools', arguments: { query: 'delete a campaign' } } } } });
-        const { result } = response.body as { result: { content: { text: string }[] } };
-        expect(JSON.parse(result.content[0].text)).toEqual({ ok: true, value: { matched: false,
-            nearest: ids.slice(0, 3).map(id => ({ id })), hint: expect.stringContaining('Tell the user instead of searching again') } });
+        const response = await handleOmRequest({ ...f, request: { method: 'POST', path: '/api/agent/v1/mcp',
+            body: { jsonrpc: '2.0', id: 'rpc', method: 'tools/call', params: { name: 'search_tools', arguments: { query: 'zyzzyx' } } } } });
+        const { result } = response.body as { result: { structuredContent: unknown } };
+        expect(result.structuredContent).toMatchObject({ matched: false, nearest: expect.any(Array), hint: expect.stringContaining('Tell the user instead of searching again') });
     } finally { await f.tools.dispose({}); }
 });
 
@@ -1453,21 +1441,26 @@ async function uiFixture(required: { acknowledge?: 'rendered' | 'sent'; foreignR
         authorize: () => ({ ok: true, value: undefined }), async definitions() { return { ok: true, value: definitions }; } });
     return { ...base, frontend, definitions, tools, delivered };
 }
-it('lists all Playground tools in the MCP catalog consumed by CLI runtimes', async () => {
+it('exposes only meta tools and dispatches render and page actions to the authenticated Studio run', async () => {
     const f = await uiFixture();
     const grants = { async verify() { return { ok: true as const, value: { ...f.grant, capabilities: ['context', 'events', 'cli', 'tools'] } }; } };
     try {
         const response = await handleOmRequest({ ...f, grants, request: { method: 'POST', path: '/api/agent/v1/mcp',
             body: { jsonrpc: '2.0', id: 'cli-catalog', method: 'tools/list', params: {} } } });
-        expect(response.body).toMatchObject({ result: { tools: expect.arrayContaining([
-            expect.objectContaining({ name: 'search_components' }),
-            expect.objectContaining({ name: 'describe_component' }),
-            expect.objectContaining({ name: 'assistant_render_ui', inputSchema: expect.objectContaining({ required: ['components'] }) }),
-        ]) } });
+        const listed = response.body as { result: { tools: { name: string }[] } };
+        expect(listed.result.tools.map(({ name }) => name)).toEqual(Object.values(META_TOOLS));
         const rendered = await handleOmRequest({ ...f, grants, request: { method: 'POST', path: '/api/agent/v1/mcp',
-            body: { jsonrpc: '2.0', id: 'cli-draw', method: 'tools/call', params: { name: 'assistant_render_ui', arguments: { components: uiComponents } } } } });
+            body: { jsonrpc: '2.0', id: 'cli-draw', method: 'tools/call', params: { name: META_TOOLS.execute, arguments: scriptedCall('assistant_render_ui', { components: uiComponents }).input } } } });
         const body = rendered.body as { result: { content: { text: string }[] } };
-        expect(JSON.parse(body.result.content[0].text)).toMatchObject({ ok: true, value: { status: 'completed', output: { status: 'rendered' } } });
+        expect(JSON.parse(body.result.content[0].text)).toMatchObject({ status: 'completed', output: { status: 'rendered' } });
+        const page = await handleOmRequest({ ...f, grants, request: { method: 'POST', path: '/api/agent/v1/mcp',
+            body: { jsonrpc: '2.0', id: 'cli-page', method: 'tools/call', params: {
+                name: META_TOOLS.execute, arguments: scriptedCall('page.click', { handle: 'fixture-element' }).input,
+            } } } });
+        expect(rpcToolOutcome({ body: page.body })).toMatchObject({ ok: true, value: { status: 'completed' } });
+        expect(f.delivered).toEqual(expect.arrayContaining([expect.objectContaining({
+            context: expect.objectContaining({ runId: f.grant.runId }),
+        })]));
     } finally { await f.tools.dispose({}); }
 });
 it('publishes the Studio navigation tools without advertising an unbound file upload', async () => {
@@ -2120,9 +2113,19 @@ async function cliMcpCall(required: { fixture: Pick<ReturnType<typeof fixture>, 
  required.fixture.grant.capabilities = ['context', 'events', 'tools', 'cli'];
  const response = await handleOmRequest({ grants: required.fixture.grants, clock: required.fixture.clock, tools: required.fixture.tools,
   request: { method: 'POST', path: '/api/agent/v1/mcp', authorization: 'Bearer offline-run',
-   body: { jsonrpc: '2.0', id: required.call.operationId, method: 'tools/call', params: { name: 'execute_tool', arguments: required.call } } } });
- const rpc = z.object({ result: z.object({ content: z.array(z.object({ text: z.string() })) }) }).parse(response.body);
- return JSON.parse(rpc.result.content[0].text) as Outcome<ToolResult>;
+   body: { jsonrpc: '2.0', id: required.call.operationId, method: 'tools/call', params: { name: META_TOOLS.execute, arguments: scriptedCall(required.call.name, required.call.input as Record<string, unknown>).input } } } });
+ return rpcToolOutcome({ body: response.body });
+}
+
+function rpcToolOutcome({ body }: { body: unknown }): Outcome<ToolResult> {
+ const rpc = z.object({ result: z.object({ isError: z.boolean().optional(), structuredContent: z.unknown().optional(),
+    content: z.array(z.object({ text: z.string() })) }) }).parse(body);
+ const result = rpc.result;
+ if (result.isError) {
+    const refusal = z.object({ code: appErrorSchema.shape.code, message: z.string() }).parse(result.structuredContent);
+    return { ok: false, error: { ...refusal, retryable: false } };
+ }
+ return { ok: true, value: toolResultSchema.parse(JSON.parse(result.content[0].text)) };
 }
 it('CLI reads use admitted tools and publishing uses the existing exact OM card, with no second approval channel', async () => {
  const f = fixture({});
@@ -2331,19 +2334,19 @@ it('discovers and calls the new scoped tools through the agent MCP surface', asy
     try {
         async function rpc({ name, args }: { name: string; args: unknown }) {
             const response = await handleOmRequest({ tools: f.tools, grants: f.grants, clock: f.clock, ids: f.ids,
-                request: { method: 'POST', path: '/api/agent/v1/mcp', body: { jsonrpc: '2.0', id: 'job2', method: 'tools/call', params: { name, arguments: args } } } });
+                request: { method: 'POST', path: '/api/agent/v1/mcp', body: { jsonrpc: '2.0', id: 'job2-' + JSON.stringify(args).length, method: 'tools/call', params: { name, arguments: args } } } });
             expect(response.status).toBe(200);
             const body = response.body as { result: { content: { text: string }[] } };
             return JSON.parse(body.result.content[0].text) as unknown;
         }
         expect(await rpc({ name: 'search_tools', args: { query: 'om_workspace_language_get', limit: 10 } })).toMatchObject({
-            ok: true, value: expect.arrayContaining([expect.objectContaining({ name: 'om_workspace_language_get' })]),
+            0: expect.objectContaining({ id: 'om_workspace_language_get' }),
         });
-        expect(await rpc({ name: 'execute_tool', args: { name: 'om_workspace_language_get', operationId: 'mcp-language', input: {} } })).toMatchObject({
-            ok: true, value: { status: 'completed', output: { locale: 'en' } },
+        expect(await rpc({ name: META_TOOLS.executeReadonly, args: scriptedCall('om_workspace_language_get', {}).input })).toMatchObject({
+            status: 'completed', output: { locale: 'en' },
         });
-        expect(await rpc({ name: 'execute_tool', args: { name: 'om_media_list', operationId: 'mcp-media', input: { status: 'trash' } } })).toMatchObject({
-            ok: true, value: { status: 'completed', output: { items: [], cursor: null } },
+        expect(await rpc({ name: META_TOOLS.executeReadonly, args: scriptedCall('om_media_list', { status: 'trash' }).input })).toMatchObject({
+            status: 'completed', output: { items: [], cursor: null },
         });
     } finally { await f.close(); }
 });

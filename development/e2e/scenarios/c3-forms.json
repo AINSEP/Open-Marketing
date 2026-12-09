@@ -52,10 +52,9 @@
     {
       "calls": [
         {
-          "name": "execute_tool",
+          "name": "execute_delegated_tool",
           "input": {
-            "name": "om_forms_publish",
-            "operationId": "c3-forms-publish",
+            "toolId": "om_forms_publish",
             "input": {
               "publication": {
                 "publicationId": "c3-bike-enquiries-v1",
@@ -81,10 +80,9 @@
     {
       "calls": [
         {
-          "name": "execute_tool",
+          "name": "execute_readonly_delegated_tool",
           "input": {
-            "name": "om_forms_preview",
-            "operationId": "c3-forms-preview",
+            "toolId": "om_forms_preview",
             "input": {
               "slug": "c3-bike-enquiries"
             }
@@ -95,10 +93,9 @@
     {
       "calls": [
         {
-          "name": "execute_tool",
+          "name": "execute_readonly_delegated_tool",
           "input": {
-            "name": "om_forms_submissions",
-            "operationId": "c3-forms-submissions",
+            "toolId": "om_forms_submissions",
             "input": {
               "publicationId": "fixture-enquiries-v1",
               "page": {

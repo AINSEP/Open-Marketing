@@ -46,10 +46,9 @@
     {
       "calls": [
         {
-          "name": "execute_tool",
+          "name": "execute_readonly_delegated_tool",
           "input": {
-            "name": "om_measure_grants_list",
-            "operationId": "c3-measure-grants-list",
+            "toolId": "om_measure_grants_list",
             "input": {
               "limit": 10
             }
@@ -65,10 +64,9 @@
     {
       "calls": [
         {
-          "name": "execute_tool",
+          "name": "execute_readonly_delegated_tool",
           "input": {
-            "name": "om_measure_grants_list",
-            "operationId": "c3-list-revoked",
+            "toolId": "om_measure_grants_list",
             "input": {
               "limit": 10
             }

@@ -134,12 +134,10 @@
     {
       "calls": [
         {
-          "name": "execute_tool",
+          "name": "execute_delegated_tool",
           "input": {
-            "name": "om_campaign_create_paused",
-            "operationId": "e2e-11-paused",
+            "toolId": "om_campaign_create_paused",
             "input": {
-              "operationId": "e2e-paused-local",
               "connectionId": "sandbox-campaigns",
               "accountId": "sandbox-account",
               "name": "E2E Spring",
@@ -165,10 +163,9 @@
     {
       "calls": [
         {
-          "name": "execute_tool",
+          "name": "execute_delegated_tool",
           "input": {
-            "name": "om_campaign_deploy_paused",
-            "operationId": "e2e-11-deploy",
+            "toolId": "om_campaign_deploy_paused",
             "input": {
               "campaignId": "{{neutral.campaignId}}"
             }

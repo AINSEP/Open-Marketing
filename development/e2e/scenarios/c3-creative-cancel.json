@@ -18,10 +18,9 @@
     {
       "calls": [
         {
-          "name": "execute_tool",
+          "name": "execute_delegated_tool",
           "input": {
-            "name": "om_creative_generate",
-            "operationId": "c3-creative-generate",
+            "toolId": "om_creative_generate",
             "input": {
               "surface": "image",
               "prompt": "A fixture render that will fail before cancellation",
@@ -36,10 +35,9 @@
     {
       "calls": [
         {
-          "name": "execute_tool",
+          "name": "execute_delegated_tool",
           "input": {
-            "name": "om_creative_cancel",
-            "operationId": "c3-cancel-failed-generation",
+            "toolId": "om_creative_cancel",
             "input": {
               "generationId": "{{result.om_creative_generate.generationId}}"
             }

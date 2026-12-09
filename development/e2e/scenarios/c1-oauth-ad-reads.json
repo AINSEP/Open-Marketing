@@ -18,10 +18,9 @@
     {
       "calls": [
         {
-          "name": "execute_tool",
+          "name": "execute_readonly_delegated_tool",
           "input": {
-            "name": "integrations_oauth_status",
-            "operationId": "c1-70-oauthads-1",
+            "toolId": "integrations_oauth_status",
             "input": {
               "pluginId": "google-ads"
             }
@@ -33,15 +32,13 @@
       "after": "integrations_oauth_status",
       "calls": [
         {
-          "name": "execute_tool",
+          "name": "execute_readonly_delegated_tool",
           "input": {
-            "name": "vendor_google_ads_list_accounts",
-            "operationId": "c1-70-oauthads-2",
+            "toolId": "vendor_google_ads_list_accounts",
             "input": {
               "connectionId": "{{result.integrations_oauth_status.connections.0.connectionId}}",
               "accountId": "1234567890",
-              "arguments": {},
-              "operationId": "c1-70-oauthads-2"
+              "arguments": {}
             }
           }
         }
@@ -51,10 +48,9 @@
       "after": "vendor_google_ads_list_accounts",
       "calls": [
         {
-          "name": "execute_tool",
+          "name": "execute_readonly_delegated_tool",
           "input": {
-            "name": "vendor_google_ads_campaign_status_v1",
-            "operationId": "c1-70-oauthads-3",
+            "toolId": "vendor_google_ads_campaign_status_v1",
             "input": {
               "connectionId": "{{result.integrations_oauth_status.connections.0.connectionId}}",
               "accountId": "1234567890",
@@ -62,8 +58,7 @@
                 "vendorCampaignIds": [
                   "201"
                 ]
-              },
-              "operationId": "c1-70-oauthads-3"
+              }
             }
           }
         }
@@ -73,10 +68,9 @@
       "after": "vendor_google_ads_campaign_status_v1",
       "calls": [
         {
-          "name": "execute_tool",
+          "name": "execute_readonly_delegated_tool",
           "input": {
-            "name": "vendor_google_ads_tracking_tag_v1",
-            "operationId": "c1-70-oauthads-4",
+            "toolId": "vendor_google_ads_tracking_tag_v1",
             "input": {
               "connectionId": "{{result.integrations_oauth_status.connections.0.connectionId}}",
               "accountId": "1234567890",
@@ -87,8 +81,7 @@
                   "vendorCampaignId": "201"
                 },
                 "destinationUrl": "https://fixture.example.test/offer"
-              },
-              "operationId": "c1-70-oauthads-4"
+              }
             }
           }
         }
@@ -98,18 +91,16 @@
       "after": "vendor_google_ads_tracking_tag_v1",
       "calls": [
         {
-          "name": "execute_tool",
+          "name": "execute_readonly_delegated_tool",
           "input": {
-            "name": "vendor_google_ads_report",
-            "operationId": "c1-70-oauthads-5",
+            "toolId": "vendor_google_ads_report",
             "input": {
               "connectionId": "{{result.integrations_oauth_status.connections.0.connectionId}}",
               "accountId": "1234567890",
               "arguments": {
                 "startDate": "2026-03-08",
                 "endDate": "2026-03-09"
-              },
-              "operationId": "c1-70-oauthads-5"
+              }
             }
           }
         }
@@ -119,10 +110,9 @@
       "after": "vendor_google_ads_report",
       "calls": [
         {
-          "name": "execute_tool",
+          "name": "execute_readonly_delegated_tool",
           "input": {
-            "name": "vendor_google_ads_search_terms_report",
-            "operationId": "c1-70-oauthads-6",
+            "toolId": "vendor_google_ads_search_terms_report",
             "input": {
               "connectionId": "{{result.integrations_oauth_status.connections.0.connectionId}}",
               "accountId": "1234567890",
@@ -132,8 +122,7 @@
                   "start": "2026-03-08",
                   "end": "2026-03-09"
                 }
-              },
-              "operationId": "c1-70-oauthads-6"
+              }
             }
           }
         }
@@ -143,10 +132,9 @@
       "after": "vendor_google_ads_search_terms_report",
       "calls": [
         {
-          "name": "execute_tool",
+          "name": "execute_readonly_delegated_tool",
           "input": {
-            "name": "integrations_oauth_status",
-            "operationId": "c1-70-oauthads-7",
+            "toolId": "integrations_oauth_status",
             "input": {
               "pluginId": "linkedin-ads"
             }
@@ -158,17 +146,15 @@
       "after": "integrations_oauth_status",
       "calls": [
         {
-          "name": "execute_tool",
+          "name": "execute_readonly_delegated_tool",
           "input": {
-            "name": "vendor_linkedin_ads_list_accounts",
-            "operationId": "c1-70-oauthads-8",
+            "toolId": "vendor_linkedin_ads_list_accounts",
             "input": {
               "connectionId": "{{result.integrations_oauth_status.connections.0.connectionId}}",
               "accountId": "123",
               "arguments": {
                 "kind": "list_accounts"
-              },
-              "operationId": "c1-70-oauthads-8"
+              }
             }
           }
         }
@@ -178,10 +164,9 @@
       "after": "vendor_linkedin_ads_list_accounts",
       "calls": [
         {
-          "name": "execute_tool",
+          "name": "execute_readonly_delegated_tool",
           "input": {
-            "name": "vendor_linkedin_ads_campaign_status_v1",
-            "operationId": "c1-70-oauthads-9",
+            "toolId": "vendor_linkedin_ads_campaign_status_v1",
             "input": {
               "connectionId": "{{result.integrations_oauth_status.connections.0.connectionId}}",
               "accountId": "123",
@@ -189,8 +174,7 @@
                 "vendorCampaignIds": [
                   "321"
                 ]
-              },
-              "operationId": "c1-70-oauthads-9"
+              }
             }
           }
         }

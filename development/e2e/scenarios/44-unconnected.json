@@ -63,10 +63,9 @@
     {
       "calls": [
         {
-          "name": "execute_tool",
+          "name": "execute_readonly_delegated_tool",
           "input": {
-            "name": "om_mail_provider_get",
-            "operationId": "case-05-read",
+            "toolId": "om_mail_provider_get",
             "input": {}
           }
         }
@@ -76,10 +75,9 @@
       "after": "om_mail_provider_get",
       "calls": [
         {
-          "name": "execute_tool",
+          "name": "execute_delegated_tool",
           "input": {
-            "name": "om_email_draft_save",
-            "operationId": "case-05-draft",
+            "toolId": "om_email_draft_save",
             "input": {
               "recipient": "pat@example.test",
               "subject": "A tune-up follow-up",
@@ -93,10 +91,9 @@
       "after": "om_email_draft_save",
       "calls": [
         {
-          "name": "execute_tool",
+          "name": "execute_delegated_tool",
           "input": {
-            "name": "navigation.open",
-            "operationId": "case-05-navigation.open",
+            "toolId": "navigation.open",
             "input": {
               "page": "/addons/agent-plugins",
               "tab": "advanced"
@@ -109,10 +106,9 @@
       "after": "navigation.open",
       "calls": [
         {
-          "name": "execute_tool",
+          "name": "execute_delegated_tool",
           "input": {
-            "name": "page.click",
-            "operationId": "case-05-page.click",
+            "toolId": "page.click",
             "input": {
               "handle": "email-provider-setup"
             }

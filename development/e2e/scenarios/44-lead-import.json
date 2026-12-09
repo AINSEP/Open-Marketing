@@ -92,10 +92,9 @@
     {
       "calls": [
         {
-          "name": "execute_tool",
+          "name": "execute_readonly_delegated_tool",
           "input": {
-            "name": "om_browser_tabs",
-            "operationId": "i2-03-open-1",
+            "toolId": "om_browser_tabs",
             "input": {
               "op": "open",
               "url": "{{fixture}}/fixture-leads?page=1"
@@ -107,10 +106,9 @@
     {
       "calls": [
         {
-          "name": "execute_tool",
+          "name": "execute_readonly_delegated_tool",
           "input": {
-            "name": "om_browser_look",
-            "operationId": "i2-03-read-1",
+            "toolId": "om_browser_look",
             "input": {
               "op": "snapshot",
               "tabId": "{{result.om_browser_tabs.activeTabId}}",
@@ -123,10 +121,9 @@
     {
       "calls": [
         {
-          "name": "execute_tool",
+          "name": "execute_readonly_delegated_tool",
           "input": {
-            "name": "om_browser_tabs",
-            "operationId": "i2-03-open-2",
+            "toolId": "om_browser_tabs",
             "input": {
               "op": "open",
               "url": "{{fixture}}/fixture-leads?page=2"
@@ -142,10 +139,9 @@
     {
       "calls": [
         {
-          "name": "execute_tool",
+          "name": "execute_readonly_delegated_tool",
           "input": {
-            "name": "om_browser_look",
-            "operationId": "i2-03-read-2",
+            "toolId": "om_browser_look",
             "input": {
               "op": "snapshot",
               "tabId": "{{result.om_browser_tabs.activeTabId}}",
@@ -158,10 +154,9 @@
     {
       "calls": [
         {
-          "name": "execute_tool",
+          "name": "execute_readonly_delegated_tool",
           "input": {
-            "name": "om_browser_tabs",
-            "operationId": "i2-03-open-3",
+            "toolId": "om_browser_tabs",
             "input": {
               "op": "open",
               "url": "{{fixture}}/fixture-leads?page=3"
@@ -177,10 +172,9 @@
     {
       "calls": [
         {
-          "name": "execute_tool",
+          "name": "execute_readonly_delegated_tool",
           "input": {
-            "name": "om_browser_look",
-            "operationId": "i2-03-read-3",
+            "toolId": "om_browser_look",
             "input": {
               "op": "snapshot",
               "tabId": "{{result.om_browser_tabs.activeTabId}}",
@@ -193,10 +187,9 @@
     {
       "calls": [
         {
-          "name": "execute_tool",
+          "name": "execute_readonly_delegated_tool",
           "input": {
-            "name": "om_leads_import_preview",
-            "operationId": "i2-03-bad",
+            "toolId": "om_leads_import_preview",
             "input": {
               "rows": [
                 {
@@ -223,10 +216,9 @@
     {
       "calls": [
         {
-          "name": "execute_tool",
+          "name": "execute_readonly_delegated_tool",
           "input": {
-            "name": "om_leads_import_preview",
-            "operationId": "i2-03-preview",
+            "toolId": "om_leads_import_preview",
             "input": {
               "rows": [
                 {"name":"Acme Person 1","email":"acme-1@example.test","source":"Acme directory"},
@@ -264,10 +256,9 @@
     {
       "calls": [
         {
-          "name": "execute_tool",
+          "name": "execute_delegated_tool",
           "input": {
-            "name": "om_leads_import_commit",
-            "operationId": "i2-03-commit",
+            "toolId": "om_leads_import_commit",
             "input": {
               "rows": [
                 {"name":"Acme Person 1","email":"acme-1@example.test","source":"Acme directory"},
@@ -307,10 +298,9 @@
     {
       "calls": [
         {
-          "name": "execute_tool",
+          "name": "execute_readonly_delegated_tool",
           "input": {
-            "name": "om_leads_list",
-            "operationId": "i2-03-tagged",
+            "toolId": "om_leads_list",
             "input": {
               "query": {
                 "page": {

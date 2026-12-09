@@ -76,10 +76,9 @@
     {
       "calls": [
         {
-          "name": "execute_tool",
+          "name": "execute_delegated_tool",
           "input": {
-            "name": "om_media_update_details",
-            "operationId": "c3-media-update-details",
+            "toolId": "om_media_update_details",
             "input": {
               "assetId": "{{upload.path}}",
               "details": {
@@ -96,10 +95,9 @@
     {
       "calls": [
         {
-          "name": "execute_tool",
+          "name": "execute_delegated_tool",
           "input": {
-            "name": "om_media_crop",
-            "operationId": "c3-media-crop",
+            "toolId": "om_media_crop",
             "input": {
               "request": {
                 "assetId": "{{upload.path}}",
@@ -114,10 +112,9 @@
     {
       "calls": [
         {
-          "name": "execute_tool",
+          "name": "execute_delegated_tool",
           "input": {
-            "name": "om_media_record_provenance",
-            "operationId": "c3-media-record-provenance",
+            "toolId": "om_media_record_provenance",
             "input": {
               "link": {
                 "assetId": "{{upload.path}}",
@@ -146,10 +143,9 @@
     {
       "calls": [
         {
-          "name": "execute_tool",
+          "name": "execute_delegated_tool",
           "input": {
-            "name": "om_media_trash",
-            "operationId": "c3-media-trash",
+            "toolId": "om_media_trash",
             "input": {
               "assetId": "{{discard.path}}"
             }
@@ -160,10 +156,9 @@
     {
       "calls": [
         {
-          "name": "execute_tool",
+          "name": "execute_delegated_tool",
           "input": {
-            "name": "om_media_restore",
-            "operationId": "c3-media-restore",
+            "toolId": "om_media_restore",
             "input": {
               "assetId": "{{discard.path}}"
             }
@@ -179,10 +174,9 @@
     {
       "calls": [
         {
-          "name": "execute_tool",
+          "name": "execute_delegated_tool",
           "input": {
-            "name": "om_creative_generate",
-            "operationId": "c3-creative-generate",
+            "toolId": "om_creative_generate",
             "input": {
               "surface": "image",
               "prompt": "A fixture image of a cargo bicycle",
@@ -197,10 +191,9 @@
     {
       "calls": [
         {
-          "name": "execute_tool",
+          "name": "execute_readonly_delegated_tool",
           "input": {
-            "name": "om_creative_status",
-            "operationId": "c3-creative-status",
+            "toolId": "om_creative_status",
             "input": {
               "generationId": "{{result.om_creative_generate.generationId}}"
             }
@@ -212,10 +205,9 @@
     {
       "calls": [
         {
-          "name": "execute_tool",
+          "name": "execute_delegated_tool",
           "input": {
-            "name": "om_media_trash",
-            "operationId": "c3-trash-again",
+            "toolId": "om_media_trash",
             "input": {
               "assetId": "{{discard.path}}"
             }
@@ -226,10 +218,9 @@
     {
       "calls": [
         {
-          "name": "execute_tool",
+          "name": "execute_delegated_tool",
           "input": {
-            "name": "om_media_purge",
-            "operationId": "c3-media-purge",
+            "toolId": "om_media_purge",
             "input": {
               "assetId": "{{discard.path}}"
             }

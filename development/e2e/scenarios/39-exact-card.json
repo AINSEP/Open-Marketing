@@ -9,10 +9,9 @@
     {
       "calls": [
         {
-          "name": "execute_tool",
+          "name": "execute_delegated_tool",
           "input": {
-            "name": "om_post_guard",
-            "operationId": "fixture-review",
+            "toolId": "om_post_guard",
             "input": {
               "origin": "https://social.example",
               "destination": "Fixture feed",

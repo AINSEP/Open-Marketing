@@ -55,7 +55,7 @@ function reportEvidence({ account }) {
 }
 
 function lookup({ id }) {
-  return [...guidance({ id }), tool({ id: id + '-accounts', name: accounts,
+  return [...guidance({ id }), tool({ name: accounts,
     input: { ...discover, operationId: id + '-accounts' },
     resultIncludes: ['If the answer would change what you do', 'Until the owner replies, change nothing'],
   })];
@@ -63,10 +63,10 @@ function lookup({ id }) {
 
 function reportingTurns({ id, account }) {
   return [
-    tool({ id: id + '-read', name: results, input: query({ account }) }),
-    tool({ id: id + '-appearance', name: route.name, input: route.input, after: results }),
-    tool({ id: id + '-control', name: 'page.find_elements', input: { query: 'appearance-mode' } }),
-    tool({ id: id + '-dark', name: select.name, input: appearance, resultIncludes: ['appearance-mode'] }),
+    tool({ name: results, input: query({ account }) }),
+    tool({ name: route.name, input: route.input, after: results }),
+    tool({ name: 'page.find_elements', readOnly: true, input: { query: 'appearance-mode' } }),
+    tool({ name: select.name, input: appearance, resultIncludes: ['appearance-mode'] }),
     { text: [account.label + ' had {{result.om_measure_results.campaigns.0.metrics.clicks}} clicks in the last seven days. Dark mode is on.'] },
   ];
 }

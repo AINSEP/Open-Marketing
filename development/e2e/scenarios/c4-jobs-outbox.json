@@ -7,12 +7,12 @@
   "seed": [],
   "steps": [{"do": "prompt", "text": "Read the fixture’s alert evaluation jobs and cancel only never-claimed work."}],
   "modelTurns": [
-    {"calls": [{"name": "execute_tool", "input": {"name": "om_jobs_list", "operationId": "c4-jobs-list", "input": {"limit": 10}}}]},
+    {"calls": [{"name": "execute_readonly_delegated_tool", "input": {"toolId": "om_jobs_list", "input": {"limit": 10}}}]},
     {
       "calls": [
         {
-          "name": "execute_tool",
-          "input": {"name": "om_jobs_get", "operationId": "c4-job-get", "input": {"jobId": "{{result.om_jobs_list.items.0.jobId}}"}}
+          "name": "execute_readonly_delegated_tool",
+          "input": {"toolId": "om_jobs_get", "input": {"jobId": "{{result.om_jobs_list.items.0.jobId}}"}}
         }
       ],
       "after": "om_jobs_list"
@@ -20,12 +20,12 @@
     {
       "calls": [
         {
-          "name": "execute_tool",
-          "input": {"name": "om_jobs_cancel", "operationId": "c4-job-first", "input": {"jobId": "{{result.om_jobs_list.items.0.jobId}}"}}
+          "name": "execute_delegated_tool",
+          "input": {"toolId": "om_jobs_cancel", "input": {"jobId": "{{result.om_jobs_list.items.0.jobId}}"}}
         },
         {
-          "name": "execute_tool",
-          "input": {"name": "om_jobs_cancel", "operationId": "c4-job-second", "input": {"jobId": "{{result.om_jobs_list.items.1.jobId}}"}}
+          "name": "execute_delegated_tool",
+          "input": {"toolId": "om_jobs_cancel", "input": {"jobId": "{{result.om_jobs_list.items.1.jobId}}"}}
         }
       ],
       "after": "om_jobs_get"

@@ -26,10 +26,9 @@
     {
       "calls": [
         {
-          "name": "execute_tool",
+          "name": "execute_delegated_tool",
           "input": {
-            "name": "integrations_request_connection",
-            "operationId": "c1-71-connection-1",
+            "toolId": "integrations_request_connection",
             "input": {
               "pluginId": "meta-ads",
               "target": "meta-ads-token"
@@ -42,15 +41,13 @@
       "after": "integrations_request_connection",
       "calls": [
         {
-          "name": "execute_tool",
+          "name": "execute_readonly_delegated_tool",
           "input": {
-            "name": "vendor_meta_ads_accounts_discover",
-            "operationId": "c1-71-connection-2",
+            "toolId": "vendor_meta_ads_accounts_discover",
             "input": {
               "connectionId": "{{result.integrations_request_connection.connectionId}}",
               "accountId": null,
-              "arguments": {},
-              "operationId": "c1-71-connection-2"
+              "arguments": {}
             }
           }
         }

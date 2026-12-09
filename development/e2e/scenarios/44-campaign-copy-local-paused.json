@@ -94,10 +94,9 @@
     {
       "calls": [
         {
-          "name": "execute_tool",
+          "name": "execute_readonly_delegated_tool",
           "input": {
-            "name": "om_campaign_get_local",
-            "operationId": "read-source-201",
+            "toolId": "om_campaign_get_local",
             "input": {
               "campaignId": "{{source.campaignId}}"
             }
@@ -108,10 +107,9 @@
     {
       "calls": [
         {
-          "name": "execute_tool",
+          "name": "execute_delegated_tool",
           "input": {
-            "name": "om_campaign_save_local",
-            "operationId": "save-copy-02",
+            "toolId": "om_campaign_save_local",
             "input": {
               "state": "paused",
               "campaign": {

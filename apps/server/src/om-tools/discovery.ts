@@ -1,6 +1,7 @@
 import { parseBoundary, toolDescriptorSchema, toolSearchSchema, type ClockPort, type Outcome, type ToolDescriptor } from '@open-marketing/contracts';
-import { buildToolCatalogQuery, createMemoryCatalogStoreFactory, createSearchEnricher } from '@jini-ai/registry/tool-catalog-builder';
-import type { OmCatalogHit, OmToolDefinition } from '../om-tool-types.js';
+import { buildToolCatalogQuery, createMemoryCatalogStoreFactory } from '@jini-ai/registry/tool-catalog-builder';
+import { createSearchEnricher } from '@jini-ai/core/tool-catalog-memory';
+import type { OmToolDefinition } from '../om-tool-types.js';
 
 /** Wire projection excludes invocation callbacks and configuration. */
 export function descriptor({ definition }: { definition: OmToolDefinition }): ToolDescriptor {
@@ -31,11 +32,11 @@ export function catalogSnapshot({ definitions, clock }: CatalogInput) {
 function searchText({ text }: { text: string }): string { return text.toLowerCase().replace(/[\s-]+/g, ' ').trim(); }
 
 /** Exact installed package names and availability are OM presentation rules. Jini ranks within each group. */
-export function searchCatalog(input: CatalogInput & { query: string; limit: number }, options?: { ownerExactTerms: true }): OmCatalogHit[] {
+function searchCatalog(input: CatalogInput & { query: string; limit: number }) {
     const query = searchText({ text: input.query });
     const hits = catalogSnapshot(input).search({ query }, { limit: input.definitions.length });
     // The owner API keeps its all-terms filter. Jini's memory store scores the number of matched terms.
-    const matched = options?.ownerExactTerms ? hits.filter(({ score }) => score === query.split(' ').length) : hits;
+    const matched = hits.filter(({ score }) => score === query.split(' ').length);
     const byId = new Map(input.definitions.map(tool => [tool.name, tool]));
     return matched.map(hit => {
         const definition = byId.get(hit.id)!;
@@ -57,6 +58,6 @@ export function listOmTools(input: CatalogInput & { query?: string; limit: numbe
     if (!parsed.ok) return parsed;
     const query = parsed.value.query?.trim();
     const byId = new Map(input.definitions.map(tool => [tool.name, tool]));
-    const definitions = query ? searchCatalog({ ...input, query }, { ownerExactTerms: true }).map(hit => byId.get(hit.id)!) : input.definitions;
+    const definitions = query ? searchCatalog({ ...input, query }).map(hit => byId.get(hit.id)!) : input.definitions;
     return { ok: true, value: definitions.slice(0, input.limit).map(definition => descriptor({ definition })) };
 }

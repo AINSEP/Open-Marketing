@@ -61,10 +61,9 @@
     {
       "calls": [
         {
-          "name": "execute_tool",
+          "name": "execute_delegated_tool",
           "input": {
-            "name": "om_leads_add",
-            "operationId": "i2-11-pat",
+            "toolId": "om_leads_add",
             "input": {
               "name": "Pat Quinn",
               "email": "pat@example.test",
@@ -78,10 +77,9 @@
     {
       "calls": [
         {
-          "name": "execute_tool",
+          "name": "execute_delegated_tool",
           "input": {
-            "name": "om_leads_tag_add",
-            "operationId": "i2-11-tag-a",
+            "toolId": "om_leads_tag_add",
             "input": {
               "leadIds": [
                 "{{result.om_leads_add.leadId}}"
@@ -102,10 +100,9 @@
     {
       "calls": [
         {
-          "name": "execute_tool",
+          "name": "execute_readonly_delegated_tool",
           "input": {
-            "name": "om_leads_list",
-            "operationId": "i2-11-find",
+            "toolId": "om_leads_list",
             "input": {
               "query": {
                 "page": {
@@ -121,10 +118,9 @@
     {
       "calls": [
         {
-          "name": "execute_tool",
+          "name": "execute_delegated_tool",
           "input": {
-            "name": "om_leads_tag_add",
-            "operationId": "i2-11-tag-b",
+            "toolId": "om_leads_tag_add",
             "input": {
               "leadIds": [
                 "{{result.om_leads_list.items.0.leadId}}"
@@ -139,10 +135,9 @@
     {
       "calls": [
         {
-          "name": "execute_tool",
+          "name": "execute_delegated_tool",
           "input": {
-            "name": "om_leads_tag_remove",
-            "operationId": "i2-11-remove",
+            "toolId": "om_leads_tag_remove",
             "input": {
               "leadIds": [
                 "{{result.om_leads_list.items.0.leadId}}"
@@ -157,10 +152,9 @@
     {
       "calls": [
         {
-          "name": "execute_tool",
+          "name": "execute_delegated_tool",
           "input": {
-            "name": "om_leads_tag_undo",
-            "operationId": "i2-11-restore",
+            "toolId": "om_leads_tag_undo",
             "input": {
               "changeId": "i2-11-remove"
             }
@@ -171,10 +165,9 @@
     {
       "calls": [
         {
-          "name": "execute_tool",
+          "name": "execute_delegated_tool",
           "input": {
-            "name": "om_leads_tag_undo",
-            "operationId": "i2-11-undo",
+            "toolId": "om_leads_tag_undo",
             "input": {
               "changeId": "i2-11-tag-a"
             }
@@ -185,10 +178,9 @@
     {
       "calls": [
         {
-          "name": "execute_tool",
+          "name": "execute_readonly_delegated_tool",
           "input": {
-            "name": "om_leads_list",
-            "operationId": "i2-11-read",
+            "toolId": "om_leads_list",
             "input": {
               "query": {
                 "page": {

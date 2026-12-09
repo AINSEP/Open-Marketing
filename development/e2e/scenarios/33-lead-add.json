@@ -19,7 +19,7 @@
     {"do": "visible", "target": {"text": "Taylor Moss", "within": "[aria-label='Lead inbox']"}}
   ],
   "modelTurns": [
-    {"calls": [{"name": "execute_tool", "input": {"name": "om_leads_add", "operationId": "e2e-33-add", "input": {"name": "Riley Finch", "email": "riley@example.test", "source": "Trade show", "consent": "unknown"}}}]},
+    {"calls": [{"name": "execute_delegated_tool", "input": {"toolId": "om_leads_add", "input": {"name": "Riley Finch", "email": "riley@example.test", "source": "Trade show", "consent": "unknown"}}}]},
     {"after": "om_leads_add", "text": ["Riley Finch was added to Leads."]}
   ],
   "expect": {

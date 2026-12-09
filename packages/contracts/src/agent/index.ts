@@ -37,7 +37,7 @@ export const toolResultPayloadSchema = z.strictObject({
  operationId: idSchema,
  result: z.union([toolResultSchema, z.strictObject({
   status: z.literal("failed"),
-  error: z.strictObject({ code: appErrorSchema.shape.code, message: z.literal("OM tool call failed.") }),
+  error: z.strictObject({ code: appErrorSchema.shape.code, message: z.enum(["OM tool call failed.", "The tool arguments need correction.", "The tool request is not in the expected format."]) }),
  }), z.strictObject({
   status: z.literal("unknown"),
   error: z.strictObject({ code: appErrorSchema.shape.code, message: z.literal("OM could not verify the outcome. Reconcile before retrying.") }),

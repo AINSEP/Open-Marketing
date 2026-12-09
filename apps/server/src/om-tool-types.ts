@@ -1,4 +1,4 @@
-import type { ToolCatalogHit } from '@jini-ai/registry/tool-catalog-builder';
+import type { CommandDefinition, CommandSurface, CommandSurfaceRequest } from '@jini-ai/mcp';
 import type { DelegatedOperationReceipt } from '@jini-ai/protocol';
 import { z } from 'zod';
 import { idSchema, epochSchema, callContextSchema, toolCallSchema, toolOperationSchema, digestSchema,
@@ -9,17 +9,18 @@ import { effectRequestSchema } from '@open-marketing/safety';
 import type { routes } from './cli/http.js';
 import type { ApproverRef, ApprovalResponse, CallContext, CallOptions, ConfirmationCard, Outcome, ToolCall, ToolDescriptor, ToolOperation, ToolResult } from '@open-marketing/contracts';
 
-export type OmCatalogHit = ToolCatalogHit & Pick<ToolDescriptor, 'effects'>;
-
 /** Leaf dispatcher contract shared by owner ingress and the catalog implementation.
  * Unknown outcomes remain queryable for reconciliation and never authorize a retry.
  * @example const operation = await tools.operation({ context, operationId });
  */
 export interface OmTools {
     list(required: { context: CallContext; query?: string; limit: number; names?: readonly string[] }): Promise<Outcome<readonly ToolDescriptor[]>>;
-    search(required: { context: CallContext; query: string; limit: number }): Promise<Outcome<readonly OmCatalogHit[]>>;
+    model: {
+        readonly tools: CommandSurface['tools'];
+        call(required: CommandSurfaceRequest & { callContext: CallContext; operationId: string }): ReturnType<CommandSurface['call']>;
+    };
     describe(required: { context: CallContext; name: string }): Promise<Outcome<ToolDescriptor>>;
-    dispatch(required: { context: CallContext; call: ToolCall; signal?: AbortSignal;
+    dispatch(required: { context: CallContext; call: ToolCall; signal?: AbortSignal; requireReadOnly?: true;
         onReceipt?(receipt: DelegatedOperationReceipt): void }): Promise<Outcome<ToolResult>>;
     resumeWatch?(required: { context: CallContext; call: ToolCall; signal?: AbortSignal }): Promise<Outcome<ToolResult>>;
     operation(required: { context: CallContext; operationId: string }): Promise<Outcome<ToolOperation>>;
@@ -71,6 +72,9 @@ export function toolPolicy(required: { effects: readonly string[] }): OmToolPoli
 }
 
 export interface OmToolDefinition extends ToolDescriptor {
+    /** Bind a legacy top-level operation argument from the trusted host for model calls. */
+    readonly bindOperationId?: true;
+    readonly inputExample?: CommandDefinition['example'];
     readonly sourcePackage?: { readonly id: string; readonly name: string };
     /** Host-owned text included in the exact card and its argument digest. */
     readonly review?: string;

@@ -45,12 +45,10 @@
     {
       "calls": [
         {
-          "name": "execute_tool",
+          "name": "execute_delegated_tool",
           "input": {
-            "name": "om_message_send",
-            "operationId": "c3-message-send",
+            "toolId": "om_message_send",
             "input": {
-              "operationId": "c3-sms-no-delivery",
               "pluginId": "twilio-sms",
               "connectionId": "c3-fixture-sms",
               "accountId": "AC11111111111111111111111111111111",

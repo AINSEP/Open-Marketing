@@ -36,17 +36,15 @@
     {
       "calls": [
         {
-          "name": "execute_tool",
+          "name": "execute_delegated_tool",
           "input": {
-            "name": "vendor_google_business_profile_organic_publish_v1",
-            "operationId": "c1-68-organic-1",
+            "toolId": "vendor_google_business_profile_organic_publish_v1",
             "input": {
               "connectionId": "fixture-profile",
               "accountId": "fixture-location",
               "arguments": {
                 "text": "Synthetic publication review"
-              },
-              "operationId": "c1-68-organic-1"
+              }
             }
           }
         }

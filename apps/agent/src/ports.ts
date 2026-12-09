@@ -15,13 +15,17 @@ export type RunDocument = { name: string; bytes: Uint8Array };
 /** Caller-owned OM transport. No provider key or direct vendor tool belongs here.
  * Injected adapters carry transport effects; the client supplies cancellable run deadlines.
  */
+export type ModelToolReply = Outcome<ToolResult> & {
+    modelContent?: string;
+    failureStage?: 'invalid_command_arguments' | 'invalid_envelope';
+};
 export interface ModelClient {
     readonly brokerBaseUrl: string;
     readonly system: string;
     readonly tools: readonly ToolDescriptor[];
     load(required: { run: StartRunRequest; signal: AbortSignal }): Promise<Outcome<AssistantContext & { documents?: readonly RunDocument[] }>>;
     publish(required: { run: StartRunRequest; event: RunEvent; signal: AbortSignal }): Promise<Outcome<void>>;
-    executeTool(required: { run: StartRunRequest; call: ToolCall; signal: AbortSignal }): Promise<Outcome<ToolResult>>;
+    executeTool(required: { run: StartRunRequest; call: ToolCall; signal: AbortSignal }): Promise<ModelToolReply>;
     loadTools?(required: { run: StartRunRequest; signal: AbortSignal }): Promise<Outcome<readonly ToolDescriptor[]>>;
     operation?(required: { run: StartRunRequest; operationId: string; signal: AbortSignal }): Promise<Outcome<ToolOperation>>;
     readCard?(required: { run: StartRunRequest; operationId: string; signal: AbortSignal }): Promise<Outcome<ConfirmationCard | null>>;

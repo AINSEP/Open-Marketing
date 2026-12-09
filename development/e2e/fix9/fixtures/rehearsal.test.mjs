@@ -123,7 +123,7 @@ function assertSingleLeadEffect({ files }) {
 
 const lead = cold.modelTurns[0].calls[0];
 const checks = Array.from({ length: 3 }, (_, i) => ({
-  name: 'execute_tool', input: { name: 'om_leads_list', operationId: 'fixture-discovery-' + i, input: { query: { page: { limit: 10 } } } },
+  name: 'execute_readonly_delegated_tool', input: { toolId: 'om_leads_list', input: { query: { page: { limit: 10 } } } },
 }));
 
 /** A follow-up poll's cursor proves Studio consumed the preceding validated event page.

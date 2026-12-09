@@ -12,20 +12,20 @@
   "modelTurns": [
     {
       "calls": [
-        {"name": "execute_tool", "input": {"name": "om_browser_backends_list", "operationId": "c4-backends", "input": {}}},
+        {"name": "execute_readonly_delegated_tool", "input": {"toolId": "om_browser_backends_list", "input": {}}},
         {
-          "name": "execute_tool",
-          "input": {"name": "om_browser_backend_get", "operationId": "c4-backend", "input": {"pluginId": "browser-playwright"}}
+          "name": "execute_readonly_delegated_tool",
+          "input": {"toolId": "om_browser_backend_get", "input": {"pluginId": "browser-playwright"}}
         },
-        {"name": "execute_tool", "input": {"name": "om_browser_state", "operationId": "c4-browser-before", "input": {}}}
+        {"name": "execute_readonly_delegated_tool", "input": {"toolId": "om_browser_state", "input": {}}}
       ]
     },
     {
-      "calls": [{"name": "execute_tool", "input": {"name": "om_browser_stop", "operationId": "c4-browser-stop", "input": {}}}],
+      "calls": [{"name": "execute_readonly_delegated_tool", "input": {"toolId": "om_browser_stop", "input": {}}}],
       "after": "om_browser_state"
     },
     {
-      "calls": [{"name": "execute_tool", "input": {"name": "om_browser_state", "operationId": "c4-browser-after", "input": {}}}],
+      "calls": [{"name": "execute_readonly_delegated_tool", "input": {"toolId": "om_browser_state", "input": {}}}],
       "after": "om_browser_stop"
     },
     {"after": "om_browser_state", "text": ["Browser actions are stopped."]}

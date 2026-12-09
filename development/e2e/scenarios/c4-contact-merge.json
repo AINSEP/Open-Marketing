@@ -10,10 +10,9 @@
     {
       "calls": [
         {
-          "name": "execute_tool",
+          "name": "execute_delegated_tool",
           "input": {
-            "name": "om_contacts_upsert",
-            "operationId": "c4-left",
+            "toolId": "om_contacts_upsert",
             "input": {"identifiers": [{"kind": "email", "raw": "  c4.left@example.test  "}], "timezone": "America/Los_Angeles"}
           }
         }
@@ -22,10 +21,9 @@
     {
       "calls": [
         {
-          "name": "execute_tool",
+          "name": "execute_readonly_delegated_tool",
           "input": {
-            "name": "om_contacts_resolve",
-            "operationId": "c4-left-resolve",
+            "toolId": "om_contacts_resolve",
             "input": {"identifier": {"kind": "email", "raw": "c4.left@example.test"}}
           }
         }
@@ -35,10 +33,9 @@
     {
       "calls": [
         {
-          "name": "execute_tool",
+          "name": "execute_delegated_tool",
           "input": {
-            "name": "om_contacts_upsert",
-            "operationId": "c4-right",
+            "toolId": "om_contacts_upsert",
             "input": {"identifiers": [{"kind": "email", "raw": "c4.right@example.test"}], "timezone": "UTC"}
           }
         }
@@ -48,10 +45,9 @@
     {
       "calls": [
         {
-          "name": "execute_tool",
+          "name": "execute_delegated_tool",
           "input": {
-            "name": "om_contacts_merge",
-            "operationId": "c4-merge",
+            "toolId": "om_contacts_merge",
             "input": {
               "sourceSubjectId": "{{result.om_contacts_upsert.subjectId}}",
               "targetSubjectId": "{{result.om_contacts_resolve.subjectId}}"
@@ -64,10 +60,9 @@
     {
       "calls": [
         {
-          "name": "execute_tool",
+          "name": "execute_readonly_delegated_tool",
           "input": {
-            "name": "om_contacts_resolve",
-            "operationId": "c4-right-resolve",
+            "toolId": "om_contacts_resolve",
             "input": {"identifier": {"kind": "email", "raw": "c4.right@example.test"}}
           }
         }

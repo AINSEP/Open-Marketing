@@ -174,10 +174,9 @@
     {
       "calls": [
         {
-          "name": "execute_tool",
+          "name": "execute_delegated_tool",
           "input": {
-            "name": "om_campaign_deploy_paused",
-            "operationId": "deploy-remote-47",
+            "toolId": "om_campaign_deploy_paused",
             "input": {
               "campaignId": "{{remote.campaignId}}"
             }
@@ -194,10 +193,9 @@
     {
       "calls": [
         {
-          "name": "execute_tool",
+          "name": "execute_readonly_delegated_tool",
           "input": {
-            "name": "om_campaign_get_local",
-            "operationId": "read-cancel-47",
+            "toolId": "om_campaign_get_local",
             "input": {
               "campaignId": "{{remote.campaignId}}"
             }
@@ -209,10 +207,9 @@
       "after": "om_campaign_get_local",
       "calls": [
         {
-          "name": "execute_tool",
+          "name": "execute_delegated_tool",
           "input": {
-            "name": "om_campaign_activate",
-            "operationId": "activate-remote-47",
+            "toolId": "om_campaign_activate",
             "input": {
               "campaignId": "{{remote.campaignId}}",
               "deploymentOperationId": "{{result.om_campaign_get_local.cancelledDeployment}}"
