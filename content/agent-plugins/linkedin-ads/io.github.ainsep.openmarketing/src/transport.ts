@@ -11,7 +11,8 @@ export const linkedInApiVersion = "202610" as const;
 
 /** Internal binding parser shared by interactive calls and the backend conversion consumer. */
 export const configurationSchema = z.strictObject({ scope: scopeSchema, connectionId: idSchema, accountId: vendorIdSchema, currency: z.string().regex(/^[A-Z]{3}$/), apiVersion: z.literal("202610"), pluginDigest: digestSchema, bindingId: idSchema });
-const credentialSchema = z.strictObject({ accessToken: z.string().min(1).max(4096).regex(/^[\x21-\x7e]+$/), expiresAt: epochSchema.optional() });
+// The broker owns scopes and reconnect feedback. This transport uses only the token and expiry.
+const credentialSchema = z.object({ accessToken: z.string().min(1).max(4096).regex(/^[\x21-\x7e]+$/), expiresAt: epochSchema.optional() });
 const providerId = z.union([vendorIdSchema, z.number().int().positive().max(Number.MAX_SAFE_INTEGER).transform(String)]);
 const state = z.enum(["ACTIVE", "PAUSED", "DRAFT", "ARCHIVED", "CANCELED", "CANCELLED", "COMPLETED", "PENDING_DELETION", "REMOVED"]);
 const urn = z.string().regex(/^urn:li:[A-Za-z][A-Za-z0-9]*:[A-Za-z0-9_-]{1,128}$/);

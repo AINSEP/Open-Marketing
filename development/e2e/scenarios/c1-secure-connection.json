@@ -1,0 +1,109 @@
+{
+  "id": "71-connection",
+  "why": "Open the private credential card for a synthetic Meta token. After the owner saves it, use the new connection to read the fixture ad account.",
+  "guards": "Scripted model, synthetic owner credentials and fixture-only provider I/O. No real account, spend, post or send.",
+  "surfaces": [
+    "web"
+  ],
+  "live": false,
+  "seed": [],
+  "steps": [
+    {
+      "do": "hardWitness",
+      "name": "arm-owner"
+    },
+    {
+      "do": "prompt",
+      "text": "Open the private credential card for a synthetic Meta token. After the owner saves it, use the new connection to read the fixture ad account.",
+      "reply": "I checked the synthetic integration records."
+    },
+    {
+      "do": "hardWitness",
+      "name": "check-owner"
+    }
+  ],
+  "modelTurns": [
+    {
+      "calls": [
+        {
+          "name": "execute_tool",
+          "input": {
+            "name": "integrations_request_connection",
+            "operationId": "c1-71-connection-1",
+            "input": {
+              "pluginId": "meta-ads",
+              "target": "meta-ads-token"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "after": "integrations_request_connection",
+      "calls": [
+        {
+          "name": "execute_tool",
+          "input": {
+            "name": "vendor_meta_ads_accounts_discover",
+            "operationId": "c1-71-connection-2",
+            "input": {
+              "connectionId": "{{result.integrations_request_connection.connectionId}}",
+              "accountId": null,
+              "arguments": {},
+              "operationId": "c1-71-connection-2"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "after": "vendor_meta_ads_accounts_discover",
+      "text": [
+        "I checked the synthetic integration records."
+      ]
+    }
+  ],
+  "expect": {
+    "calls": [
+      {
+        "name": "integrations_request_connection",
+        "result": {
+          "status": "completed",
+          "output": {
+            "status": "saved, unverified"
+          }
+        }
+      },
+      {
+        "name": "vendor_meta_ads_accounts_discover",
+        "result": {
+          "status": "completed",
+          "output": {
+            "accounts": [
+              {
+                "accountId": "123",
+                "label": "Fixture Ads",
+                "currency": "USD",
+                "timezone": "UTC"
+              }
+            ],
+            "hasMore": false
+          }
+        }
+      }
+    ],
+    "db": [
+      {
+        "sql": "SELECT plugin_id,status,ciphertext IS NOT NULL AS sealed FROM om_credential_connection WHERE plugin_id='meta-ads'",
+        "rows": [
+          {
+            "plugin_id": "meta-ads",
+            "status": "connected",
+            "sealed": 1
+          }
+        ]
+      }
+    ],
+    "noPost": true
+  }
+}

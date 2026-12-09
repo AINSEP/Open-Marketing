@@ -9,7 +9,8 @@ import { decodeReport, encodeDailyReport } from "./reporting.js";
 
 export const configurationSchema = z.strictObject({ scope: scopeSchema, connectionId: idSchema, accountId: accountIdSchema.nullable(), currency: z.string().regex(/^[A-Z]{3}$/).nullable() });
 const accountFacts = z.object({ id: accountIdSchema, currency: z.string().regex(/^[A-Z]{3}$/) });
-const credentialSchema = z.strictObject({ accessToken: z.string().min(1).max(4096).regex(/^[\x21-\x7e]+$/), expiresAt: epochSchema.optional() });
+// Project only fields used for this request. The OM broker also carries reconnect feedback.
+const credentialSchema = z.object({ accessToken: z.string().min(1).max(4096).regex(/^[\x21-\x7e]+$/), expiresAt: epochSchema.optional() });
 const pageSchema = z.object({ data: z.unknown(), pagination: z.object({ next_url: z.string().max(4096).nullable().optional() }) });
 const dailyPageSchema = pageSchema.extend({ data: z.object({ metrics: z.array(z.unknown()) }) });
 const businessesSchema = z.array(z.object({ id: z.string().regex(/^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i), name: z.string().max(500) })).max(100);

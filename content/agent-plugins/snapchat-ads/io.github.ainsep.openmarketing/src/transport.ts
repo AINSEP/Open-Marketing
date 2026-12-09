@@ -10,7 +10,8 @@ import type { SnapchatAdsAdapter, SnapchatConfiguration, SnapchatDependencies, S
 import { configurationSchema } from "./ports.js";
 export { configurationSchema } from "./ports.js";
 const invocationSchema = z.strictObject({ context: callContextSchema, operationId: idSchema, command: commandSchema });
-const credentialSchema = z.strictObject({ accessToken: z.string().min(1).max(4096).regex(/^[\x21-\x7e]+$/), expiresAt: epochSchema.optional() });
+// Project only fields used for this request. The OM broker also carries reconnect feedback.
+const credentialSchema = z.object({ accessToken: z.string().min(1).max(4096).regex(/^[\x21-\x7e]+$/), expiresAt: epochSchema.optional() });
 type Prepared = { invocation: SnapchatInvocation; configuration: SnapchatConfiguration; request: SnapchatWireRequest; ownershipId?: string };
 type Credential = z.infer<typeof credentialSchema>;
 

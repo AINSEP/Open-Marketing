@@ -1,0 +1,258 @@
+{
+  "id": "63-meta",
+  "why": "Read the synthetic Meta account, token scopes, setup checklist, paused campaign budget and campaign tracking tag.",
+  "guards": "Scripted model, synthetic owner credentials and fixture-only provider I/O. No real account, spend, post or send.",
+  "surfaces": [
+    "web"
+  ],
+  "live": false,
+  "hardFixture": "hard3-attribution",
+  "seed": [
+    {
+      "do": "api",
+      "path": "/api/addons/v1/integrations/token",
+      "body": {
+        "pluginId": "meta-ads",
+        "connectionId": "fixture-meta",
+        "plaintext": "EAAFixtureOnlyGraphToken0123456789FixtureOnlyGraphToken0123456789"
+      },
+      "expect": {
+        "status": "saved"
+      }
+    },
+    {
+      "do": "tool",
+      "name": "om_account_bind",
+      "operationId": "c1-bind-meta-ads",
+      "input": {
+        "pluginId": "meta-ads",
+        "connectionId": "fixture-meta",
+        "accountId": "123"
+      },
+      "ownerChoice": "allow"
+    }
+  ],
+  "steps": [
+    {
+      "do": "prompt",
+      "text": "Read the synthetic Meta account, token scopes, setup checklist, paused campaign budget and campaign tracking tag.",
+      "reply": "I checked the synthetic integration records."
+    }
+  ],
+  "modelTurns": [
+    {
+      "calls": [
+        {
+          "name": "execute_tool",
+          "input": {
+            "name": "vendor_meta_ads_accounts_discover",
+            "operationId": "c1-63-1",
+            "input": {
+              "connectionId": "fixture-meta",
+              "accountId": null,
+              "arguments": {},
+              "operationId": "c1-63-1"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "after": "vendor_meta_ads_accounts_discover",
+      "calls": [
+        {
+          "name": "execute_tool",
+          "input": {
+            "name": "vendor_meta_ads_token_access",
+            "operationId": "c1-63-2",
+            "input": {
+              "connectionId": "fixture-meta",
+              "accountId": null,
+              "arguments": {},
+              "operationId": "c1-63-2"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "after": "vendor_meta_ads_token_access",
+      "calls": [
+        {
+          "name": "execute_tool",
+          "input": {
+            "name": "vendor_meta_ads_setup_check",
+            "operationId": "c1-63-3",
+            "input": {
+              "connectionId": "fixture-meta",
+              "accountId": "123",
+              "arguments": {
+                "pageId": "456"
+              },
+              "operationId": "c1-63-3"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "after": "vendor_meta_ads_setup_check",
+      "calls": [
+        {
+          "name": "execute_tool",
+          "input": {
+            "name": "vendor_meta_ads_campaign_status_v1",
+            "operationId": "c1-63-4",
+            "input": {
+              "connectionId": "fixture-meta",
+              "accountId": "123",
+              "arguments": {
+                "vendorCampaignIds": [
+                  "201"
+                ]
+              },
+              "operationId": "c1-63-4"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "after": "vendor_meta_ads_campaign_status_v1",
+      "calls": [
+        {
+          "name": "execute_tool",
+          "input": {
+            "name": "vendor_meta_ads_tracking_tag_v1",
+            "operationId": "c1-63-5",
+            "input": {
+              "connectionId": "fixture-meta",
+              "accountId": "123",
+              "arguments": {
+                "campaignKey": {
+                  "pluginId": "meta-ads",
+                  "accountId": "123",
+                  "vendorCampaignId": "201"
+                },
+                "destinationUrl": "https://fixture.example.test/offer"
+              },
+              "operationId": "c1-63-5"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "after": "vendor_meta_ads_tracking_tag_v1",
+      "text": [
+        "I checked the synthetic integration records."
+      ]
+    }
+  ],
+  "expect": {
+    "calls": [
+      {
+        "name": "vendor_meta_ads_accounts_discover",
+        "result": {
+          "status": "completed",
+          "output": {
+            "accounts": [
+              {
+                "accountId": "123",
+                "label": "Fixture Ads",
+                "currency": "USD",
+                "timezone": "UTC"
+              }
+            ],
+            "hasMore": false
+          }
+        }
+      },
+      {
+        "name": "vendor_meta_ads_token_access",
+        "result": {
+          "status": "completed",
+          "output": {
+            "isValid": true,
+            "expiresAt": 0,
+            "scopes": [
+              "ads_read",
+              "ads_management",
+              "pages_show_list",
+              "pages_read_engagement",
+              "instagram_basic"
+            ]
+          }
+        }
+      },
+      {
+        "name": "vendor_meta_ads_setup_check",
+        "result": {
+          "status": "completed",
+          "output": {
+            "checks": [
+              {
+                "id": "token",
+                "status": "pass"
+              },
+              {
+                "id": "permissions",
+                "status": "pass"
+              },
+              {
+                "id": "account",
+                "status": "pass"
+              },
+              {
+                "id": "payment",
+                "status": "pass"
+              },
+              {
+                "id": "page",
+                "status": "pass"
+              },
+              {
+                "id": "instagram",
+                "status": "pass"
+              },
+              {
+                "id": "app_live",
+                "status": "unknown"
+              }
+            ]
+          }
+        }
+      },
+      {
+        "name": "vendor_meta_ads_campaign_status_v1",
+        "result": {
+          "status": "completed",
+          "output": {
+            "complete": true,
+            "campaigns": [
+              {
+                "vendorCampaignId": "201",
+                "status": "paused",
+                "currentBudget": {
+                  "kind": "daily",
+                  "amountMicros": "12000000",
+                  "currency": "USD"
+                }
+              }
+            ]
+          }
+        }
+      },
+      {
+        "name": "vendor_meta_ads_tracking_tag_v1",
+        "result": {
+          "status": "completed",
+          "output": {
+            "snippet": "<!-- Fixture tracking tag, no third-party script -->"
+          }
+        }
+      }
+    ],
+    "noPost": true
+  }
+}

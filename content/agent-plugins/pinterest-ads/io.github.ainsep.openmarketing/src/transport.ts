@@ -11,7 +11,8 @@ import { decodeReport } from "./reporting.js";
 
 /** Shared binding schema for reads and internal server jobs; parsing performs no effects. */
 export const configurationSchema = z.strictObject({ scope: scopeSchema, connectionId: idSchema, accountId: vendorId.nullable(), currency: z.string().regex(/^[A-Z]{3}$/).nullable(), apiVersion: z.literal("v5"), pluginDigest: digestSchema, bindingId: idSchema });
-const credentialSchema = z.strictObject({ accessToken: z.string().min(1).max(4096).regex(/^[\x21-\x7e]+$/), expiresAt: epochSchema.optional() });
+// Project only fields used for this request. The OM broker also carries reconnect feedback.
+const credentialSchema = z.object({ accessToken: z.string().min(1).max(4096).regex(/^[\x21-\x7e]+$/), expiresAt: epochSchema.optional() });
 const account = z.object({ id: vendorId, name: z.string().max(256).optional(), currency: z.string().regex(/^[A-Z]{3}$/).optional(), time_zone: z.string().min(1).max(128).optional() });
 const campaign = z.object({ id: vendorId, ad_account_id: vendorId, name: z.string().max(256).optional(), status: z.enum(["ACTIVE", "PAUSED", "ARCHIVED", "DRAFT", "DELETED_DRAFT"]).optional() });
 interface Prepared { configuration: z.infer<typeof configurationSchema>; invocation: z.infer<typeof invocationSchema>; request: PinterestWireRequest; effect: EffectEnvelope }

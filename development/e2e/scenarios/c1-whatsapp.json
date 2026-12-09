@@ -1,0 +1,198 @@
+{
+  "id": "66-whatsapp",
+  "why": "Read the fixture WhatsApp account and its verified sender and approved template. Do not send anything.",
+  "guards": "Scripted model, synthetic owner credentials and fixture-only provider I/O. No real account, spend, post or send.",
+  "surfaces": [
+    "web"
+  ],
+  "live": false,
+  "seed": [
+    {
+      "do": "api",
+      "path": "/api/addons/v1/integrations/token",
+      "body": {
+        "pluginId": "whatsapp-business",
+        "connectionId": "fixture-whatsapp",
+        "plaintext": "{\"wabaId\": \"902\", \"phoneNumberId\": \"903\", \"accessToken\": \"c1-fake-whatsapp-token\"}"
+      },
+      "expect": {
+        "status": "saved"
+      }
+    },
+    {
+      "do": "tool",
+      "name": "om_account_bind",
+      "operationId": "c1-bind-whatsapp-business",
+      "input": {
+        "pluginId": "whatsapp-business",
+        "connectionId": "fixture-whatsapp",
+        "accountId": "902"
+      },
+      "ownerChoice": "allow"
+    }
+  ],
+  "steps": [
+    {
+      "do": "prompt",
+      "text": "Read the fixture WhatsApp account and its verified sender and approved template. Do not send anything.",
+      "reply": "I checked the synthetic integration records."
+    }
+  ],
+  "modelTurns": [
+    {
+      "calls": [
+        {
+          "name": "execute_tool",
+          "input": {
+            "name": "vendor_whatsapp_business_accounts_discover",
+            "operationId": "c1-66-whatsapp-1",
+            "input": {
+              "connectionId": "fixture-whatsapp",
+              "accountId": null,
+              "arguments": {},
+              "operationId": "c1-66-whatsapp-1"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "after": "vendor_whatsapp_business_accounts_discover",
+      "calls": [
+        {
+          "name": "execute_tool",
+          "input": {
+            "name": "vendor_whatsapp_business_get_account_status",
+            "operationId": "c1-66-whatsapp-2",
+            "input": {
+              "connectionId": "fixture-whatsapp",
+              "accountId": "902",
+              "arguments": {
+                "kind": "get_account_status"
+              },
+              "operationId": "c1-66-whatsapp-2"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "after": "vendor_whatsapp_business_get_account_status",
+      "calls": [
+        {
+          "name": "execute_tool",
+          "input": {
+            "name": "vendor_whatsapp_business_list_senders",
+            "operationId": "c1-66-whatsapp-3",
+            "input": {
+              "connectionId": "fixture-whatsapp",
+              "accountId": "902",
+              "arguments": {
+                "kind": "list_senders",
+                "limit": 10
+              },
+              "operationId": "c1-66-whatsapp-3"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "after": "vendor_whatsapp_business_list_senders",
+      "calls": [
+        {
+          "name": "execute_tool",
+          "input": {
+            "name": "vendor_whatsapp_business_list_templates",
+            "operationId": "c1-66-whatsapp-4",
+            "input": {
+              "connectionId": "fixture-whatsapp",
+              "accountId": "902",
+              "arguments": {
+                "kind": "list_templates",
+                "limit": 10
+              },
+              "operationId": "c1-66-whatsapp-4"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "after": "vendor_whatsapp_business_list_templates",
+      "text": [
+        "I checked the synthetic integration records."
+      ]
+    }
+  ],
+  "expect": {
+    "calls": [
+      {
+        "name": "vendor_whatsapp_business_accounts_discover",
+        "result": {
+          "status": "completed",
+          "output": {
+            "accounts": [
+              {
+                "accountId": "902"
+              }
+            ],
+            "hasMore": false
+          }
+        }
+      },
+      {
+        "name": "vendor_whatsapp_business_get_account_status",
+        "result": {
+          "status": "completed",
+          "output": {
+            "data": {
+              "id": "902",
+              "name": "Fixture WhatsApp",
+              "account_review_status": "APPROVED"
+            }
+          }
+        }
+      },
+      {
+        "name": "vendor_whatsapp_business_list_senders",
+        "result": {
+          "status": "completed",
+          "output": {
+            "data": {
+              "items": [
+                {
+                  "id": "903",
+                  "verified_name": "Fixture Sender",
+                  "quality_rating": "GREEN"
+                }
+              ],
+              "cursor": null
+            }
+          }
+        }
+      },
+      {
+        "name": "vendor_whatsapp_business_list_templates",
+        "result": {
+          "status": "completed",
+          "output": {
+            "data": {
+              "items": [
+                {
+                  "id": "904",
+                  "name": "fixture_receipt",
+                  "language": "en_US",
+                  "status": "APPROVED",
+                  "category": "UTILITY"
+                }
+              ],
+              "cursor": null
+            }
+          }
+        }
+      }
+    ],
+    "noPost": true
+  }
+}
