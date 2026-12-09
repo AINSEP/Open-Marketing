@@ -158,6 +158,12 @@ function configureAgentEffects({ io, env, config }) {
   if (fixturePicker) installPickerInventory({ effects: io.agentEffects, state: env.OM_STATE_ROOT });
 }
 
+function fixtureClock({ config, clockFile }) {
+  // The Google campaign case exercises explicit tool calls, not the next scheduled alert slot.
+  const campaignFixtureNow = config.scenario === '72-google' ? Date.now() : undefined;
+  return () => campaignFixtureNow ?? (Date.now() + ((config.fixture === 'hard3-organic' || config.scenario === '35') && existsSync(clockFile) ? Number(readFileSync(clockFile, 'utf8')) : 0));
+}
+
 async function main() {
   const env = process.env;
   const files = paths({ state: env.OM_STATE_ROOT });
@@ -206,7 +212,7 @@ async function main() {
   // A PID witness contains no bootstrap material and survives a clean exit for lifecycle assertions.
   await writeFile(files.witness, JSON.stringify({ pid: process.pid }), { mode: 0o600 });
   const clockFile = join(env.OM_STATE_ROOT, 'e2e-clock-offset');
-  const now = () => Date.now() + ((config.fixture === 'hard3-organic' || config.scenario === '35') && existsSync(clockFile) ? Number(readFileSync(clockFile, 'utf8')) : 0);
+  const now = fixtureClock({ config, clockFile });
   const publicOrigin = config.landing;
   const result = await bootServer({ env: { ...env, OM_PUBLIC_ORIGIN: publicOrigin, OM_TIMEZONE: 'UTC' }, io,
     clock: { now }, ids: { next: () => randomUUID() }, observer: { observe() {} } },
