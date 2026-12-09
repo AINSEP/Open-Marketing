@@ -41,6 +41,7 @@ it('reads backend metadata before selection and only returns saved values to the
     const item = { pluginId: 'fixture', label: descriptor.label };
     const create = vi.fn(() => { throw new Error('The inventory must not start a browser driver'); });
     const browser = bindBrowser({ db, stateRoot: '/unused', env: {}, ids: { next: () => 'id' }, audit: { record: unavailable }, media: { uploadImage: unavailable, readImage: unavailable },
+        agentTask: () => ({ ok: true, value: 'fixture-conversation' }),
         plugins: { browserDriver: async input => input.pluginId === item.pluginId
             ? { ok: true, value: { descriptor, create, revision: 'fixture' } } : unavailable(),
             browserDrivers: async () => ({ ok: true, value: { items: [item] } }) } });

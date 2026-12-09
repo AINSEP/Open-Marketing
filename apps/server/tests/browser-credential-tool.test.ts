@@ -32,6 +32,7 @@ async function fixture({ missing = false, unsupported = false }: { missing?: boo
     const driver: BrowserDriver = { ...createMemoryBrowserDriver({ pages: {} }), ...(unsupported ? {} : { captureCredential: capture }) };
     const service = createBrowserService({ settings: createMemoryBrowserSettings({ value: { backendPluginId: 'memory', sites: {}, stopped: false } }),
         backends: { resolve: async () => ok({ value: driver }) }, postingAccounts: memoryPostingAccounts(), digest: () => 'digest', audit: { record: async () => ok({ value: undefined }) },
+        agentTask: () => ok({ value: 'fixture-conversation' }), allowSharedTabs: () => false,
         files: { save: async () => browserRefusal({ reason: 'unsupported' }), localPath: async () => browserRefusal({ reason: 'unsupported' }) } });
     const events: ObserverEvent[] = [];
     const observer = { observe: (event: ObserverEvent) => { events.push(event); } };

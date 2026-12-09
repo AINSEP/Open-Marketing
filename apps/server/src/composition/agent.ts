@@ -433,6 +433,15 @@ export function createLocalAgent(required: { effects: AgentEffects; clock: Clock
             return cancelAgent({ control: client, runId: input.runId, trace });
         },
     };
+    function authorizedToolRun(input: { context: CallContext }): Outcome<LocalRun> {
+        const owned = ownerRun({ context: input.context, runId: input.context.runId ?? '' });
+        if (!owned.ok) return owned;
+        const run = owned.value;
+        const principal = input.context.principal;
+        if (principal.kind !== 'agent' || principal.runId !== run.grant.runId || principal.agentInstanceId !== instanceId
+            || run.status !== 'running' || !run.grant.capabilities.includes('tools')) return failure({ code: 'forbidden', message: 'Tool run authority unavailable' });
+        return currentGrant({ grant: run.grant });
+    }
     return { owner, grants, callbacks,
         /** The running agent's OS pid, or null before start and after stop. */
         pid(_input: Record<string, never>): number | null { return stopping ? null : child?.pid ?? null; },
@@ -441,14 +450,12 @@ export function createLocalAgent(required: { effects: AgentEffects; clock: Clock
         },
         /** Recheck current run authority at every tool dispatch and owner continuation. */
         authorize(input: { context: CallContext }): Outcome<void> {
-            const owned = ownerRun({ context: input.context, runId: input.context.runId ?? '' });
-            if (!owned.ok) return owned;
-            const run = owned.value;
-            const principal = input.context.principal;
-            if (principal.kind !== 'agent' || principal.runId !== run.grant.runId || principal.agentInstanceId !== instanceId
-                || run.status !== 'running' || !run.grant.capabilities.includes('tools')) return failure({ code: 'forbidden', message: 'Tool run authority unavailable' });
-            const current = currentGrant({ grant: run.grant });
+            const current = authorizedToolRun(input);
             return current.ok ? { ok: true, value: undefined } : current;
+        },
+        toolConversation(input: { context: CallContext }): Outcome<string> {
+            const current = authorizedToolRun(input);
+            return current.ok ? { ok: true, value: current.value.grant.conversationId } : current;
         },
         async start(input: { serverUrl: string }): Promise<Outcome<void>> {
             if (child || stopping) return failure({ code: 'conflict', message: 'Sandbox agent lifecycle already started' });

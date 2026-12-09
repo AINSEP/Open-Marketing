@@ -36,7 +36,8 @@ export function value<T>(outcome: Outcome<T>): T {
 export function message(outcome: Outcome<unknown>): string { return outcome.ok ? "ok" : outcome.error.message; }
 
 /** Service over the memory driver and structural doubles for audit, files and backends. */
-export function setup(optional: { settings?: Partial<BrowserSettings>; capabilities?: Partial<BrowserCapabilities> } = {}) {
+export function setup(optional: { settings?: Partial<BrowserSettings>; capabilities?: Partial<BrowserCapabilities>;
+  taskForRun?: Readonly<Record<string, string>>; allowSharedTabs?: boolean } = {}) {
   const driver = createMemoryBrowserDriver({ pages }, { capabilities: optional.capabilities });
   const settings = createMemoryBrowserSettings({ value: { backendPluginId: "memory", sites: {}, stopped: false, ...optional.settings } });
   const records: Parameters<BrowserAuditPort["record"]>[0][] = [];
@@ -55,7 +56,9 @@ export function setup(optional: { settings?: Partial<BrowserSettings>; capabilit
     return input.backendId === "memory" ? { ok: true, value: driver } : { ok: false, error: { code: "unavailable", message: "no such backend", retryable: false } };
   } };
   const postingAccounts = memoryPostingAccounts();
-  const service = createBrowserService({ backends, settings, postingAccounts, audit, files, digest: input => createHash("sha256").update(canonicalJson(input)).digest("hex") });
+  const service = createBrowserService({ backends, settings, postingAccounts, audit, files, digest: input => createHash("sha256").update(canonicalJson(input)).digest("hex"),
+    allowSharedTabs: () => optional.allowSharedTabs ?? true,
+    agentTask: ({ context }) => ({ ok: true, value: optional.taskForRun?.[context.runId ?? ""] ?? "conversation" }) });
   async function openTab(input: { url?: string; ctx?: CallContext } = {}): Promise<string> {
     const listed = value(await service.tabs({ context: input.ctx ?? agentContext, request: { op: "open", url: input.url ?? composeUrl } }));
     return listed.tabs[listed.tabs.length - 1]!.tabId;

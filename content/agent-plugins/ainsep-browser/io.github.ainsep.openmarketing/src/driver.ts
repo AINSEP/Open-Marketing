@@ -123,7 +123,10 @@ export function createBrowserBackend(required: { openChannel: AinsepChannelPort;
     if (!parent) return requestShare({ origin }, options);
     const opened = await ask({ call: { name: "browser_tab", args: { tabId: Number(parent.tabId), action: "open", url: input.url } }, schema: openResultSchema, tabId: parent.tabId }, options);
     if (!opened.ok) return opened;
-    return opened.value.value.shared ? listTabs(options) : browserRefusal({ reason: "needs_user", detail: "share the new tab in the AINSEP sidebar" });
+    if (!opened.value.value.shared) return browserRefusal({ reason: "needs_user", detail: "share the new tab in the AINSEP sidebar" });
+    const created = await listTabs(options);
+    const openedTabId = String(opened.value.value.tabId);
+    return created.ok ? ok({ value: { tabs: created.value.tabs.map(tab => ({ ...tab, active: tab.tabId === openedTabId })) } }) : created;
   }
 
   function tabCall(input: { request: Exclude<BrowserTabsRequest, { op: "list" | "open" }>; tabId: number }): ToolCall {

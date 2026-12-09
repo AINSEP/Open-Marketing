@@ -39,6 +39,7 @@ function fixture(optional: { chooseBackend?: BrowserToolBinding['chooseBackend']
     const service = createBrowserService({ settings, postingAccounts, digest: () => 'digest',
         backends: { resolve: async () => ({ ok: true, value: driver }) },
         audit: { record: async () => ({ ok: true, value: undefined }) },
+        agentTask: () => ({ ok: true, value: 'fixture-conversation' }), allowSharedTabs: () => false,
         files: { save: async () => unavailable, localPath: async () => unavailable } });
     const browser: BrowserToolBinding = { service, capabilities: async () => unavailable, ...(optional.chooseBackend ? { chooseBackend: optional.chooseBackend } : {}) };
     return { settings, browser, driver, postingAccounts };
