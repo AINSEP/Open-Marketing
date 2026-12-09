@@ -8,11 +8,13 @@ import type { StudioRuntime } from '../../../shared/api/index.js';
 import type { ChatDisplay } from '../../../shared/ui/chat-display.js';
 import { WORKSPACE_CANVAS_HANDLE } from '../../../shared/navigation/index.js';
 import { frontmostModal, renderedOnPage } from '../../../shared/ui/page-visibility.js';
-import { chatControl, chatControlField, chatControlState, fillChatControl, isChatControl } from './chat-page-controls.js';
+import { chatControl, chatControlField, chatControlState, fillChatControl, isChatControl, watchPreferenceElement } from './chat-page-controls.js';
+import { stageAllowanceOwnerHandoff } from '../../../shared/ui/allowance-owner-handoff.js';
 
 type WatchPreference = z.infer<typeof watchPreferenceSchema>;
 
 export type StudioPageDriver = PageDriver & {
+    stageAllowance?(input: { text: unknown }, options?: { signal?: AbortSignal }): ReturnType<typeof stageAllowanceOwnerHandoff>;
     findExactElement(input: { handle: string }): ReturnType<PageDriver['findElements']>;
 };
 
@@ -141,6 +143,14 @@ export function createStudioPageDriver(required: {
     }
     return { driver: {
         ...driver,
+        stageAllowance({ text }, options) {
+            const run = admitted({ bound: true });
+            return stageAllowanceOwnerHandoff({ text, root: required.dom.root, active: () => {
+                const current = required.currentRun();
+                return !disposed && current?.runId === run.runId && current.frontendSessionId === run.frontendSessionId
+                    && current.expiresAt > required.runtime.clock.now({});
+            } }, options);
+        },
         /** Resolve only the clicked control for Jini's post-click scroll, using its live visibility checks. */
         async findExactElement(input) {
             if (isChatControl(input)) return [];
@@ -156,7 +166,9 @@ export function createStudioPageDriver(required: {
             const elements = await driver.findElements(input, options);
             // Discovery is async; the run may be revoked or replaced before it resolves.
             if (admitted({}).runId !== run.runId) throw new Error('No live run is bound to this page');
-            return elements.filter(element => isValidElementHandle(element) && visible(element));
+            const published = elements.filter(element => isValidElementHandle(element) && visible(element));
+            const preference = required.watchMode && watchPreferenceElement({ root: required.dom.root, filter: options });
+            return run.frontendSessionId && preference ? [preference, ...published] : published;
         },
         async listPages(input, options) { admitted({}); return driver.listPages(input, options); },
         async describeField(input) {

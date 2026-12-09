@@ -144,7 +144,7 @@ const reviewedBrand = { ...originalBrand, voice: { use: ['Short sentences'], avo
 const watch = {
   id: '50', why: 'Watch stages and highlights the real brand form, while background saves the same values without touching the page.',
   guards: 'Checks the Studio form before persistence and the independent durable revision after both modes.',
-  surfaces: ['web'], live: false, knownRed: 'OM-QA-J1', knownRedReason: 'Watch did not stage the saved voice on screen',
+  surfaces: ['web'], live: false,
   seed: [{ do: 'tool', name: saveBrand, operationId: 'watch-seed', ownerChoice: 'allow',
     input: { expectedRevision: 0, kit: originalBrand } }],
   steps: [{ do: 'compareWatch' }],

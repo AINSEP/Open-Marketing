@@ -6,6 +6,29 @@ import { retryWhileUnreachable } from '@jini-ai/ui/panel-kit';
 import type { StudioRuntime } from '../../../shared/api/index.js';
 import { projectionSchema, type WorkspaceProjection } from '../../../shared/api/projections.js';
 import type { StudioPageDriver } from './page-actions.js';
+import { allowanceOwnerHandoffHandle } from '../../../shared/ui/allowance-owner-handoff.js';
+
+const pageFillSchema = z.object({ handle: z.string(), text: z.string() });
+const unsettledSelection = z.object({ selection: z.literal('unconfirmed') }).passthrough();
+const itemDestination = z.object({ page: z.string(), item: z.string().optional(), entity: z.object({ id: z.string() }).optional() });
+const openRecord = z.object({ route: z.string(), selection: z.object({ id: z.string(), kind: z.string() }).nullable() });
+
+/** Jini observes once after navigation. A lazy Studio panel may still be mounting. */
+async function settleNavigation(required: { input: unknown; result: unknown; navigation?: NavigationTools; wait: Pick<StudioRuntime, 'timers'>['timers']['wait'] }, options?: { signal?: AbortSignal }) {
+    const { navigation } = required;
+    const result = unsettledSelection.safeParse(required.result);
+    const target = itemDestination.safeParse(required.input).data;
+    const id = target?.item ?? target?.entity?.id;
+    if (!navigation || !result.success || !target || !id) return required.result;
+    for (let retry = 0; retry < 10; retry++) {
+        options?.signal?.throwIfAborted();
+        const context = openRecord.safeParse(await navigation.execute({ capabilityId: 'page.context', input: {} }, options)).data;
+        if (context?.route === target.page && context.selection?.id === id
+            && (target.page !== 'media-library' || context.selection.kind === 'lightbox')) return { ...result.data, selection: 'confirmed' };
+        await required.wait({ delayMs: 100, signal: options?.signal });
+    }
+    return { nextAction: { tool: 'page.context', input: {}, instruction: 'Check the visible selection. If the requested item is not open, offer to open it from the visible list.' }, ...result.data };
+}
 
 /** Jini retains executed invocation IDs and closes the frontend attachment on disposal.
  * Transport must bind authenticated session/run identity before releasing invocation frames.
@@ -71,11 +94,19 @@ export function bindPageActions(required: {
         executors: required.watch ? { [watchCapability]: (_id, input) => required.watch!({ input }) } : undefined,
         page: {
             capabilityIds,
-            execute(input, options) {
-                if (!capabilityIds.includes(input.capabilityId)) return Promise.reject(new Error('Unsupported frontend capability'));
-                return required.navigation?.capabilityIds.includes(input.capabilityId)
+            async execute(input, options) {
+                if (!capabilityIds.includes(input.capabilityId)) throw new Error('Unsupported frontend capability');
+                const fill = input.capabilityId === 'page.fill' ? pageFillSchema.safeParse(input.input).data : undefined;
+                if (fill?.handle === allowanceOwnerHandoffHandle) {
+                    if (!required.driver.stageAllowance) throw new Error('Allowance handoff unavailable');
+                    return required.driver.stageAllowance(fill, options);
+                }
+                const result = await (required.navigation?.capabilityIds.includes(input.capabilityId)
                     ? required.navigation.execute(input, options)
-                    : executePageCapability({ ...input, driver: input.capabilityId === 'page.click' ? clickDriver : required.driver }, options);
+                    : executePageCapability({ ...input, driver: input.capabilityId === 'page.click' ? clickDriver : required.driver }, options));
+                return input.capabilityId === 'page.navigate' || input.capabilityId === 'navigation.open'
+                    ? settleNavigation({ input: input.input, result, navigation: required.navigation,
+                        wait: args => required.runtime.timers.wait(args) }, options) : result;
             },
         },
         onError: error => {

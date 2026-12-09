@@ -136,8 +136,7 @@ export function createOmTools(required: Dependencies): OmTools {
         if (!current.ok) { await interrupt({ operation: input.operation, status: 'interrupted' }); return current; }
         if (input.definition.preflight && !await checkPreflight(input)) { await persist(input); return resultOf(input); }
         const runId = input.context.runId;
-        if (required.watch && input.context.principal.kind === 'agent' && runId && !browserDelivery(input)
-            && !runsWithoutApproval(input) && !input.definition.humanInteraction && !input.definition.prepareReview)
+        if (required.watch && input.context.principal.kind === 'agent' && runId && usesWatch(input))
             return watchPrepared({ ...input, runId });
         return dispatchDirect(input);
     }
@@ -158,7 +157,7 @@ export function createOmTools(required: Dependencies): OmTools {
     async function watchPrepared(input: Prepared & { runId: string }): Promise<Outcome<ToolResult>> {
         const { operation, definition, context, runId } = input;
         const signal = operationSignal(input);
-        if (definition.name !== 'om_media_trash') return offerBackground({ ...input, signal });
+        if (definition.name !== 'om_media_trash' && definition.name !== 'om_brand_save_draft') return offerBackground({ ...input, signal });
         const normalized = definition.parse({ input: operation.call.input });
         if (!normalized.ok) return normalized;
         const staged = await relayWatch({ operation, context, signal, message: { phase: 'stage', runId,
@@ -167,10 +166,15 @@ export function createOmTools(required: Dependencies): OmTools {
             case 'background': return dispatchDirect(input);
             case 'unsent': return offerBackground({ ...input, signal });
             case 'ready':
-                if (operation.state.status !== 'pending' || !admitted(input).ok) return unsent(input);
-                return watchReview({ ...input, signal });
+                return continueStaged({ ...input, signal });
             default: return unsent(input);
         }
+    }
+    function continueStaged(input: Prepared & { runId: string }): Promise<Outcome<ToolResult>> {
+        if (input.operation.state.status !== 'pending' || !admitted(input).ok) return unsent(input);
+        // Brand drafts use the same revision-checked service after the visible form matches.
+        // Destructive actions still require the same exact owner card.
+        return runsWithoutApproval(input) ? dispatchDirect(input) : watchReview(input);
     }
     async function offerBackground(input: Prepared & { runId: string }): Promise<Outcome<ToolResult>> {
         const delivery = await relayWatch({ operation: input.operation, context: input.context, signal: input.signal, message: { phase: 'offer', runId: input.runId } });
@@ -250,6 +254,12 @@ export function createOmTools(required: Dependencies): OmTools {
 /** Native browser tools own their visible window. OAuth start prepares the URL for that window. */
 function browserDelivery({ definition }: { definition: OmToolDefinition }): boolean {
     return definition.name.startsWith('om_browser_') || definition.name === 'integrations_oauth_start';
+}
+
+function usesWatch(input: Prepared): boolean {
+    const { definition } = input;
+    return definition.name === 'om_brand_save_draft' || (!browserDelivery(input) && !runsWithoutApproval(input)
+        && !definition.humanInteraction && !definition.prepareReview);
 }
 
 function runsWithoutApproval({ operation, definition }: Prepared): boolean {

@@ -101,7 +101,7 @@ function visibleTopics(required: { topics: z.infer<typeof catalogTopicSchema>[];
  */
 function visibleText(required: { text: string; names: ReadonlySet<string> }): string {
     return required.text.split(/(?<=[.!?])\s+/u).filter(sentence =>
-        (sentence.match(/\b(?:om_[a-z_]+|addons_[a-z_]+|integrations_[a-z_]+|page\.[a-z_]+)\b/gu) ?? [])
+        (sentence.match(/\b(?:om_[a-z_]+|addons_[a-z_]+|integrations_[a-z_]+|page\.[a-z_]+|navigation\.[a-z_]+|assistant_render_ui)\b/gu) ?? [])
             .every(name => required.names.has(name))).join(' ');
 }
 
