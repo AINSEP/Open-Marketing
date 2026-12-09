@@ -10,8 +10,8 @@
   },
   "dependencies": { "echarts": "6.1.0" },
   "devDependencies": {
-    "@jini-ai/core": "0.7.8",
-    "@jini-ai/ui": "0.7.8",
+    "@jini-ai/core": "0.7.9",
+    "@jini-ai/ui": "0.7.9",
     "@types/node": "24.10.1",
     "zod": "3.25.76",
     "esbuild": "0.25.12",

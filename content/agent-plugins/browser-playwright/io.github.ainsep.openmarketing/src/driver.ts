@@ -64,7 +64,7 @@ export function createBrowserBackend(required: { openCdpRelay: OpenCdpRelay; pro
 
   function stale(input: { tab: TabState }): void { input.tab.generation += 1; input.tab.refs.clear(); }
 
-  async function listTabs(input: { live: Live }): Promise<Outcome<BrowserTabsResult>> {
+  async function listTabs(input: { live: Live; openedTabId?: string }): Promise<Outcome<BrowserTabsResult>> {
     const visible = [...input.live.tabs.values()].filter(tab => !tab.released && !tab.page.isClosed());
     const idOf = new Map(visible.map(tab => [tab.page, tab.tabId]));
     const tabs: BrowserTab[] = await Promise.all(visible.map(async tab => {
@@ -73,7 +73,7 @@ export function createBrowserBackend(required: { openCdpRelay: OpenCdpRelay; pro
       if (openerTabId && input.live.tabs.get(openerTabId)?.protected) tab.protected = true;
       const title = tab.protected ? "" : await tab.page.title().catch(() => "");
       return { tabId: tab.tabId, url: tab.protected ? "about:blank" : pageUrl({ url: tab.page.url() }),
-        title: tab.protected ? "" : title.slice(0, 512), active: input.live.active === tab.tabId,
+        title: tab.protected ? "" : title.slice(0, 512), active: (input.openedTabId ?? input.live.active) === tab.tabId,
         ...(openerTabId ? { openerTabId } : {}), controller: tab.controller, dialogOpen: tab.dialog !== undefined };
     }));
     return ok({ value: { tabs } });
@@ -84,7 +84,7 @@ export function createBrowserBackend(required: { openCdpRelay: OpenCdpRelay; pro
     const tab = connection.register({ live: input.live, page });
     input.live.active = tab.tabId;
     if (input.url) await page.goto(input.url, { waitUntil: "domcontentloaded", timeout: navigationTimeoutMs }).catch(() => undefined);
-    return listTabs(input);
+    return listTabs({ live: input.live, openedTabId: tab.tabId });
   }
 
   async function tabOp(input: { live: Live; tab: TabState; request: Exclude<BrowserTabsRequest, { op: "list" | "open" }> }): Promise<Outcome<BrowserTabsResult>> {

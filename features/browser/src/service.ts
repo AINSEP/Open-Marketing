@@ -1,14 +1,16 @@
 import { browserRefusal } from "@open-marketing/contracts";
 import type { BrowserDriver, BrowserElement, BrowserHandoffRequest,
-  BrowserHandoffState, BrowserLookRequest, BrowserLookResult, BrowserTab, BrowserTabsRequest, BrowserTabsResult, CallContext, CallOptions, Outcome } from "@open-marketing/contracts";
+  BrowserHandoffState, BrowserLookRequest, BrowserLookResult, BrowserTabsRequest, BrowserTabsResult, CallContext, CallOptions, Outcome } from "@open-marketing/contracts";
 import type { BrowserAuditPort, BrowserBackendsPort, BrowserDigest, BrowserFilesPort, BrowserSettingsPort } from "./ports.js";
 import { isSecretField, maskOutline, originOf, pageLabel, sensitiveRefs, siteAccess, siteAllows, supports, unattendedAllows, untrusted } from "./rules.js";
 import type { UntrustedText } from "./rules.js";
 import type { BrowserSettings, BrowserSiteMode } from "./schemas.js";
 import { createBrowserActions, type TabState, type Target } from "./actions.js";
 import { createPostingAccounts, type PostingAccountsPort } from "./posting-account.js";
+import { createTabRegistry, visibleTab, syncTabs } from "./tab-registry.js";
 
-export type BrowserServiceDeps = { postingAccounts: PostingAccountsPort; backends: BrowserBackendsPort; settings: BrowserSettingsPort; audit: BrowserAuditPort; files: BrowserFilesPort; digest: BrowserDigest };
+export type BrowserServiceDeps = { postingAccounts: PostingAccountsPort; backends: BrowserBackendsPort; settings: BrowserSettingsPort; audit: BrowserAuditPort; files: BrowserFilesPort; digest: BrowserDigest;
+  agentTask(input: { context: CallContext }): Outcome<string>; allowSharedTabs(input: { backendId: string }): boolean };
 export type BrowserElementView = BrowserElement & { readonly secret: boolean };
 export type BrowserLookView =
   | { readonly op: "snapshot"; readonly snapshotId: string; readonly url: string; readonly title: UntrustedText; readonly outline: UntrustedText;
@@ -19,7 +21,7 @@ export type BrowserLookView =
   | { readonly op: "wait" | "verify"; readonly passed: boolean }
   | { readonly op: "scroll" };
 export type BrowserState = { readonly settings: BrowserSettings; readonly tabs: readonly { tabId: string; origin: string | null; controller: "agent" | "user" }[] };
-type Session = { settings: BrowserSettings; driver: BrowserDriver; backendId: string };
+type Session = { settings: BrowserSettings; driver: BrowserDriver; task?: string; tabs: Map<string, TabState>; allowSharedTabs: boolean };
 type CaptureInput = Parameters<NonNullable<BrowserDriver["captureCredential"]>>[0] & { context: CallContext };
 
 function ok<T>(required: { value: T }): Outcome<T> { return { ok: true, value: required.value }; }
@@ -29,10 +31,14 @@ const ownerOnly: Outcome<never> = { ok: false, error: { code: "forbidden", messa
 /** The one safety wrapper around every backend: Stop-all latch, cron read-only, site rules, secret masking,
  * untrusted-text envelopes, commit classification and audit before/after. All state lives in this closure. */
 export function createBrowserService(required: BrowserServiceDeps) {
-  const tabs = new Map<string, TabState>();
+  const registry = createTabRegistry({});
   const inFlight = new Set<AbortController>();
   const postingAccounts = createPostingAccounts({ store: required.postingAccounts });
-  const { act, checkCommit, commit, refuseSecretProbe } = createBrowserActions({ ...required, postingAccounts, tabs, guarded, openTarget });
+  const { act, checkCommit, commit, refuseSecretProbe } = createBrowserActions({ ...required, postingAccounts, guarded, openTarget });
+
+  function taskFor(input: { context: CallContext }): Outcome<string | undefined> {
+    return input.context.principal.kind === "agent" ? required.agentTask(input) : ok({ value: undefined });
+  }
 
   /** Every call gets its own AbortController so Stop-all can abort it. */
   async function guarded<T>(input: { work: (options: CallOptions) => Promise<Outcome<T>> }, options: CallOptions = {}): Promise<Outcome<T>> {
@@ -48,13 +54,16 @@ export function createBrowserService(required: BrowserServiceDeps) {
     if (settings.value.stopped) return browserRefusal({ reason: "stopped" });
     const backendId = settings.value.backendPluginId;
     if (!backendId) return noBackend;
+    const task = taskFor(input);
+    if (!task.ok) return task;
     const driver = await required.backends.resolve({ context: input.context, backendId }, options);
-    return driver.ok ? ok({ value: { settings: settings.value, driver: driver.value, backendId } }) : driver;
+    return driver.ok ? ok({ value: { settings: settings.value, driver: driver.value, task: task.value,
+      tabs: registry.forBackend({ ...input, backendId }), allowSharedTabs: required.allowSharedTabs({ backendId }) } }) : driver;
   }
 
   function target(input: { session: Session; tabId: string; write: boolean }): Outcome<Target> {
-    const tab = tabs.get(input.tabId);
-    if (!tab || tab.backendId !== input.session.backendId) return browserRefusal({ reason: "tab_gone", detail: "list tabs again" });
+    const tab = input.session.tabs.get(input.tabId);
+    if (!tab || !visibleTab({ tab, ...input.session })) return browserRefusal({ reason: "tab_gone", detail: "list tabs again" });
     if (input.write && tab.controller === "user") return browserRefusal({ reason: "needs_user", detail: "the user has control of this tab" });
     if (!siteAllows({ access: siteAccess({ settings: input.session.settings, origin: tab.origin }), write: input.write })) return browserRefusal({ reason: "site_blocked" });
     return ok({ value: { ...input.session, tabId: input.tabId, tab } });
@@ -63,21 +72,6 @@ export function createBrowserService(required: BrowserServiceDeps) {
   async function openTarget(input: { context: CallContext; tabId: string; write: boolean }, options: CallOptions): Promise<Outcome<Target>> {
     const session = await open(input, options);
     return session.ok ? target({ session: session.value, tabId: input.tabId, write: input.write }) : session;
-  }
-
-  /** Handoff survives navigation (sign-in redirects); masks and dialogs survive only on the same site. */
-  function tabState(input: { backendId: string; tab: BrowserTab }): TabState {
-    const known = tabs.get(input.tab.tabId);
-    if (known?.backendId !== input.backendId) return { backendId: input.backendId, origin: originOf({ url: input.tab.url }), controller: input.tab.controller, sensitive: new Set() };
-    const origin = originOf({ url: input.tab.url });
-    const controller = known.controller === "user" ? "user" : input.tab.controller;
-    return known.origin === origin ? { ...known, controller } : { backendId: input.backendId, origin, controller, sensitive: new Set() };
-  }
-
-  function syncTabs(input: { backendId: string; list: readonly BrowserTab[] }): void {
-    const listed = new Set(input.list.map(tab => tab.tabId));
-    for (const [tabId, tab] of tabs) if (tab.backendId === input.backendId && !listed.has(tabId)) tabs.delete(tabId);
-    for (const tab of input.list) tabs.set(tab.tabId, tabState({ backendId: input.backendId, tab }));
   }
 
   function tabsGate(input: { session: Session; request: BrowserTabsRequest }): Outcome<void> {
@@ -97,12 +91,22 @@ export function createBrowserService(required: BrowserServiceDeps) {
     return guarded({ work: async call => {
       const session = await open(input, call);
       if (!session.ok) return session;
-      const gate = tabsGate({ session: session.value, request: input.request });
-      if (!gate.ok) return gate;
-      const result = await session.value.driver.tabs(input.request, call);
-      if (result.ok) syncTabs({ backendId: session.value.backendId, list: result.value.tabs });
-      return result;
+      const work = () => performTabs({ session: session.value, request: input.request }, call);
+      return input.request.op === "open" ? registry.trackOpen({ tabs: session.value.tabs, work }) : work();
     } }, options);
+  }
+
+  async function performTabs({ session, request }: { session: Session; request: BrowserTabsRequest }, call: CallOptions): Promise<Outcome<BrowserTabsResult>> {
+    if (call.signal?.aborted) return browserRefusal({ reason: "stopped" });
+    const gate = tabsGate({ session, request });
+    if (!gate.ok) return gate;
+    const { pending, revision } = registry.openStatus(session);
+    const result = await session.driver.tabs(request, call);
+    if (!result.ok) return result;
+    const current = registry.openStatus(session);
+    const unstable = pending > 0 || current.revision !== revision;
+    const tabs = syncTabs({ ...session, list: result.value.tabs, opened: request.op === "open", unstable });
+    return ok({ value: { tabs } });
   }
 
   function elementView(input: { element: BrowserElement }): BrowserElementView {
@@ -205,7 +209,8 @@ export function createBrowserService(required: BrowserServiceDeps) {
     if (!current.ok) return current;
     const saved = await required.settings.set({ context: input.context, value: { ...current.value, stopped: true } }, options);
     for (const controller of inFlight) controller.abort();
-    for (const backendId of new Set([...tabs.values()].map(tab => tab.backendId))) {
+    for (const [backendId, tabs] of registry.backends(input)) {
+      if (!tabs.size && !registry.openStatus({ tabs }).pending) continue;
       const resolved = await required.backends.resolve({ context: input.context, backendId }, options);
       if (resolved.ok) await resolved.value.stop({});
     }
@@ -240,13 +245,15 @@ export function createBrowserService(required: BrowserServiceDeps) {
   async function state(input: { context: CallContext }, options?: CallOptions): Promise<Outcome<BrowserState>> {
     const settings = await required.settings.get({ context: input.context }, options);
     if (!settings.ok) return settings;
-    return ok({ value: { settings: settings.value, tabs: [...tabs].map(([tabId, tab]) => ({ tabId, origin: tab.origin, controller: tab.controller })) } });
+    const task = taskFor(input);
+    if (!task.ok) return task;
+    return ok({ value: { settings: settings.value, tabs: registry.state({ ...input, task: task.value, allowSharedTabs: required.allowSharedTabs }) } });
   }
 
   /** Aborts in-flight calls and forgets tabs; drivers belong to the backends port. */
   function dispose(_required: Record<string, never>): void {
     for (const controller of inFlight) controller.abort();
-    tabs.clear();
+    registry.clear({});
   }
 
   return { tabs: tabsOp, look, act, checkCommit, commit, checkCredentialCapture, captureCredential, handoff, stopAll, resume, setSite, state, dispose, postingAccounts };

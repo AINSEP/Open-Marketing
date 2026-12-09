@@ -135,7 +135,8 @@ async function body<T>(required: { request: HttpRequest; schema: z.ZodType<T> })
 /** Wire the browser service. `plugins` is the agent-plugin backend loader (absent when plugins are not bound: every call then asks to pick a browser).
  * @example const browser = bindBrowser({ db, audit, media, ids, stateRoot, env, plugins }); services.browser = browser.tools; */
 export function bindBrowser(required: { db: SqlSession; audit: Pick<AuditService, 'record'>; media: Pick<MediaLibrary, 'uploadImage' | 'readImage'>; ids: IdPort;
-    stateRoot: string; env: Readonly<Record<string, string | undefined>>; plugins?: { browserDriver: Loader; browserDrivers?: Lister }; desktop?: DesktopChannel }) {
+    stateRoot: string; env: Readonly<Record<string, string | undefined>>; plugins?: { browserDriver: Loader; browserDrivers?: Lister }; desktop?: DesktopChannel;
+    agentTask?(input: { context: CallContext }): Outcome<string> }) {
     const plugins = required.plugins;
     const load: Loader = plugins ? input => plugins.browserDriver(input) : async () => localFailure({ code: 'unavailable', message: 'browser.no_backend: ' + pickBrowser });
     const settings = createOwnerBrowserSettings({ db: required.db });
@@ -144,7 +145,10 @@ export function bindBrowser(required: { db: SqlSession; audit: Pick<AuditService
     const backends = createBackends({ load, db: required.db, stateRoot: required.stateRoot,
         openChannel: createStdioChannelOpener({ env: required.env }), openCdpRelay: desktop.open });
     const service = createBrowserService({ backends: backends.port, settings, postingAccounts: createOwnerPostingAccounts({ db: required.db }), audit: auditPort(required), digest,
-        files: filesPort({ media: required.media, ids: required.ids, uploadRoot: join(required.stateRoot, 'browser-uploads') }) });
+        files: filesPort({ media: required.media, ids: required.ids, uploadRoot: join(required.stateRoot, 'browser-uploads') }),
+        // AINSEP's inventory already requires explicit owner sharing. Restored Chrome tabs carry no such grant.
+        allowSharedTabs: ({ backendId }) => backendId === 'ainsep-browser',
+        agentTask: required.agentTask ?? (() => localFailure({ code: 'forbidden', message: 'Browser task unavailable' })) });
 
     async function capabilities(input: { context: CallContext }): Promise<Outcome<BrowserCapabilities>> {
         const current = await settings.get(input);

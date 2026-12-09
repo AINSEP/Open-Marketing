@@ -1,8 +1,10 @@
 import { describe, expect, it } from "vitest";
-import type { BrowserLookRequest } from "@open-marketing/contracts";
+import type { BrowserLookRequest, CallContext } from "@open-marketing/contracts";
 import { agentContext, composeUrl, context, cronContext, message, setup, value } from "./fixtures.js";
 
 const click = (required: { ref: string }) => ({ kind: "click" as const, ref: required.ref, button: "left" as const });
+const browserAgent = ({ runId }: { runId: string }): CallContext => ({ ...agentContext, runId,
+  principal: { kind: "agent", agentInstanceId: "agent", runId } });
 
 describe("browser service: reads", () => {
   it("wraps page text as untrusted, flags secret fields and keeps emails", async () => {
@@ -171,6 +173,48 @@ describe("browser service: owner controls", () => {
     expect(message(await service.resume({ context: agentContext }))).toMatch(/^browser\.owner_only/);
     expect(value(await service.resume({ context })).stopped).toBe(false);
     expect((await service.tabs({ context: agentContext, request: { op: "list" } })).ok).toBe(true);
+  });
+  it("keeps task tabs available across runs in one conversation but hidden from other chats", async () => {
+    const { service, openTab } = setup({ taskForRun: { run: "first", later: "first", other: "second" } });
+    const later = browserAgent({ runId: "later" });
+    const other = browserAgent({ runId: "other" });
+    const first = await openTab();
+    value(await service.stopAll({ context }));
+    value(await service.resume({ context }));
+    const second = await openTab({ ctx: other });
+    expect(value(await service.tabs({ context: other, request: { op: "list" } })).tabs.map(tab => tab.tabId)).toEqual([second]);
+    expect(value(await service.state({ context: other })).tabs.map(tab => tab.tabId)).toEqual([second]);
+    expect(message(await service.tabs({ context: other, request: { op: "switch", tabId: first } }))).toMatch(/^browser\.tab_gone/);
+    expect(message(await service.look({ context: other, request: { op: "snapshot", tabId: first, includeText: false } }))).toMatch(/^browser\.tab_gone/);
+    expect(value(await service.tabs({ context: later, request: { op: "list" } })).tabs.map(tab => tab.tabId)).toEqual([first]);
+    expect(value(await service.state({ context })).tabs.map(tab => tab.tabId)).toEqual([first, second]);
+  });
+  it("does not disclose a concurrently opening tab before its task is recorded", async () => {
+    const { service, driver } = setup({ taskForRun: { run: "first", other: "second" } });
+    const arrived = Promise.withResolvers<void>();
+    const release = Promise.withResolvers<void>();
+    const tabs = driver.tabs.bind(driver);
+    driver.tabs = async (request, options) => {
+      const opened = await tabs(request, options);
+      if (request.op === "open") { arrived.resolve(); await release.promise; }
+      return opened;
+    };
+    const opening = service.tabs({ context: agentContext, request: { op: "open", url: composeUrl } });
+    const other = browserAgent({ runId: "other" });
+    await arrived.promise;
+    try {
+      expect(value(await service.tabs({ context: other, request: { op: "list" } })).tabs).toEqual([]);
+    } finally { release.resolve(); }
+    expect(value(await opening).tabs).toHaveLength(1);
+    expect(value(await service.tabs({ context: other, request: { op: "list" } })).tabs).toEqual([]);
+  });
+  it("shows restored tabs to the owner without granting them to a chat", async () => {
+    const { service, driver, openTab } = setup({ allowSharedTabs: false });
+    const restored = value(await driver.tabs({ op: "open", url: composeUrl })).tabs[0]!.tabId;
+    const owned = await openTab();
+    expect(value(await service.tabs({ context: agentContext, request: { op: "list" } })).tabs.map(tab => tab.tabId)).toEqual([owned]);
+    expect(message(await service.look({ context: agentContext, request: { op: "snapshot", tabId: restored, includeText: false } }))).toMatch(/^browser\.tab_gone/);
+    expect(value(await service.state({ context })).tabs.map(tab => tab.tabId)).toEqual([owned, restored]);
   });
   it("applies read and block site rules", async () => {
     const { service, openTab, ref } = setup();

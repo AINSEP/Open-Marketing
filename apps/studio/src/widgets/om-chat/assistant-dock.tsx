@@ -1,5 +1,6 @@
 import { useContext } from 'react';
 import { agentHandleSegment } from '@jini-ai/core/agent-handles';
+import { REPLY_LENGTH_OPTIONS } from '@jini-ai/core/contracts/agents/reply-length';
 import type { ComponentProps, ContextType } from 'react';
 import { ChatSettingsDialog, ConversationList, ConversationTitle, ConversationTitleEditor, createMidRunMessagePoster, createTypedAnswerPoster, defaultConversationListHooks, JiniChatProvider, useT as useChatT } from '@jini-ai/chat/react';
 import { ChatPane } from '@jini-ai/chat/react/chat-pane';
@@ -13,7 +14,6 @@ import { ChatCleanupPanel, ChatCleanupSelectionActions } from '@jini-ai/chat/rea
 import type { WiredChatCleanup } from '@jini-ai/chat/react/chat-cleanup/chat-cleanup.hooks';
 import { dockSettingsMenuSections } from '@jini-ai/admin/shell/components/AssistantDock/dock-header-rules';
 import { CHAT_TOOL_CALL_OPTIONS } from '@jini-ai/admin/shell/components/AssistantDock/chat-display-preferences';
-import { REPLY_LENGTH_OPTIONS } from '@jini-ai/admin/shell/components/AssistantDock/assistant-runtime-preferences';
 import { RemixIcon, useT } from '@jini-ai/ui';
 import { InfoTip, Select } from '@jini-ai/ui/admin-widgets';
 import { Button, Switch } from '@jini-ai/ui-kit/react';

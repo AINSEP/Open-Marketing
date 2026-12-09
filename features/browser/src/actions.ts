@@ -6,12 +6,12 @@ import type { CommitClass } from "./rules.js";
 import type { BrowserSettings } from "./schemas.js";
 import { comparePostingAccount, needsPostingAccount, postingAccountRefusal, postingApprovalNeeded, type createPostingAccounts, type PostingReview } from "./posting-account.js";
 
-export type TabState = { backendId: string; origin: string | null; sensitive: ReadonlySet<string>; controller: "agent" | "user"; dialog?: { message: string; fromCommit: boolean } };
-export type Target = { settings: BrowserSettings; driver: BrowserDriver; backendId: string; tabId: string; tab: TabState };
+export type TabState = { task?: string; origin: string | null; sensitive: ReadonlySet<string>; controller: "agent" | "user"; dialog?: { message: string; fromCommit: boolean } };
+export type Target = { settings: BrowserSettings; driver: BrowserDriver; tabs: Map<string, TabState>; task?: string; tabId: string; tab: TabState };
 type ActInput = { context: CallContext; operationId: string; tabId: string; action: BrowserAction; expect?: BrowserCondition; protectResult?: true };
 type CommitInput = { context: CallContext; request: BrowserCommit };
 type Dependencies = {
-  tabs: Map<string, TabState>; audit: BrowserAuditPort; files: BrowserFilesPort; digest: BrowserDigest;
+  audit: BrowserAuditPort; files: BrowserFilesPort; digest: BrowserDigest;
   postingAccounts: ReturnType<typeof createPostingAccounts>;
   guarded<T>(input: { work: (options: CallOptions) => Promise<Outcome<T>> }, options?: CallOptions): Promise<Outcome<T>>;
   openTarget(input: { context: CallContext; tabId: string; write: boolean }, options: CallOptions): Promise<Outcome<Target>>;
@@ -91,7 +91,8 @@ export function createBrowserActions(required: Dependencies) {
     if (observed.url) tab.origin = originOf({ url: observed.url });
     if (observed.dialog) tab.dialog = { message: observed.dialog.message, fromCommit: input.fromCommit };
     else if (input.action.kind === "dialog") tab.dialog = undefined;
-    if (observed.newTabId) required.tabs.set(observed.newTabId, { backendId: input.target.backendId, origin: null, sensitive: new Set(), controller: "agent" });
+    const child = observed.newTabId;
+    if (child && !input.target.tabs.has(child)) input.target.tabs.set(child, { task: input.target.task ?? tab.task, origin: null, sensitive: new Set(), controller: "agent" });
   }
 
   /** Audit intent (fails closed) → effect → optional expect → audit outcome. Unknown outcomes are reported, never retried. */
