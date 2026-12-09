@@ -193,7 +193,7 @@ for (const runtimeId of ['codex', 'claude']) it(runtimeId + ' actual Jini spawn 
  } finally { await f.close(); }
 });
 
-it('launches the signed-in browser alongside the strict OM bridge with every Claude in Chrome tool allowed', async () => {
+it('launches the signed-in browser alongside the strict OM bridge with only observational Chrome tools allowed', async () => {
  const f = await cliFixture({ adapter: 'jini', runtimeId: 'claude' });
  Object.assign(f.context.cliLaunch, { nativeBrowserExtension: true });
  f.client.loadTools = async () => ({ ok: true, value: [...f.client.tools,
@@ -207,7 +207,8 @@ it('launches the signed-in browser alongside the strict OM bridge with every Cla
   const start = argv.indexOf('--allowedTools') + 1;
   expect(start).toBeGreaterThan(0);
   expect(argv.slice(start, argv.indexOf('--setting-sources'))).toEqual([
-   'mcp__jini', 'mcp__claude-in-chrome', 'mcp__claude-in-chrome__*',
+   'mcp__jini', 'mcp__claude-in-chrome__tabs_context_mcp', 'mcp__claude-in-chrome__read_page',
+   'mcp__claude-in-chrome__get_page_text', 'mcp__claude-in-chrome__find',
   ]);
   const settings = JSON.parse(argv[argv.indexOf('--settings') + 1]);
   expect(settings.hooks).toBeUndefined();

@@ -1,0 +1,19 @@
+{
+  "id": "74-markdown",
+  "why": "03G: Studio renders assistant level-four Markdown as a heading.",
+  "guards": "A fake model emits a heading and an example in a code fence. The real Studio DOM must distinguish them.",
+  "surfaces": ["web"],
+  "live": false,
+  "seed": [],
+  "steps": [
+    {"do": "prompt", "text": "Show me the next step and an example."},
+    {"do": "visible", "target": {"role": "heading", "name": "Your next step"}},
+    {"do": "visible", "target": {"css": "pre code"}}
+  ],
+  "modelTurns": [
+    {"text": ["#### Your next step\n\nOpen your leads.\n\n```text\n#### Keep this as code\n```"]}
+  ],
+  "expect": {
+    "noPost": true
+  }
+}

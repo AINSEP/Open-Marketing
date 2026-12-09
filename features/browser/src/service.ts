@@ -27,6 +27,8 @@ type CaptureInput = Parameters<NonNullable<BrowserDriver["captureCredential"]>>[
 function ok<T>(required: { value: T }): Outcome<T> { return { ok: true, value: required.value }; }
 const noBackend: Outcome<never> = { ok: false, error: { code: "unavailable", message: "browser.no_backend: pick a browser in Settings → Browser", retryable: false } };
 const ownerOnly: Outcome<never> = { ok: false, error: { code: "forbidden", message: "browser.owner_only", retryable: false } };
+const waitingForOwner = (): Outcome<never> => browserRefusal({ reason: "needs_user", detail: "the owner has this tab. Wait for Hand back in Browser" });
+const heldByOwner = ({ tab }: { tab: TabState }): boolean => tab.controller === "user";
 
 /** The one safety wrapper around every backend: Stop-all latch, cron read-only, site rules, secret masking,
  * untrusted-text envelopes, commit classification and audit before/after. All state lives in this closure. */
@@ -81,8 +83,7 @@ export function createBrowserService(required: BrowserServiceDeps) {
     if (!("tabId" in request)) return ok({ value: undefined });
     const known = target({ session: input.session, tabId: request.tabId, write: false });
     if (!known.ok) return known;
-    const moves = request.op === "navigate" || request.op === "history" || request.op === "close";
-    return moves && known.value.tab.controller === "user" ? browserRefusal({ reason: "needs_user", detail: "the user has control of this tab" }) : ok({ value: undefined });
+    return heldByOwner(known.value) ? waitingForOwner() : ok({ value: undefined });
   }
 
   /** Tabs and navigation (read policy; crons may list/open/navigate/history). */
@@ -150,11 +151,13 @@ export function createBrowserService(required: BrowserServiceDeps) {
     return guarded({ work: async call => {
       const opened = await openTarget({ context: input.context, tabId: input.request.tabId, write: false }, call);
       if (!opened.ok) return opened;
+      if (heldByOwner(opened.value)) return waitingForOwner();
       if (!supports({ capabilities: opened.value.driver.capabilities({}), kind: input.request.op })) return browserRefusal({ reason: "unsupported" });
       const probe = await refuseSecretProbe({ target: opened.value, request: input.request }, call);
       if (!probe.ok) return probe;
       const request = input.request.op === "screenshot" ? { ...input.request, mask: [...new Set([...input.request.mask, ...opened.value.tab.sensitive])].slice(0, 64) } : input.request;
       const result = await opened.value.driver.look(request, call);
+      if (heldByOwner(opened.value)) return waitingForOwner();
       return result.ok ? lookView({ context: input.context, target: opened.value, result: result.value }, call) : result;
     } }, options);
   }

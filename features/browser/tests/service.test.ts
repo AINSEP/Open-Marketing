@@ -74,7 +74,7 @@ describe("browser service: act guard", () => {
     expect(message(await service.act({ context: agentContext, operationId: "b", tabId, action: click({ ref: await ref({ tabId, name: "Pay now" }) }) }))).toMatch(/^browser\.needs_user/);
     expect(message(await service.act({ context: agentContext, operationId: "c", tabId, action: { kind: "type", ref: await ref({ tabId, name: "Password" }), text: "hunter2" } }))).toMatch(/^browser\.sensitive_field/);
     expect(driver.calls.filter(call => call.startsWith("act:"))).toEqual([]);
-    expect((await service.act({ context: agentContext, operationId: "d", tabId, action: { kind: "press", key: "Enter" } })).ok).toBe(true);
+    expect(message(await service.act({ context: agentContext, operationId: "d", tabId, action: { kind: "press", key: "Enter" } }))).toMatch(/^browser\.commit_required/);
     expect((await service.act({ context: agentContext, operationId: "e", tabId, action: { kind: "script", source: "1" } })).ok).toBe(true);
   });
   it("audits intent and outcome with references only, and confirms only when expect holds", async () => {
@@ -233,9 +233,11 @@ describe("browser service: owner controls", () => {
     const tabId = await openTab();
     const next = await ref({ tabId, name: "Next" });
     expect(value(await service.handoff({ context: agentContext, request: { op: "request", tabId, reason: "sign_in" } })).state).toBe("waiting_for_user");
+    expect(message(await service.look({ context: agentContext, request: { op: "snapshot", tabId, includeText: true } }))).toMatch(/^browser\.needs_user/);
     expect(message(await service.act({ context: agentContext, operationId: "x", tabId, action: click({ ref: next }) }))).toMatch(/^browser\.needs_user/);
     expect(message(await service.handoff({ context: agentContext, request: { op: "resume", tabId } }))).toMatch(/^browser\.owner_only/);
     expect(value(await service.handoff({ context, request: { op: "resume", tabId } })).state).toBe("resumed");
+    expect((await service.look({ context: agentContext, request: { op: "snapshot", tabId, includeText: true } })).ok).toBe(true);
     expect((await service.act({ context: agentContext, operationId: "y", tabId, action: click({ ref: await ref({ tabId, name: "Next" }) }) })).ok).toBe(true);
   });
 });

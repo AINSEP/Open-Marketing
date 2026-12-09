@@ -7,29 +7,26 @@ export function supportsNativeBrowserExtension({ native, runtimeId }: { native: 
 }
 
 const chromeServer = 'mcp__claude-in-chrome';
-/** Server rule plus wildcard: every Claude in Chrome tool, current and future, across CLI versions. */
-const chromeTools = [chromeServer, chromeServer + '__*'];
+const chromeReads = ['tabs_context_mcp', 'read_page', 'get_page_text', 'find'].map(name => chromeServer + '__' + name);
 
 /** Claude registers its built-in Chrome server alongside the strict dynamic MCP config.
- * All Chrome tools are allowed; the prompt and OM's approval card guard posting, sending and spending.
+ * Only allow observational operations in restricted mode. Full native access cannot enforce this list.
  */
 export function nativeBrowserOptions({ launch, native, tools }: { launch: CliLaunch; native: NativeAgentRuntime; tools: readonly ToolDescriptor[] }) {
- const chromeIntegration = launch.nativeBrowserExtension === true && supportsNativeBrowserExtension({ native, runtimeId: launch.runtimeId });
- if (launch.nativeToolAccess) return { chromeIntegration,
-  allowedTools: chromeIntegration ? chromeTools : undefined, disallowedTools: undefined, settings: undefined };
- const allowedTools = launch.allowedTools?.filter(tool => !tool.endsWith('__*'));
+ const chromeIntegration = !launch.nativeToolAccess && launch.nativeBrowserExtension === true && supportsNativeBrowserExtension({ native, runtimeId: launch.runtimeId });
+ if (launch.nativeToolAccess) return { chromeIntegration, allowedTools: undefined, disallowedTools: undefined, settings: undefined };
+ const allowedTools = launch.allowedTools?.filter(tool => !tool.endsWith('__*') && !tool.startsWith(chromeServer));
  if (!chromeIntegration) return { chromeIntegration, allowedTools, disallowedTools: launch.disallowedTools,
   settings: launch.settings && JSON.stringify(launch.settings) };
  const permissions = launch.settings?.permissions;
  const hostPermissions = permissions && typeof permissions === 'object' && !Array.isArray(permissions) ? permissions : {};
- return { chromeIntegration, allowedTools: [...(allowedTools ?? tools.map(tool => 'mcp__jini__' + tool.name)), ...chromeTools], disallowedTools: launch.disallowedTools,
+ return { chromeIntegration, allowedTools: [...(allowedTools ?? tools.map(tool => 'mcp__jini__' + tool.name)), ...chromeReads], disallowedTools: launch.disallowedTools,
   settings: JSON.stringify({ ...launch.settings, permissions: { ...hostPermissions, defaultMode: 'dontAsk' } }) };
 }
 
 const chromeGuidance = [
- 'Claude in Chrome is on for this run: it is the owner’s own Chrome, already signed in to their sites. Use it for everything in a browser: reading, searching, clicking, typing, filling forms, uploading and drafting.',
- 'Before the final click to post, send, publish or spend, use search_tools to find om_post_guard. Read the signed-in account and pass the site origin, account, exact destination, text and media names for OM’s approval card. Wait for approval. Read the account and draft again and call om_post_guard with recheck: true and a fresh operation ID just before clicking. Click only if the recheck returns approved. If the owner declines or the guard stops you, tell the owner what happened.',
- 'For deletions, use the matching OM catalog tool or om_browser_commit in OM’s browser so the owner can review exactly what will be removed. If Claude in Chrome is disconnected or inaccessible, continue with om_browser_*.',
+ 'Claude in Chrome can only read and find information in tabs the owner has open. Report what you actually read there. It cannot act on a page or take control from the owner.',
+ 'Use the matching Open Marketing tool or the Open Marketing browser for page actions. Use its exact review for submissions, posts, sends, spend and deletion, and ask the owner to sign in or enter private information. Wait for Hand back and verify the result before continuing.',
 ].join(' ');
 
 export function nativeBrowserGuidance({ launch, enabled }: { launch: CliLaunch; enabled: boolean }): string {

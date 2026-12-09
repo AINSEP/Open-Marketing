@@ -83,15 +83,22 @@ async function trustFormInput({ driver, input, config }) {
   const found = await driver.look({ tabId, op: 'element', ref: action.ref });
   const target = found.ok && found.value.element;
   if (!target || target.frameOrigin !== config.fixtureOrigin) return false;
-  if (action.kind === 'type') return target.fieldName === 'note' && action.text === 'Synthetic marketing note';
-  return target.submitsForm && target.name === 'Publish fixture form' && action.button === 'left';
+  const session = config.scenario === '74-submit';
+  if (action.kind === 'type') return trustField({ action, target, session });
+  return target.submitsForm && target.name === (session ? 'Continue' : 'Publish fixture form') && action.button === 'left';
 }
 
+function trustField({ action, target, session }) {
+  if (session && target.fieldName === 'channel') return action.text === 'Fixture email';
+  return target.fieldName === 'note' && action.text === 'Synthetic marketing note';
+}
 function guardBrowserModules({ io, config, fault }) {
   const load = io.agentPlugins.loadModule;
   /** @param {Record<string, unknown>} input */
   io.agentPlugins.loadModule = async input => {
     const locked = config.liveCli || config.fixture === 'browser-trust' || config.fixture?.startsWith('hard3-');
+    if (config.scenario === '74-browser' && new URL(input.moduleUrl).pathname.includes('/ainsep-browser/'))
+      return { createBrowserBackend: disconnectedBrowser };
     if (locked && new URL(input.moduleUrl).pathname.includes('/ainsep-browser/')) return {};
     const module = await load(input);
     if (typeof module.createBrowserBackend !== 'function') return module;
@@ -104,8 +111,14 @@ function guardBrowserModules({ io, config, fault }) {
   };
 }
 
+function disconnectedBrowser() {
+  const unavailable = async () => ({ ok: false, error: { code: 'unavailable', message: 'Fixture companion not connected', retryable: true } });
+  return { tabs: unavailable, look: unavailable, act: unavailable, handoff: unavailable, stop: async () => ({ ok: true }),
+    capabilities: () => ({}), dispose: async () => {} };
+}
+
 function allowedFixtureSubmit({ request, url, config }) {
-  return config.scenario === '45' && request.method() === 'POST' &&
+  return ['45', '74-submit'].includes(config.scenario) && request.method() === 'POST' &&
     url.origin === config.fixtureOrigin && url.pathname === '/browser-trust/submitted';
 }
 

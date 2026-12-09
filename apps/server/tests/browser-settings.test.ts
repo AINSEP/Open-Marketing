@@ -39,7 +39,9 @@ it('reads backend metadata before selection and only returns saved values to the
     const agent: CallContext = { ...context, runId: 'run', principal: { kind: 'agent', agentInstanceId: 'instance', runId: 'run' } };
     const unavailable = async () => ({ ok: false as const, error: { code: 'unavailable' as const, message: 'Fixture port', retryable: false } });
     const item = { pluginId: 'fixture', label: descriptor.label };
-    const create = vi.fn(() => { throw new Error('The inventory must not start a browser driver'); });
+    const probe = vi.fn(async () => ({ ok: true, value: { tabs: [] } }));
+    const create = vi.fn(() => ({ tabs: probe, capabilities() {}, stop: unavailable, look: unavailable, act: unavailable,
+        handoff: unavailable, async dispose() {} }));
     const browser = bindBrowser({ db, stateRoot: '/unused', env: {}, ids: { next: () => 'id' }, audit: { record: unavailable }, media: { uploadImage: unavailable, readImage: unavailable },
         agentTask: () => ({ ok: true, value: 'fixture-conversation' }),
         plugins: { browserDriver: async input => input.pluginId === item.pluginId
@@ -54,6 +56,7 @@ it('reads backend metadata before selection and only returns saved values to the
         expect(await call({ who: agent, name: 'om_browser_backends_list', input: {} })).toEqual({ ok: true, value: { items: [item] } });
         expect(await call({ who: agent, name: 'om_browser_backend_get', input: { pluginId: 'fixture' } })).toEqual({ ok: true, value: form });
         expect(await call({ who: context, name: 'om_browser_backend_get', input: { pluginId: 'fixture' } })).toEqual({ ok: true, value: { ...form, values: { companionPath: '/private/owner/companion' } } });
+        expect(create).not.toHaveBeenCalled();
         expect(await call({ who: agent, name: 'om_browser_settings', input: { op: 'set_backend', backendPluginId: 'fixture' } }))
             .toMatchObject({ ok: true, value: { backendPluginId: 'fixture' } });
         expect(await call({ who: context, name: 'om_browser_backend_get', input: { pluginId: 'fixture' } })).toEqual({ ok: true, value: { ...form, values: { companionPath: '/private/owner/companion' } } });
@@ -63,7 +66,7 @@ it('reads backend metadata before selection and only returns saved values to the
         expect(await call({ who: agent, name: 'om_browser_settings', input: { ...change, values: { browser: 'firefox' } } })).toMatchObject({ ok: true });
         expect(await call({ who: context, name: 'om_browser_backend_get', input: { pluginId: 'fixture' } }))
             .toEqual({ ok: true, value: { ...form, values: { companionPath: '/private/owner/companion', browser: 'firefox' } } });
-        expect(create).not.toHaveBeenCalled();
+        expect(probe).toHaveBeenCalledTimes(2);
     } finally { await browser.dispose(); }
 });
 

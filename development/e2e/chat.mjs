@@ -66,7 +66,7 @@ async function reviewCard({ ctx, card, decision, approvalInCanvas }) {
 }
 
 async function authorizeFixtureSubmit({ ctx, card, decision }) {
-  assert(ctx.scenario.id === '45' && !ctx.live && decision.choice === 'allow' &&
+  assert(['45', '74-submit'].includes(ctx.scenario.id) && !ctx.live && decision.choice === 'allow' &&
     card.arguments.tool === 'om_browser_commit' && card.arguments.input.kind === 'submit', 'Unrecognized fixture submission authorization');
   const path = '/api/safety/approvals/' + encodeURIComponent(card.cardId) + '/answer';
   /** @type {import('playwright-core').Page} */

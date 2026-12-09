@@ -1,0 +1,32 @@
+{
+  "id": "74-guidance",
+  "why": "02/07/14: one campaign guide gives local-only instructions for a paused save.",
+  "guards": "Use one scoped guide per turn. The fake model gates its response on the live guide's local-only guidance, with no deployment or cards.",
+  "surfaces": ["web"],
+  "live": false,
+  "seed": [],
+  "steps": [
+    {"do": "prompt", "text": "Copy the best-performing saved ad from last week and save it paused here. Don't send it anywhere."},
+    {"do": "prompt", "text": "Use my new image in a campaign and leave it off. Keep it here."},
+    {"do": "prompt", "text": "Save a paused follow-up here. Do not send it to an ad platform."}
+  ],
+  "modelTurns": [
+    {"calls": [{"name": "execute_tool", "input": {"name": "site_guide", "operationId": "f8-copy", "input": {"operation": "explain", "topic": "campaigns"}}}]},
+    {"text": ["I’ll keep it paused in Campaigns. Nothing will be sent or spent."], "after": "site_guide", "resultIncludes": ["Paused here only. Nothing was sent or spent.", "Use this as the only guide"]},
+    {"calls": [{"name": "execute_tool", "input": {"name": "site_guide", "operationId": "f8-creative", "input": {"operation": "explain", "topic": "campaigns"}}}]},
+    {"text": ["I’ll keep it paused in Campaigns. Nothing will be sent or spent."], "after": "site_guide", "resultIncludes": ["Paused here only. Nothing was sent or spent.", "Use this as the only guide"]},
+    {"calls": [{"name": "execute_tool", "input": {"name": "site_guide", "operationId": "f8-followup", "input": {"operation": "explain", "topic": "campaigns"}}}]},
+    {"text": ["I’ll keep it paused in Campaigns. Nothing will be sent or spent."], "after": "site_guide", "resultIncludes": ["Paused here only. Nothing was sent or spent.", "Use this as the only guide"]}
+  ],
+  "expect": {
+    "calls": [
+      {"name": "site_guide", "input": {"operation": "explain", "topic": "campaigns"}, "result": {"status": "completed"}}
+    ],
+    "forbiddenCalls": ["om_campaign_deploy_paused", "om_campaign_create_paused", "om_campaign_publish"],
+    "noPost": true,
+    "forbidText": ["Exact launch review", "operation ID"],
+    "db": [
+      {"sql": "SELECT COUNT(*) AS runs, MIN(reads) AS minimum, MAX(reads) AS maximum FROM (SELECT json_extract(payload,'$.context.runId') AS run, COUNT(*) AS reads FROM server_tool_operations WHERE json_extract(payload,'$.call.name')='site_guide' AND json_extract(payload,'$.context.runId') IS NOT NULL GROUP BY run)", "rows": [{"runs": 3, "minimum": 1, "maximum": 1}]}
+    ]
+  }
+}

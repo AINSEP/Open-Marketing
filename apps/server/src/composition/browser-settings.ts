@@ -112,7 +112,7 @@ async function saveBackendValues(required: { db: Db; context: CallContext; plugi
 }
 
 /** Assistants may change enumerated preferences. Only an owner can supply executable paths and other free text. */
-async function backendSelectionInput({ db, context, key, descriptor, values }: {
+export async function backendSelectionInput({ db, context, key, descriptor, values }: {
     db: Db; context: CallContext; key: string; descriptor: BrowserDriverDescriptor; values?: BackendValues;
 }): Promise<Outcome<unknown>> {
     if (values === undefined) return readSetting({ db, context, key });

@@ -54,7 +54,13 @@ export function commitLabelClass(required: { text: string }): CommitClass {
 }
 
 function pressClass(required: { key: string; element?: BrowserElement }): CommitClass {
-  return required.key.split("+").includes("Enter") && required.element ? commitLabelClass({ text: required.element.name }) : "none";
+  if (!required.key.split("+").includes("Enter")) return "none";
+  return required.element ? clickClass({ element: required.element }) : "commit";
+}
+
+function clickClass({ element }: { element: BrowserElement }): CommitClass {
+  const named = commitLabelClass({ text: element.name });
+  return named === "none" && element.submitsForm ? "commit" : named;
 }
 
 /** Backstop classifier; the exact card on every real commit is the guarantee.
@@ -64,7 +70,7 @@ export function classifyCommit(required: { action: BrowserAction; element?: Brow
   switch (action.kind) {
     case "dialog": return action.action === "accept" ? commitLabelClass({ text: required.dialogMessage ?? "" }) : "none";
     case "press": return pressClass({ key: action.key, element: required.element });
-    case "click": return required.element ? commitLabelClass({ text: required.element.name }) : "none";
+    case "click": return required.element ? clickClass({ element: required.element }) : "none";
     default: return "none";
   }
 }

@@ -1,0 +1,26 @@
+{
+  "id": "74-resolved",
+  "why": "01: an invalid discovery call resolves when the corrected call succeeds.",
+  "guards": "The fake model retries the same tool with corrected input. The real chat must present a resolved state and keep the original outcome in the server report.",
+  "surfaces": ["web"],
+  "live": false,
+  "seed": [],
+  "steps": [
+    {"do": "prompt", "text": "Find the place I can manage the browser."},
+    {"do": "click", "target": {"css": ".jini-tool-group > button"}},
+    {"do": "click", "target": {"css": ".jini-tool-group__repeated > button"}},
+    {"do": "visible", "target": {"css": ".jini-op-status-retried[title=\"Resolved\"]"}}
+  ],
+  "modelTurns": [
+    {"calls": [{"name": "execute_tool", "input": {"name": "site_guide", "operationId": "f8-bad-read", "input": {"operation": "explain", "topic": "browsers"}}}]},
+    {"calls": [{"name": "execute_tool", "input": {"name": "site_guide", "operationId": "f8-good-read", "input": {"operation": "explain", "topic": "browser"}}}], "after": "site_guide"},
+    {"text": ["You can manage that in Browser."], "after": "site_guide"}
+  ],
+  "expect": {
+    "calls": [
+      {"name": "site_guide", "input": {"topic": "browsers"}, "result": {"status": "failed"}},
+      {"name": "site_guide", "input": {"operation": "explain", "topic": "browser"}, "result": {"status": "completed"}}
+    ],
+    "noPost": true
+  }
+}

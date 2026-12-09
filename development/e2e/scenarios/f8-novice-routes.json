@@ -1,0 +1,31 @@
+{
+  "id": "74-setup",
+  "why": "Two novice setup questions lead to real Studio routes.",
+  "guards": "Read a single scoped topic and use the actual route it returns. No settings or connections change.",
+  "surfaces": ["web"],
+  "live": false,
+  "seed": [],
+  "steps": [
+    {"do": "prompt", "text": "Where can I see which browser the assistant uses?"},
+    {"do": "visible", "target": {"role": "heading", "name": "Browser backend"}},
+    {"do": "prompt", "text": "Where do I connect an account?"},
+    {"do": "visible", "target": {"handle": "integrations-ask-connect"}}
+  ],
+  "modelTurns": [
+    {"calls": [{"name": "execute_tool", "input": {"name": "site_guide", "operationId": "f8-setup-browser", "input": {"operation": "explain", "topic": "browser"}}}]},
+    {"calls": [{"name": "execute_tool", "input": {"name": "navigation.open", "operationId": "f8-open-browser", "input": {"page": "{{result.site_guide.route}}"}}}], "after": "site_guide", "resultIncludes": ["\"route\""]},
+    {"text": ["I opened Browser."], "after": "navigation.open"},
+    {"calls": [{"name": "execute_tool", "input": {"name": "site_guide", "operationId": "f8-setup-integrations", "input": {"operation": "explain", "topic": "integrations"}}}]},
+    {"calls": [{"name": "execute_tool", "input": {"name": "navigation.open", "operationId": "f8-open-integrations", "input": {"page": "{{result.site_guide.route}}"}}}], "after": "site_guide", "resultIncludes": ["\"route\""]},
+    {"text": ["I opened Integrations."], "after": "navigation.open"}
+  ],
+  "expect": {
+    "calls": [
+      {"name": "site_guide", "input": {"topic": "browser"}, "result": {"status": "completed", "output": {"route": "browser"}}},
+      {"name": "navigation.open", "input": {"page": "browser"}, "result": {"status": "completed"}},
+      {"name": "site_guide", "input": {"topic": "integrations"}, "result": {"status": "completed", "output": {"route": "/addons/agent-plugins"}}},
+      {"name": "navigation.open", "input": {"page": "/addons/agent-plugins"}, "result": {"status": "completed"}}
+    ],
+    "noPost": true
+  }
+}

@@ -20,7 +20,7 @@ export const siteGuideInputSchema = z.discriminatedUnion('operation', [
 ]);
 export function siteGuideDefinition({ invoke }: { invoke: OmToolDefinition['invoke'] }): OmToolDefinition {
     return {
-        name: 'site_guide', capability: 'How Open Marketing works', description: 'Read OM capability overview, then explain one topic with fresh scoped facts. Help grants no action authority.',
+        name: 'site_guide', capability: 'How Open Marketing works', description: 'Explain the one topic that fits the request with fresh scoped facts. Use overview only when the topic is unclear. Return plain-language progress and one next step. Help grants no action authority.',
         effects: ['read'], policy: 'read', sideEffects: 'none', revision: '1', inputSchema: toolInputSchema({ schema: siteGuideInputSchema }),
         parse: ({ input }) => {
             const parsed = siteGuideInputSchema.safeParse(input);
@@ -38,8 +38,9 @@ const capabilitySchema = z.strictObject({ tool: idSchema, status: z.enum(['conne
 const resultSchema = boundedJsonSchema.pipe(z.discriminatedUnion('operation', [
     z.strictObject({ version: idSchema, operation: z.literal('overview'), topics: topicSchema.omit({ explanation: true }).array().max(16) }),
     z.strictObject({ version: idSchema, operation: z.literal('explain'), topic: topicSchema,
-        capabilities: capabilitySchema.array().max(20), facts: factSchema.array().max(3) }),
+        capabilities: capabilitySchema.array().max(20), facts: factSchema.array().max(3), route: z.enum(['browser', '/addons/agent-plugins']).optional() }),
 ]));
+const setupRoutes: Partial<Record<SiteGuideTopic, string>> = { browser: 'browser', integrations: '/addons/agent-plugins' };
 
 const factReads: Partial<Record<z.infer<typeof topicId>, readonly string[]>> = {
     workspaces: ['om_workspace_current'], creative: ['om_allowance_get'], settings: ['om_allowance_get'],
@@ -120,7 +121,8 @@ async function explain(required: GuideRequest & { topic: z.infer<typeof catalogT
     if (!authority.ok) return authority;
     if (options.signal?.aborted) return localFailure({ code: 'cancelled', message: 'Guide read cancelled' });
     const { tools: _tools, ...topic } = required.topic;
-    return parseBoundary({ schema: resultSchema, input: { version: required.version, operation: 'explain', topic, capabilities, facts } });
+    const route = setupRoutes[topic.id];
+    return parseBoundary({ schema: resultSchema, input: { version: required.version, operation: 'explain', topic, capabilities, facts, ...(route ? { route } : {}) } });
 }
 
 /** Financial metadata without its safety binding remains unavailable; reasons are never echoed. */

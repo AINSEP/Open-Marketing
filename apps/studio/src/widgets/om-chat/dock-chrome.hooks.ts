@@ -25,10 +25,11 @@ export function translateAssistantLabel({ key, locale }: { key: string; locale: 
 }
 
 // The shared notice assumes that picking sets a readable filesystem root. Studio sends references only.
-const folderReferenceCopy: Record<string, string> = {
+const chatProductCopy: Record<string, string> = {
   'Folders added to the message: {paths}. Active file root: {path}.': 'Folders added to the message: {paths}.',
   'The assistant can now read {path}, replacing the previous folder.': 'Folder added to the message: {path}.',
   'The assistant can now read {path}.': 'Folder added to the message: {path}.',
+  Retried: 'Resolved',
 };
 
 /** Keep Studio's product copy and use Jini's dictionaries for package-owned chat controls. */
@@ -37,7 +38,7 @@ export function useDockChatI18n() {
   return useMemo(() => {
     const chat = createChatI18nAdapter({ locale, hostDictionary: {}, settingsDialogKeys: [], settingsDialogDictionaries: SETTINGS_DIALOG_DICTIONARIES });
     const translate: I18nContextValue['t'] = (key, vars) => {
-      const label = Object.hasOwn(folderReferenceCopy, key) ? folderReferenceCopy[key] : key;
+      const label = Object.hasOwn(chatProductCopy, key) ? chatProductCopy[key] : key;
       const localized = t(label, vars);
       return t(label) === label ? chat.t(label, vars) : localized;
     };

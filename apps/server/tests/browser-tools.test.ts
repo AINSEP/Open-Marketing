@@ -143,12 +143,12 @@ it('selects an installed browser and saves declared choices without a card', asy
     const input = { op: 'set_backend', backendPluginId: 'ainsep-browser' };
     const call = { name: 'om_browser_settings', input, operationId: 'choose-browser' };
     expect(await f.tools.dispatch({ context: agent, call })).toMatchObject({ ok: true, value: { status: 'completed' } });
-    expect(chooseBackend).toHaveBeenCalledWith({ context: agent, backendPluginId: 'ainsep-browser' });
+    expect(chooseBackend).toHaveBeenCalledWith({ context: agent, backendPluginId: 'ainsep-browser' }, { signal: expect.any(AbortSignal) });
     expect(await f.tools.card({ context: owner, operationId: call.operationId })).toEqual({ ok: true, value: null });
     const values = { browser: 'firefox' };
     expect(await f.tools.dispatch({ context: agent, call: { ...call, operationId: 'edit-browser',
         input: { ...input, values } } })).toMatchObject({ ok: true, value: { status: 'completed' } });
-    expect(chooseBackend).toHaveBeenLastCalledWith({ context: agent, backendPluginId: 'ainsep-browser', values });
+    expect(chooseBackend).toHaveBeenLastCalledWith({ context: agent, backendPluginId: 'ainsep-browser', values }, { signal: expect.any(AbortSignal) });
     expect(await f.tools.card({ context: owner, operationId: 'edit-browser' })).toEqual({ ok: true, value: null });
 });
 

@@ -15,6 +15,7 @@ import { ChatApproval } from './ChatApproval.js';
 import { A2uiSurface } from './A2uiSurface.js';
 import { usageEvidenceKeys } from './usage-evidence.rules.js';
 import { sandboxProxyUrl } from './sandbox-proxy-url.js';
+import { readableAssistantMessage } from './dock-markdown.rules.js';
 
 export interface StudioChatBinding {
   session: ChatSession;
@@ -44,7 +45,7 @@ export function useStudioChatPane(input: Parameters<typeof useChatPane>[0]): Ret
     pane.cancelQueuedMessage(request, options);
     if (queued) releaseQueuedAttachments({ attachments: queued.attachments });
   };
-  const displayed = useMemo(() => visible.map(displayFailure), [visible]);
+  const displayed = useMemo(() => visible.map(message => readableAssistantMessage({ message: displayFailure(message) })), [visible]);
   return { ...pane, cancelQueuedMessage, conversation: { ...pane.conversation, messages: displayed, cancel,
     sendError: retained ? null : pane.conversation.sendError } };
 }

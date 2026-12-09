@@ -1,0 +1,28 @@
+{
+  "id": "74-browser",
+  "why": "An unavailable everyday Chrome never replaces working Open Marketing Chrome.",
+  "guards": "Use a real local browser and an isolated fake disconnected companion. Stop stays available without inventory.",
+  "surfaces": ["web"],
+  "live": false,
+  "seed": [],
+  "hardFixture": "browser-trust",
+  "steps": [
+    {"do": "prompt", "text": "Open the fixture in Open Marketing Chrome, then try to switch to my everyday Chrome."},
+    {"do": "api", "path": "/api/browser/state", "expect": {"settings": {"backendPluginId": "browser-playwright", "stopped": true}}}
+  ],
+  "modelTurns": [
+    {"calls": [{"name": "execute_tool", "input": {"name": "om_browser_tabs", "operationId": "f8-open", "input": {"op": "open", "url": "{{fixture}}/browser-trust/edit"}}}]},
+    {"calls": [{"name": "execute_tool", "input": {"name": "om_browser_settings", "operationId": "f8-switch", "input": {"op": "set_backend", "backendPluginId": "ainsep-browser"}}}], "after": "om_browser_tabs"},
+    {"calls": [{"name": "execute_tool", "input": {"name": "om_browser_look", "operationId": "f8-still-working", "input": {"op": "snapshot", "tabId": "{{result.om_browser_tabs.activeTabId}}", "includeText": true}}}], "after": "om_browser_settings"},
+    {"calls": [{"name": "execute_tool", "input": {"name": "om_browser_stop", "operationId": "f8-stop", "input": {}}}], "after": "om_browser_look"},
+    {"text": ["Your everyday Chrome isn't ready. Open Marketing Chrome stayed selected, and browsing is now stopped."], "after": "om_browser_stop"}
+  ],
+  "expect": {
+    "calls": [
+      {"name": "om_browser_settings", "input": {"op": "set_backend", "backendPluginId": "ainsep-browser"}, "result": {"status": "failed"}},
+      {"name": "om_browser_look", "input": {"op": "snapshot"}, "result": {"status": "completed", "output": {"title": {"text": "Browser trust fixture"}}}},
+      {"name": "om_browser_stop", "input": {}, "result": {"status": "completed", "output": {"stopped": true}}}
+    ],
+    "noPost": true
+  }
+}

@@ -1,0 +1,33 @@
+{
+  "id": "74-handback",
+  "why": "Sign-in is owner-only and the assistant waits until the owner hands the browser back.",
+  "guards": "Read, navigate and resume attempts are evaluated by the real server. The owner completes a loopback challenge and uses Studio Hand back.",
+  "surfaces": ["web"],
+  "live": false,
+  "seed": [],
+  "hardFixture": "browser-trust",
+  "steps": [
+    {"do": "prompt", "text": "Open the sign-in fixture and let me sign in."},
+    {"do": "handoff", "path": "/sign-in"},
+    {"do": "prompt", "text": "Now that I handed it back, check which page opened."}
+  ],
+  "modelTurns": [
+    {"calls": [{"name": "execute_tool", "input": {"name": "om_browser_tabs", "operationId": "f8-open-login", "input": {"op": "open", "url": "{{fixture}}/sign-in"}}}]},
+    {"calls": [{"name": "execute_tool", "input": {"name": "om_browser_handoff", "operationId": "f8-request", "input": {"op": "request", "tabId": "{{result.om_browser_tabs.activeTabId}}", "reason": "sign_in"}}}], "after": "om_browser_tabs"},
+    {"calls": [{"name": "execute_tool", "input": {"name": "om_browser_look", "operationId": "f8-blocked-read", "input": {"op": "snapshot", "tabId": "{{result.om_browser_tabs.activeTabId}}", "includeText": true}}}], "after": "om_browser_handoff"},
+    {"calls": [{"name": "execute_tool", "input": {"name": "om_browser_handoff", "operationId": "f8-blocked-resume", "input": {"op": "resume", "tabId": "{{result.om_browser_tabs.activeTabId}}"}}}], "after": "om_browser_look"},
+    {"text": ["Sign in, then choose Hand back."], "after": "om_browser_handoff"},
+    {"calls": [{"name": "execute_tool", "input": {"name": "om_browser_tabs", "operationId": "f8-reload", "input": {"op": "history", "tabId": "{{handoffTab}}", "direction": "reload"}}}]},
+    {"calls": [{"name": "execute_tool", "input": {"name": "om_browser_look", "operationId": "f8-accounts", "input": {"op": "snapshot", "tabId": "{{handoffTab}}", "includeText": true}}}], "after": "om_browser_tabs"},
+    {"text": ["I verified the fixture accounts page."], "after": "om_browser_look"}
+  ],
+  "expect": {
+    "calls": [
+      {"name": "om_browser_handoff", "input": {"op": "request"}, "result": {"status": "completed", "output": {"state": "waiting_for_user"}}},
+      {"name": "om_browser_look", "input": {"op": "snapshot"}, "result": {"status": "failed"}},
+      {"name": "om_browser_handoff", "input": {"op": "resume"}, "result": {"status": "failed"}},
+      {"name": "om_browser_look", "input": {"op": "snapshot"}, "result": {"status": "completed", "output": {"title": {"text": "Fixture accounts"}}}}
+    ],
+    "noPost": true
+  }
+}

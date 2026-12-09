@@ -174,3 +174,7 @@ body:has(.om-jini-chat) .jini-runtime-agent__status { flex:1 1 0; min-width:0; p
 .om-keys-content fieldset { display: grid; gap: var(--jini-space-2); margin: 0; padding: 0; border: 0; min-inline-size: 0 }
 .om-keys-content button[type="submit"] { justify-self: start }
 .om-keys-status { display: flex; flex-wrap: wrap; gap: var(--jini-space-2); margin: 0 0 var(--jini-space-2); color: var(--jini-muted) }
+.om-jini-chat .jini-op-status-retried::after {
+  content: attr(title);
+  margin-inline-start: 0.25rem;
+}

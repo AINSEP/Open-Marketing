@@ -10,7 +10,7 @@ import { defaultFederationMessages } from '@jini-ai/mcp/federation';
 import { browserHandoffBodySchema, browserHandoffInput } from '../browser-handoff.js';
 import type { McpStdioChannel } from '@jini-ai/mcp/federation';
 import { spawnMcpStdioChannel, stdioLaunchResolverFromEnv } from '@jini-ai/mcp/federation/stdio';
-import { browserCapabilitiesSchema, idSchema, parseBoundary } from '@open-marketing/contracts';
+import { browserCapabilitiesSchema, browserTabSchema, idSchema, parseBoundary } from '@open-marketing/contracts';
 import type { BrowserBackendList, BrowserCapabilities, BrowserDriver, CallContext, CallOptions, IdPort, Outcome, SqlSession } from '@open-marketing/contracts';
 import { createBrowserService } from '@open-marketing/browser';
 import type { BrowserAuditPort, BrowserBackendsPort, BrowserFilesPort, BrowserSettings } from '@open-marketing/browser';
@@ -23,7 +23,7 @@ import type { BrowserDriverModule } from './agent-plugin-backends.js';
 import { createDesktopBridge } from './desktop-bridge.js';
 import type { CdpRelayOpener, DesktopChannel } from './desktop-bridge.js';
 import { localFailure } from './local-auth.js';
-import { backendValues, createOwnerBrowserSettings, createOwnerPostingAccounts, readSetting, saveBrowserSelection, valuesKey } from './browser-settings.js';
+import { backendSelectionInput, backendValues, createOwnerBrowserSettings, createOwnerPostingAccounts, readSetting, saveBrowserSelection, valuesKey } from './browser-settings.js';
 
 export { backendValues, createOwnerBrowserSettings } from './browser-settings.js';
 
@@ -51,39 +51,82 @@ function isDriver(required: { value: unknown }): required is { value: BrowserDri
 
 /** One driver per scope+backend, rebuilt when the plugin bytes or owner values change; the old driver is disposed. */
 function createBackends(required: { load: Loader; db: Db; openChannel: ChannelOpener; openCdpRelay: CdpRelayOpener; stateRoot: string }) {
-    const drivers = new Map<string, { key: string; driver: BrowserDriver }>();
-    async function build(input: { context: CallContext; backendId: string; slot: string }): Promise<Outcome<{ key: string; create: () => unknown }>> {
+    type Entry = { key: string; driver: BrowserDriver };
+    type Backend = { context: CallContext; backendId: string };
+    const drivers = new Map<string, Entry>();
+    const slotOf = ({ context, backendId }: Backend) => JSON.stringify([context.scope.ownerId, context.scope.workspaceId, backendId]);
+
+    function candidate({ module, slot, values }: { module: BrowserDriverModule; slot: string; values: Record<string, string> }): Outcome<Entry> {
+        const key = createHash('sha256').update(JSON.stringify([module.revision, values])).digest('hex');
+        const current = drivers.get(slot);
+        if (current?.key === key) return ok({ value: current });
+        const scope = createHash('sha256').update(slot).digest('hex');
+        const profileRoot = join(required.stateRoot, 'browser-profiles', scope);
+        try {
+            const created = { value: module.create({ openChannel: required.openChannel, openCdpRelay: required.openCdpRelay,
+                settings: values, profileRoot, stateRoot: required.stateRoot }, { clientInfo: { name: 'open-marketing', version: '1' } }) };
+            if (isDriver(created)) return ok({ value: { key, driver: created.value } });
+        } catch { /* Driver factories fail at this boundary. */ }
+        return localFailure({ code: 'not_implemented', message: 'Browser backend module unavailable' });
+    }
+
+    async function install({ slot, entry }: { slot: string; entry: Entry }): Promise<void> {
+        const prior = drivers.get(slot);
+        drivers.set(slot, entry);
+        if (prior && prior !== entry) await prior.driver.dispose({}).catch(() => undefined);
+    }
+
+    async function resolve(input: Backend): Promise<Outcome<BrowserDriver>> {
         const loaded = await required.load({ context: input.context, pluginId: input.backendId });
         if (!loaded.ok) return loaded;
         const stored = await readSetting({ db: required.db, context: input.context, key: valuesKey({ pluginId: input.backendId }) });
         if (!stored.ok) return stored;
         const values = backendValues({ descriptor: loaded.value.descriptor, input: stored.value });
         if (!values.ok) return localFailure({ code: 'unavailable', message: 'browser.no_backend: finish the browser settings in Settings → Browser' });
-        const scope = createHash('sha256').update(input.slot).digest('hex');
-        const profileRoot = join(required.stateRoot, 'browser-profiles', scope);
-        const key = createHash('sha256').update(JSON.stringify([loaded.value.revision, values.value])).digest('hex');
-        return ok({ value: { key, create: () => loaded.value.create({ openChannel: required.openChannel, openCdpRelay: required.openCdpRelay,
-            settings: values.value, profileRoot, stateRoot: required.stateRoot }, { clientInfo: { name: 'open-marketing', version: '1' } }) } });
+        const slot = slotOf(input);
+        const next = candidate({ module: loaded.value, slot, values: values.value });
+        if (!next.ok) return next;
+        await install({ slot, entry: next.value });
+        return ok({ value: next.value.driver });
     }
-    async function resolve(input: { context: CallContext; backendId: string }): Promise<Outcome<BrowserDriver>> {
-        const slot = JSON.stringify([input.context.scope.ownerId, input.context.scope.workspaceId, input.backendId]);
-        const built = await build({ ...input, slot }).catch(() => localFailure<never>({ code: 'unavailable', message: 'Browser backend unavailable' }));
-        if (!built.ok) return built;
-        const current = drivers.get(slot);
-        if (current?.key === built.value.key) return ok({ value: current.driver });
-        const created = { value: (() => { try { return built.value.create(); } catch { return null; } })() };
-        if (!isDriver(created)) return localFailure({ code: 'not_implemented', message: 'Browser backend module unavailable' });
-        drivers.set(slot, { key: built.value.key, driver: created.value });
-        await current?.driver.dispose({}).catch(() => undefined);
-        return ok({ value: created.value });
+
+    /** Inventory is not readiness. Probe the requested backend without touching the selected driver. */
+    async function select(input: Backend & { module: BrowserDriverModule; values: Record<string, string>; save(): Promise<Outcome<BrowserSettings>> }, options?: CallOptions): Promise<Outcome<BrowserSettings>> {
+        const slot = slotOf(input);
+        const next = candidate({ ...input, slot });
+        if (!next.ok) return next;
+        const entry = next.value;
+        try {
+            const readiness = await checkReadiness({ driver: entry.driver }, options);
+            if (!readiness.ok) return readiness;
+            const saved = await input.save();
+            if (saved.ok) await install({ slot, entry });
+            return saved;
+        } finally {
+            if (entry !== drivers.get(slot)) await entry.driver.dispose({}).catch(() => undefined);
+        }
     }
+
     async function dispose(): Promise<void> {
         const all = [...drivers.values()];
         drivers.clear();
         await Promise.all(all.map(entry => entry.driver.dispose({}).catch(() => undefined)));
     }
-    const port: BrowserBackendsPort = { resolve: input => resolve(input) };
-    return { port, dispose };
+    const port: BrowserBackendsPort = { resolve: input => resolve(input).catch(() => localFailure({ message: 'Browser backend unavailable' })) };
+    return { port, dispose, select };
+}
+
+const readyTabs = z.object({ tabs: z.array(browserTabSchema).max(1024) });
+
+async function checkReadiness({ driver }: { driver: BrowserDriver }, options?: CallOptions): Promise<Outcome<void>> {
+    const deadline = AbortSignal.timeout(10_000);
+    const signal = options?.signal ? AbortSignal.any([deadline, options.signal]) : deadline;
+    const unavailable = localFailure<never>({ message: 'The requested browser is not ready. Open or connect it, then try again. Your current browser stays selected.' });
+    try {
+        if (signal.aborted) return unavailable;
+        const result = await driver.tabs({ op: 'list' }, { signal });
+        return result.ok && !signal.aborted && readyTabs.safeParse(result.value).success ? ok({ value: undefined }) : unavailable;
+    } catch { return unavailable; }
 }
 
 function auditPort(required: { audit: Pick<AuditService, 'record'> }): BrowserAuditPort {
@@ -158,13 +201,19 @@ export function bindBrowser(required: { db: SqlSession; audit: Pick<AuditService
         const declared = browserCapabilitiesSchema.safeParse(driver.value.capabilities({}));
         return declared.success ? ok({ value: declared.data }) : localFailure({ code: 'unavailable', message: 'The selected browser declares unsupported capabilities' });
     }
-    async function chooseBackend(input: { context: CallContext; request: z.infer<typeof backendBodySchema> }): Promise<Outcome<BrowserSettings>> {
+    async function chooseBackend(input: { context: CallContext; request: z.infer<typeof backendBodySchema> }, options?: CallOptions): Promise<Outcome<BrowserSettings>> {
         const { context, request: { backendPluginId: pluginId, values } } = input;
         const selection = { db: required.db, context, pluginId };
         if (pluginId === null) return saveBrowserSelection(selection);
         const loaded = await load({ context, pluginId }).catch(() => localFailure<never>({ message: 'Browser backend unavailable' }));
         if (!loaded.ok) return loaded;
-        return saveBrowserSelection({ ...selection, descriptor: loaded.value.descriptor, values });
+        const descriptor = loaded.value.descriptor;
+        const asked = await backendSelectionInput({ ...selection, key: valuesKey({ pluginId }), descriptor, values });
+        if (!asked.ok) return asked;
+        const checked = backendValues({ descriptor, input: asked.value });
+        if (!checked.ok) return checked;
+        return backends.select({ context, backendId: pluginId, module: loaded.value, values: checked.value,
+            save: () => saveBrowserSelection({ ...selection, descriptor, values }) }, options);
     }
     /** Declared fields before choosing a backend. Saved values are read only with owner authority. */
     async function backend(input: { context: CallContext; pluginId: string }): Promise<Outcome<unknown>> {
@@ -201,7 +250,7 @@ export function bindBrowser(required: { db: SqlSession; audit: Pick<AuditService
         },
         [browserRoutes.backendWrite]: async input => {
             const choice = await body({ request: input.request, schema: backendBodySchema });
-            return choice.ok ? chooseBackend({ context: input.context, request: choice.value }) : choice;
+            return choice.ok ? chooseBackend({ context: input.context, request: choice.value }, input.options) : choice;
         },
         /** Owner take-over (manual handoff) and resume; the service records the tab's controller. */
         [browserRoutes.handoff]: async input => {
@@ -224,8 +273,8 @@ export function bindBrowser(required: { db: SqlSession; audit: Pick<AuditService
         await backends.dispose();
         desktop.dispose();
     }
-    const tools: BrowserToolBinding = { service, capabilities, listBackends, readBackend: backend, ...(plugins ? { chooseBackend: (input: { context: CallContext; backendPluginId: string | null; values?: Record<string, string> }) =>
-        chooseBackend({ context: input.context, request: { backendPluginId: input.backendPluginId, ...(input.values ? { values: input.values } : {}) } }) } : {}) };
+    const tools: BrowserToolBinding = { service, capabilities, listBackends, readBackend: backend, ...(plugins ? { chooseBackend: (input, options) =>
+        chooseBackend({ context: input.context, request: { backendPluginId: input.backendPluginId, ...(input.values ? { values: input.values } : {}) } }, options) } : {}) };
     return { tools, handleRequest, dispose };
 }
 
