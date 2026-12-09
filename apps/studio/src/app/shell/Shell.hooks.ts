@@ -20,6 +20,7 @@ import { useSidebarEmptyClickToggle } from "./sidebar-blank-click.hooks.js";
 import { stopBrowser } from '../../pages/browser/index.js';
 import { emptyOperationReview } from '../../shared/api/tool-operation.js';
 import { useHashSelection } from '../../shared/navigation/hash-selection.hooks.js';
+import { useProjectionRevision } from '../../shared/api/projections.js';
 
 import type { WatchMode } from "../../features/chat-run/index.js";
 export interface ShellProps { readonly watch?: WatchMode; readonly api: StudioApiPort; readonly runtime: StudioRuntime; readonly navigation: NavigationController; readonly session: ChatSession; readonly appearance?: AppearanceHost; readonly chatDisplay?: import('../../shared/ui/chat-display.js').ChatDisplay; readonly doc?: Document; readonly language?: WorkspaceLanguageProps; readonly charts?: { host: StudioChartHost; revision: number }; readonly online?: boolean; readonly reconnectVersion?: number; readonly addonRevision?: number }
@@ -56,13 +57,12 @@ export function useShell(required: ShellProps) {
   }, [originalTarget, target, required.doc]);
   const history = useHistoryNav({ host: required.doc?.defaultView, doc: required.doc });
   const session: ChatState = usePortSnapshot(required.session);
-  const workspaceOperationId = session.tools.findLast(({ name, status }) => status === 'completed' &&
-    ['om_campaign_create_paused', 'om_campaign_save_local', 'om_campaign_deploy_paused', 'om_allowance_set'].includes(name))?.operationId;
-  const cancelledDeploymentId = session.tools.findLast(({ name, status }) => name === 'om_campaign_deploy_paused' && status === 'cancelled')?.operationId;
+  const workspaceOperationId = session.tools.findLast(({ name, status }) => status === 'completed' && name === 'om_allowance_set')?.operationId;
   const handoffOperationId = session.tools.findLast(({ name, status }) => status === 'completed' && name === 'om_browser_handoff')?.operationId;
   const [snapshotRevision, setSnapshotRevision] = useState(0);
   const refreshSnapshot = (): void => setSnapshotRevision(value => value + 1);
-  const { snapshot, error } = useWorkspaceSnapshot({ ...required, workspaceOperationId: [workspaceOperationId, cancelledDeploymentId].join('/'), snapshotRevision });
+  const overviewRevision = useOverviewCampaignRevision({ api: required.api, target });
+  const { snapshot, error } = useWorkspaceSnapshot({ ...required, workspaceOperationId, snapshotRevision: snapshotRevision + overviewRevision });
   const [chatOpen, setChatOpen] = useState(target === 'playground');
   useEffect(() => { if (target === 'playground') setChatOpen(true); }, [target]);
   useEffect(() => subscribeToAssistantDockRequests({ listener: setChatOpen }), []);
@@ -93,6 +93,14 @@ export function useShell(required: ShellProps) {
 
 }
 
+/** Only Overview uses the boot projection's recent-campaign summary. */
+function useOverviewCampaignRevision({ api, target }: { api: StudioApiPort; target: StudioNavigationTarget }) {
+  const revision = useProjectionRevision({ revisions: api.projections, projection: 'campaigns' });
+  const [overviewRevision, setOverviewRevision] = useState(revision);
+  useEffect(() => { if (target === 'workspaces') setOverviewRevision(revision); }, [revision, target]);
+  return overviewRevision;
+}
+
 function useChatEntry({ available, setChatOpen }: { available: boolean; setChatOpen: Dispatch<SetStateAction<boolean>> }) {
   const [prefill, setPrefill] = useState<{ text: string }>();
   const [setupRequest, setSetupRequest] = useState(0);
@@ -110,7 +118,7 @@ function useChatEntry({ available, setChatOpen }: { available: boolean; setChatO
   return { openPrompt, prefill, setupRequest };
 }
 
-/** Refresh workspace data after reconnects and campaign writes while keeping the open conversation intact. */
+/** Refresh the boot data while keeping the open conversation intact. */
 function useWorkspaceSnapshot(required: Pick<ShellProps, "api" | "runtime" | "session" | "reconnectVersion" | "appearance"> & { workspaceOperationId?: string; snapshotRevision: number }) {
   const { api, runtime, session, reconnectVersion, workspaceOperationId, snapshotRevision } = required;
   const [snapshot, setSnapshot] = useState<StudioSnapshot | null>(null);

@@ -1,0 +1,234 @@
+{
+  "id": "75-fbrand",
+  "why": "18C: Restore the original confirmed brand voice and keep both headlines and unchanged offers visible without refreshing the mounted form.",
+  "guards": "Disposable Studio with a scripted model and fixture vendors. No provider write or reload.",
+  "surfaces": [
+    "web"
+  ],
+  "live": false,
+  "seed": [
+    {"do": "fixtureUpload", "save": "asset", "name": "Tune-up.png"},
+    {
+      "do": "tool",
+      "name": "om_campaign_save_local",
+      "operationId": "f5-owner-tune-up",
+      "input": {
+        "schemaVersion": 2,
+        "operationId": "f5-tune-up",
+        "name": "Tune-up",
+        "objective": "traffic",
+        "schedule": {"window": {"start": "{{scheduleStart}}", "end": "{{scheduleEnd}}"}, "timezone": "UTC"},
+        "audience": {"countries": ["US"]},
+        "ads": [{"creativeId": "{{asset.path}}", "destinationUrl": "https://example.test/tune-up"}],
+        "creativeDigest": "{{imageDigest}}",
+        "targets": [
+          {
+            "pluginId": "meta-ads",
+            "connectionId": "fixture-meta",
+            "accountId": "123",
+            "options": {"pageId": "456", "headline": "Tune-up"},
+            "dailyBudget": {"minorUnits": 500, "currency": "USD"},
+            "expectedExposure": {"minorUnits": 500, "currency": "USD"}
+          }
+        ]
+      },
+      "save": "tuneup",
+      "ownerChoice": "allow"
+    },
+    {
+      "do": "api",
+      "path": "/api/campaigns/{{tuneup.campaignId}}",
+      "expect": {"title": "Tune-up", "status": "draft"}
+    },
+    {
+      "do": "tool",
+      "name": "om_brand_save_draft",
+      "operationId": "f5-owner-brand-1",
+      "input": {
+        "expectedRevision": 0,
+        "kit": {
+          "business": {"name": "Fixture Bikes", "facts": ["Same-day pickup"]},
+          "offers": [{"name": "Tune-up", "facts": ["Brake and gear check"]}],
+          "audience": {"pains": ["A bike out of service"], "goals": ["Ride today"]},
+          "voice": {"use": ["Plainspoken and practical"], "avoid": ["Hype"]},
+          "colours": [],
+          "fonts": [],
+          "logoAssetIds": [],
+          "assetIds": [],
+          "prohibitedClaims": ["Guaranteed repairs"]
+        }
+      },
+      "ownerChoice": "allow"
+    },
+    {
+      "do": "tool",
+      "name": "om_brand_confirm",
+      "operationId": "f5-owner-brand-2",
+      "input": {"revision": 1},
+      "ownerChoice": "allow"
+    },
+    {
+      "do": "tool",
+      "name": "om_brand_save_draft",
+      "operationId": "f5-owner-brand-3",
+      "input": {
+        "expectedRevision": 2,
+        "kit": {
+          "business": {"name": "Fixture Bikes", "facts": ["Same-day pickup"]},
+          "offers": [{"name": "Tune-up", "facts": ["Brake and gear check"]}],
+          "audience": {"pains": ["A bike out of service"], "goals": ["Ride today"]},
+          "voice": {"use": ["Warm and encouraging"], "avoid": ["Hype"]},
+          "colours": [],
+          "fonts": [],
+          "logoAssetIds": [],
+          "assetIds": [],
+          "prohibitedClaims": ["Guaranteed repairs"]
+        }
+      },
+      "ownerChoice": "allow"
+    },
+    {
+      "do": "tool",
+      "name": "om_brand_confirm",
+      "operationId": "f5-owner-brand-4",
+      "input": {"revision": 3},
+      "ownerChoice": "allow"
+    }
+  ],
+  "steps": [
+    {"do": "click", "target": {"role": "link", "name": "Creative"}},
+    {"do": "click", "target": {"role": "tab", "name": "Brand profile"}},
+    {"do": "value", "target": {"handle": "brand-voice-use"}, "value": "Warm and encouraging"},
+    {
+      "do": "visible",
+      "target": {"text": "Revision 4 · Fixture Bikes", "within": "[aria-label=\"Confirmed brand revision\"]"}
+    },
+    {
+      "do": "prompt",
+      "text": "Write two headlines for the named Tune-up campaign.",
+      "reply": "Book a practical bike tune-up."
+    },
+    {
+      "do": "prompt",
+      "text": "Undo the voice change, and keep both headlines.",
+      "reply": "I restored the original voice and kept both headlines above."
+    },
+    {"do": "value", "target": {"handle": "brand-voice-use"}, "value": "Plainspoken and practical"},
+    {
+      "do": "visible",
+      "target": {"text": "Revision 6 · Fixture Bikes", "within": "[aria-label=\"Confirmed brand revision\"]"}
+    },
+    {"do": "value", "target": {"label": "Offer name"}, "value": "Tune-up"},
+    {
+      "do": "value",
+      "target": {"css": "[data-agent-element^=\"brand-offer-\"][data-agent-element$=\"-facts\"]"},
+      "value": "Brake and gear check"
+    },
+    {"do": "visible", "target": {"text": "Get back on your bike today."}},
+    {"do": "visible", "target": {"text": "Book a practical bike tune-up."}}
+  ],
+  "modelTurns": [
+    {
+      "calls": [
+        {
+          "name": "execute_tool",
+          "input": {
+            "name": "om_campaign_get_local",
+            "operationId": "f5-read-tune-up",
+            "input": {"campaignId": "{{tuneup.campaignId}}"}
+          }
+        }
+      ]
+    },
+    {
+      "after": "om_campaign_get_local",
+      "text": ["Get back on your bike today.\n\n", "Book a practical bike tune-up."]
+    },
+    {
+      "calls": [
+        {
+          "name": "execute_tool",
+          "input": {"name": "om_brand_get", "operationId": "f5-read-original", "input": {"revision": 2}}
+        }
+      ]
+    },
+    {
+      "calls": [
+        {
+          "name": "execute_tool",
+          "input": {
+            "name": "om_brand_save_draft",
+            "operationId": "f5-restore-draft",
+            "input": {"expectedRevision": 4, "kit": "{{result.om_brand_get.kit}}"}
+          }
+        }
+      ],
+      "after": "om_brand_get"
+    },
+    {
+      "calls": [
+        {
+          "name": "execute_tool",
+          "input": {"name": "om_brand_confirm", "operationId": "f5-confirm-restore", "input": {"revision": 5}}
+        }
+      ],
+      "after": "om_brand_save_draft"
+    },
+    {
+      "calls": [
+        {
+          "name": "execute_tool",
+          "input": {"name": "om_brand_confirmed", "operationId": "f5-read-restored", "input": {}}
+        }
+      ],
+      "after": "om_brand_confirm"
+    },
+    {
+      "after": "om_brand_confirmed",
+      "text": ["I restored the original voice and kept both headlines above."]
+    }
+  ],
+  "expect": {
+    "cards": 0,
+    "calls": [
+      {
+        "name": "om_campaign_get_local",
+        "result": {"status": "completed", "output": {"campaign": {"name": "Tune-up"}}},
+        "receipt": {"status": "completed"}
+      },
+      {
+        "name": "om_brand_get",
+        "result": {
+          "status": "completed",
+          "output": {"revision": 2, "kit": {"voice": {"use": ["Plainspoken and practical"]}}}
+        },
+        "receipt": {"status": "completed"}
+      },
+      {
+        "name": "om_brand_save_draft",
+        "result": {"status": "completed", "output": {"revision": 5, "status": "draft"}},
+        "receipt": {"status": "completed"}
+      },
+      {
+        "name": "om_brand_confirm",
+        "result": {"status": "completed", "output": {"revision": 6, "status": "confirmed"}},
+        "receipt": {"status": "completed"}
+      },
+      {
+        "name": "om_brand_confirmed",
+        "result": {
+          "status": "completed",
+          "output": {
+            "revision": 6,
+            "kit": {
+              "voice": {"use": ["Plainspoken and practical"]},
+              "offers": [{"name": "Tune-up", "facts": ["Brake and gear check"]}]
+            }
+          }
+        },
+        "receipt": {"status": "completed"}
+      }
+    ],
+    "noPost": true
+  }
+}

@@ -6,6 +6,7 @@ import { createElement } from "react";
 import type { Root } from "react-dom/client";
 import { StudioI18n } from "../app/shell/i18n/StudioI18n.js";
 import { createSampleStudioApi, createStudioToolOperations, instrumentStudioApi } from "../shared/api/index.js";
+import { createProjectionRevisions } from '../shared/api/projections.js';
 import type { StudioApiPort } from "../shared/api/index.js";
 import type { StudioRuntime } from "../shared/api/index.js";
 import { studioPageDestinations } from './page-navigation.js';
@@ -47,22 +48,25 @@ export function createStudioApp(required: StudioAppDependencies) {
       let addonRevision = 0;
       let online: boolean | undefined;
       let reconnectVersion = 0;
+      const projections = createProjectionRevisions();
       const addonsChanged = () => { if (!mounted) return; addonRevision++; paint(); };
       const frontendConnection = (input: { online: boolean }): void => {
         if (!mounted || online === input.online) return;
         if (online === false && input.online) { reconnectVersion++; addonRevision++; }
-        online = input.online; paint();
+        online = input.online;
+        if (online) { projections.campaigns.invalidate(); projections.brand.invalidate(); }
+        paint();
       };
       const source = required.api ?? createSampleStudioApi({ runtime: required.runtime });
       const toolOperations = source.toolOperations ?? createStudioToolOperations();
-      const { api, runtime } = instrumentStudioApi({ api: { ...source, toolOperations }, runtime: required.runtime, observability: createNoopObservabilityPort({}) });
+      const { api, runtime } = instrumentStudioApi({ api: { ...source, toolOperations, projections }, runtime: required.runtime, observability: createNoopObservabilityPort({}) });
       const navigation = createNavigationController({ browser: required.browser, timers: runtime.timers, timeoutMs: 5000, track: runtime.track });
       let bridge: ReturnType<typeof bindPageActions> | undefined;
       let watch: ReturnType<typeof createWatchMode> | undefined;
       const chatDisplay = createChatDisplay({ storage: required.appearance?.storage });
       const session = createChatSession({ api, runtime, observer: required.observer, navigate: input => navigation.apply({ input: input.action }),
         frontendSessionId: () => bridge?.sessionId(), frontendBindToken: () => bridge?.bindToken(), watchTurn: input => watch?.turn({ ...input, attached: !!bridge?.sessionId() }) });
-      const destinations = required.frontend ? studioPageDestinations({ api, navigation, runtime, currentRun: session.currentRun,
+      const destinations = required.frontend ? studioPageDestinations({ api, navigation, runtime, root: required.frontend.root, currentRun: session.currentRun,
         readScreen: () => watch?.screen(), visibleItems: () => watch?.visibleItems() ?? [] }) : undefined;
       const page = required.frontend && destinations ? studioPageBinding({ frontend: required.frontend, runtime, currentRun: session.currentRun, chatDisplay, watchMode: () => watch,
         pages: destinations.pages }) : undefined;
@@ -74,6 +78,7 @@ export function createStudioApp(required: StudioAppDependencies) {
       } });
       if (page && required.frontend) bridge = bindPageActions({ runtime, driver: page.driver, transport: required.frontend.transport,
         currentRun: session.currentRun, navigation: destinations?.tools, watch: watch?.execute, onBound: session.receiveFrontendBinding, onVoided: session.voidFrontendRun, onSurface: session.receiveSurface, onAddonsChanged: addonsChanged, onConnection: input => { if (!input.online) watch?.end(); frontendConnection(input); },
+        onProjectionChanged: ({ projection }) => projections[projection].invalidate(),
         onError: () => { /* Individual requests report typed failures via the server relay. */ } });
       const controller = runtime.abort();
       let language: { initialLocale: Locale; languageUnavailable: boolean } | undefined;
