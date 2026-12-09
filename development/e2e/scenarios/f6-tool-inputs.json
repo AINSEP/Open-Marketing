@@ -1,0 +1,60 @@
+{
+  "id": "64-inputs",
+  "why": "Navigation and render replays reject the invalid field and give the usable alternative.",
+  "guards": "The same model response then opens Leads and renders with the valid flat component fields.",
+  "surfaces": ["web"],
+  "live": false,
+  "seed": [],
+  "steps": [
+    {"do": "prompt", "text": "Open Leads in Activity and show a short note.", "reply": "Leads is open and the note is displayed."},
+    {"do": "visible", "target": {"css": "[role=\"tab\"][data-tab-id=\"leads\"][aria-selected=\"true\"]"}},
+    {"do": "visible", "target": {"text": "Fixture note"}}
+  ],
+  "modelTurns": [
+    {
+      "calls": [{"name": "execute_tool", "input": {"name": "page.navigate", "operationId": "f6-bad-tab", "input": {"page": "activity", "query": {"tab": "leads"}}}}]
+    },
+    {
+      "after": "page.navigate",
+      "resultIncludes": ["query.tab", "navigation.open"],
+      "calls": [{"name": "execute_tool", "input": {"name": "navigation.open", "operationId": "f6-good-tab", "input": {"page": "activity", "tab": "leads"}}}]
+    },
+    {
+      "after": "navigation.open",
+      "calls": [
+        {
+          "name": "execute_tool",
+          "input": {
+            "name": "assistant_render_ui",
+            "operationId": "f6-bad-props",
+            "input": {"components": [{"id": "root", "component": "Text", "props": {"text": "Fixture note"}}]}
+          }
+        }
+      ]
+    },
+    {
+      "after": "assistant_render_ui",
+      "resultIncludes": ["components[0].props", "directly"],
+      "calls": [
+        {
+          "name": "execute_tool",
+          "input": {
+            "name": "assistant_render_ui",
+            "operationId": "f6-good-props",
+            "input": {"components": [{"id": "root", "component": "Text", "text": "Fixture note"}]}
+          }
+        }
+      ]
+    },
+    {"after": "assistant_render_ui", "text": ["Leads is open and the note is displayed."]}
+  ],
+  "expect": {
+    "noPost": true,
+    "calls": [
+      {"name": "page.navigate", "result": {"status": "failed", "error": {"code": "invalid_input"}}},
+      {"name": "navigation.open", "result": {"status": "completed", "output": {"ok": true, "page": "activity", "tab": "leads"}}},
+      {"name": "assistant_render_ui", "result": {"status": "failed", "error": {"code": "invalid_input"}}},
+      {"name": "assistant_render_ui", "result": {"status": "completed", "output": {"status": "rendered"}}}
+    ]
+  }
+}

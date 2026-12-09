@@ -1,5 +1,6 @@
-import { isValidElementHandle, resolveHandleSelector } from '@jini-ai/core/agent-handles';
-import { mayHoldToken } from '@open-marketing/contracts';
+import { isValidElementHandle, resolveHandleSelector, type AgentElementDescriptor } from '@jini-ai/core/agent-handles';
+import type { PageDriver } from '@jini-ai/agentic';
+import { chatWatchPreferenceHandle, mayHoldToken } from '@open-marketing/contracts';
 import { frontmostModal, renderedOnPage } from '../../../shared/ui/page-visibility.js';
 
 const header = '.jini-chat-pane > .jini-chat-pane__header';
@@ -22,6 +23,18 @@ const addonRemove = /^chat-addon-remove-([a-z0-9-]+)$/;
 export function isChatControl({ handle }: { handle: string }): boolean {
   return isValidElementHandle({ handle }) && (aliases.has(handle) || published.test(handle) || historyRow.test(handle)
     || addonRemove.test(handle) || handle === 'chat-settings-more');
+}
+
+const watchLabel = 'Watch the assistant work on screen or choose background work';
+
+/** Publish the existing virtual preference when the attached chat can actually use it. */
+export function watchPreferenceElement({ root, filter }: { root: ParentNode; filter?: Parameters<PageDriver['findElements']>[1] }): AgentElementDescriptor | undefined {
+  const query = filter?.query?.trim().toLowerCase();
+  if (!query || (filter?.role && filter.role !== 'field')) return;
+  if (!watchLabel.toLowerCase().includes(query) && !chatWatchPreferenceHandle.includes(query)) return;
+  const dock = root.querySelector('#om-chat');
+  if (!dock || !renderedOnPage({ element: dock }) || frontmostModal({ doc: dock.ownerDocument })) return;
+  return { handle: chatWatchPreferenceHandle, label: watchLabel, labelTruncated: false, role: 'field', page: undefined };
 }
 
 function one({ root, selector }: { root: ParentNode; selector: string }): HTMLElement | undefined {

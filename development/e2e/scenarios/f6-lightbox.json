@@ -1,0 +1,60 @@
+{
+  "id": "63-lightbox",
+  "why": "16C confirms that the named media record matches the visible decoded lightbox.",
+  "guards": "No generation, scheduling or share tool is called.",
+  "surfaces": ["web"],
+  "live": false,
+  "seed": [
+    {"do": "click", "target": {"role": "link", "name": "Media"}},
+    {"do": "upload", "target": {"handle": "media-upload-file"}, "name": "f6-tune-up.png"},
+    {"do": "click", "target": {"role": "button", "name": "Upload media"}},
+    {"do": "visible", "target": {"role": "heading", "name": "f6-tune-up"}},
+    {"do": "api", "path": "/api/media?status=active", "save": "media"},
+    {"do": "click", "target": {"role": "link", "name": "Dashboard"}}
+  ],
+  "steps": [
+    {
+      "do": "prompt",
+      "text": "Open the f6-tune-up image for me to review. Do not schedule the post.",
+      "reply": "The Tune-up image is open in Media. Nothing was scheduled."
+    },
+    {"do": "visible", "target": {"role": "heading", "name": "f6-tune-up", "within": "[data-jini-part='media.lightbox'][open]"}},
+    {"do": "decodeImage", "target": {"css": "img", "within": "[data-jini-part='media.lightbox'][open]"}}
+  ],
+  "modelTurns": [
+    {"calls": [{"name": "execute_tool", "input": {"name": "om_media_list", "operationId": "f6-lightbox-list", "input": {"query": "f6-tune-up"}}}]},
+    {
+      "after": "om_media_list",
+      "calls": [
+        {
+          "name": "execute_tool",
+          "input": {
+            "name": "page.navigate",
+            "operationId": "f6-lightbox-open",
+            "input": {"page": "media-library", "entity": {"type": "media", "id": "{{result.om_media_list.items.0.record.id}}"}}
+          }
+        }
+      ]
+    },
+    {"after": "page.navigate", "calls": [{"name": "execute_tool", "input": {"name": "page.context", "operationId": "f6-lightbox-context", "input": {}}}]},
+    {"after": "page.context", "text": ["The Tune-up image is open in Media. Nothing was scheduled."]}
+  ],
+  "expect": {
+    "noPost": true,
+    "calls": [
+      {
+        "name": "om_media_list",
+        "result": {"status": "completed", "output": {"items": [{"record": {"id": "{{media.items.0.id}}", "originalFilename": "f6-tune-up.png"}}]}}
+      },
+      {"name": "page.navigate", "result": {"status": "completed", "output": {"navigatedTo": "media-library", "selection": "confirmed"}}},
+      {
+        "name": "page.context",
+        "result": {
+          "status": "completed",
+          "output": {"selection": {"kind": "lightbox", "id": "{{media.items.0.id}}"}, "openRecord": {"kind": "lightbox", "id": "{{media.items.0.id}}"}}
+        }
+      }
+    ],
+    "forbiddenCalls": ["om_posts_schedule", "om_creative_generate"]
+  }
+}

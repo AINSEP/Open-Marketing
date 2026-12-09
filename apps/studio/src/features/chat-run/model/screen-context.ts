@@ -19,9 +19,15 @@ export function createScreenContext({ root }: { root: HTMLElement }) {
     focused = element && publicOnCanvas({ element: control, canvas }) ? { element, control, page: canvas.getAttribute('data-agent-page') } : undefined;
   }
   doc.addEventListener('focusin', onFocus);
+  /** The dock stays usable while Media's preview is open modelessly. */
+  function mediaPreview({ canvas }: { canvas: Element }): Element | undefined {
+    const lightboxes = Array.from(canvas.querySelectorAll('dialog[data-jini-part="media.lightbox"][open]'))
+      .filter(element => publicOnCanvas({ element, canvas }));
+    return lightboxes.length === 1 ? lightboxes[0] : undefined;
+  }
   function selection({ canvas, page }: { canvas: Element; page: string | null }): Element | undefined {
-    const modal = frontmostModal({ doc });
-    if (modal) return modal.closest(privateArea) ? undefined : modal.closest('[data-agent-selection="dialog"], [data-agent-selection="lightbox"], [data-jini-part="media.lightbox"]') ?? undefined;
+    const dialog = frontmostModal({ doc }) ?? mediaPreview({ canvas });
+    if (dialog) return dialog.closest(privateArea) ? undefined : dialog.closest('[data-agent-selection="dialog"], [data-agent-selection="lightbox"], [data-jini-part="media.lightbox"]') ?? undefined;
     const retained = focused && focused.page === page && focused.element.contains(focused.control) && publicOnCanvas({ element: focused.control, canvas }) ? focused.element : undefined;
     const addons = Array.from(canvas.querySelectorAll('[data-agent-selection="addon"]')).filter(element => publicOnCanvas({ element, canvas }));
     if (addons.length === 1) return addons[0];

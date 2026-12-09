@@ -7,7 +7,7 @@ import type { Catalog, ComponentInstance } from '@jini-ai/protocol/a2ui';
 import { describeComponentTool, searchComponentsTool } from '@jini-ai/mcp';
 import { ALL_MANIFESTS } from '@jini-ai/ui/interactive-ui/manifests';
 import { toJsonSchemaCompat } from '@modelcontextprotocol/sdk/server/zod-json-schema-compat.js';
-import { boundedJsonSchema, chatDisplayActionHandle, chatDisplaySchema, chatWatchPreferenceHandle, idSchema, parseBoundary, studioPageToolIds, surfaceAcknowledgementSchema, toolDescriptorSchema, watchPreferenceSchema } from '@open-marketing/contracts';
+import { boundedJsonSchema, chatDisplayActionHandle, chatDisplaySchema, chatWatchPreferenceHandle, epochSchema, idSchema, moneySchema, parseBoundary, studioPageToolIds, surfaceAcknowledgementSchema, toolDescriptorSchema, watchPreferenceSchema } from '@open-marketing/contracts';
 import type { CallContext, ClockPort, IdPort, Outcome, SurfaceAcknowledgement } from '@open-marketing/contracts';
 import type { OmToolDefinition } from './om-tool-types.js';
 import { localFailure } from './composition/local-auth.js';
@@ -26,6 +26,16 @@ export interface UiFrontendPort {
 const searchSchema = z.strictObject({ query: z.string().min(1).max(1024), limit: z.number().int().min(1).max(25).default(10) });
 const describeSchema = z.strictObject({ id: idSchema });
 const renderSchema = z.strictObject({ components: z.array(boundedJsonSchema).min(1).max(100) });
+const allowanceHandoff = 'allowance-owner-handoff';
+const allowanceProposalSchema = z.strictObject({ minorUnits: moneySchema.shape.minorUnits, revision: epochSchema });
+const tabExample = 'Use navigation.open({page:"activity",tab:"leads"}) for a tab.';
+const entityExample = 'For an entity, use page.navigate({page:"media-library",entity:{type:"media",id:"<asset-id>"}}) or navigation.open({page:"media-library",tab:"library",item:"<asset-id>"}).';
+const selectionAdvice = 'If selection is unconfirmed, check page.context and offer to open the item from the visible list if it is not already open.';
+const descriptions: Readonly<Record<string, string>> = {
+    'page.navigate': 'Do not pass query.tab. ' + tabExample + ' ' + entityExample + ' ' + selectionAdvice,
+    'navigation.open': 'Open a tab with {page:"activity",tab:"leads"}. ' + entityExample + ' ' + selectionAdvice,
+    'page.fill': `In an open Studio chat, handle ${chatDisplayActionHandle} saves device-local display preferences. Pass text as JSON with tools (${chatDisplaySchema.shape.tools.options.join(', ')}), done (boolean) and thinking (boolean). For “Let me watch you work” or “Work in the background”, use ${chatWatchPreferenceHandle} with text ${watchPreferenceSchema.options.join(', ')}. The returned field confirms the saved preference for subsequent turns. For an owner-only generation allowance change, first read om_allowance_get and open Settings → Allowance with navigation.open. Then use ${allowanceHandoff} with text '{"minorUnits":400,"revision":0}', replacing the example amount and revision with the requested USD cents and the read revision. This opens a proposal only. Ask the owner to select Save limit, and read om_allowance_get after they confirm. Offer a separate owner proposal to undo, using the verified new revision. Never fill or click the owner Save control yourself.`,
+};
 const renderUiToolName = 'assistant_render_ui';
 const chartSurfaceToolName = 'assistant_chart_surface';
 const studioCapabilities = [...PAGE_CAPABILITIES, ...NAVIGATION_CAPABILITIES].filter(({ id }) => studioPageToolIds.includes(id));
@@ -52,7 +62,7 @@ export function createUiCatalog(required: Record<string, never>): Catalog {
  * @complexity O(expanded nodes), Jini ceiling 50,000; accepted tree <=100 nodes/depth 16.
  */
 export function prepareUiSurface(required: { input: unknown; surfaceId: string; clock: ClockPort; ids: IdPort }): Outcome<readonly unknown[]> {
-    const parsed = parseBoundary({ schema: renderSchema, input: required.input });
+    const parsed = checkedRenderInput({ input: required.input });
     if (!parsed.ok) return parsed;
     const catalog = createUiCatalog({});
     const messages = [
@@ -102,11 +112,11 @@ export function checkedSurfaceAcknowledgement(required: { input: unknown; surfac
  */
 export function buildUiToolDefinitions(required: { runtime: { clock: ClockPort; ids: IdPort } | null; frontend?: UiFrontendPort }): readonly OmToolDefinition[] {
     const catalog = createUiCatalog({});
-    const definition = (input: { name: string; description: string; schema: z.ZodType; policy: 'read' | 'write'; invoke: OmToolDefinition['invoke']; frontend?: true }): OmToolDefinition => ({
+    const definition = (input: { name: string; description: string; schema: z.ZodType; policy: 'read' | 'write'; invoke: OmToolDefinition['invoke']; frontend?: true; parse?: OmToolDefinition['parse'] }): OmToolDefinition => ({
         name: input.name, capability: input.description, description: input.description, revision: 'a5-1', effects: [input.policy], policy: input.policy, sideEffects: input.policy === 'write' ? 'local' : 'none',
         inputSchema: toolDescriptorSchema.shape.inputSchema.parse(z.toJSONSchema(input.schema, { io: 'input' })),
         unavailableReason: input.frontend && (!required.frontend || !required.runtime) ? 'NEEDS A5 composition: no authenticated frontend-session transport' : undefined,
-        parse: value => parseBoundary({ schema: input.schema, input: value.input }), invoke: input.invoke,
+        parse: input.parse ?? (value => parseBoundary({ schema: input.schema, input: value.input })), invoke: input.invoke,
     });
     return [
         definition({ name: searchComponentsTool.name, description: 'Find Jini A2UI components by short queries like "chart", "table" or "column". Then call describe_component for their exact props.', schema: searchSchema, policy: 'read',
@@ -125,7 +135,7 @@ export function buildUiToolDefinitions(required: { runtime: { clock: ClockPort; 
                 const propsSchema = toJsonSchemaCompat(component.propsSchema as unknown as Parameters<typeof toJsonSchemaCompat>[0]);
                 return parseBoundary({ schema: boundedJsonSchema, input: { ...componentSummary({ id }), propsSchema } });
             } }),
-        definition({ name: renderUiToolName, description: 'Present a chart or table using retrieved rows. Pass a flat array of {id, component, ...props} with exactly one id "root"; reference children by ID. Use search_components and describe_component for exact chart and table props. Read the returned charts array in display order. Each renderer is either the provider ID that drew the chart or "table fallback". Never claim a chart was drawn based only on rendered status. To remove a note from an existing chart, use assistant_chart_surface instead of drawing a new one.', schema: renderSchema, policy: 'write', frontend: true,
+        definition({ name: renderUiToolName, description: 'Present a chart or table using retrieved rows. Pass a flat array of {id, component, ...props} with exactly one id "root"; reference children by ID. Use search_components and describe_component for exact chart and table props. Read the returned charts array in display order. Each renderer is either the provider ID that drew the chart or "table fallback". Never claim a chart was drawn based only on rendered status. To remove a note from an existing chart, use assistant_chart_surface instead of drawing a new one.', schema: renderSchema, policy: 'write', frontend: true, parse: checkedRenderInput,
             invoke: async input => {
                 if (!required.frontend || !required.runtime || !input.context.runId) return localFailure({ code: 'unavailable', message: 'No live frontend is bound to this run' });
                 const surfaceId = required.runtime.ids.next({});
@@ -139,7 +149,7 @@ export function buildUiToolDefinitions(required: { runtime: { clock: ClockPort; 
             invoke: async input => required.frontend?.chartSurface?.({ ...input, input: chartSurfaceInputSchema.parse(input.input) })
                 ?? localFailure({ code: 'unavailable', message: 'No live chart transport is bound to this run' }) }),
         ...studioCapabilities.map((capability): OmToolDefinition => ({ name: capability.id, capability: capability.description,
-            description: capability.description + (capability.id === 'page.fill' ? ` In an open Studio chat, handle ${chatDisplayActionHandle} sets device-local display preferences. Pass text as JSON with tools (${chatDisplaySchema.shape.tools.options.join(', ')}), done (boolean) and thinking (boolean). Handle ${chatWatchPreferenceHandle} saves the device-local assistant work mode for subsequent turns. Pass text as one of ${watchPreferenceSchema.options.join(', ')}. The returned field value confirms the saved preference.` : ''),
+            description: [capability.description, descriptions[capability.id]].filter(Boolean).join(' '),
             revision: 'a5-1', effects: [capability.risk], policy: capability.risk, sideEffects: capability.risk === 'write' || localReadEffects.includes(capability.id) ? 'local' : 'none',
             inputSchema: toolDescriptorSchema.shape.inputSchema.parse(capability.inputSchema),
             unavailableReason: !required.frontend ? 'NEEDS A5 composition: no authenticated frontend-session transport' : undefined,
@@ -149,16 +159,38 @@ export function buildUiToolDefinitions(required: { runtime: { clock: ClockPort; 
         })),
     ];
 }
+function checkedRenderInput({ input }: { input: unknown }): Outcome<z.infer<typeof renderSchema>> {
+    const parsed = parseBoundary({ schema: renderSchema, input });
+    if (!parsed.ok) return parsed;
+    const nested = parsed.value.components.findIndex(component => component !== null && typeof component === 'object' && Object.hasOwn(component, 'props'));
+    return nested === -1 ? parsed : localFailure({ code: 'invalid_input',
+        message: `Invalid components[${nested}].props. Put fields such as text or series directly beside id and component. For example, {"id":"root","component":"Text","text":"Note"}.` });
+}
+
+function isAllowanceProposal({ text }: { text: unknown }): boolean {
+    if (typeof text !== 'string' || text.length > 120) return false;
+    try { return allowanceProposalSchema.safeParse(JSON.parse(text)).success; } catch { return false; }
+}
+
 function componentSummary(required: { id: string }) {
     const manifest = ALL_MANIFESTS.find(item => item.id === required.id);
     return { id: required.id, provider: manifest?.provider ?? 'a2ui.basic', capabilities: manifest?.capabilities ?? [required.id.toLowerCase()], description: manifest?.description ?? required.id };
 }
+function rejectRouteQuery({ input }: { input: unknown }): Outcome<never> {
+    const field = input !== null && typeof input === 'object' && Object.hasOwn(input, 'tab') ? 'query.tab' : 'query';
+    return localFailure({ code: 'invalid_input', message: 'Invalid ' + field + '. ' + tabExample + ' ' + entityExample });
+}
+
 function checkedPageInput(required: { capability: (typeof studioCapabilities)[number]; input: unknown }): Outcome<unknown> {
     const parsed = parseBoundary({ schema: z.record(z.string(), boundedJsonSchema), input: required.input });
     if (!parsed.ok) return parsed;
+    if (required.capability.id === 'page.navigate' && parsed.value.query !== undefined)
+        return rejectRouteQuery({ input: parsed.value.query });
     const error = findCapabilityInputError({ capability: required.capability, input: parsed.value });
     if (error) return localFailure({ code: 'invalid_input', message: error });
     if (required.capability.id === 'page.fill' && parsed.value.handle === chatWatchPreferenceHandle && !watchPreferenceSchema.safeParse(parsed.value.text).success)
         return localFailure({ code: 'invalid_input', message: 'Invalid assistant work mode' });
+    if (required.capability.id === 'page.fill' && parsed.value.handle === allowanceHandoff && !isAllowanceProposal({ text: parsed.value.text }))
+        return localFailure({ code: 'invalid_input', message: 'Invalid allowance proposal. Pass only minorUnits (USD cents) and the observed revision as JSON text.' });
     return parsed;
 }
