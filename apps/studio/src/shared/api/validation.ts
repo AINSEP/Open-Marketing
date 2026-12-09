@@ -9,7 +9,7 @@ export { leadDisplaySchema, leadStageRequestSchema, oauthClientSetSchema, plugin
 export type { LeadDisplay, LeadStageRequest, OAuthClientRequest, OAuthClientStatus, OAuthStatus };
 import type { StudioPayload, StudioSnapshot } from "./types.js";
 
-const row = z.strictObject({ id: z.string().min(1).max(256), title: z.string().max(200), detail: z.string().max(1024), status: z.string().max(100), deploymentOperationId: idSchema.optional(), channelIds: idSchema.array().max(4).optional() });
+export const row = z.strictObject({ id: z.string().min(1).max(256), title: z.string().max(200), detail: z.string().max(1024), status: z.string().max(100), deploymentOperationId: idSchema.optional(), channelIds: idSchema.array().max(4).optional() });
 // Legacy rows remain required; add-on rows are optional and unknown route keys still fail.
 const snapshotRows = z.record(z.string(), z.array(row).max(100))
   .refine(rows => Object.keys(rows).every(target => studioNavigationTargetSchema.safeParse(target).success))

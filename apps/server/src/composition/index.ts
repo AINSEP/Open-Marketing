@@ -24,6 +24,7 @@ import { readAddonCatalog } from '../addon-tools.js';
 import type { Addons } from '../addons.js';
 import { createSqlToolOperationStore } from '../tool-operations.js';
 import { buildOmToolDefinitions, createOmTools, runCancelDefinition, runCancelToolName, savedResultsDefinition, savedResultsToolName } from '../om-tools.js';
+import { withProjectionInvalidation } from '../om-tools/projection-invalidation.js';
 import { runOmSiteGuide, siteGuideDefinition } from '../site-guide.js';
 import { readSiteGuideReferences } from '../site-guide-references.js';
 import type { OmTools, OmToolDefinition } from '../om-tools.js';
@@ -499,7 +500,7 @@ export async function bootServer(required: {
                 return { ok: true, value };
             };
         services.tracking = bindTracking({ host: pluginBackends, accounts: services.accountBindings!, webEvents: identity.webEvents, forms: forms.forms, publicOrigin: config.value.publicOrigin });
-        resources.tools = createOmTools({ store: createSqlToolOperationStore({ unit: database.unit }), clock: required.clock, observer: required.observer,
+        resources.tools = createOmTools({ store: withProjectionInvalidation({ store: createSqlToolOperationStore({ unit: database.unit }), changed: resources.frontend.projectionChanged }), clock: required.clock, observer: required.observer,
             confirmations: resources.confirmations, authorize, definitions, watch: resources.frontend.watch });
         await restoreTools({ tools: resources.tools, context });
         services.tools = resources.tools;

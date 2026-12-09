@@ -1,11 +1,12 @@
 import { useT } from '@jini-ai/ui';
 /** Brand presentation and the existing tool/card/operation lifecycle; the server owns validation. */
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useEffectEvent, useRef, useState } from 'react';
 import type { ChangeEvent, FormEvent } from 'react';
 import { z } from 'zod';
 import type { ConfirmationCard, ToolCall } from '@open-marketing/contracts';
 import { sameWatchInput, useWatchSurface, type WatchMode } from '../../../features/chat-run/index.js';
 import type { StudioApiPort, StudioRuntime } from '../../../shared/api/index.js';
+import { useProjectionRevision } from '../../../shared/api/projections.js';
 
 /** Widget-local display shape. Opaque visual/asset values must survive text edits unchanged. */
 const kitDisplaySchema = z.object({
@@ -24,6 +25,12 @@ export async function readBrandRevision(required: Pick<BrandProfileProps, 'api' 
   const result = await required.api.tool?.({ call: { name: required.name, input: {}, operationId: required.runtime.ids.next({}) }, signal: required.signal });
   if (!result?.ok || result.value.status !== 'completed') throw new Error('Brand read unavailable');
   return revisionDisplaySchema.nullable().parse(result.value.output);
+}
+async function readBrandProfile(required: Pick<BrandProfileProps, 'api' | 'runtime'> & { signal?: AbortSignal }) {
+  const [next, approved] = await Promise.all([
+    readBrandRevision({ ...required, name: 'om_brand_get' }), readBrandRevision({ ...required, name: 'om_brand_confirmed' }),
+  ]);
+  return { next, approved };
 }
 /** Dependencies come from WorkspaceCanvas; sample mode performs no requests. */
 export interface BrandProfileProps { watch?: WatchMode; api: StudioApiPort; runtime: StudioRuntime; sample: boolean; onOpenChat: () => void }
@@ -85,6 +92,8 @@ export function useBrandProfile(required: BrandProfileProps) {
   const [card, setCard] = useState<ConfirmationCard | null>(null);
   const operation = useRef<{ id: string; kind: 'save' | 'confirm'; cardId?: string } | null>(null);
   const controller = useRef<AbortController | null>(null);
+  const revision = useProjectionRevision({ revisions: required.api.projections, projection: 'brand' });
+  const seenRevision = useRef(revision);
   const original = latest?.kit ?? emptyKit;
   const saveInput = { kit: editedKit({ form, original }), expectedRevision: latest?.revision ?? 0 };
   const dirty = !sameWatchInput({ left: formValues({ form }), right: formValues({ form: editForm({ kit: original, firstOfferKey: 0 }) }) });
@@ -100,17 +109,20 @@ export function useBrandProfile(required: BrandProfileProps) {
     },
   });
   const lock = useRef(false);
-  const read = (input: { name: 'om_brand_get' | 'om_brand_confirmed' }) => readBrandRevision({ ...required, ...input, signal: controller.current?.signal });
-  /** Apply both reads together; a conflict read updates evidence without discarding the editor. */
-  const load = async (input: { replaceForm: boolean }): Promise<boolean> => {
-    const [next, approved] = await Promise.all([read({ name: 'om_brand_get' }), read({ name: 'om_brand_confirmed' })]);
-    if (controller.current?.signal.aborted) return false;
+  const applyProfile = ({ next, approved, replaceForm }: Awaited<ReturnType<typeof readBrandProfile>> & { replaceForm: boolean }): void => {
     setLatest(next); setConfirmed(approved); setLoaded(true);
-    if (input.replaceForm) {
+    if (replaceForm) {
       const replacement = editForm({ kit: next?.kit ?? emptyKit, firstOfferKey: nextOfferKey.current });
       nextOfferKey.current += replacement.offers.length;
       setForm(replacement); setConflict(false);
     }
+  };
+  /** Apply both reads together; a conflict read updates evidence without discarding the editor. */
+  const load = async (input: { replaceForm: boolean }): Promise<boolean> => {
+    const signal = controller.current?.signal;
+    const profile = await readBrandProfile({ ...required, signal });
+    if (signal?.aborted) return false;
+    applyProfile({ ...profile, ...input });
     return true;
   };
   const markConflict = (): void => { operation.current = null; setPending(false); setCard(null); setConflict(true); setNotice(conflictNotice); };
@@ -188,6 +200,24 @@ export function useBrandProfile(required: BrandProfileProps) {
     if (!required.sample) void perform({ work: () => load({ replaceForm: true }) });
     return () => active.abort();
   }, [required.api, required.runtime, required.sample]);
+  const applyExternal = useEffectEvent((profile: Awaited<ReturnType<typeof readBrandProfile>>) => {
+    const changed = profile.next?.revision !== latest?.revision;
+    applyProfile({ ...profile, replaceForm: changed && !dirty && !conflict });
+    if (changed && dirty) { setConflict(true); setNotice(conflictNotice); }
+  });
+  useEffect(() => {
+    if (!loaded || busy || pending || watchedCard || required.sample || seenRevision.current === revision) return;
+    const { api, runtime } = required;
+    const active = runtime.abort();
+    void readBrandProfile({ api, runtime, signal: active.signal }).then(profile => {
+      if (active.signal.aborted || lock.current || operation.current) return;
+      seenRevision.current = revision;
+      applyExternal(profile);
+    }).catch(() => {
+      if (!active.signal.aborted) setError('Brand response unavailable. Refresh before another submission.');
+    });
+    return () => active.abort();
+  }, [required.api, required.runtime, required.sample, loaded, busy, pending, watchedCard, revision]);
   /** Narrow native input ABI; handlers live outside TSX component bodies. */
   const changeText = (input: { field: TextField }) => (event: ChangeEvent<HTMLInputElement | HTMLTextAreaElement>): void => {
     const text = event.currentTarget.value; setForm(current => ({ ...current, [input.field]: text }));
