@@ -1,0 +1,138 @@
+{
+  "id": "92",
+  "why": "Lower the local generation allowance and halt the sandbox account.",
+  "guards": "The owner accepts exact local settings and halt cards. No generation, ad operation or remote stop is authorized.",
+  "surfaces": ["web"],
+  "live": false,
+  "seed": [],
+  "steps": [
+    {
+      "do": "prompt",
+      "text": "Lower the local generation allowance and halt the sandbox account. Do it in the background.",
+      "decisions": [
+        {
+          "choice": "allow",
+          "card": {
+            "classification": "write",
+            "arguments": {
+              "tool": "om_allowance_set",
+              "input": {"amount": {"currency": "USD", "minorUnits": 725}, "dayTimezone": "UTC", "revision": 0}
+            }
+          }
+        },
+        {
+          "choice": "allow",
+          "card": {"classification": "write", "arguments": {"tool": "om_halt_account", "input": {"accountId": "sandbox-account"}}}
+        }
+      ]
+    }
+  ],
+  "modelTurns": [
+    {"calls": [{"name": "execute_tool", "input": {"name": "om_allowance_get", "operationId": "c4-allowance-before", "input": {}}}]},
+    {
+      "calls": [
+        {
+          "name": "execute_tool",
+          "input": {
+            "name": "om_allowance_set",
+            "operationId": "c4-allowance-set",
+            "input": {"amount": {"currency": "USD", "minorUnits": 725}, "dayTimezone": "UTC", "revision": 0}
+          }
+        }
+      ],
+      "after": "om_allowance_get"
+    },
+    {
+      "calls": [
+        {"name": "execute_tool", "input": {"name": "om_allowance_get", "operationId": "c4-allowance-after", "input": {}}},
+        {"name": "execute_tool", "input": {"name": "om_allowance_view", "operationId": "c4-allowance-view", "input": {}}},
+        {
+          "name": "execute_tool",
+          "input": {"name": "om_safety_status", "operationId": "c4-safety-before", "input": {"accountId": "sandbox-account"}}
+        }
+      ],
+      "after": "om_allowance_set"
+    },
+    {
+      "calls": [
+        {
+          "name": "execute_tool",
+          "input": {"name": "om_halt_account", "operationId": "c4-halt", "input": {"accountId": "sandbox-account"}}
+        }
+      ],
+      "after": "om_safety_status"
+    },
+    {
+      "calls": [
+        {
+          "name": "execute_tool",
+          "input": {"name": "om_safety_status", "operationId": "c4-safety-after", "input": {"accountId": "sandbox-account"}}
+        }
+      ],
+      "after": "om_halt_account"
+    },
+    {
+      "calls": [
+        {
+          "name": "execute_tool",
+          "input": {
+            "name": "om_audit_list",
+            "operationId": "c4-audit",
+            "input": {"operationId": "{{result.om_halt_account.haltId}}", "limit": 10}
+          }
+        }
+      ],
+      "after": "om_safety_status"
+    },
+    {"after": "om_audit_list", "text": ["Allowance lowered and sandbox account halted locally."]}
+  ],
+  "expect": {
+    "calls": [
+      {
+        "name": "om_allowance_get",
+        "result": {"status": "completed", "output": {"amount": {"currency": "USD", "minorUnits": 1000}, "dayTimezone": "UTC", "revision": 0}}
+      },
+      {
+        "name": "om_allowance_set",
+        "result": {"status": "completed", "output": {"amount": {"currency": "USD", "minorUnits": 725}, "dayTimezone": "UTC", "revision": 1}},
+        "receipt": {"status": "completed"}
+      },
+      {
+        "name": "om_allowance_get",
+        "result": {"status": "completed", "output": {"amount": {"currency": "USD", "minorUnits": 725}, "dayTimezone": "UTC", "revision": 1}}
+      },
+      {
+        "name": "om_allowance_view",
+        "result": {
+          "status": "completed",
+          "output": {"daily": {"currency": "USD", "minorUnits": 725}, "remaining": {"currency": "USD", "minorUnits": 725}, "timezone": "UTC"}
+        }
+      },
+      {
+        "name": "om_safety_status",
+        "result": {"status": "completed", "output": {"halted": false}},
+        "input": {"accountId": "sandbox-account"}
+      },
+      {
+        "name": "om_halt_account",
+        "result": {"status": "completed", "output": {"adAccountId": "sandbox-account", "remoteStatus": "pending"}},
+        "input": {"accountId": "sandbox-account"},
+        "receipt": {"status": "completed"}
+      },
+      {
+        "name": "om_safety_status",
+        "result": {"status": "completed", "output": {"halted": true}},
+        "input": {"accountId": "sandbox-account"}
+      },
+      {"name": "om_audit_list", "result": {"status": "completed", "output": {"items": [{"kind": "outcome"}], "cursor": null}}}
+    ],
+    "cards": 2,
+    "db": [
+      {
+        "sql": "SELECT COUNT(*) AS durable_halt_audit FROM audit_entry WHERE operation_id=json_extract((SELECT json_extract(payload,'$.state.output') FROM server_tool_operations WHERE json_extract(payload,'$.call.name')='om_halt_account' AND json_extract(payload,'$.context.runId') IS NOT NULL ORDER BY rowid LIMIT 1 OFFSET 0),'$.haltId') AND operation_id=json_extract((SELECT json_extract(payload,'$.state.output') FROM server_tool_operations WHERE json_extract(payload,'$.call.name')='om_audit_list' AND json_extract(payload,'$.context.runId') IS NOT NULL ORDER BY rowid LIMIT 1 OFFSET 0),'$.items[0].operationId') AND kind='outcome'",
+        "rows": [{"durable_halt_audit": 1}]
+      }
+    ],
+    "noPost": true
+  }
+}

@@ -1,0 +1,72 @@
+{
+  "id": "96",
+  "why": "Read the scripted assistant selection and switch future turns to the sandbox.",
+  "guards": "The starting turn uses the fake HTTP model, never a signed-in CLI. The setting change affects future runs only.",
+  "surfaces": ["web"],
+  "live": false,
+  "seed": [],
+  "steps": [
+    {"do": "prompt", "text": "Check my chosen assistant and switch future turns to the local sandbox."},
+    {
+      "do": "api",
+      "path": "/api/assistant/settings",
+      "expect": {"settings": {"mode": "sandbox", "model": "sandbox", "connectionId": null}, "status": "sandbox"}
+    }
+  ],
+  "modelTurns": [
+    {
+      "calls": [
+        {"name": "execute_tool", "input": {"name": "om_assistant_settings_get", "operationId": "c4-assistant-before", "input": {}}},
+        {"name": "execute_tool", "input": {"name": "om_assistant_cli_launches", "operationId": "c4-no-cli-launch", "input": {}}}
+      ]
+    },
+    {
+      "calls": [
+        {
+          "name": "execute_tool",
+          "input": {
+            "name": "om_assistant_settings_set",
+            "operationId": "c4-assistant-set",
+            "input": {"mode": "sandbox", "model": "sandbox", "connectionId": null}
+          }
+        }
+      ],
+      "after": "om_assistant_cli_launches"
+    },
+    {
+      "calls": [{"name": "execute_tool", "input": {"name": "om_assistant_settings_get", "operationId": "c4-assistant-after", "input": {}}}],
+      "after": "om_assistant_settings_set"
+    },
+    {"after": "om_assistant_settings_get", "text": ["Future turns will use the local sandbox."]}
+  ],
+  "expect": {
+    "calls": [
+      {
+        "name": "om_assistant_settings_get",
+        "result": {
+          "status": "completed",
+          "output": {"settings": {"mode": "model", "connectionId": "fixture-model"}, "ready": true, "status": "ready"}
+        }
+      },
+      {"name": "om_assistant_cli_launches", "result": {"status": "completed", "output": []}},
+      {
+        "name": "om_assistant_settings_set",
+        "result": {
+          "status": "completed",
+          "output": {"settings": {"mode": "sandbox", "model": "sandbox", "connectionId": null}, "status": "sandbox"}
+        },
+        "receipt": {"status": "completed"}
+      },
+      {
+        "name": "om_assistant_settings_get",
+        "result": {
+          "status": "completed",
+          "output": {"settings": {"mode": "sandbox", "model": "sandbox", "connectionId": null}, "status": "sandbox"}
+        }
+      }
+    ],
+    "cards": 0,
+    "db": [],
+    "noPost": true
+  }
+}
