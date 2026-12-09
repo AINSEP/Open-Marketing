@@ -10,7 +10,7 @@ export function tool({ name, input, after, resultIncludes, readOnly }) {
 export function guidance() {
   return [
     { calls: [{ name: 'search_tools', input: { query: 'om-playbook', limit: 15 } }] },
-    tool({ name: '{{result.search_tools.0.id}}', readOnly: true, input: playbookInput, after: 'search_tools' }),
+    tool({ name: `{{search.${playbook}}}`, readOnly: true, input: playbookInput, after: 'search_tools' }),
   ];
 }
 

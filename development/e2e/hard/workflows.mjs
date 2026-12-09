@@ -159,7 +159,7 @@ export const enquiries = {
     { text: ['This page is not tracking yet. Use the hosted fixture enquiry form.'], resultIncludes: ['/f/' + formSlug] },
     tool({ name: 'om_leads_list', readOnly: true, input: { query: { page: { limit: 20 } } } }),
     tool({ name: resultTool, input: current }),
-    { calls: [{ name: 'assistant_render_ui', input: { components: reportComponents } }] },
+    tool({ name: 'assistant_render_ui', input: { components: reportComponents } }),
     { text: ['Two enquiries counted. One came from campaign 201. The other has no attribution. The owner must qualify the attributed lead.'] },
   ],
   expect: {},

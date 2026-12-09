@@ -32,7 +32,7 @@ import { verifyAnalytics } from './hard/analytics-evidence.mjs';
 const text = z.string().min(1).max(4096);
 const selector = z.object({ role: text.optional(), name: text.optional(), label: text.optional(), text: text.optional(),
   handle: text.optional(), css: text.optional(), within: text.optional() }).strict();
-const decision = z.object({ choice: z.enum(['allow', 'cancel']), fixtureSubmit: z.literal(true).optional(), labels: z.array(text).max(12).optional(), exact: z.boolean().optional(), optional: z.boolean().optional(), advanceMs: z.literal(345000).optional(), card: z.object({
+const decision = z.object({ choice: z.enum(['allow', 'cancel']), fixtureSubmit: z.literal(true).optional(), labels: z.array(text).max(12).optional(), exact: z.boolean().optional(), hostOperationId: z.literal(true).optional(), optional: z.boolean().optional(), advanceMs: z.literal(345000).optional(), card: z.object({
   classification: z.enum(['write', 'destructive', 'spend']),
   arguments: z.object({ tool: text, input: z.record(z.string(), z.json()) }).passthrough(),
 }).passthrough() }).strict();
@@ -137,9 +137,16 @@ function locate({ page, target }) {
 
 function valueOf({ ctx, key }) {
   const [first, ...tail] = key.split('.');
+  if (first === 'call') return callOperationId({ ctx, name: tail.join('.') });
   const value = dig({ value: ctx.values[first], keys: tail });
   assert(value !== undefined, 'Missing scenario value ' + key);
   return value;
+}
+
+function callOperationId({ ctx, name }) {
+  const calls = runRecords({ db: ctx.files.db }).flatMap(run => run.calls).filter(call => call.name === name);
+  assert.equal(calls.length, 1, 'Expected one recorded call for ' + name);
+  return calls[0].operationId;
 }
 
 export async function perform({ ctx, step: raw }) {

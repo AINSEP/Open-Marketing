@@ -12,7 +12,7 @@
     {"after":"search_tools","text":["First catalog check completed."]},
     {"calls":[{"name":"execute_delegated_tool","input":{"toolId":"agent_plugin_connect","input":{"pluginId":"higgsfield-media"}}}]},
     {"after":"agent_plugin_connect","calls":[{"name":"search_tools","input":{"query":"models_explore","limit":2}}]},
-    {"after":"search_tools","calls":[{"name":"execute_readonly_delegated_tool","input":{"toolId":"{{result.search_tools.0.id}}","input":{"operationId":"f7-hosted-models","arguments":{}}}}]},
+    {"after":"search_tools","calls":[{"name":"execute_readonly_delegated_tool","input":{"toolId":"{{result.search_tools.0.id}}","input":{"arguments":{}}}}]},
     {"after":"mcp_d24e7f219b4ceb96_models_explore","calls":[{"name":"execute_delegated_tool","input":{"toolId":"mcp_d24e7f219b4ceb96_generate_image","input":{"arguments":{"params":{"prompt":"Fixture image","count":1}}}}}]},
     {"after":"mcp_d24e7f219b4ceb96_generate_image","calls":[{"name":"execute_delegated_tool","input":{"toolId":"mcp_d24e7f219b4ceb96_generate_video","input":{"arguments":{"params":{"prompt":"Fixture video","count":1}}}}}]},
     {"text":["Second catalog check completed. No image or video was sent for generation."]}

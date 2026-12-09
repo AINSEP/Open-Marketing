@@ -208,7 +208,8 @@
     "cards": 0,
     "db": [
       {
-        "sql": "SELECT json_extract(record_json,'$.receipt.desiredState') AS desired FROM campaign WHERE operation_id='e2e-paused-local'",
+        "sql": "SELECT json_extract(record_json,'$.receipt.desiredState') AS desired FROM campaign WHERE operation_id=?",
+        "params": ["{{call.om_campaign_create_paused}}"],
         "rows": [
           {
             "desired": "paused"

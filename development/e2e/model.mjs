@@ -85,13 +85,20 @@ function resolveReference({ reference, config, body }) {
     assert(value !== undefined, 'Missing model fixture reference ' + reference);
     return value;
   }
-  assert.equal(kind, 'result', 'Unknown model reference');
   const [target, ...keys] = path;
+  if (kind === 'search') return searchHit({ body, id: path.join('.') });
+  assert.equal(kind, 'result', 'Unknown model reference');
   const result = toolResults({ body }).findLast(({ name }) => name === target)?.value;
   const value = keys[0] === 'activeTabId' && target === 'om_browser_tabs'
     ? result?.tabs?.find(({ active }) => active)?.tabId : dig({ value: result, keys });
   assert(value !== undefined, 'Missing tool result reference ' + reference);
   return value;
+}
+
+function searchHit({ body, id }) {
+  const hits = toolResults({ body }).findLast(({ name }) => name === META_TOOLS.search)?.value;
+  assert(Array.isArray(hits) && hits.some(hit => hit.id === id), 'Missing searched tool ' + id);
+  return id;
 }
 
 function numericResult({ reference, config, body }) {

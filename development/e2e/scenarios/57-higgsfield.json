@@ -11,7 +11,7 @@
     {"calls": [{"name": "search_tools", "input": {"query": "models_explore", "limit": 2}}]},
     {"after": "search_tools", "text": ["First catalog check completed."]},
     {"calls": [{"name": "search_tools", "input": {"query": "models_explore", "limit": 2}}]},
-    {"after": "search_tools", "calls": [{"name": "execute_readonly_delegated_tool", "input": {"toolId": "{{result.search_tools.0.id}}", "input": {"operationId": "fixture-higgsfield-models", "arguments": {}}}}]},
+    {"after": "search_tools", "calls": [{"name": "execute_readonly_delegated_tool", "input": {"toolId": "{{result.search_tools.0.id}}", "input": {"arguments": {}}}}]},
     {"text": ["Second catalog check completed."]}
   ],
   "expect": {"noPost": true}

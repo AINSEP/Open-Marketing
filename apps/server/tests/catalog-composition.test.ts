@@ -618,7 +618,7 @@ describe('real feature catalog composition', () => {
             const creativeDigest = value({ result: digestArguments({ arguments: ['sandbox-creative'] }) });
             const draft = { operationId: 'draft-operation', connectionId: 'sandbox-campaigns', accountId: 'sandbox-account', name: 'Sandbox', objective: 'awareness', creativeIds: ['sandbox-creative'], creativeDigest, placements: ['feed'] };
             const created = await f.call({ name: 'om_campaign_create_paused', input: draft });
-            expect(created).toMatchObject({ status: 'completed', output: { desiredState: 'paused', observedState: 'paused' } });
+            expect(created).toMatchObject({ status: 'completed', output: { operationId: draft.operationId, desiredState: 'paused', observedState: 'paused' } });
             const campaignId = (created as unknown as { output: { campaignId: string } }).output.campaignId;
             expect(await f.call({ name: 'om_campaign_propose_launch', input: { campaignId, flight: { window: { start: f.clock.now({}), end: f.clock.now({}) + 10000 }, expectedExposure: { currency: 'USD', minorUnits: 10 }, timezone: 'UTC' } } })).toMatchObject({ status: 'completed', output: { campaignId } });
             expect(await f.call({ name: 'om_campaign_reconcile', input: { operationId: draft.operationId } })).toMatchObject({ status: 'completed', output: { status: 'submitted' } });

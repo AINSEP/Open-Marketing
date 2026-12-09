@@ -55,7 +55,7 @@
         {
           "name": "execute_readonly_delegated_tool",
           "input": {
-            "toolId": "{{result.search_tools.0.id}}",
+            "toolId": "{{search.addon_agent_plugin_36cf56786e10c47c168ce586d4199365}}",
             "input": {
               "skill": "ainsep-browser"
             }

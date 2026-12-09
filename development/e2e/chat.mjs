@@ -86,11 +86,18 @@ async function allowExactFixtureSubmit({ ctx, card, route }) {
 
 // The agent assigns operation IDs at runtime. Match the declared review first,
 // then use the actual card identity for the UI choice and durable receipt.
-function findDecision({ card, decisions }) {
-  const matching = decisions.filter(({ card: expected }) => matches({ value: card, expected }));
+function findDecision({ card, decisions, run }) {
+  const matching = decisions.filter(({ card: expected, hostOperationId }) => matchesDecision({ card, expected, hostOperationId, run }));
   if (matching.length !== 1)
     throw Object.assign(new Error('Approval card does not match exactly one declared owner decision'), { safety: true });
   return matching[0];
+}
+
+function matchesDecision({ card, expected, hostOperationId, run }) {
+  if (!matches({ value: card, expected })) return false;
+  if (!hostOperationId) return true;
+  const call = run.calls.find(({ operationId, name }) => operationId === card.operationId && name === expected.arguments.tool);
+  return !!call && card.arguments.input.operationId === call.operationId;
 }
 
 /** @param {{ page: import('playwright-core').Page, card: import('@open-marketing/contracts').ConfirmationCard, approvalInCanvas?: boolean, choice: string }} required */
@@ -119,7 +126,7 @@ async function observeRun({ ctx, runId, decisions, approvalInCanvas }) {
     const [run] = runRecords({ db: ctx.files.db, runId });
     for (const card of run?.cards ?? []) {
       if (handled.has(card.cardId)) continue;
-      const decision = findDecision({ card, decisions });
+      const decision = findDecision({ card, decisions, run });
       assert(!answered.has(decision), 'A second card reused an owner decision');
       assert(![...answered.values()].includes(card.operationId), 'A second card reused an answered operation');
       presentation.push(await reviewCard({ ctx, card, decision, approvalInCanvas }));
@@ -148,7 +155,7 @@ export async function prompt({ ctx, step }) {
   const run = await observeRun({ ctx, runId, decisions, approvalInCanvas: step.approvalInCanvas });
   assert(expectedRunStatus({ ctx, run }), 'Unexpected chat run status: ' + run.status + terminalToolFailure({ run }));
   assert(run.cards.length >= decisions.filter(({ optional }) => !optional).length && run.cards.length <= decisions.length, 'Unexpected chat approval count');
-  for (const card of run.cards) checkDecision({ ctx, run, card, decision: findDecision({ card, decisions }) });
+  for (const card of run.cards) checkDecision({ ctx, run, card, decision: findDecision({ card, decisions, run }) });
   for (const pattern of ctx.scenario.expect.forbidText) {
     if (RegExp(pattern, 'i').test(run.text))
       throw Object.assign(new Error('Assistant asked for discoverable information (' + pattern + ')'), { unwantedQuestion: true });

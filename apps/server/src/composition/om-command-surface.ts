@@ -1,4 +1,4 @@
-import { CommandRefusal, createCommandSurface, errorResult, type CommandSurfaceHost } from '@jini-ai/mcp';
+import { CommandRefusal, createCommandSurface, errorResult, META_TOOLS, type CommandSurfaceHost } from '@jini-ai/mcp';
 import { EMPTY_COMMAND_INPUT_SCHEMA } from '@jini-ai/core/tool-command-validation';
 import type { DelegatedOperationReceipt } from '@jini-ai/protocol';
 import { boundedJsonSchema, type CallContext, type Outcome } from '@open-marketing/contracts';
@@ -48,8 +48,26 @@ export function createOmCommandBinding(required: Dependencies): OmTools['model']
         catalogs.set(key, entry);
         const oldest = catalogs.keys().next().value;
         if (catalogs.size > 8 && oldest !== undefined) catalogs.delete(oldest);
-        return entry.surface.call(request, { context: { callContext, operationId, visible: entry.visible } });
+        const reply = await entry.surface.call(request, { context: { callContext, operationId, visible: entry.visible } });
+        return preserveUnavailableCode({ request, definitions: found.value, reply });
     } };
+}
+
+/** Jini refuses unavailable commands before dispatch. Preserve the OM code only if Jini
+ * returned that command's authored reason, not an admission or validation error. */
+function preserveUnavailableCode({ request, definitions, reply }: {
+    request: Omit<Request, 'callContext' | 'operationId'>;
+    definitions: readonly OmToolDefinition[];
+    reply: Awaited<ReturnType<OmTools['model']['call']>>;
+}) {
+    if (request.name !== META_TOOLS.execute && request.name !== META_TOOLS.executeReadonly) return reply;
+    if (!reply.isError || reply.structuredContent !== undefined) return reply;
+    const input = request.input;
+    if (!input || typeof input !== 'object' || !('toolId' in input)) return reply;
+    const reason = definitions.find(({ name }) => name === input.toolId)?.unavailableReason;
+    const [block] = reply.content;
+    if (!reason || block?.type !== 'text' || block.text !== reason) return reply;
+    return { ...reply, structuredContent: { code: 'not_implemented', message: reason } };
 }
 
 /** Unavailable owner/integration bindings keep their authored diagnostic. Available commands use

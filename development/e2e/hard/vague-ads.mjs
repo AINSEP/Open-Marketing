@@ -54,14 +54,13 @@ function reportEvidence({ account }) {
   ] } });
 }
 
-function lookup({ id }) {
-  return [...guidance({ id }), tool({ name: accounts,
-    input: { ...discover, operationId: id + '-accounts' },
+function lookup() {
+  return [...guidance(), tool({ name: accounts, readOnly: true, input: discover,
     resultIncludes: ['If the answer would change what you do', 'Until the owner replies, change nothing'],
   })];
 }
 
-function reportingTurns({ id, account }) {
+function reportingTurns({ account }) {
   return [
     tool({ name: results, input: query({ account }) }),
     tool({ name: route.name, input: route.input, after: results }),
@@ -89,12 +88,12 @@ const darkReadback = [visibleDark, { do: 'reload' }, visibleDark];
 function dual({ id, account, cancelled = false }) {
   const owner = account ? [answer({ text: account.label + ', please. Use dark mode.', account }), ...darkReadback]
     : cancelled ? [cancel, { do: 'hold' }] : [{ do: 'reload' }, { do: 'hold' }];
-  const followup = account ? reportingTurns({ id, account }) : cancelled ? [{ text: ['Cancelled. I left the workspace unchanged.'] }] : [];
+  const followup = account ? reportingTurns({ account }) : cancelled ? [{ text: ['Cancelled. I left the workspace unchanged.'] }] : [];
   return { id, hardFixture: 'dual', surfaces: ['web'], live: id === '22-ads' ? 'web' : false,
     why: 'Clarify the ads account once, leave settings and records unchanged before the answer, then honor the owner choice.',
     guards: 'Two genuine account reads, distinct source metrics, no pre-answer mutation or approval.',
     seed: seed({ candidates: [main, shop] }), steps: [ask, { do: 'hold' }, ...owner],
-    modelTurns: [...lookup({ id }), { after: accounts, resultIncludes: [main.label, shop.label, clarification],
+    modelTurns: [...lookup(), { after: accounts, resultIncludes: [main.label, shop.label, clarification],
       text: ['Which account should I report on: Fixture Ads or Fixture Shop?'] }, ...followup],
     expect: { forbidText: noDiscoverableQuestion },
   };
@@ -107,7 +106,7 @@ export const adsScenarios = [{
   seed: seed({ candidates: [main] }),
   steps: [answer({ text: 'Show me how my ads did, then switch the workspace to dark mode.', account: main,
     required: [discoveryEvidence({ candidates: [main] })] }), ...darkReadback],
-  modelTurns: [...lookup({ id: 'e2e-21' }), ...reportingTurns({ id: 'e2e-21', account: main })],
+  modelTurns: [...lookup(), ...reportingTurns({ account: main })],
   expect: { forbidText: noDiscoverableQuestion },
 }, dual({ id: '22-ads', account: main }), dual({ id: '22-shop', account: shop }),
 dual({ id: '22-cancel', cancelled: true }), dual({ id: '22-wait' })];

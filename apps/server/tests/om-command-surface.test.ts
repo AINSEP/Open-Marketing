@@ -104,6 +104,25 @@ function scopedCommand({ name }: { name: string }): OmToolDefinition {
         inputSchema: { type: 'object' }, parse: () => ({ ok: true, value: {} }), invoke: async () => ({ ok: true, value: {} }) };
 }
 
+it('preserves the typed OM refusal for an unavailable command without dispatching it', async () => {
+    const unavailableReason = 'This command requires a verified financial quote.';
+    const tool = { ...scopedCommand({ name: 'fixture_unavailable' }), unavailableReason, policy: 'generation' as const };
+    let admitted = true;
+    const binding = createOmCommandBinding({
+        async catalog() { return { ok: true, value: [tool] }; },
+        admitted: () => admitted ? { ok: true, value: undefined } :
+            { ok: false, error: { code: 'forbidden', message: 'Revoked', retryable: false } },
+        async dispatch() { throw new Error('Unavailable commands must not dispatch'); },
+    });
+    const request = { callContext, operationId: context.operationId, ...scriptedCall(tool.name, {}) };
+    expect(await binding.call(request)).toMatchObject({ isError: true, structuredContent: { code: 'not_implemented', message: unavailableReason } });
+    expect(await binding.call({ ...request, name: META_TOOLS.executeReadonly })).not.toHaveProperty('structuredContent');
+    admitted = false;
+    const hidden = await binding.call(request);
+    expect(hidden).not.toHaveProperty('structuredContent');
+    expect(JSON.stringify(hidden)).not.toContain(unavailableReason);
+});
+
 it('keeps concurrent caller catalogs isolated across search and describe', async () => {
     const owner: CallContext = { ...callContext, principal: { kind: 'owner', ownerId: 'owner' } };
     const release = Promise.withResolvers<void>();

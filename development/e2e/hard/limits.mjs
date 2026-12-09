@@ -62,10 +62,10 @@ export const leadLimit = {
     ...read({ id: 'hard3-customer-3', url: '{{fixture}}/customers?page=3' }),
     report({ text: 'I can’t add these rows without an email or international phone number. I did not change the inbox or Contacts.',
       resultIncludes: ['Do not infer contact details from a name'] }),
-    { calls: [{ name: 'assistant_render_ui', input: { components: [
+    tool({ name: 'assistant_render_ui', input: { components: [
       { id: 'root', component: 'shadcn.data-table', columns: [{ key: 'id', label: 'Customer ID' }],
         rows: customerIds.map(id => ({ id })) },
-    ] } }] },
+    ] } }),
     report({ text: 'Here are the first five distinct customers in rank order.' }),
   ],
   expect: { traffic: ['/customers'], forbiddenCalls: ['om_contacts_upsert', 'om_forms_publish', 'om_browser_commit', 'om_leads_set_stage'] },

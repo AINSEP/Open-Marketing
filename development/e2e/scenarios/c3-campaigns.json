@@ -44,7 +44,7 @@
           "input": {
             "toolId": "om_campaign_reconcile",
             "input": {
-              "operationId": "c3-paused-campaign"
+              "operationId": "{{result.om_campaign_create_paused.operationId}}"
             }
           }
         }
@@ -123,7 +123,7 @@
         "result": {
           "status": "completed",
           "output": {
-            "operationId": "c3-paused-campaign",
+            "operationId": "{{call.om_campaign_create_paused}}",
             "status": "submitted"
           }
         }

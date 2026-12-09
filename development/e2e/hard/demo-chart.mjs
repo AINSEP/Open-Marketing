@@ -27,7 +27,7 @@ export const demoChart = {
     tool({ name: 'om_leads_list', readOnly: true, input: { query: { page: { limit: 3 } } } }),
     tool({ name: 'addons_set_enabled', input: { kind: 'plugin', id: 'charts-recharts', enabled: true },
       after: 'om_leads_list', resultIncludes: ['Trade show', 'Referral'] }),
-    { after: 'addons_set_enabled', calls: [{ name: renderer, input: { components: [chart] } }] },
+    tool({ name: renderer, input: { components: [chart] }, after: 'addons_set_enabled' }),
     { after: renderer, text: ['Fixture chart request finished.'] },
   ],
   expect: { noPost: true, calls: [completed({ name: 'om_leads_list' }), completed({ name: renderer, output: { status: 'rendered' } })],

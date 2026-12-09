@@ -52,7 +52,10 @@ export function campaignDefinitions(required: { campaignWorkflow?: CampaignServi
         serviceDefinition({ name: 'om_campaign_get_local', capability: 'Read the saved local state, exact dates, requested cap, and original ad settings to reuse or copy a campaign', policy: 'read', schema: z.strictObject({ campaignId: idSchema }),
             invoke: ({ context, value, signal }) => service.getLocal({ context, ...value }, { signal }) }),
         serviceDefinition({ name: 'om_campaign_create_paused', bindOperationId: true, capability: 'Legacy synthetic sandbox fixture only. For actual campaigns and images, use om_campaign_save_local with state:"paused"', policy: 'write', sideEffects: 'local-record', schema: z.strictObject({ operationId: idSchema, connectionId: idSchema, accountId: idSchema, name: z.string().min(1).max(200), objective: idSchema, creativeIds: idSchema.array().min(1).max(100), creativeDigest: digestSchema, placements: idSchema.array().min(1).max(100) }),
-            invoke: ({ context, value: draft, signal }) => service.createPaused({ context, draft }, { signal }) }),
+            async invoke({ context, value: draft, signal }) {
+                const created = await service.createPaused({ context, draft }, { signal });
+                return created.ok ? { ok: true, value: { ...created.value, operationId: draft.operationId } } : created;
+            } }),
         serviceDefinition({ name: 'om_campaign_propose_launch', capability: 'Launch proposal', policy: 'write', schema: z.strictObject({ campaignId: idSchema, flight: z.strictObject({ window: timeWindowSchema, expectedExposure: moneySchema, timezone: idSchema }) }),
             invoke: ({ context, value, signal }) => service.proposeLaunch({ context, ...value }, { signal }) }),
         serviceDefinition({ name: 'om_campaign_reconcile', capability: 'Campaign reconcile', policy: 'read', schema: z.strictObject({ operationId: idSchema }),
