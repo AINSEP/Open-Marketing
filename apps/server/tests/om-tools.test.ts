@@ -2243,10 +2243,12 @@ it('preserves bounded Media previews, exact digests and cursors without private 
         const asset = value({ result: await media.importAsset({ context: owner, request: f.request }) });
         const longText = '\u0001"\\😀漢'.repeat(200);
         const items = Array.from({ length: 25 }, (_, index) => ({ ...asset, record: { ...asset.record,
-            id: 'image-' + index, alt: longText, caption: longText, title: longText, originalFilename: longText } }));
+            id: 'image-' + index, alt: longText, caption: longText, title: longText, originalFilename: longText,
+            ...(index === 0 ? { folderId: 'Finance' } : {}) } }));
         const list = vi.spyOn(media, 'list').mockResolvedValue({ ok: true, value: { items, cursor: 'image-24' } });
         const response = await f.call({ name: 'om_media_list', input: {} });
-        expect(response).toMatchObject({ value: { output: { items: Array.from({ length: 25 }, () => expect.objectContaining({ blob: { sha256: asset.blob.sha256 } })), cursor: 'image-24' } } });
+        expect(response).toMatchObject({ value: { output: { items: Array.from({ length: 25 }, (_, index) => expect.objectContaining({ blob: { sha256: asset.blob.sha256 },
+            ...(index === 0 ? { record: expect.objectContaining({ folderId: 'Finance' }) } : {}) })), cursor: 'image-24' } } });
         expect(list).toHaveBeenCalledWith(expect.objectContaining({ query: { limit: 25, status: 'active' } }), expect.any(Object));
         expect(Buffer.byteLength(JSON.stringify(response))).toBeLessThan(65536);
         expect(JSON.stringify(response)).not.toMatch(/storageKey|provenance|byteLength/);

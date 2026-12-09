@@ -85,7 +85,9 @@ function compactMediaPage({ result }: { result: Outcome<AssetPage> }): Outcome<u
     let bytes = 0;
     for (const { record, blob } of result.value.items) {
         const item = { record: { id: record.id, workspaceId: record.workspaceId, status: record.status, title: record.title.slice(0, 64),
-            originalFilename: record.originalFilename?.slice(0, 64) ?? null, folderId: record.folderId, createdAt: record.createdAt, alt: record.alt.slice(0, 64), caption: record.caption.slice(0, 64), kind: mediaKind({ record }) },
+            originalFilename: record.originalFilename?.slice(0, 64) ?? null,
+            ...(record.folderId === undefined ? {} : { folderId: record.folderId }),
+            createdAt: record.createdAt, alt: record.alt.slice(0, 64), caption: record.caption.slice(0, 64), kind: mediaKind({ record }) },
             blob: { sha256: blob.sha256 } };
         bytes += Buffer.byteLength(JSON.stringify(item)) + 1;
         if (bytes > 60000) return { ok: true, value: { items, cursor: items.at(-1)!.record.id } };
