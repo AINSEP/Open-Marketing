@@ -1,0 +1,78 @@
+{
+  "id": "73-charts",
+  "why": "Read the shipped chart inventory with concrete renderer kinds and a terminal page.",
+  "guards": "Scripted model in a disposable workspace. Only fixture traffic. Approval policy remains unchanged.",
+  "surfaces": [
+    "web"
+  ],
+  "live": false,
+  "seed": [],
+  "steps": [
+    {
+      "do": "prompt",
+      "text": "List the bundled chart providers with paging metadata."
+    }
+  ],
+  "modelTurns": [
+    {
+      "calls": [
+        {
+          "name": "execute_tool",
+          "input": {
+            "name": "om_chart_providers_list",
+            "operationId": "c3-chart-providers-list",
+            "input": {
+              "page": {}
+            }
+          }
+        }
+      ]
+    },
+    {
+      "text": [
+        "The shipped Chart.js, ECharts and Recharts providers are on the terminal page."
+      ]
+    }
+  ],
+  "expect": {
+    "calls": [
+      {
+        "name": "om_chart_providers_list",
+        "result": {
+          "status": "completed",
+          "output": {
+            "providers": [
+              {
+                "id": "plugin.chartjs",
+                "kinds": [
+                  "line",
+                  "bar"
+                ]
+              },
+              {
+                "id": "plugin.echarts",
+                "kinds": [
+                  "line",
+                  "bar",
+                  "funnel",
+                  "heatmap"
+                ]
+              },
+              {
+                "id": "plugin.recharts",
+                "kinds": [
+                  "bar",
+                  "line",
+                  "pie"
+                ]
+              }
+            ],
+            "nextCursor": null
+          }
+        }
+      }
+    ],
+    "cards": 0,
+    "noPost": true
+  }
+}

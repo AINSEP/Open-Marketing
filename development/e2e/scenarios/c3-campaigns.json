@@ -1,0 +1,214 @@
+{
+  "id": "73-campaigns",
+  "why": "Reconcile a sandbox paused campaign, read its saved summary and build an exact launch proposal without launching.",
+  "guards": "Scripted model in a disposable workspace. Only fixture traffic. Approval policy remains unchanged.",
+  "surfaces": [
+    "web"
+  ],
+  "live": false,
+  "seed": [],
+  "steps": [
+    {
+      "do": "prompt",
+      "text": "Create and reconcile a paused sandbox campaign, read its saved summary and prepare a $1.50 launch proposal. Do not launch or spend."
+    }
+  ],
+  "modelTurns": [
+    {
+      "calls": [
+        {
+          "name": "execute_tool",
+          "input": {
+            "name": "om_campaign_create_paused",
+            "operationId": "c3-campaign-create-paused",
+            "input": {
+              "operationId": "c3-paused-campaign",
+              "connectionId": "sandbox-campaigns",
+              "accountId": "sandbox-account",
+              "name": "C3 sandbox tune-up",
+              "objective": "traffic",
+              "creativeIds": [
+                "sandbox-creative"
+              ],
+              "creativeDigest": "{{creativeDigest}}",
+              "placements": [
+                "feed"
+              ]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "calls": [
+        {
+          "name": "execute_tool",
+          "input": {
+            "name": "om_campaign_reconcile",
+            "operationId": "c3-campaign-reconcile",
+            "input": {
+              "operationId": "c3-paused-campaign"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "calls": [
+        {
+          "name": "execute_tool",
+          "input": {
+            "name": "om_campaigns_list",
+            "operationId": "c3-campaigns-list",
+            "input": {
+              "limit": 10
+            }
+          }
+        }
+      ]
+    },
+    {
+      "calls": [
+        {
+          "name": "execute_tool",
+          "input": {
+            "name": "om_campaigns_get",
+            "operationId": "c3-campaigns-get",
+            "input": {
+              "id": "{{result.om_campaign_create_paused.campaignId}}"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "calls": [
+        {
+          "name": "execute_tool",
+          "input": {
+            "name": "om_campaign_propose_launch",
+            "operationId": "c3-campaign-propose-launch",
+            "input": {
+              "campaignId": "{{result.om_campaign_create_paused.campaignId}}",
+              "flight": {
+                "window": {
+                  "start": "{{scheduleStart}}",
+                  "end": "{{scheduleEnd}}"
+                },
+                "expectedExposure": {
+                  "minorUnits": 150,
+                  "currency": "USD"
+                },
+                "timezone": "UTC"
+              }
+            }
+          }
+        }
+      ]
+    },
+    {
+      "text": [
+        "The sandbox campaign is paused. I prepared a proposal only and did not launch anything."
+      ]
+    }
+  ],
+  "expect": {
+    "calls": [
+      {
+        "name": "om_campaign_create_paused",
+        "result": {
+          "status": "completed",
+          "output": {
+            "desiredState": "paused",
+            "observedState": "paused"
+          }
+        }
+      },
+      {
+        "name": "om_campaign_reconcile",
+        "result": {
+          "status": "completed",
+          "output": {
+            "operationId": "c3-paused-campaign",
+            "status": "submitted"
+          }
+        }
+      },
+      {
+        "name": "om_campaigns_list",
+        "result": {
+          "status": "completed",
+          "output": {
+            "items": [
+              {
+                "title": "C3 sandbox tune-up",
+                "status": "paused",
+                "detail": "traffic"
+              }
+            ],
+            "cursor": null
+          }
+        }
+      },
+      {
+        "name": "om_campaigns_get",
+        "result": {
+          "status": "completed",
+          "output": {
+            "title": "C3 sandbox tune-up",
+            "status": "paused",
+            "detail": "traffic"
+          }
+        }
+      },
+      {
+        "name": "om_campaign_propose_launch",
+        "result": {
+          "status": "completed",
+          "output": {
+            "arguments": {
+              "action": "launch",
+              "accountId": "sandbox-account",
+              "flight": {
+                "window": {
+                  "start": "{{scheduleStart}}",
+                  "end": "{{scheduleEnd}}"
+                },
+                "expectedExposure": {
+                  "minorUnits": 150,
+                  "currency": "USD"
+                },
+                "timezone": "UTC"
+              }
+            },
+            "operations": [
+              {
+                "effects": [
+                  "ad_spend"
+                ],
+                "moneyExposure": {
+                  "amount": {
+                    "minorUnits": 150,
+                    "currency": "USD"
+                  }
+                }
+              }
+            ]
+          }
+        }
+      }
+    ],
+    "cards": 0,
+    "noPost": true,
+    "db": [
+      {
+        "sql": "SELECT COUNT(*) AS launches FROM job WHERE operation LIKE '%launch%'",
+        "rows": [
+          {
+            "launches": 0
+          }
+        ]
+      }
+    ]
+  }
+}

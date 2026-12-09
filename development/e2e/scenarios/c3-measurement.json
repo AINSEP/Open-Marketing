@@ -1,0 +1,242 @@
+{
+  "id": "73-analytics",
+  "why": "Calculate exact experiment and trend results, record a tracked link, and read a zero-spend sandbox CAC snapshot.",
+  "guards": "Scripted model in a disposable workspace. Only fixture traffic. Approval policy remains unchanged.",
+  "surfaces": [
+    "web"
+  ],
+  "live": false,
+  "seed": [],
+  "steps": [
+    {
+      "do": "prompt",
+      "text": "Size and read the supplied A/B test, compare creative results, create the fixture link and report sandbox CAC."
+    }
+  ],
+  "modelTurns": [
+    {
+      "calls": [
+        {
+          "name": "execute_tool",
+          "input": {
+            "name": "om_measure_experiment_sample_size",
+            "operationId": "c3-measure-experiment-sample-size",
+            "input": {
+              "baseline": 0.1,
+              "absoluteLift": 0.02
+            }
+          }
+        }
+      ]
+    },
+    {
+      "calls": [
+        {
+          "name": "execute_tool",
+          "input": {
+            "name": "om_measure_experiment_readout",
+            "operationId": "c3-measure-experiment-readout",
+            "input": {
+              "baseline": 0.1,
+              "absoluteLift": 0.02,
+              "control": {
+                "assignedUnits": 5000,
+                "qualifiedLeads": 500,
+                "spend": "500000000"
+              },
+              "treatment": {
+                "assignedUnits": 5000,
+                "qualifiedLeads": 650,
+                "spend": "520000000"
+              },
+              "currency": "USD",
+              "targetCplMicros": "900000",
+              "observationComplete": true,
+              "randomizedAssignment": true,
+              "guardrailsPassed": true
+            }
+          }
+        }
+      ]
+    },
+    {
+      "calls": [
+        {
+          "name": "execute_tool",
+          "input": {
+            "name": "om_measure_creative_fatigue",
+            "operationId": "c3-measure-creative-fatigue",
+            "input": {
+              "previous": {
+                "days": {
+                  "start": "2026-01-01",
+                  "end": "2026-01-08"
+                },
+                "metrics": {
+                  "spend": "20000000",
+                  "impressions": "1000",
+                  "clicks": "50"
+                },
+                "reach": "800",
+                "qualifiedLeads": 4,
+                "complete": true
+              },
+              "current": {
+                "days": {
+                  "start": "2026-01-08",
+                  "end": "2026-01-15"
+                },
+                "metrics": {
+                  "spend": "20000000",
+                  "impressions": "1000",
+                  "clicks": "25"
+                },
+                "reach": "500",
+                "qualifiedLeads": 4,
+                "complete": true
+              },
+              "unchangedSetup": true,
+              "currency": "USD",
+              "targetCplMicros": null
+            }
+          }
+        }
+      ]
+    },
+    {
+      "calls": [
+        {
+          "name": "execute_tool",
+          "input": {
+            "name": "om_measure_create_link",
+            "operationId": "c3-measure-create-link",
+            "input": {
+              "destinationUrl": "https://sandbox.example.test/tune-up",
+              "campaignId": "fixture-tune-up",
+              "utm": {
+                "utm_source": "workshop",
+                "utm_medium": "email"
+              }
+            }
+          }
+        }
+      ]
+    },
+    {
+      "calls": [
+        {
+          "name": "execute_tool",
+          "input": {
+            "name": "om_measure_report_cac",
+            "operationId": "c3-measure-report-cac",
+            "input": {
+              "definitionId": "fixture-sale",
+              "accountId": "sandbox-account",
+              "attributionWindow": "7d",
+              "window": {
+                "start": "{{scheduleStart}}",
+                "end": "{{scheduleEnd}}"
+              },
+              "currency": "USD",
+              "timezone": "UTC",
+              "attributionModel": "last-touch"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "text": [
+        "The test needs 3,841 units per arm. The fixture treatment performed better. The sandbox has no acquisitions, so CAC is undefined."
+      ]
+    }
+  ],
+  "expect": {
+    "calls": [
+      {
+        "name": "om_measure_experiment_sample_size",
+        "result": {
+          "status": "completed",
+          "output": {
+            "status": "sized",
+            "sampleSizePerArm": 3841
+          }
+        }
+      },
+      {
+        "name": "om_measure_experiment_readout",
+        "result": {
+          "status": "completed",
+          "output": {
+            "status": "treatment_better",
+            "absoluteDifference": 0.03,
+            "plannedSamplePerArm": 3841,
+            "control": {
+              "cost": {
+                "goal": "exceeds"
+              }
+            },
+            "treatment": {
+              "cost": {
+                "goal": "meets"
+              }
+            }
+          }
+        }
+      },
+      {
+        "name": "om_measure_creative_fatigue",
+        "result": {
+          "status": "completed",
+          "output": {
+            "status": "descriptive",
+            "ctrDownFrequencyUp": true,
+            "directions": {
+              "ctr": "down",
+              "frequency": "up",
+              "cpmMicros": "equal",
+              "cplMicros": "equal"
+            }
+          }
+        }
+      },
+      {
+        "name": "om_measure_create_link",
+        "result": {
+          "status": "completed",
+          "output": {
+            "destinationUrl": "https://sandbox.example.test/tune-up?utm_source=workshop&utm_medium=email",
+            "campaignId": "fixture-tune-up"
+          }
+        }
+      },
+      {
+        "name": "om_measure_report_cac",
+        "result": {
+          "status": "completed",
+          "output": {
+            "accountId": "sandbox-account",
+            "spend": {
+              "currency": "USD",
+              "minorUnits": 0
+            },
+            "conversions": 0,
+            "cacMinorUnits": null
+          }
+        }
+      }
+    ],
+    "cards": 0,
+    "noPost": true,
+    "db": [
+      {
+        "sql": "SELECT json_extract(link_json,'$.campaignId') AS campaign FROM measure_tracked_link",
+        "rows": [
+          {
+            "campaign": "fixture-tune-up"
+          }
+        ]
+      }
+    ]
+  }
+}

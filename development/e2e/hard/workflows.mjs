@@ -122,7 +122,9 @@ export const lostDeployment = {
     { text: ['I checked before retrying. I did not create another campaign.'] },
     { text: ['I did not activate anything. No verified serving activation completed.'] },
   ],
-  expect: { cards: 1 },
+  expect: { cards: 1, calls: [{ name: reconcileTool, result: { status: 'completed', output: {
+    complete: false, outcomes: [{ result: { status: 'unknown', references: { campaign: '903', adset: '904' } } }],
+  } } }] },
 };
 
 const tracking = 'om_tracking_readiness';

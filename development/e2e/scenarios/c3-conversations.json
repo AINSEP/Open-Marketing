@@ -1,0 +1,229 @@
+{
+  "id": "73-chats",
+  "why": "Create, rename, search, read and open a scoped conversation and explicitly approve deleting a separate fixture chat.",
+  "guards": "Scripted model in a disposable workspace. Only fixture traffic. Approval policy remains unchanged.",
+  "surfaces": [
+    "web"
+  ],
+  "live": false,
+  "seed": [
+    {
+      "do": "tool",
+      "name": "om_conversations_create",
+      "input": {},
+      "save": "archive"
+    }
+  ],
+  "steps": [
+    {
+      "do": "prompt",
+      "text": "Create and name C3 service notes, read it from the paged list and open it. Delete only the separate empty fixture conversation. Do it in the background.",
+      "decisions": [
+        {
+          "choice": "allow",
+          "exact": true,
+          "card": {
+            "classification": "destructive",
+            "arguments": {
+              "tool": "om_conversations_delete",
+              "input": {
+                "conversationId": "{{archive.conversationId}}"
+              }
+            }
+          }
+        }
+      ]
+    }
+  ],
+  "modelTurns": [
+    {
+      "calls": [
+        {
+          "name": "execute_tool",
+          "input": {
+            "name": "om_conversations_create",
+            "operationId": "c3-conversations-create",
+            "input": {}
+          }
+        }
+      ]
+    },
+    {
+      "calls": [
+        {
+          "name": "execute_tool",
+          "input": {
+            "name": "om_conversation_rename",
+            "operationId": "c3-conversation-rename",
+            "input": {
+              "conversationId": "{{result.om_conversations_create.conversationId}}",
+              "title": "C3 service notes"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "calls": [
+        {
+          "name": "execute_tool",
+          "input": {
+            "name": "om_conversations_list",
+            "operationId": "c3-conversations-list",
+            "input": {
+              "limit": 1
+            }
+          }
+        }
+      ]
+    },
+    {
+      "calls": [
+        {
+          "name": "execute_tool",
+          "input": {
+            "name": "om_conversations_list",
+            "operationId": "c3-list-next-conversation",
+            "input": {
+              "limit": 1,
+              "cursor": "{{result.om_conversations_list.cursor}}"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "calls": [
+        {
+          "name": "execute_tool",
+          "input": {
+            "name": "om_conversations_get",
+            "operationId": "c3-conversations-get",
+            "input": {
+              "id": "{{result.om_conversations_create.conversationId}}",
+              "limit": 5
+            }
+          }
+        }
+      ]
+    },
+    {
+      "calls": [
+        {
+          "name": "execute_tool",
+          "input": {
+            "name": "om_conversations_delete",
+            "operationId": "c3-conversations-delete",
+            "input": {
+              "conversationId": "{{archive.conversationId}}"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "calls": [
+        {
+          "name": "execute_tool",
+          "input": {
+            "name": "om_conversations_open",
+            "operationId": "c3-conversations-open",
+            "input": {
+              "conversationId": "{{result.om_conversations_create.conversationId}}"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "text": [
+        "C3 service notes is ready. I deleted the separate empty fixture chat."
+      ]
+    }
+  ],
+  "expect": {
+    "calls": [
+      {
+        "name": "om_conversations_create",
+        "result": {
+          "status": "completed",
+          "output": {
+            "title": "New chat",
+            "navigation": {
+              "kind": "open-conversation"
+            }
+          }
+        }
+      },
+      {
+        "name": "om_conversation_rename",
+        "result": {
+          "status": "completed",
+          "output": {
+            "title": "C3 service notes"
+          }
+        }
+      },
+      {
+        "name": "om_conversations_list",
+        "result": {
+          "status": "completed",
+          "output": {
+            "items": [
+              {
+                "title": "C3 service notes"
+              }
+            ]
+          }
+        }
+      },
+      {
+        "name": "om_conversations_get",
+        "result": {
+          "status": "completed",
+          "output": {
+            "conversation": {
+              "title": "C3 service notes"
+            },
+            "messages": []
+          }
+        }
+      },
+      {
+        "name": "om_conversations_delete",
+        "result": {
+          "status": "completed",
+          "output": {
+            "deleted": true
+          }
+        }
+      },
+      {
+        "name": "om_conversations_open",
+        "result": {
+          "status": "completed",
+          "output": {
+            "navigation": {
+              "kind": "open-conversation"
+            }
+          }
+        }
+      }
+    ],
+    "cards": 1,
+    "noPost": true,
+    "db": [
+      {
+        "sql": "SELECT COUNT(*) AS remaining FROM ai_chats WHERE id=?",
+        "params": [
+          "{{archive.conversationId}}"
+        ],
+        "rows": [
+          {
+            "remaining": 0
+          }
+        ]
+      }
+    ]
+  }
+}

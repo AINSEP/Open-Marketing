@@ -1,0 +1,82 @@
+{
+  "id": "73-cancel",
+  "why": "Cancel the durable failed fixture render by the generation ID returned to Chat.",
+  "guards": "Scripted model and renderer. No external calls or charges.",
+  "surfaces": [
+    "web"
+  ],
+  "live": false,
+  "seed": [],
+  "steps": [
+    {
+      "do": "prompt",
+      "text": "Run the fixture render and cancel its request after the renderer reports failure."
+    }
+  ],
+  "hardFixture": "hard3-creative",
+  "modelTurns": [
+    {
+      "calls": [
+        {
+          "name": "execute_tool",
+          "input": {
+            "name": "om_creative_generate",
+            "operationId": "c3-creative-generate",
+            "input": {
+              "surface": "image",
+              "prompt": "A fixture render that will fail before cancellation",
+              "model": "sandbox",
+              "deadlineAt": "{{generationDeadline}}",
+              "rightsEvidenceId": "c3-render-rights"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "calls": [
+        {
+          "name": "execute_tool",
+          "input": {
+            "name": "om_creative_cancel",
+            "operationId": "c3-cancel-failed-generation",
+            "input": {
+              "generationId": "{{result.om_creative_generate.generationId}}"
+            }
+          }
+        }
+      ],
+      "waitFor": "SELECT 1 FROM creative_generation_request WHERE json_extract(status_json,'$.state')='failed'"
+    },
+    {
+      "text": [
+        "The failed fixture render request is now cancelled."
+      ]
+    }
+  ],
+  "expect": {
+    "calls": [
+      {
+        "name": "om_creative_cancel",
+        "result": {
+          "status": "completed",
+          "output": {
+            "state": "cancelled",
+            "assetIds": []
+          }
+        }
+      }
+    ],
+    "db": [
+      {
+        "sql": "SELECT json_extract(status_json,'$.state') AS state FROM creative_generation_request",
+        "rows": [
+          {
+            "state": "cancelled"
+          }
+        ]
+      }
+    ],
+    "noPost": true
+  }
+}

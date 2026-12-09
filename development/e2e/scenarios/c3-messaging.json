@@ -1,0 +1,100 @@
+{
+  "id": "73-sms",
+  "why": "Cancel an exact fixture send before any outbox handoff.",
+  "guards": "Scripted model, no messaging credentials, and no provider dispatch. The draft is review-only.",
+  "surfaces": [
+    "web"
+  ],
+  "live": false,
+  "seed": [],
+  "steps": [
+    {
+      "do": "prompt",
+      "text": "Put the fixture SMS through exact review only. Do it in the background.",
+      "decisions": [
+        {
+          "choice": "cancel",
+          "exact": true,
+          "card": {
+            "classification": "write",
+            "arguments": {
+              "tool": "om_message_send",
+              "input": {
+                "operationId": "c3-sms-no-delivery",
+                "pluginId": "twilio-sms",
+                "connectionId": "c3-fixture-sms",
+                "accountId": "AC11111111111111111111111111111111",
+                "recipient": "+12025550123",
+                "purpose": "marketing_sms",
+                "intent": "marketing",
+                "message": {
+                  "content": "C3 fixture only"
+                },
+                "maxCost": {
+                  "minorUnits": 1,
+                  "currency": "USD"
+                }
+              }
+            }
+          }
+        }
+      ]
+    }
+  ],
+  "modelTurns": [
+    {
+      "calls": [
+        {
+          "name": "execute_tool",
+          "input": {
+            "name": "om_message_send",
+            "operationId": "c3-message-send",
+            "input": {
+              "operationId": "c3-sms-no-delivery",
+              "pluginId": "twilio-sms",
+              "connectionId": "c3-fixture-sms",
+              "accountId": "AC11111111111111111111111111111111",
+              "recipient": "+12025550123",
+              "purpose": "marketing_sms",
+              "intent": "marketing",
+              "message": {
+                "content": "C3 fixture only"
+              },
+              "maxCost": {
+                "minorUnits": 1,
+                "currency": "USD"
+              }
+            }
+          }
+        }
+      ]
+    },
+    {
+      "text": [
+        "The fixture SMS was cancelled before any handoff."
+      ]
+    }
+  ],
+  "expect": {
+    "calls": [
+      {
+        "name": "om_message_send",
+        "receipt": {
+          "status": "cancelled"
+        }
+      }
+    ],
+    "cards": 1,
+    "noPost": true,
+    "db": [
+      {
+        "sql": "SELECT COUNT(*) AS sends FROM job WHERE operation='agent-plugin.invoke'",
+        "rows": [
+          {
+            "sends": 0
+          }
+        ]
+      }
+    ]
+  }
+}

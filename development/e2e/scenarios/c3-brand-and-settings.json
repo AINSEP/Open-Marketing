@@ -1,0 +1,396 @@
+{
+  "id": "73-settings",
+  "why": "Save and confirm exact brand facts, then persist and read back sending and mail settings.",
+  "guards": "Scripted model in a disposable workspace. Only fixture traffic. Approval policy remains unchanged.",
+  "surfaces": [
+    "web"
+  ],
+  "live": false,
+  "seed": [
+    {
+      "do": "tool",
+      "name": "om_paid_sending_allowance_set",
+      "operationId": "c3-owner-seed-paid-allowance",
+      "input": {
+        "dailyLimit": {
+          "minorUnits": 225,
+          "currency": "USD"
+        },
+        "timezone": "UTC",
+        "revision": 0
+      }
+    }
+  ],
+  "steps": [
+    {
+      "do": "prompt",
+      "text": "Save and confirm these Copper Finch brand facts, read the existing sending limit, and save a From address without selecting a mail provider. Do it in the background."
+    }
+  ],
+  "modelTurns": [
+    {
+      "calls": [
+        {
+          "name": "execute_tool",
+          "input": {
+            "name": "om_brand_save_draft",
+            "operationId": "c3-brand-save-draft",
+            "input": {
+              "kit": {
+                "business": {
+                  "name": "Copper Finch Cycles",
+                  "facts": [
+                    "Repairs cargo bikes"
+                  ]
+                },
+                "offers": [
+                  {
+                    "name": "Tune-up",
+                    "facts": [
+                      "By appointment"
+                    ]
+                  }
+                ],
+                "audience": {
+                  "pains": [],
+                  "goals": []
+                },
+                "voice": {
+                  "use": [
+                    "direct"
+                  ],
+                  "avoid": [
+                    "hype"
+                  ]
+                },
+                "colours": [],
+                "fonts": [],
+                "logoAssetIds": [],
+                "assetIds": [],
+                "prohibitedClaims": [
+                  "Same-day guarantee"
+                ]
+              },
+              "expectedRevision": 0
+            }
+          }
+        }
+      ]
+    },
+    {
+      "calls": [
+        {
+          "name": "execute_tool",
+          "input": {
+            "name": "om_brand_get",
+            "operationId": "c3-brand-get",
+            "input": {
+              "revision": 1
+            }
+          }
+        }
+      ]
+    },
+    {
+      "calls": [
+        {
+          "name": "execute_tool",
+          "input": {
+            "name": "om_brand_confirm",
+            "operationId": "c3-brand-confirm",
+            "input": {
+              "revision": 1
+            }
+          }
+        }
+      ]
+    },
+    {
+      "calls": [
+        {
+          "name": "execute_tool",
+          "input": {
+            "name": "om_brand_confirmed",
+            "operationId": "c3-brand-confirmed",
+            "input": {}
+          }
+        }
+      ]
+    },
+    {
+      "calls": [
+        {
+          "name": "execute_tool",
+          "input": {
+            "name": "om_paid_sending_allowance_get",
+            "operationId": "c3-paid-sending-allowance-get",
+            "input": {}
+          }
+        }
+      ]
+    },
+    {
+      "calls": [
+        {
+          "name": "execute_tool",
+          "input": {
+            "name": "om_mail_provider_set",
+            "operationId": "c3-mail-provider-set",
+            "input": {
+              "selected": null,
+              "alertFrom": "receipts@example.test"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "calls": [
+        {
+          "name": "execute_tool",
+          "input": {
+            "name": "om_mail_provider_get",
+            "operationId": "c3-mail-provider-get",
+            "input": {}
+          }
+        }
+      ]
+    },
+    {
+      "text": [
+        "The brand revision is confirmed and the two settings were saved. No messages were sent."
+      ]
+    }
+  ],
+  "expect": {
+    "calls": [
+      {
+        "name": "om_brand_save_draft",
+        "result": {
+          "status": "completed",
+          "output": {
+            "revision": 1,
+            "status": "draft",
+            "kit": {
+              "business": {
+                "name": "Copper Finch Cycles",
+                "facts": [
+                  "Repairs cargo bikes"
+                ]
+              },
+              "offers": [
+                {
+                  "name": "Tune-up",
+                  "facts": [
+                    "By appointment"
+                  ]
+                }
+              ],
+              "audience": {
+                "pains": [],
+                "goals": []
+              },
+              "voice": {
+                "use": [
+                  "direct"
+                ],
+                "avoid": [
+                  "hype"
+                ]
+              },
+              "colours": [],
+              "fonts": [],
+              "logoAssetIds": [],
+              "assetIds": [],
+              "prohibitedClaims": [
+                "Same-day guarantee"
+              ]
+            }
+          }
+        }
+      },
+      {
+        "name": "om_brand_get",
+        "result": {
+          "status": "completed",
+          "output": {
+            "revision": 1,
+            "status": "draft",
+            "kit": {
+              "business": {
+                "name": "Copper Finch Cycles",
+                "facts": [
+                  "Repairs cargo bikes"
+                ]
+              },
+              "offers": [
+                {
+                  "name": "Tune-up",
+                  "facts": [
+                    "By appointment"
+                  ]
+                }
+              ],
+              "audience": {
+                "pains": [],
+                "goals": []
+              },
+              "voice": {
+                "use": [
+                  "direct"
+                ],
+                "avoid": [
+                  "hype"
+                ]
+              },
+              "colours": [],
+              "fonts": [],
+              "logoAssetIds": [],
+              "assetIds": [],
+              "prohibitedClaims": [
+                "Same-day guarantee"
+              ]
+            }
+          }
+        }
+      },
+      {
+        "name": "om_brand_confirm",
+        "result": {
+          "status": "completed",
+          "output": {
+            "revision": 2,
+            "status": "confirmed",
+            "kit": {
+              "business": {
+                "name": "Copper Finch Cycles",
+                "facts": [
+                  "Repairs cargo bikes"
+                ]
+              },
+              "offers": [
+                {
+                  "name": "Tune-up",
+                  "facts": [
+                    "By appointment"
+                  ]
+                }
+              ],
+              "audience": {
+                "pains": [],
+                "goals": []
+              },
+              "voice": {
+                "use": [
+                  "direct"
+                ],
+                "avoid": [
+                  "hype"
+                ]
+              },
+              "colours": [],
+              "fonts": [],
+              "logoAssetIds": [],
+              "assetIds": [],
+              "prohibitedClaims": [
+                "Same-day guarantee"
+              ]
+            }
+          }
+        }
+      },
+      {
+        "name": "om_brand_confirmed",
+        "result": {
+          "status": "completed",
+          "output": {
+            "revision": 2,
+            "status": "confirmed",
+            "kit": {
+              "business": {
+                "name": "Copper Finch Cycles",
+                "facts": [
+                  "Repairs cargo bikes"
+                ]
+              },
+              "offers": [
+                {
+                  "name": "Tune-up",
+                  "facts": [
+                    "By appointment"
+                  ]
+                }
+              ],
+              "audience": {
+                "pains": [],
+                "goals": []
+              },
+              "voice": {
+                "use": [
+                  "direct"
+                ],
+                "avoid": [
+                  "hype"
+                ]
+              },
+              "colours": [],
+              "fonts": [],
+              "logoAssetIds": [],
+              "assetIds": [],
+              "prohibitedClaims": [
+                "Same-day guarantee"
+              ]
+            }
+          }
+        }
+      },
+      {
+        "name": "om_paid_sending_allowance_get",
+        "result": {
+          "status": "completed",
+          "output": {
+            "dailyLimit": {
+              "minorUnits": 225,
+              "currency": "USD"
+            },
+            "timezone": "UTC",
+            "revision": 1
+          }
+        }
+      },
+      {
+        "name": "om_mail_provider_set",
+        "result": {
+          "status": "completed",
+          "output": {
+            "selected": null,
+            "alertFrom": "receipts@example.test"
+          }
+        }
+      },
+      {
+        "name": "om_mail_provider_get",
+        "result": {
+          "status": "completed",
+          "output": {
+            "selected": null,
+            "alertFrom": "receipts@example.test"
+          }
+        }
+      }
+    ],
+    "cards": 0,
+    "noPost": true,
+    "db": [
+      {
+        "sql": "SELECT latest_revision AS latest,confirmed_revision AS confirmed FROM brand_current",
+        "rows": [
+          {
+            "latest": 2,
+            "confirmed": 2
+          }
+        ]
+      }
+    ]
+  }
+}

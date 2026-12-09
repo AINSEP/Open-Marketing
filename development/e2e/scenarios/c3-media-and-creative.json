@@ -1,0 +1,381 @@
+{
+  "id": "73-media",
+  "why": "Crop and annotate an owned fixture image, exercise recoverable trash and permanent purge, and generate a zero-cost sandbox asset.",
+  "guards": "Scripted model in a disposable workspace. Only fixture traffic. Approval policy remains unchanged.",
+  "surfaces": [
+    "web"
+  ],
+  "live": false,
+  "seed": [
+    {
+      "do": "fixtureUpload",
+      "save": "upload",
+      "name": "C3 bicycle.png"
+    },
+    {
+      "do": "fixtureUpload",
+      "save": "discard",
+      "name": "C3 discard.png",
+      "alternate": true
+    }
+  ],
+  "steps": [
+    {
+      "do": "prompt",
+      "text": "Update and crop the fixture bicycle image. Record its rights evidence, trash and restore the discard image, then trash and purge only that discard image. Render a zero-cost sandbox image. Do it in the background.",
+      "decisions": [
+        {
+          "choice": "allow",
+          "exact": true,
+          "card": {
+            "classification": "destructive",
+            "arguments": {
+              "tool": "om_media_trash",
+              "input": {
+                "assetId": "{{discard.path}}"
+              }
+            }
+          }
+        }
+      ]
+    },
+    {
+      "do": "prompt",
+      "text": "Trash and permanently purge the discard image. Do it in the background.",
+      "decisions": [
+        {
+          "choice": "allow",
+          "exact": true,
+          "card": {
+            "classification": "destructive",
+            "arguments": {
+              "tool": "om_media_trash",
+              "input": {
+                "assetId": "{{discard.path}}"
+              }
+            }
+          }
+        },
+        {
+          "choice": "allow",
+          "exact": true,
+          "card": {
+            "classification": "destructive",
+            "arguments": {
+              "tool": "om_media_purge",
+              "input": {
+                "assetId": "{{discard.path}}"
+              }
+            }
+          }
+        }
+      ]
+    }
+  ],
+  "modelTurns": [
+    {
+      "calls": [
+        {
+          "name": "execute_tool",
+          "input": {
+            "name": "om_media_update_details",
+            "operationId": "c3-media-update-details",
+            "input": {
+              "assetId": "{{upload.path}}",
+              "details": {
+                "title": "C3 catalogue crop",
+                "alt": "Blue bicycle",
+                "caption": "Fixture only",
+                "credit": "Fixture team"
+              }
+            }
+          }
+        }
+      ]
+    },
+    {
+      "calls": [
+        {
+          "name": "execute_tool",
+          "input": {
+            "name": "om_media_crop",
+            "operationId": "c3-media-crop",
+            "input": {
+              "request": {
+                "assetId": "{{upload.path}}",
+                "placement": "ad-square",
+                "presetVersion": 1
+              }
+            }
+          }
+        }
+      ]
+    },
+    {
+      "calls": [
+        {
+          "name": "execute_tool",
+          "input": {
+            "name": "om_media_record_provenance",
+            "operationId": "c3-media-record-provenance",
+            "input": {
+              "link": {
+                "assetId": "{{upload.path}}",
+                "provenance": {
+                  "operationId": "c3-file-rights",
+                  "source": "Local fixture upload",
+                  "prompt": null,
+                  "model": null,
+                  "seed": null,
+                  "cost": null,
+                  "vendorTerms": null,
+                  "rights": {
+                    "evidenceId": "c3-fixture-license",
+                    "license": "Fixture team owns the image",
+                    "permittedUses": [
+                      "paid-social"
+                    ]
+                  }
+                }
+              }
+            }
+          }
+        }
+      ]
+    },
+    {
+      "calls": [
+        {
+          "name": "execute_tool",
+          "input": {
+            "name": "om_media_trash",
+            "operationId": "c3-media-trash",
+            "input": {
+              "assetId": "{{discard.path}}"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "calls": [
+        {
+          "name": "execute_tool",
+          "input": {
+            "name": "om_media_restore",
+            "operationId": "c3-media-restore",
+            "input": {
+              "assetId": "{{discard.path}}"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "text": [
+        "I restored the discard image and saved the crop and the sandbox render."
+      ]
+    },
+    {
+      "calls": [
+        {
+          "name": "execute_tool",
+          "input": {
+            "name": "om_creative_generate",
+            "operationId": "c3-creative-generate",
+            "input": {
+              "surface": "image",
+              "prompt": "A fixture image of a cargo bicycle",
+              "model": "sandbox",
+              "deadlineAt": "{{generationDeadline}}",
+              "rightsEvidenceId": "c3-render-rights"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "calls": [
+        {
+          "name": "execute_tool",
+          "input": {
+            "name": "om_creative_status",
+            "operationId": "c3-creative-status",
+            "input": {
+              "generationId": "{{result.om_creative_generate.generationId}}"
+            }
+          }
+        }
+      ],
+      "waitFor": "SELECT 1 FROM creative_generation_request WHERE json_extract(status_json,'$.state')='succeeded' AND json_extract(status_json,'$.assetIds[0]') IS NOT NULL"
+    },
+    {
+      "calls": [
+        {
+          "name": "execute_tool",
+          "input": {
+            "name": "om_media_trash",
+            "operationId": "c3-trash-again",
+            "input": {
+              "assetId": "{{discard.path}}"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "calls": [
+        {
+          "name": "execute_tool",
+          "input": {
+            "name": "om_media_purge",
+            "operationId": "c3-media-purge",
+            "input": {
+              "assetId": "{{discard.path}}"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "text": [
+        "I permanently purged the discard image."
+      ]
+    }
+  ],
+  "expect": {
+    "calls": [
+      {
+        "name": "om_media_update_details",
+        "result": {
+          "status": "completed",
+          "output": {
+            "title": "C3 catalogue crop",
+            "alt": "Blue bicycle",
+            "caption": "Fixture only",
+            "credit": "Fixture team",
+            "id": "{{upload.path}}"
+          }
+        }
+      },
+      {
+        "name": "om_media_crop",
+        "result": {
+          "status": "completed",
+          "output": {
+            "assetId": "{{upload.path}}",
+            "placement": "ad-square",
+            "presetVersion": 1,
+            "rendition": {
+              "transformName": "om-ad-square-v1",
+              "assetId": "{{upload.path}}"
+            }
+          }
+        }
+      },
+      {
+        "name": "om_media_record_provenance",
+        "result": {
+          "status": "completed",
+          "output": {
+            "recorded": true,
+            "operationId": "c3-file-rights"
+          }
+        }
+      },
+      {
+        "name": "om_media_trash",
+        "result": {
+          "status": "completed",
+          "output": {
+            "status": "trashed",
+            "id": "{{discard.path}}"
+          }
+        }
+      },
+      {
+        "name": "om_media_restore",
+        "result": {
+          "status": "completed",
+          "output": {
+            "status": "active",
+            "id": "{{discard.path}}"
+          }
+        }
+      },
+      {
+        "name": "om_creative_generate",
+        "receipt": {
+          "status": "completed"
+        },
+        "result": {
+          "status": "completed",
+          "output": {
+            "status": "pending",
+            "asyncOperationId": null
+          }
+        }
+      },
+      {
+        "name": "om_creative_status",
+        "result": {
+          "status": "completed",
+          "output": {
+            "state": "succeeded"
+          }
+        }
+      },
+      {
+        "name": "om_media_trash",
+        "result": {
+          "status": "completed",
+          "output": {
+            "status": "trashed",
+            "id": "{{discard.path}}"
+          }
+        }
+      },
+      {
+        "name": "om_media_purge",
+        "result": {
+          "status": "completed",
+          "output": {
+            "purged": true
+          }
+        }
+      }
+    ],
+    "cards": 3,
+    "noPost": true,
+    "db": [
+      {
+        "sql": "SELECT COUNT(*) AS remaining FROM server_media_record WHERE kind='media' AND json_extract(payload,'$.originalFilename')='C3 discard.png'",
+        "rows": [
+          {
+            "remaining": 0
+          }
+        ]
+      },
+      {
+        "sql": "SELECT json_extract(status_json,'$.state') AS state, json_type(status_json,'$.assetIds[0]') AS asset FROM creative_generation_request",
+        "rows": [
+          {
+            "state": "succeeded",
+            "asset": "text"
+          }
+        ]
+      },
+      {
+        "sql": "SELECT kind FROM om_media_evidence WHERE operation_id='c3-file-rights' ORDER BY kind",
+        "rows": [
+          {
+            "kind": "link"
+          },
+          {
+            "kind": "provenance"
+          }
+        ]
+      }
+    ]
+  }
+}

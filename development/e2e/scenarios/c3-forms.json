@@ -1,0 +1,182 @@
+{
+  "id": "73-forms",
+  "why": "Publish and preview a local form through the assistant, and read a real stored submission from the seeded fixture form.",
+  "guards": "Scripted model in a disposable workspace. Only fixture traffic. Approval policy remains unchanged.",
+  "surfaces": [
+    "web"
+  ],
+  "live": false,
+  "seed": [
+    {
+      "do": "hardForm",
+      "mode": "seed-lead"
+    }
+  ],
+  "steps": [
+    {
+      "do": "prompt",
+      "text": "Publish and preview the local C3 enquiries form, and show the stored submission for the separate fixture enquiries form. Do it in the background.",
+      "decisions": [
+        {
+          "choice": "allow",
+          "exact": true,
+          "card": {
+            "classification": "write",
+            "arguments": {
+              "tool": "om_forms_publish",
+              "input": {
+                "publication": {
+                  "publicationId": "c3-bike-enquiries-v1",
+                  "formDefinitionId": "c3-bike-enquiries",
+                  "slug": "c3-bike-enquiries",
+                  "version": 1,
+                  "fields": [
+                    {
+                      "id": "email",
+                      "label": "Email",
+                      "type": "email",
+                      "required": true
+                    }
+                  ],
+                  "consent": [],
+                  "publishedAt": 1790000000000
+                }
+              }
+            }
+          }
+        }
+      ]
+    }
+  ],
+  "modelTurns": [
+    {
+      "calls": [
+        {
+          "name": "execute_tool",
+          "input": {
+            "name": "om_forms_publish",
+            "operationId": "c3-forms-publish",
+            "input": {
+              "publication": {
+                "publicationId": "c3-bike-enquiries-v1",
+                "formDefinitionId": "c3-bike-enquiries",
+                "slug": "c3-bike-enquiries",
+                "version": 1,
+                "fields": [
+                  {
+                    "id": "email",
+                    "label": "Email",
+                    "type": "email",
+                    "required": true
+                  }
+                ],
+                "consent": [],
+                "publishedAt": 1790000000000
+              }
+            }
+          }
+        }
+      ]
+    },
+    {
+      "calls": [
+        {
+          "name": "execute_tool",
+          "input": {
+            "name": "om_forms_preview",
+            "operationId": "c3-forms-preview",
+            "input": {
+              "slug": "c3-bike-enquiries"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "calls": [
+        {
+          "name": "execute_tool",
+          "input": {
+            "name": "om_forms_submissions",
+            "operationId": "c3-forms-submissions",
+            "input": {
+              "publicationId": "fixture-enquiries-v1",
+              "page": {
+                "limit": 10
+              }
+            }
+          }
+        }
+      ]
+    },
+    {
+      "text": [
+        "The C3 fixture form is published, and the separate fixture form has one stored submission."
+      ]
+    }
+  ],
+  "expect": {
+    "calls": [
+      {
+        "name": "om_forms_publish",
+        "result": {
+          "status": "completed",
+          "output": {
+            "publicationId": "c3-bike-enquiries-v1",
+            "formDefinitionId": "c3-bike-enquiries",
+            "slug": "c3-bike-enquiries",
+            "version": 1,
+            "fields": [
+              {
+                "id": "email",
+                "label": "Email",
+                "type": "email",
+                "required": true
+              }
+            ],
+            "consent": [],
+            "publishedAt": 1790000000000
+          }
+        }
+      },
+      {
+        "name": "om_forms_preview",
+        "result": {
+          "status": "completed",
+          "output": {
+            "publicationId": "c3-bike-enquiries-v1"
+          }
+        }
+      },
+      {
+        "name": "om_forms_submissions",
+        "result": {
+          "status": "completed",
+          "output": {
+            "items": [
+              {
+                "formDefinitionId": "fixture-enquiries",
+                "data": {
+                  "om_publication": "fixture-enquiries-v1"
+                }
+              }
+            ],
+            "cursor": null
+          }
+        }
+      }
+    ],
+    "cards": 1,
+    "noPost": true,
+    "db": [
+      {
+        "sql": "SELECT version FROM om_form_publications WHERE slug='c3-bike-enquiries'",
+        "rows": [
+          {
+            "version": 1
+          }
+        ]
+      }
+    ]
+  }
+}

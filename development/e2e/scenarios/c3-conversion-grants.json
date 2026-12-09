@@ -1,0 +1,140 @@
+{
+  "id": "73-grants",
+  "why": "Read the prior owner conversion grant and verify the revoked state from a later Chat turn without delivering any conversion.",
+  "guards": "Scripted model in a disposable workspace. Only fixture traffic. Approval policy remains unchanged.",
+  "surfaces": [
+    "web"
+  ],
+  "live": false,
+  "seed": [
+    {
+      "do": "tool",
+      "name": "om_measure_grant",
+      "operationId": "c3-measure-grant",
+      "input": {
+        "grantId": "c3-fixture-grant",
+        "connectionId": "fixture-conversions",
+        "accountId": "fixture-ads",
+        "definitionIds": [
+          "fixture-qualified"
+        ],
+        "destination": "fixture-platform",
+        "purpose": "fixture-measurement",
+        "expiresAt": "{{scheduleEnd}}"
+      }
+    }
+  ],
+  "steps": [
+    {
+      "do": "prompt",
+      "text": "Read the active fixture conversion grant."
+    },
+    {
+      "do": "tool",
+      "name": "om_measure_revoke_grant",
+      "operationId": "c3-measure-revoke-grant",
+      "input": {
+        "grantId": "c3-fixture-grant"
+      }
+    },
+    {
+      "do": "prompt",
+      "text": "Read the same fixture conversion grant after owner revocation."
+    }
+  ],
+  "modelTurns": [
+    {
+      "calls": [
+        {
+          "name": "execute_tool",
+          "input": {
+            "name": "om_measure_grants_list",
+            "operationId": "c3-measure-grants-list",
+            "input": {
+              "limit": 10
+            }
+          }
+        }
+      ]
+    },
+    {
+      "text": [
+        "The fixture conversion grant is active."
+      ]
+    },
+    {
+      "calls": [
+        {
+          "name": "execute_tool",
+          "input": {
+            "name": "om_measure_grants_list",
+            "operationId": "c3-list-revoked",
+            "input": {
+              "limit": 10
+            }
+          }
+        }
+      ]
+    },
+    {
+      "text": [
+        "The fixture conversion grant is revoked. Nothing was delivered."
+      ]
+    }
+  ],
+  "expect": {
+    "calls": [
+      {
+        "name": "om_measure_grants_list",
+        "result": {
+          "status": "completed",
+          "output": {
+            "items": [
+              {
+                "grantId": "c3-fixture-grant",
+                "accountId": "fixture-ads",
+                "definitionIds": [
+                  "fixture-qualified"
+                ],
+                "revoked": false
+              }
+            ],
+            "cursor": null
+          }
+        }
+      },
+      {
+        "name": "om_measure_grants_list",
+        "result": {
+          "status": "completed",
+          "output": {
+            "items": [
+              {
+                "grantId": "c3-fixture-grant",
+                "accountId": "fixture-ads",
+                "definitionIds": [
+                  "fixture-qualified"
+                ],
+                "revoked": true
+              }
+            ],
+            "cursor": null
+          }
+        }
+      }
+    ],
+    "cards": 0,
+    "noPost": true,
+    "db": [
+      {
+        "sql": "SELECT grant_id,revoked_at IS NOT NULL AS revoked FROM measure_grant",
+        "rows": [
+          {
+            "grant_id": "c3-fixture-grant",
+            "revoked": 1
+          }
+        ]
+      }
+    ]
+  }
+}

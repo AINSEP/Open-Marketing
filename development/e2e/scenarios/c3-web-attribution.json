@@ -1,0 +1,237 @@
+{
+  "id": "73-web",
+  "why": "Read a fixture tracking template, bind the consented hosted-form visitor idempotently, and return its stored paid campaign touch.",
+  "guards": "Only the local hosted form and collector receive POSTs. No conversion delivery, spend, or external effects.",
+  "surfaces": [
+    "web"
+  ],
+  "live": false,
+  "seed": [
+    {
+      "do": "api",
+      "path": "/api/addons/v1/integrations/token",
+      "body": {
+        "pluginId": "meta-ads",
+        "connectionId": "fixture-meta",
+        "plaintext": "EAAFixtureOnlyGraphToken0123456789FixtureOnlyGraphToken0123456789"
+      }
+    },
+    {
+      "do": "tool",
+      "name": "om_account_bind",
+      "operationId": "c3-bind-attribution",
+      "ownerChoice": "allow",
+      "input": {
+        "pluginId": "meta-ads",
+        "connectionId": "fixture-meta",
+        "accountId": "123"
+      }
+    },
+    {
+      "do": "tool",
+      "name": "om_measure_refresh",
+      "input": {
+        "query": {
+          "pluginId": "meta-ads",
+          "connectionId": "fixture-meta",
+          "accountId": "123",
+          "days": {
+            "start": "{{chartStart}}",
+            "end": "{{tomorrowDay}}"
+          }
+        }
+      }
+    },
+    {
+      "do": "hardForm",
+      "mode": "publish"
+    }
+  ],
+  "steps": [
+    {
+      "do": "hardForm",
+      "mode": "submit"
+    },
+    {
+      "do": "prompt",
+      "text": "Show the tracking snippet and the exact campaign touch for the consented fixture enquiry. Reapply its existing visitor binding."
+    }
+  ],
+  "modelTurns": [
+    {
+      "calls": [
+        {
+          "name": "execute_tool",
+          "input": {
+            "name": "om_web_events_snippet",
+            "operationId": "c3-web-events-snippet",
+            "input": {
+              "destinationUrl": "{{fixtureHttps}}/landing",
+              "campaignKeys": [
+                {
+                  "pluginId": "meta-ads",
+                  "accountId": "123",
+                  "vendorCampaignId": "201"
+                }
+              ],
+              "consentBanner": false
+            }
+          }
+        }
+      ]
+    },
+    {
+      "calls": [
+        {
+          "name": "execute_tool",
+          "input": {
+            "name": "om_leads_list",
+            "operationId": "c3-leads-list",
+            "input": {
+              "query": {
+                "page": {
+                  "limit": 10
+                },
+                "campaign": {
+                  "pluginId": "meta-ads",
+                  "accountId": "123",
+                  "vendorCampaignId": "201"
+                }
+              }
+            }
+          }
+        }
+      ],
+      "resultIncludes": [
+        "utm_source=meta-ads&utm_medium=paid&om_a=123",
+        "headless"
+      ]
+    },
+    {
+      "calls": [
+        {
+          "name": "execute_tool",
+          "input": {
+            "name": "om_forms_submissions",
+            "operationId": "c3-forms-submissions",
+            "input": {
+              "publicationId": "fixture-enquiries-v1",
+              "page": {
+                "limit": 10
+              }
+            }
+          }
+        }
+      ]
+    },
+    {
+      "calls": [
+        {
+          "name": "execute_tool",
+          "input": {
+            "name": "om_web_events_bind_visitor",
+            "operationId": "c3-web-events-bind-visitor",
+            "input": {
+              "visitToken": "{{result.om_forms_submissions.items.1.data.om_vt}}",
+              "subjectId": "{{result.om_leads_list.items.0.subjectId}}"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "calls": [
+        {
+          "name": "execute_tool",
+          "input": {
+            "name": "om_web_events_touches",
+            "operationId": "c3-web-events-touches",
+            "input": {
+              "subjectId": "{{result.om_leads_list.items.0.subjectId}}",
+              "window": {
+                "start": 0,
+                "end": "{{scheduleEnd}}"
+              },
+              "limit": 10
+            }
+          }
+        }
+      ]
+    },
+    {
+      "text": [
+        "The consented fixture enquiry has a stored touch from campaign 201."
+      ]
+    }
+  ],
+  "expect": {
+    "calls": [
+      {
+        "name": "om_web_events_snippet",
+        "result": {
+          "status": "completed",
+          "output": {
+            "campaignUrlTemplates": [
+              {
+                "campaignKey": {
+                  "pluginId": "meta-ads",
+                  "accountId": "123",
+                  "vendorCampaignId": "201"
+                }
+              }
+            ],
+            "consentBanner": {
+              "body": ""
+            }
+          }
+        }
+      },
+      {
+        "name": "om_web_events_bind_visitor",
+        "receipt": {
+          "status": "completed"
+        }
+      },
+      {
+        "name": "om_web_events_touches",
+        "result": {
+          "status": "completed",
+          "output": [
+            {
+              "eventId": "fixture-consented-landing",
+              "campaignId": "ck1:WyJtZXRhLWFkcyIsIjEyMyIsIjIwMSJd"
+            }
+          ]
+        }
+      }
+    ],
+    "cards": 0,
+    "db": [
+      {
+        "sql": "SELECT COUNT(*) AS visits FROM web_visit WHERE subject_id IN (SELECT subject_id FROM lead WHERE json_extract(attribution,'$.campaign.vendorCampaignId')='201')",
+        "rows": [
+          {
+            "visits": 1
+          }
+        ]
+      },
+      {
+        "sql": "SELECT COUNT(*) AS matches FROM server_tool_operations o JOIN web_visit v ON v.visit_id=json_extract(o.payload,'$.state.output.visitId') AND v.subject_id=json_extract(o.payload,'$.state.output.subjectId') WHERE json_extract(o.payload,'$.call.name')='om_web_events_bind_visitor' AND o.status='completed'",
+        "rows": [
+          {
+            "matches": 1
+          }
+        ]
+      },
+      {
+        "sql": "SELECT COUNT(*) AS egress FROM measure_egress_audit",
+        "rows": [
+          {
+            "egress": 0
+          }
+        ]
+      }
+    ]
+  },
+  "hardFixture": "hard3-attribution"
+}

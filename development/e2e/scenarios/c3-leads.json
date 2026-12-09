@@ -1,0 +1,134 @@
+{
+  "id": "73-leads",
+  "why": "Add a fixture lead through Chat and read the exact lead and its first immutable history entry.",
+  "guards": "Scripted model in a disposable workspace. Only fixture traffic. Approval policy remains unchanged.",
+  "surfaces": [
+    "web"
+  ],
+  "live": false,
+  "seed": [],
+  "steps": [
+    {
+      "do": "prompt",
+      "text": "Add Robin Testwood from the C3 trade show with unknown consent, then read the inbox entry and stage history."
+    }
+  ],
+  "modelTurns": [
+    {
+      "calls": [
+        {
+          "name": "execute_tool",
+          "input": {
+            "name": "om_leads_add",
+            "operationId": "c3-leads-add",
+            "input": {
+              "name": "Robin Testwood",
+              "email": "robin@example.test",
+              "source": "C3 trade show",
+              "consent": "unknown"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "calls": [
+        {
+          "name": "execute_tool",
+          "input": {
+            "name": "om_leads_get",
+            "operationId": "c3-leads-get",
+            "input": {
+              "leadId": "{{result.om_leads_add.leadId}}"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "calls": [
+        {
+          "name": "execute_tool",
+          "input": {
+            "name": "om_leads_history",
+            "operationId": "c3-leads-history",
+            "input": {
+              "leadId": "{{result.om_leads_add.leadId}}",
+              "page": {
+                "limit": 10
+              }
+            }
+          }
+        }
+      ]
+    },
+    {
+      "text": [
+        "Robin Testwood is in the inbox with unknown consent and starts in New."
+      ]
+    }
+  ],
+  "expect": {
+    "calls": [
+      {
+        "name": "om_leads_add",
+        "result": {
+          "status": "completed",
+          "output": {
+            "manual": {
+              "name": "Robin Testwood",
+              "source": "C3 trade show",
+              "consent": "unknown"
+            },
+            "stage": "new",
+            "revision": 1
+          }
+        }
+      },
+      {
+        "name": "om_leads_get",
+        "result": {
+          "status": "completed",
+          "output": {
+            "manual": {
+              "name": "Robin Testwood",
+              "source": "C3 trade show"
+            },
+            "stage": "new",
+            "revision": 1
+          }
+        }
+      },
+      {
+        "name": "om_leads_history",
+        "result": {
+          "status": "completed",
+          "output": {
+            "items": [
+              {
+                "from": null,
+                "to": "new",
+                "revision": 1
+              }
+            ],
+            "cursor": null
+          }
+        }
+      }
+    ],
+    "cards": 0,
+    "noPost": true,
+    "db": [
+      {
+        "sql": "SELECT json_extract(manual_profile,'$.name') AS name,stage,revision FROM lead",
+        "rows": [
+          {
+            "name": "Robin Testwood",
+            "stage": "new",
+            "revision": 1
+          }
+        ]
+      }
+    ]
+  }
+}
