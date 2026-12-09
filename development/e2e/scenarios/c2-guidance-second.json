@@ -1,0 +1,206 @@
+{
+  "id": "62-second",
+  "why": "The assistant reads installed instructions from google-business-profile, higgsfield-media, kakao-ads, line-ads, linkedin-ads, meta-ads.",
+  "guards": "Each call must return its own installed source and skill text to the scripted model. No vendor handlers are called.",
+  "surfaces": [
+    "web"
+  ],
+  "live": false,
+  "seed": [],
+  "steps": [
+    {
+      "do": "prompt",
+      "text": "Read the installed guidance for google-business-profile. Do not connect or change any account.",
+      "reply": "I read the installed google-business-profile guidance."
+    },
+    {
+      "do": "prompt",
+      "text": "Read the installed guidance for higgsfield-media. Do not connect or change any account.",
+      "reply": "I read the installed higgsfield-media guidance."
+    },
+    {
+      "do": "prompt",
+      "text": "Read the installed guidance for kakao-ads. Do not connect or change any account.",
+      "reply": "I read the installed kakao-ads guidance."
+    },
+    {
+      "do": "prompt",
+      "text": "Read the installed guidance for line-ads. Do not connect or change any account.",
+      "reply": "I read the installed line-ads guidance."
+    },
+    {
+      "do": "prompt",
+      "text": "Read the installed guidance for linkedin-ads. Do not connect or change any account.",
+      "reply": "I read the installed linkedin-ads guidance."
+    },
+    {
+      "do": "prompt",
+      "text": "Read the installed guidance for meta-ads. Do not connect or change any account.",
+      "reply": "I read the installed meta-ads guidance."
+    }
+  ],
+  "modelTurns": [
+    {
+      "calls": [
+        {
+          "name": "execute_tool",
+          "input": {
+            "name": "addon_agent_plugin_1af5db3ed6dee9468ff0b4a28cb6f990",
+            "operationId": "c2-addon_agent_plugin_1af5db3ed6dee9468ff0b4a28cb6f990",
+            "input": {"skill": "google-business-profile"}
+          }
+        }
+      ]
+    },
+    {
+      "text": ["I read the installed google-business-profile guidance."],
+      "after": "addon_agent_plugin_1af5db3ed6dee9468ff0b4a28cb6f990",
+      "resultIncludes": ["name: google-business-profile"]
+    },
+    {
+      "calls": [
+        {
+          "name": "execute_tool",
+          "input": {
+            "name": "addon_agent_plugin_731eab44c344ed1b2ec71e5b99d6b0da",
+            "operationId": "c2-addon_agent_plugin_731eab44c344ed1b2ec71e5b99d6b0da",
+            "input": {"skill": "higgsfield-media"}
+          }
+        }
+      ]
+    },
+    {
+      "text": ["I read the installed higgsfield-media guidance."],
+      "after": "addon_agent_plugin_731eab44c344ed1b2ec71e5b99d6b0da",
+      "resultIncludes": ["name: higgsfield-media"]
+    },
+    {
+      "calls": [
+        {
+          "name": "execute_tool",
+          "input": {
+            "name": "addon_agent_plugin_aaae0ae2f87df9ba0f61bdb7b3a296cd",
+            "operationId": "c2-addon_agent_plugin_aaae0ae2f87df9ba0f61bdb7b3a296cd",
+            "input": {"skill": "kakao-ads"}
+          }
+        }
+      ]
+    },
+    {
+      "text": ["I read the installed kakao-ads guidance."],
+      "after": "addon_agent_plugin_aaae0ae2f87df9ba0f61bdb7b3a296cd",
+      "resultIncludes": ["name: kakao-ads"]
+    },
+    {
+      "calls": [
+        {
+          "name": "execute_tool",
+          "input": {
+            "name": "addon_agent_plugin_0cc0cb49cf7fd9b361dfe217f0c1445b",
+            "operationId": "c2-addon_agent_plugin_0cc0cb49cf7fd9b361dfe217f0c1445b",
+            "input": {"skill": "line-ads"}
+          }
+        }
+      ]
+    },
+    {
+      "text": ["I read the installed line-ads guidance."],
+      "after": "addon_agent_plugin_0cc0cb49cf7fd9b361dfe217f0c1445b",
+      "resultIncludes": ["name: line-ads"]
+    },
+    {
+      "calls": [
+        {
+          "name": "execute_tool",
+          "input": {
+            "name": "addon_agent_plugin_9b618ff24a4e1a32644c6006b6e83df9",
+            "operationId": "c2-addon_agent_plugin_9b618ff24a4e1a32644c6006b6e83df9",
+            "input": {"skill": "linkedin-ads"}
+          }
+        }
+      ]
+    },
+    {
+      "text": ["I read the installed linkedin-ads guidance."],
+      "after": "addon_agent_plugin_9b618ff24a4e1a32644c6006b6e83df9",
+      "resultIncludes": ["name: linkedin-ads"]
+    },
+    {
+      "calls": [
+        {
+          "name": "execute_tool",
+          "input": {
+            "name": "addon_agent_plugin_f95f88caa9e19195ced470c94d7e63d7",
+            "operationId": "c2-addon_agent_plugin_f95f88caa9e19195ced470c94d7e63d7",
+            "input": {"skill": "meta-ads"}
+          }
+        }
+      ]
+    },
+    {
+      "text": ["I read the installed meta-ads guidance."],
+      "after": "addon_agent_plugin_f95f88caa9e19195ced470c94d7e63d7",
+      "resultIncludes": ["name: meta-ads"]
+    }
+  ],
+  "expect": {
+    "calls": [
+      {
+        "name": "addon_agent_plugin_1af5db3ed6dee9468ff0b4a28cb6f990",
+        "input": {"skill": "google-business-profile"},
+        "result": {
+          "status": "completed",
+          "output": {
+            "source": {"kind": "agent-plugin", "id": "google-business-profile"},
+            "skills": [{"name": "google-business-profile"}]
+          }
+        }
+      },
+      {
+        "name": "addon_agent_plugin_731eab44c344ed1b2ec71e5b99d6b0da",
+        "input": {"skill": "higgsfield-media"},
+        "result": {
+          "status": "completed",
+          "output": {
+            "source": {"kind": "agent-plugin", "id": "higgsfield-media"},
+            "skills": [{"name": "higgsfield-media"}]
+          }
+        }
+      },
+      {
+        "name": "addon_agent_plugin_aaae0ae2f87df9ba0f61bdb7b3a296cd",
+        "input": {"skill": "kakao-ads"},
+        "result": {
+          "status": "completed",
+          "output": {"source": {"kind": "agent-plugin", "id": "kakao-ads"}, "skills": [{"name": "kakao-ads"}]}
+        }
+      },
+      {
+        "name": "addon_agent_plugin_0cc0cb49cf7fd9b361dfe217f0c1445b",
+        "input": {"skill": "line-ads"},
+        "result": {
+          "status": "completed",
+          "output": {"source": {"kind": "agent-plugin", "id": "line-ads"}, "skills": [{"name": "line-ads"}]}
+        }
+      },
+      {
+        "name": "addon_agent_plugin_9b618ff24a4e1a32644c6006b6e83df9",
+        "input": {"skill": "linkedin-ads"},
+        "result": {
+          "status": "completed",
+          "output": {"source": {"kind": "agent-plugin", "id": "linkedin-ads"}, "skills": [{"name": "linkedin-ads"}]}
+        }
+      },
+      {
+        "name": "addon_agent_plugin_f95f88caa9e19195ced470c94d7e63d7",
+        "input": {"skill": "meta-ads"},
+        "result": {
+          "status": "completed",
+          "output": {"source": {"kind": "agent-plugin", "id": "meta-ads"}, "skills": [{"name": "meta-ads"}]}
+        }
+      }
+    ],
+    "guidance": ["google-business-profile", "higgsfield-media", "kakao-ads", "line-ads", "linkedin-ads", "meta-ads"],
+    "companion": false
+  }
+}

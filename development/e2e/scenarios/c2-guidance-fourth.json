@@ -1,0 +1,203 @@
+{
+  "id": "62-fourth",
+  "why": "The assistant reads installed instructions from snapchat-ads, tiktok-ads, twilio-sms, vk-ads, whatsapp-business, x-ads.",
+  "guards": "Each call must return its own installed source and skill text to the scripted model. No vendor handlers are called.",
+  "surfaces": [
+    "web"
+  ],
+  "live": false,
+  "seed": [],
+  "steps": [
+    {
+      "do": "prompt",
+      "text": "Read the installed guidance for snapchat-ads. Do not connect or change any account.",
+      "reply": "I read the installed snapchat-ads guidance."
+    },
+    {
+      "do": "prompt",
+      "text": "Read the installed guidance for tiktok-ads. Do not connect or change any account.",
+      "reply": "I read the installed tiktok-ads guidance."
+    },
+    {
+      "do": "prompt",
+      "text": "Read the installed guidance for twilio-sms. Do not connect or change any account.",
+      "reply": "I read the installed twilio-sms guidance."
+    },
+    {
+      "do": "prompt",
+      "text": "Read the installed guidance for vk-ads. Do not connect or change any account.",
+      "reply": "I read the installed vk-ads guidance."
+    },
+    {
+      "do": "prompt",
+      "text": "Read the installed guidance for whatsapp-business. Do not connect or change any account.",
+      "reply": "I read the installed whatsapp-business guidance."
+    },
+    {
+      "do": "prompt",
+      "text": "Read the installed guidance for x-ads. Do not connect or change any account.",
+      "reply": "I read the installed x-ads guidance."
+    }
+  ],
+  "modelTurns": [
+    {
+      "calls": [
+        {
+          "name": "execute_tool",
+          "input": {
+            "name": "addon_agent_plugin_415d08de71e1e16fa54b5eff4a004fbc",
+            "operationId": "c2-addon_agent_plugin_415d08de71e1e16fa54b5eff4a004fbc",
+            "input": {"skill": "snapchat-ads"}
+          }
+        }
+      ]
+    },
+    {
+      "text": ["I read the installed snapchat-ads guidance."],
+      "after": "addon_agent_plugin_415d08de71e1e16fa54b5eff4a004fbc",
+      "resultIncludes": ["name: snapchat-ads"]
+    },
+    {
+      "calls": [
+        {
+          "name": "execute_tool",
+          "input": {
+            "name": "addon_agent_plugin_fee5781a1132abfdf78bda67ffafac8b",
+            "operationId": "c2-addon_agent_plugin_fee5781a1132abfdf78bda67ffafac8b",
+            "input": {"skill": "tiktok-ads"}
+          }
+        }
+      ]
+    },
+    {
+      "text": ["I read the installed tiktok-ads guidance."],
+      "after": "addon_agent_plugin_fee5781a1132abfdf78bda67ffafac8b",
+      "resultIncludes": ["name: tiktok-ads"]
+    },
+    {
+      "calls": [
+        {
+          "name": "execute_tool",
+          "input": {
+            "name": "addon_agent_plugin_798be158564187de1fe3f78be0dec872",
+            "operationId": "c2-addon_agent_plugin_798be158564187de1fe3f78be0dec872",
+            "input": {"skill": "twilio-sms"}
+          }
+        }
+      ]
+    },
+    {
+      "text": ["I read the installed twilio-sms guidance."],
+      "after": "addon_agent_plugin_798be158564187de1fe3f78be0dec872",
+      "resultIncludes": ["name: twilio-sms"]
+    },
+    {
+      "calls": [
+        {
+          "name": "execute_tool",
+          "input": {
+            "name": "addon_agent_plugin_b611cb72a0129d5e9f704c6742ae1a4e",
+            "operationId": "c2-addon_agent_plugin_b611cb72a0129d5e9f704c6742ae1a4e",
+            "input": {"skill": "vk-ads"}
+          }
+        }
+      ]
+    },
+    {
+      "text": ["I read the installed vk-ads guidance."],
+      "after": "addon_agent_plugin_b611cb72a0129d5e9f704c6742ae1a4e",
+      "resultIncludes": ["name: vk-ads"]
+    },
+    {
+      "calls": [
+        {
+          "name": "execute_tool",
+          "input": {
+            "name": "addon_agent_plugin_fb37f51e296b1ecc646c8f372283523c",
+            "operationId": "c2-addon_agent_plugin_fb37f51e296b1ecc646c8f372283523c",
+            "input": {"skill": "whatsapp-business"}
+          }
+        }
+      ]
+    },
+    {
+      "text": ["I read the installed whatsapp-business guidance."],
+      "after": "addon_agent_plugin_fb37f51e296b1ecc646c8f372283523c",
+      "resultIncludes": ["name: whatsapp-business"]
+    },
+    {
+      "calls": [
+        {
+          "name": "execute_tool",
+          "input": {
+            "name": "addon_agent_plugin_d6d1095af9b54800ce11b3913cf7625f",
+            "operationId": "c2-addon_agent_plugin_d6d1095af9b54800ce11b3913cf7625f",
+            "input": {"skill": "x-ads"}
+          }
+        }
+      ]
+    },
+    {
+      "text": ["I read the installed x-ads guidance."],
+      "after": "addon_agent_plugin_d6d1095af9b54800ce11b3913cf7625f",
+      "resultIncludes": ["name: x-ads"]
+    }
+  ],
+  "expect": {
+    "calls": [
+      {
+        "name": "addon_agent_plugin_415d08de71e1e16fa54b5eff4a004fbc",
+        "input": {"skill": "snapchat-ads"},
+        "result": {
+          "status": "completed",
+          "output": {"source": {"kind": "agent-plugin", "id": "snapchat-ads"}, "skills": [{"name": "snapchat-ads"}]}
+        }
+      },
+      {
+        "name": "addon_agent_plugin_fee5781a1132abfdf78bda67ffafac8b",
+        "input": {"skill": "tiktok-ads"},
+        "result": {
+          "status": "completed",
+          "output": {"source": {"kind": "agent-plugin", "id": "tiktok-ads"}, "skills": [{"name": "tiktok-ads"}]}
+        }
+      },
+      {
+        "name": "addon_agent_plugin_798be158564187de1fe3f78be0dec872",
+        "input": {"skill": "twilio-sms"},
+        "result": {
+          "status": "completed",
+          "output": {"source": {"kind": "agent-plugin", "id": "twilio-sms"}, "skills": [{"name": "twilio-sms"}]}
+        }
+      },
+      {
+        "name": "addon_agent_plugin_b611cb72a0129d5e9f704c6742ae1a4e",
+        "input": {"skill": "vk-ads"},
+        "result": {
+          "status": "completed",
+          "output": {"source": {"kind": "agent-plugin", "id": "vk-ads"}, "skills": [{"name": "vk-ads"}]}
+        }
+      },
+      {
+        "name": "addon_agent_plugin_fb37f51e296b1ecc646c8f372283523c",
+        "input": {"skill": "whatsapp-business"},
+        "result": {
+          "status": "completed",
+          "output": {
+            "source": {"kind": "agent-plugin", "id": "whatsapp-business"},
+            "skills": [{"name": "whatsapp-business"}]
+          }
+        }
+      },
+      {
+        "name": "addon_agent_plugin_d6d1095af9b54800ce11b3913cf7625f",
+        "input": {"skill": "x-ads"},
+        "result": {
+          "status": "completed",
+          "output": {"source": {"kind": "agent-plugin", "id": "x-ads"}, "skills": [{"name": "x-ads"}]}
+        }
+      }
+    ],
+    "guidance": ["snapchat-ads", "tiktok-ads", "twilio-sms", "vk-ads", "whatsapp-business", "x-ads"],
+    "companion": false
+  }
+}

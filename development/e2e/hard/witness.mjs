@@ -7,6 +7,8 @@ import { checkpoint, snapshotUserJobs } from '../checkpoints.mjs';
 import { query, runRecords } from '../evidence.mjs';
 import { checkWorkflow } from './workflow-evidence.mjs';
 import { leadTable } from './limits.mjs';
+import { stagedAttachmentReference } from './attachment-reference.mjs';
+import { approveFixtureMediaShare } from './media-share-approval.mjs';
 
 const tables = ['lead', 'lead_stage_event', 'contact_subject', 'contact_identifier', 'contact_merge',
   'om_form_definitions', 'om_form_publications', 'om_form_submissions', 'om_form_submission_receipts',
@@ -20,6 +22,7 @@ function projection({ ctx, table }) {
 }
 
 export async function hardWitness({ ctx, name }) {
+  if (name === 'media-share-approval') return approveFixtureMediaShare({ ctx });
   const extra = Object.fromEntries(tables.map(table => [table, projection({ ctx, table })]));
   const mediaRows = query({ db: ctx.files.db, sql: "SELECT COUNT(*) AS count FROM server_media_record WHERE kind='media'" })[0].count;
   const state = { ...await checkpoint({ ctx }), ...extra, mediaRows };
@@ -107,8 +110,10 @@ export async function hardAttachment({ ctx }) {
   const page = ctx.session.page;
   await openChat({ page });
   const upload = page.locator('#om-chat input[type=file][accept*=".csv"]');
-  await upload.setInputFiles({ name: 'pat-customers.csv', mimeType: 'text/csv', buffer: Buffer.from('id,name\nAC-880,Pat\n') });
-  await page.getByText('pat-customers.csv', { exact: true }).waitFor();
+  const file = { name: 'pat-customers.csv', mimeType: 'text/csv', buffer: Buffer.from('id,name\nAC-880,Pat\n') };
+  await upload.setInputFiles(file);
+  await page.getByText(file.name, { exact: true }).waitFor();
+  ctx.values.fixtureDocumentId = stagedAttachmentReference({ db: ctx.files.db, name: file.name });
 }
 
 export async function advanceHardClock({ ctx }) {

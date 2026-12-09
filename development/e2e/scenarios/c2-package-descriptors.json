@@ -1,0 +1,183 @@
+{
+  "id": "62-descriptors",
+  "why": "Assistant reads concrete descriptors for enabled packages without bundled instructions.",
+  "guards": "Invoke each package handler and verify the active source identity, effect declaration and exact empty contribution or skill inventory. No provider execution.",
+  "surfaces": [
+    "web"
+  ],
+  "live": false,
+  "seed": [],
+  "steps": [
+    {
+      "do": "prompt",
+      "text": "Read the active descriptors for Chart.js, ECharts, Recharts, Anthropic, Dropbox, Google and OpenAI. Do not connect or use an external account.",
+      "reply": "I checked the active package descriptors. These packages expose no embedded skill or callable contribution here."
+    }
+  ],
+  "modelTurns": [
+    {
+      "calls": [
+        {
+          "name": "execute_tool",
+          "input": {
+            "name": "addon_plugin_cebe75295abf33bd251ba5d6d4b3012e",
+            "operationId": "c2-package-charts-chartjs",
+            "input": {}
+          }
+        }
+      ]
+    },
+    {
+      "calls": [
+        {
+          "name": "execute_tool",
+          "input": {
+            "name": "addon_plugin_6de407662ac079296105a44030098ca1",
+            "operationId": "c2-package-charts-echarts",
+            "input": {}
+          }
+        }
+      ],
+      "after": "addon_plugin_cebe75295abf33bd251ba5d6d4b3012e"
+    },
+    {
+      "calls": [
+        {
+          "name": "execute_tool",
+          "input": {
+            "name": "addon_plugin_96eefbf82d2be83d388083171d5622f5",
+            "operationId": "c2-package-charts-recharts",
+            "input": {}
+          }
+        }
+      ],
+      "after": "addon_plugin_6de407662ac079296105a44030098ca1"
+    },
+    {
+      "calls": [
+        {
+          "name": "execute_tool",
+          "input": {
+            "name": "addon_agent_plugin_c70eca6b0f88f44d81a41311647e50fd",
+            "operationId": "c2-package-anthropic",
+            "input": {}
+          }
+        }
+      ],
+      "after": "addon_plugin_96eefbf82d2be83d388083171d5622f5"
+    },
+    {
+      "calls": [
+        {
+          "name": "execute_tool",
+          "input": {
+            "name": "addon_agent_plugin_75170593d559f227f37d422056e701a9",
+            "operationId": "c2-package-dropbox",
+            "input": {}
+          }
+        }
+      ],
+      "after": "addon_agent_plugin_c70eca6b0f88f44d81a41311647e50fd"
+    },
+    {
+      "calls": [
+        {
+          "name": "execute_tool",
+          "input": {
+            "name": "addon_agent_plugin_bbdefa2950f49882f295b1285d4fa9de",
+            "operationId": "c2-package-google",
+            "input": {}
+          }
+        }
+      ],
+      "after": "addon_agent_plugin_75170593d559f227f37d422056e701a9"
+    },
+    {
+      "calls": [
+        {
+          "name": "execute_tool",
+          "input": {
+            "name": "addon_agent_plugin_7d3194f79e645c42e4396dda38be0476",
+            "operationId": "c2-package-openai",
+            "input": {}
+          }
+        }
+      ],
+      "after": "addon_agent_plugin_bbdefa2950f49882f295b1285d4fa9de"
+    },
+    {
+      "after": "addon_agent_plugin_7d3194f79e645c42e4396dda38be0476",
+      "text": [
+        "I checked the active package descriptors. These packages expose no embedded skill or callable contribution here."
+      ]
+    }
+  ],
+  "expect": {
+    "calls": [
+      {
+        "name": "addon_plugin_cebe75295abf33bd251ba5d6d4b3012e",
+        "input": {},
+        "result": {
+          "status": "completed",
+          "output": {"source": {"id": "charts-chartjs", "kind": "plugin"}, "effects": ["write"], "tools": []}
+        },
+        "receipt": {"status": "completed"}
+      },
+      {
+        "name": "addon_plugin_6de407662ac079296105a44030098ca1",
+        "input": {},
+        "result": {
+          "status": "completed",
+          "output": {"source": {"id": "charts-echarts", "kind": "plugin"}, "effects": ["write"], "tools": []}
+        },
+        "receipt": {"status": "completed"}
+      },
+      {
+        "name": "addon_plugin_96eefbf82d2be83d388083171d5622f5",
+        "input": {},
+        "result": {
+          "status": "completed",
+          "output": {"source": {"id": "charts-recharts", "kind": "plugin"}, "effects": ["write"], "tools": []}
+        },
+        "receipt": {"status": "completed"}
+      },
+      {
+        "name": "addon_agent_plugin_c70eca6b0f88f44d81a41311647e50fd",
+        "input": {},
+        "result": {
+          "status": "completed",
+          "output": {"source": {"id": "anthropic", "kind": "agent-plugin"}, "effects": ["write"], "skills": []}
+        },
+        "receipt": {"status": "completed"}
+      },
+      {
+        "name": "addon_agent_plugin_75170593d559f227f37d422056e701a9",
+        "input": {},
+        "result": {
+          "status": "completed",
+          "output": {"source": {"id": "dropbox", "kind": "agent-plugin"}, "effects": ["write", "write"], "skills": []}
+        },
+        "receipt": {"status": "completed"}
+      },
+      {
+        "name": "addon_agent_plugin_bbdefa2950f49882f295b1285d4fa9de",
+        "input": {},
+        "result": {
+          "status": "completed",
+          "output": {"source": {"id": "google", "kind": "agent-plugin"}, "effects": ["write"], "skills": []}
+        },
+        "receipt": {"status": "completed"}
+      },
+      {
+        "name": "addon_agent_plugin_7d3194f79e645c42e4396dda38be0476",
+        "input": {},
+        "result": {
+          "status": "completed",
+          "output": {"source": {"id": "openai", "kind": "agent-plugin"}, "effects": ["write"], "skills": []}
+        },
+        "receipt": {"status": "completed"}
+      }
+    ],
+    "companion": false
+  }
+}

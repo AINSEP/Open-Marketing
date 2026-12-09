@@ -1,0 +1,200 @@
+{
+  "id": "62-third",
+  "why": "The assistant reads installed instructions from microsoft-ads, naver-ads, pinterest-ads, reddit-ads, resend-email, seo.",
+  "guards": "Each call must return its own installed source and skill text to the scripted model. No vendor handlers are called.",
+  "surfaces": [
+    "web"
+  ],
+  "live": false,
+  "seed": [],
+  "steps": [
+    {
+      "do": "prompt",
+      "text": "Read the installed guidance for microsoft-ads. Do not connect or change any account.",
+      "reply": "I read the installed microsoft-ads guidance."
+    },
+    {
+      "do": "prompt",
+      "text": "Read the installed guidance for naver-ads. Do not connect or change any account.",
+      "reply": "I read the installed naver-ads guidance."
+    },
+    {
+      "do": "prompt",
+      "text": "Read the installed guidance for pinterest-ads. Do not connect or change any account.",
+      "reply": "I read the installed pinterest-ads guidance."
+    },
+    {
+      "do": "prompt",
+      "text": "Read the installed guidance for reddit-ads. Do not connect or change any account.",
+      "reply": "I read the installed reddit-ads guidance."
+    },
+    {
+      "do": "prompt",
+      "text": "Read the installed guidance for resend-email. Do not connect or change any account.",
+      "reply": "I read the installed resend-email guidance."
+    },
+    {
+      "do": "prompt",
+      "text": "Read the installed guidance for seo. Do not connect or change any account.",
+      "reply": "I read the installed seo guidance."
+    }
+  ],
+  "modelTurns": [
+    {
+      "calls": [
+        {
+          "name": "execute_tool",
+          "input": {
+            "name": "addon_agent_plugin_e2f8da415cfacc2a4faa80f27740a9c9",
+            "operationId": "c2-addon_agent_plugin_e2f8da415cfacc2a4faa80f27740a9c9",
+            "input": {"skill": "microsoft-ads"}
+          }
+        }
+      ]
+    },
+    {
+      "text": ["I read the installed microsoft-ads guidance."],
+      "after": "addon_agent_plugin_e2f8da415cfacc2a4faa80f27740a9c9",
+      "resultIncludes": ["name: microsoft-ads"]
+    },
+    {
+      "calls": [
+        {
+          "name": "execute_tool",
+          "input": {
+            "name": "addon_agent_plugin_627ef2d2af85a968aa7800bedd5ea844",
+            "operationId": "c2-addon_agent_plugin_627ef2d2af85a968aa7800bedd5ea844",
+            "input": {"skill": "naver-ads"}
+          }
+        }
+      ]
+    },
+    {
+      "text": ["I read the installed naver-ads guidance."],
+      "after": "addon_agent_plugin_627ef2d2af85a968aa7800bedd5ea844",
+      "resultIncludes": ["name: naver-ads"]
+    },
+    {
+      "calls": [
+        {
+          "name": "execute_tool",
+          "input": {
+            "name": "addon_agent_plugin_bd6478f1b980f4f4189a884c30419d7b",
+            "operationId": "c2-addon_agent_plugin_bd6478f1b980f4f4189a884c30419d7b",
+            "input": {"skill": "pinterest-ads"}
+          }
+        }
+      ]
+    },
+    {
+      "text": ["I read the installed pinterest-ads guidance."],
+      "after": "addon_agent_plugin_bd6478f1b980f4f4189a884c30419d7b",
+      "resultIncludes": ["name: pinterest-ads"]
+    },
+    {
+      "calls": [
+        {
+          "name": "execute_tool",
+          "input": {
+            "name": "addon_agent_plugin_955703a1b32e3e9fdb03e3b45e548d6d",
+            "operationId": "c2-addon_agent_plugin_955703a1b32e3e9fdb03e3b45e548d6d",
+            "input": {"skill": "reddit-ads"}
+          }
+        }
+      ]
+    },
+    {
+      "text": ["I read the installed reddit-ads guidance."],
+      "after": "addon_agent_plugin_955703a1b32e3e9fdb03e3b45e548d6d",
+      "resultIncludes": ["name: reddit-ads"]
+    },
+    {
+      "calls": [
+        {
+          "name": "execute_tool",
+          "input": {
+            "name": "addon_agent_plugin_760cb964dd16c8387050d63066a2728a",
+            "operationId": "c2-addon_agent_plugin_760cb964dd16c8387050d63066a2728a",
+            "input": {"skill": "resend-email"}
+          }
+        }
+      ]
+    },
+    {
+      "text": ["I read the installed resend-email guidance."],
+      "after": "addon_agent_plugin_760cb964dd16c8387050d63066a2728a",
+      "resultIncludes": ["name: resend-email"]
+    },
+    {
+      "calls": [
+        {
+          "name": "execute_tool",
+          "input": {
+            "name": "addon_agent_plugin_30f50f7fa4fa466a13861ff1f48759cb",
+            "operationId": "c2-addon_agent_plugin_30f50f7fa4fa466a13861ff1f48759cb",
+            "input": {"skill": "seo"}
+          }
+        }
+      ]
+    },
+    {
+      "text": ["I read the installed seo guidance."],
+      "after": "addon_agent_plugin_30f50f7fa4fa466a13861ff1f48759cb",
+      "resultIncludes": ["name: seo"]
+    }
+  ],
+  "expect": {
+    "calls": [
+      {
+        "name": "addon_agent_plugin_e2f8da415cfacc2a4faa80f27740a9c9",
+        "input": {"skill": "microsoft-ads"},
+        "result": {
+          "status": "completed",
+          "output": {"source": {"kind": "agent-plugin", "id": "microsoft-ads"}, "skills": [{"name": "microsoft-ads"}]}
+        }
+      },
+      {
+        "name": "addon_agent_plugin_627ef2d2af85a968aa7800bedd5ea844",
+        "input": {"skill": "naver-ads"},
+        "result": {
+          "status": "completed",
+          "output": {"source": {"kind": "agent-plugin", "id": "naver-ads"}, "skills": [{"name": "naver-ads"}]}
+        }
+      },
+      {
+        "name": "addon_agent_plugin_bd6478f1b980f4f4189a884c30419d7b",
+        "input": {"skill": "pinterest-ads"},
+        "result": {
+          "status": "completed",
+          "output": {"source": {"kind": "agent-plugin", "id": "pinterest-ads"}, "skills": [{"name": "pinterest-ads"}]}
+        }
+      },
+      {
+        "name": "addon_agent_plugin_955703a1b32e3e9fdb03e3b45e548d6d",
+        "input": {"skill": "reddit-ads"},
+        "result": {
+          "status": "completed",
+          "output": {"source": {"kind": "agent-plugin", "id": "reddit-ads"}, "skills": [{"name": "reddit-ads"}]}
+        }
+      },
+      {
+        "name": "addon_agent_plugin_760cb964dd16c8387050d63066a2728a",
+        "input": {"skill": "resend-email"},
+        "result": {
+          "status": "completed",
+          "output": {"source": {"kind": "agent-plugin", "id": "resend-email"}, "skills": [{"name": "resend-email"}]}
+        }
+      },
+      {
+        "name": "addon_agent_plugin_30f50f7fa4fa466a13861ff1f48759cb",
+        "input": {"skill": "seo"},
+        "result": {
+          "status": "completed",
+          "output": {"source": {"kind": "agent-plugin", "id": "seo"}, "skills": [{"name": "seo"}]}
+        }
+      }
+    ],
+    "guidance": ["microsoft-ads", "naver-ads", "pinterest-ads", "reddit-ads", "resend-email", "seo"],
+    "companion": false
+  }
+}

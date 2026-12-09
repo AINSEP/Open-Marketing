@@ -1,0 +1,206 @@
+{
+  "id": "62-first",
+  "why": "The assistant reads installed instructions from amazon-ads, amazon-ses, apple-search-ads, browser-playwright, email-lifecycle, google-ads.",
+  "guards": "Each call must return its own installed source and skill text to the scripted model. No vendor handlers are called.",
+  "surfaces": [
+    "web"
+  ],
+  "live": false,
+  "seed": [],
+  "steps": [
+    {
+      "do": "prompt",
+      "text": "Read the installed guidance for amazon-ads. Do not connect or change any account.",
+      "reply": "I read the installed amazon-ads guidance."
+    },
+    {
+      "do": "prompt",
+      "text": "Read the installed guidance for amazon-ses. Do not connect or change any account.",
+      "reply": "I read the installed amazon-ses guidance."
+    },
+    {
+      "do": "prompt",
+      "text": "Read the installed guidance for apple-search-ads. Do not connect or change any account.",
+      "reply": "I read the installed apple-search-ads guidance."
+    },
+    {
+      "do": "prompt",
+      "text": "Read the installed guidance for browser-playwright. Do not connect or change any account.",
+      "reply": "I read the installed browser-playwright guidance."
+    },
+    {
+      "do": "prompt",
+      "text": "Read the installed guidance for email-lifecycle. Do not connect or change any account.",
+      "reply": "I read the installed email-lifecycle guidance."
+    },
+    {
+      "do": "prompt",
+      "text": "Read the installed guidance for google-ads. Do not connect or change any account.",
+      "reply": "I read the installed google-ads guidance."
+    }
+  ],
+  "modelTurns": [
+    {
+      "calls": [
+        {
+          "name": "execute_tool",
+          "input": {
+            "name": "addon_agent_plugin_c601682136e3d0cb8ef876e68fcd001f",
+            "operationId": "c2-addon_agent_plugin_c601682136e3d0cb8ef876e68fcd001f",
+            "input": {"skill": "amazon-ads"}
+          }
+        }
+      ]
+    },
+    {
+      "text": ["I read the installed amazon-ads guidance."],
+      "after": "addon_agent_plugin_c601682136e3d0cb8ef876e68fcd001f",
+      "resultIncludes": ["name: amazon-ads"]
+    },
+    {
+      "calls": [
+        {
+          "name": "execute_tool",
+          "input": {
+            "name": "addon_agent_plugin_4d159939eeac2dab2cd5536b5255ae76",
+            "operationId": "c2-addon_agent_plugin_4d159939eeac2dab2cd5536b5255ae76",
+            "input": {"skill": "amazon-ses"}
+          }
+        }
+      ]
+    },
+    {
+      "text": ["I read the installed amazon-ses guidance."],
+      "after": "addon_agent_plugin_4d159939eeac2dab2cd5536b5255ae76",
+      "resultIncludes": ["name: amazon-ses"]
+    },
+    {
+      "calls": [
+        {
+          "name": "execute_tool",
+          "input": {
+            "name": "addon_agent_plugin_f7bb36e3c7b79ab7e1494b3bbc80040f",
+            "operationId": "c2-addon_agent_plugin_f7bb36e3c7b79ab7e1494b3bbc80040f",
+            "input": {"skill": "apple-search-ads"}
+          }
+        }
+      ]
+    },
+    {
+      "text": ["I read the installed apple-search-ads guidance."],
+      "after": "addon_agent_plugin_f7bb36e3c7b79ab7e1494b3bbc80040f",
+      "resultIncludes": ["name: apple-search-ads"]
+    },
+    {
+      "calls": [
+        {
+          "name": "execute_tool",
+          "input": {
+            "name": "addon_agent_plugin_b9c31bb95a75fffb98529bad30376309",
+            "operationId": "c2-addon_agent_plugin_b9c31bb95a75fffb98529bad30376309",
+            "input": {"skill": "inapp-browser"}
+          }
+        }
+      ]
+    },
+    {
+      "text": ["I read the installed browser-playwright guidance."],
+      "after": "addon_agent_plugin_b9c31bb95a75fffb98529bad30376309",
+      "resultIncludes": ["name: inapp-browser"]
+    },
+    {
+      "calls": [
+        {
+          "name": "execute_tool",
+          "input": {
+            "name": "addon_agent_plugin_f558d43f3dab3f15ea1a167669d7bbf6",
+            "operationId": "c2-addon_agent_plugin_f558d43f3dab3f15ea1a167669d7bbf6",
+            "input": {"skill": "email-lifecycle"}
+          }
+        }
+      ]
+    },
+    {
+      "text": ["I read the installed email-lifecycle guidance."],
+      "after": "addon_agent_plugin_f558d43f3dab3f15ea1a167669d7bbf6",
+      "resultIncludes": ["name: email-lifecycle"]
+    },
+    {
+      "calls": [
+        {
+          "name": "execute_tool",
+          "input": {
+            "name": "addon_agent_plugin_b17f86d62b42620bd7bbe0a9446f3225",
+            "operationId": "c2-addon_agent_plugin_b17f86d62b42620bd7bbe0a9446f3225",
+            "input": {"skill": "google-ads"}
+          }
+        }
+      ]
+    },
+    {
+      "text": ["I read the installed google-ads guidance."],
+      "after": "addon_agent_plugin_b17f86d62b42620bd7bbe0a9446f3225",
+      "resultIncludes": ["name: google-ads"]
+    }
+  ],
+  "expect": {
+    "calls": [
+      {
+        "name": "addon_agent_plugin_c601682136e3d0cb8ef876e68fcd001f",
+        "input": {"skill": "amazon-ads"},
+        "result": {
+          "status": "completed",
+          "output": {"source": {"kind": "agent-plugin", "id": "amazon-ads"}, "skills": [{"name": "amazon-ads"}]}
+        }
+      },
+      {
+        "name": "addon_agent_plugin_4d159939eeac2dab2cd5536b5255ae76",
+        "input": {"skill": "amazon-ses"},
+        "result": {
+          "status": "completed",
+          "output": {"source": {"kind": "agent-plugin", "id": "amazon-ses"}, "skills": [{"name": "amazon-ses"}]}
+        }
+      },
+      {
+        "name": "addon_agent_plugin_f7bb36e3c7b79ab7e1494b3bbc80040f",
+        "input": {"skill": "apple-search-ads"},
+        "result": {
+          "status": "completed",
+          "output": {
+            "source": {"kind": "agent-plugin", "id": "apple-search-ads"},
+            "skills": [{"name": "apple-search-ads"}]
+          }
+        }
+      },
+      {
+        "name": "addon_agent_plugin_b9c31bb95a75fffb98529bad30376309",
+        "input": {"skill": "inapp-browser"},
+        "result": {
+          "status": "completed",
+          "output": {
+            "source": {"kind": "agent-plugin", "id": "browser-playwright"},
+            "skills": [{"name": "inapp-browser"}]
+          }
+        }
+      },
+      {
+        "name": "addon_agent_plugin_f558d43f3dab3f15ea1a167669d7bbf6",
+        "input": {"skill": "email-lifecycle"},
+        "result": {
+          "status": "completed",
+          "output": {"source": {"kind": "agent-plugin", "id": "email-lifecycle"}, "skills": [{"name": "email-lifecycle"}]}
+        }
+      },
+      {
+        "name": "addon_agent_plugin_b17f86d62b42620bd7bbe0a9446f3225",
+        "input": {"skill": "google-ads"},
+        "result": {
+          "status": "completed",
+          "output": {"source": {"kind": "agent-plugin", "id": "google-ads"}, "skills": [{"name": "google-ads"}]}
+        }
+      }
+    ],
+    "guidance": ["amazon-ads", "amazon-ses", "apple-search-ads", "browser-playwright", "email-lifecycle", "google-ads"],
+    "companion": false
+  }
+}

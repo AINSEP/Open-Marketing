@@ -1,0 +1,57 @@
+{
+  "id": "62-connect",
+  "why": "The assistant creates a persisted browser sign-in challenge without navigating to a provider.",
+  "guards": "Only synthetic OAuth client identifiers are used. The fixture blocks OAuth network requests, and no callback or token exchange is performed.",
+  "surfaces": [
+    "web"
+  ],
+  "live": false,
+  "seed": [
+    {
+      "do": "api",
+      "path": "/api/addons/v1/integrations/oauth/client",
+      "body": {
+        "pluginId": "google-ads",
+        "client": {"clientId": "c2-fixture-client", "clientSecret": "c2-fixture-secret"}
+      },
+      "expect": {"configured": true, "clientId": "c2-fixture-client"}
+    }
+  ],
+  "steps": [
+    {
+      "do": "prompt",
+      "text": "Prepare a sign-in challenge for the fixture Ads account. Do it in the background. Do not open the provider or complete sign-in.",
+      "reply": "The fixture sign-in challenge is ready. No account was connected."
+    }
+  ],
+  "modelTurns": [
+    {
+      "calls": [
+        {
+          "name": "execute_tool",
+          "input": {
+            "name": "agent_plugin_connect",
+            "operationId": "c2-agent_plugin_connect",
+            "input": {"pluginId": "google-ads"}
+          }
+        }
+      ]
+    },
+    {
+      "text": ["The fixture sign-in challenge is ready. No account was connected."],
+      "after": "agent_plugin_connect",
+      "resultIncludes": ["client_id=c2-fixture-client", "\"transactionId\":", "\"authorizationUrl\":"]
+    }
+  ],
+  "expect": {
+    "calls": [
+      {
+        "name": "agent_plugin_connect",
+        "input": {"pluginId": "google-ads"},
+        "result": {"status": "completed", "output": {"status": "waiting-for-sign-in"}},
+        "receipt": {"status": "completed"}
+      }
+    ],
+    "cards": 0
+  }
+}

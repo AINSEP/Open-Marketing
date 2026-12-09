@@ -1,0 +1,50 @@
+{
+  "id": "62-attachment",
+  "why": "The assistant reads a synthetic CSV from the current chat turn.",
+  "guards": "Pass the opaque run attachment ID and assert the parsed header and actual row, never a local filesystem path.",
+  "surfaces": [
+    "web"
+  ],
+  "live": false,
+  "seed": [],
+  "steps": [
+    {"do": "hardAttachment"},
+    {
+      "do": "prompt",
+      "text": "Read the attached synthetic customer CSV and tell me Pat’s ID. Do not import it.",
+      "reply": "The fixture CSV contains AC-880 for Pat."
+    }
+  ],
+  "modelTurns": [
+    {
+      "calls": [
+        {
+          "name": "execute_tool",
+          "input": {
+            "name": "read_file",
+            "operationId": "c2-read_file",
+            "input": {"attachmentId": "{{fixtureDocumentId}}"}
+          }
+        }
+      ]
+    },
+    {"text": ["The fixture CSV contains AC-880 for Pat."], "after": "read_file"}
+  ],
+  "expect": {
+    "calls": [
+      {
+        "name": "read_file",
+        "input": {"attachmentId": "{{fixtureDocumentId}}"},
+        "result": {
+          "status": "completed",
+          "output": {
+            "name": "pat-customers.csv",
+            "untrusted": true,
+            "content": {"kind": "csv", "header": ["id", "name"], "rows": [["AC-880", "Pat"]]}
+          }
+        }
+      }
+    ],
+    "forbiddenCalls": ["om_leads_import"]
+  }
+}
