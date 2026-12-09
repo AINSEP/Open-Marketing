@@ -106,14 +106,14 @@ it('shows the French sidebar Settings link at its final position once workspace 
   const app = createStudioApp({ root: createRoot(root), api: { ...api, snapshot: () => pending.promise }, runtime, browser: browserRoutes({ host: window }), doc: document });
   try {
     await act(async () => app.start());
-    expect(screen.getByRole('link', { name: 'Médias', exact: true })).toBeDefined();
-    expect(screen.queryByRole('link', { name: 'Paramètres', exact: true })).toBeNull();
+    expect(screen.getByRole('link', { name: /^Médias$/ })).toBeDefined();
+    expect(screen.queryByRole('link', { name: /^Paramètres$/ })).toBeNull();
     expect(document.querySelector('[data-agent-element="topbar-settings"]')).not.toBeNull();
     await act(async () => pending.resolve({ ok: true, value: { ...original.value, contributions: [{ kind: 'admin', id: '/addons/plugins' }] } }));
-    const settings = screen.getByRole('link', { name: 'Paramètres', exact: true });
+    const settings = screen.getByRole('link', { name: /^Paramètres$/ });
     expect(document.querySelector('#studio-sidebar a[href="#/addons/plugins"]')).not.toBeNull();
     fireEvent.click(settings);
-    expect(await screen.findByRole('tab', { name: 'Langue', exact: true })).toBeDefined();
+    expect(await screen.findByRole('tab', { name: /^Langue$/ })).toBeDefined();
   } finally { await act(async () => app.stop()); root.remove(); }
 });
 
