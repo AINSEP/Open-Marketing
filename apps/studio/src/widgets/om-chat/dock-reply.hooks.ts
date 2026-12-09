@@ -1,20 +1,23 @@
 import { useCallback, useState } from 'react';
+import { REPLY_LENGTH_OPTIONS, type ReplyLength } from '@jini-ai/core/contracts/agents/reply-length';
 import { orFallbackSync } from '@jini-ai/core/errors/idioms';
-import { DEFAULT_ASSISTANT_RUNTIME_PREFERENCES, readAssistantRuntimePreferences, REPLY_LENGTH_KEY, type ReplyLength } from '@jini-ai/admin/shell/components/AssistantDock/assistant-runtime-preferences';
+import { DEFAULT_ASSISTANT_RUNTIME_PREFERENCES } from '@jini-ai/admin/shell/components/AssistantDock/assistant-runtime-preferences';
 import type { AssistantDockBinding } from '@jini-ai/admin/shell/components/AssistantDock/AssistantDock.binding';
 import type { ChatPaneProps, ChatPaneRunContextInput } from '@jini-ai/chat/react/chat-pane';
 import type { ChatDisplayStorage } from '../../shared/ui/chat-display.js';
 
 type RuntimePreferencesHook = AssistantDockBinding['state']['hooks']['useAssistantRuntimePreferences'];
 const replyLengthKey = 'om.chat-reply-length.v1';
+// This is Studio's persisted preference, not Jini's native runner default.
+const studioDefaultReplyLength: ReplyLength = 'normal';
 
 export function useDockReplyPreferences({ storage }: { storage?: ChatDisplayStorage }): ReturnType<RuntimePreferencesHook> {
   const [replyLength, setReplyLength] = useState(() => orFallbackSync({
     work: () => {
       const saved = storage?.getItem(replyLengthKey);
-      return readAssistantRuntimePreferences({ values: new Map([[REPLY_LENGTH_KEY, saved]]) }).replyLength;
+      return REPLY_LENGTH_OPTIONS.find(option => option.value === saved)?.value ?? studioDefaultReplyLength;
     },
-    fallback: DEFAULT_ASSISTANT_RUNTIME_PREFERENCES.replyLength, step: 'Read chat reply length',
+    fallback: studioDefaultReplyLength, step: 'Read chat reply length',
   }));
   const update: ReturnType<RuntimePreferencesHook>['update'] = change => {
     if (!change.replyLength) return;
