@@ -39,11 +39,16 @@ describe("fenced LinkedIn transport", () => {
     expect(await f.adapter.invoke(request)).toMatchObject({ ok: true, value: { status: "unknown" } });
     expect(JSON.parse(String(f.calls[0].init.body)).name).toBe("Fixture group");
   });
-  it.each([null, { accessToken: "secret\r\nInjected: true" }, { accessToken: "secret", expiresAt: now }, { accessToken: "secret", expiresAt: -1 }, { accessToken: "secret", extra: true }])("rejects malformed or expired token data", async credential => {
+  it.each([null, { accessToken: "secret\r\nInjected: true" }, { accessToken: "secret", expiresAt: now }, { accessToken: "secret", expiresAt: -1 }])("rejects malformed or expired token data", async credential => {
     const f = fixture({ credential });
     const outcome = await f.adapter.invoke(invocation());
     expect(outcome.ok).toBe(false); expect(f.calls).toHaveLength(0);
     expect(JSON.stringify(outcome)).not.toContain("secret");
+  });
+  it("uses only the token and expiry when the broker adds reconnect fields", async () => {
+    const f = fixture({ credential: { accessToken: "synthetic-secret", expiresAt: now + 60000, reconnect: { reason: "scope-change" } } });
+    expect(await f.adapter.invoke(invocation())).toMatchObject({ ok: true, value: { status: "unknown" } });
+    expect(f.calls).toHaveLength(1); expect(JSON.stringify(f.calls[0].init)).not.toContain("scope-change");
   });
   it("cancels after credential resolution and never reaches fetch", async () => {
     const controller = new AbortController();
