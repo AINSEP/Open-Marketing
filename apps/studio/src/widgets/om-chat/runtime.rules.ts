@@ -102,13 +102,27 @@ export function runtimeReadiness(required: { sample: boolean; status: AssistantS
   if (required.sample) return { ready: true, notice: t('Sample · no vendor calls') };
   if (!required.status) return { ready: false, checking: true, notice: t('Checking your AI tools…') };
   const configured = required.status.settings;
-  if (configured.mode === 'sandbox') return { ready: false, checking: required.status.runtimes?.some(runtime => runtime.discoveryPending), notice: t('Chat needs a signed-in CLI or a connected API model.') };
+  if (configured.mode === 'sandbox') return unconfiguredReadiness({ runtimes: required.status.runtimes ?? [], t });
   const selectedId = configured.mode === 'cli' ? 'cli:' + configured.runtimeId : configured.provider;
   if (required.selected?.id === selectedId && required.selected?.discoveryPending) return { ready: false, checking: true, notice: t('Checking your AI tools…') };
   if (!required.selected?.available || !required.status.ready) return { ready: false,
     notice: required.selected ? unrunnableNotice({ runtime: required.selected, t }) : t('Select an available runtime before sending.') };
-  if (!matchesRuntimeChoice({ choice: required.choice, selectedId, configured })) return { ready: false, notice: t('Select a model to start chatting.') };
+  if (!matchesRuntimeChoice({ choice: required.choice, selectedId, configured })) return changedModelReadiness({ configured, t });
   return { ready: true, notice: '' };
+}
+
+function changedModelReadiness({ configured, t }: { configured: AssistantSettings; t: RuntimeText }) {
+  const notice = configured.mode === 'cli' ? 'The saved model was not found. Rescan or select another model to start chatting.'
+    : 'Select a model to start chatting.';
+  return { ready: false, notice: t(notice) };
+}
+
+function unconfiguredReadiness({ runtimes, t }: { runtimes: readonly Runtime[]; t: RuntimeText }) {
+  const local = runtimes.filter(runtime => runtime.mode === 'cli');
+  const checking = local.some(runtime => runtime.discoveryPending);
+  const scanFailed = !checking && local.some(runtime => runtime.diagnostic?.startsWith('Local CLI discovery is unavailable'));
+  return { ready: false, checking, notice: scanFailed ? t('Could not check local AI tools. Rescan to try again.')
+    : t('Chat needs a signed-in CLI or a connected API model.') };
 }
 
 function matchesRuntimeChoice({ choice, selectedId, configured }: { choice: ReturnType<typeof runtimeChoice>; selectedId?: string; configured: AssistantSettingsStatus['settings'] }): boolean {
@@ -120,9 +134,14 @@ function matchesRuntimeChoice({ choice, selectedId, configured }: { choice: Retu
 function runtimeFactLabel(required: { runtime: Runtime; t: RuntimeText }): string {
  const { runtime, t } = required;
  if (runtime.mode !== 'cli') return runtime.available ? t('Connected') : t('Connect in Integrations');
- const installed = runtime.installed ? t('Installed') : t('Not installed');
+ const installed = installationLabel({ runtime, t });
  const auth = runtime.authStatus === 'ok' ? t('Signed in') : runtime.authStatus === 'missing' ? t('Sign-in required') : t('Login unknown');
  return [installed, auth, runtime.modelsSource + ' models'].join(' · ');
+}
+
+function installationLabel({ runtime, t }: { runtime: Runtime; t: RuntimeText }): string {
+ if (runtime.installed === undefined) return t('Installation unknown');
+ return runtime.installed ? t('Installed') : t('Not installed');
 }
 /** Jini's API model picker carries an opaque choice; resolve it only against this catalogue. */
 export function serverModelChoices(required: { runtimes: readonly Runtime[] }) {

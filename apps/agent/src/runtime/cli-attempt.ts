@@ -9,9 +9,12 @@ type Input = Parameters<CliTurnRunner['run']>[0];
 type Evidence = ReturnType<typeof nativeAttemptEvidence>;
 type Failed = (required: { category: string }) => void;
 type Identity = Pick<CliSession, 'sessionKey' | 'systemDigest' | 'screenDigest'>;
+export type CliProgress = 'bridge_ready' | 'bridge_failed' | 'bridge_closed' | 'tool_started' | 'tool_completed'
+ | 'child_spawned' | 'child_error' | 'child_exited' | 'lifecycle_terminal' | 'lifecycle_interrupted';
 type Attempt = { input: Input; runId: string; resume?: CliSession; lifecycle: RunLifecycle;
+ trace(required: { outcome: CliProgress }): void;
  prepareBridge(required: Pick<Parameters<typeof prepareCliBridge>[0], 'tools' | 'signal' | 'executeTool'>): Promise<CliBridge>;
- launch(required: { bridge: CliBridge; failed: Failed }): Promise<Identity> };
+ launch(required: { bridge: CliBridge; failed: Failed; signal: AbortSignal }): Promise<Identity> };
 type Result = { retry: true } | { retry: false; session?: CliSession };
 const cliFailed = { code: 'unavailable', category: 'cli_failed' } as const;
 
@@ -50,13 +53,17 @@ function attemptControl(required: Attempt) {
 async function prepareAttemptBridge(required: Attempt, options: { signal: AbortSignal; evidence: Evidence }) {
  const { input } = required;
  try {
-  return await required.prepareBridge({ tools: input.tools, signal: options.signal, executeTool: async request => {
+  const bridge = await required.prepareBridge({ tools: input.tools, signal: options.signal, executeTool: async request => {
    options.evidence.observeTool();
+   required.trace({ outcome: 'tool_started' });
    const result = await input.executeTool(request);
    options.evidence.observeToolResult();
+   required.trace({ outcome: 'tool_completed' });
    return result;
   } });
- } catch { throw { code: 'unavailable', category: 'bridge_failed' }; }
+  required.trace({ outcome: 'bridge_ready' });
+  return bridge;
+ } catch { required.trace({ outcome: 'bridge_failed' }); throw { code: 'unavailable', category: 'bridge_failed' }; }
 }
 
 async function subscribeAttempt(required: Attempt, options: { evidence: Evidence; failed: Failed; bridgeToken: string }) {
@@ -85,17 +92,19 @@ export async function executeNativeAttempt(required: Attempt): Promise<Result> {
   bridge = await prepareAttemptBridge(required, { signal: control.signal, evidence });
   if (input.signal.aborted) throw { code: 'unavailable', category: 'cancelled' };
   subscription = await subscribeAttempt(required, { evidence, failed: control.failed, bridgeToken: bridge.token });
-  const identity = await required.launch({ bridge, failed: control.failed });
+  const identity = await required.launch({ bridge, failed: control.failed, signal: control.signal });
   const terminal = await lifecycle.waitForTerminal({ runId }, { signal: control.signal });
   if (control.signal.aborted) throw { code: 'unavailable', category: 'timeout' };
+  required.trace({ outcome: 'lifecycle_terminal' });
   return settleNativeAttempt({ ...required, ...evidence.read(), ...identity, state: terminal.state, streamError: subscription.streamError() });
  } catch (error) {
+  required.trace({ outcome: 'lifecycle_interrupted' });
   await lifecycle.cancel({ runId, reason: 'OM run failed' }).catch(() => {});
   await lifecycle.finish({ runId, status: input.signal.aborted ? 'cancelled' : 'failed', code: null, signal: null, resumable: false }).catch(() => {});
   throw control.failure() ?? error;
  } finally {
   control.close(); input.signal.removeEventListener('abort', control.cancel); subscription?.unsubscribe();
-  await bridge?.close({});
+  if (bridge) { await bridge.close({}); required.trace({ outcome: 'bridge_closed' }); }
  }
 }
 

@@ -34,7 +34,7 @@ import type { ModelUpstream } from '../src/inbound/model.js';
 const projectRoot = fileURLToPath(new URL('../../../', import.meta.url));
 const context: CallContext = { scope: { ownerId: 'owner', workspaceId: 'workspace' }, principal: { kind: 'owner', ownerId: 'owner' }, correlationId: 'correlation', traceId: 'trace' };
 
-it('reports a lost inventory response as pending, and forwards Rescan to discovery', async () => {
+it('reports a lost inventory response as retryable by Rescan without claiming discovery is running', async () => {
  const calls: (boolean | undefined)[] = [];
  const f = await fixture({ addons: cliAddons(), async cliInventory({ refresh }) {
   calls.push(refresh);
@@ -47,7 +47,7 @@ it('reports a lost inventory response as pending, and forwards Rescan to discove
   const cold = await read({});
   const rescan = await read({ refresh: 'true' });
   expect(calls).toEqual([false, true]);
-  expect(cold.body).toMatchObject({ value: { runtimes: expect.arrayContaining([expect.objectContaining({ id: 'cli:codex', discoveryPending: true })]) } });
+  expect(cold.body).toMatchObject({ value: { runtimes: expect.arrayContaining([expect.objectContaining({ id: 'cli:codex', discoveryPending: false, diagnostic: expect.stringContaining('discovery is unavailable') })]) } });
   expect(rescan.body).toMatchObject({ value: { runtimes: expect.arrayContaining([expect.objectContaining({ id: 'cli:codex', available: true })]) } });
  } finally { f.close(); }
 });
@@ -672,11 +672,13 @@ it('defaults the owner’s browser on, freezes it at acceptance and keeps an opt
  } finally { f.close(); }
 });
 
-it.each([true, false])('preserves full-access notices and projects pending discovery when inventory retryable is %s', async retryable => {
+it.each([true, false])('preserves full-access notices and keeps failed discovery distinct from a pending scan (retryable %s)', async retryable => {
  const catalog = await readCliRuntimes({ context, addons: cliAddons(), inventory: async () => ({ ok: false, error: { code: 'unavailable', message: 'offline', retryable } }) });
- expect(catalog.runtimes.find(row => row.runtimeId === 'antigravity')).toMatchObject({ available: false, installed: false, fullAccessOnly: true, notice: cliInventoryFixture().runtimes[2].notice });
- expect(catalog.runtimes.find(row => row.runtimeId === 'codex')).toMatchObject({ available: false, authStatus: 'unknown', discoveryPending: retryable,
-  diagnostic: expect.stringContaining(retryable ? 'Checking local CLI' : 'discovery is unavailable') });
+ const antigravity = catalog.runtimes.find(row => row.runtimeId === 'antigravity');
+ expect(antigravity).toMatchObject({ available: false, fullAccessOnly: true, notice: cliInventoryFixture().runtimes[2].notice });
+ expect(antigravity).not.toHaveProperty('installed');
+ expect(catalog.runtimes.find(row => row.runtimeId === 'codex')).toMatchObject({ available: false, authStatus: 'unknown', discoveryPending: false,
+  diagnostic: expect.stringContaining('discovery is unavailable') });
 });
 
 it('a discovery exception keeps API choices selectable and never claims that a CLI executable is missing', async () => {
@@ -684,7 +686,7 @@ it('a discovery exception keeps API choices selectable and never claims that a C
  try {
   const result = value({ result: await f.conversations.settings({ context }) });
   expect(result.runtimes).toContainEqual(expect.objectContaining({ id: 'openai' }));
-  expect(result.runtimes).toContainEqual(expect.objectContaining({ id: 'cli:codex', available: false, authStatus: 'unknown', discoveryPending: true, diagnostic: expect.stringContaining('Checking local CLI') }));
+  expect(result.runtimes).toContainEqual(expect.objectContaining({ id: 'cli:codex', available: false, authStatus: 'unknown', discoveryPending: false, diagnostic: expect.stringContaining('discovery is unavailable') }));
   expect(JSON.stringify(result)).not.toContain('private discovery failure');
  } finally { f.close(); }
 });

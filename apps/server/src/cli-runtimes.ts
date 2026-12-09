@@ -40,7 +40,7 @@ function unavailableReason(required: { declared: Declared; runtime?: CliRuntime;
  const { declared, runtime } = required;
  if (declared.declaration.execution === 'deferred') return declared.declaration.reason ?? 'Execution deferred to a follow-up build.';
  if (required.discoveryPending) return 'Checking local CLI availability and sign-in status…';
- if (!runtime) return 'Local CLI discovery is unavailable; executable and sign-in status are unknown.';
+ if (!runtime) return 'Local CLI discovery is unavailable. Rescan to check installation and sign-in.';
  if (!runtime.installed) return 'Executable not found on this machine.';
  if (runtime.authStatus === 'missing') return 'Sign in using this CLI in your terminal.';
  if (!runtime.transport || !runtime.httpBridge && runtime.transport !== 'env-passthrough') return 'Run-scoped MCP bridge is unsupported.';
@@ -48,15 +48,15 @@ function unavailableReason(required: { declared: Declared; runtime?: CliRuntime;
  return undefined;
 }
 /** CLI ids occupy their own picker namespace; the saved provider remains the owning plugin id. */
-function projectedRuntime(required: { declared: Declared; runtime?: CliRuntime; connecting: boolean }): Runtime {
+function projectedRuntime(required: { declared: Declared; runtime?: CliRuntime }): Runtime {
  const { declared, runtime } = required;
- const discoveryPending = runtime?.discoveryPending ?? required.connecting;
+ const discoveryPending = runtime?.discoveryPending === true;
  const reason = unavailableReason({ ...required, discoveryPending });
  return { id: 'cli:' + declared.declaration.runtimeId, provider: declared.id, mode: 'cli', runtimeId: declared.declaration.runtimeId,
   // Omit, never undefined: tool receipts are strict JSON and reject undefined values.
   ...(runtime?.supportsNativeBrowserExtension && declared.declaration.nativeBrowserLabel ? { nativeBrowserLabel: declared.declaration.nativeBrowserLabel } : {}),
   name: declared.declaration.label ?? runtime?.name ?? declared.declaration.runtimeId, discoveryPending, supportsSubagents: runtime?.supportsSubagents === true, available: reason === undefined,
-  installed: runtime?.installed ?? false, authStatus: runtime?.authStatus ?? 'unknown', modelsSource: runtime?.modelsSource ?? 'unknown',
+  ...(runtime ? { installed: runtime.installed } : {}), authStatus: runtime?.authStatus ?? 'unknown', modelsSource: runtime?.modelsSource ?? 'unknown',
   models: runtime?.models ?? [], reasoningOptions: runtime?.reasoningOptions ?? [], fullAccessOnly: runtime?.fullAccessOnly === true || declared.declaration.fullAccessOnly === true || runtime?.supportsNativeToolAccess === false,
   ...((runtime?.notice ?? declared.declaration.notice) ? { notice: runtime?.notice ?? declared.declaration.notice } : {}), ...(reason ? { diagnostic: reason } : {}) };
 }
@@ -65,14 +65,11 @@ function projectedRuntime(required: { declared: Declared; runtime?: CliRuntime; 
  * @complexity <=32 declarations and <=64 detected entries, no secret reads or inference.
  */
 export async function readCliRuntimes(required: { context: CallContext; addons?: AgentPluginReaders; discovery?: AgentPluginDiscovery; inventory?: CliInventoryReader; refresh?: boolean }): Promise<CliCatalog> {
- const [declared, found] = await Promise.all([declarations(required), required.inventory?.({ refresh: required.refresh }).catch(() => ({
-  ok: false as const, error: { retryable: true },
- }))]);
+ const [declared, found] = await Promise.all([declarations(required), required.inventory?.({ refresh: required.refresh }).catch(() => undefined)]);
  const parsed = found?.ok ? cliInventorySchema.safeParse(found.value) : undefined;
  const detected = parsed?.success ? parsed.data.runtimes : [];
  const unique = declared.filter(item => declared.filter(other => other.declaration.runtimeId === item.declaration.runtimeId).length === 1);
- const connecting = found?.ok === false && found.error.retryable;
- return { declarations: unique, runtimes: unique.map(item => projectedRuntime({ declared: item, connecting, runtime: detected.find(agent => agent.runtimeId === item.declaration.runtimeId) })) };
+ return { declarations: unique, runtimes: unique.map(item => projectedRuntime({ declared: item, runtime: detected.find(agent => agent.runtimeId === item.declaration.runtimeId) })) };
 }
 /** Validate exactly the saved identity and effort. Unavailable entries remain selectable for notices. */
 export function selectedCli(required: { settings: AssistantSettings; catalog: CliCatalog; requireReady?: boolean; ownerRun?: boolean }): Outcome<{ runtime: Runtime; launch: CliLaunch }> {

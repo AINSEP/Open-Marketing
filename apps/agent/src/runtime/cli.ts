@@ -4,7 +4,7 @@ import { z } from 'zod';
 import type { ChildProcess } from 'node:child_process';
 import { basename, join } from 'node:path';
 import { cliHostEnvironmentSchema, cliInventorySchema, cliLaunchSchema, cliLaunchAuditSchema } from '@open-marketing/contracts';
-import type { AssistantSettings, CliLaunch, CliInventory, CliLaunchAudit, CliRuntime, CliSession, Outcome } from '@open-marketing/contracts';
+import type { AssistantSettings, CliLaunch, CliInventory, CliLaunchAudit, CliRuntime, CliSession, ObserverPort, Outcome } from '@open-marketing/contracts';
 import { AGENT_DEFS } from '@jini-ai/agent-runtime';
 import { concreteModelOptions } from '@jini-ai/agent-runtime/model-selection';
 import { assessNativeToolPolicy } from '@jini-ai/agent-runtime/native-tool-policy';
@@ -18,6 +18,7 @@ import { replyLanguage } from './reply-language.js';
 import { nativeBrowserGuidance, nativeBrowserOptions, supportsNativeBrowserExtension } from './cli-browser.js';
 import type { AttachmentFiles } from './cli-attachments.js';
 import { executeNativeAttempt } from './cli-attempt.js';
+import type { CliProgress } from './cli-attempt.js';
 import { nativePrompt, nativeSessionKey } from './cli-session.js';
 import type { CliStdioRegistration } from './cli-stdio-registration.js';
 import { bridgeTransport, nativeBridgeBindings } from './cli-native-bridge.js';
@@ -25,6 +26,8 @@ import { bridgeTransport, nativeBridgeBindings } from './cli-native-bridge.js';
 type CliInput = Parameters<CliTurnRunner['run']>[0];
 interface Dependencies {
  native: NativeAgentRuntime; lifecycle: RunLifecycle; cwd: string; system: string;
+ observer?: ObserverPort;
+ exitDeadline(required: { timeoutMs: number }): { signal: AbortSignal; dispose(): void };
  nativeCwd?: string;
  loginEnvironment?(required: { env: NodeJS.ProcessEnv }): Promise<NodeJS.ProcessEnv>;
  attachmentFiles: AttachmentFiles;
@@ -92,7 +95,7 @@ function launchFailure(required: { error: unknown }): { code: 'unavailable'; cat
  return { code: 'unavailable', category: code.success ? categories[code.data.code as keyof typeof categories] ?? 'cli_failed' : 'cli_failed' };
 }
 /** One instance owns detection and bounded, safe launch receipts. Construction performs no I/O.
- * @example const cli = createCliRuntime({ native, lifecycle, cwd, system, attachmentFiles, createExecutor, executorRuntime, agentRuntime, prepareBridge });
+ * @example const cli = createCliRuntime({ native, lifecycle, cwd, system, exitDeadline, attachmentFiles, createExecutor, executorRuntime, agentRuntime, prepareBridge });
  * @complexity <=32 retained launches; native state and executor resources disposed by composition.
  */
 export function createCliRuntime(required: Dependencies): CliTurnRunner & { inventory(required: { refresh?: boolean }): Promise<Outcome<CliInventory>> } {
@@ -118,7 +121,7 @@ export function createCliRuntime(required: Dependencies): CliTurnRunner & { inve
   return pending;
  }
  function snapshot(): Outcome<CliInventory> {
-  if (discoveryFailed && !detecting) return { ok: false, error: { code: 'unavailable', message: 'Local CLI discovery unavailable', retryable: false } };
+  if (discoveryFailed && !detecting) return { ok: false, error: { code: 'unavailable', message: 'Local CLI discovery unavailable', retryable: true } };
   const rows = detected ?? AGENT_DEFS.map(def => ({ ...def, models: def.fallbackModels, modelsSource: 'fallback' as const, available: false, authStatus: 'unknown' as const }));
   const runtimes = rows.slice(0, 64).map(agent => ({ ...runtimeFacts({ ...required, detected: agent }), discoveryPending: detecting !== undefined }));
   return { ok: true, value: cliInventorySchema.parse({ runtimes, launches }) };
@@ -132,7 +135,7 @@ export function createCliRuntime(required: Dependencies): CliTurnRunner & { inve
    // Jini owns discovery freshness. Only an explicit rescan bypasses its cache.
    await scan({});
    const found = snapshot();
-   if (!found.ok) throw { code: 'unavailable', category: 'missing_executable' };
+   if (!found.ok) throw { code: 'unavailable', category: 'cli_failed' };
    validateCliSelection({ input, inventory: found.value, native: required.native });
    if (input.signal.aborted) throw { code: 'unavailable', category: 'cancelled' };
    return executeNative({ deps: required, input, launches });
@@ -142,6 +145,12 @@ export function createCliRuntime(required: Dependencies): CliTurnRunner & { inve
 type NativeTurn = { deps: Dependencies; input: CliInput; launches: CliLaunchAudit[] };
 type NativeAttempt = NativeTurn & { runId: string; cwd: string; launch: CliLaunch; browser: ReturnType<typeof nativeBrowserOptions>; sessionKey: string;
  attachments?: Awaited<ReturnType<typeof prepareCliAttachments>>; resume?: CliSession };
+
+function traceCli({ input, deps, outcome }: NativeTurn & { outcome: CliProgress }): void {
+ const { correlationId, traceId } = input.run.context;
+ try { deps.observer?.observe({ operation: 'agent.cli.progress', outcome, correlationId, traceId, runId: input.run.runId }); }
+ catch { /* Diagnostics cannot change execution or tool authority. */ }
+}
 
 /** A replay gets its own Jini lifecycle and bridge, but remains the same logical OM turn. */
 async function executeNative(required: NativeTurn): Promise<CliSession | undefined> {
@@ -159,9 +168,10 @@ async function executeNative(required: NativeTurn): Promise<CliSession | undefin
   const attempt = { ...required, attachments, cwd, launch, browser, sessionKey };
   const runAttempt = async ({ runId, resume }: { runId: string; resume?: CliSession }) => executeNativeAttempt({
    input, runId, resume, lifecycle: deps.lifecycle, prepareBridge: deps.prepareBridge,
-   async launch({ bridge, failed }) {
+   trace: ({ outcome }) => traceCli({ ...required, outcome }),
+   async launch({ bridge, failed, signal }) {
     const native = { ...attempt, runId, resume };
-    const executor = await nativeExecutor({ ...native, bridge, failed });
+    const executor = await nativeExecutor({ ...native, bridge, failed, signal });
     return launchNative({ ...native, executor });
    },
   });
@@ -192,7 +202,7 @@ async function prepareCliAttachments(required: { deps: Dependencies; input: CliI
  } catch (error) { await staged.close(); throw error; }
 }
 /** Same host registry, environment, launch resolver and capability cache as discovery. */
-async function nativeExecutor(required: NativeAttempt & { bridge: CliBridge; failed(required: { category: string }): void }): Promise<AgentExecutor> {
+async function nativeExecutor(required: NativeAttempt & { bridge: CliBridge; signal: AbortSignal; failed(required: { category: string }): void }): Promise<AgentExecutor> {
  const { deps, input, bridge, runId } = required;
  const def = deps.native.getAgentDef({ id: required.launch.runtimeId });
  const stdio = def?.externalMcpInjection === 'env-passthrough' ? deps.stdioRegistration : undefined;
@@ -224,7 +234,18 @@ async function nativeExecutor(required: NativeAttempt & { bridge: CliBridge; fai
     const audit = cliLaunchAuditSchema.parse({ runId: input.run.runId, runtimeId: input.context.settings.runtimeId,
      executable: basename(command), argv: safeCliArgv({ argv: Array.from(argv ?? []), sessionRef: required.resume?.sessionRef, promptAtEnd }) });
     const child = deps.executorRuntime.spawn({ command, args: argv }, options);
-    child.once('spawn', () => { required.launches.push(audit); if (required.launches.length > 32) required.launches.shift(); });
+    child.once('spawn', () => {
+     traceCli({ ...required, outcome: 'child_spawned' });
+     required.launches.push(audit); if (required.launches.length > 32) required.launches.shift();
+    });
+    child.once('exit', () => {
+     traceCli({ ...required, outcome: 'child_exited' });
+     waitForNativeTerminal(required);
+    });
+    child.once('error', () => {
+     traceCli({ ...required, outcome: 'child_error' });
+     required.failed({ category: 'cli_failed' });
+    });
     boundNativeOutput({ child, failed: required.failed });
     return child;
   },
@@ -234,6 +255,19 @@ async function nativeExecutor(required: NativeAttempt & { bridge: CliBridge; fai
   mcpJsonInjection,
   onCleanupFailure() { required.failed({ category: 'cli_failed' }); },
  });
+}
+
+/** Jini settles on pipe close. Once the process is gone, bound the drain even if an inherited
+ * pipe stays open. The attempt signal also closes on normal terminal delivery and owner Stop.
+ */
+function waitForNativeTerminal(required: { deps: Dependencies; signal: AbortSignal; failed(input: { category: string }): void }): void {
+ if (required.signal.aborted) return;
+ const deadline = required.deps.exitDeadline({ timeoutMs: 5000 });
+ const timedOut = () => required.failed({ category: 'cli_failed' });
+ const clear = () => { deadline.signal.removeEventListener('abort', timedOut); deadline.dispose(); };
+ required.signal.addEventListener('abort', clear, { once: true });
+ if (deadline.signal.aborted) timedOut();
+ else deadline.signal.addEventListener('abort', timedOut, { once: true });
 }
 
 /**

@@ -26,6 +26,7 @@ export interface ChatState {
   readonly cards: readonly ConfirmationCard[];
   readonly status: "idle" | "starting" | "running" | "cancelling" | "cancelled" | "expired" | "complete" | "unavailable";
   readonly notice: string;
+  readonly waitingForProgress?: boolean;
   readonly cancellationNotice?: string;
   /** The notice Jini already shows in the transcript, so other surfaces do not repeat it. */
   readonly transcriptNotice?: string;
@@ -90,9 +91,12 @@ interface ActiveRun { readonly frontendSessionId?: string; readonly receipt: Stu
 interface Dependencies { watchTurn?(required: { text: string }): { watch: boolean; screen?: StudioScreen } | undefined; frontendSessionId?: () => string | undefined; frontendBindToken?: () => string | undefined; observer?: ObserverPort; api: StudioApiPort; runtime: StudioRuntime; navigate: (required: { action: NavigationAction }) => Promise<NavigationResult> }
 /** Observation backstop for a run reattached without a receipt; the server's own deadline decides the run. */
 const reattachObservationMs = 3600000;
+/** A Studio hint, never an inference deadline or permission to repeat a tool call. */
+const noProgressMs = 60_000;
 function isActive(required: { status: ChatState["status"] }): boolean { return ["starting", "running", "cancelling"].includes(required.status); }
 /** The agent run has ended, but a tool call or queued job from it may already have reached a vendor. */
 const runStoppedNotice = 'This run stopped before it finished. Anything it already started may still have gone through, so check Activity before you send a message to try again.';
+const runInterruptedNotice = 'This response was interrupted. Check Activity before trying again.';
 const unconfirmedStartNotice = "We couldn't confirm your message. Check saved chat before sending again.";
 const startingNotice = 'Still starting… Checking saved chat for your message.';
 const SECRET_REFUSAL = 'This looks like a key or token, so it was not sent. Your draft is still here. Ask me for the connection card to save it.';
@@ -161,13 +165,19 @@ export function createChatSession(required: Dependencies): ChatSession {
     if (!display || !lastRun || !status || status === 'running') return;
     const handlers = display.handlers; display.release();
     handlers.onCheckpoint?.({ id: lastRun.receipt.runId + '-reply', role: 'assistant', content: '', runId: lastRun.receipt.runId, runStatus: status, events: displayEvents });
-    if (status === 'failed') { update({ transcriptNotice: state.notice }); handlers.onError(new Error(state.notice)); }
+    if (status === 'failed') {
+      // Jini need not render an error alongside a tool-only turn. Keep confirmed
+      // interruption visible in Studio's footer even when there is no reply body.
+      update({ transcriptNotice: state.notice === runInterruptedNotice ? undefined : state.notice });
+      handlers.onError(new Error(state.notice));
+    }
     handlers.onDone([...displayEvents]);
   };
   let frontendRun: { runId: string; expiresAt: number; frontendSessionId: string } | null = null;
   const frontendCardIds = new Set<string>();
   let pendingController: AbortController | null = null;
   let pendingTimer: unknown = null;
+  let progressTimer: unknown = null;
   let disposed = false;
   let sample = false;
   let historyController: AbortController | null = null;
@@ -178,6 +188,7 @@ export function createChatSession(required: Dependencies): ChatSession {
   const update = (patch: Partial<ChatState>): void => {
     if (disposed) return;
     state = { ...state, ...(Object.hasOwn(patch, 'secureNotice') ? { secureNoticeVars: undefined } : {}),
+      ...(patch.status && patch.status !== 'running' ? { waitingForProgress: false } : {}),
       ...(patch.status && patch.status !== state.status ? { cancellationNotice: undefined } : {}), ...patch };
     extensions();
     if (holdRender) heldNotify = true; else notify();
@@ -189,11 +200,26 @@ export function createChatSession(required: Dependencies): ChatSession {
   }
   const clearRun = (): void => {
     if (!active) return;
+    clearProgressTimer();
     clearCancellation({ runId: active.receipt.runId });
     active.controller.abort();
     required.runtime.timers.cancel({ handle: active.timer });
     active = null;
   };
+  function clearProgressTimer(): void {
+    if (progressTimer !== null) required.runtime.timers.cancel({ handle: progressTimer });
+    progressTimer = null;
+  }
+  function noteProgress({ run }: { run: ActiveRun }): void {
+    clearProgressTimer();
+    if (state.waitingForProgress) update({ waitingForProgress: false });
+    progressTimer = required.runtime.timers.schedule({ delayMs: noProgressMs, callback: () => {
+      progressTimer = null;
+      if (active === run && state.status === 'running' && !state.cards.some(card => run.cardIds.has(card.cardId))) {
+        update({ waitingForProgress: true });
+      }
+    } });
+  }
   const clearPending = (): void => {
     pendingController?.abort(); pendingController = null;
     if (pendingTimer !== null) required.runtime.timers.cancel({ handle: pendingTimer });
@@ -300,6 +326,7 @@ export function createChatSession(required: Dependencies): ChatSession {
     const cursor = retainEvent({ event, run: input.run });
     if (!cursor.ok) { update({ status: 'unavailable', notice: cursor.error.message }); return false; }
     if (cursor.value === 'duplicate') return true;
+    noteProgress({ run: input.run });
     const rendered = displayPayload({ payload, state });
     if (rendered) emit(rendered);
     if (active !== input.run) return false;
@@ -598,6 +625,7 @@ export function createChatSession(required: Dependencies): ChatSession {
       const conversationId = result.value.conversationId ?? state.conversationId;
       update({ status: "running", conversationId, activeConversation: conversationId === state.conversationId ? state.activeConversation : null,
         mode: result.value.mode ?? null, notice: result.value.mode === 'sandbox' ? "Sandbox response · no model or vendor calls." : "Receiving a response…" });
+      noteProgress({ run: active });
       return active;
   }
   async function consumeSafely(input: { run: ActiveRun }): Promise<void> {
@@ -658,6 +686,7 @@ export function createChatSession(required: Dependencies): ChatSession {
       if (!alreadyObserving) {
         active = { ...lastRun, navigation: undefined, controller: required.runtime.abort(), timer: required.runtime.timers.schedule({ delayMs: lastRun.receipt.expiresAt - required.runtime.clock.now({}), callback: () => expire({ runId }) }) };
         lastRun = active; update({ status: 'running' });
+        noteProgress({ run: active });
       }
       observe({ handlers, signal: options?.signal });
       if (!alreadyObserving && active) void consumeSafely({ run: active });
@@ -684,7 +713,8 @@ export function createChatSession(required: Dependencies): ChatSession {
       if (input.runId !== (active?.receipt.runId ?? frontendRun?.runId)) return;
       // Jini only shows a cancelled run's reason from this event; a failed run gets it through onError.
       if (input.status === 'cancelled') emit({ kind: 'status', code: 'run_terminal', label: runStoppedNotice });
-      update({ ...clearLocalRun(), status: input.status === 'cancelled' ? 'cancelled' : 'unavailable', notice: runStoppedNotice, secureNotice: undefined });
+      update({ ...clearLocalRun(), status: input.status === 'cancelled' ? 'cancelled' : 'unavailable',
+        notice: input.status === 'cancelled' ? runStoppedNotice : runInterruptedNotice, secureNotice: undefined });
       finishDisplay();
     },
     receiveSurface(input) {
@@ -893,7 +923,7 @@ function safeFailureCode(required: { error: unknown }): string {
 /** The shared native failure schema also admits usage. Only the category supplies display copy. */
 function failureNotice(required: { payload: unknown }): string {
  const failure = cliFailureSchema.safeParse(required.payload);
- if (!failure.success) return 'Server reported a run error. Outcomes are unconfirmed.';
+ if (!failure.success) return runInterruptedNotice;
  const notices = {
   missing_executable: 'The selected CLI executable is unavailable. Rescan runtimes after installing it.',
   login_required: 'The selected CLI needs sign-in. Sign in with that CLI in your terminal.',
@@ -902,7 +932,7 @@ function failureNotice(required: { payload: unknown }): string {
   bridge_failed: 'The OM tool bridge could not be prepared. Inference was not started.',
   timeout: 'The CLI run reached its deadline and was stopped. Outcomes are unconfirmed.',
   cancelled: 'The CLI run was cancelled.',
-  cli_failed: 'The selected CLI failed. Check its terminal sign-in and availability; no other runtime was used.',
+  cli_failed: 'The selected CLI stopped before finishing. Check Activity before trying again. No other runtime was used.',
  };
  return notices[failure.data.category];
 }
