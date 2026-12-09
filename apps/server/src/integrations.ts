@@ -16,6 +16,9 @@ export const modelBrokerServiceId = 'om-model-broker';
 export const pluginBackendCredentialServiceId = 'om-agent-plugin-backends';
 type CredentialAccess = { accessToken: string; expiresAt?: number; secrets?: Readonly<Record<string, string>>;
     requireReconnect?: (required: Record<string, never>) => Promise<Outcome<void>> };
+type PluginStatus = z.infer<typeof credentialPluginStatusSchema>;
+type ClientStatus = z.infer<typeof oauthClientStatusSchema>;
+export type OAuthVerification = 'saved_unverified' | 'catalog_verified';
 
 /** Concrete ports are supplied once by server composition; no vendor parsing or I/O construction here. */
 export interface IntegrationDependencies {
@@ -91,9 +94,13 @@ export function createIntegrations(required: IntegrationDependencies): Integrati
         startOAuth: (input, options) => integrationBoundary({ dependencies: required, context: input.context, operation: 'integrations.oauth.start', run: async () => {
             const parsed = parseBoundary({ schema: oauthStartSchema, input: input.request });
             if (!parsed.ok) return parsed;
+            const context = input.context;
+            if (context.principal.kind !== 'owner' || context.principal.ownerId !== context.scope.ownerId) return integrationFailure({ code: 'forbidden' });
             const returnUri = required.redirectUri?.();
             if (!returnUri) return integrationFailure({ code: 'unavailable' });
-            const challenge = await required.service.beginConnect({ context: input.context, request: { ...parsed.value, returnUri } }, options);
+            const preflight = await canStartOAuth({ ...parsed.value, dependencies: required, context, callbackUrl: returnUri }, options);
+            if (!preflight.ok) return preflight;
+            const challenge = await required.service.beginConnect({ context, request: { ...parsed.value, returnUri } }, options);
             return challenge.ok ? parseBoundary({ schema: oauthChallengeSchema, input: challenge.value }) : challenge;
         } }, options),
         completeOAuth: (input, options) => integrationBoundary({ dependencies: required, context: input.context, operation: 'integrations.oauth.callback', run: async () => {
@@ -271,7 +278,7 @@ function publicSummary(required: { summary: ConnectionSummary }): Outcome<Integr
 /** Owner-only installed cards plus scoped saved summaries. Configuration never implies verification.
  * @complexity <=32 icons (256 KiB each) and <=100 summaries; one client lookup, no vendor I/O.
  */
-async function oauthPluginStatus(required: { dependencies: IntegrationDependencies; context: CallContext; pluginId: string }, optional?: CallOptions): Promise<Outcome<z.infer<typeof oauthClientStatusSchema> | z.infer<typeof credentialPluginStatusSchema>>> {
+async function oauthPluginStatus(required: { dependencies: IntegrationDependencies; context: CallContext; pluginId: string }, optional?: CallOptions): Promise<Outcome<ClientStatus | PluginStatus>> {
     const { context, pluginId } = required;
     if (context.principal.kind !== 'owner' || context.principal.ownerId !== context.scope.ownerId) return integrationFailure({ code: 'forbidden' });
     if (!required.dependencies.readCredentialCards) return { ok: true, value: { configured: false } };
@@ -279,7 +286,7 @@ async function oauthPluginStatus(required: { dependencies: IntegrationDependenci
     if (!manifest.ok) return manifest;
     const oauthRegistered = required.dependencies.oauthProviders.has(pluginId);
     const [status, page, credentialCards] = await Promise.all([
-        configuredClientStatus({ ...required, manifest: manifest.value }, optional),
+        oauthSetup({ ...required, cards: manifest.value.credentialCards, oauthRegistered, callbackUrl: required.dependencies.redirectUri?.() }, optional),
         listCredentialConnections({ context, db: required.dependencies.db, query: { pluginId, limit: 100 } }, optional),
         Promise.all(manifest.value.credentialCards.map(card => cardWithIcon({ ...required, manifest: manifest.value,
             card: { ...card, actionSupported: credentialCardAction({ card, oauthRegistered }) } }))),
@@ -291,13 +298,39 @@ async function oauthPluginStatus(required: { dependencies: IntegrationDependenci
         connections: page.value.items.map(summary => summaryDto({ summary })), connectionsCursor: page.value.cursor } });
 }
 
-/** Only manifests declaring an OAuth client enter its sealed decoder. No vendor I/O. */
-async function configuredClientStatus(required: { dependencies: IntegrationDependencies; context: CallContext; pluginId: string; manifest: CredentialCardManifest }, optional?: CallOptions): Promise<Outcome<z.infer<typeof oauthClientStatusSchema>>> {
+/** Use the same local setup admission for the status and start boundaries, without reading icons. */
+async function canStartOAuth(required: { dependencies: IntegrationDependencies; context: CallContext; pluginId: string; callbackUrl: string }, optional?: CallOptions): Promise<Outcome<void>> {
+    const manifest = await required.dependencies.readCredentialCards?.(required);
+    if (!manifest) return { ok: true, value: undefined }; // The injected credential service still owns provider admission.
+    if (!manifest.ok) return manifest;
+    const setup = await oauthSetup({ ...required, cards: manifest.value.credentialCards, oauthRegistered: required.dependencies.oauthProviders.has(required.pluginId) }, optional);
+    if (!setup.ok) return setup;
+    return setup.value.preflight?.status === 'not_configured' ? integrationFailure({ code: 'unavailable' }) : { ok: true, value: undefined };
+}
+
+/** No provider I/O. A sealed but incomplete client can be saved without making sign-in ready. */
+async function oauthSetup(required: { dependencies: IntegrationDependencies; context: CallContext; pluginId: string;
+    cards: readonly CredentialCard[]; oauthRegistered: boolean; callbackUrl?: string | null }, optional?: CallOptions): Promise<Outcome<ClientStatus & Pick<PluginStatus, 'preflight'>>> {
     const { context, pluginId } = required;
-    if (!required.manifest.credentialCards.some(card => card.saveKind === 'oauth-client')) return { ok: true, value: { configured: false } };
-    const client = await readCredentialOAuthClient({ ...required.dependencies, pluginId, clientFields: credentialOAuthClientFields({ cards: required.manifest.credentialCards }),
-        context: { ...context, principal: { kind: 'service', serviceId: 'oauth-client' } } }, optional);
-    return client.ok ? oauthClientSummary({ client: client.value }) : client;
+    const clientCards = required.cards.filter(card => card.saveKind === 'oauth-client');
+    const saved = clientCards.length ? await readCredentialOAuthClient({ ...required.dependencies, pluginId, clientFields: credentialOAuthClientFields({ cards: clientCards }),
+        context: { ...context, principal: { kind: 'service', serviceId: 'oauth-client' } } }, optional) : { ok: true as const, value: null };
+    if (!saved.ok) return saved;
+    const status = oauthClientSummary({ client: saved.value });
+    const complete = clientCards.every(card => saved.value && [...(card.fields ?? []), ...(card.secretFields ?? [])]
+        .every(field => !field.required || nonblankCredentialSchema.safeParse(saved.value?.[field.name]).success));
+    const preflight = oauthPreflight({ ...required, complete });
+    return { ok: true, value: { ...status.value, ...(preflight ? { preflight } : {}) } };
+}
+
+function oauthPreflight(required: { cards: readonly CredentialCard[]; oauthRegistered: boolean; callbackUrl?: string | null;
+    complete: boolean }): PluginStatus['preflight'] {
+    if (!required.cards.some(card => card.saveKind === 'oauth')) return undefined;
+    const callbackUrl = required.callbackUrl ?? undefined;
+    if (!required.oauthRegistered) return { status: 'not_configured', reason: 'provider_unavailable', callbackUrl };
+    if (!callbackUrl) return { status: 'not_configured', reason: 'callback_unavailable' };
+    if (!required.complete) return { status: 'not_configured', reason: 'client_required', callbackUrl };
+    return { status: 'ready_to_sign_in', callbackUrl };
 }
 
 /** Broken icons are omitted without hiding usable cards or affecting existing credential operations.
@@ -340,7 +373,7 @@ async function readCredentialIcon(required: { dependencies: IntegrationDependenc
 }
 
 /** Configuration status exposes only the public client ID; guidance belongs to plugin cards. */
-function oauthClientSummary(required: { client: { clientId: string } | null }): Outcome<z.infer<typeof oauthClientStatusSchema>> {
+function oauthClientSummary(required: { client: { clientId: string } | null }): { ok: true; value: ClientStatus } {
     return { ok: true, value: required.client ? { configured: true, clientId: required.client.clientId } : { configured: false } };
 }
 

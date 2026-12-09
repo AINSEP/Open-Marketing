@@ -3,11 +3,11 @@ import { Button } from '@jini-ai/ui-kit/react';
 import type { CredentialCard } from '@open-marketing/contracts';
 import { ApprovalCard } from '../../features/approve/index.js';
 import { usePluginOAuth } from '../../shared/api/plugin-oauth.hooks.js';
+import { OAuthHandoff, OAuthSetup } from '../../shared/integrations/OAuthSetup.js';
 import { CredentialFields } from '../../shared/integrations/CredentialFields.js';
 import { cardFields, submitOAuthClient } from '../../shared/integrations/credential-form.js';
 import { useApiKeysDialog, useKeyForm } from './ApiKeysDialog.hooks.js';
 import type { KeysHost, UpdateKey } from './ApiKeysDialog.hooks.js';
-import { usesCredentialConnection } from './api-keys.rules.js';
 import type { KeyCard, KeysRow } from './api-keys.rules.js';
 
 type RowProps = KeysHost & { row: KeysRow; update: UpdateKey };
@@ -80,17 +80,18 @@ function OAuthSection(props: RowProps & { oauth?: KeyCard; client?: KeyCard }) {
   const t = useT();
   const flow = usePluginOAuth({ ...props, pluginId: props.row.plugin.id, initial: props.row.status });
   return <section aria-label={props.oauth?.card.label ?? props.client?.card.label}>
-    {props.client?.card.actionSupported && !flow.configured && <OAuthClientForm card={props.client.card} busy={flow.busy} saveClient={flow.saveClient} />}
     {props.oauth && <>
-      <p className="om-keys-status">{flow.connected || (props.oauth.saved && !props.row.status.credentialCards.some(usesCredentialConnection))
-        ? <span>{t('Connected')}</span> : <KeyStatus saved={props.oauth.saved} />} <CardHelp card={props.oauth.card} /></p>
+      <p className="om-keys-status">{flow.connected || props.oauth.saved
+        ? <span>{t('Sign-in saved, not verified')}</span> : <KeyStatus saved={props.oauth.saved} />} <CardHelp card={props.oauth.card} /></p>
+      <OAuthSetup preflight={flow.preflight} />
       <div className="integration-actions">
         <button type="button" className="primary-button" onClick={flow.signIn} disabled={!flow.canSignIn || flow.busy || flow.awaitingOperation}>{t('Connect')}</button>
-        {flow.challenge && <a href={flow.challenge.authorizationUrl} target="_blank" rel="noopener noreferrer">{t('Continue to {name}', { name: props.row.plugin.name })}</a>}
+        {flow.challenge && <OAuthHandoff url={flow.challenge.authorizationUrl} name={props.row.plugin.name} copyLink={flow.copyLink} />}
         {flow.awaitingOperation && <button type="button" onClick={flow.refresh} disabled={flow.busy}>{t('Check sign-in status')}</button>}
       </div>
       {flow.card && <ApprovalCard key={flow.card.cardId} card={flow.card} api={props.api} runtime={props.runtime} sample={false} />}
     </>}
+    {props.client?.card.actionSupported && (!flow.configured || (flow.preflight?.status === 'not_configured' && flow.preflight.reason === 'client_required')) && <OAuthClientForm card={props.client.card} busy={flow.busy} saveClient={flow.saveClient} />}
     {flow.notice && <p role="status">{t(flow.notice)}</p>}
     {flow.error && <p role="alert">{t(flow.error)}</p>}
   </section>;

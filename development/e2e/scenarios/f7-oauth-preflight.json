@@ -1,0 +1,21 @@
+{
+  "id": "77-preflight",
+  "why": "Meta, Google and LinkedIn report typed setup blockers and show the actual callback before owner sign-in.",
+  "guards": "No vendor network and no credential material reaches the scripted model.",
+  "surfaces": ["web"],
+  "live": false,
+  "seed": [],
+  "steps": [
+    {"do":"api","path":"/api/addons/v1/integrations/oauth/status?pluginId=meta-ads","expect":{"configured":false,"preflight":{"status":"not_configured","reason":"client_required"}}},
+    {"do":"api","path":"/api/addons/v1/integrations/oauth/status?pluginId=google-ads","expect":{"configured":false,"preflight":{"status":"not_configured","reason":"client_required"}}},
+    {"do":"api","path":"/api/addons/v1/integrations/oauth/status?pluginId=linkedin-ads","expect":{"configured":false,"preflight":{"status":"not_configured","reason":"client_required"}}},
+    {"do":"connectMatrix","missingClient":"meta-ads"},
+    {"do":"visible","target":{"text":"Register this exact callback URL in your provider’s app settings."}},
+    {"do":"connectMatrix","missingClient":"google-ads"},
+    {"do":"visible","target":{"text":"Register this exact callback URL in your provider’s app settings."}},
+    {"do":"connectMatrix","missingClient":"linkedin-ads"},
+    {"do":"visible","target":{"text":"Register this exact callback URL in your provider’s app settings."}}
+  ],
+  "modelTurns": [],
+  "expect": {"noPost":true}
+}

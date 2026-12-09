@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { loopback, paths } from '../environment.mjs';
+import { loopback, paths, until } from '../environment.mjs';
 import { seedBindings } from './c1-ad-status.mjs';
 
 const providers = [
@@ -52,16 +52,21 @@ async function connect({ origin, ownerToken, provider }) {
   return { ...provider, connectionId: started.output.transactionId };
 }
 
-async function seedOAuth({ state, owner, database }) {
+async function seedOAuth({ state, owner, database, waitForInitialAlerts }) {
   const { serverUrl } = JSON.parse(await readFile(join(state, 'server.json'), 'utf8'));
   const { token: ownerToken } = JSON.parse(await readFile(owner, 'utf8'));
   const { origin } = loopback({ address: serverUrl });
   const accounts = [];
   for (const provider of providers) accounts.push(await connect({ origin, ownerToken, provider }));
+  // Let boot's alert scan finish without bound accounts. This lane does not fixture background metrics.
+  if (waitForInitialAlerts) {
+    const settled = database.prepare("SELECT 1 FROM job WHERE operation = 'alerts.evaluate' AND state = 'succeeded' LIMIT 1");
+    await until({ label: 'initial alert evaluation', check: () => settled.get() });
+  }
   seedBindings({ database, accounts });
 }
 
-function configureOAuthSeed({ io }) {
+function configureOAuthSeed({ io, scenario }) {
   const state = process.env.OM_STATE_ROOT;
   const { db, owner } = paths({ state });
   const open = io.openSqlite;
@@ -76,7 +81,7 @@ function configureOAuthSeed({ io }) {
     }
     return opened;
   };
-  io.catalogEvidence = () => seedOAuth({ state, owner, database }).catch(error => {
+  io.catalogEvidence = () => seedOAuth({ state, owner, database, waitForInitialAlerts: scenario === '72-google' }).catch(error => {
     const message = /^Fixture OAuth owner route |^Synthetic OAuth callback |^Fixture authorization /.test(error.message) ? error.message : error.code ?? error.name;
     process.stderr.write('C1 fixture OAuth setup failed (' + message + ')\n');
     throw error;
@@ -164,7 +169,7 @@ async function adFixture({ request }) {
 
 export function configureOAuthAdCoverage({ io, scenario }) {
   if (!['70-oauthads', '72-google'].includes(scenario)) return;
-  configureOAuthSeed({ io });
+  configureOAuthSeed({ io, scenario });
   const fallback = io.agentPlugins.fetch;
   /** @type {typeof globalThis.fetch} */
   const guarded = async (input, init) => await adFixture({ request: new Request(input, init) }) ?? fallback(input, init);

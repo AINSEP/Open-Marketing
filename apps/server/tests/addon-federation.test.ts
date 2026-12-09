@@ -65,7 +65,8 @@ async function higgsfieldFixture() {
     integrations: { list, access }, jobs: { dispatch: input => input.execute({ jobId: 'fixture-job' }), checkpoint: unusedJob, history: unusedJob },
     async pluginState() {
       const projected = projectHostManifest({ manifest, overlay: { ...overlay, toolArgumentConstraints: controls.constraint ? overlay.toolArgumentConstraints : undefined,
-        toolEffects: controls.fixtureWrite ? { ...overlay.toolEffects, generate_image: ['publish'] } : overlay.toolEffects } });
+        toolUnavailable: controls.fixtureWrite ? {} : overlay.toolUnavailable,
+        toolEffects: controls.fixtureWrite ? { ...overlay.toolEffects, generate_image: ['publish'], generate_video: ['publish'] } : overlay.toolEffects } });
       const { extensions } = projected as { extensions: Record<string, Record<string, unknown>> };
       return { ...await admittedFixtureState(), metadata: extensions['io.github.ainsep.openmarketing'] };
     } });
@@ -89,7 +90,7 @@ it('only one hosted image can reach an exact card or dispatch', async () => {
       response: { cardId: card.cardId, operationId, argumentsDigest: card.argumentsDigest, choice: 'allow' } });
   };
   try {
-    expect(await f.tools.dispatch({ context: f.context, call })).toMatchObject({ ok: false, error: { code: 'not_implemented', message: expect.stringContaining('verified financial quote') } });
+    expect(await f.tools.dispatch({ context: f.context, call })).toMatchObject({ ok: false, error: { code: 'not_implemented', message: expect.stringContaining('verified quote') } });
     expect(await image.invoke({ context: f.context, input: call.input })).toMatchObject({ ok: false });
 
     // Exercise exact review independently of the real financial gate using a fixture-only publish policy.
@@ -125,6 +126,24 @@ it('only one hosted image can reach an exact card or dispatch', async () => {
     expect(await answer({ operationId: call.operationId })).toMatchObject({ ok: true });
     expect(await f.tools.dispatch({ context: f.context, call })).toMatchObject({ ok: true, value: { status: 'completed' } });
     expect(f.calls).toEqual([{ tool: 'generate_image', arguments: call.input.arguments }]);
+  } finally { await f.close(); }
+});
+
+it.each(['generate_image', 'generate_video'])('retains the exact Cancel receipt for a fixture-only review of %s', async tool => {
+  const f = await higgsfieldFixture();
+  try {
+    f.controls.fixtureWrite = true;
+    await f.reload();
+    const { name } = value({ result: await f.sessions.definitions({ context: f.context }) }).find(row => row.name.endsWith('_' + tool))!;
+    const operationId = 'cancel-' + tool;
+    const input = { operationId, arguments: { params: { prompt: 'fixture', count: 1 } } };
+    expect(await f.tools.dispatch({ context: f.context, call: { name, operationId, input } })).toMatchObject({ ok: true, value: { status: 'pending' } });
+    const card = value({ result: await f.tools.card({ context: f.context, operationId }) })!;
+    expect(card.arguments).toEqual({ tool: name, input });
+    const approver = { kind: 'local_token' as const, ownerId: f.context.scope.ownerId, deviceId: 'fixture-device', tokenId: 'fixture-token-reference' };
+    expect(await f.tools.answer({ context: f.context, approver, response: { cardId: card.cardId, operationId, argumentsDigest: card.argumentsDigest, choice: 'cancel' } })).toMatchObject({ ok: true });
+    expect(await f.tools.operation({ context: f.context, operationId })).toMatchObject({ ok: true, value: { status: 'cancelled', operationId } });
+    expect(f.calls).toEqual([]);
   } finally { await f.close(); }
 });
 
@@ -278,7 +297,7 @@ it('lists and calls an admitted remote tool from a CLI run despite a heterogeneo
 it.each([{ status: 200, code: undefined }, { status: 401, code: 'unauthenticated' }, { status: 503, code: 'unavailable' }])
   ('only turns a remote authentication refusal into a browser sign-in requirement (HTTP $status)', async ({ status, code }) => {
     const f = federationFixture();
-    const sessions = bindAddonFederationSessions({ ...f, observer: { observe() {} }, pluginState: admittedFixtureState,
+    const sessions = bindAddonFederationSessions({ ...f, observer: { observe() {} }, pluginState: admittedReadFixtureState,
       integrations: { async access() { return { ok: true, value: { accessToken: 'server-only' } }; } },
       effects: { ...f.effects, exchange: { async send(input, options) {
         const frame = JSON.parse(options?.body ?? '{}');
@@ -289,7 +308,7 @@ it.each([{ status: 200, code: undefined }, { status: 401, code: 'unauthenticated
     await sessions.reload({ context: f.context, connection: f.connection });
     try {
       const result = await sessions.verifyOAuth({ context: f.context, pluginId: f.connection.pluginId!, connectionId: f.connection.credentialConnectionId! });
-      expect(result).toMatchObject(code ? { ok: false, error: { code } } : { ok: true });
+      expect(result).toMatchObject(code ? { ok: false, error: { code } } : { ok: true, value: 'catalog_verified' });
       expect(f.calls.some(call => call.method === 'initialize')).toBe(true);
       expect(f.calls.some(call => call.method === 'tools/call')).toBe(false);
     } finally { await sessions.close({ context: f.context, connectionId: f.connection.connectionId }); }
@@ -692,7 +711,7 @@ it('package and leaf find the same hosted tool', async () => {
 it('makes newly verified connection tools callable in the existing chat without waiting for discovery backoff', async () => {
   const f = federationFixture();
   let connected = false;
-  const sessions = bindAddonFederationSessions({ ...f, observer: { observe() {} }, pluginState: admittedFixtureState,
+  const sessions = bindAddonFederationSessions({ ...f, observer: { observe() {} }, pluginState: admittedReadFixtureState,
     integrations: { async access() { return connected ? { ok: true, value: { accessToken: 'fixture-token' } }
       : { ok: false, error: { code: 'unauthenticated', message: 'Fixture is disconnected', retryable: false } }; } } });
   const context: CallContext = { ...f.context, runId: 'existing-chat', principal: { kind: 'agent', agentInstanceId: 'agent', runId: 'existing-chat' } };
@@ -700,9 +719,13 @@ it('makes newly verified connection tools callable in the existing chat without 
   try {
     expect(value({ result: await sessions.definitions({ context }) })[0].unavailableReason).toContain('retry discovery shortly');
     connected = true;
-    expect(await sessions.verifyOAuth({ context, pluginId: f.connection.pluginId!, connectionId: f.connection.credentialConnectionId! })).toMatchObject({ ok: true });
+    expect(await sessions.verifyOAuth({ context, pluginId: f.connection.pluginId!, connectionId: f.connection.credentialConnectionId! })).toMatchObject({ ok: true, value: 'catalog_verified' });
     const tools = value({ result: await sessions.definitions({ context }) });
     expect(tools).toContainEqual(expect.objectContaining({ capability: 'External MCP echo' }));
     expect(tools.every(tool => !tool.unavailableReason)).toBe(true);
   } finally { await sessions.close({ context, connectionId: f.connection.connectionId }); }
 });
+
+async function admittedReadFixtureState() {
+  return { ...await admittedFixtureState(), effects: ['read'] };
+}

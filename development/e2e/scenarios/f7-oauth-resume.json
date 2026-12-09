@@ -1,0 +1,21 @@
+{
+  "id": "77-resume",
+  "why": "Reloading Studio during owner sign-in resumes the same pending handoff without a second start.",
+  "guards": "Synthetic client configuration, never visit the provider, never open a second sign-in.",
+  "surfaces": ["web"],
+  "live": false,
+  "seed": [
+    {"do":"api","path":"/api/addons/v1/integrations/oauth/client","body":{"pluginId":"google-ads","client":{"clientId":"f7-fixture.apps.googleusercontent.com","clientSecret":"f7-fixture-secret"}},"expect":{"configured":true}}
+  ],
+  "steps":[
+    {"do":"connectMatrix","pluginId":"google-ads"},
+    {"do":"click","target":{"role":"button","name":"Sign in with Google Ads"}},
+    {"do":"visible","target":{"role":"link","name":"Continue to Google Ads"}},
+    {"do":"reload"},
+    {"do":"connectMatrix","pluginId":"google-ads"},
+    {"do":"visible","target":{"role":"link","name":"Continue to Google Ads"}},
+    {"do":"visible","target":{"role":"button","name":"Copy sign-in link"}}
+  ],
+  "modelTurns":[],
+  "expect":{"noPost":true,"db":[{"sql":"SELECT COUNT(*) AS n FROM server_tool_operations WHERE json_extract(payload, '$.call.name') = 'integrations_oauth_start'","rows":[{"n":1}]}]}
+}
