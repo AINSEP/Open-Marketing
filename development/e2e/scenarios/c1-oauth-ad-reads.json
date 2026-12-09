@@ -1,0 +1,358 @@
+{
+  "id": "70-oauthads",
+  "why": "Read Google Ads and LinkedIn records through synthetic OAuth connections. Inspect campaign status, account metadata, a tag and search-term metrics.",
+  "guards": "Scripted model, synthetic owner credentials and fixture-only provider I/O. No real account, spend, post or send.",
+  "surfaces": [
+    "web"
+  ],
+  "live": false,
+  "seed": [],
+  "steps": [
+    {
+      "do": "prompt",
+      "text": "Read Google Ads and LinkedIn records through synthetic OAuth connections. Inspect campaign status, account metadata, a tag and search-term metrics.",
+      "reply": "I checked the synthetic integration records."
+    }
+  ],
+  "modelTurns": [
+    {
+      "calls": [
+        {
+          "name": "execute_tool",
+          "input": {
+            "name": "integrations_oauth_status",
+            "operationId": "c1-70-oauthads-1",
+            "input": {
+              "pluginId": "google-ads"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "after": "integrations_oauth_status",
+      "calls": [
+        {
+          "name": "execute_tool",
+          "input": {
+            "name": "vendor_google_ads_list_accounts",
+            "operationId": "c1-70-oauthads-2",
+            "input": {
+              "connectionId": "{{result.integrations_oauth_status.connections.0.connectionId}}",
+              "accountId": "1234567890",
+              "arguments": {},
+              "operationId": "c1-70-oauthads-2"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "after": "vendor_google_ads_list_accounts",
+      "calls": [
+        {
+          "name": "execute_tool",
+          "input": {
+            "name": "vendor_google_ads_campaign_status_v1",
+            "operationId": "c1-70-oauthads-3",
+            "input": {
+              "connectionId": "{{result.integrations_oauth_status.connections.0.connectionId}}",
+              "accountId": "1234567890",
+              "arguments": {
+                "vendorCampaignIds": [
+                  "201"
+                ]
+              },
+              "operationId": "c1-70-oauthads-3"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "after": "vendor_google_ads_campaign_status_v1",
+      "calls": [
+        {
+          "name": "execute_tool",
+          "input": {
+            "name": "vendor_google_ads_tracking_tag_v1",
+            "operationId": "c1-70-oauthads-4",
+            "input": {
+              "connectionId": "{{result.integrations_oauth_status.connections.0.connectionId}}",
+              "accountId": "1234567890",
+              "arguments": {
+                "campaignKey": {
+                  "pluginId": "google-ads",
+                  "accountId": "1234567890",
+                  "vendorCampaignId": "201"
+                },
+                "destinationUrl": "https://fixture.example.test/offer"
+              },
+              "operationId": "c1-70-oauthads-4"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "after": "vendor_google_ads_tracking_tag_v1",
+      "calls": [
+        {
+          "name": "execute_tool",
+          "input": {
+            "name": "vendor_google_ads_report",
+            "operationId": "c1-70-oauthads-5",
+            "input": {
+              "connectionId": "{{result.integrations_oauth_status.connections.0.connectionId}}",
+              "accountId": "1234567890",
+              "arguments": {
+                "startDate": "2026-03-08",
+                "endDate": "2026-03-09"
+              },
+              "operationId": "c1-70-oauthads-5"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "after": "vendor_google_ads_report",
+      "calls": [
+        {
+          "name": "execute_tool",
+          "input": {
+            "name": "vendor_google_ads_search_terms_report",
+            "operationId": "c1-70-oauthads-6",
+            "input": {
+              "connectionId": "{{result.integrations_oauth_status.connections.0.connectionId}}",
+              "accountId": "1234567890",
+              "arguments": {
+                "campaignId": "201",
+                "days": {
+                  "start": "2026-03-08",
+                  "end": "2026-03-09"
+                }
+              },
+              "operationId": "c1-70-oauthads-6"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "after": "vendor_google_ads_search_terms_report",
+      "calls": [
+        {
+          "name": "execute_tool",
+          "input": {
+            "name": "integrations_oauth_status",
+            "operationId": "c1-70-oauthads-7",
+            "input": {
+              "pluginId": "linkedin-ads"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "after": "integrations_oauth_status",
+      "calls": [
+        {
+          "name": "execute_tool",
+          "input": {
+            "name": "vendor_linkedin_ads_list_accounts",
+            "operationId": "c1-70-oauthads-8",
+            "input": {
+              "connectionId": "{{result.integrations_oauth_status.connections.0.connectionId}}",
+              "accountId": "123",
+              "arguments": {
+                "kind": "list_accounts"
+              },
+              "operationId": "c1-70-oauthads-8"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "after": "vendor_linkedin_ads_list_accounts",
+      "calls": [
+        {
+          "name": "execute_tool",
+          "input": {
+            "name": "vendor_linkedin_ads_campaign_status_v1",
+            "operationId": "c1-70-oauthads-9",
+            "input": {
+              "connectionId": "{{result.integrations_oauth_status.connections.0.connectionId}}",
+              "accountId": "123",
+              "arguments": {
+                "vendorCampaignIds": [
+                  "321"
+                ]
+              },
+              "operationId": "c1-70-oauthads-9"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "after": "vendor_linkedin_ads_campaign_status_v1",
+      "text": [
+        "I checked the synthetic integration records."
+      ]
+    }
+  ],
+  "expect": {
+    "calls": [
+      {
+        "name": "integrations_oauth_status",
+        "result": {
+          "status": "completed",
+          "output": {
+            "configured": true,
+            "connections": [
+              {
+                "pluginId": "google-ads",
+                "status": "saved"
+              }
+            ]
+          }
+        }
+      },
+      {
+        "name": "vendor_google_ads_list_accounts",
+        "result": {
+          "status": "completed",
+          "output": {
+            "customerId": "1234567890",
+            "currency": "USD",
+            "timezone": "America/Los_Angeles",
+            "testAccount": true
+          }
+        }
+      },
+      {
+        "name": "vendor_google_ads_campaign_status_v1",
+        "result": {
+          "status": "completed",
+          "output": {
+            "complete": true,
+            "campaigns": [
+              {
+                "vendorCampaignId": "201",
+                "status": "paused",
+                "currentBudget": {
+                  "kind": "daily",
+                  "amountMicros": "50000000",
+                  "currency": "USD"
+                }
+              }
+            ]
+          }
+        }
+      },
+      {
+        "name": "vendor_google_ads_tracking_tag_v1",
+        "result": {
+          "status": "completed",
+          "output": {
+            "snippet": "<!-- Fixture Google tag -->"
+          }
+        }
+      },
+      {
+        "name": "vendor_google_ads_report",
+        "result": {
+          "status": "completed",
+          "output": {
+            "accountId": "1234567890",
+            "currency": "USD",
+            "costSemantics": "served_cost_not_billed_cost",
+            "items": [
+              {
+                "date": "2026-03-08",
+                "costMicros": "12450000",
+                "clicks": "29",
+                "impressions": "1230"
+              }
+            ]
+          }
+        }
+      },
+      {
+        "name": "vendor_google_ads_search_terms_report",
+        "result": {
+          "status": "completed",
+          "output": {
+            "days": {
+              "start": "2026-03-08",
+              "end": "2026-03-09"
+            },
+            "truncated": false,
+            "rows": [
+              {
+                "campaignId": "201",
+                "adGroupId": "301",
+                "searchTerm": "fixture tune-up",
+                "status": "NONE",
+                "spendMicros": "12450000",
+                "vendorConversions": "1250000"
+              }
+            ]
+          }
+        }
+      },
+      {
+        "name": "integrations_oauth_status",
+        "result": {
+          "status": "completed",
+          "output": {
+            "configured": true,
+            "connections": [
+              {
+                "pluginId": "linkedin-ads",
+                "status": "saved"
+              }
+            ]
+          }
+        }
+      },
+      {
+        "name": "vendor_linkedin_ads_list_accounts",
+        "result": {
+          "status": "completed",
+          "output": {
+            "data": {
+              "items": [
+                {
+                  "id": "123",
+                  "name": "Fixture LinkedIn account",
+                  "currency": "USD",
+                  "test": true
+                }
+              ]
+            }
+          }
+        }
+      },
+      {
+        "name": "vendor_linkedin_ads_campaign_status_v1",
+        "result": {
+          "status": "completed",
+          "output": {
+            "complete": true,
+            "campaigns": [
+              {
+                "vendorCampaignId": "321",
+                "status": "paused",
+                "disapprovalDescriptions": []
+              }
+            ]
+          }
+        }
+      }
+    ],
+    "noPost": true
+  }
+}

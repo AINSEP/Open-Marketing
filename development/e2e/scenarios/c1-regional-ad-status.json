@@ -1,0 +1,332 @@
+{
+  "id": "69-adstatus",
+  "why": "Read six scoped synthetic campaigns and distinguish configured state from vendor-reported delivery and rejection.",
+  "guards": "Scripted model, synthetic owner credentials and fixture-only provider I/O. No real account, spend, post or send.",
+  "surfaces": [
+    "web"
+  ],
+  "live": false,
+  "seed": [
+    {
+      "do": "api",
+      "path": "/api/addons/v1/integrations/token",
+      "body": {
+        "pluginId": "pinterest-ads",
+        "connectionId": "fixture-pinterest-ads",
+        "plaintext": "c1-fake-pinterest-token"
+      },
+      "expect": {
+        "status": "saved"
+      }
+    },
+    {
+      "do": "api",
+      "path": "/api/addons/v1/integrations/token",
+      "body": {
+        "pluginId": "reddit-ads",
+        "connectionId": "fixture-reddit-ads",
+        "plaintext": "c1-fake-reddit-token"
+      },
+      "expect": {
+        "status": "saved"
+      }
+    },
+    {
+      "do": "api",
+      "path": "/api/addons/v1/integrations/token",
+      "body": {
+        "pluginId": "snapchat-ads",
+        "connectionId": "fixture-snapchat-ads",
+        "plaintext": "c1-fake-snapchat-token"
+      },
+      "expect": {
+        "status": "saved"
+      }
+    },
+    {
+      "do": "api",
+      "path": "/api/addons/v1/integrations/token",
+      "body": {
+        "pluginId": "naver-ads",
+        "connectionId": "fixture-naver-ads",
+        "plaintext": "{\"customerId\":\"222\",\"apiKey\":\"c1-fake-naver-key\",\"secretKey\":\"c1-fake-naver-secret\"}"
+      },
+      "expect": {
+        "status": "saved"
+      }
+    },
+    {
+      "do": "api",
+      "path": "/api/addons/v1/integrations/token",
+      "body": {
+        "pluginId": "x-ads",
+        "connectionId": "fixture-x-ads",
+        "plaintext": "{\"consumerKey\":\"c1-fake-x-key\",\"consumerSecret\":\"c1-fake-x-secret\",\"accessToken\":\"c1-fake-x-token\",\"accessTokenSecret\":\"c1-fake-x-token-secret\"}"
+      },
+      "expect": {
+        "status": "saved"
+      }
+    },
+    {
+      "do": "api",
+      "path": "/api/addons/v1/integrations/token",
+      "body": {
+        "pluginId": "yandex-direct",
+        "connectionId": "fixture-yandex-direct",
+        "plaintext": "{\"clientLogin\":\"fixture-client\",\"accessToken\":\"c1-fake-yandex-token\"}"
+      },
+      "expect": {
+        "status": "saved"
+      }
+    }
+  ],
+  "steps": [
+    {
+      "do": "prompt",
+      "text": "Read six scoped synthetic campaigns and distinguish configured state from vendor-reported delivery and rejection.",
+      "reply": "I checked the synthetic integration records."
+    }
+  ],
+  "modelTurns": [
+    {
+      "calls": [
+        {
+          "name": "execute_tool",
+          "input": {
+            "name": "vendor_pinterest_ads_campaign_status_v1",
+            "operationId": "c1-69-adstatus-1",
+            "input": {
+              "connectionId": "fixture-pinterest-ads",
+              "accountId": "123",
+              "arguments": {
+                "vendorCampaignIds": [
+                  "456"
+                ]
+              },
+              "operationId": "c1-69-adstatus-1"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "after": "vendor_pinterest_ads_campaign_status_v1",
+      "calls": [
+        {
+          "name": "execute_tool",
+          "input": {
+            "name": "vendor_reddit_ads_campaign_status_v1",
+            "operationId": "c1-69-adstatus-2",
+            "input": {
+              "connectionId": "fixture-reddit-ads",
+              "accountId": "a2_fixture",
+              "arguments": {
+                "vendorCampaignIds": [
+                  "456"
+                ]
+              },
+              "operationId": "c1-69-adstatus-2"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "after": "vendor_reddit_ads_campaign_status_v1",
+      "calls": [
+        {
+          "name": "execute_tool",
+          "input": {
+            "name": "vendor_snapchat_ads_campaign_status_v1",
+            "operationId": "c1-69-adstatus-3",
+            "input": {
+              "connectionId": "fixture-snapchat-ads",
+              "accountId": "11111111-1111-1111-1111-111111111111",
+              "arguments": {
+                "vendorCampaignIds": [
+                  "22222222-2222-2222-2222-222222222222"
+                ]
+              },
+              "operationId": "c1-69-adstatus-3"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "after": "vendor_snapchat_ads_campaign_status_v1",
+      "calls": [
+        {
+          "name": "execute_tool",
+          "input": {
+            "name": "vendor_naver_ads_campaign_status_v1",
+            "operationId": "c1-69-adstatus-4",
+            "input": {
+              "connectionId": "fixture-naver-ads",
+              "accountId": "222",
+              "arguments": {
+                "vendorCampaignIds": [
+                  "cmp-fixture-1"
+                ]
+              },
+              "operationId": "c1-69-adstatus-4"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "after": "vendor_naver_ads_campaign_status_v1",
+      "calls": [
+        {
+          "name": "execute_tool",
+          "input": {
+            "name": "vendor_x_ads_campaign_status_v1",
+            "operationId": "c1-69-adstatus-5",
+            "input": {
+              "connectionId": "fixture-x-ads",
+              "accountId": "abc1",
+              "arguments": {
+                "vendorCampaignIds": [
+                  "camp1"
+                ]
+              },
+              "operationId": "c1-69-adstatus-5"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "after": "vendor_x_ads_campaign_status_v1",
+      "calls": [
+        {
+          "name": "execute_tool",
+          "input": {
+            "name": "vendor_yandex_direct_campaign_status_v1",
+            "operationId": "c1-69-adstatus-6",
+            "input": {
+              "connectionId": "fixture-yandex-direct",
+              "accountId": "123",
+              "arguments": {
+                "vendorCampaignIds": [
+                  "11"
+                ]
+              },
+              "operationId": "c1-69-adstatus-6"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "after": "vendor_yandex_direct_campaign_status_v1",
+      "text": [
+        "I checked the synthetic integration records."
+      ]
+    }
+  ],
+  "expect": {
+    "calls": [
+      {
+        "name": "vendor_pinterest_ads_campaign_status_v1",
+        "result": {
+          "status": "completed",
+          "output": {
+            "complete": true,
+            "campaigns": [
+              {
+                "vendorCampaignId": "456",
+                "status": "paused",
+                "disapprovalDescriptions": []
+              }
+            ]
+          }
+        }
+      },
+      {
+        "name": "vendor_reddit_ads_campaign_status_v1",
+        "result": {
+          "status": "completed",
+          "output": {
+            "complete": true,
+            "campaigns": [
+              {
+                "vendorCampaignId": "456",
+                "status": "disapproved",
+                "disapprovalDescriptions": []
+              }
+            ]
+          }
+        }
+      },
+      {
+        "name": "vendor_snapchat_ads_campaign_status_v1",
+        "result": {
+          "status": "completed",
+          "output": {
+            "complete": true,
+            "campaigns": [
+              {
+                "vendorCampaignId": "22222222-2222-2222-2222-222222222222",
+                "status": "active",
+                "disapprovalDescriptions": []
+              }
+            ]
+          }
+        }
+      },
+      {
+        "name": "vendor_naver_ads_campaign_status_v1",
+        "result": {
+          "status": "completed",
+          "output": {
+            "complete": true,
+            "campaigns": [
+              {
+                "vendorCampaignId": "cmp-fixture-1",
+                "status": "paused",
+                "disapprovalDescriptions": []
+              }
+            ]
+          }
+        }
+      },
+      {
+        "name": "vendor_x_ads_campaign_status_v1",
+        "result": {
+          "status": "completed",
+          "output": {
+            "complete": true,
+            "campaigns": [
+              {
+                "vendorCampaignId": "camp1",
+                "status": "active",
+                "disapprovalDescriptions": []
+              }
+            ]
+          }
+        }
+      },
+      {
+        "name": "vendor_yandex_direct_campaign_status_v1",
+        "result": {
+          "status": "completed",
+          "output": {
+            "complete": true,
+            "campaigns": [
+              {
+                "vendorCampaignId": "11",
+                "status": "disapproved",
+                "disapprovalDescriptions": [
+                  "Fixture moderation"
+                ]
+              }
+            ]
+          }
+        }
+      }
+    ],
+    "noPost": true
+  }
+}

@@ -1,0 +1,153 @@
+{
+  "id": "65-twilio",
+  "why": "Read the synthetic Twilio account and verify the messaging service's settings. Do not send anything.",
+  "guards": "Scripted model, synthetic owner credentials and fixture-only provider I/O. No real account, spend, post or send.",
+  "surfaces": [
+    "web"
+  ],
+  "live": false,
+  "seed": [
+    {
+      "do": "api",
+      "path": "/api/addons/v1/integrations/token",
+      "body": {
+        "pluginId": "twilio-sms",
+        "connectionId": "fixture-twilio",
+        "plaintext": "{\"accountSid\": \"AC11111111111111111111111111111111\", \"apiKeySid\": \"SK33333333333333333333333333333333\", \"apiKeySecret\": \"c1-fake-twilio-secret\", \"messagingServiceSid\": \"MG22222222222222222222222222222222\"}"
+      },
+      "expect": {
+        "status": "saved"
+      }
+    },
+    {
+      "do": "tool",
+      "name": "om_account_bind",
+      "operationId": "c1-bind-twilio-sms",
+      "input": {
+        "pluginId": "twilio-sms",
+        "connectionId": "fixture-twilio",
+        "accountId": "AC11111111111111111111111111111111"
+      },
+      "ownerChoice": "allow"
+    }
+  ],
+  "steps": [
+    {
+      "do": "prompt",
+      "text": "Read the synthetic Twilio account and verify the messaging service's settings. Do not send anything.",
+      "reply": "I checked the synthetic integration records."
+    }
+  ],
+  "modelTurns": [
+    {
+      "calls": [
+        {
+          "name": "execute_tool",
+          "input": {
+            "name": "vendor_twilio_sms_accounts_discover",
+            "operationId": "c1-65-twilio-1",
+            "input": {
+              "connectionId": "fixture-twilio",
+              "accountId": null,
+              "arguments": {},
+              "operationId": "c1-65-twilio-1"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "after": "vendor_twilio_sms_accounts_discover",
+      "calls": [
+        {
+          "name": "execute_tool",
+          "input": {
+            "name": "vendor_twilio_sms_om_twilio_account_status",
+            "operationId": "c1-65-twilio-2",
+            "input": {
+              "connectionId": "fixture-twilio",
+              "accountId": "AC11111111111111111111111111111111",
+              "arguments": {
+                "kind": "account_status"
+              },
+              "operationId": "c1-65-twilio-2"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "after": "vendor_twilio_sms_om_twilio_account_status",
+      "calls": [
+        {
+          "name": "execute_tool",
+          "input": {
+            "name": "vendor_twilio_sms_om_twilio_sender_status",
+            "operationId": "c1-65-twilio-3",
+            "input": {
+              "connectionId": "fixture-twilio",
+              "accountId": "AC11111111111111111111111111111111",
+              "arguments": {
+                "kind": "sender_status",
+                "resource": "service"
+              },
+              "operationId": "c1-65-twilio-3"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "after": "vendor_twilio_sms_om_twilio_sender_status",
+      "text": [
+        "I checked the synthetic integration records."
+      ]
+    }
+  ],
+  "expect": {
+    "calls": [
+      {
+        "name": "vendor_twilio_sms_accounts_discover",
+        "result": {
+          "status": "completed",
+          "output": {
+            "accounts": [
+              {
+                "accountId": "AC11111111111111111111111111111111"
+              }
+            ],
+            "hasMore": false
+          }
+        }
+      },
+      {
+        "name": "vendor_twilio_sms_om_twilio_account_status",
+        "result": {
+          "status": "completed",
+          "output": {
+            "data": {
+              "sid": "AC11111111111111111111111111111111",
+              "status": "active",
+              "type": "Trial"
+            }
+          }
+        }
+      },
+      {
+        "name": "vendor_twilio_sms_om_twilio_sender_status",
+        "result": {
+          "status": "completed",
+          "output": {
+            "data": {
+              "sid": "MG22222222222222222222222222222222",
+              "account_sid": "AC11111111111111111111111111111111",
+              "use_inbound_webhook_on_number": true,
+              "smart_encoding": false
+            }
+          }
+        }
+      }
+    ],
+    "noPost": true
+  }
+}

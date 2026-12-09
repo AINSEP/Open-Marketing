@@ -1,0 +1,217 @@
+{
+  "id": "64-instagram",
+  "why": "Read the fixture Instagram page, container status, quota and reach. Request exact review for a synthetic post and cancel it.",
+  "guards": "Scripted model, synthetic owner credentials and fixture-only provider I/O. No real account, spend, post or send.",
+  "surfaces": [
+    "web"
+  ],
+  "live": false,
+  "seed": [
+    {
+      "do": "api",
+      "path": "/api/addons/v1/integrations/token",
+      "body": {
+        "pluginId": "meta-ads",
+        "connectionId": "fixture-meta",
+        "plaintext": "EAAFixtureOnlyGraphToken0123456789FixtureOnlyGraphToken0123456789"
+      },
+      "expect": {
+        "status": "saved"
+      }
+    },
+    {
+      "do": "tool",
+      "name": "om_account_bind",
+      "operationId": "c1-bind-meta-ads",
+      "input": {
+        "pluginId": "meta-ads",
+        "connectionId": "fixture-meta",
+        "accountId": "123"
+      },
+      "ownerChoice": "allow"
+    }
+  ],
+  "steps": [
+    {
+      "do": "prompt",
+      "text": "Read the fixture Instagram page, container status, quota and reach. Request exact review for a synthetic post and cancel it. Do this in the background.",
+      "reply": "I checked the synthetic integration records.",
+      "decisions": [
+        {
+          "choice": "cancel",
+          "card": {
+            "classification": "write",
+            "arguments": {
+              "tool": "vendor_meta_ads_instagram_publish_post",
+              "input": {
+                "connectionId": "fixture-meta",
+                "accountId": "123",
+                "arguments": {
+                  "kind": "image",
+                  "igUserId": "789",
+                  "imageUrl": "https://fixture.example.test/image.png",
+                  "caption": "Synthetic post review"
+                }
+              }
+            }
+          }
+        }
+      ]
+    }
+  ],
+  "modelTurns": [
+    {
+      "calls": [
+        {
+          "name": "execute_tool",
+          "input": {
+            "name": "vendor_meta_ads_instagram_accounts",
+            "operationId": "c1-64-instagram-1",
+            "input": {
+              "connectionId": "fixture-meta",
+              "accountId": null,
+              "arguments": {},
+              "operationId": "c1-64-instagram-1"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "after": "vendor_meta_ads_instagram_accounts",
+      "calls": [
+        {
+          "name": "execute_tool",
+          "input": {
+            "name": "vendor_meta_ads_instagram_post_status",
+            "operationId": "c1-64-instagram-2",
+            "input": {
+              "connectionId": "fixture-meta",
+              "accountId": "123",
+              "arguments": {
+                "igUserId": "789",
+                "containerId": "803"
+              },
+              "operationId": "c1-64-instagram-2"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "after": "vendor_meta_ads_instagram_post_status",
+      "calls": [
+        {
+          "name": "execute_tool",
+          "input": {
+            "name": "vendor_meta_ads_instagram_media_insights",
+            "operationId": "c1-64-instagram-3",
+            "input": {
+              "connectionId": "fixture-meta",
+              "accountId": "123",
+              "arguments": {
+                "mediaId": "804"
+              },
+              "operationId": "c1-64-instagram-3"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "after": "vendor_meta_ads_instagram_media_insights",
+      "calls": [
+        {
+          "name": "execute_tool",
+          "input": {
+            "name": "vendor_meta_ads_instagram_publish_post",
+            "operationId": "c1-64-instagram-4",
+            "input": {
+              "connectionId": "fixture-meta",
+              "accountId": "123",
+              "arguments": {
+                "kind": "image",
+                "igUserId": "789",
+                "imageUrl": "https://fixture.example.test/image.png",
+                "caption": "Synthetic post review"
+              },
+              "operationId": "c1-64-instagram-4"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "after": "vendor_meta_ads_instagram_publish_post",
+      "text": [
+        "I checked the synthetic integration records."
+      ]
+    }
+  ],
+  "expect": {
+    "calls": [
+      {
+        "name": "vendor_meta_ads_instagram_accounts",
+        "result": {
+          "status": "completed",
+          "output": {
+            "accounts": [
+              {
+                "pageId": "456",
+                "pageName": "Fixture Page",
+                "igUserId": "789",
+                "username": "fixture_studio"
+              }
+            ],
+            "hasMore": false
+          }
+        }
+      },
+      {
+        "name": "vendor_meta_ads_instagram_post_status",
+        "result": {
+          "status": "completed",
+          "output": {
+            "container": {
+              "status_code": "FINISHED"
+            },
+            "quota": {
+              "quota_usage": 3,
+              "config": {
+                "quota_total": 25,
+                "quota_duration": 86400
+              }
+            }
+          }
+        }
+      },
+      {
+        "name": "vendor_meta_ads_instagram_media_insights",
+        "result": {
+          "status": "completed",
+          "output": {
+            "insights": [
+              {
+                "name": "reach",
+                "period": "lifetime",
+                "values": [
+                  {
+                    "value": 42
+                  }
+                ]
+              }
+            ]
+          }
+        }
+      },
+      {
+        "name": "vendor_meta_ads_instagram_publish_post",
+        "receipt": {
+          "status": "cancelled"
+        }
+      }
+    ],
+    "cards": 1,
+    "noPost": true
+  }
+}

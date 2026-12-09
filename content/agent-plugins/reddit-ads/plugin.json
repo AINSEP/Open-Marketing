@@ -43,7 +43,7 @@
             "read"
           ]
         }
-      , {"capabilityId":"report.metrics.v1","version":1,"pluginId":"reddit-ads","schemaFingerprint":"fb1c856dfc858b4718dfb80402ddc6ab04e1953020c81c599c258a882c93f187","admitted":true,"effects":["read"]}, {"capabilityId":"campaign.status.v1","version":1,"pluginId":"reddit-ads","schemaFingerprint":"fb1c856dfc858b4718dfb80402ddc6ab04e1953020c81c599c258a882c93f187","admitted":true,"effects":["read"]}]
+      , {"capabilityId":"report.metrics.v1","version":1,"pluginId":"reddit-ads","schemaFingerprint":"bee08d4ff1c4ac70cf858bb28fb534d1c499f4540d7333b40302b13331a8a2bb","admitted":true,"effects":["read"]}, {"capabilityId":"campaign.status.v1","version":1,"pluginId":"reddit-ads","schemaFingerprint":"bee08d4ff1c4ac70cf858bb28fb534d1c499f4540d7333b40302b13331a8a2bb","admitted":true,"effects":["read"]}]
     }
   }
 }

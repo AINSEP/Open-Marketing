@@ -1,0 +1,74 @@
+{
+  "id": "68-organic",
+  "why": "Request an exact review for a synthetic Business Profile post and cancel it. Never publish.",
+  "guards": "Scripted model, synthetic owner credentials and fixture-only provider I/O. No real account, spend, post or send.",
+  "surfaces": [
+    "web"
+  ],
+  "live": false,
+  "seed": [],
+  "steps": [
+    {
+      "do": "prompt",
+      "text": "Request an exact review for a synthetic Business Profile post and cancel it. Never publish. Do this in the background.",
+      "reply": "I checked the synthetic integration records.",
+      "decisions": [
+        {
+          "choice": "cancel",
+          "card": {
+            "classification": "write",
+            "arguments": {
+              "tool": "vendor_google_business_profile_organic_publish_v1",
+              "input": {
+                "connectionId": "fixture-profile",
+                "accountId": "fixture-location",
+                "arguments": {
+                  "text": "Synthetic publication review"
+                }
+              }
+            }
+          }
+        }
+      ]
+    }
+  ],
+  "modelTurns": [
+    {
+      "calls": [
+        {
+          "name": "execute_tool",
+          "input": {
+            "name": "vendor_google_business_profile_organic_publish_v1",
+            "operationId": "c1-68-organic-1",
+            "input": {
+              "connectionId": "fixture-profile",
+              "accountId": "fixture-location",
+              "arguments": {
+                "text": "Synthetic publication review"
+              },
+              "operationId": "c1-68-organic-1"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "after": "vendor_google_business_profile_organic_publish_v1",
+      "text": [
+        "I checked the synthetic integration records."
+      ]
+    }
+  ],
+  "expect": {
+    "calls": [
+      {
+        "name": "vendor_google_business_profile_organic_publish_v1",
+        "receipt": {
+          "status": "cancelled"
+        }
+      }
+    ],
+    "cards": 1,
+    "noPost": true
+  }
+}

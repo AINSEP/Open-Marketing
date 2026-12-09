@@ -1,3 +1,7 @@
+import { configureVendorCoverage } from './c1-vendors.mjs';
+import { configureAdStatusCoverage } from './c1-ad-status.mjs';
+import { configureOAuthAdCoverage } from './c1-oauth-ads.mjs';
+
 /** A verified local feed, with no image publisher port. */
 function imageDestination({ scenario }) {
   const row = scenario === '45-image' ? {
@@ -26,4 +30,7 @@ function mailFixture({ fetch }) {
 export function configureItem3({ io, config }) {
   io.agentPlugins.organicImageDestination = imageDestination(config);
   if (config.scenario === '44-connected') io.agentPlugins.fetch = mailFixture(io.agentPlugins);
+  configureVendorCoverage({ plugins: io.agentPlugins, scenario: config.scenario });
+  configureAdStatusCoverage({ io, scenario: config.scenario });
+  configureOAuthAdCoverage({ io, scenario: config.scenario });
 }

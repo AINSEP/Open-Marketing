@@ -1,0 +1,230 @@
+{
+  "id": "72-google",
+  "why": "Read a paused Google Search campaign and its budget, verify an existing exclusion, and dry-run a synthetic campaign without changing the account.",
+  "guards": "Scripted model, synthetic owner credentials and fixture-only provider I/O. No real account, spend, post or send.",
+  "surfaces": [
+    "web"
+  ],
+  "live": false,
+  "seed": [],
+  "steps": [
+    {
+      "do": "prompt",
+      "text": "Read a paused Google Search campaign and its budget, verify an existing exclusion, and dry-run a synthetic campaign without changing the account. Do this in the background.",
+      "reply": "I checked the synthetic integration records."
+    }
+  ],
+  "modelTurns": [
+    {
+      "calls": [
+        {
+          "name": "execute_tool",
+          "input": {
+            "name": "integrations_oauth_status",
+            "operationId": "c1-72-google-1",
+            "input": {
+              "pluginId": "google-ads"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "after": "integrations_oauth_status",
+      "calls": [
+        {
+          "name": "execute_tool",
+          "input": {
+            "name": "vendor_google_ads_read_campaign",
+            "operationId": "c1-72-google-2",
+            "input": {
+              "connectionId": "{{result.integrations_oauth_status.connections.0.connectionId}}",
+              "accountId": "1234567890",
+              "arguments": {
+                "campaignId": "201"
+              },
+              "operationId": "c1-72-google-2"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "after": "vendor_google_ads_read_campaign",
+      "calls": [
+        {
+          "name": "execute_tool",
+          "input": {
+            "name": "vendor_google_ads_read_budget",
+            "operationId": "c1-72-google-3",
+            "input": {
+              "connectionId": "{{result.integrations_oauth_status.connections.0.connectionId}}",
+              "accountId": "1234567890",
+              "arguments": {
+                "campaignId": "201"
+              },
+              "operationId": "c1-72-google-3"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "after": "vendor_google_ads_read_budget",
+      "calls": [
+        {
+          "name": "execute_tool",
+          "input": {
+            "name": "vendor_google_ads_add_negative_keyword",
+            "operationId": "c1-72-google-4",
+            "input": {
+              "connectionId": "{{result.integrations_oauth_status.connections.0.connectionId}}",
+              "accountId": "1234567890",
+              "arguments": {
+                "target": {
+                  "scope": "campaign",
+                  "campaignId": "201"
+                },
+                "text": "Free Jobs"
+              },
+              "operationId": "c1-72-google-4"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "after": "vendor_google_ads_add_negative_keyword",
+      "calls": [
+        {
+          "name": "execute_tool",
+          "input": {
+            "name": "vendor_google_ads_campaign_validate_v1",
+            "operationId": "c1-72-google-5",
+            "input": {
+              "connectionId": "{{result.integrations_oauth_status.connections.0.connectionId}}",
+              "accountId": "1234567890",
+              "arguments": {
+                "plan": {
+                  "name": "Fixture validation only",
+                  "currency": "USD",
+                  "averageDailyBudgetMicros": "50000000",
+                  "cpcBidMicros": "1000000",
+                  "startsAt": "{{scheduleStart}}",
+                  "endsAt": "{{scheduleEnd}}",
+                  "geoTargetIds": [
+                    "2840"
+                  ],
+                  "keywords": [
+                    {
+                      "text": "tune-up",
+                      "matchType": "EXACT"
+                    }
+                  ],
+                  "headlines": [
+                    "Book a tune-up",
+                    "Fixture workshop",
+                    "Reserve a service"
+                  ],
+                  "descriptions": [
+                    "Reserve a tune-up in the fixture.",
+                    "See appointment options."
+                  ],
+                  "finalUrl": "https://fixture.example.test/service",
+                  "euPoliticalAdvertising": "DOES_NOT_CONTAIN_EU_POLITICAL_ADVERTISING"
+                },
+                "operationId": "c1-dry-run"
+              },
+              "operationId": "c1-72-google-5"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "after": "vendor_google_ads_campaign_validate_v1",
+      "text": [
+        "I checked the synthetic integration records."
+      ]
+    }
+  ],
+  "expect": {
+    "calls": [
+      {
+        "name": "integrations_oauth_status",
+        "result": {
+          "status": "completed",
+          "output": {
+            "configured": true,
+            "connections": [
+              {
+                "pluginId": "google-ads",
+                "status": "saved"
+              }
+            ]
+          }
+        }
+      },
+      {
+        "name": "vendor_google_ads_read_campaign",
+        "result": {
+          "status": "completed",
+          "output": {
+            "campaignId": "201",
+            "name": "Fixture Search campaign",
+            "status": "PAUSED",
+            "childIds": [
+              "group:301",
+              "ad:301~401",
+              "keyword:301~601"
+            ],
+            "childStatuses": [
+              "PAUSED",
+              "PAUSED",
+              "PAUSED"
+            ]
+          }
+        }
+      },
+      {
+        "name": "vendor_google_ads_read_budget",
+        "result": {
+          "status": "completed",
+          "output": {
+            "campaignId": "201",
+            "budgetId": "501",
+            "period": "DAILY",
+            "averageDailyBudgetMicros": "50000000",
+            "sharedBudget": false
+          }
+        }
+      },
+      {
+        "name": "vendor_google_ads_add_negative_keyword",
+        "result": {
+          "status": "completed",
+          "output": {
+            "status": "already_present",
+            "target": {
+              "scope": "campaign",
+              "campaignId": "201"
+            },
+            "text": "free jobs",
+            "matchType": "EXACT",
+            "resourceName": "customers/1234567890/campaignCriteria/201~602"
+          }
+        }
+      },
+      {
+        "name": "vendor_google_ads_campaign_validate_v1",
+        "result": {
+          "status": "completed",
+          "output": {
+            "status": "validated"
+          }
+        }
+      }
+    ],
+    "noPost": true
+  }
+}

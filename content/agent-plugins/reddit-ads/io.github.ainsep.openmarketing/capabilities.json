@@ -3,7 +3,7 @@
   "capabilities": [
     {"capabilityId": "reddit_ads.list_businesses.v1", "version": 1, "pluginId": "reddit-ads", "schemaFingerprint": "dea659ad6eb11abbe52203a801ebc07f53d108277c580124390143a4a859d9e9", "admitted": true, "effects": ["read"]},
     {"capabilityId": "report.account-spend.v1", "version": 1, "pluginId": "reddit-ads", "schemaFingerprint": "9417cb7aa3f7e04d9600113ae6c1882f66e17e2fa683d402f9050c8e4e397e28", "admitted": true, "effects": ["read"]}
-  , {"capabilityId":"report.metrics.v1","version":1,"pluginId":"reddit-ads","schemaFingerprint":"fb1c856dfc858b4718dfb80402ddc6ab04e1953020c81c599c258a882c93f187","admitted":true,"effects":["read"]}, {"capabilityId":"campaign.status.v1","version":1,"pluginId":"reddit-ads","schemaFingerprint":"fb1c856dfc858b4718dfb80402ddc6ab04e1953020c81c599c258a882c93f187","admitted":true,"effects":["read"]}],
+  , {"capabilityId":"report.metrics.v1","version":1,"pluginId":"reddit-ads","schemaFingerprint":"bee08d4ff1c4ac70cf858bb28fb534d1c499f4540d7333b40302b13331a8a2bb","admitted":true,"effects":["read"]}, {"capabilityId":"campaign.status.v1","version":1,"pluginId":"reddit-ads","schemaFingerprint":"bee08d4ff1c4ac70cf858bb28fb534d1c499f4540d7333b40302b13331a8a2bb","admitted":true,"effects":["read"]}],
   "tools": [
     {"name": "list_businesses", "effects": ["read"], "capabilityId": "reddit_ads.list_businesses.v1"},
     {"name": "list_accounts", "effects": ["read"], "available": false, "reason": "NEEDS: official v3 list request/response schema"},

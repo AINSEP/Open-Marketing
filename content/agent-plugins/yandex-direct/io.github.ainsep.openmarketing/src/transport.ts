@@ -8,7 +8,8 @@ import { decodeReport } from "./reporting.js";
 
 export const configurationSchema = z.strictObject({ scope: scopeSchema, connectionId: idSchema, accountId: vendorId.optional(), clientLogin: loginSchema.optional(), currency: z.string().regex(/^[A-Z]{3}$/).optional(), apiVersion: z.literal("v501"), pluginDigest: digestSchema, bindingId: idSchema });
 const invocationSchema = z.strictObject({ context: callContextSchema, operationId: idSchema, command: yandexDirectCommandSchema, moneyExposure: z.null(), requiredLimit: z.null() });
-export const credentialSchema = z.strictObject({ accessToken: z.string().min(1).max(4096).regex(/^[\x21-\x7e]+$/), expiresAt: epochSchema.optional() });
+// Project only fields used for this request. The OM broker also carries reconnect feedback.
+export const credentialSchema = z.object({ accessToken: z.string().min(1).max(4096).regex(/^[\x21-\x7e]+$/), expiresAt: epochSchema.optional() });
 const credentialBundle = z.strictObject({ accessToken: credentialSchema.shape.accessToken, clientLogin: loginSchema });
 type Credential = z.infer<typeof credentialBundle> & Pick<z.infer<typeof credentialSchema>, "expiresAt">;
 const accountProof = z.object({ result: z.object({ Clients: z.array(z.object({ ClientId: providerId, Login: loginSchema, Currency: z.string().regex(/^[A-Z]{3}$/) })).length(1) }) });

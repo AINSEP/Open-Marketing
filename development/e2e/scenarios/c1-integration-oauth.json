@@ -1,0 +1,188 @@
+{
+  "id": "62-oauth",
+  "why": "Prepare a Google Ads sign-in without visiting the provider, verify its pending transaction, and clear the fake app credentials.",
+  "guards": "Scripted model, synthetic owner credentials and fixture-only provider I/O. No real account, spend, post or send.",
+  "surfaces": [
+    "web"
+  ],
+  "live": false,
+  "seed": [
+    {
+      "do": "api",
+      "path": "/api/addons/v1/integrations/oauth/client",
+      "body": {
+        "pluginId": "google-ads",
+        "client": {
+          "clientId": "c1-fixture.apps.googleusercontent.com",
+          "clientSecret": "c1-fixture-secret"
+        }
+      },
+      "expect": {
+        "configured": true
+      }
+    }
+  ],
+  "steps": [
+    {
+      "do": "prompt",
+      "text": "Prepare a Google Ads sign-in without visiting the provider, verify its pending transaction, and clear the fake app credentials. Do this in the background.",
+      "reply": "I checked the synthetic integration records.",
+      "decisions": [
+        {
+          "choice": "allow",
+          "card": {
+            "classification": "destructive",
+            "arguments": {
+              "tool": "integrations_oauth_client_clear",
+              "input": {
+                "pluginId": "google-ads"
+              }
+            }
+          }
+        }
+      ]
+    },
+    {
+      "do": "api",
+      "path": "/api/addons/v1/integrations/oauth/status?pluginId=google-ads",
+      "expect": {
+        "configured": false
+      }
+    }
+  ],
+  "modelTurns": [
+    {
+      "calls": [
+        {
+          "name": "execute_tool",
+          "input": {
+            "name": "integrations_oauth_status",
+            "operationId": "c1-62-1",
+            "input": {
+              "pluginId": "google-ads"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "after": "integrations_oauth_status",
+      "calls": [
+        {
+          "name": "execute_tool",
+          "input": {
+            "name": "integrations_oauth_start",
+            "operationId": "c1-62-2",
+            "input": {
+              "pluginId": "google-ads"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "after": "integrations_oauth_start",
+      "calls": [
+        {
+          "name": "execute_tool",
+          "input": {
+            "name": "integrations_oauth_status",
+            "operationId": "c1-62-3",
+            "input": {
+              "transactionId": "{{result.integrations_oauth_start.transactionId}}"
+            }
+          }
+        }
+      ],
+      "resultIncludes": [
+        "https://accounts.google.com/o/oauth2/v2/auth?",
+        "c1-fixture.apps.googleusercontent.com"
+      ]
+    },
+    {
+      "after": "integrations_oauth_status",
+      "calls": [
+        {
+          "name": "execute_tool",
+          "input": {
+            "name": "integrations_oauth_client_clear",
+            "operationId": "c1-62-4",
+            "input": {
+              "pluginId": "google-ads"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "after": "integrations_oauth_client_clear",
+      "calls": [
+        {
+          "name": "execute_tool",
+          "input": {
+            "name": "integrations_oauth_status",
+            "operationId": "c1-62-5",
+            "input": {
+              "pluginId": "google-ads"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "after": "integrations_oauth_status",
+      "text": [
+        "I checked the synthetic integration records."
+      ]
+    }
+  ],
+  "expect": {
+    "calls": [
+      {
+        "name": "integrations_oauth_status",
+        "result": {
+          "status": "completed",
+          "output": {
+            "configured": true,
+            "clientId": "c1-fixture.apps.googleusercontent.com"
+          }
+        }
+      },
+      {
+        "name": "integrations_oauth_start",
+        "receipt": {
+          "status": "completed"
+        }
+      },
+      {
+        "name": "integrations_oauth_status",
+        "result": {
+          "status": "completed",
+          "output": {
+            "status": "pending"
+          }
+        }
+      },
+      {
+        "name": "integrations_oauth_client_clear",
+        "result": {
+          "status": "completed",
+          "output": {
+            "configured": false
+          }
+        }
+      },
+      {
+        "name": "integrations_oauth_status",
+        "result": {
+          "status": "completed",
+          "output": {
+            "configured": false
+          }
+        }
+      }
+    ],
+    "cards": 1,
+    "noPost": true
+  }
+}

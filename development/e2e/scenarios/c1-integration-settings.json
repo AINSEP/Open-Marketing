@@ -1,0 +1,299 @@
+{
+  "id": "61-integrations",
+  "why": "Read the owner-seeded conversion settings, then clear the sealed plugin secret and disconnect the synthetic account.",
+  "guards": "Scripted model, synthetic owner credentials and fixture-only provider I/O. No real account, spend, post or send.",
+  "surfaces": [
+    "web"
+  ],
+  "live": false,
+  "seed": [
+    {
+      "do": "api",
+      "path": "/api/addons/v1/integrations/token",
+      "body": {
+        "pluginId": "meta-ads",
+        "connectionId": "fixture-meta",
+        "plaintext": "EAAFixtureOnlyGraphToken0123456789FixtureOnlyGraphToken0123456789"
+      },
+      "expect": {
+        "status": "saved"
+      }
+    },
+    {
+      "do": "api",
+      "path": "/api/addons/v1/integrations/plugin-secret",
+      "body": {
+        "pluginId": "microsoft-ads",
+        "values": {
+          "developerToken": "fake-fixture-developer-token"
+        }
+      },
+      "expect": {
+        "configured": true
+      }
+    },
+    {
+      "do": "api",
+      "path": "/api/addons/v1/integrations/conversion-settings",
+      "body": {
+        "pluginId": "meta-ads",
+        "values": {
+          "datasetId": "205"
+        }
+      },
+      "expect": {
+        "values": {
+          "datasetId": "205"
+        }
+      }
+    }
+  ],
+  "steps": [
+    {
+      "do": "prompt",
+      "text": "Read the owner-seeded conversion settings, then clear the sealed plugin secret and disconnect the synthetic account. Do this in the background.",
+      "reply": "I checked the synthetic integration records.",
+      "decisions": [
+        {
+          "choice": "allow",
+          "card": {
+            "classification": "destructive",
+            "arguments": {
+              "tool": "integrations_plugin_secret_clear",
+              "input": {
+                "pluginId": "microsoft-ads"
+              }
+            }
+          }
+        },
+        {
+          "choice": "allow",
+          "card": {
+            "classification": "destructive",
+            "arguments": {
+              "tool": "integrations_disconnect",
+              "input": {
+                "connectionId": "fixture-meta"
+              }
+            }
+          }
+        }
+      ]
+    },
+    {
+      "do": "api",
+      "path": "/api/addons/v1/integrations/plugin-secret?pluginId=microsoft-ads",
+      "expect": {
+        "configured": false
+      }
+    },
+    {
+      "do": "api",
+      "path": "/api/addons/v1/integrations?limit=1",
+      "expect": {
+        "items": [
+          {
+            "pluginId": "meta-ads",
+            "connectionId": "fixture-meta",
+            "status": "disconnected"
+          }
+        ]
+      }
+    }
+  ],
+  "modelTurns": [
+    {
+      "calls": [
+        {
+          "name": "execute_tool",
+          "input": {
+            "name": "integrations_list",
+            "operationId": "c1-61-1",
+            "input": {
+              "limit": 1
+            }
+          }
+        }
+      ]
+    },
+    {
+      "after": "integrations_list",
+      "calls": [
+        {
+          "name": "execute_tool",
+          "input": {
+            "name": "integrations_plugin_secret_status",
+            "operationId": "c1-61-2",
+            "input": {
+              "pluginId": "microsoft-ads"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "after": "integrations_plugin_secret_status",
+      "calls": [
+        {
+          "name": "execute_tool",
+          "input": {
+            "name": "integrations_conversion_settings_get",
+            "operationId": "c1-61-4",
+            "input": {
+              "pluginId": "meta-ads"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "after": "integrations_conversion_settings_get",
+      "calls": [
+        {
+          "name": "execute_tool",
+          "input": {
+            "name": "integrations_plugin_secret_clear",
+            "operationId": "c1-61-5",
+            "input": {
+              "pluginId": "microsoft-ads"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "after": "integrations_plugin_secret_clear",
+      "calls": [
+        {
+          "name": "execute_tool",
+          "input": {
+            "name": "integrations_plugin_secret_status",
+            "operationId": "c1-61-6",
+            "input": {
+              "pluginId": "microsoft-ads"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "after": "integrations_plugin_secret_status",
+      "calls": [
+        {
+          "name": "execute_tool",
+          "input": {
+            "name": "integrations_disconnect",
+            "operationId": "c1-61-7",
+            "input": {
+              "connectionId": "fixture-meta"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "after": "integrations_disconnect",
+      "text": [
+        "I checked the synthetic integration records."
+      ]
+    }
+  ],
+  "expect": {
+    "calls": [
+      {
+        "name": "integrations_list",
+        "result": {
+          "status": "completed",
+          "output": {
+            "items": [
+              {
+                "pluginId": "meta-ads",
+                "connectionId": "fixture-meta",
+                "status": "saved"
+              }
+            ]
+          }
+        }
+      },
+      {
+        "name": "integrations_plugin_secret_status",
+        "result": {
+          "status": "completed",
+          "output": {
+            "configured": true
+          }
+        }
+      },
+      {
+        "name": "integrations_conversion_settings_get",
+        "result": {
+          "status": "completed",
+          "output": {
+            "pluginId": "meta-ads",
+            "values": {
+              "datasetId": "205"
+            },
+            "declaration": {
+              "fields": [
+                {
+                  "name": "datasetId",
+                  "format": "decimal-id"
+                }
+              ]
+            }
+          }
+        }
+      },
+      {
+        "name": "integrations_plugin_secret_clear",
+        "result": {
+          "status": "completed",
+          "output": {
+            "configured": false
+          }
+        }
+      },
+      {
+        "name": "integrations_plugin_secret_status",
+        "result": {
+          "status": "completed",
+          "output": {
+            "configured": false
+          }
+        }
+      },
+      {
+        "name": "integrations_disconnect",
+        "result": {
+          "status": "completed",
+          "output": {
+            "pluginId": "meta-ads",
+            "connectionId": "fixture-meta",
+            "status": "disconnected"
+          }
+        }
+      }
+    ],
+    "cards": 2,
+    "db": [
+      {
+        "sql": "SELECT json_extract(value_json,'$.datasetId') AS dataset FROM om_owner_settings WHERE key='conversion-settings.meta-ads'",
+        "rows": [
+          {
+            "dataset": "205"
+          }
+        ]
+      },
+      {
+        "sql": "SELECT status, ciphertext IS NULL AS erased FROM om_credential_connection WHERE connection_id='fixture-meta'",
+        "rows": [
+          {
+            "status": "revoked",
+            "erased": 1
+          }
+        ]
+      }
+    ],
+    "noPost": true
+  }
+}
