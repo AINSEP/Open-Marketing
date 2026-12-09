@@ -14,7 +14,11 @@ import { serviceDefinition } from './service-definition.js';
 export const savedResultsToolName = 'om_measure_results';
 const reportingQuerySchema = z.strictObject({ query: campaignResultsQuerySchema });
 
-const resultsOutput = campaignResultsSchema.extend({ leadWindow: timeWindowSchema.optional() });
+const reportActions = { export: false, schedule: false, share: false, browserImport: false } as const;
+const resultsOutput = campaignResultsSchema.extend({ leadWindow: timeWindowSchema.optional(),
+    provenance: z.strictObject({ source: z.literal('saved_account'), currency: campaignResultsSchema.shape.currency,
+        window: campaignResultsQuerySchema.shape.days, timezone: campaignResultsSchema.shape.timezone }),
+    reportActions: z.strictObject({ export: z.literal(false), schedule: z.literal(false), share: z.literal(false), browserImport: z.literal(false) }) });
 function leadWindow({ value }: { value: CampaignResults }) {
     if (!value.timezone) return undefined;
     const start = localDayStart({ day: value.query.days.start, timezone: value.timezone });
@@ -22,13 +26,15 @@ function leadWindow({ value }: { value: CampaignResults }) {
     return start === null || end === null ? undefined : { start, end };
 }
 export function savedResultsDefinition(required: { reporting: NonNullable<OmFeatureServices['reporting']> }): OmToolDefinition {
-    return serviceDefinition({ name: savedResultsToolName, capability: 'Campaign Results for lead attribution and ad performance. Read attributed and unattributed verified lead counts for enquiries, plus saved clicks, impressions and spend. Campaign attribution is not individual ad evidence', policy: 'read',
+    return serviceDefinition({ name: savedResultsToolName, capability: 'Campaign Results for lead attribution and ad performance. Read attributed and unattributed verified lead counts for enquiries, plus saved clicks, impressions and spend. Campaign attribution is not individual ad evidence. Reading saved results does not import browser data, export, schedule or share a report', policy: 'read',
         schema: reportingQuerySchema, outputSchema: resultsOutput,
         async invoke({ context, value, signal }) {
             const result = await required.reporting.results({ context, query: value.query }, { signal });
             if (!result.ok) return result;
             const window = leadWindow(result);
-            return window ? { ok: true, value: { ...result.value, leadWindow: window } } : result;
+            const { currency, timezone, query } = result.value;
+            return { ok: true, value: { ...result.value, ...(window ? { leadWindow: window } : {}),
+                provenance: { source: 'saved_account' as const, currency, timezone, window: query.days }, reportActions } };
         } });
 }
 

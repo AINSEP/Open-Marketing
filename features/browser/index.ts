@@ -11,3 +11,4 @@ export { classifyCommit, commitLabelClass, labelMatches, maskCards, maskOutline,
 export type { CommitClass, SiteAccess, UntrustedText } from "./src/rules.js";
 export { createMemoryBrowserDriver, createMemoryBrowserSettings } from "./src/memory.js";
 export type { FakePage, MemoryBrowserDriver, MemoryBrowserFault } from "./src/memory.js";
+export { createBrowserDownloadHandoff, type BrowserDownloadHandoff } from "./src/download-handoff.js";

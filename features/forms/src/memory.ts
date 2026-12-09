@@ -5,7 +5,7 @@ import { idSchema, parseBoundary } from "@open-marketing/contracts";
 import type { CallContext, SqlSession, UnitOfWork } from "@open-marketing/contracts";
 import type { FormPublicationPort, FormReceiptPort, FormSubjectPort } from "./ports.js";
 import type { FormPublication, SubmissionReceipt, FormSubjectReceipt } from "./types.js";
-import { formSubjectSchema, checkContext, deny, parsePublication, parseReceipt, samePublication } from "./rules.js";
+import { publishedFormLimit, formSubjectSchema, checkContext, deny, parsePublication, parseReceipt, samePublication } from "./rules.js";
 import { formsBoundary, unwrap } from "./jini.js";
 
 interface State { publications: FormPublication[]; receipts: Map<string, SubmissionReceipt>; subjects: Map<string, FormSubjectReceipt> }
@@ -64,6 +64,16 @@ export function createMemoryFormsStorage(required: { submissions?: Pick<InMemory
       const found = state.publications.find(item => item.scope.workspaceId === input.context.scope.workspaceId && item.publicationId === input.publicationId);
       if (!found) return { ok: true, value: null };
       return parsePublication({ value: structuredClone(found), context: input.context });
+    } }); },
+    listLatest(input, optional) { return formsBoundary({ work: async () => {
+      unwrap({ outcome: checkContext(input, optional) });
+      const scoped = state.publications.filter(item => item.scope.workspaceId === input.context.scope.workspaceId);
+      const latest = new Map(scoped.sort((left, right) => left.version - right.version).map(item => [item.slug, item]));
+      const slugs = [...latest.keys()].sort();
+      const preferred = input.preferredSlug;
+      if (preferred && latest.has(preferred)) slugs.unshift(...slugs.splice(slugs.indexOf(preferred), 1));
+      return { ok: true, value: slugs.slice(0, publishedFormLimit).map(slug =>
+        unwrap({ outcome: parsePublication({ value: structuredClone(latest.get(slug)!), context: input.context }) })) };
     } }); },
     findBySlug(input, optional) { return formsBoundary<FormPublication | null>({ work: async () => {
       unwrap({ outcome: checkContext(input, optional) });

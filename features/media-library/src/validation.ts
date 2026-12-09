@@ -22,6 +22,7 @@ const isoSchema = z.iso.datetime({ offset: true });
 const pixelsSchema = z.number().int().positive().max(8000).nullable();
 /** CMS origin metadata is independent of OM's marketing evidence. Legacy rows omit it. */
 const mediaOriginPathSchema = z.string().min(1).max(4096);
+export const mediaFolderNameSchema = z.string().trim().min(1).max(64).regex(/^[\p{L}\p{N}][\p{L}\p{N} ._-]*$/u);
 const generationMarker = z.string().min(1).max(256).optional();
 const mediaOriginSchema = z.discriminatedUnion('kind', [
   z.strictObject({ kind: z.literal('url'), url: z.url({ protocol: /^https?$/ }).max(2048) }),
@@ -43,6 +44,7 @@ export const recordSchema = z.strictObject({
     provenance: mediaOriginSchema.optional(),
   }), status: z.enum(['active', 'trashed']),
   createdAt: isoSchema, updatedAt: isoSchema, version: z.number().int().positive(),
+  folderId: mediaFolderNameSchema.nullable().optional(),
   width: pixelsSchema, height: pixelsSchema, cssClass: z.string().max(2048).nullable(), htmlAttributes: z.string().max(4096).nullable(),
 });
 export const blobSchema = z.strictObject({ id: idSchema, workspaceId: idSchema, sha256: digestSchema, storageKey: z.string().max(1024),
@@ -56,7 +58,7 @@ export const renditionSchema = z.strictObject({ id: idSchema, workspaceId: idSch
 export const cropRequestSchema = z.strictObject({ assetId: idSchema, placement: z.string().regex(/^[a-z][a-z0-9-]{0,63}$/), presetVersion: z.number().int().min(1).max(10000) });
 export const cropSchema = cropRequestSchema.extend({ cropId: idSchema, rendition: renditionSchema })
   .refine(value => value.rendition.assetId === value.assetId);
-export const querySchema = pageQuerySchema.extend({ status: z.enum(['active', 'trashed']).optional(), query: z.string().trim().max(200).optional() });
+export const querySchema = pageQuerySchema.extend({ status: z.enum(['active', 'trashed']).optional(), query: z.string().trim().max(200).optional(), folder: mediaFolderNameSchema.optional() });
 export const detailsSchema = z.strictObject({ title: z.string().min(1).max(2048).optional(), alt: z.string().max(4096).optional(), caption: z.string().max(16000).optional(), credit: z.string().max(4096).optional() });
 export const linkSchema = z.strictObject({ provenance: provenanceSchema, assetId: idSchema.optional() });
 export const costSchema = z.strictObject({ observationId: idSchema, operationId: idSchema, amount: moneySchema,

@@ -26,3 +26,4 @@ export { createJiniLibraryFiles, type LibraryFileEffects } from './src/library-f
 export { createMediaSharing, mediaShareReviewSchema } from './src/media-sharing.js';
 export type { MediaShareProvider, MediaShareConnections, MediaShareJobs } from './src/media-sharing.js';
 export { createMediaShareStore } from './src/media-share-store.js';
+export { mediaFolderNameSchema } from './src/validation.js';

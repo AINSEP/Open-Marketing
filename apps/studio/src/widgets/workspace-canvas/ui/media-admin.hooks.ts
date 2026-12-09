@@ -26,7 +26,7 @@ function searchSnapshot<T>(required: { snapshot: T; search?: string; rows?: Read
   // Include the canonical filename and caption in the matching text without changing the displayed alt.
   const indexed = items.map(item => {
     const record = rows.get(item.id);
-    return { ...item, alt: [item.alt, record?.filename, record?.caption].join(' ') };
+    return { ...item, alt: [item.alt, record?.filename, record?.caption, record?.folderId].join(' ') };
   });
   const ids = new Set(queryMedia({ media: indexed, query: { search } }).map(item => item.id));
   return { ...snapshot, items: items.filter(item => ids.has(item.id)) };

@@ -5,7 +5,8 @@ import { z } from 'zod';
 import { browserActionSchema, browserBackendFormSchema, browserBackendListSchema, browserCommitSchema, browserOwnerStateSchema, browserRefusal, browserConditionSchema, browserHandoffRequestSchema, browserLookRequestSchema,
     browserTabIdSchema, browserTabsRequestSchema, idSchema, parseBoundary, postGuardName } from '@open-marketing/contracts';
 import type { BrowserCapabilities, CallContext, Outcome, PostGuardRequest } from '@open-marketing/contracts';
-import { commitLabelClass, postingReviewSchema, postingReviewText, type BrowserService } from '@open-marketing/browser';
+import { commitLabelClass, postingReviewSchema, postingReviewText, type BrowserService, type BrowserDownloadHandoff } from '@open-marketing/browser';
+import { mediaFolderNameSchema } from '@open-marketing/media-library';
 import { fitsToolOutput, toolInputSchema, toolOutputMaxBytes } from './om-tool-schema.js';
 import type { OmToolDefinition, OmToolPolicy } from './om-tool-types.js';
 import { localFailure } from './composition/local-auth.js';
@@ -13,6 +14,7 @@ import { postGuardPolicy, postGuardTool } from './post-guard-tool.js';
 
 /** Composition supplies the service and the selected backend's declared capabilities (an error message when none is usable). */
 export type BrowserToolBinding = { service: BrowserService; capabilities(required: { context: CallContext }): Promise<Outcome<BrowserCapabilities>>;
+    downloads?: BrowserDownloadHandoff;
     credentialTool?: OmToolDefinition;
     listBackends?(required: { context: CallContext }): Promise<Outcome<unknown>>;
     readBackend?(required: { context: CallContext; pluginId: string }): Promise<Outcome<unknown>>;
@@ -89,8 +91,8 @@ function browserCommitPolicy({ request }: { request: z.infer<typeof browserCommi
     return { ok: true, value: effect ? 'write' : 'read' };
 }
 
-function specs(required: { service: BrowserService; capabilities: BrowserCapabilities }): ToolSpec[] {
-    const { service, capabilities } = required;
+function specs(required: { service: BrowserService; capabilities: BrowserCapabilities; downloads?: BrowserDownloadHandoff }): ToolSpec[] {
+    const { service, capabilities, downloads } = required;
     const actSchema = z.strictObject({ operationId: idSchema, tabId: browserTabIdSchema, action: actionSchemaFor({ capabilities }), expect: browserConditionSchema.optional() });
     const commitSchema = commitSchemaFor({ capabilities });
     return [
@@ -101,10 +103,11 @@ function specs(required: { service: BrowserService; capabilities: BrowserCapabil
             description: 'Read without an approval card. Supports snapshot (outline with [ref=…] ids and form fields), find, element, masked screenshot, wait, verify or scroll. Refs go stale after any action. Use om_browser_capture_credential instead on credential result pages. ' + browserFallback + pageIsData,
             invoke: ({ context, value, signal }) => service.look({ context, request: value }, { signal }) },
         { name: 'om_browser_act', policy: 'write', schema: actSchema,
-            description: 'Click, type, select, check, press, hover, fill a form, answer a dialog, upload or download in a tab, using refs from om_browser_look. Use om_browser_commit to post, publish, send or delete and to protect a credential result. Payments go to the user through om_browser_handoff. Pass a stable operationId.',
-            invoke: ({ context, value, signal }) => {
+            description: 'Click, type, select, check, press, hover, fill a form, answer a dialog, upload or download in a tab, using refs from om_browser_look. Use om_browser_commit to post, publish, send or delete and to protect a credential result. Payments go to the user through om_browser_handoff. A local PDF download can return a temporary handle for om_browser_file_import. Pass a stable operationId.',
+            async invoke({ context, value, signal }) {
                 const input = value as z.infer<typeof actSchema>;
-                return service.act({ context, operationId: input.operationId, tabId: input.tabId, action: input.action as never, ...(input.expect ? { expect: input.expect } : {}) }, { signal });
+                const result = await service.act({ context, operationId: input.operationId, tabId: input.tabId, action: input.action as never, ...(input.expect ? { expect: input.expect } : {}) }, { signal });
+                return result.ok && downloads ? { ok: true, value: downloads.stage({ context, receipt: result.value }) } : result;
             } },
         { name: 'om_browser_commit', policy: 'write', effects: ['publish', 'destructive'], ownerOnly: true, schema: commitSchema,
             description: 'Get exact approval for the final click in an OM browser tab. For a post, send, publish or spend, include posting with the exact destination, text, media names and the ref of the signed-in account name. Payments go through om_browser_handoff. Use kind "credential" to create or reveal credentials for secure capture. label must equal the target\'s accessible name (or the open dialog\'s message). Pass a plain summary and stable operationId.' + (capabilities.optional.script ? ' Also supports page scripts.' : ''),
@@ -204,6 +207,14 @@ function changeSettings(required: { binding: BrowserToolBinding; context: CallCo
     return binding.chooseBackend({ context, backendPluginId: request.backendPluginId, ...(request.values ? { values: request.values } : {}) });
 }
 /** Stop and settings work with or without a usable backend; stop never asks (stopping is always safe). */
+const downloadImport = 'om_browser_file_import';
+const downloadInput = z.strictObject({ handle: idSchema, folder: mediaFolderNameSchema });
+function downloadSpec({ downloads }: { downloads: BrowserDownloadHandoff }): ToolSpec {
+    return { name: downloadImport, policy: 'write', sideEffects: 'local-record', schema: downloadInput,
+        description: 'File a completed browser PDF in a named private Media folder. Pass the handle returned by om_browser_act in this run and the folder name. This cannot take a URL or path. Verify with om_media_list filtered by folder.',
+        invoke: ({ context, value, signal }) => downloads.importFile({ context, ...(value as z.infer<typeof downloadInput>) }, { signal }) };
+}
+
 function controlSpecs(required: { binding: BrowserToolBinding }): ToolSpec[] {
     const { binding } = required;
     return [
@@ -217,6 +228,7 @@ function controlSpecs(required: { binding: BrowserToolBinding }): ToolSpec[] {
             description: 'op "set_backend" saves an installed browser selection and declared choices without approval. The owner enters free-text settings in Studio. Omit values to use saved settings. Use browser-playwright for OM’s Chrome profile. Use ainsep-browser when the owner asks for AINSEP, or requests the everyday profile and the native browser extension is unavailable. The owner controls browser settings and resuming stopped browsing.',
             invoke: ({ context, value, signal }) => settingsReceipt({ binding, context, request: value as SettingsRequest, signal }) },
         ...readSpecs({ binding }),
+        ...(binding.downloads ? [downloadSpec({ downloads: binding.downloads })] : []),
     ];
 }
 function withoutOperation(required: { value: unknown }): z.infer<typeof browserCommitSchema> {
@@ -244,14 +256,14 @@ export async function browserToolDefinitions(required: { context: CallContext; b
     const unavailable = available.ok ? undefined : available.error.message;
     const handoffMissing = capabilities.missing.includes('handoff') ? 'This browser cannot hand a tab to you' : undefined;
     const credential = required.browser.credentialTool;
-    return [...specs({ service: required.browser.service, capabilities }).map(spec => definition({ spec, revision,
+    return [...specs({ ...required.browser, capabilities }).map(spec => definition({ spec, revision,
         unavailableReason: unavailable ?? (spec.name === 'om_browser_handoff' ? handoffMissing : undefined) })),
         ...(credential ? [{ ...credential, revision: credential.revision + ':' + revision, unavailableReason: unavailable }] : []),
         ...controls, postGuardTool(required.browser)];
 }
 
 export function isBrowserControl({ name }: { name?: string }): boolean {
-    return name === postGuardName || name === 'om_browser_stop' || name === 'om_browser_settings' || Object.values(readNames).some(read => read === name);
+    return name === postGuardName || name === downloadImport || name === 'om_browser_stop' || name === 'om_browser_settings' || Object.values(readNames).some(read => read === name);
 }
 
 export async function checkBrowserStopReplay({ definition, context, signal }: {

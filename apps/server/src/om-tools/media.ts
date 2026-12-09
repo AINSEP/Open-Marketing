@@ -1,7 +1,7 @@
 import { idSchema, pageQuerySchema, digestSchema, mediaDetailsSchema, mediaItemSchema, mediaStatusSchema, type Outcome } from '@open-marketing/contracts';
 import { z } from 'zod';
 import { mediaItem } from '../inbound/media.js';
-import { assetImportRequestSchema, placementCropRequestSchema, provenanceLinkSchema, type Asset, type AssetPage, type MediaLibrary } from '@open-marketing/media-library';
+import { assetImportRequestSchema, mediaFolderNameSchema, placementCropRequestSchema, provenanceLinkSchema, type Asset, type AssetPage, type MediaLibrary } from '@open-marketing/media-library';
 import type { OmToolDefinition } from '../om-tool-types.js';
 import { serviceDefinition } from './service-definition.js';
 
@@ -40,7 +40,7 @@ export function mediaDefinitions(required: { media?: MediaLibrary }) {
 const mediaPreview = z.string().max(64);
 const mediaCatalogItemSchema = z.strictObject({
     record: z.strictObject({ id: idSchema, workspaceId: idSchema, status: mediaStatusSchema, title: mediaPreview,
-        originalFilename: mediaPreview.nullable(), createdAt: z.string().max(64), alt: mediaPreview, caption: mediaPreview, kind: z.enum(['image', 'video', 'audio', 'document', 'other']) }),
+        originalFilename: mediaPreview.nullable(), folderId: mediaFolderNameSchema.nullable().optional(), createdAt: z.string().max(64), alt: mediaPreview, caption: mediaPreview, kind: z.enum(['image', 'video', 'audio', 'document', 'other']) }),
     blob: z.strictObject({ sha256: digestSchema }),
 });
 const mediaCatalogPageSchema = z.strictObject({ items: mediaCatalogItemSchema.array().max(25), cursor: idSchema.nullable() });
@@ -48,9 +48,9 @@ const mediaCatalogPageSchema = z.strictObject({ items: mediaCatalogItemSchema.ar
 function mediaCatalogDefinitions({ media }: { media: MediaLibrary }): OmToolDefinition[] {
     const assetId = z.strictObject({ assetId: idSchema });
     const page = pageQuerySchema.extend({ limit: z.number().int().min(1).max(25).optional(),
-        status: z.enum(['active', 'trash']).optional(), query: z.string().trim().max(200).optional() });
+        status: z.enum(['active', 'trash']).optional(), folder: mediaFolderNameSchema.optional(), query: z.string().trim().max(200).optional() });
     return [
-        serviceDefinition({ name: 'om_media_list', capability: 'Find images and videos in Library or Trash by query; continue with the same filters and cursor', policy: 'read',
+        serviceDefinition({ name: 'om_media_list', capability: 'Find images, videos and filed PDF documents in Library or Trash. Filter by folder or search by name. Continue with the same filters and cursor', policy: 'read',
             schema: page, outputSchema: mediaCatalogPageSchema, invoke: async ({ context, value: { limit = 25, status, ...query }, signal }) =>
                 compactMediaPage({ result: await media.list({ context, query: { ...query, limit, status: status === 'trash' ? 'trashed' : 'active' } }, { signal }) }) }),
         serviceDefinition({ name: 'om_media_update_details', capability: 'Save the title, alt text, caption and credit', policy: 'write',
@@ -85,7 +85,7 @@ function compactMediaPage({ result }: { result: Outcome<AssetPage> }): Outcome<u
     let bytes = 0;
     for (const { record, blob } of result.value.items) {
         const item = { record: { id: record.id, workspaceId: record.workspaceId, status: record.status, title: record.title.slice(0, 64),
-            originalFilename: record.originalFilename?.slice(0, 64) ?? null, createdAt: record.createdAt, alt: record.alt.slice(0, 64), caption: record.caption.slice(0, 64), kind: mediaKind({ record }) },
+            originalFilename: record.originalFilename?.slice(0, 64) ?? null, folderId: record.folderId, createdAt: record.createdAt, alt: record.alt.slice(0, 64), caption: record.caption.slice(0, 64), kind: mediaKind({ record }) },
             blob: { sha256: blob.sha256 } };
         bytes += Buffer.byteLength(JSON.stringify(item)) + 1;
         if (bytes > 60000) return { ok: true, value: { items, cursor: items.at(-1)!.record.id } };

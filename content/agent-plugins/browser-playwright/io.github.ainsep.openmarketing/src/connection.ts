@@ -1,4 +1,4 @@
-import type { BrowserContext, Dialog, Page } from "playwright-core";
+import type { BrowserContext, Dialog, Download as PlaywrightDownload, Page } from "playwright-core";
 import type { Outcome } from "@open-marketing/contracts";
 import { createCdpBridge } from "./cdp-bridge.js";
 import { chromeMissing, launchChrome, saveChromeDownload } from "./chrome.js";
@@ -8,7 +8,8 @@ import type { OpenCdpRelay } from "./relay.js";
 export type TabState = { tabId: string; page: Page; generation: number; refs: Map<string, { role: string; name: string }>;
   dialog?: Dialog; controller: "agent" | "user"; released: boolean; protected?: true };
 type Download = { name: string; bytes: number; state: string };
-type BrowserSession = { context: BrowserContext; close: () => Promise<void>; cancel: () => void | Promise<void>; resume: () => void };
+type SavedDownload = Awaited<ReturnType<typeof saveChromeDownload>>;
+type BrowserSession = { savedDownload?: (required: { download: PlaywrightDownload }) => Promise<SavedDownload>; context: BrowserContext; close: () => Promise<void>; cancel: () => void | Promise<void>; resume: () => void };
 export type Live = BrowserSession & { tabs: Map<string, TabState>; downloads: { count: number; last?: Download }; windowsOpened: { count: number }; active?: string };
 
 /** Open the OM Chrome profile or the in-app relay on first use. Reconnect after the owned window closes.
@@ -75,14 +76,22 @@ export function createConnection(required: { openCdpRelay: OpenCdpRelay; profile
       const close = () => context.close().catch(() => undefined);
       const downloads: Live["downloads"] = { count: 0 };
       const windowsOpened = { count: 0 };
+      const saved = new WeakMap<PlaywrightDownload, Promise<SavedDownload>>();
+      function savedDownload({ download }: { download: PlaywrightDownload }) {
+        const existing = saved.get(download);
+        if (existing) return existing;
+        const pending = saveChromeDownload({ ...input, download });
+        saved.set(download, pending);
+        return pending;
+      }
       const watch = (page: Page) => {
         page.on("download", download => {
-          void saveChromeDownload({ ...input, download }).then(last => { downloads.last = last; downloads.count += 1; }).catch(() => undefined);
+          void savedDownload({ download }).then(last => { downloads.last = last; downloads.count += 1; }).catch(() => undefined);
         });
       };
       context.pages().forEach(watch);
       context.on("page", page => { windowsOpened.count += 1; watch(page); });
-      return { ok: true, value: attach({ context, close, cancel: close, resume: () => undefined, downloads, windowsOpened }) };
+      return { ok: true, value: attach({ context, close, cancel: close, resume: () => undefined, downloads, windowsOpened, savedDownload }) };
     } catch (error) {
       if (chromeMissing({ error })) return connectInApp();
       return { ok: false, error: { code: "unavailable", message: "Open Marketing could not open its Google Chrome profile. Close any other Open Marketing Chrome window and try again.", retryable: true } };

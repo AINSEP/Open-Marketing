@@ -437,7 +437,7 @@ export async function bootServer(required: {
             unit: database.unit, clock: required.clock, ids: required.ids, observer: required.observer });
         publicServices.webhooks = (input, options) => pluginBackends?.ingestWebhook(input, options)
             ?? Promise.resolve(localFailure({ code: 'not_implemented', message: 'Webhook unavailable' }));
-        resources.browser = bindBrowser({ db: database.workspace, audit, media, ids: required.ids, stateRoot: config.value.stateRoot, env: required.env,
+        resources.browser = bindBrowser({ db: database.workspace, audit, media, ids: required.ids, clock: required.clock, stateRoot: config.value.stateRoot, env: required.env,
             plugins: pluginBackends, desktop: optional.desktop, agentTask: resources.agent.toolConversation });
         services.browser = resources.browser.tools;
         if (resources.addons) services.browser.credentialTool = browserCredentialTool({
