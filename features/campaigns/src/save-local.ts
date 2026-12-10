@@ -1,6 +1,7 @@
+import { campaignImageIds } from "@open-marketing/campaign-wire";
 import { digestSchema, type CallOptions, type Outcome } from "@open-marketing/contracts";
 import type { CampaignDependencies } from "./dependencies.js";
-import { imageIds, saveLocalCampaignRecordSchema, type NeutralCampaignRecord, type SaveLocalCampaign } from "./neutral-launch.js";
+import { saveLocalCampaignRecordSchema, type NeutralCampaignRecord, type SaveLocalCampaign } from "./neutral-launch.js";
 import { digest, fail, parseBoundary, success } from "./rules.js";
 
 /** Local planning verifies only supplied images. Never resolve an account or queue work. */
@@ -9,7 +10,7 @@ export async function saveLocalCampaign(required: { dependencies: CampaignDepend
   if (!parsed.ok) return parsed;
   const { localImage, repo } = required.dependencies;
   const { context, campaign } = parsed.value;
-  const ids = imageIds(campaign);
+  const ids = campaignImageIds(campaign);
   if (!ids.length) return repo.saveNeutral(parsed.value, optional);
   const checked = await localCreativeDigest({ context, ids, localImage }, optional);
   if (!checked.ok) return checked;

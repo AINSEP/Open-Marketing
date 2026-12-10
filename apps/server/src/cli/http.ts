@@ -9,7 +9,7 @@ import {
 import type { AppError, Locale, Outcome } from "@open-marketing/contracts";
 import { leadSchema } from '../lead-route-schema.js';
 
-import { campaignDetailSchema, campaignSummarySchema } from '@open-marketing/campaigns';
+import { campaignDetailSchema, campaignSummarySchema } from '@open-marketing/campaign-wire';
 
 const campaignsPage = z.strictObject({ items: z.array(campaignSummarySchema).max(100), cursor: idSchema.nullable() });
 const approvalsPage = z.strictObject({ items: z.array(confirmationCardSchema).max(100), cursor: idSchema.nullable() });

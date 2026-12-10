@@ -209,6 +209,9 @@ importers:
       '@open-marketing/browser':
         specifier: workspace:*
         version: link:../../features/browser
+      '@open-marketing/campaign-wire':
+        specifier: workspace:*
+        version: link:../../packages/campaign-wire
       '@open-marketing/campaigns':
         specifier: workspace:*
         version: link:../../features/campaigns
@@ -350,9 +353,9 @@ importers:
       '@mcp-ui/client':
         specifier: 7.1.1
         version: 7.1.1(@cfworker/json-schema@4.1.6)(react-dom@19.2.0(react@19.2.0))(react@19.2.0)
-      '@open-marketing/campaigns':
+      '@open-marketing/campaign-wire':
         specifier: workspace:*
-        version: link:../../features/campaigns
+        version: link:../../packages/campaign-wire
       '@open-marketing/contracts':
         specifier: workspace:*
         version: link:../../packages/contracts
@@ -470,6 +473,9 @@ importers:
 
   features/campaigns:
     dependencies:
+      '@open-marketing/campaign-wire':
+        specifier: workspace:*
+        version: link:../../packages/campaign-wire
       '@open-marketing/contracts':
         specifier: workspace:*
         version: link:../../packages/contracts
@@ -858,6 +864,15 @@ importers:
       vitest:
         specifier: 3.2.4
         version: 3.2.4(@types/debug@4.1.13)(@types/node@24.10.1)(jiti@2.7.0)(jsdom@27.2.0)(tsx@4.20.6)(yaml@2.8.4)
+
+  packages/campaign-wire:
+    dependencies:
+      '@open-marketing/contracts':
+        specifier: workspace:*
+        version: link:../contracts
+      zod:
+        specifier: 4.6.7
+        version: 4.6.7
 
   packages/contracts:
     dependencies:

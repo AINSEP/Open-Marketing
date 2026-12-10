@@ -9,7 +9,6 @@
   "exports": {
     ".": {
       "types": "./index.ts",
-      "browser": "./dist/browser.js",
       "import": "./dist/index.js"
     },
     "./testing": {
@@ -24,6 +23,7 @@
   },
   "dependencies": {
     "zod": "4.6.7",
+    "@open-marketing/campaign-wire": "workspace:*",
     "@open-marketing/contracts": "workspace:*"
   },
   "devDependencies": {

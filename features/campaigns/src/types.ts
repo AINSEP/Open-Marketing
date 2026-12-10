@@ -1,4 +1,4 @@
-import type { CampaignRef, CampaignUpdate, CampaignDuplicate, CampaignEditReceipt } from "./campaign-edit.schemas.js";
+import type { CampaignRef, CampaignUpdate, CampaignDuplicate, CampaignEditReceipt } from "@open-marketing/campaign-wire";
 import type { Outcome, CallContext, CallOptions, Scope, Money, TimeWindow, EffectEnvelope } from "@open-marketing/contracts";
 import type { SaveLocalCampaign, NeutralCampaignRecord } from "./neutral-launch.js";
 

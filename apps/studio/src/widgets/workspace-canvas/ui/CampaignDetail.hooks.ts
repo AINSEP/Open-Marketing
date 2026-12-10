@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type ChangeEvent, type FormEvent } from 'react';
 import { useT } from '@jini-ai/ui';
-import { campaignEditReceiptSchema } from '@open-marketing/campaigns';
+import { campaignEditReceiptSchema } from '@open-marketing/campaign-wire';
 import type { MediaItem } from '@open-marketing/contracts';
 import { studioAdminKit } from '../../../shared/ui/admin-kit.js';
 import { useAddonOperation } from '../../../shared/api/addon-operation.hooks.js';

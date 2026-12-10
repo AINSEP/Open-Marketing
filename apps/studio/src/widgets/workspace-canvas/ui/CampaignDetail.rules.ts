@@ -1,6 +1,6 @@
 import { formatTimestamp } from '@jini-ai/core/text';
 import type { Money } from '@open-marketing/contracts';
-import { updateCampaignSchema } from '@open-marketing/campaigns';
+import { updateCampaignSchema } from '@open-marketing/campaign-wire';
 import type { StudioRow } from '../../../shared/api/index.js';
 
 export const campaignsHref = '#campaigns';

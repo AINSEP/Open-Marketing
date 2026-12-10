@@ -1,9 +1,9 @@
 import { idSchema, type CallContext, type CallOptions, type Outcome } from "@open-marketing/contracts";
 import type { CampaignDependencies } from "./dependencies.js";
-import { campaignRefSchema, duplicateCampaignSchema, updateCampaignSchema,
-  type CampaignDuplicate, type CampaignEditReceipt, type CampaignRef, type CampaignUpdate } from "./campaign-edit.schemas.js";
+import { campaignImageIds, campaignRefSchema, duplicateCampaignSchema, updateCampaignSchema,
+  type CampaignDuplicate, type CampaignEditReceipt, type CampaignRef, type CampaignUpdate } from "@open-marketing/campaign-wire";
 import { checkRevision, editReceipt } from "./campaign-edit.rules.js";
-import { imageIds, type LocalCampaignPlan, type NeutralCampaignRecord } from "./neutral-launch.js";
+import { type LocalCampaignPlan, type NeutralCampaignRecord } from "./neutral-launch.js";
 import { localCreativeDigest, saveLocalCampaign } from "./save-local.js";
 import { fail, parseBoundary, success } from "./rules.js";
 
@@ -44,7 +44,7 @@ export async function updateCampaign({ dependencies, input }: Edit<CampaignUpdat
 async function editedPlan({ dependencies, context, campaign, refreshImages }: { dependencies: CampaignDependencies; context: CallContext;
   campaign: LocalCampaignPlan; refreshImages: boolean }, optional?: CallOptions): Promise<Outcome<LocalCampaignPlan>> {
   if (!refreshImages) return success({ value: campaign });
-  const media = await localCreativeDigest({ context, localImage: dependencies.localImage, ids: imageIds(campaign) }, optional);
+  const media = await localCreativeDigest({ context, localImage: dependencies.localImage, ids: campaignImageIds(campaign) }, optional);
   if (!media.ok) return media;
   if (media.value === undefined) delete campaign.creativeDigest;
   else campaign.creativeDigest = media.value;

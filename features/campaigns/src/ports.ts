@@ -3,7 +3,7 @@ import type { Outcome, CallContext, CallOptions, Page, PageQuery } from "@open-m
 import type { CampaignDraft, CampaignReceipt, LaunchProposal, ApprovedLaunchRequest, LaunchReceipt, ObservedCampaignState, CampaignReadback, CampaignRecord, CampaignIntent, CampaignJob } from "./types.js";
 import type { SaveLocalCampaign, NeutralCampaignRecord, LocalCampaignPlan } from "./neutral-launch.js";
 
-import type { CampaignRef } from "./campaign-edit.schemas.js";
+import type { CampaignRef } from "@open-marketing/campaign-wire";
 
 /** Scoped persistence. save is idempotent by operationId; differing reuse conflicts. */
 export interface CampaignRepoPort {

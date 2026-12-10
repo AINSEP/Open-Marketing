@@ -1,4 +1,4 @@
-import { campaignSummarySchema } from '@open-marketing/campaigns';
+import { campaignSummarySchema } from '@open-marketing/campaign-wire';
 import { agentPluginsPayloadSchema, cliFailureSchema, reportedUsageSchema, a2uiSurfacePayloadSchema, idSchema, oauthChallengeSchema as sharedOAuthChallengeSchema, studioContributionsSchema } from '@open-marketing/contracts';
 import { z } from "zod";
 import { toolRequestedPayloadSchema, toolResultPayloadSchema, approvalPayloadSchema, chatMessageSchema, confirmationCardSchema, navigationActionSchema, navigationTargetSchema, studioNavigationTargetSchema, moneySchema, runEventSchema, parseBoundary } from "@open-marketing/contracts";

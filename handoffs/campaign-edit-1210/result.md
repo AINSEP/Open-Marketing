@@ -8,13 +8,13 @@ Handoff branch: `om/campaign-edit-1210`. No merge or provider mutation.
 - S1. Local Draft and Paused accept 0–20 ads. Each supplied ad must contain an image, a link, or both. Supplied images must be distinct, owned, and match their digest. Drafts still require a target and cannot set a daily limit. Local Paused can omit targets. Shared launch v2 remains strict.
 - S2. Optional nonnegative revision in the existing record JSON. Absent means 0. No migration, schema version bump, journal, or tombstone.
 - S3. The shared repository port uses scoped update/delete CAS. SQLite updates only the campaign, revision, and a supplied daily limit patch. Draft-to-Paused increments revision, and creation identity stays unchanged. The memory adapter follows the same contract.
-- S4. Campaign list publishes daily limit, schedule, and objective. Detail adds revision, readiness gaps, countries, ads, target account IDs, and saved local state. HTTP, MCP, CLI, and Studio use the campaign feature's public schemas.
+- S4. Campaign list publishes daily limit, schedule, and objective. Detail adds revision, readiness gaps, countries, ads, target account IDs, and saved local state. HTTP, MCP, CLI, and Studio use the pure schemas in `@open-marketing/campaign-wire`.
 - S5. Runtime catalog commands `om_campaign_update`, `om_campaign_duplicate`, and `om_campaign_delete` return campaign ID, revision, and local state. Update and duplicate have no card. Delete requires one exact, irreversible owner card. CLI uses its existing tool transport.
 - S6. The caller-owned deployment check fails closed. Pending and dispatching send operations are checked again on the same SQLite lease as CAS. Send review freezes campaign revision and settings, and execution rechecks both before enqueue and egress.
 
 ## Reuse and boundaries
 
-COMMON §§1–4, 6–10 and 13 govern this slice. The feature owns the local decisions, the server owns the ports and the single approval policy, and Studio uses public feature schemas. Studio reuses the Jini admin-kit controls, ConfirmDialog (which owns the confirmation controller), dirty guard and serial writes, plus OM's existing tool-operation review. The installed Jini Entity datetime helpers round-trip UTC strings only and do not accept an IANA zone. The editor uses native date fields and Jini's zone-aware timestamp formatting, preserving exact epochs for untouched dates. The planned cuts are unchanged, including no provider controls, no new CLI subcommands, and no new migration.
+COMMON §§1–4, 6–10 and 13 govern this slice. The feature owns the local decisions, the server owns the ports and the single approval policy, and Studio uses the shared wire schemas without importing the backend feature. Studio reuses the Jini admin-kit controls, ConfirmDialog (which owns the confirmation controller), dirty guard and serial writes, plus OM's existing tool-operation review. The installed Jini Entity datetime helpers round-trip UTC strings only and do not accept an IANA zone. The editor uses native date fields and Jini's zone-aware timestamp formatting, preserving exact epochs for untouched dates. The planned cuts are unchanged, including no provider controls, no new CLI subcommands, and no new migration.
 
 Roll forward with the new reader and writer together. An older reader rejects records carrying the new revision or incomplete ads. Old pending send reviews without the new frozen revision must be requested again.
 
@@ -32,3 +32,7 @@ Campaigns and focused Studio: 330 passed. Focused server: 19 passed. The full ca
 Chromium final evidence: 61-campaign and 62-campaign passed. The edit case verified the same campaign ID at $5 and $8 with no edit card, Studio save and discard at mobile width, stale edit protection, a new local Paused copy, and one exact card per delete request. Cancel kept the copy and Allow removed it. The incomplete case verified both local states, the server-authored reason, zero cards, and zero deployment jobs.
 
 Production code and playbook guidance net +707 lines, excluding tests, handoff notes, and package metadata.
+
+## CI follow-up
+
+The Studio localization pass found an obsolete empty-state key inherited by Media Sharing and six values that duplicated English without an exception. The campaign canvas test still looked for an article after the card became a single link. The architecture gate also rejected importing backend schemas from Studio and the CLI. Pure DTOs now live in the shared campaign-wire package. Local planning, storage, and the strict launch contract retain their existing rules.

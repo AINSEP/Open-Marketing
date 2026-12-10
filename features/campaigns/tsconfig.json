@@ -6,7 +6,6 @@
   },
   "include": [
     "index.ts",
-    "browser.ts",
     "src/**/*.ts"
   ]
 }

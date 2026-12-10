@@ -43,6 +43,7 @@
     "@open-marketing/audit": "workspace:*",
     "@open-marketing/brand": "workspace:*",
     "@open-marketing/browser": "workspace:*",
+    "@open-marketing/campaign-wire": "workspace:*",
     "@open-marketing/campaigns": "workspace:*",
     "@open-marketing/contacts": "workspace:*",
     "@open-marketing/contracts": "workspace:*",

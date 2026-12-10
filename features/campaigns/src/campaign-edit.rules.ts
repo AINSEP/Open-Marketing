@@ -1,11 +1,11 @@
 import type { z } from "zod";
 import type { NeutralCampaignRecord } from "./neutral-launch.js";
-import { missingItem, type CampaignEditReceipt } from "./campaign-edit.schemas.js";
+import { campaignMissingItemSchema, type CampaignEditReceipt } from "@open-marketing/campaign-wire";
 import { fail, success } from "./rules.js";
 
-export function missingItems({ campaign }: Pick<NeutralCampaignRecord, "campaign">): z.infer<typeof missingItem>[] {
+export function missingItems({ campaign }: Pick<NeutralCampaignRecord, "campaign">): z.infer<typeof campaignMissingItemSchema>[] {
   const { ads, targets } = campaign;
-  const missing: z.infer<typeof missingItem>[] = [];
+  const missing: z.infer<typeof campaignMissingItemSchema>[] = [];
   if (!ads.length || ads.some(ad => !ad.creativeId)) missing.push("image");
   if (!ads.length || ads.some(ad => !ad.destinationUrl)) missing.push("link");
   if (!targets.length) missing.push("ad account");
