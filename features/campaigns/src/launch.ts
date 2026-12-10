@@ -5,6 +5,7 @@ import { proposalForRecord, readCampaign, readLaunchProposal, persistProposal } 
 import { digest, exactMatch, fail, jobReceipt, launchInputSchema, parseBoundary, proposeInputSchema, success } from "./rules.js";
 import { checkCreativeSet } from "./creative-rules.js";
 import { readJob } from "./job-rules.js";
+import { checkMissingItems } from "./campaign-edit.rules.js";
 import { pausedCreationReady } from "./creation-ready.js";
 
 /** One exact launch call per proposal. Injected ID/clock and persisted arguments survive restart. */
@@ -16,7 +17,7 @@ export async function proposeLaunch(required: { dependencies: CampaignDependenci
   if (flight.window.end <= ports.clock.now({})) return fail({ code: "expired", message: "Flight ended" });
   const record = await readCampaign({ repo: ports.repo, context, campaignId }, optional);
   if (!record.ok) return record;
-  if (!record.value) return fail({ code: "forbidden", message: "Campaign unavailable in scope" });
+  if (!record.value) return refuseLocalProposal({ dependencies: ports, context, campaignId }, optional);
   const { draft } = record.value;
   const creation = await pausedCreationReady({ jobs: ports.jobs, context, record: record.value }, optional);
   if (!creation.ok) return creation;
@@ -79,4 +80,13 @@ async function launchReady(required: { dependencies: CampaignDependencies; conte
   if (!creation.ok) return creation;
   if (proposal.arguments.flight.window.end <= ports.clock.now({})) return fail({ code: "expired", message: "Flight ended" });
   return checkCreativeSet({ assets: ports.assets, context, creativeIds: record.value.draft.creativeIds, creativeDigest: proposal.creativeDigest }, optional);
+}
+
+async function refuseLocalProposal(required: { dependencies: CampaignDependencies; context: CallContext; campaignId: string }, optional?: CallOptions): Promise<Outcome<never>> {
+  const { dependencies, ...key } = required;
+  const local = await dependencies.repo.getNeutral(key, optional);
+  if (!local.ok) return local;
+  if (!local.value) return fail({ code: "forbidden", message: "Campaign unavailable in scope" });
+  const checked = checkMissingItems(local.value);
+  return checked.ok ? fail({ code: "conflict", message: "Send this campaign paused before asking to turn on ads" }) : checked;
 }

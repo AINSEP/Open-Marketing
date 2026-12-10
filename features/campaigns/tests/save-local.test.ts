@@ -1,5 +1,5 @@
 import { expect, it, vi } from "vitest";
-import { createCampaignService, type NeutralCampaignLaunch } from "../index.js";
+import { createCampaignService, saveCampaignLocallySchema, neutralCampaignLaunchSchema, type NeutralCampaignLaunch } from "../index.js";
 import { context, fixture } from "./fixtures.js";
 
 const campaign: NeutralCampaignLaunch = {
@@ -28,4 +28,20 @@ it.each(["forbidden", "conflict"] as const)("leaves no local row when the owned-
   } });
   expect(await service.saveLocal({ context, campaign, localState: "paused" })).toMatchObject({ ok: false, error: { code } });
   expect(await env.repo.list({ context, query: { limit: 10 } })).toEqual({ ok: true, value: { items: [], cursor: null } });
+});
+
+it("saves image-free Draft and local Paused without Media and keeps launch strict", async () => {
+  const { creativeDigest: _, ...base } = campaign;
+  const draft = { ...base, ads: [], targets: [{ pluginId: "fixture", connectionId: "c", accountId: "a",
+    dailyBudget: { currency: "USD", minorUnits: 500 }, expectedExposure: { currency: "USD", minorUnits: 500 } }] };
+  const paused = { ...base, operationId: "incomplete-paused", ads: [{ destinationUrl: "https://example.test/" }] };
+  const service = createCampaignService(await fixture());
+  expect(saveCampaignLocallySchema.safeParse(draft).success).toBe(true);
+  expect(saveCampaignLocallySchema.safeParse({ ...draft, targets: [] }).success).toBe(false);
+  expect(await service.saveLocal({ context, campaign: draft })).toMatchObject({ ok: true });
+  expect(await service.saveLocal({ context, campaign: paused, localState: "paused" })).toMatchObject({ ok: true });
+  expect(neutralCampaignLaunchSchema.safeParse(draft).success).toBe(false);
+  expect(saveCampaignLocallySchema.safeParse({ ...draft, ads: [{}] }).success).toBe(false);
+  expect(saveCampaignLocallySchema.safeParse({ ...draft, ads: [{ creativeId: "workspace-image" }] }).success).toBe(false);
+  expect(saveCampaignLocallySchema.safeParse({ ...draft, ads: [{ creativeId: "workspace-image" }], creativeDigest: campaign.creativeDigest }).success).toBe(true);
 });

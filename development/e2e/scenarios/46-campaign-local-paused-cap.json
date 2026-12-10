@@ -86,7 +86,7 @@
       "do": "visible",
       "target": {
         "text": "Paused \u00b7 saved here only",
-        "within": "article.canvas-card"
+        "within": "a.canvas-card, article[data-selected-campaign]"
       }
     },
     {

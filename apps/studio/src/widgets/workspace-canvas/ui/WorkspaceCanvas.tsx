@@ -4,13 +4,15 @@ import type { StudioRow } from "../../../shared/api/index.js";
 import type { NavigationTarget } from "@open-marketing/contracts";
 import type { ReactElement } from "react";
 import { CreativeMediaCanvas } from "./CreativeMediaCanvas.js";
-import { CampaignSafetyCanvas, CampaignLaunchReview, CampaignLaunchAction, CampaignStatus, GenerationAllowanceCard } from "./CampaignSafetyCanvas.js";
+import { CampaignSafetyCanvas, CampaignLaunchReview, CampaignStatus, GenerationAllowanceCard } from "./CampaignSafetyCanvas.js";
 import { OperationsCanvas } from "./OperationsCanvas.js";
 import { CanvasEmptyState } from "./CanvasEmptyState.js";
 import { BrandProfile } from "./BrandProfile.js";
 import { MediaSharing } from "./MediaSharing.js";
-import { useT } from '@jini-ai/ui';
+import { useI18n, useT } from '@jini-ai/ui';
 import { PageTabs, PageTabIcon } from '../../../shared/ui/index.js';
+import { CampaignDetail } from './CampaignDetail.js';
+import { campaignDates, campaignHref, campaignsHref, dailyAmount, objectives } from './CampaignDetail.rules.js';
 import { useCampaignSelection } from './canvas-selection.hooks.js';
 
 /** Domain inspection and grouped launch reviews through the existing server API. */
@@ -20,17 +22,18 @@ export function WorkspaceCanvas(props: WorkspaceCanvasProps): ReactElement {
   const campaign = useCampaignSelection({ ...props, rows: canvas.rows });
   return <section className="workspace-canvas" data-view={props.target}>
     {props.snapshot.mode === "sample" && <div className="preview-notice"><span aria-hidden="true">◈</span><p>{t("Preview workspace. All content and approvals are samples; no external call or spend will run.")}</p></div>}
-    {campaign.selected && <article className="canvas-card" ref={campaign.ref} tabIndex={-1} data-selected-campaign="true" data-agent-selection="row" data-agent-selection-id={campaign.selected.id}>
-      <SnapshotRowBody row={campaign.selected} campaign={campaignActionProps(props)} />
+    {campaign.hasSelection && <article className="canvas-card" ref={campaign.ref} tabIndex={-1} data-selected-campaign="true" data-agent-selection="row" data-agent-selection-id={campaign.selected?.id}>
+      {campaign.selected ? <CampaignDetail key={campaign.selected.id} row={campaign.selected} api={props.api} runtime={props.runtime} refresh={campaign.refresh} />
+        : <div className="canvas-card-body"><a href={campaignsHref}>{t('Back to campaigns')}</a><p role="status">{t(campaign.loading ? 'Loading campaign…' : 'Campaign not available')}</p></div>}
     </article>}
     {props.target === "campaigns" && <div>{canvas.launches.map(renderLaunch)}</div>}
     {props.target === "creative" && <CreativeSections props={props} canvas={canvas} />}
     {props.target === "media-library" && props.api.media
       ? <MediaSharing watch={props.watch} api={props.api as Parameters<typeof MediaSharing>[0]['api']} runtime={props.runtime} />
-      : props.target !== "creative" && <CanvasContent props={props} canvas={canvas} rows={campaign.rows} hasSelection={!!campaign.selected} />}
+      : !campaign.hasSelection && props.target !== "creative" && <CanvasContent props={props} canvas={canvas} rows={campaign.rows} />}
   </section>;
 }
-function CanvasContent({ props, canvas, rows, hasSelection }: { readonly props: WorkspaceCanvasProps; readonly canvas: WorkspaceCanvasModel; rows: readonly StudioRow[]; hasSelection: boolean }) {
+function CanvasContent({ props, canvas, rows }: { readonly props: WorkspaceCanvasProps; readonly canvas: WorkspaceCanvasModel; rows: readonly StudioRow[] }) {
   const t = useT();
   const { target } = props;
   if (target === "workspaces") return null;
@@ -39,12 +42,9 @@ function CanvasContent({ props, canvas, rows, hasSelection }: { readonly props: 
   if (target === "measure" && props.snapshot.mode === "connected" && !canvas.operations) return null;
   if (!canvas.emptyState) return <DomainCanvas model={canvas} target={target} />;
   const recorded = recordedLabel({ target, mode: props.snapshot.mode, hasRows: rows.length > 0 });
-  if (recorded !== null) return <SnapshotRows rows={rows} label={t(recorded)} campaign={campaignActionProps(props)} />;
-  if (target === "campaigns" && (hasSelection || canvas.launches.length)) return null;
+  if (recorded !== null) return <SnapshotRows rows={rows} label={t(recorded)} campaign={target === "campaigns" && props.snapshot.mode === "connected"} />;
+  if (target === "campaigns" && canvas.launches.length) return null;
   return <CanvasEmptyState model={canvas.emptyState} onOpenChat={props.onOpenChat} />;
-}
-function campaignActionProps(props: WorkspaceCanvasProps) {
-  return props.target === "campaigns" && props.snapshot.mode === "connected" ? props : undefined;
 }
 function recordedLabel({ target, mode, hasRows }: { target: NavigationTarget; mode: WorkspaceCanvasProps['snapshot']['mode']; hasRows: boolean }) {
   if (!hasRows) return null;
@@ -52,7 +52,7 @@ function recordedLabel({ target, mode, hasRows }: { target: NavigationTarget; mo
   return target === 'activity' && mode === 'connected' ? 'Recorded activity' : null;
 }
 
-function SnapshotRows(props: { readonly rows: readonly StudioRow[]; readonly label?: string; readonly campaign?: Pick<WorkspaceCanvasProps, "api" | "runtime"> }) {
+function SnapshotRows(props: { readonly rows: readonly StudioRow[]; readonly label?: string; readonly campaign?: boolean }) {
   return props.rows.length === 0 ? null : <>
     {props.label && <div className="section-heading"><h2>{props.label}</h2></div>}<div className="canvas-grid">{renderRows(props)}</div>
   </>;
@@ -80,19 +80,26 @@ function DomainCanvas(props: { readonly model: WorkspaceCanvasModel; readonly ta
     default: { const exhaustive: never = props.target; throw new Error("Unsupported domain canvas: " + exhaustive); }
   }
 }
-function renderRows({ rows, campaign }: { rows: readonly StudioRow[]; campaign?: Pick<WorkspaceCanvasProps, "api" | "runtime"> }) {
+function renderRows({ rows, campaign }: { rows: readonly StudioRow[]; campaign?: boolean }) {
   const cards: ReactElement[] = [];
   for (const row of rows) {
-    cards.push(<article key={row.id} className="canvas-card" data-agent-selection="row" data-agent-selection-id={row.id}><SnapshotRowBody row={row} campaign={campaign} /></article>);
+    cards.push(campaign ? <CampaignListCard key={row.id} row={row} /> : <article key={row.id} className="canvas-card" data-agent-selection="row" data-agent-selection-id={row.id}>
+      <div className="canvas-card-body"><span className="row-status">{row.status}</span><h3>{row.title}</h3><p>{row.detail}</p></div></article>);
   }
   return cards;
 }
 
-function SnapshotRowBody({ row, campaign }: { row: StudioRow; campaign?: Pick<WorkspaceCanvasProps, 'api' | 'runtime'> }) {
-  return <div className="canvas-card-body">{campaign ? <CampaignStatus status={row.status} deployed={!!row.deploymentOperationId} /> : <span className="row-status">{row.status}</span>}
-    <h3>{row.title}</h3><p>{row.detail}</p>
-    {campaign && row.status === 'paused' && row.deploymentOperationId && <CampaignLaunchAction key={row.deploymentOperationId} {...campaign} campaignId={row.id} deploymentOperationId={row.deploymentOperationId} />}
-  </div>;
+function CampaignListCard({ row }: { row: StudioRow }) {
+  const { t, locale } = useI18n();
+  return <a href={campaignHref(row)} aria-label={row.title} className="canvas-card campaign-card-link" data-agent-selection="row" data-agent-selection-id={row.id}>
+    <div className="canvas-card-body"><CampaignStatus status={row.status} deployed={!!row.deploymentOperationId} />
+      <h3>{row.title}</h3>
+      <p>{row.objective ? t(objectives[row.objective]) : row.detail}</p>
+      {row.objective && row.detail !== row.objective && <p>{row.detail}</p>}
+      <p>{row.dailySpendCap ? t('{amount} per day', { amount: dailyAmount({ cap: row.dailySpendCap, locale }) }) : t('Not set')}</p>
+      <p>{row.schedule ? campaignDates({ schedule: row.schedule, locale }) : t('Not set')}</p>
+    </div>
+  </a>;
 }
 
 function renderLaunch(props: CampaignLaunchReviewProps) { return <CampaignLaunchReview key={props.operationId} {...props} />; }

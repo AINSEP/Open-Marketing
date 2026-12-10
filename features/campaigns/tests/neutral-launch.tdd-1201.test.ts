@@ -98,7 +98,7 @@ it("persists one local neutral intent per scoped operation and refuses changed r
   expect(saved.campaign).toEqual(campaign);
   expect(await env.service.saveLocal({ context, campaign })).toEqual({ ok: true, value: saved });
   expect(await env.service.saveLocal({ context, campaign: { ...campaign, objective: "sales" } })).toEqual({
-    ok: false, error: { code: "conflict", message: "Neutral operation reused with changed intent", retryable: false },
+    ok: false, error: { code: "conflict", message: expect.stringContaining("om_campaign_update"), retryable: false },
   });
   expect(await env.service.getLocal({ context, campaignId: saved.campaignId })).toEqual({ ok: true, value: saved });
   expect(await env.service.getLocal({ context: otherContext, campaignId: saved.campaignId })).toEqual({ ok: true, value: null });

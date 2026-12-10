@@ -1,3 +1,4 @@
+import { campaignDetailSchema, campaignSummarySchema } from '@open-marketing/campaigns';
 import { memoryPath, memorySnapshotSchema, workspaceLanguagePath, workspaceLanguageSchema } from '@open-marketing/contracts';
 import { tokenPasteSchema, conversionSettingsStatusSchema, setConversionSettingsSchema, mailProviderSettingsSchema, oauthClientStatusSchema, pluginSecretQuerySchema, pluginSecretSaveSchema, pluginSecretStatusSchema, captureEventSchema, recentEventsSchema, assistantUsageSchema, confirmationCardSchema, toolOperationSchema, surfaceAcknowledgementSchema, toolCallSchema, toolResultSchema } from '@open-marketing/contracts';
 /** Cookie-authenticated owner transport. Server state is validated before reaching presentation. */
@@ -8,7 +9,7 @@ import { addonAttachmentRefSchema, addonFolderJsonMaxBytes, addonUploadSchema, c
 import type { AppError, ObserverPort, Outcome } from '@open-marketing/contracts';
 import type { BrowserCommand, RunEventDelivery, StudioApiPort, StudioRuntime, StudioStartResult, StudioTrace } from './types.js';
 import { createStudioToolOperations } from './tool-operation.js';
-import { leadDisplaySchema, leadStageRequestSchema, oauthClientSetSchema, oauthStatusQuerySchema, pluginOAuthStatusSchema, isSafeUiValue, parseStudioSnapshot, row } from './validation.js';
+import { leadDisplaySchema, leadStageRequestSchema, oauthClientSetSchema, oauthStatusQuerySchema, pluginOAuthStatusSchema, isSafeUiValue, parseStudioSnapshot } from './validation.js';
 
 interface Dependencies {
     readonly baseUrl: string;
@@ -22,7 +23,7 @@ const envelope = z.discriminatedUnion('ok', [z.strictObject({ ok: z.literal(true
     z.strictObject({ ok: z.literal(false), error: appErrorSchema })]);
 const recordedSchema = z.strictObject({ status: z.literal('recorded') });
 const acknowledgedSchema = z.strictObject({ status: z.literal('acknowledged') });
-const campaignPage = z.strictObject({ items: row.array().max(100), cursor: idSchema.nullable() }).transform(({ items }) => items);
+const campaignPage = z.strictObject({ items: campaignSummarySchema.array().max(100), cursor: idSchema.nullable() }).transform(({ items }) => items);
 
 function failure(required: { code: AppError['code']; message: string }): Extract<Outcome<never>, { ok: false }> {
     return { ok: false, error: { ...required, retryable: false } };
@@ -247,7 +248,7 @@ export function createHttpStudioApi(required: Dependencies): StudioApiPort {
             list: ({ signal }) => request({ dependencies: required, origin, method: 'GET', path: '/api/campaigns?limit=100', signal,
                 parse: value => parseBoundary({ schema: campaignPage, input: value.input }) }),
             get: ({ id, signal }) => request({ dependencies: required, origin, method: 'GET', path: '/api/campaigns/' + encodeURIComponent(id), signal,
-                parse: value => parseBoundary({ schema: row.refine(item => item.id === id), input: value.input }) }),
+                parse: value => parseBoundary({ schema: campaignDetailSchema.refine(item => item.id === id), input: value.input }) }),
         },
         async approve(input) {
             const response = parseBoundary({ schema: approvalResponseSchema, input: input.response });

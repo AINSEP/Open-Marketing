@@ -350,6 +350,9 @@ importers:
       '@mcp-ui/client':
         specifier: 7.1.1
         version: 7.1.1(@cfworker/json-schema@4.1.6)(react-dom@19.2.0(react@19.2.0))(react@19.2.0)
+      '@open-marketing/campaigns':
+        specifier: workspace:*
+        version: link:../../features/campaigns
       '@open-marketing/contracts':
         specifier: workspace:*
         version: link:../../packages/contracts

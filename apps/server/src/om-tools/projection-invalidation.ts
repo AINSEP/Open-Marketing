@@ -4,7 +4,7 @@ import type { ToolOperationStore } from '../tool-operations.js';
 export type WorkspaceProjection = 'campaigns' | 'brand';
 const brandWrites = new Set(['om_brand_save_draft', 'om_brand_confirm']);
 const campaignWrites = new Set(['om_campaign_create_paused', 'om_campaign_save_local', 'om_campaign_deploy_paused',
-    campaignActivationName, 'om_campaign_reconcile_deployment']);
+    'om_campaign_update', 'om_campaign_duplicate', 'om_campaign_delete', campaignActivationName, 'om_campaign_reconcile_deployment']);
 
 /** Notify after committed tool receipts, including work done outside the mounted browser. */
 export function withProjectionInvalidation(required: { store: ToolOperationStore;

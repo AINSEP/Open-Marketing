@@ -44,6 +44,9 @@ const action = z.discriminatedUnion('do', [
     approvalInCanvas: z.literal(true).optional(), withoutScreen: z.literal(true).optional(),
     midstream: z.object({ first: text.optional(), rememberDraft: text.optional(), status: z.literal(true).optional(), layout: z.boolean().optional(), reload: z.boolean().optional(), dropStartReceipt: z.boolean().optional() }).optional() }).strict(),
   z.object({ do: z.literal('click'), target: selector }),
+  z.object({ do: z.literal('press'), target: selector, key: z.literal('Enter') }),
+  z.object({ do: z.literal('viewport'), width: z.number().int().min(320).max(1600) }),
+  z.object({ do: z.literal('saveSelection'), target: selector, save: text }),
   z.object({ do: z.literal('visible'), target: selector }),
   z.object({ do: z.literal('hidden'), target: selector }),
   z.object({ do: z.literal('decodeImage'), target: selector }),
@@ -157,6 +160,9 @@ export async function perform({ ctx, step: raw }) {
   switch (step.do) {
     case 'prompt': return promptStep({ ctx, step });
     case 'click': return target.click();
+    case 'press': return target.press(step.key);
+    case 'viewport': return page.setViewportSize({ width: step.width, height: 900 });
+    case 'saveSelection': return saveSelection({ ctx, step, target });
     case 'visible': return target.waitFor();
     case 'hidden': return target.waitFor({ state: 'hidden' });
     case 'decodeImage': return target.evaluate(/** @param {HTMLImageElement} image */ async image => { await image.decode(); });
@@ -235,6 +241,13 @@ async function restart({ ctx }) {
   ctx.session = undefined;
   ctx.session = await ctx.launch();
   await studioLandmark(ctx.session);
+}
+
+async function saveSelection({ ctx, step, target }) {
+  await target.waitFor();
+  const campaignId = await target.getAttribute('data-agent-selection-id');
+  assert(campaignId, 'Expected an open campaign selection');
+  ctx.values[step.save] = { campaignId };
 }
 
 async function apiStep({ ctx, step }) {

@@ -1,0 +1,524 @@
+{
+  "id": "61-campaign",
+  "why": "Winter Sale changes from $5 to $8 on the same saved campaign and keeps local edits and confirmed deletion separate.",
+  "guards": "Scripted model and scoped local fixture. No ad platform writes.",
+  "surfaces": [
+    "web"
+  ],
+  "live": false,
+  "seed": [
+    {
+      "do": "fixtureUpload",
+      "save": "asset"
+    },
+    {
+      "do": "tool",
+      "name": "om_campaign_save_local",
+      "operationId": "winter-save",
+      "input": {
+        "state": "paused",
+        "campaign": {
+          "schemaVersion": 2,
+          "operationId": "winter-sale",
+          "name": "Winter Sale",
+          "objective": "traffic",
+          "schedule": {
+            "window": {
+              "start": 1797292800000,
+              "end": 1798675200000
+            },
+            "timezone": "UTC"
+          },
+          "audience": {
+            "countries": [
+              "US"
+            ]
+          },
+          "ads": [
+            {
+              "creativeId": "{{asset.path}}",
+              "destinationUrl": "https://example.test/sale"
+            }
+          ],
+          "creativeDigest": "{{imageDigest}}",
+          "targets": [
+            {
+              "pluginId": "meta-ads",
+              "connectionId": "fixture-meta",
+              "accountId": "123",
+              "options": {
+                "pageId": "456",
+                "headline": "Winter Sale"
+              },
+              "dailyBudget": {
+                "currency": "USD",
+                "minorUnits": 500
+              },
+              "expectedExposure": {
+                "currency": "USD",
+                "minorUnits": 8500
+              }
+            }
+          ]
+        },
+        "dailySpendCap": {
+          "currency": "USD",
+          "minorUnits": 500
+        }
+      },
+      "save": "winter",
+      "ownerChoice": "allow"
+    }
+  ],
+  "steps": [
+    {
+      "do": "click",
+      "target": {
+        "role": "link",
+        "name": "Campaigns"
+      }
+    },
+    {
+      "do": "visible",
+      "target": {
+        "text": "Paused · saved here only",
+        "within": "a.canvas-card"
+      }
+    },
+    {
+      "do": "visible",
+      "target": {
+        "text": "$5 per day",
+        "within": "a.canvas-card"
+      }
+    },
+    {
+      "do": "visible",
+      "target": {
+        "text": "Dec 15 – Dec 31",
+        "within": "a.canvas-card"
+      }
+    },
+    {
+      "do": "visible",
+      "target": {
+        "text": "Website visits",
+        "within": "a.canvas-card"
+      }
+    },
+    {
+      "do": "press",
+      "target": {
+        "css": "a[href=\"#campaigns?campaign={{winter.campaignId}}\"]"
+      },
+      "key": "Enter"
+    },
+    {
+      "do": "visible",
+      "target": {
+        "role": "heading",
+        "name": "Winter Sale"
+      }
+    },
+    {
+      "do": "prompt",
+      "text": "Read Winter Sale and change budget to $8 a day here, without sending."
+    },
+    {
+      "do": "visible",
+      "target": {
+        "text": "$8 per day",
+        "within": "[data-selected-campaign=\"true\"]"
+      }
+    },
+    {
+      "do": "api",
+      "path": "/api/campaigns/{{winter.campaignId}}",
+      "expect": {
+        "id": "{{winter.campaignId}}",
+        "revision": 1,
+        "dailySpendCap": {
+          "currency": "USD",
+          "minorUnits": 800
+        }
+      }
+    },
+    {
+      "do": "viewport",
+      "width": 420
+    },
+    {
+      "do": "click",
+      "target": {
+        "role": "button",
+        "name": "Edit campaign"
+      }
+    },
+    {
+      "do": "fill",
+      "target": {
+        "label": "Campaign name"
+      },
+      "value": "Unsaved name"
+    },
+    {
+      "do": "click",
+      "target": {
+        "role": "button",
+        "name": "Cancel"
+      }
+    },
+    {
+      "do": "click",
+      "target": {
+        "role": "button",
+        "name": "Discard changes"
+      }
+    },
+    {
+      "do": "visible",
+      "target": {
+        "role": "heading",
+        "name": "Winter Sale"
+      }
+    },
+    {
+      "do": "click",
+      "target": {
+        "role": "button",
+        "name": "Edit campaign"
+      }
+    },
+    {
+      "do": "fill",
+      "target": {
+        "label": "Campaign name"
+      },
+      "value": "Winter Sale revised"
+    },
+    {
+      "do": "click",
+      "target": {
+        "role": "button",
+        "name": "Save changes"
+      }
+    },
+    {
+      "do": "visible",
+      "target": {
+        "role": "heading",
+        "name": "Winter Sale revised"
+      }
+    },
+    {
+      "do": "click",
+      "target": {
+        "role": "button",
+        "name": "Edit campaign"
+      }
+    },
+    {
+      "do": "fill",
+      "target": {
+        "label": "Campaign name"
+      },
+      "value": "Keep my input"
+    },
+    {
+      "do": "tool",
+      "name": "om_campaign_update",
+      "operationId": "other-edit",
+      "input": {
+        "campaignId": "{{winter.campaignId}}",
+        "expectedRevision": 2,
+        "patch": {
+          "name": "Winter Sale"
+        }
+      },
+      "save": "changed",
+      "ownerChoice": "allow"
+    },
+    {
+      "do": "click",
+      "target": {
+        "role": "button",
+        "name": "Save changes"
+      }
+    },
+    {
+      "do": "visible",
+      "target": {
+        "text": "This campaign changed while you were editing. Reload the latest version before saving."
+      }
+    },
+    {
+      "do": "viewport",
+      "width": 1440
+    },
+    {
+      "do": "click",
+      "target": {
+        "role": "link",
+        "name": "Back to campaigns"
+      }
+    },
+    {
+      "do": "visible",
+      "target": {
+        "role": "alertdialog",
+        "name": "Discard changes?"
+      }
+    },
+    {
+      "do": "click",
+      "target": {
+        "role": "button",
+        "name": "Discard changes"
+      }
+    },
+    {
+      "do": "click",
+      "target": {
+        "role": "link",
+        "name": "Winter Sale"
+      }
+    },
+    {
+      "do": "click",
+      "target": {
+        "role": "button",
+        "name": "More actions"
+      }
+    },
+    {
+      "do": "click",
+      "target": {
+        "role": "menuitem",
+        "name": "Duplicate"
+      }
+    },
+    {
+      "do": "visible",
+      "target": {
+        "role": "heading",
+        "name": "Winter Sale (copy)"
+      }
+    },
+    {
+      "do": "saveSelection",
+      "target": {
+        "css": "[data-selected-campaign=\"true\"]"
+      },
+      "save": "copy"
+    },
+    {
+      "do": "click",
+      "target": {
+        "role": "link",
+        "name": "Back to campaigns"
+      }
+    },
+    {
+      "do": "visible",
+      "target": {
+        "role": "link",
+        "name": "Winter Sale (copy)"
+      }
+    },
+    {
+      "do": "prompt",
+      "text": "Delete the Winter Sale copy from Open Marketing. Do this in the background.",
+      "decisions": [
+        {
+          "choice": "cancel",
+          "card": {
+            "classification": "destructive",
+            "arguments": {
+              "tool": "om_campaign_delete",
+              "input": {
+                "campaignId": "{{copy.campaignId}}",
+                "expectedRevision": 0
+              }
+            }
+          }
+        }
+      ]
+    },
+    {
+      "do": "api",
+      "path": "/api/campaigns/{{copy.campaignId}}",
+      "expect": {
+        "status": "paused"
+      }
+    },
+    {
+      "do": "prompt",
+      "text": "Try deleting the same copy again. Do this in the background.",
+      "decisions": [
+        {
+          "choice": "allow",
+          "card": {
+            "classification": "destructive",
+            "arguments": {
+              "tool": "om_campaign_delete",
+              "input": {
+                "campaignId": "{{copy.campaignId}}",
+                "expectedRevision": 0
+              }
+            }
+          }
+        }
+      ]
+    },
+    {
+      "do": "hidden",
+      "target": {
+        "role": "heading",
+        "name": "Winter Sale (copy)"
+      }
+    }
+  ],
+  "modelTurns": [
+    {
+      "calls": [
+        {
+          "name": "execute_readonly_delegated_tool",
+          "input": {
+            "toolId": "om_campaign_get_local",
+            "input": {
+              "campaignId": "{{winter.campaignId}}"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "after": "om_campaign_get_local",
+      "calls": [
+        {
+          "name": "execute_delegated_tool",
+          "input": {
+            "toolId": "om_campaign_update",
+            "input": {
+              "campaignId": "{{winter.campaignId}}",
+              "expectedRevision": 0,
+              "patch": {
+                "dailySpendCap": {
+                  "currency": "USD",
+                  "minorUnits": 800
+                }
+              }
+            }
+          }
+        }
+      ]
+    },
+    {
+      "after": "om_campaign_update",
+      "text": [
+        "The same campaign now has an $8 daily limit."
+      ]
+    },
+    {
+      "calls": [
+        {
+          "name": "execute_delegated_tool",
+          "input": {
+            "toolId": "om_campaign_delete",
+            "input": {
+              "campaignId": "{{copy.campaignId}}",
+              "expectedRevision": 0
+            }
+          }
+        }
+      ]
+    },
+    {
+      "after": "om_campaign_delete",
+      "text": [
+        "The campaign was kept."
+      ]
+    },
+    {
+      "calls": [
+        {
+          "name": "execute_delegated_tool",
+          "input": {
+            "toolId": "om_campaign_delete",
+            "input": {
+              "campaignId": "{{copy.campaignId}}",
+              "expectedRevision": 0
+            }
+          }
+        }
+      ]
+    },
+    {
+      "after": "om_campaign_delete",
+      "text": [
+        "The copy was deleted."
+      ]
+    }
+  ],
+  "expect": {
+    "cards": 2,
+    "noPost": true,
+    "calls": [
+      {
+        "name": "om_campaign_update",
+        "result": {
+          "status": "completed",
+          "output": {
+            "campaignId": "{{winter.campaignId}}",
+            "revision": 1,
+            "localState": "paused"
+          }
+        }
+      },
+      {
+        "name": "om_campaign_delete",
+        "receipt": {
+          "status": "cancelled"
+        }
+      },
+      {
+        "name": "om_campaign_delete",
+        "receipt": {
+          "status": "completed"
+        },
+        "result": {
+          "status": "completed",
+          "output": {
+            "campaignId": "{{copy.campaignId}}"
+          }
+        }
+      }
+    ],
+    "db": [
+      {
+        "sql": "SELECT COUNT(*) AS copies FROM campaign WHERE json_extract(record_json, '$.campaign.name') = 'Winter Sale (copy)'",
+        "rows": [
+          {
+            "copies": 0
+          }
+        ]
+      }
+    ],
+    "operationReceipts": [
+      {
+        "name": "om_campaign_duplicate",
+        "input": {
+          "campaignId": "{{winter.campaignId}}"
+        },
+        "state": {
+          "status": "completed",
+          "output": {
+            "campaignId": "{{copy.campaignId}}",
+            "revision": 0,
+            "localState": "paused"
+          }
+        }
+      }
+    ]
+  }
+}

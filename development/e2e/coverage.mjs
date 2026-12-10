@@ -89,7 +89,7 @@ const routeChecks = {
     await exact({ scope, text: 'Ask the assistant to draw a chart or table. It will appear here.' }).waitFor();
     await openChat({ page });
   },
-  campaigns: ({ scope }) => exact({ scope, text: 'Your campaigns and draft reviews will appear here.' }).waitFor(),
+  campaigns: ({ scope }) => exact({ scope, text: 'No campaigns yet' }).waitFor(),
   plugins: ({ scope }) => exact({ scope, text: 'Your available tools will appear here. Ask the assistant which plugins you need.' }).waitFor(),
   async browser({ scope }) {
     await scope.getByRole('heading', { name: 'Running', exact: true }).waitFor();

@@ -19,6 +19,7 @@ import { chatAttachmentSchema, chatMaxAttachments, chatUploadKind, assistantRunR
 import type { ApproverRef, CallContext, CallOptions, Outcome, PageQuery, StudioContribution } from '@open-marketing/contracts';
 import type { FormSubjectPort } from '@open-marketing/forms';
 import { stageSchema as leadStageInputSchema, type LeadsService } from '@open-marketing/leads';
+import { missingItems, type CampaignDetail } from '@open-marketing/campaigns';
 import type { CampaignRecord, CampaignRepoPort, NeutralCampaignRecord } from '@open-marketing/campaigns';
 import type { CampaignDeploymentSummary } from '../composition/agent-plugin-backends.js';
 import type { ConfirmationExchangePort, SafetyRepoPort } from '@open-marketing/safety';
@@ -67,7 +68,7 @@ export interface OwnerServices {
     alerts?: Pick<ReturnType<typeof bindAlerts>, 'list' | 'acknowledge'>;
 }
 type OwnerInput = { request: HttpRequest; context: CallContext; services: OwnerServices };
-type CampaignRow = z.infer<typeof routes.campaign.schema>;
+type CampaignRow = z.infer<typeof routes.campaigns.schema>["items"][number];
 const uploadRefusalCodes = new Set(['invalid_input', 'limit_exceeded']);
 
 /** Map Outcomes consistently; validate successes using the same schema the CLI reads. */
@@ -96,6 +97,7 @@ function campaignRow(required: { record: CampaignRecord | NeutralCampaignRecord;
         const detail = references ? record.campaign.objective + ' · References: ' + references : record.campaign.objective;
         return { id: record.campaignId, title: record.campaign.name, detail: record.cancelledDeployment && !deployment
             ? 'Sending cancelled. Nothing was sent to the ad platform.' : detail,
+            objective: record.campaign.objective, schedule: record.campaign.schedule, dailySpendCap: record.dailySpendCap ?? null,
             status: deployment?.status ?? record.localState ?? 'draft', ...(deployment ? { deploymentOperationId: deployment.operationId } : {}) };
     }
     return { id: record.receipt.campaignId, title: record.draft.name, detail: record.draft.objective,
@@ -103,7 +105,7 @@ function campaignRow(required: { record: CampaignRecord | NeutralCampaignRecord;
 }
 
 /** Resolve one scoped campaign and attach the same saved evidence used by the campaign list. */
-export async function readCampaign(required: { context: CallContext; services: OwnerServices; campaignId: string }, optional?: CallOptions): Promise<Outcome<CampaignRow | null>> {
+export async function readCampaign(required: { context: CallContext; services: OwnerServices; campaignId: string }, optional?: CallOptions): Promise<Outcome<CampaignDetail | null>> {
     const { context, services, campaignId } = required;
     const legacy = await services.campaigns.get({ context, campaignId }, optional);
     if (!legacy.ok) return legacy;
@@ -115,7 +117,10 @@ export async function readCampaign(required: { context: CallContext; services: O
     const deployments = await services.campaignDeployments?.({ context, drafts }, optional);
     if (deployments && !deployments.ok) return deployments;
     const deployment = deployments?.value.find(item => item.campaignId === campaignId);
-    return { ok: true, value: campaignRow({ record: neutral.value, deployment }) };
+    const record = neutral.value;
+    return { ok: true, value: { ...campaignRow({ record, deployment }), revision: record.revision ?? 0,
+        missing: missingItems(record), countries: record.campaign.audience.countries, ads: record.campaign.ads,
+        targetAccountIds: record.campaign.targets.map(target => target.accountId), localState: record.localState ?? 'draft' } };
 }
 
 /** One bounded repository page and a scoped lookup of saved deployment evidence. */

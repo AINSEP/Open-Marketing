@@ -33,7 +33,7 @@ export async function fixture(required: { creation?: "complete" | "partial"; lau
   const safety = createMemoryCampaignSafety({ mode: required.mode, accounts: [{ scope: context.scope, connectionId: draft.connectionId, accountId: draft.accountId, accountMode: required.accountMode ?? "sandbox", allowCreation: true }] });
   const jobs = createMemoryCampaignJob({});
   const audit = createMemoryCampaignAudit({});
-  const dependencies = { repo, capabilities, assets, safety, jobs, audit, clock, ids: { next() { nextId += 1; return "launch-" + nextId; } } };
+  const dependencies = { repo, capabilities, assets, async localImage() { return { ok: true as const, value: { sha256: revisionDigest } }; }, safety, jobs, audit, clock, ids: { next() { nextId += 1; return "launch-" + nextId; } } };
   const service = createCampaignService(dependencies);
   return { ...dependencies, service, draft: { ...draft, creativeDigest }, setTime(input: { now: number }) { currentTime = input.now; } };
 }

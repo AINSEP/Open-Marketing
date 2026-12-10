@@ -5,7 +5,9 @@ import type { CampaignRepoPort } from "./ports.js";
 import type { CampaignRecord, CampaignReceipt, LaunchProposal, ObservedCampaignState } from "./types.js";
 import { campaignId, createInputSchema, digest, fail, observationSchema, parseBoundary, proposalSchema, scopedKey, success } from "./rules.js";
 
-import { checkCancelled, existingDraft, existingProposal, getInputSchema, listInputSchema, recentInputSchema, observeInputSchema, proposalInputSchema, proposalGetSchema, proposalForRecord, observationFreshness, withObservation, neutralSaveResult } from "./repo-rules.js";
+import { checkCancelled, existingDraft, existingProposal, getInputSchema, listInputSchema, recentInputSchema, observeInputSchema, proposalInputSchema, proposalGetSchema, proposalForRecord, observationFreshness, withObservation, neutralSaveResult, neutralSaveConflict } from "./repo-rules.js";
+import { deleteNeutralSchema, updateNeutralSchema } from "./campaign-edit.schemas.js";
+import { revisionConflict } from "./campaign-edit.rules.js";
 import { saveLocalCampaignRecordSchema, type NeutralCampaignRecord } from "./neutral-launch.js";
 
 /** Bounded isolated repository double. Copies reads/writes, never grants authority.
@@ -28,15 +30,43 @@ export function createMemoryCampaignRepo(required: { maxEntries?: number }): Cam
       const id = "neutral-" + campaignId({ operationId: campaign.operationId });
       const key = scopedKey({ scope: context.scope, id });
       const existing = neutral.get(key);
-      if (existing && digest({ value: existing.campaign }) !== digest({ value: campaign })) return fail({ code: "conflict", message: "Neutral operation reused with changed intent" });
+      if (existing && digest({ value: existing.campaign }) !== digest({ value: campaign })) return neutralSaveConflict({ saved: existing });
       if (!existing && neutral.size >= maxEntries) return fail({ code: "limit_exceeded", message: "Neutral campaign capacity reached" });
-      const first = existing ?? { scope: context.scope, campaignId: id, campaign };
-      const record = first.localState ? first : { ...first, ...state };
+      const record = promotedRecord({ existing, campaign, scope: context.scope, campaignId: id, state });
       const checked = neutralSaveResult({ saved: record, input: parsed.value });
       if (!checked.ok) return checked;
       neutral.set(key, structuredClone(record));
       if (!existing) saveOrder.push(key);
       return success({ value: structuredClone(record) });
+    },
+    async updateNeutral(input, options) {
+      const parsed = parseBoundary({ schema: updateNeutralSchema, input });
+      if (!parsed.ok) return parsed;
+      const cancelled = checkCancelled({ options });
+      if (!cancelled.ok) return cancelled;
+      const { context, campaignId, expectedRevision, campaign, dailySpendCap } = parsed.value;
+      const key = scopedKey({ scope: context.scope, id: campaignId });
+      const current = neutral.get(key);
+      if (!current || (current.revision ?? 0) !== expectedRevision || current.campaign.operationId !== campaign.operationId)
+        return revisionConflict();
+      const record = { ...current, campaign, revision: expectedRevision + 1 };
+      if (dailySpendCap === null) delete record.dailySpendCap;
+      else if (dailySpendCap !== undefined) record.dailySpendCap = dailySpendCap;
+      neutral.set(key, structuredClone(record));
+      return success({ value: structuredClone(record) });
+    },
+    async deleteNeutral(input, options) {
+      const parsed = parseBoundary({ schema: deleteNeutralSchema, input });
+      if (!parsed.ok) return parsed;
+      const cancelled = checkCancelled({ options });
+      if (!cancelled.ok) return cancelled;
+      const { context, campaignId, expectedRevision } = parsed.value;
+      const key = scopedKey({ scope: context.scope, id: campaignId });
+      const current = neutral.get(key);
+      if (!current || (current.revision ?? 0) !== expectedRevision) return revisionConflict();
+      neutral.delete(key);
+      saveOrder.splice(saveOrder.indexOf(key), 1);
+      return success({ value: undefined });
     },
     async getNeutral(input, options) {
       const parsed = parseBoundary({ schema: getInputSchema, input });
@@ -136,4 +166,10 @@ export function createMemoryCampaignRepo(required: { maxEntries?: number }): Cam
       return success({ value: structuredClone(proposals.get(scopedKey({ scope: context.scope, id: operationId })) ?? null) });
     },
   };
+}
+
+function promotedRecord({ existing, state, ...identity }: Pick<NeutralCampaignRecord, "scope" | "campaignId" | "campaign"> &
+  { existing?: NeutralCampaignRecord; state: Pick<NeutralCampaignRecord, "localState" | "dailySpendCap"> }): NeutralCampaignRecord {
+  if (!existing) return { ...identity, ...state };
+  return state.localState && !existing.localState ? { ...existing, ...state, revision: (existing.revision ?? 0) + 1 } : existing;
 }

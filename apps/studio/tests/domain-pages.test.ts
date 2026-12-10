@@ -15,7 +15,7 @@ import { Shell } from "../src/app/shell/Shell.js";
 import { createChatSession } from "../src/features/chat-run/index.js";
 import { screenDriver } from './support/page-driver.js';
 
-afterEach(cleanup);
+afterEach(() => { cleanup(); window.history.replaceState(null, '', '/'); });
 /** Start from the real port boundary, not fixtures imported by a component. */
 async function domainHost() {
   const timer = testRuntime(); const api = createSampleStudioApi({ runtime: timer.runtime });
@@ -85,7 +85,8 @@ it("distinguishes local pause, platform pause and active campaigns from snapshot
   expect(screen.getByText("Paused · saved here only")).toBeDefined();
   expect(screen.getByText("Paused · at ad platform")).toBeDefined();
   expect(screen.getByText("Active")).toBeDefined();
-  expect(screen.getAllByRole("button", { name: "Review launch" })).toHaveLength(1);
+  expect(screen.queryByRole("button", { name: "Review launch" })).toBeNull();
+  expect(screen.getByRole("link", { name: /Trail Mug local/ }).getAttribute("href")).toBe("#campaigns?campaign=local");
   expect(screen.getByText("traffic · References: 8002, 8003, 8004")).toBeDefined();
   expect(screen.queryByRole("article", { name: "Get started" })).toBeNull();
 });
@@ -204,7 +205,7 @@ it("keeps a failed brand read visible alongside Creative's empty state", async (
 });
 
 const emptyCanvasCases = [
-  { target: "campaigns", message: "Your campaigns and draft reviews will appear here.", link: "Connect an ad account in Integrations", button: "Ask the assistant to draft one" },
+  { target: "campaigns", message: "No campaigns yet", link: "Connect an ad account in Integrations", button: "Ask the assistant to draft one" },
   { target: "media-library", message: "Your images, videos, and creative assets will appear here.", link: "Connect an account in Integrations", button: "Ask the assistant to create an image" },
   { target: "activity", message: "Your jobs, approvals, and outcomes will appear here.", link: "Connect an account in Integrations", button: "Ask the assistant to help you get started" },
 ] as const;
@@ -338,7 +339,7 @@ it('shows the grouped launch review from a live shell-only snapshot without hidi
   show({ host, target: 'campaigns', snapshot });
   expect(screen.getByRole('region', { name: 'Campaign launch review' })).toBeDefined();
   expect(screen.getByRole('button', { name: 'Reconcile deployment (read only)' })).toBeDefined();
-  expect(screen.queryByText('Your campaigns and draft reviews will appear here.')).toBeNull();
+  expect(screen.queryByText('No campaigns yet')).toBeNull();
   cleanup();
   if (!data) throw new Error('Fixture pages required');
   show({ host, target: 'campaigns', snapshot: { ...snapshot, pages: { ...data, campaigns: { ...data.campaigns, drafts: [] } } } });
@@ -410,7 +411,8 @@ it('requests Review launch through the catalog and protects the shared spend but
       allowedChoices: ['allow', 'cancel'], classification: 'spend', arguments: { tool: 'om_campaign_activate' } } }));
   const approve = vi.fn(host.api.approve);
   render(createElement(WorkspaceCanvas, { ...host, snapshot, target: 'campaigns', api: { ...host.api, tool, approvalCard, approve } }));
-  fireEvent.click(screen.getByRole('button', { name: 'Review launch' }));
+  await userEvent.setup().click(screen.getByRole('link', { name: 'Test campaign' }));
+  fireEvent.click(await screen.findByRole('button', { name: 'Review launch' }));
   const allow = await screen.findByRole('button', { name: 'Approve and launch' });
   expect(tool).toHaveBeenCalledWith(expect.objectContaining({ call: { name: 'om_campaign_activate',
     operationId: expect.any(String), input: { campaignId: 'draft', deploymentOperationId: 'deployed' } } }));

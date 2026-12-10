@@ -36,6 +36,7 @@
     "@jini-ai/ui": "0.7.11",
     "@jini-ai/ui-kit": "0.7.11",
     "@mcp-ui/client": "7.1.1",
+    "@open-marketing/campaigns": "workspace:*",
     "@open-marketing/contracts": "workspace:*",
     "@radix-ui/react-checkbox": "1.4.1",
     "@radix-ui/react-label": "2.1.17",

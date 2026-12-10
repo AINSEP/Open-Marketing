@@ -121,7 +121,7 @@ async function fixture(required: { decodeWithSharp?: boolean; render?: SandboxIm
         dispatch: input => tools.dispatch(input), operation: input => tools.operation(input) });
     const services: OwnerServices & OmFeatureServices = { organicSchedules, campaigns, safety, confirmations, contacts: identity.contacts, forms: forms.forms, leads: forms.leads, leadEntry, webEvents: identity.webEvents,
         privacy: privacy.privacy, audit, creative, media, ...bindCatalogScope({ database, safetyDb, clock, ids, observer, timezone: 'UTC' }),
-        campaignWorkflow: bindSandboxCampaigns({ unit: database.unit, repo: campaigns, safety, clock, ids, observer, audit }),
+        campaignWorkflow: bindSandboxCampaigns({ unit: database.unit, repo: campaigns, safety, clock, ids, observer, audit, media }),
         measure: bindCatalogMeasure({ repo: measureRepo, links, reports: sandboxPlatformReports({ clock, ids }), clock, observer }) };
     const tools: ReturnType<typeof createOmTools> = createOmTools({ clock, observer, confirmations, authorize: () => ({ ok: true, value: undefined }),
         definitions: async input => {
@@ -519,7 +519,9 @@ describe('real feature catalog composition', () => {
         const f = await fixture();
         try {
             const before = f.native.prepare('SELECT id FROM job').all();
-            const campaign: NeutralCampaignLaunch = { schemaVersion: 2, operationId: 'local-neutral', name: 'Traffic', objective: 'traffic', schedule: { window: { start: 1792100000000, end: 1792200000000 }, timezone: 'UTC' }, audience: { countries: ['US'] }, ads: [{ creativeId: 'asset', destinationUrl: 'https://sandbox.example.test/offer' }], creativeDigest: 'a'.repeat(64), targets: ['meta-ads', 'linkedin-ads'].map(pluginId => ({ pluginId, connectionId: 'unconnected', accountId: '123', dailyBudget: { minorUnits: 500, currency: 'USD' }, expectedExposure: { minorUnits: 2000, currency: 'USD' } })) };
+            const { record } = value({ result: await f.reopenMedia().uploadAttachment({ context: f.owner, bytes: imageBytes,
+                filename: 'campaign.png', kind: 'media', contentTypes: ['image/png'] }) });
+            const campaign: NeutralCampaignLaunch = { schemaVersion: 2, operationId: 'local-neutral', name: 'Traffic', objective: 'traffic', schedule: { window: { start: 1792100000000, end: 1792200000000 }, timezone: 'UTC' }, audience: { countries: ['US'] }, ads: [{ creativeId: record.id, destinationUrl: 'https://sandbox.example.test/offer' }], creativeDigest: createHash('sha256').update(imageBytes).digest('hex'), targets: ['meta-ads', 'linkedin-ads'].map(pluginId => ({ pluginId, connectionId: 'unconnected', accountId: '123', dailyBudget: { minorUnits: 500, currency: 'USD' }, expectedExposure: { minorUnits: 2000, currency: 'USD' } })) };
             const result = await f.call({ name: 'om_campaign_save_local', input: campaign });
             expect(result.status).toBe('completed');
             const saved = (result as unknown as { output: { campaignId: string; campaign: unknown } }).output;
@@ -541,7 +543,7 @@ describe('real feature catalog composition', () => {
             clock: { now: () => now }, observer: addons.observer, confirmations: f.services.confirmations, authorize: () => ({ ok: true, value: undefined }) });
         try {
             const campaign = { schemaVersion: 2, operationId: 'draft', name: 'Traffic', objective: 'traffic', schedule: { window: { start: now, end: now + 86400000 }, timezone: 'UTC' },
-                audience: { countries: ['US'] }, creativeDigest: 'a'.repeat(64), ads: [{ creativeId: 'asset', destinationUrl: 'https://fixture.invalid/offer' }] };
+                audience: { countries: ['US'] }, ads: [{ destinationUrl: 'https://fixture.invalid/offer' }] };
             const budget = { currency: 'USD', minorUnits: 500 };
             const target = { connectionId: 'fixture-connection', accountId: '123', dailyBudget: budget, expectedExposure: budget };
             const call = { name: 'om_campaign_save_local', operationId: 'swapped-id', input: { ...campaign, targets: [{ ...target, pluginId: target.connectionId }] } };

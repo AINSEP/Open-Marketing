@@ -1,0 +1,80 @@
+import { formatTimestamp } from '@jini-ai/core/text';
+import type { Money } from '@open-marketing/contracts';
+import { updateCampaignSchema } from '@open-marketing/campaigns';
+import type { StudioRow } from '../../../shared/api/index.js';
+
+export const campaignsHref = '#campaigns';
+export const campaignHref = ({ id }: { id: string }) => campaignsHref + '?campaign=' + encodeURIComponent(id);
+export const objectives = { traffic: 'Website visits', leads: 'Leads', sales: 'Sales' } as const;
+type Ad = NonNullable<StudioRow['ads']>[number];
+export type EditFields = { name: string; objective: keyof typeof objectives; amount: string; currency: string; start: string; end: string; timezone: string; ads: Ad[] };
+
+function currencyFormat({ currency, locale }: { currency: string; locale?: string }) {
+  return new Intl.NumberFormat(locale, { style: 'currency', currency, minimumFractionDigits: 0 });
+}
+function currencyUnits({ currency }: { currency: string }) {
+  return 10 ** (currencyFormat({ currency }).resolvedOptions().maximumFractionDigits ?? 2);
+}
+export function dailyAmount({ cap, locale }: { cap: Money; locale: string }): string {
+  return currencyFormat({ currency: cap.currency, locale }).format(cap.minorUnits / currencyUnits(cap));
+}
+export function campaignDates({ schedule, locale }: { schedule: NonNullable<StudioRow['schedule']>; locale: string }) {
+  const dates = new Intl.DateTimeFormat(locale, { month: 'short', day: 'numeric', timeZone: schedule.timezone });
+  return dates.format(schedule.window.start) + ' – ' + dates.format(schedule.window.end);
+}
+function dateValue({ epoch, timezone }: { epoch: number; timezone: string }) {
+  return formatTimestamp({ iso: new Date(epoch).toISOString() }, { viewerTimeZone: timezone }).split(' ')[0];
+}
+
+export function editFields({ row }: { row: StudioRow }): EditFields {
+  const { dailySpendCap: cap, schedule } = row;
+  const timezone = schedule?.timezone ?? 'UTC';
+  return { name: row.title, objective: row.objective ?? 'traffic', timezone, ads: row.ads ?? [],
+    amount: cap ? String(cap.minorUnits / currencyUnits(cap)) : '', currency: cap?.currency ?? 'USD',
+    start: schedule ? dateValue({ epoch: schedule.window.start, timezone }) : '',
+    end: schedule ? dateValue({ epoch: schedule.window.end, timezone }) : '' };
+}
+
+/** Calendar dates are midnight in the selected IANA zone. Unchanged dates retain their exact stored epoch. */
+function midnight({ day, timezone }: { day: string; timezone: string }) {
+  const target = Date.parse(day + 'T00:00:00Z');
+  let epoch = target;
+  for (let attempt = 0; attempt < 3; attempt++) {
+    const zoned = formatTimestamp({ iso: new Date(epoch).toISOString() }, { viewerTimeZone: timezone });
+    const adjustment = target - Date.parse(zoned.replace(' ', 'T') + ':00Z');
+    if (adjustment === 0) return epoch;
+    epoch += adjustment;
+  }
+  throw new Error('Midnight unavailable in this time zone');
+}
+
+function schedulePatch({ row, original, fields }: { row: StudioRow; original: EditFields; fields: EditFields }) {
+  if (!row.schedule || (fields.start === original.start && fields.end === original.end && fields.timezone === original.timezone)) return;
+  const originalWindow = row.schedule.window;
+  return { timezone: fields.timezone, window: {
+    start: fields.start === original.start ? originalWindow.start : midnight({ day: fields.start, timezone: fields.timezone }),
+    end: fields.end === original.end ? originalWindow.end : midnight({ day: fields.end, timezone: fields.timezone }),
+  } };
+}
+
+function limitPatch({ original, fields }: { original: EditFields; fields: EditFields }) {
+  if (original.amount === fields.amount && original.currency === fields.currency) return;
+  if (!fields.amount.trim()) return null;
+  const scaled = Number(fields.amount) * currencyUnits(fields);
+  if (!/^\d+(?:\.\d+)?$/.test(fields.amount.trim()) || Math.abs(scaled - Math.round(scaled)) > 1e-7) throw new Error('Invalid daily limit');
+  return { currency: fields.currency, minorUnits: Math.round(scaled) };
+}
+
+export function updateInput({ row, original, fields }: { row: StudioRow; original: EditFields; fields: EditFields }) {
+  try {
+    const schedule = schedulePatch({ row, original, fields });
+    const dailySpendCap = limitPatch({ original, fields });
+    return updateCampaignSchema.safeParse({ campaignId: row.id, expectedRevision: row.revision, patch: {
+      ...(original.name !== fields.name ? { name: fields.name } : {}),
+      ...(original.objective !== fields.objective ? { objective: fields.objective } : {}),
+      ...(schedule ? { schedule } : {}),
+      ...(dailySpendCap !== undefined ? { dailySpendCap } : {}),
+      ...(JSON.stringify(original.ads) !== JSON.stringify(fields.ads) ? { ads: fields.ads.filter(ad => ad.creativeId || ad.destinationUrl) } : {}),
+    } }).data;
+  } catch { return undefined; }
+}

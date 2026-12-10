@@ -39,3 +39,6 @@
   .overview a.overview-campaign { grid-template-columns:minmax(0,1fr) auto; }
   .overview-campaign strong { grid-column:1/-1; }
 }
+
+.workspace-canvas .campaign-card-link { display:block; color:inherit; text-decoration:none; }
+.campaign-card-link:focus-visible { outline:2px solid var(--jini-accent-strong); outline-offset:2px; }

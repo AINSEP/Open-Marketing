@@ -1,3 +1,4 @@
+import type { CampaignRef, CampaignUpdate, CampaignDuplicate, CampaignEditReceipt } from "./campaign-edit.schemas.js";
 import type { Outcome, CallContext, CallOptions, Scope, Money, TimeWindow, EffectEnvelope } from "@open-marketing/contracts";
 import type { SaveLocalCampaign, NeutralCampaignRecord } from "./neutral-launch.js";
 
@@ -28,6 +29,10 @@ export type CampaignJob = { readonly jobId: string; readonly scope: Scope; reado
 export interface CampaignService {
   /** Persist neutral intent locally. Does not resolve credentials, create remote objects or enqueue. */
   saveLocal(required: SaveLocalCampaign, optional?: CallOptions): Promise<Outcome<NeutralCampaignRecord>>;
+  checkLocalEdit(required: CampaignRef & { context: CallContext }, optional?: CallOptions): Promise<Outcome<NeutralCampaignRecord>>;
+  updateLocal(required: CampaignUpdate & { context: CallContext }, optional?: CallOptions): Promise<Outcome<CampaignEditReceipt>>;
+  duplicateLocal(required: CampaignDuplicate & { context: CallContext; operationId: string }, optional?: CallOptions): Promise<Outcome<CampaignEditReceipt>>;
+  deleteLocal(required: CampaignRef & { context: CallContext }, optional?: CallOptions): Promise<Outcome<CampaignEditReceipt>>;
   getLocal(required: { context: CallContext; campaignId: string }, optional?: CallOptions): Promise<Outcome<NeutralCampaignRecord | null>>;
   createPaused(required: { context: CallContext; draft: CampaignDraft }, optional?: CallOptions): Promise<Outcome<CampaignReceipt>>;
   proposeLaunch(required: { context: CallContext; campaignId: string; flight: FlightProposal }, optional?: CallOptions): Promise<Outcome<LaunchProposal>>;

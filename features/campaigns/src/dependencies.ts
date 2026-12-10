@@ -7,6 +7,8 @@ export interface CampaignDependencies {
   assets: CampaignAssetPort;
   /** Scoped local Media read. It never fetches a URL or invokes an ad integration. */
   localImage?: (input: { context: CallContext; assetId: string }, options?: CallOptions) => Promise<Outcome<{ sha256: string }>>;
+  /** Check for any deployment or an in-flight send review from the scoped caller. */
+  deployed?: (input: { context: CallContext; campaignId: string; draftOperationId: string }, options?: CallOptions) => Promise<Outcome<boolean>>;
   safety: CampaignSafetyPort;
   jobs: CampaignJobPort;
   clock: ClockPort;

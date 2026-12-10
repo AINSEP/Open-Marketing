@@ -3,7 +3,7 @@ import { z } from 'zod';
 import { createHash } from 'node:crypto';
 import { callContextSchema, digestSchema, idSchema, boundedJsonSchema, neutralCampaignLaunchSchema, parseBoundary, chatImageMaxBytes } from '@open-marketing/contracts';
 import type { CallContext, CallOptions, CampaignValidationEvidence, ClockPort, IdPort, NeutralCampaignLaunch, ObserverPort, Outcome, SqlSession, UnitOfWork } from '@open-marketing/contracts';
-import { createCampaignService } from '@open-marketing/campaigns';
+import { campaignRevisionSchema, checkMissingItems, createCampaignService } from '@open-marketing/campaigns';
 import type { CampaignRepoPort, CampaignJobPort, CampaignJob, CampaignSafetyPort, CampaignCapabilityPort } from '@open-marketing/campaigns';
 import { appendJobEvidence, enqueueInlineJob, createSqlJobRepo, jobTenant, JobStoreError } from '@open-marketing/jobs';
 import type { ApprovalAnswer, CampaignConstituent, VerifiedEffectResolverPort, SpendPolicyPort, EffectRequest, SafetyRepoPort } from '@open-marketing/safety';
@@ -14,6 +14,7 @@ import { catalogAuditPort } from './catalog.js';
 import { formRetryPolicy } from './forms.js';
 import { localFailure } from './local-auth.js';
 import { bindAgentPluginJobs, checkDestinationReview, zeroHandoffCampaignHalt } from './agent-plugin-backends.js';
+import { bindCampaignEditGuard, bindCampaignEditRepo } from './campaign-edit.js';
 import type { DestinationReview } from './agent-plugin-backends.js';
 import { toolInputSchema } from '../om-tool-schema.js';
 import type { OmToolDefinition } from '../om-tool-types.js';
@@ -149,7 +150,8 @@ function sandboxCampaignBackend(required: { repo: CampaignRepoPort; clock: Clock
 /** Real campaign service and repository, single durable jobs outbox, explicit local fixture ports.
  * Fixture creative ID is sandbox-creative and its digest is SHA-256 of ["sandbox-creative"]. */
 export function bindSandboxCampaigns(required: { unit: UnitOfWork; repo: CampaignRepoPort; safety: SafetyRepoPort; clock: ClockPort; ids: IdPort; observer: ObserverPort; audit: AuditService; media?: Pick<MediaLibrary, 'readImage'> }) {
-    return createCampaignService({ ...required, jobs: bindCampaignJobs(required), safety: sandboxCampaignSafety(required),
+    const { campaignDeployments } = bindAgentPluginJobs(required);
+    return createCampaignService({ ...required, repo: bindCampaignEditRepo(required), deployed: bindCampaignEditGuard({ ...required, campaignDeployments }), jobs: bindCampaignJobs(required), safety: sandboxCampaignSafety(required),
         capabilities: sandboxCampaignBackend(required), audit: catalogAuditPort(required), assets: { async resolve({ creativeIds }) {
             if (creativeIds.length !== 1 || creativeIds[0] !== 'sandbox-creative') return localFailure({ code: 'unavailable', message: 'Local fixture creative is sandbox-creative' });
             const digest = digestArguments({ arguments: ['sandbox-creative'] });
@@ -165,7 +167,7 @@ export function bindSandboxCampaigns(required: { unit: UnitOfWork; repo: Campaig
 
 const deploymentName = 'om_campaign_deploy_paused';
 const deploymentInput = z.strictObject({ campaignId: idSchema });
-const deploymentDraft = z.object({ input: deploymentInput, campaign: neutralCampaignLaunchSchema });
+const deploymentDraft = z.object({ input: deploymentInput, campaign: neutralCampaignLaunchSchema, revision: campaignRevisionSchema });
 const deploymentReview = deploymentDraft.extend({ pluginDigests: z.array(digestSchema).min(1).max(4) });
 const budgetSemantics = 'Daily budgets guide platform pacing. The nominal flight estimate uses the budget and rounded-up elapsed days for each destination.';
 const childArguments = z.strictObject({ tool: idSchema, input: z.record(z.string(), boundedJsonSchema) });
@@ -178,10 +180,11 @@ const acknowledgement = z.object({ entityIds: z.array(idSchema).min(1).max(500).
 export async function recordCampaignDeploymentCancel({ session, context, answer }: { session: SqlSession; context: CallContext; answer: ApprovalAnswer }): Promise<Outcome<void>> {
     const { choice, cardId, operationId, argumentsDigest } = answer.response;
     if (choice === 'cancel') await session.query({ text: `UPDATE campaign SET record_json=json_set(record_json,'$.cancelledDeployment',$3)
-        WHERE owner_id=$1 AND workspace_id=$2 AND campaign_id=(
+        WHERE owner_id=$1 AND workspace_id=$2 AND campaign_id LIKE 'neutral-campaign-%' AND campaign_id=(
           SELECT json_extract(payload,'$.call.input.campaignId') FROM server_tool_operations
           WHERE owner_id=$1 AND workspace_id=$2 AND operation_id=$3 AND card_id=$4 AND status='pending'
             AND json_extract(payload,'$.call.name')=$5 AND json_extract(payload,'$.card.argumentsDigest')=$6
+            AND COALESCE(json_extract(payload,'$.request.arguments.revision'),0)=COALESCE(json_extract(campaign.record_json,'$.revision'),0)
         )`, values: [context.scope.ownerId, context.scope.workspaceId, operationId, cardId, deploymentName, argumentsDigest] });
     return { ok: true, value: undefined };
 }
@@ -209,11 +212,12 @@ export function bindPausedCampaignDeployment(required: {
         const stored = await required.repo.getNeutral({ context: input.context, ...parsed.data });
         if (!stored.ok) return stored;
         if (!stored.value) return localFailure({ code: 'forbidden', message: 'Neutral draft unavailable in scope' });
-        if (!stored.value.campaign.targets.length) return localFailure({ code: 'invalid_input', message: 'Choose an ad account before asking to send this campaign' });
+        const complete = checkMissingItems(stored.value);
+        if (!complete.ok) return complete;
         const parsedCampaign = parseBoundary({ schema: neutralCampaignLaunchSchema, input: stored.value.campaign });
         if (!parsedCampaign.ok) return parsedCampaign;
         if (parsedCampaign.value.schedule.window.end <= required.clock.now({})) return localFailure({ code: 'expired', message: 'Campaign schedule has ended' });
-        return { ok: true, value: { input: parsed.data, campaign: parsedCampaign.value } };
+        return { ok: true, value: { input: parsed.data, campaign: parsedCampaign.value, revision: stored.value.revision ?? 0 } };
     }
     /** Freeze the exact neutral intent and local executable identities for the owner card. */
     async function prepareReview(input: { context: CallContext; input: unknown; signal?: AbortSignal }): Promise<Outcome<EffectRequest['arguments']>> {
@@ -232,7 +236,7 @@ export function bindPausedCampaignDeployment(required: {
         const { calls, validation, reviews = [] } = prepared.value;
         const checked = await checkCalls({ ...input, campaign, calls, reviews });
         if (!checked.ok) return checked;
-        const args = { tool: name, input: input.draft.input, campaign, budgetSemantics, calls, validation, destinationReviews: reviews };
+        const args = { tool: name, input: input.draft.input, campaign, revision: input.draft.revision, budgetSemantics, calls, validation, destinationReviews: reviews };
         const digest = digestArguments({ arguments: args });
         if (!digest.ok) return digest;
         const effect: EffectRequest = { arguments: args, pausedCampaignCalls: calls, pluginDigest: digest.value, schemaFingerprint: digest.value,
@@ -354,7 +358,7 @@ export function bindPausedCampaignDeployment(required: {
         const expected = digestArguments({ arguments: input.request.arguments.campaign });
         if (!current.value) return localFailure({ code: 'conflict', message: 'Prepared neutral campaign is unavailable' });
         const actual = digestArguments({ arguments: current.value.campaign });
-        if (!expected.ok || !actual.ok || expected.value !== actual.value) return localFailure({ code: 'conflict', message: 'Prepared neutral campaign changed or is unavailable' });
+        if (!expected.ok || !actual.ok || expected.value !== actual.value || (current.value.revision ?? 0) !== input.request.arguments.revision) return localFailure({ code: 'conflict', message: 'Prepared neutral campaign changed or is unavailable' });
         if (current.value.campaign.schedule.window.end <= required.clock.now({})) return localFailure({ code: 'expired', message: 'Campaign schedule has ended' });
         return { ok: true, value: undefined };
     }

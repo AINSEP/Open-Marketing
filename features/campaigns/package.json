@@ -9,6 +9,7 @@
   "exports": {
     ".": {
       "types": "./index.ts",
+      "browser": "./dist/browser.js",
       "import": "./dist/index.js"
     },
     "./testing": {

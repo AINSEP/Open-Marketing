@@ -94,7 +94,7 @@
       "do": "visible",
       "target": {"text": "Paused · saved here only", "within": "[data-selected-campaign=\"true\"]"}
     },
-    {"do": "visible", "target": {"text": "December Browse", "within": "[data-view=\"campaigns\"]"}},
+    {"do": "hidden", "target": {"role": "link", "name": "December Browse", "within": "[data-view=\"campaigns\"]"}},
     {
       "do": "api",
       "path": "/api/campaigns/{{winner.campaignId}}",

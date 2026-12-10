@@ -84,7 +84,7 @@ it("renders a recorded paused campaign from the connected snapshot without riche
     await user.click(screen.getByRole("link", { name: "Campaigns" }));
     expect(await screen.findByRole("heading", { name: campaign.title })).toBeDefined();
     expect(screen.getByText(campaign.detail)).toBeDefined();
-    expect(screen.queryByText("Your campaigns and draft reviews will appear here.")).toBeNull();
+    expect(screen.queryByText("No campaigns yet")).toBeNull();
   } finally { host.dispose(); }
 });
 

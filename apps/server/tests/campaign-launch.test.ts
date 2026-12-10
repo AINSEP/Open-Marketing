@@ -13,13 +13,15 @@ import { createMemorySafetyRepo, createMemoryConfirmationExchange, createMemoryS
 import type { CampaignConstituent } from '@open-marketing/safety';
 import { createOmTools } from '../src/om-tools.js';
 import type { OmToolDefinition } from '../src/om-tools.js';
-import { bindPausedCampaignDeployment, campaignEffectResolver, pausedCampaignPolicy } from '../src/composition/campaigns.js';
+import { bindSandboxCampaigns, recordCampaignDeploymentCancel, bindPausedCampaignDeployment, campaignEffectResolver, pausedCampaignPolicy } from '../src/composition/campaigns.js';
+import { bindCatalogAudit } from '../src/composition/catalog.js';
 import { bindAgentPluginJobs } from '../src/composition/agent-plugin-backends.js';
 import { deployCampaignPaused, translateCampaign } from '../../../content/agent-plugins/meta-ads/io.github.ainsep.openmarketing/src/index.js';
 import { bindServerDatabase, provisionWorkspace } from '../src/composition/database.js';
 import { migrationManifest } from '../src/composition/migrations.js';
 import { readCampaign, readCampaigns } from '../src/inbound/owner.js';
 import { zeroHandoffCampaignHalt } from '../src/composition/agent-plugin-backends.js';
+import { campaignDefinitions } from '../src/om-tools/campaigns.js';
 import { createSqlToolOperationStore } from '../src/tool-operations.js';
 
 /** Captured approval evidence; each fixture owns its audit records. */
@@ -97,7 +99,7 @@ async function fixture(required: { campaign?: NeutralCampaignLaunch } = {}) {
         await expect.poll(async () => value({ result: await tools.operation({ context, operationId: call.operationId }) }).status).not.toBe('pending');
         return value({ result: await tools.operation({ context, operationId: call.operationId }) });
     }
-    return { native, tools, toolPorts, definition, ports, safety, safetyRepo, confirmations, calls, validation, sends, campaign, saved, call, dispatch,
+    return { native, tools, store, toolPorts, definition, ports, safety, safetyRepo, confirmations, calls, validation, sends, campaign, saved, call, dispatch,
         setAfterFirst(input: { callback: () => Promise<void> }) { afterFirst = input.callback; },
         setUncertain() { uncertain = true; }, setBadEvidence() { badEvidence = true; }, setUnavailable() { unavailable = true; }, changeRevision() { changedRevision = true; },
         async close() { await tools.dispose({}); native.close(); } };
@@ -208,7 +210,7 @@ it.each([false, true])('lists saved neutral drafts and partial or verified recei
         ]));
         expect(listed.items.find(row => row.id === other.campaignId)).not.toHaveProperty('deploymentOperationId');
         expect(value({ result: await readCampaign({ context, services, campaignId: f.saved.campaignId }) }))
-            .toEqual(listed.items.find(row => row.id === f.saved.campaignId));
+            .toMatchObject(listed.items.find(row => row.id === f.saved.campaignId)!);
         expect(f.sends).toEqual(sends);
     } finally { restarted?.close(); await f.close(); }
 });
@@ -451,4 +453,67 @@ it.each([
         expect(await pausedCampaignPolicy.assess({ context, envelope: { ...envelope, effects: ['write'], moneyExposure: { amount: money, window: { start: 1000, end: 2000 } } } })).toMatchObject({ ok: true, value: { allowed: false } });
         expect(await pausedCampaignPolicy.assess({ context, envelope: { ...envelope, effects: ['write'], requiredLimit: { amount: money, timezone: 'UTC', evidenceId: 'limit', semantics: 'hard_limit' } } })).toMatchObject({ ok: true, value: { allowed: false } });
     } finally { await f.close(); }
+});
+
+it('refuses a reviewed deployment when only the stored local limit changes', async () => {
+    const f = await fixture({});
+    const get = f.ports.repo.getNeutral;
+    let changed = false;
+    f.ports.repo.getNeutral = async input => {
+        const original = await get(input);
+        return changed && original.ok && original.value
+            ? { ok: true, value: { ...original.value, revision: 1, dailySpendCap: { currency: 'USD', minorUnits: 800 } } } : original;
+    };
+    try {
+        expect(await f.dispatch({ beforeAllow() { changed = true; } })).toMatchObject({ error: { code: 'conflict' } });
+        expect(f.native.prepare('SELECT id FROM job').all()).toEqual([]);
+        expect(f.sends).toEqual([]);
+    } finally { await f.close(); }
+});
+
+it.each(['update', 'delete'] as const)('catalog refuses %s without a card for a deployed campaign', async action => {
+    const f = await fixture({});
+    try {
+        await f.dispatch();
+        const service = bindSandboxCampaigns({ ...f.ports, safety: f.safetyRepo, audit: bindCatalogAudit(f.ports) });
+        const definitions = campaignDefinitions({ campaignWorkflow: service });
+        expect(definitions.find(tool => tool.name === 'om_campaign_update')).toMatchObject({ policy: 'write', sideEffects: 'local-record' });
+        expect(definitions.find(tool => tool.name === 'om_campaign_duplicate')).toMatchObject({ policy: 'write', sideEffects: 'local-record' });
+        expect(definitions.find(tool => tool.name === 'om_campaign_delete')).toMatchObject({ policy: 'destructive', ownerOnly: true });
+        const tools = createOmTools({ ...f.toolPorts, definitions: async () => ({ ok: true, value: definitions }) });
+        try {
+            const ref = { campaignId: f.saved.campaignId, expectedRevision: 0 };
+            const call = { name: 'om_campaign_' + action, operationId: 'edit-after-deploy', input: action === 'update' ? { ...ref, patch: { name: 'New' } } : ref };
+            expect(await tools.dispatch({ context, call })).toMatchObject({ ok: false, error: { code: 'conflict',
+                message: 'This campaign was already sent to the ad platform. Duplicate it to make a changed copy.' } });
+            expect(value({ result: await f.confirmations.list({ context, query: { limit: 10 } }) }).items.filter(card => card.operationId === call.operationId)).toEqual([]);
+        } finally { await tools.dispose({}); }
+    } finally { await f.close(); }
+});
+
+it('blocks edits and deletes while an exact send review is pending and records only its cancellation', async () => {
+    const f = await fixture({});
+    const service = bindSandboxCampaigns({ ...f.ports, safety: f.safetyRepo, audit: bindCatalogAudit(f.ports) });
+    const tools = createOmTools({ ...f.toolPorts, definitions: async () => ({ ok: true, value: [f.definition, ...campaignDefinitions({ campaignWorkflow: service })] }) });
+    try {
+        expect(await tools.dispatch({ context, call: f.call })).toMatchObject({ ok: true, value: { status: 'pending' } });
+        const ref = { campaignId: f.saved.campaignId, expectedRevision: 0 };
+        for (const action of ['update', 'delete']) {
+            const input = action === 'update' ? { ...ref, patch: { name: 'Changed while pending' } } : ref;
+            expect(await tools.dispatch({ context, call: { name: 'om_campaign_' + action, operationId: action, input } }))
+                .toMatchObject({ ok: false, error: { code: 'conflict', message: 'This campaign is waiting for your approval to be sent. Cancel that first or wait for it to finish.' } });
+        }
+        const card = value({ result: await tools.card({ context, operationId: f.call.operationId }) })!;
+        expect(value({ result: await f.confirmations.list({ context, query: { limit: 10 } }) }).items).toHaveLength(1);
+        expect(value({ result: await f.ports.repo.getNeutral({ context, campaignId: ref.campaignId }) })).toEqual(f.saved);
+        const approver = { kind: 'local_token' as const, ownerId: context.scope.ownerId, deviceId: 'fixture-device', tokenId: 'fixture-token-reference' };
+        const response = { cardId: card.cardId, operationId: card.operationId, argumentsDigest: card.argumentsDigest, choice: 'cancel' as const };
+        await f.ports.unit.transaction({ work: ({ session }) => recordCampaignDeploymentCancel({ session, context, answer: { approver, response, answeredAt: 1000 } }) });
+        expect(await tools.answer({ context, approver, response })).toMatchObject({ ok: true });
+        expect(await f.ports.repo.getNeutral({ context, campaignId: ref.campaignId })).toMatchObject({ ok: true, value: { cancelledDeployment: card.operationId, campaign: f.saved.campaign } });
+        expect(await tools.dispatch({ context, call: { name: 'om_campaign_update', operationId: 'after-cancel', input: { ...ref, patch: { name: 'New local name' } } } }))
+            .toMatchObject({ ok: true, value: { output: { campaignId: ref.campaignId, revision: 1 } } });
+        expect(await f.ports.repo.getNeutral({ context, campaignId: ref.campaignId })).toMatchObject({ ok: true, value: { cancelledDeployment: card.operationId, campaign: { name: 'New local name' } } });
+        expect(f.native.prepare('SELECT id FROM job').all()).toEqual([]);
+    } finally { await tools.dispose({}); await f.close(); }
 });

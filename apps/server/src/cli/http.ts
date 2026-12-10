@@ -9,18 +9,16 @@ import {
 import type { AppError, Locale, Outcome } from "@open-marketing/contracts";
 import { leadSchema } from '../lead-route-schema.js';
 
-const campaign = z.strictObject({
-  id: idSchema, title: z.string().max(200), detail: z.string().max(1024), status: z.string().max(100), deploymentOperationId: idSchema.optional(),
-  channelIds: idSchema.array().max(4).optional(),
-});
-const campaignsPage = z.strictObject({ items: z.array(campaign).max(100), cursor: idSchema.nullable() });
+import { campaignDetailSchema, campaignSummarySchema } from '@open-marketing/campaigns';
+
+const campaignsPage = z.strictObject({ items: z.array(campaignSummarySchema).max(100), cursor: idSchema.nullable() });
 const approvalsPage = z.strictObject({ items: z.array(confirmationCardSchema).max(100), cursor: idSchema.nullable() });
 const allowance = z.strictObject({ daily: moneySchema, remaining: moneySchema, timezone: z.string().min(1).max(100) });
 /** Shell-only snapshot; unwired domain pages are omitted. Studio validates its own presentation boundary. */
 const studioSnapshot = z.strictObject({
   workspace: z.string().max(100), mode: z.literal("connected"),
   metrics: z.array(z.strictObject({ label: z.string().max(100), value: z.string().max(100), detail: z.string().max(200) })).max(12),
-  rows: z.record(navigationTargetSchema, z.array(campaign).max(100)), messages: z.array(chatMessageSchema).max(200),
+  rows: z.record(navigationTargetSchema, z.array(campaignSummarySchema).max(100)), messages: z.array(chatMessageSchema).max(200),
   cards: z.array(confirmationCardSchema).max(50), allowance, contributions: studioContributionsSchema,
 });
 
@@ -55,7 +53,7 @@ export const routes = {
   snapshot: { method: "GET", path: "/api/studio/snapshot", schema: studioSnapshot },
   campaigns: { method: "GET", path: "/api/campaigns", schema: campaignsPage },
   setLeadStage: { method: 'POST', path: '/api/leads/stage', schema: leadSchema },
-  campaign: { method: "GET", path: "/api/campaigns/:id", schema: campaign },
+  campaign: { method: "GET", path: "/api/campaigns/:id", schema: campaignDetailSchema },
   approvals: { method: "GET", path: "/api/safety/approvals", schema: approvalsPage },
   approval: { method: "GET", path: "/api/safety/approvals/:id", schema: confirmationCardSchema },
   answer: { method: "POST", path: "/api/safety/approvals/:id/answer", schema: z.strictObject({ status: z.literal("recorded") }) },

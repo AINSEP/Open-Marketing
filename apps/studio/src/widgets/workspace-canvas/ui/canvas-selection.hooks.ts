@@ -12,23 +12,23 @@ export function useCampaignSelection({ target, snapshot, rows, api, runtime }: C
   rows: readonly StudioRow[];
 }) {
   const requested = useHashSelection({ page: 'campaigns', key: 'campaign' });
-  const campaignId = idSchema.safeParse(requested).data;
+  const campaignId = target === 'campaigns' ? idSchema.safeParse(requested).data : undefined;
   const live = target === 'campaigns' && snapshot.mode === 'connected' ? api.campaigns : undefined;
   const revision = useProjectionRevision({ revisions: api.projections, projection: 'campaigns' });
-  const currentRows = useCampaignRows({ live, runtime, revision }) ?? rows;
-  const listed = target === 'campaigns' ? currentRows.find(row => row.id === campaignId) : undefined;
-  const direct = useCampaignRecord({ live, runtime, revision, id: listed ? undefined : campaignId });
-  const selected = listed ?? direct;
+  const [localRevision, setLocalRevision] = useState(0);
+  const read = { live, runtime, revision: revision + localRevision };
+  const currentRows = useCampaignRows(read) ?? rows;
+  const direct = useCampaignRecord({ ...read, id: campaignId });
+  const selected = live ? direct?.row : currentRows.find(row => row.id === campaignId);
+  const selectedId = selected?.id;
   const ref = useRef<HTMLElement>(null);
   useEffect(() => {
-    if (!selected) return;
-    const frame = window.requestAnimationFrame(() => {
-      ref.current?.scrollIntoView?.({ block: 'nearest' });
-      ref.current?.focus({ preventScroll: true });
-    });
+    if (!selectedId) return;
+    const frame = window.requestAnimationFrame(() => ref.current?.focus({ preventScroll: true }));
     return () => window.cancelAnimationFrame(frame);
-  }, [selected]);
-  return { selected, ref, rows: selected ? currentRows.filter(row => row.id !== selected.id) : currentRows };
+  }, [selectedId]);
+  return { selected, ref, rows: currentRows, hasSelection: target === 'campaigns' && requested !== null,
+    loading: !!(campaignId && live && !direct), refresh: () => setLocalRevision(value => value + 1) };
 }
 
 type CampaignRead = { live?: CampaignCanvas['api']['campaigns']; runtime: CampaignCanvas['runtime']; revision: number };
@@ -48,16 +48,16 @@ function useCampaignRows({ live, runtime, revision }: CampaignRead) {
 
 /** An exact entity may be older than the bounded list. Never select a different or missing row. */
 function useCampaignRecord({ live, runtime, revision, id }: CampaignRead & { id?: string }) {
-  const [record, setRecord] = useState<{ live: NonNullable<CampaignRead['live']>; row: StudioRow }>();
+  const [record, setRecord] = useState<{ live: CampaignRead['live']; id: string; row?: StudioRow }>();
   useEffect(() => {
-    if (!live || !id) { setRecord(undefined); return; }
+    if (!live || !id) return;
     const controller = runtime.abort();
     void live.get({ id, signal: controller.signal }).then(result => {
-      if (!controller.signal.aborted) setRecord(result.ok ? { live, row: result.value } : undefined);
-    });
+      if (!controller.signal.aborted) setRecord({ live, id, row: result.ok ? result.value : undefined });
+    }).catch(() => { if (!controller.signal.aborted) setRecord({ live, id }); });
     return () => controller.abort();
   }, [live, runtime, revision, id]);
-  return record?.live === live && record?.row.id === id ? record?.row : undefined;
+  return record?.live === live && record?.id === id ? record : undefined;
 }
 
 /** The published library renders its lightbox internally. Activate its own preview control when ready. */

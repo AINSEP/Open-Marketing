@@ -33,13 +33,33 @@ export function CampaignRepoPortSuite(required: { create: () => CampaignRepoPort
       const original = value({ outcome: await port.saveNeutral({ context, campaign: neutral }) });
       const paused = { context, campaign: neutral, localState: 'paused' as const, dailySpendCap: { minorUnits: 500, currency: 'USD' } };
       const saved = value({ outcome: await port.saveNeutral(paused) });
-      expect(saved).toEqual({ ...original, localState: 'paused', dailySpendCap: paused.dailySpendCap });
+      expect(saved).toEqual({ ...original, revision: 1, localState: 'paused', dailySpendCap: paused.dailySpendCap });
+      expect(await port.updateNeutral({ context, campaignId: saved.campaignId, expectedRevision: 0, campaign: neutral }))
+        .toMatchObject({ ok: false, error: { code: 'conflict' } });
       expect(value({ outcome: await port.saveNeutral({ context, campaign: neutral }) })).toEqual(saved);
       expect(value({ outcome: await port.saveNeutral(paused) })).toEqual(saved);
       expect(await port.saveNeutral({ ...paused, dailySpendCap: { minorUnits: 800, currency: 'USD' } }))
         .toMatchObject({ ok: false, error: { code: 'conflict' } });
       expect(value({ outcome: await port.getNeutral({ context: otherContext, campaignId: saved.campaignId }) })).toBeNull();
       expect(value({ outcome: await port.list({ context, query: { limit: 10 } }) }).items).toEqual([saved]);
+    });
+    it("updates and deletes neutral records by scoped revision without changing creation identity", async () => {
+      const port = await required.create();
+      const saved = value({ outcome: await port.saveNeutral({ context, campaign: neutral }) });
+      const ref = { context, campaignId: saved.campaignId, expectedRevision: 0 };
+      const change = { ...ref, campaign: { ...neutral, name: 'Winter Sale' } };
+      expect(await port.updateNeutral({ ...change, context: otherContext })).toMatchObject({ ok: false });
+      const competing = await Promise.all([port.updateNeutral(change), port.updateNeutral(change)]);
+      expect(competing.filter(outcome => outcome.ok)).toHaveLength(1);
+      expect(competing.find(outcome => outcome.ok)).toMatchObject({ value: { revision: 1, campaign: change.campaign } });
+      expect(await port.saveNeutral({ context, campaign: neutral })).toMatchObject({
+        ok: false, error: { code: 'conflict', message: expect.stringContaining('om_campaign_update') },
+      });
+      expect(await port.deleteNeutral(ref)).toMatchObject({ ok: false, error: { code: 'conflict' } });
+      expect(await port.deleteNeutral({ ...ref, expectedRevision: 1, context: otherContext })).toMatchObject({ ok: false });
+      expect(await port.deleteNeutral({ ...ref, expectedRevision: 1 })).toMatchObject({ ok: true });
+      expect(value({ outcome: await port.getNeutral({ context, campaignId: saved.campaignId }) })).toBeNull();
+      expect(value({ outcome: await port.recent!({ context }) })).toEqual([]);
     });
     it("lists mixed neutral and legacy scoped keyset pages with latest observations and no duplicates", async () => {
       const port = await required.create();

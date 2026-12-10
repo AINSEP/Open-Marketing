@@ -1,3 +1,4 @@
+import type { CampaignDetail } from '@open-marketing/campaigns';
 import type { LeadDisplay, LeadStageRequest, OAuthClientRequest, OAuthClientStatus, OAuthStatus } from "./lead-oauth.js";
 import type { Locale, ConversionSettingsStatus, A2uiSurfacePayload, SurfaceAcknowledgement, StudioContribution, StudioScreen, ToolCall, ToolResult, MailProviderSettings } from '@open-marketing/contracts';
 import type { AgentPluginsPayload, ChatAttachmentRef, MediaDetails, MediaItem, MediaPage, AssistantSettings, AssistantSettingsStatus, Conversation, ConversationList, ConversationSummary, ToolRequestedPayload, ToolResultPayload, ApprovalPayload, CancellationReceipt, ChatMessage, ConfirmationCard, NavigationResult, Outcome, ApprovalResponse, RunEvent, NavigationAction, Money, ClockPort, IdPort, CaptureEvent } from "@open-marketing/contracts";
@@ -11,7 +12,7 @@ export type BrowserCommand =
   | { kind: 'backend'; body: { backendPluginId: string | null; values?: Record<string, string> } }
   | { kind: 'handoff'; body: { tabId: string; op: 'take_over' } };
 
-export interface StudioRow { readonly id: string; readonly title: string; readonly detail: string; readonly status: string; readonly deploymentOperationId?: string; readonly channelIds?: readonly string[] }
+export type StudioRow = Readonly<Omit<CampaignDetail, 'channelIds'> & { channelIds?: readonly string[] }>;
 export interface StudioMetric { readonly label: string; readonly value: string; readonly detail: string }
 export interface StudioSnapshot {
   readonly workspace: string;

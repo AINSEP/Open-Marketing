@@ -5,6 +5,7 @@ import { createAndDispatch } from "./create-and-dispatch.js";
 import { proposeLaunch, queueLaunch } from "./launch.js";
 import { dispatchOperation, reconcileOperation } from "./dispatch.js";
 import { fail } from "./rules.js";
+import { deleteCampaign, duplicateCampaign, editableCampaign, updateCampaign } from "./campaign-edit.js";
 import { saveLocalCampaign } from "./save-local.js";
 
 /** Inert service. Inject scoped ports; call createPaused, proposeLaunch, approve its exact
@@ -15,6 +16,10 @@ import { saveLocalCampaign } from "./save-local.js";
 export function createCampaignService(required: CampaignDependencies, optional: CampaignInstrumentation = {}): CampaignService {
   return {
     saveLocal(input, options) { return boundary({ context: input?.context, operation: "campaigns.saveLocal", instrumentation: optional, execute: () => saveLocalCampaign({ dependencies: required, input }, options) }, options); },
+    checkLocalEdit(input, options) { return boundary({ context: input?.context, operation: "campaigns.checkLocalEdit", instrumentation: optional, execute: () => editableCampaign({ dependencies: required, input }, options) }, options); },
+    updateLocal(input, options) { return boundary({ context: input?.context, operation: "campaigns.updateLocal", instrumentation: optional, execute: () => updateCampaign({ dependencies: required, input }, options) }, options); },
+    duplicateLocal(input, options) { return boundary({ context: input?.context, operation: "campaigns.duplicateLocal", instrumentation: optional, execute: () => duplicateCampaign({ dependencies: required, input }, options) }, options); },
+    deleteLocal(input, options) { return boundary({ context: input?.context, operation: "campaigns.deleteLocal", instrumentation: optional, execute: () => deleteCampaign({ dependencies: required, input }, options) }, options); },
     getLocal(input, options) { return boundary({ context: input?.context, operation: "campaigns.getLocal", instrumentation: optional, execute: () => required.repo.getNeutral(input, options) }, options); },
     createPaused(input, options) { return boundary({ context: input?.context, operation: "campaigns.createPaused", instrumentation: optional, execute: () => createAndDispatch({ dependencies: required, input }, options) }, options); },
     proposeLaunch(input, options) { return boundary({ context: input?.context, operation: "campaigns.proposeLaunch", instrumentation: optional, execute: () => proposeLaunch({ dependencies: required, input }, options) }, options); },

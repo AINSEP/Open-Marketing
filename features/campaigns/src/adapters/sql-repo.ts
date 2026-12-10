@@ -4,10 +4,14 @@ import type { CampaignRepoPort, CampaignSqlPort } from "../ports.js";
 import type { CampaignRecord, LaunchProposal } from "../types.js";
 import { campaignId, createInputSchema, fail, parseBoundary, recordSchema, proposalBinding, proposalSchema, success, digest, observationSchema } from "../rules.js";
 import { boundRecord, checkCancelled, existingDraft, existingProposal, getInputSchema, listInputSchema, recentInputSchema, observeInputSchema, proposalInputSchema, proposalGetSchema, proposalForRecord, withObservation, neutralSaveResult } from "../repo-rules.js";
+import { deleteNeutralSchema, updateNeutralSchema } from "../campaign-edit.schemas.js";
+import { revisionConflict } from "../campaign-edit.rules.js";
 import { storedLocalCampaignSchema, saveLocalCampaignRecordSchema, type NeutralCampaignRecord } from "../neutral-launch.js";
 
 interface Dependencies { db: CampaignSqlPort; observer?: ObserverPort }
 const neutralKeyPrefix = "neutral-campaign-";
+const neutralCas = `owner_id=$1 AND workspace_id=$2 AND campaign_id=$3 AND campaign_id LIKE 'neutral-campaign-%'
+  AND COALESCE(json_extract(record_json,'$.revision'),0)=$4`;
 const recordQuery = `SELECT c.campaign_id, c.operation_id, c.record_json, (SELECT r.observation_json FROM campaign_revision r
  WHERE r.owner_id=c.owner_id AND r.workspace_id=c.workspace_id AND r.campaign_id=c.campaign_id
  ORDER BY r.revision DESC LIMIT 1) AS observation_json FROM campaign c
@@ -30,7 +34,8 @@ export function createSqlCampaignRepo(required: { db: CampaignSqlPort }, optiona
       const record: NeutralCampaignRecord = { scope: context.scope, campaignId: id, campaign, ...state };
       await dependencies.db.query({ text: `INSERT INTO campaign (owner_id,workspace_id,campaign_id,operation_id,record_json) VALUES ($1,$2,$3,$4,$5)
         ON CONFLICT (owner_id,workspace_id,campaign_id) DO UPDATE SET record_json =
-          json_patch(campaign.record_json, json_remove(excluded.record_json,'$.scope','$.campaignId','$.campaign'))
+          json_set(json_patch(campaign.record_json, json_remove(excluded.record_json,'$.scope','$.campaignId','$.campaign')),
+            '$.revision', COALESCE(json_extract(campaign.record_json,'$.revision'),0)+1)
         WHERE json_extract(excluded.record_json,'$.localState')='paused'
           AND json_type(campaign.record_json,'$.localState') IS NULL
           AND json_extract(campaign.record_json,'$.campaign')=json_extract(excluded.record_json,'$.campaign')`,
@@ -39,6 +44,14 @@ export function createSqlCampaignRepo(required: { db: CampaignSqlPort }, optiona
       if (!saved.ok) return saved;
       return saved.value ? neutralSaveResult({ saved: saved.value, input: parsed.value })
         : fail({ code: "conflict", message: "Neutral campaign could not be saved" });
+    } }, options); },
+    updateNeutral(input, options) { return sqlBoundary({ dependencies, context: input?.context, operation: "campaigns.repo.updateNeutral",
+      execute: () => updateNeutral({ dependencies, input }) }, options); },
+    deleteNeutral(input, options) { return sqlBoundary({ dependencies, context: input?.context, operation: "campaigns.repo.deleteNeutral", execute: async () => {
+      const parsed = parseBoundary({ schema: deleteNeutralSchema, input });
+      if (!parsed.ok) return parsed;
+      const result = await dependencies.db.query({ text: `DELETE FROM campaign WHERE ${neutralCas}`, values: neutralValues(parsed.value) });
+      return result.rowCount === 1 ? success({ value: undefined }) : revisionConflict();
     } }, options); },
     getNeutral(input, options) { return sqlBoundary({ dependencies, context: input?.context, operation: "campaigns.repo.getNeutral", execute: async () => {
       const parsed = parseBoundary({ schema: getInputSchema, input });
@@ -118,6 +131,28 @@ export function createSqlCampaignRepo(required: { db: CampaignSqlPort }, optiona
       return readProposal({ dependencies, ...parsed.value });
     } }, options); },
   };
+}
+function neutralValues({ context, campaignId, expectedRevision }: z.infer<typeof deleteNeutralSchema>) {
+  return [context.scope.ownerId, context.scope.workspaceId, campaignId, expectedRevision];
+}
+
+/** Preserve other top-level data and atomically return exactly the winning revision. */
+async function updateNeutral({ dependencies, input }: { dependencies: Dependencies; input: z.input<typeof updateNeutralSchema> }): Promise<Outcome<NeutralCampaignRecord>> {
+  const parsed = parseBoundary({ schema: updateNeutralSchema, input });
+  if (!parsed.ok) return parsed;
+  const { context, campaignId, campaign, dailySpendCap } = parsed.value;
+  const values = [...neutralValues(parsed.value), JSON.stringify(campaign), "neutral:" + campaign.operationId];
+  const base = "json_set(record_json,'$.campaign',json($5),'$.revision',$4+1)";
+  const json = capPatch({ base, dailySpendCap });
+  if (dailySpendCap) values.push(JSON.stringify(dailySpendCap));
+  const result = await dependencies.db.query({ text: `UPDATE campaign SET record_json=${json} WHERE ${neutralCas}
+    AND operation_id=$6 RETURNING operation_id,record_json`, values });
+  const row = result.rows[0];
+  return row ? decodeNeutral({ context, campaignId, row }) : revisionConflict();
+}
+function capPatch({ base, dailySpendCap }: { base: string; dailySpendCap: z.infer<typeof updateNeutralSchema>["dailySpendCap"] }) {
+  if (dailySpendCap === undefined) return base;
+  return dailySpendCap === null ? `json_remove(${base},'$.dailySpendCap')` : `json_set(${base},'$.dailySpendCap',json($7))`;
 }
 function decodePage(required: { context: CallContext; rows: readonly Record<string, unknown>[] }) {
   const items: (CampaignRecord | NeutralCampaignRecord)[] = [];

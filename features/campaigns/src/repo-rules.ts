@@ -10,12 +10,16 @@ import type { NeutralCampaignRecord, SaveLocalCampaign } from "./neutral-launch.
  * Retrying a draft save cannot demote it or change its requested cap. */
 export function neutralSaveResult({ saved, input }: { saved: NeutralCampaignRecord; input: SaveLocalCampaign }): Outcome<NeutralCampaignRecord> {
   if (digest({ value: saved.campaign }) !== digest({ value: input.campaign }))
-    return fail({ code: "conflict", message: "Neutral operation reused with changed intent" });
+    return neutralSaveConflict({ saved });
   if (input.localState && saved.localState !== input.localState)
     return fail({ code: "conflict", message: "Local paused state was not saved" });
   if (input.localState && digest({ value: saved.dailySpendCap ?? null }) !== digest({ value: input.dailySpendCap ?? null }))
-    return fail({ code: "conflict", message: "Local paused save already has a different spending limit" });
+    return neutralSaveConflict({ saved });
   return success({ value: saved });
+}
+
+export function neutralSaveConflict({ saved }: { saved: NeutralCampaignRecord }) {
+  return fail<never>({ code: "conflict", message: "This campaign is already saved. Use om_campaign_update with campaignId " + saved.campaignId + " and its current revision to change it." });
 }
 
 export const getInputSchema = z.strictObject({ context: callContextSchema, campaignId: idSchema });
@@ -49,7 +53,7 @@ export function withObservation(required: { record: CampaignRecord; state: Obser
 /** Storage rejects proposal/account substitutions even when called outside the service. */
 export function proposalForRecord(required: { record: CampaignRecord | null; proposal: LaunchProposal }): Outcome<void> {
   const { record, proposal } = required;
-  if (!record) return fail({ code: "forbidden", message: "Campaign unavailable in scope" });
+  if (!record) return fail<never>({ code: "forbidden", message: "Campaign unavailable in scope" });
   const args = proposal.arguments;
   if (args.campaignId !== record.receipt.campaignId || proposal.campaignId !== args.campaignId) return fail({ code: "conflict", message: "Proposal campaign mismatch" });
   if (args.connectionId !== record.draft.connectionId || args.accountId !== record.draft.accountId) return fail({ code: "forbidden", message: "Proposal account mismatch" });

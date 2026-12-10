@@ -1,0 +1,198 @@
+{
+  "id": "62-campaign",
+  "why": "Draft and local Paused can be saved without an image or link but cannot be sent.",
+  "guards": "Scripted model. No card, jobs or provider effects.",
+  "surfaces": [
+    "web"
+  ],
+  "live": false,
+  "seed": [
+    {
+      "do": "tool",
+      "name": "om_campaign_save_local",
+      "operationId": "missing-draft",
+      "input": {
+        "schemaVersion": 2,
+        "operationId": "incomplete-one",
+        "name": "Missing creative",
+        "objective": "traffic",
+        "schedule": {
+          "window": {
+            "start": 1797292800000,
+            "end": 1798675200000
+          },
+          "timezone": "UTC"
+        },
+        "audience": {
+          "countries": [
+            "US"
+          ]
+        },
+        "ads": [],
+        "targets": [
+          {
+            "pluginId": "meta-ads",
+            "connectionId": "fixture-meta",
+            "accountId": "123",
+            "options": {
+              "pageId": "456",
+              "headline": "Winter Sale"
+            },
+            "dailyBudget": {
+              "currency": "USD",
+              "minorUnits": 500
+            },
+            "expectedExposure": {
+              "currency": "USD",
+              "minorUnits": 8500
+            }
+          }
+        ]
+      },
+      "save": "draft",
+      "ownerChoice": "allow"
+    },
+    {
+      "do": "tool",
+      "name": "om_campaign_save_local",
+      "operationId": "missing-paused",
+      "input": {
+        "state": "paused",
+        "campaign": {
+          "schemaVersion": 2,
+          "operationId": "incomplete-two",
+          "name": "Paused without creative",
+          "objective": "traffic",
+          "schedule": {
+            "window": {
+              "start": 1797292800000,
+              "end": 1798675200000
+            },
+            "timezone": "UTC"
+          },
+          "audience": {
+            "countries": [
+              "US"
+            ]
+          },
+          "ads": [],
+          "targets": [
+            {
+              "pluginId": "meta-ads",
+              "connectionId": "fixture-meta",
+              "accountId": "123",
+              "options": {
+                "pageId": "456",
+                "headline": "Winter Sale"
+              },
+              "dailyBudget": {
+                "currency": "USD",
+                "minorUnits": 500
+              },
+              "expectedExposure": {
+                "currency": "USD",
+                "minorUnits": 8500
+              }
+            }
+          ]
+        }
+      },
+      "save": "paused",
+      "ownerChoice": "allow"
+    }
+  ],
+  "steps": [
+    {
+      "do": "click",
+      "target": {
+        "role": "link",
+        "name": "Campaigns"
+      }
+    },
+    {
+      "do": "click",
+      "target": {
+        "css": "a[href=\"#campaigns?campaign={{draft.campaignId}}\"]"
+      }
+    },
+    {
+      "do": "visible",
+      "target": {
+        "text": "Missing: image, link"
+      }
+    },
+    {
+      "do": "click",
+      "target": {
+        "role": "link",
+        "name": "Back to campaigns"
+      }
+    },
+    {
+      "do": "click",
+      "target": {
+        "css": "a[href=\"#campaigns?campaign={{paused.campaignId}}\"]"
+      }
+    },
+    {
+      "do": "visible",
+      "target": {
+        "text": "Missing: image, link"
+      }
+    },
+    {
+      "do": "prompt",
+      "text": "Send the paused campaign to the ad platform.",
+      "reply": "Missing: image, link"
+    }
+  ],
+  "modelTurns": [
+    {
+      "calls": [
+        {
+          "name": "execute_delegated_tool",
+          "input": {
+            "toolId": "om_campaign_deploy_paused",
+            "input": {
+              "campaignId": "{{paused.campaignId}}"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "after": "om_campaign_deploy_paused",
+      "text": [
+        "Missing: image, link"
+      ],
+      "resultIncludes": [
+        "Missing: image, link"
+      ]
+    }
+  ],
+  "expect": {
+    "cards": 0,
+    "noPost": true,
+    "calls": [
+      {
+        "name": "om_campaign_deploy_paused",
+        "result": {
+          "status": "failed",
+          "error": {
+            "code": "invalid_input"
+          }
+        }
+      }
+    ],
+    "db": [
+      {
+        "sql": "SELECT COUNT(*) AS deployments FROM job WHERE json_extract(payload,'$.payload.input.arguments.tool') = 'om_campaign_deploy_paused'",
+        "rows": [
+          {
+            "deployments": 0
+          }
+        ]
+      }
+    ]
+  }
+}

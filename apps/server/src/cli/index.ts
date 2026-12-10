@@ -36,6 +36,7 @@ const help = [
   "om ads halt --account <id>", "om settings generation show",
   "om ask <prompt> [--conversation <id>] [--attach <file> ...] | om ask --prompt-file <path|-> [--conversation <id>] [--attach <file> ...] (up to 10 files, including at most 4 PNG/JPEG/WebP images at 25 MiB each; PDF/CSV/TXT/Markdown/JSON at 10 MiB each)", "All commands: --json, --help",
   "om tools list [--limit 1..100]", "om tools show <name>", "om tools call <name> --input-file <path|->",
+  "om tools call om_campaign_update --input-file edit.json",
   "Tool calls use the server policy. Text mode displays/answers its exact card; --json returns a pending receipt.",
   "om addons list|install|enable|disable|uninstall --help", "om integrations list|connect|disconnect --help",
   "Set OM_SERVER_URL and OM_OWNER_TOKEN (owner session, not agent service credentials).",

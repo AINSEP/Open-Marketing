@@ -16,3 +16,9 @@ export { createSqlCampaignRepo } from "./src/adapters/sql-repo.js";
 export { createCampaignCapabilityAdapter } from "./src/adapters/capability.js";
 export type { CampaignBackendPort } from "./src/adapters/capability.js";
 export type { Outcome, CallContext, CallOptions, ClockPort, IdPort, Scope, ConfirmationCard, HaltStopRequest, HaltStopPermit, GenerationAllowanceSettings, GenerationCostQuote, GenerationApprovalRequirement, MeasurementGrant } from "@open-marketing/contracts";
+
+export { campaignRevisionSchema } from "./src/neutral-launch.js";
+export { campaignRefSchema, updateCampaignSchema, duplicateCampaignSchema, campaignEditReceiptSchema, campaignSummarySchema, campaignDetailSchema } from "./src/campaign-edit.schemas.js";
+export { missingItems, checkMissingItems } from "./src/campaign-edit.rules.js";
+export { deployedCampaignConflict } from "./src/campaign-edit.js";
+export type { CampaignDetail, CampaignEditReceipt } from "./src/campaign-edit.schemas.js";
