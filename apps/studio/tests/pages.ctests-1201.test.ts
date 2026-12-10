@@ -51,10 +51,13 @@ const springFlight: StudioRow = {
   id: 'northwind-spring', title: 'Northwind spring flight', detail: 'Search account · reference NW-203', status: 'paused',
 };
 
-function cardContaining(required: { element: HTMLElement }) {
-  const card = required.element.closest('article');
-  if (!card) throw new Error('Expected a visible article around this content');
-  return within(card);
+function campaignCard({ row }: { row: StudioRow }) {
+  const link = screen.getByRole('link', { name: row.title });
+  expect(link.getAttribute('href')).toBe('#campaigns?campaign=' + row.id);
+  const card = within(link);
+  expect(card.getByRole('heading', { name: row.title })).toBeTruthy();
+  expect(card.queryByRole('button')).toBeNull();
+  return card;
 }
 
 describe('Campaigns canvas', () => {
@@ -64,14 +67,15 @@ describe('Campaigns canvas', () => {
     const snapshot = await connectedSnapshot({ metrics: [], rows: { campaigns: [springFlight, autumnFlight, sentFlight] } });
     await showCanvas({ snapshot, target: 'campaigns' });
 
-    const spring = cardContaining({ element: screen.getByRole('heading', { name: springFlight.title }) });
-    const autumn = cardContaining({ element: screen.getByRole('heading', { name: autumnFlight.title }) });
-    const sent = cardContaining({ element: screen.getByRole('heading', { name: sentFlight.title }) });
+    const spring = campaignCard({ row: springFlight });
+    const autumn = campaignCard({ row: autumnFlight });
+    const sent = campaignCard({ row: sentFlight });
     expect(spring.getByText('Paused · saved here only')).toBeTruthy();
     expect(spring.getByText(springFlight.detail)).toBeTruthy();
     expect(autumn.getByText('Draft')).toBeTruthy();
     expect(sent.getByText('Paused · at ad platform')).toBeTruthy();
     expect(autumn.getByText(autumnFlight.detail)).toBeTruthy();
+    expect(sent.getByText(sentFlight.detail)).toBeTruthy();
     expect(screen.queryByRole('button', { name: /ask the assistant to draft one|^allow$/i })).toBeNull();
   });
 
