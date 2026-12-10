@@ -186,15 +186,15 @@ it.each([
   } finally { host.dispose(); }
 });
 
-it.each(["", "  ", "07e8e42e-b8bb-4b0d-b01c-2733683e8258", "Ritual Studio"])("uses a friendly workspace label for %s", async workspace => {
+it("does not show a workspace label under the brand", async () => {
   const host = testStudio();
   const original = await host.props.api.snapshot({});
   if (!original.ok) throw new Error("Expected sample fixture");
-  const api = { ...host.props.api, snapshot: async () => ({ ok: true, value: { ...original.value, workspace } } as const) };
+  const api = { ...host.props.api, snapshot: async () => ({ ok: true, value: { ...original.value, workspace: "Ritual Studio" } } as const) };
   try {
     render(createElement(Shell, { ...host.props, api }));
-    expect(await screen.findByText(workspace === "Ritual Studio" ? workspace : "My workspace")).toBeDefined();
-    if (workspace.includes("-")) expect(screen.queryByText(workspace)).toBeNull();
+    expect(await screen.findByRole("navigation", { name: "Features" })).toBeDefined();
+    for (const text of ["Ritual Studio", "My workspace", "Marketing workspace"]) expect(screen.queryByText(text)).toBeNull();
   } finally { host.dispose(); }
 });
 

@@ -89,7 +89,7 @@ export function useShell(required: ShellProps) {
   const canvasTarget: NavigationTarget | null = isCanvasTarget(route) ? route.target : null;
   const page = ROUTES[target];
   const connection = connectionLabels({ snapshot, error, online: required.online });
-  return { history, target, addonTarget, marketplaceTarget, plannedTarget, canvasTarget, snapshot, session, handoffOperationId, error: t(error), chatOpen, toggleChat, openChat, ...chatEntry, headingRef, sidebar, appearance, page: { ...page, label: t(page.label), description: t(page.description) }, workspace: workspaceLabel({ value: snapshot?.workspace }) ?? t("My workspace"), connection: { ...connection, badge: t(connection.badge), sidebar: t(connection.sidebar) }, chatAvailable: required.online !== false && snapshot !== null && snapshot.mode !== "unavailable", mode: snapshot?.mode ?? "unavailable",
+  return { history, target, addonTarget, marketplaceTarget, plannedTarget, canvasTarget, snapshot, session, handoffOperationId, error: t(error), chatOpen, toggleChat, openChat, ...chatEntry, headingRef, sidebar, appearance, page: { ...page, label: t(page.label), description: t(page.description) }, connection: { ...connection, badge: t(connection.badge), sidebar: t(connection.sidebar) }, chatAvailable: required.online !== false && snapshot !== null && snapshot.mode !== "unavailable", mode: snapshot?.mode ?? "unavailable",
     server: snapshot?.metrics.find(metric => metric.label === 'Server'), refreshSnapshot, allowanceTab, settingsReady };
 
 }
@@ -208,11 +208,6 @@ function navigationClick(required: { target: StudioNavigationTarget; navigation:
   };
 }
 
-function workspaceLabel(required: { value?: string }): string | undefined {
-  const label = required.value?.trim();
-  if (!label || /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(label)) return undefined;
-  return label;
-}
 
 /** Snapshot access is the only connection claim; it does not assert agent/vendor readiness. */
 function connectionLabels(required: { snapshot: StudioSnapshot | null; error: string; online?: boolean }) {

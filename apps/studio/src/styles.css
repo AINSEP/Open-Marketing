@@ -84,9 +84,6 @@ input,textarea,select { box-shadow:var(--jini-control-shadow-inset) }
 .topbar-button:hover, .topbar .chat-fab:hover:enabled { background:var(--jini-surface-hover, var(--jini-surface)) }
 .topbar-button[aria-current=page], .topbar .chat-fab[aria-expanded=true] { color:var(--jini-accent) }
 .topbar .chat-fab svg { width:18px; height:18px }
-.workspace-label { margin:16px 0 8px; padding:0 10px; overflow-wrap:anywhere; font-size:13px }
-.workspace-label strong { display:block; font-weight:500 }
-.workspace-label>span { display:block; color:var(--jini-rail-muted); font-size:11px; margin-top:2px }
 .nav-groups { flex:1; padding-bottom:24px }
 .group-toggle {
   display:flex; align-items:center; justify-content:space-between; gap:8px;
@@ -498,7 +495,7 @@ input[type=file]::file-selector-button { font:inherit; color:var(--jini-panel-te
   .shell[data-rail=true] { grid-template-columns:var(--jini-sidebar-rail-width) minmax(0,1fr) var(--jini-dock-width,0px) }
   [data-rail=true] .sidebar-inner { padding-inline:12px }
   [data-rail=true] .brand { justify-content:center }
-  [data-rail=true] .brand-label,[data-rail=true] .workspace-label,[data-rail=true] .group-toggle,[data-rail=true] .nav-label,[data-rail=true] .nav-soon,[data-rail=true] .connection,[data-rail=true] .memory-chip { display:none }
+  [data-rail=true] .brand-label,[data-rail=true] .group-toggle,[data-rail=true] .nav-label,[data-rail=true] .nav-soon,[data-rail=true] .connection,[data-rail=true] .memory-chip { display:none }
   [data-rail=true] .nav-group { margin-top:12px }
   [data-rail=true] .nav-link { justify-content:center; padding-inline:10px }
   [data-rail=true] .nav-links[hidden] { display:flex }
@@ -520,7 +517,7 @@ input[type=file]::file-selector-button { font:inherit; color:var(--jini-panel-te
   .workspace-main { height:auto; overflow-y:visible }
   .sidebar { border-right:0; border-bottom:var(--jini-border-width) solid var(--jini-rail-border) }
   .sidebar-inner { position:relative; height:auto; padding:12px 16px }
-  .workspace-label,.group-toggle,.sidebar-footer { display:none }
+  .group-toggle,.sidebar-footer { display:none }
   .nav-groups { display:flex; overflow-x:auto; gap:12px; padding:8px 0 0; scrollbar-width:thin }
   .nav-group,.nav-top { flex-shrink:0 }
   .nav-top { padding-top:0 }
@@ -821,6 +818,7 @@ input[type=file]::file-selector-button { font:inherit; color:var(--jini-panel-te
 
 /* Campaign review keeps exact approvals readable and unresolved serving states prominent. */
 .workspace-canvas[data-view=campaigns] .canvas-grid { align-items:start }
+.workspace-canvas[data-view=campaigns]>[data-selected-campaign] { margin-bottom:var(--jini-space-5) }
 .workspace-canvas[data-view=campaigns] .canvas-card-body { padding:var(--jini-space-6) }
 .workspace-canvas[data-view=campaigns] .row-status[data-review=blocked],
 .workspace-canvas[data-view=campaigns] .row-status[data-review=unavailable],
