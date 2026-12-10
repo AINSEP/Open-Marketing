@@ -87,7 +87,6 @@ function Sidebar(props: { shell: ReturnType<typeof useShell>; api: StudioApiPort
   const t = useT();
   return <nav id="studio-sidebar" className="sidebar" aria-label={t('Features')}><div className="sidebar-inner">
     <a className="brand" href="#workspaces" aria-label={t('{brand} dashboard', { brand: 'Open Marketing' })}><span className="brand-mark" aria-hidden="true"><BrandMark /></span><span className="brand-label">Open Marketing</span></a>
-    <div className="workspace-label"><strong>{props.shell.workspace}</strong><span>{t('Marketing workspace')}</span></div>
     <div className="nav-groups"><ul className="nav-links nav-top" data-dashboard-navigation><li>
       {renderNavLink(props.shell.sidebar.dashboard)}
     </li><li>{renderNavLink(props.shell.sidebar.playground)}</li></ul>{props.shell.sidebar.groups.map(renderNavGroup)}</div>
