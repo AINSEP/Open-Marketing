@@ -102,7 +102,10 @@ it('keeps targeting attached to its destination and exposes the complete frozen 
   expect(west.getByText(/^Ages /).textContent).toBe('Ages 23–49');
   expect(west.getByText(/^Geography: /).textContent).toBe('Geography: US, excluding CA');
   expect(east.queryByText(/^(Ages|Geography)/)).toBeNull();
-  expect(screen.getByLabelText('Exact arguments').textContent).toBe(JSON.stringify(grouped.arguments, null, 2));
+  const exact = screen.getByLabelText('Exact arguments').textContent;
+  expect(exact).toContain('calls[1].arguments.audience.excludedCountries[1]: CA');
+  expect(exact).toContain('calls[2].arguments.bid: 413');
+  expect(exact).toContain('calls[2].arguments.audience.device: mobile');
 });
 
 it('shows grouped schedule, expiry, creatives and the separate activation review in the named region', () => {

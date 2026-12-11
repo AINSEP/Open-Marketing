@@ -31,6 +31,7 @@
     "@jini-ai/file-processor": "0.7.12",
     "@jini-ai/http-kit": "0.7.12",
     "@jini-ai/infra": "0.7.12",
+    "@jini-ai/integrations": "0.7.12",
     "@jini-ai/mcp": "0.7.12",
     "@jini-ai/node-adapters": "0.7.12",
     "@jini-ai/oauth": "0.7.12",

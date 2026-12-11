@@ -59,7 +59,9 @@ type Dependencies = AgentPluginEffects & { activationHost?: CampaignActivationHo
 type Namespace = Record<string, unknown>;
 type Factory<T> = (required: Record<string, unknown>) => T;
 type Contribution = { ownerOnly?: true; connectionOnly?: true; unavailableReason?: string; capability?: CapabilityEnvelope; capabilityId?: string; name: string; description: string; inputSchema: Record<string, unknown>; effects: readonly string[]; parse(required: { input: unknown }): Outcome<unknown> };
-const assistantWriteCapabilities = new Set(['organic.publish.v1']);
+const assistantWriteCapabilityIds = ['organic.publish.v1', 'inbox.reply.v1'] as const;
+const assistantWriteCapabilities = new Set<string>(assistantWriteCapabilityIds);
+type ExecutableCapability = CallableCapabilityId | ActivationCapability | 'campaign.halt-stop.v1' | typeof assistantWriteCapabilityIds[number];
 const selectionSchema = z.strictObject({ operationId: idSchema, connectionId: idSchema, accountId: idSchema.nullable(),
     arguments: z.record(z.string(), boundedJsonSchema), moneyExposure: moneyExposureSchema.nullable().optional(), requiredLimit: dailyLimitRequirementSchema.nullable().optional() });
 type Selection = z.infer<typeof selectionSchema>;
@@ -481,7 +483,7 @@ async function executeCapability(required: Execution): Promise<Outcome<unknown>>
             controller.abort(expired);
             return failure();
         });
-        return await Promise.race([capabilityCall({ ...required, signal, capabilityId: required.contribution.capability!.capabilityId as CallableCapabilityId | ActivationCapability | 'campaign.halt-stop.v1' | 'organic.publish.v1' }), cancelled, deadline]);
+        return await Promise.race([capabilityCall({ ...required, signal, capabilityId: required.contribution.capability!.capabilityId as ExecutableCapability }), cancelled, deadline]);
     }
     finally { signal.removeEventListener('abort', onAbort); timer.abort(); controller.abort(); }
 }
@@ -798,7 +800,7 @@ async function ingestWebhook(required: WebhookInvocation & { dependencies: Depen
  * Missing exports return not_implemented; malformed input/output returns a typed boundary failure.
  * @complexity One factory/capability call; O(n) output validation, reporting bounded to 5000 rows.
  */
-async function capabilityCall(required: Execution & { capabilityId: CallableCapabilityId | ActivationCapability | 'campaign.halt-stop.v1' | 'organic.publish.v1' }): Promise<Outcome<unknown>> {
+async function capabilityCall(required: Execution & { capabilityId: ExecutableCapability }): Promise<Outcome<unknown>> {
     const { capabilityId } = required;
     const parsed = parseBoundary<CapabilityInput<typeof capabilityId>>({ schema: capabilityCatalog[capabilityId].input, input: required.input.arguments });
     if (!parsed.ok) return parsed;
@@ -821,7 +823,7 @@ async function capabilityCall(required: Execution & { capabilityId: CallableCapa
 }
 
 /** Schema-valid data must also belong to the requested identity/window, not another account. */
-function capabilityOutputScope(required: { execution: Execution; capabilityId: CallableCapabilityId | ActivationCapability | 'campaign.halt-stop.v1' | 'organic.publish.v1'; output: unknown }): Outcome<unknown> {
+function capabilityOutputScope(required: { execution: Execution; capabilityId: ExecutableCapability; output: unknown }): Outcome<unknown> {
     const { execution } = required;
     if (required.capabilityId === 'report.metrics.v1') return reportingOutputScope(required);
     if (required.capabilityId === 'campaign.status.v1') {

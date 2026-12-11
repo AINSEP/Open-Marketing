@@ -73,8 +73,9 @@ export { cliRuntimeSchema, cliInventorySchema, cliLaunchSchema, cliLaunchAuditSc
 export type { CliRuntime, CliInventory, CliLaunch, CliLaunchAudit } from './api/index.js';
 export { cliDeclarationSchema } from './addons/index.js';
 export type { CliDeclaration } from './addons/index.js';
-export { cliFailureSchema, reportedUsageSchema } from './agent/index.js';
-export type { CliFailure } from './agent/index.js';
+export { cancelledPayloadSchema, cliFailureSchema, reportedUsageSchema } from './agent/index.js';
+export type { CancelledPayload, CliFailure } from './agent/index.js';
+export { reviewCopySchema, type ReviewCopy } from './api/index.js';
 
 export { cliHostEnvironmentSchema } from './agent/index.js';
 export type { CliHostEnvironment } from './agent/index.js';

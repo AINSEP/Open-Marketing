@@ -1,4 +1,5 @@
 import type { CallContext, Outcome } from '@open-marketing/contracts';
+import { parseBoundary, reviewCopySchema } from '@open-marketing/contracts';
 import { localFailure } from '../composition/local-auth.js';
 import type { OmToolDefinition, StoredToolOperation as Operation } from '../om-tool-types.js';
 import { checkedDigest } from './dispatch-operation.js';
@@ -18,4 +19,17 @@ export async function prepareExactReview(input: { operation: Operation; definiti
     operation.request = { ...operation.request, arguments: args,
         envelope: { ...operation.request.envelope, argumentsDigest: checkedDigest({ value: args }) } };
     return { ok: true, value: undefined };
+}
+
+/** Snapshot display copy after server-resolved and financial review have finished. */
+export function freezeReviewCopy({ operation, definition }: { operation: Operation; definition: OmToolDefinition }): Outcome<void> {
+    if (!definition.reviewCopy || operation.state.status !== 'pending') return { ok: true, value: undefined };
+    try {
+        const copy = definition.reviewCopy({ arguments: structuredClone(operation.request.arguments) });
+        if (!copy) return { ok: true, value: undefined };
+        const parsed = parseBoundary({ schema: reviewCopySchema, input: copy });
+        if (!parsed.ok) return parsed;
+        operation.request = { ...operation.request, ...parsed.value };
+        return { ok: true, value: undefined };
+    } catch { return localFailure({ code: 'unavailable', message: 'Tool review copy unavailable' }); }
 }

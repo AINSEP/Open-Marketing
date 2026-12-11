@@ -15,14 +15,26 @@ const pages = [
   { target: '/connect', label: 'Connections', group: 'SYSTEM', description: 'Link your ad accounts, social accounts, email and store.' },
   { target: '/calendar', label: 'Calendar', group: 'CREATE', description: 'See which posts and launches go out when, across channels.' },
   { target: '/audience', label: 'Audience', group: 'AUDIENCE', description: 'Your contacts, leads and customers.' },
-  { target: '/inbox', label: 'Inbox', group: 'AUDIENCE', description: 'Comments, messages and replies in one place.' },
   { target: '/automations', label: 'Automations', group: 'AUTOMATE', description: 'Saved routines, like a report of last week’s numbers sent to you every Monday.' },
   { target: '/reports', label: 'Reports', group: 'INSIGHTS', description: 'Shareable summaries built from Measure.' },
 ] as const;
 
-it('registers the six planned pages as navigation targets', () => {
+it('registers the five planned pages as navigation targets', () => {
   expect(plannedNavigationTargetSchema.options).toEqual(pages.map(page => page.target));
   for (const { target } of pages) expect(studioNavigationTargetSchema.parse(target)).toBe(target);
+});
+
+it('opens Inbox with Comments and Messages tabs', async () => {
+  const host = testStudio({ hashRoutes: true });
+  try {
+    const user = userEvent.setup();
+    render(createElement(Shell, host.props));
+    await user.click(await screen.findByRole('link', { name: 'Inbox' }));
+    expect(await screen.findByRole('heading', { level: 1, name: 'Inbox' })).toBeDefined();
+    expect(screen.getByRole('tabpanel').textContent).toBe('No comments yet');
+    await user.click(screen.getByRole('tab', { name: 'Messages' }));
+    expect(screen.getByRole('tabpanel').textContent).toBe('No messages yet');
+  } finally { host.dispose(); }
 });
 
 it('lists each planned page in the sidebar with its own icon and a Soon mark', () => {

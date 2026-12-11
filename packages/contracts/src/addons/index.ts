@@ -10,7 +10,7 @@ import type { CallContext, CallOptions, Outcome } from "../values/index.js";
 export const addonKindSchema = z.enum(["plugin", "agent-plugin", "skill"]);
 export type AddonKind = z.infer<typeof addonKindSchema>;
 /** Activation is operator-owned. Installation alone never implies enabled. */
-export const addonSummarySchema = z.strictObject({ id: idSchema, kind: addonKindSchema, name: z.string().min(1).max(200), description: z.string().max(4096), version: idSchema, enabled: z.boolean(), revision: idSchema, builtIn: z.boolean().optional(), admitted: z.boolean().optional(), hasCredentialCards: z.boolean().optional(), accountKinds: z.enum(['ad', 'social']).array().max(2).optional() });
+export const addonSummarySchema = z.strictObject({ id: idSchema, kind: addonKindSchema, name: z.string().min(1).max(200), description: z.string().max(4096), version: idSchema, enabled: z.boolean(), revision: idSchema, builtIn: z.boolean().optional(), required: z.literal(true).optional(), admitted: z.boolean().optional(), hasCredentialCards: z.boolean().optional(), accountKinds: z.enum(['ad', 'social']).array().max(2).optional() });
 export type AddonSummary = z.infer<typeof addonSummarySchema>;
 export const addonListRequestSchema = pageQuerySchema.extend({ kind: addonKindSchema.optional() });
 export type AddonListRequest = z.infer<typeof addonListRequestSchema>;
@@ -186,8 +186,8 @@ export const cardSchema = z.strictObject({
  tokenPattern: z.string().min(3).max(512).refine(value => {
   try { return value.startsWith("^") && value.endsWith("$") && Boolean(new RegExp(value)); } catch { return false; }
  }, "Invalid token pattern").optional(),
- saveKind: z.enum(['oauth', 'oauth-client', 'api-key',
-  'app-credentials', 'plugin-secret']),
+ saveKind: z.enum(['oauth', 'oauth-client', 'api-key', 'app-credentials', 'plugin-secret', 'agent-plugin-token'])
+  .transform(kind => kind === 'agent-plugin-token' ? 'plugin-secret' : kind),
  saveTarget: idSchema.optional(), permissions: z.array(z.string().min(1).max(120)).max(16).optional(), icon: assetPath.optional(),
 }).superRefine((card, ctx) => {
  if (card.tokenPattern && card.saveKind !== 'api-key') ctx.addIssue({ code: 'custom', message: 'Token pattern requires api-key' });

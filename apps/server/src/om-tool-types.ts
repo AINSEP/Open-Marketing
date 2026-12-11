@@ -7,7 +7,7 @@ import type { CreativeService } from '@open-marketing/creative';
 import type { DispatchPermit, EffectRequest, FrozenDispatchRequest, SafetyService } from '@open-marketing/safety';
 import { effectRequestSchema } from '@open-marketing/safety';
 import type { routes } from './cli/http.js';
-import type { ApproverRef, ApprovalResponse, CallContext, CallOptions, ConfirmationCard, Outcome, ToolCall, ToolDescriptor, ToolOperation, ToolResult } from '@open-marketing/contracts';
+import type { ApproverRef, ApprovalResponse, CallContext, CallOptions, ConfirmationCard, Outcome, ReviewCopy, ToolCall, ToolDescriptor, ToolOperation, ToolResult } from '@open-marketing/contracts';
 
 /** Leaf dispatcher contract shared by owner ingress and the catalog implementation.
  * Unknown outcomes remain queryable for reconciliation and never authorize a retry.
@@ -80,6 +80,8 @@ export interface OmToolDefinition extends ToolDescriptor {
     readonly sourcePackage?: { readonly id: string; readonly name: string };
     /** Host-owned text included in the exact card and its argument digest. */
     readonly review?: string;
+    /** Display-only copy built from the final frozen arguments, including resolved review data. */
+    reviewCopy?(args: { arguments: EffectRequest['arguments'] }): ReviewCopy | undefined;
     readonly exactApproval?: true;
     prepareReview?(input: { context: CallContext; input: unknown; signal?: AbortSignal }): Promise<Outcome<EffectRequest['arguments']>>;
     readonly revision: string;

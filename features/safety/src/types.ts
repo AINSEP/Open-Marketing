@@ -1,7 +1,7 @@
-import type { Outcome, CallContext, CallOptions, Scope, Money, ConfirmationCard, EffectEnvelope, GenerationAllowanceSettings, GenerationCostQuote, GenerationApprovalRequirement, HaltStopRequest, HaltStopPermit, ServiceContext } from "@open-marketing/contracts";
+import type { Outcome, CallContext, CallOptions, Scope, Money, ConfirmationCard, EffectEnvelope, GenerationAllowanceSettings, GenerationCostQuote, GenerationApprovalRequirement, HaltStopRequest, HaltStopPermit, ReviewCopy, ServiceContext } from "@open-marketing/contracts";
 /** Frozen arguments and trusted implementation fingerprints for one operation. */
 export type CampaignConstituent = { readonly envelope: EffectEnvelope; readonly arguments: Readonly<Record<string, unknown>>; readonly pluginDigest: string; readonly schemaFingerprint: string };
-export type EffectRequest = CampaignConstituent & { readonly activation?: { readonly pluginId: string; readonly reviewedRoom: Money }; readonly pausedCampaignCalls?: readonly CampaignConstituent[]; readonly operationScope?: string; readonly generation?: { readonly request: FrozenGenerationRequest; readonly quote: GenerationCostQuote } };
+export type EffectRequest = CampaignConstituent & Readonly<ReviewCopy> & { readonly activation?: { readonly pluginId: string; readonly reviewedRoom: Money }; readonly pausedCampaignCalls?: readonly CampaignConstituent[]; readonly operationScope?: string; readonly generation?: { readonly request: FrozenGenerationRequest; readonly quote: GenerationCostQuote } };
 /** A constituent references one position in one exact owning campaign card; never a grant. */
 export type FrozenDispatchRequest = EffectRequest & { readonly approvalId: string; readonly policyRevision: number; readonly campaignApproval?: { readonly operationId: string; readonly argumentsDigest: string; readonly index: number } };
 /** Evidence of admission, not an egress bypass: use withDispatch at the server boundary. */

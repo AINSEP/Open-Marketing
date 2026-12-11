@@ -87,8 +87,10 @@ export const browserActionSchema = z.discriminatedUnion("kind", [
   z.strictObject({ kind: z.literal("check"), ref, checked: z.boolean() }),
   z.strictObject({ kind: z.literal("press"), ref: ref.optional(), key: z.string().regex(/^[A-Za-z0-9+]{1,24}$/) }),
   z.strictObject({ kind: z.literal("hover"), ref }),
-  z.strictObject({ kind: z.literal("fill_form"), fields: z.array(z.strictObject({ ref, text: z.string().max(4096).optional(),
-    label: z.string().max(160).optional(), checked: z.boolean().optional() })).min(1).max(6) }),
+  z.strictObject({ kind: z.literal("fill_form"), fields: z.array(z.union([
+    z.strictObject({ ref, text: z.string().max(4096).optional(), label: z.string().max(160).optional(), checked: z.boolean().optional() }),
+    z.strictObject({ ref, credentialHandle: idSchema, text: z.never().optional(), label: z.never().optional(), checked: z.never().optional() }),
+  ])).min(1).max(6) }),
   z.strictObject({ kind: z.literal("dialog"), action: z.enum(["accept", "dismiss"]), text: z.string().max(500).optional() }),
   z.strictObject({ kind: z.literal("upload"), ref, files: z.array(z.union([z.strictObject({ mediaId: idSchema }), z.strictObject({ stagedId: idSchema })])).min(1).max(4) }),
   z.strictObject({ kind: z.literal("download"), ref: ref.optional(), url: webUrl.optional(), pdf: z.boolean().default(false) }),

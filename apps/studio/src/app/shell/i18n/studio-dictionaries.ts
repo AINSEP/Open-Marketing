@@ -14,7 +14,7 @@ import { playgroundI18n } from '../../../pages/playground/index.js';
 import { sectionsI18n } from '../../../pages/sections/index.js';
 import { trackingI18n } from '../../../pages/tracking/index.js';
 import { overviewI18n, workspaceCanvasI18n } from '../../../widgets/workspace-canvas/index.js';
-import { sharedUiDictionaries } from '../../../shared/ui/index.js';
+import { pageTabsDictionaries, sharedUiDictionaries } from '../../../shared/ui/index.js';
 import { shellDictionaries } from '../shell-i18n.js';
 import { settingsDictionaries } from '../settings-i18n.js';
 import { chatSettingsDictionaries } from './chat-settings-i18n.js';
@@ -26,7 +26,7 @@ const sources: readonly LocaleDictionary[] = [
   overviewI18n, SETTINGS_DIALOG_DICTIONARIES, sharedUiDictionaries, packageDictionaries, integrationDictionaries, messagingDictionaries,
   conversionGrantDictionaries, browserI18n, leadsI18n, marketplaceI18n, measureI18n, plannedI18n, playgroundI18n, sectionsI18n, trackingI18n, workspaceCanvasI18n,
   shellDictionaries, settingsDictionaries, chatSettingsDictionaries, approvalDictionaries, chatRunDictionaries, omChatDictionaries, watchDictionaries,
-  operationReviewDictionaries, memoryMonitorI18n,
+  operationReviewDictionaries, memoryMonitorI18n, pageTabsDictionaries,
 ];
 
 export const studioDictionaries: LocaleDictionary = Object.fromEntries(OM_LOCALES.map(({ code }) =>

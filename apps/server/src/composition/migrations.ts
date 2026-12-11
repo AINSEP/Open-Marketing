@@ -1,7 +1,23 @@
 import { PgFoundationError } from '@open-marketing/om-db';
 import { prepareMigrations, type Migration } from '../platform/jini-compat/db/src/migrations.js';
 
-/** Global schema order. Append new identities; never renumber or insert historical spine SQL. */
+/**
+ * Global schema order. Append new identities; never renumber or insert historical spine SQL.
+ *
+ * Queue 1210 reserved versions (append SQL entries as each job lands).
+ * Version | Entry | Job            | Feature/local | SQL file
+ * 38      | 4     | ins-j1-results | web-events/2  | 0002_web_event_keyset_index.sql
+ * 39      | 7     | mf-a           | leads/4       | 0004_lead_inbox_columns.sql
+ * 40      | 9     | ins-j4-inbox   | server/12     | 0012_organic_schedule_post_link.sql
+ * 41      | 10    | mf-b           | server/13     | 0013_media_folders.sql
+ * 42      | 10    | mf-b           | server/14     | 0014_spend_alerts.sql
+ * 43      | 10    | mf-b           | server/15     | 0015_jini_mail.sql
+ * 44      | 12    | ins-j6-saved-text | server/16   | 0016_saved_copy.sql
+ * 45      | 13    | ins-j7-privacy | policy/2      | 0002_evidence_keyset_index.sql
+ * 46      | 13    | ins-j7-privacy | privacy/2     | 0002_request_keyset_index.sql
+ *
+ * If a job is skipped, shift unused reservations down. Retried jobs append after the merged prefix.
+ */
 export const migrationManifest = [
     { version: 1, feature: 'workspaces', local: 1, path: 'features/workspaces/migrations/0001_workspaces.sql' },
     { version: 2, feature: 'policy', local: 1, path: 'features/policy/migrations/0001_policy.sql' },

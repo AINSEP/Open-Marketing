@@ -15,6 +15,7 @@ import { CampaignDetail } from './CampaignDetail.js';
 import { campaignDates, campaignHref, campaignsHref, dailyAmount, objectives } from './CampaignDetail.rules.js';
 import { hasPaidSending } from './allowance.rules.js';
 import { useCampaignSelection } from './canvas-selection.hooks.js';
+import { SavedTextTab } from './SavedTextTab.js';
 
 /** Domain inspection and grouped launch reviews through the existing server API. */
 export function WorkspaceCanvas(props: WorkspaceCanvasProps): ReactElement {
@@ -72,6 +73,7 @@ function CreativeSections({ props, canvas }: { readonly props: WorkspaceCanvasPr
       content: <BrandProfile watch={props.watch} api={props.api} runtime={props.runtime} sample={props.snapshot.mode === 'sample'} onOpenChat={props.onOpenChat} /> },
     { id: 'generations', label: t("Generations"), icon: <PageTabIcon path="m12 3 2 7 7 2-7 2-2 7-2-7-7-2 7-2z" />,
       content: canvas.emptyState ? <CanvasEmptyState model={canvas.emptyState} onOpenChat={props.onOpenChat} /> : <DomainCanvas model={canvas} target="creative" /> },
+    { id: 'saved-text', label: t('Saved text'), content: <SavedTextTab /> },
   ]} />;
 }
 function DomainCanvas(props: { readonly model: WorkspaceCanvasModel; readonly target: Exclude<NavigationTarget, "workspaces">; readonly action?: ReactNode; readonly paidAction?: ReactNode }): ReactElement {

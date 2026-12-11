@@ -95,6 +95,22 @@ function fixture(required: { watch?: Parameters<typeof createOmTools>[0]['watch'
         replace() { revision = '2'; }, remove() { enabled = false; }, definition };
 }
 
+it('freezes server-built review copy separately from the exact tool arguments', async () => {
+    const f = fixture({});
+    const copy = { reviewTitle: 'Save value', reviewFacts: [{ label: 'Value', value: '7' }] };
+    f.definition.reviewCopy = vi.fn(() => copy);
+    try {
+        expect(await f.tools.dispatch({ context: agent, call: f.call })).toMatchObject({ ok: true, value: { status: 'pending' } });
+        copy.reviewFacts[0].value = '8';
+        const card = value({ result: await f.tools.card({ context: owner, operationId: f.call.operationId }) })!;
+        expect(card).toMatchObject({ reviewTitle: 'Save value', reviewFacts: [{ label: 'Value', value: '7' }], allowedChoices: ['allow', 'cancel'] });
+        expect(card.arguments).toEqual({ tool: f.call.name, input: f.call.input });
+        expect(digestArguments({ arguments: card.arguments })).toEqual({ ok: true, value: card.argumentsDigest });
+        expect((await f.answer()).status).toBe(200);
+        expect(f.effects).toEqual([f.call.input]);
+    } finally { await f.tools.dispose({}); }
+});
+
 it('bind rejects missing discovery or an absent account without a card', async () => {
     const f = fixture({});
     const discovery = vi.fn(async () => ({ ok: true as const, value: { accounts: [], hasMore: false } }));

@@ -59,7 +59,7 @@ it.each([
 it('leaves the exact inputs visible when the server card has no readable summary', () => {
   const article = showReview({ args: { tool: 'vendor_example_write', input: { target: 'record' } }, classification: 'write' });
   const args = within(article).getByLabelText('Exact arguments');
-  expect(args.textContent).toContain('"target": "record"');
+  expect(args.textContent).toContain('input.target: record');
   expect(args.closest('details')?.open ?? true).toBe(true);
 });
 

@@ -11,10 +11,10 @@ export const marketplaceNavigationTargetSchema = z.enum(["/marketplace/creators"
 export type MarketplaceNavigationTarget = z.infer<typeof marketplaceNavigationTargetSchema>;
 /** Every page a user can open; assistant navigation accepts exactly this set (one schema, no second list). */
 /** Pages the sidebar shows before they open: each renders a layout sketch and a Soon note. */
-export const plannedNavigationTargetSchema = z.enum(["/connect", "/calendar", "/audience", "/inbox", "/automations", "/reports"]);
+export const plannedNavigationTargetSchema = z.enum(["/connect", "/calendar", "/audience", "/automations", "/reports"]);
 export type PlannedNavigationTarget = z.infer<typeof plannedNavigationTargetSchema>;
 
-export const studioNavigationTargetSchema = z.union([navigationTargetSchema, addonNavigationTargetSchema, marketplaceNavigationTargetSchema, plannedNavigationTargetSchema, z.literal("appearance"), z.literal("browser"), z.literal("playground")]);
+export const studioNavigationTargetSchema = z.union([navigationTargetSchema, addonNavigationTargetSchema, marketplaceNavigationTargetSchema, plannedNavigationTargetSchema, z.literal("appearance"), z.literal("browser"), z.literal("playground"), z.literal("/inbox")]);
 export type StudioNavigationTarget = z.infer<typeof studioNavigationTargetSchema>;
 /** Frontend effects OM binds. Jini owns these tools' schemas and implementations. */
 export const studioPageToolIds: readonly string[] = Object.freeze([
@@ -31,7 +31,12 @@ export type NavigationTarget = z.infer<typeof navigationTargetSchema>;
 export type NavigationAction = z.infer<typeof navigationActionSchema>;
 export type NavigationResult = z.infer<typeof navigationResultSchema>;
 export const approvalChoiceSchema = z.enum(["allow", "allow_chat", "always_allow", "cancel"]);
-export const confirmationCardSchema = z.strictObject({ cardId: idSchema, operationId: idSchema, argumentsDigest: digestSchema, arguments: z.record(z.string(), z.json()), allowedChoices: z.array(approvalChoiceSchema).min(1).max(4), expiresAt: epochSchema, classification: z.enum(["write", "destructive", "spend", "generation"]) });
+export const reviewCopySchema = z.strictObject({
+ reviewTitle: z.string().min(1).max(100).optional(),
+ reviewFacts: z.array(z.strictObject({ label: z.string().min(1).max(60), value: z.string().min(1).max(200) })).max(6).optional(),
+});
+export type ReviewCopy = z.infer<typeof reviewCopySchema>;
+export const confirmationCardSchema = reviewCopySchema.extend({ cardId: idSchema, operationId: idSchema, argumentsDigest: digestSchema, arguments: z.record(z.string(), z.json()), allowedChoices: z.array(approvalChoiceSchema).min(1).max(4), expiresAt: epochSchema, classification: z.enum(["write", "destructive", "spend", "generation"]) });
 export const approvalResponseSchema = z.strictObject({ cardId: idSchema, operationId: idSchema, argumentsDigest: digestSchema, choice: approvalChoiceSchema });
 export type ConfirmationCard = z.infer<typeof confirmationCardSchema>;
 export type ApprovalResponse = z.infer<typeof approvalResponseSchema>;
@@ -187,6 +192,7 @@ export type CliSession = z.infer<typeof cliSessionSchema>;
 /** Text context stays within 40 messages/128 KiB; four current-turn images add at most 100 MB. */
 export const assistantContextSchema = z.strictObject({ settings: assistantSettingsSchema, cliLaunch: cliLaunchSchema.optional(), protocol: modelProtocolSchema.optional(), messages: z.array(chatMessageSchema).max(40),
  locale: localeSchema.optional(), attachments: chatAttachmentsSchema.optional(), cliSession: cliSessionSchema.optional(),
+ requiredGuide: z.string().max(6144).refine(value => new TextEncoder().encode(value).length <= 6144, "Guide exceeds 6,144 UTF-8 bytes").optional(),
  images: z.array(z.strictObject({ mimeType: z.enum(['image/png', 'image/jpeg', 'image/webp']),
   data: z.string().min(4).max(4 * Math.ceil(chatImageMaxBytes / 3)).regex(/^[A-Za-z0-9+/]+={0,2}$/).refine(value => value.length % 4 === 0) })).max(chatMaxImages).optional() })
  .refine(value => new TextEncoder().encode(JSON.stringify({ ...value, images: undefined, cliSession: undefined })).length <= 131072, "Context exceeds 128 KiB");

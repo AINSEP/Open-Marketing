@@ -21,14 +21,34 @@ export function useApprovalText(): ApprovalText {
   return approvalTranslator({ locale });
 }
 
-/** Cards saved before runtime changes were approved by default still use the original digest. */
+type ArgumentValue = ConfirmationCard['arguments'][string];
+
+/** Keep nested values readable without changing or shortening the reviewed arguments. */
 export function approvalArgumentsText({ card, t }: { card?: ConfirmationCard; t: ApprovalText }): string {
   if (!card) return t('Unsafe or invalid server card rejected.');
-  if (card.arguments.tool !== 'om_assistant_settings_set') return JSON.stringify(card.arguments, null, 2);
+  if (card.arguments.tool !== 'om_assistant_settings_set') {
+    const lines: string[] = [];
+    for (const [path, value] of Object.entries(card.arguments)) appendArgument({ path, value, lines });
+    return lines.join('\n');
+  }
   const settings = assistantSettingsSchema.safeParse(card.arguments.input);
   if (!settings.success) return t('Unsafe or invalid server card rejected.');
   const { mode, runtimeId, provider, model, effort } = settings.data;
-  return [t('Chat settings'), runtimeId ?? provider ?? mode, model, effort].filter(Boolean).join(' · ');
+  return t('Chat settings') + ': ' + [runtimeId ?? provider ?? mode, model, effort].filter(Boolean).join(' · ');
+}
+
+function appendArgument({ path, value, lines }: { path: string; value: ArgumentValue; lines: string[] }) {
+  if (Array.isArray(value) && value.length) {
+    for (const [index, item] of value.entries()) appendArgument({ path: path + '[' + (index + 1) + ']', value: item, lines });
+    return;
+  }
+  if (value !== null && typeof value === 'object') {
+    const entries = Object.entries(value);
+    if (!entries.length) lines.push(path + ': —');
+    for (const [key, item] of entries) appendArgument({ path: path + '.' + key, value: item, lines });
+    return;
+  }
+  lines.push(path + ': ' + String(value));
 }
 
 export function approvalTitle({ classification, t }: { classification: ConfirmationCard['classification']; t: ApprovalText }): string {

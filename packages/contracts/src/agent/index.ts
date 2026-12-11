@@ -107,6 +107,12 @@ export type SurfaceAcknowledgement = z.infer<typeof surfaceAcknowledgementSchema
 export const reportedUsageSchema = z.strictObject({ inputTokens: z.number().int().min(0).max(Number.MAX_SAFE_INTEGER).optional(),
  outputTokens: z.number().int().min(0).max(Number.MAX_SAFE_INTEGER).optional(), costUsdMicros: z.string().regex(/^(0|[1-9][0-9]{0,29})$/).optional() });
 
+export const cancelledPayloadSchema = z.strictObject({
+ effectExposure: z.enum(['none', 'started', 'unverified']).optional(),
+ usage: reportedUsageSchema.optional(),
+});
+export type CancelledPayload = z.infer<typeof cancelledPayloadSchema>;
+
 /** Closed categories prevent native stderr/credentials from entering history or failure notices. */
 export const cliFailureSchema = z.strictObject({ code: z.literal('unavailable'), category: z.enum([
  'missing_executable', 'login_required', 'unsupported_policy', 'unsupported_model', 'bridge_failed', 'timeout', 'cancelled', 'cli_failed',

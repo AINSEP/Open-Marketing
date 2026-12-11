@@ -2,6 +2,8 @@ import { z } from "zod";
 import { campaignKeySchema, digestSchema, epochSchema, idSchema, moneySchema, parseBoundary, scopeSchema, timeWindowSchema } from "../values/index.js";
 import type { CallContext, CallOptions, ClockPort, ObserverPort, Outcome, ServiceContext } from "../values/index.js";
 import { metricBatchSchema, metricDaysSchema, metricGrainSchema, metricValuesSchema } from "../metrics/index.js";
+import { inboxListInput, inboxListOutput, inboxReplyInput, inboxReplyOutput } from "./inbox.js";
+import { salesSummaryOutput, summaryInput, trafficSummaryOutput } from "./summaries.js";
 export const effectCategorySchema = z.enum(["read", "write", "destructive", "ad_spend", "generation", "halt_stop", "conversion", "post", "publish", "send"]);
 export type EffectCategory = z.infer<typeof effectCategorySchema>;
 export const moneyExposureSchema = z.strictObject({ amount: moneySchema, window: timeWindowSchema, dailyCeiling: moneySchema.optional() })
@@ -68,7 +70,8 @@ export const campaignValidationEvidenceSchema = z.strictObject({ pluginDigest: d
   argumentsDigest: digestSchema, status: z.enum(["validated", "unsupported"]), evidenceDigest: digestSchema });
 export type CampaignValidationEvidence = z.infer<typeof campaignValidationEvidenceSchema>;
 export const capabilityIdSchema = z.enum(["report.metrics.v1", "campaign.status.v1", "tracking.tag.v1", "campaign.validate.v1", "campaign.deploy",
-  "campaign.activate-exact.v1", "campaign.cut.v1", "campaign.halt-stop.v1", "campaign.limit-readback.v1", "campaign.activation-evidence.v1", "brand.extract.v1", "organic.publish.v1", "audience.member.add.v1"]);
+  "campaign.activate-exact.v1", "campaign.cut.v1", "campaign.halt-stop.v1", "campaign.limit-readback.v1", "campaign.activation-evidence.v1", "brand.extract.v1", "organic.publish.v1", "audience.member.add.v1",
+  "inbox.list.v1", "inbox.reply.v1", "traffic.summary.v1", "sales.summary.v1"]);
 export type CapabilityId = z.infer<typeof capabilityIdSchema>;
 const readFloor = Object.freeze(["read"] as const);
 const configuredStatus = z.enum(["active", "paused", "other"]);
@@ -121,6 +124,10 @@ export const capabilityCatalog = Object.freeze({
   "audience.member.add.v1": Object.freeze({ requiredEffects: Object.freeze(["write"] as const),
     input: z.strictObject({ audienceId: idSchema, emailSha256: z.string().regex(/^[a-f0-9]{64}$/) }),
     output: z.strictObject({ audienceId: idSchema, status: z.enum(["accepted", "unknown"]) }) }),
+  "inbox.list.v1": Object.freeze({ requiredEffects: readFloor, input: inboxListInput, output: inboxListOutput }),
+  "inbox.reply.v1": Object.freeze({ requiredEffects: Object.freeze(["post", "send"] as const), input: inboxReplyInput, output: inboxReplyOutput }),
+  "traffic.summary.v1": Object.freeze({ requiredEffects: readFloor, input: summaryInput, output: trafficSummaryOutput }),
+  "sales.summary.v1": Object.freeze({ requiredEffects: readFloor, input: summaryInput, output: salesSummaryOutput }),
 });
 type SchemaCapabilityId = { [K in CapabilityId]: (typeof capabilityCatalog)[K]["input"] extends z.ZodType ? K : never }[CapabilityId];
 /** Generic read calls exclude evidence restricted to dedicated host workflows. */

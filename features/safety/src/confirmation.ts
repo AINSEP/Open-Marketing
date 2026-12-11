@@ -48,7 +48,11 @@ export function makeCard(required: { context: CallContext; request: EffectReques
  const lifetime = required.request.envelope.effects.includes('post') ? 3_600_000 : 300_000;
  const expiresAt = Math.min(now + (required.ttlMs ?? lifetime), endsAt);
  if (expiresAt <= now) return failure({ code: "expired", message: "Approval window has ended" });
- const card: ConfirmationCard = { cardId: required.ids.next({}), operationId: required.request.envelope.operationId, argumentsDigest: digest.value, arguments: structuredClone(required.request.arguments) as ConfirmationCard["arguments"], allowedChoices: choices({ classification, request: required.request }), expiresAt, classification };
+ const { reviewTitle, reviewFacts } = required.request;
+ const card: ConfirmationCard = { cardId: required.ids.next({}), operationId: required.request.envelope.operationId, argumentsDigest: digest.value,
+  arguments: structuredClone(required.request.arguments) as ConfirmationCard["arguments"], allowedChoices: choices({ classification, request: required.request }), expiresAt, classification,
+  ...(reviewTitle === undefined ? {} : { reviewTitle }),
+  ...(reviewFacts === undefined ? {} : { reviewFacts: structuredClone(reviewFacts) }) };
  return success({ value: { context: structuredClone(required.context), request: structuredClone(required.request), card, revision: required.policyRevision ?? 0, answer: null } });
 }
 /** Validate a response without changing it; each adapter commits the first answer once. @complexity O(1). */

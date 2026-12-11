@@ -52,10 +52,12 @@ export function useApprovalCard(required: ApprovalCardProps) {
   };
   const buttons: readonly ApprovalButton[] = parsed.ok ? [...new Set(parsed.value.allowedChoices)].map(choice => ({ choice, label: labels[choice], onClick: async event => { if (!humanOnly || event?.nativeEvent.isTrusted) await submit({ choice }); } })) : [];
   const expired = parsed.ok && now >= parsed.value.expiresAt;
+  const review = parsed.ok ? parsed.value : undefined;
   return {
     valid: parsed.ok, buttons, plain: Boolean(shareReview),
     title: resolvedTitle({ parsed, shareReview, t }),
-    classification: t(parsed.ok ? parsed.value.classification : "unavailable"), argumentsText: approvalArgumentsText({ card: parsed.ok ? parsed.value : undefined, t }),
+    reviewTitle: review?.reviewTitle, factsText: review?.reviewFacts?.map(fact => fact.label + ': ' + fact.value).join('\n'),
+    classification: t(review?.classification ?? "unavailable"), argumentsText: approvalArgumentsText({ card: review, t }),
     operationId: parsed.ok ? parsed.value.operationId : "", digest: parsed.ok ? parsed.value.argumentsDigest : "",
     disabled: expired || status !== "pending", statusText: statusText({ status, expired, sample: required.sample, t }),
   };

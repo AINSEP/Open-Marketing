@@ -1,11 +1,11 @@
 import { createHash } from "node:crypto";
 import { z } from "zod";
-import { callContextSchema, canonicalizeArguments, digestSchema, effectEnvelopeSchema, idSchema, epochSchema, generationCostQuoteSchema, generationAllowanceSettingsSchema, moneySchema, timeWindowSchema } from "@open-marketing/contracts";
+import { callContextSchema, canonicalizeArguments, digestSchema, effectEnvelopeSchema, idSchema, epochSchema, generationCostQuoteSchema, generationAllowanceSettingsSchema, moneySchema, reviewCopySchema, timeWindowSchema } from "@open-marketing/contracts";
 import type { Outcome, AppError, CallContext, ConfirmationCard, EffectEnvelope } from "@open-marketing/contracts";
 import type { EffectRequest } from "./types.js";
 const generationInputSchema = z.strictObject({ operationId: idSchema, connectionId: idSchema, argumentsDigest: digestSchema, configurationDigest: digestSchema });
 const campaignCallSchema = z.strictObject({ envelope: effectEnvelopeSchema, arguments: z.record(z.string(), z.json()), pluginDigest: digestSchema, schemaFingerprint: digestSchema });
-export const effectRequestSchema = campaignCallSchema.extend({ activation: z.strictObject({ pluginId: idSchema, reviewedRoom: moneySchema }).optional(), pausedCampaignCalls: z.array(campaignCallSchema).min(1).max(16).optional(), operationScope: idSchema.optional(), generation: z.strictObject({ request: generationInputSchema, quote: generationCostQuoteSchema }).optional() });
+export const effectRequestSchema = campaignCallSchema.extend({ ...reviewCopySchema.shape, activation: z.strictObject({ pluginId: idSchema, reviewedRoom: moneySchema }).optional(), pausedCampaignCalls: z.array(campaignCallSchema).min(1).max(16).optional(), operationScope: idSchema.optional(), generation: z.strictObject({ request: generationInputSchema, quote: generationCostQuoteSchema }).optional() });
 export const dispatchRequestSchema = effectRequestSchema.extend({ approvalId: idSchema, policyRevision: epochSchema, campaignApproval: z.strictObject({ operationId: idSchema, argumentsDigest: digestSchema, index: z.number().int().min(0).max(15) }).optional() });
 export const generationRequestSchema = z.strictObject({ operationId: idSchema, connectionId: idSchema, argumentsDigest: digestSchema, configurationDigest: digestSchema });
 export const generationAssessmentSchema = z.strictObject({ context: callContextSchema, request: generationRequestSchema, quote: generationCostQuoteSchema });

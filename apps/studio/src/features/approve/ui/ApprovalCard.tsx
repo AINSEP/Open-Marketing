@@ -15,13 +15,14 @@ export function ApprovalCard(props: ApprovalCardProps & { preview?: Preview; tit
   const activation = useActivationSummary({ card: props.card });
   const launch = useLaunchSummary({ card: props.card, compact: Boolean(props.preview) });
   const summarized = Boolean(props.preview?.description || launch || activation);
-  if (card.plain) return <article className="approval-card" aria-label={card.title}>
-    <h3 id={props.titleId}>{card.title}</h3>
+  if (card.plain) return <article className="approval-card" aria-label={card.reviewTitle ?? card.title}>
+    <h3 id={props.titleId}>{card.reviewTitle ?? card.title}</h3>
+    {card.factsText && <pre data-agent-private>{card.factsText}</pre>}
     <Choices card={card} />
     <p role="status" className="card-status">{card.statusText}</p>
   </article>;
   const handle = 'approval-card-' + agentHandleSegment({ value: props.card.cardId });
-  const title = launch ? t('Send paused to ad platforms') : props.preview?.title ?? card.title;
+  const title = card.reviewTitle ?? (launch ? t('Send paused to ad platforms') : props.preview?.title ?? card.title);
   return <article className={props.preview ? 'approval-card om-chat-approval' : 'approval-card'} aria-label={title} {...(!props.preview && agentHandle({ handle }, { label: title, role: 'region' }))}>
     <header>{!props.preview && <span className="eyebrow">{card.classification}</span>}<h3 id={props.titleId}>{title}</h3>
       {props.preview?.description && !launch && <p>{props.preview.description}</p>}</header>
@@ -54,9 +55,11 @@ const renderMediaName = ((name: string, index: number) => <li key={index}>{name}
 
 function ReviewDetails({ card, compact, expanded }: { card: Card; compact: boolean; expanded: boolean }) {
   const t = useApprovalText();
-  if (compact) return card.valid && <details data-agent-private open={expanded || undefined}><summary>{t('Details')}</summary>
-    <pre aria-label={t('Exact arguments')}>{card.argumentsText}</pre><code>{card.operationId}</code><code>{card.digest}</code>
-  </details>;
+  if (compact || card.factsText) return card.valid && <>
+    {card.factsText && <pre data-agent-private>{card.factsText}</pre>}
+    <details data-agent-private open={expanded && !card.factsText || undefined}><summary>{t('Details')}</summary>
+      <pre aria-label={t('Exact arguments')}>{card.argumentsText}</pre><code>{card.operationId}</code><code>{card.digest}</code>
+    </details></>;
   return <><p className="muted">{t('Review the exact arguments before deciding.')}</p>
     <pre data-agent-private aria-label={t('Exact arguments')}>{card.argumentsText}</pre>
     {card.valid && <details data-agent-private><summary>{t('Operation and argument digest')}</summary><code>{card.operationId}</code><code>{card.digest}</code></details>}</>;
@@ -70,7 +73,7 @@ function Choices({ card, compact }: { card: Card; compact?: boolean }) {
 function oneTimeOrRemembered(button: ApprovalButton) { return button.choice !== 'allow_chat'; }
 function renderApprovalButton(button: ApprovalButton) { return <button key={button.choice} type="button" className="approval-choice" data-choice={button.choice} onClick={button.onClick}>{button.label}</button>; }
 
-/** Narrow map callback for a parsed destination; exact JSON remains visible immediately below. */
+/** Narrow map callback for a parsed destination. */
 function renderDestination(item: LaunchDestinationSummary) { return <li key={item.key}><strong>{item.vendor}</strong><span>{item.account}</span><span>{item.connection}</span>
   <span>{item.state}</span><span>{item.budgetText}</span>
   {item.ages && <span>{item.ages}</span>}{item.geography && <span>{item.geography}</span>}{item.validation && <span>{item.validation}</span>}</li>; }

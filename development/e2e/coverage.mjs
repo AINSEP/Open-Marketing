@@ -41,6 +41,7 @@ const tabChecks = {
     await exact({ scope, text: 'No confirmed profile' }).waitFor();
   },
   generations: ({ scope }) => exact({ scope, text: 'Your creative generation requests will appear here.' }).waitFor(),
+  savedText: ({ scope }) => exact({ scope, text: 'No saved text yet' }).waitFor(),
   media: ({ canvas }) => canvas.getByRole('button', { name: 'Upload media', exact: true }).waitFor(),
   trash: ({ canvas }) => canvas.locator('[data-agent-element="media-upload-submit"]').waitFor({ state: 'hidden' }),
   async tracking({ scope }) {
@@ -51,12 +52,17 @@ const tabChecks = {
     await scope.getByRole('button', { name: 'Load', exact: true }).click();
     await exact({ scope, text: 'Choose a connection, account and a period of 1–31 days (end exclusive).' }).waitFor();
   },
+  resultsOverview: ({ scope }) => exact({ scope, text: 'No results yet' }).waitFor(),
+  reviews: ({ scope }) => exact({ scope, text: 'No reviews yet' }).waitFor(),
   leads: ({ scope }) => exact({ scope, text: 'No leads yet.' }).waitFor(),
   async alerts({ scope }) {
     await scope.getByRole('button', { name: 'Refresh alerts', exact: true }).click();
     await exact({ scope, text: 'No alerts' }).waitFor();
   },
   activity: ({ scope }) => exact({ scope, text: 'Your jobs, approvals, and outcomes will appear here.' }).waitFor(),
+  privacy: ({ scope }) => exact({ scope, text: 'No privacy activity yet' }).waitFor(),
+  comments: ({ scope }) => exact({ scope, text: 'No comments yet' }).waitFor(),
+  messages: ({ scope }) => exact({ scope, text: 'No messages yet' }).waitFor(),
   allowance: ({ scope }) => scope.getByRole('heading', { name: 'Paid sending', exact: true }).waitFor(),
   language: ({ scope }) => scope.locator('[data-agent-element="settings-language-option-en"][aria-checked=true]').waitFor(),
   async developer({ scope }) {
@@ -120,7 +126,7 @@ const plannedNote = async ({ scope }) => {
   await scope.getByRole('note').filter({ hasText: /^Soon This page is not open yet\.$/ }).waitFor();
   assert.equal(await scope.locator('[data-planned-sketch]').count(), 1, 'Planned page lost its layout sketch');
 };
-for (const route of ['/connect', '/calendar', '/audience', '/inbox', '/automations', '/reports']) routeChecks[route] = plannedNote;
+for (const route of ['/connect', '/calendar', '/audience', '/automations', '/reports']) routeChecks[route] = plannedNote;
 
 async function appearanceChoices({ scope, page }) {
   const themes = scope.locator('input[name="admin-theme"]');

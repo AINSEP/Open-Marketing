@@ -13,11 +13,12 @@ import { createSampleStudioApi, instrumentStudioApi } from "../src/shared/api/in
 import { testRuntime } from "./support/runtime.js";
 
 afterEach(cleanup);
-it("the card shows exact JSON and only server-offered policy buttons", () => {
+it("the card shows exact values in plain text and only server-offered policy buttons", () => {
   const { runtime } = testRuntime(); const [under, spend, unknown] = sampleCards({ clock: runtime.clock }); const api = createSampleStudioApi({ runtime });
   render(createElement("div", {}, ...[under, spend, unknown].map(card => createElement(ApprovalCard, { key: card.cardId, card, api, runtime, sample: true }))));
   const generation = screen.getAllByRole("article", { name: "Review generation" });
-  expect(within(generation[0]).getByLabelText("Exact arguments").textContent).toBe(JSON.stringify(under.arguments, null, 2));
+  expect(within(generation[0]).getByLabelText("Exact arguments").textContent).toBe(
+    'brief: A quiet morning, a better ritual\nformat: square\ncount: 1\nquotedCost.minorUnits: 80\nquotedCost.currency: USD');
   expect(within(generation[0]).queryByRole("button", { name: "Always allow" })).toBeNull();
   expect(within(generation[1]).queryByRole("button", { name: "Always allow" })).toBeNull();
   expect(within(screen.getByRole("article", { name: "Exact spend approval" })).queryByRole("button", { name: "Allow for this chat" })).toBeNull();
@@ -27,7 +28,7 @@ it('summarizes a legacy chat runtime card in plain text', () => {
   const card: ConfirmationCard = { ...sample, classification: 'write', allowedChoices: ['allow', 'cancel'],
     arguments: { tool: 'om_assistant_settings_set', input: { mode: 'cli', runtimeId: 'claude', provider: 'anthropic', model: 'sonnet', effort: 'high', connectionId: null } } };
   render(createElement(ApprovalCard, { card, api: createSampleStudioApi({ runtime }), runtime, sample: false }));
-  expect(screen.getByLabelText('Exact arguments').textContent).toBe('Chat settings · claude · sonnet · high');
+  expect(screen.getByLabelText('Exact arguments').textContent).toBe('Chat settings: claude · sonnet · high');
 });
 it("choices record honestly and expire at the injected clock deadline", async () => {
   const timer = testRuntime(); const [card] = sampleCards({ clock: timer.runtime.clock }); const api = createSampleStudioApi({ runtime: timer.runtime });
@@ -73,7 +74,9 @@ it.each(['traffic', 'leads', 'sales'])('shows %s validation on one grouped exact
   expect(screen.getByText('Ages 25–55')).toBeDefined();
   expect(screen.getByText('Geography: US')).toBeDefined();
   expect(screen.getByText('Geography: 5 km around 48, 2')).toBeDefined();
-  expect(screen.getByLabelText('Exact arguments').textContent).toBe(JSON.stringify(card.arguments, null, 2));
+  const exact = screen.getByLabelText('Exact arguments').textContent;
+  expect(exact).toContain('calls[1].arguments.text: ' + 'x'.repeat(40000));
+  expect(exact).toContain('calls[2].arguments.text: Keep the entire second call');
   expect(screen.queryByRole('button', { name: 'Always allow' })).toBeNull();
   expect(screen.getByRole<HTMLFieldSetElement>('group', { name: 'Approval choices' }).disabled).toBe(false);
 });
@@ -155,4 +158,15 @@ it('each server-offered choice records the selected value without a separate dec
     expect((await fixture.items()).map(event => event.name)).toEqual(['approval.shown', 'approval.clicked']);
     expect((await fixture.items())[1]).toMatchObject({ choice, durationMs: 0 }); hook.unmount();
   }
+});
+
+it.each([false, true])('shows readable review facts without JSON (server copy: %s)', serverCopy => {
+  const { runtime } = testRuntime();
+  const [sample] = sampleCards({ clock: runtime.clock });
+  const card = { ...sample, classification: 'write' as const, arguments: { account: { name: 'Primary' } },
+    ...(serverCopy ? { reviewTitle: 'Review the account', reviewFacts: [{ label: 'Account', value: 'Primary' }] } : {}) };
+  const { container } = render(createElement(ApprovalCard, { card, api: createSampleStudioApi({ runtime }), runtime, sample: false }));
+  expect(container.textContent).not.toContain('{');
+  expect(screen.getByRole('heading', { name: serverCopy ? 'Review the account' : 'Review tool call' })).toBeDefined();
+  expect(container.textContent).toContain(serverCopy ? 'Account: Primary' : 'account.name: Primary');
 });

@@ -7,7 +7,6 @@ export const SKETCH_LAYOUT: Readonly<Record<PlannedNavigationTarget, SketchLayou
   '/connect': 'tiles',
   '/calendar': 'month',
   '/audience': 'list',
-  '/inbox': 'list',
   '/automations': 'steps',
   '/reports': 'report',
 };

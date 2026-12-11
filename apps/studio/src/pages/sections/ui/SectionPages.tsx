@@ -1,12 +1,17 @@
 import { useT } from '@jini-ai/ui';
 import type { ReactNode } from 'react';
 import { PageTabs, PageTabIcon, type PageSection } from '../../../shared/ui/index.js';
+import { PrivacyTab } from './PrivacyTab.js';
+import { ResultsTab } from './ResultsTab.js';
+import { ReviewsTab } from './ReviewsTab.js';
 
 export function MeasureSections(props: { readonly tracking: ReactNode; readonly results: ReactNode }) {
   const t = useT();
   return <PageTabs page="measure" tabs={[
     { id: 'tracking-setup', label: t("Tracking setup"), icon: <PageTabIcon path="M10 13a5 5 0 0 0 7 0l3-3a5 5 0 0 0-7-7l-2 2 M14 11a5 5 0 0 0-7 0l-3 3a5 5 0 0 0 7 7l2-2" />, content: props.tracking },
     { id: 'campaign-results', label: t("Campaign results"), icon: <PageTabIcon path="M4 20V10 M12 20V4 M20 20v-7" />, content: props.results },
+    { id: 'results', label: t('Results'), content: <ResultsTab /> },
+    { id: 'reviews', label: t('Reviews'), content: <ReviewsTab /> },
   ]} />;
 }
 
@@ -25,5 +30,6 @@ export function ActivitySections(props: { readonly leads: ReactNode; readonly al
     { id: 'leads', label: t("Leads"), icon: <PageTabIcon path="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2 M9 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8 M20 8v6 M17 11h6" />, content: props.leads },
     { id: 'alerts', label: t("Alerts"), icon: <PageTabIcon path="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9 M10 21h4" />, content: props.alerts },
     { id: 'activity', label: t("Activity"), icon: <PageTabIcon path="M2 12h5l3-9 4 18 3-9h5" />, content: props.activity },
+    { id: 'privacy', label: t('Privacy'), content: <PrivacyTab /> },
   ]} />;
 }

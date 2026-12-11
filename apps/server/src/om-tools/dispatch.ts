@@ -11,7 +11,7 @@ import { toolPolicy, toolSideEffects, type StoredToolOperation as Operation, typ
 import type { ToolOperationStore } from '../tool-operations.js';
 import { catalogSnapshot, descriptor, listOmTools } from './discovery.js';
 import { delegatedReceipt, operationKey, sameRun, unknownState, freezeOperation, replay, resultOf } from './dispatch-operation.js';
-import { prepareExactReview } from './prepare-review.js';
+import { freezeReviewCopy, prepareExactReview } from './prepare-review.js';
 import { createToolInvocation } from './invocation.js';
 import { createToolApproval } from './approval.js';
 import { createOperationLifecycle } from './operation-lifecycle.js';
@@ -118,7 +118,8 @@ export function createOmTools(required: Dependencies): OmTools {
             const review = await prepareExactReview({ ...input, operation, persist, signal: operationSignal({ ...input, operation }) });
             if (!review.ok) return review;
         }
-        const prepared = await prepareFinancial({ operation, definition, signal: input.signal });
+        const financial = await prepareFinancial({ operation, definition, signal: input.signal });
+        const prepared = financial.ok ? freezeReviewCopy({ operation, definition }) : financial;
         if (!prepared.ok) return failPreparation({ operation, definition, prepared });
         if (!(await retain({ operation })).ok) { operation.state = unknownState({ operation,
             error: { code: 'limit_exceeded', message: 'Prepared financial request exceeds operation retention limit' } }); await persist({ operation }); return resultOf({ operation }); }

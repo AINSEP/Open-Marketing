@@ -432,7 +432,7 @@ it('deduplicates selected plugins without writing into the draft and removes the
   } finally { host.dispose(); }
 });
 
-it('shows a readable approval before collapsed exact JSON and echoes the original spend identifiers', async () => {
+it('shows a readable approval before collapsed argument details and echoes the original spend identifiers', async () => {
   const host = testStudio(), submitted: unknown[] = [];
   const snapshot = await host.props.api.snapshot({}); if (!snapshot.ok) throw new Error('Fixture unavailable');
   const card = snapshot.value.cards.find(item => item.cardId === 'sample-spend')!;
@@ -441,7 +441,7 @@ it('shows a readable approval before collapsed exact JSON and echoes the origina
     const user = userEvent.setup(); const view = render(createElement(ChatApproval, { ...host.props, card, sample: true }));
     expect(view.container.querySelector('.om-chat-approval>header')?.textContent).toContain('spring-ritual');
     const details = view.container.querySelector('details')!; expect(details.open).toBe(false);
-    expect(within(details).getByText(/"campaignId"/).textContent).toContain('spring-ritual');
+    expect(within(details).getByText(/campaignId: spring-ritual/)).toBeDefined();
     expect(screen.queryByRole('button', { name: 'Always allow' })).toBeNull();
     await user.click(screen.getByRole('button', { name: 'Allow once' }));
     expect(submitted).toEqual([{ cardId: card.cardId, operationId: card.operationId, argumentsDigest: card.argumentsDigest, choice: 'allow' }]);

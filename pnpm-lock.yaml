@@ -186,6 +186,9 @@ importers:
       '@jini-ai/infra':
         specifier: 0.7.12
         version: 0.7.12
+      '@jini-ai/integrations':
+        specifier: 0.7.12
+        version: 0.7.12(better-sqlite3@13.0.3)(kysely@0.29.6)(react-dom@19.2.0(react@19.2.0))(react@19.2.0)(typescript@5.9.3)
       '@jini-ai/mcp':
         specifier: 0.7.12
         version: 0.7.12(kysely@0.29.6)(react@19.2.0)(zod@4.6.7)
