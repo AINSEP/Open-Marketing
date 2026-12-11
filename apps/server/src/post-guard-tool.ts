@@ -1,5 +1,5 @@
 import { postGuardName, postGuardSchema, parseBoundary, type CallContext, type Outcome, type PostGuardRequest, type ToolCall } from '@open-marketing/contracts';
-import { comparePostingAccount, postingApprovalNeeded, postingReviewSchema, postingReviewText, type BrowserService } from '@open-marketing/browser';
+import { comparePostingAccount, postingApprovalNeeded, postingReviewSchema, postingReviewText, type PostingReview, type BrowserService } from '@open-marketing/browser';
 import { digestArguments } from '@open-marketing/safety';
 import { localFailure } from './composition/local-auth.js';
 import { toolInputSchema } from './om-tool-schema.js';
@@ -17,7 +17,7 @@ export function postGuardTool({ service }: { service: BrowserService }): OmToolD
             if (parsed.value.recheck) return { ok: true, value: {} };
             const { origin, observedAccount: observed } = parsed.value;
             const review = await service.postingAccounts.check({ context, origin, observed }, { signal });
-            return review.ok ? { ok: true, value: { review: postingReviewText(review.value), posting: review.value } } : review;
+            return review.ok ? { ok: true, value: postReview({ review: review.value, destination: parsed.value.destination }) } : review;
         },
         async invoke({ context, input, signal, reviewed }) {
             const parsed = parse({ input });
@@ -30,6 +30,15 @@ export function postGuardTool({ service }: { service: BrowserService }): OmToolD
             return result.value.expected ? { ok: true, value: { status: 'approved' } } : postingApprovalNeeded;
         },
     };
+}
+
+function postReview({ review, destination }: { review: PostingReview; destination: string }) {
+    const host = new URL(review.origin).hostname;
+    const site = host === 'x.com' || host === 'www.x.com' ? 'X' : host;
+    const account = site === 'X' ? '@' + review.observed.handle.replace(/^@/, '') : review.observed.handle;
+    const text = postingReviewText(review);
+    return { posting: review, review: text, reviewTitle: `Post to ${site} as ${account}?`.slice(0, 320),
+        reviewFacts: [{ label: 'Account check', value: text }, { label: 'Destination', value: destination }] };
 }
 
 export function postGuardPolicy({ context, parsed }: { context: CallContext; parsed: PostGuardRequest }): Outcome<OmToolPolicy> {

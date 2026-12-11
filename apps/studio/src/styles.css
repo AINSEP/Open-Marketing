@@ -296,6 +296,9 @@ input,textarea,select { box-shadow:var(--jini-control-shadow-inset) }
   margin:var(--jini-space-3) 0;
   line-height:var(--jini-line-normal)
 }
+.approval-review-facts { display:grid; gap:var(--jini-space-2); margin-block:var(--jini-space-3) }
+.approval-review-facts dt { font-weight:600 }
+.approval-review-facts dd { margin:0 }
 .approval-card pre {
   font-size:var(--jini-font-size-xs);
   color:var(--jini-text);

@@ -1,6 +1,6 @@
 import { readAgentPluginChatState } from "@jini-ai/chat/react";
 import { redactUserText } from "@jini-ai/chat";
-import { holdsOpaqueToken, mayHoldToken, redactKeepingSafeIds, tokenPasteSchema, mcpUiSurfaceFrameSchema } from "@open-marketing/contracts";
+import { holdsOpaqueToken, mayHoldToken, redactKeepingSafeIds, tokenPasteSchema, mcpUiSurfaceFrameSchema, postGuardName } from "@open-marketing/contracts";
 import type { ChatTextRedactor, McpUiSurfaceFrame } from "@open-marketing/contracts";
 import type { AgentEvent, ChatTransport, RunHandlers, ChatRunStatus } from "@jini-ai/chat";
 import type { A2uiSurfacePayload } from '@open-marketing/contracts';
@@ -882,18 +882,32 @@ function displayPayload(required: { payload: StudioPayload; state: ChatState }):
   const p = required.payload;
   switch (p.type) {
     case 'text_delta': return { kind: 'text', text: p.text };
-    case 'message': return p.message.role === 'assistant' ? { kind: 'text', text: p.message.text.slice(required.state.messages.find(message => message.id === p.message.id)?.text.length ?? 0) } : null;
-    case 'tool_requested': return { kind: 'tool_use', id: p.call.operationId, name: p.call.name, input: p.call.input };
-    case 'tool_result':
-      if (p.result.status === 'completed') return { kind: 'tool_result', toolUseId: p.operationId, content: JSON.stringify(p.result.output), isError: false };
-      if (p.result.status === 'failed' || p.result.status === 'unknown') return { kind: 'tool_result', toolUseId: p.operationId, content: p.result.error.message, isError: true };
-      return null;
+    case 'message': return displayAssistantMessage({ message: p.message, messages: required.state.messages });
+    case 'tool_requested': return displayToolRequest(p);
+    case 'tool_result': return displayToolResult(p);
     case 'confirmation_resolved': return p.status === 'cancelled' ? { kind: 'tool_result', toolUseId: p.operationId, content: 'Cancelled', isError: true } : null;
     case 'agent_plugins': return pluginUsageEvent({ payload: p, expectedConversation: required.state.conversationId });
-    case 'confirmation': case 'a2ui': case 'navigation': case 'status': return null;
-    default: { const exhaustive: never = p; return exhaustive; }
+    default:
+      void (p satisfies Extract<StudioPayload, { type: 'confirmation' | 'a2ui' | 'navigation' | 'status' }>);
+      return null;
   }
 }
+function displayAssistantMessage({ message, messages }: { message: ChatMessage; messages: ChatState['messages'] }): AgentEvent | null {
+  if (message.role !== 'assistant') return null;
+  const previous = messages.find(entry => entry.id === message.id);
+  return { kind: 'text', text: message.text.slice(previous?.text.length ?? 0) };
+}
+
+function displayToolRequest({ call }: Extract<StudioPayload, { type: 'tool_requested' }>): AgentEvent | null {
+  return call.name === postGuardName ? null : { kind: 'tool_use', id: call.operationId, name: call.name, input: call.input };
+}
+
+function displayToolResult({ result, operationId }: Extract<StudioPayload, { type: 'tool_result' }>): AgentEvent | null {
+  if (result.status === 'completed') return { kind: 'tool_result', toolUseId: operationId, content: JSON.stringify(result.output), isError: false };
+  if (result.status === 'failed' || result.status === 'unknown') return { kind: 'tool_result', toolUseId: operationId, content: result.error.message, isError: true };
+  return null;
+}
+
 function pluginUsageEvent(required: { payload: Extract<StudioPayload, { type: 'agent_plugins' }>; expectedConversation: string | null }): AgentEvent | null {
   if (!required.expectedConversation) return null;
   const { conversationId, state, plugins } = required.payload;

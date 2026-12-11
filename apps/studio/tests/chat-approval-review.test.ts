@@ -3,6 +3,7 @@ import { createElement } from 'react';
 import { cleanup, screen, within } from '@testing-library/react';
 import { afterEach, expect, it } from 'vitest';
 import { browserCommitSchema, campaignActivationName, campaignActivationReviewSchema, type ConfirmationCard } from '@open-marketing/contracts';
+import { ApprovalCard } from '../src/features/approve/index.js';
 import { ChatApproval } from '../src/widgets/om-chat/ChatApproval.js';
 import { createSampleStudioApi } from '../src/shared/api/index.js';
 import { renderWithStudioUi as render } from './support/render.js';
@@ -90,4 +91,26 @@ it('keeps the activation-specific choice in chat', () => {
   const article = within(activationCard());
   expect(article.getByRole('button', { name: 'Approve and launch' })).toBeTruthy();
   expect(article.queryByRole('button', { name: 'Always allow' })).toBeNull();
+});
+
+it('shows the server post review on the shared approval surface', () => {
+  const { runtime } = testRuntime();
+  const api = createSampleStudioApi({ runtime });
+  const card = { cardId: 'review-card', operationId: 'review-operation', argumentsDigest: 'a'.repeat(64), expiresAt,
+    arguments: { tool: 'om_post_guard', input: { origin: 'https://x.com', observedAccount: { handle: '@alice', label: 'Alice' },
+      destination: 'Profile', content: 'The first line\nAnd the second line', media: ['photo.png'] } },
+    classification: 'write', allowedChoices: [...exact], reviewTitle: 'Post to X as @alice?',
+    reviewFacts: [{ label: 'Account check', value: 'Is Alice (@alice) the right account for x.com?' }],
+  } satisfies Omit<ConfirmationCard, 'classification'> & { classification: 'write'; reviewTitle: string; reviewFacts: { label: string; value: string }[] };
+  render(createElement(ApprovalCard, { card, api, runtime, sample: false }));
+  const article = screen.getByRole('article', { name: 'Post to X as @alice?' });
+  const scope = within(article);
+  for (const text of ['Is Alice (@alice) the right account for x.com?', /The first line And the second line/, 'photo.png']) {
+    expect(scope.getByText(text).closest('details')).toBeNull();
+  }
+  expect(scope.getByRole('button', { name: 'Allow' })).toBeTruthy();
+  expect(scope.getByRole('button', { name: 'Cancel' })).toBeTruthy();
+  expect(article.querySelector('details')?.open).toBe(false);
+  expect(scope.getByLabelText('Exact arguments').closest('details')).toBeTruthy();
+  expect(scope.queryByText('Only the choices offered by the server are available.')).toBeNull();
 });

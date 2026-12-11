@@ -235,7 +235,7 @@ it('saves on the first approval and rechecks the same draft without another card
     const { tools, postingAccounts, capabilities } = dispatcher();
     const site = { context: owner, origin: draft.origin };
     expect(await tools.dispatch({ context: agent, call: guardCall({ operationId: 'review' }) })).toMatchObject({ ok: true, value: { status: 'pending' } });
-    expect(await tools.card({ context: owner, operationId: 'review' })).toMatchObject({ value: { arguments: {
+    expect(await tools.card({ context: owner, operationId: 'review' })).toMatchObject({ value: { reviewTitle: 'Post to social.example as alice?', reviewFacts: [{ label: 'Account check', value: expect.stringContaining('Is Alice (alice) the right account') }, { label: 'Destination', value: 'Feed' }], arguments: {
         input: draft, review: expect.stringContaining('Is Alice (alice) the right account for social.example?'),
     } } });
     expect(await postingAccounts.get(site)).toEqual({ ok: true, value: null });

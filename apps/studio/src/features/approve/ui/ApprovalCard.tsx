@@ -7,45 +7,91 @@ import type { ApprovalCardProps, ApprovalButton } from "./ApprovalCard.hooks.js"
 
 type Preview = { title: string; description: string; content?: string; destination?: string; media?: readonly string[] };
 type Card = ReturnType<typeof useApprovalCard>;
+type CardProps = ApprovalCardProps & { preview?: Preview; titleId?: string };
 
 /** Server-owned exact review card, rendered with native accessible controls. */
-export function ApprovalCard(props: ApprovalCardProps & { preview?: Preview; titleId?: string }) {
-  const t = useApprovalText();
+export function ApprovalCard(props: CardProps) {
   const card = useApprovalCard(props);
-  const activation = useActivationSummary({ card: props.card });
-  const launch = useLaunchSummary({ card: props.card, compact: Boolean(props.preview) });
-  const summarized = Boolean(props.preview?.description || launch || activation);
   if (card.plain) return <article className="approval-card" aria-label={card.title}>
     <h3 id={props.titleId}>{card.title}</h3>
     <Choices card={card} />
     <p role="status" className="card-status">{card.statusText}</p>
   </article>;
+  if (card.reviewTitle || card.reviewFacts?.length) return <ReadableReview card={card} titleId={props.titleId} />;
+  return <ExactReview card={card} props={props} />;
+}
+
+function ExactReview({ card, props }: { card: Card; props: CardProps }) {
+  const t = useApprovalText();
+  const activation = useActivationSummary({ card: props.card });
+  const launch = useLaunchSummary({ card: props.card, compact: Boolean(props.preview) });
   const handle = 'approval-card-' + agentHandleSegment({ value: props.card.cardId });
   const title = launch ? t('Send paused to ad platforms') : props.preview?.title ?? card.title;
-  return <article className={props.preview ? 'approval-card om-chat-approval' : 'approval-card'} aria-label={title} {...(!props.preview && agentHandle({ handle }, { label: title, role: 'region' }))}>
-    <header>{!props.preview && <span className="eyebrow">{card.classification}</span>}<h3 id={props.titleId}>{title}</h3>
-      {props.preview?.description && !launch && <p>{props.preview.description}</p>}</header>
-    {props.preview && !launch && <PreviewDraft preview={props.preview} />}
-    {launch && <section aria-label={t('Grouped campaign launch')}>
-      <div className="approval-summary"><div><h3>{launch.name}</h3><p>{t('{objective} · {count} ad accounts', { objective: launch.objective, count: launch.callCount })}</p></div><span className="integration-status">{t('No ad spend')}</span></div>
-      <p>{t('Allow sends the campaign and its images to the accounts below. The ads stay off. Cancel keeps them here.')}</p>
-      {!props.preview && launch.notice && <p>{launch.notice}</p>}
-      <p>{launch.schedule}</p><p>{t('Images to send: {count}', { count: launch.creativeCount })}</p><p>{t('Expires: {date}', { date: launch.expires })}</p>
-      <ul className="approval-destinations">{launch.destinations.map(renderDestination)}</ul>
-      <p className="muted">{t('The budgets shown are settings for later. Turning ads on requires a separate approval.')}</p>
-    </section>}
-    {activation && <section aria-label={t('Exact launch review')}>
-      <h3>{activation.name}</h3><p>{activation.destination}</p><p>{activation.schedule}</p><p>{t('Expires: {date}', { date: activation.expires })}</p>
-      <p>{activation.budget}</p><p>{activation.ceilings}</p><p>{activation.account}</p><p>{activation.workspace}</p>
-      <ul>{activation.entities.map(renderActivationEntity)}</ul>
-    </section>}
-    <ReviewDetails card={card} compact={Boolean(props.preview || launch)} expanded={!summarized} />
-    <Choices card={card} compact={Boolean(props.preview)} />
-    {(!props.preview || card.disabled) && <p role="status" className="card-status">{card.statusText}</p>}
+  const className = props.preview ? 'approval-card om-chat-approval' : 'approval-card';
+  return <article className={className} aria-label={title} {...(!props.preview && agentHandle({ handle }, { label: title, role: 'region' }))}>
+    <ReviewHeading title={title} titleId={props.titleId} classification={props.preview ? undefined : card.classification}
+      description={launch ? undefined : props.preview?.description} />
+    <ReviewBody card={card} preview={props.preview} launch={launch} activation={activation} />
   </article>;
 }
 
-function PreviewDraft({ preview }: { preview: Preview }) {
+function ReviewHeading({ title, titleId, classification, description }: { title: string; titleId?: string; classification?: string; description?: string }) {
+  return <header>{classification && <span className="eyebrow">{classification}</span>}<h3 id={titleId}>{title}</h3>
+    {description && <p>{description}</p>}</header>;
+}
+
+function ReadableReview({ card, titleId }: { card: Card; titleId?: string }) {
+  const title = card.reviewTitle ?? card.title;
+  return <article className="approval-card om-chat-approval" aria-label={title}>
+    <ReviewHeading title={title} titleId={titleId} />
+    {card.reviewFacts && <dl className="approval-review-facts">{card.reviewFacts.map(renderReviewFact)}</dl>}
+    {card.draft && <PreviewDraft preview={{ content: card.draft.content, media: card.draft.media }} />}
+    <ReviewDetails card={card} compact expanded={false} />
+    <Choices card={card} />
+    {card.disabled && <p role="status" className="card-status">{card.statusText}</p>}
+  </article>;
+}
+
+type Launch = ReturnType<typeof useLaunchSummary>;
+type Activation = ReturnType<typeof useActivationSummary>;
+
+function ReviewBody({ card, preview, launch, activation }: { card: Card; preview?: Preview; launch: Launch; activation: Activation }) {
+  const compact = Boolean(preview);
+  const summarized = Boolean(preview?.description || launch || activation);
+  return <>
+    {launch ? <CampaignReview launch={launch} compact={compact} /> : preview && <PreviewDraft preview={preview} />}
+    {activation && <ActivationReview activation={activation} />}
+    <ReviewDetails card={card} compact={compact || Boolean(launch)} expanded={!summarized} />
+    <Choices card={card} compact={compact} />
+    {(!compact || card.disabled) && <p role="status" className="card-status">{card.statusText}</p>}
+  </>;
+}
+
+function CampaignReview({ launch, compact }: { launch: NonNullable<Launch>; compact: boolean }) {
+  const t = useApprovalText();
+  return <section aria-label={t('Grouped campaign launch')}>
+    <div className="approval-summary"><div><h3>{launch.name}</h3><p>{t('{objective} · {count} ad accounts', { objective: launch.objective, count: launch.callCount })}</p></div><span className="integration-status">{t('No ad spend')}</span></div>
+    <p>{t('Allow sends the campaign and its images to the accounts below. The ads stay off. Cancel keeps them here.')}</p>
+    {!compact && launch.notice && <p>{launch.notice}</p>}
+    <p>{launch.schedule}</p><p>{t('Images to send: {count}', { count: launch.creativeCount })}</p><p>{t('Expires: {date}', { date: launch.expires })}</p>
+    <ul className="approval-destinations">{launch.destinations.map(renderDestination)}</ul>
+    <p className="muted">{t('The budgets shown are settings for later. Turning ads on requires a separate approval.')}</p>
+  </section>;
+}
+
+function ActivationReview({ activation }: { activation: NonNullable<Activation> }) {
+  const t = useApprovalText();
+  return <section aria-label={t('Exact launch review')}>
+    <h3>{activation.name}</h3><p>{activation.destination}</p><p>{activation.schedule}</p><p>{t('Expires: {date}', { date: activation.expires })}</p>
+    <p>{activation.budget}</p><p>{activation.ceilings}</p><p>{activation.account}</p><p>{activation.workspace}</p>
+    <ul>{activation.entities.map(renderActivationEntity)}</ul>
+  </section>;
+}
+
+type ReviewFact = { label: string; value: string };
+const renderReviewFact = ((fact: ReviewFact, index: number) => <div key={index}><dt>{fact.label}</dt><dd>{fact.value}</dd></div>) satisfies Parameters<ReadonlyArray<ReviewFact>['map']>[0];
+
+function PreviewDraft({ preview }: { preview: Pick<Preview, 'destination' | 'content' | 'media'> }) {
   return <>{preview.destination && <p>{preview.destination}</p>}
     {preview.content && <p className="approval-draft">{preview.content}</p>}
     {!!preview.media?.length && <ul>{preview.media.map(renderMediaName)}</ul>}</>;
