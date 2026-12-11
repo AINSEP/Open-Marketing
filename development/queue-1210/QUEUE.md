@@ -56,6 +56,7 @@ For entry N:
 | 17 | `plan-hide-dev-surfaces` | `development/queue-1210/briefs/plan-hide-dev-surfaces.md` | `om/plan-hide-dev-surfaces-1210` | - | - (plan only) |
 | 18 | `plan-seo-data` | `development/queue-1210/briefs/plan-seo-data.md` | `om/plan-seo-data-1210` | 4 (Results provider blocks) | - (plan only) |
 | 19 | `plan-competitor-watch` | `development/queue-1210/briefs/plan-competitor-watch.md` | `om/plan-competitor-watch-1210` | - | - (plan only) |
+| 20 | `stress-fixes-sonnet` | `development/queue-1210/briefs/stress-fixes-sonnet.md` | `om/stress-fixes-sonnet-1210` | 1, 2, 3, 7 | - |
 
 Entries 14-19 are plan-only. Entries 18 and 19 are agent plugins, not core features; team roles are out of scope. Each writes `development/queue-1210/plans/<entry>.md` for a later Claude trim and Gemini schema pass, and changes no code.
 
