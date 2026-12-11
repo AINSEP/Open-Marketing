@@ -21,6 +21,7 @@ import { observationText, overviewI18n, scaledMetricText, workspaceCanvasI18n } 
 import { createSampleStudioApi } from '../src/shared/api/index.js';
 import { testRuntime } from './support/runtime.js';
 import { studioDictionaries } from '../src/app/shell/i18n/studio-dictionaries.js';
+import { pageTabsDictionaries } from '../src/shared/ui/index.js';
 
 afterEach(cleanup);
 
@@ -84,6 +85,8 @@ it('includes every literal English lookup in its feature or shared dictionary', 
     for (const key of keys) {
       // Dashboard copy ships in its own English-fallback dictionary (overview-i18n.ts).
       if (feature === 'workspace-canvas' && (sharedMediaMessages.has(key) || Object.hasOwn(overviewI18n.es ?? {}, key))) continue;
+      // Page tab empty states share one dictionary (shared/ui/page-tabs-i18n.ts).
+      if (Object.hasOwn(pageTabsDictionaries.es, key)) continue;
       expect(dictionaries[feature].es, folder).toHaveProperty([key]);
     }
   }

@@ -154,6 +154,6 @@ it.each([
   expect(screen.getByRole('button', { name: allow })).toBeDefined();
   expect(screen.getByText(count)).toBeDefined();
   const args = document.querySelector('details pre');
-  expect(args?.textContent).toContain('"count": 2');
+  expect(args?.textContent).toContain('input.count: 2');
   expect(args?.closest('details')?.open).toBe(false);
 });

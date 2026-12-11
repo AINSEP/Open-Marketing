@@ -73,7 +73,7 @@ it.each([
     expect(screen.getByRole('button', { name: send })).toBeDefined();
     expect(screen.getByRole('button', { name: allow })).toBeDefined();
     const args = screen.getByLabelText(argumentsLabel);
-    expect(args.textContent).toContain('"count": 2');
+    expect(args.textContent).toContain('input.count: 2');
     expect(args.closest('details')?.open).toBe(false);
     await act(async () => host.props.session.refuseSend({ message: 'This looks like a key or token, so it was not sent. Your draft is still here. Ask me for the connection card to save it.' }));
     expect(screen.getByRole('alert').textContent).toContain(refusal);
