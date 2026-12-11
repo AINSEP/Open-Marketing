@@ -14,3 +14,15 @@ Each entry appends its report here (see QUEUE.md runner step 7).
 - NEEDS: Which published Jini release should replace the mandatory 0.7.12 pin, or should the release/brief be corrected to defer the fork prerequisite? The exact blocker is `@jini-ai/chat@0.7.12` → `dist/react/features/chat-pane/types.d.ts` and the corresponding runtime dist. The registry tarball matches its SHA-512 integrity and contains zero `onForkFromMessage` references. npm lists 0.7.12 as latest and not 0.7.14. The 0.7.12 tarballs do contain the CMS/Admin folder types, Resend plugin, User Management mail tools and Integrations custom-credentials exports.
 - HANDOFF: Resume entry 1 from the parked red tests after aligning the brief with a published release. Rebase from latest main and verify all three workflows on the implementation SHA.
 - NET LINES: 0, excluding tests and lockfile.
+
+## 2: SKIPPED (blocked by #1) — ai-guide-1
+
+- Branch and merged SHA: none. CI run URLs: none.
+- CHANGED FILES: none beyond this report.
+- TESTS: Not run.
+- CONTRACTS: None.
+- MIGRATIONS: None written or applied.
+- RISKS: The prerequisite is not on main.
+- NEEDS: None for this entry beyond its queue dependencies.
+- HANDOFF: Reconsider once the blocked prerequisites (#1) are DONE.
+- NET LINES: 0, excluding tests and lockfile.
