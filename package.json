@@ -27,8 +27,8 @@
     "om:serve": "pnpm --filter @open-marketing/server... --filter @open-marketing/studio... --filter @open-marketing/agent... build && pnpm om:build-plugins && node apps/server/dist/composition/serve.js"
   },
   "devDependencies": {
-    "@jini-ai/mcp": "0.7.11",
-    "@jini-ai/platform": "0.7.11",
+    "@jini-ai/mcp": "0.7.12",
+    "@jini-ai/platform": "0.7.12",
     "@open-marketing/browser": "workspace:*",
     "@open-marketing/contracts": "workspace:*",
     "zod": "4.6.7",
