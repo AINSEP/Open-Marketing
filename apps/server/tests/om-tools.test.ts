@@ -415,9 +415,12 @@ it('routes all ten AT1 capabilities through their existing service results', asy
         expect(ownerStop).toMatchObject({ status: 200, body: { ok: true, value: { status: 'completed', output: { runId: 'owned-run', status: 'cancelled' } } } });
         expect(await f.tools.card({ context: owner, operationId: 'owner-stop' })).toEqual({ ok: true, value: null });
         expect(cancelRun).toHaveBeenCalledExactlyOnceWith({ context: owner, runId: 'owned-run' });
-        expect(await f.approve({ name: 'om_runs_cancel', input: { runId: 'other' } })).toMatchObject({ status: 'completed', output: { runId: 'other', status: 'cancelled' } });
+        const assistantStop = { name: 'om_runs_cancel', input: { runId: 'other' } };
+        expect(await f.call(assistantStop)).toMatchObject({ ok: true, value: { status: 'pending' } });
+        expect(cancelRun).toHaveBeenCalledTimes(1);
+        expect(await f.approve(assistantStop)).toMatchObject({ status: 'completed', output: { runId: 'other', status: 'cancelled' } });
         expect(cancelRun).toHaveBeenCalledTimes(2);
-        expect(cancelRun).toHaveBeenCalledWith({ context: agent, runId: 'other' });
+        expect(cancelRun).toHaveBeenCalledWith({ context: { ...owner, runId: agent.runId, correlationId: agent.correlationId, traceId: agent.traceId }, runId: 'other' });
         expect(await f.call({ name: 'om_media_import', operationId: 'import-replay', input: { request: f.request } })).toMatchObject({ value: { status: 'completed' } });
     } finally { await f.close(); }
 });

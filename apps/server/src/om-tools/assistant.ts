@@ -82,12 +82,13 @@ export const runCancelToolName = 'om_runs_cancel';
 /** A standalone owner may stop a scoped run immediately. Run-bound callers use write approval. */
 export function runCancelDefinition({ services, context }: { services: OwnerServices; context: CallContext }): OmToolDefinition {
     const directOwner = context.principal.kind === 'owner' && context.runId === undefined;
-    return serviceDefinition({ name: runCancelToolName, sideEffects: 'local', capability: 'Cancel run; self-cancellation can end this turn before a result returns',
+    const definition = serviceDefinition({ name: runCancelToolName, sideEffects: 'local', capability: 'Cancel run; self-cancellation can end this turn before a result returns',
         policy: directOwner ? 'read' : 'write', preservePrincipal: true, schema: run, ownerRoute: 'cancelRun', outputSchema: routes.cancelRun.schema,
         async invoke({ context, value }) {
             const result = await services.runs?.cancel({ context, ...value }) ?? localFailure({ message: 'Run control unavailable' });
             return result.ok && result.value.runId !== value.runId ? localFailure({ code: 'protocol_mismatch', message: 'Cancellation receipt identifies another run' }) : result;
         } });
+    return directOwner ? definition : { ...definition, exactApproval: true };
 }
 
 export function runDefinitions(required: { services: OwnerServices; context: CallContext }) {

@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { access, readdir, readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { z } from 'zod';
-import { prompt } from './chat.mjs';
+import { prompt, writePromptValues } from './chat.mjs';
 import { desktopLifecycle } from './desktop.mjs';
 import { until } from './environment.mjs';
 import { assertCalls, dig, matches, query, runRecords } from './evidence.mjs';
@@ -61,6 +61,7 @@ const action = z.discriminatedUnion('do', [
   z.object({ do: z.literal('upload'), target: selector, name: text, fixture: z.enum(['e2e-video.mp4', 'alternate-image']).optional() }),
   z.object({ do: z.literal('fixtureUpload'), save: text, name: text.optional(), alternate: z.boolean().optional() }),
   z.object({ do: z.literal('api'), path: text, body: z.json().optional(), expect: z.json().optional(), save: text.optional() }),
+  z.object({ do: z.literal('backgroundPrompt'), text, save: text }),
   z.object({ do: z.literal('tool'), name: text, input: z.json(), save: text.optional(), operationId: text.optional(), ownerChoice: z.literal('allow').optional() }),
   z.object({ do: z.literal('catalog') }),
   z.object({ do: z.literal('watch') }),
@@ -99,7 +100,7 @@ const action = z.discriminatedUnion('do', [
   z.object({ do: z.literal('hardAttachment'), fixture: z.literal('leads').optional() }),
   z.object({ do: z.literal('hardQualify') }),
   z.object({ do: z.literal('hardForm'), mode: z.enum(['seed-lead', 'publish', 'submit']) }),
-  z.object({ do: z.literal('db'), sql: text, rows: z.array(z.json()) }),
+  z.object({ do: z.literal('db'), sql: text, params: z.array(z.json()).optional(), rows: z.array(z.json()) }),
 ]);
 
 const turn = z.object({ calls: z.array(z.object({ name: text, input: z.json() })).max(8).optional(),
@@ -180,6 +181,7 @@ export async function perform({ ctx, step: raw }) {
       : { mimeType: 'image/png', buffer: step.fixture === 'alternate-image' ? alternateImage : png }) });
     case 'fixtureUpload': ctx.values[step.save] = await ctx.api({ path: '/api/attachments?name=' + encodeURIComponent(step.name ?? 'e2e-draft.png'), body: step.alternate ? alternateImage : png }); return;
     case 'api': return apiStep({ ctx, step });
+    case 'backgroundPrompt': return startBackgroundPrompt({ ctx, step });
     case 'tool': return ownerTool({ ctx, step });
     case 'catalog': return catalog({ ctx });
     case 'watch': return watch({ page });
@@ -257,6 +259,12 @@ async function apiStep({ ctx, step }) {
   const output = await ctx.api({ path: step.path, body: step.body });
   if (step.expect !== undefined) assert(matches({ value: output, expected: step.expect }), 'Owner API state differs at ' + step.path);
   if (step.save) ctx.values[step.save] = output;
+}
+
+async function startBackgroundPrompt({ ctx, step }) {
+  assert(!ctx.live, 'Background prompt requires a scripted scenario');
+  await writePromptValues({ ctx, text: step.text });
+  ctx.values[step.save] = await ctx.api({ path: '/api/runs', body: { prompt: step.text } });
 }
 
 export async function executeScenario({ ctx }) {
