@@ -36,7 +36,7 @@ export function bindSidebarEmptyClickToggle(required: SidebarHost): () => void {
   const onClick = (event: MouseEvent): void => {
     const press = pressedAt;
     pressedAt = null;
-    if (!press || !required.matchMedia?.("(min-width: 901px)").matches) return;
+    if (!press) return;
     const selection = doc.getSelection();
     const selectingText = !!selection && !selection.isCollapsed && nav.contains(selection.anchorNode);
     const dragged = Math.abs(event.clientX - press.x) > 4 || Math.abs(event.clientY - press.y) > 4;

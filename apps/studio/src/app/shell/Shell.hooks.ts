@@ -163,7 +163,8 @@ function useSidebar(required: ShellProps & { target: StudioNavigationTarget; cha
   const storage = required.appearance?.storage ?? null;
   const [rail, setRail] = useState(() => readRail({ storage }));
   const compact = useCompactDock(required);
-  const forced = required.chatOpen && compact;
+  const narrow = useNarrowWindow(required);
+  const forced = (required.chatOpen && compact) || narrow;
   const [override, setOverride] = useState<boolean | null>(null);
   useEffect(() => { setOverride(null); }, [forced]);
   const effectiveRail = override ?? (rail || forced);
@@ -220,6 +221,19 @@ function connectionLabels(required: { snapshot: StudioSnapshot | null; error: st
     unavailable: { state: "unavailable", badge: "Unavailable", sidebar: "Server unavailable" },
   };
   return labels[required.snapshot.mode];
+}
+
+/** Narrow windows start with the collapsed rail; the toggle still expands it without saving that choice. */
+function useNarrowWindow(required: ShellProps): boolean {
+  const [narrow, setNarrow] = useState(false);
+  useEffect(() => {
+    const query = required.appearance?.matchMedia?.('(max-width: 900px)');
+    if (!query) return;
+    const sync = (): void => { setNarrow(query.matches); };
+    sync(); query.addEventListener?.('change', sync);
+    return () => query.removeEventListener?.('change', sync);
+  }, [required.appearance?.matchMedia]);
+  return narrow;
 }
 
 /** Temporarily free page width for a docked assistant without overwriting the saved rail choice. */
