@@ -105,6 +105,23 @@
     },
     {
       "after": "om_message_connections",
+      "calls": [
+        {
+          "name": "execute_readonly_delegated_tool",
+          "input": {
+            "toolId": "om_message_preview",
+            "input": {
+              "pluginId": "twilio-sms",
+              "connectionId": "fixture-twilio",
+              "accountId": "AC11111111111111111111111111111111",
+              "content": "Fixture preview: Fixture segments are counted locally. Fixture segments are counted locally."
+            }
+          }
+        }
+      ]
+    },
+    {
+      "after": "om_message_preview",
       "text": [
         "I checked the synthetic integration records."
       ]
@@ -168,6 +185,24 @@
                 "inboundWebhookUrl": null
               }
             ]
+          }
+        },
+        "receipt": {
+          "status": "completed"
+        }
+      },
+      {
+        "name": "om_message_preview",
+        "input": {
+          "pluginId": "twilio-sms",
+          "connectionId": "fixture-twilio",
+          "accountId": "AC11111111111111111111111111111111",
+          "content": "Fixture preview: Fixture segments are counted locally. Fixture segments are counted locally."
+        },
+        "result": {
+          "status": "completed",
+          "output": {
+            "segments": 2
           }
         },
         "receipt": {
