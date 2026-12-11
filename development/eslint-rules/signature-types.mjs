@@ -38,6 +38,7 @@ export function createSignatureAnalyzer({ root }) {
  */
 function upstreamImplementation({ analysis, implementation }) {
  const checker = analysis.program.getTypeChecker();
+ if (!preservesSpyTarget({ checker, implementation })) return false;
  let contextual = checker.getContextualType(implementation);
  if (ts.isMethodDeclaration(implementation)) {
   const owner = checker.getContextualType(implementation.parent);
@@ -45,6 +46,17 @@ function upstreamImplementation({ analysis, implementation }) {
   contextual = property && checker.getTypeOfSymbolAtLocation(property, implementation);
  }
  return Boolean(contextual && upstreamCallable({ type: contextual })) || upstreamCallArgument({ checker, implementation });
+}
+/** Vitest 4 retains a normalized callback's original signature on the mock receiver. */
+function preservesSpyTarget({ checker, implementation }) {
+ const call = implementation.parent;
+ if (!call || !ts.isCallExpression(call) || !ts.isPropertyAccessExpression(call.expression)) return true;
+ const declaration = checker.getResolvedSignature(call)?.declaration;
+ if (!declaration?.getSourceFile().fileName.includes('/node_modules/@vitest/spy/')) return true;
+ const parameter = declaration.parameters[call.arguments.indexOf(implementation)]?.type;
+ if (!parameter || !ts.isTypeReferenceNode(parameter) || parameter.typeName.getText() !== 'NormalizedProcedure') return true;
+ const wrapped = checker.getTypeAtLocation(call.expression.expression).aliasTypeArguments?.[0];
+ return !wrapped?.getCallSignatures().length || upstreamCallable({ type: wrapped });
 }
 /** zod 4.6's refine<Ch extends (arg) => unknown>(check: Ch) types the callback as itself. When the
  * upstream method's own type parameter types the argument, judge it by that parameter's constraint.
