@@ -66,6 +66,13 @@ For each item:
    - Test with the stress fixture (`development/stress/fixture-site.mjs`, synthetic login from its README): sign in during chat 1; chat 2 reads `/dashboard` without signing in again.
    - If the session is intentionally isolated by design, log NEEDS with the reason and don't change it.
 
+8. **Idle server polls and logs nonstop (owner report 2026-12-10).**
+   - `pnpm dev` prints about 15 JSON log lines per tick, forever, even with nothing to do. Every line says "started", "succeeded" or "ok".
+   - Root: `apps/server/src/composition/workers.ts:287` runs the job and creative poll every 250 ms, around the clock. Each tick opens a DB transaction. The server logger writes every `server.db.*` step (connect, transaction, query and release, each one started and then succeeded) plus `creative.pollDue` at info level.
+   - Fix part 1: back off when idle. Keep 250 ms while work was found; double the interval on each empty tick, up to 5 s; reset to 250 ms when work appears or a new job is queued.
+   - Fix part 2: routine `server.db.*` steps and empty polls log at debug, off by default. Failures, and polls that claim or reconcile something, still log at info.
+   - Test: a worker test with a fake clock asserts that an idle pump reaches the 5 s ceiling and that a queued job resets it. A logger test asserts that an idle tick writes zero info lines.
+
 Out of scope here:
 - anything another queue entry owns, such as email sending, folders, lead delete or merge, spend alerts, the sign-in card, the campaign form and calendar;
 - new features.
