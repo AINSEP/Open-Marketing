@@ -26,3 +26,15 @@ Each entry appends its report here (see QUEUE.md runner step 7).
 - NEEDS: None for this entry beyond its queue dependencies.
 - HANDOFF: Reconsider once the blocked prerequisites (#1) are DONE.
 - NET LINES: 0, excluding tests and lockfile.
+
+## 3: SKIPPED (blocked by #1) — ai-guide-2
+
+- Branch and merged SHA: none. CI run URLs: none.
+- CHANGED FILES: none beyond this report.
+- TESTS: Not run.
+- CONTRACTS: None.
+- MIGRATIONS: None written or applied.
+- RISKS: The prerequisite is not on main.
+- NEEDS: None for this entry beyond its queue dependencies.
+- HANDOFF: Reconsider once the blocked prerequisites (#1) are DONE.
+- NET LINES: 0, excluding tests and lockfile.
