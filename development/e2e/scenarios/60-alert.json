@@ -1,0 +1,50 @@
+{
+  "id": "60-alert",
+  "why": "Acknowledge an existing alert through Chat and read back the recorded assistant identity.",
+  "guards": "One local historical notice. No alert email or provider request.",
+  "surfaces": ["web"],
+  "live": false,
+  "seed": [{"do": "fixtureAlert"}],
+  "steps": [{"do": "prompt", "text": "Acknowledge the fixture alert and confirm it stays in the alert feed."}],
+  "modelTurns": [
+    {"calls": [{"name": "execute_readonly_delegated_tool", "input": {"toolId": "om_alerts_list", "input": {"limit": 10}}}]},
+    {
+      "after": "om_alerts_list",
+      "calls": [{
+        "name": "execute_delegated_tool",
+        "input": {"toolId": "om_alerts_acknowledge", "input": {"noticeId": "{{result.om_alerts_list.items.0.noticeId}}"}}
+      }]
+    },
+    {
+      "after": "om_alerts_acknowledge",
+      "calls": [{"name": "execute_readonly_delegated_tool", "input": {"toolId": "om_alerts_list", "input": {"limit": 10}}}]
+    },
+    {"after": "om_alerts_list", "text": ["The fixture alert is still in the feed and is now acknowledged."]}
+  ],
+  "expect": {
+    "calls": [
+      {
+        "name": "om_alerts_list",
+        "result": {"status": "completed", "output": {"items": [{"noticeId": "fixture-alert", "acknowledgement": null}]}}
+      },
+      {
+        "name": "om_alerts_acknowledge",
+        "input": {"noticeId": "fixture-alert"},
+        "result": {"status": "completed", "output": {"status": "acknowledged"}},
+        "receipt": {"status": "completed"}
+      },
+      {
+        "name": "om_alerts_list",
+        "result": {
+          "status": "completed",
+          "output": {"items": [{"noticeId": "fixture-alert", "acknowledgement": {"approver": {"kind": "agent"}}}]}
+        }
+      }
+    ],
+    "db": [{
+      "sql": "SELECT notice_id, json_extract(approver,'$.runId') IN (SELECT run_id FROM om_assistant_runs) AS same_run FROM server_alert_ack",
+      "rows": [{"notice_id": "fixture-alert", "same_run": 1}]
+    }],
+    "noPost": true
+  }
+}

@@ -28,6 +28,7 @@ import { compareWatch } from './watch-witness.mjs';
 import { advanceHardClock, hardAttachment, hardWitness } from './hard/witness.mjs';
 import { fixtureForm, qualifyAttributedLead } from './hard/form-fixture.mjs';
 import { verifyAnalytics } from './hard/analytics-evidence.mjs';
+import { seedAlert } from './fake-services/alert.mjs';
 
 const text = z.string().min(1).max(4096);
 const selector = z.object({ role: text.optional(), name: text.optional(), label: text.optional(), text: text.optional(),
@@ -87,6 +88,7 @@ const action = z.discriminatedUnion('do', [
   z.object({ do: z.literal('loginRecovery') }),
   z.object({ do: z.literal('startupTiming') }),
   z.object({ do: z.literal('toolCoverageCatalog') }),
+  z.object({ do: z.literal('fixtureAlert') }),
   z.object({ do: z.literal('fixtureSubmission'), path: z.literal('/browser-trust/submitted') }),
   z.object({ do: z.literal('watchSurfaces') }),
   z.object({ do: z.literal('terminalComposition') }),
@@ -203,6 +205,7 @@ export async function perform({ ctx, step: raw }) {
     case 'faultWitness': return faultWitness({ ctx });
     case 'higgsfieldConnect': return higgsfieldConnect({ ctx });
     case 'toolCoverageCatalog': return copyToolCatalog({ ctx });
+    case 'fixtureAlert': return seedAlert({ ctx });
     case 'startupTiming': return startupWitness({ ctx });
     case 'loginRecovery': return loginRecovery({ ctx });
     case 'fixtureSubmission': return fixtureSubmission({ ctx, path: step.path });
