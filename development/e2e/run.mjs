@@ -9,7 +9,7 @@ import { parseArgs } from 'node:util';
 import { z } from 'zod';
 import { chromium } from 'playwright-core';
 import { openDesktop } from './desktop.mjs';
-import { infra, logTail, loopback, paths, root, scratch } from './environment.mjs';
+import { infra, logTail, loopback, ownerSetupTimeoutMs, paths, root, scratch } from './environment.mjs';
 import { rows, runRecords, saveEvidence, usage } from './evidence.mjs';
 import { fixtureTls } from './fake-services/tls.mjs';
 import { fixtureValues, startSites } from './fake-services/sites.mjs';
@@ -100,7 +100,7 @@ function ownerApi({ ctx }) {
     const response = await fetch(url, { method: body === undefined ? 'GET' : 'POST', redirect: 'error',
       headers: { authorization: 'Bearer ' + ctx.owner.token, origin,
         'content-type': body instanceof Uint8Array ? 'image/png' : 'application/json' },
-      body: request, signal: AbortSignal.timeout(90_000) }).catch(error => {
+      body: request, signal: AbortSignal.timeout(ownerSetupTimeoutMs) }).catch(error => {
       throw new Error('Owner API ' + url.pathname + ' did not answer: ' + error.message, { cause: error });
     });
     const outcome = await response.json();

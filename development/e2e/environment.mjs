@@ -11,6 +11,7 @@ import { fileURLToPath } from 'node:url';
 
 export const root = fileURLToPath(new URL('../../', import.meta.url));
 export const desktopPort = 43120;
+export const ownerSetupTimeoutMs = 90_000;
 
 export async function scratch({ host = process.env } = {}) {
   const base = await mkdtemp(join(await realpath(tmpdir()), 'om-e2e-'));

@@ -3,7 +3,7 @@ import { execFileSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { readFile, readdir } from 'node:fs/promises';
 import { join } from 'node:path';
-import { until } from './environment.mjs';
+import { ownerSetupTimeoutMs, until } from './environment.mjs';
 import { openChat } from './chat.mjs';
 import { matches } from './evidence.mjs';
 
@@ -128,7 +128,7 @@ export async function ownerTool({ ctx, step }) {
   const operationId = step.operationId ?? randomUUID();
   const receipt = await ctx.api({ path: '/api/tools/call', body: { name: step.name, operationId, input: step.input } });
   if (receipt.cardId) await approveFixtureSetup({ ctx, step, operationId, cardId: receipt.cardId });
-  const output = receipt.status === 'completed' ? receipt : await until({ label: 'owner setup receipt', check: async () => {
+  const output = receipt.status === 'completed' ? receipt : await until({ label: 'owner setup receipt', timeout: ownerSetupTimeoutMs, check: async () => {
     const operation = await ctx.api({ path: '/api/tools/operations/' + operationId });
     return operation.status !== 'pending' && operation;
   } });
