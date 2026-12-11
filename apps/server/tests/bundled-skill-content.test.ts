@@ -18,6 +18,13 @@ it('describes the Playbook enabled default in its main skill', () => {
   expect(read({ path: 'om-playbook/skills/om-playbook/SKILL.md' })).toContain('This package is enabled by default.');
 });
 
+it('sends OAuth sign-in to the owner\'s everyday browser, not OM\'s browser', () => {
+  const skill = read({ path: 'om-playbook/skills/om-playbook/SKILL.md' });
+  const connect = skill.slice(skill.indexOf('### Connect an account'), skill.indexOf('## Read Campaign Results'));
+  expect(connect).toContain('opens in their everyday browser');
+  expect(connect).not.toMatch(/integrations_oauth_start`\. Open the returned URL with `om_browser_tabs`/);
+});
+
 const bundledDirectories = readdirSync(bundledRoot, { withFileTypes: true }).filter(entry => entry.isDirectory()).map(entry => entry.name);
 const localPlugins = bundledDirectories.filter(name => existsSync(new URL(name + '/plugin.json', bundledRoot)));
 const registryPlugins = bundledDirectories.filter(name => existsSync(new URL(name + '/package-source.json', bundledRoot)));
