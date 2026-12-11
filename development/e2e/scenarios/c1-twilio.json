@@ -92,7 +92,19 @@
       ]
     },
     {
-      "after": "vendor_twilio_sms_om_twilio_sender_status",
+      "calls": [
+        {
+          "name": "execute_readonly_delegated_tool",
+          "input": {
+            "toolId": "om_message_connections",
+            "input": {}
+          }
+        }
+      ],
+      "after": "vendor_twilio_sms_om_twilio_sender_status"
+    },
+    {
+      "after": "om_message_connections",
       "text": [
         "I checked the synthetic integration records."
       ]
@@ -139,6 +151,27 @@
               "smart_encoding": false
             }
           }
+        }
+      },
+      {
+        "name": "om_message_connections",
+        "input": {},
+        "result": {
+          "status": "completed",
+          "output": {
+            "items": [
+              {
+                "pluginId": "twilio-sms",
+                "connectionId": "fixture-twilio",
+                "accountId": "AC11111111111111111111111111111111",
+                "channel": "sms",
+                "inboundWebhookUrl": null
+              }
+            ]
+          }
+        },
+        "receipt": {
+          "status": "completed"
         }
       }
     ],

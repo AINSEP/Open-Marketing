@@ -294,11 +294,13 @@ function messagePreviewDefinition(required: { dependencies: Dependencies }): OmT
  */
 async function messageConnections(required: MessageRead): Promise<Outcome<{ items: MessageConnection[] }>> {
     const { integrations, accountList } = required.dependencies;
-    if (!integrations.list || !accountList) return localFailure({ code: 'not_implemented', message: 'Messaging connections unavailable' });
+    const listConnections = integrations.list?.bind(integrations);
+    if (!listConnections || !accountList) return localFailure({ code: 'not_implemented', message: 'Messaging connections unavailable' });
     const options = { signal: required.signal };
-    const connections = await readBoundedPages<ConnectionRow>({ readPage: (input, callOptions) => integrations.list!({ ...input, context: required.context }, callOptions) }, options);
+    const context = ownerLookup(required);
+    const connections = await readBoundedPages<ConnectionRow>({ readPage: (input, callOptions) => listConnections({ ...input, context }, callOptions) }, options);
     if (!connections.ok) return connections;
-    const bindings = await readBoundedPages({ readPage: (input, callOptions) => accountList.listAccountBindings({ ...input, context: required.context }, callOptions) }, options);
+    const bindings = await readBoundedPages({ readPage: (input, callOptions) => accountList.listAccountBindings({ ...input, context }, callOptions) }, options);
     if (!bindings.ok) return bindings;
     const items: MessageConnection[] = [];
     for (const binding of bindings.value) {
