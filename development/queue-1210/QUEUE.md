@@ -35,6 +35,9 @@ For entry N:
 
 ## Queue
 
+> **CORRECTION (2026-12-10, coordinator; overrides anything below):** the published `@jini-ai/chat@0.7.12` does NOT contain `onForkFromMessage`. It is only in unreleased Jini source. Still bump every `@jini-ai/*` to the published **0.7.12**, which has the CMS/Admin media folders, the Resend plugin, the User Management mail tools and the Integrations custom-credentials exports. But **drop the fork prerequisite:** don't verify `onForkFromMessage` in Job 0, and in ai-guide-2 skip item 8 / Addendum C (fork) entirely. Fork is deferred until Jini publishes it. List it under NEEDS as a Jini ask, not as a blocker. Everything else in the j0 and ai-guide-2 briefs is unchanged.
+
+
 | # | Entry | Brief | Branch | Depends on | Migrations |
 |---|---|---|---|---|---|
 | 1 | `j0-integrator` | `development/queue-1210/briefs/j0-integrator.md` | `om/j0-integrator-1210` | - | - |

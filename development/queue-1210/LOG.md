@@ -158,3 +158,7 @@ Each entry appends its report here (see QUEUE.md runner step 7).
 - NEEDS: None for this entry beyond its queue dependencies.
 - HANDOFF: Reconsider once the blocked prerequisites (#1, #7) are DONE.
 - NET LINES: 0, excluding tests and lockfile.
+
+## RESET (2026-12-10, coordinator)
+
+The entry 1 blocker (the fork prop missing from published Jini 0.7.12) is resolved by the CORRECTION in QUEUE.md and the j0 and ai-guide-2 briefs: bump to 0.7.12 and defer fork. The entry 1 NEEDS and the entry 2–13 SKIPPED lines above are void. Resume at entry 1 from the parked branch `om/j0-integrator-1210`, then continue in order. Dependency checks ignore everything above this line.

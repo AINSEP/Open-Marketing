@@ -2,6 +2,9 @@ PLAN ALREADY APPROVED: IMPLEMENT
 
 # Codex Cloud job `ai-guide-2`: plain approval cards, honest Stop, sign-in card, fork (Open Marketing, 2026-12-10)
 
+> **CORRECTION (2026-12-10, coordinator; overrides anything below):** the published `@jini-ai/chat@0.7.12` does NOT contain `onForkFromMessage`. It is only in unreleased Jini source. Still bump every `@jini-ai/*` to the published **0.7.12**, which has the CMS/Admin media folders, the Resend plugin, the User Management mail tools and the Integrations custom-credentials exports. But **drop the fork prerequisite:** don't verify `onForkFromMessage` in Job 0, and in ai-guide-2 skip item 8 / Addendum C (fork) entirely. Fork is deferred until Jini publishes it. List it under NEEDS as a Jini ask, not as a blocker. Everything else in this brief is unchanged.
+
+
 Environment: Codex Cloud "Open-Marketing AINSEP". Model: GPT-6.2 Sol High. The plan stage is finished, and a Claude reviewer and a Gemini 4 Neon schema pass approved the plan below. Do not re-plan or widen the scope: implement it.
 
 ## Job card
