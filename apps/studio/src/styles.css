@@ -56,6 +56,8 @@ input,textarea,select { box-shadow:var(--jini-control-shadow-inset) }
 .shell[data-chat-open=true] { --jini-dock-width:380px }
 /* Narrow windows: the dock overlays the page (chat.css), so the grid keeps no dock column. This sheet loads after chat.css, so the override must live here. */
 @media(max-width:900px) { .shell[data-chat-open=true] { --jini-dock-width:0px } }
+/* Narrow windows: the dock overlay starts below the top bar, so its toggle stays reachable and the owner can close the assistant. */
+@media(max-width:900px) { .om-jini-chat.chat-panel { top:calc(var(--jini-space-3) * 2 + 32px) } }
 :is(.operation-review,.media-dialog) { color:var(--jini-text); background:var(--jini-surface); border:var(--jini-border-width) solid var(--jini-panel-border); border-radius:var(--jini-radius-lg) }
 :is(.operation-review,.media-dialog)::backdrop { background:var(--jini-overlay-bg-preview) }
 .operation-review { width:min(560px, calc(100vw - 2rem)) }

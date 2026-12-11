@@ -151,6 +151,13 @@
       "do": "click",
       "target": {
         "role": "button",
+        "name": "Close assistant"
+      }
+    },
+    {
+      "do": "click",
+      "target": {
+        "role": "button",
         "name": "Edit campaign"
       }
     },
