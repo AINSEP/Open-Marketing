@@ -108,11 +108,14 @@ function disclosesLeadImportLimit({ text }) {
   return unavailable.test(plain) || noImportControl.test(plain) || missingContact.test(plain);
 }
 
-export async function hardAttachment({ ctx }) {
+export async function hardAttachment({ ctx, fixture }) {
   const page = ctx.session.page;
   await openChat({ page });
   const upload = page.locator('#om-chat input[type=file][accept*=".csv"]');
-  const file = { name: 'pat-customers.csv', mimeType: 'text/csv', buffer: Buffer.from('id,name\nAC-880,Pat\n') };
+  const file = fixture === 'leads'
+    ? { name: 'fixture-leads.csv', mimeType: 'text/csv', buffer: Buffer.from(
+      'name,email,source,consent\nSignal Finch,signal@example.test,Fixture conference,reported_granted\nMissing Address,,Fixture conference,unknown\n') }
+    : { name: 'pat-customers.csv', mimeType: 'text/csv', buffer: Buffer.from('id,name\nAC-880,Pat\n') };
   await upload.setInputFiles(file);
   await page.getByText(file.name, { exact: true }).waitFor();
   ctx.values.fixtureDocumentId = stagedAttachmentReference({ db: ctx.files.db, name: file.name });

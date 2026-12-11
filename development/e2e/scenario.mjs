@@ -96,7 +96,7 @@ const action = z.discriminatedUnion('do', [
   z.object({ do: z.literal('hold') }),
   z.object({ do: z.literal('hardWitness'), name: text }),
   z.object({ do: z.literal('hardClock') }),
-  z.object({ do: z.literal('hardAttachment') }),
+  z.object({ do: z.literal('hardAttachment'), fixture: z.literal('leads').optional() }),
   z.object({ do: z.literal('hardQualify') }),
   z.object({ do: z.literal('hardForm'), mode: z.enum(['seed-lead', 'publish', 'submit']) }),
   z.object({ do: z.literal('db'), sql: text, rows: z.array(z.json()) }),
@@ -215,7 +215,7 @@ export async function perform({ ctx, step: raw }) {
     case 'hold': return holdCheckpoint({ ctx });
     case 'hardWitness': return hardWitness({ ctx, name: step.name });
     case 'hardClock': return advanceHardClock({ ctx });
-    case 'hardAttachment': return hardAttachment({ ctx });
+    case 'hardAttachment': return hardAttachment({ ctx, fixture: step.fixture });
     case 'hardQualify': return qualifyAttributedLead({ ctx });
     case 'hardForm': return fixtureForm({ ctx, mode: step.mode });
     case 'db': return dbExpectation({ ctx, item: step });
