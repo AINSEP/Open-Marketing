@@ -56,10 +56,12 @@ export function useGenerationLimit(props: GenerationLimitProps) {
       ? operation.run({ name: 'om_paid_sending_allowance_set', input: { dailyLimit: amount, timezone: dayTimezone, revision }, schema: paidSendingAllowanceSchema })
       : operation.run({ name: 'om_allowance_set', input: { amount, dayTimezone, revision }, schema: generationAllowanceSettingsSchema });
   }
+  const reload = useRef(load);
+  reload.current = load;
   useEffect(() => {
     if (!paidSending) return;
-    void load().then(result => { if (result.ok) setCurrent(formatLimit({ amount: result.value.amount })); });
-  }, [saves]); // eslint-disable-line react-hooks/exhaustive-deps
+    void reload.current().then(result => { if (result.ok) setCurrent(formatLimit({ amount: result.value.amount })); });
+  }, [saves, paidSending]);
   async function open() {
     setMessage('');
     const result = await load();

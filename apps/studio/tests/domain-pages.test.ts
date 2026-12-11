@@ -149,9 +149,9 @@ it("shows both daily defaults, server usage, timezone, reset and revision outcom
 });
 it("keeps both limit actions inside the ledger's own allowance cards", async () => {
   const host = await domainHost();
-  const button = (name: string) => createElement('button', { type: 'button' }, name);
-  render(createElement(WorkspaceCanvas, { ...host, target: 'settings', snapshot: host.snapshot, allowanceAction: button('Change limit'),
-    paidSendingAction: button('Change sending limit'), paidSendingCard: createElement('section', { 'aria-label': 'Paid sending' }) }));
+  const button = ({ name }: { name: string }) => createElement('button', { type: 'button' }, name);
+  render(createElement(WorkspaceCanvas, { ...host, target: 'settings', snapshot: host.snapshot, allowanceAction: button({ name: 'Change limit' }),
+    paidSendingAction: button({ name: 'Change sending limit' }), paidSendingCard: createElement('section', { 'aria-label': 'Paid sending' }) }));
   expect(within(screen.getByRole('region', { name: 'Image generation allowance' })).getByRole('button', { name: 'Change limit' })).toBeDefined();
   const paid = within(screen.getByRole('region', { name: 'Paid-sending allowance' }));
   expect(paid.getByRole('button', { name: 'Change sending limit' })).toBeDefined();

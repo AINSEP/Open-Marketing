@@ -45,10 +45,13 @@ function CanvasContent({ props, canvas, rows }: { readonly props: WorkspaceCanva
   if (target === "campaigns" && canvas.launches.length) return null;
   return <CanvasEmptyState model={canvas.emptyState} onOpenChat={props.onOpenChat} />;
 }
+function hasPaidSending({ ledger }: { ledger: readonly { readonly id: string }[] }): boolean {
+  return ledger.some(item => item.id === 'paid-sending');
+}
 /** The ledger's cards win; the snapshot fallback and the stand-alone Paid sending card fill whatever the ledger leaves out. */
 function SettingsAllowances({ props, canvas }: { readonly props: WorkspaceCanvasProps; readonly canvas: WorkspaceCanvasModel }) {
   const ledger = canvas.campaigns?.allowances ?? [];
-  const paid = ledger.some(item => item.id === 'paid-sending') ? null : props.paidSendingCard;
+  const paid = hasPaidSending({ ledger }) ? null : props.paidSendingCard;
   const main = ledger.length ? <DomainCanvas model={canvas} target="settings" action={props.allowanceAction} paidAction={props.paidSendingAction} />
     : canvas.generationAllowance && <GenerationAllowanceCard allowance={canvas.generationAllowance} action={props.allowanceAction} />;
   return <>{main}{paid}</>;

@@ -26,12 +26,15 @@ export function CampaignSafetyCanvas(props: { readonly model: CampaignSafetyMode
     </section>
   </>;
 }
+function renderAllowances({ items, actions }: { items: readonly AllowanceView[]; actions: Readonly<Record<string, ReactNode>> }): ReactElement[] {
+  return items.map(item => <AllowanceCard key={item.id} item={item} action={actions[item.id]} />);
+}
 function AllowanceSettings(props: { readonly model: CampaignSafetyModel; readonly actions: Readonly<Record<string, ReactNode>> }) {
   const t = useT();
   return <>
     <div className="section-heading"><h2>{t('Daily allowances')}</h2></div>
     <p className="muted domain-note">{t('Amounts, usage, reservations and revisions are supplied by the API. Settings editing awaits server integration.')}</p>
-    {props.model.allowances.map(item => <AllowanceCard key={item.id} item={item} action={props.actions[item.id]} />)}
+    {renderAllowances({ items: props.model.allowances, actions: props.actions })}
     {props.model.allowances.length === 0 && <p>{t('Your daily allowances and usage will appear here. Ask the assistant to review your settings.')}</p>}
     <p className="domain-note">{t('Neither allowance grants ad-spend authority. Every ad-spend call requires its own exact approval.')}</p>
   </>;
