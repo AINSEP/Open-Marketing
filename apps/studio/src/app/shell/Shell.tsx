@@ -38,10 +38,10 @@ export function Shell(props: ShellProps) {
       <TopBar history={shell.history} connection={shell.connection} settingsActive={shell.target === "settings"} api={props.api} toggleRef={toggleSlot.ref} />
       <div className="canvas-content"><header className="page-heading"><div>{shell.target !== 'workspaces' && <span className="eyebrow">{shell.sidebar.groupLabel}</span>}<h1 tabIndex={-1} ref={shell.headingRef}>{shell.page.label}</h1><p>{shell.page.description}</p></div></header>
         {shell.error && <p role="alert" className="error-notice">{shell.error}</p>}
-        {review.unconfirmedId && <p role="status">{t('Operation {id} is unconfirmed.', { id: review.unconfirmedId })}</p>}
+        {review.unconfirmedId && <p role="status">{t('We couldn’t confirm the last action. Check its status before trying again.')}</p>}
         {shell.target === "appearance" && <AppearancePicker appearance={shell.appearance} />}
         {shell.target === "browser" && <BrowserPage api={props.api} runtime={props.runtime} handoffOperationId={shell.handoffOperationId} />}
-        {shell.target === "playground" && <Playground />}
+        {shell.target === "playground" && <Playground onOpenAssistant={shell.focusAssistant} />}
         {shell.target === "settings" && shell.settingsReady && <ShellSettings shell={shell} host={props} />}
         {shell.target === "measure" && <MeasureSections tracking={<TrackingPage api={props.api} runtime={props.runtime} />} results={<><MeasurePage api={props.api} runtime={props.runtime} storage={props.appearance?.storage} />{shell.snapshot && <WorkspaceCanvas target="measure" snapshot={shell.snapshot} cards={shell.session.cards} onOpenChat={shell.openChat} api={props.api} runtime={props.runtime} />}</>} />}
         {shell.target === "activity" && <ActivitySections leads={<LeadsPage api={props.api} runtime={props.runtime} />} alerts={shell.snapshot && <AlertsFeed api={props.api} runtime={props.runtime} />} activity={shell.snapshot && <WorkspaceCanvas target="activity" snapshot={shell.snapshot} cards={shell.session.cards} onOpenChat={shell.openChat} api={props.api} runtime={props.runtime} />} />}

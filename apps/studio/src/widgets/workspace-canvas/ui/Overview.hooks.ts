@@ -12,7 +12,6 @@ import { readOverviewAddons, readOverviewMedia, readSavedConnections } from './o
 
 const accountSetup = '#/addons/agent-plugins?tab=installed';
 export const mediaLibraryHref = '#media-library?tab=library';
-export const allowanceHref = '#settings?tab=allowance';
 const actions = [
   { icon: 'megaphone-line', label: 'Make an ad', hint: 'Start a campaign with help from AI.',
     prompt: 'Help me draft a new ad campaign. Ask me what I want to promote and who I want to reach.' },

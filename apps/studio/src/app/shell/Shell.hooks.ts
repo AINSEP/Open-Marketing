@@ -116,7 +116,8 @@ function useChatEntry({ available, setChatOpen }: { available: boolean; setChatO
     setPrefill(input);
     setChatOpen(true);
   }
-  return { openPrompt, prefill, setupRequest };
+  function focusAssistant(): void { openPrompt({ text: '' }); }
+  return { openPrompt, focusAssistant, prefill, setupRequest };
 }
 
 /** Refresh the boot data while keeping the open conversation intact. */
@@ -134,7 +135,7 @@ function useWorkspaceSnapshot(required: Pick<ShellProps, "api" | "runtime" | "se
       const result = await api.snapshot({ signal: controller.signal });
       runtime.timers.cancel({ handle: deadline });
       if (controller.signal.aborted) return;
-      if (!result.ok) { setError("Workspace is unavailable. No action has been dispatched."); return; }
+      if (!result.ok) { setError("Could not load the workspace."); return; }
       const parsed = parseStudioSnapshot({ input: result.value });
       if (!parsed.ok) { setError("Workspace data could not be safely displayed."); return; }
       if (hydrated.current?.session !== session) {
