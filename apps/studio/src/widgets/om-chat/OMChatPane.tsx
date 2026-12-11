@@ -43,7 +43,7 @@ function ChatPaneView({ props, chat }: { props: OMChatPaneProps; chat: OMChatPan
     <AssistantToggle slot={props.toggleSlot} fab={chat.fab} />
     <aside id="om-chat" className="chat-panel om-jini-chat admin-chat-dock" hidden={!props.open} aria-label={t('Assistant')}
       tabIndex={-1} ref={chat.panelRef} onKeyDown={chat.keyDown} onKeyDownCapture={chat.keysCapture} onClickCapture={chat.click}>
-      {chat.mountPane && <StudioChatSurface props={props} chat={chat} />}
+      {(props.open || chat.hasOpened) && <StudioChatSurface props={props} chat={chat} />}
     </aside>
   </>;
 }

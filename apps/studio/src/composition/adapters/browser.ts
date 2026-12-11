@@ -12,7 +12,11 @@ export function browserStorage(required: { host: Window }): Storage | null {
 /** Host adapter receives browser objects explicitly. No module import touches them. */
 export function browserRuntime(required: { host: Window; now: () => number; nextId: () => string }): StudioRuntime {
   const timers = browserTimers({ host: required.host });
-  return { clock: { now: required.now }, ids: { next: required.nextId }, timers, abort: () => new AbortController() };
+  return { clock: { now: required.now }, ids: { next: required.nextId }, timers, abort: () => new AbortController(), draftStorage: tabStorage(required) };
+}
+function tabStorage({ host }: { host: Window }): StudioRuntime['draftStorage'] {
+  try { return host.sessionStorage; }
+  catch { return undefined; }
 }
 function browserTimers(required: { host: Window }): TimerPort {
   return {

@@ -16,9 +16,12 @@ import { A2uiSurface } from './A2uiSurface.js';
 import { usageEvidenceKeys } from './usage-evidence.rules.js';
 import { sandboxProxyUrl } from './sandbox-proxy-url.js';
 import { readableAssistantMessage } from './dock-markdown.rules.js';
+import { useConversationDraft } from './dock-draft.hooks.js';
 
 export interface StudioChatBinding {
   session: ChatSession;
+  draftStorage?: StudioRuntime['draftStorage'];
+  sample: boolean;
   renderedMessages: { current: readonly JiniMessage[] };
   releaseQueuedAttachments(input: { attachments: readonly ChatAttachment[] | undefined }): void;
 }
@@ -28,8 +31,12 @@ export const StudioChatContext = createContext<StudioChatBinding | null>(null);
 /** Bind Jini's cancellation actions and pending transcript to the Studio session. */
 export function useStudioChatPane(input: Parameters<typeof useChatPane>[0]): ReturnType<typeof useChatPane> {
   const pane = useChatPane(input);
-  const { session, releaseQueuedAttachments } = useContext(StudioChatContext)!;
+  const binding = useContext(StudioChatContext);
+  if (!binding) throw new Error('Studio chat requires its session binding.');
+  const { session, releaseQueuedAttachments, draftStorage, sample } = binding;
   const state = usePortSnapshot(session);
+  const { draft, setDraft } = pane.composer;
+  useConversationDraft({ storage: sample ? undefined : draftStorage, conversationId: state.conversationId, draft, setDraft });
   const { messages, setMessages, isStreaming } = pane.conversation;
   const retained = isStreaming ? undefined : state.unconfirmedMessage;
   const visible = retainUnconfirmedMessage({ messages, retained });

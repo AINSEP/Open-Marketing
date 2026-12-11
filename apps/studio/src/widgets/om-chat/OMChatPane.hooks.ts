@@ -29,7 +29,7 @@ export { savedMessages, slotIdentity } from './dock-transcript.hooks.js';
 export interface OMChatPaneProps { readonly addonRevision?: number; readonly watch?: WatchMode; readonly storage?: Pick<Storage, 'getItem' | 'setItem'> | null; readonly display?: ChatDisplay; readonly charts?: { host: StudioChartHost; revision: number | string }; readonly session: ChatSession; readonly api: StudioApiPort; readonly runtime: StudioRuntime; readonly sample: boolean; readonly available: boolean; readonly open: boolean; readonly toggle: () => void; readonly prefill?: { text: string }; readonly setupRequest?: number; readonly toggleSlot?: HTMLElement | null }
 
 export interface OMChatPaneModel {
-  readonly mountPane: boolean;
+  readonly hasOpened: boolean;
   readonly binding: StudioChatBinding;
   readonly state: ChatState;
   readonly busy: boolean;
@@ -86,7 +86,7 @@ export function useOMChatPane(required: OMChatPaneProps & { providers?: ChartPro
   }, [quota]);
   const renderedMessages = useRef<StudioChatBinding['renderedMessages']['current']>([]);
   const binding: StudioChatBinding = {
-    session: required.session, renderedMessages,
+    session: required.session, renderedMessages, draftStorage: required.runtime.draftStorage, sample: required.sample,
     releaseQueuedAttachments(input) {
       releaseAttachments(input);
       setOverLimit(null);
@@ -242,7 +242,7 @@ export function useOMChatPane(required: OMChatPaneProps & { providers?: ChartPro
       attachmentAccept,
     } : {}),
   } satisfies ChatPaneProps;
-  return { mountPane: required.open || opened, binding, keys, keysCapture, state, busy, pane, runtime, serverEffort: runtime.executionMode === 'api' ? { options: runtime.effortOptions, value: runtime.effort, onChange: runtime.changeEffort, disabled: running } : null, panelRef, watch, fab, keyDown, click, history, registry, settings, display, composerCapabilities, refreshAddons, reply,
+  return { hasOpened: opened, binding, keys, keysCapture, state, busy, pane, runtime, serverEffort: runtime.executionMode === 'api' ? { options: runtime.effortOptions, value: runtime.effort, onChange: runtime.changeEffort, disabled: running } : null, panelRef, watch, fab, keyDown, click, history, registry, settings, display, composerCapabilities, refreshAddons, reply,
     chooseAnother: () => panelRef.current?.querySelector<HTMLElement>('.jini-runtime-trigger')?.click(),
     attachmentNotice: overLimit?.quota === quota ? t(overLimit.message) : '',
     secureText: t(state.secureNotice ?? '', state.secureNoticeVars), navigationText: navigationText({ state, t }), statusNotice: localizeChatRunNotice({ message: statusNotice({ state }), t }), modeText: state.notice === 'Assistant selection could not be saved.' ? t(state.notice) : runtime.notice };

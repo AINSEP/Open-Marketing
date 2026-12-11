@@ -142,4 +142,4 @@ export interface TimerPort {
   wait(required: { delayMs: number; signal?: AbortSignal }): Promise<void>;
 }
 /** Browser mounting injects these once; modules never read time or construct runtime dependencies. */
-export interface StudioRuntime { readonly clock: ClockPort; readonly ids: IdPort; readonly timers: TimerPort; readonly abort: () => AbortController; readonly track?: StudioTrack }
+export interface StudioRuntime { readonly clock: ClockPort; readonly ids: IdPort; readonly timers: TimerPort; readonly abort: () => AbortController; readonly track?: StudioTrack; readonly draftStorage?: Pick<Storage, 'getItem' | 'setItem' | 'removeItem'> }

@@ -1,14 +1,16 @@
 import { useCallback, useEffect, useLayoutEffect, useRef } from 'react';
 import type { RefObject } from 'react';
+import type { useChatPane } from '@jini-ai/chat/react';
 import type { ChatPaneProps } from '@jini-ai/chat/react/chat-pane';
 import type { ChatState } from '../../features/chat-run/index.js';
-import { mayHoldToken } from '@open-marketing/contracts';
-import { isSafeUiValue } from '../../shared/api/index.js';
+import { idSchema, mayHoldToken } from '@open-marketing/contracts';
+import { isSafeUiValue, type StudioRuntime } from '../../shared/api/index.js';
+import { z } from 'zod';
 
 // Jini's activity callback reports run startup. The rendered queue identifies pending follow-ups.
 export const queuedMessageSelector = '[data-testid="chat-pane-queued"]';
 
-/** Retain safe unsent text only while the dock is closed. No browser or Jini draft storage.
+/** Retain safe unsent text while the dock is closed.
  * History resets get a separate slot; token-shaped text is discarded before retention.
  */
 export function useDockDraft(required: { state: ChatState; open: boolean; toggle(): void; panelRef: RefObject<HTMLElement | null>; prefill?: { text: string } }) {
@@ -54,5 +56,44 @@ function useDraftPrefill({ prefill, open, handle, panelRef, key }: {
 }
 function safeDraft(required: { value: string }): boolean {
   return !mayHoldToken({ text: required.value }) && isSafeUiValue({ value: required.value, maxCharacters: 65536 });
+}
+
+type DraftStorage = NonNullable<StudioRuntime['draftStorage']>;
+type SetDraft = ReturnType<typeof useChatPane>['composer']['setDraft'];
+const draftKey = 'om.chat-draft.v1';
+const draftSchema = z.strictObject({ conversationId: idSchema, text: z.string().max(65536) });
+
+function readDraft({ storage }: { storage: DraftStorage }) {
+  const raw = storage.getItem(draftKey);
+  if (!raw || raw.length > 66048) return undefined;
+  return draftSchema.safeParse(JSON.parse(raw)).data;
+}
+
+function syncDraft({ storage, conversationId, text, restore, setDraft }: {
+  storage: DraftStorage; conversationId: string; text: string; restore: boolean; setDraft: SetDraft;
+}) {
+  if (text && safeDraft({ value: text })) {
+    storage.setItem(draftKey, JSON.stringify({ conversationId, text }));
+    return;
+  }
+  const saved = readDraft({ storage });
+  if (saved?.conversationId !== conversationId) return;
+  if (restore && !text && safeDraft({ value: saved.text })) setDraft(saved.text);
+  else storage.removeItem(draftKey);
+}
+
+/** Keep one safe draft in the tab and restore it only after the server confirms its chat ID. */
+export function useConversationDraft({ storage, conversationId, draft, setDraft }: {
+  storage?: DraftStorage; conversationId: string | null; draft: string; setDraft: SetDraft;
+}) {
+  const last = useRef<{ conversationId: string; text: string } | null>(null);
+  useLayoutEffect(() => {
+    if (!storage || !conversationId) return;
+    const previous = last.current;
+    if (previous?.conversationId === conversationId && previous.text === draft) return;
+    last.current = { conversationId, text: draft };
+    try { syncDraft({ storage, conversationId, text: draft, restore: previous?.conversationId !== conversationId, setDraft }); }
+    catch { /* The mounted composer retains its draft when storage is blocked. */ }
+  }, [storage, conversationId, draft, setDraft]);
 }
 
