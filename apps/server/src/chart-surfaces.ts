@@ -8,11 +8,13 @@ import { localFailure } from './composition/local-auth.js';
 export const chartSurfaceInputSchema = z.discriminatedUnion('action', [
     z.strictObject({ action: z.literal('read') }),
     z.strictObject({ action: z.literal('remove_note'), surfaceId: idSchema, revision: z.number().int().positive(), componentId: idSchema }),
+    z.strictObject({ action: z.literal('undo'), surfaceId: idSchema, revision: z.number().int().positive() }),
 ]);
 export type ChartSurfaceInput = z.infer<typeof chartSurfaceInputSchema>;
+type ChartEdit = Exclude<ChartSurfaceInput, { action: 'read' }>;
 type Rendered = Extract<SurfaceAcknowledgement, { status: 'rendered' }>;
 type ChartReadback = { surfaceId: string; revision: number; placement: NonNullable<Rendered['placement']>; charts: NonNullable<Rendered['charts']> };
-type Chart = { conversationId: string; receipt: ChartReadback; components: WireComponent[]; editing: boolean };
+type Chart = { conversationId: string; receipt: ChartReadback; components: WireComponent[]; previous?: WireComponent[]; editing: boolean };
 
 function componentsFrom({ messages }: { messages: readonly unknown[] }): WireComponent[] {
     const update = parseAgentToRendererMessage({ raw: messages[1] });
@@ -52,11 +54,11 @@ export function createLiveChartSurfaces() {
         const chart = [...byId.values()].findLast(item => item.conversationId === conversationId);
         if (!chart || chart.editing) return localFailure({ code: 'unavailable', message: 'No settled chart in this live conversation' });
         const text = chart.components.filter(component => removableText({ component })).map(component => ({ id: component.id, text: component.text }));
-        return { ok: true as const, value: { ...chart.receipt, text } };
+        return { ok: true as const, value: { ...chart.receipt, text, canUndo: chart.previous !== undefined } };
     }
 
-    async function removeNote({ conversationId, edit, replace }: {
-        conversationId: string; edit: Extract<ChartSurfaceInput, { action: 'remove_note' }>;
+    async function applyEdit({ conversationId, edit, replace }: {
+        conversationId: string; edit: ChartEdit;
         replace(required: { surfaceId: string; components: WireComponent[] }): Promise<Outcome<SurfaceAcknowledgement>>;
     }) {
         const chart = byId.get(edit.surfaceId);
@@ -64,27 +66,37 @@ export function createLiveChartSurfaces() {
             return localFailure({ code: 'unavailable', message: 'Chart is not available in this live conversation' });
         if (chart.editing || chart.receipt.revision !== edit.revision)
             return localFailure({ code: 'conflict', message: 'Chart revision changed. Read the live chart again before editing.' });
-        const next = withoutNote({ components: chart.components, id: edit.componentId });
+        const next = editedComponents({ chart, edit });
         if (!next.ok) return next;
+        const previous = edit.action === 'undo' ? undefined : chart.components;
         chart.editing = true;
         try {
             const result = await replace({ surfaceId: edit.surfaceId, components: next.value });
-            return confirmReplacement({ chart, result, components: next.value });
+            return confirmReplacement({ chart, result, components: next.value, previous });
         } finally {
             if (chart.editing) byId.delete(edit.surfaceId);
         }
     }
 
-    return { remember, read, removeNote };
+    return { remember, read, applyEdit };
 }
 
-function confirmReplacement({ chart, result, components }: { chart: Chart; result: Outcome<SurfaceAcknowledgement>; components: WireComponent[] }) {
+function editedComponents({ chart, edit }: { chart: Chart; edit: ChartEdit }): Outcome<WireComponent[]> {
+    if (edit.action === 'remove_note') return withoutNote({ components: chart.components, id: edit.componentId });
+    if (chart.previous) return { ok: true, value: chart.previous };
+    return localFailure({ code: 'unavailable', message: 'There is no chart edit to undo.' });
+}
+
+function confirmReplacement({ chart, result, components, previous }: {
+    chart: Chart; result: Outcome<SurfaceAcknowledgement>; components: WireComponent[]; previous?: WireComponent[];
+}) {
     if (!result.ok) return result;
     const ack = result.value;
     if (ack.status !== 'rendered' || !ack.placement || !ack.charts?.length || ack.surfaceId !== chart.receipt.surfaceId)
         return localFailure({ code: 'unavailable', message: 'The replacement was not confirmed by the chart renderer' });
     chart.receipt = { surfaceId: ack.surfaceId, revision: chart.receipt.revision + 1, placement: ack.placement, charts: ack.charts };
     chart.components = components;
+    chart.previous = previous;
     chart.editing = false;
     return { ok: true as const, value: { ...ack, ...chart.receipt } };
 }

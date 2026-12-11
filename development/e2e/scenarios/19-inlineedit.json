@@ -1,6 +1,6 @@
 {
   "id": "19-inlineedit",
-  "why": "A chart correction in the same turn replaces the inline card and its renderer receipt.",
+  "why": "A chart correction and its undo in a later turn reuse the original inline card and renderer.",
   "guards": "Use scripted model responses and no vendor writes or approval cards.",
   "surfaces": [
     "web"
@@ -75,7 +75,11 @@
           "value": 7
         }
       ]
-    }
+    },
+    {"do": "prompt", "text": "Undo that chart edit and restore the original note.", "reply": "I restored the note on the original chart."},
+    {"do": "visible", "target": {"text": "Note: compare again next month.", "within": "#om-chat"}},
+    {"do": "visible", "target": {"text": "Source: fixture campaign report", "within": "#om-chat"}},
+    {"do": "chartMarks", "chart": "#om-chat .jini-chart-host", "labels": [{"label": "Tune-up", "value": 23}, {"label": "Winter check", "value": 7}]}
   ],
   "modelTurns": [
     {
@@ -175,7 +179,12 @@
       "text": [
         "The corrected chart is inline with the source."
       ]
-    }
+    },
+    {"calls": [{"name": "execute_delegated_tool", "input": {"toolId": "assistant_chart_surface", "input": {"action": "read"}}}]},
+    {"after": "assistant_chart_surface", "calls": [{"name": "execute_delegated_tool", "input": {"toolId": "assistant_chart_surface", "input": {
+      "action": "undo", "surfaceId": "{{result.assistant_chart_surface.surfaceId}}", "revision": "{{result.assistant_chart_surface.revision}}"
+    }}}]},
+    {"after": "assistant_chart_surface", "resultIncludes": ["\"revision\":3", "\"placement\":\"chat\"", "plugin.recharts"], "text": ["I restored the note on the original chart."]}
   ],
   "expect": {
     "noPost": true,
@@ -227,14 +236,17 @@
             ]
           }
         }
-      }
+      },
+      {"name": "assistant_chart_surface", "input": {"action": "undo", "revision": 2}, "result": {
+        "status": "completed", "output": {"status": "rendered", "revision": 3, "placement": "chat", "charts": [{"renderer": "plugin.recharts"}]}
+      }}
     ],
     "db": [
       {
         "sql": "SELECT COUNT(*) AS receipts, COUNT(DISTINCT json_extract(event_json, '$.payload.result.output.surfaceId')) AS surface_ids FROM om_assistant_events WHERE json_extract(event_json, '$.payload.type')='tool_result' AND json_extract(event_json, '$.payload.result.output.status')='rendered' AND json_extract(event_json, '$.payload.result.output.placement')='chat'",
         "rows": [
           {
-            "receipts": 2,
+            "receipts": 3,
             "surface_ids": 1
           }
         ]

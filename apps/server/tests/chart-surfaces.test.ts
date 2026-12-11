@@ -1,6 +1,6 @@
 import { expect, it, vi } from 'vitest';
 import type { SurfaceAcknowledgement } from '@open-marketing/contracts';
-import { createLiveChartSurfaces } from '../src/chart-surfaces.js';
+import { chartSurfaceInputSchema, createLiveChartSurfaces } from '../src/chart-surfaces.js';
 import { prepareUiSurface } from '../src/ui-tools.js';
 
 const chart = { id: 'chart', component: 'recharts.bar-chart',
@@ -30,7 +30,7 @@ it('replaces one note by ID without changing the chart or source and returns the
     expect(surfaces.read({ conversationId: 'thread' })).toMatchObject({ ok: true, value: { revision: 1, text: [
         { id: 'note', text: note.text }, { id: 'source', text: source.text },
     ] } });
-    expect(await surfaces.removeNote({ conversationId: 'thread', edit, replace })).toMatchObject({ ok: true, value: {
+    expect(await surfaces.applyEdit({ conversationId: 'thread', edit, replace })).toMatchObject({ ok: true, value: {
         surfaceId: 'surface', revision: 2, placement: 'playground', charts: [{ renderer: 'fixture' }], runId: 'run-two',
     } });
     expect(replace).toHaveBeenCalledExactlyOnceWith({ surfaceId: 'surface', components: [
@@ -44,9 +44,9 @@ it('replaces one note by ID without changing the chart or source and returns the
 it('refuses a different conversation, stale revision, or an attempted chart removal before delivery', async () => {
     const { surfaces, replace } = fixture();
     expect(surfaces.read({ conversationId: 'another-thread' })).toMatchObject({ ok: false });
-    expect(await surfaces.removeNote({ conversationId: 'another-thread', edit, replace })).toMatchObject({ ok: false, error: { code: 'unavailable' } });
-    expect(await surfaces.removeNote({ conversationId: 'thread', edit: { ...edit, revision: 2 }, replace })).toMatchObject({ ok: false, error: { code: 'conflict' } });
-    expect(await surfaces.removeNote({ conversationId: 'thread', edit: { ...edit, componentId: 'chart' }, replace })).toMatchObject({ ok: false, error: { code: 'invalid_input' } });
+    expect(await surfaces.applyEdit({ conversationId: 'another-thread', edit, replace })).toMatchObject({ ok: false, error: { code: 'unavailable' } });
+    expect(await surfaces.applyEdit({ conversationId: 'thread', edit: { ...edit, revision: 2 }, replace })).toMatchObject({ ok: false, error: { code: 'conflict' } });
+    expect(await surfaces.applyEdit({ conversationId: 'thread', edit: { ...edit, componentId: 'chart' }, replace })).toMatchObject({ ok: false, error: { code: 'invalid_input' } });
     expect(replace).not.toHaveBeenCalled();
 });
 
@@ -54,11 +54,30 @@ it('does not issue another edit or claim readback when renderer completion is un
     const { surfaces } = fixture();
     const pending = Promise.withResolvers<{ ok: true; value: SurfaceAcknowledgement }>();
     const replace = vi.fn(() => pending.promise);
-    const first = surfaces.removeNote({ conversationId: 'thread', edit, replace });
-    expect(await surfaces.removeNote({ conversationId: 'thread', edit, replace })).toMatchObject({ ok: false, error: { code: 'conflict' } });
+    const first = surfaces.applyEdit({ conversationId: 'thread', edit, replace });
+    expect(await surfaces.applyEdit({ conversationId: 'thread', edit, replace })).toMatchObject({ ok: false, error: { code: 'conflict' } });
     pending.resolve({ ok: true, value: { status: 'sent', surfaceId: 'surface', invocationId: 'new-invocation',
         runId: 'run-two', frontendSessionId: 'frontend' } });
     expect(await first).toMatchObject({ ok: false });
     expect(surfaces.read({ conversationId: 'thread' })).toMatchObject({ ok: false });
     expect(replace).toHaveBeenCalledOnce();
+});
+
+it('undoes the last chart edit in place at the current revision in the same conversation', async () => {
+    const { surfaces, replace } = fixture();
+    await surfaces.applyEdit({ conversationId: 'thread', edit, replace });
+    const undo = { action: 'undo', surfaceId: 'surface', revision: 2 } as const;
+    expect(chartSurfaceInputSchema.safeParse(undo).success).toBe(true);
+    expect(await surfaces.applyEdit({ conversationId: 'another-thread', edit: undo, replace })).toMatchObject({ ok: false, error: { code: 'unavailable' } });
+    expect(await surfaces.applyEdit({ conversationId: 'thread', edit: { ...undo, revision: 1 }, replace })).toMatchObject({ ok: false, error: { code: 'conflict' } });
+    expect(replace).toHaveBeenCalledOnce();
+    expect(await surfaces.applyEdit({ conversationId: 'thread', edit: undo, replace })).toMatchObject({ ok: true, value: {
+        surfaceId: 'surface', revision: 3, placement: 'playground', charts: [{ renderer: 'fixture' }],
+    } });
+    expect(replace).toHaveBeenLastCalledWith({ surfaceId: 'surface', components: [root, chart, note, source] });
+    expect(surfaces.read({ conversationId: 'thread' })).toMatchObject({ ok: true, value: { revision: 3, text: [
+        { id: 'note', text: note.text }, { id: 'source', text: source.text },
+    ] } });
+    expect(await surfaces.applyEdit({ conversationId: 'thread', edit: { ...undo, revision: 3 }, replace })).toMatchObject({ ok: false });
+    expect(replace).toHaveBeenCalledTimes(2);
 });
