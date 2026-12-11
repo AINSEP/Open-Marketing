@@ -44,10 +44,13 @@ function attemptControl(required: Attempt) {
  const { lifecycle, input, runId } = required;
  const lifetime = new AbortController();
  const signal = AbortSignal.any([input.signal, lifetime.signal]);
- const cancel = () => { void lifecycle.cancel({ runId, reason: 'OM run interrupted' }).catch(() => {}); };
+ let cancellation: Promise<unknown> | undefined;
+ const cancel = ({ reason }: { reason: string }) => cancellation ??= Promise.resolve()
+  .then(() => lifecycle.cancel({ runId, reason })).catch(() => {});
+ const interrupt = () => { void cancel({ reason: 'OM run interrupted' }); };
  let failure: { code: 'unavailable'; category: string } | undefined;
- const failed: Failed = reason => { failure ??= { code: 'unavailable', category: reason.category }; lifetime.abort(); cancel(); };
- return { signal, cancel, failed, failure: () => failure, close: () => lifetime.abort() };
+ const failed: Failed = reason => { failure ??= { code: 'unavailable', category: reason.category }; lifetime.abort(); interrupt(); };
+ return { signal, cancel, interrupt, failed, failure: () => failure, close: () => lifetime.abort() };
 }
 
 async function prepareAttemptBridge(required: Attempt, options: { signal: AbortSignal; evidence: Evidence }) {
@@ -87,7 +90,7 @@ export async function executeNativeAttempt(required: Attempt): Promise<Result> {
  let subscription: Awaited<ReturnType<typeof subscribeAttempt>> | undefined;
  if (input.signal.aborted) throw { code: 'unavailable', category: 'cancelled' };
  await lifecycle.start({ contextRef: input.run.runId }, { runId, agentId: input.context.settings.runtimeId });
- input.signal.addEventListener('abort', control.cancel, { once: true });
+ input.signal.addEventListener('abort', control.interrupt, { once: true });
  try {
   bridge = await prepareAttemptBridge(required, { signal: control.signal, evidence });
   if (input.signal.aborted) throw { code: 'unavailable', category: 'cancelled' };
@@ -99,11 +102,11 @@ export async function executeNativeAttempt(required: Attempt): Promise<Result> {
   return settleNativeAttempt({ ...required, ...evidence.read(), ...identity, state: terminal.state, streamError: subscription.streamError() });
  } catch (error) {
   required.trace({ outcome: 'lifecycle_interrupted' });
-  await lifecycle.cancel({ runId, reason: 'OM run failed' }).catch(() => {});
+  await control.cancel({ reason: 'OM run failed' });
   await lifecycle.finish({ runId, status: input.signal.aborted ? 'cancelled' : 'failed', code: null, signal: null, resumable: false }).catch(() => {});
   throw control.failure() ?? error;
  } finally {
-  control.close(); input.signal.removeEventListener('abort', control.cancel); subscription?.unsubscribe();
+  control.close(); input.signal.removeEventListener('abort', control.interrupt); subscription?.unsubscribe();
   if (bridge) { await bridge.close({}); required.trace({ outcome: 'bridge_closed' }); }
  }
 }
