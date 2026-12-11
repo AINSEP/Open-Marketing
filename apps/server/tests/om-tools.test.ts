@@ -2087,7 +2087,7 @@ it('persists an explicit owner measurement grant without a card', async () => {
 });
 
 
-it('exposes conversion settings reads and saves replacements without a card', async () => {
+it('reads conversion settings and requires exact approval only for delegated replacements', async () => {
     const f = fixture({}); const addons = addonFixture(); const writes: CallContext[] = [];
     const status = { pluginId: 'fixture-conversions', declaration: null, values: null };
     addons.integrations.conversionSettings = async () => ({ ok: true, value: status });
@@ -2099,12 +2099,21 @@ it('exposes conversion settings reads and saves replacements without a card', as
         expect(definitions.find(tool => tool.name === 'integrations_conversion_settings_get')).toMatchObject({ policy: 'read', ownerRoute: 'integrationConversionSettings' });
         expect(definitions.find(tool => tool.name === 'integrations_conversion_settings_set')).toMatchObject({ ownerOnly: true, policy: 'write', ownerRoute: 'setIntegrationConversionSettings' });
         expect(await tools.dispatch({ context: agent, call: { name: 'integrations_conversion_settings_get', operationId: 'conversion-read', input: { pluginId: status.pluginId } } })).toMatchObject({ ok: true, value: { status: 'completed', output: status } });
-        for (const operationId of ['conversion-save-one', 'conversion-save-two']) {
-            const call = { name: 'integrations_conversion_settings_set', operationId, input: { pluginId: status.pluginId, values: {} } };
-            expect(await tools.dispatch({ context: agent, call })).toMatchObject({ value: { status: 'completed' } });
-            expect(await tools.card({ context: owner, operationId })).toEqual({ ok: true, value: null });
+        const call = { name: 'integrations_conversion_settings_set', operationId: 'conversion-owner', input: { pluginId: status.pluginId, values: {} } };
+        expect(await tools.dispatch({ context: owner, call })).toMatchObject({ value: { status: 'completed' } });
+        expect(await tools.card({ context: owner, operationId: call.operationId })).toEqual({ ok: true, value: null });
+        for (const choice of ['cancel', 'allow'] as const) {
+            const operationId = 'conversion-delegated-' + choice;
+            expect(await tools.dispatch({ context: agent, call: { ...call, operationId } })).toMatchObject({ value: { status: 'pending' } });
+            expect(writes).toEqual([owner]);
+            const card = value({ result: await tools.card({ context: owner, operationId }) });
+            if (!card) throw new Error('Expected exact conversion-settings approval');
+            expect(card).toMatchObject({ arguments: { tool: call.name, input: call.input }, allowedChoices: ['allow', 'cancel'] });
+            expect(await tools.answer({ context: owner, approver: { kind: 'local_token', ownerId: owner.scope.ownerId, deviceId: 'fixture-device', tokenId: 'fixture-token-reference' },
+                response: { cardId: card.cardId, operationId, argumentsDigest: card.argumentsDigest, choice } })).toMatchObject({ ok: true });
+            expect(await tools.operation({ context: owner, operationId })).toMatchObject({ value: { status: choice === 'allow' ? 'completed' : 'cancelled' } });
         }
-        expect(writes).toEqual([agent, agent]);
+        expect(writes).toEqual([owner, { ...owner, runId: agent.runId, correlationId: agent.correlationId, traceId: agent.traceId }]);
     } finally { await tools.dispose({}); await f.tools.dispose({}); }
 });
 

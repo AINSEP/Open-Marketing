@@ -94,7 +94,7 @@ export function conversionSettingsDefinitions(required: { integrations?: AddonTo
             ownerRoute: 'integrationConversionSettings', outputSchema: conversionSettingsStatusSchema,
             invoke: async ({ context, value, signal }) => integrations.conversionSettings!({ context, ...value }, { signal }) }),
         serviceDefinition({ name: 'integrations_conversion_settings_set', capability: 'Conversion settings', policy: 'write', schema: setConversionSettingsSchema,
-            ownerOnly: true, ownerRoute: 'setIntegrationConversionSettings', outputSchema: conversionSettingsStatusSchema,
+            delegatedOwnerApproval: true, ownerRoute: 'setIntegrationConversionSettings', outputSchema: conversionSettingsStatusSchema,
             invoke: async ({ context, value: request, signal }) => integrations.setConversionSettings!({ context, request }, { signal }) }),
     ];
 }

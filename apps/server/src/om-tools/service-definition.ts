@@ -9,10 +9,11 @@ import type { OmToolDefinition } from '../om-tool-types.js';
  * @complexity O(input bytes) validation; one injected service call, no dependency construction.
  */
 export function serviceDefinition<T>(required: { name: string; capability: string; schema: z.ZodType<T>; policy: 'read' | 'write' | 'destructive';
-    bindOperationId?: true; ownerRoute?: keyof typeof routes; ownerOnly?: true; preservePrincipal?: true; outputSchema?: z.ZodType; sideEffects?: OmToolDefinition['sideEffects']; effects?: OmToolDefinition['effects'];
+    bindOperationId?: true; ownerRoute?: keyof typeof routes; ownerOnly?: true; delegatedOwnerApproval?: true; preservePrincipal?: true; outputSchema?: z.ZodType; sideEffects?: OmToolDefinition['sideEffects']; effects?: OmToolDefinition['effects'];
     invoke(input: { context: CallContext; value: T; operationId?: string; signal?: AbortSignal }): Promise<Outcome<unknown>> }): OmToolDefinition {
     return { name: required.name, capability: required.capability, description: required.capability + '. Returns the scoped service result. Invalid inputs or missing authority fail explicitly.',
-        effects: required.effects ?? [required.policy], policy: required.policy, revision: '1', ownerRoute: required.ownerRoute, bindOperationId: required.bindOperationId, ownerOnly: required.ownerOnly, sideEffects: required.sideEffects,
+        effects: required.effects ?? [required.policy], policy: required.policy, revision: '1', ownerRoute: required.ownerRoute, bindOperationId: required.bindOperationId,
+        ownerOnly: required.ownerOnly ?? required.delegatedOwnerApproval, delegatedOwnerApproval: required.delegatedOwnerApproval, sideEffects: required.sideEffects,
         inputSchema: toolInputSchema({ schema: required.schema }), parse: input => parseBoundary({ schema: required.schema, input: input.input }),
         invoke: async input => {
             const parsed = parseBoundary({ schema: required.schema, input: input.input });

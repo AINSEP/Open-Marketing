@@ -52,7 +52,7 @@ export function paidSendingDefinitions({ services }: { services: Pick<OmFeatureS
     return [
         serviceDefinition({ name: "om_paid_sending_allowance_get", capability: "Paid-sending allowance get", policy: "read", schema: z.strictObject({}),
             invoke: ({ context, signal }) => services.paidSending!.get({ context }, { signal }) }),
-        serviceDefinition({ name: "om_paid_sending_allowance_set", capability: "Paid-sending allowance set", policy: "write", ownerOnly: true, schema: paidSendingAllowanceSchema,
+        serviceDefinition({ name: "om_paid_sending_allowance_set", capability: "Paid-sending allowance set", policy: "write", delegatedOwnerApproval: true, schema: paidSendingAllowanceSchema,
             invoke: ({ context, value: settings, signal }) => services.paidSending!.set({ context, settings }, { signal }) }),
     ];
 }

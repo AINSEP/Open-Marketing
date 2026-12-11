@@ -97,6 +97,8 @@ export interface OmToolDefinition extends ToolDescriptor {
     readonly connectionOnly?: true;
     readonly typedCapability?: string;
     readonly ownerOnly?: true;
+    /** A non-owner must obtain an exact owner continuation before invoking this write. */
+    readonly delegatedOwnerApproval?: true;
     /** Server-owned human form performs its own exact submission; never plugin metadata. */
     readonly humanInteraction?: true;
     parse(required: { input: unknown }): Outcome<unknown>;

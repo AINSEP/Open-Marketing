@@ -41,9 +41,9 @@ export function measurementGrantDefinitions(required: { grants?: OmFeatureServic
     return [
         serviceDefinition({ name: 'om_measure_grants_list', capability: 'Measurement grants list', policy: 'read', schema: pageQuerySchema,
             invoke: ({ context, value: query, signal }) => service.list({ context, query }, { signal }) }),
-        serviceDefinition({ name: 'om_measure_grant', capability: 'Grant conversion sharing', policy: 'write', ownerOnly: true, schema: grantFieldsSchema,
+        serviceDefinition({ name: 'om_measure_grant', capability: 'Grant conversion sharing', policy: 'write', delegatedOwnerApproval: true, schema: grantFieldsSchema,
             invoke: ({ context, value: grant, signal }) => service.grant({ context, grant }, { signal }) }),
-        serviceDefinition({ name: 'om_measure_revoke_grant', capability: 'Revoke conversion sharing', policy: 'write', ownerOnly: true, schema: z.strictObject({ grantId: idSchema }),
+        serviceDefinition({ name: 'om_measure_revoke_grant', capability: 'Revoke conversion sharing', policy: 'write', delegatedOwnerApproval: true, schema: z.strictObject({ grantId: idSchema }),
             invoke: ({ context, value, signal }) => service.revoke({ context, ...value }, { signal }) }),
     ];
 }
