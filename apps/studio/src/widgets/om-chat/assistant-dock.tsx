@@ -89,9 +89,12 @@ function StudioPane(bound: KitChatPaneProps) {
 /** Jini owns the header and its menus. The history slot supplies server-side search and busy state. */
 function StudioHeader(props: ComponentProps<NonNullable<PaneBinding['kit']['DockCleanupHeader']>>) {
   const kit = useAdminKit();
+  const { section } = useDockHost().watch;
   return <AdminKitProvider kit={{ ...kit, chat: { ...kit.chat, ConversationList: StudioConversationList },
     components: { ...kit.components, InfoTip: StudioHeaderTip } }}>
-    <DockCleanupHeader {...props} DockHeader={DockHeader} runtime={props.runtime && { ...props.runtime, visible: { useClaudeInChrome: false, preferSubagents: false } }} />
+    <DockCleanupHeader {...props} DockHeader={DockHeader}
+      additionalSettingsMenuSections={section ? [...(props.additionalSettingsMenuSections ?? []), section] : props.additionalSettingsMenuSections}
+      runtime={props.runtime && { ...props.runtime, visible: { useClaudeInChrome: false, preferSubagents: false } }} />
   </AdminKitProvider>;
 }
 
