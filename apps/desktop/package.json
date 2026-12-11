@@ -16,7 +16,7 @@
   },
   "scripts": {
     "start": "electron .",
-    "typecheck": "tsc --noEmit && tsc -p tsconfig.tests.json",
+    "typecheck": "tsrs --noEmit && tsrs -p tsconfig.tests.json",
     "build": "node ../../development/scripts/build.mjs",
     "test": "vitest run tests"
   },

@@ -9,12 +9,15 @@
     "pnpm": "10.24.0"
   },
   "scripts": {
-    "om:lint": "node --max-old-space-size=8192 development/scripts/lint.mjs",
+    "lint:ox": "oxlint -c .oxlintrc.json",
+    "om:lint": "pnpm lint:ox && node --max-old-space-size=8192 development/scripts/lint.mjs",
     "om:boundaries": "node development/scripts/boundaries.mjs",
     "om:typecheck": "pnpm -r typecheck",
+    "check:quick": "pnpm lint:ox && pnpm om:typecheck",
     "om:gate-tests": "vitest run development/tests",
     "om:metrics": "node development/scripts/metrics.mjs",
-    "om:check": "pnpm om:lint && pnpm om:boundaries && pnpm om:typecheck && pnpm om:gate-tests && pnpm om:metrics",
+    "om:check": "pnpm check:quick",
+    "om:check:ci": "pnpm om:lint && pnpm om:boundaries && pnpm om:typecheck && pnpm om:gate-tests && pnpm om:metrics",
     "om:dev": "pnpm om:serve",
     "om:package": "node development/scripts/package-desktop.mjs",
     "om:build-plugins": "node development/scripts/build-agent-plugins.mjs",
@@ -47,6 +50,8 @@
     "@testing-library/user-event": "14.6.1",
     "jsdom": "27.2.0",
     "oauth-1.0a": "2.2.6",
-    "playwright-core": "1.61.1"
+    "oxlint": "1.95.0",
+    "playwright-core": "1.61.1",
+    "tsrs": "7.1.0-rc.2"
   }
 }
