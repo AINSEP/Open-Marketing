@@ -3,6 +3,7 @@ import { useCampaignActivation, type CampaignActivationProps } from "./CampaignA
 import { useCampaignOutcome } from "./WorkspaceCanvas.hooks.js";
 import type { LaunchOutcomeRow } from "./WorkspaceCanvas.hooks.js";
 import type { ReactElement, ReactNode } from "react";
+import { allowanceEntries } from "./allowance.rules.js";
 import { ApprovalCard } from "../../../features/approve/index.js";
 import type { CampaignSafetyModel, DraftView, AllowanceView, CampaignLaunchReviewProps, GenerationAllowanceView } from "./WorkspaceCanvas.hooks.js";
 
@@ -26,15 +27,15 @@ export function CampaignSafetyCanvas(props: { readonly model: CampaignSafetyMode
     </section>
   </>;
 }
-function renderAllowances({ items, actions }: { items: readonly AllowanceView[]; actions: Readonly<Record<string, ReactNode>> }): ReactElement[] {
-  return items.map(item => <AllowanceCard key={item.id} item={item} action={actions[item.id]} />);
+function renderAllowance({ item, action }: { item: AllowanceView; action: ReactNode }): ReactElement {
+  return <AllowanceCard key={item.id} item={item} action={action} />;
 }
 function AllowanceSettings(props: { readonly model: CampaignSafetyModel; readonly actions: Readonly<Record<string, ReactNode>> }) {
   const t = useT();
   return <>
     <div className="section-heading"><h2>{t('Daily allowances')}</h2></div>
     <p className="muted domain-note">{t('Amounts, usage, reservations and revisions are supplied by the API. Settings editing awaits server integration.')}</p>
-    {renderAllowances({ items: props.model.allowances, actions: props.actions })}
+    {allowanceEntries({ items: props.model.allowances, actions: props.actions }).map(renderAllowance)}
     {props.model.allowances.length === 0 && <p>{t('Your daily allowances and usage will appear here. Ask the assistant to review your settings.')}</p>}
     <p className="domain-note">{t('Neither allowance grants ad-spend authority. Every ad-spend call requires its own exact approval.')}</p>
   </>;

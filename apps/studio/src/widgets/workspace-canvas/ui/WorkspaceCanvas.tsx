@@ -13,6 +13,7 @@ import { useI18n, useT } from '@jini-ai/ui';
 import { PageTabs, PageTabIcon } from '../../../shared/ui/index.js';
 import { CampaignDetail } from './CampaignDetail.js';
 import { campaignDates, campaignHref, campaignsHref, dailyAmount, objectives } from './CampaignDetail.rules.js';
+import { hasPaidSending } from './allowance.rules.js';
 import { useCampaignSelection } from './canvas-selection.hooks.js';
 
 /** Domain inspection and grouped launch reviews through the existing server API. */
@@ -44,9 +45,6 @@ function CanvasContent({ props, canvas, rows }: { readonly props: WorkspaceCanva
   if (recorded !== null) return <SnapshotRows rows={rows} label={t(recorded)} campaign={target === "campaigns" && props.snapshot.mode === "connected"} />;
   if (target === "campaigns" && canvas.launches.length) return null;
   return <CanvasEmptyState model={canvas.emptyState} onOpenChat={props.onOpenChat} />;
-}
-function hasPaidSending({ ledger }: { ledger: readonly { readonly id: string }[] }): boolean {
-  return ledger.some(item => item.id === 'paid-sending');
 }
 /** The ledger's cards win; the snapshot fallback and the stand-alone Paid sending card fill whatever the ledger leaves out. */
 function SettingsAllowances({ props, canvas }: { readonly props: WorkspaceCanvasProps; readonly canvas: WorkspaceCanvasModel }) {
