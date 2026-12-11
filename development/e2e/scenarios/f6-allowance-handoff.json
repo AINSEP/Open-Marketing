@@ -27,7 +27,7 @@
       "expect": {"status": "completed", "output": {"amount": {"currency": "USD", "minorUnits": 1000}, "dayTimezone": "UTC", "revision": 0}}
     },
     {"do": "prompt", "text": "Show me where to make it $4 myself.", "reply": "Review $4.00, then select Save limit."},
-    {"do": "value", "target": {"label": "Daily limit (USD)", "within": "[data-generation-allowance]"}, "value": "4.00"},
+    {"do": "value", "target": {"label": "Daily generation limit (USD)", "within": "[data-generation-allowance]"}, "value": "4.00"},
     {
       "do": "api",
       "path": "/api/tools/call",
@@ -47,7 +47,7 @@
       "text": "Check that $4 saved and undo it for me to review.",
       "reply": "The limit is $4.00. Review the $10.00 undo, then select Save limit."
     },
-    {"do": "value", "target": {"label": "Daily limit (USD)", "within": "[data-generation-allowance]"}, "value": "10.00"},
+    {"do": "value", "target": {"label": "Daily generation limit (USD)", "within": "[data-generation-allowance]"}, "value": "10.00"},
     {
       "do": "api",
       "path": "/api/tools/call",
