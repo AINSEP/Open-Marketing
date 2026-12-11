@@ -38,3 +38,15 @@ Each entry appends its report here (see QUEUE.md runner step 7).
 - NEEDS: None for this entry beyond its queue dependencies.
 - HANDOFF: Reconsider once the blocked prerequisites (#1) are DONE.
 - NET LINES: 0, excluding tests and lockfile.
+
+## 4: SKIPPED (blocked by #1) — ins-j1-results
+
+- Branch and merged SHA: none. CI run URLs: none.
+- CHANGED FILES: none beyond this report.
+- TESTS: Not run.
+- CONTRACTS: None.
+- MIGRATIONS: None written or applied.
+- RISKS: The prerequisite is not on main.
+- NEEDS: None for this entry beyond its queue dependencies.
+- HANDOFF: Reconsider once the blocked prerequisites (#1) are DONE.
+- NET LINES: 0, excluding tests and lockfile.
