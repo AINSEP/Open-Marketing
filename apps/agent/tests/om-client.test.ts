@@ -202,3 +202,10 @@ it.each([
         call: { name: 'execute_readonly_delegated_tool', operationId: 'operation', input: {} } }))
         .toMatchObject({ ok: false, modelContent: content, failureStage: stage });
 });
+
+it('offers AINSEP in chat when a signed-in site has no usable API connection', () => {
+    const client = createOmModelClient({ serverOrigin: 'http://127.0.0.1:31000', observer: { observe() {} },
+        deadline: () => ({ signal: new AbortController().signal, dispose() {} }), fetch: vi.fn() });
+    expect(client.system).toMatch(/signed-in site.*no usable API connection.*suggest installing the AINSEP browser extension/i);
+    expect(client.system).toContain('https://github.com/AINSEP/ainsep-in-browsers#install-in-chrome');
+});
