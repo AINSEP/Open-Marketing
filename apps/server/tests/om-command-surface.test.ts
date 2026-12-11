@@ -32,23 +32,27 @@ it('runs Jini conformance through the OM surface with the original context and h
     }
 });
 
-it('rejects an unavailable later plugin with a readable reason and never dispatches', async () => {
+it('serves a later plugin command without an example and checks its input before dispatch', async () => {
+    // Jini 0.7.15: a missing or bad example no longer makes a command unavailable; the input schema still gates every call.
     let revision = 0;
-    let dispatches = 0;
+    const dispatched: string[] = [];
     const surface = bindOmCommandSurface({
         commands: { revision: () => revision, list: () => revision ? [{
             id: 'plugin_lookup', description: 'Read a plugin record', readOnly: true,
             input: { type: 'object', properties: { recordId: { type: 'string' } }, required: ['recordId'] },
         }] : [] },
-        dispatch() { dispatches++; },
+        dispatch(call) { dispatched.push(call.toolId); return { observed: call.toolId }; },
     });
     revision++;
     const described = await surface.call({ name: META_TOOLS.describe, input: { id: 'plugin_lookup' } }, { context });
-    expect(JSON.stringify(described)).toMatch(/unavailable.*example/i);
+    expect(JSON.stringify(described)).toContain('recordId: string');
+    expect(JSON.stringify(described)).not.toMatch(/unavailable/i);
+    const missing = await surface.call(scriptedCall('plugin_lookup', {}), { context });
+    expect(missing.isError).toBe(true);
+    expect(dispatched).toEqual([]);
     const executed = await surface.call(scriptedCall('plugin_lookup', { recordId: 'record' }), { context });
-    expect(executed.isError).toBe(true);
-    expect(JSON.stringify(executed)).toMatch(/unavailable.*example/i);
-    expect(dispatches).toBe(0);
+    expect(executed.isError).not.toBe(true);
+    expect(dispatched).toEqual(['plugin_lookup']);
 });
 
 
