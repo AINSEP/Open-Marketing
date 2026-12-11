@@ -202,3 +202,11 @@ it.each([
         call: { name: 'execute_readonly_delegated_tool', operationId: 'operation', input: {} } }))
         .toMatchObject({ ok: false, modelContent: content, failureStage: stage });
 });
+
+it('directs a clear request to a grounded action after focused discovery', () => {
+    const { system } = createOmModelClient({ serverOrigin: 'http://127.0.0.1:31000', observer: { observe() {} },
+        fetch: vi.fn(), deadline: () => ({ signal: new AbortController().signal, dispose() {} }) });
+    expect(system).toContain('Once you have a matching tool and the required inputs, call it');
+    expect(system).toContain('If no supported action matches, explain what is available and give one concrete next step');
+    expect(system).not.toContain('read {"operation":"overview"}, then look up');
+});

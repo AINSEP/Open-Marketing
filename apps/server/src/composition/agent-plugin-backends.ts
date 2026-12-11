@@ -270,7 +270,7 @@ type ConnectionRow = { connectionId: string; pluginId: string; status: string };
 function messageConnectionsDefinition(required: { dependencies: Dependencies }): OmToolDefinition {
     const schema = z.strictObject({});
     return { name: 'om_message_connections', capability: 'Messaging connections', description: 'List bound messaging connections (max 100) with channel and inbound webhook URL to paste into the vendor console; null URL means set OM_PUBLIC_ORIGIN or use URL-safe connection/account IDs.',
-        effects: ['read'], policy: 'read', ownerOnly: true, revision: '1',
+        effects: ['read'], policy: 'read', revision: '1',
         inputSchema: toolDescriptorSchema.shape.inputSchema.parse(z.toJSONSchema(schema, { io: 'input' })),
         parse: input => parseBoundary({ schema, input: input.input }),
         invoke: input => pluginJobBoundary({ ...required.dependencies, context: input.context, execute: () => messageConnections({ ...required, context: input.context, signal: input.signal }) }) };
@@ -294,11 +294,14 @@ function messagePreviewDefinition(required: { dependencies: Dependencies }): OmT
  */
 async function messageConnections(required: MessageRead): Promise<Outcome<{ items: MessageConnection[] }>> {
     const { integrations, accountList } = required.dependencies;
-    if (!integrations.list || !accountList) return localFailure({ code: 'not_implemented', message: 'Messaging connections unavailable' });
+    const listConnections = integrations.list;
+    if (!listConnections || !accountList) return localFailure({ code: 'not_implemented', message: 'Messaging connections unavailable' });
+    // Only the two metadata reads use owner scope. Plugin admission retains the calling run.
+    const context = ownerLookup(required);
     const options = { signal: required.signal };
-    const connections = await readBoundedPages<ConnectionRow>({ readPage: (input, callOptions) => integrations.list!({ ...input, context: required.context }, callOptions) }, options);
+    const connections = await readBoundedPages<ConnectionRow>({ readPage: (input, callOptions) => listConnections({ ...input, context }, callOptions) }, options);
     if (!connections.ok) return connections;
-    const bindings = await readBoundedPages({ readPage: (input, callOptions) => accountList.listAccountBindings({ ...input, context: required.context }, callOptions) }, options);
+    const bindings = await readBoundedPages({ readPage: (input, callOptions) => accountList.listAccountBindings({ ...input, context }, callOptions) }, options);
     if (!bindings.ok) return bindings;
     const items: MessageConnection[] = [];
     for (const binding of bindings.value) {

@@ -1,0 +1,26 @@
+{
+  "id": "75-readiness",
+  "why": "A delegated messaging connection check succeeds without approval and gives an unconnected workspace a next step.",
+  "guards": "No credentials, card, vendor request or send.",
+  "surfaces": ["web"],
+  "live": false,
+  "seed": [],
+  "steps": [
+    {"do": "prompt", "text": "Can I send a text yet? If I need to set something up, show me where.", "reply": "There is no messaging connection yet. I opened Advanced in Agent Plugins, where you can connect one."},
+    {"do": "visible", "target": {"role": "region", "name": "Advanced"}}
+  ],
+  "modelTurns": [
+    {"calls": [{"name": "execute_readonly_delegated_tool", "input": {"toolId": "om_message_connections", "input": {}}}]},
+    {"after": "om_message_connections", "resultIncludes": ["\"items\":[]"], "calls": [{"name": "execute_delegated_tool", "input": {"toolId": "navigation.open", "input": {"page": "/addons/agent-plugins", "tab": "advanced"}}}]},
+    {"after": "navigation.open", "text": ["There is no messaging connection yet. I opened Advanced in Agent Plugins, where you can connect one."]}
+  ],
+  "expect": {
+    "calls": [
+      {"name": "om_message_connections", "input": {}, "result": {"status": "completed", "output": {"items": []}}},
+      {"name": "navigation.open", "input": {"page": "/addons/agent-plugins", "tab": "advanced"}, "result": {"status": "completed"}}
+    ],
+    "forbiddenCalls": ["om_message_send", "search_tools", "describe_tool", "site_guide"],
+    "noPost": true,
+    "db": [{"sql": "SELECT COUNT(*) AS cards FROM safety_confirmations", "rows": [{"cards": 0}]}]
+  }
+}

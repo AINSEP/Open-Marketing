@@ -6,7 +6,6 @@
   "om_measure_grant": "OM-QA-TOOL-COVERAGE — add passing behavior evidence for om_measure_grant",
   "om_measure_revoke_grant": "OM-QA-TOOL-COVERAGE — add passing behavior evidence for om_measure_revoke_grant",
   "om_media_import": "OM-QA-TOOL-COVERAGE — add passing behavior evidence for om_media_import",
-  "om_message_connections": "OM-QA-TOOL-COVERAGE — add passing behavior evidence for om_message_connections",
   "om_message_preview": "OM-QA-TOOL-COVERAGE — add passing behavior evidence for om_message_preview",
   "om_paid_sending_allowance_set": "OM-QA-TOOL-COVERAGE — add passing behavior evidence for om_paid_sending_allowance_set",
   "om_runs_cancel": "OM-QA-TOOL-COVERAGE — add passing behavior evidence for om_runs_cancel"

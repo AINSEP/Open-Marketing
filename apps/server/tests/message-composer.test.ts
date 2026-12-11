@@ -59,7 +59,7 @@ async function fixture(required: Fixture = {}) {
 
 it('lists one bound messaging connection with the server-computed callback URL as a read tool', async () => {
     const f = await fixture({ publicOrigin: 'https://om.example.test' });
-    expect(f.tool({ name: 'om_message_connections' })).toMatchObject({ policy: 'read', effects: ['read'], ownerOnly: true });
+    expect(f.tool({ name: 'om_message_connections' })).toMatchObject({ policy: 'read', effects: ['read'] });
     expect(f.tool({ name: 'om_message_connections' }).unavailableReason).toBeUndefined();
     expect(await f.connections()).toEqual({ ok: true, value: { items: [{ pluginId: 'fixture-messaging', connectionId: 'connection', accountId: 'account', channel: 'sms',
         inboundWebhookUrl: 'https://om.example.test/hooks/agent-plugins/fixture-messaging/connection/account' }] } });
