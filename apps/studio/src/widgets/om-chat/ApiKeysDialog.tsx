@@ -58,7 +58,7 @@ function KeyForm(props: FormProps) {
     <p className="om-keys-status"><KeyStatus saved={saved} /> <CardHelp card={card} /></p>
     <form onSubmit={form.submit} data-private="true" data-agent-private="true">
       <fieldset disabled={form.busy || !form.fields.length || !card.actionSupported}>
-        <CredentialFields fields={form.fields} masked onBlur={card.saveKind === 'api-key' && !card.tokenPattern ? form.checkFormat : undefined} />
+        <CredentialFields fields={form.fields} onBlur={card.saveKind === 'api-key' && !card.tokenPattern ? form.checkFormat : undefined} />
         {form.warning && <p role="status">{t('Double-check the API key format.')}</p>}
         <Button type="submit" className="primary-button" agentHandle={false}>{t('Save')}</Button>
       </fieldset>
@@ -102,7 +102,7 @@ function OAuthClientForm(props: { card: CredentialCard; busy: boolean; saveClien
   return <form onSubmit={submitOAuthClient(props)} data-private="true" data-agent-private="true">
     <p className="om-keys-status"><KeyStatus saved={false} /> <CardHelp card={props.card} /></p>
     <fieldset disabled={props.busy}>
-      <CredentialFields fields={cardFields({ ...props, prefix: 'api-keys-' })} masked />
+      <CredentialFields fields={cardFields({ ...props, prefix: 'api-keys-' })} />
       <Button type="submit" className="primary-button" agentHandle={false}>{t('Save')}</Button>
     </fieldset>
   </form>;

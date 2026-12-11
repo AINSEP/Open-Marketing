@@ -5,7 +5,7 @@ import { useCredentialSecret } from './credential-fields.hooks.js';
 import type { cardFields } from './credential-form.js';
 
 type Field = ReturnType<typeof cardFields>[number];
-type Options = { masked?: boolean; onBlur?: FocusEventHandler<HTMLInputElement> };
+type Options = { onBlur?: FocusEventHandler<HTMLInputElement> };
 
 /** Keep manifest constraints native and the entire field subtree private. */
 export function CredentialFields({ fields, ...options }: Options & { fields: readonly Field[] }) {
@@ -25,10 +25,10 @@ function renderField(options: Options, field: Field) {
   </div>;
 }
 
-function CredentialSecret({ input, label, masked, onBlur }: Options & { input: InputHTMLAttributes<HTMLInputElement>; label: string }) {
+function CredentialSecret({ input, label, onBlur }: Options & { input: InputHTMLAttributes<HTMLInputElement>; label: string }) {
   const t = useT();
   const secret = useCredentialSecret();
   return <SecretInput {...input} {...secret} label={label} autoComplete="new-password" data-private="true"
-    revealed={masked ? false : undefined} onBlur={onBlur}
+    onBlur={onBlur}
     toggleLabels={{ show: t('Show {label}', { label }), hide: t('Hide {label}', { label }) }} />;
 }

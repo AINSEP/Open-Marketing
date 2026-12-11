@@ -124,10 +124,11 @@ it('opens from chat, lists enabled credentials, validates and saves through toke
     expect(reveal.parentElement).toBe(input.parentElement);
     expect(input.hasAttribute('data-agent-private')).toBe(true);
     expect(reveal.hasAttribute('data-agent-private')).toBe(true);
-    fireEvent.click(reveal);
-    expect(input.type).toBe('password');
     fireEvent.change(input, { target: { value: 'wrong-format' } });
+    fireEvent.click(reveal);
+    expect(input.type).toBe('text');
     fireEvent.click(save);
+    expect(input.type).toBe('password');
     expect(modal.getByText('The key does not match the required format.').closest('[role="status"]')?.classList.contains('is-error')).toBe(true);
     expect(tokenPaste).not.toHaveBeenCalled();
 
