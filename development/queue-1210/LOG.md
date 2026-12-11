@@ -1,3 +1,16 @@
 # Queue 1210 log
 
 Each entry appends its report here (see QUEUE.md runner step 7).
+
+## 1: NEEDS — j0-integrator
+
+- Branch: `om/j0-integrator-1210` (parked at `fa444980`). Merged SHA: none.
+- CI for parked SHA (not a merge gate): [tests](https://github.com/AINSEP/Open-Marketing/actions/runs/48681186557), [desktop-build](https://github.com/AINSEP/Open-Marketing/actions/runs/48681186379), [e2e](https://github.com/AINSEP/Open-Marketing/actions/runs/48681186522).
+- CHANGED FILES: branch only — `packages/contracts/tests/queue1210.test.ts`, `apps/studio/tests/approval-ui.test.ts`, `apps/studio/tests/queue1210-navigation.test.ts`. Main gets this report only.
+- TESTS: In Codex Cloud, the nine contract tests and one tab navigation test failed because the new fields, capabilities and tabs are absent. After building the baseline workspace dependencies, both new approval render cases failed as expected at `approval-ui.test.ts:166-167`: the legacy card rendered JSON and the card with review copy was rejected. No green run claimed.
+- CONTRACTS: No changes merged. In particular, `inbox.list.v1`, `inbox.reply.v1`, `traffic.summary.v1` and `sales.summary.v1` remain unshipped.
+- MIGRATIONS: None written or applied.
+- RISKS: Implementing against unreleased Jini source would break the frozen registry build and leave entry 3 without its required Jini hook.
+- NEEDS: Which published Jini release should replace the mandatory 0.7.12 pin, or should the release/brief be corrected to defer the fork prerequisite? The exact blocker is `@jini-ai/chat@0.7.12` → `dist/react/features/chat-pane/types.d.ts` and the corresponding runtime dist. The registry tarball matches its SHA-512 integrity and contains zero `onForkFromMessage` references. npm lists 0.7.12 as latest and not 0.7.14. The 0.7.12 tarballs do contain the CMS/Admin folder types, Resend plugin, User Management mail tools and Integrations custom-credentials exports.
+- HANDOFF: Resume entry 1 from the parked red tests after aligning the brief with a published release. Rebase from latest main and verify all three workflows on the implementation SHA.
+- NET LINES: 0, excluding tests and lockfile.
