@@ -640,7 +640,7 @@ it("blank-space decisions exclude controls, drags, selections and non-primary cl
   span.setAttribute("tabindex", "0"); expect(isEmptySidebarClick(input)).toBe(false);
 });
 
-it("binds guarded desktop blank clicks and removes both listeners on disposal", () => {
+it("binds guarded blank clicks at every width and removes both listeners on disposal", () => {
   const nav = document.createElement("nav"); nav.id = "blank-sidebar-fixture"; document.body.append(nav);
   const toggleRail = vi.fn(); let desktop = true;
   const stop = bindSidebarEmptyClickToggle({ doc: document, navId: nav.id, matchMedia: () => ({ matches: desktop }), toggleRail });
@@ -650,9 +650,9 @@ it("binds guarded desktop blank clicks and removes both listeners on disposal", 
     click(); expect(toggleRail).not.toHaveBeenCalled(); // No pointer press (e.g. keyboard/synthetic click).
     press(); click(); expect(toggleRail).toHaveBeenCalledTimes(1);
     press(); click({ x: 15 }); expect(toggleRail).toHaveBeenCalledTimes(1);
-    desktop = false; press(); click(); expect(toggleRail).toHaveBeenCalledTimes(1);
-    desktop = true; click(); expect(toggleRail).toHaveBeenCalledTimes(1); // Previous press cannot leak.
-    stop(); press(); click(); expect(toggleRail).toHaveBeenCalledTimes(1);
+    desktop = false; press(); click(); expect(toggleRail).toHaveBeenCalledTimes(2); // Narrow windows keep the rail and toggle too (owner 2026-12-10).
+    desktop = true; click(); expect(toggleRail).toHaveBeenCalledTimes(2); // Previous press cannot leak.
+    stop(); press(); click(); expect(toggleRail).toHaveBeenCalledTimes(2);
   } finally { stop(); nav.remove(); }
 });
 
