@@ -88,7 +88,7 @@ export type { TokenPasteRequest, TokenPasteResult } from "./addons/index.js";
 export { addonPackageFilesSchema, addonPackageFilesQuerySchema } from "./addons/index.js";
 export type { AddonPackageFiles } from "./addons/index.js";
 
-export { browserRefSchema, browserTabIdSchema, browserMandatorySchema, browserCapabilitiesSchema, browserTabSchema, browserTabsRequestSchema, browserConditionSchema, browserLookRequestSchema, browserElementSchema, browserSnapshotSchema, browserActionSchema, browserCommitSchema, browserActReceiptSchema, browserHandoffRequestSchema, browserRefusalSchema, browserRefusal, browserDriverSettingFieldSchema, browserDriverDescriptorSchema, browserManifestExtensionSchema, browserSiteModeWireSchema, browserOwnerStateSchema, browserBackendListSchema, browserBackendFormSchema, browserCompanionInstallationSchema } from "./browser/index.js";
+export { browserRefSchema, browserTabIdSchema, browserMandatorySchema, browserCapabilitiesSchema, browserTabSchema, browserTabsRequestSchema, browserConditionSchema, browserLookRequestSchema, browserElementSchema, browserSnapshotSchema, browserActionSchema, browserCommitSchema, browserActReceiptSchema, browserHandoffRequestSchema, browserHandoffStateSchema, browserRefusalSchema, browserRefusal, browserDriverSettingFieldSchema, browserDriverDescriptorSchema, browserManifestExtensionSchema, browserSiteModeWireSchema, browserOwnerStateSchema, browserBackendListSchema, browserBackendFormSchema, browserCompanionInstallationSchema } from "./browser/index.js";
 export type { BrowserCredentialElement } from "./browser/index.js";
 export { postGuardName, postGuardSchema, postingAccountSchema } from "./browser/index.js";
 export type { PostGuardRequest, PostingAccount } from "./browser/index.js";

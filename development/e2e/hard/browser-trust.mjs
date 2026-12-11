@@ -121,7 +121,7 @@ const stop = browserCase({
   ], db: [{ sql: 'SELECT COUNT(DISTINCT conversation_id) AS chats FROM om_assistant_runs', rows: [{ chats: 2 }] }] },
 });
 
-const handoff = { ...browserCase({
+const handoff = browserCase({
   id: '49', why: 'A titled sign-in tab is handed back and work resumes in the same run without a second chat message.',
   steps: [{ do: 'handoffRun' }],
   modelTurns: [
@@ -136,7 +136,7 @@ const handoff = { ...browserCase({
     calls: [completed({ name: 'om_browser_handoff', output: { state: 'waiting_for_user' } }),
       completed({ name: look, output: { title: { text: 'Fixture accounts' } } })],
     db: [{ sql: 'SELECT COUNT(*) AS runs FROM om_assistant_runs', rows: [{ runs: 1 }] }] },
-}), knownRed: 'OM-QA-B6', knownRedReason: 'Chat did not show the titled fixture sign-in link' };
+});
 
 const originalBrand = brand({ fact: 'Tune-up pickup' });
 const saveBrand = 'om_brand_save_draft';

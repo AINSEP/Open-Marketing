@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from 'react';
 import type { ChangeEvent, FormEvent } from 'react';
 import type { BrowserBackendForm, BrowserDriverSettingField, BrowserOwnerState } from '@open-marketing/contracts';
 import type { BrowserCommand, StudioApiPort, StudioRuntime } from '../../../shared/api/index.js';
+import { useHashSelection } from '../../../shared/navigation/hash-selection.hooks.js';
 import { useBrowserBackends } from '../../../shared/api/browser-backends.hooks.js';
 
 export type BrowserPageProps = { api: StudioApiPort; runtime: StudioRuntime; handoffOperationId?: string };
@@ -62,6 +63,11 @@ export function useBrowserPage(required: BrowserPageProps) {
   const seenHandoff = useRef(handoffOperationId);
   const working = useRef(false);
   const ready = state !== null;
+  const handoffTab = useHashSelection({ page: 'browser', key: 'handoff' });
+  const handbackRef = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    if (!busy && handoffTab) handbackRef.current?.focus();
+  }, [busy, handoffTab, state]);
   useEffect(() => {
     const controller = runtime.abort();
     active.current = controller;
@@ -140,7 +146,7 @@ export function useBrowserPage(required: BrowserPageProps) {
   const effectiveOption = options.find(item => item.value === effectiveId);
   const backend = effectiveId ? effectiveOption?.label ?? (form?.pluginId === effectiveId ? form.label : effectiveId) : '';
   if (effectiveId && !effectiveOption) options.unshift({ value: effectiveId, label: backend });
-  const tabs = (state?.tabs ?? []).map(tab => ({ tab, handle: handle({ prefix: 'browser-handoff', value: tab.tabId }), onToggle: () => { void command({ command: tab.controller === 'user' ? { kind: 'handback', tabId: tab.tabId } : { kind: 'handoff', body: { tabId: tab.tabId, op: 'take_over' } } }); } }));
+  const tabs = (state?.tabs ?? []).map(tab => ({ tab, focusRef: tab.tabId === handoffTab && tab.controller === 'user' ? handbackRef : undefined, handle: handle({ prefix: 'browser-handoff', value: tab.tabId }), onToggle: () => { void command({ command: tab.controller === 'user' ? { kind: 'handback', tabId: tab.tabId } : { kind: 'handoff', body: { tabId: tab.tabId, op: 'take_over' } } }); } }));
   const sites = Object.entries(settings?.sites ?? {}).sort(([a], [b]) => a.localeCompare(b))
     .map(([origin, mode]) => ({ origin, mode, handle: handle({ prefix: 'browser-site-remove', value: origin }), onRemove: () => { void command({ command: { kind: 'sites', body: { url: origin, mode: 'allow' } } }); } }));
   const fields = visibleFields({ form }).map((field: BrowserDriverSettingField) => ({ field, value: values[field.name] ?? '', handle: handle({ prefix: 'browser-field', value: field.name }),

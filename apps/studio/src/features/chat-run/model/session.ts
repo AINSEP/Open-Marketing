@@ -1,6 +1,6 @@
 import { readAgentPluginChatState } from "@jini-ai/chat/react";
 import { redactUserText } from "@jini-ai/chat";
-import { holdsOpaqueToken, mayHoldToken, redactKeepingSafeIds, tokenPasteSchema, mcpUiSurfaceFrameSchema, postGuardName } from "@open-marketing/contracts";
+import { holdsOpaqueToken, mayHoldToken, redactKeepingSafeIds, tokenPasteSchema, mcpUiSurfaceFrameSchema, postGuardName, browserHandoffStateSchema } from "@open-marketing/contracts";
 import type { ChatTextRedactor, McpUiSurfaceFrame } from "@open-marketing/contracts";
 import type { AgentEvent, ChatTransport, RunHandlers, ChatRunStatus } from "@jini-ai/chat";
 import type { A2uiSurfacePayload } from '@open-marketing/contracts';
@@ -329,6 +329,8 @@ export function createChatSession(required: Dependencies): ChatSession {
     noteProgress({ run: input.run });
     const rendered = displayPayload({ payload, state });
     if (rendered) emit(rendered);
+    const handoff = displayBrowserHandoff({ payload, tools: state.tools });
+    if (handoff) emit(handoff);
     if (active !== input.run) return false;
     await applyPayload({ payload, run: input.run });
     if (active !== input.run) return false;
@@ -906,6 +908,14 @@ function displayToolResult({ result, operationId }: Extract<StudioPayload, { typ
   if (result.status === 'completed') return { kind: 'tool_result', toolUseId: operationId, content: JSON.stringify(result.output), isError: false };
   if (result.status === 'failed' || result.status === 'unknown') return { kind: 'tool_result', toolUseId: operationId, content: result.error.message, isError: true };
   return null;
+}
+
+function displayBrowserHandoff({ payload, tools }: { payload: StudioPayload; tools: ChatState['tools'] }): AgentEvent | null {
+  if (payload.type !== 'tool_result' || payload.result.status !== 'completed') return null;
+  const tool = tools.find(entry => entry.operationId === payload.operationId);
+  if (tool?.name !== 'om_browser_handoff') return null;
+  const handoff = browserHandoffStateSchema.safeParse(payload.result.output).data;
+  return handoff?.state === 'waiting_for_user' ? { kind: 'ext', name: 'om.browser-handoff', data: handoff } : null;
 }
 
 function pluginUsageEvent(required: { payload: Extract<StudioPayload, { type: 'agent_plugins' }>; expectedConversation: string | null }): AgentEvent | null {

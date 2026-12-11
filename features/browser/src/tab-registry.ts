@@ -1,6 +1,6 @@
 import type { BrowserTab, CallContext } from "@open-marketing/contracts";
 import type { TabState } from "./actions.js";
-import { originOf } from "./rules.js";
+import { originOf, pageLabel } from "./rules.js";
 
 type Context = { context: CallContext };
 type Tabs = Map<string, TabState>;
@@ -62,7 +62,8 @@ function stateRows({ tabs, ...visibility }: Visibility & { tabs: Tabs }) {
 function updatedTab({ tab, known, task }: { tab: BrowserTab; known?: TabState; task?: string }): TabState {
   const origin = originOf({ url: tab.url });
   const controller = known?.controller === "user" ? "user" : tab.controller;
-  return known?.origin === origin ? { ...known, controller } : { task, origin, controller, sensitive: new Set() };
+  const title = pageLabel({ raw: tab.title }) || undefined;
+  return known?.origin === origin ? { ...known, controller, title } : { task, origin, controller, title, sensitive: new Set() };
 }
 
 /** Remember each tab's first task without allowing another chat to adopt it via list or switch. */

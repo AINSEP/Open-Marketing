@@ -6,7 +6,7 @@ import type { CommitClass } from "./rules.js";
 import type { BrowserSettings } from "./schemas.js";
 import { comparePostingAccount, needsPostingAccount, postingAccountRefusal, postingApprovalNeeded, type createPostingAccounts, type PostingReview } from "./posting-account.js";
 
-export type TabState = { task?: string; origin: string | null; sensitive: ReadonlySet<string>; controller: "agent" | "user"; dialog?: { message: string; fromCommit: boolean } };
+export type TabState = { task?: string; origin: string | null; title?: string; sensitive: ReadonlySet<string>; controller: "agent" | "user"; dialog?: { message: string; fromCommit: boolean } };
 export type Target = { settings: BrowserSettings; driver: BrowserDriver; tabs: Map<string, TabState>; task?: string; tabId: string; tab: TabState };
 type ActInput = { context: CallContext; operationId: string; tabId: string; action: BrowserAction; expect?: BrowserCondition; protectResult?: true };
 type CommitInput = { context: CallContext; request: BrowserCommit };
