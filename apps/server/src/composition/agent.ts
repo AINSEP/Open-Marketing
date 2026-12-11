@@ -389,7 +389,8 @@ export function createLocalAgent(required: { effects: AgentEffects; clock: Clock
             expiresAt: input.expiresAt, authenticationEpoch: required.clock.now({}), revoked: false };
         const context: CallContext = { ...structuredClone(input.context), runId: input.runId, principal: { kind: 'agent', agentInstanceId: instanceId, runId: input.runId } };
         const bound = required.frontend?.bindRun({ ...input, context });
-        if (bound && !bound.ok) return bound;
+        if (bound && !bound.ok) return required.persistence
+            ? failure({ code: 'unavailable', message: 'Studio disconnected after the turn was saved.' }) : bound;
         const bearer = createHmac('sha256', grantKey).update(grant.grantId).digest('hex');
         const run: LocalRun = { context, grant, status: 'running', events: [], mode: input.mode, bytes: 0, writes: Promise.resolve(), controlReady: false };
         runs.set(input.runId, run); tokens.set('Bearer ' + bearer, run);
@@ -405,6 +406,9 @@ export function createLocalAgent(required: { effects: AgentEffects; clock: Clock
     const owner: OwnerRunPort = {
         async start({ context, prompt }, options: Omit<AssistantRunRequest, 'prompt'> = {}) {
             if (!available || !client) return failure({ code: 'unavailable', message: 'OM agent unavailable' });
+            // A stale attachment is retryable only while no durable turn exists.
+            const attachment = required.frontend?.checkAttachment({ context, ...options });
+            if (attachment && !attachment.ok) return attachment;
             const capacity = releaseFinishedRun({ runs, tokens });
             if (!capacity.ok) return capacity;
             if (required.persistence) {

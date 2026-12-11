@@ -12,6 +12,7 @@ import { parseStudioEvent, parseStudioSnapshot, isSafeUiValue } from "../../../s
 import type { StudioScreen } from "@open-marketing/contracts";
 import type { StudioRuntime } from "../../../shared/api/index.js";
 import { usageEvents, sampleReplyUsage } from './usage.js';
+import { postWithFrontendRecovery, type ReattachFrontend } from './frontend-start.js';
 import { composerPrompt } from './composer-context.js';
 import { runtimeSettings } from './runtime-selection.js';
 import { retainConversationNavigation, type ConversationNavigation } from './conversation-navigation.js';
@@ -88,7 +89,7 @@ function runtimeSelectionSettings({ status, selection }: { status: AssistantSett
   return provider ? runtimeSettings({ status, provider, model: selection.model ?? current.model, effort: selection.effort }) : null;
 }
 interface ActiveRun { readonly frontendSessionId?: string; readonly receipt: StudioRun; readonly controller: AbortController; readonly timer: unknown; sequence: number; count: number; bytes: number; correlationId?: string; traceId?: string; readonly cardIds: Set<string>; readonly seen: Map<string, string>; navigation?: ConversationNavigation }
-interface Dependencies { watchTurn?(required: { text: string }): { watch: boolean; screen?: StudioScreen } | undefined; frontendSessionId?: () => string | undefined; frontendBindToken?: () => string | undefined; observer?: ObserverPort; api: StudioApiPort; runtime: StudioRuntime; navigate: (required: { action: NavigationAction }) => Promise<NavigationResult> }
+interface Dependencies { watchTurn?(required: { text: string }): { watch: boolean; screen?: StudioScreen } | undefined; frontendSessionId?: () => string | undefined; frontendBindToken?: () => string | undefined; reattachFrontend?: ReattachFrontend; observer?: ObserverPort; api: StudioApiPort; runtime: StudioRuntime; navigate: (required: { action: NavigationAction }) => Promise<NavigationResult> }
 /** Observation backstop for a run reattached without a receipt; the server's own deadline decides the run. */
 const reattachObservationMs = 3600000;
 /** A Studio hint, never an inference deadline or permission to repeat a tool call. */
@@ -100,6 +101,10 @@ const runInterruptedNotice = 'This response was interrupted. Check Activity befo
 const unconfirmedStartNotice = "We couldn't confirm your message. Check saved chat before sending again.";
 const startingNotice = 'Still starting… Checking saved chat for your message.';
 const SECRET_REFUSAL = 'This looks like a key or token, so it was not sent. Your draft is still here. Ask me for the connection card to save it.';
+function knownStartResult({ result }: { result?: Awaited<ReturnType<StudioApiPort['start']>> }): Outcome<StudioRun> | undefined {
+  if (!result || result.acceptanceUnknown) return;
+  return !result.ok || validReceipt(result.value) ? result : undefined;
+}
 function validReceipt(receipt: StudioRun): boolean { return isSafeUiValue({ value: receipt, maxCharacters: 4096 }) && idSchema.safeParse(receipt.runId).success && epochSchema.safeParse(receipt.expiresAt).success && ["requested", "pending"].includes(receipt.status); }
 /** Append/replace a full shared ChatMessage, bounded to the latest 200 messages. */
 function mergeMessage(required: { messages: readonly ChatMessage[]; message: ChatMessage }): readonly ChatMessage[] {
@@ -538,16 +543,24 @@ export function createChatSession(required: Dependencies): ChatSession {
     const interrupt = (): void => interrupted.resolve(undefined);
     postSignal.addEventListener('abort', interrupt, { once: true });
     pendingTimer = required.runtime.timers.schedule({ delayMs: 15000, callback: () => deadline.abort() });
-    const frontendSessionId = required.frontendSessionId?.();
     const conversationId = state.conversationId ?? undefined;
-    const result = await Promise.race([interrupted.promise, required.api.start({ ...input, ...required.watchTurn?.({ text: options.watchText }), conversationId, frontendSessionId,
-      frontendBindToken: required.frontendBindToken?.(), excludedAgentPluginIds: excludedPlugins({ conversationId }), signal: postSignal }).catch(() => undefined)]);
+    const turn = { ...input, conversationId, excludedAgentPluginIds: excludedPlugins({ conversationId }), signal: postSignal };
+    const { attachment, result } = await postWithFrontendRecovery({
+      attachment: { sessionId: required.frontendSessionId?.(), bindToken: required.frontendBindToken?.() },
+      reattach: required.reattachFrontend, signal: postSignal, interrupted: interrupted.promise,
+      log({ outcome }) {
+        try { required.observer?.observe({ operation: 'studio.frontend.send', outcome,
+          correlationId: 'om-chat-send-' + input.message.id, traceId: input.message.id }); }
+        catch { /* Diagnostics cannot affect delivery. */ }
+      },
+      post: current => Promise.race([interrupted.promise, required.api.start({ ...turn, ...required.watchTurn?.({ text: options.watchText }),
+        frontendSessionId: current.sessionId, frontendBindToken: current.bindToken }).catch(() => undefined)]),
+    });
     postSignal.removeEventListener('abort', interrupt);
     if (signal.aborted) return null;
     required.runtime.timers.cancel({ handle: pendingTimer }); pendingTimer = null;
-    const receipt = result && !result.acceptanceUnknown && (!result.ok || validReceipt(result.value))
-      ? result : await recoverStart({ messageId: input.message.id, conversationId, signal });
-    const run = acceptStartReceipt({ result: receipt, controller, frontendSessionId });
+    const receipt = knownStartResult({ result }) ?? await recoverStart({ messageId: input.message.id, conversationId, signal });
+    const run = acceptStartReceipt({ result: receipt, controller, frontendSessionId: attachment.sessionId });
     if (run || (!signal.aborted && !receipt.ok && receipt.error.message !== unconfirmedStartNotice)) update({ unconfirmedMessage: undefined });
     return run;
   }

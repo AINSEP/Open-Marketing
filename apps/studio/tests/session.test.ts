@@ -9,10 +9,10 @@ import { testRuntime } from "./support/runtime.js";
 function event(required: { sequence: number; kind?: RunEvent["kind"]; payload?: RunEvent["payload"] }): RunEvent {
   return { protocolVersion: 1, eventId: "event-" + required.sequence, runId: "run-1", sequence: required.sequence, correlationId: "correlation-1", traceId: "trace-1", kind: required.kind ?? "delta", payload: required.payload ?? { type: "message", message: { id: "assistant-1", role: "assistant", text: "Fixture response" } } };
 }
-function setup(required: { override?: Partial<StudioApiPort> } = {}) {
+function setup(required: { override?: Partial<StudioApiPort>; frontend?: { frontendSessionId(): string; frontendBindToken(): string; reattachFrontend(): Promise<{ sessionId: string; bindToken: string }> } } = {}) {
   const host = testRuntime(); const acknowledgements: NavigationResult[] = [];
   const api: StudioApiPort = { ...createSampleStudioApi({ runtime: host.runtime }), async start() { return { ok: true, value: { runId: "run-1", status: "pending", expiresAt: 11000 } }; }, async cancel(input) { return { ok: true, value: { runId: input.runId, status: "cancelled" } }; }, async *events() { yield { ok: true, value: event({ sequence: 1 }) }; yield { ok: true, value: event({ sequence: 1 }) }; yield { ok: true, value: event({ sequence: 2, kind: "ended", payload: { type: "status", text: "done" } }) }; }, async acknowledgeNavigation(input) { acknowledgements.push(input.result); return { ok: true, value: { status: "recorded" } }; }, ...required.override };
-  const session = createChatSession({ api, runtime: host.runtime, async navigate(input) { return { status: "failed", actionId: input.action.actionId, error: { code: "unavailable", message: "No browser", retryable: false } }; } });
+  const session = createChatSession({ api, runtime: host.runtime, ...required.frontend, async navigate(input) { return { status: "failed", actionId: input.action.actionId, error: { code: "unavailable", message: "No browser", retryable: false } }; } });
   return { host, session, acknowledgements };
 }
 it("masks a wrapped Base64 token without masking a readable campaign ID", () => {
@@ -281,4 +281,27 @@ it('retains the confirmed title and shows a safe reason when rename fails', asyn
   expect(f.session.getSnapshot().secureNotice).toBe('Chat rename failed. Try again.');
   expect(JSON.stringify(f.session.getSnapshot())).not.toContain('private-fixture-diagnostic');
  } finally { f.session.dispose(); }
+});
+
+it.each([true, false])('reattaches after a stale frontend refusal and sends at most once more (recovers: %s)', async recovers => {
+  const stale = { ok: false, error: { code: 'conflict', reason: 'frontend_attachment_stale', message: 'Stale frontend', retryable: true } } as const;
+  const start = vi.fn<StudioApiPort['start']>().mockResolvedValueOnce(stale)
+    .mockResolvedValueOnce(recovers ? { ok: true, value: { runId: 'run-1', status: 'pending', expiresAt: 11000 } } : stale);
+  const reattachFrontend = vi.fn(async () => ({ sessionId: 'frontend-new', bindToken: 'fresh-token' }));
+  const { session } = setup({ override: { start }, frontend: {
+    frontendSessionId: () => 'frontend-old', frontendBindToken: () => 'old-token', reattachFrontend,
+  } });
+  const attachments = [{ path: 'asset', name: 'image.png', kind: 'image' as const, size: 20 }];
+  const send = () => session.transport.startRun({ history: [{ id: 'draft', role: 'user', content: 'Check this image' }],
+    attachments, signal: new AbortController().signal }, { onEvent() {}, onError() {}, onDone() {} });
+  try {
+    if (recovers) await expect(send()).resolves.toEqual({ runId: 'run-1' });
+    else await expect(send()).rejects.toThrow('Couldn’t reconnect to Studio. Your message was not sent.');
+    expect(reattachFrontend).toHaveBeenCalledTimes(1);
+    expect(start).toHaveBeenCalledTimes(2);
+    expect(start.mock.calls.map(([input]) => [input.message.id, input.frontendSessionId, input.frontendBindToken, input.attachments])).toEqual([
+      [start.mock.calls[0][0].message.id, 'frontend-old', 'old-token', attachments],
+      [start.mock.calls[0][0].message.id, 'frontend-new', 'fresh-token', attachments],
+    ]);
+  } finally { session.dispose(); }
 });

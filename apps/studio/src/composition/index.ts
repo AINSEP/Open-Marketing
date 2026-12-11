@@ -65,7 +65,7 @@ export function createStudioApp(required: StudioAppDependencies) {
       let watch: ReturnType<typeof createWatchMode> | undefined;
       const chatDisplay = createChatDisplay({ storage: required.appearance?.storage });
       const session = createChatSession({ api, runtime, observer: required.observer, navigate: input => navigation.apply({ input: input.action }),
-        frontendSessionId: () => bridge?.sessionId(), frontendBindToken: () => bridge?.bindToken(), watchTurn: input => watch?.turn({ ...input, attached: !!bridge?.sessionId() }) });
+        frontendSessionId: () => bridge?.sessionId(), frontendBindToken: () => bridge?.bindToken(), reattachFrontend, watchTurn: input => watch?.turn({ ...input, attached: !!bridge?.sessionId() }) });
       const destinations = required.frontend ? studioPageDestinations({ api, navigation, runtime, root: required.frontend.root, currentRun: session.currentRun,
         readScreen: () => watch?.screen(), visibleItems: () => watch?.visibleItems() ?? [] }) : undefined;
       const page = required.frontend && destinations ? studioPageBinding({ frontend: required.frontend, runtime, currentRun: session.currentRun, chatDisplay, watchMode: () => watch,
@@ -76,10 +76,22 @@ export function createStudioApp(required: StudioAppDependencies) {
         const { status } = session.getSnapshot();
         if (['cancelling', 'cancelled', 'expired', 'unavailable', 'complete'].includes(status)) watch?.end();
       } });
-      if (page && required.frontend) bridge = bindPageActions({ runtime, driver: page.driver, transport: required.frontend.transport,
-        currentRun: session.currentRun, navigation: destinations?.tools, watch: watch?.execute, onBound: session.receiveFrontendBinding, onVoided: session.voidFrontendRun, onSurface: session.receiveSurface, onAddonsChanged: addonsChanged, onConnection: input => { if (!input.online) watch?.end(); frontendConnection(input); },
-        onProjectionChanged: ({ projection }) => projections[projection].invalidate(),
-        onError: () => { /* Individual requests report typed failures via the server relay. */ } });
+      function openFrontend() {
+        const transport = required.frontend?.transport;
+        if (!page || !transport) return;
+        return bindPageActions({ runtime, driver: page.driver, transport,
+          currentRun: session.currentRun, navigation: destinations?.tools, watch: watch?.execute, onBound: session.receiveFrontendBinding, onVoided: session.voidFrontendRun, onSurface: session.receiveSurface, onAddonsChanged: addonsChanged, onConnection: input => { if (!input.online) watch?.end(); frontendConnection(input); },
+          onProjectionChanged: ({ projection }) => projections[projection].invalidate(),
+          onError: () => { /* Individual requests report typed failures via the server relay. */ } });
+      }
+      async function reattachFrontend({ signal }: { signal: AbortSignal }) {
+        if (signal.aborted || !mounted || !bridge) return;
+        bridge.close();
+        frontendConnection({ online: false });
+        bridge = openFrontend();
+        return bridge?.rebind({ signal });
+      }
+      bridge = openFrontend();
       const controller = runtime.abort();
       let language: { initialLocale: Locale; languageUnavailable: boolean } | undefined;
       function paint() {
