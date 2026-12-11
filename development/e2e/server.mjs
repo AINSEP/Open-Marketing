@@ -3,6 +3,7 @@ import { chromium } from 'playwright-core';
 import { installHiggsfieldFixture } from './fake-services/higgsfield.mjs';
 import { configureItem3 } from './fake-services/item3.mjs';
 import { fakeMediaShare } from './fake-services/media-share.mjs';
+import { mediaImportHttp } from './fake-services/media-import.mjs';
 import { png } from './fake-services/sites.mjs';
 import { fixtureDownload } from './f10-receipt-fixture.mjs';
 import { randomUUID } from 'node:crypto';
@@ -142,7 +143,10 @@ async function fixtureBrowser({ profileRoot, config, fault }) {
   return context;
 }
 
-function guardMediaSharePlugins({ io, config, fault }) {
+function configureMediaFixtures({ io, config, fault }) {
+  if (!config.live && ['60-media', '60-url'].includes(config.scenario)) {
+    io.mediaHttpPorts = mediaImportHttp({ fault, source: 'https://cdn.fixture.example.test/logo.png' });
+  }
   const load = io.mediaSharePlugins;
   const refuse = async () => { throw fault({ message: 'External media sharing refused in the fixture lane' }); };
   io.mediaSharePlugins = async ({ env }) => {
@@ -211,7 +215,7 @@ async function main() {
     ...(config.fixture === 'hard3-creative' ? { renderSandboxImage: fixtureCreativeRenderer() } : {}) };
   if (config.scenario === '59') await writeFile(join(env.OM_STATE_ROOT, 'picker-codex'), '', { mode: 0o600 });
   configureAgentEffects({ io, env, config });
-  guardMediaSharePlugins({ io, config, fault });
+  configureMediaFixtures({ io, config, fault });
   if (config.scenario === '60') io.catalogEvidence = ({ rows }) => writeFile(join(env.OM_STATE_ROOT, 'tool-catalog.json'), JSON.stringify(rows), { mode: 0o600 });
   io.agentPlugins.fetch = pluginFetch({ origin: config.fixtureOrigin, fault, fixture: config.fixture });
   configureItem3({ io, config });

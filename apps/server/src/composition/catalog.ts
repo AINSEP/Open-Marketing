@@ -302,9 +302,11 @@ async function removeMediaRows(required: MediaSql & { kind: Exclude<MediaKind, '
  * @example createCatalogMediaEffects({ stateRoot, clock });
  * @complexity O(1) construction, no file/network/codec I/O until invocation.
  */
-export function createCatalogMediaEffects(required: { stateRoot: string; clock: ClockPort }): MediaEffects {
+export type CatalogMediaHttpPorts = Pick<ReturnType<typeof createNodeGuardedHttpPorts>, 'dns' | 'transport'>;
+
+export function createCatalogMediaEffects(required: { stateRoot: string; clock: ClockPort }, optional?: { httpPorts?: CatalogMediaHttpPorts }): MediaEffects {
     const ports = createNodeGuardedHttpPorts({});
-    const httpClient = createHttpClient({ ...ports, clock: { ...ports.clock, nowMs: () => required.clock.now({}) }, userAgent: 'Open-Marketing',
+    const httpClient = createHttpClient({ ...ports, ...optional?.httpPorts, clock: { ...ports.clock, nowMs: () => required.clock.now({}) }, userAgent: 'Open-Marketing',
         policy: { allowedSchemes: ['https'], denyPrivateAddresses: true, devHostAllowlist: [], maxRedirects: 3,
             connectTimeoutMs: 10000, maxResponseBytes: 10000000, maxDecompressedBytes: 10000000 } });
     const yauzl = createRequire(import.meta.url)('yauzl') as YauzlPort;
