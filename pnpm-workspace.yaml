@@ -6,3 +6,14 @@ onlyBuiltDependencies:
   - esbuild
   - electron
   - better-sqlite3
+
+overrides:
+  # Keep Vitest's Vite resolution in step with Studio.
+  'vitest>vite': 7.3.7
+  # No compatible parent update reaches these fixed versions.
+  '@electron/universal>minimatch': 11.0.12
+  'app-builder-lib>minimatch': 11.0.12
+  'app-builder-lib>tar': 8.0.2
+  'exceljs>unzipper': 0.12.5
+  'exceljs>uuid': 11.1.1
+  'node-gyp>tar': 8.0.2

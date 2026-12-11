@@ -79,7 +79,7 @@ async function admittedFixture(required: Awaited<ReturnType<typeof packageFixtur
 }
 
 /** Shared native snapshot adapter for fixture packages, with executable evaluation replaced. */
-function fixtureHost(required: { fixture: Awaited<ReturnType<typeof packageFixture>>; imports: ReturnType<typeof vi.fn> }) {
+function fixtureHost(required: { fixture: Awaited<ReturnType<typeof packageFixture>>; imports: ExecutablePluginHostDependencies['importVerified'] }) {
     const charts = createChartAssets({});
     const activations = new InMemoryPluginActivationRepo({});
     const registry = createPluginContributionRegistry({});

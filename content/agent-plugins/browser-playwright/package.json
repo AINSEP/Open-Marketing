@@ -8,5 +8,5 @@
     "test": "vitest run io.github.ainsep.openmarketing/tests"
   },
   "dependencies": { "@open-marketing/contracts": "workspace:*", "playwright-core": "1.61.1" },
-  "devDependencies": { "@open-marketing/browser": "workspace:*", "@types/node": "24.10.1", "esbuild": "0.25.12", "typescript": "5.9.3", "vitest": "3.2.4" }
+  "devDependencies": { "@open-marketing/browser": "workspace:*", "@types/node": "24.10.1", "esbuild": "0.28.1", "typescript": "5.9.3", "vitest": "4.1.12" }
 }
