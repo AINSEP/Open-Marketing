@@ -203,6 +203,25 @@ it('dispatches assistant requests once and reports transport failures without sa
     expect(host.pending()).toBe(0);
 });
 
+it.each([
+    { code: 'protocol_mismatch', status: 502 },
+    { code: 'unavailable', status: 503 },
+    { code: 'limit_exceeded', status: 429 },
+    { code: 'limit_exceeded', status: 413 },
+] as const)('keeps the write diagnostic and classifies HTTP $status', async ({ code, status }) => {
+    const { runtime } = testRuntime();
+    const message = 'Request reached the fixture service.';
+    const error = { code, message, retryable: true, retryAfterSeconds: 7 };
+    let calls = 0;
+    const api = createHttpStudioApi({ baseUrl: 'http://fixture.test', runtime, observer: { observe() {} },
+        async fetch() { calls++; return Response.json({ ok: false, error }, { status }); } });
+    const result = await api.start({ message: { id: 'message', role: 'user', text: 'fixture' }, conversationId: 'chat', signal: new AbortController().signal });
+    if (status === 413) expect(result).toEqual({ ok: false, error });
+    else expect(result).toEqual({ ok: false, acceptanceUnknown: true, error: { ...error,
+        message: message + ' Write response unavailable; outcome unknown. Refresh before another submission.' } });
+    expect(calls).toBe(1);
+});
+
 it('deadlines and abort release resources, and uncertain writes are sent once', async () => {
     const host = testRuntime();
     let calls = 0;

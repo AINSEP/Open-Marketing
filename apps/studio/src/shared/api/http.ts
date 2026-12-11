@@ -99,17 +99,23 @@ function interruptedRequest(required: { method: RequestMethod; aborted: boolean;
     return failure({ code: required.ownerAborted ? 'cancelled' : 'unavailable', message: write ? unknownWrite : readMessage });
 }
 
-/** A cancelled/deadline-aborted body cannot acknowledge success. Post-dispatch protocol/transport
- * failures do not establish whether an answer committed; the owner must reread before resubmitting.
+function unclearWriteError({ code, status }: { code: AppError['code']; status: number }): boolean {
+    if (code === 'limit_exceeded') return status !== 413;
+    return code === 'protocol_mismatch' || code === 'unavailable';
+}
+
+/** A failed acknowledgement can follow a committed write. Classify it before formatting diagnostics
+ * so assistant run reconciliation does not depend on the text shown to the owner.
  */
-function transportResult<T>(required: { result: Outcome<T>; method: RequestMethod; status: number; aborted: boolean; ownerAborted: boolean }): Outcome<T> {
-    if (required.aborted) return interruptedRequest({ ...required, received: true });
-    if (required.status === 413 && !required.result.ok && required.result.error.code === 'limit_exceeded') return required.result;
-    const write = required.method === 'POST' || required.method === 'DELETE';
-    if (!required.result.ok && write && ['protocol_mismatch', 'unavailable', 'limit_exceeded'].includes(required.result.error.code)) {
-        return failure({ code: required.result.error.code, message: unknownWrite });
+function transportResult<T>(required: { result: Outcome<T>; method: RequestMethod; status: number; aborted: boolean; ownerAborted: boolean; runStart: boolean }): StudioStartResult<T> {
+    const { result, method, status, runStart } = required;
+    const acceptance = runStart ? { acceptanceUnknown: true as const } : {};
+    if (required.aborted) return { ...interruptedRequest({ ...required, received: true }), ...acceptance };
+    const write = method === 'POST' || method === 'DELETE';
+    if (!result.ok && write && unclearWriteError({ code: result.error.code, status })) {
+        return { ...result, error: { ...result.error, message: result.error.message + ' ' + unknownWrite }, ...acceptance };
     }
-    return required.result;
+    return status >= 500 ? { ...result, ...acceptance } : result;
 }
 
 /** Raw uploads take precedence; serialization errors stay inside the request's try/catch. */
@@ -150,10 +156,9 @@ async function request<T>(required: {
             body,
         });
         const received = await receive({ response, parse: required.parse });
-        const result = transportResult({ ...interruption(), result: received, status: response.status });
+        const result = transportResult({ ...interruption(), result: received, status: response.status, runStart });
         outcome = result.ok ? 'succeeded' : result.error.code;
-        const ambiguous = response.status >= 500 || (!result.ok && result.error.message === unknownWrite);
-        return { ...result, ...(runStart && ambiguous && { acceptanceUnknown: true as const }) };
+        return result;
     } catch {
         const result = interruptedRequest({ ...interruption(), received: false });
         outcome = result.error.code;
