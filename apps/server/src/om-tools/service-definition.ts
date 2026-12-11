@@ -10,10 +10,12 @@ import type { OmToolDefinition } from '../om-tool-types.js';
  */
 export function serviceDefinition<T>(required: { name: string; capability: string; schema: z.ZodType<T>; policy: 'read' | 'write' | 'destructive';
     bindOperationId?: true; ownerRoute?: keyof typeof routes; ownerOnly?: true; preservePrincipal?: true; outputSchema?: z.ZodType; sideEffects?: OmToolDefinition['sideEffects']; effects?: OmToolDefinition['effects'];
+    prepareReview?(input: { context: CallContext; value: T; signal?: AbortSignal }): ReturnType<NonNullable<OmToolDefinition['prepareReview']>>;
     invoke(input: { context: CallContext; value: T; operationId?: string; signal?: AbortSignal }): Promise<Outcome<unknown>> }): OmToolDefinition {
     return { name: required.name, capability: required.capability, description: required.capability + '. Returns the scoped service result. Invalid inputs or missing authority fail explicitly.',
         effects: required.effects ?? [required.policy], policy: required.policy, revision: '1', ownerRoute: required.ownerRoute, bindOperationId: required.bindOperationId, ownerOnly: required.ownerOnly, sideEffects: required.sideEffects,
         inputSchema: toolInputSchema({ schema: required.schema }), parse: input => parseBoundary({ schema: required.schema, input: input.input }),
+        ...(required.prepareReview ? { prepareReview: prepareServiceReview({ schema: required.schema, review: required.prepareReview }) } : {}),
         invoke: async input => {
             const parsed = parseBoundary({ schema: required.schema, input: input.input });
             if (!parsed.ok) return parsed;
@@ -25,4 +27,20 @@ export function serviceDefinition<T>(required: { name: string; capability: strin
 /** Fixed owner read projections share the already-authenticated workspace, retaining run/trace IDs. */
 export function scopedReadContext(required: { context: CallContext }): CallContext {
     return { ...required.context, principal: { kind: 'owner', ownerId: required.context.scope.ownerId } };
+}
+
+function prepareServiceReview<T>({ schema, review }: { schema: z.ZodType<T>;
+    review(input: { context: CallContext; value: T; signal?: AbortSignal }): ReturnType<NonNullable<OmToolDefinition['prepareReview']>>;
+}): NonNullable<OmToolDefinition['prepareReview']> {
+    return async ({ context, input, signal }) => {
+        const parsed = parseBoundary({ schema, input });
+        return parsed.ok ? review({ context, value: parsed.value, signal }) : parsed;
+    };
+}
+
+/** These records belong to the authenticated workspace, with no separate external account. */
+export function workspaceItemReview({ title, name, kind }: { title: string; name: string; kind: string }) {
+    return { ok: true as const, value: { reviewTitle: title, reviewFacts: [
+        { label: 'Name', value: name }, { label: 'Kind', value: kind }, { label: 'Account', value: 'Open Marketing workspace' },
+    ] } };
 }

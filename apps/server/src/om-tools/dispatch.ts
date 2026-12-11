@@ -257,7 +257,7 @@ function browserDelivery({ definition }: { definition: OmToolDefinition }): bool
 function usesWatch(input: Prepared): boolean {
     const { definition } = input;
     return definition.name === 'om_brand_save_draft' || (!browserDelivery(input) && !runsWithoutApproval(input)
-        && !definition.humanInteraction && !definition.prepareReview);
+        && !definition.humanInteraction && (!definition.prepareReview || definition.name === 'om_media_trash'));
 }
 
 function runsWithoutApproval({ operation, definition }: Prepared): boolean {

@@ -517,3 +517,19 @@ it('blocks edits and deletes while an exact send review is pending and records o
         expect(f.native.prepare('SELECT id FROM job').all()).toEqual([]);
     } finally { await tools.dispose({}); await f.close(); }
 });
+
+it('reviews a saved campaign by name before deleting it', async () => {
+    const f = await fixture({});
+    const service = bindSandboxCampaigns({ ...f.ports, safety: f.safetyRepo, audit: bindCatalogAudit(f.ports) });
+    const tools = createOmTools({ ...f.toolPorts, definitions: async () => ({ ok: true, value: campaignDefinitions({ campaignWorkflow: service }) }) });
+    const call = { name: 'om_campaign_delete', operationId: 'review-delete',
+        input: { campaignId: f.saved.campaignId, expectedRevision: 0 } };
+    try {
+        expect(await tools.dispatch({ context, call })).toMatchObject({ value: { status: 'pending' } });
+        expect(await tools.card({ context, operationId: call.operationId })).toMatchObject({ value: {
+            reviewTitle: 'Delete this campaign permanently?', reviewFacts: [
+                { label: 'Name', value: f.saved.campaign.name }, { label: 'Kind', value: 'Campaign' },
+                { label: 'Account', value: 'Open Marketing workspace' }],
+        } });
+    } finally { await tools.dispose({}); await f.close(); }
+});

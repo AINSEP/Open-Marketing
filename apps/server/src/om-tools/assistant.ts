@@ -5,7 +5,7 @@ import type { OwnerServices } from '../inbound/owner.js';
 import { routes } from '../cli/http.js';
 import { localFailure } from '../composition/local-auth.js';
 import type { OmToolDefinition } from '../om-tool-types.js';
-import { serviceDefinition } from './service-definition.js';
+import { serviceDefinition, workspaceItemReview } from './service-definition.js';
 
 export function assistantReadDefinitions({ services }: { services: OwnerServices }) {
     return [
@@ -68,6 +68,11 @@ export function assistantDefinitions({ services }: { services: OwnerServices }) 
             } }),
         serviceDefinition({ name: 'om_conversations_delete', capability: 'Permanently delete a scoped conversation after its active run stops', policy: 'destructive',
             schema: z.strictObject({ conversationId: resourceId }), ownerRoute: 'deleteConversation', outputSchema: routes.deleteConversation.schema,
+            async prepareReview({ context, value }) {
+                const found = await services.conversations?.store({ context }).get({ id: value.conversationId });
+                return found ? workspaceItemReview({ title: 'Delete this conversation?', name: found.title ?? 'New chat', kind: 'Conversation' })
+                    : localFailure({ code: 'forbidden', message: 'Conversation unavailable in owner scope' });
+            },
             invoke: async ({ context, value }) => services.conversations?.delete({ context, ...value }) ?? localFailure({ message: 'Conversation storage unavailable' }) }),
     ];
 }

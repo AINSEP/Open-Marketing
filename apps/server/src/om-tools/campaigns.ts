@@ -7,7 +7,7 @@ import { routes } from '../cli/http.js';
 import { localFailure } from '../composition/local-auth.js';
 import { campaignEditReceiptSchema, campaignRefSchema, duplicateCampaignSchema, saveCampaignLocallySchema, updateCampaignSchema, type CampaignService } from '@open-marketing/campaigns';
 import type { OmToolDefinition } from '../om-tool-types.js';
-import { serviceDefinition, scopedReadContext } from './service-definition.js';
+import { serviceDefinition, scopedReadContext, workspaceItemReview } from './service-definition.js';
 
 export function campaignReadDefinitions({ services }: { services: OwnerServices }) {
     const id = z.strictObject({ id: resourceId });
@@ -67,9 +67,6 @@ export function campaignDefinitions(required: { campaignWorkflow?: CampaignServi
 function campaignEditDefinitions({ service }: { service: CampaignService }): OmToolDefinition[] {
     const outputSchema = campaignEditReceiptSchema;
     const sideEffects = 'local-record' as const;
-    const remove = serviceDefinition({ name: 'om_campaign_delete', capability: 'Permanently delete a saved campaign that was not sent. This cannot be undone',
-        schema: campaignRefSchema, policy: 'destructive', ownerOnly: true, sideEffects, outputSchema,
-        invoke: ({ context, value, signal }) => service.deleteLocal({ context, ...value }, { signal }) });
     return [
         serviceDefinition({ name: 'om_campaign_update', capability: 'Change a saved Draft or Paused campaign that was not sent. Read the campaign first for campaignId and revision. Nothing is sent or spent',
             schema: updateCampaignSchema, policy: 'write', sideEffects, outputSchema,
@@ -77,12 +74,12 @@ function campaignEditDefinitions({ service }: { service: CampaignService }): OmT
         serviceDefinition({ name: 'om_campaign_duplicate', capability: 'Make a new local copy of the saved campaign with its current settings. Nothing is sent or started',
             schema: duplicateCampaignSchema, policy: 'write', sideEffects, outputSchema,
             invoke: ({ context, value, operationId, signal }) => service.duplicateLocal({ context, ...value, operationId: operationId ?? '' }, { signal }) }),
-        { ...remove, review: 'Allow permanently deletes this campaign from Open Marketing. This cannot be undone.',
-            async preflight({ context, input, signal }) {
-                const parsed = parseBoundary({ schema: campaignRefSchema, input });
-                if (!parsed.ok) return parsed;
-                const checked = await service.checkLocalEdit({ context, ...parsed.value }, { signal });
-                return checked.ok ? { ok: true, value: undefined } : checked;
-            } },
+        serviceDefinition({ name: 'om_campaign_delete', capability: 'Permanently delete a saved campaign that was not sent. This cannot be undone',
+            schema: campaignRefSchema, policy: 'destructive', ownerOnly: true, sideEffects, outputSchema,
+            async prepareReview({ context, value, signal }) {
+                const checked = await service.checkLocalEdit({ context, ...value }, { signal });
+                return checked.ok ? workspaceItemReview({ title: 'Delete this campaign permanently?', name: checked.value.campaign.name, kind: 'Campaign' }) : checked;
+            },
+            invoke: ({ context, value, signal }) => service.deleteLocal({ context, ...value }, { signal }) }),
     ];
 }
