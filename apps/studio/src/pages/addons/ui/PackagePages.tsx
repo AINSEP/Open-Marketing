@@ -15,7 +15,7 @@ export function PackagePage(props: PackagePageProps) {
   const page = usePackages(props);
   return <section className="settings-card" data-page="addons-packages" aria-label={t('Installed add-ons')}>
     {page.busy && <p role="status">{t('Updating add-ons…')}</p>}
-    {page.error && <p role="alert" className="error-notice">{page.error}</p>}
+    <PackageErrors packageError={page.error} integrationError={props.integrations?.error} />
     {page.notice && <p role="status">{page.notice}</p>}
     <PageTabs key={props.kind} page={packageRoutes[props.kind]} tabs={[
       { id: 'installed', label: t('Installed'), icon: <PageTabIcon path="m12 3 9 5-9 5-9-5z M3 12l9 5 9-5 M3 16l9 5 9-5" />, content: <InstalledPackages page={page} kind={props.kind} integrations={props.integrations} onOpenChat={props.onOpenChat} /> },
@@ -27,6 +27,13 @@ export function PackagePage(props: PackagePageProps) {
     {page.inspection.addon && <PackageFiles inspection={page.inspection} />}
   </section>;
 }
+function PackageErrors({ packageError, integrationError }: { packageError: string; integrationError?: string }) {
+  return <>
+    {packageError && <p role="alert" className="error-notice">{packageError}</p>}
+    {integrationError && integrationError !== packageError && <p role="alert" className="error-notice">{integrationError}</p>}
+  </>;
+}
+
 const packageRoutes = { plugin: '/addons/plugins', 'agent-plugin': '/addons/agent-plugins', skill: '/addons/skills' };
 type PackagePanelProps = { page: ReturnType<typeof usePackages>; kind: PackagePageProps['kind']; integrations?: PackagePageProps['integrations']; onOpenChat?: () => void };
 
@@ -98,7 +105,7 @@ export function PluginsPage(props: Omit<PackagePageProps, 'kind'>) { return <Pac
 export function AgentPluginsPage(props: Omit<PackagePageProps, 'kind'>) {
   const integrations = useIntegrations(props);
   const mail = useMailProvider(props);
-  return <><PackagePage {...props} kind="agent-plugin" integrations={integrations} mail={mail} />{integrations.error && <p role="alert">{integrations.error}</p>}{integrations.notice && <p role="status">{integrations.notice}</p>}</>;
+  return <><PackagePage {...props} kind="agent-plugin" integrations={integrations} mail={mail} />{integrations.notice && <p role="status">{integrations.notice}</p>}</>;
 }
 export function SkillsPage(props: Omit<PackagePageProps, 'kind'>) { return <PackagePage {...props} kind="skill" />; }
 

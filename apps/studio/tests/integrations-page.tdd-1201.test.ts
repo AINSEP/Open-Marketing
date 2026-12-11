@@ -134,6 +134,29 @@ it('keeps the token form private without advertising a stale catalog action', as
   expect(container.textContent).not.toContain('new-fixture-token');
 });
 
+it.each(['list', 'integrations'] as const)('shows the integration load error from %s', async endpoint => {
+  const { api, addons, host } = await fixture();
+  const message = 'Fixture storage could not read ' + endpoint + '.';
+  render(createElement(AgentPluginsPage, { api: { ...api, addons: { ...addons,
+    [endpoint]: async () => ({ ok: false, error: { ...oauthPortError, message } }),
+  } }, runtime: host.runtime }));
+  await waitFor(() => expect(screen.queryAllByRole('alert').map(alert => alert.textContent)).toEqual([message]));
+});
+
+it.each(['', ' Refresh before another submission.'])('shows the credential save error with one refresh hint (%j)', async hint => {
+  const { api, addons, host } = await fixture();
+  const message = 'Fixture conflict while saving the connection.';
+  const connect = vi.fn<Addons['connect']>(async () => ({ ok: false, error: { ...oauthPortError, message: message + hint } }));
+  render(createElement(AgentPluginsPage, { api: { ...api, addons: { ...addons, connect } }, runtime: host.runtime }));
+  const user = userEvent.setup();
+  const row = await openConnection(user);
+  const save = await row.findByRole('button', { name: 'Save token' });
+  await user.type(row.getByLabelText('Access token'), 'new-fixture-token');
+  await user.click(save);
+  expect((await screen.findByRole('alert')).textContent).toBe(message + ' Refresh before another submission.');
+  expect(connect).toHaveBeenCalledTimes(1);
+});
+
 it('I4 makes the conversion assistant action available only when the owner can open chat', async () => {
   const { api, addons, host } = await fixture();
   const conversionSettings: Addons['conversionSettings'] = async input => {

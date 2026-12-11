@@ -8,6 +8,7 @@ import { chatAttachmentSchema, assistantRunRequestSchema, assistantRunRequestErr
 import { addonAttachmentRefSchema, addonFolderJsonMaxBytes, addonUploadSchema, chatUploadKind, browserBackendFormSchema, browserBackendListSchema, browserOwnerStateSchema } from '@open-marketing/contracts';
 import type { AppError, ObserverPort, Outcome } from '@open-marketing/contracts';
 import type { BrowserCommand, RunEventDelivery, StudioApiPort, StudioRuntime, StudioStartResult, StudioTrace } from './types.js';
+import { withRefreshHint } from './write-error.js';
 import { createStudioToolOperations } from './tool-operation.js';
 import { leadDisplaySchema, leadStageRequestSchema, oauthClientSetSchema, oauthStatusQuerySchema, pluginOAuthStatusSchema, isSafeUiValue, parseStudioSnapshot } from './validation.js';
 
@@ -88,7 +89,7 @@ async function receive<T>(required: { response: Response; parse: (required: { in
 
 type WireMethod = 'GET' | 'POST' | 'DELETE';
 type RequestMethod = WireMethod | 'READ_POST';
-const unknownWrite = 'Write response unavailable; outcome unknown. Refresh before another submission.';
+const unknownWrite = 'Write response unavailable; outcome unknown.';
 
 function interruptedRequest(required: { method: RequestMethod; aborted: boolean; ownerAborted: boolean; received: boolean }) {
     if (required.method === 'READ_POST' && required.aborted && !required.ownerAborted) {
@@ -96,7 +97,7 @@ function interruptedRequest(required: { method: RequestMethod; aborted: boolean;
     }
     const readMessage = required.received ? 'Server response interrupted' : 'Server response unavailable';
     const write = required.method === 'POST' || required.method === 'DELETE';
-    return failure({ code: required.ownerAborted ? 'cancelled' : 'unavailable', message: write ? unknownWrite : readMessage });
+    return failure({ code: required.ownerAborted ? 'cancelled' : 'unavailable', message: write ? withRefreshHint({ message: unknownWrite }) : readMessage });
 }
 
 function unclearWriteError({ code, status }: { code: AppError['code']; status: number }): boolean {
@@ -113,7 +114,7 @@ function transportResult<T>(required: { result: Outcome<T>; method: RequestMetho
     if (required.aborted) return { ...interruptedRequest({ ...required, received: true }), ...acceptance };
     const write = method === 'POST' || method === 'DELETE';
     if (!result.ok && write && unclearWriteError({ code: result.error.code, status })) {
-        return { ...result, error: { ...result.error, message: result.error.message + ' ' + unknownWrite }, ...acceptance };
+        return { ...result, error: { ...result.error, message: withRefreshHint({ message: result.error.message + ' ' + unknownWrite }) }, ...acceptance };
     }
     return status >= 500 ? { ...result, ...acceptance } : result;
 }
