@@ -2,8 +2,6 @@
   "id": "41",
   "why": "Slow signed-in discovery settles, and a manual Claude choice saves once and survives reload.",
   "guards": "A fake daemon inventory drives the real Studio runtime picker, HTTP write and server persistence.",
-  "knownRed": "OM-QA-O21",
-  "knownRedReason": "Timed out waiting for saved picker runtime claude",
   "surfaces": ["web"],
   "live": false,
   "seed": [],

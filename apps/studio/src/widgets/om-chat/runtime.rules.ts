@@ -119,9 +119,9 @@ function changedModelReadiness({ configured, t }: { configured: AssistantSetting
 
 function unconfiguredReadiness({ runtimes, t }: { runtimes: readonly Runtime[]; t: RuntimeText }) {
   const local = runtimes.filter(runtime => runtime.mode === 'cli');
-  const checking = local.some(runtime => runtime.discoveryPending);
-  const scanFailed = !checking && local.some(runtime => runtime.diagnostic?.startsWith('Local CLI discovery is unavailable'));
-  return { ready: false, checking, notice: scanFailed ? t('Could not check local AI tools. Rescan to try again.')
+  if (local.some(runtime => runtime.discoveryPending)) return { ready: false, checking: true, notice: t('Checking your AI tools…') };
+  const scanFailed = local.some(runtime => runtime.diagnostic?.startsWith('Local CLI discovery is unavailable'));
+  return { ready: false, checking: false, notice: scanFailed ? t('Could not check local AI tools. Rescan to try again.')
     : t('No AI connected.') };
 }
 

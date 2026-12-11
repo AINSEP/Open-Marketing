@@ -73,7 +73,8 @@ export interface ChatSession {
   cancel(): Promise<void>;
   dispose(): void;
 }
-type RuntimeSelection = { provider: AssistantProvider; model: string; effort?: string }
+type ProviderSelection = { provider: AssistantProvider; model: string; effort?: string };
+type RuntimeSelection = ProviderSelection
   | { provider?: never; model?: never; effort: string }
   | { provider?: never; model?: never; cliPermissions: Pick<AssistantSettings, 'fullCliAccess' | 'cliCapabilities'> }
   | { provider?: never; model?: never; nativeBrowserExtension: { runtimeId: string; enabled: boolean } };
@@ -86,6 +87,13 @@ function runtimeSelectionSettings({ status, selection }: { status: AssistantSett
   }
   const provider = selection.provider ?? (current.mode === 'cli' ? 'cli:' + current.runtimeId : current.provider);
   return provider ? runtimeSettings({ status, provider, model: selection.model ?? current.model, effort: selection.effort }) : null;
+}
+
+function discoveredSelection({ selection, runtime }: { selection: ProviderSelection; runtime: NonNullable<AssistantSettingsStatus['runtimes']>[number] }): ProviderSelection {
+  const model = runtime.models[0];
+  if (!model) return selection;
+  const effort = (model.reasoning ?? runtime.reasoningOptions)[0]?.id;
+  return { provider: selection.provider, model: model.id, effort };
 }
 interface ActiveRun { readonly frontendSessionId?: string; readonly receipt: StudioRun; readonly controller: AbortController; readonly timer: unknown; sequence: number; count: number; bytes: number; correlationId?: string; traceId?: string; readonly cardIds: Set<string>; readonly seen: Map<string, string>; navigation?: ConversationNavigation }
 interface Dependencies { watchTurn?(required: { text: string }): { watch: boolean; screen?: StudioScreen } | undefined; frontendSessionId?: () => string | undefined; frontendBindToken?: () => string | undefined; observer?: ObserverPort; api: StudioApiPort; runtime: StudioRuntime; navigate: (required: { action: NavigationAction }) => Promise<NavigationResult> }
@@ -447,12 +455,32 @@ export function createChatSession(required: Dependencies): ChatSession {
   async function readRuntimeSettings(input: { signal: AbortSignal; refresh?: boolean }): Promise<boolean> {
     if (state.settingsPending) return settingsSettled();
     const revision = settingsRevision;
-    const result = await required.api.settings?.(input);
+    const status = await fetchRuntimeSettings(input);
     if (disposed || input.signal.aborted) return false;
     if (revision !== settingsRevision || state.settingsPending) return true;
+    if (!status) return false;
+    update({ settings: status }); return true;
+  }
+  async function fetchRuntimeSettings(input: { signal: AbortSignal; refresh?: boolean }): Promise<AssistantSettingsStatus | null> {
+    const result = await required.api.settings?.(input);
     const parsed = result?.ok && assistantSettingsStatusSchema.safeParse(result.value);
-    if (!parsed || !parsed.success) return false;
-    update({ settings: parsed.data }); return true;
+    return parsed && parsed.success ? parsed.data : null;
+  }
+  /** Resolve a picker placeholder against current discovery before submitting a concrete model. */
+  async function resolveDiscoveredRuntime({ selection }: { selection: ProviderSelection }): Promise<AssistantSettings | null> {
+    const deadline = required.runtime.abort();
+    const signal = AbortSignal.any([lifetime.signal, deadline.signal]);
+    const timer = required.runtime.timers.schedule({ delayMs: 20000, callback: () => deadline.abort() });
+    try {
+      while (!signal.aborted) {
+        const status = await fetchRuntimeSettings({ signal });
+        const runtime = status?.runtimes?.find(item => item.id === selection.provider);
+        if (!status || !runtime || signal.aborted) return null;
+        if (!runtime.discoveryPending) return runtimeSettings({ status, ...discoveredSelection({ selection, runtime }) });
+        await required.runtime.timers.wait({ delayMs: 1000, signal });
+      }
+      return null;
+    } finally { required.runtime.timers.cancel({ handle: timer }); }
   }
   async function runtimeSettled(input: { signal?: AbortSignal }): Promise<boolean> {
     const deadline = required.runtime.abort();
@@ -476,10 +504,14 @@ export function createChatSession(required: Dependencies): ChatSession {
     secureFailure({ message: 'AI tools are not ready yet. Your draft is still here. Check the runtime picker and try again.' });
     return false;
   }
+  function runtimeSaveFailure({ previous }: { previous: AssistantSettingsStatus }): false {
+    if (!disposed) update({ settings: previous, notice: 'Assistant selection could not be saved.' });
+    return false;
+  }
   function finishRuntimeSave(input: { previous: AssistantSettingsStatus; result: Outcome<AssistantSettingsStatus> }): boolean {
     if (disposed) return false;
     const parsed = input.result.ok && assistantSettingsStatusSchema.safeParse(input.result.value);
-    if (!parsed || !parsed.success) { update({ settings: input.previous, notice: 'Assistant selection could not be saved.' }); return false; }
+    if (!parsed || !parsed.success) return runtimeSaveFailure(input);
     update({ settings: parsed.data, notice: parsed.data.ready ? 'Assistant selection saved.' : 'Selected runtime is unavailable. Review its reason in the picker.' });
     return true;
   }
@@ -487,8 +519,16 @@ export function createChatSession(required: Dependencies): ChatSession {
     if (input.after && !await input.after && !input.selection.provider) return false;
     const previous = state.settings;
     if (disposed || !previous) return false;
-    const settings = runtimeSelectionSettings({ status: previous, selection: input.selection });
-    if (!settings) return true;
+    const { selection } = input;
+    const needsDiscovery = selection.model === 'unavailable' && selection.provider !== undefined;
+    const settings = needsDiscovery
+      ? await resolveDiscoveredRuntime({ selection }) : runtimeSelectionSettings({ status: previous, selection });
+    if (!settings) return !needsDiscovery || runtimeSaveFailure({ previous });
+    return persistRuntimeSelection({ ...input, previous, settings });
+  }
+  async function persistRuntimeSelection(input: { save: NonNullable<StudioApiPort['setSettings']>; previous: AssistantSettingsStatus; settings: AssistantSettings; ifUnset?: boolean }): Promise<boolean> {
+    if (disposed) return false;
+    const { previous, settings } = input;
     settingsRevision++;
     update({ settingsPending: true, settings: input.ifUnset ? previous : { ...previous, settings } });
     const result = await input.save({ settings, ifUnset: input.ifUnset });
