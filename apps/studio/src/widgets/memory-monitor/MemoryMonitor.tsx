@@ -6,13 +6,14 @@ import { useMemoryMonitor } from './memory-monitor.hooks.js';
 
 type Monitor = ReturnType<typeof useMemoryMonitor>;
 
-/** Summary chip for the sidebar footer; the full breakdown opens in a dialog. Hidden when the API cannot report memory. */
+/** A quiet info row for the settings menu; the full breakdown opens in a dialog. Hidden when the API cannot report memory. */
 export function MemoryMonitor(props: { api: StudioApiPort }) {
+  const t = useT();
   const monitor = useMemoryMonitor({ api: props.api });
   if (!monitor.enabled) return null;
   return <>
-    <button className="memory-chip" type="button" onClick={monitor.toggle} aria-label={monitor.chip.label} data-warning={monitor.chip.warning ? 'true' : undefined} aria-haspopup="dialog">
-      <span className="memory-chip-text">{monitor.chip.text}</span>
+    <button className="memory-chip" type="button" role="menuitem" onClick={monitor.toggle} aria-label={monitor.chip.label} data-warning={monitor.chip.warning ? 'true' : undefined} aria-haspopup="dialog">
+      <span>{t('Memory use')}</span><span className="memory-chip-text">{monitor.chip.text}</span>
     </button>
     {monitor.open && <MemoryDialog monitor={monitor} />}
   </>;

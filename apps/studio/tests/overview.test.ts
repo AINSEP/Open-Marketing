@@ -48,6 +48,7 @@ async function overviewHost({ complete = false, assistant = ready, installation 
     tool: vi.fn<NonNullable<StudioApiPort['tool']>>(async ({ call }) => {
       if (call.name === 'om_brand_get') return ok({ value: { status: 'completed', output: complete ? { revision: 1, at: 1, status: 'draft', kit: brandKit } : null } });
       if (call.name === 'om_allowance_get') return ok({ value: { status: 'completed', output: allowance } });
+      if (call.name === 'om_paid_sending_allowance_get') return ok({ value: { status: 'completed', output: { dailyLimit: { minorUnits: 500, currency: 'USD' }, timezone: 'UTC', revision: 2 } } });
       if (call.name !== 'om_allowance_set') return unavailable;
       allowance = generationAllowanceSettingsSchema.parse(call.input);
       snapshot.allowance = { daily: allowance.amount, remaining: allowance.amount, timezone: allowance.dayTimezone };
@@ -167,15 +168,29 @@ it('remembers a checklist dismissal after returning to the Dashboard', async () 
   } finally { host.dispose(); }
 });
 
+it('shows the current paid-sending limit inside its own card and labels its field', async () => {
+  const host = await overviewHost();
+  try {
+    render(createElement(Shell, host.props));
+    await userEvent.click(await screen.findByRole('link', { name: 'Change limit' }));
+    const paid = await screen.findByRole('region', { name: 'Paid sending' });
+    expect(await within(paid).findByText('$5.00/day')).toBeDefined();
+    await userEvent.click(within(paid).getByRole('button', { name: 'Change sending limit' }));
+    expect(await within(paid).findByRole('textbox', { name: 'Daily paid-sending limit (USD)' })).toBeDefined();
+  } finally { host.dispose(); }
+});
+
 it('opens the allowance setting and refreshes the Dashboard after a confirmed change', async () => {
   const host = await overviewHost();
   try {
     render(createElement(Shell, host.props));
     await userEvent.click(await screen.findByRole('link', { name: 'Change limit' }));
-    const limitButtons = await screen.findAllByRole('button', { name: 'Change limit' });
-    expect(limitButtons).toHaveLength(2);
-    await userEvent.click(limitButtons[0]);
-    const input = await screen.findByRole('textbox', { name: 'Daily limit (USD)' });
+    const generation = await screen.findByRole('region', { name: 'Generation allowance' });
+    const paid = screen.getByRole('region', { name: 'Paid sending' });
+    expect(within(paid).getByRole('button', { name: 'Change sending limit' })).toBeDefined();
+    expect(within(paid).queryByRole('button', { name: 'Change limit' })).toBeNull();
+    await userEvent.click(within(generation).getByRole('button', { name: 'Change limit' }));
+    const input = await screen.findByRole('textbox', { name: 'Daily generation limit (USD)' });
     fireEvent.change(input, { target: { value: '12.30' } });
     await userEvent.click(screen.getByRole('button', { name: 'Save limit' }));
     await screen.findByText('Daily limit saved.');

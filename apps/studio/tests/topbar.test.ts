@@ -23,7 +23,11 @@ it('holds history, status, assistant and settings in one top bar and drops the f
     expect(chat.getAttribute('aria-expanded')).toBe('false');
     await user.click(chat);
     expect(within(bar).getByRole('button', { name: 'Close assistant' }).getAttribute('aria-expanded')).toBe('true');
-    expect(within(bar).getByRole('link', { name: 'Open settings' }).getAttribute('href')).toBe('#settings');
+    const gear = within(bar).getByRole('button', { name: 'Settings' });
+    expect(gear.getAttribute('aria-expanded')).toBe('false');
+    await user.click(gear);
+    expect(within(bar).getByRole('menuitem', { name: 'Open settings' }).getAttribute('href')).toBe('#settings');
+    expect(screen.queryByRole('navigation', { name: 'Features' })?.querySelector('.memory-chip')).toBeNull();
     expect(await within(bar).findByRole('status')).toBeDefined();
     expect(bar.closest('.workspace-main')).not.toBeNull();
   } finally { host.dispose(); }

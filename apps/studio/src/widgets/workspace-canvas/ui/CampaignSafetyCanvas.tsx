@@ -2,7 +2,7 @@ import { useT } from '@jini-ai/ui';
 import { useCampaignActivation, type CampaignActivationProps } from "./CampaignActivation.hooks.js";
 import { useCampaignOutcome } from "./WorkspaceCanvas.hooks.js";
 import type { LaunchOutcomeRow } from "./WorkspaceCanvas.hooks.js";
-import type { ReactElement } from "react";
+import type { ReactElement, ReactNode } from "react";
 import { ApprovalCard } from "../../../features/approve/index.js";
 import type { CampaignSafetyModel, DraftView, AllowanceView, CampaignLaunchReviewProps, GenerationAllowanceView } from "./WorkspaceCanvas.hooks.js";
 
@@ -12,9 +12,9 @@ const barrierStatuses = { blocked: 'blocked', unconfirmed: 'unconfirmed' };
 const stopStatuses = { stopped: 'stopped', pending: 'pending', partial: 'partial', unknown: 'unknown' };
 
 /** Show server draft review, separate halt receipts, or allowance settings without mutations. */
-export function CampaignSafetyCanvas(props: { readonly model: CampaignSafetyModel; readonly target: "campaigns" | "settings" }): ReactElement {
+export function CampaignSafetyCanvas(props: { readonly model: CampaignSafetyModel; readonly target: "campaigns" | "settings"; readonly action?: ReactNode; readonly paidAction?: ReactNode }): ReactElement {
   const t = useT();
-  return props.target === "settings" ? <AllowanceSettings model={props.model} /> : <>
+  return props.target === "settings" ? <AllowanceSettings model={props.model} actions={{ 'image-generation': props.action, 'paid-sending': props.paidAction }} /> : <>
     <div className="section-heading"><h2>{t("Saved campaigns and approvals")}</h2></div>
     <p className="muted domain-note">{t("A locally paused campaign stays here. A campaign paused at an ad platform has been sent but is still off. Turning ads on requires a separate approval.")}</p>
     <div className="canvas-grid">{props.model.drafts.map(renderDraft)}</div>
@@ -26,12 +26,12 @@ export function CampaignSafetyCanvas(props: { readonly model: CampaignSafetyMode
     </section>
   </>;
 }
-function AllowanceSettings(props: { readonly model: CampaignSafetyModel }) {
+function AllowanceSettings(props: { readonly model: CampaignSafetyModel; readonly actions: Readonly<Record<string, ReactNode>> }) {
   const t = useT();
   return <>
     <div className="section-heading"><h2>{t('Daily allowances')}</h2></div>
     <p className="muted domain-note">{t('Amounts, usage, reservations and revisions are supplied by the API. Settings editing awaits server integration.')}</p>
-    {props.model.allowances.map(renderAllowance)}
+    {props.model.allowances.map(item => <AllowanceCard key={item.id} item={item} action={props.actions[item.id]} />)}
     {props.model.allowances.length === 0 && <p>{t('Your daily allowances and usage will appear here. Ask the assistant to review your settings.')}</p>}
     <p className="domain-note">{t('Neither allowance grants ad-spend authority. Every ad-spend call requires its own exact approval.')}</p>
   </>;
@@ -55,21 +55,23 @@ function HaltCard(props: { readonly item: CampaignSafetyModel["halts"][number] }
     <details><summary>{t("Operation and audit evidence")}</summary><code>{t('Operation: {id}', { id: props.item.operationId })}</code><code>{t('Audit: {id}', { id: props.item.auditId })}</code><a href="#activity">{t("Inspect correlated activity")}</a></details>
   </div></article>;
 }
-function AllowanceCard(props: { readonly item: AllowanceView }): ReactElement {
+function AllowanceCard(props: { readonly item: AllowanceView; readonly action?: ReactNode }): ReactElement {
   const t = useT();
-  return <section className="settings-card" aria-label={t(props.item.title)} {...agentHandle({ handle: 'allowance-' + agentHandleSegment({ value: props.item.id }) }, { label: t(props.item.title), role: 'region' })}><h2>{t(props.item.title)}</h2>
+  return <section className="settings-card allowance-card" aria-label={t(props.item.title)} {...agentHandle({ handle: 'allowance-' + agentHandleSegment({ value: props.item.id }) }, { label: t(props.item.title), role: 'region' })}><h2>{t(props.item.title)}</h2>
     <dl><div><dt>{t('Daily allowance')}</dt><dd>{t('{amount}/day', { amount: props.item.dailyText })}</dd></div><div><dt>{t('Used')}</dt><dd>{props.item.usedText}</dd></div><div><dt>{t('Reservations')}</dt><dd>{props.item.reservedText}</dd></div><div><dt>{t('Remaining')}</dt><dd>{props.item.remainingText}</dd></div><div><dt>{t('Owner timezone')}</dt><dd>{props.item.timezone}</dd></div></dl>
     <p>{t(props.item.reset)}</p><p>{t('Revision outcome: {outcome}', { outcome: t(props.item.revision) })}</p>
+    {props.action}
   </section>;
 }
 /** The connected snapshot supplies these three values even without the optional allowance ledger. */
-export function GenerationAllowanceCard(props: { readonly allowance: GenerationAllowanceView }): ReactElement {
+export function GenerationAllowanceCard(props: { readonly allowance: GenerationAllowanceView; readonly action?: ReactNode }): ReactElement {
   const t = useT();
-  return <section className="settings-card" aria-label={t("Generation allowance")} {...agentHandle({ handle: 'allowance-image-generation' }, { label: t('Generation allowance'), role: 'region' })}>
+  return <section className="settings-card allowance-card" aria-label={t("Generation allowance")} {...agentHandle({ handle: 'allowance-image-generation' }, { label: t('Generation allowance'), role: 'region' })}>
     <h2>{t("Generation allowance")}</h2>
     <dl><div><dt>{t("Daily allowance")}</dt><dd>{t("{amount}/day", { amount: props.allowance.dailyText })}</dd></div>
       <div><dt>{t("Remaining")}</dt><dd>{props.allowance.remainingText}</dd></div>
       <div><dt>{t("Owner timezone")}</dt><dd>{props.allowance.timezone}</dd></div></dl>
+    {props.action}
   </section>;
 }
 // Render scalar lists outside component bodies without defining nested callbacks.
@@ -80,7 +82,6 @@ function renderReasons({ reasons }: { reasons: readonly string[] }): ReactElemen
 }
 function renderDraft(item: DraftView): ReactElement { return <DraftCard key={item.id} item={item} />; }
 function renderHalt(item: CampaignSafetyModel["halts"][number]): ReactElement { return <HaltCard key={item.id} item={item} />; }
-function renderAllowance(item: AllowanceView): ReactElement { return <AllowanceCard key={item.id} item={item} />; }
 
 function renderOutcome(row: LaunchOutcomeRow): ReactElement { return <LaunchOutcome key={row.id} row={row} />; }
 

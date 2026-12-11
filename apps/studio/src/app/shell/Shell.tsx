@@ -1,9 +1,8 @@
 import { useStudioTooltips } from './Tooltips.hooks.js';
 import { TooltipLayer, useT } from '@jini-ai/ui';
 import { OMChatPane } from "../../widgets/om-chat/index.js";
-import { MemoryMonitor } from "../../widgets/memory-monitor/index.js";
 import type { StudioApiPort } from "../../shared/api/index.js";
-import { WorkspaceCanvas, AlertsFeed, GenerationLimit, Overview } from "../../widgets/workspace-canvas/index.js";
+import { WorkspaceCanvas, AlertsFeed, GenerationLimit, PaidSendingCard, PaidSendingLimit, Overview } from "../../widgets/workspace-canvas/index.js";
 import { PluginsPage, AgentPluginsPage, SkillsPage } from "../../pages/addons/index.js";
 import { MarketplacePage, MarketplaceLink } from "../../pages/marketplace/index.js";
 import { PlannedPage } from "../../pages/planned/index.js";
@@ -36,7 +35,7 @@ export function Shell(props: ShellProps) {
     <a className="skip-link" href="#workspace-canvas">{t('Skip to workspace canvas')}</a>
     <Sidebar shell={shell} api={props.api} />
     <main id={WORKSPACE_CANVAS_HANDLE} data-agent-element={WORKSPACE_CANVAS_HANDLE} data-agent-role="region" className="workspace-main" tabIndex={-1} aria-label={t('Workspace canvas')} data-agent-page={shell.target}>
-      <TopBar history={shell.history} connection={shell.connection} settingsActive={shell.target === "settings"} toggleRef={toggleSlot.ref} />
+      <TopBar history={shell.history} connection={shell.connection} settingsActive={shell.target === "settings"} api={props.api} toggleRef={toggleSlot.ref} />
       <div className="canvas-content"><header className="page-heading"><div>{shell.target !== 'workspaces' && <span className="eyebrow">{shell.sidebar.groupLabel}</span>}<h1 tabIndex={-1} ref={shell.headingRef}>{shell.page.label}</h1><p>{shell.page.description}</p></div></header>
         {shell.error && <p role="alert" className="error-notice">{shell.error}</p>}
         {review.unconfirmedId && <p role="status">{t('Operation {id} is unconfirmed.', { id: review.unconfirmedId })}</p>}
@@ -60,12 +59,12 @@ export function Shell(props: ShellProps) {
 }
 function ShellSettings({ shell, host }: { shell: ReturnType<typeof useShell>; host: ShellProps }) {
   const t = useT();
+  const limits = shell.mode === 'connected' && host.api.tool;
   const allowance = shell.snapshot && <>
-    <WorkspaceCanvas target="settings" snapshot={shell.snapshot} cards={shell.session.cards} onOpenChat={shell.openChat} api={host.api} runtime={host.runtime} />
-    {shell.mode === 'connected' && host.api.tool && <>
-      <GenerationLimit api={host.api} runtime={host.runtime} onSaved={shell.refreshSnapshot} />
-      <GenerationLimit kind="paid-sending" api={host.api} runtime={host.runtime} onSaved={shell.refreshSnapshot} />
-    </>}
+    <WorkspaceCanvas target="settings" snapshot={shell.snapshot} cards={shell.session.cards} onOpenChat={shell.openChat} api={host.api} runtime={host.runtime}
+      allowanceAction={limits ? <GenerationLimit api={host.api} runtime={host.runtime} onSaved={shell.refreshSnapshot} /> : undefined}
+      paidSendingAction={limits ? <PaidSendingLimit api={host.api} runtime={host.runtime} onSaved={shell.refreshSnapshot} /> : undefined}
+      paidSendingCard={limits ? <PaidSendingCard api={host.api} runtime={host.runtime} onSaved={shell.refreshSnapshot} /> : undefined} />
   </>;
   const contributions = shell.allowanceTab ? [{ id: 'allowance', label: t('Allowance'), content: allowance,
     icon: <PageTabIcon path="M12 3v18 M17 6H9a3 3 0 0 0 0 6h6a3 3 0 0 1 0 6H6" /> }] : [];
@@ -90,7 +89,6 @@ function Sidebar(props: { shell: ReturnType<typeof useShell>; api: StudioApiPort
     <div className="nav-groups"><ul className="nav-links nav-top" data-dashboard-navigation><li>
       {renderNavLink(props.shell.sidebar.dashboard)}
     </li><li>{renderNavLink(props.shell.sidebar.playground)}</li></ul>{props.shell.sidebar.groups.map(renderNavGroup)}</div>
-    <MemoryMonitor api={props.api} />
     <div className="sidebar-footer"><div className="connection" data-state={props.shell.connection.state}><span className="status-dot" aria-hidden="true" /><span>{props.shell.connection.sidebar}</span></div>
       <button className="rail-toggle" type="button" onClick={props.shell.sidebar.toggleRail} aria-controls="studio-sidebar" aria-expanded={!props.shell.sidebar.rail} aria-label={props.shell.sidebar.toggleLabel} title={props.shell.sidebar.toggleLabel} data-agent-element={SIDEBAR_RAIL_HANDLE} data-agent-label={props.shell.sidebar.toggleLabel} data-agent-role="button"><NavIcon markup={NAV_ICONS.rail} /></button>
     </div>

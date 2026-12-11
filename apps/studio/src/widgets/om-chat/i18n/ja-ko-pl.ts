@@ -16,7 +16,6 @@ export const copyJaKoPl = {
     "Chat history": "チャット履歴",
     "Chat history could not be loaded.": "チャット履歴を読み込めませんでした。",
     "Rename chat": "チャット名を変更",
-    "Chat needs a signed-in CLI or a connected API model.": "チャットにはログイン済みの CLI または接続済みの API モデルが必要です。",
     "Check sign-in status": "ログイン状況を確認",
     "Checking your AI tools…": "AI ツールを確認中…",
     "Choose AI runtime": "AI 実行環境を選択",
@@ -113,7 +112,8 @@ export const copyJaKoPl = {
     "Folders added to the message: {paths}.": "メッセージにフォルダーを追加しました：{paths}。",
     "Sign in using this CLI in your terminal.": "ターミナルでこの CLI にログインしてください。",
     "Invalid composer context.": "メッセージのコンテキストが無効です。",
-    "Choose another AI": "別のAIを選ぶ",
+    "No AI connected.": "AI が接続されていません。",
+    "Set up AI": "AI を設定",
     "{name} can't work right now. Choose another AI to keep chatting.": "{name} は現在使用できません。チャットを続けるには別のAIを選んでください。",
     "{name} can't work right now: {reason}. Choose another AI to keep chatting.": "{name} は現在使用できません: {reason}。チャットを続けるには別のAIを選んでください。"
   },
@@ -134,7 +134,6 @@ export const copyJaKoPl = {
     "Chat history": "채팅 기록",
     "Chat history could not be loaded.": "채팅 기록을 불러올 수 없습니다.",
     "Rename chat": "채팅 이름 변경",
-    "Chat needs a signed-in CLI or a connected API model.": "채팅하려면 로그인한 CLI 또는 연결된 API 모델이 필요합니다.",
     "Check sign-in status": "로그인 상태 확인",
     "Checking your AI tools…": "AI 도구를 확인하는 중…",
     "Choose AI runtime": "AI 런타임 선택",
@@ -231,7 +230,8 @@ export const copyJaKoPl = {
     "Folders added to the message: {paths}.": "메시지에 폴더를 추가했습니다: {paths}.",
     "Sign in using this CLI in your terminal.": "터미널에서 이 CLI에 로그인하세요.",
     "Invalid composer context.": "메시지 컨텍스트가 올바르지 않습니다.",
-    "Choose another AI": "다른 AI 선택",
+    "No AI connected.": "연결된 AI가 없습니다.",
+    "Set up AI": "AI 설정",
     "{name} can't work right now. Choose another AI to keep chatting.": "지금은 {name}을 사용할 수 없습니다. 채팅을 계속하려면 다른 AI를 선택하세요.",
     "{name} can't work right now: {reason}. Choose another AI to keep chatting.": "지금은 {name}을 사용할 수 없습니다: {reason}. 채팅을 계속하려면 다른 AI를 선택하세요."
   },
@@ -252,7 +252,6 @@ export const copyJaKoPl = {
     "Chat history": "Historia czatów",
     "Chat history could not be loaded.": "Nie udało się wczytać historii czatów.",
     "Rename chat": "Zmień nazwę czatu",
-    "Chat needs a signed-in CLI or a connected API model.": "Czat wymaga zalogowanego CLI lub połączonego modelu API.",
     "Check sign-in status": "Sprawdź stan logowania",
     "Checking your AI tools…": "Sprawdzamy Twoje narzędzia AI…",
     "Choose AI runtime": "Wybierz środowisko AI",
@@ -349,7 +348,8 @@ export const copyJaKoPl = {
     "Folders added to the message: {paths}.": "Dodano foldery do wiadomości: {paths}.",
     "Sign in using this CLI in your terminal.": "Zaloguj się do tego narzędzia w terminalu.",
     "Invalid composer context.": "Kontekst wiadomości jest nieprawidłowy.",
-    "Choose another AI": "Wybierz inną AI",
+    "No AI connected.": "Brak połączonej AI.",
+    "Set up AI": "Skonfiguruj AI",
     "{name} can't work right now. Choose another AI to keep chatting.": "{name} nie działa w tej chwili. Wybierz inną AI, aby kontynuować czat.",
     "{name} can't work right now: {reason}. Choose another AI to keep chatting.": "{name} nie działa w tej chwili: {reason}. Wybierz inną AI, aby kontynuować czat."
   }

@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { FormEvent } from 'react';
 import { generationAllowanceSettingsSchema, paidSendingAllowanceSchema } from '@open-marketing/contracts';
 import type { GenerationAllowanceSettings } from '@open-marketing/contracts';
@@ -25,6 +25,10 @@ function dollars({ minorUnits }: { minorUnits: number }): string {
   return String(cents / 100n) + '.' + String(cents % 100n).padStart(2, '0');
 }
 
+function formatLimit({ amount }: { amount: GenerationAllowanceSettings['amount'] }): string {
+  return (amount.currency === 'USD' ? '$' : amount.currency + ' ') + dollars({ minorUnits: amount.minorUnits });
+}
+
 function stageFailure({ code, message }: { code: 'conflict' | 'unavailable'; message: string }): AllowanceStage {
   return { ok: false, error: { code, message } };
 }
@@ -36,6 +40,8 @@ export function useGenerationLimit(props: GenerationLimitProps) {
   const [settings, setSettings] = useState<GenerationAllowanceSettings>();
   const [draft, setDraft] = useState('');
   const [message, setMessage] = useState('');
+  const [current, setCurrent] = useState<string>();
+  const [saves, setSaves] = useState(0);
   const cents = readAmount({ draft });
   const paidSending = props.kind === 'paid-sending';
   async function load() {
@@ -50,6 +56,10 @@ export function useGenerationLimit(props: GenerationLimitProps) {
       ? operation.run({ name: 'om_paid_sending_allowance_set', input: { dailyLimit: amount, timezone: dayTimezone, revision }, schema: paidSendingAllowanceSchema })
       : operation.run({ name: 'om_allowance_set', input: { amount, dayTimezone, revision }, schema: generationAllowanceSettingsSchema });
   }
+  useEffect(() => {
+    if (!paidSending) return;
+    void load().then(result => { if (result.ok) setCurrent(formatLimit({ amount: result.value.amount })); });
+  }, [saves]); // eslint-disable-line react-hooks/exhaustive-deps
   async function open() {
     setMessage('');
     const result = await load();
@@ -87,9 +97,10 @@ export function useGenerationLimit(props: GenerationLimitProps) {
     if (!result.ok) { setMessage('Could not confirm the new limit. Reopen the setting to check it.'); return; }
     setSettings(undefined);
     setMessage('Daily limit saved.');
+    setSaves(count => count + 1);
     props.onSaved();
   }
-  return { control, open, editing: !!settings, pending: operation.waiting, draft, message, canSave: cents !== undefined,
+  return { control, current, open, editing: !!settings, pending: operation.waiting, draft, message, canSave: cents !== undefined,
     change: ({ value }: { value: string }) => setDraft(value), cancel: () => { setSettings(undefined); setMessage(''); },
     submit(event: FormEvent<HTMLFormElement>) { event.preventDefault(); void save(); } };
 }

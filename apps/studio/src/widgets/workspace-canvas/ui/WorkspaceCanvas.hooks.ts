@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react';
 import { useEffect, useMemo, useRef, useState } from "react";
 import { humanizeSkillCategory, useI18n, useT } from "@jini-ai/ui";
 import { z } from "zod";
@@ -14,6 +15,11 @@ export interface WorkspaceCanvasProps {
   readonly target: NavigationTarget; readonly snapshot: StudioSnapshot;
   readonly cards?: readonly ConfirmationCard[];
   readonly onOpenChat: () => void; readonly api: StudioApiPort; readonly runtime: StudioRuntime;
+  /** Rendered inside the Generation allowance card (the Settings Allowance tab supplies its Change limit control). */
+  readonly allowanceAction?: ReactNode;
+  /** The Change sending limit control for the ledger's Paid-sending card, and the stand-alone Paid sending card used when there is no ledger. */
+  readonly paidSendingAction?: ReactNode;
+  readonly paidSendingCard?: ReactNode;
 }
 type Copy = Pick<ReturnType<typeof useI18n>, "locale" | "t">;
 type Pages = NonNullable<StudioSnapshot["pages"]>;

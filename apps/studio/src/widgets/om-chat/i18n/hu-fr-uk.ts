@@ -16,7 +16,6 @@ export const copyHuFrUk = {
     "Chat history": "Csevegési előzmények",
     "Chat history could not be loaded.": "Nem sikerült betölteni a csevegési előzményeket.",
     "Rename chat": "Csevegés átnevezése",
-    "Chat needs a signed-in CLI or a connected API model.": "A csevegéshez bejelentkezett CLI vagy csatlakoztatott API-modell kell.",
     "Check sign-in status": "Bejelentkezés állapotának ellenőrzése",
     "Checking your AI tools…": "Az AI-eszközök ellenőrzése…",
     "Choose AI runtime": "AI-futtatókörnyezet kiválasztása",
@@ -113,7 +112,8 @@ export const copyHuFrUk = {
     "Folders added to the message: {paths}.": "Mappák hozzáadva az üzenethez: {paths}.",
     "Sign in using this CLI in your terminal.": "Jelentkezz be ebbe a parancssori eszközbe a terminálban.",
     "Invalid composer context.": "Érvénytelen üzenetkörnyezet.",
-    "Choose another AI": "Másik MI választása",
+    "No AI connected.": "Nincs csatlakoztatott MI.",
+    "Set up AI": "MI beállítása",
     "{name} can't work right now. Choose another AI to keep chatting.": "A(z) {name} jelenleg nem működik. Válassz másik MI-t a csevegés folytatásához.",
     "{name} can't work right now: {reason}. Choose another AI to keep chatting.": "A(z) {name} jelenleg nem működik: {reason}. Válassz másik MI-t a csevegés folytatásához."
   },
@@ -134,7 +134,6 @@ export const copyHuFrUk = {
     "Chat history": "Historique des conversations",
     "Chat history could not be loaded.": "Impossible de charger l’historique des conversations.",
     "Rename chat": "Renommer la conversation",
-    "Chat needs a signed-in CLI or a connected API model.": "La conversation nécessite une CLI authentifiée ou un modèle API connecté.",
     "Check sign-in status": "Vérifier l’état de la connexion",
     "Checking your AI tools…": "Vérification de vos outils d’IA…",
     "Choose AI runtime": "Choisir l’environnement d’IA",
@@ -231,7 +230,8 @@ export const copyHuFrUk = {
     "Folders added to the message: {paths}.": "Dossiers ajoutés au message : {paths}.",
     "Sign in using this CLI in your terminal.": "Connectez-vous à cet outil en ligne de commande depuis votre terminal.",
     "Invalid composer context.": "Le contexte du message est invalide.",
-    "Choose another AI": "Choisir une autre IA",
+    "No AI connected.": "Aucune IA connectée.",
+    "Set up AI": "Configurer l'IA",
     "{name} can't work right now. Choose another AI to keep chatting.": "{name} ne fonctionne pas pour le moment. Choisissez une autre IA pour continuer à discuter.",
     "{name} can't work right now: {reason}. Choose another AI to keep chatting.": "{name} ne fonctionne pas pour le moment : {reason}. Choisissez une autre IA pour continuer à discuter."
   },
@@ -252,7 +252,6 @@ export const copyHuFrUk = {
     "Chat history": "Історія чатів",
     "Chat history could not be loaded.": "Не вдалося завантажити історію чатів.",
     "Rename chat": "Перейменувати чат",
-    "Chat needs a signed-in CLI or a connected API model.": "Для чату потрібні CLI з виконаним входом або підключена модель API.",
     "Check sign-in status": "Перевірити статус входу",
     "Checking your AI tools…": "Перевіряємо ваші інструменти ШІ…",
     "Choose AI runtime": "Вибрати середовище ШІ",
@@ -349,7 +348,8 @@ export const copyHuFrUk = {
     "Folders added to the message: {paths}.": "Папки додано до повідомлення: {paths}.",
     "Sign in using this CLI in your terminal.": "Увійдіть до цієї програми командного рядка через термінал.",
     "Invalid composer context.": "Неприпустимий контекст повідомлення.",
-    "Choose another AI": "Вибрати інший ШІ",
+    "No AI connected.": "ШІ не підключено.",
+    "Set up AI": "Налаштувати ШІ",
     "{name} can't work right now. Choose another AI to keep chatting.": "{name} зараз не працює. Виберіть інший ШІ, щоб продовжити чат.",
     "{name} can't work right now: {reason}. Choose another AI to keep chatting.": "{name} зараз не працює: {reason}. Виберіть інший ШІ, щоб продовжити чат."
   }

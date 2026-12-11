@@ -2,7 +2,7 @@ import { useWorkspaceCanvas } from "./WorkspaceCanvas.hooks.js";
 import type { WorkspaceCanvasProps, WorkspaceCanvasModel, CampaignLaunchReviewProps } from "./WorkspaceCanvas.hooks.js";
 import type { StudioRow } from "../../../shared/api/index.js";
 import type { NavigationTarget } from "@open-marketing/contracts";
-import type { ReactElement } from "react";
+import type { ReactElement, ReactNode } from "react";
 import { CreativeMediaCanvas } from "./CreativeMediaCanvas.js";
 import { CampaignSafetyCanvas, CampaignLaunchReview, CampaignStatus, GenerationAllowanceCard } from "./CampaignSafetyCanvas.js";
 import { OperationsCanvas } from "./OperationsCanvas.js";
@@ -37,14 +37,21 @@ function CanvasContent({ props, canvas, rows }: { readonly props: WorkspaceCanva
   const t = useT();
   const { target } = props;
   if (target === "workspaces") return null;
-  if (target === "settings" && canvas.generationAllowance && !canvas.campaigns?.allowances.length)
-    return <GenerationAllowanceCard allowance={canvas.generationAllowance} />;
+  if (target === "settings" && (canvas.generationAllowance || canvas.campaigns?.allowances.length || props.paidSendingCard)) return <SettingsAllowances props={props} canvas={canvas} />;
   if (target === "measure" && props.snapshot.mode === "connected" && !canvas.operations) return null;
-  if (!canvas.emptyState) return <DomainCanvas model={canvas} target={target} />;
+  if (!canvas.emptyState) return <DomainCanvas model={canvas} target={target} action={props.allowanceAction} paidAction={props.paidSendingAction} />;
   const recorded = recordedLabel({ target, mode: props.snapshot.mode, hasRows: rows.length > 0 });
   if (recorded !== null) return <SnapshotRows rows={rows} label={t(recorded)} campaign={target === "campaigns" && props.snapshot.mode === "connected"} />;
   if (target === "campaigns" && canvas.launches.length) return null;
   return <CanvasEmptyState model={canvas.emptyState} onOpenChat={props.onOpenChat} />;
+}
+/** The ledger's cards win; the snapshot fallback and the stand-alone Paid sending card fill whatever the ledger leaves out. */
+function SettingsAllowances({ props, canvas }: { readonly props: WorkspaceCanvasProps; readonly canvas: WorkspaceCanvasModel }) {
+  const ledger = canvas.campaigns?.allowances ?? [];
+  const paid = ledger.some(item => item.id === 'paid-sending') ? null : props.paidSendingCard;
+  const main = ledger.length ? <DomainCanvas model={canvas} target="settings" action={props.allowanceAction} paidAction={props.paidSendingAction} />
+    : canvas.generationAllowance && <GenerationAllowanceCard allowance={canvas.generationAllowance} action={props.allowanceAction} />;
+  return <>{main}{paid}</>;
 }
 function recordedLabel({ target, mode, hasRows }: { target: NavigationTarget; mode: WorkspaceCanvasProps['snapshot']['mode']; hasRows: boolean }) {
   if (!hasRows) return null;
@@ -66,13 +73,13 @@ function CreativeSections({ props, canvas }: { readonly props: WorkspaceCanvasPr
       content: canvas.emptyState ? <CanvasEmptyState model={canvas.emptyState} onOpenChat={props.onOpenChat} /> : <DomainCanvas model={canvas} target="creative" /> },
   ]} />;
 }
-function DomainCanvas(props: { readonly model: WorkspaceCanvasModel; readonly target: Exclude<NavigationTarget, "workspaces"> }): ReactElement {
+function DomainCanvas(props: { readonly model: WorkspaceCanvasModel; readonly target: Exclude<NavigationTarget, "workspaces">; readonly action?: ReactNode; readonly paidAction?: ReactNode }): ReactElement {
   const t = useT();
   switch (props.target) {
     case "creative":
     case "media-library": return props.model.creative ? <CreativeMediaCanvas model={props.model.creative} target={props.target} /> : <p role="status">{t("Domain details unavailable")}</p>;
     case "campaigns":
-    case "settings": return props.model.campaigns ? <CampaignSafetyCanvas model={props.model.campaigns} target={props.target} /> : <p role="status">{t("Domain details unavailable")}</p>;
+    case "settings": return props.model.campaigns ? <CampaignSafetyCanvas model={props.model.campaigns} target={props.target} action={props.action} paidAction={props.paidAction} /> : <p role="status">{t("Domain details unavailable")}</p>;
     case "measure":
     case "connections":
     case "plugins":

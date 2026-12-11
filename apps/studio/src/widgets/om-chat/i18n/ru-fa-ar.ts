@@ -16,7 +16,6 @@ export const copyRuFaAr = {
     "Chat history": "История чатов",
     "Chat history could not be loaded.": "Не удалось загрузить историю чатов.",
     "Rename chat": "Переименовать чат",
-    "Chat needs a signed-in CLI or a connected API model.": "Для чата нужна CLI со входом или подключённая модель API.",
     "Check sign-in status": "Проверить статус входа",
     "Checking your AI tools…": "Проверяем инструменты ИИ…",
     "Choose AI runtime": "Выбрать среду ИИ",
@@ -113,7 +112,8 @@ export const copyRuFaAr = {
     "Folders added to the message: {paths}.": "Папки добавлены в сообщение: {paths}.",
     "Sign in using this CLI in your terminal.": "Войдите в эту программу командной строки через терминал.",
     "Invalid composer context.": "Недопустимый контекст сообщения.",
-    "Choose another AI": "Выбрать другой ИИ",
+    "No AI connected.": "ИИ не подключён.",
+    "Set up AI": "Настроить ИИ",
     "{name} can't work right now. Choose another AI to keep chatting.": "{name} сейчас не работает. Выберите другой ИИ, чтобы продолжить чат.",
     "{name} can't work right now: {reason}. Choose another AI to keep chatting.": "{name} сейчас не работает: {reason}. Выберите другой ИИ, чтобы продолжить чат."
   },
@@ -134,7 +134,6 @@ export const copyRuFaAr = {
     "Chat history": "تاریخچهٔ گفت‌وگو",
     "Chat history could not be loaded.": "تاریخچهٔ گفت‌وگو بارگیری نشد.",
     "Rename chat": "تغییر نام گفت‌وگو",
-    "Chat needs a signed-in CLI or a connected API model.": "گفت‌وگو به CLI واردشده یا مدل API متصل نیاز دارد.",
     "Check sign-in status": "بررسی وضعیت ورود",
     "Checking your AI tools…": "در حال بررسی ابزارهای هوش مصنوعی شما…",
     "Choose AI runtime": "انتخاب محیط اجرای هوش مصنوعی",
@@ -231,7 +230,8 @@ export const copyRuFaAr = {
     "Folders added to the message: {paths}.": "پوشه‌ها به پیام اضافه شدند: {paths}.",
     "Sign in using this CLI in your terminal.": "از طریق پایانه وارد این ابزار خط فرمان شوید.",
     "Invalid composer context.": "زمینهٔ پیام نامعتبر است.",
-    "Choose another AI": "انتخاب هوش مصنوعی دیگر",
+    "No AI connected.": "هوش مصنوعی متصل نیست.",
+    "Set up AI": "راه‌اندازی هوش مصنوعی",
     "{name} can't work right now. Choose another AI to keep chatting.": "{name} در حال حاضر کار نمی‌کند. برای ادامه گفت‌وگو هوش مصنوعی دیگری انتخاب کنید.",
     "{name} can't work right now: {reason}. Choose another AI to keep chatting.": "{name} در حال حاضر کار نمی‌کند: {reason}. برای ادامه گفت‌وگو هوش مصنوعی دیگری انتخاب کنید."
   },
@@ -252,7 +252,6 @@ export const copyRuFaAr = {
     "Chat history": "سجل المحادثات",
     "Chat history could not be loaded.": "تعذّر تحميل سجل المحادثات.",
     "Rename chat": "إعادة تسمية المحادثة",
-    "Chat needs a signed-in CLI or a connected API model.": "تتطلّب المحادثة تسجيل الدخول في أداة CLI أو ربط نموذج عبر API.",
     "Check sign-in status": "التحقّق من حالة تسجيل الدخول",
     "Checking your AI tools…": "جارٍ فحص أدوات الذكاء الاصطناعي…",
     "Choose AI runtime": "اختيار بيئة تشغيل الذكاء الاصطناعي",
@@ -349,7 +348,8 @@ export const copyRuFaAr = {
     "Folders added to the message: {paths}.": "أُضيفت المجلدات إلى الرسالة: {paths}.",
     "Sign in using this CLI in your terminal.": "سجّل الدخول إلى أداة سطر الأوامر هذه من الطرفية.",
     "Invalid composer context.": "سياق الرسالة غير صالح.",
-    "Choose another AI": "اختيار ذكاء اصطناعي آخر",
+    "No AI connected.": "لا يوجد ذكاء اصطناعي متصل.",
+    "Set up AI": "إعداد الذكاء الاصطناعي",
     "{name} can't work right now. Choose another AI to keep chatting.": "{name} لا يعمل حاليًا. اختر ذكاءً اصطناعيًا آخر لمتابعة المحادثة.",
     "{name} can't work right now: {reason}. Choose another AI to keep chatting.": "{name} لا يعمل حاليًا: {reason}. اختر ذكاءً اصطناعيًا آخر لمتابعة المحادثة."
   }

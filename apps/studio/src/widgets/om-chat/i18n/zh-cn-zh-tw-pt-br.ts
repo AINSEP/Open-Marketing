@@ -16,7 +16,6 @@ export const copyZhcnZhtwPtbr = {
     "Chat history": "聊天记录",
     "Chat history could not be loaded.": "无法加载聊天记录。",
     "Rename chat": "重命名聊天",
-    "Chat needs a signed-in CLI or a connected API model.": "聊天需要已登录的 CLI 或已连接的 API 模型。",
     "Check sign-in status": "检查登录状态",
     "Checking your AI tools…": "正在检查你的 AI 工具…",
     "Choose AI runtime": "选择 AI 运行时",
@@ -113,7 +112,8 @@ export const copyZhcnZhtwPtbr = {
     "Folders added to the message: {paths}.": "已将这些文件夹添加到消息：{paths}。",
     "Sign in using this CLI in your terminal.": "请在终端中登录此命令行工具。",
     "Invalid composer context.": "消息上下文无效。",
-    "Choose another AI": "选择其他 AI",
+    "No AI connected.": "尚未连接 AI。",
+    "Set up AI": "设置 AI",
     "{name} can't work right now. Choose another AI to keep chatting.": "{name} 目前无法使用。请选择其他 AI 以继续聊天。",
     "{name} can't work right now: {reason}. Choose another AI to keep chatting.": "{name} 目前无法使用：{reason}。请选择其他 AI 以继续聊天。"
   },
@@ -134,7 +134,6 @@ export const copyZhcnZhtwPtbr = {
     "Chat history": "聊天記錄",
     "Chat history could not be loaded.": "無法載入聊天記錄。",
     "Rename chat": "重新命名聊天",
-    "Chat needs a signed-in CLI or a connected API model.": "聊天需要已登入的 CLI 或已連線的 API 模型。",
     "Check sign-in status": "檢查登入狀態",
     "Checking your AI tools…": "正在檢查你的 AI 工具…",
     "Choose AI runtime": "選擇 AI 執行環境",
@@ -231,7 +230,8 @@ export const copyZhcnZhtwPtbr = {
     "Folders added to the message: {paths}.": "已將這些資料夾加入訊息：{paths}。",
     "Sign in using this CLI in your terminal.": "請在終端機登入此命令列工具。",
     "Invalid composer context.": "訊息的上下文無效。",
-    "Choose another AI": "選擇其他 AI",
+    "No AI connected.": "尚未連線 AI。",
+    "Set up AI": "設定 AI",
     "{name} can't work right now. Choose another AI to keep chatting.": "{name} 目前無法使用。請選擇其他 AI 以繼續聊天。",
     "{name} can't work right now: {reason}. Choose another AI to keep chatting.": "{name} 目前無法使用：{reason}。請選擇其他 AI 以繼續聊天。"
   },
@@ -252,7 +252,6 @@ export const copyZhcnZhtwPtbr = {
     "Chat history": "Histórico de conversas",
     "Chat history could not be loaded.": "Não foi possível carregar o histórico de conversas.",
     "Rename chat": "Renomear conversa",
-    "Chat needs a signed-in CLI or a connected API model.": "A conversa precisa de uma CLI autenticada ou de um modelo de API conectado.",
     "Check sign-in status": "Verificar status do login",
     "Checking your AI tools…": "Verificando suas ferramentas de IA…",
     "Choose AI runtime": "Escolher ambiente de IA",
@@ -349,7 +348,8 @@ export const copyZhcnZhtwPtbr = {
     "Folders added to the message: {paths}.": "Pastas adicionadas à mensagem: {paths}.",
     "Sign in using this CLI in your terminal.": "Entre nesta ferramenta de linha de comando pelo terminal.",
     "Invalid composer context.": "O contexto da mensagem é inválido.",
-    "Choose another AI": "Escolher outra IA",
+    "No AI connected.": "Nenhuma IA conectada.",
+    "Set up AI": "Configurar IA",
     "{name} can't work right now. Choose another AI to keep chatting.": "{name} não está funcionando agora. Escolha outra IA para continuar conversando.",
     "{name} can't work right now: {reason}. Choose another AI to keep chatting.": "{name} não está funcionando agora: {reason}. Escolha outra IA para continuar conversando."
   }

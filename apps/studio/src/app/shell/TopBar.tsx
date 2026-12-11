@@ -1,5 +1,8 @@
 import { useT } from '@jini-ai/ui';
 import type { RefCallback } from 'react';
+import type { StudioApiPort } from '../../shared/api/index.js';
+import { SettingsMenu } from './SettingsMenu.js';
+import { TopBarIcon } from './TopBarIcon.js';
 import { HISTORY_BACK_HANDLE, HISTORY_FORWARD_HANDLE, NAV_ICONS } from '../../shared/navigation/index.js';
 import type { HistoryNav } from './history-nav.hooks.js';
 
@@ -7,6 +10,7 @@ export interface TopBarProps {
   readonly history: HistoryNav;
   readonly connection: { readonly state: string; readonly badge: string };
   readonly settingsActive: boolean;
+  readonly api: StudioApiPort;
   /** The assistant toggle mounts here, so the dock owns its own button, label and focus return. */
   readonly toggleRef: RefCallback<HTMLElement>;
 }
@@ -22,12 +26,7 @@ export function TopBar(props: TopBarProps) {
     <div className="topbar-actions">
       <span className="mode-badge" role="status" data-state={props.connection.state}>{props.connection.badge}</span>
       <span className="topbar-chat-slot" ref={props.toggleRef} />
-      <a className="topbar-button" href="#settings" aria-label={t('Open settings')} title={t('Open settings')} aria-current={props.settingsActive ? 'page' : undefined} data-agent-element="topbar-settings" data-agent-label={t('Open settings')} data-agent-role="link"><TopBarIcon markup={NAV_ICONS.gear} /></a>
+      <SettingsMenu api={props.api} active={props.settingsActive} />
     </div>
   </div>;
-}
-
-/** Markup comes exclusively from the checked-in Lucide constants, never external input. */
-function TopBarIcon(props: { markup: string }) {
-  return <svg className="nav-icon" viewBox="0 0 24 24" width="16" height="16" aria-hidden="true" focusable="false" fill="none" stroke="currentColor" strokeWidth={1.75} strokeLinecap="round" strokeLinejoin="round" dangerouslySetInnerHTML={{ __html: props.markup }} />;
 }

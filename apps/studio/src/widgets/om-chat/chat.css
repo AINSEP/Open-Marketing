@@ -178,3 +178,5 @@ body:has(.om-jini-chat) .jini-runtime-agent__status { flex:1 1 0; min-width:0; p
   content: attr(title);
   margin-inline-start: 0.25rem;
 }
+.om-chat-status .om-chat-setup { display:flex; flex-wrap:wrap; align-items:baseline; gap:var(--jini-space-1) var(--jini-space-2); color:var(--jini-text); font-size:var(--jini-font-size-sm); line-height:var(--jini-line-normal); overflow-wrap:anywhere }
+.om-chat-setup-link { padding:0; border:0; background:none; color:var(--jini-accent); font:inherit; font-weight:var(--jini-font-weight-semibold, 600); text-decoration:underline; cursor:pointer }

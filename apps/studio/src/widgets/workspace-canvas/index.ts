@@ -1,6 +1,6 @@
 export { WorkspaceCanvas } from "./ui/WorkspaceCanvas.js";
 export { Overview } from './ui/Overview.js';
-export { GenerationLimit } from './ui/GenerationLimit.js';
+export { GenerationLimit, PaidSendingCard, PaidSendingLimit } from './ui/GenerationLimit.js';
 export { overviewI18n } from './overview-i18n.js';
 export { AlertsFeed } from './ui/AlertsFeed.js';
 export { leadCountText, metricText, observationText, reportingPeriod, scaledMetricText } from './ui/AlertsFeed.hooks.js';

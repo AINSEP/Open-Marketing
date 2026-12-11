@@ -147,6 +147,23 @@ it("shows both daily defaults, server usage, timezone, reset and revision outcom
   await driver.scrollTo({ handle: 'allowance-image-generation' });
   expect(scroll).toHaveBeenCalledWith(expect.objectContaining({ element: screen.getByRole('region', { name: 'Generation allowance' }) }));
 });
+it("keeps both limit actions inside the ledger's own allowance cards", async () => {
+  const host = await domainHost();
+  const button = (name: string) => createElement('button', { type: 'button' }, name);
+  render(createElement(WorkspaceCanvas, { ...host, target: 'settings', snapshot: host.snapshot, allowanceAction: button('Change limit'),
+    paidSendingAction: button('Change sending limit'), paidSendingCard: createElement('section', { 'aria-label': 'Paid sending' }) }));
+  expect(within(screen.getByRole('region', { name: 'Image generation allowance' })).getByRole('button', { name: 'Change limit' })).toBeDefined();
+  const paid = within(screen.getByRole('region', { name: 'Paid-sending allowance' }));
+  expect(paid.getByRole('button', { name: 'Change sending limit' })).toBeDefined();
+  expect(paid.getByText('$5.00/day')).toBeDefined();
+  expect(screen.queryByRole('region', { name: 'Paid sending' })).toBeNull();
+});
+it("still shows the stand-alone Paid sending card when there is no ledger and no generation allowance", async () => {
+  const host = await domainHost();
+  const bare: StudioSnapshot = { ...host.snapshot, mode: 'sample', pages: undefined };
+  render(createElement(WorkspaceCanvas, { ...host, target: 'settings', snapshot: bare, paidSendingCard: createElement('section', { 'aria-label': 'Paid sending' }) }));
+  expect(screen.getByRole('region', { name: 'Paid sending' })).toBeDefined();
+});
 it("labels each truth model and displays gaps, restatement and unavailable CAC reasons", async () => {
   const host = await domainHost(); show({ host, target: "measure" });
   expect(within(screen.getByRole("article", { name: "Recorded costs" })).getByText("OM ledger")).toBeDefined();

@@ -145,7 +145,7 @@ it('R05 keeps sandbox blocked when neither a usable CLI nor an API model is avai
   const { result } = host.renderRuntime();
   await act(async () => {});
   expect(result.current.ready).toBe(false);
-  expect(result.current.notice).toBe('Chat needs a signed-in CLI or a connected API model.');
+  expect(result.current.notice).toBe('No AI connected.');
   expect(host.saved()).toEqual(sandbox);
 });
 
