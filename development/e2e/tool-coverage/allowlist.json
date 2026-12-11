@@ -2,7 +2,6 @@
   "media_import_from_url": "OM-QA-TOOL-COVERAGE — add passing behavior evidence for media_import_from_url",
   "om_alerts_acknowledge": "OM-QA-TOOL-COVERAGE — add passing behavior evidence for om_alerts_acknowledge",
   "om_leads_import": "OM-QA-TOOL-COVERAGE — add passing behavior evidence for om_leads_import",
-  "om_measure_grant": "OM-QA-TOOL-COVERAGE — add passing behavior evidence for om_measure_grant",
   "om_measure_revoke_grant": "OM-QA-TOOL-COVERAGE — add passing behavior evidence for om_measure_revoke_grant",
   "om_media_import": "OM-QA-TOOL-COVERAGE — add passing behavior evidence for om_media_import",
   "om_message_connections": "OM-QA-TOOL-COVERAGE — add passing behavior evidence for om_message_connections",
