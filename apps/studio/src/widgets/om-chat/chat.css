@@ -129,6 +129,8 @@ body:has(.om-jini-chat) .jini-runtime-agent__status { flex:1 1 0; min-width:0; p
 }
 /* Long text wraps inside its box: nothing in a message scrolls sideways or gets cut off. */
 .om-jini-chat .jini-chat-pane .jini-message-list { overflow-wrap:anywhere; }
+/* Native streams can include a single newline between complete messages. */
+.om-jini-chat .jini-message-assistant .jini-message-content p { white-space:pre-line; }
 .om-jini-chat .jini-chat-pane .jini-message-content pre { overflow-x:visible; white-space:pre-wrap; overflow-wrap:anywhere; }
 .om-jini-chat .jini-chat-pane .jini-message-content pre code { white-space:inherit; }
 /* Let the inline table overflow Jini's measured wrapper instead of crushing its columns. */

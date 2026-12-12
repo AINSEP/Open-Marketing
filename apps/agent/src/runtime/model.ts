@@ -95,7 +95,7 @@ function providerEvent(required: { event: ProviderTurnEvent; state: ModelRun; de
 /** Only tool/turn boundaries can break prose. Ordinary streamed chunks concatenate as-is. */
 function separateReplyText({ reply, text }: { reply: ModelRun['reply']; text: string }): string {
     if (!text.trim()) return text;
-    const separated = reply.breakBeforeText && !/^\s*\n\s*\n/.test(text) ? '\n\n' + text : text;
+    const separated = reply.breakBeforeText ? '\n\n' + text.replace(/^(?:[ \t]*\r?\n)+/, '') : text;
     reply.started = true;
     reply.breakBeforeText = false;
     return separated;

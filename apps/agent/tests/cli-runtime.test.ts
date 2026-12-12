@@ -46,6 +46,20 @@ for (const adapter of ['structural', 'jini'] as const) describe('CLI run contrac
    expect(detect).toHaveBeenLastCalledWith({}, { force: true });
   } finally { detect.mockRestore(); await f.close(); }
  });
+ it('keeps a paragraph break across a native step without a visible tool', async () => {
+  const f = await cliFixture({ adapter });
+  try {
+   await f.runtime.startRun(f.request); await f.entered;
+   await f.emitText({ text: 'Checking read-only.' });
+   await vi.waitFor(() => expect(f.publications.filter(event => event.kind === 'delta')).toHaveLength(1));
+   await f.emitNative({ event: 'agent', data: { type: 'status', label: 'thinking' } });
+   await f.emitText({ text: 'Your LinkedIn report is ready.' });
+   await f.finish();
+   await vi.waitFor(() => expect(f.publications.at(-1)?.kind).toBe('ended'));
+   expect(f.publications.filter(event => event.kind === 'delta').map(event => event.payload))
+    .toEqual([{ text: 'Checking read-only.' }, { text: '\n\nYour LinkedIn report is ready.' }]);
+  } finally { await f.close(); }
+ });
  it('separates progress before a native tool from the answer without breaking ordinary chunks', async () => {
   const f = await cliFixture({ adapter, runtimeId: 'claude' });
   try {
