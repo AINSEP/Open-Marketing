@@ -36,7 +36,7 @@ export interface AgentEffects {
 /** Read at most 8 KiB of readiness output, check the child PID and a bare loopback origin.
  * Native stdout/exit callbacks resolve once. No raw child output enters owner DTOs or logs.
  */
-function awaitReadiness(required: { child: ChildProcess; runtime: HttpRuntime }): Promise<Outcome<{ origin: string; pid: number }>> {
+export function awaitReadiness(required: { child: ChildProcess; runtime: HttpRuntime }): Promise<Outcome<{ origin: string; pid: number }>> {
     return new Promise(resolve => {
         const deadline = required.runtime.deadline.create({ timeoutMs: 15_000 });
         let output = '';
@@ -243,7 +243,13 @@ function releaseFinishedRun(required: { runs: Map<string, LocalRun>; tokens: Map
  * @example const agent = createLocalAgent({ effects, clock, ids, observer, randomToken });
  * @complexity <=32 live projections, <=8,192 events/2 MiB per run; reconciliation reads <=128 events.
  */
-export function createLocalAgent(required: { effects: AgentEffects; clock: ClockPort; ids: IdPort; observer: ObserverPort; randomToken(required: Record<string, never>): string; persistence?: AssistantRuns; frontend?: FrontendSessions; onRevoked?(required: { context: CallContext; runId: string; status: Exclude<RunStatus, 'running'> }): Promise<void> }) {
+export function createLocalAgent(required: {
+    effects: AgentEffects; clock: ClockPort; ids: IdPort; observer: ObserverPort;
+    randomToken(required: Record<string, never>): string;
+    control?: (required: { baseUrl: string; token: string; runtime: HttpRuntime; observer: ObserverPort }) => AgentControl;
+    persistence?: AssistantRuns; frontend?: FrontendSessions;
+    onRevoked?(required: { context: CallContext; runId: string; status: Exclude<RunStatus, 'running'> }): Promise<void>;
+}) {
     const runs = new Map<string, LocalRun>();
     const tokens = new Map<string, LocalRun>();
     const instanceId = required.ids.next({});
@@ -474,7 +480,7 @@ export function createLocalAgent(required: { effects: AgentEffects; clock: Clock
             const launched = await required.effects.launch({ ...input, instanceId, controlToken, grantKey, exited: () => { void lost(); }, cliDiagnostic });
             if (!launched.ok) return launched;
             child = launched.value;
-            client = createAgentControlClient({ baseUrl: child.origin, token: controlToken, runtime: required.effects.runtime, observer: required.observer });
+            client = (required.control ?? createAgentControlClient)({ baseUrl: child.origin, token: controlToken, runtime: required.effects.runtime, observer: required.observer });
             const health = await client.health();
             if (!health.ok) { await child.stop({}); return health; }
             available = true;
