@@ -8,6 +8,7 @@
       "browserDrivers": [{
         "id": "ainsep_browser", "label": "Your browser (AINSEP)", "module": "io.github.ainsep.openmarketing/dist/index.mjs", "export": "createBrowserBackend",
         "contract": 1, "hostPorts": ["openChannel"], "companionProbe": "probeCompanionInstallation",
+        "companion": { "name": "AINSEP", "installUrl": "https://github.com/AINSEP/ainsep-in-browsers#install-in-chrome" },
         "settings": { "fields": [
           { "name": "companionPath", "label": "AINSEP companion override", "kind": "string", "hidden": true, "hint": "Leave empty to find the installed companion automatically" },
           { "name": "browser", "label": "Browser", "kind": "enum", "values": ["chrome", "chromium", "chrome-for-testing", "firefox"], "default": "chrome" },

@@ -58,9 +58,9 @@ function renderSetupStep(step: View['checklist']['steps'][number]) {
   return <SetupStep key={step.label} {...step} />;
 }
 
-function SetupStep({ href, label, hint }: View['checklist']['steps'][number]) {
+function SetupStep({ href, label, hint, name }: View['checklist']['steps'][number]) {
   const t = useT();
-  return <li><a href={href}><RemixIcon name="checkbox-blank-line" size={18} /><span>{t(label)}{hint && <small>{t(hint)}</small>}</span><RemixIcon name="arrow-right-s-line" size={16} /></a></li>;
+  return <li><a href={href}><RemixIcon name="checkbox-blank-line" size={18} /><span>{t(label, { name: name ?? '' })}{hint && <small>{t(hint)}</small>}</span><RemixIcon name="arrow-right-s-line" size={16} /></a></li>;
 }
 
 function renderCampaign(row: View['campaigns'][number]) {

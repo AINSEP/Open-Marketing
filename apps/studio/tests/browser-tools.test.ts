@@ -29,7 +29,8 @@ it.each(['installed', 'missing', 'unavailable'] as const)('shows the companion a
   const { runtime } = testRuntime();
   const api: StudioApiPort = { ...createSampleStudioApi({ runtime }),
     browserState: async () => ({ ok: true, value: { settings: { backendPluginId: 'fixture-driver', sites: {}, stopped: false }, tabs: [] } }),
-    browserBackends: async () => ({ ok: true, value: { items: [{ pluginId: 'ainsep-browser', label: 'AINSEP', installation }] } }),
+    browserBackends: async () => ({ ok: true, value: { items: [{ pluginId: 'fixture-shared-browser', label: 'Shared browser', installation,
+      companion: { name: 'Test Companion', installUrl: 'https://example.test/browser/install' } }] } }),
     browserBackend: async () => ({ ok: true, value: { pluginId: 'fixture-driver', id: 'fixture_browser', label: 'Fixture', values: { companionPath: '/saved' },
       fields: [{ name: 'companionPath', label: 'Companion override', kind: 'string', hidden: true },
         { name: 'nodePath', label: 'Node path', kind: 'string' }, { name: 'browser', label: 'Your browser', kind: 'enum', values: ['chrome'] }] } }),
@@ -37,12 +38,12 @@ it.each(['installed', 'missing', 'unavailable'] as const)('shows the companion a
   };
   render(createElement(BrowserPage, { api, runtime }));
   if (installation === 'installed') {
-    expect(await screen.findByText('AINSEP is installed.')).toBeDefined();
-    expect(screen.queryByRole('link', { name: 'Install AINSEP' })).toBeNull();
+    expect(await screen.findByText('Test Companion is installed.')).toBeDefined();
+    expect(screen.queryByRole('link', { name: 'Install Test Companion' })).toBeNull();
   } else {
-    if (installation === 'unavailable') expect(await screen.findByText('Could not check whether AINSEP is installed.')).toBeDefined();
-    const link = await screen.findByRole('link', { name: 'Install AINSEP' });
-    expect(link.getAttribute('href')).toBe('https://github.com/AINSEP/ainsep-in-browsers#install-in-chrome');
+    if (installation === 'unavailable') expect(await screen.findByText('Could not check whether Test Companion is installed.')).toBeDefined();
+    const link = await screen.findByRole('link', { name: 'Install Test Companion' });
+    expect(link.getAttribute('href')).toBe('https://example.test/browser/install');
   }
   expect(screen.getByText('Let the assistant use sites you’re already signed in to in your browser.')).toBeDefined();
   expect(await screen.findByRole('combobox', { name: 'Your browser' })).toBeDefined();

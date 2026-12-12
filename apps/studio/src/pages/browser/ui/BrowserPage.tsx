@@ -1,8 +1,7 @@
 import { useT } from '@jini-ai/ui';
 import { Select } from '@jini-ai/ui/admin-widgets';
 import { FetchQueryProvider } from '@jini-ai/ui/fetch-query';
-import type { BrowserCompanionInstallation } from '@open-marketing/contracts';
-import { ainsepInstallation } from '../../../shared/ui/ainsep-onboarding.rules.js';
+import { browserCompanion } from '../../../shared/ui/browser-companion.js';
 import { selectChange } from '../../../shared/ui/select-change.js';
 import { useBrowserPage } from '../model/browser.hooks.js';
 import type { BrowserFieldRow, BrowserPageModel, BrowserPageProps, BrowserSiteRow, BrowserTabRow } from '../model/browser.hooks.js';
@@ -15,24 +14,27 @@ export function BrowserPage(props: BrowserPageProps) {
 
 function BrowserContent(props: BrowserPageProps) {
   const page = useBrowserPage(props);
+  const companion = browserCompanion({ inventory: page.backends });
   return <div className="om-browser">
     <StatusCard page={page} />
     {page.error && <p role="alert" className="error-notice">{page.error}</p>}
-    <AinsepCard installation={page.backends && ainsepInstallation({ inventory: page.backends })} />
+    {companion && <CompanionCard backend={companion} />}
     {page.ready && <TabsCard page={page} />}
     {page.ready && <SitesCard page={page} />}
     {page.ready && <BackendCard page={page} />}
   </div>;
 }
 
-function AinsepCard({ installation }: { installation?: BrowserCompanionInstallation }) {
+function CompanionCard({ backend }: { backend: NonNullable<ReturnType<typeof browserCompanion>> }) {
   const t = useT();
-  return <section className="settings-card" aria-labelledby="browser-ainsep">
-    <h2 id="browser-ainsep">AINSEP</h2>
+  const { name, installUrl } = backend.companion;
+  const installation = backend.installation ?? 'unavailable';
+  return <section className="settings-card" aria-labelledby="browser-companion">
+    <h2 id="browser-companion">{name}</h2>
     <p>{t('Let the assistant use sites you’re already signed in to in your browser.')}</p>
-    {installation === 'installed' && <p>{t('AINSEP is installed.')}</p>}
-    {installation === 'unavailable' && <p>{t('Could not check whether AINSEP is installed.')}</p>}
-    {installation && installation !== 'installed' && <a href="https://github.com/AINSEP/ainsep-in-browsers#install-in-chrome" target="_blank" rel="noreferrer">{t('Install AINSEP')}</a>}
+    {installation === 'installed' && <p>{t('{name} is installed.', { name })}</p>}
+    {installation === 'unavailable' && <p>{t('Could not check whether {name} is installed.', { name })}</p>}
+    {installation !== 'installed' && <a href={installUrl} target="_blank" rel="noreferrer">{t('Install {name}', { name })}</a>}
   </section>;
 }
 

@@ -178,11 +178,18 @@ export const browserDriverSettingFieldSchema = z.strictObject({ name: settingNam
   .refine(field => field.default === undefined || !field.values || field.values.includes(field.default), "default must be one of values");
 export type BrowserDriverSettingField = z.infer<typeof browserDriverSettingFieldSchema>;
 const driverExport = z.string().regex(/^[A-Za-z_$][A-Za-z0-9_$]{0,63}$/);
+const browserCompanionSchema = z.strictObject({ name: settingText,
+  installUrl: z.url({ protocol: /^https$/ }).max(2048).refine(value => {
+    if (!URL.canParse(value)) return false;
+    const url = new URL(value);
+    return !url.username && !url.password;
+  }) });
 /** A plugin's browser backend declaration. The module is contained in the package; declaration grants no execution authority.
  * @example browserDriverDescriptorSchema.safeParse({ id: "example_browser", label: "Example", module: "x/dist/index.mjs", export: "createBrowserBackend", contract: 1, hostPorts: ["openChannel"], settings: { fields: [] } }) */
 export const browserDriverDescriptorSchema = z.strictObject({ id: idSchema, label: settingText,
   module: z.string().min(1).max(1024).regex(/^(?!.*(?:^|\/)\.{1,2}(?:\/|$))[^\\:\x00-\x1f]+\.mjs$/), export: driverExport,
   contract: z.literal(1), hostPorts: z.array(z.enum(["openChannel", "openCdpRelay"])).max(4), companionProbe: driverExport.optional(),
+  companion: browserCompanionSchema.optional(),
   settings: z.strictObject({ fields: z.array(browserDriverSettingFieldSchema).max(8)
     .refine(fields => new Set(fields.map(field => field.name)).size === fields.length, "field names must be unique") }) });
 export type BrowserDriverDescriptor = z.infer<typeof browserDriverDescriptorSchema>;
@@ -200,7 +207,7 @@ export type BrowserOwnerState = z.infer<typeof browserOwnerStateSchema>;
 export const browserCompanionInstallationSchema = z.enum(["installed", "missing", "unavailable"]);
 export type BrowserCompanionInstallation = z.infer<typeof browserCompanionInstallationSchema>;
 export const browserBackendListSchema = z.strictObject({ items: z.array(z.strictObject({ pluginId: idSchema, label: settingText,
-  installation: browserCompanionInstallationSchema.optional() })).max(100) });
+  companion: browserCompanionSchema.optional(), installation: browserCompanionInstallationSchema.optional() })).max(100) });
 export type BrowserBackendList = z.infer<typeof browserBackendListSchema>;
 export const browserBackendFormSchema = z.strictObject({ pluginId: idSchema, id: idSchema, label: settingText,
   fields: z.array(browserDriverSettingFieldSchema).max(8), values: z.record(z.string(), z.string().max(1024)) });

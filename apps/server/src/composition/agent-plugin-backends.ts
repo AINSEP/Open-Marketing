@@ -146,7 +146,7 @@ export function bindAgentPluginBackends(required: Dependencies) {
          * @example backends.mail({ context, pluginId, request: { connectionId, idempotencyKey, message, reserve } }); */
         mail: (input: MailInvocation) => mail({ dependencies: required, ...input }),
         /** Load one declared browser backend factory; the caller owns construction, caching and disposal.
-         * @example backends.browserDriver({ context, pluginId: 'ainsep-browser' }); */
+         * @example backends.browserDriver({ context, pluginId: 'example-browser' }); */
         browserDriver: (input: { context: CallContext; pluginId: string }) => browserDriverModule({ dependencies: required, ...input }),
         /** Enabled, admitted browser backends. Only the owner can read companion installation status. */
         browserDrivers: (input: { context: CallContext }) => browserDriverList({ dependencies: required, ...input }),
@@ -578,7 +578,7 @@ async function browserDriverList(required: { dependencies: Dependencies; context
         if (!descriptor) return undefined;
         const installation = descriptor.companionProbe && required.context.principal.kind === 'owner'
             ? await readCompanionInstallation({ ...required, pluginId }) : undefined;
-        return { pluginId, label: descriptor.label, ...(installation && { installation }) };
+        return { pluginId, label: descriptor.label, companion: descriptor.companion, installation };
     } });
     return backends.ok ? { ok: true, value: { items: backends.value.filter(item => item !== undefined) } } : backends;
 }
