@@ -1,6 +1,6 @@
 import { useT } from '@jini-ai/ui';
-import { useEffect, useMemo, useState } from 'react';
-import { useChatPaneRuntimeInventory } from '@jini-ai/chat/react/chat-pane';
+import { useEffect, useState } from 'react';
+import { useStudioRuntimeInventory } from './runtime-inventory.hooks.js';
 import type { ChatPaneAgentSelection, ChatPaneProps } from '@jini-ai/chat/react/chat-pane';
 import type { ChatState, ChatSession } from '../../features/chat-run/index.js';
 import { defaultRuntimeTarget, localRuntimeTarget, pickerAgents, pickerSelection, runtimeChoice, runtimeInventory, runtimeReadiness, serverModelChoices } from './runtime.rules.js';
@@ -8,19 +8,19 @@ import { defaultRuntimeTarget, localRuntimeTarget, pickerAgents, pickerSelection
 /** Controlled Jini selections; preview changes stay local, real changes use the session's server write.
  * @complexity O(r*m), bounded by the validated catalogue. No vendor/network effect in preview.
  */
-export function useOMChatRuntime(required: { sample: boolean; state: ChatState; session: ChatSession; busy: boolean; available: boolean }) {
+export function useOMChatRuntime(required: { sample: boolean; state: ChatState; session: ChatSession; busy: boolean; available: boolean; inventory?: ReturnType<typeof useStudioRuntimeInventory>; deferDefault?: boolean; sampleSelection?: ChatPaneAgentSelection; onSampleSelection?: (selection: ChatPaneAgentSelection) => void }) {
   const t = useT();
   const runtimes = runtimeInventory({ sample: required.sample, settings: required.state.settings });
   useEffect(() => {
-    if (required.sample || !required.available || required.busy || required.state.settings?.settings.mode !== 'sandbox') return;
+    if (required.deferDefault || required.sample || !required.available || required.busy || required.state.settings?.settings.mode !== 'sandbox') return;
     const target = defaultRuntimeTarget({ runtimes, settings: required.state.settings.settings });
     if (!target) return;
     const choice = runtimeChoice({ selection: pickerSelection({ settings: null, runtimes: [target] }), runtimes: [target] });
     if (!choice) return;
     void required.session.selectRuntime(choice, { ifUnset: true });
-  }, [required.sample, required.available, required.busy, required.state.settings, required.session, runtimes]);
-  const [previewSelection, setPreviewSelection] = useState<ChatPaneAgentSelection>(() => pickerSelection({ settings: null, runtimes }));
-  const selection = required.sample ? previewSelection : pickerSelection({ settings: required.state.settings, runtimes });
+  }, [required.deferDefault, required.sample, required.available, required.busy, required.state.settings, required.session, runtimes]);
+  const preview = usePreviewSelection({ ...required, runtimes });
+  const selection = required.sample ? preview.selection : pickerSelection({ settings: required.state.settings, runtimes });
   const change = (next: ChatPaneAgentSelection): void => {
     // Jini's effort callback includes the model rendered when the menu opened.
     if (!required.sample && next.reasoning && next.reasoning !== selection.reasoning &&
@@ -31,7 +31,7 @@ export function useOMChatRuntime(required: { sample: boolean; state: ChatState; 
     if (required.busy) return;
     const choice = runtimeChoice({ selection: next, runtimes });
     if (!choice) return;
-    if (required.sample) { setPreviewSelection({ ...next, reasoning: choice.effort }); return; }
+    if (required.sample) { preview.change({ ...next, reasoning: choice.effort }); return; }
     void required.session.selectRuntime(choice);
   };
   const choice = runtimeChoice({ selection, runtimes });
@@ -59,23 +59,26 @@ export function useOMChatRuntime(required: { sample: boolean; state: ChatState; 
   useEffect(() => {
     if (required.available && !required.sample) void required.session.refreshHistory();
   }, [required.available, required.sample, required.session]);
-  const runtimeAccess = useMemo(() => {
-    const list = async (input: { rescan: boolean }) => {
-      const fresh = await required.session.refreshRuntime(input);
-      const settings = fresh ?? required.session.getSnapshot().settings;
-      const rows = runtimeInventory({ sample: false, settings }).filter(item => item.mode === 'cli');
-      // Keep Jini's bounded discovery retry active when a pending scan read loses its response.
-      if (!fresh && !rows.some(item => item.discoveryPending)) throw new Error('Assistant settings unavailable.');
-      return pickerAgents({ runtimes: rows, selection: pickerSelection({ settings, runtimes: rows }), t });
-    };
-    return { listAgents: () => list({ rescan: false }), rescanAgents: () => list({ rescan: true }), daemonOnline: async () => required.available };
-  }, [required.session, required.available, t]);
-  const inventory = useChatPaneRuntimeInventory({ access: required.available && !required.sample ? runtimeAccess : undefined });
+  const inventory = useDockRuntimeInventory(required);
   return { nativeBrowser, subagents: selected?.mode === 'cli' && selected.supportsSubagents === true, agents: pickerAgents({ runtimes: required.sample || executionMode === 'api' ? runtimes : runtimes.filter(item => item.mode === 'cli'), selection, t, sample: required.sample }), selection, change,
     executionMode, changeMode, apiModeAvailable: choices.length > 0, byokChange,
     byokRuntime: { providerLabel: selected?.mode === 'cli' ? t('Server models') : selected?.name, model: byok?.id, models: choices },
     effortOptions: effortOptions.map(option => ({ value: option.id, label: t(option.label) })), effort: required.state.settings?.settings.effort ?? effortOptions[0]?.id ?? '', changeEffort, rescan: inventory.rescanAgents, scanning: inventory.scanningAgents, daemonOnline: required.available,
     ...runtimeReadiness({ sample: required.sample, status: required.state.settings, selected, choice, t }) };
+}
+
+function usePreviewSelection({ runtimes, sampleSelection, onSampleSelection }: {
+  runtimes: ReturnType<typeof runtimeInventory>; sampleSelection?: ChatPaneAgentSelection; onSampleSelection?: (selection: ChatPaneAgentSelection) => void;
+}) {
+  const [selection, setSelection] = useState(() => pickerSelection({ settings: null, runtimes }));
+  return { selection: sampleSelection ?? selection, change: onSampleSelection ?? setSelection };
+}
+
+function useDockRuntimeInventory({ session, available, sample, inventory }: {
+  session: ChatSession; available: boolean; sample: boolean; inventory?: ReturnType<typeof useStudioRuntimeInventory>;
+}) {
+  const local = useStudioRuntimeInventory({ session, enabled: !inventory && available && !sample });
+  return inventory ?? local;
 }
 
 /** Only the currently selected, supported local runtime has a browser preference. */

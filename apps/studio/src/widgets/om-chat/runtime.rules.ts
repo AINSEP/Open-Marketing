@@ -11,8 +11,9 @@ const pickerPrefix = 'om-runtime:';
 const unselectedRuntime = pickerPrefix + 'unselected';
 export type Runtime = NonNullable<AssistantSettingsStatus['runtimes']>[number];
 /** Native registry identity lets Jini own icons and compact model labels. API IDs stay opaque. */
-function pickerId(required: { runtime: Runtime }): string {
-  return required.runtime.mode === 'cli' ? required.runtime.runtimeId! : pickerPrefix + required.runtime.id;
+export function pickerId(required: { runtime: Runtime }): string {
+  const { runtime } = required;
+  return runtime.mode === 'cli' && runtime.runtimeId ? runtime.runtimeId : pickerPrefix + runtime.id;
 }
 
 /** Explicit preview inventory only; connected mode always reads the server catalogue. */

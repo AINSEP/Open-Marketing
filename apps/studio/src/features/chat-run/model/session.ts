@@ -65,7 +65,7 @@ export interface ChatSession {
   searchConversations(required: { query: string }): Promise<ChatState['conversations']>;
   renameConversation(required: { conversationId: string; title: string }): Promise<void>;
   deleteConversation(required: { conversationId: string }): Promise<boolean>;
-  selectRuntime(required: RuntimeSelection, optional?: { ifUnset?: boolean }): Promise<void>;
+  selectRuntime(required: RuntimeSelection, optional?: { ifUnset?: boolean }): Promise<boolean>;
   secureMessage(required: { text: string }): Promise<Outcome<{ text: string; saved: boolean }>>;
   /** Tell the owner a send did not happen. The message must be non-secret text. */
   refuseSend(required: { message: string }): void;
@@ -523,7 +523,7 @@ export function createChatSession(required: Dependencies): ChatSession {
     const needsDiscovery = selection.model === 'unavailable' && selection.provider !== undefined;
     const settings = needsDiscovery
       ? await resolveDiscoveredRuntime({ selection }) : runtimeSelectionSettings({ status: previous, selection });
-    if (!settings) return !needsDiscovery || runtimeSaveFailure({ previous });
+    if (!settings) return runtimeSaveFailure({ previous });
     return persistRuntimeSelection({ ...input, previous, settings });
   }
   async function persistRuntimeSelection(input: { save: NonNullable<StudioApiPort['setSettings']>; previous: AssistantSettingsStatus; settings: AssistantSettings; ifUnset?: boolean }): Promise<boolean> {
@@ -531,8 +531,10 @@ export function createChatSession(required: Dependencies): ChatSession {
     const { previous, settings } = input;
     settingsRevision++;
     update({ settingsPending: true, settings: input.ifUnset ? previous : { ...previous, settings } });
-    const result = await input.save({ settings, ifUnset: input.ifUnset });
-    return finishRuntimeSave({ previous, result });
+    try {
+      const result = await input.save({ settings, ifUnset: input.ifUnset });
+      return finishRuntimeSave({ previous, result });
+    } catch { return runtimeSaveFailure({ previous }); }
   }
   function sendBlocked(input: { signal?: AbortSignal }): boolean {
     return disposed || input.signal?.aborted === true || isActive({ status: state.status });
@@ -823,12 +825,12 @@ export function createChatSession(required: Dependencies): ChatSession {
     },
     /** Save the picker choices in order so a slow runtime write cannot swallow the next model. */
     async selectRuntime(input, { ifUnset } = {}) {
-      if (disposed || isActive({ status: state.status }) || !required.api.setSettings || !state.settings) return;
-      if (ifUnset && (runtimeSelectionAttempted || state.settings.settings.mode !== 'sandbox')) return;
+      if (disposed || isActive({ status: state.status }) || !required.api.setSettings || !state.settings) return false;
+      if (ifUnset && (runtimeSelectionAttempted || state.settings.settings.mode !== 'sandbox')) return false;
       runtimeSelectionAttempted = true;
       const pending = saveRuntimeSettings({ save: required.api.setSettings, selection: input, after: settingsSave, ifUnset });
       settingsSave = pending;
-      try { await pending; }
+      try { return await pending; }
       finally {
         if (settingsSave === pending) {
           settingsSave = null;

@@ -72,6 +72,7 @@ SOFTWARE.
 */
 export const NAV_ICONS = {
   "playground": "<rect width=\"18\" height=\"16\" x=\"3\" y=\"4\" rx=\"2\" /><path d=\"M8 16v-3m4 3V8m4 8v-5\" />",
+  "chat": "<path d=\"M21 11.5a8.4 8.4 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.4 8.4 0 0 1-3.8-.9L3 21l1.9-5.7a8.4 8.4 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.4 8.4 0 0 1 3.8-.9h.5a8.5 8.5 0 0 1 8 8z\" />",
   "overview": "<rect width=\"7\" height=\"9\" x=\"3\" y=\"3\" rx=\"1\" />\n  <rect width=\"7\" height=\"5\" x=\"14\" y=\"3\" rx=\"1\" />\n  <rect width=\"7\" height=\"9\" x=\"14\" y=\"12\" rx=\"1\" />\n  <rect width=\"7\" height=\"5\" x=\"3\" y=\"16\" rx=\"1\" />",
   "creative": "<path d=\"M12 22a1 1 0 0 1 0-20 10 9 0 0 1 10 9 5 5 0 0 1-5 5h-2.25a1.75 1.75 0 0 0-1.4 2.8l.3.4a1.75 1.75 0 0 1-1.4 2.8z\" />\n  <circle cx=\"13.5\" cy=\"6.5\" r=\".5\" fill=\"currentColor\" />\n  <circle cx=\"17.5\" cy=\"10.5\" r=\".5\" fill=\"currentColor\" />\n  <circle cx=\"6.5\" cy=\"12.5\" r=\".5\" fill=\"currentColor\" />\n  <circle cx=\"8.5\" cy=\"7.5\" r=\".5\" fill=\"currentColor\" />",
   "media": "<path d=\"m22 11-1.296-1.296a2.4 2.4 0 0 0-3.408 0L11 16\" />\n  <path d=\"M4 8a2 2 0 0 0-2 2v10a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2\" />\n  <circle cx=\"13\" cy=\"7\" r=\"1\" fill=\"currentColor\" />\n  <rect x=\"8\" y=\"2\" width=\"14\" height=\"14\" rx=\"2\" />",
@@ -107,6 +108,8 @@ export const NAV_ICONS = {
 /** Explicit routes; agent text and arbitrary URLs never become navigation. */
 export const ROUTES: Readonly<Record<StudioNavigationTarget, { label: string; description: string; icon: string }>> = {
   workspaces: { label: "Dashboard", description: "Start something new or pick up where you left off.", icon: NAV_ICONS.overview },
+  "/chat": { label: "Chat", description: "Talk with your assistant.", icon: NAV_ICONS.chat },
+  "/ai-agents": { label: "AI Agents", description: "Choose an AI runtime and see your installed add-ons.", icon: NAV_ICONS.assistant },
   playground: { label: "Playground", description: "Explore your marketing data with charts and tables.", icon: NAV_ICONS.playground },
   creative: { label: "Creative", description: "Turn a brief into creative worth testing.", icon: NAV_ICONS.creative },
   "media-library": { label: "Media", description: "Your images, videos and their details.", icon: NAV_ICONS.media },
@@ -152,7 +155,7 @@ export function isCanvasTarget(required: { target: StudioNavigationTarget }): re
 }
 
 /** Sidebar links above every group, in display order: Dashboard first. */
-export const NAV_TOP = ["workspaces", "playground"] as const;
+export const NAV_TOP = ["workspaces", "/chat", "/ai-agents"] as const;
 
 /** Literal sidebar destinations in display order. */
 export const NAV_GROUPS: readonly { label: string; targets: readonly StudioNavigationTarget[] }[] = [
@@ -162,7 +165,7 @@ export const NAV_GROUPS: readonly { label: string; targets: readonly StudioNavig
   { label: "AUTOMATE", targets: ["/automations", "browser"] },
   { label: "MARKETPLACE", targets: ["/marketplace/creators", "/marketplace/sponsorships", "/marketplace/freelancers", "/marketplace/plugins"] },
   { label: "ADD-ONS", targets: [] },
-  { label: "SYSTEM", targets: ["/connect", "settings", "appearance"] },
+  { label: "SYSTEM", targets: ["/connect", "settings", "appearance", "playground"] },
 ];
 
 /** Bind server-contributed add-on links without changing the permitted routes. */

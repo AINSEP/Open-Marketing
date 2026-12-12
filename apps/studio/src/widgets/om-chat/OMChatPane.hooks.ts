@@ -6,7 +6,7 @@ import type { ChatAttachment } from '@jini-ai/chat';
 import type { ExtEventRendererRegistry } from '@jini-ai/chat/react';
 import { createDaemonAttachmentUploader } from '@jini-ai/chat/react/chat-pane';
 import type { ComposerCapabilityProjection } from '@jini-ai/admin/screens/plugins/composer-capabilities';
-import type { ChatPaneProps } from '@jini-ai/chat/react/chat-pane';
+import type { ChatPaneAgentSelection, ChatPaneProps } from '@jini-ai/chat/react/chat-pane';
 import { chatAttachmentSchema, addonZipExtension, addonPackageMaxBytes, chatUploadKind, chatDocumentMaxBytes, chatImageMaxBytes, chatMaxAttachments, chatMaxAttachmentBytes, chatMaxImages } from '@open-marketing/contracts';
 import { usePortSnapshot } from '../../shared/ui/index.js';
 import type { ChatSession, ChatState } from '../../features/chat-run/index.js';
@@ -14,19 +14,21 @@ import { localizedChatTransport, localizeChatRunNotice, type WatchMode } from '.
 import type { StudioApiPort, StudioRuntime } from '../../shared/api/index.js';
 import { useStudioChartProviders } from '../../features/chart-providers/index.js';
 import type { StudioChartHost, ChartProviderRegistry } from '../../features/chart-providers/index.js';
+import type { useStudioRuntimeInventory } from './runtime-inventory.hooks.js';
 import { useOMChatRuntime } from './OMChatRuntime.hooks.js';
 import { useTokenPaste } from './token-paste.hooks.js';
 import { useChatDisplay } from './chat-display.hooks.js';
 import { useDockDraft } from './dock-draft.hooks.js';
 import type { ChatDisplay } from '../../shared/ui/chat-display.js';
 import { navigationText, skipUnavailableSettings, statusNotice, useDockDialogs, useDockFab, useRefreshAfterKeys, useWatchControls } from './dock-chrome.hooks.js';
+import type { InstalledAddons } from '../../shared/api/installed-addons.hooks.js';
 import { useDockAddons } from './dock-addons.hooks.js';
 import { useDockReplyPreferences } from './dock-reply.hooks.js';
 import { useOMChatHistory } from './dock-history.hooks.js';
 import { savedMessages, useDockRegistry, type StudioChatBinding } from './dock-transcript.hooks.js';
 
 export { savedMessages, slotIdentity } from './dock-transcript.hooks.js';
-export interface OMChatPaneProps { readonly addonRevision?: number; readonly watch?: WatchMode; readonly storage?: Pick<Storage, 'getItem' | 'setItem'> | null; readonly display?: ChatDisplay; readonly charts?: { host: StudioChartHost; revision: number | string }; readonly session: ChatSession; readonly api: StudioApiPort; readonly runtime: StudioRuntime; readonly sample: boolean; readonly available: boolean; readonly open: boolean; readonly toggle: () => void; readonly prefill?: { text: string }; readonly setupRequest?: number; readonly toggleSlot?: HTMLElement | null }
+export interface OMChatPaneProps { readonly addonRevision?: number; readonly installedAddons?: InstalledAddons; readonly inventory?: ReturnType<typeof useStudioRuntimeInventory>; readonly deferDefault?: boolean; readonly sampleSelection?: ChatPaneAgentSelection; readonly onSampleSelection?: (selection: ChatPaneAgentSelection) => void; readonly focusRequest?: number; readonly watch?: WatchMode; readonly storage?: Pick<Storage, 'getItem' | 'setItem'> | null; readonly display?: ChatDisplay; readonly charts?: { host: StudioChartHost; revision: number | string }; readonly session: ChatSession; readonly api: StudioApiPort; readonly runtime: StudioRuntime; readonly sample: boolean; readonly available: boolean; readonly open: boolean; readonly toggle: () => void; readonly prefill?: { text: string }; readonly setupRequest?: number; readonly toggleSlot?: HTMLElement | null }
 
 export interface OMChatPaneModel {
   readonly hasOpened: boolean;
@@ -207,7 +209,7 @@ export function useOMChatPane(required: OMChatPaneProps & { providers?: ChartPro
   }, [required.open]);
   const running = ['starting', 'running', 'cancelling'].includes(state.status);
   const busy = state.settingsPending || running;
-  const runtime = useOMChatRuntime({ sample: required.sample, state, session: required.session, busy: running, available: required.available });
+  const runtime = useOMChatRuntime({ ...required, state, busy: running });
   useLayoutEffect(() => { sendGate.current = { blocked: !runtime.ready && !runtime.checking, notice: runtime.notice }; }, [runtime.ready, runtime.checking, runtime.notice]);
   const history = useOMChatHistory({ state, session: required.session, busy, open: required.open, loading: required.available && !required.sample });
   const keyDown = (event: KeyboardEvent<HTMLElement>): void => {

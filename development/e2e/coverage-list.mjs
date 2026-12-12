@@ -5,6 +5,8 @@ const agentPackages = { ...packages, advanced: 'advanced' };
 
 export const coverage = {
   workspaces: [['25'], {}],
+  '/chat': [['76'], {}],
+  '/ai-agents': [['76'], {}],
   playground: [['18', '19', '20', '25'], {}],
   creative: [['25'], { 'brand-profile': 'brand', generations: 'generations' }],
   'media-library': [['10', '17', '25'], { library: 'media', trash: 'trash' }],

@@ -3,8 +3,9 @@ import { TooltipLayer, useT } from '@jini-ai/ui';
 import { OMChatPane } from "../../widgets/om-chat/index.js";
 import type { StudioApiPort } from "../../shared/api/index.js";
 import { WorkspaceCanvas, AlertsFeed, GenerationLimit, PaidSendingCard, PaidSendingLimit, Overview } from "../../widgets/workspace-canvas/index.js";
-import { PluginsPage, AgentPluginsPage, SkillsPage } from "../../pages/addons/index.js";
+import { PluginsPage, AgentPluginsPage, SkillsPage, InstalledAgentAddons } from "../../pages/addons/index.js";
 import { MarketplacePage, MarketplaceLink } from "../../pages/marketplace/index.js";
+import { AgentRuntimes } from "../../pages/ai-agents/index.js";
 import { PlannedPage } from "../../pages/planned/index.js";
 import type { AddonNavigationTarget } from "@open-marketing/contracts";
 import { NAV_ICONS, WORKSPACE_CANVAS_HANDLE, SIDEBAR_RAIL_HANDLE, navGroupToggleHandle } from "../../shared/navigation/index.js";
@@ -50,7 +51,8 @@ export function Shell(props: ShellProps) {
         <WorkspacePage shell={shell} host={props} />
       </div>
     </main>
-    <OMChatPane toggleSlot={toggleSlot.element} watch={props.watch} storage={props.appearance?.storage} display={props.chatDisplay} session={props.session} api={props.api} runtime={props.runtime} charts={props.charts} addonRevision={props.addonRevision} sample={shell.mode === "sample"} available={shell.chatAvailable} open={shell.chatOpen} toggle={shell.toggleChat} prefill={shell.prefill} setupRequest={shell.setupRequest} />
+    <OMChatPane inventory={shell.inventory} deferDefault={shell.target === '/ai-agents'} installedAddons={shell.installedAddons}
+      focusRequest={shell.chatRoute.focusRequest} sampleSelection={shell.chatRoute.sampleSelection} onSampleSelection={shell.chatRoute.setSampleSelection} toggleSlot={toggleSlot.element} watch={props.watch} storage={props.appearance?.storage} display={props.chatDisplay} session={props.session} api={props.api} runtime={props.runtime} charts={props.charts} addonRevision={props.addonRevision} sample={shell.mode === "sample"} available={shell.chatAvailable} open={shell.chatOpen} toggle={shell.toggleChat} prefill={shell.prefill} setupRequest={shell.setupRequest} />
     <dialog {...review.dialog.props}>
       {review.card && <ApprovalCard key={review.card.cardId} titleId={review.dialog.titleId} card={review.card} api={props.api} runtime={props.runtime} sample={false} />}
       {review.browser && <BrowserStopButton stop={review.stop} disabled={review.stopping} />}
@@ -74,26 +76,35 @@ function ShellSettings({ shell, host }: { shell: ReturnType<typeof useShell>; ho
 
 function WorkspacePage({ shell, host }: { shell: ReturnType<typeof useShell>; host: ShellProps }) {
   const t = useT();
+  if (shell.target === '/ai-agents') return <AiAgents shell={shell} host={host} />;
   if (shell.addonTarget) return <AddonPage onOpenChat={shell.openChat} target={shell.addonTarget} api={host.api} runtime={host.runtime} reconnectVersion={host.addonRevision ?? host.reconnectVersion} />;
-  if (shell.marketplaceTarget || shell.plannedTarget || ['measure', 'settings', 'activity', 'appearance', 'browser', 'playground'].includes(shell.target)) return null;
-  if (!shell.snapshot || !shell.canvasTarget) return shell.error ? null : <p role="status">{t('Opening your workspace…')}</p>;
+  if (!shell.canvasTarget || ['measure', 'settings', 'activity'].includes(shell.canvasTarget)) return null;
+  if (!shell.snapshot) return shell.error ? null : <p role="status">{t('Opening your workspace…')}</p>;
   if (shell.canvasTarget === 'workspaces') return <Overview snapshot={shell.snapshot} api={host.api} runtime={host.runtime} storage={host.appearance?.storage}
     settings={shell.session.settings} onPrompt={shell.openPrompt} />;
   return <WorkspaceCanvas target={shell.canvasTarget} watch={host.watch} snapshot={shell.snapshot} cards={shell.session.cards} onOpenChat={shell.openChat} api={host.api} runtime={host.runtime} />;
+}
+function AiAgents({ shell, host }: { shell: ReturnType<typeof useShell>; host: ShellProps }) {
+  const t = useT();
+  if (!shell.snapshot) return shell.error ? null : <p role="status">{t('Opening your workspace…')}</p>;
+  return <>
+    <AgentRuntimes session={host.session} state={shell.session} inventory={shell.inventory} available={shell.chatAvailable}
+      sample={shell.mode === 'sample'} sampleSelection={shell.chatRoute.sampleSelection} openChat={shell.chatRoute.openChat} isCurrent={shell.chatRoute.isCurrent} />
+    <InstalledAgentAddons api={host.api} runtime={host.runtime} catalog={shell.installedAddons} revision={host.addonRevision ?? host.reconnectVersion} />
+  </>;
 }
 /** Local shell chrome follows Tovu's grouped sidebar without taking over OM routing. */
 function Sidebar(props: { shell: ReturnType<typeof useShell>; api: StudioApiPort }) {
   const t = useT();
   return <nav id="studio-sidebar" className="sidebar" aria-label={t('Features')}><div className="sidebar-inner">
     <a className="brand" href="#workspaces" aria-label={t('{brand} dashboard', { brand: 'Open Marketing' })}><span className="brand-mark" aria-hidden="true"><BrandMark /></span><span className="brand-label">Open Marketing</span></a>
-    <div className="nav-groups"><ul className="nav-links nav-top" data-dashboard-navigation><li>
-      {renderNavLink(props.shell.sidebar.dashboard)}
-    </li><li>{renderNavLink(props.shell.sidebar.playground)}</li></ul>{props.shell.sidebar.groups.map(renderNavGroup)}</div>
+    <div className="nav-groups"><ul className="nav-links nav-top" data-dashboard-navigation>{props.shell.sidebar.primary.map(renderPrimaryLink)}</ul>{props.shell.sidebar.groups.map(renderNavGroup)}</div>
     <div className="sidebar-footer"><div className="connection" data-state={props.shell.connection.state}><span className="status-dot" aria-hidden="true" /><span>{props.shell.connection.sidebar}</span></div>
       <button className="rail-toggle" type="button" onClick={props.shell.sidebar.toggleRail} aria-controls="studio-sidebar" aria-expanded={!props.shell.sidebar.rail} aria-label={props.shell.sidebar.toggleLabel} title={props.shell.sidebar.toggleLabel} data-agent-element={SIDEBAR_RAIL_HANDLE} data-agent-label={props.shell.sidebar.toggleLabel} data-agent-role="button"><NavIcon markup={NAV_ICONS.rail} /></button>
     </div>
   </div></nav>;
 }
+function renderPrimaryLink(link: NavLink) { return <li key={link.target}>{renderNavLink(link)}</li>; }
 function renderNavGroup(group: NavGroup) {
   return <section className="nav-group" key={group.id} aria-label={group.label}>
     <button className="group-toggle" type="button" onClick={group.toggle} aria-expanded={group.open} aria-controls={group.id} data-agent-element={navGroupToggleHandle({ id: group.id })} data-agent-role="button"><span>{group.label}</span><NavIcon markup={NAV_ICONS.chevron} /></button>

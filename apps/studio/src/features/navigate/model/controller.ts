@@ -1,5 +1,5 @@
-import { navigationActionSchema, navigationTargetSchema, studioNavigationTargetSchema, parseBoundary } from "@open-marketing/contracts";
-import type { NavigationResult, NavigationTarget, StudioNavigationTarget, Outcome } from "@open-marketing/contracts";
+import { navigationActionSchema, studioNavigationTargetSchema, parseBoundary } from "@open-marketing/contracts";
+import type { NavigationResult, StudioNavigationTarget, Outcome } from "@open-marketing/contracts";
 import type { TimerPort, StudioTrack } from "../../../shared/api/index.js";
 
 /** Browser route writes are separate from React's rendered-route acknowledgement. */
@@ -11,7 +11,7 @@ export interface BrowserRoutePort {
 export interface NavigationController {
   getSnapshot(): StudioNavigationTarget;
   subscribe(required: { listener: () => void }): () => void;
-  select(required: { target: NavigationTarget }): void;
+  select(required: { target: StudioNavigationTarget }): void;
   apply(required: { input: unknown; query?: string }): Promise<NavigationResult>;
   rendered(required: { target: StudioNavigationTarget }): void;
   dispose(): void;
@@ -46,8 +46,8 @@ export function createNavigationController(required: { browser: BrowserRoutePort
     pending = null;
     resolve(input);
   };
-  const select = (input: { target: NavigationTarget }): void => {
-    const parsed = navigationTargetSchema.safeParse(input.target);
+  const select = (input: { target: StudioNavigationTarget }): void => {
+    const parsed = studioNavigationTargetSchema.safeParse(input.target);
     if (!parsed.success || disposed) return;
     const written = required.browser?.write({ target: parsed.data });
     if (written && !written.ok) return;

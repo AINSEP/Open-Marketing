@@ -1,0 +1,16 @@
+.ai-agents { display: grid; gap: 1rem; }
+.ai-agents .jini-local-cli { min-width: 0; }
+.ai-agents h2 { margin: 0; }
+.ai-runtime-list { display: grid; gap: .5rem; margin: .75rem 0 0; padding: 0; list-style: none; }
+.ai-runtime-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: .75rem;
+  padding: .65rem .75rem;
+  border: 1px solid var(--jini-panel-border);
+  border-radius: var(--jini-radius-md);
+}
+.ai-runtime-row [aria-pressed="true"] { border-color: var(--jini-accent-strong); }
+.ai-runtime-row a { margin-inline-start: auto; }
+.ai-agents-actions { display: flex; align-items: center; justify-content: flex-end; gap: .75rem; }
