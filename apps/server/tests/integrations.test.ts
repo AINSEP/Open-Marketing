@@ -29,6 +29,8 @@ const host: CallContext = { ...owner, principal: { kind: 'service', serviceId: '
 const request = { connectionId: 'anthropic-fixture', pluginId: 'anthropic', plaintext: 'fixture-provider-token-never-live' };
 const configuration: KeyringConfiguration = { hkdfSalt: 'fixture-integration-salt-v1', envVarName: 'OM_CREDENTIAL_KEY', keyFilePath: '/fixture/key' };
 const clock = { now: () => 1000 };
+const logoPng = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jG1sAAAAASUVORK5CYII=', 'base64');
+const logoPath = 'io.github.ainsep.openmarketing/assets/icon.png';
 
 /** Protocol tests use source fixtures; production discovery reads installed revision-matched bytes. */
 function fixtureOAuthProviders(required: { pluginIds: string[] }): Map<string, IntegrationOAuthProvider> {
@@ -52,7 +54,7 @@ it.each(['key', 'apiKey'])('rejects credential-bearing card URLs using %s before
 
 it('serves installed card/status metadata and icons without secrets; corrupt icons leave cards usable', async () => {
     const f = fixture({}); const pluginId = 'fixture-vendor';
-    const path = 'io.github.ainsep.openmarketing/assets/icon.svg'; const bytes = Buffer.from('<svg xmlns="http://www.w3.org/2000/svg"/>');
+    const path = logoPath; const bytes = logoPng;
     const digest = createHash('sha256').update(bytes).digest('hex'); let corrupt = false;
     const readCredentialCards = async (input: { pluginId: string }) => parseCredentialCardManifest({ pluginId: input.pluginId, raw: JSON.stringify({ name: pluginId,
         extensions: { 'io.github.ainsep.openmarketing': { credentialAssets: { [path]: digest }, credentialCards: [{ target: pluginId, title: 'Fixture', label: 'Save token',
@@ -65,7 +67,7 @@ it('serves installed card/status metadata and icons without secrets; corrupt ico
         expect(status).toMatchObject({ ok: true, value: { configured: false, credentialCards: [{ pluginId, iconDigest: digest }], connections: [{ pluginId, status: 'saved' }], connectionsCursor: null } });
         expect(JSON.stringify([status, f.events])).not.toContain(request.plaintext);
         const http: HttpRequest = { method: 'GET', path: '/api/addons/v1/integrations/credential-asset', query: { pluginId, digest } };
-        expect(await handleIntegrationRequest({ request: http, context: owner, integrations })).toMatchObject({ status: 200, body: bytes, contentType: 'image/svg+xml', headers: { 'x-content-type-options': 'nosniff' } });
+        expect(await handleIntegrationRequest({ request: http, context: owner, integrations })).toMatchObject({ status: 200, body: bytes, contentType: 'image/png', headers: { 'x-content-type-options': 'nosniff' } });
         expect(await handleIntegrationRequest({ request: http, context: host, integrations })).toMatchObject({ status: 403 });
         expect(await integrations.credentialAsset({ context: host, pluginId, digest })).toMatchObject({ ok: false, error: { code: 'forbidden' } });
         expect(await integrations.credentialAsset({ context: owner, pluginId: 'foreign', digest })).toMatchObject({ ok: false });
@@ -79,6 +81,33 @@ it('serves installed card/status metadata and icons without secrets; corrupt ico
         expect(await integrations.oauthStatus({ context: owner, pluginId })).toMatchObject({ value: { connections: [{ status: 'reconnect_required' }] } });
         unwrap({ result: await integrations.disconnect({ context: owner, request: { connectionId: request.connectionId } }) });
         expect(await integrations.oauthStatus({ context: owner, pluginId })).toMatchObject({ value: { connections: [{ status: 'disconnected' }] } });
+    } finally { f.dispose(); }
+});
+
+it.each([
+    { name: 'SVG', path: logoPath.replace('.png', '.svg'), bytes: Buffer.from('<svg xmlns="http://www.w3.org/2000/svg"/>') },
+    { name: 'SVG named PNG', path: logoPath, bytes: Buffer.from('<svg xmlns="http://www.w3.org/2000/svg"/>') },
+    { name: 'oversized PNG', path: logoPath, bytes: Buffer.concat([logoPng, Buffer.alloc(262144)]) },
+    { name: 'digest mismatch', path: logoPath, bytes: logoPng, declaredDigest: '0'.repeat(64) },
+    { name: 'parent path', path: '../icon.png', bytes: logoPng },
+    { name: 'absolute path', path: '/fixture/icon.png', bytes: logoPng },
+])('omits a $name logo from status and refuses its asset route', async ({ path, bytes, declaredDigest }) => {
+    const pluginId = 'fixture-vendor';
+    const digest = declaredDigest ?? createHash('sha256').update(bytes).digest('hex');
+    const readCredentialCards = async () => parseCredentialCardManifest({ pluginId, raw: JSON.stringify({ name: pluginId,
+        extensions: { 'io.github.ainsep.openmarketing': { credentialAssets: { [path]: digest }, credentialCards: [{ ...bundleCard, icon: path }] } } }) });
+    const f = fixture({ readCredentialCards });
+    const integrations = createIntegrations({ ...f.dependencies, readCredentialCards, readCredentialAsset: async () => ({ ok: true, value: bytes }) });
+    try {
+        const status = unwrap({ result: await integrations.oauthStatus({ context: owner, pluginId }) });
+        expect(status).toMatchObject({ credentialCards: [{ pluginId, actionSupported: true }] });
+        const card = 'credentialCards' in status && status.credentialCards[0];
+        expect(card).not.toHaveProperty('icon');
+        expect(card).not.toHaveProperty('iconDigest');
+        const response = await handleIntegrationRequest({ context: owner, integrations, request: {
+            method: 'GET', path: '/api/addons/v1/integrations/credential-asset', query: { pluginId, digest },
+        } });
+        expect(response.status).toBeGreaterThanOrEqual(400);
     } finally { f.dispose(); }
 });
 

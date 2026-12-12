@@ -4,7 +4,7 @@ import { expect, it } from 'vitest';
 import * as fs from 'node:fs/promises';
 import { createHash } from 'node:crypto';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import Database from 'better-sqlite3';
 import type { CallContext, Outcome } from '@open-marketing/contracts';
 import { credentialIcon, credentialOAuthClientFields, parseCredentialCardManifest } from '../src/integration-credential-cards.js';
@@ -47,13 +47,17 @@ it.each([
     { cards: [{ ...card, fields: [{ name: 'token', label: 'Duplicate secret' }] }] },
     { cards: [{ ...card, secretFields: [{ name: 'token', label: 'Token', required: true, value: 'fixture-secret' }] }] },
     { cards: [{ ...card, saveTarget: 'other-plugin' }] },
-    { cards: [{ ...card, icon: ns + '/assets/../secret.svg' }] },
-    { cards: [{ ...card, icon: ns + '/assets/%2e%2e.svg' }] },
     { assets: { '../secret.png': digest } },
 ])('rejects unsafe declarations without reflecting input: %j', input => {
     const result = parseCredentialCardManifest({ raw: raw(input), pluginId: 'fixture-plugin' });
     expect(result).toMatchObject({ ok: false, error: { code: 'invalid_input' } });
     expect(JSON.stringify(result)).not.toContain('fixture-secret');
+});
+it.each([ns + '/assets/../secret.svg', ns + '/assets/%2e%2e.svg'])('drops unsafe icon path %s while preserving the credential card', icon => {
+    const parsed = value(parseCredentialCardManifest({ raw: raw({ cards: [{ ...card, icon }], assets: { [icon]: digest } }), pluginId: 'fixture-plugin' }));
+    expect(parsed.credentialCards).toMatchObject([{ target: card.target, actionSupported: true }]);
+    expect(parsed.credentialCards[0]).not.toHaveProperty('icon');
+    expect(parsed.credentialAssets).toEqual({});
 });
 it.each(['key', 'apiKey', 'APIKEY', 'api_key', 'api-key', '%61piKey', 'accessToken', 'access_token', 'access-token',
     'refreshToken', 'refresh_token', 'clientSecret', 'client_secret', 'authToken', 'authorization', 'auth', 'password', 'secret', 'token'])('rejects credential query alias %s without partial metadata or reflected secrets', key => {
@@ -125,33 +129,61 @@ async function readerFixture(required: { mode: string; icon: typeof icons[number
         value(await binding.start());
     } else value(await binding.addons.install({ context, request: { kind: 'agent-plugin', upload: { kind: 'files',
         files: [...files].map(([name, bytes]) => ({ path: name, base64: Buffer.from(bytes).toString('base64') })) } } }));
-    return { ...binding, async dispose() { await binding.dispose(); native.close(); await removeStateRoot({ path: root }); } };
+    return { ...binding, async linkIcon() {
+        const { rootDir } = await binding.packageDirectory({ context, query: { kind: 'agent-plugin', id: 'fixture-plugin' } });
+        const external = join(root, 'outside.png');
+        await fs.writeFile(external, icon.bytes);
+        const installed = join(rootDir, icon.path);
+        await fs.chmod(dirname(installed), 0o755);
+        await fs.unlink(installed);
+        await fs.symlink(external, installed);
+    }, async dispose() { await binding.dispose(); native.close(); await removeStateRoot({ path: root }); } };
 }
-it.each(['memory', 'uploaded', 'bundled'].flatMap(mode => icons.map(icon => ({ mode, icon }))))('$mode readers preserve and deliver exact $icon.contentType/specimen/evidence bytes', async ({ mode, icon }) => {
+it.each(['memory', 'uploaded', 'bundled'].flatMap(mode => icons.map(icon => ({ mode, icon }))))('$mode preserves $icon.contentType and other asset bytes but only serves PNG logos', async ({ mode, icon }) => {
     const f = await readerFixture({ mode, icon });
     try {
         const cards = value(await f.readCredentialCards({ context, pluginId: 'fixture-plugin' }));
         expect(cards.credentialCards[0]).toMatchObject({ actionSupported: true, pluginId: 'fixture-plugin', icon: icon.path, iconDigest: icon.digest });
         const bytes = value(await f.readCredentialAsset({ context, pluginId: 'fixture-plugin', path: icon.path }));
         expect(Buffer.from(bytes)).toEqual(icon.bytes);
-        expect(credentialIcon({ path: icon.path, digest: icon.digest, bytes })).toEqual({ ok: true, value: { bytes, contentType: icon.contentType } });
         for (const [name, expected] of [['button.html', '<button>Fixture</button>'], ['evidence.json', '{}']]) expect(Buffer.from(value(await f.readCredentialAsset({ context, pluginId: 'fixture-plugin', path: ns + '/assets/' + name })))).toEqual(Buffer.from(expected));
         const integrations = bindServerIntegrations({ ...f, db: { async query() { throw new Error('Icon delivery must not read credentials'); } },
             clock: { now: () => 1000 }, ids: { next: () => 'fixture' }, observer: { observe() {} }, stateRoot: '/fixture',
             io: createNodeBootIo({ projectRoot: '/fixture', studioRoot: '/fixture', ready() {} }) });
         const response = await handleIntegrationRequest({ context, integrations, request: { method: 'GET', path: '/api/addons/v1/integrations/credential-asset', query: { pluginId: 'fixture-plugin', digest: icon.digest } } });
-        expect(response).toEqual({ status: 200, body: icon.bytes, contentType: icon.contentType,
-            headers: { 'cache-control': 'no-store', 'x-content-type-options': 'nosniff', 'content-security-policy': "default-src 'none'; sandbox; frame-ancestors 'none'" } });
+        if (icon.contentType === 'image/png') {
+            expect(response).toEqual({ status: 200, body: icon.bytes, contentType: icon.contentType,
+                headers: { 'cache-control': 'no-store', 'x-content-type-options': 'nosniff', 'content-security-policy': "default-src 'none'; sandbox; frame-ancestors 'none'" } });
+        } else expect(response.status).toBeGreaterThanOrEqual(400);
         expect(await f.readCredentialCards({ context: { ...context, scope: { ...context.scope, workspaceId: 'foreign' } }, pluginId: 'fixture-plugin' })).toMatchObject({ ok: false });
         expect(await f.readCredentialAsset({ context, pluginId: 'fixture-plugin', path: '../plugin.json' })).toMatchObject({ ok: false });
+    } finally { await f.dispose(); }
+});
+it('keeps the bundled card usable when its installed PNG becomes a symlink', async () => {
+    const f = await readerFixture({ mode: 'bundled', icon: icons[0] });
+    try {
+        if (!('linkIcon' in f)) throw new Error('Expected an installed revision');
+        await f.linkIcon();
+        const integrations = bindServerIntegrations({ ...f, db: { async query() { return { rows: [], rowCount: 0 }; } },
+            clock: { now: () => 1000 }, ids: { next: () => 'fixture' }, observer: { observe() {} }, stateRoot: '/fixture',
+            io: createNodeBootIo({ projectRoot: '/fixture', studioRoot: '/fixture', ready() {} }) });
+        const pluginId = 'fixture-plugin';
+        const status = value(await integrations.oauthStatus({ context, pluginId }));
+        expect(status).toMatchObject({ credentialCards: [{ pluginId, actionSupported: true }] });
+        const card = 'credentialCards' in status && status.credentialCards[0];
+        expect(card).not.toHaveProperty('icon');
+        expect(card).not.toHaveProperty('iconDigest');
+        const response = await handleIntegrationRequest({ context, integrations, request: {
+            method: 'GET', path: '/api/addons/v1/integrations/credential-asset', query: { pluginId, digest },
+        } });
+        expect(response.status).toBeGreaterThanOrEqual(400);
     } finally { await f.dispose(); }
 });
 it('rejects corrupt, oversized and mismatched icon payloads', () => {
     expect(credentialIcon({ path, digest, bytes: Buffer.from('corrupt') }).ok).toBe(false);
     expect(credentialIcon({ path, digest, bytes: new Uint8Array(262145) }).ok).toBe(false);
     expect(credentialIcon({ path: path.replace('.png', '.html'), digest, bytes: png }).ok).toBe(false);
-    const svg = Buffer.from('<svg xmlns="http://www.w3.org/2000/svg"/>');
-    expect(credentialIcon({ path: path.replace('.png', '.svg'), digest: createHash('sha256').update(svg).digest('hex'), bytes: svg })).toMatchObject({ ok: true, value: { contentType: 'image/svg+xml' } });
+    expect(credentialIcon({ path: path.replace('.png', '.svg'), digest: createHash('sha256').update(svg).digest('hex'), bytes: svg }).ok).toBe(false);
 });
 it.each(['google-ads', 'meta-ads', 'linkedin-ads', 'tiktok-ads',
     'amazon-ses', 'apple-search-ads', 'google-business-profile', 'kakao-ads', 'line-ads', 'microsoft-ads', 'naver-ads', 'pinterest-ads',
