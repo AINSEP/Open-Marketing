@@ -179,8 +179,8 @@ function configureAgentEffects({ io, env, config }) {
 }
 
 function fixtureClock({ config, clockFile }) {
-  // The Google campaign case exercises explicit tool calls, not the next scheduled alert slot.
-  const campaignFixtureNow = config.scenario === '72-google' ? Date.now() : undefined;
+  // The OAuth ad cases exercise explicit tool calls, not the next scheduled alert slot.
+  const campaignFixtureNow = ['70-oauthads', '72-google'].includes(config.scenario) ? Date.now() : undefined;
   return () => campaignFixtureNow ?? (Date.now() + ((config.fixture === 'hard3-organic' || config.scenario === '35') && existsSync(clockFile) ? Number(readFileSync(clockFile, 'utf8')) : 0));
 }
 
