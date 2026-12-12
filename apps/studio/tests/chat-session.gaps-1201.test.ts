@@ -1,11 +1,14 @@
-// @vitest-environment jsdom
+/** @vitest-environment jsdom */
 import { createElement } from 'react';
 import { act, cleanup, fireEvent, screen, within } from '@testing-library/react';
 import { userEvent } from '@testing-library/user-event';
 import { afterEach, expect, it, vi } from 'vitest';
 import type { RunHandlers } from '@jini-ai/chat';
+import { writeAgentPluginChatState } from '@jini-ai/chat/react';
+import { excludedAgentPluginLimit } from '@open-marketing/contracts';
 import type { ChatAttachmentRef, ConversationSummary, RunEvent } from '@open-marketing/contracts';
-import { createHttpStudioApi } from '../src/shared/api/index.js';
+import { createHttpStudioApi, type StudioApiPort } from '../src/shared/api/index.js';
+import { sampleCards } from '../src/shared/api/sample-data.js';
 import { OMChatPane } from '../src/widgets/om-chat/OMChatPane.js';
 import { statusNotice } from '../src/widgets/om-chat/dock-chrome.hooks.js';
 import { testStudio } from './support/studio.js';
@@ -490,4 +493,136 @@ it('keeps a confirmed interruption visible without assistant text', async () => 
     expect(statusNotice({ state: session.getSnapshot() })).toBe('This response was interrupted. Check Activity before trying again.');
     expect(display.deltas).toEqual([]);
   } finally { host.dispose(); }
+});
+
+it('retains a partial answer and clears its approval when the stream port reports a failure', async () => {
+  const host = testStudio();
+  const { api, session, runtime } = host.props;
+  const card = sampleCards({ clock: runtime.clock })[0];
+  const approval = Promise.withResolvers<void>();
+  const interrupted = Promise.withResolvers<void>();
+  api.start = async () => ({ ok: true, value: receipt({ runId }) });
+  api.events = async function* () {
+    yield { ok: true, value: runEvent({ sequence: 1, text: 'Partial reply.' }) };
+    yield { ok: true, value: { ...runEvent({ sequence: 2 }), kind: 'tool_requested', payload: { type: 'confirmation', card } } };
+    approval.resolve();
+    await interrupted.promise;
+    yield { ok: false, error: { code: 'unavailable', message: 'Private transport diagnostic', retryable: true } };
+  };
+  try {
+    const sending = session.send({ text: draft });
+    await approval.promise;
+    expect(session.getSnapshot().cards).toEqual([card]);
+    interrupted.resolve();
+    await sending;
+    const state = session.getSnapshot();
+    expect(state.status).toBe('unavailable');
+    expect(state.notice).toBe('Run stream unavailable. External outcomes are unconfirmed.');
+    expect(state.cards).toEqual([]);
+    expect(state.messages.at(-1)).toEqual({ id: runId + '-reply', role: 'assistant', text: 'Partial reply.' });
+    expect(session.currentRun()).toBeNull();
+    expect(host.timer.pending()).toBe(0);
+  } finally { interrupted.resolve(); host.dispose(); }
+});
+
+function stopFixture() {
+  const host = testStudio();
+  const { api, session } = host.props;
+  const observing = Promise.withResolvers<AbortSignal>();
+  const terminal = Promise.withResolvers<void>();
+  api.start = async () => ({ ok: true, value: receipt({ runId }) });
+  api.events = async function* ({ signal }) {
+    observing.resolve(signal);
+    await terminal.promise;
+    yield { ok: true, value: runEvent({ sequence: 1 }) };
+  };
+  const sending = session.send({ text: draft });
+  return { host, api, session, observing, terminal, sending };
+}
+
+const missingStopReceipt = { ok: false, error: { code: 'unavailable', message: 'No receipt', retryable: true } } as const;
+const terminalStopReceipt = { ok: true, value: { runId, status: 'cancelled' } } as const;
+const stopCases = [
+  { label: 'foreign', cancel: async () => ({ ok: true, value: { runId: 'foreign', status: 'cancelled' } }) },
+  { label: 'failed', cancel: async () => missingStopReceipt },
+  { label: 'throwing', cancel: async () => { throw new Error('Cancel connection dropped'); } },
+] satisfies { label: string; cancel: StudioApiPort['cancel'] }[];
+
+it.each(stopCases)('keeps observing after a $label stop receipt and permits a valid retry', async ({ cancel }) => {
+  const f = stopFixture();
+  const stop = vi.fn<StudioApiPort['cancel']>(async () => terminalStopReceipt).mockImplementationOnce(cancel);
+  f.api.cancel = stop;
+  try {
+    const signal = await f.observing.promise;
+    await f.session.cancel();
+    const state = f.session.getSnapshot();
+    expect(state.status).toBe('running');
+    expect(state.cancellationNotice).toBe('Cancellation could not be confirmed.');
+    expect(signal.aborted).toBe(false);
+    await f.session.cancel();
+    expect(stop.mock.calls.map(([input]) => [input.runId, input.reason])).toEqual([[runId, 'owner'], [runId, 'owner']]);
+    expect(signal.aborted).toBe(true);
+    expect(f.session.getSnapshot().status).toBe('cancelled');
+    expect(f.session.getSnapshot().notice).toBe('This run stopped before it finished. Anything it already started may still have gone through, so check Activity before you send a message to try again.');
+    expect(f.session.currentRun()).toBeNull();
+    f.terminal.resolve();
+    await f.sending;
+    expect(f.session.getSnapshot().status).toBe('cancelled');
+  } finally { f.terminal.resolve(); f.host.dispose(); }
+});
+
+it('retries history after a failed recovery read and reattaches without posting twice', async () => {
+  const host = testStudio();
+  const { api, session } = host.props;
+  const start = vi.fn<typeof api.start>(async () => lostReceipt);
+  const failedRead = Promise.withResolvers<void>();
+  const events = vi.fn<StudioApiPort['events']>(async function* () {
+    yield { ok: true, value: runEvent({ sequence: 1, text: 'Recovered reply.' }) };
+    yield { ok: true, value: runEvent({ sequence: 2 }) };
+  });
+  api.start = start;
+  api.events = events;
+  api.conversations = async () => ({ ok: true, value: { items: [conversation], cursor: null } });
+  api.conversation = vi.fn<NonNullable<StudioApiPort['conversation']>>(async () => ({
+    ok: true, value: { conversation, cursor: null, messages: [
+      { id: 'om-chat-send-' + start.mock.calls[0][0].message.id + ':' + runId, role: 'user', text: draft },
+    ] },
+  })).mockImplementationOnce(async () => { failedRead.resolve(); throw new Error('History connection dropped'); });
+  try {
+    const sending = session.send({ text: draft });
+    await failedRead.promise;
+    await vi.waitFor(() => expect(host.timer.pending()).toBe(2));
+    expect(session.getSnapshot().notice).toBe('Still starting… Checking saved chat for your message.');
+    expect(events).not.toHaveBeenCalled();
+    host.timer.advance({ ms: 3000 });
+    await sending;
+    expect(start).toHaveBeenCalledTimes(1);
+    expect(api.conversation).toHaveBeenCalledTimes(2);
+    expect(events.mock.calls.map(([input]) => [input.runId, input.after])).toEqual([[runId, 0]]);
+    expect(session.getSnapshot().notice).toBe('Response complete. No action result is implied by an approval.');
+    expect(session.getSnapshot().messages.at(-1)?.text).toBe('Recovered reply.');
+  } finally { host.dispose(); }
+});
+
+it('forwards only the latest valid plugin exclusions from Jini for the selected chat', async () => {
+  const host = testStudio();
+  const { api, session } = host.props;
+  const start = vi.fn<typeof api.start>(async () => ({ ok: true, value: receipt({ runId }) }));
+  api.start = start;
+  api.events = async function* () { yield { ok: true, value: runEvent({ sequence: 1 }) }; };
+  api.conversation = async () => ({ ok: true, value: { conversation, messages: [], cursor: null } });
+  const ids = Array.from({ length: excludedAgentPluginLimit + 1 }, (_, index) => 'guide-' + index);
+  const originalStorage = Object.entries(window.localStorage);
+  writeAgentPluginChatState({ conversationId: conversation.conversationId,
+    state: { decision: null, excluded: [...ids, ids[1], '', 'x'.repeat(257)] } });
+  try {
+    await session.selectConversation({ conversationId: conversation.conversationId });
+    await session.send({ text: draft });
+    expect(start.mock.calls.map(([input]) => ({ id: input.conversationId, exclusions: input.excludedAgentPluginIds })))
+      .toEqual([{ id: conversation.conversationId, exclusions: ids.slice(1) }]);
+  } finally {
+    window.localStorage.clear();
+    for (const [key, value] of originalStorage) window.localStorage.setItem(key, value);
+    host.dispose();
+  }
 });

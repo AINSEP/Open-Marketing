@@ -79,7 +79,7 @@ type RuntimeSelection = ProviderSelection
   | { provider?: never; model?: never; effort: string }
   | { provider?: never; model?: never; cliPermissions: Pick<AssistantSettings, 'fullCliAccess' | 'cliCapabilities'> }
   | { provider?: never; model?: never; nativeBrowserExtension: { runtimeId: string; enabled: boolean } };
-function runtimeSelectionSettings({ status, selection }: { status: AssistantSettingsStatus; selection: RuntimeSelection }): AssistantSettings | null {
+export function runtimeSelectionSettings({ status, selection }: { status: AssistantSettingsStatus; selection: RuntimeSelection }): AssistantSettings | null {
   const current = status.settings;
   if ('cliPermissions' in selection) return { ...current, ...selection.cliPermissions };
   if ('nativeBrowserExtension' in selection) {
@@ -102,7 +102,7 @@ interface Dependencies { watchTurn?(required: { text: string }): { watch: boolea
 const reattachObservationMs = 3600000;
 /** A Studio hint, never an inference deadline or permission to repeat a tool call. */
 const noProgressMs = 60_000;
-function isActive(required: { status: ChatState["status"] }): boolean { return ["starting", "running", "cancelling"].includes(required.status); }
+export function isActive(required: { status: ChatState["status"] }): boolean { return ["starting", "running", "cancelling"].includes(required.status); }
 /** The agent run has ended, but a tool call or queued job from it may already have reached a vendor. */
 const runStoppedNotice = 'This run stopped before it finished. Anything it already started may still have gone through, so check Activity before you send a message to try again.';
 const runInterruptedNotice = 'This response was interrupted. Check Activity before trying again.';
@@ -113,9 +113,9 @@ function knownStartResult({ result }: { result?: Awaited<ReturnType<StudioApiPor
   if (!result || result.acceptanceUnknown) return;
   return !result.ok || validReceipt(result.value) ? result : undefined;
 }
-function validReceipt(receipt: StudioRun): boolean { return isSafeUiValue({ value: receipt, maxCharacters: 4096 }) && idSchema.safeParse(receipt.runId).success && epochSchema.safeParse(receipt.expiresAt).success && ["requested", "pending"].includes(receipt.status); }
+export function validReceipt(receipt: StudioRun): boolean { return isSafeUiValue({ value: receipt, maxCharacters: 4096 }) && idSchema.safeParse(receipt.runId).success && epochSchema.safeParse(receipt.expiresAt).success && ["requested", "pending"].includes(receipt.status); }
 /** Append/replace a full shared ChatMessage, bounded to the latest 200 messages. */
-function mergeMessage(required: { messages: readonly ChatMessage[]; message: ChatMessage }): readonly ChatMessage[] {
+export function mergeMessage(required: { messages: readonly ChatMessage[]; message: ChatMessage }): readonly ChatMessage[] {
   const previous = required.messages.findIndex(message => message.id === required.message.id);
   if (previous === -1) return [...required.messages, required.message].slice(-200);
   return required.messages.map((message, index) => index === previous ? required.message : message);
@@ -868,16 +868,16 @@ export function createChatSession(required: Dependencies): ChatSession {
   };
 }
 /** A list read can lag a scoped rename receipt. Retain the receipt on equal timestamps. */
-function newestConversation(required: { cached?: ConversationSummary | null; incoming: ConversationSummary }): ConversationSummary {
+export function newestConversation(required: { cached?: ConversationSummary | null; incoming: ConversationSummary }): ConversationSummary {
   const { cached, incoming } = required;
   return cached && cached.title !== 'New chat' && cached.updatedAt >= incoming.updatedAt ? cached : incoming;
 }
 /** A bind frame can arrive while start awaits I/O; headless starts have no binding to compare. */
-function matchingFrontendReceipt(required: { binding: { runId: string } | null; receipt: StudioRun }): boolean {
+export function matchingFrontendReceipt(required: { binding: { runId: string } | null; receipt: StudioRun }): boolean {
   return required.binding === null || required.binding.runId === required.receipt.runId;
 }
 /** Only a byte-identical known event is a replay; new identities must be contiguous and scoped. */
-function eventCursor(required: { event: import('@open-marketing/contracts').RunEvent; run: ActiveRun; signature: string }): Outcome<'new' | 'duplicate'> {
+export function eventCursor(required: { event: import('@open-marketing/contracts').RunEvent; run: ActiveRun; signature: string }): Outcome<'new' | 'duplicate'> {
  const { event, run, signature } = required;
  if (event.runId !== run.receipt.runId) return eventFailure({ message: 'Event scope or replay mismatch.' });
  const previous = run.seen.get(event.eventId);
@@ -889,13 +889,13 @@ function eventCursor(required: { event: import('@open-marketing/contracts').RunE
  if (tracingChanged({ event, run })) return eventFailure({ message: 'Event tracing identity changed.' });
  return { ok: true, value: 'new' };
 }
-function tracingChanged(required: { event: import('@open-marketing/contracts').RunEvent; run: ActiveRun }): boolean {
+export function tracingChanged(required: { event: import('@open-marketing/contracts').RunEvent; run: ActiveRun }): boolean {
  return (required.run.correlationId !== undefined && required.run.correlationId !== required.event.correlationId)
   || (required.run.traceId !== undefined && required.run.traceId !== required.event.traceId);
 }
-function eventFailure(required: { message: string }): Outcome<never> { return { ok: false, error: { code: 'protocol_mismatch', message: required.message, retryable: false } }; }
+export function eventFailure(required: { message: string }): Outcome<never> { return { ok: false, error: { code: 'protocol_mismatch', message: required.message, retryable: false } }; }
 /** Count retained unique events only. Duplicate deliveries consume neither count nor byte allowance. */
-function retainEvent(required: { event: import('@open-marketing/contracts').RunEvent; run: ActiveRun }): Outcome<'new' | 'duplicate'> {
+export function retainEvent(required: { event: import('@open-marketing/contracts').RunEvent; run: ActiveRun }): Outcome<'new' | 'duplicate'> {
  const signature = JSON.stringify(required.event);
  const cursor = eventCursor({ ...required, signature });
  if (!cursor.ok || cursor.value === 'duplicate') return cursor;
@@ -906,7 +906,7 @@ function retainEvent(required: { event: import('@open-marketing/contracts').RunE
  required.run.seen.set(required.event.eventId, signature); required.run.sequence = required.event.sequence;
  return cursor;
 }
-function finishEvent(required: { kind: string; payload: import('@open-marketing/contracts').RunEvent['payload']; update: (patch: Partial<ChatState>) => void }): boolean {
+export function finishEvent(required: { kind: string; payload: import('@open-marketing/contracts').RunEvent['payload']; update: (patch: Partial<ChatState>) => void }): boolean {
   if (required.kind === "ended") { required.update({ status: "complete", notice: "Response complete. No action result is implied by an approval." }); return false; }
   if (required.kind === "cancelled") { required.update({ status: "cancelled", notice: "Server reported cancellation.", mcpSurfaces: [] }); return false; }
   if (required.kind === "error") { required.update({ status: "unavailable", notice: failureNotice({ payload: required.payload }) }); return false; }
@@ -917,7 +917,7 @@ function finishEvent(required: { kind: string; payload: import('@open-marketing/
 export const redactChatText: ChatTextRedactor = (required, optional) => redactKeepingSafeIds({ text: required.text, redact: redactUserText }, optional);
 
 /** Outgoing message boundary excludes recognizable credentials before optimistic transcript insertion. */
-function prepareMessage(required: { text: string; id: string }): Outcome<ChatMessage> {
+export function prepareMessage(required: { text: string; id: string }): Outcome<ChatMessage> {
   const parsed = parseBoundary({ schema: chatMessageSchema, input: { id: required.id, role: "user", text: required.text.trim() } });
   if (!parsed.ok || !parsed.value.text) return { ok: false, error: { code: "invalid_input", message: "Enter a message of at most 65,536 characters.", retryable: false } };
   if (!isSafeUiValue({ value: parsed.value, maxCharacters: 65536 })) return { ok: false, error: { code: "invalid_input", message: "Message rejected: keep credentials out of chat.", retryable: false } };
@@ -933,7 +933,7 @@ function excludedPlugins({ conversationId }: { conversationId?: string }): strin
 }
 
 /** Pure display translation; authority remains in the validated OM payload/session. */
-function displayPayload(required: { payload: StudioPayload; state: ChatState }): AgentEvent | null {
+export function displayPayload(required: { payload: StudioPayload; state: ChatState }): AgentEvent | null {
   const p = required.payload;
   switch (p.type) {
     case 'text_delta': return { kind: 'text', text: p.text };
@@ -971,13 +971,13 @@ function displayBrowserHandoff({ payload, tools }: { payload: StudioPayload; too
   return handoff?.state === 'waiting_for_user' ? { kind: 'ext', name: 'om.browser-handoff', data: handoff } : null;
 }
 
-function pluginUsageEvent(required: { payload: Extract<StudioPayload, { type: 'agent_plugins' }>; expectedConversation: string | null }): AgentEvent | null {
+export function pluginUsageEvent(required: { payload: Extract<StudioPayload, { type: 'agent_plugins' }>; expectedConversation: string | null }): AgentEvent | null {
   if (!required.expectedConversation) return null;
   const { conversationId, state, plugins } = required.payload;
   if (conversationId !== required.expectedConversation) throw new Error('Plugin usage conversation mismatch');
   return { kind: 'ext', name: 'agent_plugins', data: { conversationId, state, plugins } };
 }
-function displayStatus(required: { status: ChatState['status'] }): ChatRunStatus | null {
+export function displayStatus(required: { status: ChatState['status'] }): ChatRunStatus | null {
   switch (required.status) {
     case 'starting': return 'queued';
     case 'running': case 'cancelling': return 'running';
@@ -990,7 +990,7 @@ function displayStatus(required: { status: ChatState['status'] }): ChatRunStatus
 }
 
 /** Fixed categories only: error messages can quote reply text, so they never reach diagnostics. */
-function safeFailureCode(required: { error: unknown }): string {
+export function safeFailureCode(required: { error: unknown }): string {
  if (!(required.error instanceof Error)) return 'non_error';
  const reactError = /React error #(\d+)/.exec(required.error.message)?.[1];
  if (reactError) return 'react_error_' + reactError;
@@ -998,7 +998,7 @@ function safeFailureCode(required: { error: unknown }): string {
 }
 
 /** The shared native failure schema also admits usage. Only the category supplies display copy. */
-function failureNotice(required: { payload: unknown }): string {
+export function failureNotice(required: { payload: unknown }): string {
  const failure = cliFailureSchema.safeParse(required.payload);
  if (!failure.success) return runInterruptedNotice;
  const notices = {
