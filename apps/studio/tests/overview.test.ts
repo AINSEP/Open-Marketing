@@ -39,7 +39,8 @@ async function overviewHost({ complete = false, assistant = ready, installation 
   const saved = addons.map(addon => ({ pluginId: addon.id, connectionId: addon.id, status: 'saved' as const }));
   const api: StudioApiPort = { ...base, snapshot: async () => ok({ value: snapshot }),
     settings: vi.fn(async () => ok({ value: assistant })), start: vi.fn(base.start),
-    browserBackends: vi.fn(async () => ok({ value: { items: [{ pluginId: 'ainsep-browser', label: 'AINSEP', installation }] } })),
+    browserBackends: vi.fn(async () => ok({ value: { items: [{ pluginId: 'fixture-shared-browser', label: 'Shared browser', installation,
+      companion: { name: 'Test Companion', installUrl: 'https://example.test/browser/install' } }] } })),
     addons: { ...base.addons!, list: async () => ok({ value: { items: addons, cursor: null } }),
       integrations: vi.fn(async () => ok({ value: { items: complete ? saved : [], cursor: null } })) },
     media: { list: vi.fn(async ({ status }: { status: MediaItem['status'] }) => ok({ value: { items: complete && status === 'active' ? [media] : [], cursor: null } })),
@@ -136,7 +137,7 @@ it('keeps the Browser link when the host confirms that the companion is missing'
   const host = await overviewHost({ complete: true, installation: 'missing' });
   try {
     render(createElement(Shell, host.props));
-    const link = await screen.findByRole('link', { name: /^Install AINSEP/ });
+    const link = await screen.findByRole('link', { name: /^Install Test Companion/ });
     expect(link.getAttribute('href')).toBe('#browser');
     expect(host.api.browserBackends).toHaveBeenCalled();
   } finally { host.dispose(); }

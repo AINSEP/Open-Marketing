@@ -96,7 +96,7 @@ function discoveredSelection({ selection, runtime }: { selection: ProviderSelect
   const effort = (model.reasoning ?? runtime.reasoningOptions)[0]?.id;
   return { provider: selection.provider, model: model.id, effort };
 }
-interface ActiveRun { readonly frontendSessionId?: string; readonly receipt: StudioRun; readonly controller: AbortController; readonly timer: unknown; sequence: number; count: number; bytes: number; correlationId?: string; traceId?: string; readonly cardIds: Set<string>; readonly seen: Map<string, string>; navigation?: ConversationNavigation }
+interface ActiveRun { readonly frontendSessionId?: string; frontendVoided?: boolean; readonly receipt: StudioRun; readonly controller: AbortController; readonly timer: unknown; sequence: number; count: number; bytes: number; correlationId?: string; traceId?: string; readonly cardIds: Set<string>; readonly seen: Map<string, string>; navigation?: ConversationNavigation }
 interface Dependencies { watchTurn?(required: { text: string }): { watch: boolean; screen?: StudioScreen } | undefined; frontendSessionId?: () => string | undefined; frontendBindToken?: () => string | undefined; reattachFrontend?: ReattachFrontend; observer?: ObserverPort; api: StudioApiPort; runtime: StudioRuntime; navigate: (required: { action: NavigationAction }) => Promise<NavigationResult> }
 /** Observation backstop for a run reattached without a receipt; the server's own deadline decides the run. */
 const reattachObservationMs = 3600000;
@@ -172,21 +172,20 @@ export function createChatSession(required: Dependencies): ChatSession {
       extensionIds.add(key); emit({ kind: 'ext', name: slot.name, data: { id: slot.id } });
     }
   };
-  const finishDisplay = ({ footerOnly }: { footerOnly?: boolean } = {}): void => {
+  const finishDisplay = (): void => {
     releaseRender();
     const status = displayStatus({ status: state.status });
     if (!display || !lastRun || !status || status === 'running') return;
     const handlers = display.handlers; display.release();
-    handlers.onCheckpoint?.({ id: lastRun.receipt.runId + '-reply', role: 'assistant', content: '', runId: lastRun.receipt.runId, runStatus: status, events: displayEvents });
-    // Show a confirmed interruption once, in Studio's footer. Jini's transcript
-    // error may be absent on tool-only turns.
-    if (status === 'failed' && !footerOnly) {
-      update({ transcriptNotice: state.notice === runInterruptedNotice ? undefined : state.notice });
-      handlers.onError(new Error(state.notice));
-    }
-    handlers.onDone([...displayEvents]);
+    const events: AgentEvent[] = status === 'failed'
+      ? [...displayEvents, { kind: 'status', code: 'run_terminal', label: state.notice }]
+      : [...displayEvents];
+    if (status === 'failed') update({ transcriptNotice: state.notice });
+    handlers.onCheckpoint?.({ id: lastRun.receipt.runId + '-reply', role: 'assistant', content: '', runId: lastRun.receipt.runId, runStatus: status, events });
+    if (status === 'failed') handlers.onError(new Error(state.notice));
+    handlers.onDone(events);
   };
-  let frontendRun: { runId: string; expiresAt: number; frontendSessionId: string } | null = null;
+  let frontendRun: { runId: string; expiresAt: number; frontendSessionId: string; voided?: boolean } | null = null;
   const frontendCardIds = new Set<string>();
   let pendingController: AbortController | null = null;
   let pendingTimer: unknown = null;
@@ -345,7 +344,8 @@ export function createChatSession(required: Dependencies): ChatSession {
     const handoff = displayBrowserHandoff({ payload, tools: state.tools });
     if (handoff) emit(handoff);
     if (active !== input.run) return false;
-    await applyPayload({ payload, run: input.run });
+    const needsFrontend = ['a2ui', 'confirmation', 'navigation'].includes(payload.type);
+    if (!input.run.frontendVoided || !needsFrontend) await applyPayload({ payload, run: input.run });
     if (active !== input.run) return false;
     return finishEvent({ kind: event.kind, payload: event.payload, update });
   };
@@ -674,7 +674,7 @@ export function createChatSession(required: Dependencies): ChatSession {
       if (!matchingFrontendReceipt({ binding: frontendRun, receipt: result.value })) { update({ status: 'unavailable', notice: 'Frontend run binding disagrees with the server receipt.' }); return null; }
       if (result.value.expiresAt <= required.runtime.clock.now({})) { update({ status: "expired", notice: "Server run receipt already expired." }); return null; }
       const timer = required.runtime.timers.schedule({ delayMs: result.value.expiresAt - required.runtime.clock.now({}), callback: () => expire({ runId: result.value.runId }) });
-      active = { frontendSessionId, receipt: result.value, controller, timer, sequence: 0, count: 0, bytes: 0, cardIds: new Set(frontendCardIds), seen: new Map(),
+      active = { frontendSessionId, frontendVoided: frontendRun?.voided, receipt: result.value, controller, timer, sequence: 0, count: 0, bytes: 0, cardIds: new Set(frontendCardIds), seen: new Map(),
         navigation: frontendSessionId ? { handled: new Set() } : undefined };
       lastRun = active;
       const conversationId = result.value.conversationId ?? state.conversationId;
@@ -708,6 +708,16 @@ export function createChatSession(required: Dependencies): ChatSession {
     input.handlers.onCheckpoint?.({ id: lastRun!.receipt.runId + '-reply', role: 'assistant', content: '', runId: lastRun!.receipt.runId, runStatus: 'running', events: [...displayEvents] });
     if (input.signal?.aborted) detach();
     else finishDisplay();
+  }
+  function currentRun(): ReturnType<ChatSession['currentRun']> {
+    if (disposed) return null;
+    if (active) return { runId: active.receipt.runId, expiresAt: active.receipt.expiresAt, frontendSessionId: active.frontendVoided ? undefined : active.frontendSessionId };
+    return state.status === 'starting' && !frontendRun?.voided ? frontendRun : null;
+  }
+  function releaseFrontend(): void {
+    if (active) { active.frontendVoided = true; active.navigation = undefined; }
+    if (frontendRun) frontendRun.voided = true;
+    update({ cards: state.cards.filter(card => !active?.cardIds.has(card.cardId) && !frontendCardIds.has(card.cardId)), mcpSurfaces: [] });
   }
   const transport: ChatTransport = {
     async startRun(input, handlers) {
@@ -759,34 +769,34 @@ export function createChatSession(required: Dependencies): ChatSession {
   };
   return {
     transport, secureMessage, refuseSend: input => { secureFailure({ message: input.message }); },
-    currentRun() { if (disposed) return null; return active ? { runId: active.receipt.runId, expiresAt: active.receipt.expiresAt, frontendSessionId: active.frontendSessionId } : state.status === 'starting' ? frontendRun : null; },
+    currentRun,
     receiveFrontendBinding(input) {
       if (disposed || state.status !== 'starting' || input.frontendSessionId !== required.frontendSessionId?.() || !idSchema.safeParse(input.runId).success || !epochSchema.safeParse(input.expiresAt).success || input.expiresAt <= required.runtime.clock.now({})) return;
       frontendRun = input;
     },
     voidFrontendRun(input) {
       if (input.runId !== (active?.receipt.runId ?? frontendRun?.runId)) return;
-      // Cancellation displays in Jini's transcript. Interruption displays in Studio's footer.
-      if (input.status === 'cancelled') emit({ kind: 'status', code: 'run_terminal', label: runStoppedNotice });
-      update({ ...clearLocalRun(), status: input.status === 'cancelled' ? 'cancelled' : 'unavailable',
-        notice: runStoppedNotice, secureNotice: undefined });
-      finishDisplay({ footerOnly: input.status === 'interrupted' });
+      // Frontend authority ends immediately. Polling still owns the run's diagnostic and terminal receipt.
+      if (input.status === 'interrupted') return releaseFrontend();
+      emit({ kind: 'status', code: 'run_terminal', label: runStoppedNotice });
+      update({ ...clearLocalRun(), status: 'cancelled', notice: runStoppedNotice, secureNotice: undefined });
+      finishDisplay();
     },
     receiveSurface(input) {
+      const run = currentRun();
+      if (!run?.frontendSessionId) return;
       const mcp = mcpUiSurfaceFrameSchema.safeParse(input.input);
       if (mcp.success) {
-        const run = active ? { runId: active.receipt.runId, frontendSessionId: active.frontendSessionId } : frontendRun;
-        if (!run || !['starting', 'running'].includes(state.status) || run.runId !== mcp.data.runId || run.frontendSessionId !== mcp.data.frontendSessionId) return;
+        if (run.runId !== mcp.data.runId || run.frontendSessionId !== mcp.data.frontendSessionId) return;
         update({ mcpSurfaces: [...(state.mcpSurfaces ?? []).filter(surface => surface.resource.resource.uri !== mcp.data.resource.resource.uri), mcp.data].slice(-20) });
         return;
       }
       const parsed = a2uiSurfacePayloadSchema.safeParse(input.input);
-      const runId = active?.receipt.runId ?? (state.status === 'starting' ? frontendRun?.runId : undefined);
-      const frontendSessionId = active?.frontendSessionId ?? frontendRun?.frontendSessionId;
-      if (!parsed.success || !runId || parsed.data.runId !== runId || parsed.data.frontendSessionId !== frontendSessionId) return;
+      if (!parsed.success || parsed.data.runId !== run.runId || parsed.data.frontendSessionId !== run.frontendSessionId) return;
       update({ surfaces: [...state.surfaces.filter(surface => surface.surfaceId !== parsed.data.surfaceId), parsed.data].slice(-20) });
     },
     addSurfaceApproval(input) {
+      if (active?.frontendVoided || frontendRun?.voided) return;
       const parsed = confirmationCardSchema.safeParse(input.card);
       if (!parsed.success || ['cancelled', 'cancelling', 'expired', 'unavailable'].includes(state.status) || !state.surfaces.some(surface => surface.runId === input.runId)) return;
       if (active?.receipt.runId === input.runId) active.cardIds.add(parsed.data.cardId);
@@ -997,7 +1007,7 @@ export function safeFailureCode(required: { error: unknown }): string {
  return /^[A-Za-z]{1,40}$/.test(required.error.name) ? required.error.name : 'error';
 }
 
-/** The shared native failure schema also admits usage. Only the category supplies display copy. */
+/** The shared native failure schema also admits usage. Prefer the sanitized CLI reason to the category fallback. */
 export function failureNotice(required: { payload: unknown }): string {
  const failure = cliFailureSchema.safeParse(required.payload);
  if (!failure.success) return runInterruptedNotice;
@@ -1011,5 +1021,5 @@ export function failureNotice(required: { payload: unknown }): string {
   cancelled: 'The CLI run was cancelled.',
   cli_failed: 'The selected CLI stopped before finishing. Check Activity before trying again. No other runtime was used.',
  };
- return notices[failure.data.category];
+ return failure.data.reason ?? notices[failure.data.category];
 }

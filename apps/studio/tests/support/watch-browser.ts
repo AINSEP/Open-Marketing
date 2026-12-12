@@ -1,3 +1,4 @@
+import { createLabCatalog } from '@jini-ai/protocol/a2ui';
 import { createRoot } from 'react-dom/client';
 import { chatWatchPreferenceHandle, watchCapability, type ConfirmationCard, type MediaItem, type RunEvent, type WatchMessage } from '@open-marketing/contracts';
 import { createStudioApp } from '../../src/composition/index.js';
@@ -62,7 +63,7 @@ const api: StudioApiPort = { ...sample,
 };
 
 createStudioApp({ root: createRoot(node), runtime, api, doc: document, browser: browserRoutes({ host: window }),
-  appearance: { root: document.documentElement, storage: window.localStorage },
+  appearance: { root: document.documentElement, storage: window.localStorage, matchMedia: window.matchMedia.bind(window) },
   frontend: { root: node, reducedMotion: () => true,
     scroll: ({ element, options }) => element.scrollIntoView(options),
     transport: { baseUrl: '', openStream: () => {
@@ -88,6 +89,14 @@ export const watchFixture = {
   publishReply({ text }: { text: string }) {
     deliveries.resolve({ protocolVersion: 1, eventId: 'reply-event', kind: 'delta', sequence: 1, runId: binding.runId,
       correlationId: 'correlation', traceId: 'trace', payload: { type: 'text_delta', text } });
+  },
+  publishDrawing() {
+    const surfaceId = 'fixture-drawing';
+    deliveries.resolve({ protocolVersion: 1, eventId: 'drawing-event', kind: 'tool_result', sequence: 1, runId: binding.runId,
+      correlationId: 'correlation', traceId: 'trace', payload: { ...binding, type: 'a2ui', version: 'v1.0', surfaceId, invocationId: 'fixture-invocation', messages: [
+        { version: 'v1.0', createSurface: { surfaceId, catalogId: createLabCatalog({}).catalogId, dataModel: {} } },
+        { version: 'v1.0', updateComponents: { surfaceId, components: [{ id: 'root', component: 'Text', text: 'Fixture drawing' }] } },
+      ] } });
   },
   started: () => !!starts,
   requestedWatch: () => starts?.watch,

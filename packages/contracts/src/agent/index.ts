@@ -107,10 +107,10 @@ export type SurfaceAcknowledgement = z.infer<typeof surfaceAcknowledgementSchema
 export const reportedUsageSchema = z.strictObject({ inputTokens: z.number().int().min(0).max(Number.MAX_SAFE_INTEGER).optional(),
  outputTokens: z.number().int().min(0).max(Number.MAX_SAFE_INTEGER).optional(), costUsdMicros: z.string().regex(/^(0|[1-9][0-9]{0,29})$/).optional() });
 
-/** Closed categories prevent native stderr/credentials from entering history or failure notices. */
+/** A closed category and optional redacted, single-line display reason. */
 export const cliFailureSchema = z.strictObject({ code: z.literal('unavailable'), category: z.enum([
  'missing_executable', 'login_required', 'unsupported_policy', 'unsupported_model', 'bridge_failed', 'timeout', 'cancelled', 'cli_failed',
-]), usage: reportedUsageSchema.optional() });
+]), reason: z.string().min(1).max(240).regex(/^[^\p{Cc}\p{Cf}\p{Zl}\p{Zp}]+$/u).optional(), usage: reportedUsageSchema.optional() });
 export type CliFailure = z.infer<typeof cliFailureSchema>;
 
 /** Allowlisted host identity only. OM/vendor server credentials cannot be projected into a CLI. */

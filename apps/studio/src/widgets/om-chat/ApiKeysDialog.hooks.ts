@@ -2,31 +2,38 @@ import { useEffect, useRef, useState } from 'react';
 import type { FocusEvent, FormEvent, KeyboardEvent } from 'react';
 import { MIN_PLAUSIBLE_API_KEY_LENGTH } from '@jini-ai/ui';
 import { useNativeDialog } from '@jini-ai/ui-kit/react/native';
-import type { CredentialCard } from '@open-marketing/contracts';
+import type { AddonSummary, CredentialCard } from '@open-marketing/contracts';
 import type { StudioApiPort, StudioRuntime } from '../../shared/api/index.js';
 import { cardFields, readCardForm } from '../../shared/integrations/credential-form.js';
 import { compareRows, readKeysCatalog, refreshKeyStatus, saveKey } from './api-keys.rules.js';
 import type { KeyCard, KeysApi, KeysRow } from './api-keys.rules.js';
 
 export type UpdateKey = (row: KeyCard) => void;
+type Catalog = { rows: KeysRow[]; pending: AddonSummary[]; message: string };
+const loadingCatalog: Catalog = { rows: [], pending: [], message: 'Loading API keys…' };
+
 export type KeysHost = { api: StudioApiPort; runtime: StudioRuntime };
 
 export function useApiKeysDialog(required: KeysHost & { close(): void }) {
   const modal = useNativeDialog({ open: true, title: '', onClose: required.close, className: 'om-keys-dialog', agentHandle: false });
-  const [catalog, setCatalog] = useState<{ rows: KeysRow[]; message: string }>({ rows: [], message: 'Loading API keys…' });
+  const [catalog, setCatalog] = useState(loadingCatalog);
   useEffect(() => {
     const active = required.runtime.abort();
     const addons = required.api.addons;
     const failure = 'API keys could not be loaded.';
-    if (!addons) { setCatalog({ rows: [], message: failure }); return; }
-    setCatalog({ rows: [], message: 'Loading API keys…' });
+    if (!addons) { setCatalog({ ...loadingCatalog, message: failure }); return; }
+    setCatalog(loadingCatalog);
     const finish = ({ complete }: { complete: boolean }) => {
       if (active.signal.aborted) return;
-      setCatalog(current => ({ ...current, message: !complete ? failure : current.rows.length ? '' : 'No enabled plugins need credentials.' }));
+      setCatalog(current => ({ ...current, pending: [], message: !complete ? failure : current.rows.length ? '' : 'No enabled plugins need credentials.' }));
     };
-    void readKeysCatalog({ addons, signal: active.signal }, { onRow({ row }) {
-      setCatalog(current => ({ rows: [...current.rows, row].sort(compareRows), message: '' }));
-    } }).then(complete => finish({ complete }), () => finish({ complete: false }));
+    void readKeysCatalog({ addons, signal: active.signal }, {
+      onCatalog({ plugins }) { setCatalog(current => ({ ...current, pending: plugins })); },
+      onRow({ pluginId, row }) {
+        setCatalog(current => ({ rows: row ? [...current.rows, row].sort(compareRows) : current.rows,
+          pending: current.pending.filter(plugin => plugin.id !== pluginId), message: row ? '' : current.message }));
+      },
+    }).then(complete => finish({ complete }), () => finish({ complete: false }));
     return () => active.abort();
   }, [required.api, required.runtime]);
   const keyDown = (event: KeyboardEvent<HTMLDialogElement>): void => {

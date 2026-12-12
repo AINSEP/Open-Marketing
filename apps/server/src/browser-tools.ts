@@ -174,7 +174,7 @@ function readSpecs({ binding }: { binding: BrowserToolBinding }): ToolSpec[] {
                 const parsed = result.ok ? parseBoundary({ schema: browserOwnerStateSchema, input: result.value }) : result;
                 return parsed.ok ? statePage({ state: parsed.value, ...(value as z.infer<typeof stateQuery>) }) : parsed;
             } },
-        { name: readNames.list, policy: 'read', schema: empty, description: 'List installed browser backends.',
+        { name: readNames.list, policy: 'read', schema: empty, description: 'List installed browser backends and their declared companion names and installation links.',
             async invoke({ context }) {
                 const outcome = await binding.listBackends?.({ context }) ?? { ok: true as const, value: { items: [] } };
                 return boundedRead({ outcome, schema: browserBackendListSchema });
@@ -224,7 +224,7 @@ function controlSpecs(required: { binding: BrowserToolBinding }): ToolSpec[] {
                 return stopped.ok ? { ok: true, value: { stopped: true } } : stopped;
             } },
         { name: 'om_browser_settings', policy: 'write', sideEffects: 'local', ownerOnly: true, schema: settingsSchema,
-            description: 'Use op "set_backend" with values to save settings and select the configured browser without starting it. To switch to a browser for use now, omit values. If that browser is not ready, the current browser stays selected. Use browser-playwright for Open Marketing Chrome, or ainsep-browser when the owner asks for their everyday profile. The owner enters free-text settings in Studio and controls resuming stopped browsing.',
+            description: 'Use op "set_backend" with values to save settings and select the configured browser without starting it. To switch to a browser for use now, omit values. If that browser is not ready, the current browser stays selected. Find the requested backend in om_browser_backends_list. For an everyday profile, look for a declared companion. The owner enters free-text settings in Studio and controls resuming stopped browsing.',
             invoke: ({ context, value, signal }) => settingsReceipt({ binding, context, request: value as SettingsRequest, signal }) },
         ...readSpecs({ binding }),
         ...(binding.downloads ? [downloadSpec({ downloads: binding.downloads })] : []),

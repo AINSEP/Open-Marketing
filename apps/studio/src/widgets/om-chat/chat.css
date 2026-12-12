@@ -129,6 +129,8 @@ body:has(.om-jini-chat) .jini-runtime-agent__status { flex:1 1 0; min-width:0; p
 }
 /* Long text wraps inside its box: nothing in a message scrolls sideways or gets cut off. */
 .om-jini-chat .jini-chat-pane .jini-message-list { overflow-wrap:anywhere; }
+/* Native streams can include a single newline between complete messages. */
+.om-jini-chat .jini-message-assistant .jini-message-content p { white-space:pre-line; }
 .om-jini-chat .jini-chat-pane .jini-message-content pre { overflow-x:visible; white-space:pre-wrap; overflow-wrap:anywhere; }
 .om-jini-chat .jini-chat-pane .jini-message-content pre code { white-space:inherit; }
 /* Let the inline table overflow Jini's measured wrapper instead of crushing its columns. */
@@ -153,6 +155,8 @@ body:has(.om-jini-chat) .jini-runtime-agent__status { flex:1 1 0; min-width:0; p
   .om-jini-chat.chat-panel { position:fixed; inset:0 0 80px; height:auto; width:100%; z-index:4; border:0; }
 }
 
+.om-chat-failure-actions { display:flex; flex-wrap:wrap; gap:var(--jini-space-2); }
+
 .om-chat-effort { display:flex; align-items:center; gap:var(--jini-space-2); padding:var(--jini-space-1) 0; font-size:var(--jini-font-size-xs); color:var(--jini-muted); }
 
 .jini-chat-settings-dialog {
@@ -171,6 +175,7 @@ body:has(.om-jini-chat) .jini-runtime-agent__status { flex:1 1 0; min-width:0; p
 .om-keys-content > ul { display: grid; gap: var(--jini-space-4); list-style: none; margin: 0; padding: 0 }
 .om-keys-content > ul > li { display: grid; gap: var(--jini-space-2); border-block-start: var(--jini-border-width) solid var(--jini-panel-border); padding-block-start: var(--jini-space-3) }
 .om-keys-content h3 { margin: 0; font-size: var(--jini-font-size-base) }
+.om-keys-skeleton { inline-size: min(14rem, 65%); block-size: var(--jini-space-3); border-radius: var(--jini-radius-sm); background: var(--jini-surface-hover, var(--jini-panel-border)) }
 .om-keys-content fieldset { display: grid; gap: var(--jini-space-2); margin: 0; padding: 0; border: 0; min-inline-size: 0 }
 .om-keys-content button[type="submit"] { justify-self: start }
 .om-keys-status { display: flex; flex-wrap: wrap; gap: var(--jini-space-2); margin: 0 0 var(--jini-space-2); color: var(--jini-muted) }
