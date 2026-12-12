@@ -1,6 +1,6 @@
 import { useT } from '@jini-ai/ui';
 import { useEffect, useMemo, useRef, useState, type MouseEvent } from "react";
-import { campaignActivationName, type ApprovalResponse, type ConfirmationCard } from "@open-marketing/contracts";
+import { campaignActivationName, postGuardName, postGuardSchema, type ApprovalResponse, type ConfirmationCard } from "@open-marketing/contracts";
 import type { StudioApiPort } from "../../../shared/api/index.js";
 import type { StudioRuntime } from "../../../shared/api/index.js";
 import { approvalArgumentsText, approvalTitle, useApprovalText } from '../model/approval-text.js';
@@ -51,9 +51,11 @@ export function useApprovalCard(required: ApprovalCardProps) {
     // An unknown write outcome is reconciled through a fresh server card, never blindly retried.
   };
   const buttons: readonly ApprovalButton[] = parsed.ok ? [...new Set(parsed.value.allowedChoices)].map(choice => ({ choice, label: labels[choice], onClick: async event => { if (!humanOnly || event?.nativeEvent.isTrusted) await submit({ choice }); } })) : [];
+  const reviewed = parsed.ok ? parsed.value : undefined;
+  const draft = reviewed?.arguments.tool === postGuardName ? postGuardSchema.safeParse(reviewed.arguments.input).data : undefined;
   const expired = parsed.ok && now >= parsed.value.expiresAt;
   return {
-    valid: parsed.ok, buttons, plain: Boolean(shareReview),
+    valid: parsed.ok, buttons, draft, reviewTitle: reviewed?.reviewTitle, reviewFacts: reviewed?.reviewFacts, plain: Boolean(shareReview),
     title: resolvedTitle({ parsed, shareReview, t }),
     classification: t(parsed.ok ? parsed.value.classification : "unavailable"), argumentsText: approvalArgumentsText({ card: parsed.ok ? parsed.value : undefined, t }),
     operationId: parsed.ok ? parsed.value.operationId : "", digest: parsed.ok ? parsed.value.argumentsDigest : "",

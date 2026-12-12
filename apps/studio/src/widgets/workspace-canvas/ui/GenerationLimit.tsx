@@ -40,3 +40,12 @@ function LimitControl(props: { limit: Limit; label: string; field: string; gener
     {limit.message && <p role="status">{t(limit.message)}</p>}
   </div>;
 }
+
+/** Show what the limit covers and link to the settings tab that owns it. */
+export function GenerationAllowanceLink({ allowance }: { allowance: string }) {
+  const t = useT();
+  return <div className="overview-limit">
+    <span>{t('AI images and videos: {amount} left today', { amount: allowance })}</span>
+    <a href="#settings?tab=allowance">{t('Change limit')}</a>
+  </div>;
+}

@@ -31,7 +31,11 @@ export type NavigationTarget = z.infer<typeof navigationTargetSchema>;
 export type NavigationAction = z.infer<typeof navigationActionSchema>;
 export type NavigationResult = z.infer<typeof navigationResultSchema>;
 export const approvalChoiceSchema = z.enum(["allow", "allow_chat", "always_allow", "cancel"]);
-export const confirmationCardSchema = z.strictObject({ cardId: idSchema, operationId: idSchema, argumentsDigest: digestSchema, arguments: z.record(z.string(), z.json()), allowedChoices: z.array(approvalChoiceSchema).min(1).max(4), expiresAt: epochSchema, classification: z.enum(["write", "destructive", "spend", "generation"]) });
+export const approvalReviewCopySchema = z.object({
+    reviewTitle: z.string().trim().min(1).max(320).optional(),
+    reviewFacts: z.array(z.strictObject({ label: z.string().trim().min(1).max(60), value: z.string().trim().min(1).max(2048) })).max(6).optional(),
+});
+export const confirmationCardSchema = z.strictObject({ cardId: idSchema, operationId: idSchema, argumentsDigest: digestSchema, arguments: z.record(z.string(), z.json()), allowedChoices: z.array(approvalChoiceSchema).min(1).max(4), expiresAt: epochSchema, classification: z.enum(["write", "destructive", "spend", "generation"]) }).extend(approvalReviewCopySchema.shape);
 export const approvalResponseSchema = z.strictObject({ cardId: idSchema, operationId: idSchema, argumentsDigest: digestSchema, choice: approvalChoiceSchema });
 export type ConfirmationCard = z.infer<typeof confirmationCardSchema>;
 export type ApprovalResponse = z.infer<typeof approvalResponseSchema>;

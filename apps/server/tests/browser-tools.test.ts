@@ -235,7 +235,7 @@ it('saves on the first approval and rechecks the same draft without another card
     const { tools, postingAccounts, capabilities } = dispatcher();
     const site = { context: owner, origin: draft.origin };
     expect(await tools.dispatch({ context: agent, call: guardCall({ operationId: 'review' }) })).toMatchObject({ ok: true, value: { status: 'pending' } });
-    expect(await tools.card({ context: owner, operationId: 'review' })).toMatchObject({ value: { arguments: {
+    expect(await tools.card({ context: owner, operationId: 'review' })).toMatchObject({ value: { reviewTitle: 'Post to social.example as alice?', reviewFacts: [{ label: 'Account check', value: expect.stringContaining('Is Alice (alice) the right account') }, { label: 'Destination', value: 'Feed' }], arguments: {
         input: draft, review: expect.stringContaining('Is Alice (alice) the right account for social.example?'),
     } } });
     expect(await postingAccounts.get(site)).toEqual({ ok: true, value: null });
@@ -278,4 +278,23 @@ it('keeps a post review pending past five minutes without posting', async () => 
         await vi.waitFor(async () => expect(await f.tools.operation({ context: agent, operationId }))
             .toMatchObject({ ok: true, value: { status: 'completed', output: { status: 'approved' } } }));
     } finally { await f.tools.dispose({}); }
+});
+
+it('identifies a stale attachment before the run can be accepted', async () => {
+    const events = vi.fn();
+    const frontend = createFrontendSessions({ clock: { now: () => 1000 }, ids: { next: () => 'fixture-frontend' },
+        observer: { observe: events }, schedule: () => () => {}, randomToken: () => 'fixture-bind-token',
+        authorize: () => ({ ok: true, value: undefined }), disconnected: async () => {} });
+    const attachment = { context: owner, frontendSessionId: 'fixture-frontend', frontendBindToken: 'fixture-bind-token' };
+    try {
+        const response = await frontend.handle({ context: owner, request: { method: 'GET',
+            path: '/api/frontend-sessions/stream', query: { capabilities: 'page.context' } } });
+        expect(response.status).toBe(200);
+        expect(frontend.checkAttachment(attachment)).toEqual({ ok: true, value: undefined });
+        await response.stream?.cancel({});
+        expect(frontend.checkAttachment(attachment)).toMatchObject({ ok: false, error: { code: 'conflict',
+            reason: 'frontend_attachment_stale', retryable: true } });
+        expect(events.mock.calls.map(([event]) => event.outcome)).toEqual(['attached', 'detached', 'stale']);
+        expect(JSON.stringify(events.mock.calls)).not.toContain('fixture-bind-token');
+    } finally { await frontend.dispose({}); }
 });

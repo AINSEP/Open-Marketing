@@ -182,7 +182,7 @@ it('keeps the English labels in add-ons when rendered without a provider', async
 
 it('renders French credential actions and preserves fields and descriptions from the plugin', async () => {
   const studio = testStudio();
-  const manifestDescription = 'Original manifest description; disabled pending verification.';
+  const manifestDescription = 'Original manifest description from the plugin.';
   const result = await studio.props.api.addons!.list({ query: { kind: 'agent-plugin', limit: 100 } });
   if (!result.ok) throw new Error('Fixture plugin list not available');
   const plugin = result.value.items.find(item => item.id === 'sample-key-service');

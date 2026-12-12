@@ -21,7 +21,7 @@ export function CampaignSafetyCanvas(props: { readonly model: CampaignSafetyMode
     <div className="canvas-grid">{props.model.drafts.map(renderDraft)}</div>
     {props.model.drafts.length === 0 && <p>{t("Your draft campaigns will appear here. Ask the assistant to prepare a draft.")}</p>}
     <section className="domain-section" aria-label={t("Account halt status")}><div className="section-heading"><h2>{t("Account halt status")}</h2></div>
-      <p className="muted domain-note">{t("A local dispatch barrier does not confirm remote ads stopped. Halt submission awaits server integration.")}</p>
+      <p className="muted domain-note">{t("Ads may keep running on the ad platform until it confirms the pause.")}</p>
       <div className="canvas-grid">{props.model.halts.map(renderHalt)}</div>
       {props.model.halts.length === 0 && <p>{t("No halt receipts supplied; remote serving is unconfirmed.")}</p>}
     </section>
@@ -55,7 +55,7 @@ function DraftCard(props: { readonly item: DraftView }): ReactElement {
 function HaltCard(props: { readonly item: CampaignSafetyModel["halts"][number] }): ReactElement {
   const t = useT();
   return <article className="canvas-card" aria-label={props.item.account}><div className="canvas-card-body measure-panel"><h3>{props.item.account}</h3>
-    <dl className="domain-facts"><div><dt>{t("Local dispatch barrier")}</dt><dd>{t(barrierStatuses[props.item.localBarrier])}</dd></div><div><dt>{t("Remote stop")}</dt><dd data-remote-stop={props.item.remoteStop}>{t(stopStatuses[props.item.remoteStop])}</dd></div></dl><p className="measure-notice">{props.item.detail}</p>
+    <dl className="domain-facts"><div><dt>{t("New actions in Open Marketing")}</dt><dd>{t(barrierStatuses[props.item.localBarrier])}</dd></div><div><dt>{t("Remote stop")}</dt><dd data-remote-stop={props.item.remoteStop}>{t(stopStatuses[props.item.remoteStop])}</dd></div></dl><p className="measure-notice">{props.item.detail}</p>
     <details><summary>{t("Operation and audit evidence")}</summary><code>{t('Operation: {id}', { id: props.item.operationId })}</code><code>{t('Audit: {id}', { id: props.item.auditId })}</code><a href="#activity">{t("Inspect correlated activity")}</a></details>
   </div></article>;
 }

@@ -6,7 +6,7 @@ import { AgentFailureCard } from '@jini-ai/admin/shell/components/AssistantDock/
 import { hasAgentFailureNotice, useAgentFailureCard } from '@jini-ai/admin/shell/components/AssistantDock/AgentFailureCard.hooks';
 import { AGENT_FAILURE_EVENT, projectAgentFailureMessage } from '@jini-ai/admin/shell/components/AssistantDock/agent-failure';
 import { formatUserFacingError } from '@jini-ai/core';
-import { assistantUsageSchema } from '@open-marketing/contracts';
+import { assistantUsageSchema, browserHandoffStateSchema } from '@open-marketing/contracts';
 import { usePortSnapshot } from '../../shared/ui/index.js';
 import { a2uiSlotId, a2uiSlotName, redactChatText, usageEvents, sampleReplyUsage, useWatchState, type ChatSession, type ChatState, type WatchMode } from '../../features/chat-run/index.js';
 import type { StudioApiPort, StudioRuntime } from '../../shared/api/index.js';
@@ -146,11 +146,20 @@ function registerRenderers(required: { registry: ExtEventRendererRegistry; host:
     sandboxProxyUrl: sandboxProxyUrl({ location: window.location }),
     onToolCall: createMcpUiToolCaller({ baseUrl: '', fetch: postMcpUiAnswer }, { path: mcpUiAnswerPath }),
   }), required.registry.register({ name: 'om.approval', renderer: render => createElement(ApprovalSlot, { render, host: required.host }) }),
+    required.registry.register({ name: 'om.browser-handoff', renderer: render => createElement(BrowserHandoffLink, { data: render.events.at(-1) }) }),
     required.registry.register({ name: 'om.usage-evidence', renderer: render => createElement(UsageEvidence, { data: render.events.at(-1) }) }),
     required.registry.register({ name: 'om.usage-tokens', renderer: render => createElement(TokenEvidence, { data: render.events.at(-1) }) }),
     required.registry.register({ name: 'om.sample-usage', renderer: () => createElement(SampleUsageEvidence) }),
     required.registry.register({ name: a2uiSlotName, renderer: render => createElement(SurfaceSlot, { render, host: required.host, providers: required.providers }) }, { slotKey: slotIdentity })];
   return () => { dispose.forEach(unregister => unregister()); };
+}
+
+function BrowserHandoffLink({ data }: { data: unknown }) {
+  const t = useT();
+  const handoff = browserHandoffStateSchema.safeParse(data).data;
+  if (!handoff) return null;
+  return createElement('p', null, t('Waiting for you in Browser'), ' · ',
+    createElement('a', { href: '#browser?handoff=' + encodeURIComponent(handoff.tabId) }, handoff.title ?? t('Open Browser')));
 }
 
 const mcpUiAnswerPath = '/api/frontend-sessions/mcp-ui/tool-calls';

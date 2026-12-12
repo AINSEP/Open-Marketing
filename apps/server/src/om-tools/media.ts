@@ -1,9 +1,9 @@
-import { idSchema, pageQuerySchema, digestSchema, mediaDetailsSchema, mediaItemSchema, mediaStatusSchema, type Outcome } from '@open-marketing/contracts';
+import { idSchema, pageQuerySchema, digestSchema, mediaDetailsSchema, mediaItemSchema, mediaStatusSchema, type CallContext, type Outcome } from '@open-marketing/contracts';
 import { z } from 'zod';
 import { mediaItem } from '../inbound/media.js';
 import { assetImportRequestSchema, mediaFolderNameSchema, placementCropRequestSchema, provenanceLinkSchema, type Asset, type AssetPage, type MediaLibrary } from '@open-marketing/media-library';
 import type { OmToolDefinition } from '../om-tool-types.js';
-import { serviceDefinition } from './service-definition.js';
+import { serviceDefinition, workspaceItemReview } from './service-definition.js';
 
 /** Thin wrappers over the injected public MediaLibrary; absent composition advertises no
  * callable media stubs. Provenance success is a JSON receipt instead of Outcome<void>.
@@ -57,15 +57,28 @@ function mediaCatalogDefinitions({ media }: { media: MediaLibrary }): OmToolDefi
             schema: assetId.extend({ details: mediaDetailsSchema }), outputSchema: mediaItemSchema,
             invoke: async ({ context, value, signal }) => mediaReceipt({ result: await media.updateDetails({ context, ...value }, { signal }) }) }),
         serviceDefinition({ name: 'om_media_trash', capability: 'Move a media asset to Trash', policy: 'destructive', schema: assetId, outputSchema: mediaItemSchema,
+            prepareReview: input => mediaRemovalReview({ ...input, media, title: 'Move this media to Trash?' }),
             invoke: async ({ context, value, signal }) => mediaReceipt({ result: await media.trash({ context, ...value }, { signal }) }) }),
         serviceDefinition({ name: 'om_media_restore', capability: 'Restore a media asset to Library', policy: 'write', schema: assetId, outputSchema: mediaItemSchema,
             invoke: async ({ context, value, signal }) => mediaReceipt({ result: await media.restore({ context, ...value }, { signal }) }) }),
         serviceDefinition({ name: 'om_media_purge', capability: 'Delete a trashed media asset forever', policy: 'destructive', schema: assetId,
-            outputSchema: z.strictObject({ purged: z.literal(true) }), invoke: async ({ context, value, signal }) => {
+            outputSchema: z.strictObject({ purged: z.literal(true) }),
+            prepareReview: input => mediaRemovalReview({ ...input, media, title: 'Delete this media permanently?' }),
+            invoke: async ({ context, value, signal }) => {
                 const result = await media.purge({ context, ...value }, { signal });
                 return result.ok ? { ok: true, value: { purged: true } } : result;
             } }),
     ];
+}
+
+async function mediaRemovalReview({ media, context, value, signal, title }: {
+    media: MediaLibrary; context: CallContext; value: { assetId: string }; signal?: AbortSignal; title: string;
+}) {
+    const result = await media.get({ context, ...value }, { signal });
+    if (!result.ok) return result;
+    const { record } = result.value;
+    const names = { image: 'Image', video: 'Video', audio: 'Audio', document: 'Document', other: 'Media' };
+    return workspaceItemReview({ title, name: record.title || record.originalFilename || 'Untitled media', kind: names[mediaKind({ record })] });
 }
 
 function mediaReceipt({ result }: { result: Outcome<Asset> }): Outcome<unknown> {

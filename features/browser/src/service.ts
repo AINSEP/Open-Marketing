@@ -124,6 +124,7 @@ export function createBrowserService(required: BrowserServiceDeps) {
     if (!siteAllows({ access: siteAccess({ settings: input.target.settings, origin }), write: false })) return browserRefusal({ reason: "site_blocked" });
     const from = origin ?? "unknown";
     input.target.tab.origin = origin;
+    input.target.tab.title = pageLabel({ raw: snapshot.title }) || undefined;
     input.target.tab.sensitive = new Set(sensitiveRefs({ fields: snapshot.fields }));
     const masked = maskOutline({ outline: snapshot.outline, fields: snapshot.fields });
     return ok({ value: { op: "snapshot", snapshotId: snapshot.snapshotId, url: untrusted({ origin: from, text: snapshot.url }, { maxLength: 2048 }).text, title: untrusted({ origin: from, text: snapshot.title }, { maxLength: 512 }),
@@ -201,8 +202,11 @@ export function createBrowserService(required: BrowserServiceDeps) {
       if (!opened.ok) return opened;
       if (!supports({ capabilities: opened.value.driver.capabilities({}), kind: "handoff" })) return browserRefusal({ reason: "unsupported" });
       const result = await opened.value.driver.handoff(input.request, call);
-      if (result.ok) opened.value.tab.controller = result.value.state === "waiting_for_user" ? "user" : "agent";
-      return result;
+      if (!result.ok) return result;
+      const tab = opened.value.tab;
+      tab.controller = result.value.state === "waiting_for_user" ? "user" : "agent";
+      return ok({ value: { tabId: result.value.tabId, state: result.value.state,
+        ...(tab.controller === "user" ? { title: tab.title ?? tab.origin ?? undefined } : {}) } });
     } }, options);
   }
 

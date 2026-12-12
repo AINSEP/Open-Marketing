@@ -1,3 +1,4 @@
+import { addonDescription } from '../model/presentation.rules.js';
 import { useIntegrations, useMailProvider, useOAuthVendor } from '../model/integrations.hooks.js';
 import { AddonApproval, AdvancedIntegrations, PluginConnectionDetails } from './IntegrationsPage.js';
 import type { PackageFileNode } from '../model/package-tree.rules.js';
@@ -72,7 +73,7 @@ function ConnectedPackageRow(props: PackageRowProps) {
 function PackageRow(props: PackageRowProps) {
   const t = useT();
   const row = usePackageRow(props);
-  const description = props.addon.description || t('Additional tools and instructions for the assistant.');
+  const description = t(addonDescription({ description: props.addon.description }));
   return <li className="package-row" data-enabled={props.addon.enabled} aria-label={props.addon.name} data-agent-selection={row.expanded || props.connectionExpanded ? 'addon' : 'row'} data-agent-selection-id={props.addon.id}>
     <span className="package-glyph" aria-hidden="true"><RemixIcon name={props.addon.kind === 'skill' ? 'book-open-line' : 'plug-line'} /></span>
     <button type="button" className="package-detail package-expand" onClick={row.expand} aria-expanded={row.expanded} data-agent-element={'addons-details-' + props.addon.id}>

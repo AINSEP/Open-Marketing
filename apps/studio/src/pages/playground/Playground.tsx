@@ -1,3 +1,4 @@
+import { Button } from '@jini-ai/ui-kit/react';
 import { useT } from '@jini-ai/ui';
 import type { RefCallback } from 'react';
 import { setPlaygroundRenderTarget } from '@jini-ai/admin/shell/lib/playground-render-target-bus';
@@ -8,10 +9,13 @@ const registerCanvas: RefCallback<HTMLDivElement> = node => {
   setPlaygroundRenderTarget({ node });
 };
 
-export function Playground() {
+export function Playground({ onOpenAssistant }: { onOpenAssistant: () => void }) {
   const t = useT();
   return <section className="playground-canvas" aria-label={t('Playground canvas')}>
     <div className="playground-render-target" ref={registerCanvas} data-agent-private />
-    <p className="playground-empty-state"><span>{t('Ask the assistant to draw a chart or table. It will appear here.')}</span><br /><span>{t('Charts aren’t kept after a restart yet.')}</span></p>
+    <div className="playground-empty-state">
+      <p>{t('Ask the assistant to draw a chart or table. It will appear here.')}</p>
+      <Button onPress={onOpenAssistant}>{t('Open the assistant')}</Button>
+    </div>
   </section>;
 }

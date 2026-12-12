@@ -308,9 +308,14 @@ function at1Fixture(required: { cliInventory?: import('../src/cli-runtimes.js').
         const operationId = input.operationId ?? input.name;
         const card = value({ result: await tools.card({ context: owner, operationId }) });
         if (!card) return value({ result: await tools.operation({ context: owner, operationId }) });
-        expect(card.arguments).toEqual({ tool: input.name, input: input.input });
-        await tools.answer({ context: owner, approver: { kind: 'local_token', ownerId: owner.scope.ownerId, deviceId: 'fixture-device', tokenId: 'fixture-token-reference' }, response: { cardId: card.cardId, operationId: card.operationId, argumentsDigest: card.argumentsDigest, choice: input.choice ?? 'allow' } });
-        return value({ result: await tools.operation({ context: owner, operationId }) });
+        expect(card.arguments).toMatchObject({ tool: input.name, input: input.input });
+        const answered = await tools.answer({ context: owner, approver: { kind: 'local_token', ownerId: owner.scope.ownerId, deviceId: 'fixture-device', tokenId: 'fixture-token-reference' }, response: { cardId: card.cardId, operationId: card.operationId, argumentsDigest: card.argumentsDigest, choice: input.choice ?? 'allow' } });
+        if (!answered.ok) return value({ result: await tools.operation({ context: owner, operationId }) });
+        return vi.waitFor(async () => {
+            const state = value({ result: await tools.operation({ context: owner, operationId }) });
+            expect(state.status).not.toBe('pending');
+            return state;
+        });
     }
     return { ...f, services, tools, conversations, persistence, native, repo, request, call, approve, database, dependencies, async close() { await tools.dispose({}); await f.tools.dispose({}); native.close(); } };
 }
@@ -2187,6 +2192,11 @@ it('updates and restores media without a card, but requires an exact Trash card'
         expect(await f.call({ name: 'om_media_update_details', input: { ...input, details } })).toMatchObject({ value: { status: 'completed', output: details } });
         expect(await f.tools.card({ context: owner, operationId: 'om_media_update_details' })).toEqual({ ok: true, value: null });
         expect(update).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ ...input, details }), expect.any(Object));
+        expect(await f.call({ name: 'om_media_trash', input })).toMatchObject({ value: { status: 'pending' } });
+        expect(await f.tools.card({ context: owner, operationId: 'om_media_trash' })).toMatchObject({ value: {
+            reviewTitle: 'Move this media to Trash?', reviewFacts: [{ label: 'Name', value: 'Edited' },
+                { label: 'Kind', value: 'Image' }, { label: 'Account', value: 'Open Marketing workspace' }],
+        } });
         expect(await f.approve({ name: 'om_media_trash', input })).toMatchObject({ status: 'completed', output: { status: 'trashed' } });
         expect(await f.call({ name: 'om_media_trash', input })).toMatchObject({ value: { status: 'completed', output: { status: 'trashed' } } });
         expect(await f.call({ name: 'om_media_list', input: { status: 'trash', query: ' edited ' } })).toMatchObject({
@@ -2218,22 +2228,26 @@ it('purges only an approved scoped asset in Trash, with no second effect on repl
         const foreign = { ...record, id: 'foreign-asset', workspaceId: 'other', status: 'trashed' as const };
         await f.dependencies.mediaRepo.save(foreign);
         const foreignCall = { name, input: { assetId: foreign.id }, operationId: 'foreign-purge' };
-        expect(await f.call(foreignCall)).toMatchObject({ value: { status: 'pending' } });
-        await answerAt1({ f, operationId: foreignCall.operationId, choice: 'allow' });
         expect(await f.call(foreignCall)).toMatchObject({ ok: false });
+        expect(await f.tools.card({ context: owner, operationId: foreignCall.operationId })).toEqual({ ok: true, value: null });
         expect(await f.dependencies.mediaRepo.findById({ workspaceId: foreign.workspaceId, id: foreign.id })).toEqual(foreign);
         purge.mockClear();
         value({ result: await media.trash({ context: owner, ...input }) });
         const denied = { name, input, operationId: 'denied-purge' };
         expect(await f.call(denied)).toMatchObject({ value: { status: 'pending' } });
         expect(purge).not.toHaveBeenCalled();
+        expect(await f.tools.card({ context: owner, operationId: denied.operationId })).toMatchObject({ value: {
+            reviewTitle: 'Delete this media permanently?', reviewFacts: [
+                { label: 'Name', value: expect.any(String) }, { label: 'Kind', value: 'Image' },
+                { label: 'Account', value: 'Open Marketing workspace' }],
+        } });
         await answerAt1({ f, operationId: denied.operationId, choice: 'cancel' });
         expect(purge).not.toHaveBeenCalled();
         const allowed = { name, input, operationId: 'allowed-purge' };
         expect(await f.call(allowed)).toMatchObject({ value: { status: 'pending' } });
         expect(purge).not.toHaveBeenCalled();
         await answerAt1({ f, operationId: allowed.operationId, choice: 'allow' });
-        expect(await f.call(allowed)).toMatchObject({ value: { status: 'completed', output: { purged: true } } });
+        await vi.waitFor(async () => expect(await f.call(allowed)).toMatchObject({ value: { status: 'completed', output: { purged: true } } }));
         expect(purge).toHaveBeenCalledTimes(1);
         expect(value({ result: await media.list({ context: owner, query: { limit: 5, status: 'trashed' } }) }).items).toEqual([]);
     } finally { await f.close(); }
@@ -2264,10 +2278,15 @@ it('deletes once after exact conversation approval and refuses denied or expired
     const f = at1Fixture();
     try {
         const chat = value({ result: await f.conversations.create({ context: owner }) });
+        await f.conversations.rename({ context: owner, conversationId: chat.conversationId, title: 'November planning' });
         const deletion = vi.spyOn(f.conversations, 'delete');
         const action = { name: 'om_conversations_delete', input: { conversationId: chat.conversationId } };
         const denied = { ...action, operationId: 'deny-delete' };
         expect(await f.call(denied)).toMatchObject({ value: { status: 'pending' } });
+        expect(await f.tools.card({ context: owner, operationId: denied.operationId })).toMatchObject({ value: {
+            reviewTitle: 'Delete this conversation?', reviewFacts: [{ label: 'Name', value: 'November planning' },
+                { label: 'Kind', value: 'Conversation' }, { label: 'Account', value: 'Open Marketing workspace' }],
+        } });
         await answerAt1({ f, operationId: denied.operationId, choice: 'cancel' });
         expect(deletion).not.toHaveBeenCalled();
         expect(await f.approve(action)).toMatchObject({ status: 'completed', output: { deleted: true } });

@@ -134,7 +134,9 @@ export const browserHandoffRequestSchema = z.discriminatedUnion("op", [
   z.strictObject({ op: z.literal("resume"), tabId }),   // direct owner or fresh exact owner approval
 ]);
 export type BrowserHandoffRequest = z.infer<typeof browserHandoffRequestSchema>;
-export type BrowserHandoffState = { readonly tabId: string; readonly state: "agent" | "waiting_for_user" | "resumed" };
+export const browserHandoffStateSchema = z.strictObject({ tabId, state: z.enum(["agent", "waiting_for_user", "resumed"]),
+  title: z.string().trim().min(1).max(512).optional() });
+export type BrowserHandoffState = z.infer<typeof browserHandoffStateSchema>;
 
 export type BrowserCredentialElement = { selector: string; label?: never } | { label: string; selector?: never };
 

@@ -1,9 +1,10 @@
 import { RemixIcon, ViewerEmptyState, useT } from '@jini-ai/ui';
 import { FetchQueryProvider } from '@jini-ai/ui/fetch-query';
 import { Badge, Button, IconButton } from '@jini-ai/ui-kit/react';
-import { allowanceHref, connectAction, mediaLibraryHref, useOverview } from './Overview.hooks.js';
+import { connectAction, mediaLibraryHref, useOverview } from './Overview.hooks.js';
 import type { OverviewProps } from './Overview.hooks.js';
 import { attachVideoPoster } from './MediaLibrary.hooks.js';
+import { GenerationAllowanceLink } from './GenerationLimit.js';
 import './overview.css';
 
 export function Overview(props: OverviewProps) {
@@ -29,9 +30,7 @@ function OverviewContent(props: OverviewProps) {
         <ViewerEmptyState><p>{t('No campaigns yet')}</p><Button onPress={view.actions[0]?.press}>{t('Make an ad')}</Button></ViewerEmptyState>}
     </section>
     <RecentMedia view={view} />
-    {props.snapshot.mode !== 'unavailable' && <div className="overview-limit">
-      <span>{t('AI images and videos: {amount} left today', { amount: view.allowance })}</span><a href={allowanceHref}>{t('Change limit')}</a>
-    </div>}
+    {props.snapshot.mode !== 'unavailable' && <GenerationAllowanceLink allowance={view.allowance} />}
   </div>;
 }
 

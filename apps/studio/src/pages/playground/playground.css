@@ -4,7 +4,7 @@
 .playground-empty-state {
   display: none;
   margin: 0;
-  color: var(--jini-text-secondary);
+  color: var(--jini-text);
   font-size: var(--jini-font-size-sm);
 }
 

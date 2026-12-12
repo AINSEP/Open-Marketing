@@ -1,6 +1,6 @@
 import { readAgentPluginChatState } from "@jini-ai/chat/react";
 import { redactUserText } from "@jini-ai/chat";
-import { holdsOpaqueToken, mayHoldToken, redactKeepingSafeIds, tokenPasteSchema, mcpUiSurfaceFrameSchema } from "@open-marketing/contracts";
+import { holdsOpaqueToken, mayHoldToken, redactKeepingSafeIds, tokenPasteSchema, mcpUiSurfaceFrameSchema, postGuardName, browserHandoffStateSchema } from "@open-marketing/contracts";
 import type { ChatTextRedactor, McpUiSurfaceFrame } from "@open-marketing/contracts";
 import type { AgentEvent, ChatTransport, RunHandlers, ChatRunStatus } from "@jini-ai/chat";
 import type { A2uiSurfacePayload } from '@open-marketing/contracts';
@@ -12,6 +12,7 @@ import { parseStudioEvent, parseStudioSnapshot, isSafeUiValue } from "../../../s
 import type { StudioScreen } from "@open-marketing/contracts";
 import type { StudioRuntime } from "../../../shared/api/index.js";
 import { usageEvents, sampleReplyUsage } from './usage.js';
+import { postWithFrontendRecovery, type ReattachFrontend } from './frontend-start.js';
 import { composerPrompt } from './composer-context.js';
 import { runtimeSettings } from './runtime-selection.js';
 import { retainConversationNavigation, type ConversationNavigation } from './conversation-navigation.js';
@@ -96,7 +97,7 @@ function discoveredSelection({ selection, runtime }: { selection: ProviderSelect
   return { provider: selection.provider, model: model.id, effort };
 }
 interface ActiveRun { readonly frontendSessionId?: string; readonly receipt: StudioRun; readonly controller: AbortController; readonly timer: unknown; sequence: number; count: number; bytes: number; correlationId?: string; traceId?: string; readonly cardIds: Set<string>; readonly seen: Map<string, string>; navigation?: ConversationNavigation }
-interface Dependencies { watchTurn?(required: { text: string }): { watch: boolean; screen?: StudioScreen } | undefined; frontendSessionId?: () => string | undefined; frontendBindToken?: () => string | undefined; observer?: ObserverPort; api: StudioApiPort; runtime: StudioRuntime; navigate: (required: { action: NavigationAction }) => Promise<NavigationResult> }
+interface Dependencies { watchTurn?(required: { text: string }): { watch: boolean; screen?: StudioScreen } | undefined; frontendSessionId?: () => string | undefined; frontendBindToken?: () => string | undefined; reattachFrontend?: ReattachFrontend; observer?: ObserverPort; api: StudioApiPort; runtime: StudioRuntime; navigate: (required: { action: NavigationAction }) => Promise<NavigationResult> }
 /** Observation backstop for a run reattached without a receipt; the server's own deadline decides the run. */
 const reattachObservationMs = 3600000;
 /** A Studio hint, never an inference deadline or permission to repeat a tool call. */
@@ -108,6 +109,10 @@ const runInterruptedNotice = 'This response was interrupted. Check Activity befo
 const unconfirmedStartNotice = "We couldn't confirm your message. Check saved chat before sending again.";
 const startingNotice = 'Still starting… Checking saved chat for your message.';
 const SECRET_REFUSAL = 'This looks like a key or token, so it was not sent. Your draft is still here. Ask me for the connection card to save it.';
+function knownStartResult({ result }: { result?: Awaited<ReturnType<StudioApiPort['start']>> }): Outcome<StudioRun> | undefined {
+  if (!result || result.acceptanceUnknown) return;
+  return !result.ok || validReceipt(result.value) ? result : undefined;
+}
 function validReceipt(receipt: StudioRun): boolean { return isSafeUiValue({ value: receipt, maxCharacters: 4096 }) && idSchema.safeParse(receipt.runId).success && epochSchema.safeParse(receipt.expiresAt).success && ["requested", "pending"].includes(receipt.status); }
 /** Append/replace a full shared ChatMessage, bounded to the latest 200 messages. */
 function mergeMessage(required: { messages: readonly ChatMessage[]; message: ChatMessage }): readonly ChatMessage[] {
@@ -337,6 +342,8 @@ export function createChatSession(required: Dependencies): ChatSession {
     noteProgress({ run: input.run });
     const rendered = displayPayload({ payload, state });
     if (rendered) emit(rendered);
+    const handoff = displayBrowserHandoff({ payload, tools: state.tools });
+    if (handoff) emit(handoff);
     if (active !== input.run) return false;
     await applyPayload({ payload, run: input.run });
     if (active !== input.run) return false;
@@ -576,16 +583,24 @@ export function createChatSession(required: Dependencies): ChatSession {
     const interrupt = (): void => interrupted.resolve(undefined);
     postSignal.addEventListener('abort', interrupt, { once: true });
     pendingTimer = required.runtime.timers.schedule({ delayMs: 15000, callback: () => deadline.abort() });
-    const frontendSessionId = required.frontendSessionId?.();
     const conversationId = state.conversationId ?? undefined;
-    const result = await Promise.race([interrupted.promise, required.api.start({ ...input, ...required.watchTurn?.({ text: options.watchText }), conversationId, frontendSessionId,
-      frontendBindToken: required.frontendBindToken?.(), excludedAgentPluginIds: excludedPlugins({ conversationId }), signal: postSignal }).catch(() => undefined)]);
+    const turn = { ...input, conversationId, excludedAgentPluginIds: excludedPlugins({ conversationId }), signal: postSignal };
+    const { attachment, result } = await postWithFrontendRecovery({
+      attachment: { sessionId: required.frontendSessionId?.(), bindToken: required.frontendBindToken?.() },
+      reattach: required.reattachFrontend, signal: postSignal, interrupted: interrupted.promise,
+      log({ outcome }) {
+        try { required.observer?.observe({ operation: 'studio.frontend.send', outcome,
+          correlationId: 'om-chat-send-' + input.message.id, traceId: input.message.id }); }
+        catch { /* Diagnostics cannot affect delivery. */ }
+      },
+      post: current => Promise.race([interrupted.promise, required.api.start({ ...turn, ...required.watchTurn?.({ text: options.watchText }),
+        frontendSessionId: current.sessionId, frontendBindToken: current.bindToken }).catch(() => undefined)]),
+    });
     postSignal.removeEventListener('abort', interrupt);
     if (signal.aborted) return null;
     required.runtime.timers.cancel({ handle: pendingTimer }); pendingTimer = null;
-    const receipt = result && !result.acceptanceUnknown && (!result.ok || validReceipt(result.value))
-      ? result : await recoverStart({ messageId: input.message.id, conversationId, signal });
-    const run = acceptStartReceipt({ result: receipt, controller, frontendSessionId });
+    const receipt = knownStartResult({ result }) ?? await recoverStart({ messageId: input.message.id, conversationId, signal });
+    const run = acceptStartReceipt({ result: receipt, controller, frontendSessionId: attachment.sessionId });
     if (run || (!signal.aborted && !receipt.ok && receipt.error.message !== unconfirmedStartNotice)) update({ unconfirmedMessage: undefined });
     return run;
   }
@@ -922,18 +937,40 @@ function displayPayload(required: { payload: StudioPayload; state: ChatState }):
   const p = required.payload;
   switch (p.type) {
     case 'text_delta': return { kind: 'text', text: p.text };
-    case 'message': return p.message.role === 'assistant' ? { kind: 'text', text: p.message.text.slice(required.state.messages.find(message => message.id === p.message.id)?.text.length ?? 0) } : null;
-    case 'tool_requested': return { kind: 'tool_use', id: p.call.operationId, name: p.call.name, input: p.call.input };
-    case 'tool_result':
-      if (p.result.status === 'completed') return { kind: 'tool_result', toolUseId: p.operationId, content: JSON.stringify(p.result.output), isError: false };
-      if (p.result.status === 'failed' || p.result.status === 'unknown') return { kind: 'tool_result', toolUseId: p.operationId, content: p.result.error.message, isError: true };
-      return null;
+    case 'message': return displayAssistantMessage({ message: p.message, messages: required.state.messages });
+    case 'tool_requested': return displayToolRequest(p);
+    case 'tool_result': return displayToolResult(p);
     case 'confirmation_resolved': return p.status === 'cancelled' ? { kind: 'tool_result', toolUseId: p.operationId, content: 'Cancelled', isError: true } : null;
     case 'agent_plugins': return pluginUsageEvent({ payload: p, expectedConversation: required.state.conversationId });
-    case 'confirmation': case 'a2ui': case 'navigation': case 'status': return null;
-    default: { const exhaustive: never = p; return exhaustive; }
+    default:
+      void (p satisfies Extract<StudioPayload, { type: 'confirmation' | 'a2ui' | 'navigation' | 'status' }>);
+      return null;
   }
 }
+function displayAssistantMessage({ message, messages }: { message: ChatMessage; messages: ChatState['messages'] }): AgentEvent | null {
+  if (message.role !== 'assistant') return null;
+  const previous = messages.find(entry => entry.id === message.id);
+  return { kind: 'text', text: message.text.slice(previous?.text.length ?? 0) };
+}
+
+function displayToolRequest({ call }: Extract<StudioPayload, { type: 'tool_requested' }>): AgentEvent | null {
+  return call.name === postGuardName ? null : { kind: 'tool_use', id: call.operationId, name: call.name, input: call.input };
+}
+
+function displayToolResult({ result, operationId }: Extract<StudioPayload, { type: 'tool_result' }>): AgentEvent | null {
+  if (result.status === 'completed') return { kind: 'tool_result', toolUseId: operationId, content: JSON.stringify(result.output), isError: false };
+  if (result.status === 'failed' || result.status === 'unknown') return { kind: 'tool_result', toolUseId: operationId, content: result.error.message, isError: true };
+  return null;
+}
+
+function displayBrowserHandoff({ payload, tools }: { payload: StudioPayload; tools: ChatState['tools'] }): AgentEvent | null {
+  if (payload.type !== 'tool_result' || payload.result.status !== 'completed') return null;
+  const tool = tools.find(entry => entry.operationId === payload.operationId);
+  if (tool?.name !== 'om_browser_handoff') return null;
+  const handoff = browserHandoffStateSchema.safeParse(payload.result.output).data;
+  return handoff?.state === 'waiting_for_user' ? { kind: 'ext', name: 'om.browser-handoff', data: handoff } : null;
+}
+
 function pluginUsageEvent(required: { payload: Extract<StudioPayload, { type: 'agent_plugins' }>; expectedConversation: string | null }): AgentEvent | null {
   if (!required.expectedConversation) return null;
   const { conversationId, state, plugins } = required.payload;

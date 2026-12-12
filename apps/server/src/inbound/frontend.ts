@@ -4,7 +4,7 @@ import { z } from 'zod';
 import type { SurfaceEmission, SurfaceExchangeStore } from '@jini-ai/core';
 import { mcpUiSurfaceFrameSchema, watchCapability, studioPageToolIds, watchMessageSchema, type WatchMessage } from '@open-marketing/contracts';
 import { a2uiSurfacePayloadSchema, boundedJsonSchema, idSchema, parseBoundary, surfaceAcknowledgementSchema } from '@open-marketing/contracts';
-import type { AssistantRunRequest, CallContext, ClockPort, IdPort, Outcome } from '@open-marketing/contracts';
+import type { AssistantRunRequest, CallContext, ClockPort, IdPort, ObserverPort, Outcome } from '@open-marketing/contracts';
 import type { HttpRequest, HttpResponse } from '../ports.js';
 import { prepareUiSurface, type UiFrontendPort } from '../ui-tools.js';
 import { createLiveChartSurfaces } from '../chart-surfaces.js';
@@ -26,6 +26,7 @@ export interface FrontendSessions {
     projectionChanged(required: { context: CallContext; projection: WorkspaceProjection }): void;
     surface(required: { context: CallContext; emission: SurfaceEmission }): Promise<void>;
     handle(required: { request: HttpRequest; context: CallContext }): Promise<HttpResponse>;
+    checkAttachment(required: { context: CallContext } & Pick<AssistantRunRequest, 'frontendSessionId' | 'frontendBindToken'>): Outcome<void>;
     bindRun(required: { context: CallContext; runId: string; expiresAt: number; conversationId?: string } & Pick<AssistantRunRequest, 'frontendSessionId' | 'frontendBindToken' | 'watch'>): Outcome<void>;
     watch(required: { context: CallContext; signal?: AbortSignal; message: WatchMessage }): Promise<Outcome<unknown>>;
     actionContext(required: { context: CallContext; runId: string; frontendSessionId: string; watchToken?: string }): Outcome<CallContext>;
@@ -34,6 +35,9 @@ export interface FrontendSessions {
 }
 function sameOwner(required: { left: CallContext; right: CallContext }): boolean {
     return required.left.scope.ownerId === required.right.scope.ownerId && required.left.scope.workspaceId === required.right.scope.workspaceId;
+}
+function ownsAttachment({ session, context, token }: { session: Session; context: CallContext; token?: string }): boolean {
+    return !session.closed && session.token === token && sameOwner({ left: session.context, right: context });
 }
 function response(required: { result: Outcome<unknown> }): HttpResponse {
     const status = required.result.ok ? 200 : { invalid_input: 400, unauthenticated: 401, forbidden: 403, expired: 409,
@@ -50,6 +54,7 @@ function frame(required: { value: unknown }): Uint8Array {
  * Page inputs/results and surface envelopes are capped at 64 KiB; frames add bounded identity.
  */
 export function createFrontendSessions(required: {
+    observer?: ObserverPort;
     surfaceExchanges?: Pick<SurfaceExchangeStore, 'deliver'>;
     clock: ClockPort; ids: IdPort; schedule: Schedule; randomToken(required: Record<string, never>): string;
     authorize(required: { context: CallContext }): Outcome<void>;
@@ -148,6 +153,22 @@ export function createFrontendSessions(required: {
             : localFailure({ code: 'invalid_input', message: 'Browser refused the page action: ' + parsed.value.message }));
         return response({ result: { ok: true, value: { status: 'recorded' } } });
     }
+    function logAttachment({ context, outcome }: { context: CallContext; outcome: 'attached' | 'bound' | 'detached' | 'stale' }): void {
+        try { required.observer?.observe({ operation: 'server.frontend.attachment', outcome, correlationId: context.correlationId, traceId: context.traceId, runId: context.runId }); }
+        catch { /* Diagnostics do not change attachment ownership. */ }
+    }
+
+    function checkAttachment(input: Parameters<FrontendSessions['checkAttachment']>[0], options?: { beforeAcceptance: true }): Outcome<Session | undefined> {
+        if (!input.frontendSessionId && !input.frontendBindToken) return { ok: true, value: undefined };
+        const session = sessions.get(input.frontendSessionId ?? '');
+        if (session && ownsAttachment({ session, context: input.context, token: input.frontendBindToken }))
+            return { ok: true, value: session };
+        logAttachment({ ...input, outcome: 'stale' });
+        if (!session && options?.beforeAcceptance) return { ok: false, error: { code: 'conflict', reason: 'frontend_attachment_stale',
+            message: 'Studio disconnected before your message was accepted.', retryable: true } };
+        return localFailure({ code: 'forbidden', message: 'The Studio attachment is no longer available.' });
+    }
+
     function attach(input: { request: HttpRequest; context: CallContext }): HttpResponse {
         const query = z.strictObject({ capabilities: z.string().max(2048) }).safeParse(input.request.query);
         if (!query.success) return response({ result: localFailure({ code: 'invalid_input', message: 'Invalid frontend capabilities' }) });
@@ -159,11 +180,13 @@ export function createFrontendSessions(required: {
             capabilities: new Set(capabilities), frames: [], closed: false, close() {
                 if (session.closed) return;
                 session.closed = true; sessions.delete(session.id);
+                logAttachment({ context: session.context, outcome: 'detached' });
                 for (const [runId, binding] of bindings) if (binding.session === session) removeBinding({ runId, binding });
                 session.frames.length = 0; session.wake?.(); cleanup();
             } };
         const cleanup = streamLifetime({ session, signal: input.request.signal, schedule: required.schedule, live: () => [...bindings.values()].some(binding => binding.session === session && !binding.completed && binding.expiresAt > required.clock.now({})) });
         sessions.set(session.id, session);
+        logAttachment({ ...input, outcome: 'attached' });
         enqueue({ session, value: { type: 'attached', sessionId: session.id, bindToken: session.token } });
         if (input.request.signal?.aborted) session.close();
         return { status: 200, body: undefined, contentType: 'text/event-stream; charset=utf-8',
@@ -254,16 +277,21 @@ export function createFrontendSessions(required: {
             const session = idSchema.safeParse(match[1]);
             return session.success ? answer({ ...input, sessionId: session.data }) : response({ result: localFailure({ code: 'invalid_input', message: 'Invalid frontend session' }) });
         },
+        checkAttachment(input) {
+            const attachment = checkAttachment(input, { beforeAcceptance: true });
+            return attachment.ok ? { ok: true, value: undefined } : attachment;
+        },
         bindRun(input) {
-            if (!input.frontendSessionId && !input.frontendBindToken) return { ok: true, value: undefined };
-            const session = sessions.get(input.frontendSessionId ?? '');
-            if (!session || session.closed || session.token !== input.frontendBindToken || !sameOwner({ left: session.context, right: input.context }))
-                return localFailure({ code: 'forbidden', message: 'Frontend attachment is stale or belongs to another owner/session' });
+            const attachment = checkAttachment(input);
+            if (!attachment.ok) return attachment;
+            const session = attachment.value;
+            if (!session) return { ok: true, value: undefined };
             for (const [runId, binding] of bindings) if (binding.completed || binding.expiresAt <= required.clock.now({})) removeBinding({ runId, binding });
             if (bindings.size >= 32) return localFailure({ code: 'limit_exceeded', message: 'Frontend run binding limit reached' });
             bindings.set(input.runId, { session, conversationId: input.conversationId, context: { ...input.context, runId: input.runId }, expiresAt: input.expiresAt, completed: false, watch: input.watch === true });
             const sent = enqueue({ session, runId: input.runId, value: { type: 'bound', runId: input.runId, frontendSessionId: session.id, expiresAt: input.expiresAt } });
             if (!sent.ok) return sent;
+            logAttachment({ ...input, outcome: 'bound' });
             return { ok: true, value: undefined };
         },
         actionContext(input) {

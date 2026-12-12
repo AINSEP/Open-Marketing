@@ -50,7 +50,7 @@ function useDraftPrefill({ prefill, open, handle, panelRef, key }: {
   useEffect(() => {
     if (!open || !prefill || used.current === prefill || !handle.current) return;
     used.current = prefill;
-    handle.current.insertText(prefill.text);
+    if (prefill.text) handle.current.insertText(prefill.text);
     panelRef.current?.querySelector<HTMLTextAreaElement>('textarea.jini-composer-input')?.focus();
   }, [prefill, open, handle, panelRef, key]);
 }

@@ -1,4 +1,4 @@
-import { useWorkspaceCanvas } from "./WorkspaceCanvas.hooks.js";
+import { formatMoney, useWorkspaceCanvas } from "./WorkspaceCanvas.hooks.js";
 import type { WorkspaceCanvasProps, WorkspaceCanvasModel, CampaignLaunchReviewProps } from "./WorkspaceCanvas.hooks.js";
 import type { StudioRow } from "../../../shared/api/index.js";
 import type { NavigationTarget } from "@open-marketing/contracts";
@@ -7,6 +7,7 @@ import { CreativeMediaCanvas } from "./CreativeMediaCanvas.js";
 import { CampaignSafetyCanvas, CampaignLaunchReview, CampaignStatus, GenerationAllowanceCard } from "./CampaignSafetyCanvas.js";
 import { OperationsCanvas } from "./OperationsCanvas.js";
 import { CanvasEmptyState } from "./CanvasEmptyState.js";
+import { GenerationAllowanceLink } from "./GenerationLimit.js";
 import { BrandProfile } from "./BrandProfile.js";
 import { MediaSharing } from "./MediaSharing.js";
 import { useI18n, useT } from '@jini-ai/ui';
@@ -35,7 +36,7 @@ export function WorkspaceCanvas(props: WorkspaceCanvasProps): ReactElement {
   </section>;
 }
 function CanvasContent({ props, canvas, rows }: { readonly props: WorkspaceCanvasProps; readonly canvas: WorkspaceCanvasModel; rows: readonly StudioRow[] }) {
-  const t = useT();
+  const { t, locale } = useI18n();
   const { target } = props;
   if (target === "workspaces") return null;
   if (target === "settings" && (canvas.generationAllowance || canvas.campaigns?.allowances.length || props.paidSendingCard)) return <SettingsAllowances props={props} canvas={canvas} />;
@@ -44,7 +45,11 @@ function CanvasContent({ props, canvas, rows }: { readonly props: WorkspaceCanva
   const recorded = recordedLabel({ target, mode: props.snapshot.mode, hasRows: rows.length > 0 });
   if (recorded !== null) return <SnapshotRows rows={rows} label={t(recorded)} campaign={target === "campaigns" && props.snapshot.mode === "connected"} />;
   if (target === "campaigns" && canvas.launches.length) return null;
-  return <CanvasEmptyState model={canvas.emptyState} onOpenChat={props.onOpenChat} />;
+  return <>
+    <CanvasEmptyState model={canvas.emptyState} onOpenChat={props.onOpenChat} />
+    {target === 'campaigns' && props.snapshot.mode !== 'unavailable' && <GenerationAllowanceLink
+      allowance={formatMoney({ money: props.snapshot.allowance.remaining, locale, t })} />}
+  </>;
 }
 /** The ledger's cards win; the snapshot fallback and the stand-alone Paid sending card fill whatever the ledger leaves out. */
 function SettingsAllowances({ props, canvas }: { readonly props: WorkspaceCanvasProps; readonly canvas: WorkspaceCanvasModel }) {
