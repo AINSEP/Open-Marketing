@@ -164,3 +164,28 @@ jobs:
             content/agent-plugins/**/coverage/coverage-final.json
             !**/node_modules/**
           retention-days: 7
+
+  coverage:
+    needs: [unit, plugins]
+    if: ${{ always() }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24.2.0
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: '{unit-*,plugins-logs}'
+          path: coverage-artifacts
+      - name: Repository coverage summary
+        if: ${{ always() }}
+        env:
+          UNIT_RESULT: ${{ needs.unit.result }}
+          PLUGINS_RESULT: ${{ needs.plugins.result }}
+        run: |
+          if [[ "$UNIT_RESULT" != success || "$PLUGINS_RESULT" != success ]]; then
+            printf '> Partial results. Unit job %s, plugins job %s.\n\n' "$UNIT_RESULT" "$PLUGINS_RESULT" >> "$GITHUB_STEP_SUMMARY"
+          fi
+          node development/scripts/ci-coverage-summary.mjs 'the repository' coverage-artifacts/* >> "$GITHUB_STEP_SUMMARY"
