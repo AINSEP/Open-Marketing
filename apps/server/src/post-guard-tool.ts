@@ -33,9 +33,8 @@ export function postGuardTool({ service }: { service: BrowserService }): OmToolD
 }
 
 function postReview({ review, destination }: { review: PostingReview; destination: string }) {
-    const host = new URL(review.origin).hostname;
-    const site = host === 'x.com' || host === 'www.x.com' ? 'X' : host;
-    const account = site === 'X' ? '@' + review.observed.handle.replace(/^@/, '') : review.observed.handle;
+    const site = new URL(review.origin).hostname;
+    const account = review.observed.handle;
     const text = postingReviewText(review);
     return { posting: review, review: text, reviewTitle: `Post to ${site} as ${account}?`.slice(0, 320),
         reviewFacts: [{ label: 'Account check', value: text }, { label: 'Destination', value: destination }] };
