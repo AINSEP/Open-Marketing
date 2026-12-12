@@ -1,5 +1,5 @@
 {
-  "id": "13-local-access",
+  "id": "13-access",
   "why": "Chat can read Local access and lock it, with the same saved result as the Settings control.",
   "guards": "Fixture only. Locking needs no approval; reopening needs an exact owner card and is not attempted here.",
   "surfaces": [
