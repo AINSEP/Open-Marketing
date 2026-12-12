@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { appendFileSync, readdirSync, readFileSync, realpathSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
-import { basename, join } from 'node:path';
+import { basename, join, sep } from 'node:path';
 import { loopback } from './environment.mjs';
 
 import { cliSelection } from './cli-runtimes.mjs';
@@ -26,19 +26,40 @@ function verifyMcp({ base, argv, codexHome }) {
   assert(basename(home).startsWith('jini-codex-home-'), 'Codex did not stage a per-run home');
   assert.equal(realpathSync(join(home, 'auth.json')), realpathSync(join(codexHome, 'auth.json')), 'Codex did not use the existing sign-in');
   const store = join(base, 'state', 'codex-state');
-  assert(argv[1] === 'sqlite_home=' + JSON.stringify(store), 'Unexpected Codex SQLite root');
+  assert(sqliteRootInside({ argv, store }), 'Unexpected Codex SQLite root');
   for (const name of ['sessions', 'archived_sessions'])
     assert(realpathSync(join(home, name)) === join(store, name), 'Codex sessions escaped the harness');
   assert(readdirSync(home).every(name => ['auth.json', 'sessions', 'archived_sessions', 'config.toml'].includes(name)),
     'Unexpected settings, skills or plugins in the staged Codex home');
   assert(!process.env.OPENAI_API_KEY, 'Codex inherited an API key');
   const config = readFileSync(join(home, 'config.toml'), 'utf8');
-  const target = loopback({ address: stagedEndpoint({ config }) });
+  const target = loopback({ address: stagedEndpoint({ config, store }) });
   assert(target.port !== '43120' && target.pathname === '/mcp' && !target.search && !target.hash, 'Codex MCP cannot reach the owner app');
   appendFileSync(join(base, 'state', 'e2e-cli-lock.jsonl'), JSON.stringify({ mcp: 'jini HTTP only', origin: target.origin }) + '\n', { mode: 0o600 });
 }
 
-function stagedEndpoint({ config }) {
+/** Jini chooses where in argv the override goes and which folder in the store holds the index; the harness only
+ * requires exactly one `-c sqlite_home=` override, and it must point inside the run's own store. */
+function sqliteRootInside({ argv, store }) {
+  const overrides = argv.flatMap((arg, index) => arg.startsWith('sqlite_home=') && argv[index - 1] === '-c' ? [arg] : []);
+  if (overrides.length !== 1 || argv.filter(arg => arg.startsWith('sqlite_home=')).length !== 1) return false;
+  let root;
+  try { root = JSON.parse(overrides[0].slice('sqlite_home='.length)); } catch { return false; }
+  return insideStore({ root, store });
+}
+
+function insideStore({ root, store }) {
+  return typeof root === 'string' && (root === store || root.startsWith(store + sep)) && !root.split(sep).includes('..');
+}
+
+/** Jini's session store may add its own index root and file-auth choice to the staged config; nothing else. */
+function storeKeysOnly({ staged, store }) {
+  const extra = Object.keys(staged).filter(key => key !== 'mcp_servers');
+  return extra.every(key => (key === 'sqlite_home' && insideStore({ root: staged.sqlite_home, store })) ||
+    (key === 'cli_auth_credentials_store' && staged.cli_auth_credentials_store === 'file'));
+}
+
+function stagedEndpoint({ config, store }) {
   // Use the same TOML parser as the installed Jini Codex isolation check.
   const runtime = new URL('../../apps/agent/node_modules/@jini-ai/agent-runtime/package.json', import.meta.url);
   const { parse } = createRequire(realpathSync(fileURLToPath(runtime)))('smol-toml');
@@ -47,7 +68,7 @@ function stagedEndpoint({ config }) {
   const servers = staged.mcp_servers ?? {};
   const jini = servers.jini ?? {};
   const headers = jini.http_headers ?? {};
-  assert(Object.keys(staged).every(key => key === 'mcp_servers') && Object.keys(servers).length === 1 && typeof jini.url === 'string',
+  assert(storeKeysOnly({ staged, store }) && Object.keys(servers).length === 1 && typeof jini.url === 'string',
     'Staged Codex config did not contain only the harness MCP server');
   assert(Object.keys(jini).every(key => ['url', 'tool_timeout_sec', 'default_tools_approval_mode', 'http_headers', 'required'].includes(key)),
     'Unexpected harness MCP server fields: ' + Object.keys(jini).join(', '));
