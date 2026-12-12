@@ -116,11 +116,11 @@ describe('OM site guide', () => {
         const f = fixture();
         try {
             // Fixture definitions expose every catalog topic, without executing these reads.
-            for (const name of ['om_media_list', 'om_measure_create_link', 'om_contacts_resolve', 'om_forms_publish', 'integrations_list', 'addons_install', 'om_campaign_save_local', 'om_browser_stop', 'om_leads_list']) f.read({ name });
+            for (const name of ['om_media_list', 'om_measure_create_link', 'om_contacts_resolve', 'om_forms_publish', 'integrations_list', 'addons_install', 'om_campaign_save_local', 'om_browser_stop', 'om_leads_list', 'settings.local_access.get']) f.read({ name });
             const result = value({ outcome: await f.call({ operation: 'overview' }) });
             expect(result).toMatchObject({ status: 'completed', output: { version: '1.0.0', operation: 'overview' } });
             const text = JSON.stringify(result);
-            expect(new Set(catalog.topics.map((topic: { id: string }) => topic.id)).size).toBe(16);
+            expect(new Set(catalog.topics.map((topic: { id: string }) => topic.id)).size).toBe(17);
             for (const topic of catalog.topics) { expect(text).toContain(topic.title); expect(text).not.toContain(topic.explanation); }
             expect(f.reads).toEqual([]);
             expect(value({ outcome: await f.services.confirmations.list({ context: owner, query: { limit: 100 } }) }).items).toEqual([]);
@@ -409,5 +409,20 @@ it.each([
         const filtered = JSON.stringify(await f.call({ operation: 'explain', topic }));
         for (const name of names) expect(filtered).not.toContain(name);
         expect(value({ outcome: await f.services.confirmations.list({ context: owner, query: { limit: 100 } }) }).items).toEqual([]);
+    } finally { await f.tools.dispose({}); }
+});
+
+it('explains local access and points to both settings commands', async () => {
+    const references = await readSiteGuideReferences({ topic: 'local-access',
+        read: async ({ path }) => readFileSync(new URL('../../../' + path, import.meta.url), 'utf8') });
+    expect(references).toMatchObject({ topics: [{ id: 'local-access', title: 'Local access',
+        explanation: expect.stringMatching(/approval/i), tools: ['settings.local_access.get', 'settings.local_access.set'] }] });
+    const f = fixture();
+    f.read({ name: 'settings.local_access.get', output: { localAccess: 'locked' } });
+    f.read({ name: 'settings.local_access.set', policy: 'write' });
+    try {
+        expect(await f.call({ operation: 'explain', topic: 'local-access' })).toMatchObject({ ok: true, value: { output: {
+            route: 'settings', facts: [{ tool: 'settings.local_access.get', data: { localAccess: 'locked' } }],
+        } } });
     } finally { await f.tools.dispose({}); }
 });
