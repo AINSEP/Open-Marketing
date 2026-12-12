@@ -42,7 +42,8 @@ type ProviderSelection = Readonly<Record<string, readonly string[]>>;
 type ProviderValues = Record<string, Record<string, string>>;
 /** Env NAMES the owner selected per runtime; each name re-passes the shared predicate, empty lists are dropped. */
 function normalizedSelection(required: { selection: ProviderSelection }): ProviderSelection {
- const pairs = Object.entries(required.selection).map(([runtimeId, names]) => [runtimeId, [...new Set(names)].filter(name => cliProviderEnvAllowed({ name })).slice(0, 16)] as const);
+ const known = new Set(AGENT_DEFS.map(def => def.id));
+ const pairs = Object.entries(required.selection).filter(([runtimeId]) => known.has(runtimeId)).map(([runtimeId, names]) => [runtimeId, [...new Set(names)].filter(name => cliProviderEnvAllowed({ name })).slice(0, 16)] as const);
  return Object.fromEntries(pairs.filter(([, names]) => names.length));
 }
 function pickProviderValues(required: { env?: Readonly<Record<string, string | undefined>>; names: readonly string[] }): Record<string, string> {
@@ -56,14 +57,14 @@ async function guarded<T>(required: { read(): T | Promise<T> }): Promise<T | und
 /** The ONE value resolver for scan and launch. Order: login shell (skipped when nothing is selected), then the injected
  * name-gated source. Only selected names are picked and the rest of the environment is dropped at once. Nothing is cached,
  * so a rotated key is picked up by the next scan or launch. Values are returned to the caller only; never logged or stored.
- * Pass `env` when the caller already holds the environment it will launch with.
+ * Owner-selected names are explicit consent to read exactly those names from the login shell, whatever the launch capabilities say.
  */
-async function resolveProviderEnv(required: { deps: Dependencies; selection: ProviderSelection }, options: { env?: NodeJS.ProcessEnv } = {}): Promise<ProviderValues> {
+async function resolveProviderEnv(required: { deps: Dependencies; selection: ProviderSelection }): Promise<ProviderValues> {
  const { deps } = required;
  const selection = normalizedSelection(required);
  const names = [...new Set(Object.values(selection).flat())];
  if (!names.length) return {};
- const login = options.env ?? await guarded({ read: () => deps.loginEnvironment?.({ env: deps.native.hostEnv }) });
+ const login = await guarded({ read: () => deps.loginEnvironment?.({ env: deps.native.hostEnv }) });
  const found = pickProviderValues({ env: login, names });
  const rest = names.filter(name => !(name in found));
  const fallback = rest.length && deps.providerEnvSource ? pickProviderValues({ env: await guarded({ read: () => deps.providerEnvSource?.({ names: rest }) }), names: rest }) : {};
@@ -166,6 +167,7 @@ export function createCliRuntime(required: Dependencies): CliTurnRunner & { inve
  let forcing = false;
  let scanPrint = '';
  let lastSelection: ProviderSelection = {};
+ let selectionSeq = 0;
  type Prepared = { values: ProviderValues; print: string; missing: Record<string, string[]> };
  async function prepare(input: { selection: ProviderSelection }): Promise<Prepared> {
   const values = await resolveProviderEnv({ deps: required, selection: input.selection });
@@ -197,15 +199,22 @@ export function createCliRuntime(required: Dependencies): CliTurnRunner & { inve
   return { ok: true, value: cliInventorySchema.parse({ runtimes, launches }) };
  }
  async function inventory(input: { refresh?: boolean; providerEnv?: ProviderSelection }): Promise<Outcome<CliInventory>> {
-  if (input.providerEnv) lastSelection = normalizedSelection({ selection: input.providerEnv });
+  if (input.providerEnv) { lastSelection = normalizedSelection({ selection: input.providerEnv }); selectionSeq++; }
+  const seq = selectionSeq;
   const prepared = await prepare({ selection: lastSelection });
+  // A newer selection arrived while values were resolving: this result is stale and must not reach discovery.
+  if (seq !== selectionSeq) return snapshot();
   if (input.refresh || !detected && !discoveryFailed || prepared.print !== scanPrint) void scan({ force: input.refresh, prepared });
   return snapshot({ missing: prepared.missing });
  }
  return { inventory,
   async run(input) {
    // Jini owns discovery freshness. Only an explicit rescan bypasses its cache.
-   await scan({ prepared: await prepare({ selection: launchSelection({ launch: input.context.cliLaunch, last: lastSelection }) }) });
+   const selection = launchSelection({ launch: input.context.cliLaunch, last: lastSelection });
+   lastSelection = selection; selectionSeq++;
+   await scan({ prepared: await prepare({ selection }) });
+   // A newer scan may have superseded ours; never read a snapshot mid-flight (bounded).
+   for (let attempt = 0; attempt < 3 && detecting; attempt++) await detecting;
    const found = snapshot();
    if (!found.ok) throw { code: 'unavailable', category: 'cli_failed' };
    validateCliSelection({ input, inventory: found.value, native: required.native });
@@ -378,7 +387,7 @@ async function nativeEnvironment({ deps, launch }: { deps: Dependencies; launch:
  const base = deps.native.hostEnv;
  const env = launch.nativeCapabilities.loginEnvironment ? await deps.loginEnvironment?.({ env: base }).catch(() => base) ?? base : base;
  const flat = cliHostEnvironmentSchema.parse(Object.fromEntries(Object.keys(cliHostEnvironmentSchema.shape).map(key => [key, env[key]])));
- const resolved = await resolveProviderEnv({ deps, selection: { [launch.runtimeId]: launch.providerEnv ?? [] } }, { env });
+ const resolved = await resolveProviderEnv({ deps, selection: { [launch.runtimeId]: launch.providerEnv ?? [] } });
  const extra = Object.entries(resolved[launch.runtimeId] ?? {}).filter(([name]) => cliProviderEnvAllowed({ name }) && !(name in flat));
  return { ...flat, ...Object.fromEntries(extra) };
 }

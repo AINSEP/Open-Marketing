@@ -242,7 +242,7 @@ it('accepts the subq provider key declaration and rejects unsafe, duplicate or o
 });
 it('shares one credential-name predicate and a bounded value check', () => {
  expect(cliProviderEnvAllowed({ name: 'SUBQ_API_KEY' })).toBe(true);
- for (const name of ['OPENAI_API_KEY', 'NODE_OPTIONS', 'NODE_EXTRA_CA_CERTS', 'LD_PRELOAD', 'DYLD_API_KEY', 'SSL_KEY', 'ELECTRON_API_KEY', 'NPM_TOKEN', 'GIT_TOKEN', 'SSH_KEY', 'HTTP_PROXY', 'X' + 'A'.repeat(130) + '_KEY', 'lower_key', ''])
+ for (const name of ['OPENAI_API_KEY', 'GITHUB_API_TOKEN', 'GH_TOKEN', 'GITHUB_TOKEN', 'NODE_OPTIONS', 'NODE_EXTRA_CA_CERTS', 'LD_PRELOAD', 'DYLD_API_KEY', 'SSL_KEY', 'ELECTRON_API_KEY', 'NPM_TOKEN', 'GIT_TOKEN', 'SSH_KEY', 'HTTP_PROXY', 'X' + 'A'.repeat(130) + '_KEY', 'lower_key', ''])
   expect(cliProviderEnvAllowed({ name }), name).toBe(false);
  expect(cliProviderEnvValue({ value: 'fake-subq-key-000' })).toBe('fake-subq-key-000');
  for (const value of [undefined, 3, '', '   ', 'a\nb', 'a\rb', 'a\0b', 'x'.repeat(4097)]) expect(cliProviderEnvValue({ value })).toBeUndefined();

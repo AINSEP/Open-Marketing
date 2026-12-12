@@ -22,9 +22,10 @@ import { createOmModelClient, readCallbackResponse } from '../om-client/index.js
 import { createServer } from 'node:http';
 import { createHmac, randomUUID, timingSafeEqual } from 'node:crypto';
 import { z } from 'zod';
-import { cliHostEnvironmentSchema, cliProviderEnvAllowed, parseBoundary } from '@open-marketing/contracts';
+import { cliHostEnvironmentSchema, parseBoundary } from '@open-marketing/contracts';
 import type { ClockPort, ObserverPort, Outcome, StartRunRequest } from '@open-marketing/contracts';
 import { createAgentApp } from './index.js';
+import { takeProviderEnvironment } from './provider-env.js';
 import { createAgentHttpListener } from '../inbound/http.js';
 import { createSandboxRuntime, type SandboxContextClient } from '../runtime/sandbox.js';
 
@@ -92,6 +93,7 @@ async function main(): Promise<void> {
     const clock: ClockPort = { now: () => Date.now() };
     const observer: ObserverPort = { observe(event) { process.stderr.write(JSON.stringify({ service: 'om-agent', ...event }) + '\n'); } };
     const sandbox = createSandboxRuntime({ clock, ids: { next: () => randomUUID() }, contextClient: createContextClient({ config: config.value, fetch, observer }) });
+    const providerEnvSource = takeProviderEnvironment({ env: process.env });
     const hostEnv = cliHostEnvironmentSchema.parse(Object.fromEntries(Object.keys(cliHostEnvironmentSchema.shape).map(key => [key, process.env[key]])));
     const native = createNativeAgentRuntime({ env: hostEnv }, { codexSessionStoreDir: config.value.OM_AGENT_CODEX_STORE });
     native.state.discoveryDeps = { ...getRuntimeModelDiscoveryDeps({ state: native.state }), clock: { now: () => clock.now({}) } };
@@ -105,7 +107,7 @@ async function main(): Promise<void> {
     const cli = createCliRuntime({ native, lifecycle, attachmentFiles: files, cwd: process.cwd(), nativeCwd: homedir(), system: modelClient.system, createExecutor: createAgentExecutor,
         observer, exitDeadline: modelClient.deadline,
         loginEnvironment: ({ env }) => readLoginShellEnvironment({ baseEnv: env, excludedPrefixes: ['OM_', 'JINI_'], excludedKeys: ['DATABASE_URL'], excludedSuffixes: ['_ROOT_KEY'] }),
-        providerEnvSource: ({ names }) => Object.fromEntries(names.filter(name => cliProviderEnvAllowed({ name })).map(name => [name, process.env[name]])),
+        providerEnvSource,
         agentRuntime: createAgentRuntimeBindings({ runtime: native }),
         executorRuntime,
         stdioRegistration: createCliStdioRegistration({ profileRoot: dirname(config.value.OM_AGENT_CODEX_STORE), home: homedir(), platform: process.platform,

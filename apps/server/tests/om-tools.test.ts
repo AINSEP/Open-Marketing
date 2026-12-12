@@ -324,7 +324,7 @@ function at1Fixture(required: { cliInventory?: import('../src/cli-runtimes.js').
 }
 
 it('refreshes detected runtimes only for the exact boolean request through catalog dispatch', async () => {
-    const cliInventory = vi.fn(async (_input: { refresh?: boolean }) => ({ ok: true as const, value: { runtimes: [], launches: [] } }));
+    const cliInventory = vi.fn(async (_input: { refresh?: boolean; providerEnv?: Record<string, string[]> }) => ({ ok: true as const, value: { runtimes: [], launches: [] } }));
     const f = at1Fixture({ cliInventory });
     try {
         const name = 'om_assistant_settings_get';
@@ -333,7 +333,7 @@ it('refreshes detected runtimes only for the exact boolean request through catal
             expect(await f.call({ name, input: refresh === undefined ? {} : { refresh }, operationId: `settings-${refresh}` })).toMatchObject({ ok: true, value: { status: 'completed', output: { ready: true } } });
         for (const refresh of [null, 'true', 1])
             expect(await f.call({ name, input: { refresh }, operationId: 'invalid-' + String(refresh) })).toMatchObject({ ok: false, error: { code: 'invalid_input' } });
-        expect(cliInventory.mock.calls).toEqual([[{ refresh: undefined }], [{ refresh: false }], [{ refresh: true }]]);
+        expect(cliInventory.mock.calls).toEqual([[{ refresh: undefined, providerEnv: {} }], [{ refresh: false, providerEnv: {} }], [{ refresh: true, providerEnv: {} }]]);
     } finally { await f.close(); }
 });
 

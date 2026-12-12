@@ -605,19 +605,21 @@ it('freezes only declared, owner-selected provider env names into the launch and
  expect(selectedProviderEnv({ settings: { ...base, cliProviderKeys: { opencode: [] } }, declaration: { runtimeId: 'opencode', execution: 'enabled', providerKeys: [{ provider: 'subq', env: 'SUBQ_API_KEY' }] } as never })).toEqual([]);
 });
 
-it('saves and merges the provider key selection, and rejects undeclared runtimes or providers', async () => {
+it('saves and merges the provider key selection, pruning undeclared entries and clearing on an explicit empty list', async () => {
  const inventory = cliInventoryFixture();
  inventory.runtimes[1].models = [{ id: 'offline-opencode', label: 'Offline OpenCode' }];
  const seen: unknown[] = [];
  const f = await fixture({ adapter: 'sqlite', addons: cliAddons(), cliInventory: async (input: { providerEnv?: Record<string, string[]> }) => { seen.push(input.providerEnv); return { ok: true, value: inventory }; } });
  const base: AssistantSettings = { mode: 'cli', provider: 'openai', runtimeId: 'opencode', model: 'offline-opencode', connectionId: null };
  try {
-  expect(await f.conversations.setSettings({ context, settings: { ...base, cliProviderKeys: { opencode: ['nope'] } } })).toMatchObject({ ok: false, error: { code: 'invalid_input' } });
-  expect(await f.conversations.setSettings({ context, settings: { ...base, cliProviderKeys: { codex: ['subq'] } } })).toMatchObject({ ok: false, error: { code: 'invalid_input' } });
-  expect(await f.conversations.setSettings({ context, settings: { ...base, cliProviderKeys: { ghost: ['subq'] } } })).toMatchObject({ ok: false, error: { code: 'invalid_input' } });
-  value({ result: await f.conversations.setSettings({ context, settings: { ...base, cliProviderKeys: { opencode: ['subq'] } } }) });
+  for (const cliProviderKeys of [{ opencode: ['nope'] }, { codex: ['subq'] }, { ghost: ['subq'] }]) {
+   value({ result: await f.conversations.setSettings({ context, settings: { ...base, cliProviderKeys } }) });
+   expect(seen.at(-1)).toEqual({});
+  }
+  value({ result: await f.conversations.setSettings({ context, settings: { ...base, cliProviderKeys: { opencode: ['subq', 'retired'], ghost: ['subq'] } } }) });
   expect(seen.at(-1)).toEqual({ opencode: ['SUBQ_API_KEY'] });
   value({ result: await f.conversations.setSettings({ context, settings: base }) });
+  expect(seen.at(-1)).toEqual({ opencode: ['SUBQ_API_KEY'] });
   value({ result: await f.conversations.setSettings({ context, settings: { ...base, cliProviderKeys: { opencode: [] } } }) });
   expect(seen.at(-1)).toEqual({});
  } finally { f.close(); }

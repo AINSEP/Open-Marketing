@@ -111,7 +111,7 @@ async function stopChild(required: { child: ChildProcess; directory: string; run
  * @example const effects = createNodeAgentEffects({ projectRoot, stateRoot, ids });
  */
 export function createNodeAgentEffects(required: { projectRoot: string; stateRoot: string; ids: IdPort; hostEnvironment?: Readonly<Record<string, string | undefined>> }): AgentEffects {
-    const hostEnvironment = { ...agentHostEnvironment({ env: required.hostEnvironment ?? {} }), ...agentProviderEnvironment({ env: required.hostEnvironment ?? {} }) };
+    const hostEnvironment = { ...agentProviderEnvironment({ env: required.hostEnvironment ?? {} }), ...agentHostEnvironment({ env: required.hostEnvironment ?? {} }) };
     const runtime: HttpRuntime = { fetch, ids: required.ids, env: {}, deadline: { create({ timeoutMs }) {
         const controller = new AbortController(); const timer = setTimeout(() => controller.abort(), timeoutMs);
         return { signal: controller.signal, dispose: () => clearTimeout(timer) };

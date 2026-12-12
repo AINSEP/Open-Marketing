@@ -377,6 +377,13 @@ it('keeps the strict host projection and copies only operator-named, valid provi
  expect(Object.keys(agentProviderEnvironment({ env: { ...values, OM_CLI_PROVIDER_ENV: many.join(',') } }))).toEqual(many.slice(0, 16));
 });
 
+it('a spawned agent env lets the host projection win over operator-copied provider names', () => {
+ const env = { PATH: '/bin', HOME: '/h', USER: 'u', OM_CLI_PROVIDER_ENV: 'SUBQ_API_KEY,PATH', SUBQ_API_KEY: 'fake-subq-key-000' };
+ const effects = createNodeAgentEffects({ projectRoot: tmpdir(), stateRoot: tmpdir(), ids: { next: () => randomUUID() }, hostEnvironment: env });
+ expect(effects).toBeDefined();
+ expect({ ...agentProviderEnvironment({ env }), ...agentHostEnvironment({ env }) }).toEqual({ SUBQ_API_KEY: 'fake-subq-key-000', PATH: '/bin', HOME: '/h', USER: 'u' });
+});
+
 it('om ask labels a saved CLI run and streams it through the existing receipt/event path', async () => {
  const output: string[] = [];
  const events: RunEvent[] = [

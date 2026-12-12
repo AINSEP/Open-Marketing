@@ -147,9 +147,12 @@ export function createConversations(required: Dependencies): Conversations {
     'fullCliAccess',json(coalesce(excluded.settings_json -> '$.fullCliAccess',om_assistant_settings.settings_json -> '$.fullCliAccess','null')),
     'cliCapabilities',json(nullif(json_patch(coalesce(om_assistant_settings.settings_json -> '$.cliCapabilities','{}'),coalesce(excluded.settings_json -> '$.cliCapabilities','{}')),'{}')),
     'nativeBrowserExtensions',json(nullif(json_patch(coalesce(om_assistant_settings.settings_json -> '$.nativeBrowserExtensions','{}'),coalesce(excluded.settings_json -> '$.nativeBrowserExtensions','{}')),'{}')),
-    'cliProviderKeys',json(nullif(json_patch(coalesce(om_assistant_settings.settings_json -> '$.cliProviderKeys','{}'),coalesce(excluded.settings_json -> '$.cliProviderKeys','{}')),'{}'))))`;
+    'cliProviderKeys',json(nullif(json_patch(coalesce(om_assistant_settings.settings_json -> '$.cliProviderKeys','{}'),coalesce($4,'{}')),'{}'))))`;
+   // Nulls (explicit clears) live only in the patch ($4); the stored row never contains them.
+   const patch = prunedProviderKeys({ settings: parsed.value, cli: (await choices).cli });
+   const stored = patch && Object.fromEntries(Object.entries(patch).filter(([, providers]) => providers !== null));
    await required.db.query({ text: 'INSERT INTO om_assistant_settings(owner_id,workspace_id,settings_json) VALUES ($1,$2,$3) ON CONFLICT(owner_id,workspace_id) ' + onConflict,
-    values: [input.context.scope.ownerId, input.context.scope.workspaceId, JSON.stringify(parsed.value)] });
+    values: [input.context.scope.ownerId, input.context.scope.workspaceId, JSON.stringify({ ...parsed.value, cliProviderKeys: stored }), ...(input.ifUnset ? [] : [JSON.stringify(patch ?? {})])] });
    // A changed provider-key selection must reach the agent now, so re-read with the merged stored settings.
    return settings(input, parsed.value.cliProviderKeys ? undefined : { choices });
   } }),
@@ -192,17 +195,22 @@ function validateSelection(required: Pick<AssistantChoices, 'providers' | 'cli'>
  if (Object.keys(settings.nativeBrowserExtensions ?? {}).some(runtimeId => !browserRuntimes.includes(runtimeId))) {
   return localFailure({ code: 'invalid_input', message: 'Unknown runtime for the native browser preference.' });
  }
- if (!providerKeysDeclared({ settings, cli })) return localFailure({ code: 'invalid_input', message: 'Unknown runtime or provider for the CLI provider key preference.' });
  if (settings.mode === 'cli') return selectedCli({ settings, catalog: cli });
  if (settings.mode === 'model') return providers.ok ? selectedModel({ settings, providers: providers.value }) : providers;
  return { ok: true, value: undefined };
 }
-/** Every saved provider must be listed by the admitted declaration of the named runtime. */
-function providerKeysDeclared(required: { settings: AssistantSettings; cli: CliCatalog }): boolean {
- return Object.entries(required.settings.cliProviderKeys ?? {}).every(([runtimeId, providers]) => {
-  const declared = required.cli.declarations.find(({ declaration }) => declaration.runtimeId === runtimeId)?.declaration.providerKeys ?? [];
-  return providers.every(provider => declared.some(item => item.provider === provider));
+/** Prune the saved provider-key preference to what admitted declarations list. Unknown runtimes and providers drop silently;
+ * an explicit empty list becomes null so json_patch deletes (clears) that runtime's stored entry.
+ */
+function prunedProviderKeys(required: { settings: AssistantSettings; cli: CliCatalog }): Record<string, string[] | null> | undefined {
+ if (!required.settings.cliProviderKeys) return undefined;
+ const pairs = Object.entries(required.settings.cliProviderKeys).flatMap(([runtimeId, providers]) => {
+  const declaration = required.cli.declarations.find(item => item.declaration.runtimeId === runtimeId)?.declaration;
+  if (!declaration) return [];
+  const kept = providers.filter(provider => (declaration.providerKeys ?? []).some(item => item.provider === provider));
+  return providers.length === 0 ? [[runtimeId, null] as const] : kept.length ? [[runtimeId, kept] as const] : [];
  });
+ return Object.fromEntries(pairs);
 }
 function modelRuntimes({ providers, listed }: Pick<AssistantChoices, 'providers' | 'listed'>) {
  const credentials = listed.ok && listed.value.cursor === null ? listed.value.items : null;

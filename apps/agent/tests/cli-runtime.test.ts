@@ -527,7 +527,7 @@ describe('owner-selected provider keys', () => {
  const fake = 'fake-subq-key-000';
  const loginEnvironment = async () => ({ SUBQ_API_KEY: fake, OTHER_API_KEY: 'fake-other-111', OPENAI_API_KEY: 'fake-openai-222', PATH: '/offline' });
  const subq = { opencode: ['SUBQ_API_KEY'] };
- const fixture = (extra: Partial<Parameters<typeof cliFixture>[0]> = {}) => cliFixture({ adapter: 'structural', runtimeId: 'opencode', model: 'offline-opencode', loginEnvironment, ...extra });
+ const fixture = (extra: Partial<Parameters<typeof cliFixture>[0]> = {}) => cliFixture({ adapter: 'structural', runtimeId: 'opencode', loginEnvironment, ...extra });
  const fullAccess = ({ fixture: f }: { fixture: Awaited<ReturnType<typeof cliFixture>> }) => Object.assign(f.context.cliLaunch, { permissionMode: 'bypass', nativeToolAccess: true, cliParity: true, settingSources: undefined,
   nativeCapabilities: Object.fromEntries(Object.keys(f.context.cliLaunch.nativeCapabilities).map(key => [key, true])) });
  it('probes only the selected runtime with only the selected name and never forwards other login variables', async () => {
@@ -596,9 +596,10 @@ describe('owner-selected provider keys', () => {
  it('omits missingProviderEnv on fallback rows and once the key resolves', async () => {
   const f = await fixture({ loginEnvironment: async () => ({}) });
   try {
-   expect(await f.cli.inventory({ providerEnv: subq })).toMatchObject({ ok: true, value: { runtimes: [expect.not.objectContaining({ missingProviderEnv: expect.anything() })] } });
+   const missing = async (g: typeof f) => { const read = await g.cli.inventory({ providerEnv: subq }); expect(read.ok).toBe(true); return read.ok ? read.value.runtimes.filter(row => row.missingProviderEnv !== undefined) : null; };
+   expect(await missing(f)).toEqual([]);
    const ok = await fixture();
-   try { expect(await ok.cli.inventory({ providerEnv: subq })).toMatchObject({ ok: true, value: { runtimes: [expect.not.objectContaining({ missingProviderEnv: expect.anything() })] } }); } finally { await ok.close(); }
+   try { expect(await missing(ok)).toEqual([]); } finally { await ok.close(); }
   } finally { await f.close(); }
  });
  it('uses the injected name-gated source only for names the login shell lacks', async () => {
@@ -662,6 +663,50 @@ describe('owner-selected provider keys', () => {
    await vi.waitFor(async () => expect(await f.cli.inventory({})).toMatchObject({ value: { runtimes: [expect.objectContaining({ discoveryPending: false })] } }));
    await f.runtime.startRun(f.request); await f.entered;
    expect(detect).toHaveBeenCalledTimes(1);
+  } finally { await f.close(); }
+ });
+ it('a slow key-bearing prepare that finishes after a later empty selection never reaches discovery', async () => {
+  const gate = Promise.withResolvers<Record<string, string>>(); let calls = 0;
+  const f = await fixture({ loginEnvironment: () => (++calls === 1 ? gate.promise : Promise.resolve({ PATH: '/offline' })) });
+  const detect = vi.fn<typeof f.native.detectAgents>(async () => [f.detection]); f.native.detectAgents = detect;
+  try {
+   const slow = f.cli.inventory({ providerEnv: subq });
+   await f.cli.inventory({ providerEnv: {} });
+   const before = detect.mock.calls.length;
+   gate.resolve({ SUBQ_API_KEY: fake, PATH: '/offline' }); await slow;
+   expect(detect.mock.calls.length).toBe(before);
+   expect(JSON.stringify(detect.mock.calls)).not.toContain(fake);
+  } finally { gate.resolve({}); await f.close(); }
+ });
+ it('a launch selection becomes current, so the next inventory does not rescan', async () => {
+  const f = await fixture(); const detect = vi.fn<typeof f.native.detectAgents>(async () => [f.detection]); f.native.detectAgents = detect;
+  fullAccess({ fixture: f }); Object.assign(f.context.cliLaunch, { providerEnv: ['SUBQ_API_KEY'] });
+  try {
+   await f.runtime.startRun(f.request); await f.entered;
+   const calls = detect.mock.calls.length;
+   await f.cli.inventory({}); await f.cli.inventory({});
+   expect(detect.mock.calls.length).toBe(calls);
+  } finally { await f.close(); }
+ });
+ it('owner-selected names are read from the login shell at launch even when the loginEnvironment capability is off, matching scan', async () => {
+  const f = await fixture({ loginEnvironment: async () => ({ SUBQ_API_KEY: fake, OTHER_API_KEY: 'fake-other-111', PATH: '/offline' }) });
+  fullAccess({ fixture: f }); Object.assign(f.context.cliLaunch, { providerEnv: ['SUBQ_API_KEY'] });
+  Object.assign(f.context.cliLaunch.nativeCapabilities, { loginEnvironment: false });
+  try {
+   const scanned = await f.cli.inventory({ providerEnv: subq });
+   expect(JSON.stringify(scanned)).not.toContain('missingProviderEnv');
+   await f.runtime.startRun(f.request); await f.entered;
+   expect(f.launchEnvs[0]).toMatchObject({ SUBQ_API_KEY: fake });
+   expect(f.launchEnvs[0]).not.toHaveProperty('OTHER_API_KEY');
+  } finally { await f.close(); }
+ });
+ it('drops runtime ids that are not known agents from the selection', async () => {
+  const f = await fixture(); const detect = vi.fn<typeof f.native.detectAgents>(async () => [f.detection]); f.native.detectAgents = detect;
+  try {
+   await f.cli.inventory({ providerEnv: { ghost: ['SUBQ_API_KEY'], opencode: ['SUBQ_API_KEY'] } });
+   await vi.waitFor(() => expect(detect).toHaveBeenCalled());
+   expect(detect.mock.calls.at(-1)?.[1]).toMatchObject({ configuredEnvByAgent: { opencode: { SUBQ_API_KEY: fake } } });
+   expect(JSON.stringify(detect.mock.calls)).not.toContain('ghost');
   } finally { await f.close(); }
  });
  it('agent control parses providerEnv names and rejects malformed or denylisted ones', async () => {

@@ -109,8 +109,8 @@ export const boundedJsonSchema = z.unknown()
  .pipe(z.json())
  .refine(value => new TextEncoder().encode(JSON.stringify(value)).length <= 65536, "JSON exceeds 64 KiB");
 
-const cliProviderEnvDenied = { prefixes: ['OM_', 'JINI_', 'NODE_', 'LD_', 'DYLD_', 'OPENCODE_', 'ANTHROPIC_', 'OPENAI_', 'CODEX_', 'CLAUDE_', 'GOOGLE_', 'GEMINI_', 'AWS_', 'SSH_', 'GIT_', 'PYTHON', 'ELECTRON_', 'NPM_', 'SSL_'],
- exact: ['GITHUB_TOKEN', 'NODE_OPTIONS', 'NODE_EXTRA_CA_CERTS', 'DATABASE_URL'], suffixes: ['_PROXY', '_ROOT_KEY'] } as const;
+const cliProviderEnvDenied = { prefixes: ['OM_', 'JINI_', 'NODE_', 'LD_', 'DYLD_', 'OPENCODE_', 'ANTHROPIC_', 'OPENAI_', 'CODEX_', 'CLAUDE_', 'GOOGLE_', 'GEMINI_', 'AWS_', 'SSH_', 'GIT_', 'PYTHON', 'ELECTRON_', 'NPM_', 'SSL_', 'GITHUB_', 'GH_'],
+ exact: ['NODE_OPTIONS', 'NODE_EXTRA_CA_CERTS', 'DATABASE_URL'], suffixes: ['_PROXY', '_ROOT_KEY'] } as const;
 /** Shared by server and agent: true only for a credential-shaped env name outside the denylist.
  * A second layer behind the name regex, so host, proxy, loader and OM/vendor-account variables can never be forwarded.
  * @example cliProviderEnvAllowed({ name: 'SUBQ_API_KEY' }) // true; OPENAI_API_KEY and NODE_OPTIONS are false
