@@ -41,8 +41,14 @@ function verifyMcp({ base, argv, codexHome }) {
 /** Jini chooses where in argv the override goes and which folder in the store holds the index; the harness only
  * requires exactly one `-c sqlite_home=` override, and it must point inside the run's own store. */
 function sqliteRootInside({ argv, store }) {
-  const overrides = argv.flatMap((arg, index) => arg.startsWith('sqlite_home=') && argv[index - 1] === '-c' ? [arg] : []);
-  if (overrides.length !== 1 || argv.filter(arg => arg.startsWith('sqlite_home=')).length !== 1) return false;
+  const mentions = [];
+  const overrides = [];
+  for (const [index, arg] of argv.entries()) {
+    if (!arg.startsWith('sqlite_home=')) continue;
+    mentions.push(arg);
+    if (argv[index - 1] === '-c') overrides.push(arg);
+  }
+  if (overrides.length !== 1 || mentions.length !== 1) return false;
   let root;
   try { root = JSON.parse(overrides[0].slice('sqlite_home='.length)); } catch { return false; }
   return insideStore({ root, store });
