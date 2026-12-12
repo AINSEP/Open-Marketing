@@ -2,7 +2,7 @@ import { useIntegrations, useMailProvider, useOAuthVendor } from '../model/integ
 import { AddonApproval, AdvancedIntegrations, PluginConnectionDetails } from './IntegrationsPage.js';
 import type { PackageFileNode } from '../model/package-tree.rules.js';
 import { CodeWrapToggle, RemixIcon, useT } from '@jini-ai/ui';
-import { PageTabs, PageTabIcon } from '../../../shared/ui/index.js';
+import { PageTabs, PageTabIcon, PluginLogo } from '../../../shared/ui/index.js';
 import { useHashSelection } from '../../../shared/navigation/hash-selection.hooks.js';
 import { PreviewModalShell } from '@jini-ai/ui/preview-modal-shell';
 /** Three named routes share the owner package list and upload controls. */
@@ -57,14 +57,15 @@ function AddPackage({ page, kind }: PackagePanelProps) {
     <p className="muted">{t('Upload your own add-on. New installations start enabled.')}</p>
   </section>;
 }
-function renderPackageRow(row: PackageRowProps) { return row.connection ? <ConnectedPackageRow key={row.addon.id} {...row} /> : <PackageRow key={row.addon.id} {...row} />; }
+function renderPackageRow(row: PackageRowProps) { return row.connection ? <ConnectedPackageRow key={row.addon.id} {...row} connection={row.connection} /> : <PackageRow key={row.addon.id} {...row} />; }
 /** Skills-only plugins declare no credential cards, so they show no connection controls. */
-function ConnectedPackageRow(props: PackageRowProps) {
+function ConnectedPackageRow(props: PackageRowProps & { connection: NonNullable<PackageRowProps['connection']> }) {
   const t = useT();
   const setup = useHashSelection({ page: '/addons/agent-plugins', key: 'setup' });
-  const plugin = useOAuthVendor({ ...props.connection!, hasCredentialCards: props.addon.hasCredentialCards, openSetup: setup === props.addon.id });
+  const plugin = useOAuthVendor({ ...props.connection, hasCredentialCards: props.addon.hasCredentialCards, openSetup: setup === props.addon.id });
   if (!plugin.offersConnection) return <PackageRow {...props} />;
   return <PackageRow {...props} connectionExpanded={plugin.expanded}
+    connectionLogo={<PluginLogo name={props.addon.name} asset={plugin.logo} />}
     connectionBadge={<span className="integration-status">{plugin.connectionStatus}</span>}
     connectionButton={<button type="button" onClick={plugin.connect} aria-label={t('Connect {name}', { name: props.addon.name })} aria-expanded={plugin.expanded} data-agent-element="integration-connect" data-addon-id={props.addon.id}>{t('Connect')}</button>}
     connectionDetails={<PluginConnectionDetails plugin={plugin} rows={props.connectionRows ?? []} />} />;
@@ -72,27 +73,37 @@ function ConnectedPackageRow(props: PackageRowProps) {
 function PackageRow(props: PackageRowProps) {
   const t = useT();
   const row = usePackageRow(props);
+  const expanded = row.expanded || props.connectionExpanded;
   const description = props.addon.description || t('Additional tools and instructions for the assistant.');
-  return <li className="package-row" data-enabled={props.addon.enabled} aria-label={props.addon.name} data-agent-selection={row.expanded || props.connectionExpanded ? 'addon' : 'row'} data-agent-selection-id={props.addon.id}>
-    <span className="package-glyph" aria-hidden="true"><RemixIcon name={props.addon.kind === 'skill' ? 'book-open-line' : 'plug-line'} /></span>
-    <button type="button" className="package-detail package-expand" onClick={row.expand} aria-expanded={row.expanded} data-agent-element={'addons-details-' + props.addon.id}>
-      <span className="package-name">{props.addon.name} <small>{props.addon.version}</small>{props.connectionBadge}</span>
-      <span className="package-description">{description}</span>
-      {props.addon.kind === 'agent-plugin' && <span className="package-description">{props.addon.admitted === undefined
-        ? t('Vendor tool admission unknown') : props.addon.admitted ? t('Vendor tools admitted') : t('Vendor tools unavailable')}</span>}
-    </button>
+  const status = props.addon.enabled ? t('Enabled') : t('Disabled');
+  return <li className="package-row" data-enabled={props.addon.enabled} aria-label={props.addon.name} data-agent-selection={expanded ? 'addon' : 'row'} data-agent-selection-id={props.addon.id}>
+    <PackageGlyph addon={props.addon} connectionLogo={props.connectionLogo} />
+    <PackageDetail addon={props.addon} connectionBadge={props.connectionBadge} description={description} expanded={row.expanded} expand={row.expand} />
     {props.connectionButton && <div className="package-connect">{props.connectionButton}</div>}
     <div className="package-actions">
-      <span className="package-status" data-enabled={props.addon.enabled}>{props.addon.enabled ? t('Enabled') : t('Disabled')}</span>
+      <span className="package-status" data-enabled={props.addon.enabled}>{status}</span>
       <button type="button" role="switch" className="package-switch" aria-checked={props.addon.enabled} aria-busy={props.busy} aria-label={t('Enable {name}', { name: props.addon.name })} onClick={row.toggle} disabled={props.busy} data-action="addons_set_enabled" data-addon-id={props.addon.id} data-agent-element={'addons-toggle-' + props.addon.id}><span aria-hidden="true" /></button>
       <button type="button" className="package-icon" aria-label={t('Inspect package files — {name}', { name: props.addon.name })} title={t('Inspect package files — {name}', { name: props.addon.name })} onClick={row.inspect} data-agent-element={'addons-inspect-' + props.addon.id}><RemixIcon name="eye-line" /></button>
       {!props.addon.builtIn && <button type="button" className="package-icon" aria-label={t('Uninstall {name}', { name: props.addon.name })} title={t('Uninstall {name}', { name: props.addon.name })} onClick={row.remove} disabled={props.busy} data-action="addons_uninstall" data-addon-id={props.addon.id} data-agent-element={'addons-uninstall-' + props.addon.id}><RemixIcon name="delete-bin-line" /></button>}
     </div>
-    {(row.expanded || props.connectionExpanded) && <div className="package-expanded">
-      {row.expanded && <><p>{description}</p><dl><div><dt>{t('Package ID')}</dt><dd>{props.addon.id}</dd></div><div><dt>{t('Kind')}</dt><dd>{t(props.addon.kind)}</dd></div><div><dt>{t('Version')}</dt><dd>{props.addon.version}</dd></div><div><dt>{t('Revision')}</dt><dd>{props.addon.revision}</dd></div><div><dt>{t('Status')}</dt><dd>{props.addon.enabled ? t('Enabled') : t('Disabled')}</dd></div><div><dt>{t('Source')}</dt><dd>{props.addon.builtIn ? t('Built-in') : t('Uploaded')}</dd></div></dl></>}
+    {expanded && <div className="package-expanded">
+      {row.expanded && <><p>{description}</p><dl><div><dt>{t('Package ID')}</dt><dd>{props.addon.id}</dd></div><div><dt>{t('Kind')}</dt><dd>{t(props.addon.kind)}</dd></div><div><dt>{t('Version')}</dt><dd>{props.addon.version}</dd></div><div><dt>{t('Revision')}</dt><dd>{props.addon.revision}</dd></div><div><dt>{t('Status')}</dt><dd>{status}</dd></div><div><dt>{t('Source')}</dt><dd>{props.addon.builtIn ? t('Built-in') : t('Uploaded')}</dd></div></dl></>}
       {props.connectionDetails}
     </div>}
   </li>;
+}
+function PackageDetail(props: Pick<PackageRowProps, 'addon' | 'connectionBadge'> & Pick<ReturnType<typeof usePackageRow>, 'expanded' | 'expand'> & { description: string }) {
+  const t = useT();
+  return <button type="button" className="package-detail package-expand" onClick={props.expand} aria-expanded={props.expanded} data-agent-element={'addons-details-' + props.addon.id}>
+    <span className="package-name">{props.addon.name} <small>{props.addon.version}</small>{props.connectionBadge}</span>
+    <span className="package-description">{props.description}</span>
+    {props.addon.kind === 'agent-plugin' && <span className="package-description">{props.addon.admitted === undefined
+      ? t('Vendor tool admission unknown') : props.addon.admitted ? t('Vendor tools admitted') : t('Vendor tools unavailable')}</span>}
+  </button>;
+}
+function PackageGlyph({ addon, connectionLogo }: Pick<PackageRowProps, 'addon' | 'connectionLogo'>) {
+  return connectionLogo ? <span className="package-logo">{connectionLogo}</span>
+    : <span className="package-glyph" aria-hidden="true"><RemixIcon name={addon.kind === 'skill' ? 'book-open-line' : 'plug-line'} /></span>;
 }
 export function PluginsPage(props: Omit<PackagePageProps, 'kind'>) { return <PackagePage {...props} kind="plugin" />; }
 export function AgentPluginsPage(props: Omit<PackagePageProps, 'kind'>) {

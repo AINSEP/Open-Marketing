@@ -9,6 +9,7 @@ import { cardFields, connectionPlaintext, readCardForm, resetCredentialForm, sub
 import type { ConversionSettingsDeclaration, ConversionSettingsStatus, ConversionSettingsValues, AddonSummary, CredentialCard, IntegrationSummary, MailProviderSettings, Outcome } from '@open-marketing/contracts';
 import type { StudioApiPort, StudioRuntime } from '../../../shared/api/index.js';
 import { addonName } from './presentation.rules.js';
+import { findPluginLogo } from '../../../shared/ui/plugin-logo.rules.js';
 import { copyToClipboard, useT } from '@jini-ai/ui';
 import { readMessageConnections } from './message-composer.hooks.js';
 import type { MessageConnection } from './message-composer.hooks.js';
@@ -204,6 +205,7 @@ export function useOAuthVendor(required: OAuthVendorProps) {
     setExpanded(!expanded);
   };
   return { busy: flow.busy, expanded, connect, offersConnection: (required.hasCredentialCards ?? flow.cards.length > 0) || flow.error !== '' || required.connections.some(row => row.pluginId === required.pluginId), hasSavedConnection: required.connections.some(row => row.pluginId === required.pluginId && row.status === 'saved'), notice: t(flow.notice), error: t(flow.error), connectionStatus: t(vendorStatus({ connections: required.connections, pluginId: required.pluginId })),
+    logo: findPluginLogo({ cards: flow.cards, pluginId: required.pluginId }),
     cardRows: flow.cards.map(credential => ({ ...required, ...flow, credential, busy: flow.busy || required.busy,
       saveClient: submitOAuthClient({ card: credential, saveClient: flow.saveClient }), clearClient,
       submitConnection: required.submitFor({ pluginId: required.pluginId, card: credential }), fields: cardFields({ card: credential, busy: flow.busy || required.busy }),

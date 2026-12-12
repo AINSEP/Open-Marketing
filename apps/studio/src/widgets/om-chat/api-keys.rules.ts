@@ -4,11 +4,13 @@ import { connectIntegrationTokenSchema, pluginSecretSaveSchema } from '@open-mar
 import type { AddonSummary, CredentialCard, IntegrationSummary, Outcome, credentialPluginStatusSchema } from '@open-marketing/contracts';
 import type { StudioApiPort, StudioRuntime } from '../../shared/api/index.js';
 import { connectionPlaintext } from '../../shared/integrations/credential-form.js';
+import { findPluginLogo } from '../../shared/ui/plugin-logo.rules.js';
+import type { PluginLogoAsset } from '../../shared/ui/plugin-logo.rules.js';
 
 export type KeysApi = NonNullable<StudioApiPort['addons']>;
 export type PluginStatus = z.infer<typeof credentialPluginStatusSchema>;
 export type KeyCard = { card: CredentialCard; saved: boolean | null; connections: IntegrationSummary[] };
-export type KeysRow = { plugin: AddonSummary; status: PluginStatus; cards: KeyCard[] };
+export type KeysRow = { plugin: AddonSummary; status: PluginStatus; cards: KeyCard[]; logo?: PluginLogoAsset };
 
 async function readPages<T>(required: { read(cursor: { cursor?: string }): Promise<Outcome<{ items: T[]; cursor: string | null }>> }): Promise<T[]> {
   const items: T[] = [];
@@ -53,7 +55,7 @@ async function readKeysRow(required: { addons: KeysApi; signal: AbortSignal; plu
     const matches = cardConnections({ card, cards: status.credentialCards, connections });
     return { card, saved: credentialSaved({ card, matches, configured: status.configured, secretSaved }), connections: matches };
   });
-  return cards.length ? { plugin: { ...plugin, name: credentialDisplayName({ plugin, cards }) }, status, cards } : null;
+  return cards.length ? { plugin: { ...plugin, name: credentialDisplayName({ plugin, cards }) }, status, cards, logo: findPluginLogo({ cards: declared, pluginId: plugin.id }) } : null;
 }
 
 /** Prefer the declared catalog name, then the plugin's credential copy. */

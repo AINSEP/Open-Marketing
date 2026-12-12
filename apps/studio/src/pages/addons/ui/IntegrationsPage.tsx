@@ -10,6 +10,8 @@ import { ConversionGrants } from './ConversionGrants.js';
 import { DraftsAndReviews } from './DraftsAndReviews.js';
 import { MessageComposer } from './MessageComposer.js';
 import { CredentialFields } from '../../../shared/integrations/CredentialFields.js';
+import { PluginLogo } from '../../../shared/ui/index.js';
+import type { PluginLogoAsset } from '../../../shared/ui/plugin-logo.rules.js';
 
 /** Advanced tools and saved mail selection are composed into Agent Plugins. */
 export function AdvancedIntegrations(props: IntegrationsPageProps & { page: ReturnType<typeof useIntegrations>; mail: ReturnType<typeof useMailProvider> }) {
@@ -59,11 +61,11 @@ function MailCandidate({ row }: { row: NonNullable<ReturnType<typeof useMailProv
   return <option value={row.pluginId} disabled={row.status !== 'connected'}>{t('{name} ({status})', { name: row.label, status: row.status === 'connected' ? t('Connected') : t('Unavailable') })}</option>;
 }
 /** Narrow list-render ABI; no credential fields exist in the list contract. */
-function renderConnection(row: ConnectionRowProps) { return <ConnectionRow key={row.connection.connectionId} {...row} />; }
-function ConnectionRow(props: ConnectionRowProps) {
+function renderConnection(logo: PluginLogoAsset | undefined, row: ConnectionRowProps) { return <ConnectionRow key={row.connection.connectionId} {...row} logo={logo} />; }
+function ConnectionRow(props: ConnectionRowProps & { logo?: PluginLogoAsset }) {
   const t = useT();
   const row = useConnectionRow(props);
-  return <li {...agentHandle({ handle: 'connection-row-' + agentHandleSegment({ value: props.connection.connectionId }) }, { label: row.label, role: 'region' })}><h2>{row.label}</h2><p>{row.status}</p>{row.webhooks.map(renderWebhook)}{row.copied && <p role="status">{row.copied}</p>}<button type="button" onClick={row.disconnect} disabled={props.busy || props.connection.status === 'disconnected'} data-action="integrations_disconnect" data-connection-id={props.connection.connectionId}>{t('Disconnect')}</button></li>;
+  return <li {...agentHandle({ handle: 'connection-row-' + agentHandleSegment({ value: props.connection.connectionId }) }, { label: row.label, role: 'region' })}><div className="plugin-logo-heading"><PluginLogo name={row.label} asset={props.logo} /><h2>{row.label}</h2></div><p>{row.status}</p>{row.webhooks.map(renderWebhook)}{row.copied && <p role="status">{row.copied}</p>}<button type="button" onClick={row.disconnect} disabled={props.busy || props.connection.status === 'disconnected'} data-action="integrations_disconnect" data-connection-id={props.connection.connectionId}>{t('Disconnect')}</button></li>;
 }
 /** Inbound callback URL for the vendor console, or setup guidance when the server cannot compute one. */
 function renderWebhook(webhook: ReturnType<typeof useConnectionRow>['webhooks'][number]) {
@@ -80,7 +82,7 @@ export function PluginConnectionDetails(props: { plugin: ReturnType<typeof useOA
   return <div className="package-connection-details">
     {props.plugin.cardRows.map(renderCard)}
     {!props.plugin.cardRows.length && (props.plugin.busy ? <p role="status">{t('Loading connection options…')}</p> : <p>{t('Ask the assistant to help connect this service. Connection options are not available yet.')}</p>)}
-    <ul>{props.rows.map(renderConnection)}</ul>
+    <ul>{props.rows.map(renderConnection.bind(null, props.plugin.logo))}</ul>
     {props.plugin.notice && <p role="status">{props.plugin.notice}</p>}{props.plugin.error && <p role="alert" className="error-notice">{props.plugin.error}</p>}
   </div>;
 }
@@ -92,7 +94,7 @@ function PluginCard({ row }: { row: PluginCardRow }) {
   const t = useT();
   // Resolve credential descriptor copy with parseDescriptorI18n at the manifest boundary when locales are declared.
   return <article aria-label={row.credential.label} data-agent-private="true">
-    <h3>{row.credential.title}</h3><p>{row.credential.label}</p><p>{row.credential.intro}</p>
+    <div className="plugin-logo-heading"><PluginLogo name={row.label} asset={row.credential} /><h3>{row.credential.title}</h3></div><p>{row.credential.label}</p><p>{row.credential.intro}</p>
     {row.credential.keyHint && <p className="muted">{row.credential.keyHint}</p>}
     <a href={row.credential.helpUrl} target="_blank" rel="noopener noreferrer">{row.credential.helpLabel}</a>
     {row.credential.saveKind === 'oauth' && <OAuthSetup preflight={row.preflight} />}

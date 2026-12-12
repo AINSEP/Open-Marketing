@@ -482,7 +482,7 @@ input[type=file]::file-selector-button { font:inherit; color:var(--jini-panel-te
 .package-glyph { display:grid; place-items:center; flex-shrink:0; width:calc(var(--jini-space-7) + var(--jini-space-1) / 2); height:calc(var(--jini-space-7) + var(--jini-space-1) / 2); border:var(--jini-border-width) solid var(--jini-panel-border); border-radius:var(--jini-radius-sm); color:var(--jini-text-muted); background:var(--jini-bg-subtle) }
 .package-row[data-enabled=true] .package-glyph { color:var(--jini-accent-strong); border-color:var(--jini-accent-strong) }
 .package-detail { grid-area:detail; min-width:0 }
-.package-glyph { grid-area:glyph }
+.package-glyph, .package-logo { grid-area:glyph }
 .package-connect { grid-area:connect; justify-self:end; align-self:start }
 .package-expanded { grid-area:expanded }
 .package-name .integration-status { margin-left:var(--jini-space-2); vertical-align:middle }
