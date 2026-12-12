@@ -22,7 +22,7 @@ import { createOmModelClient, readCallbackResponse } from '../om-client/index.js
 import { createServer } from 'node:http';
 import { createHmac, randomUUID, timingSafeEqual } from 'node:crypto';
 import { z } from 'zod';
-import { cliHostEnvironmentSchema, parseBoundary } from '@open-marketing/contracts';
+import { cliHostEnvironmentSchema, cliProviderEnvAllowed, parseBoundary } from '@open-marketing/contracts';
 import type { ClockPort, ObserverPort, Outcome, StartRunRequest } from '@open-marketing/contracts';
 import { createAgentApp } from './index.js';
 import { createAgentHttpListener } from '../inbound/http.js';
@@ -105,6 +105,7 @@ async function main(): Promise<void> {
     const cli = createCliRuntime({ native, lifecycle, attachmentFiles: files, cwd: process.cwd(), nativeCwd: homedir(), system: modelClient.system, createExecutor: createAgentExecutor,
         observer, exitDeadline: modelClient.deadline,
         loginEnvironment: ({ env }) => readLoginShellEnvironment({ baseEnv: env, excludedPrefixes: ['OM_', 'JINI_'], excludedKeys: ['DATABASE_URL'], excludedSuffixes: ['_ROOT_KEY'] }),
+        providerEnvSource: ({ names }) => Object.fromEntries(names.filter(name => cliProviderEnvAllowed({ name })).map(name => [name, process.env[name]])),
         agentRuntime: createAgentRuntimeBindings({ runtime: native }),
         executorRuntime,
         stdioRegistration: createCliStdioRegistration({ profileRoot: dirname(config.value.OM_AGENT_CODEX_STORE), home: homedir(), platform: process.platform,

@@ -78,12 +78,13 @@ export function createConversations(required: Dependencies): Conversations {
  const boundary = <T>(input: { context: CallContext; operation: string; work(): Promise<Outcome<T>> }) => conversationBoundary({ ...input, observer: required.observer });
  function settings(input: { context: CallContext; refresh?: boolean }, options?: { choices: ReturnType<typeof readChoices> }): Promise<Outcome<AssistantSettingsStatus>> {
   return boundary({ ...input, operation: 'assistant.settings.read', work: async () => {
-   const [parsed, choices] = await Promise.all([readStoredSettings({ ...input, db: required.db }), options?.choices ?? readChoices(input)]);
+   const parsed = await readStoredSettings({ ...input, db: required.db });
    if (!parsed.ok) return parsed;
+   const choices = await (options?.choices ?? readChoices({ ...input, settings: parsed.value }));
    return readiness({ settings: parsed.value, ...choices });
   } });
  }
- function readChoices(input: { context: CallContext; refresh?: boolean }) {
+ function readChoices(input: { context: CallContext; refresh?: boolean; settings?: AssistantSettings }) {
   const discovery = discoverAgentPlugins({ context: input.context, readers: required.addons }, { metadataOnly: true });
   return assistantChoices({ ...input, discovery, integrations: required.integrations, cliInventory: required.cliInventory });
  }
@@ -145,10 +146,12 @@ export function createConversations(required: Dependencies): Conversations {
    const onConflict = input.ifUnset ? 'DO NOTHING' : `DO UPDATE SET settings_json=json_patch(excluded.settings_json,json_object(
     'fullCliAccess',json(coalesce(excluded.settings_json -> '$.fullCliAccess',om_assistant_settings.settings_json -> '$.fullCliAccess','null')),
     'cliCapabilities',json(nullif(json_patch(coalesce(om_assistant_settings.settings_json -> '$.cliCapabilities','{}'),coalesce(excluded.settings_json -> '$.cliCapabilities','{}')),'{}')),
-    'nativeBrowserExtensions',json(nullif(json_patch(coalesce(om_assistant_settings.settings_json -> '$.nativeBrowserExtensions','{}'),coalesce(excluded.settings_json -> '$.nativeBrowserExtensions','{}')),'{}'))))`;
+    'nativeBrowserExtensions',json(nullif(json_patch(coalesce(om_assistant_settings.settings_json -> '$.nativeBrowserExtensions','{}'),coalesce(excluded.settings_json -> '$.nativeBrowserExtensions','{}')),'{}')),
+    'cliProviderKeys',json(nullif(json_patch(coalesce(om_assistant_settings.settings_json -> '$.cliProviderKeys','{}'),coalesce(excluded.settings_json -> '$.cliProviderKeys','{}')),'{}'))))`;
    await required.db.query({ text: 'INSERT INTO om_assistant_settings(owner_id,workspace_id,settings_json) VALUES ($1,$2,$3) ON CONFLICT(owner_id,workspace_id) ' + onConflict,
     values: [input.context.scope.ownerId, input.context.scope.workspaceId, JSON.stringify(parsed.value)] });
-   return settings(input, { choices });
+   // A changed provider-key selection must reach the agent now, so re-read with the merged stored settings.
+   return settings(input, parsed.value.cliProviderKeys ? undefined : { choices });
   } }),
   runConfiguration: input => boundary({ ...input, operation: 'assistant.run.configuration', work: () => runConfiguration({ ...input, deps: required }) }),
   modelContext: (input, options) => boundary({ ...input, operation: 'assistant.context', work: async () => {
@@ -173,7 +176,7 @@ async function readStoredSettings(required: { context: CallContext; db: Campaign
  const value = rows.rows[0]?.settings_json;
  return parseBoundary({ schema: assistantSettingsSchema, input: value === undefined ? defaults : JSON.parse(String(value)) });
 }
-async function assistantChoices(required: { context: CallContext; discovery: AgentPluginDiscovery; integrations: Pick<Integrations, 'list'>; cliInventory?: CliInventoryReader; refresh?: boolean }) {
+async function assistantChoices(required: { context: CallContext; discovery: AgentPluginDiscovery; integrations: Pick<Integrations, 'list'>; cliInventory?: CliInventoryReader; refresh?: boolean; settings?: AssistantSettings }) {
  const [providers, listed, cli] = await Promise.all([
   readModelProviders(required),
   required.integrations.list({ context: required.context, query: { limit: 100 } }),
@@ -189,9 +192,17 @@ function validateSelection(required: Pick<AssistantChoices, 'providers' | 'cli'>
  if (Object.keys(settings.nativeBrowserExtensions ?? {}).some(runtimeId => !browserRuntimes.includes(runtimeId))) {
   return localFailure({ code: 'invalid_input', message: 'Unknown runtime for the native browser preference.' });
  }
+ if (!providerKeysDeclared({ settings, cli })) return localFailure({ code: 'invalid_input', message: 'Unknown runtime or provider for the CLI provider key preference.' });
  if (settings.mode === 'cli') return selectedCli({ settings, catalog: cli });
  if (settings.mode === 'model') return providers.ok ? selectedModel({ settings, providers: providers.value }) : providers;
  return { ok: true, value: undefined };
+}
+/** Every saved provider must be listed by the admitted declaration of the named runtime. */
+function providerKeysDeclared(required: { settings: AssistantSettings; cli: CliCatalog }): boolean {
+ return Object.entries(required.settings.cliProviderKeys ?? {}).every(([runtimeId, providers]) => {
+  const declared = required.cli.declarations.find(({ declaration }) => declaration.runtimeId === runtimeId)?.declaration.providerKeys ?? [];
+  return providers.every(provider => declared.some(item => item.provider === provider));
+ });
 }
 function modelRuntimes({ providers, listed }: Pick<AssistantChoices, 'providers' | 'listed'>) {
  const credentials = listed.ok && listed.value.cursor === null ? listed.value.items : null;
@@ -249,7 +260,7 @@ async function runConfiguration(required: { context: CallContext; deps: Dependen
  const settings = stored.value;
  if (settings.mode === 'sandbox') return { ok: true, value: { settings } };
  if (settings.mode === 'model') return modelRunConfiguration({ ...required, settings });
- const catalog = await readCliRuntimes({ context, addons: deps.addons, inventory: deps.cliInventory });
+ const catalog = await readCliRuntimes({ context, addons: deps.addons, inventory: deps.cliInventory, settings });
  const selected = selectedCli({ settings, catalog, requireReady: true, ownerRun: context.principal.kind === 'owner' });
  return selected.ok ? { ok: true, value: { settings, cliLaunch: selected.value.launch } }
   : runtimeNotReady({ pending: selected.error.retryable });

@@ -1,6 +1,6 @@
 /** Pure add-on wire contracts. Hosts, credential resolution and dispatch live on the server. */
 import { z } from "zod";
-import { addonAttachmentNameSchema, addonPackageMaxBytes, boundedJsonSchema, cliAllowedToolsSchema, cliBrowserGuidanceSchema, cliDisallowedToolsSchema, modelProtocolSchema, toolDescriptorSchema } from "../api/index.js";
+import { addonAttachmentNameSchema, addonPackageMaxBytes, boundedJsonSchema, cliAllowedToolsSchema, cliBrowserGuidanceSchema, cliDisallowedToolsSchema, cliProviderEnvNameSchema, cliProviderIdSchema, modelProtocolSchema, toolDescriptorSchema } from "../api/index.js";
 import { decimalToMicros } from "../metrics/index.js";
 import { effectCategorySchema } from "../capabilities/index.js";
 import type { DailyLimitRequirement, MoneyExposure, PluginCapabilityDependencies } from "../capabilities/index.js";
@@ -251,8 +251,14 @@ export const cliDeclarationSchema = z.strictObject({ runtimeId: idSchema.max(128
  nativeBrowserLabel: z.string().min(1).max(80).optional(), browserFallbackGuidance: cliBrowserGuidanceSchema.optional(),
  allowedTools: cliAllowedToolsSchema.optional(), disallowedTools: cliDisallowedToolsSchema.optional(),
  modelArgv: z.array(z.string().min(1).max(256)).min(1).max(16).optional(), effortArgv: z.array(z.string().min(1).max(256)).min(1).max(16).optional(),
- reason: z.string().max(200).optional(), settings: boundedJsonSchema.pipe(z.record(z.string(), z.json())).optional() }).superRefine((value, ctx) => {
+ reason: z.string().max(200).optional(), settings: boundedJsonSchema.pipe(z.record(z.string(), z.json())).optional(),
+ /** Env-keyed model providers this CLI lists only when the named variable is in its process env. Names only; the owner opts in per runtime. */
+ providerKeys: z.array(z.strictObject({ provider: cliProviderIdSchema, env: cliProviderEnvNameSchema })).max(16).optional() }).superRefine((value, ctx) => {
  if (value.execution === 'enabled' && !value.modelArgv) ctx.addIssue({ code: 'custom', path: ['modelArgv'], message: 'An enabled CLI runtime must declare modelArgv.' });
+ for (const key of ['provider', 'env'] as const) {
+  const names = (value.providerKeys ?? []).map(item => item[key]);
+  if (new Set(names).size !== names.length) ctx.addIssue({ code: 'custom', path: ['providerKeys'], message: 'providerKeys ' + key + ' values must be unique.' });
+ }
  for (const [key, placeholder] of [['modelArgv', '{model}'], ['effortArgv', '{effort}']] as const) {
   const argv = value[key];
   if (argv && !carriesPlaceholder({ argv, placeholder })) ctx.addIssue({ code: 'custom', path: [key], message: key + ' must name its flag and contain ' + placeholder + '.' });

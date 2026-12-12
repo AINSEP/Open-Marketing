@@ -1,10 +1,11 @@
 /** Merge installed Agent Plugin membership with authenticated agent facts; no vendor-name routing. */
-import { cliDeclarationSchema, cliLaunchSchema, cliInventorySchema, idSchema } from '@open-marketing/contracts';
+import { cliDeclarationSchema, cliLaunchSchema, cliProviderEnvAllowed, cliInventorySchema, idSchema } from '@open-marketing/contracts';
 import type { AssistantSettings, AssistantSettingsStatus, CallContext, CliDeclaration, CliInventory, CliLaunch, CliRuntime, Outcome } from '@open-marketing/contracts';
 import { discoverAgentPlugins, mapEnabledAgentPlugins, type AgentPluginDiscovery, type AgentPluginReaders } from './agent-plugin-discovery.js';
 import { localFailure } from './composition/local-auth.js';
 
-export type CliInventoryReader = (required: { refresh?: boolean }) => Promise<Outcome<CliInventory>>;
+/** `providerEnv` carries env NAMES per runtime, never values; absent keeps the agent's last selection, `{}` clears it. */
+export type CliInventoryReader = (required: { refresh?: boolean; providerEnv?: Record<string, string[]> }) => Promise<Outcome<CliInventory>>;
 type Declared = { id: string; revision: string; declaration: CliDeclaration };
 /** A declaration that failed validation keeps its plugin and CLI id so the picker can say why it is unavailable. */
 type Rejected = { id: string; runtimeId: string; diagnostic: string };
@@ -112,11 +113,26 @@ function catalogFrom(required: { entries: Entry[]; detected: CliRuntime[] }): Cl
  * @example await readCliRuntimes({ context, addons, inventory });
  * @complexity <=32 declarations and <=64 detected entries, no secret reads or inference.
  */
-export async function readCliRuntimes(required: { context: CallContext; addons?: AgentPluginReaders; discovery?: AgentPluginDiscovery; inventory?: CliInventoryReader; refresh?: boolean }): Promise<CliCatalog> {
- const [declared, found] = await Promise.all([declarations(required), required.inventory?.({ refresh: required.refresh }).catch(() => undefined)]);
+export async function readCliRuntimes(required: { context: CallContext; addons?: AgentPluginReaders; discovery?: AgentPluginDiscovery; inventory?: CliInventoryReader; refresh?: boolean; settings?: AssistantSettings }): Promise<CliCatalog> {
+ const declared = await declarations(required);
+ const providerEnv = required.settings ? selectedProviderEnvByRuntime({ settings: required.settings, entries: declared }) : undefined;
+ const found = await required.inventory?.({ refresh: required.refresh, ...(providerEnv ? { providerEnv } : {}) }).catch(() => undefined);
  const parsed = found?.ok ? cliInventorySchema.safeParse(found.value) : undefined;
  const detected = parsed?.success ? parsed.data.runtimes : [];
  return catalogFrom({ entries: declared, detected });
+}
+/** Owner-selected env NAMES for one runtime: saved selection intersected with what its declaration lists. Stale or unknown entries drop silently.
+ * Explicit owner opt-in; forwarding an ambient secret into a third-party CLI is the documented exception to OM's defaults-on policy.
+ */
+export function selectedProviderEnv(required: { settings: AssistantSettings; declaration: CliDeclaration }): string[] {
+ const chosen = required.settings.cliProviderKeys?.[required.declaration.runtimeId] ?? [];
+ const names = (required.declaration.providerKeys ?? []).filter(item => chosen.includes(item.provider) && cliProviderEnvAllowed({ name: item.env })).map(item => item.env);
+ return [...new Set(names)];
+}
+function selectedProviderEnvByRuntime(required: { settings: AssistantSettings; entries: Entry[] }): Record<string, string[]> {
+ const declared = required.entries.filter((entry): entry is Declared => 'declaration' in entry);
+ const pairs = declared.map(({ declaration }) => [declaration.runtimeId, selectedProviderEnv({ settings: required.settings, declaration })] as const);
+ return Object.fromEntries(pairs.filter(([, names]) => names.length));
 }
 /** Validate exactly the saved identity and effort. Unavailable entries remain selectable for notices. */
 export function selectedCli(required: { settings: AssistantSettings; catalog: CliCatalog; requireReady?: boolean; ownerRun?: boolean }): Outcome<{ runtime: Runtime; launch: CliLaunch }> {
@@ -134,7 +150,14 @@ export function selectedCli(required: { settings: AssistantSettings; catalog: Cl
  if (required.requireReady && (!ready.available || !model)) return { ok: false, error: { code: 'unavailable', message: ready.diagnostic ?? 'Selected CLI is unavailable.', retryable: ready.discoveryPending === true } };
  return { ok: true, value: { runtime: ready, launch: cliLaunchSchema.parse({ ...access,
   ...browserLaunchPolicy({ ...required, runtime, declaration: declared.declaration }),
+  ...providerLaunch({ settings, declaration: declared.declaration }),
   runtimeId: settings.runtimeId, pluginId: declared.id, pluginRevision: declared.revision, disallowedTools: declared.declaration.disallowedTools, modelArgv: declared.declaration.modelArgv, effortArgv: declared.declaration.effortArgv, settings: declared.declaration.settings }) } };
+}
+
+/** Names only, frozen into the launch snapshot; omitted when nothing is selected. */
+function providerLaunch(required: { settings: AssistantSettings; declaration: CliDeclaration }): { providerEnv?: string[] } {
+ const providerEnv = selectedProviderEnv(required);
+ return providerEnv.length ? { providerEnv } : {};
 }
 
 function runtimeForPolicy({ runtime, access }: { runtime: Runtime; access: ReturnType<typeof nativeLaunchPolicy> }): Runtime {

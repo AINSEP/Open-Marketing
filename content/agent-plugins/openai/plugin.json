@@ -40,7 +40,8 @@
           "label": "OpenCode",
           "execution": "enabled",
           "fullAccessOnly": true,
-          "modelArgv": ["-m", "{model}"]
+          "modelArgv": ["-m", "{model}"],
+          "providerKeys": [{ "provider": "subq", "env": "SUBQ_API_KEY" }]
         }
       ],
       "modelProvider": {

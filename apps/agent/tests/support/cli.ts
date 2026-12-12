@@ -43,6 +43,7 @@ function cliChild(required: { pid: number; prompts: string[] }) {
 export async function cliFixture(required: { adapter: 'structural' | 'jini'; runtimeId?: string; model?: string; bridgeFails?: boolean; cwd?: string; home?: string; store?: string;
  messages?: AssistantContext['messages']; prepareBridge?: CliDependencies['prepareBridge'];
  observer?: CliDependencies['observer']; exitDeadline?: ModelClient['deadline'];
+ loginEnvironment?: CliDependencies['loginEnvironment']; providerEnvSource?: CliDependencies['providerEnvSource'];
  stdio?(input: { home: string; ports: AgentExecutorRuntimePorts }): Promise<StdioFixture> }) {
  const directory = await mkdtemp(join(tmpdir(), 'om-cli-offline-'));
  const root = join(directory, 'run'); const home = required.home ?? join(directory, 'home');
@@ -99,7 +100,8 @@ export async function cliFixture(required: { adapter: 'structural' | 'jini'; run
  const catalog = { models: [{ id: model, label: model, identityKind: 'concrete' as const }], source: 'offline-fallback' as const,
   freshness: 'offline-fallback' as const, fetchedAt: '2026-11-04T00:00:00Z', expiresAt: '2026-11-05T00:00:00Z', coverage: 'configured' as const, launchFingerprint: 'offline' , diagnostics: [] };
  const bindings = createAgentRuntimeBindings({ runtime: native });
- const cli = createCliRuntime({ native, lifecycle, observer: required.observer,
+ const launchEnvs: (NodeJS.ProcessEnv | undefined)[] = [];
+ const cli = createCliRuntime({ native, lifecycle, observer: required.observer, loginEnvironment: required.loginEnvironment, providerEnvSource: required.providerEnvSource,
   exitDeadline: required.exitDeadline ?? (() => ({ signal: AbortSignal.timeout(5000), dispose() {} })),
   attachmentFiles: { mkdir, mkdtemp, writeFile, rm }, cwd: required.cwd ?? root, system: 'Use OM tools.', executorRuntime,
   stdioRegistration: stdio?.registration,
@@ -121,8 +123,8 @@ export async function cliFixture(required: { adapter: 'structural' | 'jini'; run
      catch (error) { launchError = error; throw error; }
     } };
    }
-   return { async run(run) {
-    prompts.push(run.prompt);
+   return { async run(run, launchOptions) {
+    prompts.push(run.prompt); launchEnvs.push(launchOptions?.env);
     input.lifecycle.onCancelRequested({ runId: run.runId, listener: () => {
      stopped.push([child.pid, child.pid + 1]); void input.lifecycle.finish({ runId: run.runId, status: 'cancelled', code: null, signal: null, resumable: false });
     } }); entered.resolve();
@@ -140,7 +142,7 @@ export async function cliFixture(required: { adapter: 'structural' | 'jini'; run
   executeTool: async () => ({ ok: true, value: { status: 'completed', output: { from: 'OM' } } }),
  };
  const runtime = createModelRuntime({ clock: { now: () => 1000 }, ids: { next: () => 'id-' + ++id }, client, cli });
- return { runtime, cli, client, native, lifecycle, detection, request, context, get child() { return child; }, root, home, store, launches, prompts, publications, stopped, prepared: () => prepared, factories: () => factories, bridgeClosed: () => bridgeClosed,
+ return { runtime, cli, client, native, lifecycle, detection, request, context, get child() { return child; }, root, home, store, launches, launchEnvs, prompts, publications, stopped, prepared: () => prepared, factories: () => factories, bridgeClosed: () => bridgeClosed,
   get entered() {
    return Promise.race([entered.promise, ended.promise.then(() => {
     const payload = publications.at(-1)?.payload;

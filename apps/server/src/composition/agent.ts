@@ -12,7 +12,7 @@ import { failure, routes, type HttpRuntime } from '../cli/http.js';
 import type { AssistantRuns } from '../runs.js';
 import type { OwnerRunPort } from '../ports.js';
 import { runDeadlineMs } from '../run-limits.js';
-import { agentPluginsPayloadSchema, toolRequestedPayloadSchema, toolResultPayloadSchema, approvalPayloadSchema, cliFailureSchema, cliHostEnvironmentSchema, cliSessionSchema, reportedUsageSchema } from '@open-marketing/contracts';
+import { agentPluginsPayloadSchema, toolRequestedPayloadSchema, toolResultPayloadSchema, approvalPayloadSchema, cliFailureSchema, cliHostEnvironmentSchema, cliProviderEnvAllowed, cliProviderEnvValue, cliSessionSchema, reportedUsageSchema } from '@open-marketing/contracts';
 import { publicAssistantEvent } from '../conversation-cli-sessions.js';
 import type { RunGrantVerifierPort, SandboxCallbacks } from '../inbound/om.js';
 import type { FrontendSessions } from '../inbound/frontend.js';
@@ -111,7 +111,7 @@ async function stopChild(required: { child: ChildProcess; directory: string; run
  * @example const effects = createNodeAgentEffects({ projectRoot, stateRoot, ids });
  */
 export function createNodeAgentEffects(required: { projectRoot: string; stateRoot: string; ids: IdPort; hostEnvironment?: Readonly<Record<string, string | undefined>> }): AgentEffects {
-    const hostEnvironment = agentHostEnvironment({ env: required.hostEnvironment ?? {} });
+    const hostEnvironment = { ...agentHostEnvironment({ env: required.hostEnvironment ?? {} }), ...agentProviderEnvironment({ env: required.hostEnvironment ?? {} }) };
     const runtime: HttpRuntime = { fetch, ids: required.ids, env: {}, deadline: { create({ timeoutMs }) {
         const controller = new AbortController(); const timer = setTimeout(() => controller.abort(), timeoutMs);
         return { signal: controller.signal, dispose: () => clearTimeout(timer) };
@@ -480,7 +480,7 @@ export function createLocalAgent(required: {
         modelTrace: ({ runId }: { runId: string }) => runs.get(runId)?.trace?.modelTrace,
         /** The running agent's OS pid, or null before start and after stop. */
         pid(_input: Record<string, never>): number | null { return stopping ? null : child?.pid ?? null; },
-        inventory(input: { refresh?: boolean }) {
+        inventory(input: { refresh?: boolean; providerEnv?: Record<string, string[]> }) {
             return client && available ? client.inventory(input) : Promise.resolve(failure<import('@open-marketing/contracts').CliInventory>({ code: 'unavailable', message: 'Agent inventory unavailable', retryable: true }));
         },
         /** Recheck current run authority at every tool dispatch and owner continuation. */
@@ -513,4 +513,15 @@ export function createLocalAgent(required: {
 /** Project injected host identity through the same schema used by the agent composition. */
 export function agentHostEnvironment(required: { env: Readonly<Record<string, string | undefined>> }): import('@open-marketing/contracts').CliHostEnvironment {
  return cliHostEnvironmentSchema.parse(Object.fromEntries(Object.keys(cliHostEnvironmentSchema.shape).map(key => [key, required.env[key]])));
+}
+
+/** Operator opt-in for terminal/self-hosted servers: `OM_CLI_PROVIDER_ENV` lists env NAMES (max 16, each passing the shared
+ * credential-name predicate; invalid entries are ignored) whose values are copied from the injected host environment into the
+ * agent child, beside the strict projection above. Default empty copies nothing. Desktop users rely on the login shell instead.
+ * @example agentProviderEnvironment({ env: { OM_CLI_PROVIDER_ENV: 'SUBQ_API_KEY', SUBQ_API_KEY: 'k' } }) // { SUBQ_API_KEY: 'k' }
+ */
+export function agentProviderEnvironment(required: { env: Readonly<Record<string, string | undefined>> }): Record<string, string> {
+ const names = (required.env.OM_CLI_PROVIDER_ENV ?? '').split(',').map(name => name.trim()).filter(name => cliProviderEnvAllowed({ name }));
+ const pairs = [...new Set(names)].slice(0, 16).map(name => [name, cliProviderEnvValue({ value: required.env[name] })] as const);
+ return Object.fromEntries(pairs.filter((pair): pair is readonly [string, string] => pair[1] !== undefined));
 }

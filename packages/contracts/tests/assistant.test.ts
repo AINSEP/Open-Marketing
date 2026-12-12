@@ -1,7 +1,7 @@
 import { expect, it } from "vitest";
 import {
  cliDeclarationSchema, cliFailureSchema, cliLaunchSchema, cliHostEnvironmentSchema, assistantUsageSchema, a2uiSurfacePayloadSchema, approvalPayloadSchema, assistantContextSchema, assistantRunRequestSchema,
- assistantSettingsSchema, assistantSettingsStatusSchema, boundedJsonSchema, conversationListSchema,
+ assistantSettingsSchema, assistantSettingsStatusSchema, cliProviderEnvAllowed, cliProviderEnvQuery, cliProviderEnvValue, parseCliProviderEnvQuery, cliRuntimeSchema, boundedJsonSchema, conversationListSchema,
  conversationReadSchema, conversationSchema, frontendInvocationSchema, frontendResultSchema,
  modelProviderSchema, navigationActionSchema, navigationTargetSchema, operationPollSchema, runEventSchema, startRunSchema,
  studioNavigationTargetSchema, studioScreenSchema, conversationNavigationSchema, surfaceAcknowledgementSchema, toolCallSchema, toolDescriptorSchema,
@@ -222,4 +222,50 @@ it('CLI selections carry preferences while frozen launch policy validates both f
  expect(cliDeclarationSchema.safeParse({ runtimeId: 'runtime', execution: 'deferred' }).success).toBe(true);
  expect(cliHostEnvironmentSchema.safeParse({ HOME: '/owner', OM_AGENT_CONTROL_TOKEN: 'forbidden' }).success).toBe(false);
  expect(cliFailureSchema.safeParse({ code: 'unavailable', category: 'bridge_failed', message: 'private stderr' }).success).toBe(false);
+});
+
+const subqKey = { provider: 'subq', env: 'SUBQ_API_KEY' };
+const declare = (providerKeys: unknown) => cliDeclarationSchema.safeParse({ runtimeId: 'opencode', execution: 'enabled', modelArgv: ['-m', '{model}'], providerKeys });
+const launchPolicy = { runtimeId: 'opencode', pluginId: 'openai', pluginRevision: 'r1', permissionMode: 'restricted', nativeToolAccess: false, cliParity: false, settingSources: [],
+ nativeCapabilities: { shell: false, fileWrite: false, userMcp: false, subagents: false, userSettings: false, web: false, workflows: false, loginEnvironment: false } };
+it('accepts the subq provider key declaration and rejects unsafe, duplicate or oversized ones', () => {
+ expect(declare([subqKey]).success).toBe(true);
+ expect(declare([{ provider: 'subq', env: 'SUBQ_TOKEN' }, { provider: 'other-1', env: 'OTHER_API_TOKEN' }]).success).toBe(true);
+ for (const env of ['OPENAI_API_KEY', 'NODE_OPTIONS', 'OPENCODE_CONFIG_CONTENT', 'HTTPS_PROXY', 'subq_api_key', 'PATH', 'GITHUB_TOKEN', 'DATABASE_URL', 'OM_ROOT_KEY', 'AWS_SECRET_KEY', 'PYTHON_API_KEY', 'FOO_ROOT_KEY', 'API_KEY_X', 'KEY'])
+  expect(declare([{ provider: 'subq', env }]).success, env).toBe(false);
+ expect(declare([{ provider: 'Subq', env: 'SUBQ_API_KEY' }]).success).toBe(false);
+ expect(declare([subqKey, { provider: 'subq', env: 'OTHER_API_KEY' }]).success).toBe(false);
+ expect(declare([subqKey, { provider: 'other', env: 'SUBQ_API_KEY' }]).success).toBe(false);
+ expect(declare(Array.from({ length: 16 }, (_, index) => ({ provider: 'p' + index, env: 'K' + index + '_API_KEY' }))).success).toBe(true);
+ expect(declare(Array.from({ length: 17 }, (_, index) => ({ provider: 'p' + index, env: 'K' + index + '_API_KEY' }))).success).toBe(false);
+ expect(declare([{ ...subqKey, value: 'fake-subq-key-000' }]).success).toBe(false);
+});
+it('shares one credential-name predicate and a bounded value check', () => {
+ expect(cliProviderEnvAllowed({ name: 'SUBQ_API_KEY' })).toBe(true);
+ for (const name of ['OPENAI_API_KEY', 'NODE_OPTIONS', 'NODE_EXTRA_CA_CERTS', 'LD_PRELOAD', 'DYLD_API_KEY', 'SSL_KEY', 'ELECTRON_API_KEY', 'NPM_TOKEN', 'GIT_TOKEN', 'SSH_KEY', 'HTTP_PROXY', 'X' + 'A'.repeat(130) + '_KEY', 'lower_key', ''])
+  expect(cliProviderEnvAllowed({ name }), name).toBe(false);
+ expect(cliProviderEnvValue({ value: 'fake-subq-key-000' })).toBe('fake-subq-key-000');
+ for (const value of [undefined, 3, '', '   ', 'a\nb', 'a\rb', 'a\0b', 'x'.repeat(4097)]) expect(cliProviderEnvValue({ value })).toBeUndefined();
+ expect(cliProviderEnvValue({ value: 'x'.repeat(4096) })).toBe('x'.repeat(4096));
+});
+it('carries provider env names only in the launch snapshot, inventory and the saved selection', () => {
+ expect(cliLaunchSchema.safeParse({ ...launchPolicy, providerEnv: ['SUBQ_API_KEY'] }).success).toBe(true);
+ for (const name of ['OPENAI_API_KEY', 'NODE_OPTIONS', 'OPENCODE_CONFIG_CONTENT', 'HTTPS_PROXY', 'PATH'])
+  expect(cliLaunchSchema.safeParse({ ...launchPolicy, providerEnv: [name] }).success, name).toBe(false);
+ expect(cliLaunchSchema.safeParse({ ...launchPolicy, providerEnv: Array.from({ length: 17 }, (_, index) => 'K' + index + '_API_KEY') }).success).toBe(false);
+ const runtime = { runtimeId: 'opencode', name: 'OpenCode', installed: true, authStatus: 'ok', modelsSource: 'live', models: [], reasoningOptions: [], supportsNativeToolAccess: false, fullAccessOnly: false, httpBridge: true };
+ expect(cliRuntimeSchema.safeParse({ ...runtime, missingProviderEnv: ['SUBQ_API_KEY'] }).success).toBe(true);
+ expect(cliRuntimeSchema.safeParse({ ...runtime, missingProviderEnv: ['OPENAI_API_KEY'] }).success).toBe(false);
+ const saved = { mode: 'model', model: 'm', connectionId: 'c' };
+ expect(assistantSettingsSchema.safeParse({ ...saved, cliProviderKeys: { opencode: ['subq'] } }).success).toBe(true);
+ expect(assistantSettingsSchema.safeParse({ ...saved, cliProviderKeys: { opencode: ['SUBQ_API_KEY'] } }).success).toBe(false);
+ expect(assistantSettingsSchema.safeParse({ ...saved, cliProviderKeys: { opencode: Array.from({ length: 17 }, (_, index) => 'p' + index) } }).success).toBe(false);
+});
+it('round-trips the inventory provider env query and rejects anything malformed', () => {
+ const providerEnv = { opencode: ['SUBQ_API_KEY', 'OTHER_API_KEY'], other: ['X_TOKEN'] };
+ expect(parseCliProviderEnvQuery({ value: cliProviderEnvQuery({ providerEnv }) })).toEqual(providerEnv);
+ expect(parseCliProviderEnvQuery({ value: '' })).toEqual({});
+ expect(parseCliProviderEnvQuery({ value: '__proto__:SUBQ_API_KEY' })).toEqual(Object.fromEntries([['__proto__', ['SUBQ_API_KEY']]]));
+ for (const value of ['opencode', 'opencode:OPENAI_API_KEY', 'a:B_KEY:c', ':SUBQ_API_KEY', Array.from({ length: 65 }, (_, index) => 'r' + index + ':SUBQ_API_KEY').join(',')])
+  expect(parseCliProviderEnvQuery({ value }), value).toBeUndefined();
 });

@@ -109,12 +109,52 @@ export const boundedJsonSchema = z.unknown()
  .pipe(z.json())
  .refine(value => new TextEncoder().encode(JSON.stringify(value)).length <= 65536, "JSON exceeds 64 KiB");
 
+const cliProviderEnvDenied = { prefixes: ['OM_', 'JINI_', 'NODE_', 'LD_', 'DYLD_', 'OPENCODE_', 'ANTHROPIC_', 'OPENAI_', 'CODEX_', 'CLAUDE_', 'GOOGLE_', 'GEMINI_', 'AWS_', 'SSH_', 'GIT_', 'PYTHON', 'ELECTRON_', 'NPM_', 'SSL_'],
+ exact: ['GITHUB_TOKEN', 'NODE_OPTIONS', 'NODE_EXTRA_CA_CERTS', 'DATABASE_URL'], suffixes: ['_PROXY', '_ROOT_KEY'] } as const;
+/** Shared by server and agent: true only for a credential-shaped env name outside the denylist.
+ * A second layer behind the name regex, so host, proxy, loader and OM/vendor-account variables can never be forwarded.
+ * @example cliProviderEnvAllowed({ name: 'SUBQ_API_KEY' }) // true; OPENAI_API_KEY and NODE_OPTIONS are false
+ */
+export function cliProviderEnvAllowed(required: { name: string }): boolean {
+ const { name } = required;
+ const denied = cliProviderEnvDenied;
+ return name.length <= 128 && /^[A-Z][A-Z0-9_]*_(API_)?(KEY|TOKEN)$/.test(name) && !denied.exact.some(item => item === name)
+  && !denied.prefixes.some(prefix => name.startsWith(prefix)) && !denied.suffixes.some(suffix => name.endsWith(suffix));
+}
+/** A forwardable credential value, or undefined when unset, blank, over 4096 chars or containing NUL/CR/LF. Never logs or throws the value. */
+export function cliProviderEnvValue(required: { value: unknown }): string | undefined {
+ const { value } = required;
+ return typeof value === 'string' && value.trim() !== '' && value.length <= 4096 && !/[\0\r\n]/.test(value) ? value : undefined;
+}
+export const cliProviderEnvNameSchema = z.string().max(128).refine(name => cliProviderEnvAllowed({ name }), 'Not an allowed provider credential name');
+export const cliProviderIdSchema = z.string().regex(/^[a-z0-9][a-z0-9-]{0,63}$/);
+/** Names only per runtime, as the inventory query `opencode:SUBQ_API_KEY,opencode:OTHER_API_KEY`. Values never travel. */
+export function cliProviderEnvQuery(required: { providerEnv: Readonly<Record<string, readonly string[]>> }): string {
+ return Object.entries(required.providerEnv).flatMap(([runtimeId, names]) => names.map(name => runtimeId + ':' + name)).join(',');
+}
+/** Strict agent-boundary parse of that query: any malformed, denylisted or oversized entry yields undefined. */
+export function parseCliProviderEnvQuery(required: { value: string }): Record<string, string[]> | undefined {
+ const entries = required.value ? required.value.split(',') : [];
+ if (entries.length > 64) return undefined;
+ const parsed = new Map<string, string[]>();
+ for (const entry of entries) {
+  const [runtimeId, name, extra] = entry.split(':');
+  const valid = extra === undefined && idSchema.safeParse(runtimeId).success && cliProviderEnvNameSchema.safeParse(name).success;
+  const names = parsed.get(runtimeId) ?? [];
+  if (!valid || names.length >= 16) return undefined;
+  if (!names.includes(name)) names.push(name);
+  parsed.set(runtimeId, names);
+ }
+ return Object.fromEntries(parsed);
+}
 /** Agent inventory is facts, not authority: installation, login and model source stay separate. */
 export const cliRuntimeSchema = z.strictObject({ discoveryPending: z.boolean().optional(), supportsSubagents: z.boolean().optional(), supportsNativeBrowserExtension: z.boolean().optional(), runtimeId: idSchema, name: z.string().min(1).max(80), installed: z.boolean(),
  authStatus: z.enum(['ok', 'missing', 'unknown']), modelsSource: z.enum(['live', 'fallback', 'cache', 'unknown']),
  models: z.array(assistantModelSchema).max(64), reasoningOptions: z.array(reasoningOptionSchema).max(8),
  supportsNativeToolAccess: z.boolean(), fullAccessOnly: z.boolean(), notice: z.string().max(500).optional(),
- httpBridge: z.boolean(), transport: z.string().max(80).optional() });
+ httpBridge: z.boolean(), transport: z.string().max(80).optional(),
+ /** Env NAMES the owner selected for this runtime that resolved to no value; never a source or value. */
+ missingProviderEnv: z.array(cliProviderEnvNameSchema).max(16).optional() });
 export type CliRuntime = z.infer<typeof cliRuntimeSchema>;
 /** Only safe argv observed at the actual spawn seam; no environment, stdin, headers or config bytes. */
 export const cliLaunchAuditSchema = z.strictObject({ runId: idSchema, runtimeId: idSchema,
@@ -133,7 +173,8 @@ export const cliLaunchSchema = z.strictObject({ runtimeId: idSchema, pluginId: i
  nativeBrowserExtension: z.boolean().optional(), browserFallbackGuidance: cliBrowserGuidanceSchema.optional(),
  nativeCapabilities: nativeCliCapabilities,
  settingSources: z.array(z.string().max(32)).max(8).optional(), allowedTools: cliAllowedToolsSchema.optional(), disallowedTools: cliDisallowedToolsSchema.optional(),
- modelArgv: z.array(z.string().max(256)).min(1).max(16).optional(), effortArgv: z.array(z.string().max(256)).min(1).max(16).optional(), settings: boundedJsonSchema.pipe(z.record(z.string(), z.json())).optional() }).refine(consistentCliLaunch, 'Inconsistent native CLI policy');
+ modelArgv: z.array(z.string().max(256)).min(1).max(16).optional(), effortArgv: z.array(z.string().max(256)).min(1).max(16).optional(), settings: boundedJsonSchema.pipe(z.record(z.string(), z.json())).optional(),
+ providerEnv: z.array(cliProviderEnvNameSchema).max(16).optional() }).refine(consistentCliLaunch, 'Inconsistent native CLI policy');
 function consistentCliLaunch({ permissionMode, nativeToolAccess, cliParity, nativeCapabilities, settingSources }: {
  permissionMode: 'restricted' | 'bypass'; nativeToolAccess: boolean; cliParity: boolean;
  nativeCapabilities: z.infer<typeof nativeCliCapabilities>; settingSources?: string[];
@@ -143,10 +184,12 @@ function consistentCliLaunch({ permissionMode, nativeToolAccess, cliParity, nati
  return !nativeToolAccess && !cliParity && !settingSources?.length && !Object.values(capabilities).some(Boolean);
 }
 export type CliLaunch = z.infer<typeof cliLaunchSchema>;
-/** Saved assistant selection. Keys are held by the server; this contains only a connection ID. */
+/** Saved assistant selection. Keys are held by the server; this contains only a connection ID.
+ * `cliProviderKeys` is names only and an explicit owner opt-in (absent = off): forwarding an ambient secret into a third-party CLI is the documented exception to OM's defaults-on policy. */
 export const assistantSettingsSchema = z.strictObject({ mode: z.enum(["sandbox", "model", "cli"]), runtimeId: idSchema.optional(), model: idSchema, connectionId: idSchema.nullable(), provider: assistantProviderSchema.optional(), effort: idSchema.optional(),
  fullCliAccess: z.boolean().optional(), cliCapabilities: nativeCliCapabilities.partial().optional(),
- nativeBrowserExtensions: boundedJsonSchema.pipe(z.record(idSchema, z.boolean())).optional() }).refine(value => value.mode !== 'cli' || Boolean(value.runtimeId && value.provider && value.connectionId === null), "CLI identity required");
+ nativeBrowserExtensions: boundedJsonSchema.pipe(z.record(idSchema, z.boolean())).optional(),
+ cliProviderKeys: boundedJsonSchema.pipe(z.record(idSchema, z.array(cliProviderIdSchema).max(16))).optional() }).refine(value => value.mode !== 'cli' || Boolean(value.runtimeId && value.provider && value.connectionId === null), "CLI identity required");
 export type AssistantSettings = z.infer<typeof assistantSettingsSchema>;
 /** Server-configured model choices; optional for compatibility with existing settings responses. */
 export const assistantSettingsStatusSchema = z.strictObject({ settings: assistantSettingsSchema, ready: z.boolean(), status: z.enum(["sandbox", "ready", "reconnect_required", "disconnected", "unavailable"]), models: z.array(assistantModelSchema).max(64).optional(), runtimes: z.array(assistantRuntimeSchema).max(32).optional() });

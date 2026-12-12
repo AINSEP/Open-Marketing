@@ -17,7 +17,7 @@ import type { ChatMessage as JiniMessage } from '@jini-ai/chat';
 import type { KyselyKernel } from '@jini-ai/db/kernel';
 import type { CallContext, ModelProvider, Outcome, RunEvent, RunGrantMetadata } from '@open-marketing/contracts';
 import { assistantSettingsStatusSchema, boundedJsonSchema, modelProviderSchema } from '@open-marketing/contracts';
-import { readCliRuntimes, selectedCli } from '../src/cli-runtimes.js';
+import { readCliRuntimes, selectedCli, selectedProviderEnv } from '../src/cli-runtimes.js';
 import type { CliInventory, AssistantSettings } from '@open-marketing/contracts';
 import { emptyUsage } from '../src/model-protocols.js';
 import { createConversations, nameConversation } from '../src/conversations.js';
@@ -584,6 +584,43 @@ it('enables the HTTP and registered stdio CLI transports with Full CLI access', 
  expect(selectedCli({ catalog, settings: google, requireReady: true })).toMatchObject({ ok: true, value: { launch: { nativeToolAccess: true, modelArgv: ['--model', '{model}'] } } });
  expect(selectedCli({ catalog, settings: { ...google, fullCliAccess: false }, requireReady: true }).ok).toBe(false);
  expect(catalog.runtimes.some(row => row.runtimeId === 'gemini')).toBe(false);
+});
+
+it('freezes only declared, owner-selected provider env names into the launch and drops stale ones', async () => {
+ const inventory = cliInventoryFixture();
+ inventory.runtimes[1].models = [{ id: 'offline-opencode', label: 'Offline OpenCode' }];
+ const base: AssistantSettings = { mode: 'cli', provider: 'openai', runtimeId: 'opencode', model: 'offline-opencode', connectionId: null };
+ const seen: unknown[] = [];
+ const reader = async (input: { providerEnv?: Record<string, string[]> }) => { seen.push(input.providerEnv); return { ok: true as const, value: inventory }; };
+ const off = await readCliRuntimes({ context, addons: cliAddons(), inventory: reader, settings: base });
+ expect(seen.at(-1)).toEqual({});
+ expect(selectedCli({ catalog: off, settings: base, requireReady: true })).toMatchObject({ ok: true });
+ expect(JSON.stringify(selectedCli({ catalog: off, settings: base, requireReady: true }))).not.toContain('providerEnv');
+ const on: AssistantSettings = { ...base, cliProviderKeys: { opencode: ['subq', 'retired-provider'], unknown: ['subq'] } };
+ const catalog = await readCliRuntimes({ context, addons: cliAddons(), inventory: reader, settings: on });
+ expect(seen.at(-1)).toEqual({ opencode: ['SUBQ_API_KEY'] });
+ expect(JSON.stringify(seen)).not.toContain('fake');
+ expect(selectedCli({ catalog, settings: on, requireReady: true })).toMatchObject({ ok: true, value: { launch: { providerEnv: ['SUBQ_API_KEY'] } } });
+ expect(selectedProviderEnv({ settings: on, declaration: { runtimeId: 'codex', execution: 'enabled' } as never })).toEqual([]);
+ expect(selectedProviderEnv({ settings: { ...base, cliProviderKeys: { opencode: [] } }, declaration: { runtimeId: 'opencode', execution: 'enabled', providerKeys: [{ provider: 'subq', env: 'SUBQ_API_KEY' }] } as never })).toEqual([]);
+});
+
+it('saves and merges the provider key selection, and rejects undeclared runtimes or providers', async () => {
+ const inventory = cliInventoryFixture();
+ inventory.runtimes[1].models = [{ id: 'offline-opencode', label: 'Offline OpenCode' }];
+ const seen: unknown[] = [];
+ const f = await fixture({ adapter: 'sqlite', addons: cliAddons(), cliInventory: async (input: { providerEnv?: Record<string, string[]> }) => { seen.push(input.providerEnv); return { ok: true, value: inventory }; } });
+ const base: AssistantSettings = { mode: 'cli', provider: 'openai', runtimeId: 'opencode', model: 'offline-opencode', connectionId: null };
+ try {
+  expect(await f.conversations.setSettings({ context, settings: { ...base, cliProviderKeys: { opencode: ['nope'] } } })).toMatchObject({ ok: false, error: { code: 'invalid_input' } });
+  expect(await f.conversations.setSettings({ context, settings: { ...base, cliProviderKeys: { codex: ['subq'] } } })).toMatchObject({ ok: false, error: { code: 'invalid_input' } });
+  expect(await f.conversations.setSettings({ context, settings: { ...base, cliProviderKeys: { ghost: ['subq'] } } })).toMatchObject({ ok: false, error: { code: 'invalid_input' } });
+  value({ result: await f.conversations.setSettings({ context, settings: { ...base, cliProviderKeys: { opencode: ['subq'] } } }) });
+  expect(seen.at(-1)).toEqual({ opencode: ['SUBQ_API_KEY'] });
+  value({ result: await f.conversations.setSettings({ context, settings: base }) });
+  value({ result: await f.conversations.setSettings({ context, settings: { ...base, cliProviderKeys: { opencode: [] } } }) });
+  expect(seen.at(-1)).toEqual({});
+ } finally { f.close(); }
 });
 
 it('saves the Antigravity choice as strict JSON and reads it back ready without an API credential', async () => {

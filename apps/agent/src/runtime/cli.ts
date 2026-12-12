@@ -2,9 +2,10 @@ import { attachmentPrompt, studioDrawingPrompt, studioScreenPrompt } from './mod
 /** Native CLI transport for OM's existing run owner. Jini owns argv, parsing and process cleanup. */
 import { z } from 'zod';
 import type { ChildProcess } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { basename, join } from 'node:path';
-import { cliHostEnvironmentSchema, cliInventorySchema, cliLaunchSchema, cliLaunchAuditSchema } from '@open-marketing/contracts';
-import type { AssistantSettings, CliLaunch, CliInventory, CliLaunchAudit, CliRuntime, CliSession, ObserverPort, Outcome } from '@open-marketing/contracts';
+import { cliHostEnvironmentSchema, cliInventorySchema, cliProviderEnvAllowed, cliProviderEnvValue, cliLaunchSchema, cliLaunchAuditSchema } from '@open-marketing/contracts';
+import type { AssistantSettings, CliHostEnvironment, CliLaunch, CliInventory, CliLaunchAudit, CliRuntime, CliSession, ObserverPort, Outcome } from '@open-marketing/contracts';
 import { AGENT_DEFS } from '@jini-ai/agent-runtime';
 import { concreteModelOptions } from '@jini-ai/agent-runtime/model-selection';
 import { assessNativeToolPolicy } from '@jini-ai/agent-runtime/native-tool-policy';
@@ -30,13 +31,65 @@ interface Dependencies {
  exitDeadline(required: { timeoutMs: number }): { signal: AbortSignal; dispose(): void };
  nativeCwd?: string;
  loginEnvironment?(required: { env: NodeJS.ProcessEnv }): Promise<NodeJS.ProcessEnv>;
+ /** Name-gated fallback for owner-selected provider credentials; composition is the only reader of process.env. */
+ providerEnvSource?(required: { names: string[] }): Record<string, string | undefined>;
  attachmentFiles: AttachmentFiles;
  createExecutor: typeof createAgentExecutor; executorRuntime: CreateAgentExecutorOptions['runtime']; agentRuntime: CreateAgentExecutorOptions['agentRuntime'];
  stdioRegistration?: CliStdioRegistration;
  prepareBridge(required: Pick<Parameters<typeof prepareCliBridge>[0], 'tools' | 'signal' | 'executeTool'>): Promise<CliBridge>;
 }
+type ProviderSelection = Readonly<Record<string, readonly string[]>>;
+type ProviderValues = Record<string, Record<string, string>>;
+/** Env NAMES the owner selected per runtime; each name re-passes the shared predicate, empty lists are dropped. */
+function normalizedSelection(required: { selection: ProviderSelection }): ProviderSelection {
+ const pairs = Object.entries(required.selection).map(([runtimeId, names]) => [runtimeId, [...new Set(names)].filter(name => cliProviderEnvAllowed({ name })).slice(0, 16)] as const);
+ return Object.fromEntries(pairs.filter(([, names]) => names.length));
+}
+function pickProviderValues(required: { env?: Readonly<Record<string, string | undefined>>; names: readonly string[] }): Record<string, string> {
+ const pairs = required.names.map(name => [name, cliProviderEnvValue({ value: required.env?.[name] })] as const);
+ return Object.fromEntries(pairs.filter((pair): pair is readonly [string, string] => pair[1] !== undefined));
+}
+/** Failures of the optional sources read as "unset"; no error text (which could echo a value) is kept. */
+async function guarded<T>(required: { read(): T | Promise<T> }): Promise<T | undefined> {
+ try { return await required.read(); } catch { return undefined; }
+}
+/** The ONE value resolver for scan and launch. Order: login shell (skipped when nothing is selected), then the injected
+ * name-gated source. Only selected names are picked and the rest of the environment is dropped at once. Nothing is cached,
+ * so a rotated key is picked up by the next scan or launch. Values are returned to the caller only; never logged or stored.
+ * Pass `env` when the caller already holds the environment it will launch with.
+ */
+async function resolveProviderEnv(required: { deps: Dependencies; selection: ProviderSelection }, options: { env?: NodeJS.ProcessEnv } = {}): Promise<ProviderValues> {
+ const { deps } = required;
+ const selection = normalizedSelection(required);
+ const names = [...new Set(Object.values(selection).flat())];
+ if (!names.length) return {};
+ const login = options.env ?? await guarded({ read: () => deps.loginEnvironment?.({ env: deps.native.hostEnv }) });
+ const found = pickProviderValues({ env: login, names });
+ const rest = names.filter(name => !(name in found));
+ const fallback = rest.length && deps.providerEnvSource ? pickProviderValues({ env: await guarded({ read: () => deps.providerEnvSource?.({ names: rest }) }), names: rest }) : {};
+ const values = { ...found, ...fallback };
+ return Object.fromEntries(Object.entries(selection).map(([runtimeId, list]) => [runtimeId, pickProviderValues({ env: values, names: list })]));
+}
+/** Selected names that resolved to no value, per runtime. */
+function missingProviderNames(required: { selection: ProviderSelection; values: ProviderValues }): Record<string, string[]> {
+ const pairs = Object.entries(normalizedSelection(required)).map(([runtimeId, names]) => [runtimeId, names.filter(name => !(name in (required.values[runtimeId] ?? {})))] as const);
+ return Object.fromEntries(pairs.filter(([, names]) => names.length));
+}
+function sha256(required: { text: string }): string { return createHash('sha256').update(required.text).digest('hex'); }
+/** Scan identity: selected names plus a hash of the resolved values, so a changed or rotated key forces a new probe. Never exported or logged. */
+function providerFingerprint(required: { selection: ProviderSelection; values: ProviderValues }): string {
+ const selection = normalizedSelection(required);
+ const ids = Object.keys(selection).sort();
+ if (!ids.length) return '';
+ return sha256({ text: JSON.stringify(ids.map(id => [id, [...selection[id]].sort(), Object.entries(required.values[id] ?? {}).sort().map(([name, value]) => [name, sha256({ text: value })])])) });
+}
+/** Resolved-only map for Jini's per-agent probe env; absent when no runtime has a value. */
+function configuredProbeEnv(required: { values: ProviderValues }): { configuredEnvByAgent?: ProviderValues } {
+ const configured = Object.fromEntries(Object.entries(required.values).filter(([, values]) => Object.keys(values).length));
+ return Object.keys(configured).length ? { configuredEnvByAgent: configured } : {};
+}
 /** Facts are projected without executable paths, native diagnostics or configuration values. */
-function runtimeFacts(required: { detected: DetectedAgent; native: NativeAgentRuntime; stdioRegistration?: CliStdioRegistration }): CliRuntime {
+function runtimeFacts(required: { detected: DetectedAgent; native: NativeAgentRuntime; stdioRegistration?: CliStdioRegistration; missing?: readonly string[] }): CliRuntime {
  const agent = required.detected;
  const def = required.native.getAgentDef({ id: agent.id });
  const effortProbed = Object.values(def?.capabilityFlags ?? {}).includes('effort');
@@ -49,7 +102,8 @@ function runtimeFacts(required: { detected: DetectedAgent; native: NativeAgentRu
   reasoningOptions: projectedEfforts({ efforts: agent.reasoningOptions ?? [], supportsEffort }),
   supportsNativeToolAccess: agent.supportsNativeToolAccess === true, fullAccessOnly: agent.fullCliAccessOnly === true,
   ...(agent.fullCliAccessNote ? { notice: agent.fullCliAccessNote } : {}), httpBridge: agent.mcpHttp === true,
-  ...bridgeTransport({ agent, stdio: required.stdioRegistration }) };
+  ...bridgeTransport({ agent, stdio: required.stdioRegistration }),
+  ...(required.missing?.length && agent.modelsSource !== 'fallback' ? { missingProviderEnv: required.missing.slice(0, 16) } : {}) };
 }
 /** A missing probed effort flag cannot advertise a per-model override either. */
 function projectedEfforts(required: { efforts: readonly RuntimeReasoningOption[]; supportsEffort: boolean }): { id: string; label: string }[] {
@@ -104,16 +158,25 @@ function launchFailure(required: { error: unknown }): { code: 'unavailable'; cat
  * @example const cli = createCliRuntime({ native, lifecycle, cwd, system, exitDeadline, attachmentFiles, createExecutor, executorRuntime, agentRuntime, prepareBridge });
  * @complexity <=32 retained launches; native state and executor resources disposed by composition.
  */
-export function createCliRuntime(required: Dependencies): CliTurnRunner & { inventory(required: { refresh?: boolean }): Promise<Outcome<CliInventory>> } {
+export function createCliRuntime(required: Dependencies): CliTurnRunner & { inventory(required: { refresh?: boolean; providerEnv?: Record<string, string[]> }): Promise<Outcome<CliInventory>> } {
  const launches: CliLaunchAudit[] = [];
  let detected: DetectedAgent[] | undefined;
  let detecting: Promise<void> | undefined;
  let discoveryFailed = false;
  let forcing = false;
- function scan(input: { force?: boolean }): Promise<void> {
-  if (detecting && (!input.force || forcing)) return detecting;
+ let scanPrint = '';
+ let lastSelection: ProviderSelection = {};
+ type Prepared = { values: ProviderValues; print: string; missing: Record<string, string[]> };
+ async function prepare(input: { selection: ProviderSelection }): Promise<Prepared> {
+  const values = await resolveProviderEnv({ deps: required, selection: input.selection });
+  return { values, print: providerFingerprint({ selection: input.selection, values }), missing: missingProviderNames({ selection: input.selection, values }) };
+ }
+ function scan(input: { force?: boolean; prepared: Prepared }): Promise<void> {
+  const changed = input.prepared.print !== scanPrint;
+  if (detecting && !changed && (!input.force || forcing)) return detecting;
+  const force = changed ? true : input.force;
   // Jini queues its forced probes behind in-flight probes. Superseded snapshots must not win.
-  const pending = required.native.detectAgents({}, { force: input.force }).then(value => {
+  const pending = required.native.detectAgents({}, { force, ...configuredProbeEnv({ values: input.prepared.values }) }).then(value => {
    if (detecting !== pending) return;
    detected = value;
    discoveryFailed = false;
@@ -123,23 +186,26 @@ export function createCliRuntime(required: Dependencies): CliTurnRunner & { inve
    forcing = false;
   });
   detecting = pending;
-  forcing = input.force === true;
+  scanPrint = input.prepared.print;
+  forcing = force === true;
   return pending;
  }
- function snapshot(): Outcome<CliInventory> {
+ function snapshot(input: { missing?: Record<string, string[]> } = {}): Outcome<CliInventory> {
   if (discoveryFailed && !detecting) return { ok: false, error: { code: 'unavailable', message: 'Local CLI discovery unavailable', retryable: true } };
   const rows = detected ?? AGENT_DEFS.map(def => ({ ...def, models: def.fallbackModels, modelsSource: 'fallback' as const, available: false, authStatus: 'unknown' as const }));
-  const runtimes = rows.slice(0, 64).map(agent => ({ ...runtimeFacts({ ...required, detected: agent }), discoveryPending: detecting !== undefined }));
+  const runtimes = rows.slice(0, 64).map(agent => ({ ...runtimeFacts({ ...required, detected: agent, missing: input.missing?.[agent.id] }), discoveryPending: detecting !== undefined }));
   return { ok: true, value: cliInventorySchema.parse({ runtimes, launches }) };
  }
- async function inventory(input: { refresh?: boolean }): Promise<Outcome<CliInventory>> {
-  if (input.refresh || !detected && !discoveryFailed) void scan({ force: input.refresh });
-  return snapshot();
+ async function inventory(input: { refresh?: boolean; providerEnv?: ProviderSelection }): Promise<Outcome<CliInventory>> {
+  if (input.providerEnv) lastSelection = normalizedSelection({ selection: input.providerEnv });
+  const prepared = await prepare({ selection: lastSelection });
+  if (input.refresh || !detected && !discoveryFailed || prepared.print !== scanPrint) void scan({ force: input.refresh, prepared });
+  return snapshot({ missing: prepared.missing });
  }
  return { inventory,
   async run(input) {
    // Jini owns discovery freshness. Only an explicit rescan bypasses its cache.
-   await scan({});
+   await scan({ prepared: await prepare({ selection: launchSelection({ launch: input.context.cliLaunch, last: lastSelection }) }) });
    const found = snapshot();
    if (!found.ok) throw { code: 'unavailable', category: 'cli_failed' };
    validateCliSelection({ input, inventory: found.value, native: required.native });
@@ -147,6 +213,12 @@ export function createCliRuntime(required: Dependencies): CliTurnRunner & { inve
    return executeNative({ deps: required, input, launches });
   },
  };
+}
+/** A launch selects names for its own runtime only; other runtimes keep the last inventory selection so a run never evicts them. */
+function launchSelection(required: { launch: unknown; last: ProviderSelection }): ProviderSelection {
+ const launch = cliLaunchSchema.safeParse(required.launch);
+ if (!launch.success) return required.last;
+ return normalizedSelection({ selection: { ...required.last, [launch.data.runtimeId]: launch.data.providerEnv ?? [] } });
 }
 type NativeTurn = { deps: Dependencies; input: CliInput; launches: CliLaunchAudit[] };
 type NativeAttempt = NativeTurn & { runId: string; cwd: string; launch: CliLaunch; browser: ReturnType<typeof nativeBrowserOptions>; sessionKey: string;
@@ -300,10 +372,15 @@ const subagentGuidance = 'Hand long or many-step work to a subagent so this chat
 function nativeWorkingDirectory({ deps, launch, workspace }: { deps: Dependencies; launch: CliLaunch; workspace: string }): string {
  return (launch.nativeToolAccess ? deps.nativeCwd : undefined) ?? workspace;
 }
-async function nativeEnvironment({ deps, launch }: { deps: Dependencies; launch: CliLaunch }) {
+/** Launch env: the flat host projection plus ONLY the owner-selected provider names for this runtime. */
+export type CliLaunchEnvironment = CliHostEnvironment & Record<string, string | undefined>;
+async function nativeEnvironment({ deps, launch }: { deps: Dependencies; launch: CliLaunch }): Promise<CliLaunchEnvironment> {
  const base = deps.native.hostEnv;
  const env = launch.nativeCapabilities.loginEnvironment ? await deps.loginEnvironment?.({ env: base }).catch(() => base) ?? base : base;
- return cliHostEnvironmentSchema.parse(Object.fromEntries(Object.keys(cliHostEnvironmentSchema.shape).map(key => [key, env[key]])));
+ const flat = cliHostEnvironmentSchema.parse(Object.fromEntries(Object.keys(cliHostEnvironmentSchema.shape).map(key => [key, env[key]])));
+ const resolved = await resolveProviderEnv({ deps, selection: { [launch.runtimeId]: launch.providerEnv ?? [] } }, { env });
+ const extra = Object.entries(resolved[launch.runtimeId] ?? {}).filter(([name]) => cliProviderEnvAllowed({ name }) && !(name in flat));
+ return { ...flat, ...Object.fromEntries(extra) };
 }
 /** The durable snapshot supplies model/effort and policy; Jini supplies all vendor flags. */
 async function launchNative(required: NativeAttempt & { executor: AgentExecutor }): Promise<Pick<CliSession, 'sessionKey' | 'systemDigest' | 'screenDigest'>> {

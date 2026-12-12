@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { startRunSchema, cancelRunSchema, eventSubscriptionSchema, parseBoundary, notImplemented } from "@open-marketing/contracts";
+import { startRunSchema, cancelRunSchema, eventSubscriptionSchema, parseBoundary, parseCliProviderEnvQuery, notImplemented } from "@open-marketing/contracts";
 import type { Outcome, ServiceControlCredential } from "@open-marketing/contracts";
 import type { HttpRequest, HttpResponse, JiniRuntimePort } from "../ports.js";
 export interface ControlAuthPort { verify(required: { supplied: string | undefined; credential: ServiceControlCredential }): Outcome<void> }
@@ -56,11 +56,15 @@ function runtimeResponse(required: { outcome: Outcome<unknown> }): HttpResponse 
 }
 function runMismatch(): HttpResponse { return { status: 400, body: { ok: false, error: { code: "invalid_input", message: "Run mismatch", retryable: false } } }; }
 
-/** Inventory rescans accept only a bounded boolean query after control authentication. */
+/** Inventory rescans accept a bounded boolean and env NAMES (`runtime:NAME,...`) after control authentication.
+ * Names are validated against the shared credential-name predicate; values never cross this route.
+ */
 async function inventoryControl(required: { request: HttpRequest; runtime: JiniRuntimePort }): Promise<HttpResponse> {
- const query = parseBoundary({ schema: z.strictObject({ refresh: z.enum(['true', 'false']).optional() }), input: required.request.query ?? {} });
+ const query = parseBoundary({ schema: z.strictObject({ refresh: z.enum(['true', 'false']).optional(), providerEnv: z.string().max(8192).optional() }), input: required.request.query ?? {} });
  if (!query.ok) return { status: 400, body: query };
- return runtimeResponse({ outcome: await required.runtime.inventory?.({ refresh: query.value.refresh === 'true' }) ?? notImplemented({ operation: 'agent.cli.inventory' }) });
+ const providerEnv = query.value.providerEnv === undefined ? undefined : parseCliProviderEnvQuery({ value: query.value.providerEnv });
+ if (query.value.providerEnv !== undefined && !providerEnv) return { status: 400, body: { ok: false, error: { code: 'invalid_input', message: 'Invalid provider environment names', retryable: false } } };
+ return runtimeResponse({ outcome: await required.runtime.inventory?.({ refresh: query.value.refresh === 'true', ...(providerEnv ? { providerEnv } : {}) }) ?? notImplemented({ operation: 'agent.cli.inventory' }) });
 }
 
 async function startControl(required: { request: HttpRequest; runtime: JiniRuntimePort }): Promise<HttpResponse> {

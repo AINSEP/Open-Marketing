@@ -455,7 +455,7 @@ export async function bootServer(required: {
         });
         // Migration 17 supplies these table types on the existing kernel; this assertion opens no second kernel.
         const chatKernel = database.kernel as unknown as KyselyKernel<AssistantDatabase>;
-        const conversations = createConversations({ db: campaignDb, kernel: chatKernel, ids: required.ids, observer: required.observer, integrations, addons: resources.addons, cliInventory: input => agentCliInventory({ agent: resources.agent, refresh: input.refresh }),
+        const conversations = createConversations({ db: campaignDb, kernel: chatKernel, ids: required.ids, observer: required.observer, integrations, addons: resources.addons, cliInventory: input => agentCliInventory({ agent: resources.agent, refresh: input.refresh, providerEnv: input.providerEnv }),
             stores: ({ scope }) => createSqliteChatStore({ kernel: chatKernel, scope, clock: { nowMs: () => required.clock.now({}) } }) });
         const persistence = createAssistantRuns({ kernel: chatKernel, conversations, media, clock: required.clock, ids: required.ids, observer: required.observer,
             durable: createDurableRunStore({ kernel: chatKernel, isDaemonRunId: () => true }),
@@ -893,8 +893,8 @@ function bindBootAddons(required: { io: ServerBootIo; context: CallContext; db: 
 }
 
 /** Lazy agent binding avoids a construction cycle between conversation persistence and supervision. */
-function agentCliInventory(required: { agent?: ReturnType<typeof createLocalAgent>; refresh?: boolean }): Promise<import('@open-marketing/contracts').Outcome<import('@open-marketing/contracts').CliInventory>> {
- return required.agent?.inventory({ refresh: required.refresh }) ?? Promise.resolve(localFailure({ message: 'Local CLI inventory unavailable.' }));
+function agentCliInventory(required: { agent?: ReturnType<typeof createLocalAgent>; refresh?: boolean; providerEnv?: Record<string, string[]> }): Promise<import('@open-marketing/contracts').Outcome<import('@open-marketing/contracts').CliInventory>> {
+ return required.agent?.inventory({ refresh: required.refresh, providerEnv: required.providerEnv }) ?? Promise.resolve(localFailure({ message: 'Local CLI inventory unavailable.' }));
 }
 
 /** Optional admitted catalogs preserve source order and fail on the first refusal. */

@@ -8,7 +8,7 @@ import { fileURLToPath } from 'node:url';
 import { join } from 'node:path';
 import type { CallContext, ClockPort, Outcome, RunEvent, StartRunRequest } from '@open-marketing/contracts';
 import { startRunSchema, parseBoundary } from '@open-marketing/contracts';
-import { createLocalAgent, createNodeAgentEffects, agentHostEnvironment, type AgentEffects } from '../src/composition/agent.js';
+import { createLocalAgent, createNodeAgentEffects, agentHostEnvironment, agentProviderEnvironment, type AgentEffects } from '../src/composition/agent.js';
 import { bootServer } from '../src/composition/index.js';
 import { createNodeBootIo } from '../src/composition/serve.js';
 import { createNodeHttpListener } from '../src/inbound/http.js';
@@ -361,6 +361,20 @@ it('projects injected host PATH/HOME/USER and real login directories while strip
   OPENAI_API_KEY: 'server-openai', ANTHROPIC_API_KEY: 'server-anthropic', GOOGLE_API_KEY: 'server-google', DATABASE_URL: 'private-db', NODE_OPTIONS: '--require unsafe', CODEX_SANDBOX_MODE: 'danger-full-access' };
  expect(agentHostEnvironment({ env })).toEqual({ PATH: env.PATH, HOME: env.HOME, USER: env.USER, CLAUDE_CONFIG_DIR: env.CLAUDE_CONFIG_DIR, CODEX_HOME: env.CODEX_HOME });
  expect(() => agentHostEnvironment({ env: { ...env, PATH: '/bin\nunsafe' } })).toThrow();
+});
+
+it('keeps the strict host projection and copies only operator-named, valid provider env names', () => {
+ const key = 'fake-subq-key-000';
+ const env = { PATH: '/bin', HOME: '/h', USER: 'u', SUBQ_API_KEY: key, OPENAI_API_KEY: 'fake-openai', NODE_OPTIONS: '--x' };
+ expect(agentHostEnvironment({ env: { ...env, OM_CLI_PROVIDER_ENV: 'SUBQ_API_KEY' } })).toEqual({ PATH: '/bin', HOME: '/h', USER: 'u' });
+ expect(agentProviderEnvironment({ env })).toEqual({});
+ expect(agentProviderEnvironment({ env: { ...env, OM_CLI_PROVIDER_ENV: 'SUBQ_API_KEY' } })).toEqual({ SUBQ_API_KEY: key });
+ expect(agentProviderEnvironment({ env: { ...env, OM_CLI_PROVIDER_ENV: ' SUBQ_API_KEY ,SUBQ_API_KEY,OPENAI_API_KEY,NODE_OPTIONS,lower_key,MISSING_API_KEY' } })).toEqual({ SUBQ_API_KEY: key });
+ expect(agentProviderEnvironment({ env: { OM_CLI_PROVIDER_ENV: 'SUBQ_API_KEY', SUBQ_API_KEY: '  ' } })).toEqual({});
+ expect(agentProviderEnvironment({ env: { OM_CLI_PROVIDER_ENV: 'SUBQ_API_KEY', SUBQ_API_KEY: 'a\nb' } })).toEqual({});
+ const many = Array.from({ length: 20 }, (_, index) => 'K' + index + '_API_KEY');
+ const values = Object.fromEntries(many.map(name => [name, 'fake-' + name]));
+ expect(Object.keys(agentProviderEnvironment({ env: { ...values, OM_CLI_PROVIDER_ENV: many.join(',') } }))).toEqual(many.slice(0, 16));
 });
 
 it('om ask labels a saved CLI run and streams it through the existing receipt/event path', async () => {
