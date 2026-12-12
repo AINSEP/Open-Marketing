@@ -57,7 +57,6 @@ async function prepareAttemptBridge(required: Attempt, options: { signal: AbortS
    options.evidence.observeTool();
    required.trace({ outcome: 'tool_started' });
    const result = await input.executeTool(request);
-   options.evidence.observeToolResult();
    required.trace({ outcome: 'tool_completed' });
    return result;
   } });

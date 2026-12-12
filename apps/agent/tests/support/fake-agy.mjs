@@ -6,6 +6,7 @@ import { Socket } from 'node:net';
 import { join } from 'node:path';
 import { createInterface } from 'node:readline';
 
+const noReply = process.argv.includes('--fixture-no-reply');
 const profile = process.env.OM_CLI_MCP_PROFILE;
 const config = JSON.parse(readFileSync(join(process.env.HOME, '.gemini', 'config', 'mcp_config.json'), 'utf8'));
 assert.equal(config.mcpServers[profile].args.at(-1), profile);
@@ -33,8 +34,15 @@ try {
  send({ method: 'notifications/initialized' });
  const list = await rpc({ id: 2, method: 'tools/list', params: {} });
  assert.deepEqual(list.tools.map(({ name }) => name).sort(), Object.values(META_TOOLS).sort());
- const result = await rpc({ id: 3, method: 'tools/call', params: { name: 'search_tools', arguments: { query: 'ads' } } });
- assert.equal(result.content[0].text, '{"from":"OM"}');
+ const count = noReply ? 8 : 1;
+ for (let index = 0; index < count; index += 1) {
+  const result = await rpc({ id: index + 3, method: 'tools/call', params: { name: 'search_tools', arguments: { query: 'ads' } } });
+  assert.equal(result.content[0].text, '{"from":"OM"}');
+  if (noReply) process.stdout.write(JSON.stringify({ event: 'step_update', step_update: {
+   step_type: 'tool', conversation_id: 'offline', step_index: index, state: 'DONE',
+   tool_info: { name: 'search_tools', output: result.content[0].text },
+  } }) + '\n');
+ }
  // Emit once, at the end, like a print-mode runtime that buffers the answer.
- process.stdout.write(JSON.stringify({ event: 'result', result: { status: 'SUCCESS', response: 'Reply from fake agy' } }) + '\n');
+ process.stdout.write(JSON.stringify({ event: 'result', result: { status: 'SUCCESS', response: noReply ? '' : 'Reply from fake agy' } }) + '\n');
 } finally { lines.close(); input.destroy(); }

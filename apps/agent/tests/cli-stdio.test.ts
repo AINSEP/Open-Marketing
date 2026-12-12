@@ -16,7 +16,7 @@ const registryParts = ['.gemini', 'config', 'mcp_config.json'];
 const personal = { command: 'unrelated-personal-tool', args: ['keep'] };
 type Setup = NonNullable<Parameters<typeof cliFixture>[0]['stdio']>;
 
-function fakeStdio(required: { permissionNames: string[]; work: Promise<void>[] }): Setup {
+function fakeStdio(required: { permissionNames: string[]; work: Promise<void>[]; noReply?: boolean }): Setup {
  return async ({ home, ports }) => {
   await mkdir(join(home, ...registryParts.slice(0, -1)), { recursive: true });
   await writeFile(join(home, ...registryParts), JSON.stringify({ mcpServers: { personal } }));
@@ -28,7 +28,7 @@ function fakeStdio(required: { permissionNames: string[]; work: Promise<void>[] 
   return { registration, async preparePermission({ serverName }) { required.permissionNames.push(serverName); },
    prepareBridge: input => prepareCliBridge({ ...input, startHttp: startMcpHttpToolServer, fetch }),
    spawn({ command, args }, settings) {
-    const child = spawn(command, [fakeExecutable, ...args], { ...settings, stdio: ['pipe', 'pipe', 'pipe', 'pipe', 'pipe'] });
+    const child = spawn(command, [fakeExecutable, ...(required.noReply ? ['--fixture-no-reply'] : []), ...args], { ...settings, stdio: ['pipe', 'pipe', 'pipe', 'pipe', 'pipe'] });
     const stdin = child.stdio[3]; const stdout = child.stdio[4];
     if (!(stdin instanceof Readable) || !(stdout instanceof Writable)) throw new Error('Missing fake MCP stdio');
     const env = settings?.env ?? {};
@@ -42,6 +42,14 @@ function fakeStdio(required: { permissionNames: string[]; work: Promise<void>[] 
  };
 }
 
+function configureFullAccess({ fixture: f }: { fixture: Awaited<ReturnType<typeof cliFixture>> }): void {
+ Object.assign(f.context.cliLaunch, { permissionMode: 'bypass', nativeToolAccess: true, cliParity: true, settingSources: undefined,
+  nativeCapabilities: Object.fromEntries(Object.keys(f.context.cliLaunch.nativeCapabilities).map(key => [key, true])) });
+ f.client.loadTools = async () => ({ ok: true, value: Object.values(META_TOOLS).map(name => ({
+  name, description: name, effects: [name === META_TOOLS.execute ? 'write' : 'read'], inputSchema: { type: 'object' },
+ })) });
+}
+
 it('runs full-access fake agy through the registered stdio bridge and returns only its real final text', async () => {
  const permissionNames: string[] = []; const work: Promise<void>[] = [];
  const gate = Promise.withResolvers<void>();
@@ -49,11 +57,7 @@ it('runs full-access fake agy through the registered stdio bridge and returns on
   { id: 'old', role: 'assistant', text: 'Discard this old context ' + 'é'.repeat(16_000) },
   { id: 'recent', role: 'assistant', text: 'Remember this recent reply' },
  ] });
- Object.assign(f.context.cliLaunch, { permissionMode: 'bypass', nativeToolAccess: true, cliParity: true, settingSources: undefined,
-  nativeCapabilities: Object.fromEntries(Object.keys(f.context.cliLaunch.nativeCapabilities).map(key => [key, true])) });
- f.client.loadTools = async () => ({ ok: true, value: Object.values(META_TOOLS).map(name => ({
-  name, description: name, effects: [name === META_TOOLS.execute ? 'write' : 'read'], inputSchema: { type: 'object' },
- })) });
+ configureFullAccess({ fixture: f });
  const execute = f.client.executeTool;
  f.client.executeTool = vi.fn(async input => { await gate.promise; return execute(input); });
  try {
@@ -85,4 +89,21 @@ it('runs full-access fake agy through the registered stdio bridge and returns on
   expect(f.publications.at(-1)).toMatchObject({ kind: 'ended', payload: {} });
   expect(f.publications.at(-1)?.payload).not.toHaveProperty('cliSession');
  } finally { gate.resolve(); await f.close(); }
+}, 15_000);
+
+it('reports a failed turn when fake Gemini completes eight tool calls without replying', async () => {
+ const work: Promise<void>[] = [];
+ const f = await cliFixture({ adapter: 'jini', runtimeId: 'antigravity',
+  stdio: fakeStdio({ permissionNames: [], work, noReply: true }) });
+ configureFullAccess({ fixture: f });
+ try {
+  expect(await f.runtime.startRun(f.request)).toMatchObject({ ok: true });
+  await f.entered;
+  await f.ended;
+  await Promise.all(work);
+  expect(f.publications.filter(event => event.kind === 'tool_result')).toHaveLength(8);
+  expect(f.publications.some(event => event.kind === 'delta')).toBe(false);
+  expect(f.publications.at(-1)).toMatchObject({ kind: 'error', payload: { code: 'unavailable', category: 'cli_failed' } });
+  expect(f.launches).toHaveLength(1);
+ } finally { await f.close(); }
 }, 15_000);

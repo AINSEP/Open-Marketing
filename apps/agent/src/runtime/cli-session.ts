@@ -86,7 +86,6 @@ export function nativeAttemptEvidence() {
  return {
   observeTool() { activity = true; },
   observeText(required: { text: string }) { activity ||= required.text.length > 0; output ||= required.text.trim().length > 0; },
-  observeToolResult() { output = true; },
   observeUsage(required: { payload: unknown }) {
    const next = nativeUsageSchema.safeParse(required.payload).data;
    if (next) snapshot = mergeNativeUsage({ previous: snapshot, next });
