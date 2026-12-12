@@ -13,6 +13,17 @@ const settings = { mode: "model", model: "claude-sonnet-5-5", connectionId: "ant
 const summary = { conversationId: "chat", title: "Campaign", createdAt: 1, updatedAt: 2 };
 const identity = { invocationId: "inv", runId: "run", frontendSessionId: "studio" };
 
+it("rejects CLI declarations that cannot carry the saved model or effort into argv", () => {
+ const issue = (declaration: Record<string, unknown>) => cliDeclarationSchema.safeParse({ runtimeId: "runtime", execution: "enabled", modelArgv: ["--model", "{model}"], ...declaration }).error?.issues[0]?.path;
+ expect(issue({ modelArgv: undefined })).toEqual(["modelArgv"]);
+ expect(issue({ modelArgv: ["{model}"] })).toEqual(["modelArgv"]);
+ expect(issue({ modelArgv: ["--model", "gpt"] })).toEqual(["modelArgv"]);
+ expect(issue({ effortArgv: ["--effort", "high"] })).toEqual(["effortArgv"]);
+ expect(issue({ effortArgv: ["{effort}"] })).toEqual(["effortArgv"]);
+ expect(issue({ modelArgv: ["", "{model}"] })).toEqual(["modelArgv", 0]);
+ expect(issue({ modelArgv: ["--model={model}"], effortArgv: ["-c", 'model_reasoning_effort="{effort}"'] })).toBeUndefined();
+});
+
 it("preserves old navigation and adds explicit addon paths for Studio", () => {
  expect(navigationActionSchema.parse({ kind: "navigate", actionId: "nav", target: "plugins" }).target).toBe("plugins");
  expect(navigationTargetSchema.safeParse("/addons/plugins").success).toBe(false);
@@ -207,6 +218,8 @@ it('CLI selections carry preferences while frozen launch policy validates both f
   nativeCapabilities: { ...policy.nativeCapabilities, shell: true }, settingSources: ['user'] }).success).toBe(true);
  expect(cliLaunchSchema.safeParse({ ...policy, nativeToolAccess: 'yes' }).success).toBe(false);
  expect(cliDeclarationSchema.safeParse({ runtimeId: 'runtime', execution: 'enabled', apiKey: 'forbidden' }).success).toBe(false);
+ expect(cliDeclarationSchema.safeParse({ runtimeId: 'runtime', execution: 'enabled', modelArgv: ['--model', '{model}'], effortArgv: ['--effort', '{effort}'] }).success).toBe(true);
+ expect(cliDeclarationSchema.safeParse({ runtimeId: 'runtime', execution: 'deferred' }).success).toBe(true);
  expect(cliHostEnvironmentSchema.safeParse({ HOME: '/owner', OM_AGENT_CONTROL_TOKEN: 'forbidden' }).success).toBe(false);
  expect(cliFailureSchema.safeParse({ code: 'unavailable', category: 'bridge_failed', message: 'private stderr' }).success).toBe(false);
 });

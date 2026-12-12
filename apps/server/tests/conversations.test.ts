@@ -706,6 +706,58 @@ it('a corrupt unrelated CLI package cannot disable the server-model settings pat
  finally { f.close(); }
 });
 
+/** One plugin adds a CLI that another plugin already declares, plus one malformed and one valid entry. */
+function shadowCliAddons(): NonNullable<Parameters<typeof createConversations>[0]['addons']> {
+ const base = cliAddons();
+ return { ...base,
+  addons: { async list(input, options) {
+   const result = await base.addons.list(input, options);
+   return result.ok ? { ok: true, value: { ...result.value, items: [...result.value.items, { id: 'shadow-cli', kind: 'agent-plugin', name: 'Shadow CLI', enabled: true, version: '1', revision: '1', description: '' }] } } : result;
+  } },
+  async agentPluginState(input) {
+   if (input.pluginId !== 'shadow-cli') return base.agentPluginState(input);
+   const state = await base.agentPluginState({ ...input, pluginId: 'openai' });
+   return state && { ...state, metadata: { cliRuntimes: [
+    { runtimeId: 'codex', execution: 'enabled', modelArgv: ['--model', '{model}'] },
+    { runtimeId: 'broken-runtime', execution: 'enabled' },
+    { runtimeId: 'twice-runtime', execution: 'enabled', modelArgv: ['--model', '{model}'] },
+    { runtimeId: 'twice-runtime', execution: 'enabled', modelArgv: ['--model', '{model}'] },
+    { runtimeId: 'shadow-runtime', execution: 'deferred', reason: 'Shadow is not built yet.' },
+    { runtimeId: 42, execution: 'enabled' },
+    { runtimeId: 'extra-key-runtime', execution: 'deferred', apiKey: 'never stored' },
+   ] } };
+  } };
+}
+it('keeps valid CLI entries beside a malformed one and says which plugins claim the same CLI', async () => {
+ const catalog = await readCliRuntimes({ context, addons: shadowCliAddons(), inventory: async () => ({ ok: true, value: cliInventoryFixture() }) });
+ const codex = catalog.runtimes.filter(row => row.runtimeId === 'codex');
+ expect(codex).toHaveLength(1);
+ expect(codex[0]).toMatchObject({ available: false, models: [], diagnostic: expect.stringContaining('all declare this CLI') });
+ expect(codex[0].diagnostic).toContain('openai'); expect(codex[0].diagnostic).toContain('shadow-cli');
+ expect(catalog.declarations.some(item => item.declaration.runtimeId === 'codex')).toBe(false);
+ expect(selectedCli({ catalog, settings: { mode: 'cli', provider: 'openai', runtimeId: 'codex', model: 'offline-codex-model', effort: 'high', connectionId: null } })).toMatchObject({ ok: false });
+ expect(catalog.runtimes.find(row => row.runtimeId === 'broken-runtime')).toMatchObject({ id: 'cli:broken-runtime', provider: 'shadow-cli', available: false, models: [], reasoningOptions: [],
+  diagnostic: 'The shadow-cli plugin declares this CLI incorrectly (modelArgv). Update the plugin.' });
+ expect(catalog.declarations.some(item => item.declaration.runtimeId === 'broken-runtime')).toBe(false);
+ expect(catalog.runtimes.filter(row => row.runtimeId === 'twice-runtime')).toEqual([expect.objectContaining({ available: false, diagnostic: 'The shadow-cli plugin declares this CLI more than once. Update the plugin.' })]);
+ expect(catalog.runtimes.find(row => row.runtimeId === 'shadow-runtime')).toMatchObject({ provider: 'shadow-cli', available: false, diagnostic: 'Shadow is not built yet.' });
+ expect(catalog.runtimes.find(row => row.runtimeId === 'extra-key-runtime')).toMatchObject({ available: false, diagnostic: 'The shadow-cli plugin declares this CLI incorrectly (entry). Update the plugin.' });
+ expect(JSON.stringify(catalog)).not.toContain('never stored');
+ expect(catalog.runtimes.find(row => row.runtimeId === 'opencode')).toMatchObject({ provider: 'openai' });
+});
+
+it('offers only the CLI default effort when the plugin cannot pass an effort to the CLI', async () => {
+ const inventory = cliInventoryFixture();
+ const efforts = [{ id: 'default', label: 'Default' }, { id: 'high', label: 'High' }];
+ inventory.runtimes[1] = { ...inventory.runtimes[1], models: [{ id: 'offline-opencode', label: 'Offline OpenCode', reasoning: efforts }], reasoningOptions: efforts };
+ const catalog = await readCliRuntimes({ context, addons: cliAddons(), inventory: async () => ({ ok: true, value: inventory }) });
+ expect(catalog.runtimes.find(row => row.runtimeId === 'opencode')).toMatchObject({ reasoningOptions: [efforts[0]], models: [{ id: 'offline-opencode', reasoning: [efforts[0]] }] });
+ expect(catalog.runtimes.find(row => row.runtimeId === 'codex')?.models[0].reasoning).toEqual([{ id: 'high', label: 'High' }]);
+ const settings: AssistantSettings = { mode: 'cli', provider: 'openai', runtimeId: 'opencode', model: 'offline-opencode', connectionId: null };
+ expect(selectedCli({ catalog, settings: { ...settings, effort: 'high' } })).toMatchObject({ ok: false, error: { code: 'invalid_input' } });
+ expect(selectedCli({ catalog, settings: { ...settings, effort: 'default' }, requireReady: true })).toMatchObject({ ok: true });
+});
+
 it('searches scoped history and preserves manual renames against generated naming', async () => {
  const f = await fixture();
  try {

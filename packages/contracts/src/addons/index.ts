@@ -250,9 +250,19 @@ export const chartProviderPageSchema = chartProviderListSchema.extend({ revision
 export const cliDeclarationSchema = z.strictObject({ runtimeId: idSchema.max(128), label: z.string().min(1).max(80).optional(), fullAccessOnly: z.boolean().optional(), notice: z.string().max(500).optional(), execution: z.enum(['enabled', 'deferred']),
  nativeBrowserLabel: z.string().min(1).max(80).optional(), browserFallbackGuidance: cliBrowserGuidanceSchema.optional(),
  allowedTools: cliAllowedToolsSchema.optional(), disallowedTools: cliDisallowedToolsSchema.optional(),
- modelArgv: z.array(z.string().max(256)).min(1).max(16).optional(), effortArgv: z.array(z.string().max(256)).min(1).max(16).optional(),
- reason: z.string().max(200).optional(), settings: boundedJsonSchema.pipe(z.record(z.string(), z.json())).optional() });
+ modelArgv: z.array(z.string().min(1).max(256)).min(1).max(16).optional(), effortArgv: z.array(z.string().min(1).max(256)).min(1).max(16).optional(),
+ reason: z.string().max(200).optional(), settings: boundedJsonSchema.pipe(z.record(z.string(), z.json())).optional() }).superRefine((value, ctx) => {
+ if (value.execution === 'enabled' && !value.modelArgv) ctx.addIssue({ code: 'custom', path: ['modelArgv'], message: 'An enabled CLI runtime must declare modelArgv.' });
+ for (const [key, placeholder] of [['modelArgv', '{model}'], ['effortArgv', '{effort}']] as const) {
+  const argv = value[key];
+  if (argv && !carriesPlaceholder({ argv, placeholder })) ctx.addIssue({ code: 'custom', path: [key], message: key + ' must name its flag and contain ' + placeholder + '.' });
+ }
+});
 export type CliDeclaration = z.infer<typeof cliDeclarationSchema>;
+/** A carrier must hold the placeholder; a lone placeholder token would match any argv value equal to the choice. */
+function carriesPlaceholder(required: { argv: readonly string[]; placeholder: string }): boolean {
+ return required.argv.some(value => value.includes(required.placeholder)) && !(required.argv.length === 1 && required.argv[0] === required.placeholder);
+}
 
 /** Secure owner ingress. Only a successful match returns sanitized continuation text. */
 export const tokenPasteSchema = {

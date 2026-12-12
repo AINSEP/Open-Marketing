@@ -6,7 +6,7 @@ import { readFileSync } from 'node:fs';
 import { describe, expect, it, vi } from 'vitest';
 import { createNativeAgentRuntime } from '@jini-ai/agent-runtime';
 import { cliFixture, cliRequest, locked } from './support/cli.js';
-import { safeCliArgv, frozenCliArgv } from '../src/runtime/cli.js';
+import { safeCliArgv, frozenCliArgv, frozenCliMismatch } from '../src/runtime/cli.js';
 import { handleControl } from '../src/inbound/control.js';
 
 function expectStoppedProcessTree(required: { stopped: readonly number[][] }): void {
@@ -318,6 +318,7 @@ it('rejects argv carrying a different effort from the frozen selection', () => {
  const argv = def.buildArgs({ prompt: 'offline', imagePaths: [] }, { options: { ...locked, settings: undefined, model: settings.model, reasoning: 'low' } });
  expect(argv).toContain('model_reasoning_effort="low"');
  expect(frozenCliArgv({ argv, settings, launch: { ...locked, runtimeId: 'codex', pluginId: 'openai', pluginRevision: 'revision', modelArgv: declaration.modelArgv, effortArgv: declaration.effortArgv } })).toBe(false);
+ expect(frozenCliMismatch({ argv, settings, launch: { ...locked, runtimeId: 'codex', pluginId: 'openai', pluginRevision: 'revision', modelArgv: declaration.modelArgv, effortArgv: declaration.effortArgv } })).toBe('effort');
 });
 
 it('accepts the published OpenCode model argv and rejects a different model', () => {
@@ -329,6 +330,8 @@ it('accepts the published OpenCode model argv and rejects a different model', ()
  expect(frozenCliArgv({ argv, settings, launch })).toBe(true);
  const other = def.buildArgs({ prompt: 'offline', imagePaths: [] }, { options: { ...locked, settings: undefined, model: 'anthropic/claude-sonnet-5', reasoning: settings.effort } });
  expect(frozenCliArgv({ argv: other, settings, launch })).toBe(false);
+ expect(frozenCliMismatch({ argv: other, settings, launch })).toBe('model');
+ expect(frozenCliMismatch({ argv, settings, launch })).toBeUndefined();
 });
 
 it('a native success receipt without OM results or assistant text cannot establish a successful OM turn', async () => {
@@ -347,6 +350,16 @@ it('the actual Jini adapter rejects mismatched effort at the spawn boundary with
   await f.runtime.startRun(f.request);
   await vi.waitFor(async () => expect(await f.runtime.events({ runId: 'run', after: 0, limit: 100 })).toMatchObject({ ok: true, value: [{ kind: 'started' }, { kind: 'agent_plugins' }, { kind: 'error', payload: { category: 'unsupported_model' } }] }));
   expect(f.launches).toEqual([]);
+ } finally { await f.close(); }
+});
+it('a chosen effort the plugin cannot pass to the CLI is refused as a plugin fault before bridge preparation', async () => {
+ const f = await cliFixture({ adapter: 'jini', model: 'gpt-5.5' });
+ try {
+  Object.assign(f.context.settings, { effort: 'high' });
+  delete (f.context.cliLaunch as { effortArgv?: string[] }).effortArgv;
+  await f.runtime.startRun(f.request);
+  await vi.waitFor(async () => expect(await f.runtime.events({ runId: 'run', after: 0, limit: 100 })).toMatchObject({ ok: true, value: [{ kind: 'started' }, { kind: 'agent_plugins' }, { kind: 'error', payload: { category: 'unsupported_policy' } }] }));
+  expect(f.prepared()).toBe(0); expect(f.launches).toEqual([]);
  } finally { await f.close(); }
 });
 it('malformed native output alone cannot create a completed response or an OM result', async () => {

@@ -59,7 +59,7 @@ function projectedEfforts(required: { efforts: readonly RuntimeReasoningOption[]
 function validateCliSelection(required: { input: CliInput; inventory: CliInventory; native: NativeAgentRuntime }): void {
  const launch = cliLaunchSchema.safeParse(required.input.context.cliLaunch);
  const selection = required.input.context.settings;
- if (!launch.success || launch.data.runtimeId !== selection.runtimeId || launch.data.pluginId !== selection.provider) throw { code: 'unavailable', category: 'unsupported_policy' };
+ if (!launch.success || !launchMatches({ launch: launch.data, selection })) throw { code: 'unavailable', category: 'unsupported_policy' };
  const runtime = required.inventory.runtimes.find(item => item.runtimeId === selection.runtimeId);
  if (!runtime?.installed) throw { code: 'unavailable', category: 'missing_executable' };
  if (runtime.authStatus === 'missing') throw { code: 'unavailable', category: 'login_required' };
@@ -68,6 +68,12 @@ function validateCliSelection(required: { input: CliInput; inventory: CliInvento
  const model = runtime.models.find(item => item.id === selection.model);
  const efforts = model?.reasoning ?? runtime.reasoningOptions;
  if (!model || selection.effort && !efforts.some(item => item.id === selection.effort)) throw { code: 'unavailable', category: 'unsupported_model' };
+}
+/** The saved choice must belong to this plugin runtime, and each chosen value needs a declared argv carrier.
+ * A missing carrier is a plugin fault, so it is refused here instead of as a stale model at spawn. */
+function launchMatches({ launch, selection }: { launch: CliLaunch; selection: AssistantSettings }): boolean {
+ const effortCarried = !selection.effort || selection.effort === 'default' || Boolean(launch.effortArgv);
+ return launch.runtimeId === selection.runtimeId && launch.pluginId === selection.provider && Boolean(launch.modelArgv) && effortCarried;
 }
 function fullAccessDenied({ runtime, launch }: { runtime: CliRuntime; launch: CliLaunch }): boolean {
  return runtime.fullAccessOnly && (!launch.nativeToolAccess || Object.values(launch.nativeCapabilities).some(value => !value));
@@ -228,9 +234,8 @@ async function nativeExecutor(required: NativeAttempt & { bridge: CliBridge; sig
   spawn({ command, args: argv }, options) {
     if (input.signal.aborted) throw new Error('OM run interrupted');
     const promptAtEnd = def?.argvPromptPosition === 'last';
-    if (!frozenCliArgv({ argv: promptAtEnd ? argv.slice(0, -1) : argv, settings: input.context.settings, launch: required.launch })) {
-     required.failed({ category: 'unsupported_model' }); throw new Error('Frozen CLI selection differs from argv');
-    }
+    const mismatch = frozenCliMismatch({ argv: promptAtEnd ? argv.slice(0, -1) : argv, settings: input.context.settings, launch: required.launch });
+    if (mismatch) { required.failed({ category: 'unsupported_model' }); throw new Error('Frozen CLI ' + mismatch + ' differs from argv'); }
     const audit = cliLaunchAuditSchema.parse({ runId: input.run.runId, runtimeId: input.context.settings.runtimeId,
      executable: basename(command), argv: safeCliArgv({ argv: Array.from(argv ?? []), sessionRef: required.resume?.sessionRef, promptAtEnd }) });
     const child = deps.executorRuntime.spawn({ command, args: argv }, options);
@@ -347,9 +352,13 @@ function boundNativeOutput(required: { child: ChildProcess; failed(required: { c
  * @complexity <=256 argv entries times <=16 pattern entries; no processes or configuration writes.
  */
 export function frozenCliArgv(required: { argv: readonly string[]; settings: AssistantSettings; launch: CliLaunch }): boolean {
- const model = argvPattern({ ...required, pattern: required.launch.modelArgv });
+ return frozenCliMismatch(required) === undefined;
+}
+/** Names which frozen choice the argv dropped or changed, so the failure says model or effort, never argv values. */
+export function frozenCliMismatch(required: { argv: readonly string[]; settings: AssistantSettings; launch: CliLaunch }): 'model' | 'effort' | undefined {
+ if (!argvPattern({ ...required, pattern: required.launch.modelArgv })) return 'model';
  const effort = required.settings.effort;
- return model && (!effort || effort === 'default' || argvPattern({ ...required, pattern: required.launch.effortArgv }));
+ return !effort || effort === 'default' || argvPattern({ ...required, pattern: required.launch.effortArgv }) ? undefined : 'effort';
 }
 /** Patterns are literal argv with two substitutions, never shell commands or generated flags. */
 function argvPattern(required: { argv: readonly string[]; settings: AssistantSettings; pattern?: readonly string[] }): boolean {
