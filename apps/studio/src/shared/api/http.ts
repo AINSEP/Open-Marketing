@@ -1,5 +1,5 @@
 import { campaignDetailSchema, campaignSummarySchema } from '@open-marketing/campaign-wire';
-import { memoryPath, memorySnapshotSchema, workspaceLanguagePath, workspaceLanguageSchema } from '@open-marketing/contracts';
+import { localAccessLockSchema, localAccessPath, localAccessSetTool, localAccessStatusSchema, memoryPath, memorySnapshotSchema, workspaceLanguagePath, workspaceLanguageSchema } from '@open-marketing/contracts';
 import { tokenPasteSchema, conversionSettingsStatusSchema, setConversionSettingsSchema, mailProviderSettingsSchema, oauthClientStatusSchema, pluginSecretQuerySchema, pluginSecretSaveSchema, pluginSecretStatusSchema, captureEventSchema, recentEventsSchema, assistantUsageSchema, confirmationCardSchema, toolOperationSchema, surfaceAcknowledgementSchema, toolCallSchema, toolResultSchema } from '@open-marketing/contracts';
 /** Cookie-authenticated owner transport. Server state is validated before reaching presentation. */
 import { z } from 'zod';
@@ -182,6 +182,13 @@ export function createHttpStudioApi(required: Dependencies): StudioApiPort {
         parse: value => parseBoundary({ schema: assistantSettingsStatusSchema, input: value.input }) });
     const api: StudioApiPort = {
         toolOperations,
+        localAccess: {
+            read: ({ signal }) => request({ dependencies: required, origin, path: localAccessPath, method: 'GET', signal,
+                parse: value => parseBoundary({ schema: localAccessStatusSchema, input: value.input }) }),
+            lock: () => request({ dependencies: required, origin, path: localAccessPath, method: 'POST', body: { localAccess: 'locked' },
+                parse: value => parseBoundary({ schema: localAccessLockSchema, input: value.input }) }),
+            requestOpen: () => action({ name: localAccessSetTool, input: { localAccess: 'open' }, schema: localAccessStatusSchema }),
+        },
         browserState: input => request({ dependencies: required, origin, path: '/api/browser/state', method: 'GET', signal: input.signal,
             parse: value => parseBoundary({ schema: browserOwnerStateSchema, input: value.input }) }),
         browserBackends: input => request({ dependencies: required, origin, path: '/api/browser/backends', method: 'GET', signal: input.signal,

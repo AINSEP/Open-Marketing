@@ -348,7 +348,7 @@ it('boot wires a real child, HTTP owner routes and om ask prompt-file polling; J
         const receipt = JSON.parse(output[0]); expect(routes.ask.schema.safeParse(receipt.value).success).toBe(true);
         const headers = { authorization: 'Bearer ' + owner.token, 'content-type': 'application/json' };
         expect((await fetch(origin + '/api/runs', { method: 'POST', headers, body: JSON.stringify({ prompt: 'fixture', workspaceId: 'foreign' }) })).status).toBe(400);
-        expect((await fetch(origin + '/api/runs', { method: 'POST', body: '{malformed' })).status).toBe(401);
+        expect((await fetch(origin + '/api/runs', { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{malformed' })).status).toBe(400);
         expect((await fetch(origin + '/api/runs/' + receipt.value.runId + '/events?after=-1', { headers })).status).toBe(400);
         expect((await fetch(origin + '/api/runs/' + receipt.value.runId + '/navigation', { method: 'POST', headers, body: '{}' })).status).toBe(403);
         expect((await fetch(origin + '/api/agent/v1/mcp', { method: 'POST', headers, body: '{}' })).status).toBe(401);

@@ -28,6 +28,14 @@ export const OM_LOCALES = [
 export const supportedLocales = OM_LOCALES.map(({ code }) => code);
 export const localeSchema = z.enum(supportedLocales);
 export type Locale = z.infer<typeof localeSchema>;
+export const localAccessPath = '/api/settings/local-access';
+export const localAccessSchema = z.enum(['open', 'locked']);
+export type LocalAccess = z.infer<typeof localAccessSchema>;
+export const localAccessStatusSchema = z.strictObject({ localAccess: localAccessSchema });
+export const localAccessLockSchema = z.strictObject({ localAccess: z.literal('locked'), mcpToken: z.string().regex(/^[a-f0-9]{64}$/) });
+export const localAccessGetTool = 'settings.local_access.get';
+export const localAccessSetTool = 'settings.local_access.set';
+
 export const workspaceLanguagePath = '/api/workspace/language';
 export const workspaceLanguageSchema = z.strictObject({ locale: localeSchema });
 export const epochSchema = z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER);

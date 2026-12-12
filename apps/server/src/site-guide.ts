@@ -1,17 +1,18 @@
 /** Built-in help data, independent of optional playbook activation. No vendor calls. */
 import { z } from 'zod';
 import { addonListSchema, boundedJsonSchema, callContextSchema, chartProviderListSchema, generationAllowanceSettingsSchema,
-    idSchema, integrationListSchema, parseBoundary, scopeSchema } from '@open-marketing/contracts';
+    idSchema, integrationListSchema, localAccessGetTool, localAccessStatusSchema, parseBoundary, scopeSchema } from '@open-marketing/contracts';
 import type { CallContext, IdPort, Outcome } from '@open-marketing/contracts';
 import type { OmTools, OmToolDefinition } from './om-tools.js';
 import { toolInputSchema } from './om-tool-schema.js';
 import { siteGuideRoutes, type SiteGuideTopic } from './site-guide-references.js';
 import { localFailure } from './composition/local-auth.js';
 
-const topicId = z.enum(Object.keys(siteGuideRoutes) as SiteGuideTopic[]);
+const topicIds = Object.keys(siteGuideRoutes) as SiteGuideTopic[];
+const topicId = z.enum(topicIds);
 const topicSchema = z.strictObject({ id: topicId, title: z.string().min(1).max(120), summary: z.string().min(1).max(400), explanation: z.string().min(1).max(6000) });
 const catalogTopicSchema = topicSchema.extend({ tools: idSchema.array().min(1).max(20) });
-const catalogSchema = boundedJsonSchema.pipe(z.strictObject({ version: idSchema, topics: catalogTopicSchema.array().min(1).max(16) })
+const catalogSchema = boundedJsonSchema.pipe(z.strictObject({ version: idSchema, topics: catalogTopicSchema.array().min(1).max(topicIds.length) })
     .refine(catalog => new Set(catalog.topics.map(topic => topic.id)).size === catalog.topics.length, 'Duplicate topic IDs'));
 /** Identity never comes from guide input. @example { operation: 'explain', topic: 'creative' } */
 export const siteGuideInputSchema = z.discriminatedUnion('operation', [
@@ -36,14 +37,14 @@ const factSchema = z.discriminatedUnion('status', [
 type Fact = z.infer<typeof factSchema>;
 const capabilitySchema = z.strictObject({ tool: idSchema, status: z.enum(['connected', 'unavailable']) });
 const resultSchema = boundedJsonSchema.pipe(z.discriminatedUnion('operation', [
-    z.strictObject({ version: idSchema, operation: z.literal('overview'), topics: topicSchema.omit({ explanation: true }).array().max(16) }),
+    z.strictObject({ version: idSchema, operation: z.literal('overview'), topics: topicSchema.omit({ explanation: true }).array().max(topicIds.length) }),
     z.strictObject({ version: idSchema, operation: z.literal('explain'), topic: topicSchema,
-        capabilities: capabilitySchema.array().max(20), facts: factSchema.array().max(3), route: z.enum(['browser', '/addons/agent-plugins']).optional() }),
+        capabilities: capabilitySchema.array().max(20), facts: factSchema.array().max(3), route: z.enum(['browser', '/addons/agent-plugins', 'settings']).optional() }),
 ]));
-const setupRoutes: Partial<Record<SiteGuideTopic, string>> = { browser: 'browser', integrations: '/addons/agent-plugins' };
+const setupRoutes: Partial<Record<SiteGuideTopic, string>> = { browser: 'browser', 'local-access': 'settings', integrations: '/addons/agent-plugins' };
 
 const factReads: Partial<Record<z.infer<typeof topicId>, readonly string[]>> = {
-    workspaces: ['om_workspace_current'], creative: ['om_allowance_get'], settings: ['om_allowance_get'],
+    'local-access': [localAccessGetTool], workspaces: ['om_workspace_current'], creative: ['om_allowance_get'], settings: ['om_allowance_get'],
     integrations: ['integrations_list'], addons: ['addons_list', 'om_chart_providers_list'], media: ['om_media_list'],
 };
 type GuideRequest = { context: CallContext; input: unknown; catalog?: unknown; readCatalog?(request: { topic?: SiteGuideTopic }): Promise<unknown>; tools: OmTools; ids: IdPort;
@@ -102,7 +103,7 @@ function visibleTopics(required: { topics: z.infer<typeof catalogTopicSchema>[];
  */
 function visibleText(required: { text: string; names: ReadonlySet<string> }): string {
     return required.text.split(/(?<=[.!?])\s+/u).filter(sentence =>
-        (sentence.match(/\b(?:om_[a-z_]+|addons_[a-z_]+|integrations_[a-z_]+|page\.[a-z_]+|navigation\.[a-z_]+|assistant_render_ui)\b/gu) ?? [])
+        (sentence.match(/\b(?:om_[a-z_]+|addons_[a-z_]+|integrations_[a-z_]+|page\.[a-z_]+|navigation\.[a-z_]+|assistant_render_ui|settings\.local_access\.[a-z_]+)\b/gu) ?? [])
             .every(name => required.names.has(name))).join(' ');
 }
 
@@ -154,6 +155,10 @@ async function readFact(required: Omit<GuideRequest, 'definitions'> & { tool: st
  */
 function projectFact(required: { tool: string; value: unknown; context: CallContext }): { data: unknown; truncated: boolean } | null {
     switch (required.tool) {
+        case localAccessGetTool: {
+            const setting = localAccessStatusSchema.safeParse(required.value);
+            return setting.success ? { data: setting.data, truncated: false } : null;
+        }
         case 'om_workspace_current': {
             const scope = scopeSchema.safeParse(required.value);
             if (!scope.success || scope.data.ownerId !== required.context.scope.ownerId || scope.data.workspaceId !== required.context.scope.workspaceId) return null;

@@ -127,6 +127,6 @@ function invokeOrdinary(input: { operation: Operation; definition: OmToolDefinit
     const { definition, operation, signal } = input;
     return definition.invoke({
         context: input.context, input: structuredClone(operation.call.input), operationId: operation.call.operationId, signal,
-        ...(definition.prepareReview && operation.approvalId ? { reviewed: structuredClone(operation.request) } : {}),
+        ...(operation.approvalId ? { reviewed: structuredClone(operation.request) } : {}),
     });
 }

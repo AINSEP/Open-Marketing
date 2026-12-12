@@ -1,3 +1,4 @@
+import { localAccessPath, localAccessStatusSchema } from '@open-marketing/contracts';
 import { projectToolCatalog } from './tool-catalog-evidence.js';
 import { readSqlAddonChoices } from './bundled-addon-choices.js';
 import { matchesRoute } from '../inbound/route-match.js';
@@ -42,6 +43,7 @@ import type { KyselyKernel } from '@jini-ai/db/kernel';
 import { openSqliteConnection } from '@jini-ai/db/sqlite';
 import { createAssistantRuns, type AssistantDatabase, type AssistantRuns } from '../runs.js';
 import { createConversations } from '../conversations.js';
+import { bindLocalAccessSettings, localAccessSealFile, type LocalAccessSettings } from './local-access-settings.js';
 import { bindOwnerLanguage } from '../owner-language.js';
 import { bindBrowser } from './browser.js';
 import type { DesktopChannel } from './desktop-bridge.js';
@@ -91,7 +93,7 @@ import { createSqlCampaignRepo, type CampaignSqlPort } from '@open-marketing/cam
 import { createMemoryAccountDispatchLock, createSqlConfirmationExchange, createSafetyService, createSqlSafetyRepo, type AccountDispatchLockPort, type ConfirmationExchangePort, type SafetySqlDatabase } from '@open-marketing/safety';
 import { handleOwnerRequest, type OwnerServices } from '../inbound/owner.js';
 import type { HttpRequest, HttpListenerPort, LifecyclePort, HttpResponse } from '../ports.js';
-import { handleOmRequest, type RunGrantVerifierPort } from '../inbound/om.js';
+import { handleMcpRequest, handleOmRequest, type RunGrantVerifierPort } from '../inbound/om.js';
 import { createNodeHttpListener, prepareStudioAssets, serveStudioAsset, type HttpEffects, type NodeHttpListener } from '../inbound/http.js';
 import { bindServerDatabase, provisionWorkspace } from './database.js';
 import { loadMigrations } from './migrations.js';
@@ -204,7 +206,7 @@ function stopResources(required: { resources: BootResources }): Promise<Outcome<
 type BootRequestInput = {
     tracker: Tracker;
     providerSettings?: ProviderReaders;
-    request: HttpRequest; auth: ReturnType<typeof createLocalAuth>; listener: NodeHttpListener;
+    request: HttpRequest; auth: ReturnType<typeof createLocalAuth>; localAccess: LocalAccessSettings; listener: NodeHttpListener;
     fs: LocalFilesystem; studioRoot: string; studioAsset?: StudioAssetSource; context: CallContext; services: OwnerServices; integrations: Integrations; ids: IdPort; agent: ReturnType<typeof createLocalAgent>; clock: ClockPort; observer: ObserverPort; model: { credentials: ModelCredentials; upstream: ModelUpstream; usage?: Parameters<typeof handleModelRequest>[0]['usage'] }; publicServices: Omit<Parameters<typeof handlePublicRequest>[0], 'request' | 'context'>;
 };
 
@@ -232,7 +234,8 @@ function tracedHttp(required: { tracker: Tracker; name: string; userId: string; 
 async function handleBootRequest(required: BootRequestInput): Promise<HttpResponse> {
     const origin = required.listener.origin({});
     if (!origin) return { status: 503, body: localFailure({ message: 'Server is stopping' }) };
-    if (isSandboxProxyRequest({ request: required.request, origin })) return sandboxProxyResponse({ origin });
+    if (required.request.headers?.upgrade !== undefined) return handleUpgrade({ ...required, origin });
+    if (isSandboxProxyRequest({ request: required.request })) return sandboxProxyResponse({ origin });
     if (matchesRoute({ request: required.request, route: 'GET ' + oauthCallbackPath })) return handleOAuthBrowserCallback(required);
     if (matchesRoute({ request: required.request, route: 'GET /health' })) {
         return { status: 200, body: { ok: true, value: { ready: true, mode: 'local' } } };
@@ -253,15 +256,43 @@ async function handleBootRequest(required: BootRequestInput): Promise<HttpRespon
 /** Owner APIs and assets require the same origin-bound authentication before dispatch. */
 async function handleAuthenticatedBootRequest(required: BootRequestInput & { origin: string }): Promise<HttpResponse> {
     const { origin } = required;
-    const authenticated = required.auth.verify({ request: required.request, origin });
+    const bearerOnly = required.request.path === '/api/mcp' ? true : undefined;
+    const authenticated = required.auth.verify({ request: required.request, origin, bearerOnly });
     if (!authenticated.ok) return authenticated.error.code === 'forbidden' ? { status: 403, body: authenticated }
         : ownerSignInRequired({ request: required.request, message: authenticated.error.message });
-    if (required.request.path.startsWith('/api/')) {
-        const context = ownerContext({ request: required.request, context: required.context, ids: required.ids });
-        return tracedHttp({ tracker: required.tracker, name: 'server.http.owner', userId: context.scope.ownerId, method: required.request.method,
-            run: () => handleOwnerApi({ request: required.request, context, services: required.services, integrations: required.integrations, providerSettings: required.providerSettings }) });
+    if (matchesRoute({ request: required.request, route: 'GET ' + localAccessPath })
+        || matchesRoute({ request: required.request, route: 'POST ' + localAccessPath })) return handleLocalAccessRequest(required);
+    if (bearerOnly) return handleExternalMcp(required);
+    if (!required.request.path.startsWith('/api/')) return configuredStudioAsset(required);
+    const context = ownerContext({ request: required.request, context: required.context, ids: required.ids });
+    return tracedHttp({ tracker: required.tracker, name: 'server.http.owner', userId: context.scope.ownerId, method: required.request.method,
+        run: () => handleOwnerApi({ request: required.request, context, services: required.services, integrations: required.integrations, providerSettings: required.providerSettings }) });
+}
+
+function handleExternalMcp(required: Pick<BootRequestInput, 'request' | 'services' | 'context' | 'ids'>): Promise<HttpResponse> {
+    if (matchesRoute({ request: required.request, route: 'POST /api/mcp' }) && required.services.tools) {
+        const context = ownerContext(required);
+        return handleMcpRequest({ ...required, context, tools: required.services.tools });
     }
-    return configuredStudioAsset(required);
+    return Promise.resolve({ status: 405, headers: { allow: 'POST' }, body: localFailure({ code: 'invalid_input', message: 'MCP requires POST' }) });
+}
+
+/** Jini's listener has no WebSocket protocol handler. Upgrade requests arrive at HTTP
+ * admission, where they are checked before being refused without ordinary route dispatch. */
+function handleUpgrade({ request, auth, origin }: Pick<BootRequestInput, 'request' | 'auth'> & { origin: string }): HttpResponse {
+    const result = auth.verify({ request, origin, bearerOnly: request.path === '/api/mcp' ? true : undefined });
+    if (!result.ok) return { status: result.error.code === 'forbidden' ? 403 : 401, body: result };
+    return { status: 426, headers: { connection: 'close' }, body: localFailure({ code: 'not_implemented', message: 'WebSocket transport unavailable' }) };
+}
+
+async function handleLocalAccessRequest({ request, localAccess, auth, origin }: Pick<BootRequestInput, 'request' | 'localAccess' | 'auth'> & { origin: string }): Promise<HttpResponse> {
+    if (request.method === 'GET') return { status: 200, body: { ok: true, value: { localAccess: localAccess.mode() } } };
+    const body = await request.readBody?.({});
+    const input = localAccessStatusSchema.safeParse(body?.ok ? body.value : undefined);
+    if (!input.success) return { status: 400, body: localFailure({ code: 'invalid_input', message: 'Invalid local access setting' }) };
+    if (input.data.localAccess === 'open') return { status: 403, body: localFailure({ code: 'forbidden', message: 'Opening local access requires owner approval' }) };
+    const saved = await localAccess.set({ localAccess: 'locked' });
+    return saved.ok ? auth.lockResponse({ origin }) : { status: saved.error.code === 'conflict' ? 409 : 503, body: saved };
 }
 
 /** Dispatch only after boot authentication, retaining the existing owner routes unchanged. */
@@ -340,13 +371,20 @@ export async function bootServer(required: {
         await runMigrations({ pool: database.pool, migrations }, { observer: database.observe });
         await provisionWorkspace({ database: database.workspace, scope: context.scope });
         observeBoot({ ...required, context, operation: 'server.boot.database', outcome: 'ready' });
+        phase = 'local access settings';
+        const sealFile = localAccessSealFile({ fs: required.io.fs, stateRoot: config.value.stateRoot, randomToken: required.io.randomToken,
+            write: input => writeJsonFileAtomicAsync(input, { mode: 0o600, refuseSymlink: true, verifyOwnerOnly: true }) });
+        const localAccess = await bindLocalAccessSettings({ db: database.workspace, scope: context.scope, ownerKey: credentials.value.token, sealFile });
         phase = 'HTTP listener';
         const preferredPort = await previousHttpPort({ ...config.value, fs: required.io.fs });
         const listener = createNodeHttpListener({ ...config.value, preferredPort, effects: required.io, ids: required.ids, observer: required.observer });
         const bootstrapToken = required.io.randomToken({});
-        const auth = createLocalAuth({ credentials: credentials.value, clock: required.clock, bootstrapToken });
+        const studioToken = required.io.randomToken({});
+        const mcpToken = required.io.randomToken({});
+        const auth = createLocalAuth({ mode: localAccess.mode, clock: required.clock, bootstrapToken, studioToken, mcpToken });
         phase = 'SQLite trace provider';
         resources.trace = await bindSqliteTrace({ config: trace, appDb, ownerToken: credentials.value.token, bootstrapToken,
+            sessionTokens: [studioToken, mcpToken],
             openSqlite: required.io.openSqlite, loadModule: required.io.loadPluginModule, projectRoot: required.io.projectRoot, clock: required.clock, env: required.env });
         phase = 'HTTP listener';
         const safetyDb: SafetySqlDatabase = database.unit;
@@ -493,7 +531,7 @@ export async function bootServer(required: {
                 if (input.name === runCancelToolName) return { ok: true, value: [runCancelDefinition({ ...input, services })] };
                 if (services.browser && isBrowserControl(input))
                     return { ok: true, value: await browserToolDefinitions({ ...input, browser: services.browser }) };
-                const base = await buildOmToolDefinitions({ ...input, services, siteGuide, readRunAttachmentFile: persistence.readAttachmentFile,
+                const base = await buildOmToolDefinitions({ ...input, services: { ...services, localAccess }, siteGuide, readRunAttachmentFile: persistence.readAttachmentFile,
                     providerSettings: ownerSettings.providerSettings,
                     chartProviders: resources.addons?.listChartProviders,
                     addons: services.addons ? { addons: services.addons, integrations, observer: required.observer, verifyOAuth: resources.addons?.federation?.verifyOAuth,
@@ -518,7 +556,7 @@ export async function bootServer(required: {
         if (resources.addons) services.tokenPaste = createTokenPaste({ ids: required.ids, integrations, addons: resources.addons.addons, readCredentialCards: resources.addons.readCredentialCards });
         const agent = resources.agent;
         const bootContext = context;
-        resources.app = createServerApp({ listener, handle: request => handleBootRequest({ request, auth, listener, providerSettings: ownerSettings.providerSettings, fs: required.io.fs,
+        resources.app = createServerApp({ listener, handle: request => handleBootRequest({ request, auth, listener, localAccess, providerSettings: ownerSettings.providerSettings, fs: required.io.fs,
             studioRoot: assets.value, studioAsset: required.io.studioAsset, context: bootContext, services, integrations, ids: required.ids, publicServices, agent, model, clock: required.clock, observer: required.observer, tracker }) });
         const runtime = await startBootRuntime({ app: resources.app, listener, agent, resources, setPhase: input => { phase = input.phase; } });
         if (!runtime.ok) { await stopResources({ resources }); return runtime; }

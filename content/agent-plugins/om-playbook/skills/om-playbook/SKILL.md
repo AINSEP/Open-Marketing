@@ -48,6 +48,10 @@ After you verify a saved action with a visible result, make one final `page.navi
 5. Call `om_browser_capture_credential` on the result tab. Pass the plugin ID, tab ID, official origin, declared field name and exact CSS selector or label. Include the other required fields of a multi-field card in `additionalFields` so all save together. Use only locator metadata from the portal or its documentation. Send no credential values in tool arguments, chat or screenshots. Use the secure connection card for owner entry only when OM cannot capture the declared fields.
 6. Verify with an available plugin read for the intended account. Report the data returned and any missing access. If approval is pending, use `om_browser_look` on a separate owner-authorized page where the platform permits automated reads. Show the page source and retrieval time and say what can finish after review. Ask the owner only for actions OM cannot perform.
 
+## Local access
+
+Use the `local-access` topic or `references/local-access.json`. Read the current mode with `settings.local_access.get`. Use `settings.local_access.set` with `{"localAccess":"locked"}` to lock immediately. To open access, use `{"localAccess":"open"}` and wait for the owner to answer the approval card. Read the mode again before reporting a change. The owner can also switch modes in Studio Settings. Tell the owner to use **Show tool token** in Settings if they need to connect an external MCP client. Keep token values out of chat.
+
 ## Read Campaign Results for lead attribution
 
 1. For “which ad brought enquiries?” or “what counted?”, use the read-only `om_measure_results` for the matching account and enquiry dates in the account timezone. Resolve the saved plugin, connection, and account IDs first. When setting up tracking before any enquiries exist, check `om_tracking_readiness` and return the verified next step or hosted fallback. Do not search for counts that are not in yet.

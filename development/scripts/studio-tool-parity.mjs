@@ -145,7 +145,7 @@ function validSaveImport({ element, binding }) {
 
 export function studioWriteOccurrences({ file, source }) {
   const ast = ts.createSourceFile(file, source, ts.ScriptTarget.Latest, true);
-  const constants = new Map([['workspaceLanguagePath', ['/api/workspace/language']]]);
+  const constants = new Map([['workspaceLanguagePath', ['/api/workspace/language']], ['localAccessPath', ['/api/settings/local-access']]]);
   const occurrences = [];
   const fetchAliases = new Set();
   const requestAliases = new Map();
@@ -204,6 +204,17 @@ function ingressKind({ node, file, routes }) {
   if (file !== adapter || routes.length !== 1 || !withinDeclaration({ node, name: 'createHttpStudioApi' })) return;
   const caller = ts.findAncestor(node, parent => ts.isMethodDeclaration(parent) || ts.isPropertyAssignment(parent));
   if (caller && ingress.get(routes[0])?.includes(caller.name.getText())) return routes[0] + ' in ' + caller.name.getText();
+  if (routes[0] === 'POST /api/settings/local-access' && caller?.name.getText() === 'lock' && exactLocalLock({ node }))
+    return 'local-access credential handoff';
+}
+
+function exactLocalLock({ node }) {
+  const arg = node.arguments[0];
+  if (node.expression.getText() !== 'request' || !arg || !ts.isObjectLiteralExpression(arg)) return false;
+  const body = finalProperty({ node: arg, name: 'body', constants: new Map() });
+  if (!body || !ts.isObjectLiteralExpression(body) || body.properties.length !== 1) return false;
+  const [mode] = body.properties;
+  return ts.isPropertyAssignment(mode) && mode.name.getText() === 'localAccess' && literalIs({ node: mode.initializer, value: 'locked' });
 }
 
 function toolTransport({ node, file, routes }) {

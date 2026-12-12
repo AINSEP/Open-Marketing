@@ -11,14 +11,9 @@ import type { Locale, Outcome } from '@open-marketing/contracts';
 import { runOmCli, type CliRuntime } from '../cli/index.js';
 import { terminalText } from '../cli/http.js';
 import { createFolderReader } from '../cli/folder.js';
-import { localFailure, localStateRoot, readLocalEndpoint, readLocalOwner, type LocalFilesystem } from './local-auth.js';
+import { localFailure, localStateRoot, readLocalEndpoint, type LocalFilesystem } from './local-auth.js';
 
-/** Prefer explicit configuration; otherwise discover the local server/token from the same root.
- * A local credential is never sent to a non-loopback configured origin without an explicit token.
- * @example await loadCliEnvironment({ env, fs, home });
- * @returns Configured owner-client env or a typed private-file/authority failure.
- * @complexity O(1), two files of at most 4096 bytes each; no network or database calls.
- */
+/** Discover the loopback location and leave launch credential supply to the caller. */
 export async function loadCliEnvironment(required: {
     env: Readonly<Record<string, string | undefined>>; fs: LocalFilesystem; home: string;
 }): Promise<Outcome<Readonly<Record<string, string | undefined>>>> {
@@ -29,19 +24,15 @@ export async function loadCliEnvironment(required: {
         if (!endpoint.ok) return endpoint;
         serverUrl = endpoint.value;
     }
-    let token = required.env.OM_OWNER_TOKEN;
-    if (!token) {
+    if (!required.env.OM_OWNER_TOKEN) {
         try {
             const url = new URL(serverUrl);
             if (url.protocol !== 'http:' || url.hostname !== '127.0.0.1' || url.username || url.password) {
                 return localFailure({ code: 'unauthenticated', message: 'An explicit OM_OWNER_TOKEN is required for a remote server' });
             }
         } catch { return localFailure({ code: 'invalid_input', message: 'Invalid OM_SERVER_URL' }); }
-        const owner = await readLocalOwner({ fs: required.fs, stateRoot });
-        if (!owner.ok) return owner;
-        token = owner.value.token;
     }
-    return { ok: true, value: { ...required.env, OM_SERVER_URL: serverUrl, OM_OWNER_TOKEN: token } };
+    return { ok: true, value: { ...required.env, OM_SERVER_URL: serverUrl } };
 }
 
 /** Bounded stream chunks; CLI enforces total UTF-8/64 KiB cap and disposes the deadline.

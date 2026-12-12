@@ -39,7 +39,7 @@ const help = [
   "om tools call om_campaign_update --input-file edit.json",
   "Tool calls use the server policy. Text mode displays/answers its exact card; --json returns a pending receipt.",
   "om addons list|install|enable|disable|uninstall --help", "om integrations list|connect|disconnect --help",
-  "Set OM_SERVER_URL and OM_OWNER_TOKEN (owner session, not agent service credentials).",
+  "Set OM_SERVER_URL to override local discovery. For Locked mode, set OM_OWNER_TOKEN to the tool token from Studio Settings.",
   "Approval answers display the current card and require explicit confirmation. The server records answers and continues the frozen operation when applicable.",
   "Ask polls the selected server assistant mode. --json returns one run receipt. Ctrl-C cancels the run.",
 ].join("\n") + "\n";

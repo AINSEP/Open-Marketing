@@ -1,0 +1,7 @@
+{
+  "id": "local-access",
+  "title": "Local access",
+  "summary": "See which apps on this computer can access Open Marketing and switch modes in Settings.",
+  "explanation": "Open is the default. Apps on this computer can use Open Marketing. In Locked mode, this Studio window and tools you give the current launch token to can connect. Both modes listen on this computer only. Read the current mode with settings.local_access.get before explaining it. To lock immediately, call settings.local_access.set with localAccess set to locked. To open access, call settings.local_access.set with localAccess set to open and wait for the owner to answer the approval card. Read settings.local_access.get again before reporting a change. The owner can switch modes in Studio Settings. In Locked mode, use Show tool token in Settings to get the token for the local /api/mcp endpoint. Tools send it in the Authorization header as a Bearer token. The token changes when Open Marketing restarts. Keep it out of chat.",
+  "tools": ["settings.local_access.get", "settings.local_access.set"]
+}

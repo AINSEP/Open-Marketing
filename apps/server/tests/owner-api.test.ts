@@ -64,7 +64,7 @@ async function ownerFixture(_required: Record<string, never>) {
     const approver = localApprover({ credentials: { ...context.scope, token: "a".repeat(64) } });
     const services: OwnerServices = { campaigns, safety, confirmations, recentEvents, approver };
     const token = 'a'.repeat(64);
-    const auth = createLocalAuth({ credentials: { ...context.scope, token }, clock, bootstrapToken: 'b'.repeat(64) });
+    const auth = createLocalAuth({ mode: () => 'locked', studioToken: 'c'.repeat(64), mcpToken: token, clock, bootstrapToken: 'b'.repeat(64) });
     const io = createNodeBootIo({ projectRoot: '', studioRoot: '', ready() {} });
     const listener = createNodeHttpListener({ host: '127.0.0.1', port: 0, effects: io, ids, observer });
     let bodyReads = 0;
