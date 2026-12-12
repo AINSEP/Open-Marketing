@@ -260,7 +260,8 @@ function usesWatch(input: Prepared): boolean {
         && !definition.humanInteraction && (!definition.prepareReview || definition.name === 'om_media_trash'));
 }
 
-function runsWithoutApproval({ operation, definition }: Prepared): boolean {
+function runsWithoutApproval({ operation, definition, context }: Prepared): boolean {
+    if (operation.policy === 'write' && definition.delegatedOwnerApproval && context.principal.kind !== 'owner') return false;
     return operation.policy === 'read' || (operation.policy === 'write' && !definition.exactApproval && toolSideEffects({ definition }) !== 'external');
 }
 

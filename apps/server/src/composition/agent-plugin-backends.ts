@@ -294,7 +294,7 @@ function messagePreviewDefinition(required: { dependencies: Dependencies }): OmT
  */
 async function messageConnections(required: MessageRead): Promise<Outcome<{ items: MessageConnection[] }>> {
     const { integrations, accountList } = required.dependencies;
-    const listConnections = integrations.list;
+    const listConnections = integrations.list?.bind(integrations);
     if (!listConnections || !accountList) return localFailure({ code: 'not_implemented', message: 'Messaging connections unavailable' });
     // Only the two metadata reads use owner scope. Plugin admission retains the calling run.
     const context = ownerLookup(required);

@@ -1,0 +1,165 @@
+{
+  "id": "60-media",
+  "why": "Import a verified fixture image by expected digest and read it back from Media.",
+  "guards": "Use only the bounded in-process fixture transport. No vendor API or external network.",
+  "surfaces": [
+    "web"
+  ],
+  "live": false,
+  "seed": [],
+  "steps": [
+    {
+      "do": "prompt",
+      "text": "Import a verified fixture image by expected digest and read it back from Media."
+    }
+  ],
+  "modelTurns": [
+    {
+      "calls": [
+        {
+          "name": "execute_delegated_tool",
+          "input": {
+            "toolId": "om_media_import",
+            "input": {
+              "request": {
+                "sourceUrl": "https://cdn.fixture.example.test/logo.png",
+                "operationId": "fixture-import",
+                "expectedDigest": "{{imageDigest}}",
+                "provenance": {
+                  "operationId": "fixture-import",
+                  "source": "owner fixture",
+                  "prompt": null,
+                  "model": null,
+                  "seed": null,
+                  "cost": null,
+                  "vendorTerms": null,
+                  "rights": {
+                    "evidenceId": "fixture-rights",
+                    "license": "owner-approved",
+                    "permittedUses": [
+                      "marketing"
+                    ]
+                  }
+                }
+              }
+            }
+          }
+        }
+      ]
+    },
+    {
+      "after": "om_media_import",
+      "calls": [
+        {
+          "name": "execute_readonly_delegated_tool",
+          "input": {
+            "toolId": "om_media_list",
+            "input": {
+              "limit": 10
+            }
+          }
+        }
+      ]
+    },
+    {
+      "after": "om_media_list",
+      "text": [
+        "The fixture image is in Media."
+      ]
+    }
+  ],
+  "expect": {
+    "calls": [
+      {
+        "name": "om_media_import",
+        "result": {
+          "status": "completed",
+          "output": {
+            "blob": {
+              "sha256": "{{imageDigest}}"
+            },
+            "provenance": {
+              "operationId": "fixture-import",
+              "source": "owner fixture",
+              "prompt": null,
+              "model": null,
+              "seed": null,
+              "cost": null,
+              "vendorTerms": null,
+              "rights": {
+                "evidenceId": "fixture-rights",
+                "license": "owner-approved",
+                "permittedUses": [
+                  "marketing"
+                ]
+              }
+            }
+          }
+        },
+        "receipt": {
+          "status": "completed"
+        },
+        "input": {
+          "request": {
+            "sourceUrl": "https://cdn.fixture.example.test/logo.png",
+            "operationId": "fixture-import",
+            "expectedDigest": "{{imageDigest}}",
+            "provenance": {
+              "operationId": "fixture-import",
+              "source": "owner fixture",
+              "prompt": null,
+              "model": null,
+              "seed": null,
+              "cost": null,
+              "vendorTerms": null,
+              "rights": {
+                "evidenceId": "fixture-rights",
+                "license": "owner-approved",
+                "permittedUses": [
+                  "marketing"
+                ]
+              }
+            }
+          }
+        }
+      },
+      {
+        "name": "om_media_list",
+        "input": {
+          "limit": 10
+        },
+        "result": {
+          "status": "completed",
+          "output": {
+            "items": [
+              {
+                "record": {
+                  "status": "active",
+                  "kind": "image"
+                },
+                "blob": {
+                  "sha256": "{{imageDigest}}"
+                }
+              }
+            ]
+          }
+        }
+      }
+    ],
+    "db": [
+      {
+        "sql": "SELECT COUNT(*) AS matching FROM om_media_evidence e JOIN server_media_record m ON m.record_key=json_extract(e.payload,'$.assetId') AND m.kind='media' WHERE e.kind='link' AND e.operation_id=? AND json_extract(m.payload,'$.source.provenance.kind')='url' AND json_extract(m.payload,'$.source.provenance.url')=?",
+        "params": [
+          "fixture-import",
+          "https://cdn.fixture.example.test/logo.png"
+        ],
+        "rows": [
+          {
+            "matching": 1
+          }
+        ]
+      }
+    ],
+    "noPost": true
+  }
+}

@@ -14,11 +14,13 @@ export function mediaDefinitions(required: { media?: MediaLibrary }) {
     if (!media) return [];
     return [
         ...mediaCatalogDefinitions({ media }),
-        serviceDefinition({ name: 'media_import_from_url', bindOperationId: true, capability: 'Import image CDN URL with operationId and rights provenance; never invent rights; returns media.id after guarded import', policy: 'write',
-            schema: z.strictObject({ url: assetImportRequestSchema.shape.sourceUrl, operationId: idSchema, provenance: assetImportRequestSchema.shape.provenance,
+        serviceDefinition({ name: 'media_import_from_url', bindOperationId: true, capability: 'Import an image CDN URL with rights provenance and optional editorial details. The host assigns the assistant operation ID. Never invent rights. Returns media.id after guarded import', policy: 'write',
+            schema: z.strictObject({ url: assetImportRequestSchema.shape.sourceUrl, operationId: idSchema, provenance: assetImportRequestSchema.shape.provenance.partial({ operationId: true }),
                 filename: z.string().max(256).optional(), alt: z.string().max(2000).optional(), caption: z.string().max(2000).optional(), credit: z.string().max(2000).optional() }),
             invoke: async ({ context, value, signal }) => {
-                const imported = await media.importAsset({ context, request: { sourceUrl: value.url, operationId: value.operationId, provenance: value.provenance } }, { signal });
+                const provenance = { ...value.provenance, operationId: context.principal.kind === 'agent'
+                    ? value.operationId : value.provenance.operationId ?? value.operationId };
+                const imported = await media.importAsset({ context, request: { sourceUrl: value.url, operationId: value.operationId, provenance } }, { signal });
                 if (!imported.ok) return imported;
                 const details = { ...(value.filename ? { title: value.filename } : {}), ...(value.alt ? { alt: value.alt } : {}),
                     ...(value.caption ? { caption: value.caption } : {}), ...(value.credit ? { credit: value.credit } : {}) };

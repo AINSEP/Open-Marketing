@@ -147,7 +147,7 @@ function terminalToolFailure({ run }) {
 export async function prompt({ ctx, step }) {
   const { page } = ctx.session;
   const previous = await page.locator(reply).count();
-  await writeFile(join(ctx.state, 'e2e-values.json'), JSON.stringify({ ...ctx.values, prompt: step.text }), { mode: 0o600 });
+  await writePromptValues({ ctx, text: step.text });
   if (step.midstream?.dropStartReceipt) await dropStartReceipt({ page });
   const runId = await send({ ctx, prompt: step.text, withoutScreen: step.withoutScreen });
   if (step.midstream) await holdStream({ ctx, step, runId, previous });
@@ -164,6 +164,10 @@ export async function prompt({ ctx, step }) {
   if (ctx.cardPresentation.length) throw ctx.cardPresentation[0];
   if (step.reply) await singleReply({ page, text: step.reply, previous, reopen: !!step.midstream && ctx.scenario.expect.reopenReply });
   return run;
+}
+
+export function writePromptValues({ ctx, text }) {
+  return writeFile(join(ctx.state, 'e2e-values.json'), JSON.stringify({ ...ctx.values, prompt: text }), { mode: 0o600 });
 }
 
 /** @param {{ page: import('playwright-core').Page }} required */

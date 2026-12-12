@@ -9,7 +9,9 @@ import { descriptor } from './discovery.js';
 
 /** Frozen declaration fingerprint binds the reviewed schema/effects and implementation revision. */
 export function fingerprint(required: { definition: OmToolDefinition }): string {
-    return checkedDigest({ value: { ...descriptor(required), revision: required.definition.revision, policy: required.definition.policy, ownerOnly: required.definition.ownerOnly ?? false, ...(required.definition.exactApproval ? { exactApproval: true } : {}), ...(required.definition.review ? { review: required.definition.review } : {}) } });
+    const { revision, policy, ownerOnly, exactApproval, delegatedOwnerApproval, review } = required.definition;
+    return checkedDigest({ value: { ...descriptor(required), revision, policy, ownerOnly: ownerOnly ?? false,
+        ...(exactApproval ? { exactApproval: true } : {}), ...(delegatedOwnerApproval ? { delegatedOwnerApproval: true } : {}), ...(review ? { review } : {}) } });
 }
 export function checkedDigest(required: { value: unknown }): string {
     const result = digestArguments({ arguments: required.value });

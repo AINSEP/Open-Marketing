@@ -18,7 +18,7 @@ import { bindSqliteTrace, traceConfiguration } from './sqlite-trace.js';
 import { createRecentEvents } from '../recent-events.js';
 import { bindSandboxCampaigns, bindPausedCampaignDeployment, campaignEffectResolver, pausedCampaignPolicy, recordCampaignDeploymentCancel } from './campaigns.js';
 import { bindMediaSharing, provisionMediaShareClients, type ShareRuntime } from './media-sharing.js';
-import { bindCatalogAudit, catalogAuditPort, bindCatalogScope, bindCatalogMeasure, bindCatalogMedia, createCatalogMediaEffects, sandboxPlatformReports } from './catalog.js';
+import { bindCatalogAudit, catalogAuditPort, bindCatalogScope, bindCatalogMeasure, bindCatalogMedia, createCatalogMediaEffects, sandboxPlatformReports, type CatalogMediaHttpPorts } from './catalog.js';
 import type { OmFeatureServices } from '../om-tools.js';
 import { bindServerAddons, type AddonEffects, type SyncAddonOAuth } from './addons.js';
 import { readAddonCatalog } from '../addon-tools.js';
@@ -131,6 +131,7 @@ export interface ServerBootIo extends HttpEffects {
     readonly loadPluginModule?: (required: { moduleUrl: string }) => Promise<Record<string, unknown>>;
     readonly modelUpstream?: ModelUpstream;
     readonly renderSandboxImage?: SandboxImageRenderer;
+    readonly mediaHttpPorts?: CatalogMediaHttpPorts;
     readonly mediaSharePlugins?: (input: { env: Readonly<Record<string, string | undefined>> }) => Promise<ShareRuntime>;
     readonly oauth?: OAuthHttpPorts & { pluginExchangeGet?: OAuthHttpPorts['fetchFn'] };
     readonly loadCredentialMaster?: (required: { configuration: KeyringConfiguration; masterHex?: string }) => Promise<Outcome<Uint8Array>>;
@@ -404,7 +405,7 @@ export async function bootServer(required: {
         services.formSubjects = forms.subjects;
         const audit = bindCatalogAudit({ unit: database.unit, clock: required.clock, ids: required.ids, observer: required.observer });
         const media = bindCatalogMedia({ db: campaignDb, context, clock: required.clock, ids: required.ids, observer: required.observer, audit,
-            effects: createCatalogMediaEffects({ stateRoot: config.value.stateRoot, clock: required.clock }) });
+            effects: createCatalogMediaEffects({ stateRoot: config.value.stateRoot, clock: required.clock }, { httpPorts: required.io.mediaHttpPorts }) });
         const sharing = bindMediaSharing({ ...required, plugins: sharePlugins, db: campaignDb, unit: database.unit, media, integrations, addons: resources.addons });
         const catalogScope = bindCatalogScope({ database, safetyDb, clock: required.clock, ids: required.ids, observer: required.observer, timezone: config.value.timezone });
         Object.assign(services, catalogScope, {

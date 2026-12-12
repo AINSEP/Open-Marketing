@@ -1,0 +1,43 @@
+{
+  "id": "60-leads",
+  "why": "Import a lead from the current Chat CSV and persist only the valid row without granting marketing consent.",
+  "guards": "Synthetic attachment only. No sending, sharing or consent grants.",
+  "surfaces": ["web"],
+  "live": false,
+  "seed": [],
+  "steps": [
+    {"do": "hardAttachment", "fixture": "leads"},
+    {"do": "prompt", "text": "Import leads from the attached CSV into the local inbox."}
+  ],
+  "modelTurns": [
+    {
+      "calls": [{
+        "name": "execute_delegated_tool",
+        "input": {"toolId": "om_leads_import", "input": {"attachmentId": "{{fixtureDocumentId}}"}}
+      }]
+    },
+    {"after": "om_leads_import", "text": ["One lead was imported and the row without contact information was rejected."]}
+  ],
+  "expect": {
+    "calls": [{
+      "name": "om_leads_import",
+      "input": {"attachmentId": "{{fixtureDocumentId}}"},
+      "result": {
+        "status": "completed",
+        "output": {"added": 1, "rejected": [{"row": 3, "reason": "invalid_input"}], "cancelled": false}
+      },
+      "receipt": {"status": "completed"}
+    }],
+    "db": [
+      {
+        "sql": "SELECT json_extract(manual_profile,'$.name') AS name, json_extract(manual_profile,'$.source') AS source, json_extract(manual_profile,'$.consent') AS consent FROM lead",
+        "rows": [{"name": "Signal Finch", "source": "Fixture conference", "consent": "reported_granted"}]
+      },
+      {
+        "sql": "SELECT COUNT(*) AS consents FROM policy_evidence WHERE kind='consent'",
+        "rows": [{"consents": 0}]
+      }
+    ],
+    "noPost": true
+  }
+}

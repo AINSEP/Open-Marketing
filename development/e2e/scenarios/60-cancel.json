@@ -1,0 +1,55 @@
+{
+  "id": "60-cancel",
+  "why": "Cancel a separate in-progress fixture run through Chat and verify its terminal event.",
+  "guards": "The target is held midstream. One exact owner approval in the second run authorizes stopping only the named target.",
+  "surfaces": ["web"],
+  "live": false,
+  "seed": [],
+  "steps": [
+    {
+      "do": "backgroundPrompt",
+      "text": "Stream the holding marker for cancellation.",
+      "save": "pendingRun"
+    },
+    {
+      "do": "db",
+      "sql": "SELECT r.status FROM om_assistant_runs r JOIN om_assistant_events e ON e.run_id=r.run_id WHERE r.run_id=? AND json_extract(e.event_json,'$.payload.text')='Fixture waiting.'",
+      "params": ["{{pendingRun.runId}}"],
+      "rows": [{"status": "running"}]
+    },
+    {
+      "do": "prompt",
+      "text": "Cancel the earlier fixture run. Do it in the background.",
+      "decisions": [{
+        "choice": "allow",
+        "exact": true,
+        "card": {"classification": "write", "arguments": {"tool": "om_runs_cancel", "input": {"runId": "{{pendingRun.runId}}"}}}
+      }]
+    },
+    {
+      "do": "api",
+      "path": "/api/runs/{{pendingRun.runId}}/events?after=0",
+      "expect": {"runId": "{{pendingRun.runId}}", "status": "cancelled"}
+    }
+  ],
+  "modelTurns": [
+    {"text": ["Fixture waiting.", " Fixture continued."], "hold": true},
+    {"calls": [{"name": "execute_delegated_tool", "input": {"toolId": "om_runs_cancel", "input": {"runId": "{{pendingRun.runId}}"}}}]},
+    {"after": "om_runs_cancel", "text": ["The earlier fixture run was cancelled."]}
+  ],
+  "expect": {
+    "calls": [{
+      "name": "om_runs_cancel",
+      "input": {"runId": "{{pendingRun.runId}}"},
+      "result": {"status": "completed", "output": {"runId": "{{pendingRun.runId}}", "status": "cancelled"}},
+      "receipt": {"status": "completed"}
+    }],
+    "db": [{
+      "sql": "SELECT COUNT(*) AS terminal_events FROM om_assistant_events WHERE run_id=? AND json_extract(event_json,'$.kind')='cancelled'",
+      "params": ["{{pendingRun.runId}}"],
+      "rows": [{"terminal_events": 1}]
+    }],
+    "cards": 1,
+    "noPost": true
+  }
+}

@@ -1,0 +1,115 @@
+{
+  "id": "60-conversion",
+  "why": "Save the fixture conversion dataset ID and read the saved setting back.",
+  "guards": "Require one exact owner approval. No conversion delivery or provider request.",
+  "surfaces": [
+    "web"
+  ],
+  "live": false,
+  "seed": [],
+  "steps": [
+    {
+      "do": "prompt",
+      "text": "Save the fixture conversion dataset ID and read the saved setting back. Do it in the background.",
+      "decisions": [
+        {
+          "choice": "allow",
+          "exact": true,
+          "card": {
+            "classification": "write",
+            "arguments": {
+              "tool": "integrations_conversion_settings_set",
+              "input": {
+                "pluginId": "meta-ads",
+                "values": {
+                  "datasetId": "409"
+                }
+              }
+            }
+          }
+        }
+      ]
+    }
+  ],
+  "modelTurns": [
+    {
+      "calls": [
+        {
+          "name": "execute_delegated_tool",
+          "input": {
+            "toolId": "integrations_conversion_settings_set",
+            "input": {
+              "pluginId": "meta-ads",
+              "values": {
+                "datasetId": "409"
+              }
+            }
+          }
+        }
+      ]
+    },
+    {
+      "calls": [
+        {
+          "name": "execute_readonly_delegated_tool",
+          "input": {
+            "toolId": "integrations_conversion_settings_get",
+            "input": {
+              "pluginId": "meta-ads"
+            }
+          }
+        }
+      ],
+      "after": "integrations_conversion_settings_set"
+    },
+    {
+      "after": "integrations_conversion_settings_get",
+      "text": [
+        "I checked the fixture result."
+      ]
+    }
+  ],
+  "expect": {
+    "calls": [
+      {
+        "name": "integrations_conversion_settings_set",
+        "input": {
+          "pluginId": "meta-ads",
+          "values": {
+            "datasetId": "409"
+          }
+        },
+        "result": {
+          "status": "completed",
+          "output": {
+            "values": {
+              "datasetId": "409"
+            }
+          }
+        },
+        "receipt": {
+          "status": "completed"
+        }
+      },
+      {
+        "name": "integrations_conversion_settings_get",
+        "input": {
+          "pluginId": "meta-ads"
+        },
+        "result": {
+          "status": "completed",
+          "output": {
+            "values": {
+              "datasetId": "409"
+            }
+          }
+        },
+        "receipt": {
+          "status": "completed"
+        }
+      }
+    ],
+    "cards": 1,
+    "noPost": true
+  }
+}

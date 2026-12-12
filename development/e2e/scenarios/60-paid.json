@@ -1,0 +1,123 @@
+{
+  "id": "60-paid",
+  "why": "Set the fixture paid-sending allowance and read back its new revision.",
+  "guards": "Require exact owner approval. No provider call, message or spend.",
+  "surfaces": [
+    "web"
+  ],
+  "live": false,
+  "seed": [],
+  "steps": [
+    {
+      "do": "prompt",
+      "text": "Set the fixture paid-sending allowance and read back its new revision. Do it in the background.",
+      "decisions": [
+        {
+          "choice": "allow",
+          "exact": true,
+          "card": {
+            "classification": "write",
+            "arguments": {
+              "tool": "om_paid_sending_allowance_set",
+              "input": {
+                "dailyLimit": {
+                  "minorUnits": 225,
+                  "currency": "USD"
+                },
+                "timezone": "America/New_York",
+                "revision": 0
+              }
+            }
+          }
+        }
+      ]
+    }
+  ],
+  "modelTurns": [
+    {
+      "calls": [
+        {
+          "name": "execute_delegated_tool",
+          "input": {
+            "toolId": "om_paid_sending_allowance_set",
+            "input": {
+              "dailyLimit": {
+                "minorUnits": 225,
+                "currency": "USD"
+              },
+              "timezone": "America/New_York",
+              "revision": 0
+            }
+          }
+        }
+      ]
+    },
+    {
+      "calls": [
+        {
+          "name": "execute_readonly_delegated_tool",
+          "input": {
+            "toolId": "om_paid_sending_allowance_get",
+            "input": {}
+          }
+        }
+      ],
+      "after": "om_paid_sending_allowance_set"
+    },
+    {
+      "after": "om_paid_sending_allowance_get",
+      "text": [
+        "I checked the fixture result."
+      ]
+    }
+  ],
+  "expect": {
+    "calls": [
+      {
+        "name": "om_paid_sending_allowance_set",
+        "input": {
+          "dailyLimit": {
+            "minorUnits": 225,
+            "currency": "USD"
+          },
+          "timezone": "America/New_York",
+          "revision": 0
+        },
+        "result": {
+          "status": "completed",
+          "output": {
+            "dailyLimit": {
+              "minorUnits": 225,
+              "currency": "USD"
+            },
+            "timezone": "America/New_York",
+            "revision": 1
+          }
+        },
+        "receipt": {
+          "status": "completed"
+        }
+      },
+      {
+        "name": "om_paid_sending_allowance_get",
+        "input": {},
+        "result": {
+          "status": "completed",
+          "output": {
+            "dailyLimit": {
+              "minorUnits": 225,
+              "currency": "USD"
+            },
+            "timezone": "America/New_York",
+            "revision": 1
+          }
+        },
+        "receipt": {
+          "status": "completed"
+        }
+      }
+    ],
+    "cards": 1,
+    "noPost": true
+  }
+}

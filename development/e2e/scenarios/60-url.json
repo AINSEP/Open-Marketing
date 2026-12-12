@@ -1,0 +1,133 @@
+{
+  "id": "60-url",
+  "why": "Import the fixture CDN image with its editorial details and read it back from Media.",
+  "guards": "Use only the bounded in-process fixture transport. No vendor API or external network.",
+  "surfaces": [
+    "web"
+  ],
+  "live": false,
+  "seed": [],
+  "steps": [
+    {
+      "do": "prompt",
+      "text": "Import the fixture CDN image with its editorial details and read it back from Media."
+    }
+  ],
+  "modelTurns": [
+    {
+      "calls": [
+        {
+          "name": "execute_delegated_tool",
+          "input": {
+            "toolId": "media_import_from_url",
+            "input": {
+              "url": "https://cdn.fixture.example.test/logo.png",
+              "provenance": {
+                "operationId": "fixture-import",
+                "source": "owner fixture",
+                "prompt": null,
+                "model": null,
+                "seed": null,
+                "cost": null,
+                "vendorTerms": null,
+                "rights": {
+                  "evidenceId": "fixture-rights",
+                  "license": "owner-approved",
+                  "permittedUses": [
+                    "marketing"
+                  ]
+                }
+              },
+              "filename": "Fixture banner",
+              "alt": "A fixture pixel",
+              "caption": "Fixture caption",
+              "credit": "Fixture credit"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "after": "media_import_from_url",
+      "calls": [
+        {
+          "name": "execute_readonly_delegated_tool",
+          "input": {
+            "toolId": "om_media_list",
+            "input": {
+              "limit": 10
+            }
+          }
+        }
+      ]
+    },
+    {
+      "after": "om_media_list",
+      "text": [
+        "The fixture image is in Media."
+      ]
+    }
+  ],
+  "expect": {
+    "calls": [
+      {
+        "name": "media_import_from_url",
+        "result": {
+          "status": "completed",
+          "output": {
+            "media": {
+              "title": "Fixture banner",
+              "alt": "A fixture pixel",
+              "caption": "Fixture caption",
+              "credit": "Fixture credit",
+              "sha256": "{{imageDigest}}"
+            }
+          }
+        },
+        "receipt": {
+          "status": "completed"
+        }
+      },
+      {
+        "name": "om_media_list",
+        "input": {
+          "limit": 10
+        },
+        "result": {
+          "status": "completed",
+          "output": {
+            "items": [
+              {
+                "record": {
+                  "status": "active",
+                  "kind": "image",
+                  "title": "Fixture banner",
+                  "alt": "A fixture pixel",
+                  "caption": "Fixture caption"
+                },
+                "blob": {
+                  "sha256": "{{imageDigest}}"
+                }
+              }
+            ]
+          }
+        }
+      }
+    ],
+    "db": [
+      {
+        "sql": "SELECT COUNT(*) AS matching FROM om_media_evidence e JOIN server_media_record m ON m.record_key=json_extract(e.payload,'$.assetId') AND m.kind='media' WHERE e.kind='link' AND e.operation_id=? AND json_extract(m.payload,'$.source.provenance.kind')='url' AND json_extract(m.payload,'$.source.provenance.url')=?",
+        "params": [
+          "{{call.media_import_from_url}}",
+          "https://cdn.fixture.example.test/logo.png"
+        ],
+        "rows": [
+          {
+            "matching": 1
+          }
+        ]
+      }
+    ],
+    "noPost": true
+  }
+}

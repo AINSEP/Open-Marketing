@@ -1,0 +1,153 @@
+{
+  "id": "60-revoke",
+  "why": "Revoke the existing fixture conversion grant and read it back.",
+  "guards": "Require one exact owner approval. Assert persisted authority without delivering conversions.",
+  "surfaces": [
+    "web"
+  ],
+  "live": false,
+  "seed": [
+    {
+      "do": "tool",
+      "name": "om_measure_grant",
+      "operationId": "c3-measure-grant",
+      "input": {
+        "grantId": "c3-fixture-grant",
+        "connectionId": "fixture-conversions",
+        "accountId": "fixture-ads",
+        "definitionIds": [
+          "fixture-qualified"
+        ],
+        "destination": "fixture-platform",
+        "purpose": "fixture-measurement",
+        "expiresAt": "{{scheduleEnd}}"
+      }
+    }
+  ],
+  "steps": [
+    {
+      "do": "prompt",
+      "text": "Revoke the existing fixture conversion grant and read it back. Do it in the background.",
+      "decisions": [
+        {
+          "choice": "allow",
+          "exact": true,
+          "card": {
+            "classification": "write",
+            "arguments": {
+              "tool": "om_measure_revoke_grant",
+              "input": {
+                "grantId": "c3-fixture-grant"
+              }
+            }
+          }
+        }
+      ]
+    }
+  ],
+  "modelTurns": [
+    {
+      "calls": [
+        {
+          "name": "execute_delegated_tool",
+          "input": {
+            "toolId": "om_measure_revoke_grant",
+            "input": {
+              "grantId": "c3-fixture-grant"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "calls": [
+        {
+          "name": "execute_readonly_delegated_tool",
+          "input": {
+            "toolId": "om_measure_grants_list",
+            "input": {
+              "limit": 10
+            }
+          }
+        }
+      ],
+      "after": "om_measure_revoke_grant"
+    },
+    {
+      "after": "om_measure_grants_list",
+      "text": [
+        "I checked the fixture result."
+      ]
+    }
+  ],
+  "expect": {
+    "calls": [
+      {
+        "name": "om_measure_revoke_grant",
+        "input": {
+          "grantId": "c3-fixture-grant"
+        },
+        "result": {
+          "status": "completed",
+          "output": {
+            "grantId": "c3-fixture-grant",
+            "accountId": "fixture-ads",
+            "definitionIds": [
+              "fixture-qualified"
+            ],
+            "revoked": true
+          }
+        },
+        "receipt": {
+          "status": "completed"
+        }
+      },
+      {
+        "name": "om_measure_grants_list",
+        "input": {
+          "limit": 10
+        },
+        "result": {
+          "status": "completed",
+          "output": {
+            "items": [
+              {
+                "grantId": "c3-fixture-grant",
+                "accountId": "fixture-ads",
+                "definitionIds": [
+                  "fixture-qualified"
+                ],
+                "revoked": true
+              }
+            ],
+            "cursor": null
+          }
+        },
+        "receipt": {
+          "status": "completed"
+        }
+      }
+    ],
+    "cards": 1,
+    "noPost": true,
+    "db": [
+      {
+        "sql": "SELECT grant_id, revoked_at IS NOT NULL AS revoked FROM measure_grant",
+        "rows": [
+          {
+            "grant_id": "c3-fixture-grant",
+            "revoked": 1
+          }
+        ]
+      },
+      {
+        "sql": "SELECT COUNT(*) AS deliveries FROM measure_conversion_delivery",
+        "rows": [
+          {
+            "deliveries": 0
+          }
+        ]
+      }
+    ]
+  }
+}
