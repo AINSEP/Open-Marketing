@@ -18,7 +18,7 @@ import { AppearancePicker } from "./AppearancePicker.js";
 import { TrackingPage } from "../../pages/tracking/index.js";
 import { LeadsPage } from "../../pages/leads/index.js";
 import { BrowserPage, BrowserStopButton } from "../../pages/browser/index.js";
-import { ApprovalCard } from '../../features/approve/index.js';
+import { OwnerApprovalCard } from '../../features/approve/index.js';
 import { MeasurePage } from "../../pages/measure/index.js";
 import { Playground } from "../../pages/playground/index.js";
 import { MeasureSections, SettingsSections, ActivitySections, WorkspaceLanguage } from "../../pages/sections/index.js";
@@ -52,7 +52,7 @@ export function Shell(props: ShellProps) {
     </main>
     <OMChatPane toggleSlot={toggleSlot.element} watch={props.watch} storage={props.appearance?.storage} display={props.chatDisplay} session={props.session} api={props.api} runtime={props.runtime} charts={props.charts} addonRevision={props.addonRevision} sample={shell.mode === "sample"} available={shell.chatAvailable} open={shell.chatOpen} toggle={shell.toggleChat} prefill={shell.prefill} setupRequest={shell.setupRequest} />
     <dialog {...review.dialog.props}>
-      {review.card && <ApprovalCard key={review.card.cardId} titleId={review.dialog.titleId} card={review.card} api={props.api} runtime={props.runtime} sample={false} />}
+      {review.card && <OwnerApprovalCard key={review.card.cardId} titleId={review.dialog.titleId} card={review.card} api={props.api} runtime={props.runtime} sample={false} />}
       {review.browser && <BrowserStopButton stop={review.stop} disabled={review.stopping} />}
     </dialog>
   </div>;
