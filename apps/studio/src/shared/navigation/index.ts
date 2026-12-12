@@ -109,7 +109,7 @@ export const NAV_ICONS = {
 export const ROUTES: Readonly<Record<StudioNavigationTarget, { label: string; description: string; icon: string }>> = {
   workspaces: { label: "Dashboard", description: "Start something new or pick up where you left off.", icon: NAV_ICONS.overview },
   "/chat": { label: "Chat", description: "Talk with your assistant.", icon: NAV_ICONS.chat },
-  "/ai-agents": { label: "AI Agents", description: "Choose an AI runtime and see your installed add-ons.", icon: NAV_ICONS.assistant },
+  "/ai-agents": { label: "AI Agents", description: "Choose which AI does the work and see your installed add-ons.", icon: NAV_ICONS.assistant },
   playground: { label: "Playground", description: "Explore your marketing data with charts and tables.", icon: NAV_ICONS.playground },
   creative: { label: "Creative", description: "Turn a brief into creative worth testing.", icon: NAV_ICONS.creative },
   "media-library": { label: "Media", description: "Your images, videos and their details.", icon: NAV_ICONS.media },
