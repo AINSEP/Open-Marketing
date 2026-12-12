@@ -1,6 +1,7 @@
 /** Secure owner form state. Tokens never enter snapshots, messages, or local storage. */
 import { useEffect, useRef, useState } from 'react';
 import type { ChangeEvent, FormEvent, MouseEvent } from 'react';
+import { withRefreshHint } from '../../../shared/api/write-error.js';
 import { useAddonOperation } from '../../../shared/api/addon-operation.hooks.js';
 import { setConversionSettingsSchema, conversionSettingsStatusSchema, connectIntegrationTokenSchema, pluginSecretSaveSchema, pluginSecretStatusSchema,
   mailProviderSelectionSchema, integrationSummarySchema } from '@open-marketing/contracts';
@@ -76,6 +77,12 @@ function messagingView(required: { outcome: Outcome<MessageConnection[]> }): { i
   return outcome.ok ? { items: outcome.value, error: null } : { items: [], error: outcome.error.message };
 }
 export interface ConnectionRowProps { connection: IntegrationSummary; label: string; busy: boolean; webhooks: readonly MessageConnection[]; disconnect(required: { connectionId: string }): Promise<void> }
+function connectionRequest({ pluginId, card, form, ids }: { pluginId: string; card: CredentialCard; form: ReturnType<typeof readCardForm>; ids: StudioRuntime['ids'] }) {
+  if (!form.valid) return undefined;
+  const plaintext = connectionPlaintext({ card, values: form.values });
+  return connectIntegrationTokenSchema.safeParse({ pluginId, connectionId: form.connectionId || ids.next({}), plaintext }).data;
+}
+
 /** Private forms and connection management. Read one installed-plugin page (<=100), including disabled rows.
  * Each plugin reads its own cards; HTTP deadlines bound this accepted N+1 discovery. @example useIntegrations({ api, runtime }); */
 export function useIntegrations(required: IntegrationsPageProps) {
@@ -96,14 +103,16 @@ export function useIntegrations(required: IntegrationsPageProps) {
   const readEpoch = useRef(0);
   const load = async (input: { cursor?: string; signal?: AbortSignal } = {}): Promise<void> => {
     const epoch = ++readEpoch.current;
-    const current = (): boolean => mounted.current && !input.signal?.aborted && epoch === readEpoch.current;
+    const currentEpoch = (): boolean => mounted.current && epoch === readEpoch.current;
+    const current = (): boolean => currentEpoch() && !input.signal?.aborted;
     setLoading(true);
     try {
-      if (!required.api.addons) { setPlugins([]); setError('Integrations are unavailable on this server.'); return; }
+      const addons = required.api.addons;
+      if (!addons) { setPlugins([]); setError('Integrations are unavailable on this server.'); return; }
       const [result, installed, messageConnections] = await Promise.all([
-        required.api.addons.integrations({ query: { limit: 100, cursor: input.cursor }, signal: input.signal }),
-        required.api.addons.list({ query: { kind: 'agent-plugin', limit: 100 }, signal: input.signal }).then(installed => {
-          if (installed.ok && mounted.current && !input.signal?.aborted && epoch === readEpoch.current) {
+        addons.integrations({ query: { limit: 100, cursor: input.cursor }, signal: input.signal }),
+        addons.list({ query: { kind: 'agent-plugin', limit: 100 }, signal: input.signal }).then(installed => {
+          if (installed.ok && current()) {
             setPlugins(installed.value.items.map(row => ({ id: row.id, name: addonName(row) })).sort((a, b) => a.name.localeCompare(b.name)));
           }
           return installed;
@@ -113,17 +122,17 @@ export function useIntegrations(required: IntegrationsPageProps) {
       if (!current()) return;
       const view = messagingView({ outcome: messageConnections });
       setMessaging(view.items); setMessagingError(view.error);
-      if (!installed.ok) { setPlugins([]); setError('Integrations could not be loaded.'); return; }
-      if (!result.ok) { setError('Connections could not be loaded.'); return; }
+      if (!installed.ok) { setPlugins([]); setError(installed.error.message); return; }
+      if (!result.ok) { setError(result.error.message); return; }
       setItems(result.value.items); setCursor(result.value.cursor);
       const connected = installed.value.items.filter(plugin => result.value.items.some(row => row.pluginId === plugin.id && row.status === 'saved'));
       const conversions = await Promise.all(connected.map(async plugin => {
-        const settings = await required.api.addons!.conversionSettings({ pluginId: plugin.id, signal: input.signal }).catch(unavailableConversion);
+        const settings = await addons.conversionSettings({ pluginId: plugin.id, signal: input.signal }).catch(unavailableConversion);
         return settings?.ok && settings.value.declaration ? plugin.id : null;
       }));
       if (current()) setConversionPlugins(conversions.filter((id): id is string => id !== null));
     } catch { if (current()) { setPlugins([]); setError('Integrations could not be loaded.'); } }
-    finally { if (mounted.current && epoch === readEpoch.current) setLoading(false); }
+    finally { if (currentEpoch()) setLoading(false); }
   };
   useEffect(() => {
     mounted.current = true;
@@ -134,16 +143,15 @@ export function useIntegrations(required: IntegrationsPageProps) {
   const submitFor = (input: { pluginId: string; card: CredentialCard }) => async (event: FormEvent<HTMLFormElement>): Promise<void> => {
     const form = readCardForm({ event, card: input.card });
     if (lock.current) return;
-    const plaintext = connectionPlaintext({ card: input.card, values: form.values });
-    const request = connectIntegrationTokenSchema.safeParse({ pluginId: input.pluginId, connectionId: form.connectionId || required.runtime.ids.next({}), plaintext });
+    const request = connectionRequest({ ...input, form, ids: required.runtime.ids });
     setError(''); setNotice('');
-    if (!form.valid || !request.success) { setError('Enter valid credentials and whole-number integer fields.'); return; }
+    if (!request) { setError('Enter valid credentials and whole-number integer fields.'); return; }
     if (!required.api.addons) { setError('Integrations are unavailable on this server.'); return; }
     lock.current = true; setBusy(true);
     try {
-      const result = await required.api.addons.connect({ request: request.data });
+      const result = await required.api.addons.connect({ request });
       if (!mounted.current) return;
-      if (!result.ok) { setError('Connection could not be saved. Refresh before another submission.'); return; }
+      if (!result.ok) { setError(withRefreshHint({ message: result.error.message })); return; }
       setNotice('Credentials saved on the server. Vendor access is unverified.'); await load();
     } catch { if (mounted.current) setError('Response unavailable. Refresh before another submission.'); }
     finally { lock.current = false; if (mounted.current) setBusy(false); }

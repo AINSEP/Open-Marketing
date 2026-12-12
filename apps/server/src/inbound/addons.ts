@@ -39,18 +39,17 @@ async function list(required: { request: HttpRequest; context: CallContext; addo
 
 async function mutation<T>(required: { request: HttpRequest; schema: z.ZodType<T>; invoke(input: { value: T }): Promise<Outcome<unknown>> }): Promise<HttpResponse> {
     const body = required.request.readBody ? await required.request.readBody({}) : { ok: true as const, value: required.request.body };
-    if (!body.ok) return respond({ outcome: body, path: required.request.path });
+    if (!body.ok) return respond({ outcome: body });
     const parsed = parseBoundary({ schema: required.schema, input: body.value });
-    return respond({ outcome: parsed.ok ? await required.invoke({ value: parsed.value }) : addonFailure({ code: 'invalid_input' }),
-        path: required.request.path });
+    return respond({ outcome: parsed.ok ? await required.invoke({ value: parsed.value }) : addonFailure({ code: 'invalid_input' }) });
 }
 
-function respond(required: { outcome: Outcome<unknown>; path?: string }): HttpResponse {
+function respond(required: { outcome: Outcome<unknown> }): HttpResponse {
     if (required.outcome.ok) return { status: 200, body: required.outcome, headers: { 'cache-control': 'no-store' } };
     const status = { invalid_input: 400, unauthenticated: 401, forbidden: 403, expired: 409, conflict: 409,
         limit_exceeded: 413, unavailable: 503, not_implemented: 503, cancelled: 409, protocol_mismatch: 502 }[required.outcome.error.code];
-    const diagnostic = required.path === '/api/addons/v1/install' ? appErrorSchema.safeParse(required.outcome.error) : undefined;
-    return { status, body: diagnostic?.success ? { ok: false, error: diagnostic.data } : addonFailure({ code: required.outcome.error.code }), headers: { 'cache-control': 'no-store' } };
+    const diagnostic = appErrorSchema.safeParse(required.outcome.error);
+    return { status, body: diagnostic.success ? { ok: false, error: diagnostic.data } : addonFailure({ code: required.outcome.error.code }), headers: { 'cache-control': 'no-store' } };
 }
 
 async function packageFiles(required: { request: HttpRequest; context: CallContext; addons: InspectableAddons }): Promise<HttpResponse> {

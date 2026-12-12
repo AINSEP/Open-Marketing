@@ -83,6 +83,17 @@ for (const adapter of ['structural', 'jini'] as const) describe('CLI run contrac
    expect(f.factories()).toBe(0); expect(f.launches).toEqual([]);
   } finally { await f.close(); }
  });
+ it('cancels a failed native attempt exactly once', async () => {
+  const f = await cliFixture({ adapter });
+  const cancel = vi.spyOn(f.lifecycle, 'cancel');
+  try {
+   await f.runtime.startRun(f.request); await f.entered;
+   await f.emitNative({ event: 'error', data: { message: 'Synthetic native failure' } });
+   await f.ended;
+   expect(f.publications.at(-1)).toMatchObject({ kind: 'error', payload: { code: 'unavailable', category: 'cli_failed' } });
+   expect(cancel).toHaveBeenCalledTimes(1);
+  } finally { cancel.mockRestore(); await f.close(); }
+ });
  it('stop revokes the run while Jini cancels the parent and descendant, with no late success', async () => {
   const f = await cliFixture({ adapter });
   try {

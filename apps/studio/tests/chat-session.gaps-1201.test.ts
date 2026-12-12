@@ -180,11 +180,13 @@ it('reattaches after the start deadline even if the accepted chat already entere
   } finally { host.dispose(); }
 });
 
-it('reports an unconfirmed start when history matches the text and an assistant ID only', async () => {
+it.each([lostReceipt, { ...lostReceipt, error: { ...lostReceipt.error, code: 'protocol_mismatch' as const,
+  incidentId: 'fixture-trace', message: 'Run service returned an invalid receipt. (Incident ID: fixture-trace)' } }])(
+'reports an unconfirmed start with its diagnostic when history matches only the text and an assistant ID', async rejection => {
   const host = testStudio();
   const { api, session } = host.props;
   const display = displayRecorder();
-  const start = vi.fn<typeof api.start>().mockResolvedValue(lostReceipt);
+  const start = vi.fn<typeof api.start>().mockResolvedValue(rejection);
   const list = vi.fn<NonNullable<typeof api.conversations>>().mockResolvedValue({ ok: true, value: { items: [conversation], cursor: null } });
   const events = vi.fn(api.events);
   api.start = start;
@@ -205,6 +207,7 @@ it('reports an unconfirmed start when history matches the text and an assistant 
     await refusal;
     expect(start).toHaveBeenCalledTimes(1);
     expect(events).not.toHaveBeenCalled();
+    expect(session.getSnapshot().transcriptNotice).toContain(rejection.error.message);
     expect(session.getSnapshot()).toMatchObject({
       status: 'unavailable', conversationId: null, transcriptNotice: expect.stringContaining('Check saved chat'),
     });
