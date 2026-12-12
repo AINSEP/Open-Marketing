@@ -81,6 +81,29 @@ it('checks history rows and waits for confirmation before calling the existing d
   } finally { cleanup(); dialogs(); host.dispose(); }
 });
 
+it('archives two selected chats through the archive port', async () => {
+  const host = testStudio(), dialogs = stubStudioDialogs();
+  const moveConversation = vi.fn<NonNullable<typeof host.props.api.moveConversation>>(async () => ({ ok: true, value: { moved: true } }));
+  host.props.api.conversations = async () => ({ ok: true, value: {
+    items: [conversation({ id: 'one' }), conversation({ id: 'two' })], cursor: null,
+  } });
+  host.props.api.deleteConversation = vi.fn<NonNullable<typeof host.props.api.deleteConversation>>(async () => ({ ok: true, value: { deleted: true } }));
+  host.props.api.moveConversation = moveConversation;
+  try {
+    await host.props.session.refreshHistory();
+    renderDock({ host });
+    openChatSettings();
+    fireEvent.click(screen.getByRole('button', { name: 'Clean up chats' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Close' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Chat history' }));
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Select one' }));
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Select two' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Archive selected (2)' }));
+    await waitFor(() => expect(moveConversation.mock.calls.flat()).toEqual([{ conversationId: 'one', move: 'archive' }, { conversationId: 'two', move: 'archive' }]));
+    expect(host.props.api.deleteConversation).not.toHaveBeenCalled();
+  } finally { cleanup(); dialogs(); host.dispose(); }
+});
+
 it('uses the Jini skill confirmation to stage and install via the existing add-on operation', async () => {
   const host = testStudio();
   host.props.api.settings = async () => ({ ok: true, value: {

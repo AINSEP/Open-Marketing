@@ -5,7 +5,7 @@ import type { KyselyKernel } from '@jini-ai/db/kernel';
 import { deriveConversationTitle } from '@jini-ai/chat';
 import type { ChatHistoryStore, ChatStore, ChatOwnerScope, ChatConversation } from '@jini-ai/chat/store';
 import { assistantContextSchema, assistantSettingsSchema, conversationListSchema, conversationSchema, modelProviderSchema, parseBoundary } from '@open-marketing/contracts';
-import type { AssistantUsage, AssistantContext, AssistantSettings, AssistantSettingsStatus, CallContext, Conversation, ConversationList, ConversationSummary, IdPort, IntegrationSummary, ModelProtocol, ModelProvider, ObserverPort, Outcome, PageQuery } from '@open-marketing/contracts';
+import type { AssistantUsage, AssistantContext, AssistantSettings, AssistantSettingsStatus, CallContext, Conversation, ConversationList, ConversationSummary, ConversationDisposition, ConversationMove, IdPort, IntegrationSummary, ModelProtocol, ModelProvider, ObserverPort, Outcome, PageQuery } from '@open-marketing/contracts';
 import type { CampaignSqlPort } from '@open-marketing/campaigns';
 import type { Integrations } from './integrations.js';
 import { readModelProviders, readProvider, selectedModel } from './model-providers.js';
@@ -14,6 +14,7 @@ import { discoverAgentPlugins, type AgentPluginDiscovery } from './agent-plugin-
 import { readUsage } from './model-usage.js';
 import { readOwnerLanguage } from './owner-language.js';
 import { localFailure } from './composition/local-auth.js';
+import { conversationScope, conversationTransitions, moveStoredConversation } from './conversation-disposition.js';
 
 type ConversationStore = ChatHistoryStore & Pick<ChatStore, 'pageConversations' | 'pageMessages'>;
 type RunConfiguration = Pick<AssistantContext, 'settings' | 'protocol' | 'cliLaunch'>;
@@ -24,8 +25,9 @@ export interface Conversations {
  store(required: { context: CallContext }): ConversationStore;
  rename(required: { context: CallContext; conversationId: string; title: string }): Promise<Outcome<ConversationSummary>>;
  delete(required: { context: CallContext; conversationId: string }): Promise<Outcome<{ deleted: true }>>;
+ move?(required: ConversationMove & { context: CallContext }): Promise<Outcome<{ moved: true }>>;
  create(required: { context: CallContext }): Promise<Outcome<ConversationSummary>>;
- list(required: { context: CallContext; query: PageQuery & { query?: string } }): Promise<Outcome<ConversationList>>;
+ list(required: { context: CallContext; query: PageQuery & { query?: string; disposition?: ConversationDisposition } }): Promise<Outcome<ConversationList>>;
  read(required: { context: CallContext; conversationId: string; query: PageQuery }): Promise<Outcome<Conversation>>;
  cliLaunches?(required: { context: CallContext }): Promise<Outcome<import('@open-marketing/contracts').CliLaunchAudit[]>>;
  settings(required: { context: CallContext; refresh?: boolean }): Promise<Outcome<AssistantSettingsStatus>>;
@@ -74,7 +76,7 @@ export async function conversationBoundary<T>(required: { context: CallContext; 
  * @complexity Bounded pages (<=100), model context <=40 messages/128 KiB; no key reads.
  */
 export function createConversations(required: Dependencies): Conversations {
- const store = (input: { context: CallContext }): ConversationStore => required.stores({ scope: { scopeId: input.context.scope.workspaceId, ownerKind: 'user', ownerId: input.context.scope.ownerId } });
+ const store = (input: { context: CallContext; disposition?: ConversationDisposition }): ConversationStore => required.stores({ scope: conversationScope(input) });
  const boundary = <T>(input: { context: CallContext; operation: string; work(): Promise<Outcome<T>> }) => conversationBoundary({ ...input, observer: required.observer });
  function settings(input: { context: CallContext; refresh?: boolean }, options?: { choices: ReturnType<typeof readChoices> }): Promise<Outcome<AssistantSettingsStatus>> {
   return boundary({ ...input, operation: 'assistant.settings.read', work: async () => {
@@ -103,16 +105,14 @@ export function createConversations(required: Dependencies): Conversations {
    const renamed = await store(input).rename({ id: input.conversationId, title: title.data });
    return renamed ? { ok: true, value: summary({ conversation: renamed }) } : localFailure({ code: 'forbidden', message: 'Conversation unavailable in owner scope' });
   } }),
-  delete: input => boundary({ ...input, operation: 'assistant.conversations.delete', work: () => required.kernel.transaction(async () => {
-   const { ownerId, workspaceId } = input.context.scope;
-   const running = await required.kernel.query(sql`SELECT run_id FROM om_assistant_runs WHERE owner_id=${ownerId}
-    AND workspace_id=${workspaceId} AND conversation_id=${input.conversationId} AND status='running' LIMIT 1`);
-   if (running.length) return localFailure({ code: 'conflict', message: 'Stop the active run before deleting this chat' });
-   await store(input).delete({ id: input.conversationId });
-   return { ok: true, value: { deleted: true as const } };
-  }) }),
+  delete: input => boundary({ ...input, operation: 'assistant.conversations.delete', work: async () => {
+   const result = await moveStoredConversation({ ...input, kernel: required.kernel, transition: { to: 'trashed' } });
+   return result.ok ? { ok: true, value: { deleted: true as const } } : result;
+  } }),
+  move: input => boundary({ ...input, operation: 'assistant.conversations.move', work: () =>
+   moveStoredConversation({ ...input, kernel: required.kernel, transition: conversationTransitions[input.move] }) }),
   list: input => boundary({ ...input, operation: 'assistant.conversations.list', work: async () => {
-   const owned = store(input);
+   const owned = store({ context: input.context, disposition: input.query.disposition });
    if (input.query.query?.trim()) {
     const text = z.string().trim().min(1).max(200).safeParse(input.query.query);
     if (!text.success) return localFailure({ code: 'invalid_input', message: 'Search must be 1–200 characters' });
@@ -121,7 +121,7 @@ export function createConversations(required: Dependencies): Conversations {
     return parseBoundary({ schema: conversationListSchema, input: { items: items.map(conversation => summary({ conversation })), cursor: null } });
    }
    const page = await owned.pageConversations({}, input.query);
-   const named = await Promise.all(page.items.map(conversation => namedFromHistory({ store: owned, conversation })));
+   const named = input.query.disposition ? page.items : await Promise.all(page.items.map(conversation => namedFromHistory({ store: owned, conversation })));
    return parseBoundary({ schema: conversationListSchema, input: { items: named.map(conversation => summary({ conversation })), cursor: page.nextCursor ?? null } });
   } }),
   read: input => boundary({ ...input, operation: 'assistant.conversations.read', work: async () => {

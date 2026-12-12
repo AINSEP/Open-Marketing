@@ -23,6 +23,7 @@ import { translateAssistantLabel } from './dock-chrome.hooks.js';
 import { ApiKeysDialog } from './ApiKeysDialog.js';
 import { assistantTitleKey, dockStateDeps, dockStateHooks, dockStateOverrides } from './assistant-dock-state.hooks.js';
 import { DockHost, useDockHost } from './dock-host.hooks.js';
+import { DockArchiveSelected, DockDispositionHistory } from './DockDisposition.js';
 import { StudioMicButton } from './DockMicButton.js';
 import { useDockChatCleanup } from './dock-cleanup.hooks.js';
 import { isDesktopAdmin } from './dock-folders.hooks.js';
@@ -115,11 +116,16 @@ type CleanupPanelProps = ComponentProps<PaneBinding['kit']['ChatCleanupPanel']>;
 // The Admin binder carries a structural slice. Both slots receive the full state from useDockChatCleanup.
 function StudioCleanupPanel({ cleanup, confirm }: CleanupPanelProps) {
   const { props } = useContext(DockHost)!;
-  return props.api.deleteConversation && <ChatCleanupPanel cleanup={cleanup as WiredChatCleanup} confirm={confirm} />;
+  return props.api.deleteConversation && <>
+    <ChatCleanupPanel cleanup={cleanup as WiredChatCleanup} confirm={confirm} />
+    {cleanup.open && <DockDispositionHistory />}
+  </>;
 }
 
 function StudioCleanupSelectionActions({ cleanup, confirm }: CleanupPanelProps) {
-  return <ChatCleanupSelectionActions cleanup={cleanup as WiredChatCleanup} confirm={confirm} />;
+  return <><ChatCleanupSelectionActions cleanup={cleanup as WiredChatCleanup} confirm={confirm} />
+    <DockArchiveSelected cleanup={cleanup as WiredChatCleanup} />
+  </>;
 }
 
 /** Jini's ConversationTitle always repeats its label as the tooltip, so Studio draws the button and reuses Jini's editor. */

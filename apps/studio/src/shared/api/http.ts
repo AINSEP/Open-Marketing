@@ -1,3 +1,4 @@
+import { conversationMoveSchema } from '@open-marketing/contracts';
 import { campaignDetailSchema, campaignSummarySchema } from '@open-marketing/campaign-wire';
 import { memoryPath, memorySnapshotSchema, workspaceLanguagePath, workspaceLanguageSchema } from '@open-marketing/contracts';
 import { tokenPasteSchema, conversionSettingsStatusSchema, setConversionSettingsSchema, mailProviderSettingsSchema, oauthClientStatusSchema, pluginSecretQuerySchema, pluginSecretSaveSchema, pluginSecretStatusSchema, captureEventSchema, recentEventsSchema, assistantUsageSchema, confirmationCardSchema, toolOperationSchema, surfaceAcknowledgementSchema, toolCallSchema, toolResultSchema } from '@open-marketing/contracts';
@@ -312,7 +313,11 @@ export function createHttpStudioApi(required: Dependencies): StudioApiPort {
         renameConversation: input => action({ ...input, name: 'om_conversation_rename', input: { conversationId: input.conversationId, title: input.title },
             schema: conversationSchema.shape.conversation.refine(summary => summary.conversationId === input.conversationId) }),
         deleteConversation: input => action({ ...input, name: 'om_conversations_delete', input: { conversationId: input.conversationId }, schema: z.strictObject({ deleted: z.literal(true) }) }),
-        conversations: input => request({ dependencies: required, origin, path: '/api/conversations?limit=25' + (input.cursor ? '&cursor=' + encodeURIComponent(input.cursor) : '') + (input.query ? '&query=' + encodeURIComponent(input.query) : ''), method: 'GET', signal: input.signal, trace: input.trace,
+        moveConversation: async input => {
+            const parsed = parseBoundary({ schema: conversationMoveSchema, input });
+            return parsed.ok ? action({ name: 'om_conversation_move', input: parsed.value, schema: z.strictObject({ moved: z.literal(true) }) }) : parsed;
+        },
+        conversations: input => request({ dependencies: required, origin, path: '/api/conversations?limit=25' + (input.cursor ? '&cursor=' + encodeURIComponent(input.cursor) : '') + (input.query ? '&query=' + encodeURIComponent(input.query) : '') + (input.disposition ? '&disposition=' + encodeURIComponent(input.disposition) : ''), method: 'GET', signal: input.signal, trace: input.trace,
             parse: value => parseBoundary({ schema: conversationListSchema, input: value.input }) }),
         conversation: input => request({ dependencies: required, origin, path: '/api/conversations/' + encodeURIComponent(input.conversationId) + '?limit=100' + (input.cursor ? '&cursor=' + encodeURIComponent(input.cursor) : ''), method: 'GET', signal: input.signal, trace: input.trace,
             parse: value => parseBoundary({ schema: conversationSchema, input: value.input }) }),

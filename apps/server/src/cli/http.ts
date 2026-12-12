@@ -68,6 +68,7 @@ export const routes = {
   conversations: { method: "GET", path: "/api/conversations", schema: conversationListSchema },
   conversation: { method: "GET", path: "/api/conversations/:id", schema: conversationSchema },
   renameConversation: { method: 'POST', path: '/api/conversations/:id/rename', schema: conversationSchema.shape.conversation },
+  moveConversation: { method: 'POST', path: '/api/conversations/:id/move', schema: z.strictObject({ moved: z.literal(true) }) },
   deleteConversation: { method: 'DELETE', path: '/api/conversations/:id', schema: z.strictObject({ deleted: z.literal(true) }) },
   createConversation: { method: "POST", path: "/api/conversations", schema: conversationSchema.shape.conversation },
   assistantSettings: { method: "GET", path: "/api/assistant/settings", schema: assistantSettingsStatusSchema },

@@ -547,7 +547,7 @@ it('deletes exactly one scoped conversation through native HTTP', async () => {
         expect(foreignPage.items).toEqual([expect.objectContaining({ conversationId: foreign.conversationId })]);
     } finally { await fixture.close(); }
 });
-it('deletes a completed chat after upgrading while retaining its scoped run events', async () => {
+it('trashes and restores a completed chat after upgrading while retaining its scoped run events', async () => {
     const f = await attachmentRunFixture();
     f.sandbox();
     f.services.conversations = f.conversations;
@@ -561,10 +561,16 @@ it('deletes a completed chat after upgrading while retaining its scoped run even
         value({ result: await f.runs.record({ context: f.context, event: ended }) });
         f.native.exec(await fs.readFile(new URL('../migrations/0009_assistant_run_retention.sql', import.meta.url), 'utf8'));
 
+        const before = await (await f.get({ path })).json();
+        expect(before.value.messages).toEqual(expect.arrayContaining([expect.objectContaining({ text: 'Private transcript' })]));
         expect((await remove()).status).toBe(200);
         expect((await f.get({ path })).status).toBe(403);
         expect((await (await f.get({ path: '/api/conversations' })).json()).value.items).toEqual([]);
-        expect(f.native.prepare('SELECT id FROM ai_chat_messages WHERE conversation_id=?').all(run.conversationId)).toEqual([]);
+        const trash = await (await f.get({ path: '/api/conversations?disposition=trashed' })).json();
+        expect(trash.value.items).toMatchObject([{ conversationId: run.conversationId }]);
+        const restored = await f.post({ path: path + '/move', body: { move: 'restore_trash' } });
+        expect(await restored.json()).toEqual({ ok: true, value: { moved: true } });
+        expect((await (await f.get({ path })).json()).value.messages).toEqual(before.value.messages);
         expect(value({ result: await f.runs.events({ context: f.context, runId: run.runId, after: 0 }) }))
             .toMatchObject({ status: 'completed', events: [ended] });
         expect(await f.runs.events({ context: f.otherContext, runId: run.runId, after: 0 })).toMatchObject({ ok: false });

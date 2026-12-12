@@ -26,6 +26,7 @@ export function translateAssistantLabel({ key, locale }: { key: string; locale: 
 
 // The shared notice assumes that picking sets a readable filesystem root. Studio sends references only.
 const chatProductCopy: Record<string, string> = {
+  'Delete "{title}"? This cannot be undone.': 'Move "{title}" to Trash?',
   'Folder referenced for the assistant: {path}. No filesystem access was granted.': 'Folder added to the message: {path}.',
   'Folders referenced for the assistant: {paths}. No filesystem access was granted.': 'Folders added to the message: {paths}.',
   'Folders added to the message: {paths}. Active file root: {path}.': 'Folders added to the message: {paths}.',

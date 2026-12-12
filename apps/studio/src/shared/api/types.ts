@@ -1,3 +1,4 @@
+import type { ConversationDisposition, ConversationMove } from '@open-marketing/contracts';
 import type { VoiceInputSource } from '@jini-ai/voice';
 import type { CampaignDetail } from '@open-marketing/campaign-wire';
 import type { LeadDisplay, LeadStageRequest, OAuthClientRequest, OAuthClientStatus, OAuthStatus } from "./lead-oauth.js";
@@ -105,7 +106,8 @@ export interface StudioApiPort {
   };
   renameConversation?(required: { conversationId: string; title: string }): Promise<Outcome<Conversation['conversation']>>;
   deleteConversation?(required: { conversationId: string }): Promise<Outcome<{ deleted: true }>>;
-  conversations?(required: { signal?: AbortSignal; trace?: StudioTrace; cursor?: string; query?: string }): Promise<Outcome<ConversationList>>;
+  moveConversation?(required: ConversationMove): Promise<Outcome<{ moved: true }>>;
+  conversations?(required: { disposition?: ConversationDisposition; signal?: AbortSignal; trace?: StudioTrace; cursor?: string; query?: string }): Promise<Outcome<ConversationList>>;
   conversation?(required: { conversationId: string; signal?: AbortSignal; trace?: StudioTrace; cursor?: string }): Promise<Outcome<Conversation>>;
   settings?(required: { refresh?: boolean; signal?: AbortSignal; trace?: StudioTrace }): Promise<Outcome<AssistantSettingsStatus>>;
   setSettings?(required: { settings: AssistantSettings; ifUnset?: boolean; signal?: AbortSignal; trace?: StudioTrace }): Promise<Outcome<AssistantSettingsStatus>>;
