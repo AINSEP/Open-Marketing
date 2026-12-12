@@ -612,7 +612,7 @@ it('saves and merges the provider key selection, pruning undeclared entries and 
  const f = await fixture({ adapter: 'sqlite', addons: cliAddons(), cliInventory: async (input: { providerEnv?: Record<string, string[]> }) => { seen.push(input.providerEnv); return { ok: true, value: inventory }; } });
  const base: AssistantSettings = { mode: 'cli', provider: 'openai', runtimeId: 'opencode', model: 'offline-opencode', connectionId: null };
  try {
-  for (const cliProviderKeys of [{ opencode: ['nope'] }, { codex: ['subq'] }, { ghost: ['subq'] }]) {
+  for (const cliProviderKeys of [{ opencode: ['nope'] }, { codex: ['subq'] }, { ghost: ['subq'] }] as Record<string, string[]>[]) {
    value({ result: await f.conversations.setSettings({ context, settings: { ...base, cliProviderKeys } }) });
    expect(seen.at(-1)).toEqual({});
   }
