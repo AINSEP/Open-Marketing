@@ -4,6 +4,7 @@ import { readFileSync, realpathSync, statSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { basename, dirname, join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
+import type Database from 'better-sqlite3';
 import { z } from 'zod';
 import type { Tracker } from '@jini-ai/core/contracts/site/diagnostics-observability';
 import type { AiTraceSink } from '@jini-ai/core/contracts/ai-trace';
@@ -19,7 +20,6 @@ import type { PluginProviderLease } from '@jini-ai/plugins/host';
 import type { ClockPort } from '@open-marketing/contracts';
 import { localFailure } from './local-auth.js';
 import { createAssistantTrace, type AssistantTraceHost } from './assistant-trace.js';
-import type { ServerBootIo } from './index.js';
 
 const tag = z.string().trim().min(1).max(256);
 const traceEnv = z.object({
@@ -67,17 +67,21 @@ function sameDatabaseFile({ path, appDb }: { path: string; appDb: string }): boo
     return app !== undefined && trace !== undefined && app.dev === trace.dev && app.ino === trace.ino;
 }
 
+type OpenSqlite = (required: { path: string }) => Database.Database;
+/** Supplied by serve.ts, the only server file allowed to import code by computed URL. */
+type LoadModule = (required: { moduleUrl: string }) => Promise<Record<string, unknown>>;
+
 type Binding = string | number | bigint | null | Uint8Array;
 type Statement = { sql: string; params?: readonly Binding[] };
 
-function rollbackTraceMigration({ db, error }: { db: ReturnType<ServerBootIo['openSqlite']>; error: unknown }): never {
+function rollbackTraceMigration({ db, error }: { db: Database.Database; error: unknown }): never {
     try { if (db.inTransaction) db.exec('ROLLBACK'); }
     catch (rollbackError) { throw new AggregateError([error, rollbackError], 'Could not roll back trace migration'); }
     throw error;
 }
 
 /** The provider owns its connection. Explicit transactions allow its asynchronous migration callback. */
-function traceOpener({ openSqlite, appDb }: { openSqlite: ServerBootIo['openSqlite']; appDb: string }) {
+function traceOpener({ openSqlite, appDb }: { openSqlite: OpenSqlite; appDb: string }) {
     return ({ path }: { path: string }) => {
         if (sameDatabaseFile({ path, appDb })) throw new Error('The trace path must be separate from the application database');
         const db = openSqlite({ path });
@@ -113,13 +117,13 @@ const pluginModule = z.object({ default: z.object({ definition: z.object({
     setup: z.custom<Setup>(value => typeof value === 'function'),
 }) }) });
 
-async function sqliteTraceContributions() {
+async function sqliteTraceContributions({ loadModule }: { loadModule: LoadModule }) {
     const manifestPath = createRequire(import.meta.url).resolve('@jini-ai/provider-plugins/observability-sqlite-trace');
     const manifest = manifestSchema.parse(JSON.parse(readFileSync(manifestPath, 'utf8')));
     const entry = join(dirname(manifestPath), entryName);
     const digest = 'sha256-' + createHash('sha256').update(readFileSync(entry)).digest('hex');
     if (digest !== manifest.integrity[entryName]) throw new Error(pluginId + ': server/index.mjs does not match its manifest digest');
-    const plugin = pluginModule.parse(await import(pathToFileURL(entry).href)).default;
+    const plugin = pluginModule.parse(await loadModule({ moduleUrl: pathToFileURL(entry).href })).default;
     const capture = createPluginContributionCapture({ manifest });
     await plugin.definition.setup({ providers: capture.providers });
     const registry = createPluginContributionRegistry({});
@@ -147,12 +151,13 @@ interface SqliteTrace {
 }
 
 export async function bindSqliteTrace(required: {
-    config?: TraceInput; openSqlite: ServerBootIo['openSqlite']; appDb: string; projectRoot: string; clock: ClockPort;
+    config?: TraceInput; openSqlite: OpenSqlite; loadModule?: LoadModule; appDb: string; projectRoot: string; clock: ClockPort;
     env: Readonly<Record<string, string | undefined>>; ownerToken: string; bootstrapToken: string;
 }): Promise<SqliteTrace | undefined> {
     if (!required.config) return;
     const exactSecrets = traceSecrets(required);
-    const { registry, version } = await sqliteTraceContributions();
+    if (!required.loadModule) throw new Error('SQLite tracing needs the server plugin loader');
+    const { registry, version } = await sqliteTraceContributions({ loadModule: required.loadModule });
     const logger = createConsoleLogger({ prefix: '[sqlite trace]' });
     const onFailure = ({ error }: { error: unknown }) => logger.warn({ message: 'SQLite trace provider failed' }, { error });
     const providerHost = createPluginProviderHost({ contributions: registry, contracts: [

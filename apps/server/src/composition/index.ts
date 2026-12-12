@@ -127,6 +127,8 @@ export interface ServerBootIo extends HttpEffects {
     readonly addonYaml?: YamlReaderPort;
     readonly addonFederation?: AddonFederationEffects;
     readonly agentPlugins?: AgentPluginEffects;
+    /** Imports verified first-party plugin code by URL; only serve.ts may implement it. */
+    readonly loadPluginModule?: (required: { moduleUrl: string }) => Promise<Record<string, unknown>>;
     readonly modelUpstream?: ModelUpstream;
     readonly renderSandboxImage?: SandboxImageRenderer;
     readonly mediaSharePlugins?: (input: { env: Readonly<Record<string, string | undefined>> }) => Promise<ShareRuntime>;
@@ -344,7 +346,7 @@ export async function bootServer(required: {
         const auth = createLocalAuth({ credentials: credentials.value, clock: required.clock, bootstrapToken });
         phase = 'SQLite trace provider';
         resources.trace = await bindSqliteTrace({ config: trace, appDb, ownerToken: credentials.value.token, bootstrapToken,
-            openSqlite: required.io.openSqlite, projectRoot: required.io.projectRoot, clock: required.clock, env: required.env });
+            openSqlite: required.io.openSqlite, loadModule: required.io.loadPluginModule, projectRoot: required.io.projectRoot, clock: required.clock, env: required.env });
         phase = 'HTTP listener';
         const safetyDb: SafetySqlDatabase = database.unit;
         resources.confirmations = createSqlConfirmationExchange({ db: safetyDb, clock: required.clock, ids: required.ids,
