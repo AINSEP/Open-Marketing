@@ -1,0 +1,24 @@
+{
+  "id": "75-pdf",
+  "why": "Chat explains a rejected PDF and keeps the original draft so a readable replacement can be sent.",
+  "guards": "Use synthetic PDF bytes and a scripted model that checks the accepted attachment's extracted text.",
+  "surfaces": ["web"],
+  "live": false,
+  "seed": [],
+  "steps": [
+    {"do": "click", "target": {"handle": "chat-dock-toggle"}},
+    {"do": "fill", "target": {"css": "[data-agent-label='Message draft']"}, "value": "What is the total on this invoice?"},
+    {"do": "upload", "target": {"label": "Attach files", "within": "#om-chat"}, "name": "unreadable.pdf", "fixture": "invalid-pdf"},
+    {"do": "visible", "target": {"text": "Details: This PDF could not be read. Choose a readable PDF and try again.", "within": "#om-chat [role='alert']"}},
+    {"do": "hidden", "target": {"text": "unreadable.pdf", "within": "#om-chat [data-testid='composer-attachment-tray']"}},
+    {"do": "value", "target": {"css": "[data-agent-label='Message draft']"}, "value": "What is the total on this invoice?"},
+    {"do": "upload", "target": {"label": "Attach files", "within": "#om-chat"}, "name": "invoice.pdf", "fixture": "receipt-pdf"},
+    {"do": "visible", "target": {"text": "invoice.pdf", "within": "#om-chat [data-testid='composer-attachment-tray']"}},
+    {"do": "hidden", "target": {"text": "Details: This PDF could not be read. Choose a readable PDF and try again.", "within": "#om-chat [role='alert']"}},
+    {"do": "prompt", "useDraft": true, "text": "What is the total on this invoice?", "reply": "The invoice total is USD 175.00."}
+  ],
+  "modelTurns": [
+    {"promptIncludes": "Invoice 3 | Issued December 3, 2026 | Total USD 175.00", "text": ["The invoice total is USD 175.00."]}
+  ],
+  "expect": {"noPost": true}
+}

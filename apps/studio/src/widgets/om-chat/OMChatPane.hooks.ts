@@ -7,6 +7,7 @@ import type { ExtEventRendererRegistry } from '@jini-ai/chat/react';
 import { createDaemonAttachmentUploader } from '@jini-ai/chat/react/chat-pane';
 import type { ComposerCapabilityProjection } from '@jini-ai/admin/screens/plugins/composer-capabilities';
 import type { ChatPaneProps } from '@jini-ai/chat/react/chat-pane';
+import type { AppError } from '@open-marketing/contracts';
 import { chatAttachmentSchema, addonZipExtension, addonPackageMaxBytes, chatUploadKind, chatDocumentMaxBytes, chatImageMaxBytes, chatMaxAttachments, chatMaxAttachmentBytes, chatMaxImages } from '@open-marketing/contracts';
 import { usePortSnapshot } from '../../shared/ui/index.js';
 import type { ChatSession, ChatState } from '../../features/chat-run/index.js';
@@ -107,7 +108,7 @@ export function useOMChatPane(required: OMChatPaneProps & { providers?: ChartPro
       const batchId = new URLSearchParams(String(input).split('?')[1]).get('batch');
       if (!batchId || !(init?.body instanceof File) || !init.signal) return new Response(null, { status: 400 });
       const result = await attachmentApi.upload({ file: init.body, batchId, signal: init.signal });
-      if (!result.ok) return Response.json({ error: result.error }, { status: 400 });
+      if (!result.ok) return Response.json({ error: attachmentUploadError({ file: init.body, error: result.error, t: currentText.current }) }, { status: 400 });
       const ref = chatAttachmentSchema.safeParse(result.value);
       return ref.success ? Response.json({ attachment: ref.data }) : new Response(null, { status: 502 });
     };
@@ -246,6 +247,12 @@ export function useOMChatPane(required: OMChatPaneProps & { providers?: ChartPro
     chooseAnother: () => panelRef.current?.querySelector<HTMLElement>('.jini-runtime-trigger')?.click(),
     attachmentNotice: overLimit?.quota === quota ? t(overLimit.message) : '',
     secureText: t(state.secureNotice ?? '', state.secureNoticeVars), navigationText: navigationText({ state, t }), statusNotice: localizeChatRunNotice({ message: statusNotice({ state }), t }), modeText: state.notice === 'Assistant selection could not be saved.' ? t(state.notice) : runtime.notice };
+}
+
+/** Keep Jini's attachment error and retry state, with an actionable message for a rejected PDF. */
+function attachmentUploadError({ file, error, t }: { file: File; error: AppError; t: I18nContextValue['t'] }): AppError {
+  if (error.code !== 'invalid_input' || !/\.pdf$/i.test(file.name)) return error;
+  return { ...error, message: t('This PDF could not be read. Choose a readable PDF and try again.') };
 }
 
 /** Check every file before the first POST. Server byte inspection remains authoritative. */

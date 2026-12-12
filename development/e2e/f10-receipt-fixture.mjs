@@ -2,7 +2,7 @@
 export const invoicePage = '/f10/receipt';
 export const invoicePath = '/f10/invoice-3.pdf';
 
-function receiptPdf() {
+export function receiptPdf() {
   const stream = 'BT /F1 12 Tf 32 90 Td (Invoice 3 | Issued December 3, 2026 | Total USD 175.00) Tj ET\n';
   const objects = [
     '<< /Type /Catalog /Pages 2 0 R >>',
