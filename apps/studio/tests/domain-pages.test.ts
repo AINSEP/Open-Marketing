@@ -124,7 +124,7 @@ it("keeps local barriers distinct from pending, partial and unknown remote stops
   const host = await domainHost(); show({ host, target: "campaigns" });
   for (const [account, remote] of [["Launch account", "pending"], ["Discovery account", "partial"], ["Regional account", "unknown"]]) {
     const receipt = within(screen.getByRole("article", { name: account }));
-    expect(receipt.getByText("Local dispatch barrier")).toBeDefined();
+    expect(receipt.getByText("New actions in Open Marketing")).toBeDefined();
     expect(receipt.getByText("blocked")).toBeDefined();
     expect(receipt.getByText("Remote stop")).toBeDefined();
     expect(receipt.getByText(remote)).toBeDefined();
