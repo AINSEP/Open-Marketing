@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { test } from "node:test";
+import { test } from "vitest";
 import { pluginConfigurationSchema } from "@open-marketing/contracts";
 import { fixtureBinding, fixtureContext, fixtureTime } from "../src/fixture.ts";
 import { createTools, parseTool } from "../src/hosted.ts";

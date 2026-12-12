@@ -1,4 +1,4 @@
-import { test } from "node:test";
+import { test } from "vitest";
 import assert from "node:assert/strict";
 import { billingExposure, effectFor, localDate, microsToMoney } from "../src/rules.ts";
 import { createGooglePlugin } from "../src/plugin.ts";

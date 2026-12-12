@@ -125,25 +125,42 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: pnpm --filter @open-marketing/contracts build
       - run: pnpm om:build-plugins
-      - name: Agent plugin tests
+      - name: Agent plugin tests with coverage
         shell: bash
         env:
           VITEST_MAX_FORKS: '2'
           VITEST_MAX_THREADS: '2'
         run: |
           status=0
+          coverage=(--coverage.enabled
+            --coverage.include='io.github.ainsep.openmarketing/{src,bin}/**/*.{ts,tsx,js,mjs,cjs,cts}'
+            --coverage.include='io.github.ainsep.openmarketing/*.{ts,tsx,js,mjs,cjs,cts}'
+            --coverage.reporter=json --coverage.reporter=json-summary --coverage.reporter=text-summary)
           for dir in content/agent-plugins/*/; do
-            tests=$(find "$dir" -maxdepth 5 -path '*/node_modules' -prune -o -type f -path '*/tests/*' \
-              \( -name '*.test.*' -o -name '*.spec.*' \) -print -quit)
-            [ -n "$tests" ] || continue
+            extension="${dir}io.github.ainsep.openmarketing"
+            if [[ -f "${dir}package.json" ]]; then
+              command=(pnpm --dir "$dir" run test)
+            elif compgen -G "$extension/*.mjs" > /dev/null; then
+              # Standalone runtime modules without a package or test suite still count.
+              command=(pnpm exec vitest run --root "$dir" --passWithNoTests)
+            else
+              continue
+            fi
             echo "::group::$dir"
-            pnpm --dir "$dir" run test 2>&1 | tee -a plugins.log || status=1
+            "${command[@]}" "${coverage[@]}" 2>&1 | tee -a test.log || status=1
             echo "::endgroup::"
           done
-          exit $status
+          exit "$status"
+      - name: Coverage summary
+        if: ${{ !cancelled() }}
+        run: node development/scripts/ci-coverage-summary.mjs plugins >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@v4
         if: ${{ !cancelled() }}
         with:
           name: plugins-logs
-          path: plugins.log
+          path: |
+            test.log
+            content/agent-plugins/**/coverage/coverage-summary.json
+            content/agent-plugins/**/coverage/coverage-final.json
+            !**/node_modules/**
           retention-days: 7

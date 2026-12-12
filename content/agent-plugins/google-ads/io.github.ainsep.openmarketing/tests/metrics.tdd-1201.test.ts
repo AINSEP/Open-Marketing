@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { test } from "node:test";
+import { test } from "vitest";
 import type { HaltStopRequest, MetricGrain, ReportMetricsInput } from "@open-marketing/contracts";
 import { decimalMicros, decodeMetrics, integerText, metricsQuery, metricSearchRows } from "../src/metrics.ts";
 import { createCapabilities, createReadCapabilities } from "../src/read-capabilities.ts";

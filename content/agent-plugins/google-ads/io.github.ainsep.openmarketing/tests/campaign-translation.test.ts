@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { test } from "node:test";
+import { test } from "vitest";
 import type { Outcome } from "@open-marketing/contracts";
 import { translateCampaign } from "../src/index.ts";
 import type { CampaignTranslationInput } from "../src/index.ts";
