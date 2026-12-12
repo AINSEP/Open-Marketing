@@ -153,7 +153,9 @@ it('published Jini definitions prove Codex read-only and every explicit OFF; not
  expect(argv.slice(0, 5)).toEqual(['exec', '--json', '--skip-git-repo-check', '-c', 'sandbox_mode="read-only"']);
  for (const setting of ['features.shell_tool=false', 'features.unified_exec=false', 'features.code_mode=false', 'features.apply_patch_freeform=false',
   'features.multi_agent=false', 'features.collab=false', 'features.plugins=false', 'features.apps=false', 'features.skill_mcp_dependency_install=false',
-  'approval_policy="never"', 'web_search="disabled"', 'features.worktrees=false', 'features.remote_control=false', 'features.skills=false']) expect(argv).toContain(setting);
+  'approval_policy="never"', 'web_search="disabled"', 'features.worktrees=false', 'features.remote_control=false', 'skills.include_instructions=false', 'skills.bundled.enabled=false']) expect(argv).toContain(setting);
+ // Jini 0.7.17: an undetected Codex version gets only the current skills keys; codex-cli 0.175+ rejects features.skills.
+ expect(argv).not.toContain('features.skills=false');
  expect(argv).not.toContain('danger-full-access'); expect(argv).not.toContain('workspace-write'); expect(def.promptViaStdin).toBe(true);
 });
 
