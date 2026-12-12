@@ -2,10 +2,7 @@ import { createContext, createElement, useContext, useEffect, useLayoutEffect, u
 import { type AgentEvent, type ChatAttachment, type ChatMessage as JiniMessage } from '@jini-ai/chat';
 import { createExtEventRendererRegistry, registerMcpUiSurfaceRenderer, createMcpUiToolCaller, useChatPane, useT as useChatT, type ExtEventRendererRegistry, type ExtEventRenderProps } from '@jini-ai/chat/react';
 import { useI18n, useT } from '@jini-ai/ui';
-import { AgentFailureCard } from '@jini-ai/admin/shell/components/AssistantDock/AgentFailureCard';
-import { hasAgentFailureNotice, useAgentFailureCard } from '@jini-ai/admin/shell/components/AssistantDock/AgentFailureCard.hooks';
-import { AGENT_FAILURE_EVENT, projectAgentFailureMessage } from '@jini-ai/admin/shell/components/AssistantDock/agent-failure';
-import { formatUserFacingError } from '@jini-ai/core';
+import { AGENT_FAILURE_EVENT, redactAgentFailure } from '@jini-ai/admin/shell/components/AssistantDock/agent-failure';
 import { assistantUsageSchema, browserHandoffStateSchema } from '@open-marketing/contracts';
 import { usePortSnapshot } from '../../shared/ui/index.js';
 import { a2uiSlotId, a2uiSlotName, redactChatText, usageEvents, sampleReplyUsage, useWatchState, type ChatSession, type ChatState, type WatchMode } from '../../features/chat-run/index.js';
@@ -22,6 +19,7 @@ export interface StudioChatBinding {
   session: ChatSession;
   draftStorage?: StudioRuntime['draftStorage'];
   sample: boolean;
+  chooseAnother(): void;
   renderedMessages: { current: readonly JiniMessage[] };
   releaseQueuedAttachments(input: { attachments: readonly ChatAttachment[] | undefined }): void;
 }
@@ -37,7 +35,7 @@ export function useStudioChatPane(input: Parameters<typeof useChatPane>[0]): Ret
   const state = usePortSnapshot(session);
   const { draft, setDraft } = pane.composer;
   useConversationDraft({ storage: sample ? undefined : draftStorage, conversationId: state.conversationId, draft, setDraft });
-  const { messages, setMessages, isStreaming } = pane.conversation;
+  const { messages, setMessages, isStreaming, retry } = pane.conversation;
   const retained = isStreaming ? undefined : state.unconfirmedMessage;
   const visible = retainUnconfirmedMessage({ messages, retained });
   useEffect(() => {
@@ -52,7 +50,9 @@ export function useStudioChatPane(input: Parameters<typeof useChatPane>[0]): Ret
     pane.cancelQueuedMessage(request, options);
     if (queued) releaseQueuedAttachments({ attachments: queued.attachments });
   };
-  const displayed = useMemo(() => visible.map(message => readableAssistantMessage({ message: displayFailure(message) })), [visible]);
+  const displayed = useMemo(() => visible.map(message => readableAssistantMessage({ message: displayFailure({
+    message, retry, chooseAnother: binding.chooseAnother, blocked: isStreaming || pane.sendBlocker !== null,
+  }) })), [visible, retry, binding.chooseAnother, isStreaming, pane.sendBlocker]);
   return { ...pane, cancelQueuedMessage, conversation: { ...pane.conversation, messages: displayed, cancel,
     sendError: retained ? null : pane.conversation.sendError } };
 }
@@ -63,11 +63,43 @@ function retainUnconfirmedMessage(required: { messages: JiniMessage[]; retained?
   return [...messages, { id: retained.id, role: 'user', content: retained.text, attachments: retained.attachments, createdAt: retained.createdAt }];
 }
 
-function displayFailure(message: JiniMessage): JiniMessage {
+type FailureNotice = { reason: string; retry?: () => void; chooseAnother: () => void };
+
+function displayFailure({ message, retry, chooseAnother, blocked }: { message: JiniMessage; retry: ReturnType<typeof useChatPane>['conversation']['retry']; chooseAnother(): void; blocked: boolean }): JiniMessage {
   if (message.runStatus !== 'failed') return message;
-  const events = message.events?.map(event => event.kind === 'status' && event.code === 'run_terminal'
-    ? { ...event, label: redactChatText({ text: event.label }).text, code: 'agent_error' } : event);
-  return projectAgentFailureMessage({ message: { ...message, events } });
+  const terminal = message.events?.findLast(isTerminalError);
+  const reason = terminal?.kind === 'status' ? redactAgentFailure({ text: terminal.label }, {}) : '';
+  const notice: FailureNotice = { reason, retry: blocked ? undefined : () => { void retry(message.id); }, chooseAnother };
+  return { ...message, events: [...(message.events ?? []).filter(keepFailureEvent), { kind: 'ext', name: AGENT_FAILURE_EVENT, data: notice }] };
+}
+
+function isTerminalError(event: AgentEvent): boolean {
+  return event.kind === 'status' && (event.code === 'run_terminal' || event.code === 'agent_error');
+}
+
+function keepFailureEvent(event: AgentEvent): boolean {
+  return !isTerminalError(event) && !(event.kind === 'ext' && event.name === AGENT_FAILURE_EVENT);
+}
+
+function failureNotice({ events }: Pick<ExtEventRenderProps, 'events'>): FailureNotice | undefined {
+  const data = events.at(-1);
+  if (typeof data !== 'object' || data === null || !('reason' in data) || typeof data.reason !== 'string') return;
+  if (!('chooseAnother' in data) || typeof data.chooseAnother !== 'function') return;
+  return data as FailureNotice;
+}
+
+function FailureCard(props: ExtEventRenderProps) {
+  const { t, locale } = useI18n();
+  const chatT = useChatT();
+  const notice = failureNotice(props);
+  if (!notice || props.runStreaming || props.runSucceeded) return null;
+  const text = t(notice.reason || 'This response was interrupted. Check Activity before trying again.');
+  const first = new Intl.Segmenter(locale, { granularity: 'sentence' }).segment(text)[Symbol.iterator]().next().value?.segment.trim();
+  return createElement('div', { className: 'jini-agent-failure jini-message-error', role: 'status' },
+    createElement('p', null, first ?? text),
+    createElement('div', { className: 'om-chat-failure-actions' },
+      createElement('button', { type: 'button', onClick: notice.retry, disabled: !notice.retry }, chatT('Retry')),
+      createElement('button', { type: 'button', onClick: notice.chooseAnother }, t('Use another assistant'))));
 }
 
 interface TranscriptHost {
@@ -131,8 +163,9 @@ function SurfaceSlot(required: { render: ExtEventRenderProps; host: TranscriptHo
   const state = usePortSnapshot(required.host.session);
   const id = slotIdentity({ data: required.render.events.at(-1) });
   const surface = state.surfaces.find(item => a2uiSlotId(item) === id);
+  const binding = required.host.session.currentRun();
   return surface ? createElement(A2uiSurface, { surface, api: required.host.api, runtime: required.host.runtime, providers: required.providers, chartsLoading: required.host.chartsLoading,
-    acknowledgementEnabled: required.host.session.currentRun()?.runId === surface.runId,
+    acknowledgementEnabled: binding?.runId === surface.runId && binding.frontendSessionId === surface.frontendSessionId,
     streaming: required.render.runStreaming, succeeded: required.render.runSucceeded, onPendingApproval: required.host.session.addSurfaceApproval }) : null;
 }
 
@@ -140,9 +173,8 @@ function SurfaceSlot(required: { render: ExtEventRenderProps; host: TranscriptHo
  * setup replaces these entries and owns cleanup, including React StrictMode effect replay.
  */
 function registerRenderers(required: { registry: ExtEventRendererRegistry; host: TranscriptHost; providers?: ChartProviderRegistry }): () => void {
-  const dispose = [required.registry.register({ name: AGENT_FAILURE_EVENT, renderer: render => createElement(AgentFailureCard, {
-    ...render, useTHook: useChatT, useAgentFailureCardHook: useAgentFailureCard, formatUserFacingError, redactionOptions: {},
-  }) }, { terminalNotice: hasAgentFailureNotice }), registerMcpUiSurfaceRenderer({ registry: required.registry,
+  const dispose = [required.registry.register({ name: AGENT_FAILURE_EVENT, renderer: render => createElement(FailureCard, render) },
+    { terminalNotice: input => Boolean(failureNotice(input)) }), registerMcpUiSurfaceRenderer({ registry: required.registry,
     sandboxProxyUrl: sandboxProxyUrl({ location: window.location }),
     onToolCall: createMcpUiToolCaller({ baseUrl: '', fetch: postMcpUiAnswer }, { path: mcpUiAnswerPath }),
   }), required.registry.register({ name: 'om.approval', renderer: render => createElement(ApprovalSlot, { render, host: required.host }) }),

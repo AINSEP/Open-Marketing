@@ -510,6 +510,49 @@ function serverUsageFixture(required: { usage: AssistantUsage; cancelled: boolea
   return { ...host, completion, usageRequests };
 }
 
+it.each(['model', 'cli', 'timeout', 'frontend cleanup'] as const)('shows one actionable failure card after a %s turn', async mode => {
+  const host = testStudio({ frontendSessionId: () => 'frontend' });
+  let turn = 0;
+  const start = vi.fn<typeof host.props.api.start>(async () => ({ ok: true as const, value: { runId: 'retry-run-' + (++turn),
+    mode: 'model' as const, status: 'pending' as const, expiresAt: 61000 } }));
+  host.props.api.settings = async () => ({ ok: true, value: status() });
+  host.props.api.start = start;
+  const release = Promise.withResolvers<void>();
+  host.props.api.events = async function* ({ runId, signal }) {
+    if (start.mock.calls.length > 1) return;
+    if (mode === 'timeout' || mode === 'frontend cleanup') { await release.promise; if (signal.aborted) return; }
+    const hasDiagnostic = mode === 'cli' || mode === 'frontend cleanup';
+    const payload: RunEvent['payload'] = hasDiagnostic
+      ? { code: 'unavailable', category: 'cli_failed', reason: 'Authentication failed for this account.' }
+      : { code: 'unavailable' };
+    yield { ok: true, value: { protocolVersion: 1, eventId: 'terminal', runId, sequence: 1,
+      correlationId: 'correlation', traceId: 'trace', kind: 'error', payload } };
+  };
+  try {
+    await host.props.session.refresh();
+    const user = userEvent.setup();
+    const view = render(createElement(OMChatPane, { ...host.props, sample: false, available: true, open: true, toggle() {} }));
+    await user.type(screen.getByPlaceholderText('Ask the assistant to do something…'), 'Send this again');
+    await user.click(screen.getByRole('button', { name: 'Send' }));
+    if (mode === 'timeout') await act(async () => { await host.timer.advance({ ms: 61001 }); });
+    if (mode === 'frontend cleanup') {
+      await waitFor(() => expect(host.props.session.currentRun()?.frontendSessionId).toBe('frontend'));
+      await act(async () => { host.props.session.voidFrontendRun({ runId: 'retry-run-1', status: 'interrupted' }); release.resolve(); });
+    }
+    const alternate = await screen.findByRole('button', { name: 'Use another assistant' });
+    const card = alternate.closest<HTMLElement>('.jini-agent-failure');
+    if (!card) throw new Error('Failure card missing');
+    expect(view.container.querySelectorAll('.jini-agent-failure')).toHaveLength(1);
+    expect(card.querySelector('details')).toBeNull();
+    if (mode === 'cli' || mode === 'frontend cleanup') expect(within(card).getByText('Authentication failed for this account.')).toBeDefined();
+    await user.click(alternate);
+    expect(view.container.querySelector('.jini-runtime-trigger')?.getAttribute('aria-expanded')).toBe('true');
+    await user.click(within(card).getByRole('button', { name: 'Retry' }));
+    expect(start).toHaveBeenCalledTimes(2);
+    for (const call of start.mock.calls) expect(call[0]).toMatchObject({ message: { text: 'Send this again' } });
+  } finally { release.resolve(); host.dispose(); }
+});
+
 it.each([
   { name: 'estimated completion', cancelled: false, durationMs: 13000, costBasis: 'estimated', costUsdMicros: '230000', complete: true, line: 'Done · 13s · $0.23 · total $0.23' },
   { name: 'reported cost', cancelled: false, durationMs: 31000, costBasis: 'reported', costUsdMicros: '190000', complete: true, line: 'Done · 31s · $0.19 · total $0.19' },

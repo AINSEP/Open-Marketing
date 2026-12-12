@@ -89,6 +89,20 @@ for (const adapter of ['structural', 'jini'] as const) describe('CLI run contrac
    expect(f.prepared()).toBe(1);
   } finally { await f.close(); }
  });
+ it.each(['error', 'stderr'] as const)('publishes only a redacted first error line from %s', async channel => {
+  const f = await cliFixture({ adapter });
+  const text = 'Error: rate limit for Bearer short-secret.\n    at privateStack (trace.js:9:2)';
+  try {
+   await f.runtime.startRun(f.request); await f.entered;
+   if (channel === 'error') await f.emitNative({ event: 'error', data: { message: text } });
+   else await f.emitNative({ event: 'stderr', data: { chunk: text } });
+   await f.finish({ code: 1 });
+   await vi.waitFor(() => expect(f.publications.at(-1)).toMatchObject({ kind: 'error', payload: {
+    category: 'cli_failed', reason: expect.stringMatching(/^Error: rate limit for \[REDACTED/i),
+   } }));
+   expect(JSON.stringify(f.publications)).not.toMatch(/short-secret|privateStack/);
+  } finally { await f.close(); }
+ });
  it('bridge preparation failure has zero executor/inference spawns and a closed notice', async () => {
   const f = await cliFixture({ adapter, bridgeFails: true });
   try {

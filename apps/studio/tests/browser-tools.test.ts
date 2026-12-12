@@ -457,7 +457,11 @@ for (const scenario of [{ voided: 'cancelled', status: 'cancelled', code: 'cance
     const f = browserFixture(); const end = Promise.withResolvers<void>();
     const api: StudioApiPort = { ...f.api,
         async start() { return { ok: true, value: { runId: 'run', status: 'pending', expiresAt: 301000 } }; },
-        async *events({ signal }) { signal.addEventListener('abort', () => end.resolve(), { once: true }); await end.promise; } };
+        async *events({ signal }) {
+            signal.addEventListener('abort', () => end.resolve(), { once: true }); await end.promise;
+            if (!signal.aborted) yield { ok: true, value: { protocolVersion: 1, eventId: 'failed', runId: 'run', sequence: 1,
+                correlationId: 'correlation', traceId: 'trace', kind: 'error', payload: { code: 'unavailable' } } };
+        } };
     const session = createChatSession({ api, runtime: f.host.runtime, frontendSessionId: () => 'frontend', frontendBindToken: () => 'fixture-current-token',
         async navigate({ action }) { return { status: 'completed', actionId: action.actionId, target: action.target }; } });
     const events: unknown[] = [], errors: string[] = [], statuses: unknown[] = [];
@@ -465,21 +469,22 @@ for (const scenario of [{ voided: 'cancelled', status: 'cancelled', code: 'cance
         onEvent: (event: { kind: string }) => { events.push(event); }, onToolInputDelta() {}, onError: (error: Error) => { errors.push(error.message); },
         onCheckpoint: (message: { runStatus?: unknown }) => { statuses.push(message.runStatus); }, onDone() {} } as never);
     session.voidFrontendRun({ runId: 'run', status: scenario.voided });
+    if (scenario.voided === 'interrupted') {
+      expect(session.currentRun()?.frontendSessionId).toBeUndefined();
+      expect(session.getSnapshot().status).toBe('running');
+      end.resolve();
+      await vi.waitFor(() => expect(statuses.at(-1)).toBe('failed'));
+    }
     const state = session.getSnapshot();
     expect(state.status).toBe(scenario.status);
-    expect(state.notice).toContain('stopped before it finished');
-    expect(state.notice).toContain('check Activity');
+    expect(state.notice).toMatch(/stopped before it finished|response was interrupted/);
+    expect(state.notice).toMatch(/check Activity/i);
     expect(state.notice).not.toMatch(/voided|reconciliation/i);
     expect(statuses.at(-1)).toBe(scenario.code);
-    expect(errors).toEqual([]);
+    expect(errors).toEqual(scenario.voided === 'interrupted' ? [state.notice] : []);
     const terminal = { kind: 'status', code: 'run_terminal', label: state.notice };
-    if (scenario.voided === 'interrupted') {
-      expect(statusNotice({ state })).toBe(state.notice);
-      expect(events).not.toContainEqual(terminal);
-    } else {
-      expect(statusNotice({ state })).toBe('');
-      expect(events).toEqual([terminal]);
-    }
+    expect(statusNotice({ state })).toBe('');
+    expect(events).toEqual(scenario.voided === 'cancelled' ? [terminal] : []);
     session.dispose();
 });
 

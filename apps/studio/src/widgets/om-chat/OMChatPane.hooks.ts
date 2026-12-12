@@ -67,6 +67,7 @@ export function useOMChatPane(required: OMChatPaneProps & { providers?: ChartPro
   const sendGate = useRef({ blocked: false, notice: '' });
   const state = usePortSnapshot(required.session);
   const panelRef = useRef<HTMLElement>(null), wasOpen = useRef(false);
+  const chooseAnother = useCallback(() => panelRef.current?.querySelector<HTMLElement>('.jini-runtime-trigger')?.click(), []);
   const [opened, setOpened] = useState(required.open);
   const draft = useDockDraft({ ...required, state, panelRef });
   const fab = useDockFab({ panelRef, open: required.open, storage: required.storage, onToggle: draft.toggle });
@@ -86,7 +87,7 @@ export function useOMChatPane(required: OMChatPaneProps & { providers?: ChartPro
   }, [quota]);
   const renderedMessages = useRef<StudioChatBinding['renderedMessages']['current']>([]);
   const binding: StudioChatBinding = {
-    session: required.session, renderedMessages, draftStorage: required.runtime.draftStorage, sample: required.sample,
+    session: required.session, chooseAnother, renderedMessages, draftStorage: required.runtime.draftStorage, sample: required.sample,
     releaseQueuedAttachments(input) {
       releaseAttachments(input);
       setOverLimit(null);
@@ -243,7 +244,7 @@ export function useOMChatPane(required: OMChatPaneProps & { providers?: ChartPro
     } : {}),
   } satisfies ChatPaneProps;
   return { hasOpened: opened, binding, keys, keysCapture, state, busy, pane, runtime, serverEffort: runtime.executionMode === 'api' ? { options: runtime.effortOptions, value: runtime.effort, onChange: runtime.changeEffort, disabled: running } : null, panelRef, watch, fab, keyDown, click, history, registry, settings, display, composerCapabilities, refreshAddons, reply,
-    chooseAnother: () => panelRef.current?.querySelector<HTMLElement>('.jini-runtime-trigger')?.click(),
+    chooseAnother,
     attachmentNotice: overLimit?.quota === quota ? t(overLimit.message) : '',
     secureText: t(state.secureNotice ?? '', state.secureNoticeVars), navigationText: navigationText({ state, t }), statusNotice: localizeChatRunNotice({ message: statusNotice({ state }), t }), modeText: state.notice === 'Assistant selection could not be saved.' ? t(state.notice) : runtime.notice };
 }
