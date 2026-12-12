@@ -36,4 +36,8 @@ export interface HttpResponse {
  /** Lazy bytes; the listener owns cancellation, including before iteration begins. */
  readonly stream?: { readonly chunks: AsyncIterable<Uint8Array>; cancel(required: Record<string, never>): Promise<void> };
 }
+/** Local transport admission, independent of framework and owner credential policy. */
+export interface LocalRequestGuard {
+ allows(required: { request: HttpRequest; origin: string }): boolean;
+}
 export interface HttpListenerPort { start(required: { handle: (required: HttpRequest) => Promise<HttpResponse> }): Promise<Outcome<void>>; stop(required: Record<string, never>): Promise<Outcome<void>> }

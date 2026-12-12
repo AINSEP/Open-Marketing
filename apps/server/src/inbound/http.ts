@@ -1,16 +1,15 @@
 /** Node transport only: bounded metadata/body reads, static studio assets, explicit lifecycle. */
 import type { IncomingMessage, ServerResponse } from 'node:http';
-import { isTrustedOrigin } from '@jini-ai/http-kit';
 import { readBoundedBody } from '@jini-ai/http-kit/node-bridge';
 import type { createNodeListener, NodeListener } from '@jini-ai/http-kit/node-listener';
 import { REQUEST_ID_HEADER, resolveTraceIds, type ResolvedTraceIds } from '@jini-ai/http-kit/request-id';
 import { extname, isAbsolute, join, relative, resolve } from 'node:path';
 import { addonFolderJsonMaxBytes, addonPackageMaxBytes, chatDocumentMaxBytes, chatImageMaxBytes, chatUploadKind, modelBrokerMaxBytes } from '@open-marketing/contracts';
 import type { AppError, IdPort, ObserverPort, Outcome } from '@open-marketing/contracts';
-import type { HttpListenerPort, HttpRequest, HttpResponse } from '../ports.js';
+import type { HttpListenerPort, HttpRequest, HttpResponse, LocalRequestGuard } from '../ports.js';
 import { localFailure, readLocalFile, type LocalFilesystem } from '../composition/local-auth.js';
 import { libraryUploadBodyLimit } from './media.js';
-import { isSandboxProxyRequest } from './sandbox-proxy.js';
+import { createLocalRequestGuard } from './local-request-guard.js';
 import { sendResponse } from './http-response.js';
 
 /** Node effects are created only at composition; schedule is a cancellable shutdown deadline. */
@@ -107,28 +106,6 @@ function parseFormBody(required: { text: string }): Outcome<unknown> {
     return { ok: true, value: Object.fromEntries(entries) };
 }
 
-/** Exact Host/Origin checks keep owner/static routes local; the public exception is route-bound.
- * Public POSTs require an exact Origin. No proxy header supplies authority. @complexity O(1).
- */
-function trustedOrigin(required: { request: HttpRequest; origin: string; publicOrigin?: string }): boolean {
-    const { request, origin, publicOrigin } = required;
-    const inbound = { host: request.headers?.host, origin: request.headers?.origin, method: request.method, path: request.path };
-    const ownHost = inbound.host?.toLowerCase() === new URL(origin).host;
-    if (isSandboxProxyRequest({ request, origin })) return true;
-    return isTrustedOrigin(inbound, { listenerOrigin: origin, publicOrigin: ownHost ? undefined : publicOrigin,
-        publicRoute: () => publicRoute({ request }) && (inbound.origin !== undefined || request.method === 'GET') });
-}
-
-/** The public host grants no owner/static access; forwarded headers never influence admission. */
-function publicRoute(required: { request: HttpRequest }): boolean {
-    const { method, path } = required.request;
-    if (path === '/web-events.js') return method === 'GET';
-    if (path === '/c') return method === 'POST' || method === 'DELETE';
-    if (path === '/consent') return method === 'POST';
-    if (path === '/consent/client.min.js') return method === 'GET';
-    return /^\/f\/[A-Za-z0-9_-]{1,100}$/.test(path);
-}
-
 /** Best-effort telemetry uses only the request's checked tracing IDs. */
 function observeRequest({ observer, trace, outcome }: { observer: ObserverPort; trace: ResolvedTraceIds; outcome: string }): void {
     try { observer.observe({ operation: 'server.http.request', outcome, correlationId: trace.correlationId, traceId: trace.traceId }); }
@@ -138,14 +115,14 @@ function observeRequest({ observer, trace, outcome }: { observer: ObserverPort; 
 /** Dispatch through an authenticated app handler and map opaque transport faults to typed replies. */
 async function dispatchRequest(required: {
     incoming: IncomingMessage; outgoing: ServerResponse; listener: NodeHttpListener;
-    handle: (required: HttpRequest) => Promise<HttpResponse>; observer: ObserverPort; trace: ResolvedTraceIds; signal: AbortSignal; publicOrigin?: string;
+    handle: (required: HttpRequest) => Promise<HttpResponse>; observer: ObserverPort; trace: ResolvedTraceIds; signal: AbortSignal; guard: LocalRequestGuard;
 }): Promise<void> {
     let outcome = 'unavailable';
     try {
         const request = requestMetadata({ incoming: required.incoming, signal: required.signal });
         if (!request.ok) { outcome = '400'; await sendResponse({ outgoing: required.outgoing, response: { status: 400, body: request } }); return; }
         const origin = required.listener.origin({});
-        if (!origin || !trustedOrigin({ request: request.value, origin, publicOrigin: required.publicOrigin })) {
+        if (!origin || !required.guard.allows({ request: request.value, origin })) {
             outcome = '403';
             await sendResponse({ outgoing: required.outgoing, response: { status: 403, body: localFailure({ code: 'forbidden', message: 'Request origin is not allowed' }) } });
             return;
@@ -168,7 +145,7 @@ const overloadResponse: HttpResponse = {
     body: { ok: false, error: { code: 'limit_exceeded', message: 'Server busy. Retry shortly.', retryable: true } satisfies AppError },
 };
 
-type ListenerBinding = { ids: IdPort; observer: ObserverPort; publicOrigin?: string; listener: NodeHttpListener;
+type ListenerBinding = { ids: IdPort; observer: ObserverPort; guard: LocalRequestGuard; listener: NodeHttpListener;
     handle(required: HttpRequest): Promise<HttpResponse> };
 
 /** Preserve OM's overload envelope within Jini's outer socket and request limits. */
@@ -197,13 +174,14 @@ async function startListener({ listener }: { listener: NodeListener }): Promise<
 /** Inert factory. Jini owns the loopback listener, response lifetime and graceful drain. */
 export function createNodeHttpListener(required: {
     host: '127.0.0.1'; port: number; preferredPort?: number; effects: HttpEffects; ids: IdPort; observer: ObserverPort; publicOrigin?: string;
-}): NodeHttpListener {
+}, optional: { guard?: LocalRequestGuard } = {}): NodeHttpListener {
+    const guard = optional.guard ?? createLocalRequestGuard({ publicOrigin: required.publicOrigin });
     let owned: NodeListener | undefined;
     const listener: NodeHttpListener = {
         origin: () => owned?.origin() ?? null,
         async start({ handle }) {
             if (owned) return localFailure({ code: 'conflict', message: 'HTTP listener has already started' });
-            const dispatcher = bindRequestHandler({ ...required, listener, handle });
+            const dispatcher = bindRequestHandler({ ...required, guard, listener, handle });
             const ports = required.port === 0 && required.preferredPort ? [required.preferredPort, 0] : [required.port];
             for (const port of ports) {
                 owned = required.effects.createNodeListener({ host: required.host, port, dispatcher, limits: { maxInFlight: 128 } });
