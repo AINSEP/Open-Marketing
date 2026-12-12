@@ -10,3 +10,4 @@ export { chatRunDictionaries } from './chat-run-i18n.js';
 export { createWatchMode, sameWatchInput, useWatchState, useWatchSurface } from './model/watch.js';
 export type { WatchMode } from './model/watch.js';
 export { watchDictionaries } from './watch-i18n.js';
+export { chatFolderReferencesSchema } from './model/composer-context.js';

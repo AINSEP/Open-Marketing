@@ -1,5 +1,6 @@
 export const copyTrThIt = {
   "tr": {
+    "You can attach up to 10 folder references to a message.": "Bir mesaja en fazla 10 klasör başvurusu ekleyebilirsiniz.",
     "Hold to talk": "Konuşmak için basılı tutun",
     "Recording. Release to insert text.": "Kaydediliyor. Metni eklemek için bırakın.",
     "Requesting microphone…": "Mikrofon erişimi isteniyor…",
@@ -123,6 +124,7 @@ export const copyTrThIt = {
     "{name} can't work right now: {reason}. Choose another AI to keep chatting.": "{name} şu anda çalışamıyor: {reason}. Sohbete devam etmek için başka bir yapay zeka seçin."
   },
   "th": {
+    "You can attach up to 10 folder references to a message.": "คุณแนบการอ้างอิงโฟลเดอร์ได้สูงสุด 10 รายการต่อข้อความ",
     "Hold to talk": "กดค้างไว้เพื่อพูด",
     "Recording. Release to insert text.": "กำลังบันทึก ปล่อยเพื่อแทรกข้อความ",
     "Requesting microphone…": "กำลังขอสิทธิ์ใช้ไมโครโฟน…",
@@ -246,6 +248,7 @@ export const copyTrThIt = {
     "{name} can't work right now: {reason}. Choose another AI to keep chatting.": "{name} ใช้งานไม่ได้ในขณะนี้: {reason} เลือก AI อื่นเพื่อแชทต่อ"
   },
   "it": {
+    "You can attach up to 10 folder references to a message.": "Puoi allegare fino a 10 riferimenti a cartelle per messaggio.",
     "Hold to talk": "Tieni premuto per parlare",
     "Recording. Release to insert text.": "Registrazione in corso. Rilascia per inserire il testo.",
     "Requesting microphone…": "Richiesta di accesso al microfono…",

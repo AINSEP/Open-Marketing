@@ -1,5 +1,6 @@
 export const copyRuFaAr = {
   "ru": {
+    "You can attach up to 10 folder references to a message.": "К одному сообщению можно прикрепить до 10 ссылок на папки.",
     "Hold to talk": "Удерживайте, чтобы говорить",
     "Recording. Release to insert text.": "Идёт запись. Отпустите, чтобы вставить текст.",
     "Requesting microphone…": "Запрашивается доступ к микрофону…",
@@ -123,6 +124,7 @@ export const copyRuFaAr = {
     "{name} can't work right now: {reason}. Choose another AI to keep chatting.": "{name} сейчас не работает: {reason}. Выберите другой ИИ, чтобы продолжить чат."
   },
   "fa": {
+    "You can attach up to 10 folder references to a message.": "می‌توانید حداکثر ۱۰ ارجاع به پوشه را به هر پیام پیوست کنید.",
     "Hold to talk": "برای صحبت کردن نگه دارید",
     "Recording. Release to insert text.": "در حال ضبط. برای درج متن رها کنید.",
     "Requesting microphone…": "در حال درخواست دسترسی به میکروفون…",
@@ -246,6 +248,7 @@ export const copyRuFaAr = {
     "{name} can't work right now: {reason}. Choose another AI to keep chatting.": "{name} در حال حاضر کار نمی‌کند: {reason}. برای ادامه گفت‌وگو هوش مصنوعی دیگری انتخاب کنید."
   },
   "ar": {
+    "You can attach up to 10 folder references to a message.": "يمكنك إرفاق ما يصل إلى 10 مراجع لمجلدات في الرسالة الواحدة.",
     "Hold to talk": "اضغط مطولًا للتحدث",
     "Recording. Release to insert text.": "جارٍ التسجيل. حرّر الزر لإدراج النص.",
     "Requesting microphone…": "جارٍ طلب إذن استخدام الميكروفون…",

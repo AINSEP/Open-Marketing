@@ -1,5 +1,6 @@
 export const copyJaKoPl = {
   "ja": {
+    "You can attach up to 10 folder references to a message.": "1 件のメッセージにフォルダー参照を 10 件まで添付できます。",
     "Hold to talk": "長押しして話す",
     "Recording. Release to insert text.": "録音中。離すとテキストが挿入されます。",
     "Requesting microphone…": "マイクへのアクセスをリクエスト中…",
@@ -123,6 +124,7 @@ export const copyJaKoPl = {
     "{name} can't work right now: {reason}. Choose another AI to keep chatting.": "{name} は現在使用できません: {reason}。チャットを続けるには別のAIを選んでください。"
   },
   "ko": {
+    "You can attach up to 10 folder references to a message.": "메시지당 폴더 참조를 최대 10개까지 첨부할 수 있습니다.",
     "Hold to talk": "길게 눌러 말하기",
     "Recording. Release to insert text.": "녹음 중입니다. 손을 떼면 텍스트가 삽입됩니다.",
     "Requesting microphone…": "마이크 접근 요청 중…",
@@ -246,6 +248,7 @@ export const copyJaKoPl = {
     "{name} can't work right now: {reason}. Choose another AI to keep chatting.": "지금은 {name}을 사용할 수 없습니다: {reason}. 채팅을 계속하려면 다른 AI를 선택하세요."
   },
   "pl": {
+    "You can attach up to 10 folder references to a message.": "Do jednej wiadomości możesz dołączyć maksymalnie 10 odwołań do folderów.",
     "Hold to talk": "Przytrzymaj, aby mówić",
     "Recording. Release to insert text.": "Nagrywanie. Puść, aby wstawić tekst.",
     "Requesting microphone…": "Prośba o dostęp do mikrofonu…",

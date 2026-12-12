@@ -1,5 +1,6 @@
 export const copyZhcnZhtwPtbr = {
   "zh-CN": {
+    "You can attach up to 10 folder references to a message.": "每条消息最多可附加 10 个文件夹引用。",
     "Hold to talk": "按住说话",
     "Recording. Release to insert text.": "正在录音。松开即可插入文字。",
     "Requesting microphone…": "正在请求麦克风权限…",
@@ -123,6 +124,7 @@ export const copyZhcnZhtwPtbr = {
     "{name} can't work right now: {reason}. Choose another AI to keep chatting.": "{name} 目前无法使用：{reason}。请选择其他 AI 以继续聊天。"
   },
   "zh-TW": {
+    "You can attach up to 10 folder references to a message.": "每則訊息最多可附加 10 個資料夾參照。",
     "Hold to talk": "按住說話",
     "Recording. Release to insert text.": "正在錄音。放開即可插入文字。",
     "Requesting microphone…": "正在要求麥克風權限…",
@@ -246,6 +248,7 @@ export const copyZhcnZhtwPtbr = {
     "{name} can't work right now: {reason}. Choose another AI to keep chatting.": "{name} 目前無法使用：{reason}。請選擇其他 AI 以繼續聊天。"
   },
   "pt-BR": {
+    "You can attach up to 10 folder references to a message.": "Você pode anexar até 10 referências a pastas por mensagem.",
     "Hold to talk": "Segure para falar",
     "Recording. Release to insert text.": "Gravando. Solte para inserir o texto.",
     "Requesting microphone…": "Solicitando acesso ao microfone…",

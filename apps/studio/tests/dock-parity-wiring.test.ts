@@ -119,7 +119,7 @@ it('uses the Jini skill confirmation to stage and install via the existing add-o
   } finally { cleanup(); host.dispose(); }
 });
 
-it('offers the Jini native folder button and inserts a reference, not a message edit', async () => {
+it('offers the Jini native folder button and stages a folder without editing the message', async () => {
   const host = testStudio();
   const pickFolder = vi.fn(async () => '/fixtures/assets');
   vi.stubGlobal('omDesktopFolders', { pickFolder, getPathForFile: () => '' });
@@ -129,6 +129,48 @@ it('offers the Jini native folder button and inserts a reference, not a message 
     await screen.findByText('Folder added to the message: /fixtures/assets.');
     expect(pickFolder).toHaveBeenCalledOnce();
     expect(screen.getByPlaceholderText('Ask the assistant to do something…')).toHaveProperty('value', '');
+  } finally { cleanup(); host.dispose(); }
+});
+
+it('stages the selected browser folder by name through the same control', async () => {
+  const host = testStudio();
+  const pick = vi.fn(async () => ({ name: 'Campaign photos' }));
+  vi.stubGlobal('showDirectoryPicker', pick);
+  try {
+    renderDock({ host });
+    fireEvent.click(await screen.findByRole('button', { name: 'Choose a folder' }));
+    await screen.findByText('Folder added to the message: Campaign photos.');
+    expect(pick).toHaveBeenCalledExactlyOnceWith({ mode: 'read' });
+    expect(screen.getByRole('button', { name: 'Remove folder: Campaign photos' })).toBeDefined();
+  } finally { cleanup(); host.dispose(); }
+});
+
+it('rejects a folder beyond the ten-reference cap and still sends the admitted folders', async () => {
+  const host = testStudio();
+  const pickFolder = vi.fn<() => Promise<string>>();
+  for (let number = 1; number <= 11; number++) pickFolder.mockResolvedValueOnce('/fixtures/assets-' + number);
+  vi.stubGlobal('omDesktopFolders', { pickFolder, getPathForFile: () => '' });
+  const start = vi.spyOn(host.props.api, 'start');
+  try {
+    renderDock({ host });
+    const button = await screen.findByRole('button', { name: 'Choose a folder' });
+    for (let number = 1; number <= 10; number++) {
+      fireEvent.click(button);
+      await screen.findByText('Folder added to the message: /fixtures/assets-' + number + '.');
+    }
+    fireEvent.click(button);
+    await screen.findByText('You can attach up to 10 folder references to a message.');
+    expect(screen.queryByText('Folder added to the message: /fixtures/assets-11.')).toBeNull();
+    expect(screen.getByRole('button', { name: 'Folders (10)' })).toBeDefined();
+    fireEvent.change(screen.getByRole('textbox'), { target: { value: 'Use these folders.' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Send' }));
+    await waitFor(() => {
+      expect(screen.queryByText(/Not sent/)?.textContent).toBeUndefined();
+      expect(start).toHaveBeenCalledWith(expect.objectContaining({
+        message: expect.objectContaining({ text: expect.stringContaining('/fixtures/assets-10') }),
+      }));
+    });
+    expect(start.mock.calls[0]?.[0].message.text).not.toContain('/fixtures/assets-11');
   } finally { cleanup(); host.dispose(); }
 });
 

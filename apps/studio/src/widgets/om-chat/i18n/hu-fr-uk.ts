@@ -1,5 +1,6 @@
 export const copyHuFrUk = {
   "hu": {
+    "You can attach up to 10 folder references to a message.": "Üzenetenként legfeljebb 10 mappahivatkozást csatolhat.",
     "Hold to talk": "Beszédhez tartsa lenyomva",
     "Recording. Release to insert text.": "Felvétel. Engedje fel a szöveg beszúrásához.",
     "Requesting microphone…": "Mikrofon-hozzáférés kérése…",
@@ -123,6 +124,7 @@ export const copyHuFrUk = {
     "{name} can't work right now: {reason}. Choose another AI to keep chatting.": "A(z) {name} jelenleg nem működik: {reason}. Válassz másik MI-t a csevegés folytatásához."
   },
   "fr": {
+    "You can attach up to 10 folder references to a message.": "Vous pouvez joindre jusqu’à 10 références de dossiers par message.",
     "Hold to talk": "Maintenez appuyé pour parler",
     "Recording. Release to insert text.": "Enregistrement en cours. Relâchez pour insérer le texte.",
     "Requesting microphone…": "Demande d’accès au microphone…",
@@ -246,6 +248,7 @@ export const copyHuFrUk = {
     "{name} can't work right now: {reason}. Choose another AI to keep chatting.": "{name} ne fonctionne pas pour le moment : {reason}. Choisissez une autre IA pour continuer à discuter."
   },
   "uk": {
+    "You can attach up to 10 folder references to a message.": "До одного повідомлення можна додати до 10 посилань на папки.",
     "Hold to talk": "Утримуйте, щоб говорити",
     "Recording. Release to insert text.": "Триває запис. Відпустіть, щоб вставити текст.",
     "Requesting microphone…": "Запит доступу до мікрофона…",

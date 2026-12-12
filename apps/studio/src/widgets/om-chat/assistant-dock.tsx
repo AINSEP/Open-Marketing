@@ -25,7 +25,7 @@ import { assistantTitleKey, dockStateDeps, dockStateHooks, dockStateOverrides } 
 import { DockHost, useDockHost } from './dock-host.hooks.js';
 import { StudioMicButton } from './DockMicButton.js';
 import { useDockChatCleanup } from './dock-cleanup.hooks.js';
-import { isDesktopAdmin, useDockBrowserFolder } from './dock-folders.hooks.js';
+import { isDesktopAdmin } from './dock-folders.hooks.js';
 import { skillInstallConfirmationHost } from './dock-skills.hooks.js';
 import { useStudioRunContext } from './dock-reply.hooks.js';
 import { useDockTitle } from './dock-title.hooks.js';
@@ -76,11 +76,9 @@ function StudioPane(bound: KitChatPaneProps) {
   const { props, chat } = useContext(DockHost)!;
   const { pane } = chat;
   const runContext = useStudioRunContext({ runContext: bound.runContext, replyLength: chat.reply.preferences.replyLength });
-  const workingDirectoryAccess = useDockBrowserFolder();
   return <ChatPane {...bound} {...pane} conversationId={null} agentControl={undefined} transport={bound.transport} runContext={runContext}
     deliverTypedAnswer={undefined} deliverMidRunMessage={undefined} subscribeToSurfaces={undefined}
     runtimeAccess={undefined} uploadAttachments={pane.uploadAttachments ? bound.uploadAttachments : undefined}
-    workingDirectoryAccess={workingDirectoryAccess} workingDirectoryControlPlacement={isDesktopAdmin() ? 'none' : 'composer'}
     redactUserText={redactChatText} useChatPaneHook={useStudioChatPane} agentHandle="chat"
     composerSlots={{ ...bound.composerSlots, footerLeadingAccessory: <>{bound.composerSlots?.footerLeadingAccessory}{props.open && <ServerEffort />}</> }} footer={<StudioStatus />} />;
 }
@@ -136,8 +134,13 @@ function StudioTitle({ title, displayTitle, onRename, disabled, report }: Compon
 
 function StudioLeadingAccessory(props: ComponentProps<typeof DockLeadingAccessory>) {
   const selectedPluginHandles = props.pluginChips.map(pluginHandle).join(' ');
-  return selectedPluginHandles ? <div data-chat-addons={selectedPluginHandles}><DockLeadingAccessory {...props} /></div>
-    : <DockLeadingAccessory {...props} />;
+  const { folderLimit } = useDockHost();
+  const t = useChatT();
+  const accessory = <DockLeadingAccessory {...props} folderDrop={folderLimit ? { ...props.folderDrop, notice: null } : props.folderDrop} />;
+  return <>
+    {selectedPluginHandles ? <div data-chat-addons={selectedPluginHandles}>{accessory}</div> : accessory}
+    {folderLimit && <p role="alert" className="jini-chat-pane__error">{t('You can attach up to 10 folder references to a message.')}</p>}
+  </>;
 }
 
 function pluginHandle({ pluginRefId }: { pluginRefId: string }) {

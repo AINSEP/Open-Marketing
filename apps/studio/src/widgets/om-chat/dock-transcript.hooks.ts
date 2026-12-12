@@ -1,3 +1,4 @@
+import type { Dispatch, SetStateAction } from 'react';
 import { createContext, createElement, useContext, useEffect, useLayoutEffect, useMemo } from 'react';
 import { type AgentEvent, type ChatAttachment, type ChatMessage as JiniMessage } from '@jini-ai/chat';
 import { createExtEventRendererRegistry, registerMcpUiSurfaceRenderer, createMcpUiToolCaller, useChatPane, useT as useChatT, type ExtEventRendererRegistry, type ExtEventRenderProps } from '@jini-ai/chat/react';
@@ -16,12 +17,14 @@ import { A2uiSurface } from './A2uiSurface.js';
 import { usageEvidenceKeys } from './usage-evidence.rules.js';
 import { sandboxProxyUrl } from './sandbox-proxy-url.js';
 import { readableAssistantMessage } from './dock-markdown.rules.js';
+import { useBoundedFolderComposer } from './dock-folders.hooks.js';
 import { useConversationDraft } from './dock-draft.hooks.js';
 
 export interface StudioChatBinding {
   session: ChatSession;
   draftStorage?: StudioRuntime['draftStorage'];
   sample: boolean;
+  setFolderLimit: Dispatch<SetStateAction<boolean>>;
   renderedMessages: { current: readonly JiniMessage[] };
   releaseQueuedAttachments(input: { attachments: readonly ChatAttachment[] | undefined }): void;
 }
@@ -35,7 +38,8 @@ export function useStudioChatPane(input: Parameters<typeof useChatPane>[0]): Ret
   if (!binding) throw new Error('Studio chat requires its session binding.');
   const { session, releaseQueuedAttachments, draftStorage, sample } = binding;
   const state = usePortSnapshot(session);
-  const { draft, setDraft } = pane.composer;
+  const composer = useBoundedFolderComposer({ composer: pane.composer, onLimit: binding.setFolderLimit });
+  const { draft, setDraft } = composer;
   useConversationDraft({ storage: sample ? undefined : draftStorage, conversationId: state.conversationId, draft, setDraft });
   const { messages, setMessages, isStreaming } = pane.conversation;
   const retained = isStreaming ? undefined : state.unconfirmedMessage;
@@ -53,7 +57,7 @@ export function useStudioChatPane(input: Parameters<typeof useChatPane>[0]): Ret
     if (queued) releaseQueuedAttachments({ attachments: queued.attachments });
   };
   const displayed = useMemo(() => visible.map(message => readableAssistantMessage({ message: displayFailure(message) })), [visible]);
-  return { ...pane, cancelQueuedMessage, conversation: { ...pane.conversation, messages: displayed, cancel,
+  return { ...pane, composer, cancelQueuedMessage, conversation: { ...pane.conversation, messages: displayed, cancel,
     sendError: retained ? null : pane.conversation.sendError } };
 }
 

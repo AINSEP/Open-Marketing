@@ -1,5 +1,6 @@
 export const copyEsIdDe = {
   "es": {
+    "You can attach up to 10 folder references to a message.": "Puedes adjuntar hasta 10 referencias a carpetas por mensaje.",
     "Hold to talk": "Mantén pulsado para hablar",
     "Recording. Release to insert text.": "Grabando. Suelta para insertar el texto.",
     "Requesting microphone…": "Solicitando acceso al micrófono…",
@@ -123,6 +124,7 @@ export const copyEsIdDe = {
     "{name} can't work right now: {reason}. Choose another AI to keep chatting.": "{name} no puede funcionar ahora: {reason}. Elige otra IA para seguir chateando."
   },
   "id": {
+    "You can attach up to 10 folder references to a message.": "Anda dapat melampirkan hingga 10 referensi folder ke satu pesan.",
     "Hold to talk": "Tahan untuk berbicara",
     "Recording. Release to insert text.": "Merekam. Lepaskan untuk menyisipkan teks.",
     "Requesting microphone…": "Meminta akses mikrofon…",
@@ -246,6 +248,7 @@ export const copyEsIdDe = {
     "{name} can't work right now: {reason}. Choose another AI to keep chatting.": "{name} tidak bisa berfungsi saat ini: {reason}. Pilih AI lain untuk terus mengobrol."
   },
   "de": {
+    "You can attach up to 10 folder references to a message.": "Du kannst pro Nachricht bis zu 10 Ordnerverweise anhängen.",
     "Hold to talk": "Zum Sprechen gedrückt halten",
     "Recording. Release to insert text.": "Aufnahme läuft. Zum Einfügen des Textes loslassen.",
     "Requesting microphone…": "Mikrofonzugriff wird angefragt…",

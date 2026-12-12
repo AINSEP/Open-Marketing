@@ -1,5 +1,6 @@
 export const copyHiUrBn = {
   "hi": {
+    "You can attach up to 10 folder references to a message.": "आप एक संदेश में अधिकतम 10 फ़ोल्डर संदर्भ जोड़ सकते हैं।",
     "Hold to talk": "बोलने के लिए दबाकर रखें",
     "Recording. Release to insert text.": "रिकॉर्डिंग जारी है। टेक्स्ट डालने के लिए छोड़ें।",
     "Requesting microphone…": "माइक्रोफ़ोन की अनुमति माँगी जा रही है…",
@@ -123,6 +124,7 @@ export const copyHiUrBn = {
     "{name} can't work right now: {reason}. Choose another AI to keep chatting.": "{name} अभी काम नहीं कर सकता: {reason}। चैट जारी रखने के लिए कोई दूसरा AI चुनें।"
   },
   "ur": {
+    "You can attach up to 10 folder references to a message.": "آپ ایک پیغام میں فولڈر کے زیادہ سے زیادہ 10 حوالے منسلک کر سکتے ہیں۔",
     "Hold to talk": "بولنے کے لیے دبائے رکھیں",
     "Recording. Release to insert text.": "ریکارڈنگ جاری ہے۔ متن شامل کرنے کے لیے چھوڑ دیں۔",
     "Requesting microphone…": "مائیکروفون تک رسائی کی درخواست کی جا رہی ہے…",
@@ -246,6 +248,7 @@ export const copyHiUrBn = {
     "{name} can't work right now: {reason}. Choose another AI to keep chatting.": "{name} ابھی کام نہیں کر سکتا: {reason}۔ چیٹ جاری رکھنے کے لیے کوئی دوسرا AI منتخب کریں۔"
   },
   "bn": {
+    "You can attach up to 10 folder references to a message.": "একটি বার্তায় সর্বোচ্চ ১০টি ফোল্ডার রেফারেন্স সংযুক্ত করতে পারবেন।",
     "Hold to talk": "কথা বলতে চেপে ধরে রাখুন",
     "Recording. Release to insert text.": "রেকর্ড হচ্ছে। লেখা যোগ করতে ছেড়ে দিন।",
     "Requesting microphone…": "মাইক্রোফোন ব্যবহারের অনুমতি চাওয়া হচ্ছে…",
