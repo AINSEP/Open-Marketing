@@ -140,8 +140,8 @@ export function createConversations(required: Dependencies): Conversations {
    if (input.context.principal.kind !== 'owner' && (parsed.value.fullCliAccess !== undefined || parsed.value.cliCapabilities !== undefined))
     return localFailure({ code: 'forbidden', message: 'Only the owner can change CLI permissions.' });
    // Validate against the selection this save will leave stored, so a save that omits provider keys never clears the agent's selection.
-   const stored = await readStoredSettings({ context: input.context, db: required.db });
-   const cliProviderKeys = mergedProviderKeys({ stored: stored.ok ? stored.value.cliProviderKeys : undefined, next: parsed.value.cliProviderKeys });
+   const current = await readStoredSettings({ context: input.context, db: required.db });
+   const cliProviderKeys = mergedProviderKeys({ stored: current.ok ? current.value.cliProviderKeys : undefined, next: parsed.value.cliProviderKeys });
    const choices = readChoices({ context: input.context, settings: { ...parsed.value, cliProviderKeys } });
    const selection = validateSelection({ settings: parsed.value, ...await choices });
    if (!selection.ok) return selection;
