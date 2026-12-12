@@ -319,7 +319,7 @@ async function messageConnection(required: MessageRead & { binding: AccountBindi
     return { ...input, channel: execution.messageChannel, inboundWebhookUrl: inboundWebhookUrl({ ...input, publicOrigin: required.dependencies.publicOrigin }) };
 }
 /** Only IDs that need no escaping round-trip through the raw-pathname webhook route. */
-function inboundWebhookUrl(required: MessageTarget & { publicOrigin?: string }): string | null {
+export function inboundWebhookUrl(required: MessageTarget & { publicOrigin?: string }): string | null {
     const ids = [required.pluginId, required.connectionId, required.accountId];
     if (!required.publicOrigin || !routePluginId.test(required.pluginId) || !ids.every(id => urlSafeId.test(id))) return null;
     return new URL(required.publicOrigin).origin + '/hooks/agent-plugins/' + ids.join('/');
@@ -430,7 +430,7 @@ function capabilityContributions(required: { module: Namespace; state: AgentPlug
 }
 
 /** Catalog reads and explicitly exposed writes only; admission and cards remain server-owned. */
-function assistantCapability(required: { capabilityId: string; effects: readonly string[] }): boolean {
+export function assistantCapability(required: { capabilityId: string; effects: readonly string[] }): boolean {
     if (required.capabilityId === 'campaign.activation-evidence.v1' || required.capabilityId === 'campaign.limit-readback.v1') return false;
     return required.effects.length === 1 && required.effects[0] === 'read' || assistantWriteCapabilities.has(required.capabilityId);
 }
@@ -492,7 +492,7 @@ const hostOwned = new Set(['admitted', 'enabled', 'version', 'capabilities', 'cr
 
 /** Share opaque install options across tool and mail contexts; host declarations stay private.
  * @complexity O(k) metadata keys, no I/O or credentials. */
-function installSettings(required: { state: AgentPluginState }): Record<string, unknown> {
+export function installSettings(required: { state: AgentPluginState }): Record<string, unknown> {
     return Object.fromEntries(Object.entries(required.state.metadata).filter(([key]) => !hostOwned.has(key)));
 }
 
@@ -636,7 +636,7 @@ async function mail(required: MailInvocation & { dependencies: Dependencies }): 
 /** Normalize provider results against the guarded attempt; success requires native egress.
  * Returns fixed refusals before egress and preserves uncertainty/back-pressure afterwards.
  * @complexity O(1) time/space; pure, with no I/O. */
-function mailOutcome(required: { result: MailerSendResult; attempt: MailAttempt }): MailerSendResult {
+export function mailOutcome(required: { result: MailerSendResult; attempt: MailAttempt }): MailerSendResult {
     const { result, attempt } = required;
     if (!attempt.egressed && !attempt.refused && !result.ok && (result.errorCode === 'not_configured' || result.errorCode === 'invalid_sender'))
         return { ok: false, retryable: false, errorCode: 'not_configured', message: 'Mail provider setup is missing or invalid' };
@@ -652,7 +652,7 @@ const conversionResultSchema = z.discriminatedUnion('ok', [z.strictObject({ ok: 
 /** Only the server's native-fetch handoff proves an attempted send. Plugin claims
  * of success without egress are protocol errors; readback cannot reclassify a send.
  * @complexity O(1), bounded evidence validation, no I/O or vendor text retained. */
-function conversionOutcome(required: { result: unknown; attempt: MailAttempt; action: 'deliver' | 'reconcile' }): Outcome<ConversionDeliveryOutcome> {
+export function conversionOutcome(required: { result: unknown; attempt: MailAttempt; action: 'deliver' | 'reconcile' }): Outcome<ConversionDeliveryOutcome> {
     const result = conversionResultSchema.parse(required.result);
     if (required.action === 'reconcile' || required.attempt.egressed) {
         if (!result?.ok) return { ok: true, value: { status: 'unknown' } };
@@ -664,7 +664,7 @@ function conversionOutcome(required: { result: unknown; attempt: MailAttempt; ac
     return { ok: true, value: { status: 'not_sent', reason: result?.error.code ?? 'unavailable' } };
 }
 
-function egressKey(required: Pick<Execution, 'context' | 'pluginId' | 'input'>): string {
+export function egressKey(required: Pick<Execution, 'context' | 'pluginId' | 'input'>): string {
     const { scope } = required.context;
     return JSON.stringify([scope.ownerId, scope.workspaceId, required.pluginId, required.input.accountId ?? required.input.connectionId]);
 }
@@ -964,7 +964,7 @@ async function validatedDestination(required: { context: CallContext; target: Ne
     return { ok: true, value: { constituent, evidence, review: review.data } };
 }
 /** Shared catalog name derivation for direct reads and campaign dry runs; no I/O. */
-function capabilityToolName(required: { pluginId: string; capabilityId: string }): string {
+export function capabilityToolName(required: { pluginId: string; capabilityId: string }): string {
     return 'vendor_' + required.pluginId.replaceAll('-', '_') + '_' + required.capabilityId.replaceAll('.', '_');
 }
 function canonicalDigest(required: { value: unknown }): string { const result = digestArguments({ arguments: required.value }); if (!result.ok) throw new Error('Invalid campaign digest'); return result.value; }
@@ -1071,7 +1071,7 @@ const campaignPageKeysSchema = z.array(z.strictObject({ campaignId: idSchema, dr
 export type CampaignDeploymentSummary = { campaignId: string; operationId: string; status: 'paused' | 'draft' | 'partial' | 'denied' | 'unknown'; references: string[] };
 /** Select a receipt, never its Outcome wrapper or malformed later evidence.
  * @complexity O(n*b) time, O(n+b) space; <=128 entries of <=64 KiB each, no I/O. */
-function latestDeploymentReceipt(required: { evidence: Record<string, unknown>[] }): z.infer<typeof campaignDeploymentReceiptSchema> | undefined {
+export function latestDeploymentReceipt(required: { evidence: Record<string, unknown>[] }): z.infer<typeof campaignDeploymentReceiptSchema> | undefined {
     for (const entry of required.evidence.slice().reverse()) {
         const receipt = campaignDeploymentReceiptSchema.safeParse(entry.result);
         if (receipt.success) return receipt.data;
@@ -1079,7 +1079,7 @@ function latestDeploymentReceipt(required: { evidence: Record<string, unknown>[]
     return undefined;
 }
 /** A failed read cannot erase validated references or claim they are current. O(n) bounded history. */
-function reconciliationObservation(required: { result: Outcome<unknown>; evidence: Record<string, unknown>[] }): unknown {
+export function reconciliationObservation(required: { result: Outcome<unknown>; evidence: Record<string, unknown>[] }): unknown {
     if (required.result.ok) return required.result.value;
     return { ...latestDeploymentReceipt(required), status: 'unknown' };
 }
@@ -1157,7 +1157,7 @@ async function finishConversion(required: { unit: UnitOfWork; bindAuthority: Con
 }
 /** Choose durable outbox state from transport evidence, never from vendor messages.
  * @complexity O(1), pure; definite refusals do not enter reconciliation. */
-function conversionJobState(required: { result: Outcome<ConversionDeliveryOutcome>; leased: boolean }): 'succeeded' | 'denied' | 'failed' | 'reconcile' {
+export function conversionJobState(required: { result: Outcome<ConversionDeliveryOutcome>; leased: boolean }): 'succeeded' | 'denied' | 'failed' | 'reconcile' {
     const result = required.result;
     if (!result.ok) return result.error.code === 'forbidden' && required.leased ? 'denied' : 'reconcile';
     if (result.value.status === 'delivered') return 'succeeded';
@@ -1432,7 +1432,7 @@ function capabilityAdmission(required: { state: ExecutableState; pluginId: strin
     if (explicitId && !nativeCapabilityMatches({ envelope, packageRevision, effects: required.contribution!.effects })) return 'Capability declaration does not match the tool';
 }
 /** Explicit native mappings must carry every declared effect and every known catalog floor. */
-function nativeCapabilityMatches(required: { envelope: CapabilityEnvelope; packageRevision: string; effects: readonly string[] }): boolean {
+export function nativeCapabilityMatches(required: { envelope: CapabilityEnvelope; packageRevision: string; effects: readonly string[] }): boolean {
     if (required.envelope.pluginDigest !== required.packageRevision) return false;
     const id = capabilityIdSchema.safeParse(required.envelope.capabilityId);
     const effective = id.success ? effectiveCapabilityEffects({ capabilityId: id.data, declaredEffects: required.envelope.effects })
@@ -1671,7 +1671,7 @@ function campaignAssets(required: Execution): CampaignDeploymentRequired['assets
 /** Recover an ID whose acknowledgement checkpoint failed but whose receipt was saved.
  * Receipt references supplement the latest valid checkpoint; duplicate vendor IDs occur once.
  * @complexity O(n*b+r) time, O(n+b+r) space; <=128 bounded entries, <=1000 merged references, no I/O. */
-function savedDeploymentReferences(required: { evidence: Record<string, unknown>[] }): Record<string, string> {
+export function savedDeploymentReferences(required: { evidence: Record<string, unknown>[] }): Record<string, string> {
     let checkpoint: Record<string, string> = {};
     for (const entry of required.evidence) {
         const parsed = deploymentReferencesSchema.safeParse(entry.references);
@@ -1832,7 +1832,7 @@ function jobUsesAddon(required: { kind: AddonKind; id: string; operation: string
 
 /** An absent/invalid acknowledgement cannot turn a durable claim into observed success. */
 export const zeroHandoffCampaignHalt: Extract<Outcome<never>, { ok: false }> = Object.freeze({ ok: false, error: Object.freeze({ code: 'forbidden', message: 'Campaign account halted before any write was sent', retryable: false }) });
-function jobCompletion(required: { result: Outcome<unknown> }): { state: 'reconcile' | 'failed' | 'succeeded' | 'denied' } {
+export function jobCompletion(required: { result: Outcome<unknown> }): { state: 'reconcile' | 'failed' | 'succeeded' | 'denied' } {
     if (required.result === zeroHandoffCampaignHalt) return { state: 'denied' };
     if (!required.result.ok) return { state: 'reconcile' };
     if (z.object({ status: z.literal('unknown') }).safeParse(required.result.value).success) return { state: 'reconcile' };

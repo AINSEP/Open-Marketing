@@ -1,0 +1,59 @@
+import { expect, it } from 'vitest';
+import { neutralCampaignLaunchSchema } from '@open-marketing/contracts';
+import { checkDestinationReview, type DestinationReview } from '../src/composition/agent-plugin-backends.js';
+
+function fixture(required: { daily?: number; exposure?: number; ages?: { min: number; max: number } }) {
+    const campaign = neutralCampaignLaunchSchema.parse({
+        schemaVersion: 2, operationId: 'social-draft', name: 'Traffic', objective: 'traffic',
+        schedule: { window: { start: 1791849600000, end: 1791849600000 + 86400001 }, timezone: 'UTC' },
+        audience: { countries: ['US'], ageRange: required.ages },
+        ads: [{ creativeId: 'creative', destinationUrl: 'https://example.test/landing' }], creativeDigest: 'a'.repeat(64),
+        targets: [{ pluginId: 'fixture-ads', connectionId: 'connection', accountId: '123',
+            dailyBudget: { minorUnits: required.daily ?? 4321, currency: 'USD' },
+            expectedExposure: { minorUnits: required.exposure ?? 8642, currency: 'USD' } }],
+    });
+    const [target] = campaign.targets;
+    if (!target) throw new Error('Expected a campaign target');
+    const review: DestinationReview = { state: 'paused', dailyBudget: target.dailyBudget, window: campaign.schedule.window,
+        geography: 'US', ages: campaign.audience.ageRange };
+    return { campaign, target, review };
+}
+
+it.each([
+    { label: 'daily budget', change: { dailyBudget: { minorUnits: 4322, currency: 'USD' } } },
+    { label: 'currency', change: { dailyBudget: { minorUnits: 4321, currency: 'EUR' } } },
+    { label: 'flight', change: { window: { start: 1791849600000, end: 1792022400000 } } },
+])('rejects a prepared review with a changed $label', ({ change }) => {
+    const input = fixture({});
+    expect(checkDestinationReview({ ...input, review: { ...input.review, ...change } })).toStrictEqual({
+        ok: false, error: { code: 'conflict', message: 'Prepared daily budget, currency or flight differs from the draft', retryable: false },
+    });
+});
+
+it.each([{ min: 21, max: 64 }, undefined])('rejects requested ages 18–65 when prepared ages are %j', ages => {
+    const input = fixture({ ages: { min: 18, max: 65 } });
+    expect(checkDestinationReview({ ...input, review: { ...input.review, ages } })).toStrictEqual({
+        ok: false, error: { code: 'invalid_input', message: 'Destination cannot honor the requested age range', retryable: false },
+    });
+});
+
+it('reports the exact BigInt nominal exposure when it exceeds the supported range', () => {
+    expect(checkDestinationReview(fixture({ daily: Number.MAX_SAFE_INTEGER, exposure: Number.MAX_SAFE_INTEGER }))).toStrictEqual({
+        ok: false, error: { code: 'limit_exceeded',
+            message: 'Nominal flight estimate 18014398509481982 minor units USD exceeds the supported range', retryable: false },
+    });
+});
+
+it('tells the owner the exact exposure for a flight rounded up to two days', () => {
+    expect(checkDestinationReview(fixture({ exposure: 4321 }))).toStrictEqual({
+        ok: false, error: { code: 'invalid_input', message: 'Set expected exposure for fixture-ads account 123 to 8642 minor units USD', retryable: false },
+    });
+});
+
+it('accepts matching budget, flight, ages and nominal exposure', () => {
+    expect(checkDestinationReview(fixture({ ages: { min: 18, max: 65 } }))).toStrictEqual({ ok: true, value: undefined });
+});
+
+it('accepts exact exposure without a review when the draft asks for no age range', () => {
+    expect(checkDestinationReview({ ...fixture({}), review: null })).toStrictEqual({ ok: true, value: undefined });
+});
