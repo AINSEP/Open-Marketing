@@ -1,4 +1,4 @@
-import { useT } from '@jini-ai/ui';
+import { RemixIcon, useT } from '@jini-ai/ui';
 import type { RefCallback } from 'react';
 import type { StudioApiPort } from '../../shared/api/index.js';
 import { SettingsMenu } from './SettingsMenu.js';
@@ -11,6 +11,7 @@ export interface TopBarProps {
   readonly connection: { readonly state: string; readonly badge: string };
   readonly settingsActive: boolean;
   readonly api: StudioApiPort;
+  readonly openApiKeys: () => void;
   /** The assistant toggle mounts here, so the dock owns its own button, label and focus return. */
   readonly toggleRef: RefCallback<HTMLElement>;
 }
@@ -26,6 +27,10 @@ export function TopBar(props: TopBarProps) {
     <div className="topbar-actions">
       <span className="mode-badge" role="status" data-state={props.connection.state}>{props.connection.badge}</span>
       <span className="topbar-chat-slot" ref={props.toggleRef} />
+      <button className="topbar-button" type="button" onClick={props.openApiKeys} aria-haspopup="dialog"
+        aria-keyshortcuts="Meta+Shift+K Control+Shift+K" aria-label={t('Open API keys')} title={t('Open API keys')}>
+        <RemixIcon name="key-2-line" size={18} />
+      </button>
       <SettingsMenu api={props.api} active={props.settingsActive} />
     </div>
   </div>;

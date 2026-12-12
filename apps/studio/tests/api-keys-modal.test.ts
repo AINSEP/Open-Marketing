@@ -4,6 +4,7 @@ import { createElement } from 'react';
 import { afterEach, expect, it, vi } from 'vitest';
 import type { AddonSummary, CredentialCard, IntegrationSummary } from '@open-marketing/contracts';
 import type { StudioApiPort } from '../src/shared/api/index.js';
+import { Shell } from '../src/app/shell/Shell.js';
 import { OMChatPane } from '../src/widgets/om-chat/OMChatPane.js';
 import { testStudio } from './support/studio.js';
 import { openChatSettings, renderWithStudioUi as render } from './support/render.js';
@@ -38,6 +39,26 @@ function stubNativeDialog() {
     } },
   });
 }
+
+it.each(['keyboard', 'shell entry'] as const)('opens API keys from the %s and restores its opener with chat closed', async entry => {
+  const host = testStudio();
+  stubNativeDialog();
+  try {
+    render(createElement(Shell, host.props));
+    const focus = entry === 'keyboard' ? screen.getByRole('link', { name: 'Playground' })
+      : screen.getByRole('button', { name: 'Open API keys' });
+    focus.focus();
+    if (entry === 'keyboard') fireEvent.keyDown(focus, { key: 'K', metaKey: true, shiftKey: true });
+    else fireEvent.click(focus);
+    const dialog = await screen.findByRole('dialog', { name: 'API keys' });
+    expect(screen.queryByRole('complementary', { name: 'Assistant' })).toBeNull();
+    const close = within(dialog).getByRole('button', { name: 'Close API keys' });
+    expect(document.activeElement).toBe(close);
+    fireEvent.click(close);
+    expect(screen.queryByRole('dialog', { name: 'API keys' })).toBeNull();
+    expect(document.activeElement).toBe(focus);
+  } finally { host.dispose(); }
+});
 
 it('shows a ready API key card without waiting for other plugins', async () => {
   const host = testStudio();
