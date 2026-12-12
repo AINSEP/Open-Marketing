@@ -5,6 +5,14 @@
   "oauth": null,
   "toolEffects": {},
   "cardDefaults": {},
+  "cardUrls": {
+    "google-workspace-sign-in": {
+      "helpUrl": "https://developers.google.com/workspace/drive/api/guides/api-specific-auth"
+    },
+    "google-workspace-oauth-client": {
+      "baseUrl": "https://oauth2.googleapis.com"
+    }
+  },
   "oauthClientCard": "google-workspace-oauth-client",
   "toolUnavailable": {},
   "guidance": "Use the Google Workspace sign-in to make view links for files created by Open Marketing."

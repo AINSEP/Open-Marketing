@@ -15,12 +15,14 @@ export async function openChat({ page }) {
 }
 
 // The durable run row is the receipt: it does not depend on how Studio transports the request.
-async function send({ ctx, prompt, withoutScreen }) {
+async function send({ ctx, prompt, useDraft, withoutScreen }) {
   const { page } = ctx.session;
   const db = ctx.files.db;
   const known = new Set(runIds({ db }));
   await openChat({ page });
-  await page.locator(draft).fill(prompt);
+  const composer = page.locator(draft);
+  if (useDraft) assert.equal(await composer.inputValue(), prompt, 'The original message draft was lost');
+  else await composer.fill(prompt);
   const wire = withoutScreen ? waitForRunPost({ page }) : undefined;
   const [request] = await Promise.all([wire, page.getByRole('button', { name: 'Send', exact: true }).click()]);
   if (request) assertBoundFollowUp({ input: request.postDataJSON() });
@@ -149,7 +151,7 @@ export async function prompt({ ctx, step }) {
   const previous = await page.locator(reply).count();
   await writePromptValues({ ctx, text: step.text });
   if (step.midstream?.dropStartReceipt) await dropStartReceipt({ page });
-  const runId = await send({ ctx, prompt: step.text, withoutScreen: step.withoutScreen });
+  const runId = await send({ ctx, prompt: step.text, useDraft: step.useDraft, withoutScreen: step.withoutScreen });
   if (step.midstream) await holdStream({ ctx, step, runId, previous });
   const decisions = step.decisions ?? [];
   const run = await observeRun({ ctx, runId, decisions, approvalInCanvas: step.approvalInCanvas });

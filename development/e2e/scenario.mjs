@@ -1,3 +1,4 @@
+import { receiptPdf } from './f10-receipt-fixture.mjs';
 import assert from 'node:assert/strict';
 import { access, readdir, readFile } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -38,7 +39,7 @@ const decision = z.object({ choice: z.enum(['allow', 'cancel']), fixtureSubmit: 
   arguments: z.object({ tool: text, input: z.record(z.string(), z.json()) }).passthrough(),
 }).passthrough() }).strict();
 const action = z.discriminatedUnion('do', [
-  z.object({ do: z.literal('prompt'), text, reply: text.optional(), facts: z.array(text).optional(),
+  z.object({ do: z.literal('prompt'), text, reply: text.optional(), useDraft: z.literal(true).optional(), facts: z.array(text).optional(),
     decisions: z.array(decision).optional(),
     checkpoint: z.object({ calls: z.array(z.json()), required: z.array(z.json()).optional(),
       changes: z.record(z.string(), z.json()).optional(), question: z.array(text).optional(), noQuestion: z.literal(true).optional() }).optional(),
@@ -58,7 +59,7 @@ const action = z.discriminatedUnion('do', [
   z.object({ do: z.literal('restart') }),
   z.object({ do: z.literal('value'), target: selector, value: text }),
   z.object({ do: z.literal('deviceValue'), key: z.enum(['om.chat-display.v1', 'om.appearance.v1']), value: text }),
-  z.object({ do: z.literal('upload'), target: selector, name: text, fixture: z.enum(['e2e-video.mp4', 'alternate-image']).optional() }),
+  z.object({ do: z.literal('upload'), target: selector, name: text, fixture: z.enum(['e2e-video.mp4', 'alternate-image', 'invalid-pdf', 'receipt-pdf']).optional() }),
   z.object({ do: z.literal('fixtureUpload'), save: text, name: text.optional(), alternate: z.boolean().optional() }),
   z.object({ do: z.literal('api'), path: text, body: z.json().optional(), expect: z.json().optional(), save: text.optional() }),
   z.object({ do: z.literal('backgroundPrompt'), text, save: text }),
@@ -155,6 +156,15 @@ function callOperationId({ ctx, name }) {
   return calls[0].operationId;
 }
 
+async function uploadFixture({ fixture }) {
+  switch (fixture) {
+    case 'e2e-video.mp4': return { mimeType: 'video/mp4', buffer: await readFile(new URL('./fixtures/e2e-video.mp4', import.meta.url)) };
+    case 'invalid-pdf': return { mimeType: 'application/pdf', buffer: Buffer.from('This file is missing a PDF header.') };
+    case 'receipt-pdf': return { mimeType: 'application/pdf', buffer: receiptPdf() };
+    default: return { mimeType: 'image/png', buffer: fixture === 'alternate-image' ? alternateImage : png };
+  }
+}
+
 export async function perform({ ctx, step: raw }) {
   const step = substitute({ value: raw, lookup: ({ key }) => valueOf({ ctx, key }) });
   /** @type {import('playwright-core').Page} */
@@ -176,9 +186,7 @@ export async function perform({ ctx, step: raw }) {
     case 'restart': return restart({ ctx });
     case 'value': return until({ check: async () => await target.inputValue() === step.value, label: 'saved form value' });
     case 'deviceValue': return until({ check: async () => await page.evaluate(key => localStorage.getItem(key), step.key) === step.value, label: 'saved device setting' });
-    case 'upload': return target.setInputFiles({ name: step.name, ...(step.fixture === 'e2e-video.mp4'
-      ? { mimeType: 'video/mp4', buffer: await readFile(new URL('./fixtures/e2e-video.mp4', import.meta.url)) }
-      : { mimeType: 'image/png', buffer: step.fixture === 'alternate-image' ? alternateImage : png }) });
+    case 'upload': return target.setInputFiles({ name: step.name, ...await uploadFixture({ fixture: step.fixture }) });
     case 'fixtureUpload': ctx.values[step.save] = await ctx.api({ path: '/api/attachments?name=' + encodeURIComponent(step.name ?? 'e2e-draft.png'), body: step.alternate ? alternateImage : png }); return;
     case 'api': return apiStep({ ctx, step });
     case 'backgroundPrompt': return startBackgroundPrompt({ ctx, step });
