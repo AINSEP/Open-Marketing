@@ -51,6 +51,7 @@ export interface MediaLibrary {
     readImage(required: { context: CallContext; assetId: string; maxBytes: number; includeTrashed?: boolean }, optional?: CallOptions): Promise<Outcome<{ asset: Asset; bytes: Uint8Array }>>;
     importAsset(required: { context: CallContext; request: AssetImportRequest }, optional?: CallOptions): Promise<Outcome<Asset>>;
     createCrop(required: { context: CallContext; request: PlacementCropRequest }, optional?: CallOptions): Promise<Outcome<PlacementCrop>>;
+    get(required: { context: CallContext; assetId: string }, optional?: CallOptions): Promise<Outcome<Asset>>;
     list(required: { context: CallContext; query: AssetQuery }, optional?: CallOptions): Promise<Outcome<AssetPage>>;
     updateDetails(required: { context: CallContext; assetId: string; details: AssetDetails }, optional?: CallOptions): Promise<Outcome<Asset>>;
     /** Trash and restore keep the bytes; purge deletes a trashed asset for good. */

@@ -42,6 +42,11 @@ export function createMediaLibrary(required: Dependencies, optional?: { observer
       if (!preset.ok) return preset;
       return boundary({ context: input.context, operation: 'media.createCrop', run: async () => createCrop({ deps: required, context: input.context, request: request.value, options }) }, optional);
     },
+    async get(input, options) {
+      const context = checkContext({ context: input.context, options });
+      if (!context.ok) return context;
+      return boundary({ context: input.context, operation: 'media.get', run: () => required.media.get(input, options) }, optional);
+    },
     async list(input, options) {
       const context = checkContext({ context: input.context, options });
       if (!context.ok) return context;

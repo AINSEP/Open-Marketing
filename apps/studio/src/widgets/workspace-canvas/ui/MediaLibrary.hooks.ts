@@ -9,6 +9,7 @@ import { createMediaAdminPort, type OwnerMediaApi } from './media-admin-port.js'
 import { mediaPermissions, useMediaAdmin } from './media-admin.hooks.js';
 import { useMediaTrash } from './media-trash.hooks.js';
 import { useMediaUpload } from './media-upload.hooks.js';
+import { useMediaBatch } from './media-batch.hooks.js';
 
 export interface MediaLibraryProps {
   readonly watch?: WatchMode;
@@ -25,6 +26,7 @@ export interface MediaLibraryModel {
   upload: ReturnType<typeof useMediaUpload>;
   findBar: MediaFindBarProps;
   libraryPermissions: readonly string[];
+  batch: ReturnType<typeof useMediaBatch>;
 }
 
 function useMediaFindBar(): MediaFindBarProps {
@@ -62,6 +64,7 @@ export function useMediaLibrary(props: MediaLibraryProps): MediaLibraryModel {
   currentTrash.current = review.trash;
   const api = useMemo(() => createMediaAdminPort({ api: props.api.media, rows, trash: (input, options) => currentTrash.current(input, options) }), [props.api.media, rows]);
   return { admin: useMediaAdmin({ api }), rows, review, findBar: useMediaFindBar(),
+    batch: useMediaBatch(props),
     upload: useMediaUpload({ api, available: Boolean(props.api.media.upload) }),
     libraryPermissions: mediaPermissions({ canTrash: Boolean(props.api.tool) }) };
 }

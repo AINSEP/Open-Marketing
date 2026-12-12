@@ -3,7 +3,7 @@ import { AdminKitProvider } from '@jini-ai/admin/react/kit';
 import { RemixIcon, useT } from '@jini-ai/ui';
 import { FetchQueryProvider } from '@jini-ai/ui/fetch-query';
 import { FindBar } from '@jini-ai/ui/find-bar';
-import { Button, IconButton } from '@jini-ai/ui-kit/react';
+import { Button, Checkbox, IconButton } from '@jini-ai/ui-kit/react';
 import { ApprovalCard } from '../../../features/approve/index.js';
 import { PageTabs } from '../../../shared/ui/index.js';
 import { attachVideoPoster, useMediaLibrary, type MediaLibraryProps } from './MediaLibrary.hooks.js';
@@ -18,7 +18,7 @@ export function MediaLibrary(props: MediaLibraryProps) {
 
 function MediaLibraryContent(props: MediaLibraryProps) {
   const t = useT();
-  const { admin, rows, review, findBar, libraryPermissions, upload } = useMediaLibrary(props);
+  const { admin, rows, review, findBar, libraryPermissions, upload, batch } = useMediaLibrary(props);
   useMediaSelection({ root: review.root });
   const search = findBar.find.query;
   const [sortTarget, setSortTarget] = useState<HTMLDivElement | null>(null);
@@ -44,6 +44,7 @@ function MediaLibraryContent(props: MediaLibraryProps) {
     </div>
     {upload.available && <UploadFeedback upload={upload} />}
     {review.error && <p role="alert">{t(review.error)}</p>}
+    {batch.notice && <p role="alert">{batch.notice}</p>}
     {review.card && <section className="canvas-card">
       {review.item && <p>{review.item.title}</p>}
       <p>{t('You can restore this item from Trash.')}</p>
@@ -54,13 +55,32 @@ function MediaLibraryContent(props: MediaLibraryProps) {
       <MediaProvider admin={admin}>
         <PageTabs page="media-library" tabs={[
           { id: 'library', label: t('Library'), icon: <RemixIcon name="image-line" />, content:
-            <MediaPanel status="active" rows={rows} search={search} permissions={libraryPermissions} sortTarget={sortTarget} upload={upload} /> },
+            <><MediaBatchSelection batch={batch} /><MediaPanel status="active" rows={rows} search={search} permissions={libraryPermissions} sortTarget={sortTarget} upload={upload} /></> },
           { id: 'trash', label: t('Trash'), icon: <RemixIcon name="delete-bin-line" />, content:
-            <MediaPanel status="trashed" rows={rows} search={search} permissions={trashPermissions} sortTarget={sortTarget} /> },
+            <>{batch.available && <Button variant="secondary" disabled={batch.busy} onPress={batch.empty}>{t('Empty Trash')}</Button>}
+              <MediaPanel status="trashed" rows={rows} search={search} permissions={trashPermissions} sortTarget={sortTarget} /></> },
         ]} />
       </MediaProvider>
     </AdminKitProvider>
   </section>;
+}
+
+function MediaBatchSelection({ batch }: { batch: ReturnType<typeof useMediaLibrary>['batch'] }) {
+  const t = useT();
+  if (!batch.available) return null;
+  if (!batch.selecting) return <Button variant="secondary" onPress={batch.toggle}>{t('Select items')}</Button>;
+  return <fieldset className="media-batch-selection">
+    <legend>{t('Select items')}</legend>
+    {batch.loading && <p role="status">{t('Loading media…')}</p>}
+    {batch.error && <p role="alert">{batch.error}</p>}
+    <div className="media-batch-choices">{batch.choices.map(renderBatchChoice)}</div>
+    <Button variant="primary" disabled={!batch.valid || batch.busy} onPress={batch.move}>{t('Move to trash')}</Button>
+    <Button variant="secondary" disabled={batch.busy} onPress={batch.toggle}>{t('Cancel')}</Button>
+  </fieldset>;
+}
+
+function renderBatchChoice({ id, ...choice }: ReturnType<typeof useMediaLibrary>['batch']['choices'][number]) {
+  return <Checkbox key={id} {...choice} />;
 }
 
 function UploadFeedback({ upload }: { upload: MediaUploadModel }) {

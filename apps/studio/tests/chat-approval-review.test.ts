@@ -42,6 +42,21 @@ it.each(operations)('summarizes $args.tool using the frozen server review', ({ a
 });
 
 it.each([
+  { tool: 'om_media_trash_batch', title: 'Move these items to Trash?', description: 'You can restore these items from Trash.', field: 'trashBatch' },
+  { tool: 'om_media_empty_trash', title: 'Empty Trash permanently?', description: 'These items will be permanently deleted.', field: 'emptyTrash' },
+])('shows one exact review with count and every item name for $tool', ({ tool, title, description, field }) => {
+  const ids = ['id-1', 'id-2', 'id-3'];
+  const names = ['Spring banner', 'Summer banner', 'Autumn banner'];
+  const input: ConfirmationCard['arguments'] = field === 'trashBatch' ? { assetIds: ids } : {};
+  const article = showReview({ args: { tool, input, [field]: { ids, names } }, classification: 'destructive' });
+  expect(within(article).getByRole('heading', { name: title })).toBeTruthy();
+  expect(article.querySelector('header')?.textContent).toContain('Count: 3');
+  expect(article.querySelector('header')?.textContent).toContain(description);
+  expect(within(article).getAllByRole('listitem').map(item => item.textContent)).toEqual(names);
+  expect(within(article).getAllByRole('button')).toHaveLength(2);
+});
+
+it.each([
   { kind: 'delete', title: 'Delete in the browser?', label: 'Delete draft', summary: 'Delete the November draft.' },
   { kind: 'submit', title: 'Submit in the browser?', label: 'Send request', summary: 'Submit the membership form.' },
   { kind: 'script', title: 'Run a browser script?', label: 'Send preview report', summary: 'Read the title of the current tab.' },

@@ -1,4 +1,4 @@
-import { approvalTitle, approvalTranslator, readApprovalCard, summaryMoney, type ApprovalText } from '../../features/approve/index.js';
+import { approvalTitle, approvalTranslator, readApprovalCard, summaryMoney, trashReview, type ApprovalText } from '../../features/approve/index.js';
 import { browserCommitSchema, moneySchema, postGuardName, postGuardSchema, postingAccountSchema } from '@open-marketing/contracts';
 import { z } from 'zod';
 
@@ -10,6 +10,8 @@ export function approvalSummary(required: { card: unknown; t?: ApprovalText; loc
   const parsed = readApprovalCard({ input: required.card });
   if (!parsed.ok) return { title: t('Approval unavailable'), description: t('The server card could not be validated.') };
   const args = parsed.value.arguments;
+  const trash = trashReview({ args, t, locale: required.locale });
+  if (trash) return trash;
   const browser = browserPost({ args, t }) ?? browserAction({ args, t });
   if (browser) return browser;
   const action = knownAction({ tool: args.tool });

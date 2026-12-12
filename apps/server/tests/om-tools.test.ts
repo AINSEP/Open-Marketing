@@ -286,10 +286,13 @@ function at1Fixture(required: { cliInventory?: import('../src/cli-runtimes.js').
     const dependencies = createMemoryJiniDependencies(f);
     const bytes = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aQx8AAAAASUVORK5CYII=', 'base64');
     const sourceUrl = 'https://fixture.example.test/image.png';
+    const images = [bytes, Buffer.concat([bytes, Buffer.of(1)]), Buffer.concat([bytes, Buffer.of(2)])];
+    const imageFixtures = images.map((content, index) => ({ sourceUrl: index === 0 ? sourceUrl : `${sourceUrl}?fixture=${index}`,
+        bytes: content, image: { width: 1, height: 1, frames: 1 } }));
     const repo = createMemoryMediaRepo({ scope: owner.scope });
     const media = createMediaLibrary({ ...f, repo, media: createMemoryJiniMedia({ scope: owner.scope, dependencies }),
         audit: createMemoryMediaAudit({ scope: owner.scope }),
-        importer: createMemoryGuardedAssetImport({ scope: owner.scope, dependencies, fixtures: [{ sourceUrl, bytes, image: { width: 1, height: 1, frames: 1 } }] }),
+        importer: createMemoryGuardedAssetImport({ scope: owner.scope, dependencies, fixtures: imageFixtures }),
         transforms: createMemoryImageTransform({ scope: owner.scope, dependencies }) });
     const services: OwnerServices & OmFeatureServices = { ...f.services, conversations, media,
         async handleChartRequest() { return { status: 200, body: { ok: true, value: { providers: [] } } }; } };
@@ -312,7 +315,7 @@ function at1Fixture(required: { cliInventory?: import('../src/cli-runtimes.js').
         await tools.answer({ context: owner, approver: { kind: 'local_token', ownerId: owner.scope.ownerId, deviceId: 'fixture-device', tokenId: 'fixture-token-reference' }, response: { cardId: card.cardId, operationId: card.operationId, argumentsDigest: card.argumentsDigest, choice: input.choice ?? 'allow' } });
         return value({ result: await tools.operation({ context: owner, operationId }) });
     }
-    return { ...f, services, tools, conversations, persistence, native, repo, request, call, approve, database, dependencies, async close() { await tools.dispose({}); await f.tools.dispose({}); native.close(); } };
+    return { ...f, services, tools, conversations, persistence, native, repo, request, imageFixtures, call, approve, database, dependencies, async close() { await tools.dispose({}); await f.tools.dispose({}); native.close(); } };
 }
 
 it('refreshes detected runtimes only for the exact boolean request through catalog dispatch', async () => {
@@ -2202,6 +2205,71 @@ async function answerAt1({ f, operationId, choice }: { f: ReturnType<typeof at1F
     return f.tools.answer({ context: owner, approver: f.services.approver!,
         response: { cardId: card.cardId, operationId, argumentsDigest: card.argumentsDigest, choice } });
 }
+
+it.each([
+    { caller: 'assistant', files: false, partial: false },
+    { caller: 'owner', files: false, partial: true },
+    { caller: 'assistant', files: true, partial: false },
+] as const)('uses one named media Trash approval for a batch from the $caller (files: $files)', async ({ caller, files, partial }) => {
+    const f = at1Fixture();
+    try {
+        const media = f.services.media;
+        if (!media) throw new Error('Missing media fixture');
+        const names = ['Spring banner', 'Summer banner', 'Autumn banner'];
+        const assets = await Promise.all(f.imageFixtures.map(async ({ bytes, sourceUrl }, index) => {
+            const operationId = `batch-seed-${index}`;
+            const asset = value({ result: await media.importAsset({ context: owner, request: {
+                ...f.request, sourceUrl, expectedDigest: createHash('sha256').update(bytes).digest('hex'), operationId, provenance: { ...f.request.provenance, operationId },
+            } }) });
+            return value({ result: await media.updateDetails({ context: owner, assetId: asset.record.id, details: { title: names[index], alt: '', caption: '', credit: '' } }) });
+        }));
+        const assetIds = assets.map(asset => asset.record.id);
+        expect(new Set(assetIds).size).toBe(3);
+        if (files) await Promise.all(assets.map(({ record }) => f.dependencies.mediaRepo.save({ ...record, kind: 'document', folderId: 'Finance' })));
+        const call = { name: 'om_media_trash_batch', operationId: 'trash-three', input: { assetIds }, context: caller === 'owner' ? owner : agent };
+        expect(await f.call(call)).toMatchObject({ value: { status: 'pending' } });
+        const pending = value({ result: await f.services.confirmations.list({ context: owner, query: { limit: 10 } }) });
+        expect(pending.items).toHaveLength(1);
+        const card = value({ result: await f.tools.card({ context: owner, operationId: call.operationId }) });
+        expect(card).toMatchObject({ classification: 'destructive', allowedChoices: ['allow', 'cancel'], arguments: { input: { assetIds }, trashBatch: { names } } });
+        const trash = vi.spyOn(media, 'trash');
+        if (partial) trash.mockImplementationOnce(async () => ({ ok: false, error: { code: 'conflict', message: 'Asset is in use', retryable: false } }));
+        await answerAt1({ f, operationId: call.operationId, choice: 'allow' });
+        const moved = partial ? assetIds.slice(1) : assetIds;
+        const failed = partial ? [{ id: assetIds[0], name: names[0], error: { code: 'conflict', message: 'Asset is in use' } }] : [];
+        await vi.waitFor(async () => expect(await f.call(call)).toMatchObject({ value: { status: 'completed', output: { moved, failed } } }));
+        expect(trash).toHaveBeenCalledTimes(3);
+        const listed = value({ result: await media.list({ context: owner, query: { limit: 10, status: 'trashed' } }) });
+        expect(listed.items.map(item => item.record.id).sort()).toEqual([...moved].sort());
+        for (const assetId of moved) expect(await f.call({ name: 'om_media_restore', operationId: `restore-${assetId}`, input: { assetId } })).toMatchObject({ value: { status: 'completed', output: { status: 'active' } } });
+        expect(value({ result: await media.list({ context: owner, query: { limit: 10, status: 'trashed' } }) }).items).toEqual([]);
+    } finally { await f.close(); }
+});
+
+it('requires its own exact approval to empty media Trash', async () => {
+    const f = at1Fixture();
+    try {
+        const media = f.services.media;
+        if (!media) throw new Error('Missing media fixture');
+        const { record } = value({ result: await media.importAsset({ context: owner, request: f.request }) });
+        const input = { assetId: record.id };
+        const single = { name: 'om_media_trash', input };
+        expect(await f.call(single)).toMatchObject({ value: { status: 'pending' } });
+        const trashCard = value({ result: await f.tools.card({ context: owner, operationId: single.name }) });
+        expect(trashCard?.arguments).toEqual({ tool: single.name, input });
+        await answerAt1({ f, operationId: single.name, choice: 'allow' });
+        const empty = { name: 'om_media_empty_trash', input: {}, context: owner };
+        expect(await f.call(empty)).toMatchObject({ value: { status: 'pending' } });
+        const permanentCard = value({ result: await f.tools.card({ context: owner, operationId: empty.name }) });
+        expect(permanentCard).toMatchObject({ classification: 'destructive', allowedChoices: ['allow', 'cancel'],
+            arguments: { emptyTrash: { ids: [record.id], names: [record.title] } } });
+        expect(permanentCard?.cardId).not.toEqual(trashCard?.cardId);
+        expect(value({ result: await media.list({ context: owner, query: { limit: 10, status: 'trashed' } }) }).items).toHaveLength(1);
+        await answerAt1({ f, operationId: empty.name, choice: 'allow' });
+        await vi.waitFor(async () => expect(await f.call(empty)).toMatchObject({ value: { status: 'completed', output: { removed: [record.id], failed: [] } } }));
+        expect(value({ result: await media.list({ context: owner, query: { limit: 10, status: 'trashed' } }) }).items).toEqual([]);
+    } finally { await f.close(); }
+});
 
 it('purges only an approved scoped asset in Trash, with no second effect on replay', async () => {
     const f = at1Fixture();
