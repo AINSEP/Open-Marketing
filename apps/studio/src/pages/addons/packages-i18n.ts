@@ -3,6 +3,9 @@ import type { Locale } from '@open-marketing/contracts';
 /** English source text is the lookup key and the English fallback. */
 export const packageDictionaries = {
   es: {
+    "Manage": "Gestionar",
+    "No agent plugins or skills installed.": "No hay plugins de agente ni habilidades instalados.",
+    "Bundled skills": "Habilidades incluidas",
     "Installed add-ons": "Complementos instalados",
     "Updating add-ons…": "Actualizando complementos…",
     "Installed": "Instalados",
@@ -86,6 +89,9 @@ export const packageDictionaries = {
     "Exit fullscreen": "Salir de pantalla completa",
   },
   id: {
+    "Manage": "Kelola",
+    "No agent plugins or skills installed.": "Belum ada plugin agen atau keterampilan yang terpasang.",
+    "Bundled skills": "Keterampilan bawaan",
     "Installed add-ons": "Add-on terpasang",
     "Updating add-ons…": "Memperbarui add-on…",
     "Installed": "Terpasang",
@@ -169,6 +175,9 @@ export const packageDictionaries = {
     "Exit fullscreen": "Keluar dari layar penuh",
   },
   de: {
+    "Manage": "Verwalten",
+    "No agent plugins or skills installed.": "Keine Agenten-Plugins oder Skills installiert.",
+    "Bundled skills": "Enthaltene Skills",
     "Installed add-ons": "Installierte Erweiterungen",
     "Updating add-ons…": "Erweiterungen werden aktualisiert …",
     "Installed": "Installiert",
@@ -252,6 +261,9 @@ export const packageDictionaries = {
     "Exit fullscreen": "Vollbild verlassen",
   },
   "zh-CN": {
+    "Manage": "管理",
+    "No agent plugins or skills installed.": "未安装智能体插件或技能。",
+    "Bundled skills": "随附技能",
     "Installed add-ons": "已安装的扩展",
     "Updating add-ons…": "正在更新扩展…",
     "Installed": "已安装",
@@ -335,6 +347,9 @@ export const packageDictionaries = {
     "Exit fullscreen": "退出全屏",
   },
   "zh-TW": {
+    "Manage": "管理",
+    "No agent plugins or skills installed.": "未安裝代理程式外掛或技能。",
+    "Bundled skills": "隨附技能",
     "Installed add-ons": "已安裝的附加元件",
     "Updating add-ons…": "正在更新附加元件…",
     "Installed": "已安裝",
@@ -418,6 +433,9 @@ export const packageDictionaries = {
     "Exit fullscreen": "離開全螢幕",
   },
   "pt-BR": {
+    "Manage": "Gerenciar",
+    "No agent plugins or skills installed.": "Nenhum plugin de agente ou habilidade instalado.",
+    "Bundled skills": "Habilidades incluídas",
     "Installed add-ons": "Complementos instalados",
     "Updating add-ons…": "Atualizando complementos…",
     "Installed": "Instalados",
@@ -501,6 +519,9 @@ export const packageDictionaries = {
     "Exit fullscreen": "Sair da tela cheia",
   },
   ru: {
+    "Manage": "Управление",
+    "No agent plugins or skills installed.": "Плагины агента и навыки не установлены.",
+    "Bundled skills": "Встроенные навыки",
     "Installed add-ons": "Установленные дополнения",
     "Updating add-ons…": "Обновляем дополнения…",
     "Installed": "Установлено",
@@ -584,6 +605,9 @@ export const packageDictionaries = {
     "Exit fullscreen": "Выйти из полноэкранного режима",
   },
   fa: {
+    "Manage": "مدیریت",
+    "No agent plugins or skills installed.": "هیچ افزونهٔ عامل یا مهارتی نصب نشده است.",
+    "Bundled skills": "مهارت‌های همراه",
     "Installed add-ons": "افزونه‌های نصب‌شده",
     "Updating add-ons…": "در حال به‌روزرسانی افزونه‌ها…",
     "Installed": "نصب‌شده",
@@ -667,6 +691,9 @@ export const packageDictionaries = {
     "Exit fullscreen": "خروج از حالت تمام‌صفحه",
   },
   ar: {
+    "Manage": "إدارة",
+    "No agent plugins or skills installed.": "لا توجد إضافات وكلاء أو مهارات مثبّتة.",
+    "Bundled skills": "المهارات المضمّنة",
     "Installed add-ons": "الإضافات المثبّتة",
     "Updating add-ons…": "جارٍ تحديث الإضافات…",
     "Installed": "مثبّتة",
@@ -750,6 +777,9 @@ export const packageDictionaries = {
     "Exit fullscreen": "الخروج من ملء الشاشة",
   },
   ja: {
+    "Manage": "管理",
+    "No agent plugins or skills installed.": "エージェントプラグインやスキルはインストールされていません。",
+    "Bundled skills": "同梱スキル",
     "Installed add-ons": "インストール済みアドオン",
     "Updating add-ons…": "アドオンを更新中…",
     "Installed": "インストール済み",
@@ -833,6 +863,9 @@ export const packageDictionaries = {
     "Exit fullscreen": "全画面を終了",
   },
   ko: {
+    "Manage": "관리",
+    "No agent plugins or skills installed.": "설치된 에이전트 플러그인이나 스킬이 없습니다.",
+    "Bundled skills": "포함된 스킬",
     "Installed add-ons": "설치된 추가 기능",
     "Updating add-ons…": "추가 기능을 업데이트하는 중…",
     "Installed": "설치됨",
@@ -916,6 +949,9 @@ export const packageDictionaries = {
     "Exit fullscreen": "전체 화면 종료",
   },
   pl: {
+    "Manage": "Zarządzaj",
+    "No agent plugins or skills installed.": "Nie zainstalowano wtyczek agentów ani umiejętności.",
+    "Bundled skills": "Dołączone umiejętności",
     "Installed add-ons": "Zainstalowane dodatki",
     "Updating add-ons…": "Aktualizowanie dodatków…",
     "Installed": "Zainstalowane",
@@ -999,6 +1035,9 @@ export const packageDictionaries = {
     "Exit fullscreen": "Zakończ tryb pełnoekranowy",
   },
   hu: {
+    "Manage": "Kezelés",
+    "No agent plugins or skills installed.": "Nincs telepített ügynökbővítmény vagy készség.",
+    "Bundled skills": "Mellékelt készségek",
     "Installed add-ons": "Telepített kiegészítők",
     "Updating add-ons…": "Kiegészítők frissítése…",
     "Installed": "Telepítve",
@@ -1082,6 +1121,9 @@ export const packageDictionaries = {
     "Exit fullscreen": "Kilépés a teljes képernyőből",
   },
   fr: {
+    "Manage": "Gérer",
+    "No agent plugins or skills installed.": "Aucun plugin d’agent ni aucune compétence installés.",
+    "Bundled skills": "Compétences incluses",
     "Installed add-ons": "Modules complémentaires installés",
     "Updating add-ons…": "Mise à jour des modules complémentaires…",
     "Installed": "Installés",
@@ -1165,6 +1207,9 @@ export const packageDictionaries = {
     "Exit fullscreen": "Quitter le plein écran",
   },
   uk: {
+    "Manage": "Керувати",
+    "No agent plugins or skills installed.": "Плагіни агентів і навички не встановлено.",
+    "Bundled skills": "Додані навички",
     "Installed add-ons": "Установлені додатки",
     "Updating add-ons…": "Оновлюємо додатки…",
     "Installed": "Установлено",
@@ -1248,6 +1293,9 @@ export const packageDictionaries = {
     "Exit fullscreen": "Вийти з повноекранного режиму",
   },
   tr: {
+    "Manage": "Yönet",
+    "No agent plugins or skills installed.": "Yüklü ajan eklentisi veya beceri yok.",
+    "Bundled skills": "Paketle gelen beceriler",
     "Installed add-ons": "Yüklü ek bileşenler",
     "Updating add-ons…": "Ek bileşenler güncelleniyor…",
     "Installed": "Yüklü",
@@ -1331,6 +1379,9 @@ export const packageDictionaries = {
     "Exit fullscreen": "Tam ekrandan çık",
   },
   th: {
+    "Manage": "จัดการ",
+    "No agent plugins or skills installed.": "ยังไม่ได้ติดตั้งปลั๊กอินเอเจนต์หรือทักษะ",
+    "Bundled skills": "ทักษะที่รวมมา",
     "Installed add-ons": "ส่วนเสริมที่ติดตั้งแล้ว",
     "Updating add-ons…": "กำลังอัปเดตส่วนเสริม…",
     "Installed": "ติดตั้งแล้ว",
@@ -1414,6 +1465,9 @@ export const packageDictionaries = {
     "Exit fullscreen": "ออกจากโหมดเต็มหน้าจอ",
   },
   it: {
+    "Manage": "Gestisci",
+    "No agent plugins or skills installed.": "Nessun plugin agente o abilità installati.",
+    "Bundled skills": "Abilità incluse",
     "Installed add-ons": "Componenti aggiuntivi installati",
     "Updating add-ons…": "Aggiornamento dei componenti aggiuntivi…",
     "Installed": "Installati",
@@ -1497,6 +1551,9 @@ export const packageDictionaries = {
     "Exit fullscreen": "Esci da schermo intero",
   },
   hi: {
+    "Manage": "प्रबंधित करें",
+    "No agent plugins or skills installed.": "कोई एजेंट प्लगइन या कौशल इंस्टॉल नहीं है।",
+    "Bundled skills": "पैकेज में शामिल कौशल",
     "Installed add-ons": "इंस्टॉल किए गए ऐड-ऑन",
     "Updating add-ons…": "ऐड-ऑन अपडेट हो रहे हैं…",
     "Installed": "इंस्टॉल किए गए",
@@ -1580,6 +1637,9 @@ export const packageDictionaries = {
     "Exit fullscreen": "फ़ुल स्क्रीन से बाहर निकलें",
   },
   ur: {
+    "Manage": "انتظام کریں",
+    "No agent plugins or skills installed.": "کوئی ایجنٹ پلگ ان یا مہارت نصب نہیں۔",
+    "Bundled skills": "شامل مہارتیں",
     "Installed add-ons": "انسٹال شدہ ایڈ آنز",
     "Updating add-ons…": "ایڈ آنز اپ ڈیٹ ہو رہے ہیں…",
     "Installed": "انسٹال شدہ",
@@ -1663,6 +1723,9 @@ export const packageDictionaries = {
     "Exit fullscreen": "پوری اسکرین سے نکلیں",
   },
   bn: {
+    "Manage": "পরিচালনা করুন",
+    "No agent plugins or skills installed.": "কোনো এজেন্ট প্লাগইন বা দক্ষতা ইনস্টল করা নেই।",
+    "Bundled skills": "প্যাকেজে অন্তর্ভুক্ত দক্ষতা",
     "Installed add-ons": "ইনস্টল করা অ্যাড-অন",
     "Updating add-ons…": "অ্যাড-অন আপডেট হচ্ছে…",
     "Installed": "ইনস্টল করা",

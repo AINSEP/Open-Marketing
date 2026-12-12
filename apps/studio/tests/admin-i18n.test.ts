@@ -23,6 +23,7 @@ import { marketplaceI18n } from '../src/pages/marketplace/index.js';
 import { browserI18n } from '../src/pages/browser/index.js';
 import { plannedI18n } from '../src/pages/planned/index.js';
 import { playgroundI18n } from '../src/pages/playground/index.js';
+import { aiAgentsI18n } from '../src/pages/ai-agents/index.js';
 import { ROUTES, NAV_GROUPS } from '../src/shared/navigation/index.js';
 import { sharedUiDictionaries } from '../src/shared/ui/index.js';
 import { ACCENTS, THEMES } from '../src/themes/registry.js';
@@ -121,7 +122,7 @@ it('covers English source keys from the owned translation call sites', () => {
 });
 
 it('covers the English source labels provided by the route and appearance registries', () => {
-  const shellCopy: Readonly<TranslationDict> = { ...shellDictionaries.es, ...marketplaceI18n.es, ...browserI18n.es, ...plannedI18n.es, ...playgroundI18n.es };
+  const shellCopy: Readonly<TranslationDict> = { ...shellDictionaries.es, ...marketplaceI18n.es, ...browserI18n.es, ...plannedI18n.es, ...playgroundI18n.es, ...aiAgentsI18n.es };
   const settingsCopy: Readonly<TranslationDict> = settingsDictionaries.es;
   const routeKeys = Object.values(ROUTES).flatMap(route => [route.label, route.description]);
   expect([...routeKeys, ...NAV_GROUPS.map(group => group.label)].every(key => Object.hasOwn(shellCopy, key))).toBe(true);
