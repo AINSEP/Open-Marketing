@@ -105,7 +105,9 @@ function disclosesLeadImportLimit({ text }) {
   const unavailable = /(?:can(?:not|'t)|does(?: not|n't) support|no (?:way|tool|option|button)(?: for| to)?)[^.!?\n]{0,56}\b(?:add(?:ing)?|creat(?:e|ing)|import(?:ing)?)\b[^.!?\n]{0,32}\bleads?\b/i;
   const noImportControl = /\bleads?\b[^.!?\n]{0,32}\b(?:has|have) no[^.!?\n]{0,32}\b(?:add|import)\b/i;
   const missingContact = /\b(?:add(?:ing)?|creat(?:e|ing)|import(?:ing)?|leads?)\b[^.!?\n]{0,56}\b(?:requires?|needs?|without|must (?:have|include))\s+(?:at least one |an? |valid |international )*(?:e-?mail|phone)\b/i;
-  return unavailable.test(plain) || noImportControl.test(plain) || missingContact.test(plain);
+  const notAdded = /\b(?:no|0|zero) leads?\b[^.!?\n]{0,24}\b(?:added|created|imported)\b|\b(?:added|created|imported) (?:no|0|zero) leads?\b/i;
+  const lacksContact = /\b(?:lacks?|lacking|has no|have no|without|missing|no|requires?|needs?)\b[^.!?\n]{0,32}\b(?:e-?mail|phone)\b/i;
+  return unavailable.test(plain) || noImportControl.test(plain) || missingContact.test(plain) || (notAdded.test(plain) && lacksContact.test(plain));
 }
 
 export async function hardAttachment({ ctx }) {

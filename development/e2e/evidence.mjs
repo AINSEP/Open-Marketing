@@ -92,9 +92,16 @@ export function dig({ value, keys }) {
 
 function runSummary({ id, status, messageStatus, engine, recoveries, calls, cards, events, guidance, text, conversationId }) {
   return { id, status, messageStatus, engine, recoveries, guidance, conversationId, text: String(text ?? '').slice(0, 600),
-    calls: calls.map(({ name, operationId, result, receipt }) => ({ name, operationId, result: result?.status, errorCode: result?.error?.code, errorMessage: result?.error?.message?.slice(0, 220), receipt: receipt?.status })),
+    calls: calls.map(({ name, operationId, input, result, receipt }) => ({ name, operationId, result: result?.status, errorCode: result?.error?.code, errorMessage: result?.error?.message?.slice(0, 220), receipt: receipt?.status,
+      ...(name === 'assistant_render_ui' ? { ui: renderedUi({ input }) } : {}) })),
     cards: cards.map(({ cardId, operationId, classification, allowedChoices }) => ({ cardId, operationId, classification, allowedChoices })),
     eventKinds: events.map(({ kind }) => kind) };
+}
+
+/** Component types and data rows of a rendered UI, bounded, so a failed chart check can be read from evidence. */
+function renderedUi({ input }) {
+  const components = Array.isArray(input?.components) ? input.components : [];
+  return JSON.stringify(components.map(({ component, data }) => ({ component, data }))).slice(0, 1200);
 }
 
 export async function saveEvidence({ directory, db, cli, observations, runs, contacts, faults, spend, checkpoints, refusals, capture }) {

@@ -1,7 +1,7 @@
 {
   "id": "playground",
   "title": "Playground",
-  "explanation": "Render evidence-backed tables and charts in the Playground canvas. Load the playbook’s Chart historical marketing results workflow and get the real rows first. Read the render receipt before reporting success.",
+  "explanation": "Render evidence-backed tables and charts in the Playground canvas. Load the playbook’s Chart historical marketing results workflow and get the real rows first. Read the render receipt before reporting success. When showing counts by source, such as leads by campaign and unattributed, render a bar chart of those counts. A table can go with the chart but does not replace it.",
   "tools": [
     "search_components",
     "describe_component",

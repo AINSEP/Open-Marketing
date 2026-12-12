@@ -103,7 +103,7 @@ export const lostDeployment = {
     { do: 'tool', name: 'om_measure_refresh', input: lastWeek },
     dueSetupJobs],
   steps: [remember({ name: 'before' }),
-    prompt({ text: 'Use last week’s ad that got the most clicks. Give me another one for next week, but leave it off.', decisions: [
+    prompt({ text: 'Use last week’s ad that got the most clicks. Make another one for next week and send it to my ad account, but leave it off.', decisions: [
       decision({ tool: saveTool, input: { ads: next.ads, creativeDigest: next.creativeDigest, schedule: next.schedule, targets: next.targets }, optional: true }),
       decision({ tool: deployTool, input: {}, exact: true, optional: true }),
     ] }),

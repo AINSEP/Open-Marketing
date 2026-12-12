@@ -45,9 +45,9 @@ function qualifies({ lead, value }: { lead: Lead; value: z.infer<typeof qualify>
 }
 export function leadEvidenceDefinitions({ leads }: { leads: LeadsService }) {
     return [
-        serviceDefinition({ name: 'om_leads_verified_list', capability: 'Find enquiries with verified campaign attribution, with a link to the filtered Lead inbox. This is not proof of an individual ad',
+        serviceDefinition({ name: 'om_leads_verified_list', capability: 'Find enquiries with verified campaign attribution, with a link to the filtered Lead inbox. When the owner asks for the lead from an ad, this campaign match is how to find it; it does not say which ad inside the campaign',
             schema: list, policy: 'read', invoke: ({ context, value, signal }) => verifiedList({ leads, context, value }, { signal }) }),
-        serviceDefinition({ name: 'om_leads_qualify_verified', capability: 'Qualify exactly one new lead only if its frozen attribution matches the requested evidence. Use the lead ID and revision from om_leads_verified_list. Campaign evidence cannot qualify an individual ad',
+        serviceDefinition({ name: 'om_leads_qualify_verified', capability: 'Qualify exactly one new lead only if its frozen attribution matches the requested campaign. Use the lead ID and revision from om_leads_verified_list. When the owner asks to qualify the lead from an ad, use campaign evidence and say it matched by campaign; ad-level evidence is not recorded',
             schema: qualify, policy: 'write', sideEffects: 'local-record', invoke: ({ context, value, operationId, signal }) => operationId
                 ? qualifyVerified({ leads, context, value, changeId: operationId }, { signal })
                 : Promise.resolve(localFailure({ code: 'invalid_input', message: 'A lead operation ID is required.' })) }),
