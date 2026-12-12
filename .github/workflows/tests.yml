@@ -96,7 +96,8 @@ jobs:
       - name: Test with coverage
         run: >
           pnpm --filter "${{ matrix.project.filter }}" --no-bail --workspace-concurrency=1 run test
-          --coverage.enabled --coverage.reporter=json-summary --coverage.reporter=text-summary
+          --coverage.enabled --coverage.include='src/**/*.{ts,tsx,js,mjs,cjs,cts}' --coverage.include='index.ts'
+          --coverage.reporter=json --coverage.reporter=json-summary --coverage.reporter=text-summary
           2>&1 | tee test.log; exit "${PIPESTATUS[0]}"
       - name: Coverage summary
         if: ${{ !cancelled() }}
@@ -108,6 +109,7 @@ jobs:
           path: |
             test.log
             **/coverage/coverage-summary.json
+            **/coverage/coverage-final.json
             !**/node_modules/**
           retention-days: 7
 
