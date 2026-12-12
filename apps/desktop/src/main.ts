@@ -80,6 +80,13 @@ const studioDevUrl = !app.isPackaged && process.env.OM_STUDIO_DEV_URL ? process.
 const studioDevServer = () => studioDevUrl ? { OM_STUDIO_DEV_URL: studioDevUrl } : {};
 const serverDevLoader = studioDevUrl && process.env.OM_DEV_SERVER_LOADER;
 
+/** Only source launches forward the opt-in trace configuration to the local server. */
+function localTraceEnvironment() {
+ const { OM_TRACE_PATH, OM_TRACE_SCENARIO, OM_TRACE_COMMIT, NODE_ENV } = process.env;
+ if (app.isPackaged || !OM_TRACE_PATH) return {};
+ return { OM_TRACE_PATH, OM_TRACE_SCENARIO, OM_TRACE_COMMIT, NODE_ENV: studioDevUrl ? 'development' : NODE_ENV };
+}
+
 /** Packaged apps take the bundle icon; a source run would otherwise show Electron's default in the Dock. */
 function showSourceRunDockIcon(): void {
  if (process.platform === "darwin" && !app.isPackaged) app.dock?.setIcon(fileURLToPath(new URL("../build/icon.png", import.meta.url)));
@@ -101,7 +108,7 @@ async function start(): Promise<void> {
   server: {
    platform: process.platform,
    spawn: required => spawn(required.nodeExecutable, serverDevLoader ? ["--import", serverDevLoader, required.serverEntry] : [required.serverEntry],
-    { env: { ...hostLoginEnvironment(), ...required.env, OM_PORT: String(localServerPort), ...studioDevServer() }, shell: false, detached: true, stdio: ["ignore", "pipe", "pipe", "ipc"] }),
+    { env: { ...hostLoginEnvironment(), ...required.env, OM_PORT: String(localServerPort), ...studioDevServer(), ...localTraceEnvironment() }, shell: false, detached: true, stdio: ["ignore", "pipe", "pipe", "ipc"] }),
    signalGroup: required => { process.kill(-required.pid, required.signal); },
    schedule: required => { const timer = setTimeout(required.callback, required.delayMs); return () => clearTimeout(timer); },
    now: () => performance.now(),
