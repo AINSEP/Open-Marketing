@@ -78,7 +78,7 @@ export function useCampaignDetail({ row, api, runtime, refresh }: Props) {
   };
 }
 
-function errorMessage({ code, message }: { code: string; message: string }) {
+export function errorMessage({ code, message }: { code: string; message: string }) {
   if (code === 'cancelled') return 'No changes were made.';
   if (code === 'unavailable') return unknown;
   return message;
@@ -98,7 +98,7 @@ function useCampaignImages({ api, runtime, editing }: Omit<Props, 'row' | 'refre
 }
 
 /** Guard in-app hash navigation with one discard dialog. The Jini dirty guard owns browser unload. */
-function useCampaignDiscard({ dirty, busy, id, close }: { dirty: boolean; busy: boolean; id: string; close(): void }) {
+export function useCampaignDiscard({ dirty, busy, id, close }: { dirty: boolean; busy: boolean; id: string; close(): void }) {
   const [destination, setDestination] = useState<string | null>(null);
   const here = campaignHref({ id });
   const confirmedHash = useRef<string | null>(null);
