@@ -39,7 +39,8 @@
           "runtimeId": "opencode",
           "label": "OpenCode",
           "execution": "enabled",
-          "fullAccessOnly": true
+          "fullAccessOnly": true,
+          "modelArgv": ["-m", "{model}"]
         }
       ],
       "modelProvider": {

@@ -7,6 +7,7 @@ import { openChat } from './chat.mjs';
 import { assertAgyArgs } from './agy-lock.mjs';
 import { assertCliArgs } from './cli-lock.mjs';
 import { assertClaudeArgs } from './claude-lock.mjs';
+import { assertOpencodeArgs } from './opencode-lock.mjs';
 import { cliSelection } from './cli-runtimes.mjs';
 import { runtimeMenuOption } from './cli-menu.mjs';
 import { rows } from './evidence.mjs';
@@ -29,7 +30,7 @@ export async function stageCli({ isolated, runtime }) {
   const claudeHome = process.env.CLAUDE_CONFIG_DIR;
   if (runtime === 'codex') isolated.env.OM_E2E_CODEX_HOME = codexHome;
   const entry = { codex: ['./cli-lock.mjs', 'launchCodex'], claude: ['./claude-lock.mjs', 'launchClaude'],
-    gemini: ['./agy-lock.mjs', 'launchAgy'] }[runtime];
+    gemini: ['./agy-lock.mjs', 'launchAgy'], opencode: ['./opencode-lock.mjs', 'launchOpencode'] }[runtime];
   const lock = new URL(entry[0], import.meta.url).href;
   const args = JSON.stringify({ binary, base: isolated.base, codexHome, claudeHome, host });
   await writeFile(join(isolated.base, 'bin', selection.executable),
@@ -41,7 +42,8 @@ export async function configureCli({ ctx, runtime }) {
   const { page } = ctx.session;
   assert(ctx.session.headed, 'The CLI picker regression requires a visible browser');
   const settingsPath = '/api/assistant/settings';
-  if (runtime !== 'gemini') await restrictCliPolicy({ ctx, runtime, settingsPath });
+  if (runtime === 'opencode') await allowFullCliAccess({ ctx, settingsPath });
+  else if (runtime !== 'gemini') await restrictCliPolicy({ ctx, runtime, settingsPath });
   await openChat({ page });
   const detected = await detectedCli({ ctx, selected, settingsPath });
   const writes = [];
@@ -63,7 +65,8 @@ export async function configureCli({ ctx, runtime }) {
     await pickMenu({ page, label: 'Reasoning', choice: selected.effort });
     await savedPicker({ ctx, selected, settingsPath, effort: selected.effort });
   }
-  if (runtime !== 'gemini') await restrictCliPolicy({ ctx, runtime, settingsPath });
+  if (runtime === 'opencode') await allowFullCliAccess({ ctx, settingsPath });
+  else if (runtime !== 'gemini') await restrictCliPolicy({ ctx, runtime, settingsPath });
   await page.screenshot({ path: join(ctx.destination, 'picker-selected.png') });
 }
 
@@ -102,6 +105,12 @@ function recordPickerWrite({ response, writes }) {
   writes.push({ runtimeId, model, effort, status: response.status() });
 }
 
+async function allowFullCliAccess({ ctx, settingsPath }) {
+  const { settings } = await ctx.api({ path: settingsPath });
+  if (settings.fullCliAccess === true) return;
+  await ctx.api({ path: settingsPath, body: { ...settings, fullCliAccess: true } });
+}
+
 async function restrictCliPolicy({ ctx, runtime, settingsPath }) {
   const { settings } = await ctx.api({ path: settingsPath });
   const browser = runtime === 'claude' ? { nativeBrowserExtensions: { ...settings.nativeBrowserExtensions, claude: false } } : {};
@@ -129,6 +138,9 @@ export async function verifyCliLaunches({ ctx, runtime, runs }) {
   if (runtime === 'gemini') {
     assert(lock.every(({ model, mcp }) => model === selected.model && mcp === 'fixture stdio only'),
       'Antigravity did not use the exact model with the fixture registry');
+  } else if (runtime === 'opencode') {
+    assert(lock.every(({ model, mcp }) => model === selected.model && mcp === 'fixture http only'),
+      'OpenCode did not use the exact model with the fixture connector');
   } else {
     assert(turns.length && turns.every(({ model }) => model === selected.model), 'CLI session did not verify the effective model');
   }
@@ -141,6 +153,7 @@ function verifyLaunch({ launch, selected, runtime }) {
   assert(launch.runtimeId === selected.id && launch.executable === selected.executable, 'Unexpected runtime launch receipt');
   if (runtime === 'codex') assertCliArgs(launch);
   else if (runtime === 'claude') assertClaudeArgs(launch);
+  else if (runtime === 'opencode') assertOpencodeArgs(launch);
   else assertAgyArgs(launch);
 }
 

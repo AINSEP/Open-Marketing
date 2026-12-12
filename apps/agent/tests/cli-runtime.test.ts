@@ -318,6 +318,17 @@ it('rejects argv carrying a different effort from the frozen selection', () => {
  expect(frozenCliArgv({ argv, settings, launch: { ...locked, runtimeId: 'codex', pluginId: 'openai', pluginRevision: 'revision', modelArgv: declaration.modelArgv, effortArgv: declaration.effortArgv } })).toBe(false);
 });
 
+it('accepts the published OpenCode model argv and rejects a different model', () => {
+ const native = createNativeAgentRuntime({ env: {} }); const def = native.getAgentDef({ id: 'opencode' })!;
+ const settings = { mode: 'cli' as const, provider: 'openai', runtimeId: 'opencode', model: 'subq/subq-savant-1.4', effort: 'default', connectionId: null };
+ const declaration = JSON.parse(readFileSync(new URL('../../../content/agent-plugins/openai/plugin.json', import.meta.url), 'utf8')).extensions['io.github.ainsep.openmarketing'].cliRuntimes.find((item: { runtimeId: string }) => item.runtimeId === 'opencode');
+ const launch = { ...locked, runtimeId: 'opencode', pluginId: 'openai', pluginRevision: 'revision', modelArgv: declaration.modelArgv, effortArgv: declaration.effortArgv };
+ const argv = def.buildArgs({ prompt: 'offline', imagePaths: [] }, { options: { ...locked, settings: undefined, model: settings.model, reasoning: settings.effort } });
+ expect(frozenCliArgv({ argv, settings, launch })).toBe(true);
+ const other = def.buildArgs({ prompt: 'offline', imagePaths: [] }, { options: { ...locked, settings: undefined, model: 'anthropic/claude-sonnet-5', reasoning: settings.effort } });
+ expect(frozenCliArgv({ argv: other, settings, launch })).toBe(false);
+});
+
 it('a native success receipt without OM results or assistant text cannot establish a successful OM turn', async () => {
  const f = await cliFixture({ adapter: 'jini' });
  try {
