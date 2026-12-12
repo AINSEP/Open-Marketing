@@ -9,9 +9,10 @@ import { AGENT_FAILURE_EVENT, projectAgentFailureMessage } from '@jini-ai/admin/
 import { formatUserFacingError } from '@jini-ai/core';
 import { assistantUsageSchema } from '@open-marketing/contracts';
 import { usePortSnapshot } from '../../shared/ui/index.js';
-import { a2uiSlotId, a2uiSlotName, redactChatText, usageEvents, sampleReplyUsage, useWatchState, type ChatSession, type ChatState, type WatchMode } from '../../features/chat-run/index.js';
+import { a2uiSlotId, a2uiSlotName, addonInstallSlot, redactChatText, usageEvents, sampleReplyUsage, useWatchState, type ChatSession, type ChatState, type WatchMode } from '../../features/chat-run/index.js';
 import type { StudioApiPort, StudioRuntime } from '../../shared/api/index.js';
 import type { ChartProviderRegistry } from '../../features/chart-providers/index.js';
+import { DockAddonInstall } from './DockAddonInstall.js';
 import { ChatApproval } from './ChatApproval.js';
 import { A2uiSurface } from './A2uiSurface.js';
 import { usageEvidenceKeys } from './usage-evidence.rules.js';
@@ -149,7 +150,8 @@ function registerRenderers(required: { registry: ExtEventRendererRegistry; host:
   }) }, { terminalNotice: hasAgentFailureNotice }), registerMcpUiSurfaceRenderer({ registry: required.registry,
     sandboxProxyUrl: sandboxProxyUrl({ location: window.location }),
     onToolCall: createMcpUiToolCaller({ baseUrl: '', fetch: postMcpUiAnswer }, { path: mcpUiAnswerPath }),
-  }), required.registry.register({ name: 'om.approval', renderer: render => createElement(ApprovalSlot, { render, host: required.host }) }),
+  }), required.registry.register({ name: addonInstallSlot, renderer: render => createElement(DockAddonInstall, render) }, { slotKey: slotIdentity }),
+    required.registry.register({ name: 'om.approval', renderer: render => createElement(ApprovalSlot, { render, host: required.host }) }),
     required.registry.register({ name: 'om.usage-evidence', renderer: render => createElement(UsageEvidence, { data: render.events.at(-1) }) }),
     required.registry.register({ name: 'om.usage-tokens', renderer: render => createElement(TokenEvidence, { data: render.events.at(-1) }) }),
     required.registry.register({ name: 'om.sample-usage', renderer: () => createElement(SampleUsageEvidence) }),

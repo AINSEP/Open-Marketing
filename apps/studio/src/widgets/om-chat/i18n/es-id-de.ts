@@ -1,5 +1,9 @@
 export const copyEsIdDe = {
   "es": {
+    "Add-on install": "Instalación de complemento",
+    "Install requested": "Instalación solicitada",
+    "Installed {name}": "Se instaló {name}",
+    "Add-on install was not confirmed.": "No se confirmó la instalación del complemento.",
     "Load more": "Cargar más",
     "Archive selected ({count})": "Archivar la selección ({count})",
     "Archived chats": "Chats archivados",
@@ -132,6 +136,10 @@ export const copyEsIdDe = {
     "{name} can't work right now: {reason}. Choose another AI to keep chatting.": "{name} no puede funcionar ahora: {reason}. Elige otra IA para seguir chateando."
   },
   "id": {
+    "Add-on install": "Pemasangan add-on",
+    "Install requested": "Pemasangan diminta",
+    "Installed {name}": "{name} telah dipasang",
+    "Add-on install was not confirmed.": "Pemasangan add-on belum dikonfirmasi.",
     "Load more": "Muat lebih banyak",
     "Archive selected ({count})": "Arsipkan yang dipilih ({count})",
     "Archived chats": "Obrolan yang diarsipkan",
@@ -264,6 +272,10 @@ export const copyEsIdDe = {
     "{name} can't work right now: {reason}. Choose another AI to keep chatting.": "{name} tidak bisa berfungsi saat ini: {reason}. Pilih AI lain untuk terus mengobrol."
   },
   "de": {
+    "Add-on install": "Add-on-Installation",
+    "Install requested": "Installation angefordert",
+    "Installed {name}": "{name} installiert",
+    "Add-on install was not confirmed.": "Die Add-on-Installation wurde nicht bestätigt.",
     "Load more": "Mehr laden",
     "Archive selected ({count})": "Ausgewählte archivieren ({count})",
     "Archived chats": "Archivierte Chats",

@@ -1,5 +1,9 @@
 export const copyJaKoPl = {
   "ja": {
+    "Add-on install": "アドオンのインストール",
+    "Install requested": "インストールをリクエストしました",
+    "Installed {name}": "{name} をインストールしました",
+    "Add-on install was not confirmed.": "アドオンのインストールは確認できませんでした。",
     "Load more": "さらに読み込む",
     "Archive selected ({count})": "選択したチャットをアーカイブ（{count}）",
     "Archived chats": "アーカイブ済みのチャット",
@@ -132,6 +136,10 @@ export const copyJaKoPl = {
     "{name} can't work right now: {reason}. Choose another AI to keep chatting.": "{name} は現在使用できません: {reason}。チャットを続けるには別のAIを選んでください。"
   },
   "ko": {
+    "Add-on install": "추가 기능 설치",
+    "Install requested": "설치 요청됨",
+    "Installed {name}": "{name} 설치됨",
+    "Add-on install was not confirmed.": "추가 기능 설치가 확인되지 않았습니다.",
     "Load more": "더 불러오기",
     "Archive selected ({count})": "선택한 채팅 보관 ({count})",
     "Archived chats": "보관된 채팅",
@@ -264,6 +272,10 @@ export const copyJaKoPl = {
     "{name} can't work right now: {reason}. Choose another AI to keep chatting.": "지금은 {name}을 사용할 수 없습니다: {reason}. 채팅을 계속하려면 다른 AI를 선택하세요."
   },
   "pl": {
+    "Add-on install": "Instalacja dodatku",
+    "Install requested": "Zlecono instalację",
+    "Installed {name}": "Zainstalowano {name}",
+    "Add-on install was not confirmed.": "Instalacja dodatku nie została potwierdzona.",
     "Load more": "Wczytaj więcej",
     "Archive selected ({count})": "Zarchiwizuj wybrane ({count})",
     "Archived chats": "Zarchiwizowane czaty",

@@ -1,5 +1,9 @@
 export const copyZhcnZhtwPtbr = {
   "zh-CN": {
+    "Add-on install": "安装扩展",
+    "Install requested": "已请求安装",
+    "Installed {name}": "已安装 {name}",
+    "Add-on install was not confirmed.": "未能确认扩展已安装。",
     "Load more": "加载更多",
     "Archive selected ({count})": "归档所选聊天（{count}）",
     "Archived chats": "已归档的聊天",
@@ -132,6 +136,10 @@ export const copyZhcnZhtwPtbr = {
     "{name} can't work right now: {reason}. Choose another AI to keep chatting.": "{name} 目前无法使用：{reason}。请选择其他 AI 以继续聊天。"
   },
   "zh-TW": {
+    "Add-on install": "安裝擴充功能",
+    "Install requested": "已要求安裝",
+    "Installed {name}": "已安裝 {name}",
+    "Add-on install was not confirmed.": "無法確認擴充功能已安裝。",
     "Load more": "載入更多",
     "Archive selected ({count})": "封存選取的聊天（{count}）",
     "Archived chats": "已封存的聊天",
@@ -264,6 +272,10 @@ export const copyZhcnZhtwPtbr = {
     "{name} can't work right now: {reason}. Choose another AI to keep chatting.": "{name} 目前無法使用：{reason}。請選擇其他 AI 以繼續聊天。"
   },
   "pt-BR": {
+    "Add-on install": "Instalação de complemento",
+    "Install requested": "Instalação solicitada",
+    "Installed {name}": "{name} instalado",
+    "Add-on install was not confirmed.": "A instalação do complemento não foi confirmada.",
     "Load more": "Carregar mais",
     "Archive selected ({count})": "Arquivar selecionadas ({count})",
     "Archived chats": "Conversas arquivadas",

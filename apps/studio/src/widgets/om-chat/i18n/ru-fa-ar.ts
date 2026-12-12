@@ -1,5 +1,9 @@
 export const copyRuFaAr = {
   "ru": {
+    "Add-on install": "Установка дополнения",
+    "Install requested": "Установка запрошена",
+    "Installed {name}": "Установлено: {name}",
+    "Add-on install was not confirmed.": "Установка дополнения не подтверждена.",
     "Load more": "Загрузить ещё",
     "Archive selected ({count})": "Архивировать выбранные ({count})",
     "Archived chats": "Архивные чаты",
@@ -132,6 +136,10 @@ export const copyRuFaAr = {
     "{name} can't work right now: {reason}. Choose another AI to keep chatting.": "{name} сейчас не работает: {reason}. Выберите другой ИИ, чтобы продолжить чат."
   },
   "fa": {
+    "Add-on install": "نصب افزونه",
+    "Install requested": "درخواست نصب ثبت شد",
+    "Installed {name}": "{name} نصب شد",
+    "Add-on install was not confirmed.": "نصب افزونه تأیید نشد.",
     "Load more": "بارگیری موارد بیشتر",
     "Archive selected ({count})": "بایگانی انتخاب‌شده‌ها ({count})",
     "Archived chats": "گفتگوهای بایگانی‌شده",
@@ -264,6 +272,10 @@ export const copyRuFaAr = {
     "{name} can't work right now: {reason}. Choose another AI to keep chatting.": "{name} در حال حاضر کار نمی‌کند: {reason}. برای ادامه گفت‌وگو هوش مصنوعی دیگری انتخاب کنید."
   },
   "ar": {
+    "Add-on install": "تثبيت إضافة",
+    "Install requested": "طُلب التثبيت",
+    "Installed {name}": "تم تثبيت {name}",
+    "Add-on install was not confirmed.": "لم يتم تأكيد تثبيت الإضافة.",
     "Load more": "تحميل المزيد",
     "Archive selected ({count})": "أرشفة المحدد ({count})",
     "Archived chats": "المحادثات المؤرشفة",

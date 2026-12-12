@@ -1,5 +1,9 @@
 export const copyTrThIt = {
   "tr": {
+    "Add-on install": "Eklenti kurulumu",
+    "Install requested": "Kurulum istendi",
+    "Installed {name}": "{name} kuruldu",
+    "Add-on install was not confirmed.": "Eklenti kurulumu doğrulanamadı.",
     "Load more": "Daha fazla yükle",
     "Archive selected ({count})": "Seçilenleri arşivle ({count})",
     "Archived chats": "Arşivlenen sohbetler",
@@ -132,6 +136,10 @@ export const copyTrThIt = {
     "{name} can't work right now: {reason}. Choose another AI to keep chatting.": "{name} şu anda çalışamıyor: {reason}. Sohbete devam etmek için başka bir yapay zeka seçin."
   },
   "th": {
+    "Add-on install": "การติดตั้งส่วนเสริม",
+    "Install requested": "ส่งคำขอติดตั้งแล้ว",
+    "Installed {name}": "ติดตั้ง {name} แล้ว",
+    "Add-on install was not confirmed.": "ยังไม่ได้ยืนยันการติดตั้งส่วนเสริม",
     "Load more": "โหลดเพิ่มเติม",
     "Archive selected ({count})": "เก็บแชทที่เลือก ({count})",
     "Archived chats": "แชทที่เก็บถาวร",
@@ -264,6 +272,10 @@ export const copyTrThIt = {
     "{name} can't work right now: {reason}. Choose another AI to keep chatting.": "{name} ใช้งานไม่ได้ในขณะนี้: {reason} เลือก AI อื่นเพื่อแชทต่อ"
   },
   "it": {
+    "Add-on install": "Installazione componente aggiuntivo",
+    "Install requested": "Installazione richiesta",
+    "Installed {name}": "{name} installato",
+    "Add-on install was not confirmed.": "L’installazione del componente aggiuntivo non è stata confermata.",
     "Load more": "Carica altro",
     "Archive selected ({count})": "Archivia selezione ({count})",
     "Archived chats": "Chat archiviate",

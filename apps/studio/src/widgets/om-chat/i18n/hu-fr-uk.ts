@@ -1,5 +1,9 @@
 export const copyHuFrUk = {
   "hu": {
+    "Add-on install": "Bővítmény telepítése",
+    "Install requested": "Telepítés kérve",
+    "Installed {name}": "{name} telepítve",
+    "Add-on install was not confirmed.": "A bővítmény telepítése nincs megerősítve.",
     "Load more": "Továbbiak betöltése",
     "Archive selected ({count})": "Kijelöltek archiválása ({count})",
     "Archived chats": "Archivált beszélgetések",
@@ -132,6 +136,10 @@ export const copyHuFrUk = {
     "{name} can't work right now: {reason}. Choose another AI to keep chatting.": "A(z) {name} jelenleg nem működik: {reason}. Válassz másik MI-t a csevegés folytatásához."
   },
   "fr": {
+    "Add-on install": "Installation d’une extension",
+    "Install requested": "Installation demandée",
+    "Installed {name}": "{name} installé",
+    "Add-on install was not confirmed.": "L’installation de l’extension n’a pas été confirmée.",
     "Load more": "Charger plus",
     "Archive selected ({count})": "Archiver la sélection ({count})",
     "Archived chats": "Discussions archivées",
@@ -264,6 +272,10 @@ export const copyHuFrUk = {
     "{name} can't work right now: {reason}. Choose another AI to keep chatting.": "{name} ne fonctionne pas pour le moment : {reason}. Choisissez une autre IA pour continuer à discuter."
   },
   "uk": {
+    "Add-on install": "Встановлення додатка",
+    "Install requested": "Запит на встановлення надіслано",
+    "Installed {name}": "Встановлено {name}",
+    "Add-on install was not confirmed.": "Встановлення додатка не підтверджено.",
     "Load more": "Завантажити ще",
     "Archive selected ({count})": "Архівувати вибрані ({count})",
     "Archived chats": "Архівовані чати",
