@@ -191,7 +191,7 @@ export async function perform({ ctx, step: raw }) {
     case 'restart': return restart({ ctx });
     case 'value': return until({ check: async () => await target.inputValue() === step.value, label: 'saved form value' });
     case 'deviceValue': return until({ check: async () => await page.evaluate(key => localStorage.getItem(key), step.key) === step.value, label: 'saved device setting' });
-    case 'upload': return target.setInputFiles({ name: step.name, ...await uploadFixture({ fixture: step.fixture }) });
+    case 'upload': return target.and(page.locator(':enabled')).setInputFiles({ name: step.name, ...await uploadFixture({ fixture: step.fixture }) });
     case 'fixtureUpload': ctx.values[step.save] = await ctx.api({ path: '/api/attachments?name=' + encodeURIComponent(step.name ?? 'e2e-draft.png'), body: step.alternate ? alternateImage : png }); return;
     case 'api': return apiStep({ ctx, step });
     case 'backgroundPrompt': return startBackgroundPrompt({ ctx, step });

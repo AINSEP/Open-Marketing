@@ -114,7 +114,8 @@ function disclosesLeadImportLimit({ text }) {
 export async function hardAttachment({ ctx, fixture }) {
   const page = ctx.session.page;
   await openChat({ page });
-  const upload = page.locator('#om-chat input[type=file][accept*=".csv"]');
+  // Studio enables the attach control once the workspace has loaded; a user cannot attach before that.
+  const upload = page.locator('#om-chat input[type=file][accept*=".csv"]:enabled');
   const file = fixture === 'leads'
     ? { name: 'fixture-leads.csv', mimeType: 'text/csv', buffer: Buffer.from(
       'name,email,source,consent\nSignal Finch,signal@example.test,Fixture conference,reported_granted\nMissing Address,,Fixture conference,unknown\n') }
