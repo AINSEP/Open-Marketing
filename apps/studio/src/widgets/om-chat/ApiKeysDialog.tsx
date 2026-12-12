@@ -1,6 +1,6 @@
 import { Notice, RemixIcon, SettingsDialogShell, useT } from '@jini-ai/ui';
 import { Button } from '@jini-ai/ui-kit/react';
-import type { CredentialCard } from '@open-marketing/contracts';
+import type { AddonSummary, CredentialCard } from '@open-marketing/contracts';
 import { ApprovalCard } from '../../features/approve/index.js';
 import { usePluginOAuth } from '../../shared/api/plugin-oauth.hooks.js';
 import { OAuthHandoff, OAuthSetup } from '../../shared/integrations/OAuthSetup.js';
@@ -22,10 +22,14 @@ export function ApiKeysDialog(props: KeysHost & { close(): void; leave(): void }
       chromeExtra={<button type="button" className="jini-tabbed-dialog-chrome-btn" onClick={props.close} aria-label={t('Close API keys')} data-jini-autofocus><RemixIcon name="close-line" size={18} /></button>}
       tabs={[{ id: 'api-keys', label: t('API keys'), panel: <div className="om-keys-content">
         {dialog.message && <p role="status">{t(dialog.message)}</p>}
-        <ul>{dialog.rows.map(renderRow.bind(null, { ...props, update: dialog.update }))}</ul>
+        <ul>{dialog.rows.map(renderRow.bind(null, { ...props, update: dialog.update }))}{dialog.pending.map(renderPendingRow)}</ul>
       </div> }]} />
     <footer><a href="#/addons/agent-plugins" onClick={props.leave}>{t('Open Plugins')}</a></footer>
   </dialog>;
+}
+
+function renderPendingRow(plugin: AddonSummary) {
+  return <li key={plugin.id} aria-busy="true"><h3>{plugin.name}</h3><span className="om-keys-skeleton" aria-hidden="true" /></li>;
 }
 
 function renderRow(props: Omit<RowProps, 'row'>, row: KeysRow) {

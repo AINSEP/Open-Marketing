@@ -23,15 +23,17 @@ async function readPages<T>(required: { read(cursor: { cursor?: string }): Promi
   throw new Error('Catalog limit reached.');
 }
 
-export async function readKeysCatalog(required: { addons: KeysApi; signal: AbortSignal }, options: { onRow(required: { row: KeysRow }): void }): Promise<boolean> {
+export async function readKeysCatalog(required: { addons: KeysApi; signal: AbortSignal }, options: { onCatalog(required: { plugins: AddonSummary[] }): void; onRow(required: { pluginId: string; row: KeysRow | null }): void }): Promise<boolean> {
   const { addons, signal } = required;
   const plugins = await readPages({ read: query => addons.list({ query: { ...query, kind: 'agent-plugin', limit: 100 }, signal }) });
   const installed = plugins.filter(plugin => plugin.enabled && plugin.hasCredentialCards !== false);
+  if (signal.aborted) return false;
+  options.onCatalog({ plugins: installed });
   let complete = true;
   for (let offset = 0; offset < installed.length && !signal.aborted; offset += 20) {
     const batch = await Promise.allSettled(installed.slice(offset, offset + 20).map(async plugin => {
       const row = await readKeysRow({ ...required, plugin });
-      if (row && !signal.aborted) options.onRow({ row });
+      if (!signal.aborted) options.onRow({ pluginId: plugin.id, row });
     }));
     complete &&= batch.every(result => result.status === 'fulfilled');
   }

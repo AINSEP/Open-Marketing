@@ -25,13 +25,14 @@ function selectedTab(required: PageTabsProps): string {
  */
 export function usePageTabs(required: PageTabsProps) {
   const [activeId, setActiveId] = useState(() => selectedTab(required));
-  const { page, tabs } = required;
+  const { page, tabs, pendingSections } = required;
   useEffect(() => {
     const sync = (): void => {
       const route = window.location.hash.slice(1).split('?')[0];
       if (route !== page) return;
       const id = selectedTab({ page, tabs });
       setActiveId(id);
+      if (pendingSections) return;
       rememberTab({ page, id });
       const query = new URLSearchParams(window.location.hash.split('?')[1]);
       query.set('tab', id);
@@ -40,7 +41,7 @@ export function usePageTabs(required: PageTabsProps) {
     sync();
     window.addEventListener('hashchange', sync);
     return () => window.removeEventListener('hashchange', sync);
-  }, [page, tabs]);
+  }, [page, tabs, pendingSections]);
   // Jini's callback ABI receives the selected id rather than an OM argument object.
   const changeTab = (input: { id: string }): void => {
     const { id } = input;

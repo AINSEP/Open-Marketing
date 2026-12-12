@@ -60,6 +60,55 @@ it.each(['keyboard', 'shell entry'] as const)('opens API keys from the %s and re
   } finally { host.dispose(); }
 });
 
+it('shows Settings controls and named credential rows on cold open before ten-second reads finish', async () => {
+  const host = testStudio({ hashRoutes: true });
+  stubNativeDialog();
+  const snapshot = await host.props.api.snapshot({});
+  const addons = host.props.api.addons;
+  if (!addons) throw new Error('Fixture add-ons unavailable');
+  const boot = Promise.withResolvers<typeof snapshot>();
+  const checks = Promise.withResolvers<void>();
+  const api: StudioApiPort = { ...host.props.api, snapshot: () => boot.promise, addons: { ...addons,
+    list: async () => ({ ok: true, value: { cursor: null, items: [plugin({ id: 'cold-key', name: 'Cold-start account' })] } }),
+    async oauthStatus() {
+      await checks.promise;
+      return { ok: true, value: { configured: false, connectionsCursor: null, connections: [], credentialCards: [card({ id: 'cold-key', kind: 'api-key' })] } };
+    },
+  } };
+  try {
+    render(createElement(Shell, { ...host.props, api }));
+    fireEvent.click(screen.getByRole('button', { name: 'Settings' }));
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Open settings' }));
+    const began = host.timer.runtime.clock.now({});
+    await screen.findByRole('heading', { name: 'Settings', level: 1 });
+    const settings = () => screen.queryByRole('tab', { name: 'Language' });
+    const keys = () => within(screen.getByRole('dialog', { name: 'API keys' })).queryByRole('heading', { name: 'Cold-start account' });
+    await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Open API keys' })));
+    let settingsAt = settings() ? host.timer.runtime.clock.now({}) - began : undefined;
+    let keysAt = keys() ? host.timer.runtime.clock.now({}) - began : undefined;
+    await act(async () => { host.timer.advance({ ms: 9999 }); boot.resolve(snapshot); });
+    if (settings()) settingsAt ??= host.timer.runtime.clock.now({}) - began;
+    await act(async () => { host.timer.advance({ ms: 1 }); checks.resolve(); });
+    if (keys()) keysAt ??= host.timer.runtime.clock.now({}) - began;
+    expect({ settingsMs: settingsAt, credentialNamesMs: keysAt }).toEqual({ settingsMs: 0, credentialNamesMs: 0 });
+  } finally { boot.resolve(snapshot); checks.resolve(); host.dispose(); }
+});
+
+it('preserves the Allowance tab deep link while cold Settings renders its local controls', async () => {
+  const host = testStudio({ hashRoutes: true });
+  const snapshot = await host.props.api.snapshot({});
+  const boot = Promise.withResolvers<typeof snapshot>();
+  try {
+    render(createElement(Shell, { ...host.props, api: { ...host.props.api, snapshot: () => boot.promise } }));
+    window.location.hash = 'settings?tab=allowance';
+    await screen.findByRole('tab', { name: 'Language' });
+    const pendingHash = window.location.hash;
+    await act(async () => boot.resolve(snapshot));
+    const allowance = await screen.findByRole('tab', { name: 'Allowance' });
+    expect({ pendingHash, selected: allowance.getAttribute('aria-selected') }).toEqual({ pendingHash: '#settings?tab=allowance', selected: 'true' });
+  } finally { boot.resolve(snapshot); host.dispose(); }
+});
+
 it('shows a ready API key card without waiting for other plugins', async () => {
   const host = testStudio();
   stubNativeDialog();
@@ -83,9 +132,11 @@ it('shows a ready API key card without waiting for other plugins', async () => {
     const began = performance.now();
     await dialog.findByRole('heading', { name: 'Ready account' });
     console.info('speed-1208 first key card %d ms while second status was blocked', Math.round(performance.now() - began));
-    expect(dialog.queryByRole('heading', { name: 'Later account' })).toBeNull();
+    const pending = dialog.getByRole('heading', { name: 'Later account' }).closest('li');
+    expect(pending?.getAttribute('aria-busy')).toBe('true');
+    expect(dialog.getAllByLabelText('Access key')).toHaveLength(1);
     await act(async () => slow.resolve());
-    expect(await dialog.findByRole('heading', { name: 'Later account' })).toBeTruthy();
+    expect(dialog.getByRole('heading', { name: 'Later account' }).closest('li')?.hasAttribute('aria-busy')).toBe(false);
   } finally { slow.resolve(); host.dispose(); }
 });
 

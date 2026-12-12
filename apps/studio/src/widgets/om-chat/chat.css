@@ -175,6 +175,7 @@ body:has(.om-jini-chat) .jini-runtime-agent__status { flex:1 1 0; min-width:0; p
 .om-keys-content > ul { display: grid; gap: var(--jini-space-4); list-style: none; margin: 0; padding: 0 }
 .om-keys-content > ul > li { display: grid; gap: var(--jini-space-2); border-block-start: var(--jini-border-width) solid var(--jini-panel-border); padding-block-start: var(--jini-space-3) }
 .om-keys-content h3 { margin: 0; font-size: var(--jini-font-size-base) }
+.om-keys-skeleton { inline-size: min(14rem, 65%); block-size: var(--jini-space-3); border-radius: var(--jini-radius-sm); background: var(--jini-surface-hover, var(--jini-panel-border)) }
 .om-keys-content fieldset { display: grid; gap: var(--jini-space-2); margin: 0; padding: 0; border: 0; min-inline-size: 0 }
 .om-keys-content button[type="submit"] { justify-self: start }
 .om-keys-status { display: flex; flex-wrap: wrap; gap: var(--jini-space-2); margin: 0 0 var(--jini-space-2); color: var(--jini-muted) }
