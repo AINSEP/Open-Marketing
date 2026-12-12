@@ -135,18 +135,25 @@ export async function verifyCliLaunches({ ctx, runtime, runs }) {
   assert.equal(lock.length, launches.length, 'A CLI launch did not pass the process MCP lock');
   assert(ctx.session.headed && launches.length, 'No visible Chromium or actual launch receipt');
   for (const launch of launches) verifyLaunch({ launch, selected, runtime });
-  if (runtime === 'gemini') {
-    assert(lock.every(({ model, mcp }) => model === selected.model && mcp === 'fixture stdio only'),
-      'Antigravity did not use the exact model with the fixture registry');
-  } else if (runtime === 'opencode') {
-    assert(lock.every(({ model, mcp }) => model === selected.model && mcp === 'fixture http only'),
-      'OpenCode did not use the exact model with the fixture connector');
-  } else {
-    assert(turns.length && turns.every(({ model }) => model === selected.model), 'CLI session did not verify the effective model');
-  }
+  verifyEffectiveModel({ runtime, selected, lock, turns });
   if (runtime === 'codex') assert(turns.every(({ effort }) => effort === selected.effort), 'Codex did not verify effective reasoning effort');
   for (const { id } of runs)
     assert(launches.some(({ runId }) => runId === id || runId === id + ':fresh'), 'No verified CLI launch for ' + id);
+}
+
+/** Runtimes without a readable session log prove the model through the launch lock row instead. */
+const lockedModel = {
+  gemini: { mcp: 'fixture stdio only', message: 'Antigravity did not use the exact model with the fixture registry' },
+  opencode: { mcp: 'fixture http only', message: 'OpenCode did not use the exact model with the fixture connector' },
+};
+
+function verifyEffectiveModel({ runtime, selected, lock, turns }) {
+  const expected = lockedModel[runtime];
+  if (expected) {
+    assert(lock.every(({ model, mcp }) => model === selected.model && mcp === expected.mcp), expected.message);
+    return;
+  }
+  assert(turns.length && turns.every(({ model }) => model === selected.model), 'CLI session did not verify the effective model');
 }
 
 function verifyLaunch({ launch, selected, runtime }) {
