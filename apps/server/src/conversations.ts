@@ -139,7 +139,10 @@ export function createConversations(required: Dependencies): Conversations {
    if (!parsed.ok) return parsed;
    if (input.context.principal.kind !== 'owner' && (parsed.value.fullCliAccess !== undefined || parsed.value.cliCapabilities !== undefined))
     return localFailure({ code: 'forbidden', message: 'Only the owner can change CLI permissions.' });
-   const choices = readChoices(input);
+   // Validate against the selection this save will leave stored, so a save that omits provider keys never clears the agent's selection.
+   const stored = await readStoredSettings({ context: input.context, db: required.db });
+   const cliProviderKeys = mergedProviderKeys({ stored: stored.ok ? stored.value.cliProviderKeys : undefined, next: parsed.value.cliProviderKeys });
+   const choices = readChoices({ context: input.context, settings: { ...parsed.value, cliProviderKeys } });
    const selection = validateSelection({ settings: parsed.value, ...await choices });
    if (!selection.ok) return selection;
    // Runtime switches and older clients omit permission preferences. Merge explicit changes atomically.
@@ -199,16 +202,21 @@ function validateSelection(required: Pick<AssistantChoices, 'providers' | 'cli'>
  if (settings.mode === 'model') return providers.ok ? selectedModel({ settings, providers: providers.value }) : providers;
  return { ok: true, value: undefined };
 }
+/** The provider-key selection after a save: each named runtime is replaced, and an explicit empty list clears it. */
+function mergedProviderKeys(required: { stored?: Record<string, string[]>; next?: Record<string, string[]> }): Record<string, string[]> | undefined {
+ const merged = Object.entries({ ...required.stored, ...required.next }).filter(([, providers]) => providers.length);
+ return merged.length ? Object.fromEntries(merged) : undefined;
+}
 /** Prune the saved provider-key preference to what admitted declarations list. Unknown runtimes and providers drop silently;
  * an explicit empty list becomes null so json_patch deletes (clears) that runtime's stored entry.
  */
 function prunedProviderKeys(required: { settings: AssistantSettings; cli: CliCatalog }): Record<string, string[] | null> | undefined {
  if (!required.settings.cliProviderKeys) return undefined;
- const pairs = Object.entries(required.settings.cliProviderKeys).flatMap(([runtimeId, providers]) => {
+ const pairs = Object.entries(required.settings.cliProviderKeys).flatMap(([runtimeId, providers]): [string, string[] | null][] => {
   const declaration = required.cli.declarations.find(item => item.declaration.runtimeId === runtimeId)?.declaration;
   if (!declaration) return [];
   const kept = providers.filter(provider => (declaration.providerKeys ?? []).some(item => item.provider === provider));
-  return providers.length === 0 ? [[runtimeId, null] as const] : kept.length ? [[runtimeId, kept] as const] : [];
+  return providers.length === 0 ? [[runtimeId, null]] : kept.length ? [[runtimeId, kept]] : [];
  });
  return Object.fromEntries(pairs);
 }

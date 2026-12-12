@@ -662,7 +662,7 @@ describe('owner-selected provider keys', () => {
    await f.cli.inventory({ providerEnv: { opencode: ['SUBQ_API_KEY'], codex: ['SUBQ_API_KEY'] } });
    await vi.waitFor(async () => expect(await f.cli.inventory({})).toMatchObject({ value: { runtimes: [expect.objectContaining({ discoveryPending: false })] } }));
    await f.runtime.startRun(f.request); await f.entered;
-   expect(detect).toHaveBeenCalledTimes(1);
+   expect(detect).toHaveBeenLastCalledWith({}, { force: undefined, configuredEnvByAgent: { opencode: { SUBQ_API_KEY: fake }, codex: { SUBQ_API_KEY: fake } } });
   } finally { await f.close(); }
  });
  it('a slow key-bearing prepare that finishes after a later empty selection never reaches discovery', async () => {
@@ -689,11 +689,12 @@ describe('owner-selected provider keys', () => {
   } finally { await f.close(); }
  });
  it('owner-selected names are read from the login shell at launch even when the loginEnvironment capability is off, matching scan', async () => {
-  const f = await fixture({ loginEnvironment: async () => ({ SUBQ_API_KEY: fake, OTHER_API_KEY: 'fake-other-111', PATH: '/offline' }) });
-  fullAccess({ fixture: f }); Object.assign(f.context.cliLaunch, { providerEnv: ['SUBQ_API_KEY'] });
+  // opencode is full-access-only (every capability on), so a runtime that allows a narrower launch proves the capability-off path.
+  const f = await cliFixture({ adapter: 'structural', runtimeId: 'codex', loginEnvironment: async () => ({ SUBQ_API_KEY: fake, OTHER_API_KEY: 'fake-other-111', PATH: '/offline' }) });
+  Object.assign(f.context.cliLaunch, { providerEnv: ['SUBQ_API_KEY'] });
   Object.assign(f.context.cliLaunch.nativeCapabilities, { loginEnvironment: false });
   try {
-   const scanned = await f.cli.inventory({ providerEnv: subq });
+   const scanned = await f.cli.inventory({ providerEnv: { codex: ['SUBQ_API_KEY'] } });
    expect(JSON.stringify(scanned)).not.toContain('missingProviderEnv');
    await f.runtime.startRun(f.request); await f.entered;
    expect(f.launchEnvs[0]).toMatchObject({ SUBQ_API_KEY: fake });
@@ -705,7 +706,7 @@ describe('owner-selected provider keys', () => {
   try {
    await f.cli.inventory({ providerEnv: { ghost: ['SUBQ_API_KEY'], opencode: ['SUBQ_API_KEY'] } });
    await vi.waitFor(() => expect(detect).toHaveBeenCalled());
-   expect(detect.mock.calls.at(-1)?.[1]).toMatchObject({ configuredEnvByAgent: { opencode: { SUBQ_API_KEY: fake } } });
+   expect(detect).toHaveBeenLastCalledWith({}, expect.objectContaining({ configuredEnvByAgent: { opencode: { SUBQ_API_KEY: fake } } }));
    expect(JSON.stringify(detect.mock.calls)).not.toContain('ghost');
   } finally { await f.close(); }
  });
