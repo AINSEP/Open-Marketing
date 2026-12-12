@@ -8,7 +8,7 @@ import type { RunGrantVerifierPort } from './om.js';
 import { decodeSseFrames } from '@jini-ai/core/primitives';
 import type { AssistantSettings, ModelProtocol, ModelProvider, IdPort } from '@open-marketing/contracts';
 import type { CampaignSqlPort } from '@open-marketing/campaigns';
-import { modelProtocols, modelRoute, providerRequest, captureUsage, emptyUsage } from '../model-protocols.js';
+import { modelProtocols, modelRoute, providerRequest, captureUsage, emptyUsage, type RequestUsage } from '../model-protocols.js';
 import { selectedModel } from '../model-providers.js';
 import { appendUsage } from '../model-usage.js';
 
@@ -30,9 +30,17 @@ export interface ModelUpstream {
     deadline(required: { timeoutMs: number }): { signal: AbortSignal; dispose(): void };
 }
 
+/** Local trace callbacks receive only the admitted selection, usage and the actual broker failure. */
+export interface ModelTrace {
+    requesting(required: { model: string; provider: string; apiKey: string }): void;
+    usage(required: { usage: { inputTokens?: number; outputTokens?: number } }): void;
+    failed(required: { error: unknown }): void;
+}
+
 interface BrokerInput {
     request: HttpRequest; grants: RunGrantVerifierPort; credentials: ModelCredentials;
     upstream: ModelUpstream; clock: ClockPort; observer: ObserverPort; usage?: { db: CampaignSqlPort; ids: IdPort };
+    trace?(required: { runId: string }): ModelTrace | undefined;
 }
 
 function traceIdentifiers(required: { input: BrokerInput; grant: RunGrantMetadata }) {
@@ -140,6 +148,7 @@ async function modelSelection(required: { input: BrokerInput; grant: RunGrantMet
  */
 async function openModelStream(required: { input: BrokerInput; grant: RunGrantMetadata; authorization: string; token: string; route: NonNullable<ReturnType<typeof modelRoute>>; body: Record<string, unknown> }): Promise<HttpResponse> {
     const { input, grant } = required;
+    const modelTrace = input.trace?.({ runId: grant.runId });
     const admitted = await verifyModelGrant({ input, authorization: required.authorization });
     if (!admitted.ok) return { status: 403, body: admitted };
     const deadline = input.upstream.deadline({ timeoutMs: Math.min(300000, grant.expiresAt - input.clock.now({})) });
@@ -161,7 +170,7 @@ async function openModelStream(required: { input: BrokerInput; grant: RunGrantMe
         const selection = await modelSelection({ ...required, signal });
         if (!selection.ok) { await cancel(); return selectionFailure(selection); }
         const { settings, apiKey, declaration, wire } = selection.value;
-        const provider = settings.provider!;
+        const provider = required.route.providerId;
         const pricing = declaration.models.find(model => model.id === settings.model)?.pricing;
         const trace = traceIdentifiers({ input, grant });
         const requestId = input.usage?.ids.next({});
@@ -170,6 +179,7 @@ async function openModelStream(required: { input: BrokerInput; grant: RunGrantMe
         if (!current.ok || current.value.grantId !== grant.grantId || signal.aborted) {
             await cancel(); return rejected({ status: 403, code: 'forbidden' });
         }
+        modelTrace?.requesting({ model: settings.model, provider, apiKey });
         const response = await input.upstream.send({ ...wire,
             headers: { 'content-type': 'application/json', ...wire.headers, 'x-correlation-id': trace.correlationId, 'x-trace-id': trace.traceId, 'x-om-run-id': grant.runId },
             signal, redirect: 'error' });
@@ -183,12 +193,14 @@ async function openModelStream(required: { input: BrokerInput; grant: RunGrantMe
         }
         if (!response.ok || !reader || response.headers.get('content-type')?.split(';')[0].trim() !== 'text/event-stream') {
             observe({ input, grant, outcome: 'upstream_rejected' });
+            modelTrace?.failed({ error: new Error('Model upstream rejected the request (' + response.status + ')') });
             await cancel(); return rejected({ status: 502, code: 'unavailable' });
         }
         observe({ input, grant, outcome: 'streaming' });
         return { status: 200, body: null, contentType: 'text/event-stream; charset=utf-8',
-            stream: { chunks: cleanStream({ reader, signal, input, grant, authorization: required.authorization, provider, protocol: declaration.protocol, pricing, model: settings.model, requestId, secrets: [apiKey, required.token] }), cancel } };
-    } catch {
+            stream: { chunks: cleanStream({ reader, signal, input, grant, authorization: required.authorization, provider, protocol: declaration.protocol, pricing, model: settings.model, requestId, secrets: [apiKey, required.token], modelTrace }), cancel } };
+    } catch (error) {
+        modelTrace?.failed({ error });
         observe({ input, grant, outcome: 'interrupted' });
         await cancel(); return rejected({ status: 503, code: 'unavailable' });
     }
@@ -198,7 +210,7 @@ async function openModelStream(required: { input: BrokerInput; grant: RunGrantMe
  * Invalid UTF-8, an oversized line/stream, interruption or revoked authority aborts the socket.
  * @complexity O(s) time, <=64 KiB pending line and <=2 MiB total incoming data. No replay.
  */
-async function* cleanStream(required: { reader: ReadableStreamDefaultReader<Uint8Array>; signal: AbortSignal; input: BrokerInput; grant: RunGrantMetadata; authorization: string; provider: string; protocol: ModelProtocol; pricing?: ModelProvider['models'][number]['pricing']; model: string; requestId?: string; secrets: readonly string[] }): AsyncIterable<Uint8Array> {
+async function* cleanStream(required: { reader: ReadableStreamDefaultReader<Uint8Array>; signal: AbortSignal; input: BrokerInput; grant: RunGrantMetadata; authorization: string; provider: string; protocol: ModelProtocol; pricing?: ModelProvider['models'][number]['pricing']; model: string; requestId?: string; secrets: readonly string[]; modelTrace?: ModelTrace }): AsyncIterable<Uint8Array> {
     const usage = emptyUsage();
     const encoder = new TextEncoder();
     const pending: Uint8Array[] = [];
@@ -212,14 +224,20 @@ async function* cleanStream(required: { reader: ReadableStreamDefaultReader<Uint
         }
         if (!usage.stopped) throw new Error('Model stream ended before completion');
         if (required.input.usage) await appendUsage({ db: required.input.usage.db, grant: required.grant, requestId: required.requestId!, kind: 'completion', provider: required.provider, model: required.model, pricing: required.pricing, usage, now: required.input.clock.now({}) });
+        traceUsage({ modelTrace: required.modelTrace, usage });
         // Persist before releasing the final frame: native consumers can stop reading at the terminal marker.
         for (const bytes of pending) yield bytes;
         observe({ ...required, outcome: 'completed' });
-    } catch {
+    } catch (error) {
+        required.modelTrace?.failed({ error });
         observe({ ...required, outcome: 'interrupted' });
         throw new Error('Model stream interrupted');
     }
 }
+function traceUsage({ modelTrace, usage }: { modelTrace?: ModelTrace; usage: RequestUsage }): void {
+    modelTrace?.usage({ usage: { inputTokens: usage.input, outputTokens: usage.output } });
+}
+
 /** Validate UTF-8 and current authority before each bounded source chunk. O(s), <=2 MiB. */
 async function* boundedSource(required: { reader: ReadableStreamDefaultReader<Uint8Array>; signal: AbortSignal; input: BrokerInput; grant: RunGrantMetadata; authorization: string }): AsyncIterable<string> {
     const decoder = new TextDecoder('utf-8', { fatal: true });

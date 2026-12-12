@@ -15,6 +15,28 @@ Each attempt uses a fresh home, profile and database. The runner deletes them
 after taking evidence. Reports and replay files are under ignored
 `test-results/e2e/`.
 
+## How to read a trace
+
+Run a scripted case with `--trace trace.sqlite`, or download the trace
+artifact for the failed CI lane. The runner tags each row with the scenario
+ID and commit, and prints a reader command beside each returned incident ID
+when a scenario fails.
+
+```sh
+node development/e2e/run.mjs --scenario 58 --surface web --trace trace.sqlite
+plugin_dir=$(dirname "$(cd apps/server && node -p \
+  'require.resolve("@jini-ai/provider-plugins/observability-sqlite-trace")')")
+NODE_NO_WARNINGS=1 node "$plugin_dir/trace-run.mjs" trace.sqlite --incident ERR-0123-4567-89AB-CDEF
+```
+
+Replace the example ID with the failure's `ERR-…` ID. The reader shows the
+linked model turns, tool calls, spans and incident in time order.
+`NODE_NO_WARNINGS=1` suppresses Node's experimental SQLite warning.
+
+For a local server outside the runner, set `NODE_ENV=development` and
+`OM_TRACE_PATH` to a separate SQLite file. `OM_TRACE_SCENARIO` defaults to
+`default`. `OM_TRACE_COMMIT` defaults to the current Git revision.
+
 ## Manual cloud live lane
 
 Dispatch the e2e workflow manually to run the existing HTTP-provider live

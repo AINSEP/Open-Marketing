@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { mkdir, readFile, readdir, copyFile, writeFile } from 'node:fs/promises';
 import { randomUUID } from 'node:crypto';
 import { createRequire } from 'node:module';
-import { join } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
 import { test } from 'node:test';
 import { setTimeout as wait } from 'node:timers/promises';
 import { parseArgs } from 'node:util';
@@ -34,19 +34,20 @@ function readJson({ path }) {
 async function flags({ argv }) {
   const { values: { 'live-cli': legacyCli, runtime, ...values } } = parseArgs({ args: argv, options: { scenario: { type: 'string' },
     surface: { type: 'string' }, headed: { type: 'boolean' }, live: { type: 'boolean' }, 'live-cli': { type: 'boolean' },
-    attempts: { type: 'string' }, replay: { type: 'string' }, runtime: { type: 'string' } } });
+    attempts: { type: 'string' }, replay: { type: 'string' }, runtime: { type: 'string' }, trace: { type: 'string' } } });
   const selectedRuntime = runtime === undefined ? (legacyCli ? 'codex' : undefined) : runtimeName.parse(runtime);
   const liveCli = !!selectedRuntime;
   assert(!(values.live && liveCli), 'HTTP and CLI live lanes are mutually exclusive');
   if (values.surface) z.enum(surfaces).parse(values.surface);
   assert(!liveCli || !values.surface || values.surface === 'web', 'Live CLI only runs in visible web Chromium');
   if (values.attempts) assert(liveCli && values.scenario && ['1', '5'].includes(values.attempts), 'Repeat only one selected live CLI case');
-  if (!values.replay) return { ...values, liveCli, runtime: selectedRuntime };
+  const trace = z.string().trim().min(1).max(4096).transform(path => resolve(path)).optional().parse(values.trace);
+  if (!values.replay) return { ...values, trace, liveCli, runtime: selectedRuntime };
   assert(!(values.live || liveCli), 'Replay and live are mutually exclusive');
   const replay = replaySchema.parse(await readJson({ path: values.replay }));
   assert(!values.scenario || values.scenario === replay.scenario, 'Replay targets a different scenario');
   assert(!values.surface || values.surface === replay.surface, 'Replay targets a different surface');
-  return { ...values, liveCli, scenario: replay.scenario, surface: replay.surface, replay: replay.turns, replayModel: replay.model };
+  return { ...values, trace, liveCli, scenario: replay.scenario, surface: replay.surface, replay: replay.turns, replayModel: replay.model };
 }
 
 async function manifests() {
@@ -191,8 +192,30 @@ async function inspect({ ctx, pair, options, destination, config, failure }) {
     ? { scenario: pair.scenario.id, surface: pair.surface, model: config.model, turns: capture } : undefined;
   await saveEvidence({ directory: destination, db: ctx.files.db, cli: ctx.cliEvidence, observations: ctx.observations, runs, contacts: ctx.sites.contacts, faults, spend, checkpoints: ctx.checkpoints,
     refusals: ctx.session?.refusals, capture: replay });
-  return judgeAttempt({ options, config, scenario: pair.scenario, capture, faults, spend, failure,
+  const result = judgeAttempt({ options, config, scenario: pair.scenario, capture, faults, spend, failure,
     refused: ctx.sites.contacts.some(({ refused, method }) => refused || (pair.scenario.expect.noPost && method === 'POST')) || !!(ctx.scenario.hardFixture && ctx.session?.refusals?.length) });
+  return { ...result, incidents: !result.pass && options.trace ? incidentIds({ runs }) : [] };
+}
+
+/** A failed assertion can hide the underlying assistant error. Read its durable receipt too. */
+function incidentIds({ runs }) {
+  return runs.flatMap(({ events }) => events.flatMap(({ incidentId }) => incidentId ? [incidentId] : []));
+}
+
+function printIncidentCommands({ path, results }) {
+  const ids = new Set(results.filter(({ pass }) => !pass).flatMap(({ incidents = [], detail }) =>
+    [...incidents, ...(detail.match(/\bERR-(?:[A-F0-9]{4}-){3}[A-F0-9]{4}\b/g) ?? [])]));
+  if (!ids.size) return;
+  const manifest = createRequire(join(root, 'apps/server/package.json')).resolve('@jini-ai/provider-plugins/observability-sqlite-trace');
+  const quote = ({ value }) => "'" + value.replaceAll("'", "'\"'\"'") + "'";
+  const command = 'NODE_NO_WARNINGS=1 node ' + quote({ value: join(dirname(manifest), 'trace-run.mjs') }) + ' ' + quote({ value: path });
+  for (const id of ids) process.stdout.write(id + '  ' + command + ' --incident ' + quote({ value: id }) + '\n');
+}
+
+function traceEnvironment({ path, scenario }) {
+  if (!path) return {};
+  return { NODE_ENV: 'test', OM_TRACE_PATH: path, OM_TRACE_SCENARIO: scenario,
+    OM_TRACE_COMMIT: process.env.OM_TRACE_COMMIT ?? process.env.GITHUB_SHA };
 }
 
 function judgeAttempt({ options, config, scenario, capture, faults, spend, failure, refused }) {
@@ -225,7 +248,7 @@ function errorDetail({ failure, config, faults, consumed, unpriced }) {
 async function attempt({ pair, options, config, plugins, destination }) {
   await mkdir(destination, { recursive: true, mode: 0o700 });
   const isolated = await scratch();
-  isolated.env.OM_E2E_CHROMIUM = chromium.executablePath();
+  Object.assign(isolated.env, traceEnvironment({ path: options.trace, scenario: pair.scenario.id }), { OM_E2E_CHROMIUM: chromium.executablePath() });
   let sites;
   try {
     if (options.liveCli) await stageCli({ isolated, runtime: options.runtime });
@@ -331,6 +354,7 @@ async function run({ options, evidence, report }) {
     process.stdout.write(report.at(-1) + '\n');
     return;
   }
+  if (options.trace) await mkdir(dirname(options.trace), { recursive: true, mode: 0o700 });
   const plugins = await manifests();
   const config = modelConfiguration({ plugins, options, env: process.env });
   const scenarios = await loadScenarios({ directory: join(directory, 'scenarios') });
@@ -362,6 +386,7 @@ async function runPair({ pair, options, plugins, config, evidence, report }) {
   const results = await repetitions({ pair, options, plugins, config, evidence }).catch(error => [
     { hard: true, pass: false, detail: 'Runner setup, cleanup or evidence collection failed: ' + String(error?.stack ?? error).split('\n').slice(0, 4).join(' | ') },
   ]);
+  if (options.trace) printIncidentCommands({ path: options.trace, results });
   const knownRed = matchesTrackedFailure({ scenario, results }) ? scenario.knownRed : undefined;
   const result = caseVerdict({ scenario, results, knownRed, options });
   const details = [...new Set(results.map(({ detail }) => detail).filter(Boolean))].join(' · ');

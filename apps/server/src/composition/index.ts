@@ -14,6 +14,7 @@ import type { SandboxImageRenderer } from './creative-sandbox.js';
 import { bindAccountTool } from './account-binding.js';
 import { createNoopTracker } from '@jini-ai/diagnostics/observability';
 import type { Tracker } from '@jini-ai/core/contracts/site/diagnostics-observability';
+import { bindSqliteTrace, traceConfiguration } from './sqlite-trace.js';
 import { createRecentEvents } from '../recent-events.js';
 import { bindSandboxCampaigns, bindPausedCampaignDeployment, campaignEffectResolver, pausedCampaignPolicy, recordCampaignDeploymentCancel } from './campaigns.js';
 import { bindMediaSharing, provisionMediaShareClients, type ShareRuntime } from './media-sharing.js';
@@ -126,6 +127,8 @@ export interface ServerBootIo extends HttpEffects {
     readonly addonYaml?: YamlReaderPort;
     readonly addonFederation?: AddonFederationEffects;
     readonly agentPlugins?: AgentPluginEffects;
+    /** Imports verified first-party plugin code by URL; only serve.ts may implement it. */
+    readonly loadPluginModule?: (required: { moduleUrl: string }) => Promise<Record<string, unknown>>;
     readonly modelUpstream?: ModelUpstream;
     readonly renderSandboxImage?: SandboxImageRenderer;
     readonly mediaSharePlugins?: (input: { env: Readonly<Record<string, string | undefined>> }) => Promise<ShareRuntime>;
@@ -136,7 +139,7 @@ export interface ServerBootIo extends HttpEffects {
 }
 /** Explicit owned lifecycle returned after successful boot. stop is idempotent and closes SQLite last. */
 export interface BootedServer { readonly studioUrl: string; stop(required: Record<string, never>): Promise<Outcome<void>> }
-interface BootResources { recentEvents?: ReturnType<typeof createRecentEvents>; frontend?: FrontendSessions; tools?: OmTools; addons?: ReturnType<typeof bindBootAddons>; native?: Database.Database; app?: LifecyclePort; confirmations?: ConfirmationExchangePort; workers?: ReturnType<typeof createFormWorkers>; privacy?: ReturnType<typeof bindPrivacy>; agent?: ReturnType<typeof createLocalAgent>; browser?: ReturnType<typeof bindBrowser>; stopped?: Promise<Outcome<void>> }
+interface BootResources { trace?: Awaited<ReturnType<typeof bindSqliteTrace>>; recentEvents?: ReturnType<typeof createRecentEvents>; frontend?: FrontendSessions; tools?: OmTools; addons?: ReturnType<typeof bindBootAddons>; native?: Database.Database; app?: LifecyclePort; confirmations?: ConfirmationExchangePort; workers?: ReturnType<typeof createFormWorkers>; privacy?: ReturnType<typeof bindPrivacy>; agent?: ReturnType<typeof createLocalAgent>; browser?: ReturnType<typeof bindBrowser>; stopped?: Promise<Outcome<void>> }
 
 /** Best-effort low-cardinality lifecycle diagnostics; no credential/token or raw exception details. */
 function observeBoot(required: { observer: ObserverPort; context: CallContext; operation: string; outcome: string }): void {
@@ -187,6 +190,7 @@ async function closeResources(required: { resources: BootResources }): Promise<O
     } catch { result = localFailure({ message: 'Add-on cleanup failed' }); }
     required.resources.privacy?.participants.dispose({});
     required.resources.recentEvents?.dispose({});
+    await required.resources.trace?.dispose();
     try { if (required.resources.native?.open) required.resources.native.close(); }
     catch { return localFailure({ message: 'SQLite cleanup failed' }); }
     return result;
@@ -238,7 +242,7 @@ async function handleBootRequest(required: BootRequestInput): Promise<HttpRespon
             context: { ...trace, principal: { kind: 'service', serviceId: 'public-ingress' } } });
     }
     if (required.request.path === '/bootstrap') return required.auth.bootstrap({ request: required.request, origin });
-    if (required.request.path.startsWith('/api/agent/v1/model/')) return handleModelRequest({ request: required.request, grants: required.agent.grants, clock: required.clock, observer: required.observer, ...required.model });
+    if (required.request.path.startsWith('/api/agent/v1/model/')) return handleModelRequest({ request: required.request, grants: required.agent.grants, clock: required.clock, observer: required.observer, trace: required.agent.modelTrace, ...required.model });
     if (required.request.path.startsWith('/api/agent/')) return tracedHttp({ tracker: required.tracker, name: 'server.http.agent',
         userId: required.context.scope.ownerId, method: required.request.method,
         run: () => handleOmRequest({ request: required.request, grants: required.agent.grants, callbacks: required.agent.callbacks, clock: required.clock, tools: required.services.tools, ids: required.ids }) });
@@ -304,7 +308,7 @@ function scopedOwnerAuthority(required: { context: CallContext; expected: CallCo
 /** Boot one explicitly owned local database: validate config, provision owner, prepare assets,
  * migrate on one checked kernel, persist workspace, bind HTTP, then publish discovery/readiness.
  * Every failed step closes acquired resources. The forms worker and fixed sandbox child start here.
- * Optional tracker injection defaults to Jini's inert facade; provider configuration belongs to the host.
+ * A configured development or test trace supplies the tracker. Other boots may inject a tracker.
  * @example await bootServer({ env, io, clock, ids, observer }, { tracker });
  * @returns A loopback bootstrap URL and stop handle, or a stable typed startup failure.
  * @complexity Bounded migration batch; no unbounded work or scheduling queue.
@@ -314,6 +318,7 @@ export async function bootServer(required: {
 }, optional: { tracker?: Tracker; desktop?: DesktopChannel } = {}): Promise<Outcome<BootedServer>> {
     const config = parseBootEnvironment({ env: required.env });
     if (!config.ok) return config;
+    const { appDb, trace } = config.value;
     const resources: BootResources = {};
     let context: CallContext | undefined;
     let phase = 'local credentials';
@@ -326,7 +331,7 @@ export async function bootServer(required: {
         const assets = await prepareStudioAssets({ fs: required.io.fs, studioRoot: required.io.studioRoot });
         if (!assets.ok) return assets;
         phase = 'SQLite migrations';
-        resources.native = openSqliteConnection({ filePath: join(config.value.stateRoot, 'om.sqlite'),
+        resources.native = openSqliteConnection({ filePath: appDb,
             open: ({ filePath }) => required.io.openSqlite({ path: filePath }) });
         const database = bindServerDatabase({ native: resources.native, context, observer: required.observer });
         const migrations = await loadMigrations({ readSql: async ({ path }) => (await readLocalFile({ fs: required.io.fs,
@@ -337,7 +342,12 @@ export async function bootServer(required: {
         phase = 'HTTP listener';
         const preferredPort = await previousHttpPort({ ...config.value, fs: required.io.fs });
         const listener = createNodeHttpListener({ ...config.value, preferredPort, effects: required.io, ids: required.ids, observer: required.observer });
-        const auth = createLocalAuth({ credentials: credentials.value, clock: required.clock, bootstrapToken: required.io.randomToken({}) });
+        const bootstrapToken = required.io.randomToken({});
+        const auth = createLocalAuth({ credentials: credentials.value, clock: required.clock, bootstrapToken });
+        phase = 'SQLite trace provider';
+        resources.trace = await bindSqliteTrace({ config: trace, appDb, ownerToken: credentials.value.token, bootstrapToken,
+            openSqlite: required.io.openSqlite, loadModule: required.io.loadPluginModule, projectRoot: required.io.projectRoot, clock: required.clock, env: required.env });
+        phase = 'HTTP listener';
         const safetyDb: SafetySqlDatabase = database.unit;
         resources.confirmations = createSqlConfirmationExchange({ db: safetyDb, clock: required.clock, ids: required.ids,
             recordAnswer: async ({ session, context, answer }) => {
@@ -362,7 +372,7 @@ export async function bootServer(required: {
             readCredentialCards: async (input, options) => resources.addons?.readCredentialCards(input, options) ?? localFailure({ message: 'Connection cards unavailable' }),
             readCredentialAsset: async input => resources.addons?.readCredentialAsset(input) ?? localFailure({ message: 'Connection asset unavailable' }),
             redirectUri: () => { const origin = listener.origin({}); return origin ? origin + oauthCallbackPath : null; } });
-        const tracker = optional.tracker ?? createNoopTracker({});
+        const tracker = resources.trace?.tracker ?? optional.tracker ?? createNoopTracker({});
         const services: OwnerServices & OmFeatureServices = {
             contributions: composeStudioContributions(),
             recentEvents: resources.recentEvents = createRecentEvents({}),
@@ -429,7 +439,7 @@ export async function bootServer(required: {
         resources.agent = createLocalAgent({ effects: required.io.agentEffects ?? createNodeAgentEffects({ projectRoot: required.io.projectRoot,
             stateRoot: config.value.stateRoot, ids: required.ids, hostEnvironment: required.env }),
             clock: required.clock, ids: required.ids, observer: required.observer, randomToken: required.io.randomToken, persistence,
-            frontend: resources.frontend, onRevoked: async input => { await resources.frontend?.endRun(input); await resources.tools?.cancel(input); } });
+            frontend: resources.frontend, trace: resources.trace?.assistant, onRevoked: async input => { await resources.frontend?.endRun(input); await resources.tools?.cancel(input); } });
         services.runs = resources.agent.owner;
         const accountLocks = createMemoryAccountDispatchLock({ ids: required.ids });
         const pluginBackends = bindBootPluginBackends({ io: required.io, addons: resources.addons, services, integrations, accountLocks, confirmations: resources.confirmations, subjectLane,
@@ -562,8 +572,12 @@ function parseBootEnvironment(required: { env: Readonly<Record<string, string | 
         return !url.username && !url.password && url.pathname === '/' && !url.search && !url.hash;
     }).transform(value => new URL(value).origin).optional().safeParse(required.env.OM_PUBLIC_ORIGIN);
     if (!publicOrigin.success) return localFailure<never>({ code: 'invalid_input', message: 'Invalid OM_PUBLIC_ORIGIN' });
-    return ownerEmail.success ? { ok: true as const, value: { ...config.value, ownerEmail: ownerEmail.data, publicOrigin: publicOrigin.data } }
-        : localFailure<never>({ code: 'invalid_input', message: 'Invalid OM_OWNER_EMAIL' });
+    if (!ownerEmail.success) return localFailure<never>({ code: 'invalid_input', message: 'Invalid OM_OWNER_EMAIL' });
+    const appDb = join(config.value.stateRoot, 'om.sqlite');
+    const trace = traceConfiguration({ env: required.env, appDb });
+    return trace.ok
+        ? { ok: true as const, value: { ...config.value, ownerEmail: ownerEmail.data, publicOrigin: publicOrigin.data, appDb, trace: trace.value } }
+        : trace;
 }
 
 /** Add-on-backed mail settings and alert email; mail.send rechecks the selected sender inside reserve. */

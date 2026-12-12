@@ -61,12 +61,19 @@ jobs:
           name: e2e-build
       - run: tar -xzf e2e-dist.tgz
       - run: pnpm exec playwright-core install --with-deps chromium
-      - run: node development/e2e/run.mjs --surface web
+      - run: node development/e2e/run.mjs --surface web --trace trace.sqlite
       - uses: actions/upload-artifact@v4
         if: ${{ !cancelled() }}
         with:
           name: e2e-web
           path: test-results/e2e/ci/
+          retention-days: 7
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() }}
+        with:
+          name: e2e-web-trace
+          path: trace.sqlite
+          if-no-files-found: ignore
           retention-days: 7
 
   desktop:
@@ -92,12 +99,19 @@ jobs:
             pnpm exec playwright-core install --with-deps chrome
           fi
           echo "OM_E2E_CHROME_VERSION=$(/opt/google/chrome/chrome --version)" >> "$GITHUB_ENV"
-      - run: xvfb-run -a -s '-screen 0 1600x1000x24' node development/e2e/run.mjs --surface desktop
+      - run: xvfb-run -a -s '-screen 0 1600x1000x24' node development/e2e/run.mjs --surface desktop --trace trace.sqlite
       - uses: actions/upload-artifact@v4
         if: ${{ !cancelled() }}
         with:
           name: e2e-desktop
           path: test-results/e2e/ci/
+          retention-days: 7
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() }}
+        with:
+          name: e2e-desktop-trace
+          path: trace.sqlite
+          if-no-files-found: ignore
           retention-days: 7
 
   tool-coverage:

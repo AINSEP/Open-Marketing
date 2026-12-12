@@ -29,6 +29,7 @@
   "devDependencies": {
     "@jini-ai/mcp": "0.7.12",
     "@jini-ai/platform": "0.7.12",
+    "@jini-ai/plugin-catalog": "0.7.16",
     "@open-marketing/browser": "workspace:*",
     "@open-marketing/contracts": "workspace:*",
     "zod": "4.6.7",
