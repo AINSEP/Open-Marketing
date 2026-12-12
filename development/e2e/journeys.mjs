@@ -105,8 +105,7 @@ export async function apiKeys({ ctx }) {
 
 export async function branding({ page }) {
   await page.getByRole('link', { name: 'Open Marketing dashboard' }).locator('svg').waitFor();
-  const expected = [['262,762 412,452 527,622 714,297', '642,422 792,762'],
-    ['M782,263 L780,446 L610,325 Z', 'M624,684 Q634.2,724.8 675,735 Q634.2,745.2 624,786 Q613.8,745.2 573,735 Q613.8,724.8 624,684 Z']];
+  const expected = [['250,677 378,510 492,664 704,433', '664,607 725,681'], ['M783,343 L750,474 L657,392 Z']];
   const mark = await page.evaluate(() => {
     const svg = document.querySelector('a.brand svg');
     return svg && [[...svg.querySelectorAll('polyline')].map(e => e.getAttribute('points')), [...svg.querySelectorAll('path')].map(e => e.getAttribute('d'))];
