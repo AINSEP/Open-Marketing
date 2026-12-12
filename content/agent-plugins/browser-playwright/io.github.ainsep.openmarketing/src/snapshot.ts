@@ -7,7 +7,7 @@ const lookTimeoutMs = 2000;
 const outlineLimit = 40_960;
 /** Roles whose snapshot line can carry a value; each one is reported in `fields` with its DOM attributes. */
 const fieldRoles = new Set(["textbox", "searchbox", "combobox", "listbox", "spinbutton", "slider", "checkbox", "radio", "switch", "option"]);
-const lineShape = /^\s*- ([a-z]+)(?: "((?:[^"\\]|\\.)*)")?[^[]*\[ref=([A-Za-z0-9]+)\]/;
+const lineShape = /^\s*- ([a-z]+)(?: "((?:[^"\\]|\\.)*)")?(?:\s+\[[^\]]+\])*?\s+\[ref=([A-Za-z0-9]+)\]/;
 
 function ok<T>(required: { value: T }): Outcome<T> { return { ok: true, value: required.value }; }
 
@@ -57,7 +57,8 @@ function readOutline(required: { tab: TabState; raw: string }): { outline: strin
     const [, role = "", name = "", native = ""] = match;
     tab.refs.set(native, { role, name: unescape({ name }) });
     if (fieldRoles.has(role)) fieldRefs.push(tab.generation + "." + native);
-    return line.replace("[ref=" + native + "]", "[ref=" + tab.generation + "." + native + "]");
+    const refStart = match[0].lastIndexOf("[ref=");
+    return line.slice(0, refStart) + "[ref=" + tab.generation + "." + native + "]" + line.slice(match[0].length);
   });
   let outline = lines.join("\n");
   const truncated = outline.length > outlineLimit;

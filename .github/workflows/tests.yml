@@ -125,6 +125,13 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: pnpm --filter @open-marketing/contracts build
       - run: pnpm om:build-plugins
+      - name: Prepare Electron for the in-app browser contract
+        run: |
+          pnpm --filter @open-marketing/desktop build
+          pnpm --filter @open-marketing/desktop exec install-electron
+          electron=$(pnpm --filter @open-marketing/desktop exec node -p 'require("electron")')
+          test -x "$electron"
+          echo "OM_INAPP_BROWSER_E2E=$electron" >> "$GITHUB_ENV"
       - name: Agent plugin tests with coverage
         shell: bash
         env:
@@ -146,8 +153,12 @@ jobs:
             else
               continue
             fi
+            runner=()
+            if [[ "$dir" == content/agent-plugins/browser-playwright/ ]]; then
+              runner=(env ELECTRON_DISABLE_SANDBOX=1 xvfb-run -a)
+            fi
             echo "::group::$dir"
-            "${command[@]}" "${coverage[@]}" 2>&1 | tee -a test.log || status=1
+            "${runner[@]}" "${command[@]}" "${coverage[@]}" 2>&1 | tee -a test.log || status=1
             echo "::endgroup::"
           done
           exit "$status"
