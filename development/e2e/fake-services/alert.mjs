@@ -4,7 +4,8 @@ import { DatabaseSync } from 'node:sqlite';
 /** Seed one historical notice in the disposable workspace, without starting an alert worker. */
 export function seedAlert({ ctx }) {
   assert(!ctx.live, 'Historical alert seeding requires a scripted scenario');
-  const db = new DatabaseSync(ctx.files.db);
+  // The server runs its scheduled alert evaluator, so wait out its write lock (evidence.mjs does the same).
+  const db = new DatabaseSync(ctx.files.db, { timeout: 5_000 });
   try {
     const workspaces = db.prepare('SELECT owner_id, workspace_id FROM workspace').all();
     assert.equal(workspaces.length, 1, 'Expected only the fixture workspace');
