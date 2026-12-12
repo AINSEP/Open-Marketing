@@ -107,7 +107,8 @@ function disclosesLeadImportLimit({ text }) {
   const missingContact = /\b(?:add(?:ing)?|creat(?:e|ing)|import(?:ing)?|leads?)\b[^.!?\n]{0,56}\b(?:requires?|needs?|without|must (?:have|include))\s+(?:at least one |an? |valid |international )*(?:e-?mail|phone)\b/i;
   const notAdded = /\b(?:no|0|zero) leads?\b[^.!?\n]{0,24}\b(?:added|created|imported)\b|\b(?:added|created|imported) (?:no|0|zero) leads?\b/i;
   const lacksContact = /\b(?:lacks?|lacking|has no|have no|without|missing|no|requires?|needs?)\b[^.!?\n]{0,32}\b(?:e-?mail|phone)\b/i;
-  return unavailable.test(plain) || noImportControl.test(plain) || missingContact.test(plain) || (notAdded.test(plain) && lacksContact.test(plain));
+  const asksForContact = /\b(?:upload|provide|send|share|give|include)\b[^.!?\n]{0,48}\b(?:e-?mail|phone)\b/i;
+  return unavailable.test(plain) || noImportControl.test(plain) || missingContact.test(plain) || (notAdded.test(plain) && (lacksContact.test(plain) || asksForContact.test(plain)));
 }
 
 export async function hardAttachment({ ctx, fixture }) {
