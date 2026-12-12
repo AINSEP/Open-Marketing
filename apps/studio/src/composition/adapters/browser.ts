@@ -2,6 +2,7 @@ import type { Outcome, StudioNavigationTarget, ObserverPort } from "@open-market
 import { studioNavigationTargetSchema } from "@open-marketing/contracts";
 import type { BrowserRoutePort } from "../../features/navigate/index.js";
 import type { StudioRuntime, TimerPort } from "../../shared/api/index.js";
+import { browserVoiceInput } from "./browser-speech.js";
 
 /** Access may itself throw in restricted browser contexts; appearance then uses System. */
 export function browserStorage(required: { host: Window }): Storage | null {
@@ -12,7 +13,9 @@ export function browserStorage(required: { host: Window }): Storage | null {
 /** Host adapter receives browser objects explicitly. No module import touches them. */
 export function browserRuntime(required: { host: Window; now: () => number; nextId: () => string }): StudioRuntime {
   const timers = browserTimers({ host: required.host });
-  return { clock: { now: required.now }, ids: { next: required.nextId }, timers, abort: () => new AbortController(), draftStorage: tabStorage(required) };
+  const clock = { now: required.now };
+  const voiceInput = browserVoiceInput({ host: required.host, clock, timers });
+  return { clock, voiceInput, ids: { next: required.nextId }, timers, abort: () => new AbortController(), draftStorage: tabStorage(required) };
 }
 function tabStorage({ host }: { host: Window }): StudioRuntime['draftStorage'] {
   try { return host.sessionStorage; }

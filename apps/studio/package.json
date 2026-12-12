@@ -35,6 +35,7 @@
     "@jini-ai/protocol": "0.7.15",
     "@jini-ai/ui": "0.7.12",
     "@jini-ai/ui-kit": "0.7.12",
+    "@jini-ai/voice": "0.7.12",
     "@mcp-ui/client": "7.1.1",
     "@open-marketing/campaign-wire": "workspace:*",
     "@open-marketing/contracts": "workspace:*",

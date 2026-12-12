@@ -1,3 +1,4 @@
+import { conversationDispositionSchema, conversationMoveSchema } from '@open-marketing/contracts';
 import { matchesRoute } from './route-match.js';
 import { handleAddonRequest } from './addons.js';
 import { handleIntegrationRequest } from './integrations.js';
@@ -542,7 +543,7 @@ async function cancelRun(required: OwnerInput & { runs: OwnerRunPort; runId: str
 /** Owner conversation/settings surfaces reuse I-0 schemas and Jini's bounded owner store. */
 async function conversationList(required: OwnerInput): Promise<HttpResponse> {
  const raw = required.request.query ?? {};
- const parsed = parseBoundary({ schema: z.strictObject({ limit: z.coerce.number().int().min(1).max(100).default(25), cursor: idSchema.optional(), query: z.string().trim().max(200).optional() }), input: raw });
+ const parsed = parseBoundary({ schema: z.strictObject({ limit: z.coerce.number().int().min(1).max(100).default(25), cursor: idSchema.optional(), query: z.string().trim().max(200).optional(), disposition: conversationDispositionSchema.optional() }), input: raw });
  const query = parsed;
  if (!query.ok) return respond({ outcome: query, schema: routes.conversations.schema });
  const outcome = required.services.conversations ? await required.services.conversations.list({ context: required.context, query: query.value }) : localFailure({ message: 'Conversation storage unavailable' });
@@ -557,6 +558,7 @@ async function conversationCreate(required: OwnerInput): Promise<HttpResponse> {
 }
 async function conversationRead(required: OwnerInput): Promise<HttpResponse> {
  if (matchesRoute({ request: required.request, route: 'POST /api/conversations/:id/rename' }, { path: /^\/api\/conversations\/[^/]+\/rename$/ })) return conversationRename(required);
+ if (matchesRoute({ request: required.request, route: 'POST /api/conversations/:id/move' }, { path: /^\/api\/conversations\/[^/]+\/move$/ })) return conversationMove(required);
  if (matchesRoute({ request: required.request, route: 'DELETE /api/conversations/:id' }, { path: /^\/api\/conversations\// })) return conversationDelete(required);
  if (!matchesRoute({ request: required.request, route: 'GET /api/conversations/:id' }, { path: /^\/api\/conversations\// })) return { status: 405, body: localFailure({ code: 'invalid_input', message: 'Method unavailable' }) };
  const match = /^\/api\/conversations\/([^/]+)$/.exec(required.request.path);
@@ -636,6 +638,17 @@ async function conversationRename(required: OwnerInput): Promise<HttpResponse> {
  if (!parsed.ok) return respond({ outcome: parsed, schema: routes.renameConversation.schema });
  const outcome = await required.services.conversations?.rename({ context: required.context, conversationId: id.value, title: parsed.value.title }) ?? localFailure({ message: 'Conversation storage unavailable' });
  return respond({ outcome, schema: routes.renameConversation.schema });
+}
+async function conversationMove(required: OwnerInput): Promise<HttpResponse> {
+ const match = /^\/api\/conversations\/([^/]+)\/move$/.exec(required.request.path);
+ const conversationId = resourceId({ segment: match?.[1] ?? '' });
+ const body = await requestBody(required);
+ const parsed = body.ok ? parseBoundary({ schema: conversationMoveSchema.omit({ conversationId: true }), input: body.value }) : body;
+ if (!conversationId.ok) return respond({ outcome: conversationId, schema: routes.moveConversation.schema });
+ if (!parsed.ok) return respond({ outcome: parsed, schema: routes.moveConversation.schema });
+ const outcome = await required.services.conversations?.move?.({ context: required.context, conversationId: conversationId.value, ...parsed.value })
+   ?? localFailure({ message: 'Conversation storage unavailable' });
+ return respond({ outcome, schema: routes.moveConversation.schema });
 }
 async function conversationDelete(required: OwnerInput): Promise<HttpResponse> {
  const match = /^\/api\/conversations\/([^/]+)$/.exec(required.request.path);

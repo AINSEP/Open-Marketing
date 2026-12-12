@@ -1,0 +1,42 @@
+{
+  "id": "76",
+  "why": "Select two stored conversations in the Studio cleanup panel and move both to Trash.",
+  "guards": "Disposable owner workspace, scripted mode, and a read-only retention check.",
+  "surfaces": ["web"],
+  "live": false,
+  "seed": [
+    {"do":"tool","name":"om_conversations_create","input":{},"save":"one"},
+    {"do":"tool","name":"om_conversation_rename","input":{"conversationId":"{{one.conversationId}}","title":"Cleanup one"}},
+    {"do":"tool","name":"om_conversations_create","input":{},"save":"two"},
+    {"do":"tool","name":"om_conversation_rename","input":{"conversationId":"{{two.conversationId}}","title":"Cleanup two"}}
+  ],
+  "steps": [
+    {"do":"reload"},
+    {"do":"click","target":{"handle":"chat-dock-toggle"}},
+    {"do":"click","target":{"role":"button","name":"Chat settings"}},
+    {"do":"click","target":{"role":"menuitem","name":"More settings…"}},
+    {"do":"click","target":{"role":"button","name":"Clean up chats"}},
+    {"do":"click","target":{"role":"button","name":"Close"}},
+    {"do":"click","target":{"role":"button","name":"Chat history"}},
+    {"do":"click","target":{"role":"checkbox","name":"Select Cleanup one"}},
+    {"do":"click","target":{"role":"checkbox","name":"Select Cleanup two"}},
+    {"do":"click","target":{"role":"button","name":"Delete selected (2)"}},
+    {"do":"click","target":{"role":"button","name":"Delete selected (2)","within":"dialog[open]"}},
+    {"do":"click","target":{"role":"button","name":"Allow","within":"article.approval-card:has-text(\"{{one.conversationId}}\")"}},
+    {"do":"click","target":{"role":"button","name":"Allow","within":"article.approval-card:has-text(\"{{two.conversationId}}\")"}},
+    {"do":"hidden","target":{"role":"checkbox","name":"Select Cleanup one"}},
+    {"do":"hidden","target":{"role":"checkbox","name":"Select Cleanup two"}},
+    {"do":"click","target":{"role":"button","name":"Chat history"}},
+    {"do":"click","target":{"role":"button","name":"Chat settings"}},
+    {"do":"click","target":{"role":"menuitem","name":"More settings…"}},
+    {"do":"click","target":{"role":"button","name":"Trashed chats"}},
+    {"do":"visible","target":{"role":"button","name":"Restore Cleanup one"}},
+    {"do":"visible","target":{"role":"button","name":"Restore Cleanup two"}}
+  ],
+  "modelTurns": [],
+  "expect": {
+    "db": [
+      {"sql":"SELECT COUNT(*) AS retained FROM ai_chats WHERE id IN (?, ?) AND owner_kind='guest'","params":["{{one.conversationId}}","{{two.conversationId}}"],"rows":[{"retained":2}]}
+    ]
+  }
+}

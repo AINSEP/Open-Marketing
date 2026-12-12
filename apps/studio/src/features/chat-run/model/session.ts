@@ -1,3 +1,4 @@
+import { projectAddonInstall } from './addon-install-events.js';
 import { readAgentPluginChatState } from "@jini-ai/chat/react";
 import { redactUserText } from "@jini-ai/chat";
 import { holdsOpaqueToken, mayHoldToken, redactKeepingSafeIds, tokenPasteSchema, mcpUiSurfaceFrameSchema } from "@open-marketing/contracts";
@@ -65,6 +66,7 @@ export interface ChatSession {
   searchConversations(required: { query: string }): Promise<ChatState['conversations']>;
   renameConversation(required: { conversationId: string; title: string }): Promise<void>;
   deleteConversation(required: { conversationId: string }): Promise<boolean>;
+  archiveConversation(required: { conversationId: string }): Promise<boolean>;
   selectRuntime(required: RuntimeSelection, optional?: { ifUnset?: boolean }): Promise<void>;
   secureMessage(required: { text: string }): Promise<Outcome<{ text: string; saved: boolean }>>;
   /** Tell the owner a send did not happen. The message must be non-secret text. */
@@ -337,6 +339,8 @@ export function createChatSession(required: Dependencies): ChatSession {
     noteProgress({ run: input.run });
     const rendered = displayPayload({ payload, state });
     if (rendered) emit(rendered);
+    const install = projectAddonInstall({ payload, tools: state.tools });
+    if (install) emit(install);
     if (active !== input.run) return false;
     await applyPayload({ payload, run: input.run });
     if (active !== input.run) return false;
@@ -694,6 +698,24 @@ export function createChatSession(required: Dependencies): ChatSession {
     if (input.signal?.aborted) detach();
     else finishDisplay();
   }
+  async function removeConversation({ conversationId }: { conversationId: string }, options: {
+    remove?: (input: { conversationId: string }) => Promise<Outcome<unknown>> | undefined; notice?: string;
+  }): Promise<boolean> {
+    if (disposed || isActive({ status: state.status })) return false;
+    const result = await options.remove?.({ conversationId });
+    if (disposed) return false;
+    if (!result?.ok) {
+      if (options.notice) update({ notice: 'Chat deletion failed. Try again.', secureNotice: 'Chat deletion failed. Try again.' });
+      return false;
+    }
+    if (state.conversationId === conversationId) {
+      historyController?.abort();
+      update({ transcriptVersion: state.transcriptVersion + 1, unconfirmedMessage: undefined, conversationId: null, activeConversation: null,
+        messages: [], cards: [], tools: [], mcpSurfaces: [], surfaces: [], status: 'idle', notice: options.notice ?? '' });
+    }
+    await refresh();
+    return true;
+  }
   const transport: ChatTransport = {
     async startRun(input, handlers) {
       const attachments = chatAttachmentsSchema.safeParse(input.attachments ?? []);
@@ -807,14 +829,10 @@ export function createChatSession(required: Dependencies): ChatSession {
         conversations: state.conversations.map(row => row.conversationId === input.conversationId ? summary : row) });
       await refreshHistory();
     },
-    async deleteConversation(input) {
-      if (disposed || isActive({ status: state.status })) return false;
-      const result = await required.api.deleteConversation?.(input);
-      if (!result?.ok) { update({ notice: 'Chat deletion failed. Try again.', secureNotice: 'Chat deletion failed. Try again.' }); throw new Error('Chat deletion failed. Try again.'); }
-      if (state.conversationId === input.conversationId) update({ transcriptVersion: state.transcriptVersion + 1, unconfirmedMessage: undefined, conversationId: null, activeConversation: null, messages: [], cards: [], tools: [], mcpSurfaces: [], surfaces: [], status: 'idle', notice: 'Chat deleted.' });
-      await refresh();
-      return true;
-    },
+    deleteConversation: input => removeConversation(input, { remove: required.api.deleteConversation, notice: 'Chat deleted.' }),
+    archiveConversation: input => removeConversation(input, {
+      remove: request => required.api.moveConversation?.({ ...request, move: 'archive' }),
+    }),
     async newConversation() {
       if (disposed || isActive({ status: state.status })) return;
       supersedeNavigation();

@@ -808,3 +808,25 @@ it('refuses deletion of running chats and chats in another workspace', async () 
   expect(await f.conversations.read({ context: foreign, conversationId: otherChat.conversationId, query: { limit: 1 } })).toMatchObject({ ok: true });
  } finally { f.close(); }
 });
+
+it('moves a deleted chat and its messages to scoped Trash', async () => {
+ const f = await fixture();
+ try {
+  const chat = value({ result: await f.conversations.create({ context }) });
+  const conversationId = chat.conversationId;
+  await f.conversations.store({ context }).appendMessage({ conversationId, message: { id: 'kept-message', role: 'user', content: 'Kept in trash' } });
+  expect(await f.conversations.delete({ context, conversationId })).toMatchObject({ ok: true });
+  expect(value({ result: await f.conversations.list({ context, query: { limit: 25 } }) }).items).toEqual([]);
+  expect(f.native.prepare('SELECT content FROM ai_chat_messages WHERE conversation_id=?').all(conversationId)).toEqual([{ content: 'Kept in trash' }]);
+  const list = ({ disposition, owner = context }: { disposition: 'archived' | 'trashed'; owner?: typeof context }) => f.conversations.list({ context: owner, query: { limit: 25, disposition } });
+  const foreign = { ...context, scope: { ...context.scope, ownerId: 'different-owner' } };
+  expect(value({ result: await list({ disposition: 'trashed', owner: foreign }) }).items).toEqual([]);
+  expect(value({ result: await list({ disposition: 'trashed' }) }).items).toMatchObject([{ conversationId }]);
+  expect(await f.conversations.move?.({ context: foreign, conversationId, move: 'restore_trash' })).toMatchObject({ ok: false });
+  expect(await f.conversations.move?.({ context, conversationId, move: 'restore_trash' })).toMatchObject({ ok: true });
+  expect(await f.conversations.move?.({ context, conversationId, move: 'archive' })).toMatchObject({ ok: true });
+  expect(value({ result: await list({ disposition: 'archived' }) }).items).toMatchObject([{ conversationId }]);
+  expect(await f.conversations.move?.({ context, conversationId, move: 'restore_archive' })).toMatchObject({ ok: true });
+  expect(value({ result: await f.conversations.read({ context, conversationId, query: { limit: 25 } }) }).messages).toMatchObject([{ text: 'Kept in trash' }]);
+ } finally { f.close(); }
+});

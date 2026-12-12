@@ -19,11 +19,7 @@ export const useDockDiscovery: Hooks['useDiscoverySelect'] = input => useCompose
   loadSkillDraft: async ({ toolId }) => 'Use the enabled skill with ID ' + toolId + ' from the add-on catalog.\n\n',
 });
 
-export const useDockVoiceInput: Hooks['useComposerVoiceInput'] = () => {
-  const { pane } = useDockHost();
-  const composerHandle = pane.composerHandle!;
-  return { composerHandle, insertTranscript: text => composerHandle.current?.insertText(text) };
-};
+export const useDockVoiceInput: Hooks['useComposerVoiceInput'] = () => useDockHost().voice;
 
 export const useDockMessages: NonNullable<Hooks['useMessages']> = input => {
   const { renderedMessages } = useDockHost().binding;
