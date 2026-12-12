@@ -1,3 +1,4 @@
+import { localAccessGetTool, localAccessPath } from '@open-marketing/contracts';
 import { browserHandoffBodySchema, browserHandoffInput } from '../browser-handoff.js';
 import { modelProtocols } from '../model-protocols.js';
 
@@ -28,6 +29,7 @@ const tools = {
     'GET /api/assistant/settings [refresh=true]': ['om_assistant_settings_get', { refresh: true }],
     'POST /api/assistant/settings': ['om_assistant_settings_set', { mode: 'sandbox', model: 'sandbox', connectionId: null }],
     'GET /api/assistant/cli-launches': ['om_assistant_cli_launches', {}],
+    ['GET ' + localAccessPath]: [localAccessGetTool, {}],
     'GET /api/workspace/language': ['om_workspace_language_get', {}],
     'POST /api/workspace/language': ['om_workspace_language_set', { locale: 'en' }],
     'GET /api/dev/events': ['om_dev_events_list', {}],
@@ -65,7 +67,7 @@ const tools = {
     'POST /api/browser/handoff [resume]': ['om_browser_handoff', browserHandoffInput({ op: 'resume', tabId: 'tab' })],
 } as const satisfies Record<string, readonly [string, unknown]>;
 const transport = ['GET /api/tools', 'POST /api/tools/call', 'GET /api/tools/describe/:id', 'GET /api/tools/operations/:id',
-    'POST /api/agent/v1/mcp', 'GET /api/agent/v1/runs/:id/operations/:operationId', 'GET /api/agent/v1/runs/:id/operations/:operationId/card'];
+    'POST /api/mcp', 'POST /api/agent/v1/mcp', 'GET /api/agent/v1/runs/:id/operations/:operationId', 'GET /api/agent/v1/runs/:id/operations/:operationId/card'];
 const exempt = [
     ['auth-session', 'Single-use bootstrap or OAuth redirect/continuation', ['GET /bootstrap',
         'GET /api/addons/v1/integrations/oauth/callback', 'POST /api/addons/v1/integrations/oauth/callback']],
@@ -78,8 +80,8 @@ const exempt = [
     ['bytes-download', 'Byte response scoped to media, chart, credential-card asset or run document', [
         'GET /api/media/:id/content', 'GET /api/media/:id/poster', 'GET /api/addons/v1/chart-assets/:digest/:file', 'GET /api/addons/v1/integrations/credential-asset',
         'GET /api/agent/v1/runs/:id/context/documents/:assetId', 'GET /:studioAsset']],
-    ['secret-once', 'Owner enters sealed credential values; clear has its own disposition', [
-        'POST /api/addons/v1/integrations/token', 'POST /api/addons/v1/integrations/token-paste',
+    ['secret-once', 'Owner enters sealed credentials or receives launch credentials', [
+        'POST ' + localAccessPath, 'POST /api/addons/v1/integrations/token', 'POST /api/addons/v1/integrations/token-paste',
         'POST /api/addons/v1/integrations/plugin-secret [values=object]', 'POST /api/addons/v1/integrations/oauth/client [client=object]']],
     ['human-act', 'Authenticated owner answers an exact approval card', ['POST /api/safety/approvals/:id/answer']],
     ['inbound-callback', 'Plugin verifies the signed messaging callback', ['POST /hooks/agent-plugins/:pluginId/:connectionId/:accountId']],

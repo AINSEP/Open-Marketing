@@ -5,7 +5,7 @@ import type * as filesystem from 'node:fs/promises';
 import { isAbsolute, join } from 'node:path';
 import { createHash, timingSafeEqual } from 'node:crypto';
 import { z } from 'zod';
-import type { ApproverRef, AppError, ClockPort, IdPort, Outcome, Scope } from '@open-marketing/contracts';
+import type { ApproverRef, AppError, ClockPort, IdPort, Outcome } from '@open-marketing/contracts';
 import type { HttpRequest, HttpResponse } from '../ports.js';
 
 /** Native filesystem ABI, supplied by executable composition or a temporary-file test. */
@@ -166,14 +166,6 @@ function cookieToken(required: { cookie: string | undefined; origin: string }): 
     return matches.length === 1 ? matches[0].slice(prefix.length) : undefined;
 }
 
-/** Compare Host and any supplied Origin exactly; cookie mutations require a same-origin Origin. */
-function sameOrigin(required: { request: HttpRequest; origin: string; cookie: boolean }): boolean {
-    const headers = required.request.headers ?? {};
-    if (headers.host !== new URL(required.origin).host) return false;
-    if (headers.origin !== undefined && headers.origin !== required.origin) return false;
-    return !(required.cookie && required.request.method === 'POST' && headers.origin !== required.origin);
-}
-
 /** Browser navigation can explain recovery without reading or issuing any credential. */
 export function ownerSignInRequired({ request, message }: { request: HttpRequest; message: string }): HttpResponse {
     const wantsHtml = request.headers?.accept?.split(',').some(value => value.split(';')[0].trim() === 'text/html');
@@ -193,34 +185,45 @@ export function ownerSignInRequired({ request, message }: { request: HttpRequest
 </main></html>` };
 }
 
-/** Inert auth instance. Browser bootstrap is single-use, expires after 60 seconds, and sets the
- * same owner token as an HttpOnly, SameSite=Strict cookie. No durable browser session state exists.
- * @example const auth = createLocalAuth({ credentials, clock, bootstrapToken });
- * @complexity O(header bytes), transport-bounded to 16 KiB; constant instance space.
- */
-export function createLocalAuth(required: { credentials: LocalCredentials; clock: ClockPort; bootstrapToken: string }) {
+/** The launch link is single-use. Browser and external credentials have separate audiences. */
+export function createLocalAuth(required: {
+    clock: ClockPort; bootstrapToken: string; studioToken: string; mcpToken: string; mode(): 'open' | 'locked';
+}) {
     const bootstrap = tokenSchema.parse(required.bootstrapToken);
+    const studioToken = tokenSchema.parse(required.studioToken);
+    const mcpToken = tokenSchema.parse(required.mcpToken);
     const expiresAt = required.clock.now({}) + 60000;
     let used = false;
+
+    function ownerCookie({ origin }: { origin: string }): string {
+        return `om_owner_${new URL(origin).port}=${studioToken}; HttpOnly; SameSite=Strict; Path=/`;
+    }
+
     return {
-        verify(input: { request: HttpRequest; origin: string }): Outcome<Scope> {
-            const cookie = cookieToken({ cookie: input.request.headers?.cookie, origin: input.origin });
-            const hasBearer = input.request.authorization !== undefined;
-            if (!sameOrigin({ ...input, cookie: !hasBearer && cookie !== undefined })) return localFailure({ code: 'forbidden', message: 'Owner requests must use the local server origin' });
-            const candidate = hasBearer ? bearerToken({ authorization: input.request.authorization }) : cookie;
-            if (!sameToken({ expected: required.credentials.token, candidate })) return localFailure({ code: 'unauthenticated', message: 'Owner authentication required' });
-            return { ok: true, value: { ownerId: required.credentials.ownerId, workspaceId: required.credentials.workspaceId } };
+        verify(input: { request: HttpRequest; origin: string; bearerOnly?: true }): Outcome<void> {
+            if (required.mode() === 'open') return { ok: true, value: undefined };
+            const { request, origin } = input;
+            const bearer = request.authorization;
+            const usesBearer = input.bearerOnly || bearer !== undefined;
+            const candidate = usesBearer ? bearerToken({ authorization: bearer }) : cookieToken({ cookie: request.headers?.cookie, origin });
+            if (!sameToken({ expected: usesBearer ? mcpToken : studioToken, candidate }))
+                return localFailure({ code: 'unauthenticated', message: 'Owner authentication required' });
+            if (!usesBearer && request.method !== 'GET' && request.headers?.origin !== origin)
+                return localFailure({ code: 'forbidden', message: 'Studio writes must use the local server origin' });
+            return { ok: true, value: undefined };
         },
         bootstrap(input: { request: HttpRequest; origin: string }): HttpResponse {
-            if (!sameOrigin({ ...input, cookie: false })) return { status: 403, body: localFailure({ code: 'forbidden', message: 'Bootstrap must use the local server origin' }) };
             const valid = matchesRoute({ request: input.request, route: 'GET /bootstrap' }) && !used && required.clock.now({}) < expiresAt
                 && sameToken({ expected: bootstrap, candidate: input.request.query?.token });
             if (!valid) return ownerSignInRequired({ request: input.request, message: 'Bootstrap is invalid, expired or already used' });
             used = true;
             return { status: 303, body: '', contentType: 'text/plain; charset=utf-8', headers: {
-                location: '/', 'set-cookie': `om_owner_${new URL(input.origin).port}=${required.credentials.token}; HttpOnly; SameSite=Strict; Path=/`,
-                'referrer-policy': 'no-referrer',
+                location: '/', 'set-cookie': ownerCookie(input), 'referrer-policy': 'no-referrer',
             } };
+        },
+        lockResponse({ origin }: { origin: string }): HttpResponse {
+            return { status: 200, headers: { 'set-cookie': ownerCookie({ origin }), 'cache-control': 'no-store' },
+                body: { ok: true, value: { localAccess: 'locked', mcpToken } } };
         },
         studioUrl(input: { origin: string }): string { return `${input.origin}/bootstrap?token=${bootstrap}`; },
     };

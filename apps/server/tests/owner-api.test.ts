@@ -64,7 +64,7 @@ async function ownerFixture(_required: Record<string, never>) {
     const approver = localApprover({ credentials: { ...context.scope, token: "a".repeat(64) } });
     const services: OwnerServices = { campaigns, safety, confirmations, recentEvents, approver };
     const token = 'a'.repeat(64);
-    const auth = createLocalAuth({ credentials: { ...context.scope, token }, clock, bootstrapToken: 'b'.repeat(64) });
+    const auth = createLocalAuth({ mode: () => 'locked', studioToken: 'c'.repeat(64), mcpToken: token, clock, bootstrapToken: 'b'.repeat(64) });
     const io = createNodeBootIo({ projectRoot: '', studioRoot: '', ready() {} });
     const listener = createNodeHttpListener({ host: '127.0.0.1', port: 0, effects: io, ids, observer });
     let bodyReads = 0;
@@ -394,7 +394,8 @@ it('authenticates event ingestion before body reads, enforces origin/bytes and r
     const fixture = await ownerFixture({});
     try {
         const path = '/api/dev/events'; const event = { kind: 'product', name: 'screen.viewed', at: 1, screen: 'settings' };
-        expect((await fetch(fixture.origin + path, { method: 'POST', body: 'invalid' })).status).toBe(401);
+        expect((await fetch(fixture.origin + path, { method: 'POST', headers: { 'content-type': 'application/json' }, body: 'invalid' })).status).toBe(401);
+        expect((await fetch(fixture.origin + path, { method: 'POST', body: 'invalid' })).status).toBe(415);
         expect((await fetch(fixture.origin + path)).status).toBe(401); expect(fixture.reads()).toBe(0);
         expect((await fetch(fixture.origin + path, { method: 'POST', headers: { authorization: 'Bearer ' + 'a'.repeat(64), origin: 'https://foreign.test' }, body: '{}' })).status).toBe(403);
         expect((await fixture.post({ path, body: event })).status).toBe(200);

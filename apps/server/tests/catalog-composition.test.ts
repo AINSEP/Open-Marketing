@@ -22,6 +22,7 @@ import { createSqlMeasureRepo, createSqlTrackedLink } from '@open-marketing/meas
 import type { MeasureSqlDatabase } from '@open-marketing/measure';
 import { createMediaSharing, createMediaShareStore } from '@open-marketing/media-library';
 import type { GenerationPollRequest, GenerationStatus } from '@open-marketing/creative';
+import { bindLocalAccessSettings } from '../src/composition/local-access-settings.js';
 import { bindServerDatabase, provisionWorkspace } from '../src/composition/database.js';
 import { migrationManifest } from '../src/composition/migrations.js';
 import { bindIdentity, createVisitTokens } from '../src/composition/identity.js';
@@ -448,7 +449,9 @@ async function parityCatalog({ fixture: f }: { fixture: Awaited<ReturnType<typeo
     const mediaSharing = createMediaSharing({ media: f.reopenMedia(), providers: [], clock: f.clock,
         store: createMediaShareStore({ db: f.database.workspace }), jobs: { run: unavailable },
         connections: { current: async () => undefined, token: unavailable }, locked: ({ work }) => work() });
-    const services = { ...f.services, tracking: { snippet: unavailable, readiness: unavailable }, reporting, mediaSharing,
+    const localAccess = await bindLocalAccessSettings({ db: f.database.workspace, scope: f.owner.scope, ownerKey: 'fixture-local-owner-key',
+        sealFile: { async read() { return undefined; }, async rotate() { throw new Error('Unexpected fixture seal rotation'); } } });
+    const services = { ...f.services, tracking: { snippet: unavailable, readiness: unavailable }, reporting, mediaSharing, localAccess,
         alerts: { list: unavailable, acknowledge: unavailable }, browser, campaignDeployment };
     const providerSettings = { unit: { transaction: unavailable }, addons: { list: unavailable }, agentPluginState: unavailable } as never;
     const addons = catalogAddonFixture();

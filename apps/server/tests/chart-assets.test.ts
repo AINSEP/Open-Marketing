@@ -327,6 +327,8 @@ it('dispatches chart inventory/assets through real boot owner authentication and
         server = result.value;
         const origin = new URL(server.studioUrl).origin;
         const path = '/api/addons/v1/chart-providers';
+        const locked = await fetch(origin + '/api/settings/local-access', { method: 'POST', headers: { origin, 'content-type': 'application/json' }, body: JSON.stringify({ localAccess: 'locked' }) });
+        expect(locked.status).toBe(200); await locked.body?.cancel();
         expect((await fetch(origin + path)).status).toBe(401);
         const bootstrap = await fetch(server.studioUrl, { redirect: 'manual' });
         const cookie = bootstrap.headers.get('set-cookie')!.split(';')[0];

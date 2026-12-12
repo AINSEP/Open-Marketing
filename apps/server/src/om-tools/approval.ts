@@ -1,7 +1,7 @@
 import type { ApproverRef, ApprovalResponse, CallContext, ClockPort, Outcome, ToolOperation } from '@open-marketing/contracts';
 import { mayAnswer, type ConfirmationExchangePort } from '@open-marketing/safety';
 import { localFailure } from '../composition/local-auth.js';
-import { toolNeedsExactApproval, type StoredToolOperation as Operation, type OmToolDefinition } from '../om-tool-types.js';
+import type { StoredToolOperation as Operation, OmToolDefinition } from '../om-tool-types.js';
 import { fingerprint, unknownState } from './dispatch-operation.js';
 
 export function createToolApproval(required: {
@@ -22,9 +22,9 @@ export function createToolApproval(required: {
      * always receive a fresh card. The exchange verifies configuration, scope and run identity.
      * @complexity O(n) checks, n <=256 retained operations; no separate grant registry.
      */
-    async function useRetainedGrant(input: { operation: Operation; definition: OmToolDefinition }): Promise<boolean> {
+    async function useRetainedGrant(input: { operation: Operation }): Promise<boolean> {
         const operation = input.operation;
-        if ((input.definition.ownerOnly || input.definition.exactApproval || toolNeedsExactApproval(input.definition)) || operation.classification === 'spend' || operation.classification === 'destructive') return false;
+        if (!operation.request.operationScope || operation.classification === 'spend' || operation.classification === 'destructive') return false;
         for (const prior of operations.values()) {
             if (!retainedGrantMatches({ operation, prior })) continue;
             const verified = await required.confirmations.verify({ context: operation.context,

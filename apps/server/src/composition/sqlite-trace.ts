@@ -40,12 +40,12 @@ export function traceConfiguration({ env, appDb }: { env: Readonly<Record<string
 }
 
 /** Boot credentials and secret-valued environment bindings are already known to this host. */
-function traceSecrets({ env, ownerToken, bootstrapToken }: {
-    env: Readonly<Record<string, string | undefined>>; ownerToken: string; bootstrapToken: string;
+function traceSecrets({ env, ownerToken, sessionTokens }: {
+    env: Readonly<Record<string, string | undefined>>; ownerToken: string; sessionTokens: readonly string[];
 }): string[] {
     const secrets = Object.entries(env).flatMap(([name, value]) =>
         value && /(?:^|_)(?:KEY|TOKEN|SECRET|PASSWORD)(?:_|$)/i.test(name) ? [value] : []);
-    return [...new Set([ownerToken, bootstrapToken, ...secrets])];
+    return [...new Set([ownerToken, ...sessionTokens, ...secrets])];
 }
 
 function canonicalPath({ path }: { path: string }): string {
@@ -152,7 +152,7 @@ interface SqliteTrace {
 
 export async function bindSqliteTrace(required: {
     config?: TraceInput; openSqlite: OpenSqlite; loadModule?: LoadModule; appDb: string; projectRoot: string; clock: ClockPort;
-    env: Readonly<Record<string, string | undefined>>; ownerToken: string; bootstrapToken: string;
+    env: Readonly<Record<string, string | undefined>>; ownerToken: string; sessionTokens: readonly string[];
 }): Promise<SqliteTrace | undefined> {
     if (!required.config) return;
     const exactSecrets = traceSecrets(required);

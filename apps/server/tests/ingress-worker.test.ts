@@ -99,7 +99,7 @@ async function fixture(_input: Record<string, never>) {
         const safety = createSqlSafetyRepo({ db: database.unit, clock, ids, ownerTimezone: 'UTC', observer });
         const confirmations = createMemoryConfirmationExchange({ ...answerAudit(), clock, ids });
         const listener = createNodeHttpListener({ effects: io, host: '127.0.0.1', port: 0, ids, observer });
-        const auth = createLocalAuth({ credentials, clock, bootstrapToken: io.randomToken({}) });
+        const auth = createLocalAuth({ mode: () => 'locked', studioToken: io.randomToken({}), mcpToken: credentials.token, clock, bootstrapToken: io.randomToken({}) });
         const started = await listener.start({ async handle(request) {
             const current = listener.origin({})!;
             const trace = { ...context, correlationId: request.headers?.['x-correlation-id'] ?? context.correlationId, traceId: request.headers?.['x-trace-id'] ?? context.traceId };

@@ -171,6 +171,20 @@ it('switches the shell, page heading, settings tabs and appearance names in plac
   studio.dispose();
 });
 
+it('keeps the local access settings visible while changing Settings tabs', { timeout: 15_000 }, async () => {
+  const studio = testStudio();
+  const navigation = createNavigationController({ browser: browserRoutes({ host: window }), timers: studio.timer.runtime.timers, timeoutMs: 5000 });
+  navigation.select({ target: 'settings' });
+  render(localized({ locale: 'en', children: createElement(Shell, { ...studio.props, navigation }) }));
+  expect(await screen.findByRole('heading', { name: 'Local access' })).toBeTruthy();
+  expect(screen.getByText('Open: apps on this computer can use Open Marketing')).toBeTruthy();
+  expect(screen.getByText('Locked: only this window and tools you give the token to')).toBeTruthy();
+  fireEvent.click(await screen.findByRole('tab', { name: 'Developer' }));
+  expect(screen.getByRole('heading', { name: 'Local access' })).toBeTruthy();
+  navigation.dispose();
+  studio.dispose();
+});
+
 it('keeps the English labels in add-ons when rendered without a provider', async () => {
   const studio = testStudio();
   render(createElement(SkillsPage, studio.props));

@@ -9,9 +9,9 @@ import { descriptor } from './discovery.js';
 
 /** Frozen declaration fingerprint binds the reviewed schema/effects and implementation revision. */
 export function fingerprint(required: { definition: OmToolDefinition }): string {
-    const { revision, policy, ownerOnly, exactApproval, delegatedOwnerApproval, review } = required.definition;
+    const { revision, policy, ownerOnly, exactApproval, requiresExactApproval, delegatedOwnerApproval, review } = required.definition;
     return checkedDigest({ value: { ...descriptor(required), revision, policy, ownerOnly: ownerOnly ?? false,
-        ...(exactApproval ? { exactApproval: true } : {}), ...(delegatedOwnerApproval ? { delegatedOwnerApproval: true } : {}), ...(review ? { review } : {}) } });
+        ...((exactApproval || requiresExactApproval) ? { exactApproval: true } : {}), ...(delegatedOwnerApproval ? { delegatedOwnerApproval: true } : {}), ...(review ? { review } : {}) } });
 }
 export function checkedDigest(required: { value: unknown }): string {
     const result = digestArguments({ arguments: required.value });
@@ -60,9 +60,13 @@ export function freezeOperation(required: { context: CallContext; call: ToolCall
         state: { status: 'pending', operationId: required.call.operationId }, executing: false,
         request: { arguments: argumentsValue, pluginDigest: checkedDigest({ value: required.definition.revision }),
             // Grant reuse remains bounded by the exact card expiry.
-            ...((required.definition.ownerOnly || required.definition.exactApproval || toolNeedsExactApproval(required.definition)) ? {} : { operationScope: required.definition.name }), schemaFingerprint: checkedDigest({ value: required.definition.inputSchema }),
+            ...(requiresExactReview(required) ? {} : { operationScope: required.definition.name }), schemaFingerprint: checkedDigest({ value: required.definition.inputSchema }),
             envelope: { operationId: required.call.operationId, connectionId: required.definition.name, accountId: null,
                 effects: addonToolEffectsSchema.parse(required.definition.effects), argumentsDigest, moneyExposure: null, requiredLimit: null } } };
+}
+function requiresExactReview({ definition, call }: { definition: OmToolDefinition; call: ToolCall }): boolean {
+    return Boolean(definition.ownerOnly || definition.exactApproval || toolNeedsExactApproval(definition)
+        || definition.requiresExactApproval?.({ input: call.input }));
 }
 export async function replay(required: { prior: Operation; definition: OmToolDefinition; context: CallContext; digest: string; signal?: AbortSignal }): Promise<Outcome<ToolResult>> {
     if (!sameRun({ context: required.context, operation: required.prior }) || required.prior.digest !== required.digest)

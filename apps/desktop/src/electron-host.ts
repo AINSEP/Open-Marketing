@@ -24,10 +24,10 @@ const studioUrlSchema = z.url().max(2048).refine(value => {
  return url.protocol === "http:" && url.hostname === "127.0.0.1" && Number(url.port) > 0;
 });
 
-/** Chat cards load from this one page at localhost on the Studio server's port; none for remote Studio. */
+/** Chat cards load from this one sandboxed document on the Studio origin; none for remote Studio. */
 function cardPage(required: { origin: string }): string | undefined {
  const url = new URL(required.origin);
- return url.protocol === "http:" && url.hostname === "127.0.0.1" ? "http://localhost:" + url.port + "/sandbox-proxy" : undefined;
+ return url.protocol === "http:" && url.hostname === "127.0.0.1" ? url.origin + "/sandbox-proxy" : undefined;
 }
 
 /** Development only (desktop:dev): Vite's HMR socket and reconnect ping, on its own loopback port. */
@@ -86,7 +86,7 @@ function sameOrigin(required: { url: string; origin: string }): boolean {
  * @complexity O(h) response header copying; bounded browser response metadata.
  */
 function allowedUrl(required: { url: string; origin: string; devServer?: string }): boolean {
- if (sameOrigin(required) || required.url === cardPage(required)) return true;
+ if (sameOrigin(required)) return true;
  return URL.canParse(required.url) && devOrigins(required).includes(new URL(required.url).origin);
 }
 

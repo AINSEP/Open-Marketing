@@ -13,6 +13,7 @@ export const siteGuideRoutes = {
     "addons": "addons",
     "safety": "safety",
     "settings": "settings",
+    "local-access": "local-access",
     "build-agent-plugin": "build-agent-plugin",
     "browser": "browser",
     "marketplace": "marketplace",

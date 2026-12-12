@@ -1,16 +1,16 @@
 /** Node transport only: bounded metadata/body reads, static studio assets, explicit lifecycle. */
 import type { IncomingMessage, ServerResponse } from 'node:http';
-import { isTrustedOrigin } from '@jini-ai/http-kit';
 import { readBoundedBody } from '@jini-ai/http-kit/node-bridge';
 import type { createNodeListener, NodeListener } from '@jini-ai/http-kit/node-listener';
 import { REQUEST_ID_HEADER, resolveTraceIds, type ResolvedTraceIds } from '@jini-ai/http-kit/request-id';
 import { extname, isAbsolute, join, relative, resolve } from 'node:path';
 import { addonFolderJsonMaxBytes, addonPackageMaxBytes, chatDocumentMaxBytes, chatImageMaxBytes, chatUploadKind, modelBrokerMaxBytes } from '@open-marketing/contracts';
 import type { AppError, IdPort, ObserverPort, Outcome } from '@open-marketing/contracts';
-import type { HttpListenerPort, HttpRequest, HttpResponse } from '../ports.js';
+import type { HttpListenerPort, HttpRequest, HttpResponse, LocalRequestGuard } from '../ports.js';
 import { localFailure, readLocalFile, type LocalFilesystem } from '../composition/local-auth.js';
 import { libraryUploadBodyLimit } from './media.js';
-import { isSandboxProxyRequest } from './sandbox-proxy.js';
+import { oauthNavigationRefusal } from './oauth-navigation-refusal.js';
+import { createLocalRequestGuard, isPublicForm, mediaType } from './local-request-guard.js';
 import { sendResponse } from './http-response.js';
 
 /** Node effects are created only at composition; schedule is a cancellable shutdown deadline. */
@@ -26,6 +26,7 @@ export interface NodeHttpListener extends HttpListenerPort { origin(required: Re
  */
 function requestMetadata(required: { incoming: IncomingMessage; signal: AbortSignal }): Outcome<HttpRequest> {
     const incoming = required.incoming;
+    if (hasDuplicateAdmissionHeaders({ incoming })) return localFailure({ code: 'invalid_input', message: 'Duplicate request headers are not supported' });
     if (!allowedMethod({ method: incoming.method, url: incoming.url })) return localFailure({ code: 'invalid_input', message: 'Only GET, POST and DELETE on supported resources are allowed' });
     if (!incoming.url || incoming.url.length > 4096 || !incoming.url.startsWith('/') || incoming.url.startsWith('//')) {
         return localFailure({ code: 'invalid_input', message: 'Invalid request target' });
@@ -45,8 +46,13 @@ function requestMetadata(required: { incoming: IncomingMessage; signal: AbortSig
         return { ok: true, value: { method: incoming.method as HttpRequest['method'], path: url.pathname, query, headers,
             authorization: headers.authorization, signal: required.signal, remoteAddress: incoming.socket?.remoteAddress,
             readRawBody: readBytes,
-            readBody: () => body ??= readJsonBody({ incoming, readBytes }) } };
+            readBody: () => body ??= readJsonBody({ headers, path: url.pathname, readBytes }) } };
     } catch { return localFailure({ code: 'invalid_input', message: 'Invalid request URL' }); }
+}
+
+function hasDuplicateAdmissionHeaders({ incoming }: { incoming: IncomingMessage }): boolean {
+    const headers = incoming.headersDistinct;
+    return ['host', 'origin', 'sec-fetch-site', 'content-type', 'authorization', 'upgrade'].some(name => (headers[name]?.length ?? 0) > 1);
 }
 
 /** GET/POST everywhere; DELETE for withdrawal, attachment rollback, and owner conversations. */
@@ -74,12 +80,11 @@ function attachmentLimit(required: { name: string; kind?: string }): number {
  * @returns Unknown JSON for the route schema, or an input/size failure; no automatic retries.
  * @complexity O(b) time/space, b <= the route's byte limit. Node requestTimeout bounds delivery.
  */
-async function readJsonBody(required: { incoming: IncomingMessage; readBytes(): Promise<Outcome<Uint8Array>> }): Promise<Outcome<unknown>> {
-    const contentType = required.incoming.headers['content-type']?.split(';')[0].trim();
-    const isForm = contentType === 'application/x-www-form-urlencoded';
-    if (contentType !== 'application/json' && !isForm) {
-        return localFailure({ code: 'invalid_input', message: 'Expected JSON or URL-encoded form' });
-    }
+async function readJsonBody(required: Pick<HttpRequest, 'headers' | 'path'> & { readBytes(): Promise<Outcome<Uint8Array>> }): Promise<Outcome<unknown>> {
+    const contentType = mediaType(required);
+    const isForm = isPublicForm(required) && contentType === 'application/x-www-form-urlencoded';
+    if (contentType !== 'application/json' && !isForm)
+        return localFailure({ code: 'invalid_input', message: 'Unsupported request body content type' });
     const bytes = await required.readBytes();
     if (!bytes.ok) return bytes;
     try {
@@ -107,28 +112,6 @@ function parseFormBody(required: { text: string }): Outcome<unknown> {
     return { ok: true, value: Object.fromEntries(entries) };
 }
 
-/** Exact Host/Origin checks keep owner/static routes local; the public exception is route-bound.
- * Public POSTs require an exact Origin. No proxy header supplies authority. @complexity O(1).
- */
-function trustedOrigin(required: { request: HttpRequest; origin: string; publicOrigin?: string }): boolean {
-    const { request, origin, publicOrigin } = required;
-    const inbound = { host: request.headers?.host, origin: request.headers?.origin, method: request.method, path: request.path };
-    const ownHost = inbound.host?.toLowerCase() === new URL(origin).host;
-    if (isSandboxProxyRequest({ request, origin })) return true;
-    return isTrustedOrigin(inbound, { listenerOrigin: origin, publicOrigin: ownHost ? undefined : publicOrigin,
-        publicRoute: () => publicRoute({ request }) && (inbound.origin !== undefined || request.method === 'GET') });
-}
-
-/** The public host grants no owner/static access; forwarded headers never influence admission. */
-function publicRoute(required: { request: HttpRequest }): boolean {
-    const { method, path } = required.request;
-    if (path === '/web-events.js') return method === 'GET';
-    if (path === '/c') return method === 'POST' || method === 'DELETE';
-    if (path === '/consent') return method === 'POST';
-    if (path === '/consent/client.min.js') return method === 'GET';
-    return /^\/f\/[A-Za-z0-9_-]{1,100}$/.test(path);
-}
-
 /** Best-effort telemetry uses only the request's checked tracing IDs. */
 function observeRequest({ observer, trace, outcome }: { observer: ObserverPort; trace: ResolvedTraceIds; outcome: string }): void {
     try { observer.observe({ operation: 'server.http.request', outcome, correlationId: trace.correlationId, traceId: trace.traceId }); }
@@ -138,16 +121,18 @@ function observeRequest({ observer, trace, outcome }: { observer: ObserverPort; 
 /** Dispatch through an authenticated app handler and map opaque transport faults to typed replies. */
 async function dispatchRequest(required: {
     incoming: IncomingMessage; outgoing: ServerResponse; listener: NodeHttpListener;
-    handle: (required: HttpRequest) => Promise<HttpResponse>; observer: ObserverPort; trace: ResolvedTraceIds; signal: AbortSignal; publicOrigin?: string;
+    handle: (required: HttpRequest) => Promise<HttpResponse>; observer: ObserverPort; trace: ResolvedTraceIds; signal: AbortSignal; guard: LocalRequestGuard;
 }): Promise<void> {
     let outcome = 'unavailable';
     try {
         const request = requestMetadata({ incoming: required.incoming, signal: required.signal });
         if (!request.ok) { outcome = '400'; await sendResponse({ outgoing: required.outgoing, response: { status: 400, body: request } }); return; }
         const origin = required.listener.origin({});
-        if (!origin || !trustedOrigin({ request: request.value, origin, publicOrigin: required.publicOrigin })) {
-            outcome = '403';
-            await sendResponse({ outgoing: required.outgoing, response: { status: 403, body: localFailure({ code: 'forbidden', message: 'Request origin is not allowed' }) } });
+        const rejection = origin ? required.guard.reject({ request: request.value, origin }) : 403;
+        if (rejection !== null) {
+            outcome = String(rejection);
+            const continuation = rejection === 403 && origin ? oauthNavigationRefusal({ request: request.value, origin }) : undefined;
+            await sendResponse({ outgoing: required.outgoing, response: continuation ?? rejectedRequest({ status: rejection }) });
             return;
         }
         const response = await required.handle(request.value);
@@ -162,13 +147,18 @@ async function dispatchRequest(required: {
     }
 }
 
+function rejectedRequest({ status }: { status: 403 | 415 }): HttpResponse {
+    return status === 403 ? { status, body: localFailure({ code: 'forbidden', message: 'Request origin is not allowed' }) }
+        : { status, body: localFailure({ code: 'invalid_input', message: 'Expected application/json' }) };
+}
+
 const maxActiveRequests = 64;
 const overloadResponse: HttpResponse = {
     status: 503, headers: { 'retry-after': '1' },
     body: { ok: false, error: { code: 'limit_exceeded', message: 'Server busy. Retry shortly.', retryable: true } satisfies AppError },
 };
 
-type ListenerBinding = { ids: IdPort; observer: ObserverPort; publicOrigin?: string; listener: NodeHttpListener;
+type ListenerBinding = { ids: IdPort; observer: ObserverPort; guard: LocalRequestGuard; listener: NodeHttpListener;
     handle(required: HttpRequest): Promise<HttpResponse> };
 
 /** Preserve OM's overload envelope within Jini's outer socket and request limits. */
@@ -197,13 +187,14 @@ async function startListener({ listener }: { listener: NodeListener }): Promise<
 /** Inert factory. Jini owns the loopback listener, response lifetime and graceful drain. */
 export function createNodeHttpListener(required: {
     host: '127.0.0.1'; port: number; preferredPort?: number; effects: HttpEffects; ids: IdPort; observer: ObserverPort; publicOrigin?: string;
-}): NodeHttpListener {
+}, optional: { guard?: LocalRequestGuard } = {}): NodeHttpListener {
+    const guard = optional.guard ?? createLocalRequestGuard({ publicOrigin: required.publicOrigin });
     let owned: NodeListener | undefined;
     const listener: NodeHttpListener = {
         origin: () => owned?.origin() ?? null,
         async start({ handle }) {
             if (owned) return localFailure({ code: 'conflict', message: 'HTTP listener has already started' });
-            const dispatcher = bindRequestHandler({ ...required, listener, handle });
+            const dispatcher = bindRequestHandler({ ...required, guard, listener, handle });
             const ports = required.port === 0 && required.preferredPort ? [required.preferredPort, 0] : [required.port];
             for (const port of ports) {
                 owned = required.effects.createNodeListener({ host: required.host, port, dispatcher, limits: { maxInFlight: 128 } });
