@@ -18,6 +18,7 @@ import type { RunGrantVerifierPort, SandboxCallbacks } from '../inbound/om.js';
 import type { FrontendSessions } from '../inbound/frontend.js';
 import type { AssistantRunRequest, StudioScreen } from '@open-marketing/contracts';
 import { readCliDiagnostics, type CliDiagnostic } from './agent-cli-diagnostics.js';
+import type { AssistantTraceHost } from './assistant-trace.js';
 
 type RunPage = z.infer<typeof routes.runEvents.schema>;
 type RunStatus = RunPage['status'];
@@ -26,6 +27,7 @@ type RunTrace = Pick<CallContext, 'correlationId' | 'traceId'>;
 interface LocalRun {
     context: CallContext; grant: RunGrantMetadata; status: RunStatus; events: RunEvent[]; mode: 'sandbox' | 'model' | 'cli';
     bytes: number; writes: Promise<void>; controlReady: boolean; cancelOnStart?: RunTrace;
+    trace?: ReturnType<AssistantTraceHost['start']>;
 }
 interface AgentChild { origin: string; pid: number; stop(required: Record<string, never>): Promise<Outcome<void>> }
 /** Concrete process/fetch effects are replaceable by the shared in-memory integration harness. */
@@ -165,7 +167,7 @@ function observe(required: { observer: ObserverPort; context: CallContext; opera
 function validEvent(required: { run: LocalRun; event: RunEvent }): boolean {
     const { run, event } = required;
     return event.runId === run.grant.runId && event.correlationId === run.context.correlationId && event.traceId === run.context.traceId
-        && event.operationId === undefined && event.argumentsDigest === undefined
+        && event.operationId === undefined && event.argumentsDigest === undefined && event.incidentId === undefined
         && (run.mode === 'sandbox' ? sandboxEvent.safeParse({ kind: event.kind, payload: event.payload }).success : validModelPayload({ event, run }));
 }
 
@@ -212,6 +214,11 @@ function admitEvent(required: { run: LocalRun; event: RunEvent; clock: ClockPort
     if (run.events.length >= (terminal ? 8192 : 8191) || run.bytes + bytes > (terminal ? 2097152 : 2095104) || event.sequence !== run.events.length + 1 || !orderedEvent(required)) return failure({ code: 'limit_exceeded', message: 'Run event bound or sequence exceeded' });
     return { ok: true, value: { recorded: true } };
 }
+/** Only the server adds incident receipts. Retransmission checks still use the original agent event. */
+function incidentEvent(required: { run: LocalRun; event: RunEvent }): RunEvent {
+    const incidentId = required.run.trace?.incident(required.event);
+    return incidentId ? { ...required.event, incidentId } : required.event;
+}
 function commitEvent(required: { run: LocalRun; event: RunEvent }): void {
     const { run, event } = required;
     run.bytes += Buffer.byteLength(JSON.stringify(event)); run.events.push(structuredClone(event));
@@ -243,7 +250,7 @@ function releaseFinishedRun(required: { runs: Map<string, LocalRun>; tokens: Map
  * @example const agent = createLocalAgent({ effects, clock, ids, observer, randomToken });
  * @complexity <=32 live projections, <=8,192 events/2 MiB per run; reconciliation reads <=128 events.
  */
-export function createLocalAgent(required: { effects: AgentEffects; clock: ClockPort; ids: IdPort; observer: ObserverPort; randomToken(required: Record<string, never>): string; persistence?: AssistantRuns; frontend?: FrontendSessions; onRevoked?(required: { context: CallContext; runId: string; status: Exclude<RunStatus, 'running'> }): Promise<void> }) {
+export function createLocalAgent(required: { effects: AgentEffects; clock: ClockPort; ids: IdPort; observer: ObserverPort; randomToken(required: Record<string, never>): string; persistence?: AssistantRuns; frontend?: FrontendSessions; trace?: AssistantTraceHost; onRevoked?(required: { context: CallContext; runId: string; status: Exclude<RunStatus, 'running'> }): Promise<void> }) {
     const runs = new Map<string, LocalRun>();
     const tokens = new Map<string, LocalRun>();
     const instanceId = required.ids.next({});
@@ -263,11 +270,13 @@ export function createLocalAgent(required: { effects: AgentEffects; clock: Clock
                 correlationId: input.run.context.correlationId, traceId: input.run.context.traceId,
                 sequence: input.run.events.length + 1, kind: input.status === 'cancelled' ? 'cancelled' : 'error',
                 payload: input.status === 'cancelled' ? {} : { code: 'unavailable' } };
+            const reported = incidentEvent({ run: input.run, event });
             if (required.persistence) {
-                const saved = await required.persistence.record({ context: input.run.context, event });
+                const saved = await required.persistence.record({ context: input.run.context, event: reported });
                 if (!saved.ok) return saved;
             }
             input.run.status = input.status; input.run.events.push(event);
+            input.run.trace?.observe(reported);
             observe({ ...required, context: input.run.context, operation: 'server.agent.run', outcome: input.status });
             const cleanup = cleanRevokedRun(input);
             if (input.status === 'cancelled') await cleanup;
@@ -313,11 +322,13 @@ export function createLocalAgent(required: { effects: AgentEffects; clock: Clock
         if (prior) return JSON.stringify(prior) === JSON.stringify(event) ? { ok: true, value: { recorded: true } } : failure({ code: 'conflict', message: 'Conflicting run event identity' });
         const admitted = admitEvent({ run, event, clock: required.clock });
         if (!admitted.ok) return admitted;
+        const reported = incidentEvent({ run, event });
         if (required.persistence) {
-            const persisted = await required.persistence.record({ context: run.context, event });
+            const persisted = await required.persistence.record({ context: run.context, event: reported });
             if (!persisted.ok) return persisted;
         }
         commitEvent({ run, event });
+        run.trace?.observe(reported);
         if (run.status !== 'running') await required.onRevoked?.({ context: run.context, runId: run.grant.runId, status: run.status });
         observe({ ...required, context: run.context, operation: 'server.agent.event', outcome: event.kind });
         return { ok: true, value: { recorded: true } };
@@ -391,7 +402,8 @@ export function createLocalAgent(required: { effects: AgentEffects; clock: Clock
         const bound = required.frontend?.bindRun({ ...input, context });
         if (bound && !bound.ok) return bound;
         const bearer = createHmac('sha256', grantKey).update(grant.grantId).digest('hex');
-        const run: LocalRun = { context, grant, status: 'running', events: [], mode: input.mode, bytes: 0, writes: Promise.resolve(), controlReady: false };
+        const run: LocalRun = { context, grant, status: 'running', events: [], mode: input.mode, bytes: 0, writes: Promise.resolve(), controlReady: false,
+            trace: required.trace?.start({ runId: input.runId, conversationId: input.conversationId, prompt: input.prompt, bearer }) };
         runs.set(input.runId, run); tokens.set('Bearer ' + bearer, run);
         const request: StartRunRequest = { protocolVersion: 1, context, agentInstanceId: instanceId,
             conversationId: input.conversationId, runId: input.runId, grant, prompt: input.prompt,
@@ -426,7 +438,7 @@ export function createLocalAgent(required: { effects: AgentEffects; clock: Clock
             const events = run.events.filter(event => event.sequence > input.after).slice(0, 128);
             const terminal = events.at(-1)?.kind;
             const status = events.length && !['ended', 'error', 'cancelled'].includes(terminal ?? '') ? 'running' : run.status;
-            return { ok: true, value: { runId: input.runId, status, events: structuredClone(events.map(event => publicAssistantEvent({ event }))) } };
+            return { ok: true, value: { runId: input.runId, status, events: structuredClone(events.map(event => publicAssistantEvent({ event: incidentEvent({ run, event }) }))) } };
         },
         async cancel(input) {
             const result = ownerRun(input);
@@ -455,6 +467,7 @@ export function createLocalAgent(required: { effects: AgentEffects; clock: Clock
         return currentGrant({ grant: run.grant });
     }
     return { owner, grants, callbacks,
+        modelTrace: ({ runId }: { runId: string }) => runs.get(runId)?.trace?.modelTrace,
         /** The running agent's OS pid, or null before start and after stop. */
         pid(_input: Record<string, never>): number | null { return stopping ? null : child?.pid ?? null; },
         inventory(input: { refresh?: boolean }) {
