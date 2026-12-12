@@ -43,6 +43,39 @@ it.skipIf(!existsSync(binary))('offers Jini Expand table for wide Markdown in th
   } });
 }, 30000);
 
+it.skipIf(!existsSync(binary))('keeps Playground history, the dock toggle and the drawing close control reachable', async () => {
+  await browserJourney({ run: async page => {
+    await page.setViewportSize({ width: 390, height: 800 });
+    await page.getByRole('link', { name: 'Playground', exact: true }).click();
+    const assistant = page.getByRole('complementary', { name: 'Assistant' });
+    const history = assistant.getByRole('button', { name: 'Chat history' });
+    await history.click();
+    expect(await history.getAttribute('aria-expanded')).toBe('true');
+    await page.keyboard.press('Escape');
+    await page.getByPlaceholder('Ask the assistant to do something…').fill('Draw a fixture');
+    await assistant.getByRole('button', { name: 'Send', exact: true }).click();
+    await page.evaluate(() => window.watchFixture.publishDrawing());
+    await page.getByRole('button', { name: 'Close assistant' }).click();
+    const canvas = page.getByRole('region', { name: 'Playground canvas' });
+    const drawing = canvas.getByText('Fixture drawing');
+    await drawing.waitFor();
+    const close = canvas.getByRole('button', { name: 'Remove from canvas' });
+    const space = await drawing.evaluate(node => {
+      const card = node.closest('.playground-drawn-surface');
+      const dismiss = card?.querySelector('button');
+      const page = node.closest('main');
+      return { gutter: node.getBoundingClientRect().left - (page?.getBoundingClientRect().left ?? 0),
+        overlap: (dismiss?.getBoundingClientRect().bottom ?? 0) - node.getBoundingClientRect().top };
+    });
+    expect(space.gutter).toBeGreaterThanOrEqual(16);
+    expect(space.overlap).toBeLessThanOrEqual(0);
+    await close.click();
+    await page.getByRole('button', { name: 'Open the assistant' }).click();
+    await history.click();
+    expect(await history.getAttribute('aria-expanded')).toBe('true');
+  } });
+}, 30000);
+
 it.skipIf(!existsSync(binary))('stages the real brand form and resumes the exact granted call through Save draft', async () => {
   await browserJourney({ run: async page => {
     await send({ page, text: 'Use short sentences and avoid superlatives.' });
