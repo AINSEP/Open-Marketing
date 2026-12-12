@@ -10,7 +10,7 @@ on:
 permissions:
   contents: read
 concurrency:
-  group: tests-${{ github.ref }}
+  group: ${{ github.workflow }}-${{ github.head_ref || github.ref_name }}
   cancel-in-progress: true
 # Explicit bash runs with -eo pipefail, so `cmd | tee log` fails when cmd fails.
 # The default shell (bash -e) silently passed failing lint/boundaries/typecheck/gate-test steps.

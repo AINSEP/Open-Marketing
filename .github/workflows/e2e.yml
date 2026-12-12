@@ -16,7 +16,7 @@ on:
 permissions:
   contents: read
 concurrency:
-  group: e2e-${{ github.workflow }}-${{ github.ref }}-${{ github.event_name }}
+  group: ${{ github.workflow }}-${{ github.head_ref || github.ref_name }}-${{ github.event_name == 'workflow_dispatch' && 'live' || 'ci' }}
   cancel-in-progress: true
 defaults:
   run:
