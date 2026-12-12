@@ -16,7 +16,7 @@ import { fileURLToPath } from 'node:url';
 import { describe, expect, it, vi } from 'vitest';
 import { z } from 'zod';
 import { appErrorSchema, parseBoundary, toolDescriptorSchema, toolOperationSchema, toolResultSchema, watchCapability } from '@open-marketing/contracts';
-import type { AddonList, ApprovalResponse, CallContext, Outcome, ToolCall, ToolResult } from '@open-marketing/contracts';
+import type { AddonList, ApprovalResponse, CallContext, LocalAccess, Outcome, ToolCall, ToolResult } from '@open-marketing/contracts';
 import { createMemoryConfirmationExchange, createMemorySafetyRepo, createMemoryAccountDispatchLock, createMemoryPlatformLimitEvidence, createMemorySpendPolicy, createMemoryVerifiedEffectResolver, createMemorySafetyAudit, createSafetyService, digestArguments } from '@open-marketing/safety';
 import { createLeadsService, createMemoryLeadsRepo } from '@open-marketing/leads';
 import { createMemoryCampaignRepo } from '@open-marketing/campaigns';
@@ -2484,4 +2484,34 @@ it('admits watch frames only through the bound Studio and verifies the attachmen
         expect((await f.request(continuation)).status).toBe(200);
         expect(resumeWatch).toHaveBeenCalledOnce();
     } finally { await f.dispose(); }
+});
+
+it('local access lets the agent lock and requires an exact owner card to reopen', async () => {
+    const f = fixture({});
+    let localAccess: LocalAccess = 'open';
+    const settings = {
+        mode: () => localAccess,
+        async set({ localAccess: next }: { localAccess: LocalAccess }) {
+            localAccess = next;
+            return { ok: true as const, value: { localAccess } };
+        },
+    };
+    const services = Object.assign(f.services, { localAccess: settings });
+    const tools = createOmTools({ ...f, confirmations: services.confirmations, authorize: () => ({ ok: true, value: undefined }),
+        definitions: input => buildOmToolDefinitions({ ...input, services }) });
+    const name = 'settings.local_access.set';
+    const dispatch = (call: Pick<ToolCall, 'input' | 'operationId'>) => tools.dispatch({ context: agent, call: { name, ...call } });
+    expect(await dispatch({ input: { localAccess: 'locked' }, operationId: 'lock' })).toMatchObject({ ok: true, value: { status: 'completed', output: { localAccess: 'locked' } } });
+    const pending = await dispatch({ input: { localAccess: 'open' }, operationId: 'unlock' });
+    expect(pending).toMatchObject({ ok: true, value: { status: 'pending' } });
+    expect(await dispatch({ input: { localAccess: 'open', approved: true }, operationId: 'forged' })).toMatchObject({ ok: false });
+    expect(localAccess).toBe('locked');
+    const card = value({ result: await tools.card({ context: owner, operationId: 'unlock' }) });
+    if (!card || !services.approver) throw new Error('Missing exact confirmation');
+    expect(card.allowedChoices).toEqual(['allow', 'cancel']);
+    const answer = { approver: services.approver, response: { choice: 'allow' as const, cardId: card.cardId, operationId: card.operationId, argumentsDigest: card.argumentsDigest } };
+    expect(await tools.answer({ ...answer, context: agent })).toMatchObject({ ok: false });
+    expect(localAccess).toBe('locked');
+    expect(await tools.answer({ ...answer, context: owner })).toMatchObject({ ok: true });
+    await vi.waitFor(() => expect(localAccess).toBe('open'));
 });

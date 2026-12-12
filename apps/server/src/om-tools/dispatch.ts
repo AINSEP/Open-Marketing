@@ -261,7 +261,8 @@ function usesWatch(input: Prepared): boolean {
 }
 
 function runsWithoutApproval({ operation, definition }: Prepared): boolean {
-    return operation.policy === 'read' || (operation.policy === 'write' && !definition.exactApproval && toolSideEffects({ definition }) !== 'external');
+    return operation.policy === 'read' || (operation.policy === 'write' && !definition.exactApproval
+        && !definition.requiresExactApproval?.({ input: operation.call.input }) && toolSideEffects({ definition }) !== 'external');
 }
 
 function executionDefinition(required: {

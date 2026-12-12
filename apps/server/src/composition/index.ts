@@ -255,7 +255,8 @@ async function handleAuthenticatedBootRequest(required: BootRequestInput & { ori
     const authenticated = required.auth.verify({ request: required.request, origin, bearerOnly });
     if (!authenticated.ok) return authenticated.error.code === 'forbidden' ? { status: 403, body: authenticated }
         : ownerSignInRequired({ request: required.request, message: authenticated.error.message });
-    if (required.request.path === localAccessPath) return handleLocalAccessRequest(required);
+    if (matchesRoute({ request: required.request, route: 'GET ' + localAccessPath })
+        || matchesRoute({ request: required.request, route: 'POST ' + localAccessPath })) return handleLocalAccessRequest(required);
     if (bearerOnly) return handleExternalMcp(required);
     if (!required.request.path.startsWith('/api/')) return configuredStudioAsset(required);
     const context = ownerContext({ request: required.request, context: required.context, ids: required.ids });
@@ -517,7 +518,7 @@ export async function bootServer(required: {
                 if (input.name === runCancelToolName) return { ok: true, value: [runCancelDefinition({ ...input, services })] };
                 if (services.browser && isBrowserControl(input))
                     return { ok: true, value: await browserToolDefinitions({ ...input, browser: services.browser }) };
-                const base = await buildOmToolDefinitions({ ...input, services, siteGuide, readRunAttachmentFile: persistence.readAttachmentFile,
+                const base = await buildOmToolDefinitions({ ...input, services: { ...services, localAccess }, siteGuide, readRunAttachmentFile: persistence.readAttachmentFile,
                     providerSettings: ownerSettings.providerSettings,
                     chartProviders: resources.addons?.listChartProviders,
                     addons: services.addons ? { addons: services.addons, integrations, observer: required.observer, verifyOAuth: resources.addons?.federation?.verifyOAuth,

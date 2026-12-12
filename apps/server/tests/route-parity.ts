@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { workspaceLanguagePath } from '@open-marketing/contracts';
+import { localAccessPath, workspaceLanguagePath } from '@open-marketing/contracts';
 import fg from 'fast-glob';
 import ts from 'typescript';
 import { sandboxProxyPath } from '../src/inbound/sandbox-proxy.js';
@@ -87,7 +87,7 @@ function directRoute({ node }: { node: ts.Node }): string | undefined {
 export function mountedRouteVariants({ ownerSource, browserSource, bootSource }: { ownerSource?: string; browserSource?: string; bootSource?: string } = {}): string[] {
     const sources = [...sourceFiles,
         { file: 'inbound/owner.ts', source: ownerSource, constants: { workspaceLanguagePath } },
-        { file: 'composition/index.ts', source: bootSource, constants: { oauthCallbackPath } },
+        { file: 'composition/index.ts', source: bootSource, constants: { oauthCallbackPath, localAccessPath } },
         { file: 'composition/browser.ts', source: browserSource, map: 'routes', constants: qualifiedRoutes({ name: 'browserRoutes', routes: browserRoutes }) },
     ];
     return [...sources.flatMap(dispatchedRoutes), ...modelKeys, ...publicRouteKeys]

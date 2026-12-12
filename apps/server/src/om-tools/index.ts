@@ -8,6 +8,8 @@ import type { OwnerServices } from '../inbound/owner.js';
 import type { routes } from '../cli/http.js';
 import type { OmToolDefinition } from '../om-tool-types.js';
 import type { OmFeatureServices } from './feature-services.js';
+import { localAccessDefinitions } from './local-access.js';
+import type { LocalAccessSettings } from '../composition/local-access-settings.js';
 import { ownerReadDefinitions, chartProviderDefinitions, currentWorkspaceDefinitions, workspaceSettingsDefinitions, accountBindingDefinitions, workspaceListDefinitions } from './workspace.js';
 import { campaignReadDefinitions, campaignDefinitions } from './campaigns.js';
 import { safetyReadDefinitions, safetyDefinitions, paidSendingDefinitions } from './safety.js';
@@ -30,7 +32,7 @@ import { savedResultsDefinition, reportingDefinitions, savedResultsToolName } fr
  * A failed package description marks only that source unavailable; catalog-list failures propagate.
  * @complexity Fixed read bindings plus D2's bounded source loading; no second plugin registry.
  */
-export async function buildOmToolDefinitions(required: { context: CallContext; name?: string; services: OwnerServices & OmFeatureServices; addons?: AddonToolDependencies; providerSettings?: ProviderReaders; siteGuide?: OmToolDefinition; readRunAttachmentFile?: ReadRunAttachmentFile; chartProviders?: (required: { context: CallContext }) => Promise<Outcome<z.infer<typeof routes.chartProviders.schema>>> }): Promise<Outcome<readonly OmToolDefinition[]>> {
+export async function buildOmToolDefinitions(required: { context: CallContext; name?: string; services: OwnerServices & OmFeatureServices & { localAccess?: LocalAccessSettings }; addons?: AddonToolDependencies; providerSettings?: ProviderReaders; siteGuide?: OmToolDefinition; readRunAttachmentFile?: ReadRunAttachmentFile; chartProviders?: (required: { context: CallContext }) => Promise<Outcome<z.infer<typeof routes.chartProviders.schema>>> }): Promise<Outcome<readonly OmToolDefinition[]>> {
     if (required.name === savedResultsToolName) {
         const reporting = required.services.reporting;
         return { ok: true, value: reporting ? [savedResultsDefinition({ reporting })] : [] };
@@ -51,6 +53,7 @@ export async function buildOmToolDefinitions(required: { context: CallContext; n
         ...conversionSettingsDefinitions({ integrations: required.addons?.integrations }),
         ...assistantDefinitions(required),
         ...workspaceSettingsDefinitions(required),
+        ...localAccessDefinitions({ settings: services.localAccess }),
         ...runDefinitions(required),
         ...attachments,
         ...mediaDefinitions({ media: services.media }),

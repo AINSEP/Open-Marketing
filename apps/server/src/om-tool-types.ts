@@ -81,6 +81,8 @@ export interface OmToolDefinition extends ToolDescriptor {
     /** Host-owned text included in the exact card and its argument digest. */
     readonly review?: string;
     readonly exactApproval?: true;
+    /** Server-owned policy for a definition with both immediate and reviewed mutations. */
+    requiresExactApproval?(required: { input: unknown }): boolean;
     prepareReview?(input: { context: CallContext; input: unknown; signal?: AbortSignal }): Promise<Outcome<EffectRequest['arguments']>>;
     readonly revision: string;
     readonly policy: OmToolPolicy;
