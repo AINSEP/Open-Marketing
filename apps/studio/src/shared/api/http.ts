@@ -119,9 +119,34 @@ function transportResult<T>(required: { result: Outcome<T>; method: RequestMetho
     return status >= 500 ? { ...result, ...acceptance } : result;
 }
 
+/** Keep the incident quotable wherever an HTTP failure message is shown. */
+function withIncident<T>(required: { result: StudioStartResult<T>; response: Response }): StudioStartResult<T> {
+    const { result, response } = required;
+    if (result.ok || response.status < 500) return result;
+    const header = appErrorSchema.shape.incidentId.safeParse(response.headers.get('x-incident-id'));
+    const incidentId = result.error.incidentId ?? (header.success ? header.data : undefined);
+    if (!incidentId) return result;
+    return { ...result, error: { ...result.error, incidentId, message: `${result.error.message} (Incident ID: ${incidentId})` } };
+}
+
 /** Raw uploads take precedence; serialization errors stay inside the request's try/catch. */
 function requestBody(required: { body?: unknown; rawBody?: Blob }): string | Blob | undefined {
     return required.rawBody ?? (required.body === undefined ? undefined : JSON.stringify(required.body));
+}
+
+/** The deadline covers both fetch and body consumption, and an owner abort interrupts both. */
+function beginRequest({ runtime, signal, trace }: { runtime: StudioRuntime; signal?: AbortSignal; trace?: StudioTrace }) {
+    const correlationId = trace?.correlationId ?? runtime.ids.next({});
+    const traceId = trace?.traceId ?? runtime.ids.next({});
+    const controller = runtime.abort();
+    const abort = (): void => controller.abort();
+    signal?.addEventListener('abort', abort, { once: true });
+    const timer = runtime.timers.schedule({ delayMs: 15000, callback: abort });
+    return { correlationId, traceId, signal: controller.signal, finish() {
+        runtime.timers.cancel({ handle: timer });
+        signal?.removeEventListener('abort', abort);
+        controller.abort();
+    } };
 }
 
 /** One request with injected deadlines and tracing. Writes are never retried. Cookies are sent
@@ -134,24 +159,18 @@ async function request<T>(required: {
 }): Promise<StudioStartResult<T>> {
     if (!required.origin.ok) return required.origin;
     if (required.signal?.aborted) return failure({ code: 'cancelled', message: 'Request cancelled' });
-    const { runtime } = required.dependencies;
-    const correlationId = required.trace?.correlationId ?? runtime.ids.next({});
-    const traceId = required.trace?.traceId ?? runtime.ids.next({});
-    const controller = runtime.abort();
-    const abort = (): void => controller.abort();
+    const { correlationId, traceId, signal, finish } = beginRequest({ runtime: required.dependencies.runtime, signal: required.signal, trace: required.trace });
     const method = required.method === 'READ_POST' ? 'POST' : required.method;
-    const interruption = () => ({ method: required.method, aborted: controller.signal.aborted, ownerAborted: required.signal?.aborted ?? false });
-    required.signal?.addEventListener('abort', abort, { once: true });
-    const timer = runtime.timers.schedule({ delayMs: 15000, callback: abort });
+    const interruption = () => ({ method: required.method, aborted: signal.aborted, ownerAborted: required.signal?.aborted ?? false });
     const runStart = required.path === '/api/runs';
     let outcome = 'unavailable';
-    let dispatched = false;
+    let startDispatched = false;
     try {
         const url = new URL(required.path, required.origin.value);
         const body = requestBody(required);
-        dispatched = true;
+        startDispatched = runStart;
         const response = await required.dependencies.fetch(url, {
-            method, credentials: 'same-origin', redirect: 'manual', signal: controller.signal,
+            method, credentials: 'same-origin', redirect: 'manual', signal,
             headers: { accept: 'application/json', 'content-type': required.rawBody ? 'application/octet-stream' : 'application/json', 'x-correlation-id': correlationId,
                 'x-trace-id': traceId, 'idempotency-key': correlationId },
             body,
@@ -159,15 +178,13 @@ async function request<T>(required: {
         const received = await receive({ response, parse: required.parse });
         const result = transportResult({ ...interruption(), result: received, status: response.status, runStart });
         outcome = result.ok ? 'succeeded' : result.error.code;
-        return result;
+        return withIncident({ result, response });
     } catch {
         const result = interruptedRequest({ ...interruption(), received: false });
         outcome = result.error.code;
-        return { ...result, ...(runStart && dispatched && { acceptanceUnknown: true as const }) };
+        return { ...result, ...(startDispatched && { acceptanceUnknown: true as const }) };
     } finally {
-        runtime.timers.cancel({ handle: timer });
-        required.signal?.removeEventListener('abort', abort);
-        controller.abort();
+        finish();
         try { required.dependencies.observer.observe({ operation: 'studio.http.' + method.toLowerCase(), outcome, correlationId, traceId }); }
         catch { /* Diagnostics cannot replace the operation result. */ }
     }

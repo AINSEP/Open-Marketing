@@ -7,6 +7,7 @@ import { afterEach, expect, it } from 'vitest';
 import { studioDictionaries, studioRtlLocales } from '../src/app/shell/i18n/studio-dictionaries.js';
 import { approvalDictionaries } from '../src/features/approve/index.js';
 import { chatRunDictionaries } from '../src/features/chat-run/index.js';
+import { localizeChatRunNotice } from '../src/features/chat-run/model/localized-transport.js';
 import { omChatDictionaries, OMChatPane } from '../src/widgets/om-chat/index.js';
 import { ChatApproval } from '../src/widgets/om-chat/ChatApproval.js';
 import { testStudio } from './support/studio.js';
@@ -34,6 +35,14 @@ const dictionaries = [
     'Saved your {platform} token securely. Checking it now.',
   ] },
 ];
+
+it('translates the saved-chat instruction while retaining the incident diagnostic', () => {
+  const instruction = "We couldn't confirm your message. Check saved chat before sending again.";
+  const diagnostic = 'Run service unavailable. (Incident ID: fixture-trace)';
+  const t = (key: string) => key === instruction ? chatRunDictionaries.es[instruction] : key;
+  expect(localizeChatRunNotice({ message: instruction + ' ' + diagnostic, t }))
+    .toBe(t(instruction) + ' ' + diagnostic);
+});
 
 it.each(dictionaries)('$feature covers the same source keys and placeholders in all 21 locales', ({ dictionary, sourceKeys }) => {
   expect(Object.keys(dictionary)).toEqual(supportedLocales.slice(1));

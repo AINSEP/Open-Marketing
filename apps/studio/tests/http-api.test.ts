@@ -53,6 +53,27 @@ it.each(['lost', 'foreign-card', 'foreign-receipt'] as const)('reconciles %s by 
     expect(api.toolOperations?.getSnapshot().unconfirmedId).toBeNull();
 });
 
+it('keeps a tool write incident when reconciliation finds no receipt', async () => {
+    const { runtime } = testRuntime();
+    let posts = 0;
+    const message = 'Tool service returned an invalid receipt.';
+    const error = { code: 'protocol_mismatch', message, incidentId: 'fixture-tool-trace', retryable: false };
+    const api = createHttpStudioApi({ runtime, baseUrl: 'http://fixture.test', observer: { observe() {} },
+        async fetch(_url, init) {
+            if (init?.method === 'POST') {
+                posts++;
+                return Response.json({ ok: false, error }, { status: 502 });
+            }
+            return Response.json({ ok: false, error: { code: 'unavailable', message: 'Receipt not found.', retryable: false } }, { status: 404 });
+        } });
+    if (!api.deleteConversation) throw new Error('HTTP delete port missing');
+    const result = await api.deleteConversation({ conversationId: 'chat' });
+    expect(result).toMatchObject({ ok: false, error: { code: error.code, incidentId: error.incidentId,
+        message: expect.stringMatching(/Tool service returned an invalid receipt\..+Incident ID: fixture-tool-trace.+Reconcile before submitting again\./) } });
+    expect(posts).toBe(1);
+    expect(api.toolOperations?.getSnapshot().unconfirmedId).toEqual(expect.any(String));
+});
+
 it('sends browser pilot controls over the generic call endpoint', async () => {
     const host = testRuntime();
     const calls: unknown[] = [];
@@ -220,6 +241,19 @@ it.each([
     else expect(result).toEqual({ ok: false, acceptanceUnknown: true, error: { ...error,
         message: message + ' Write response unavailable; outcome unknown. Refresh before another submission.' } });
     expect(calls).toBe(1);
+});
+
+it.each([
+    { body: JSON.stringify({ ok: false, error: { code: 'unavailable', message: 'Fixture unavailable.', retryable: false, incidentId: 'server-trace' } }),
+        code: 'unavailable', message: 'Fixture unavailable.' },
+    { body: 'Fixture proxy unavailable', code: 'protocol_mismatch', message: 'Malformed or interrupted server response' },
+])('keeps HTTP incidents on uncertain writes ($code)', async ({ body, code, message }) => {
+    const { runtime } = testRuntime();
+    const api = createHttpStudioApi({ baseUrl: 'http://fixture.test', runtime, observer: { observe() {} },
+        fetch: async () => new Response(body, { status: 503, headers: { 'x-incident-id': 'server-trace' } }) });
+    const result = await api.start({ message: { id: 'message', role: 'user', text: 'fixture' }, conversationId: 'chat', signal: new AbortController().signal });
+    expect(result).toMatchObject({ ok: false, acceptanceUnknown: true, error: { code, incidentId: 'server-trace',
+        message: message + ' Write response unavailable; outcome unknown. Refresh before another submission. (Incident ID: server-trace)' } });
 });
 
 it('deadlines and abort release resources, and uncertain writes are sent once', async () => {

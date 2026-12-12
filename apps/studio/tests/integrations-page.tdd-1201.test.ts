@@ -6,7 +6,7 @@ import { renderWithStudioUi as render } from './support/render.js';
 import { userEvent } from '@testing-library/user-event';
 import { afterEach, expect, it, vi } from 'vitest';
 import { AgentPluginsPage } from '../src/pages/addons/index.js';
-import { createSampleStudioApi } from '../src/shared/api/index.js';
+import { createHttpStudioApi, createSampleStudioApi } from '../src/shared/api/index.js';
 import type { StudioApiPort } from '../src/shared/api/index.js';
 import { sampleCredentialCards } from '../src/shared/api/sample-data.js';
 import { testRuntime } from './support/runtime.js';
@@ -155,6 +155,17 @@ it.each(['', ' Refresh before another submission.'])('shows the credential save 
   await user.click(save);
   expect((await screen.findByRole('alert')).textContent).toBe(message + ' Refresh before another submission.');
   expect(connect).toHaveBeenCalledTimes(1);
+});
+
+it('shows a quotable incident ID with the HTTP failure in Studio', async () => {
+  const { api, addons, host } = await fixture();
+  const message = 'Fixture connection repository unavailable.';
+  const incidentId = 'fixture-request-trace';
+  const http = createHttpStudioApi({ baseUrl: 'http://fixture.test', runtime: host.runtime, observer: { observe() {} },
+    fetch: async () => Response.json({ ok: false, error: { ...oauthPortError, message, incidentId } }, { status: 503 }) });
+  if (!http.addons) throw new Error('HTTP add-on port missing');
+  render(createElement(AgentPluginsPage, { api: { ...api, addons: { ...addons, integrations: http.addons.integrations } }, runtime: host.runtime }));
+  expect((await screen.findByRole('alert')).textContent).toBe(message + ' (Incident ID: ' + incidentId + ')');
 });
 
 it('I4 makes the conversion assistant action available only when the owner can open chat', async () => {

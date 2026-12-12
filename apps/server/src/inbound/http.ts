@@ -4,8 +4,9 @@ import { isTrustedOrigin } from '@jini-ai/http-kit';
 import { readBoundedBody } from '@jini-ai/http-kit/node-bridge';
 import type { createNodeListener, NodeListener } from '@jini-ai/http-kit/node-listener';
 import { REQUEST_ID_HEADER, resolveTraceIds, type ResolvedTraceIds } from '@jini-ai/http-kit/request-id';
+import { z } from 'zod';
 import { extname, isAbsolute, join, relative, resolve } from 'node:path';
-import { addonFolderJsonMaxBytes, addonPackageMaxBytes, chatDocumentMaxBytes, chatImageMaxBytes, chatUploadKind, modelBrokerMaxBytes } from '@open-marketing/contracts';
+import { appErrorSchema, addonFolderJsonMaxBytes, addonPackageMaxBytes, chatDocumentMaxBytes, chatImageMaxBytes, chatUploadKind, modelBrokerMaxBytes } from '@open-marketing/contracts';
 import type { AppError, IdPort, ObserverPort, Outcome } from '@open-marketing/contracts';
 import type { HttpListenerPort, HttpRequest, HttpResponse } from '../ports.js';
 import { localFailure, readLocalFile, type LocalFilesystem } from '../composition/local-auth.js';
@@ -135,28 +136,42 @@ function observeRequest({ observer, trace, outcome }: { observer: ObserverPort; 
     catch { /* Diagnostics cannot turn a sent response into a failed operation. */ }
 }
 
+const failureEnvelope = z.strictObject({ ok: z.literal(false), error: appErrorSchema });
+
+/** All application 5xx replies carry a header, including routes with their own response format. */
+function stampIncident({ response, traceId }: { response: HttpResponse; traceId: string }): HttpResponse {
+    if (response.status < 500) return response;
+    const failure = failureEnvelope.safeParse(response.body);
+    return { ...response, headers: { ...response.headers, 'x-incident-id': traceId },
+        body: failure.success ? { ok: false, error: { ...failure.data.error, incidentId: traceId } } : response.body };
+}
+
 /** Dispatch through an authenticated app handler and map opaque transport faults to typed replies. */
 async function dispatchRequest(required: {
     incoming: IncomingMessage; outgoing: ServerResponse; listener: NodeHttpListener;
     handle: (required: HttpRequest) => Promise<HttpResponse>; observer: ObserverPort; trace: ResolvedTraceIds; signal: AbortSignal; publicOrigin?: string;
 }): Promise<void> {
+    const { outgoing, trace } = required;
     let outcome = 'unavailable';
     try {
         const request = requestMetadata({ incoming: required.incoming, signal: required.signal });
-        if (!request.ok) { outcome = '400'; await sendResponse({ outgoing: required.outgoing, response: { status: 400, body: request } }); return; }
+        if (!request.ok) { outcome = '400'; await sendResponse({ outgoing, response: { status: 400, body: request } }); return; }
         const origin = required.listener.origin({});
         if (!origin || !trustedOrigin({ request: request.value, origin, publicOrigin: required.publicOrigin })) {
             outcome = '403';
-            await sendResponse({ outgoing: required.outgoing, response: { status: 403, body: localFailure({ code: 'forbidden', message: 'Request origin is not allowed' }) } });
+            await sendResponse({ outgoing, response: { status: 403, body: localFailure({ code: 'forbidden', message: 'Request origin is not allowed' }) } });
             return;
         }
         const response = await required.handle(request.value);
         outcome = String(response.status);
-        await sendResponse({ outgoing: required.outgoing, response });
+        await sendResponse({ outgoing, response: stampIncident({ response, traceId: trace.traceId }) });
     } catch {
         outcome = 'unavailable';
-        if (!required.outgoing.headersSent) await sendResponse({ outgoing: required.outgoing, response: { status: 503, body: localFailure({ message: 'HTTP request unavailable' }) } });
-        else required.outgoing.destroy();
+        if (outgoing.headersSent) outgoing.destroy();
+        else {
+            const response = { status: 503, body: localFailure({ message: 'HTTP request unavailable' }) };
+            await sendResponse({ outgoing, response: stampIncident({ response, traceId: trace.traceId }) });
+        }
     } finally {
         observeRequest({ ...required, outcome });
     }
@@ -178,7 +193,7 @@ function bindRequestHandler(required: ListenerBinding): Parameters<typeof create
         const trace = resolveTraceIds(incoming.headers, { mint: () => required.ids.next({}) });
         out.setHeader(REQUEST_ID_HEADER, trace.requestId);
         if (active >= maxActiveRequests) {
-            await sendResponse({ outgoing: out, response: overloadResponse });
+            await sendResponse({ outgoing: out, response: stampIncident({ response: overloadResponse, traceId: trace.traceId }) });
             observeRequest({ ...required, trace, outcome: '503' });
             return;
         }

@@ -76,12 +76,14 @@ async function execute(input: Poll & { signal?: AbortSignal; reconcile: boolean 
   const remaining = Math.max(0, attempt.expiresAt - runtime.clock.now({}));
   const timer = runtime.timers.schedule({ delayMs: remaining || 15000, callback: abort });
   try {
+    let reply: Outcome<ToolResult> | undefined;
     if (!input.reconcile) {
-      const reply = await api.tool!({ call: attempt.call, signal, trace }).catch(() => undefined);
+      reply = await api.tool?.({ call: attempt.call, signal, trace }).catch(() => undefined);
       const settled = reply && posted({ reply, attempt });
       if (settled && !signal.aborted) return settled;
     }
-    return await poll(input);
+    const receipt = await poll(input).catch(() => undefined);
+    return receipt ?? unconfirmed({ operationId: attempt.call.operationId, reply });
   } finally {
     input.signal?.removeEventListener('abort', abort);
     runtime.timers.cancel({ handle: timer });
@@ -96,7 +98,7 @@ function posted({ reply, attempt }: { reply: Outcome<ToolResult>; attempt: Attem
   if (result.data.operationId === attempt.call.operationId) attempt.cardId = result.data.cardId;
 }
 
-async function poll(input: Poll): Promise<Settlement> {
+async function poll(input: Poll): Promise<Settlement | undefined> {
   const { api, runtime, attempt, trace } = input;
   const { operationId } = attempt.call;
   const { signal } = attempt.controller;
@@ -114,7 +116,6 @@ async function poll(input: Poll): Promise<Settlement> {
     if (until <= runtime.clock.now({})) break;
     await runtime.timers.wait({ delayMs: Math.min(1000, until - runtime.clock.now({})), signal });
   }
-  return unconfirmed({ operationId });
 }
 
 async function scopedReceipt({ api, operationId, signal, trace }: Pick<Dependencies, 'api'> & { operationId: string; signal: AbortSignal; trace: StudioTrace }): Promise<ToolOperation | undefined> {
@@ -158,6 +159,10 @@ function failure({ code, message }: { code: 'cancelled' | 'conflict' | 'unavaila
   return { ok: false, error: { code, message, retryable: false } };
 }
 
-function unconfirmed({ operationId }: { operationId: string }): Settlement {
-  return { settled: false, result: failure({ code: 'unavailable', message: 'Operation outcome unconfirmed: ' + operationId + '. Reconcile before submitting again.' }) };
+function unconfirmed({ operationId, reply }: { operationId: string; reply?: Outcome<ToolResult> }): Settlement {
+  const diagnostic = reply?.ok === false ? reply.error : undefined;
+  const message = 'Operation outcome unconfirmed: ' + operationId + '. Reconcile before submitting again.';
+  const result = diagnostic ? { ok: false as const, error: { ...diagnostic, message: diagnostic.message + ' ' + message } }
+    : failure({ code: 'unavailable', message });
+  return { settled: false, result };
 }
