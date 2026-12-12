@@ -2278,7 +2278,8 @@ it('requires its own exact approval to empty media Trash', async () => {
         const single = { name: 'om_media_trash', input };
         expect(await f.call(single)).toMatchObject({ value: { status: 'pending' } });
         const trashCard = value({ result: await f.tools.card({ context: owner, operationId: single.name }) });
-        expect(trashCard?.arguments).toEqual({ tool: single.name, input });
+        expect(trashCard?.arguments).toEqual({ tool: single.name, input, reviewTitle: 'Move this media to Trash?',
+            reviewFacts: [{ label: 'Name', value: 'image' }, { label: 'Kind', value: 'Image' }, { label: 'Account', value: 'Open Marketing workspace' }] });
         await answerAt1({ f, operationId: single.name, choice: 'allow' });
         const empty = { name: 'om_media_empty_trash', input: {}, context: owner };
         expect(await f.call(empty)).toMatchObject({ value: { status: 'pending' } });

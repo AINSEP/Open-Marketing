@@ -10,7 +10,7 @@
     { "do": "click", "target": { "role": "link", "name": "Playground", "within": "[data-dashboard-navigation]" } },
     { "do": "visible", "target": { "role": "heading", "name": "Playground" } },
     { "do": "visible", "target": { "css": "[data-agent-label='Message draft']" } },
-    { "do": "visible", "target": { "text": "Charts aren’t kept after a restart yet." } },
+    { "do": "visible", "target": { "role": "button", "name": "Open the assistant" } },
     { "do": "visible", "target": { "css": ".playground-render-target:empty ~ .playground-empty-state" } }
   ],
   "modelTurns": [],

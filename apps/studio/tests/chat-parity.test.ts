@@ -932,7 +932,7 @@ it('rolls back only the failed selection even when its first upload acknowledgem
     const [kept, partial, rejected, lost, skipped] = ['kept.txt', 'partial.csv', 'rejected.pdf', 'lost.txt', 'skipped.md']
       .map(name => new File(['fixture'], name));
     await expect(upload([kept])).resolves.toEqual([attachmentReference({ file: kept })]);
-    await expect(upload([partial, rejected])).rejects.toThrow('Fixture rejected the document.');
+    await expect(upload([partial, rejected])).rejects.toThrow('This PDF could not be read. Choose a readable PDF and try again.');
     await expect(upload([lost, skipped])).rejects.toThrow('outcome unknown');
     expect(uploads).toHaveLength(4);
     expect(uploads.map(upload => upload.kind)).toEqual(Array(4).fill('document'));

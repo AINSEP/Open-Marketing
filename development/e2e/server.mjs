@@ -34,7 +34,7 @@ function pluginFetch({ origin, fault, fixture }) {
     const pausedCreate = fixture === 'hard3-deployment' && request.method === 'POST' &&
       /^\/v\d+\.\d+\/act_123\/(adimages|adcreatives|campaigns|adsets|ads)$/.test(url.pathname);
     if (url.origin !== 'https://graph.facebook.com' || (request.method !== 'GET' && !pausedCreate) || !/^\/v\d+\.\d+\//.test(url.pathname))
-      throw fault({ message: 'Plugin fetch guard refused an outside host or vendor mutation' });
+      throw fault({ message: 'Plugin fetch guard refused an outside host or vendor mutation: ' + request.method + ' ' + url.origin + url.pathname });
     return fetch(origin + '/graph' + url.pathname + url.search, { method: request.method, signal: request.signal, redirect: 'error',
       ...(pausedCreate ? { body: request.body, duplex: 'half', headers: { 'content-type': request.headers.get('content-type') ?? '' } } : {}) });
   };
