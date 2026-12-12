@@ -900,3 +900,7 @@ input[type=date] { background:var(--jini-control-bg); color:var(--jini-text); bo
   .package-file-header h3 { padding-right:0 }
 }
 .package-folder summary { font-size:var(--jini-font-size-xs); font-family:var(--jini-font-mono); padding:var(--jini-space-2) 0; min-height:var(--jini-space-7); overflow-wrap:anywhere }
+
+.local-access-options { display:grid; gap:var(--jini-space-3); margin-block:var(--jini-space-3) }
+.local-access-options label { display:flex; align-items:baseline; gap:var(--jini-space-2) }
+.local-access-token { display:grid; gap:var(--jini-space-2); max-width:36rem }

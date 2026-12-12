@@ -54,7 +54,7 @@ export function createStudioApp(required: StudioAppDependencies) {
         if (!mounted || online === input.online) return;
         if (online === false && input.online) { reconnectVersion++; addonRevision++; }
         online = input.online;
-        if (online) { projections.campaigns.invalidate(); projections.brand.invalidate(); }
+        if (online) for (const projection of Object.values(projections)) projection.invalidate();
         paint();
       };
       const source = required.api ?? createSampleStudioApi({ runtime: required.runtime });

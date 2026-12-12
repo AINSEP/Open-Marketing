@@ -13,6 +13,7 @@ import { useOperationReview, useShell } from "./Shell.hooks.js";
 import type { ShellProps, NavLink, NavGroup } from "./Shell.hooks.js";
 import { TopBar } from "./TopBar.js";
 import { useToggleSlot } from "./TopBar.hooks.js";
+import { LocalAccessSettings } from './LocalAccessSettings.js';
 import { Events } from "./Events.js";
 import { AppearancePicker } from "./AppearancePicker.js";
 import { TrackingPage } from "../../pages/tracking/index.js";
@@ -42,6 +43,7 @@ export function Shell(props: ShellProps) {
         {shell.target === "appearance" && <AppearancePicker appearance={shell.appearance} />}
         {shell.target === "browser" && <BrowserPage api={props.api} runtime={props.runtime} handoffOperationId={shell.handoffOperationId} />}
         {shell.target === "playground" && <Playground />}
+        {shell.target === "settings" && <LocalAccessSettings api={props.api} runtime={props.runtime} />}
         {shell.target === "settings" && shell.settingsReady && <ShellSettings shell={shell} host={props} />}
         {shell.target === "measure" && <MeasureSections tracking={<TrackingPage api={props.api} runtime={props.runtime} />} results={<><MeasurePage api={props.api} runtime={props.runtime} storage={props.appearance?.storage} />{shell.snapshot && <WorkspaceCanvas target="measure" snapshot={shell.snapshot} cards={shell.session.cards} onOpenChat={shell.openChat} api={props.api} runtime={props.runtime} />}</>} />}
         {shell.target === "activity" && <ActivitySections leads={<LeadsPage api={props.api} runtime={props.runtime} />} alerts={shell.snapshot && <AlertsFeed api={props.api} runtime={props.runtime} />} activity={shell.snapshot && <WorkspaceCanvas target="activity" snapshot={shell.snapshot} cards={shell.session.cards} onOpenChat={shell.openChat} api={props.api} runtime={props.runtime} />} />}
