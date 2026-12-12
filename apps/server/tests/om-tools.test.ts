@@ -1682,6 +1682,8 @@ it('authenticates the real frontend stream and carries its binding through a san
     try {
         server = await bootServer(args); const booted = value({ result: server }); const origin = new URL(booted.studioUrl).origin;
         const path = '/api/frontend-sessions/stream?capabilities=page.navigate';
+        const locked = await fetch(origin + '/api/settings/local-access', { method: 'POST', headers: { origin, 'content-type': 'application/json' }, body: JSON.stringify({ localAccess: 'locked' }) });
+        expect(locked.status).toBe(200); await locked.body?.cancel();
         expect((await fetch(origin + path)).status).toBe(401);
         const bootstrap = await fetch(booted.studioUrl, { redirect: 'manual' }); const cookie = bootstrap.headers.get('set-cookie')!.split(';')[0];
         const headers = { cookie, origin, 'content-type': 'application/json' };

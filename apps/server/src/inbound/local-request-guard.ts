@@ -48,11 +48,12 @@ export function isPublicForm({ path }: Pick<HttpRequest, 'path'>): boolean {
     return /^\/f\/[A-Za-z0-9_-]{1,100}$/.test(path);
 }
 
-/** Form submissions and endpoints that consume original bytes own their content types. */
+/** Public ingress (forms, consent, /c beacons and body-less withdrawal) and endpoints that consume
+ * original bytes own their content types. The JSON rule covers the owner API surface only. */
 function requiresJson({ request }: { request: HttpRequest }): boolean {
     if (request.method === 'GET') return false;
     const { path } = request;
-    return !isPublicForm(request) && path !== '/consent' && !path.startsWith('/hooks/agent-plugins/')
+    return !isPublicForm(request) && path !== '/consent' && path !== '/c' && !path.startsWith('/hooks/agent-plugins/')
         && !(request.method === 'POST' && path === '/api/attachments')
         && !(request.method === 'DELETE' && /^\/api\/conversations\/[^/]+$/.test(path));
 }

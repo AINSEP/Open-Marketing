@@ -66,10 +66,11 @@ async function consent({ origin, owner, provider }) {
   const { pluginId, client } = provider;
   const send = ({ route, body }) => ownerRequest({ origin, owner, route, body });
   const clientBody = { pluginId, client };
-  const unauthenticated = await fetch(origin + base + '/client', { method: 'POST', signal: AbortSignal.timeout(10000),
-    headers: { origin, 'content-type': 'application/json' }, body: JSON.stringify(clientBody) });
-  assert.equal(unauthenticated.status, 401, 'Secret ingress accepted an unauthenticated request');
-  await unauthenticated.body?.cancel();
+  // Local access starts open, so same-origin loopback needs no credential; a foreign origin is still refused.
+  const crossOrigin = await fetch(origin + base + '/client', { method: 'POST', signal: AbortSignal.timeout(10000),
+    headers: { origin: 'https://foreign.invalid', 'content-type': 'application/json' }, body: JSON.stringify(clientBody) });
+  assert.equal(crossOrigin.status, 403, 'Secret ingress accepted a cross-origin request');
+  await crossOrigin.body?.cancel();
   assert.equal((await send({ route: '/client', body: clientBody })).configured, true);
   const start = await send({ route: '/start', body: { pluginId } });
   assert.equal(start.status, 'completed');

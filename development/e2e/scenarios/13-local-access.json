@@ -1,0 +1,91 @@
+{
+  "id": "13-local-access",
+  "why": "Chat can read Local access and lock it, with the same saved result as the Settings control.",
+  "guards": "Fixture only. Locking needs no approval; reopening needs an exact owner card and is not attempted here.",
+  "surfaces": [
+    "web"
+  ],
+  "live": false,
+  "seed": [],
+  "steps": [
+    {
+      "do": "prompt",
+      "text": "Is local access open? If it is, lock it.",
+      "reply": "Local access was open. It is locked now."
+    }
+  ],
+  "modelTurns": [
+    {
+      "calls": [
+        {
+          "name": "execute_readonly_delegated_tool",
+          "input": {
+            "toolId": "settings.local_access.get",
+            "input": {}
+          }
+        }
+      ]
+    },
+    {
+      "calls": [
+        {
+          "name": "execute_delegated_tool",
+          "input": {
+            "toolId": "settings.local_access.set",
+            "input": {
+              "localAccess": "locked"
+            }
+          }
+        }
+      ],
+      "after": "settings.local_access.get"
+    },
+    {
+      "text": [
+        "Local access was open. It is locked now."
+      ],
+      "after": "settings.local_access.set"
+    }
+  ],
+  "expect": {
+    "calls": [
+      {
+        "result": {
+          "status": "completed",
+          "output": {
+            "localAccess": "open"
+          }
+        },
+        "name": "settings.local_access.get",
+        "receipt": {
+          "status": "completed"
+        }
+      },
+      {
+        "result": {
+          "status": "completed",
+          "output": {
+            "localAccess": "locked"
+          }
+        },
+        "name": "settings.local_access.set",
+        "input": {
+          "localAccess": "locked"
+        },
+        "receipt": {
+          "status": "completed"
+        }
+      }
+    ],
+    "db": [
+      {
+        "sql": "SELECT json_extract(value_json,'$.localAccess') AS mode FROM om_owner_settings WHERE key='localAccess'",
+        "rows": [
+          {
+            "mode": "locked"
+          }
+        ]
+      }
+    ]
+  }
+}
