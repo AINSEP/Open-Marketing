@@ -60,7 +60,9 @@ jobs:
         with:
           name: e2e-build
       - run: tar -xzf e2e-dist.tgz
-      - run: pnpm exec playwright-core install --with-deps chromium
+      - name: Install Chromium and system dependencies
+        timeout-minutes: 8
+        run: bash development/e2e/install-chromium.sh
       - run: node development/e2e/run.mjs --surface web --trace trace.sqlite
       - uses: actions/upload-artifact@v4
         if: ${{ !cancelled() }}
@@ -186,8 +188,10 @@ jobs:
           name: e2e-build
       - run: tar -xzf e2e-dist.tgz
         if: steps.key.outputs.present == 'true'
-      - run: pnpm exec playwright-core install --with-deps chromium
+      - name: Install Chromium and system dependencies
         if: steps.key.outputs.present == 'true'
+        timeout-minutes: 8
+        run: bash development/e2e/install-chromium.sh
       - run: pnpm --filter @open-marketing/desktop exec install-electron
         if: steps.key.outputs.present == 'true'
       - name: Record Google Chrome
