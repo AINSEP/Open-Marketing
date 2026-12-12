@@ -1,12 +1,13 @@
-import type { ApproverRef, Scope, CallContext, ConfirmationCard, ClockPort, IdPort, Outcome, ApprovalResponse } from "@open-marketing/contracts";
-import { approverRefSchema, scopeSchema, epochSchema, confirmationCardSchema, approvalResponseSchema, callContextSchema, idSchema, pageQuerySchema, parseBoundary } from "@open-marketing/contracts";
+import type { ApprovalCardClass, ApproverContext, ApproverRef, Scope, CallContext, ConfirmationCard, ClockPort, IdPort, Outcome, ApprovalResponse } from "@open-marketing/contracts";
+import { approverContextSchema, approverRefSchema, scopeSchema, epochSchema, confirmationCardSchema, approvalResponseSchema, callContextSchema, idSchema, mayAnswerCard, pageQuerySchema, parseBoundary } from "@open-marketing/contracts";
 import { z } from "zod";
 import type { ConfirmationExchangePort } from "./ports.js";
 import type { EffectRequest, FrozenDispatchRequest } from "./types.js";
 import { choices, classify, digestArguments, effectRequestSchema, failure, sameValue, scopeKey, success, validContext } from "./rules.js";
-/** Persisted exact request, immutable answer and scope; validated by the SQL adapter. */
-export const confirmInputSchema = z.strictObject({ context: callContextSchema, response: approvalResponseSchema, approver: approverRefSchema });
-const approvalAnswerSchema = confirmInputSchema.omit({ context: true }).extend({ answeredAt: epochSchema });
+const confirmationSchema = z.strictObject({ context: callContextSchema, response: approvalResponseSchema, approver: approverRefSchema });
+export const confirmInputSchema = confirmationSchema.extend({ team: approverContextSchema.optional() });
+/** Team authority is evaluated at answer time and does not enter the persisted answer. */
+const approvalAnswerSchema = confirmationSchema.omit({ context: true }).extend({ answeredAt: epochSchema });
 export type ApprovalAnswer = z.infer<typeof approvalAnswerSchema>;
 export const storedCardSchema = z.strictObject({ context: callContextSchema, request: effectRequestSchema, card: confirmationCardSchema, revision: z.number().int().nonnegative(), answer: approvalAnswerSchema.nullable() });
 export type StoredCard = Omit<z.infer<typeof storedCardSchema>, "request"> & { request: EffectRequest };
@@ -51,13 +52,32 @@ export function makeCard(required: { context: CallContext; request: EffectReques
  const card: ConfirmationCard = { cardId: required.ids.next({}), operationId: required.request.envelope.operationId, argumentsDigest: digest.value, arguments: structuredClone(required.request.arguments) as ConfirmationCard["arguments"], allowedChoices: choices({ classification, request: required.request }), expiresAt, classification };
  return success({ value: { context: structuredClone(required.context), request: structuredClone(required.request), card, revision: required.policyRevision ?? 0, answer: null } });
 }
+
+function answerCardClass({ stored }: { stored: StoredCard }): ApprovalCardClass {
+ const { classification } = stored.card;
+ if (classification === "spend") return "spend";
+ if (classification === "destructive") return "delete";
+ const { effects } = stored.request.envelope;
+ if (effects.includes("post") || effects.includes("publish")) return "post";
+ if (effects.includes("send")) return "send";
+ return classification;
+}
+
+function matchesTeamRole({ stored, approver, team }: { stored: StoredCard; approver: ApproverRef; team?: ApproverContext }): boolean {
+ if (!team) return true;
+ const { member, managersApproveSpend } = team;
+ return "userId" in approver && approver.userId === member.userId
+  && mayAnswerCard({ role: member.role, scope: member.scope, cardScope: stored.context.scope, cardClass: answerCardClass({ stored }), managersApproveSpend });
+}
+
 /** Validate a response without changing it; each adapter commits the first answer once. @complexity O(1). */
-export function validateAnswer(required: { stored?: StoredCard; context: CallContext; response: ApprovalResponse; approver: ApproverRef; now: number }): Outcome<void> {
+export function validateAnswer(required: { stored?: StoredCard; context: CallContext; response: ApprovalResponse; approver: ApproverRef; team?: ApproverContext; now: number }): Outcome<void> {
  if (!validContext({ context: required.context, ownerOnly: true }) || !approvalResponseSchema.safeParse(required.response).success) return failure({ message: "Confirmation requires scoped owner" });
  const stored = required.stored;
  if (!stored || scopeKey({ context: stored.context }) !== scopeKey(required)) return failure({ message: "Card not found in scope" });
  const eligible = mayAnswer({ card: { scope: stored.context.scope }, approver: { context: required.context, reference: required.approver } });
  if (!eligible.ok) return eligible;
+ if (!matchesTeamRole({ ...required, stored })) return failure({ message: "Team role cannot answer this card" });
  if (stored.card.expiresAt <= required.now) return failure({ code: "expired", message: "Confirmation expired" });
  if (!matchesResponse({ stored, response: required.response })) return failure({ message: "Response differs from exact card or choices" });
  if (stored.answer !== null) return failure({ code: "conflict", message: "Card response is immutable" });
