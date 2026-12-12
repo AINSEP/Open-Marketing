@@ -96,3 +96,4 @@ export type { BrowserCapabilities, BrowserTab, BrowserTabsRequest, BrowserTabsRe
 export { mediaShareExpirySchema, mediaShareInputSchema, mediaShareUrlSchema, mediaShareLinkSchema,
   mediaShareRecordSchema, mediaShareStatusSchema, mediaShareRevokeSchema } from './api/media-share.js';
 export { declaredLeadConsentSchema, manualLeadAddSchema, manualLeadProfileSchema, type ManualLeadAdd } from "./api/manual-lead.js";
+export { localAccessPath, localAccessStatusSchema, localAccessLockSchema, localAccessGetTool, localAccessSetTool, type LocalAccess } from "./values/index.js";

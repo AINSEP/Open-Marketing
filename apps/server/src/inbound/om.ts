@@ -1,3 +1,4 @@
+import { z } from 'zod';
 import { matchesRoute } from './route-match.js';
 import { Server } from '@modelcontextprotocol/sdk/server/index.js';
 import type { Transport } from '@modelcontextprotocol/sdk/shared/transport.js';
@@ -38,7 +39,7 @@ function toolContext(required: { grant: RunGrantMetadata; request: HttpRequest }
 }
 async function toolRequest(required: { request: HttpRequest; tools: OmTools; grant: RunGrantMetadata; callbacks?: SandboxCallbacks; ids?: IdPort }): Promise<HttpResponse> {
  const context = toolContext(required);
- if (matchesRoute({ request: required.request, route: 'POST /api/agent/v1/mcp' })) return mcpRequest({ ...required, context });
+ if (matchesRoute({ request: required.request, route: 'POST /api/agent/v1/mcp' })) return handleMcpRequest({ ...required, context });
  const prefix = '/api/agent/v1/runs/' + encodeURIComponent(required.grant.runId) + '/operations/';
  if (required.request.method === 'GET' && required.request.path.startsWith(prefix)) return operationRequest({ ...required, context, prefix });
  if (required.callbacks) return sandboxRequest({ ...required, callbacks: required.callbacks });
@@ -71,8 +72,13 @@ function operationId(required: { segment: string }): Outcome<string> {
  * Disconnect closes observation; delegated calls return pending without holding the card here.
  * @complexity One SDK dispatch, <=100 descriptors or <=64 KiB tool output; no retries.
  */
-async function mcpRequest(required: { request: HttpRequest; tools: OmTools; context: CallContext; ids?: IdPort }): Promise<HttpResponse> {
+const initializedNotification = z.strictObject({
+ jsonrpc: z.literal('2.0'), method: z.literal('notifications/initialized'), params: z.strictObject({}).optional(),
+});
+
+export async function handleMcpRequest(required: { request: HttpRequest; tools: OmTools; context: CallContext; ids?: IdPort }): Promise<HttpResponse> {
  const body = required.request.readBody ? await required.request.readBody({}) : { ok: true as const, value: required.request.body };
+ if (body.ok && initializedNotification.safeParse(body.value).success) return { status: 202, body: '', contentType: 'text/plain' };
  const parsed = body.ok ? parseBoundary({ schema: mcpRequestSchema, input: body.value }) : body;
  if (!parsed.ok) return { status: 400, body: parsed };
  const response = Promise.withResolvers<HttpResponse>();
@@ -81,7 +87,7 @@ async function mcpRequest(required: { request: HttpRequest; tools: OmTools; cont
   async send(message) { response.resolve({ status: 200, body: message }); } };
  server.setRequestHandler(ListToolsRequestSchema, () => ({ tools: required.tools.model.tools }));
  server.setRequestHandler(CallToolRequestSchema, input => required.tools.model.call({
-  callContext: required.context, operationId: String(parsed.value.id), name: input.params.name,
+  callContext: required.context, operationId: ownerOperationId({ ...required, rpcId: parsed.value.id }), name: input.params.name,
   input: input.params.arguments ?? {}, signal: required.request.signal,
  }));
  server.setRequestHandler(ListResourcesRequestSchema, async () => {
@@ -106,6 +112,11 @@ async function mcpRequest(required: { request: HttpRequest; tools: OmTools; cont
   return await response.promise;
  } catch { return { status: 502, body: notImplemented({ operation: 'server.om.mcp.protocol' }) }; }
  finally { required.request.signal?.removeEventListener('abort', abort); await server.close(); }
+}
+
+/** External MCP clients reuse protocol IDs across independent connections. */
+function ownerOperationId({ context, ids, rpcId }: { context: CallContext; ids?: IdPort; rpcId: string | number }): string {
+ return context.principal.kind === 'owner' && ids ? ids.next({}) : String(rpcId);
 }
 
 /** Run identity comes from the credential; no client body/query may widen it. All other

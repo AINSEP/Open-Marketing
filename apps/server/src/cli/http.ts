@@ -88,7 +88,7 @@ export interface HttpRuntime {
 export interface HttpSession {
   readonly runtime: HttpRuntime;
   readonly baseUrl: string;
-  readonly token: string;
+  readonly token?: string;
   readonly correlationId: string;
   readonly traceId: string;
 }
@@ -99,7 +99,7 @@ export function failure<T>(required: { code: AppError["code"]; message: string; 
 }
 
 const configuration = z.strictObject({
-  baseUrl: z.url().max(2048), token: z.string().min(1).max(8192).regex(/^[\x21-\x7e]+$/),
+  baseUrl: z.url().max(2048), token: z.string().min(1).max(8192).regex(/^[\x21-\x7e]+$/).optional(),
   correlationId: idSchema.regex(/^[A-Za-z0-9._:-]+$/), traceId: idSchema.regex(/^[A-Za-z0-9._:-]+$/),
 });
 
@@ -108,7 +108,6 @@ const configuration = z.strictObject({
  * @complexity O(configuration bytes), bounded to 11 KiB, with O(configuration bytes) space.
  */
 export function createSession(required: { runtime: HttpRuntime }): Outcome<HttpSession> {
-  if (!required.runtime.env.OM_OWNER_TOKEN) return failure({ code: "unauthenticated", message: "Set OM_OWNER_TOKEN to an owner session token" });
   const parsed = parseBoundary({ schema: configuration, input: {
     baseUrl: required.runtime.env.OM_SERVER_URL, token: required.runtime.env.OM_OWNER_TOKEN,
     correlationId: required.runtime.ids.next({}), traceId: required.runtime.ids.next({}),
@@ -118,6 +117,8 @@ export function createSession(required: { runtime: HttpRuntime }): Outcome<HttpS
   if (!["http:", "https:"].includes(url.protocol) || url.username || url.password || url.search || url.hash || url.pathname !== "/") {
     return failure({ code: "invalid_input", message: "OM_SERVER_URL must be an HTTP(S) origin without credentials, query, or path" });
   }
+  if (!parsed.value.token && (url.protocol !== 'http:' || url.hostname !== '127.0.0.1'))
+    return failure({ code: 'unauthenticated', message: 'Set OM_OWNER_TOKEN to an owner session token' });
   return { ok: true, value: { runtime: required.runtime, ...parsed.value, baseUrl: url.origin } };
 }
 
@@ -215,6 +216,12 @@ function queryString(required: { query: NonNullable<HttpRequest<unknown>["query"
   return query.toString();
 }
 
+function requestHeaders({ session, rawBody }: Pick<HttpRequest<unknown>, 'session' | 'rawBody'>): Record<string, string> {
+  return { ...(session.token ? { authorization: "Bearer " + session.token } : {}), accept: "application/json",
+    "content-type": rawBody ? "application/octet-stream" : "application/json", "x-correlation-id": session.correlationId,
+    "x-trace-id": session.traceId, "idempotency-key": session.correlationId };
+}
+
 /** Perform exactly one HTTP request with owner auth, tracing, and a 15-second deadline.
  * Redirects are rejected to keep the owner token on the configured origin. No retries.
  * @returns Validated server Outcome, or a typed transport/protocol/size failure.
@@ -226,13 +233,8 @@ export async function requestOm<T>(required: HttpRequest<T>): Promise<Outcome<T>
   try {
     const url = new URL(route.path.replace(":id", encodeURIComponent(required.id ?? "")), session.baseUrl);
     if (required.query) url.search = queryString({ query: required.query });
-    const headers = {
-      authorization: "Bearer " + session.token, accept: "application/json", "content-type": required.rawBody ? "application/octet-stream" : "application/json",
-      "x-correlation-id": session.correlationId, "x-trace-id": session.traceId,
-      "idempotency-key": session.correlationId,
-    };
     const response = await session.runtime.fetch(url, {
-      method: route.method, headers, redirect: "error", signal: required.signal ? AbortSignal.any([deadline.signal, required.signal]) : deadline.signal,
+      method: route.method, headers: requestHeaders(required), redirect: "error", signal: required.signal ? AbortSignal.any([deadline.signal, required.signal]) : deadline.signal,
       body: required.rawBody ? Uint8Array.from(required.rawBody) : (required.body === undefined ? undefined : JSON.stringify(required.body)),
     });
     const parsed = await receiveResponse({ response, schema: route.schema });
