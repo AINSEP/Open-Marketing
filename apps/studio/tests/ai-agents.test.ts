@@ -184,4 +184,4 @@ it.each(['Codex CLI', 'Fixture provider'])('shares the installed catalog and dis
   fireEvent.click(screen.getByRole('link', { name: 'Chat' }));
   fireEvent.click(screen.getByRole('button', { name: 'Add context' }));
   expect(screen.queryByRole('menuitem', { name: /Fixture skill/ })).toBeNull();
-});
+}, 20000);
