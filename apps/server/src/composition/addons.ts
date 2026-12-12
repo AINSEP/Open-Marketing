@@ -38,7 +38,7 @@ import type { HttpRequest } from '../ports.js';
 import type { InspectableAddons } from '../inbound/addons.js';
 import type { AgentPluginState } from './agent-plugin-backends.js';
 import { memoizePluginStates, type AgentPluginDiscovery } from '../agent-plugin-discovery.js';
-import { credentialIcon, parseCredentialCardManifest } from '../integration-credential-cards.js';
+import { credentialAssetMatches, credentialIcon, maxCredentialAssetBytes, parseCredentialCardManifest } from '../integration-credential-cards.js';
 import type { CredentialCardReader } from '../integration-credential-cards.js';
 import { hostOverlaySchema, projectHostManifest } from './agent-plugin-overlay.js';
 import { addonOperatorPrefix, legacyDisabledAddons, type ReadAddonChoices } from './bundled-addon-choices.js';
@@ -231,7 +231,7 @@ export function bindServerAddons(required: { context: CallContext; db: Credentia
             return { ok: true, value: { ...manifest.value, readAsset: ({ path }: { path: string }) => addonBoundary({
                 ...input, dependencies: required, operation: 'addons.credential-asset', run: async () => {
                     if (!Object.hasOwn(manifest.value.credentialAssets, path)) return addonFailure({ code: 'invalid_input' });
-                    return { ok: true, value: await containedPackageFile({ packageRoot: plugin.packageRoot, path, maxBytes: 262144 }) };
+                    return { ok: true, value: await containedPackageFile({ packageRoot: plugin.packageRoot, path, maxBytes: maxCredentialAssetBytes }) };
                 },
             }) } };
         } });
@@ -592,13 +592,7 @@ export function bindServerAddons(required: { context: CallContext; db: Credentia
                         'Use a nonempty string for plugin.json version.').optional(),
                 }, { error: 'Use an object in plugin.json.' }).safeParse(manifest);
                 if (!fields.success) throw addonFailure({ code: 'invalid_input', message: fields.error.issues[0].message }).error;
-                const cards = parseCredentialCardManifest({ raw, pluginId: fields.data.name });
-                if (!cards.ok || Object.entries(cards.value.credentialAssets).some(([path, digest]) => {
-                    const asset = input.files.get(path);
-                    if (!asset) return true;
-                    if (/\.(svg|png)$/.test(path)) return !credentialIcon({ path, digest, bytes: asset }).ok;
-                    return asset.byteLength > 262144 || createHash('sha256').update(asset).digest('hex') !== digest;
-                })) throw addonFailure({ code: 'invalid_input', message: 'Check plugin.json credentialCards and credentialAssets. Include every declared asset with matching bytes and type.' }).error;
+                assertCredentialInstallAssets({ raw, pluginId: fields.data.name, files: input.files });
                 parseAgentCapabilities({ bytes: input.files.get(capabilityPath) });
                 const archive = Buffer.from(input.revision, 'hex');
                 const args = { archive, expectedSha256: createHash('sha256').update(archive).digest('hex'), archiveReader: addonAgentArchiveReader(input), layout, workspaceId: scopeId };
@@ -817,6 +811,17 @@ const skillFieldDiagnostics = new Map([
     ['Skill name must use lowercase letters, digits and single hyphens (1–64 characters).', 'Use 1–64 lowercase letters, digits, or single hyphens in the SKILL.md name.'],
     ['Skill description exceeds 1024 characters.', 'Keep the SKILL.md description within 1024 characters.'],
 ]);
+
+/** Upload validation preserves all declared package assets while checking PNG signatures. */
+function assertCredentialInstallAssets(required: { raw: string; pluginId: string; files: ReadonlyMap<string, Uint8Array> }): void {
+    const cards = parseCredentialCardManifest(required);
+    if (!cards.ok || Object.entries(cards.value.credentialAssets).some(([path, digest]) => {
+        const bytes = required.files.get(path);
+        if (!bytes) return true;
+        if (path.endsWith('.png')) return !credentialIcon({ path, digest, bytes }).ok;
+        return !credentialAssetMatches({ digest, bytes });
+    })) throw addonFailure({ code: 'invalid_input', message: 'Check plugin.json credentialCards and credentialAssets. Include every declared asset with matching bytes and type.' }).error;
+}
 
 /** Same bounded declaration format for uploaded bytes and installed state. */
 function parseAgentCapabilities(required: { bytes: Uint8Array | undefined }) {

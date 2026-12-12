@@ -12,6 +12,8 @@ import { cardSchema, conversionSettingsDeclarationSchema, credentialSetupUrlSche
 import type { CallContext, ConversionSettingsDeclaration, CredentialCard, Outcome } from '@open-marketing/contracts';
 
 const assetPath = cardSchema.shape.icon.unwrap();
+const pngSignature = Buffer.from('89504e470d0a1a0a', 'hex');
+export const maxCredentialAssetBytes = 256 * 1024;
 export const nonblankCredentialSchema = z.string().refine(value => /\S/.test(value));
 /** Match the whole token even when a manifest pattern has alternatives. */
 export function credentialTokenPattern({ pattern }: { pattern: string }): RegExp {
@@ -21,9 +23,10 @@ export type CredentialCardManifest = { pluginId: string; credentialCards: Creden
     credentialSetupUrl?: string; conversionSettings?: ConversionSettingsDeclaration | null };
 export type CredentialCardReader = (required: { context: CallContext; pluginId: string }, options?: { withAssets?: boolean }) =>
     Promise<Outcome<CredentialCardManifest & { readAsset?(required: { path: string }): Promise<Outcome<Uint8Array>> }>>;
-const extensionSchema = z.object({ credentialCards: z.array(cardSchema).max(32).default([]),
+const extensionSchema = z.object({ credentialCards: z.array(z.record(z.string(), z.unknown())).max(32).default([]),
     credentialSetupUrl: credentialSetupUrlSchema.optional(),
-    credentialAssets: z.record(assetPath, digestSchema).refine(value => Object.keys(value).length <= 96).default({}) });
+    credentialAssets: z.record(z.string(), digestSchema).refine(value => Object.keys(value).length <= 96).default({}) });
+const credentialAssetsSchema = z.record(assetPath, digestSchema);
 const manifestSchema = z.object({ name: idSchema, extensions: z.record(z.string(), z.unknown()).optional() });
 
 /** Parse one installed package, binding every save target to its identity. Errors contain no input.
@@ -39,16 +42,34 @@ export function parseCredentialCardManifest(required: { raw: string; pluginId: s
         const data = extensionSchema.parse(extension);
         // Conversion declarations cannot make otherwise usable credentials unavailable.
         const conversionSettings = conversionSettingsDeclarationSchema.safeParse(z.object({ conversionSettings: z.unknown().optional() }).parse(extension).conversionSettings);
-        if (new Set(data.credentialCards.map(card => card.target)).size !== data.credentialCards.length) return cardFailure({});
-        if (data.credentialCards.some(card => card.saveTarget && card.saveTarget !== manifest.name)) return cardFailure({});
-        const credentialCards = data.credentialCards.map(card => {
+        const { cards, credentialAssets } = parseDeclaredCards(data);
+        if (new Set(cards.map(card => card.target)).size !== cards.length) return cardFailure({});
+        if (cards.some(card => card.saveTarget && card.saveTarget !== manifest.name)) return cardFailure({});
+        const credentialCards = cards.map(card => {
             const { icon, ...metadata } = card;
             return { ...metadata, pluginId: manifest.name, saveTarget: manifest.name, actionSupported: credentialCardAction({ card, oauthRegistered: false }),
-                ...(icon && data.credentialAssets[icon] ? { icon, iconDigest: data.credentialAssets[icon] } : {}) };
+                ...(icon && credentialAssets[icon] ? { icon, iconDigest: credentialAssets[icon] } : {}) };
         });
-        return { ok: true, value: { pluginId: manifest.name, credentialCards, credentialAssets: data.credentialAssets,
+        return { ok: true, value: { pluginId: manifest.name, credentialCards, credentialAssets,
             ...(data.credentialSetupUrl ? { credentialSetupUrl: data.credentialSetupUrl } : {}), conversionSettings: conversionSettings.success ? conversionSettings.data : null } };
     } catch { return cardFailure({}); }
+}
+
+/** Unsafe icon paths are omitted with their associated asset declarations. All remaining metadata
+ * and asset paths still go through the existing strict schemas.
+ */
+function parseDeclaredCards(required: z.infer<typeof extensionSchema>) {
+    const ignoredPaths = new Set<string>();
+    const cards = required.credentialCards.map(card => {
+        const { icon, ...metadata } = card;
+        if (typeof icon !== 'string' || assetPath.safeParse(icon).success) return cardSchema.parse(card);
+        ignoredPaths.add(icon);
+        return cardSchema.parse(metadata);
+    });
+    const credentialAssets = credentialAssetsSchema.parse(Object.fromEntries(
+        Object.entries(required.credentialAssets).filter(([path]) => !ignoredPaths.has(path)),
+    ));
+    return { cards, credentialAssets };
 }
 
 /** Declarations select the existing ingress; OAuth also needs a registered provider.
@@ -92,15 +113,23 @@ export function credentialOAuthClientFields(required: { cards: readonly Credenti
     return [...new Set(required.cards.filter(card => card.saveKind === 'oauth-client').flatMap(card => card.fields ?? []).map(field => field.name).filter(name => name !== 'clientId'))];
 }
 
-/** Validate icon bytes after a bounded reader. Digest checks corruption, never plugin admission.
- * @example credentialIcon({ path, digest, bytes });
- * @complexity O(b) time/space, b <=256 KiB. No filesystem or vendor effects.
- */
-export function credentialIcon(required: { path: string; digest: string; bytes: Uint8Array }): Outcome<{ bytes: Uint8Array; contentType: 'image/svg+xml' | 'image/png' }> {
-    if (required.bytes.byteLength > 262144 || createHash('sha256').update(required.bytes).digest('hex') !== required.digest) return cardFailure({});
-    if (required.path.endsWith('.svg')) return { ok: true, value: { bytes: required.bytes, contentType: 'image/svg+xml' } };
-    if (required.path.endsWith('.png') && Buffer.from(required.bytes.subarray(0, 8)).equals(Buffer.from('89504e470d0a1a0a', 'hex'))) return { ok: true, value: { bytes: required.bytes, contentType: 'image/png' } };
-    return cardFailure({});
+/** Check the existing package asset cap and integrity before using any asset bytes. */
+export function credentialAssetMatches(required: { digest: string; bytes: Uint8Array }): boolean {
+    return required.bytes.byteLength <= maxCredentialAssetBytes && createHash('sha256').update(required.bytes).digest('hex') === required.digest;
+}
+
+/** Check the existing plugin asset path contract before opening a PNG logo. */
+export function isCredentialPngPath(required: { path: string }): boolean {
+    return required.path.endsWith('.png') && assetPath.safeParse(required.path).success;
+}
+
+export type CredentialPng = { bytes: Uint8Array; contentType: 'image/png' };
+
+/** Validate the logo slot after a bounded, contained read. O(b) time, b <=256 KiB. */
+export function credentialIcon(required: { path: string; digest: string; bytes: Uint8Array }): Outcome<CredentialPng> {
+    if (!isCredentialPngPath(required) || !credentialAssetMatches(required)) return cardFailure({});
+    if (!Buffer.from(required.bytes.subarray(0, 8)).equals(pngSignature)) return cardFailure({});
+    return { ok: true, value: { bytes: required.bytes, contentType: 'image/png' } };
 }
 
 /** Fixed boundary diagnostic never reflects manifest content, paths or credential values. */

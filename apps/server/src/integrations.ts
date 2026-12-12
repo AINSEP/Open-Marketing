@@ -8,8 +8,8 @@ import { credentialPluginSecretStatus, setCredentialPluginSecret, readCredential
 import { oauthClientSetSchema, oauthCallbackSchema, oauthStartSchema, oauthStatusQuerySchema, oauthStatusSchema } from './integration-oauth-contracts.js';
 import type { ConnectionSummary, CredentialAuditPort, CredentialBrokerPort, CredentialLockPort,
     CredentialRepoPort, CredentialService, CredentialSqlPort, SecretSealerPort } from '@open-marketing/credentials';
-import { credentialCardAction, credentialConnectionValues, credentialIcon, credentialOAuthClientFields, credentialTokenPattern, nonblankCredentialSchema } from './integration-credential-cards.js';
-import type { CredentialCardManifest, CredentialCardReader } from './integration-credential-cards.js';
+import { credentialCardAction, credentialConnectionValues, credentialIcon, credentialOAuthClientFields, credentialTokenPattern, isCredentialPngPath, nonblankCredentialSchema } from './integration-credential-cards.js';
+import type { CredentialCardManifest, CredentialCardReader, CredentialPng } from './integration-credential-cards.js';
 
 const reservedPurposeId = /^(oauth-client|developer-token|plugin-secret)\./;
 export const modelBrokerServiceId = 'om-model-broker';
@@ -43,7 +43,7 @@ export interface Integrations {
     conversionSettings(required: { context: CallContext; pluginId: string }, optional?: CallOptions): Promise<Outcome<ConversionSettingsStatus>>;
     /** Owner-only complete replacement; values: {} clears. Saving never installs or enables a plugin. */
     setConversionSettings(required: { context: CallContext; request: unknown }, optional?: CallOptions): Promise<Outcome<ConversionSettingsStatus>>;
-    credentialAsset(required: { context: CallContext; pluginId: string; digest: string }, optional?: CallOptions): Promise<Outcome<{ bytes: Uint8Array; contentType: 'image/svg+xml' | 'image/png' }>>;
+    credentialAsset(required: { context: CallContext; pluginId: string; digest: string }, optional?: CallOptions): Promise<Outcome<CredentialPng>>;
     /** Owner-only declared-field replacement/clear; responses contain only configured status. */
     setPluginSecret(required: { context: CallContext; request: unknown }, optional?: CallOptions): Promise<Outcome<PluginSecretStatus>>;
     pluginSecretStatus(required: { context: CallContext; pluginId: string }, optional?: CallOptions): Promise<Outcome<PluginSecretStatus>>;
@@ -338,13 +338,20 @@ function oauthPreflight(required: { cards: readonly CredentialCard[]; oauthRegis
  */
 type CredentialAssets = { readAsset?(required: { path: string }): Promise<Outcome<Uint8Array>> };
 async function cardWithIcon(required: { dependencies: IntegrationDependencies; context: CallContext; pluginId: string; card: CredentialCard; manifest: CredentialCardManifest & CredentialAssets }): Promise<CredentialCard> {
-    const { icon, iconDigest: _iconDigest, ...card } = required.card;
-    if (!icon) return card;
-    const result = await integrationBoundary({ ...required, operation: 'integrations.credential-icon', run: async () => {
-        const bytes = await credentialAssetBytes({ ...required, path: icon });
-        return bytes.ok ? credentialIcon({ path: icon, digest: required.manifest.credentialAssets[icon], bytes: bytes.value }) : bytes;
-    } });
+    const { icon, iconDigest, ...card } = required.card;
+    if (!icon || !iconDigest) return card;
+    const result = await integrationBoundary({ ...required, operation: 'integrations.credential-icon',
+        run: () => readDeclaredCredentialPng({ ...required, path: icon, digest: iconDigest }) });
     return result.ok ? required.card : card;
+}
+
+async function readDeclaredCredentialPng(required: {
+    dependencies: IntegrationDependencies; context: CallContext; pluginId: string;
+    manifest: CredentialCardManifest & CredentialAssets; path: string; digest: string;
+}): Promise<Outcome<CredentialPng>> {
+    if (!isCredentialPngPath(required) || required.manifest.credentialAssets[required.path] !== required.digest) return integrationFailure({ code: 'invalid_input' });
+    const bytes = await credentialAssetBytes(required);
+    return bytes.ok ? credentialIcon({ ...required, bytes: bytes.value }) : bytes;
 }
 
 function credentialAssetBytes(required: { dependencies: IntegrationDependencies; context: CallContext; pluginId: string; manifest: CredentialAssets; path: string }): Promise<Outcome<Uint8Array>> {
@@ -356,7 +363,7 @@ function credentialAssetBytes(required: { dependencies: IntegrationDependencies;
 /** Owner-only contained icon lookup. Request data never selects arbitrary files; errors are redacted.
  * @complexity One installed manifest and one <=256 KiB binary read; O(b) hashing/space.
  */
-async function readCredentialIcon(required: { dependencies: IntegrationDependencies; context: CallContext; pluginId: string; digest: string }): Promise<Outcome<{ bytes: Uint8Array; contentType: 'image/svg+xml' | 'image/png' }>> {
+async function readCredentialIcon(required: { dependencies: IntegrationDependencies; context: CallContext; pluginId: string; digest: string }): Promise<Outcome<CredentialPng>> {
     const { dependencies, context, pluginId, digest } = required;
     const input = z.strictObject({ context: callContextSchema, pluginId: idSchema, digest: digestSchema }).safeParse({ context, pluginId, digest });
     if (!input.success) return integrationFailure({ code: 'invalid_input' });
@@ -365,10 +372,9 @@ async function readCredentialIcon(required: { dependencies: IntegrationDependenc
     try {
         const manifest = await dependencies.readCredentialCards({ context, pluginId }, { withAssets: true });
         if (!manifest.ok) return manifest;
-        const path = manifest.value.credentialCards.map(card => card.icon).find(path => path && manifest.value.credentialAssets[path] === digest);
-        if (!path) return integrationFailure({ code: 'invalid_input' });
-        const bytes = await credentialAssetBytes({ ...required, manifest: manifest.value, path });
-        return bytes.ok ? credentialIcon({ path, digest, bytes: bytes.value }) : bytes;
+        const card = manifest.value.credentialCards.find(card => card.iconDigest === digest && card.icon && isCredentialPngPath({ path: card.icon }));
+        if (!card?.icon) return integrationFailure({ code: 'invalid_input' });
+        return await readDeclaredCredentialPng({ ...required, manifest: manifest.value, path: card.icon });
     } catch { return integrationFailure({ code: 'unavailable' }); }
 }
 

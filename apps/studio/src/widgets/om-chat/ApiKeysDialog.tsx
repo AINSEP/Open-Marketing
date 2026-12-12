@@ -5,6 +5,7 @@ import { ApprovalCard } from '../../features/approve/index.js';
 import { usePluginOAuth } from '../../shared/api/plugin-oauth.hooks.js';
 import { OAuthHandoff, OAuthSetup } from '../../shared/integrations/OAuthSetup.js';
 import { CredentialFields } from '../../shared/integrations/CredentialFields.js';
+import { PluginLogo } from '../../shared/ui/index.js';
 import { cardFields, submitOAuthClient } from '../../shared/integrations/credential-form.js';
 import { useApiKeysDialog, useKeyForm } from './ApiKeysDialog.hooks.js';
 import type { KeysHost, UpdateKey } from './ApiKeysDialog.hooks.js';
@@ -29,7 +30,7 @@ export function ApiKeysDialog(props: KeysHost & { close(): void; leave(): void }
 }
 
 function renderRow(props: Omit<RowProps, 'row'>, row: KeysRow) {
-  return <li key={row.plugin.id}><h3>{row.plugin.name}</h3>
+  return <li key={row.plugin.id}><div className="plugin-logo-heading"><PluginLogo name={row.plugin.name} asset={row.logo} /><h3>{row.plugin.name}</h3></div>
     {row.cards.map(renderCard.bind(null, props))}
     <OAuthActions {...props} row={row} />
   </li>;

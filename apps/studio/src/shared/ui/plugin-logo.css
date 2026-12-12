@@ -1,0 +1,26 @@
+.plugin-logo {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  inline-size: var(--jini-space-8, 2rem);
+  block-size: var(--jini-space-8, 2rem);
+  border-radius: var(--jini-radius-sm, 0.375rem);
+  background: var(--jini-bg-subtle, #efefef);
+  color: var(--jini-text, #252525);
+  font-size: var(--jini-font-size-sm, 0.875rem);
+  font-weight: 600;
+  line-height: 1;
+}
+.plugin-logo-image {
+  display: block;
+  inline-size: 100%;
+  block-size: 100%;
+  padding: 0.25rem;
+  box-sizing: border-box;
+  object-fit: contain;
+}
+.plugin-logo-heading {
+  display: flex;
+  align-items: center;
+  gap: var(--jini-space-2, 0.5rem);
+}

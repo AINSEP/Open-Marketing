@@ -1,7 +1,7 @@
 /** @vitest-environment jsdom */
 import { addonCall } from './support/addon-calls.js';
 import { createElement } from 'react';
-import { act, cleanup, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { renderWithStudioUi as render } from './support/render.js';
 import { userEvent } from '@testing-library/user-event';
 import { afterEach, expect, it, vi } from 'vitest';
@@ -229,4 +229,40 @@ it('I8 ignores credential options from the old API after credentials for the cur
   expect(oldSignal?.aborted).toBe(true);
   expect(row.queryByRole('alert')).toBeNull();
   expect(within(credential).getByRole('button', { name: 'Save token' }).textContent).toBe('Save token');
+});
+
+it('shows a neutral plugin monogram before and after reopening a credential card with no logo', async () => {
+  const { api, host } = await fixture();
+  render(createElement(AgentPluginsPage, { api, runtime: host.runtime }));
+  const user = userEvent.setup();
+  const row = await openConnection(user);
+  const card = await row.findByRole('article', { name: 'Token connection' });
+  const monogram = card.querySelector('.plugin-logo')?.textContent;
+  expect(monogram).toMatch(/^\p{L}{2}$/u);
+  expect(card.querySelector('img')).toBeNull();
+  expect(row.getByRole('heading', { name: 'Sample key service' }).textContent).toContain('Sample key service');
+  await user.click(row.getByRole('button', { name: connectName }));
+  await user.click(row.getByRole('button', { name: connectName }));
+  expect((await row.findByRole('article', { name: 'Token connection' })).querySelector('.plugin-logo')?.textContent).toBe(monogram);
+});
+
+it('uses only the OM credential asset route and falls back when the plugin PNG breaks', async () => {
+  const { api, addons, host } = await fixture();
+  const icon = 'io.github.ainsep.openmarketing/assets/logo.png';
+  const iconDigest = 'a'.repeat(64);
+  const oauthStatus: Addons['oauthStatus'] = async input => {
+    const result = await addons.oauthStatus(input);
+    if (!result.ok || !('credentialCards' in result.value)) return result;
+    return { ok: true, value: { ...result.value, credentialCards: result.value.credentialCards.map(card => ({ ...card, icon, iconDigest })) } };
+  };
+  render(createElement(AgentPluginsPage, { api: { ...api, addons: { ...addons, oauthStatus } }, runtime: host.runtime }));
+  const row = await openConnection(userEvent.setup());
+  const card = await row.findByRole('article', { name: 'Token connection' });
+  const image = card.querySelector('img');
+  expect(image?.src).toBe(window.location.origin + '/api/addons/v1/integrations/credential-asset?pluginId=' + pluginId + '&digest=' + iconDigest);
+  if (!image) throw new Error('Expected the plugin logo image');
+  fireEvent.error(image);
+  expect(card.querySelector('img')).toBeNull();
+  expect(card.querySelector('.plugin-logo')?.textContent).toMatch(/^\p{L}{2}$/u);
+  expect(row.getByRole('heading', { name: 'Sample key service' }).textContent).toContain('Sample key service');
 });

@@ -1,5 +1,6 @@
 import { useT } from '@jini-ai/ui';
 import type { ReactElement } from "react";
+import { PluginLogo } from "../../../shared/ui/index.js";
 import type { OperationsModel, ReportView } from "./WorkspaceCanvas.hooks.js";
 
 const grantStatuses = { active: 'active', revoked: 'revoked', unavailable: 'unavailable' };
@@ -46,7 +47,7 @@ function ReportCard(props: { readonly item: ReportView }): ReactElement {
 }
 function ConnectionCard(props: { readonly item: OperationsModel["connections"][number] }): ReactElement {
   const t = useT();
-  return <article className="canvas-card" aria-label={props.item.title} tabIndex={0} data-agent-selection="row" data-agent-selection-id={props.item.id}><div className="canvas-card-body"><span className="row-status">{t(connectionStatuses[props.item.status])}</span><h3>{props.item.title}</h3><p>{props.item.scope}</p><p>{props.item.recovery}</p><a href="#plugins">{t("Inspect required plugins")}</a></div></article>;
+  return <article className="canvas-card" aria-label={props.item.title} tabIndex={0} data-agent-selection="row" data-agent-selection-id={props.item.id}><div className="canvas-card-body"><span className="row-status">{t(connectionStatuses[props.item.status])}</span><div className="plugin-logo-heading"><PluginLogo name={props.item.title} /><h3>{props.item.title}</h3></div><p>{props.item.scope}</p><p>{props.item.recovery}</p><a href="#plugins">{t("Inspect required plugins")}</a></div></article>;
 }
 function PluginCard(props: { readonly item: OperationsModel["plugins"][number] }): ReactElement {
   const t = useT();

@@ -57,7 +57,7 @@ async function setConversionSettings(required: IntegrationInput): Promise<HttpRe
     return respond({ outcome: body.ok ? await required.integrations.setConversionSettings({ context: required.context, request: body.value }, { signal: required.request.signal }) : body });
 }
 
-/** Binary icon delivery only; specimens are never executed. CSP also confines direct SVG views. */
+/** Owner-only binary delivery of a verified PNG logo. */
 async function credentialAsset(required: IntegrationInput): Promise<HttpResponse> {
     const query = parseBoundary({ schema: z.strictObject({ pluginId: idSchema, digest: digestSchema }), input: required.request.query ?? {} });
     if (!query.ok) return respond({ outcome: query });
