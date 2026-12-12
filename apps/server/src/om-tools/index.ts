@@ -16,6 +16,7 @@ import { safetyReadDefinitions, safetyDefinitions, paidSendingDefinitions } from
 import { assistantReadDefinitions, ownerSettingsDefinition, assistantDefinitions, runDefinitions } from './assistant.js';
 import { mailProviderDefinitions, conversionSettingsDefinitions, appendAddonDefinitions } from './addons.js';
 import { mediaDefinitions } from './media.js';
+import { mediaBatchDefinitions } from './media-batch.js';
 import { mediaShareDefinitions } from './media-share.js';
 import { experimentDefinitions, measureDefinitions, measurementGrantDefinitions, webEventDefinitions, trackingDefinitions } from './measure.js';
 import { brandDefinitions } from './brand.js';
@@ -57,6 +58,7 @@ export async function buildOmToolDefinitions(required: { context: CallContext; n
         ...runDefinitions(required),
         ...attachments,
         ...mediaDefinitions({ media: services.media }),
+        ...mediaBatchDefinitions({ media: services.media }),
         ...mediaShareDefinitions({ sharing: services.mediaSharing }),
         ...currentWorkspaceDefinitions(),
         ...experimentDefinitions(),

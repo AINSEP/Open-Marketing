@@ -87,6 +87,7 @@ export const omInputExamples: Readonly<Record<string, CommandDefinition['example
     "om_media_record_provenance": {"link": {"assetId": "example-asset","provenance": {"operationId": "record_123","source": "owner-supplied","prompt": null,"model": null,"seed": null,"cost": null,"vendorTerms": null,"rights": {"evidenceId": "record_123","license": "owner-approved","permittedUses": ["marketing"]}}}},
     "om_media_restore": {"assetId": "example-asset"},
     "om_media_trash": {"assetId": "example-asset"},
+    "om_media_trash_batch": {"assetIds": ["example-asset", "second-asset"]},
     "om_media_update_details": {"assetId": "example-asset","details": {"title": "Example image","alt": "Product example","caption": "Example caption","credit": "Example photographer"}},
     "om_message_preview": {"pluginId": "example-plugin","connectionId": "connection_123","accountId": "account_123","content": "Example message"},
     "om_message_send": {"pluginId": "example-plugin","connectionId": "connection_123","accountId": "account_123","recipient": "+12025550123","purpose": "marketing_sms","intent": "marketing","message": {"content": "Example message"},"maxCost": {"minorUnits": 1,"currency": "USD"}},

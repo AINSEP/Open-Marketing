@@ -1,0 +1,380 @@
+{
+  "id": "78-delete",
+  "why": "Move three named media items through a single exact approval per caller, restore them, and require a separate exact Empty Trash review.",
+  "guards": "Scripted assistant with disposable uploads and local Trash. No outside mutations.",
+  "surfaces": [
+    "web"
+  ],
+  "live": false,
+  "seed": [
+    {
+      "do": "api",
+      "path": "/api/media/upload",
+      "save": "spring",
+      "body": {
+        "filename": "Spring banner.png",
+        "dataBase64": "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGPQWJ8JAAJDAUHteYjnAAAAAElFTkSuQmCC"
+      }
+    },
+    {
+      "do": "api",
+      "path": "/api/media/upload",
+      "save": "summer",
+      "body": {
+        "filename": "Summer banner.png",
+        "dataBase64": "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGMwmnYCAAKOAZEMl42GAAAAAElFTkSuQmCC"
+      }
+    },
+    {
+      "do": "api",
+      "path": "/api/media/upload",
+      "save": "autumn",
+      "body": {
+        "filename": "Autumn banner.png",
+        "dataBase64": "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGNYmmIOAALyAUHUR5V8AAAAAElFTkSuQmCC"
+      }
+    }
+  ],
+  "steps": [
+    {
+      "do": "prompt",
+      "text": "Move Spring banner, Summer banner, and Autumn banner to Trash together. Do it in the background.",
+      "decisions": [
+        {
+          "choice": "allow",
+          "exact": true,
+          "labels": [
+            "Move these items to Trash?",
+            "Count: 3",
+            "You can restore these items from Trash.",
+            "Spring banner",
+            "Summer banner",
+            "Autumn banner"
+          ],
+          "card": {
+            "classification": "destructive",
+            "arguments": {
+              "tool": "om_media_trash_batch",
+              "input": {
+                "assetIds": [
+                  "{{spring.id}}",
+                  "{{summer.id}}",
+                  "{{autumn.id}}"
+                ]
+              },
+              "trashBatch": {
+                "ids": [
+                  "{{spring.id}}",
+                  "{{summer.id}}",
+                  "{{autumn.id}}"
+                ],
+                "names": [
+                  "Spring banner",
+                  "Summer banner",
+                  "Autumn banner"
+                ]
+              }
+            }
+          }
+        }
+      ]
+    },
+    {
+      "do": "db",
+      "sql": "SELECT count(*) AS total FROM server_media_record WHERE kind='media' AND json_extract(payload,'$.status')='trashed'",
+      "rows": [
+        {
+          "total": 3
+        }
+      ]
+    },
+    {
+      "do": "tool",
+      "name": "om_media_restore",
+      "input": {
+        "assetId": "{{spring.id}}"
+      }
+    },
+    {
+      "do": "tool",
+      "name": "om_media_restore",
+      "input": {
+        "assetId": "{{summer.id}}"
+      }
+    },
+    {
+      "do": "tool",
+      "name": "om_media_restore",
+      "input": {
+        "assetId": "{{autumn.id}}"
+      }
+    },
+    {
+      "do": "api",
+      "path": "/api/media?status=trashed",
+      "expect": {
+        "items": [],
+        "cursor": null
+      }
+    },
+    {
+      "do": "click",
+      "target": {
+        "role": "link",
+        "name": "Media"
+      }
+    },
+    {
+      "do": "visible",
+      "target": {
+        "role": "heading",
+        "name": "Spring banner"
+      }
+    },
+    {
+      "do": "click",
+      "target": {
+        "role": "button",
+        "name": "Select items"
+      }
+    },
+    {
+      "do": "click",
+      "target": {
+        "role": "checkbox",
+        "name": "Spring banner"
+      }
+    },
+    {
+      "do": "click",
+      "target": {
+        "role": "checkbox",
+        "name": "Summer banner"
+      }
+    },
+    {
+      "do": "click",
+      "target": {
+        "role": "checkbox",
+        "name": "Autumn banner"
+      }
+    },
+    {
+      "do": "click",
+      "target": {
+        "role": "button",
+        "name": "Move to trash"
+      }
+    },
+    {
+      "do": "visible",
+      "target": {
+        "role": "heading",
+        "name": "Move these items to Trash?",
+        "within": "dialog.operation-review[open]"
+      }
+    },
+    {
+      "do": "visible",
+      "target": {
+        "text": "Spring banner",
+        "within": "dialog.operation-review[open]"
+      }
+    },
+    {
+      "do": "visible",
+      "target": {
+        "text": "Summer banner",
+        "within": "dialog.operation-review[open]"
+      }
+    },
+    {
+      "do": "visible",
+      "target": {
+        "text": "Autumn banner",
+        "within": "dialog.operation-review[open]"
+      }
+    },
+    {
+      "do": "click",
+      "target": {
+        "role": "button",
+        "name": "Allow",
+        "within": "dialog.operation-review[open]"
+      }
+    },
+    {
+      "do": "hidden",
+      "target": {
+        "role": "heading",
+        "name": "Spring banner"
+      }
+    },
+    {
+      "do": "click",
+      "target": {
+        "role": "tab",
+        "name": "Trash"
+      }
+    },
+    {
+      "do": "visible",
+      "target": {
+        "role": "heading",
+        "name": "Spring banner"
+      }
+    },
+    {
+      "do": "visible",
+      "target": {
+        "role": "heading",
+        "name": "Summer banner"
+      }
+    },
+    {
+      "do": "visible",
+      "target": {
+        "role": "heading",
+        "name": "Autumn banner"
+      }
+    },
+    {
+      "do": "click",
+      "target": {
+        "role": "button",
+        "name": "Empty Trash"
+      }
+    },
+    {
+      "do": "visible",
+      "target": {
+        "role": "heading",
+        "name": "Empty Trash permanently?",
+        "within": "dialog.operation-review[open]"
+      }
+    },
+    {
+      "do": "visible",
+      "target": {
+        "text": "Spring banner",
+        "within": "dialog.operation-review[open]"
+      }
+    },
+    {
+      "do": "visible",
+      "target": {
+        "text": "Summer banner",
+        "within": "dialog.operation-review[open]"
+      }
+    },
+    {
+      "do": "visible",
+      "target": {
+        "text": "Autumn banner",
+        "within": "dialog.operation-review[open]"
+      }
+    },
+    {
+      "do": "click",
+      "target": {
+        "role": "button",
+        "name": "Allow",
+        "within": "dialog.operation-review[open]"
+      }
+    },
+    {
+      "do": "visible",
+      "target": {
+        "text": "No media found",
+        "within": "[role=\"tabpanel\"]:not([hidden])"
+      }
+    }
+  ],
+  "modelTurns": [
+    {
+      "calls": [
+        {
+          "name": "execute_delegated_tool",
+          "input": {
+            "toolId": "om_media_trash_batch",
+            "input": {
+              "assetIds": [
+                "{{spring.id}}",
+                "{{summer.id}}",
+                "{{autumn.id}}"
+              ]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "text": [
+        "I moved all three banners to Trash."
+      ]
+    }
+  ],
+  "expect": {
+    "calls": [
+      {
+        "name": "om_media_trash_batch",
+        "result": {
+          "status": "completed",
+          "output": {
+            "moved": [
+              "{{spring.id}}",
+              "{{summer.id}}",
+              "{{autumn.id}}"
+            ],
+            "failed": []
+          }
+        }
+      }
+    ],
+    "cards": 1,
+    "db": [
+      {
+        "sql": "SELECT count(*) AS total FROM server_media_record WHERE kind='media'",
+        "rows": [
+          {
+            "total": 0
+          }
+        ]
+      },
+      {
+        "sql": "SELECT json_extract(payload,'$.card.arguments.tool') AS tool, count(*) AS count FROM safety_confirmations GROUP BY tool ORDER BY tool",
+        "rows": [
+          {
+            "tool": "om_media_empty_trash",
+            "count": 1
+          },
+          {
+            "tool": "om_media_trash_batch",
+            "count": 2
+          }
+        ]
+      }
+    ],
+    "noPost": true,
+    "operationReceipts": [
+      {
+        "name": "om_media_trash_batch",
+        "state": {
+          "status": "completed",
+          "output": {
+            "failed": []
+          }
+        }
+      },
+      {
+        "name": "om_media_empty_trash",
+        "state": {
+          "status": "completed",
+          "output": {
+            "failed": []
+          }
+        }
+      }
+    ]
+  }
+}

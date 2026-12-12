@@ -63,3 +63,4 @@
 .media-library .jini-media-lightbox .jini-lightbox-stage {
   --jini-lightbox-media-max-w:calc(100vw - var(--jini-dock-width, 0px) - var(--jini-lightbox-edge) * 2);
 }
+.media-batch-choices { display: grid; gap: .5rem; max-height: 14rem; overflow: auto; margin-block: .5rem; }
