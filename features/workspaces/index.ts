@@ -14,3 +14,8 @@ export { createSqlWorkspaceRepo, rememberWorkspaceConnection } from "./src/adapt
 
 export { createSqlWorkspaceListing, createMemoryWorkspaceListing } from "./src/list.js";
 export type { WorkspaceListing } from "./src/list.js";
+
+export { createMemoryTeam } from "./src/team-memory.js";
+export { mayAnswerCard } from "./src/team-rules.js";
+export type { TeamPort } from "./src/team-ports.js";
+export type { TeamActor, TeamInviteRequest } from "./src/team-types.js";

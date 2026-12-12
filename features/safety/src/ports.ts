@@ -1,4 +1,4 @@
-import type { ApproverRef, Outcome, CallContext, CallOptions, ConfirmationCard, ApprovalResponse, EffectEnvelope, GenerationAllowanceSettings, GenerationCostQuote, GenerationApprovalRequirement, HaltStopRequest, ServiceContext, Page, PageQuery, Money } from "@open-marketing/contracts";
+import type { ApproverContext, ApproverRef, Outcome, CallContext, CallOptions, ConfirmationCard, ApprovalResponse, EffectEnvelope, GenerationAllowanceSettings, GenerationCostQuote, GenerationApprovalRequirement, HaltStopRequest, ServiceContext, Page, PageQuery, Money } from "@open-marketing/contracts";
 import type { EffectRequest, FrozenDispatchRequest, DispatchPermit, HaltReceipt, FrozenGenerationRequest, PlatformLimitEvidence, ActivationLimitEvidence, SafetySnapshot, DispatchAdmission, GenerationReservation, GenerationSettlement, AdSpendCap, AdSpendCapSettings, AdSpendCapView, CutMandate } from "./types.js";
 /** Durable atomic financial state. All mutations and their accounting journal commit together. */
 export interface SafetyRepoPort {
@@ -32,8 +32,8 @@ export interface ConfirmationExchangePort {
  list(required: { context: CallContext; query: PageQuery }, optional?: CallOptions): Promise<Outcome<Page<ConfirmationCard>>>;
  get(required: { context: CallContext; cardId: string }, optional?: CallOptions): Promise<Outcome<ConfirmationCard | null>>;
  present(required: { context: CallContext; request: EffectRequest; policyRevision?: number; classification?: ConfirmationCard["classification"] }, optional?: CallOptions): Promise<Outcome<ConfirmationCard>>;
- /** Approver is derived by trusted server authentication; success includes required answer audit. */
- confirm(required: { context: CallContext; response: ApprovalResponse; approver: ApproverRef }, optional?: CallOptions): Promise<Outcome<void>>;
+ /** Trusted callers resolve team membership and settings for each answer. Success includes answer audit. */
+ confirm(required: { context: CallContext; response: ApprovalResponse; approver: ApproverRef; team?: ApproverContext }, optional?: CallOptions): Promise<Outcome<void>>;
  verify(required: { context: CallContext; request: FrozenDispatchRequest; classification: ConfirmationCard["classification"] }, optional?: CallOptions): Promise<Outcome<void>>;
 }
 /** Host-verified effects and scoped existing entities; plugin declarations alone are insufficient. */
