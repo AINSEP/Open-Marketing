@@ -14,7 +14,7 @@ export type MarketplaceNavigationTarget = z.infer<typeof marketplaceNavigationTa
 export const plannedNavigationTargetSchema = z.enum(["/connect", "/calendar", "/audience", "/inbox", "/automations", "/reports"]);
 export type PlannedNavigationTarget = z.infer<typeof plannedNavigationTargetSchema>;
 
-export const studioNavigationTargetSchema = z.union([navigationTargetSchema, addonNavigationTargetSchema, marketplaceNavigationTargetSchema, plannedNavigationTargetSchema, z.literal("appearance"), z.literal("browser"), z.literal("playground")]);
+export const studioNavigationTargetSchema = z.union([navigationTargetSchema, addonNavigationTargetSchema, marketplaceNavigationTargetSchema, plannedNavigationTargetSchema, z.literal("appearance"), z.literal("browser"), z.literal("playground"), z.literal("/chat"), z.literal("/ai-agents")]);
 export type StudioNavigationTarget = z.infer<typeof studioNavigationTargetSchema>;
 /** Frontend effects OM binds. Jini owns these tools' schemas and implementations. */
 export const studioPageToolIds: readonly string[] = Object.freeze([

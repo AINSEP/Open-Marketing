@@ -1,0 +1,35 @@
+{
+  "id": "76",
+  "why": "The AI Agents deep link shows advertised runtimes and opens a focused draft with an explicitly selected server model.",
+  "guards": "Fixture model endpoint only. No approval, vendor request or spend.",
+  "surfaces": ["web", "desktop"],
+  "live": false,
+  "seed": [],
+  "steps": [
+    {"do": "navigate", "route": "/ai-agents"},
+    {"do": "reload"},
+    {"do": "visible", "target": {"role": "heading", "name": "AI Agents"}},
+    {"do": "visible", "target": {"text": "Codex CLI", "within": "[data-agent-page='/ai-agents']"}},
+    {"do": "visible", "target": {"text": "Claude Code", "within": "[data-agent-page='/ai-agents']"}},
+    {"do": "visible", "target": {"text": "Gemini (Antigravity)", "within": "[data-agent-page='/ai-agents']"}},
+    {"do": "visible", "target": {"text": "OpenCode", "within": "[data-agent-page='/ai-agents']"}},
+    {"do": "click", "target": {"role": "button", "name": "OpenAI", "within": "[data-agent-page='/ai-agents']"}},
+    {"do": "click", "target": {"role": "button", "name": "Start chat"}},
+    {"do": "visible", "target": {"css": "[data-agent-page='/chat']"}},
+    {"do": "visible", "target": {"text": "OpenAI", "within": "#om-chat .jini-runtime-trigger"}},
+    {"do": "focused", "target": {"handle": "chat-composer-draft"}},
+    {"do": "click", "target": {"handle": "history-back"}},
+    {"do": "visible", "target": {"css": "[data-agent-page='/ai-agents']"}},
+    {"do": "click", "target": {"handle": "history-forward"}},
+    {"do": "focused", "target": {"handle": "chat-composer-draft"}},
+    {"do": "prompt", "text": "Show me which assistant pages I can open.", "reply": "You can open Chat and AI Agents."}
+  ],
+  "modelTurns": [
+    {"calls": [{"name": "execute_readonly_delegated_tool", "input": {"toolId": "navigation.list", "input": {}}}]},
+    {"after": "navigation.list", "resultIncludes": ["/chat", "/ai-agents"], "text": ["You can open Chat and AI Agents."]}
+  ],
+  "expect": {
+    "calls": [{"name": "navigation.list", "input": {}, "receipt": {"status": "completed"}}],
+    "noPost": true
+  }
+}

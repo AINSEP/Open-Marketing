@@ -193,18 +193,23 @@ function validateSelection(required: Pick<AssistantChoices, 'providers' | 'cli'>
  if (settings.mode === 'model') return providers.ok ? selectedModel({ settings, providers: providers.value }) : providers;
  return { ok: true, value: undefined };
 }
+function modelRuntimes({ providers, listed }: Pick<AssistantChoices, 'providers' | 'listed'>) {
+ const credentials = listed.ok && listed.value.cursor === null ? listed.value.items : null;
+ return providers.ok ? providers.value.map(provider => {
+  const connected = credentials?.some(item => item.pluginId === provider.id && item.status === 'saved');
+  const models = modelChoices({ declaration: provider.declaration });
+  const authStatus = connected === undefined ? 'unknown' as const : connected ? 'ok' as const : 'missing' as const;
+  return { id: provider.id, name: provider.declaration.label.slice(0, 80), available: connected === true, authStatus, models,
+   reasoningOptions: models[0]?.reasoning ?? [], ...(connected === false ? { diagnostic: 'Connect in Integrations' } : {}) };
+ }) : [];
+}
 /** Choices come from current declarations; readiness freezes identity once without decrypting keys. */
 function readiness(required: AssistantChoices & { settings: AssistantSettings }): Outcome<AssistantSettingsStatus> {
  const { providers, listed, cli } = required;
  const available = providers.ok ? providers.value : [];
  const selection = selectedModel({ settings: required.settings, providers: available });
  const items = listed.ok ? listed.value.items : [];
- const runtimes = available.map(provider => {
-  const connected = items.some(item => item.pluginId === provider.id && item.status === 'saved');
-  const models = modelChoices({ declaration: provider.declaration });
-  return { id: provider.id, name: provider.declaration.label.slice(0, 80), available: connected, authStatus: connected ? 'ok' as const : 'missing' as const, models,
-   reasoningOptions: models[0].reasoning, ...(connected ? {} : { diagnostic: 'Connect in Integrations' }) };
- });
+ const runtimes = modelRuntimes({ providers, listed });
  const configured = { settings: required.settings, models: modelChoices({ declaration: selection.ok ? selection.value.declaration : undefined }), runtimes: [...runtimes, ...cli.runtimes] };
  if (required.settings.mode === 'cli') return cliReadiness({ configured, catalog: cli });
  if (required.settings.mode === 'sandbox') return { ok: true, value: { ...configured, ready: true, status: 'sandbox' } };

@@ -11,10 +11,11 @@ import { useAddonOperation } from '../../../shared/api/addon-operation.hooks.js'
 import { addonPackageMaxBytes, addonZipExtension, addonSummarySchema, addonUninstallReceiptSchema, installAddonSchema } from '@open-marketing/contracts';
 import type { AddonKind, AddonSummary, AddonPackageFiles, InstallAddon, Outcome } from '@open-marketing/contracts';
 import type { StudioApiPort, StudioRuntime } from '../../../shared/api/index.js';
+import { readInstalledAddons } from '../../../shared/api/installed-addons.hooks.js';
 import { useHashSelection } from '../../../shared/navigation/hash-selection.hooks.js';
 
 export interface PackagePageProps { api: StudioApiPort; runtime: StudioRuntime; kind: AddonKind; onOpenChat?: () => void; reconnectVersion?: number; integrations?: ReturnType<typeof useIntegrations>; mail?: ReturnType<typeof useMailProvider> }
-export interface PackageRowProps { connection?: OAuthVendorProps; connectionRows?: ReturnType<typeof useIntegrations>['rows']; connectionLogo?: ReactNode; connectionBadge?: ReactNode; connectionButton?: ReactNode; connectionDetails?: ReactNode; connectionExpanded?: boolean; addon: AddonSummary; busy: boolean; setEnabled(required: { addon: AddonSummary }): Promise<void>; uninstall(required: { addon: AddonSummary }): Promise<void>; inspect(required: { addon: AddonSummary }): void }
+export interface PackageRowProps { connection?: OAuthVendorProps; connectionRows?: ReturnType<typeof useIntegrations>['rows']; connectionLogo?: ReactNode; connectionBadge?: ReactNode; connectionButton?: ReactNode; connectionDetails?: ReactNode; connectionExpanded?: boolean; addon: AddonSummary; busy: boolean; setEnabled?(required: { addon: AddonSummary }): Promise<void>; uninstall?(required: { addon: AddonSummary }): Promise<void>; inspect(required: { addon: AddonSummary }): void }
 
 /** Read native files only after count/aggregate bounds; the server owns format/root validation.
  * @example await packageUpload({ files: [...input.files], kind: 'plugin' });
@@ -70,8 +71,7 @@ export function usePackages(required: PackagePageProps) {
     const current = () => mounted.current && !input.signal?.aborted && epoch === readEpoch.current;
     reading.current = true; setLoading(true);
     try {
-      if (!required.api.addons) { setError('Add-ons are unavailable on this server.'); return; }
-      const result = await required.api.addons.list({ query: { kind: required.kind, limit: 100, cursor: input.cursor }, signal: input.signal });
+      const result = await readInstalledAddons({ api: required.api, kind: required.kind, cursor: input.cursor, signal: input.signal });
       if (!current()) return;
       if (!result.ok) { setError(result.error.message); return; }
       setItems(previous => orderPackages({ items: result.value.items, previous: input.preserveOrder ? previous : [] })); setCursor(result.value.cursor);
@@ -169,11 +169,11 @@ function orderPackages(required: { items: readonly AddonSummary[]; previous: rea
 export function usePackageRow(required: PackageRowProps) {
   const [expanded, setExpanded] = useState(false);
   return { expanded, expand: () => setExpanded(value => !value), inspect: () => required.inspect({ addon: required.addon }),
-    toggle: () => { void required.setEnabled({ addon: required.addon }); }, remove: () => { void required.uninstall({ addon: required.addon }); } };
+    toggle: () => { void required.setEnabled?.({ addon: required.addon }); }, remove: () => { void required.uninstall?.({ addon: required.addon }); } };
 }
 
 /** One abortable read per selected package; closing or changing pages discards late responses. */
-function usePackageInspection(required: PackagePageProps) {
+export function usePackageInspection(required: Pick<PackagePageProps, 'api' | 'runtime'> & { revision?: number }) {
   const t = useT();
   const [addon, setAddon] = useState<AddonSummary | null>(null);
   const [listing, setListing] = useState<AddonPackageFiles | null>(null);
@@ -192,7 +192,7 @@ function usePackageInspection(required: PackagePageProps) {
       setListing(result.value); setSelected(result.value.files[0]?.relativePath ?? ''); setStatus('No visible package files.');
     });
     return () => controller.abort();
-  }, [addon, required.api, required.runtime]);
+  }, [addon, required.api, required.runtime, required.revision]);
   const open = (input: { addon: AddonSummary }): void => { setAddon(input.addon); };
   const close = (): void => { setAddon(null); setListing(null); };
   const select = (event: MouseEvent<HTMLButtonElement>): void => { setSelected(event.currentTarget.value); };

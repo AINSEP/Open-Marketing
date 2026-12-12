@@ -1,3 +1,6 @@
+import type { ChatPaneAgentSelection } from '@jini-ai/chat/react/chat-pane';
+import { pickerSelection, runtimeInventory, useStudioRuntimeInventory } from '../../widgets/om-chat/index.js';
+import { useInstalledAddons } from '../../shared/api/installed-addons.hooks.js';
 import type { WorkspaceLanguageProps } from '../../pages/sections/index.js';
 import { useHistoryNav } from "./history-nav.hooks.js";
 import { useAppearance, usePortSnapshot } from "../../shared/ui/index.js";
@@ -63,15 +66,16 @@ export function useShell(required: ShellProps) {
   const refreshSnapshot = (): void => setSnapshotRevision(value => value + 1);
   const overviewRevision = useOverviewCampaignRevision({ api: required.api, target });
   const { snapshot, error } = useWorkspaceSnapshot({ ...required, workspaceOperationId, snapshotRevision: snapshotRevision + overviewRevision });
-  const [chatOpen, setChatOpen] = useState(target === 'playground');
-  useEffect(() => { if (target === 'playground') setChatOpen(true); }, [target]);
+  const chatRoute = useChatRoute({ target, navigation: required.navigation });
+  const { chatOpen, setChatOpen } = chatRoute;
+  const assistant = useWorkspaceAssistant({ ...required, snapshot });
   useEffect(() => subscribeToAssistantDockRequests({ listener: setChatOpen }), []);
   useEffect(() => { publishAssistantDockState({ open: chatOpen }); }, [chatOpen]);
   const chatEntry = useChatEntry({ setChatOpen, available: snapshot !== null });
   const contributions = snapshot?.contributions ?? [];
   const allowanceTab = contributions.some(entry => entry.kind === 'settings' && entry.id === 'allowance');
   const settingsReady = snapshot !== null || error !== '';
-  const sidebar = useSidebar({ ...required, target, chatOpen, contributions, settingsReady });
+  const sidebar = useSidebar({ ...required, target, chatOpen, contributions, settingsReady, focusChat: chatRoute.focusChat });
   const headingRef = useRef<HTMLHeadingElement>(null);
   useEffect(() => {
     headingRef.current?.focus();
@@ -89,9 +93,37 @@ export function useShell(required: ShellProps) {
   const canvasTarget: NavigationTarget | null = isCanvasTarget(route) ? route.target : null;
   const page = ROUTES[target];
   const connection = connectionLabels({ snapshot, error, online: required.online });
-  return { history, target, addonTarget, marketplaceTarget, plannedTarget, canvasTarget, snapshot, session, handoffOperationId, error: t(error), chatOpen, toggleChat, openChat, ...chatEntry, headingRef, sidebar, appearance, page: { ...page, label: t(page.label), description: t(page.description) }, connection: { ...connection, badge: t(connection.badge), sidebar: t(connection.sidebar) }, chatAvailable: required.online !== false && snapshot !== null && snapshot.mode !== "unavailable", mode: snapshot?.mode ?? "unavailable",
+  return { history, target, addonTarget, marketplaceTarget, plannedTarget, canvasTarget, snapshot, session, handoffOperationId, error: t(error), chatOpen, toggleChat, openChat, ...chatEntry, headingRef, sidebar, appearance, page: { ...page, label: t(page.label), description: t(page.description) }, connection: { ...connection, badge: t(connection.badge), sidebar: t(connection.sidebar) }, ...assistant, chatRoute,
     server: snapshot?.metrics.find(metric => metric.label === 'Server'), refreshSnapshot, allowanceTab, settingsReady };
 
+}
+
+/** Every consumer reads the same session and catalog revision for this workspace. */
+function useWorkspaceAssistant({ api, runtime, session, online, addonRevision, reconnectVersion, snapshot }: ShellProps & { snapshot: StudioSnapshot | null }) {
+  const chatAvailable = online !== false && snapshot !== null && snapshot.mode !== 'unavailable';
+  const mode = snapshot?.mode ?? 'unavailable';
+  const revision = addonRevision ?? reconnectVersion;
+  const inventory = useStudioRuntimeInventory({ session, enabled: chatAvailable && mode !== 'sample', revision });
+  const installedAddons = useInstalledAddons({ api, runtime, addonRevision: revision, enabled: chatAvailable && Boolean(api.addons) });
+  return { chatAvailable, mode, inventory, installedAddons };
+}
+
+/** Route changes request focus independently of dock toggles and preserve the mounted draft. */
+function useChatRoute({ target, navigation }: { target: StudioNavigationTarget; navigation: NavigationController }) {
+  const [chatOpen, setChatOpen] = useState(target === 'playground' || target === '/chat');
+  const [focusRequest, requestFocus] = useState(0);
+  const [sampleSelection, setSampleSelection] = useState(() => pickerSelection({ settings: null, runtimes: runtimeInventory({ sample: true, settings: null }) }));
+  const focusChat = useCallback(() => { setChatOpen(true); requestFocus(current => current + 1); }, []);
+  useEffect(() => {
+    if (target === '/chat') { focusChat(); return () => setChatOpen(false); }
+    if (target === 'playground') setChatOpen(true);
+  }, [target, focusChat]);
+  const openChat = ({ sampleSelection }: { sampleSelection?: ChatPaneAgentSelection }): void => {
+    if (sampleSelection) setSampleSelection(sampleSelection);
+    navigation.select({ target: '/chat' });
+  };
+  return { chatOpen, setChatOpen, focusRequest, focusChat, sampleSelection, setSampleSelection, openChat,
+    isCurrent: () => navigation.getSnapshot() === '/ai-agents' };
 }
 
 /** Only Overview uses the boot projection's recent-campaign summary. */
@@ -159,7 +191,7 @@ function readRail(required: { storage: AppearanceHost["storage"] }): boolean {
 /** Small OM-owned navigation model. React callbacks live here, never inside TSX bodies.
  * Snapshot contributions choose visible add-on links; all destinations remain host-owned.
  */
-function useSidebar(required: ShellProps & { target: StudioNavigationTarget; chatOpen: boolean; contributions: readonly StudioContribution[]; settingsReady: boolean }) {
+function useSidebar(required: ShellProps & { target: StudioNavigationTarget; chatOpen: boolean; contributions: readonly StudioContribution[]; settingsReady: boolean; focusChat(): void }) {
   const t = useT();
   const storage = required.appearance?.storage ?? null;
   const [rail, setRail] = useState(() => readRail({ storage }));
@@ -182,7 +214,7 @@ function useSidebar(required: ShellProps & { target: StudioNavigationTarget; cha
   const link = ({ route }: { route: StudioNavigationTarget }): NavLink => ({ target: route, icon: ROUTES[route].icon, label: t(ROUTES[route].label), active: route === required.target,
     soon: SOON_TARGETS.has(route) ? t("Soon") : undefined,
     title: effectiveRail ? t(ROUTES[route].label) : undefined,
-    onClick: navigationClick({ target: route, navigation: required.navigation }),
+    onClick: navigationClick({ target: route, navigation: required.navigation, onCurrent: route === '/chat' ? required.focusChat : undefined }),
   });
   const navigation = navigationGroups({ contributions: required.contributions });
   // Publish the sidebar Settings link with its final layout. Add-on rows above it
@@ -193,23 +225,19 @@ function useSidebar(required: ShellProps & { target: StudioNavigationTarget; cha
     links: group.targets.filter(route => route !== 'settings' || required.settingsReady).map(route => link({ route })),
   }));
   const group = navigation.find(group => group.targets.includes(required.target));
-  return { rail: effectiveRail, toggleRail, dashboard: link({ route: NAV_TOP[0] }), playground: link({ route: NAV_TOP[1] }), groups, groupLabel: group && t(group.label),
+  return { rail: effectiveRail, toggleRail, primary: NAV_TOP.map(route => link({ route })), groups, groupLabel: group && t(group.label),
     toggleLabel: effectiveRail ? t("Expand sidebar") : t("Collapse sidebar") };
 }
 
-/** Add-on and appearance hash links use the controller's validated browser-listen path.
- * Legacy targets use select; modified clicks keep the browser's copy/open-link behavior.
- */
-function navigationClick(required: { target: StudioNavigationTarget; navigation: NavigationController }): NavLink["onClick"] {
-  const route = { target: required.target };
-  if (!isCanvasTarget(route)) return undefined;
-  const { target } = route;
+/** Modified clicks keep the browser's copy and open-link behavior. */
+function navigationClick({ target, navigation, onCurrent }: { target: StudioNavigationTarget; navigation: NavigationController; onCurrent?: () => void }): NavLink["onClick"] {
   return event => {
     if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
-    event.preventDefault(); required.navigation.select({ target });
+    event.preventDefault();
+    if (target === navigation.getSnapshot()) onCurrent?.();
+    navigation.select({ target });
   };
 }
-
 
 /** Snapshot access is the only connection claim; it does not assert agent/vendor readiness. */
 function connectionLabels(required: { snapshot: StudioSnapshot | null; error: string; online?: boolean }) {

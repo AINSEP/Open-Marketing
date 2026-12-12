@@ -18,3 +18,11 @@ function addNode(required: { nodes: Map<string, PackageFileNode>; roots: Package
   const parent = required.nodes.get(required.parts.slice(0, required.index).join('/'));
   (parent?.children ?? required.roots).push(node);
 }
+
+/** Jini discovers plugin skills as named directories containing a SKILL.md file. */
+export function bundledSkillPaths({ files }: { files: readonly { relativePath: string }[] }): string[] {
+  return files.flatMap(({ relativePath }) => {
+    const match = /^skills\/(.+)\/SKILL\.md$/.exec(relativePath);
+    return match ? [match[1]] : [];
+  });
+}

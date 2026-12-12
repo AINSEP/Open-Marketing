@@ -1,13 +1,14 @@
-import { addonDescription } from '../model/presentation.rules.js';
 import { useIntegrations, useMailProvider, useOAuthVendor } from '../model/integrations.hooks.js';
 import { AddonApproval, AdvancedIntegrations, PluginConnectionDetails } from './IntegrationsPage.js';
-import type { PackageFileNode } from '../model/package-tree.rules.js';
+import { bundledSkillPaths, type PackageFileNode } from '../model/package-tree.rules.js';
 import { CodeWrapToggle, RemixIcon, useT } from '@jini-ai/ui';
 import { PageTabs, PageTabIcon, PluginLogo } from '../../../shared/ui/index.js';
 import { useHashSelection } from '../../../shared/navigation/hash-selection.hooks.js';
 import { PreviewModalShell } from '@jini-ai/ui/preview-modal-shell';
 /** Three named routes share the owner package list and upload controls. */
-import { usePackages, usePackageRow, usePackageModal } from '../model/packages.hooks.js';
+import { usePackages, usePackageRow, usePackageModal, usePackageInspection } from '../model/packages.hooks.js';
+import type { InstalledAddons } from '../../../shared/api/installed-addons.hooks.js';
+import { addonDescription, addonName } from '../model/presentation.rules.js';
 import type { PackagePageProps, PackageRowProps } from '../model/packages.hooks.js';
 
 /** Plugins, agent plugins and skills use the same install flow. */
@@ -71,27 +72,38 @@ function ConnectedPackageRow(props: PackageRowProps & { connection: NonNullable<
     connectionButton={<button type="button" onClick={plugin.connect} aria-label={t('Connect {name}', { name: props.addon.name })} aria-expanded={plugin.expanded} data-agent-element="integration-connect" data-addon-id={props.addon.id}>{t('Connect')}</button>}
     connectionDetails={<PluginConnectionDetails plugin={plugin} rows={props.connectionRows ?? []} />} />;
 }
-function PackageRow(props: PackageRowProps) {
+type InstalledRowProps = PackageRowProps & { manageHref?: string };
+function PackageRow(props: InstalledRowProps) {
   const t = useT();
   const row = usePackageRow(props);
   const expanded = row.expanded || props.connectionExpanded;
   const description = t(addonDescription({ description: props.addon.description }));
-  const status = props.addon.enabled ? t('Enabled') : t('Disabled');
   return <li className="package-row" data-enabled={props.addon.enabled} aria-label={props.addon.name} data-agent-selection={expanded ? 'addon' : 'row'} data-agent-selection-id={props.addon.id}>
     <PackageGlyph addon={props.addon} connectionLogo={props.connectionLogo} />
     <PackageDetail addon={props.addon} connectionBadge={props.connectionBadge} description={description} expanded={row.expanded} expand={row.expand} />
     {props.connectionButton && <div className="package-connect">{props.connectionButton}</div>}
-    <div className="package-actions">
-      <span className="package-status" data-enabled={props.addon.enabled}>{status}</span>
-      <button type="button" role="switch" className="package-switch" aria-checked={props.addon.enabled} aria-busy={props.busy} aria-label={t('Enable {name}', { name: props.addon.name })} onClick={row.toggle} disabled={props.busy} data-action="addons_set_enabled" data-addon-id={props.addon.id} data-agent-element={'addons-toggle-' + props.addon.id}><span aria-hidden="true" /></button>
-      <button type="button" className="package-icon" aria-label={t('Inspect package files — {name}', { name: props.addon.name })} title={t('Inspect package files — {name}', { name: props.addon.name })} onClick={row.inspect} data-agent-element={'addons-inspect-' + props.addon.id}><RemixIcon name="eye-line" /></button>
-      {!props.addon.builtIn && <button type="button" className="package-icon" aria-label={t('Uninstall {name}', { name: props.addon.name })} title={t('Uninstall {name}', { name: props.addon.name })} onClick={row.remove} disabled={props.busy} data-action="addons_uninstall" data-addon-id={props.addon.id} data-agent-element={'addons-uninstall-' + props.addon.id}><RemixIcon name="delete-bin-line" /></button>}
-    </div>
-    {expanded && <div className="package-expanded">
-      {row.expanded && <><p>{description}</p><dl><div><dt>{t('Package ID')}</dt><dd>{props.addon.id}</dd></div><div><dt>{t('Kind')}</dt><dd>{t(props.addon.kind)}</dd></div><div><dt>{t('Version')}</dt><dd>{props.addon.version}</dd></div><div><dt>{t('Revision')}</dt><dd>{props.addon.revision}</dd></div><div><dt>{t('Status')}</dt><dd>{status}</dd></div><div><dt>{t('Source')}</dt><dd>{props.addon.builtIn ? t('Built-in') : t('Uploaded')}</dd></div></dl></>}
-      {props.connectionDetails}
-    </div>}
+    <PackageActions props={props} row={row} />
+    <PackageDetails props={props} row={row} description={description} />
   </li>;
+}
+type PackageRowView = { props: InstalledRowProps; row: ReturnType<typeof usePackageRow> };
+function PackageActions({ props, row }: PackageRowView) {
+  const t = useT();
+  return <div className="package-actions">
+    <span className="package-status" data-enabled={props.addon.enabled}>{props.addon.enabled ? t('Enabled') : t('Disabled')}</span>
+    {props.manageHref && <a href={props.manageHref}>{t('Manage')}</a>}
+    {props.setEnabled && <button type="button" role="switch" className="package-switch" aria-checked={props.addon.enabled} aria-busy={props.busy} aria-label={t('Enable {name}', { name: props.addon.name })} onClick={row.toggle} disabled={props.busy} data-action="addons_set_enabled" data-addon-id={props.addon.id} data-agent-element={'addons-toggle-' + props.addon.id}><span aria-hidden="true" /></button>}
+    <button type="button" className="package-icon" aria-label={t('Inspect package files — {name}', { name: props.addon.name })} title={t('Inspect package files — {name}', { name: props.addon.name })} onClick={row.inspect} data-agent-element={'addons-inspect-' + props.addon.id}><RemixIcon name="eye-line" /></button>
+    {props.uninstall && !props.addon.builtIn && <button type="button" className="package-icon" aria-label={t('Uninstall {name}', { name: props.addon.name })} title={t('Uninstall {name}', { name: props.addon.name })} onClick={row.remove} disabled={props.busy} data-action="addons_uninstall" data-addon-id={props.addon.id} data-agent-element={'addons-uninstall-' + props.addon.id}><RemixIcon name="delete-bin-line" /></button>}
+  </div>;
+}
+function PackageDetails({ props, row, description }: PackageRowView & { description: string }) {
+  const t = useT();
+  if (!row.expanded && !props.connectionExpanded) return null;
+  return <div className="package-expanded">
+    {row.expanded && <><p>{description}</p><dl><div><dt>{t('Package ID')}</dt><dd>{props.addon.id}</dd></div><div><dt>{t('Kind')}</dt><dd>{t(props.addon.kind)}</dd></div><div><dt>{t('Version')}</dt><dd>{props.addon.version}</dd></div><div><dt>{t('Revision')}</dt><dd>{props.addon.revision}</dd></div><div><dt>{t('Status')}</dt><dd>{props.addon.enabled ? t('Enabled') : t('Disabled')}</dd></div><div><dt>{t('Source')}</dt><dd>{props.addon.builtIn ? t('Built-in') : t('Uploaded')}</dd></div></dl></>}
+    {props.connectionDetails}
+  </div>;
 }
 function PackageDetail(props: Pick<PackageRowProps, 'addon' | 'connectionBadge'> & Pick<ReturnType<typeof usePackageRow>, 'expanded' | 'expand'> & { description: string }) {
   const t = useT();
@@ -114,21 +126,69 @@ export function AgentPluginsPage(props: Omit<PackagePageProps, 'kind'>) {
 }
 export function SkillsPage(props: Omit<PackagePageProps, 'kind'>) { return <PackagePage {...props} kind="skill" />; }
 
-/** All three package kinds use Jini's read-only preview chrome with a file/content split. */
-function PackageFiles(props: { inspection: ReturnType<typeof usePackages>['inspection'] }) {
+/** The AI Agents page reuses package rows and inspection with management links. */
+export function InstalledAgentAddons({ catalog, api, runtime, revision }: Pick<PackagePageProps, 'api' | 'runtime'> & { catalog: InstalledAddons; revision?: number }) {
+  const t = useT();
+  const inspection = usePackageInspection({ api, runtime, revision });
+  const rows = renderInstalledAgentAddons({ catalog, inspect: inspection.open });
+  return <section className="settings-card package-panel" aria-label={t('Installed add-ons')}>
+    <h2>{t('Installed add-ons')}</h2>
+    {catalog.error && <p role="alert" className="error-notice">{t(catalog.error)}</p>}
+    {catalog.loading && <p role="status">{t('Updating add-ons…')}</p>}
+    <ul className="package-list">{rows}</ul>
+    {!rows.length && !catalog.loading && !catalog.error && <p>{t('No agent plugins or skills installed.')}</p>}
+    {inspection.addon && <PackageFiles inspection={inspection} showSkills />}
+  </section>;
+}
+
+function renderInstalledAgentAddons({ catalog, inspect }: { catalog: InstalledAddons; inspect: PackageRowProps['inspect'] }) {
+  const rows = [];
+  for (const addon of catalog.items) {
+    if (addon.kind === 'plugin') continue;
+    const manageHref = addon.kind === 'skill' ? '#/addons/skills?tab=installed' : '#/addons/agent-plugins?tab=installed&setup=' + encodeURIComponent(addon.id);
+    rows.push(<PackageRow key={addon.kind + ':' + addon.id} addon={{ ...addon, name: addonName(addon) }}
+      busy={catalog.loading} inspect={inspect} manageHref={manageHref} />);
+  }
+  return rows;
+}
+
+function renderSkillPaths({ paths }: { paths: readonly string[] }) {
+  const rows = [];
+  for (const path of paths) rows.push(<li key={path}>{path}</li>);
+  return rows;
+}
+
+function PackageFiles(props: { inspection: ReturnType<typeof usePackages>['inspection']; showSkills?: boolean }) {
   const t = useT();
   const files = props.inspection;
   const modal = usePackageModal();
-  return <div ref={modal.ref} onKeyDown={modal.keyDown} data-agent-selection="dialog" data-agent-selection-id={files.addon?.id}>
-    <PreviewModalShell useTHook={useT} className="package-files-modal" title={t('{name} package files', { name: files.addon!.name })} onClose={files.close} headerExtras={<CodeWrapToggle wrap={files.wrap} onToggle={files.toggleWrap} t={t} agentHandleId="addons-file-wrap" />} views={[{ id: 'files', label: t('Package files'), custom:
-      <div className="package-file-browser">
-        <nav aria-label={t('Package files')}>{files.listing?.truncated && <p role="note">{t('Some files were omitted because the package reached the inspection limit.')}</p>}
-          {files.listing?.secretFile && <p role="alert" className="error-notice">{t('This plugin contains what looks like a secret in {file}. Secrets belong in the Secrets store.', { file: files.listing.secretFile })}</p>}
-          {packageFileNodes({ nodes: files.tree, files })}
-        </nav>
-        <section aria-label={t('File content')}><header className="package-file-header"><h3>{files.file?.relativePath ?? t('File content')}</h3></header><div className="package-code-scroll">{files.file ? <>{files.file.content === null ? <p role="status">{t('Content unavailable: {reason}.', { reason: t(files.file.omitted ?? '') })}</p> : <pre data-wrap={files.wrap}>{files.file.content}</pre>}</> : <p role="status">{files.status}</p>}</div></section>
-      </div> }]} />
+  const { addon } = files;
+  if (!addon) return null;
+  return <div ref={modal.ref} onKeyDown={modal.keyDown} data-agent-selection="dialog" data-agent-selection-id={addon.id}>
+    <PreviewModalShell useTHook={useT} className="package-files-modal" title={t('{name} package files', { name: addon.name })} onClose={files.close} headerExtras={<CodeWrapToggle wrap={files.wrap} onToggle={files.toggleWrap} t={t} agentHandleId="addons-file-wrap" />} views={[{ id: 'files', label: t('Package files'), custom:
+      <PackageFileBrowser files={files} showSkills={props.showSkills && addon.kind === 'agent-plugin'} /> }]} />
   </div>;
+}
+
+function PackageFileBrowser({ files, showSkills }: { files: ReturnType<typeof usePackageInspection>; showSkills?: boolean }) {
+  const t = useT();
+  const skills = showSkills ? bundledSkillPaths({ files: files.listing?.files ?? [] }) : [];
+  return <div className="package-file-browser">
+    <nav aria-label={t('Package files')}>{files.listing?.truncated && <p role="note">{t('Some files were omitted because the package reached the inspection limit.')}</p>}
+      {files.listing?.secretFile && <p role="alert" className="error-notice">{t('This plugin contains what looks like a secret in {file}. Secrets belong in the Secrets store.', { file: files.listing.secretFile })}</p>}
+      {skills.length > 0 && <><h3>{t('Bundled skills')}</h3><ul>{renderSkillPaths({ paths: skills })}</ul></>}
+      {packageFileNodes({ nodes: files.tree, files })}
+    </nav>
+    <PackageFileContent files={files} />
+  </div>;
+}
+
+function PackageFileContent({ files }: { files: ReturnType<typeof usePackageInspection> }) {
+  const t = useT();
+  return <section aria-label={t('File content')}>
+    <header className="package-file-header"><h3>{files.file?.relativePath ?? t('File content')}</h3></header>
+    <div className="package-code-scroll">{files.file ? <>{files.file.content === null ? <p role="status">{t('Content unavailable: {reason}.', { reason: t(files.file.omitted ?? '') })}</p> : <pre data-wrap={files.wrap}>{files.file.content}</pre>}</> : <p role="status">{files.status}</p>}</div>
+  </section>;
 }
 
 /** Native folder disclosures retain keyboard access and independent file-list scrolling. */

@@ -808,3 +808,11 @@ it('refuses deletion of running chats and chats in another workspace', async () 
   expect(await f.conversations.read({ context: foreign, conversationId: otherChat.conversationId, query: { limit: 1 } })).toMatchObject({ ok: true });
  } finally { f.close(); }
 });
+
+it('reports unknown model credentials when the integration inventory cannot be read', async () => {
+ const f = await fixture({ integrations: { async list() { return { ok: false, error: { code: 'unavailable', message: 'Fixture unavailable', retryable: true } }; } } });
+ try {
+  const status = value({ result: await f.conversations.settings({ context }) });
+  expect(status.runtimes?.find(runtime => runtime.id === 'openai')).toMatchObject({ available: false, authStatus: 'unknown' });
+ } finally { f.close(); }
+});

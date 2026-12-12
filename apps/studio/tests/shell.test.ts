@@ -672,12 +672,15 @@ it("does not collapse while selecting sidebar text and tolerates absent host cap
   } finally { document.getSelection()?.removeAllRanges(); stop(); nav.remove(); }
 });
 
-it("shows Playground beside Dashboard, not under it", () => {
+it("shows the three primary destinations and keeps Playground in System", () => {
   const host = testStudio();
   try {
     render(createElement(Shell, host.props));
-    const playground = screen.getByRole("link", { name: "Playground" });
-    expect(playground.closest(".nav-children")).toBeNull();
-    expect(playground.closest("[data-dashboard-navigation]")).toBe(screen.getByRole("link", { name: "Dashboard" }).closest("[data-dashboard-navigation]"));
+    const primary = screen.getByRole("link", { name: "Dashboard" }).closest("[data-dashboard-navigation]");
+    expect(primary?.querySelectorAll("a")).toHaveLength(3);
+    for (const name of ["Dashboard", "Chat", "AI Agents"]) {
+      expect(screen.getByRole("link", { name }).closest("[data-dashboard-navigation]")).toBe(primary);
+    }
+    expect(within(screen.getByRole("region", { name: "SYSTEM" })).getByRole("link", { name: "Playground" }).getAttribute("href")).toBe("#playground");
   } finally { host.dispose(); }
 });

@@ -169,7 +169,7 @@ function fixtureCreativeRenderer() {
 }
 
 function configureAgentEffects({ io, env, config }) {
-  const fixturePicker = ['41', '59'].includes(config.scenario);
+  const fixturePicker = ['41', '59', '76'].includes(config.scenario);
   if (!fixturePicker && !(config.liveCli && env.OM_E2E_CODEX_HOME)) return;
   io.agentEffects = createNodeAgentEffects({
     projectRoot: root, stateRoot: env.OM_STATE_ROOT, ids: { next: () => randomUUID() },
@@ -213,7 +213,7 @@ async function main() {
   };
   const io = { ...createNodeBootIo({ projectRoot: root, studioRoot: join(root, 'apps/studio/dist'), ready }),
     ...(config.fixture === 'hard3-creative' ? { renderSandboxImage: fixtureCreativeRenderer() } : {}) };
-  if (config.scenario === '59') await writeFile(join(env.OM_STATE_ROOT, 'picker-codex'), '', { mode: 0o600 });
+  if (['59', '76'].includes(config.scenario)) await writeFile(join(env.OM_STATE_ROOT, 'picker-codex'), '', { mode: 0o600 });
   configureAgentEffects({ io, env, config });
   configureMediaFixtures({ io, config, fault });
   if (config.scenario === '60') io.catalogEvidence = ({ rows }) => writeFile(join(env.OM_STATE_ROOT, 'tool-catalog.json'), JSON.stringify(rows), { mode: 0o600 });

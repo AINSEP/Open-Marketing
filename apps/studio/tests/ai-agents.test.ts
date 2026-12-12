@@ -1,0 +1,187 @@
+/** @vitest-environment jsdom */
+import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { createElement } from 'react';
+import { afterEach, expect, it, vi } from 'vitest';
+import type { AddonSummary, AssistantSettingsStatus } from '@open-marketing/contracts';
+import { Shell } from '../src/app/shell/Shell.js';
+import { browserRoutes } from '../src/composition/adapters/browser.js';
+import { createChatSession } from '../src/features/chat-run/index.js';
+import { createNavigationController } from '../src/features/navigate/index.js';
+import { createSampleStudioApi, type StudioApiPort } from '../src/shared/api/index.js';
+import { renderWithStudioUi as render } from './support/render.js';
+import { stubStudioDialogs } from './support/studio.js';
+import { testRuntime } from './support/runtime.js';
+
+type Runtime = NonNullable<AssistantSettingsStatus['runtimes']>[number];
+const model = { id: 'fixture-model', label: 'Fixture model' };
+const ready = { available: true, authStatus: 'ok', models: [model], reasoningOptions: [] } as const;
+const runtimes: Runtime[] = [
+  { ...ready, models: [model], reasoningOptions: [], id: 'cli:codex', provider: 'fixture-cli', runtimeId: 'codex', name: 'Codex CLI', mode: 'cli', installed: true },
+  { id: 'cli:claude', runtimeId: 'claude', name: 'Claude Code', mode: 'cli', installed: true, available: false, authStatus: 'missing', models: [], reasoningOptions: [] },
+  { id: 'cli:gemini', runtimeId: 'gemini', name: 'Gemini (Antigravity)', mode: 'cli', available: false, authStatus: 'unknown', models: [], reasoningOptions: [] },
+  { id: 'cli:opencode', runtimeId: 'opencode', name: 'OpenCode', mode: 'cli', installed: false, available: false, authStatus: 'unknown', models: [], reasoningOptions: [] },
+  { ...ready, models: [model], reasoningOptions: [], id: 'fixture-provider', name: 'Fixture provider', mode: 'model' },
+  { ...ready, models: [model], reasoningOptions: [], id: 'cli:future', provider: 'future-plugin', runtimeId: 'future', name: 'Additional plugin CLI', mode: 'cli', installed: true, fullAccessOnly: true },
+  { id: 'cli:pending', runtimeId: 'pending', name: 'Pending CLI', mode: 'cli', discoveryPending: true, available: false, authStatus: 'unknown', models: [], reasoningOptions: [] },
+  { id: 'fixture-unknown', name: 'Unknown provider', mode: 'model', available: false, authStatus: 'unknown', models: [model], reasoningOptions: [] },
+  { id: 'fixture-disconnected', name: 'Disconnected provider', mode: 'model', available: false, authStatus: 'missing', models: [model], reasoningOptions: [] },
+];
+const disposed: (() => void)[] = [];
+afterEach(() => {
+  cleanup();
+  for (const dispose of disposed.splice(0)) dispose();
+  window.history.replaceState(null, '', '#workspaces');
+});
+
+const skill = { id: 'fixture-skill', kind: 'skill', name: 'Fixture skill', version: '1', revision: 'one', enabled: true, description: '' } satisfies AddonSummary;
+const plugin = { ...skill, kind: 'agent-plugin', name: 'Fixture plugin', id: 'fixture-plugin' } satisfies AddonSummary;
+
+function mount({ sample = false, failSave = false, failRescan = false, start }: { sample?: boolean; failSave?: boolean; failRescan?: boolean; start?: StudioApiPort['start'] } = {}) {
+  window.history.replaceState(null, '', '#/ai-agents');
+  const { runtime } = testRuntime();
+  const sampleApi = createSampleStudioApi({ runtime });
+  let status: AssistantSettingsStatus = { settings: { mode: 'model', model: model.id, provider: 'fixture-provider', connectionId: 'fixture', fullCliAccess: false }, ready: true, status: 'ready', runtimes };
+  const failure = { ok: false, error: { code: 'unavailable', message: 'Fixture offline', retryable: true } } as const;
+  const setSettings = vi.fn<NonNullable<StudioApiPort['setSettings']>>(async ({ settings }) => {
+    if (failSave) return failure;
+    status = { ...status, settings };
+    return { ok: true, value: status };
+  });
+  const settings = vi.fn<NonNullable<StudioApiPort['settings']>>(async input =>
+    input.refresh && failRescan ? failure : { ok: true, value: status });
+  const sampleAddons = sampleApi.addons;
+  if (!sampleAddons) throw new Error('Missing sample add-ons');
+  let skillEnabled = true;
+  const list = vi.fn<NonNullable<StudioApiPort['addons']>['list']>(async ({ query }) => ({
+    ok: true, value: query.cursor ? { items: [{ ...skill, enabled: skillEnabled }], cursor: null } : { items: [plugin], cursor: 'next' },
+  }));
+  const addons: StudioApiPort['addons'] = { ...sampleAddons, list, async packageFiles() {
+    return { ok: true, value: { files: [{ relativePath: 'skills/bundled-example/SKILL.md', sizeBytes: 0, content: '', omitted: null }], truncated: false } };
+  } };
+  const api: StudioApiPort = { ...sampleApi, addons, settings, setSettings, start: start ?? sampleApi.start, snapshot: async () => {
+    const result = await sampleApi.snapshot({});
+    return result.ok ? { ok: true, value: { ...result.value, mode: sample ? 'sample' : 'connected' } } : result;
+  } };
+  const navigation = createNavigationController({ browser: browserRoutes({ host: window }), timers: runtime.timers, timeoutMs: 5000 });
+  const session = createChatSession({ api, runtime, navigate: ({ action }) => navigation.apply({ input: action }) });
+  disposed.push(() => { session.dispose(); navigation.dispose(); });
+  const props = { api, runtime, navigation, session, doc: document };
+  const view = render(createElement(Shell, props));
+  return { session, settings, setSettings, list, changeSkill() { skillEnabled = false; view.rerender(createElement(Shell, { ...props, addonRevision: 1 })); } };
+}
+
+it('opens the inventory deep link and exposes the advertised runtimes even after a failed rescan', async () => {
+  mount({ failRescan: true });
+  await screen.findByRole('heading', { name: 'AI Agents', level: 1 });
+  for (const runtime of runtimes.filter(item => item.installed !== false)) await screen.findByText(runtime.name, { exact: true });
+  expect(screen.getByText('Sign in using this CLI on the agent host, then rescan.')).toBeDefined();
+  expect(screen.getByText('Installation unknown')).toBeDefined();
+  expect(screen.getByText('Requires Full CLI access')).toBeDefined();
+  expect(screen.getByText('Connection status unknown')).toBeDefined();
+  expect(screen.getByText('Disconnected', { exact: true })).toBeDefined();
+  expect(screen.getByText('Scanning…')).toBeDefined();
+  fireEvent.click(screen.getByRole('button', { name: /show.*not installed/i }));
+  expect(await screen.findByText('OpenCode', { exact: true })).toBeDefined();
+  fireEvent.click(screen.getByRole('button', { name: '↻ Rescan' }));
+  expect(await screen.findByText('Could not check local AI tools. Rescan to try again.')).toBeDefined();
+  expect(screen.getByText('Codex CLI', { exact: true })).toBeDefined();
+});
+
+it.each(['Codex CLI', 'Fixture provider'])('starts a fresh focused draft for %s and saves once', async name => {
+  const { session, setSettings } = mount();
+  await screen.findByRole('heading', { name: 'AI Agents', level: 1 });
+  const runtime = runtimes.find(item => item.name === name);
+  if (!runtime) throw new Error('Missing runtime fixture');
+  fireEvent.click(await screen.findByText(name, { exact: true }));
+  const start = screen.getByRole('button', { name: 'Start chat' });
+  await act(async () => { start.click(); start.click(); });
+  const chat = await screen.findByRole('complementary', { name: 'Assistant' });
+  expect(window.location.hash).toBe('#/chat');
+  expect(document.activeElement).toBe(within(chat).getByRole('textbox'));
+  expect(session.getSnapshot().messages).toEqual([]);
+  expect(session.getSnapshot().settings?.settings.model).toBe(model.id);
+  expect(session.getSnapshot().settings?.settings.mode).toBe(runtime.mode);
+  expect(within(chat).getByRole('button', { name: 'Choose AI runtime' }).textContent).toContain(name);
+  expect(setSettings).toHaveBeenCalledTimes(1);
+  window.history.back();
+  await screen.findByRole('heading', { name: 'AI Agents', level: 1 });
+  window.history.forward();
+  await waitFor(() => expect(document.activeElement).toBe(within(chat).getByRole('textbox')));
+});
+
+it('preserves the current draft when the settings write is rejected', async () => {
+  const { session, setSettings } = mount({ failSave: true });
+  fireEvent.click(screen.getByRole('link', { name: 'Chat' }));
+  const draft = within(await screen.findByRole('complementary', { name: 'Assistant' })).getByRole('textbox');
+  fireEvent.change(draft, { target: { value: 'Keep this draft' } });
+  fireEvent.click(screen.getByRole('link', { name: 'AI Agents' }));
+  fireEvent.click(await screen.findByText('Codex CLI', { exact: true }));
+  const before = session.getSnapshot().transcriptVersion;
+  fireEvent.click(screen.getByRole('button', { name: 'Start chat' }));
+  expect(await screen.findByText('Assistant selection could not be saved.')).toBeDefined();
+  expect(setSettings).toHaveBeenCalledTimes(1);
+  expect(session.getSnapshot().transcriptVersion).toBe(before);
+  expect(window.location.hash).toBe('#/ai-agents');
+  fireEvent.click(screen.getByRole('link', { name: 'Chat' }));
+  expect(draft).toHaveProperty('value', 'Keep this draft');
+});
+
+it('keeps sample selection local when opening chat', async () => {
+  const { settings, setSettings } = mount({ sample: true });
+  fireEvent.click(await screen.findByText('Sample provider B', { exact: true }));
+  fireEvent.click(screen.getByRole('button', { name: 'Start chat' }));
+  const chat = await screen.findByRole('complementary', { name: 'Assistant' });
+  expect(within(chat).getByRole('button', { name: 'Choose AI runtime' }).textContent).toContain('Sample');
+  expect(settings).not.toHaveBeenCalled();
+  expect(setSettings).not.toHaveBeenCalled();
+});
+
+it('keeps the existing chat during an active run', async () => {
+  const pending = Promise.withResolvers<Awaited<ReturnType<StudioApiPort['start']>>>();
+  const start = vi.fn<StudioApiPort['start']>(() => pending.promise);
+  const { session, setSettings } = mount({ start });
+  await screen.findByText('Fixture provider');
+  let run: Promise<void> | undefined;
+  act(() => { run = session.send({ text: 'Test run' }); });
+  await waitFor(() => expect(start).toHaveBeenCalledOnce());
+  fireEvent.click(screen.getByText('Codex CLI', { exact: true }));
+  expect(screen.getByRole('button', { name: 'Start chat' })).toHaveProperty('disabled', true);
+  expect(setSettings).not.toHaveBeenCalled();
+  expect(window.location.hash).toBe('#/ai-agents');
+  await act(async () => {
+    await session.cancel();
+    pending.resolve({ ok: false, error: { code: 'unavailable', message: 'Fixture stopped', retryable: true } });
+    await run;
+  });
+});
+
+it.each(['Codex CLI', 'Fixture provider'])('shares the installed catalog and dispatches enabled capabilities with %s', async name => {
+  disposed.push(stubStudioDialogs());
+  const start = vi.fn<StudioApiPort['start']>(async () => ({ ok: false, error: { code: 'unavailable', message: 'Fixture stop', retryable: false } }));
+  const { changeSkill, list } = mount({ start });
+  const addon = await screen.findByRole('listitem', { name: 'Fixture plugin' });
+  expect(screen.getAllByRole('listitem', { name: 'Fixture skill' })).toHaveLength(1);
+  expect(screen.queryByText('bundled-example')).toBeNull();
+  fireEvent.click(within(addon).getByRole('button', { name: 'Inspect package files — Fixture plugin' }));
+  expect(await screen.findByText('bundled-example', { selector: 'li' })).toBeDefined();
+  fireEvent.click(screen.getByRole('button', { name: 'Close' }));
+  fireEvent.click(await screen.findByText(name, { exact: true }));
+  fireEvent.click(screen.getByRole('button', { name: 'Start chat' }));
+  fireEvent.click(await screen.findByRole('button', { name: 'Add context' }));
+  fireEvent.click(await screen.findByRole('menuitem', { name: /Fixture skill/ }));
+  fireEvent.click(screen.getByRole('button', { name: 'Add context' }));
+  fireEvent.click(await screen.findByRole('menuitem', { name: /Fixture plugin/ }));
+  fireEvent.click(await screen.findByRole('button', { name: 'Send selected skills' }));
+  await waitFor(() => expect(start).toHaveBeenCalledWith(expect.objectContaining({
+    message: expect.objectContaining({ text: expect.stringContaining('enabled skill with ID fixture-skill') }),
+  })));
+  expect(start.mock.calls[0]?.[0].message.text).toContain('Fixture plugin (fixture-plugin)');
+  expect(list).toHaveBeenCalledTimes(2);
+  fireEvent.click(screen.getByRole('link', { name: 'AI Agents' }));
+  changeSkill();
+  const updated = await screen.findByRole('listitem', { name: 'Fixture skill' });
+  await within(updated).findByText('Disabled');
+  fireEvent.click(screen.getByRole('link', { name: 'Chat' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Add context' }));
+  expect(screen.queryByRole('menuitem', { name: /Fixture skill/ })).toBeNull();
+});

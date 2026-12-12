@@ -13,7 +13,7 @@ export const queuedMessageSelector = '[data-testid="chat-pane-queued"]';
 /** Retain safe unsent text while the dock is closed.
  * History resets get a separate slot; token-shaped text is discarded before retention.
  */
-export function useDockDraft(required: { state: ChatState; open: boolean; toggle(): void; panelRef: RefObject<HTMLElement | null>; prefill?: { text: string } }) {
+export function useDockDraft(required: { state: ChatState; open: boolean; toggle(): void; panelRef: RefObject<HTMLElement | null>; prefill?: { text: string }; focusRequest?: number }) {
   const saved = useRef<{ key: string; text: string } | null>(null);
   const handle = useRef<NonNullable<ChatPaneProps['composerHandle']>['current']>(null);
   const key = required.state.conversationId ?? 'new:' + required.state.transcriptVersion;
@@ -31,6 +31,7 @@ export function useDockDraft(required: { state: ChatState; open: boolean; toggle
     saved.current = null;
   }, [required.open, key, text, required.panelRef]);
   useDraftPrefill({ ...required, handle, key });
+  useComposerFocus(required);
   const toggle = (): void => {
     if (required.open) {
       const value = required.panelRef.current?.querySelector<HTMLTextAreaElement>('textarea.jini-composer-input')?.value ?? '';
@@ -39,6 +40,18 @@ export function useDockDraft(required: { state: ChatState; open: boolean; toggle
     required.toggle();
   };
   return { text, handle, toggle, hasInput };
+}
+
+/** A route focus request waits for the shared dock's composer to mount. */
+function useComposerFocus({ focusRequest, open, panelRef }: { focusRequest?: number; open: boolean; panelRef: RefObject<HTMLElement | null> }) {
+  const used = useRef(0);
+  useEffect(() => {
+    if (!open || !focusRequest || used.current === focusRequest) return;
+    const composer = panelRef.current?.querySelector<HTMLTextAreaElement>('textarea.jini-composer-input');
+    if (!composer) return;
+    composer.focus();
+    used.current = focusRequest;
+  }, [focusRequest, open, panelRef]);
 }
 
 /** Jini publishes its composer handle after mount. Each shortcut appends once to the editable draft. */

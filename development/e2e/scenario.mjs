@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { access, readdir, readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { z } from 'zod';
+import { studioNavigationTargetSchema } from '@open-marketing/contracts';
 import { prompt, writePromptValues } from './chat.mjs';
 import { desktopLifecycle } from './desktop.mjs';
 import { until } from './environment.mjs';
@@ -50,6 +51,8 @@ const action = z.discriminatedUnion('do', [
   z.object({ do: z.literal('viewport'), width: z.number().int().min(320).max(1600) }),
   z.object({ do: z.literal('saveSelection'), target: selector, save: text }),
   z.object({ do: z.literal('visible'), target: selector }),
+  z.object({ do: z.literal('navigate'), route: studioNavigationTargetSchema }),
+  z.object({ do: z.literal('focused'), target: selector }),
   z.object({ do: z.literal('hidden'), target: selector }),
   z.object({ do: z.literal('decodeImage'), target: selector }),
   z.object({ do: z.literal('playVideo'), target: selector }),
@@ -177,6 +180,8 @@ export async function perform({ ctx, step: raw }) {
     case 'viewport': return page.setViewportSize({ width: step.width, height: 900 });
     case 'saveSelection': return saveSelection({ ctx, step, target });
     case 'visible': return target.waitFor();
+    case 'navigate': return page.goto(new URL('#' + step.route, page.url()).href);
+    case 'focused': return until({ label: 'composer focus', check: () => target.evaluate(element => element === element.ownerDocument.activeElement) });
     case 'hidden': return target.waitFor({ state: 'hidden' });
     case 'decodeImage': return target.evaluate(/** @param {HTMLImageElement} image */ async image => { await image.decode(); });
     case 'playVideo': return playVideo({ target });
