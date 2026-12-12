@@ -5,8 +5,8 @@
   inline-size: var(--jini-space-8, 2rem);
   block-size: var(--jini-space-8, 2rem);
   border-radius: var(--jini-radius-sm, 0.375rem);
-  background: var(--jini-bg-subtle, #efefef);
-  color: var(--jini-text, #252525);
+  background: var(--jini-bg-subtle);
+  color: var(--jini-text);
   font-size: var(--jini-font-size-sm, 0.875rem);
   font-weight: 600;
   line-height: 1;
