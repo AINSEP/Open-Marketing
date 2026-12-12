@@ -39,11 +39,11 @@ function expectDataProxy(required: { location: URL }) {
 }
 
 describe('sandboxProxyUrl', () => {
-  it('P01 keeps generated explicit loopback ports on the localhost sandbox route', () => {
+  it('P01 keeps generated explicit loopback ports on the same-origin sandbox route', () => {
     for (const value of generatedValues({ seed: 721, count: 32, modulus: 64512 })) {
       const port = value + 1024;
       const location = new URL('http://127.0.0.1:' + port + '/studio?view=chat');
-      expect(sandboxProxyUrl({ location }).href).toBe('http://localhost:' + port + '/sandbox-proxy');
+      expect(sandboxProxyUrl({ location }).href).toBe('http://127.0.0.1:' + port + '/sandbox-proxy');
     }
   });
 
@@ -60,7 +60,7 @@ describe('sandboxProxyUrl', () => {
   it('P04 refuses an invalid port and accepts a corrected loopback location', () => {
     const location = { hostname: '127.0.0.1', origin: 'http://127.0.0.1:3210', port: '65536' };
     expect(() => sandboxProxyUrl({ location })).toThrow(TypeError);
-    expect(sandboxProxyUrl({ location: { ...location, port: '3210' } }).href).toBe('http://localhost:3210/sandbox-proxy');
+    expect(sandboxProxyUrl({ location: { ...location, port: '3210' } }).href).toBe('http://127.0.0.1:3210/sandbox-proxy');
   });
 });
 

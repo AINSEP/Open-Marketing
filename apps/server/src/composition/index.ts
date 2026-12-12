@@ -227,7 +227,7 @@ function tracedHttp(required: { tracker: Tracker; name: string; userId: string; 
 async function handleBootRequest(required: BootRequestInput): Promise<HttpResponse> {
     const origin = required.listener.origin({});
     if (!origin) return { status: 503, body: localFailure({ message: 'Server is stopping' }) };
-    if (isSandboxProxyRequest({ request: required.request, origin })) return sandboxProxyResponse({ origin });
+    if (isSandboxProxyRequest({ request: required.request })) return sandboxProxyResponse({ origin });
     if (matchesRoute({ request: required.request, route: 'GET ' + oauthCallbackPath })) return handleOAuthBrowserCallback(required);
     if (matchesRoute({ request: required.request, route: 'GET /health' })) {
         return { status: 200, body: { ok: true, value: { ready: true, mode: 'local' } } };

@@ -38,6 +38,6 @@ export interface HttpResponse {
 }
 /** Local transport admission, independent of framework and owner credential policy. */
 export interface LocalRequestGuard {
- allows(required: { request: HttpRequest; origin: string }): boolean;
+ reject(required: { request: HttpRequest; origin: string }): 403 | 415 | null;
 }
 export interface HttpListenerPort { start(required: { handle: (required: HttpRequest) => Promise<HttpResponse> }): Promise<Outcome<void>>; stop(required: Record<string, never>): Promise<Outcome<void>> }
