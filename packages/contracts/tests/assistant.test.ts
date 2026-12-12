@@ -225,20 +225,20 @@ it('CLI selections carry preferences while frozen launch policy validates both f
 });
 
 const subqKey = { provider: 'subq', env: 'SUBQ_API_KEY' };
-const declare = (providerKeys: unknown) => cliDeclarationSchema.safeParse({ runtimeId: 'opencode', execution: 'enabled', modelArgv: ['-m', '{model}'], providerKeys });
+const declare = ({ providerKeys }: { providerKeys: unknown }) => cliDeclarationSchema.safeParse({ runtimeId: 'opencode', execution: 'enabled', modelArgv: ['-m', '{model}'], providerKeys });
 const launchPolicy = { runtimeId: 'opencode', pluginId: 'openai', pluginRevision: 'r1', permissionMode: 'restricted', nativeToolAccess: false, cliParity: false, settingSources: [],
  nativeCapabilities: { shell: false, fileWrite: false, userMcp: false, subagents: false, userSettings: false, web: false, workflows: false, loginEnvironment: false } };
 it('accepts the subq provider key declaration and rejects unsafe, duplicate or oversized ones', () => {
- expect(declare([subqKey]).success).toBe(true);
- expect(declare([{ provider: 'subq', env: 'SUBQ_TOKEN' }, { provider: 'other-1', env: 'OTHER_API_TOKEN' }]).success).toBe(true);
+ expect(declare({ providerKeys: [subqKey] }).success).toBe(true);
+ expect(declare({ providerKeys: [{ provider: 'subq', env: 'SUBQ_TOKEN' }, { provider: 'other-1', env: 'OTHER_API_TOKEN' }] }).success).toBe(true);
  for (const env of ['OPENAI_API_KEY', 'NODE_OPTIONS', 'OPENCODE_CONFIG_CONTENT', 'HTTPS_PROXY', 'subq_api_key', 'PATH', 'GITHUB_TOKEN', 'DATABASE_URL', 'OM_ROOT_KEY', 'AWS_SECRET_KEY', 'PYTHON_API_KEY', 'FOO_ROOT_KEY', 'API_KEY_X', 'KEY'])
-  expect(declare([{ provider: 'subq', env }]).success, env).toBe(false);
- expect(declare([{ provider: 'Subq', env: 'SUBQ_API_KEY' }]).success).toBe(false);
- expect(declare([subqKey, { provider: 'subq', env: 'OTHER_API_KEY' }]).success).toBe(false);
- expect(declare([subqKey, { provider: 'other', env: 'SUBQ_API_KEY' }]).success).toBe(false);
- expect(declare(Array.from({ length: 16 }, (_, index) => ({ provider: 'p' + index, env: 'K' + index + '_API_KEY' }))).success).toBe(true);
- expect(declare(Array.from({ length: 17 }, (_, index) => ({ provider: 'p' + index, env: 'K' + index + '_API_KEY' }))).success).toBe(false);
- expect(declare([{ ...subqKey, value: 'fake-subq-key-000' }]).success).toBe(false);
+  expect(declare({ providerKeys: [{ provider: 'subq', env }] }).success, env).toBe(false);
+ expect(declare({ providerKeys: [{ provider: 'Subq', env: 'SUBQ_API_KEY' }] }).success).toBe(false);
+ expect(declare({ providerKeys: [subqKey, { provider: 'subq', env: 'OTHER_API_KEY' }] }).success).toBe(false);
+ expect(declare({ providerKeys: [subqKey, { provider: 'other', env: 'SUBQ_API_KEY' }] }).success).toBe(false);
+ expect(declare({ providerKeys: Array.from({ length: 16 }, (_, index) => ({ provider: 'p' + index, env: 'K' + index + '_API_KEY' })) }).success).toBe(true);
+ expect(declare({ providerKeys: Array.from({ length: 17 }, (_, index) => ({ provider: 'p' + index, env: 'K' + index + '_API_KEY' })) }).success).toBe(false);
+ expect(declare({ providerKeys: [{ ...subqKey, value: 'fake-subq-key-000' }] }).success).toBe(false);
 });
 it('shares one credential-name predicate and a bounded value check', () => {
  expect(cliProviderEnvAllowed({ name: 'SUBQ_API_KEY' })).toBe(true);

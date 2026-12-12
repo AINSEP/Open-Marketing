@@ -713,16 +713,16 @@ describe('owner-selected provider keys', () => {
  it('agent control parses providerEnv names and rejects malformed or denylisted ones', async () => {
   const f = await fixture(); const inventory = vi.fn(async () => ({ ok: true as const, value: { runtimes: [], launches: [] } }));
   const credential = { kind: 'service-control' as const, bearer: 'offline-control' };
-  const call = (query: unknown) => handleControl({ request: { method: 'GET', path: '/internal/v1/cli-runtimes', query }, credential, runtime: { ...f.runtime, inventory }, auth: { verify: () => ({ ok: true as const, value: undefined }) } });
+  const call = ({ query }: { query: unknown }) => handleControl({ request: { method: 'GET', path: '/internal/v1/cli-runtimes', query }, credential, runtime: { ...f.runtime, inventory }, auth: { verify: () => ({ ok: true as const, value: undefined }) } });
   try {
-   expect(await call({ providerEnv: 'opencode:SUBQ_API_KEY,opencode:OTHER_API_KEY,opencode:SUBQ_API_KEY' })).toMatchObject({ status: 200 });
+   expect(await call({ query: { providerEnv: 'opencode:SUBQ_API_KEY,opencode:OTHER_API_KEY,opencode:SUBQ_API_KEY' } })).toMatchObject({ status: 200 });
    expect(inventory).toHaveBeenLastCalledWith({ refresh: false, providerEnv: { opencode: ['SUBQ_API_KEY', 'OTHER_API_KEY'] } });
-   expect(await call({ providerEnv: '' })).toMatchObject({ status: 200 });
+   expect(await call({ query: { providerEnv: '' } })).toMatchObject({ status: 200 });
    expect(inventory).toHaveBeenLastCalledWith({ refresh: false, providerEnv: {} });
    const calls = inventory.mock.calls.length;
    for (const bad of ['opencode:OPENAI_API_KEY', 'opencode:NODE_OPTIONS', 'opencode:subq_api_key', 'opencode', ':SUBQ_API_KEY', 'a:B_KEY:c', 'opencode:PATH', Array.from({ length: 17 }, (_, index) => 'opencode:K' + index + '_API_KEY').join(','), Array.from({ length: 65 }, (_, index) => 'r' + index + ':SUBQ_API_KEY').join(',')])
-    expect(await call({ providerEnv: bad })).toMatchObject({ status: 400, body: { ok: false, error: { code: 'invalid_input' } } });
-   expect(await call({ providerEnv: 'x'.repeat(8193) })).toMatchObject({ status: 400 });
+    expect(await call({ query: { providerEnv: bad } })).toMatchObject({ status: 400, body: { ok: false, error: { code: 'invalid_input' } } });
+   expect(await call({ query: { providerEnv: 'x'.repeat(8193) } })).toMatchObject({ status: 400 });
    expect(inventory).toHaveBeenCalledTimes(calls);
   } finally { await f.close(); }
  });
