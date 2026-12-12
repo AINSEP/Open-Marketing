@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useRef } from 'react';
 import type { RefObject } from 'react';
 import type { useChatPane } from '@jini-ai/chat/react';
+import { useComposerVoiceInput } from '@jini-ai/voice/react';
 import type { ChatPaneProps } from '@jini-ai/chat/react/chat-pane';
 import type { ChatState } from '../../features/chat-run/index.js';
 import { idSchema, mayHoldToken } from '@open-marketing/contracts';
@@ -15,7 +16,8 @@ export const queuedMessageSelector = '[data-testid="chat-pane-queued"]';
  */
 export function useDockDraft(required: { state: ChatState; open: boolean; toggle(): void; panelRef: RefObject<HTMLElement | null>; prefill?: { text: string } }) {
   const saved = useRef<{ key: string; text: string } | null>(null);
-  const handle = useRef<NonNullable<ChatPaneProps['composerHandle']>['current']>(null);
+  const voice = useComposerVoiceInput<NonNullable<NonNullable<ChatPaneProps['composerHandle']>['current']>>();
+  const handle = voice.composerHandle;
   const key = required.state.conversationId ?? 'new:' + required.state.transcriptVersion;
   const text = saved.current?.key === key ? saved.current.text : '';
   const hasInput = useCallback(() => {
@@ -38,7 +40,7 @@ export function useDockDraft(required: { state: ChatState; open: boolean; toggle
     }
     required.toggle();
   };
-  return { text, handle, toggle, hasInput };
+  return { text, handle, voice, toggle, hasInput };
 }
 
 /** Jini publishes its composer handle after mount. Each shortcut appends once to the editable draft. */

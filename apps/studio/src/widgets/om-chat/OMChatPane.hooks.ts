@@ -31,6 +31,7 @@ export interface OMChatPaneProps { readonly addonRevision?: number; readonly wat
 export interface OMChatPaneModel {
   readonly hasOpened: boolean;
   readonly binding: StudioChatBinding;
+  readonly voice: ReturnType<typeof useDockDraft>['voice'];
   readonly state: ChatState;
   readonly busy: boolean;
   readonly pane: ChatPaneProps & Required<Pick<ChatPaneProps, 'transport' | 'composerHandle' | 'initialMessages'>>;
@@ -242,7 +243,7 @@ export function useOMChatPane(required: OMChatPaneProps & { providers?: ChartPro
       attachmentAccept,
     } : {}),
   } satisfies ChatPaneProps;
-  return { hasOpened: opened, binding, keys, keysCapture, state, busy, pane, runtime, serverEffort: runtime.executionMode === 'api' ? { options: runtime.effortOptions, value: runtime.effort, onChange: runtime.changeEffort, disabled: running } : null, panelRef, watch, fab, keyDown, click, history, registry, settings, display, composerCapabilities, refreshAddons, reply,
+  return { hasOpened: opened, binding, voice: draft.voice, keys, keysCapture, state, busy, pane, runtime, serverEffort: runtime.executionMode === 'api' ? { options: runtime.effortOptions, value: runtime.effort, onChange: runtime.changeEffort, disabled: running } : null, panelRef, watch, fab, keyDown, click, history, registry, settings, display, composerCapabilities, refreshAddons, reply,
     chooseAnother: () => panelRef.current?.querySelector<HTMLElement>('.jini-runtime-trigger')?.click(),
     attachmentNotice: overLimit?.quota === quota ? t(overLimit.message) : '',
     secureText: t(state.secureNotice ?? '', state.secureNoticeVars), navigationText: navigationText({ state, t }), statusNotice: localizeChatRunNotice({ message: statusNotice({ state }), t }), modeText: state.notice === 'Assistant selection could not be saved.' ? t(state.notice) : runtime.notice };

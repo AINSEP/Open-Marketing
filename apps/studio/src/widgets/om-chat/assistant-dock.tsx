@@ -23,6 +23,7 @@ import { translateAssistantLabel } from './dock-chrome.hooks.js';
 import { ApiKeysDialog } from './ApiKeysDialog.js';
 import { assistantTitleKey, dockStateDeps, dockStateHooks, dockStateOverrides } from './assistant-dock-state.hooks.js';
 import { DockHost, useDockHost } from './dock-host.hooks.js';
+import { StudioMicButton } from './DockMicButton.js';
 import { useDockChatCleanup } from './dock-cleanup.hooks.js';
 import { isDesktopAdmin, useDockBrowserFolder } from './dock-folders.hooks.js';
 import { skillInstallConfirmationHost } from './dock-skills.hooks.js';
@@ -32,8 +33,6 @@ import { headerTitle } from './dock-title.rules.js';
 import { StudioChatContext, useStudioChatPane } from './dock-transcript.hooks.js';
 
 type PaneBinding = AssistantDockBinding['pane'];
-// Jini 0.7.5 ships mic state hooks, but Tovu's actual button is app-private.
-const unavailableVoiceInput = () => null;
 const noDockFetch: typeof fetch = async () => { throw new Error('This dock uses the Studio API.'); };
 const noDeepLink = () => {};
 
@@ -42,7 +41,7 @@ const AssistantDock = bindAssistantDockShell({
   pane: {
     kit: { JiniChatProvider, ConversationTitle: StudioTitle, ChatSettingsDialog,
       ChatCleanupPanel: StudioCleanupPanel, ChatCleanupSelectionActions: StudioCleanupSelectionActions,
-      PushToTalkMicButton: unavailableVoiceInput, chat: { useT: useChatT } },
+      PushToTalkMicButton: StudioMicButton, chat: { useT: useChatT } },
     hooks: {
       useDockChatCleanup,
       useWiredAssistantSubagentsSettings: () => ({ tooltipKey: useDockHost().runtime.subagents ? 'This chat can use subagents' : null }),

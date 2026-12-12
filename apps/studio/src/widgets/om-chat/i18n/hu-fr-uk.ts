@@ -1,5 +1,10 @@
 export const copyHuFrUk = {
   "hu": {
+    "Hold to talk": "Beszédhez tartsa lenyomva",
+    "Recording. Release to insert text.": "Felvétel. Engedje fel a szöveg beszúrásához.",
+    "Requesting microphone…": "Mikrofon-hozzáférés kérése…",
+    "Transcribing…": "Átírás folyamatban…",
+    "Voice input failed.": "A hangbevitel sikertelen.",
     "API keys": "API-kulcsok",
     "API keys could not be loaded.": "Nem sikerült betölteni az API-kulcsokat.",
     "Add context": "Kontextus hozzáadása",
@@ -118,6 +123,11 @@ export const copyHuFrUk = {
     "{name} can't work right now: {reason}. Choose another AI to keep chatting.": "A(z) {name} jelenleg nem működik: {reason}. Válassz másik MI-t a csevegés folytatásához."
   },
   "fr": {
+    "Hold to talk": "Maintenez appuyé pour parler",
+    "Recording. Release to insert text.": "Enregistrement en cours. Relâchez pour insérer le texte.",
+    "Requesting microphone…": "Demande d’accès au microphone…",
+    "Transcribing…": "Transcription en cours…",
+    "Voice input failed.": "La saisie vocale a échoué.",
     "API keys": "Clés API",
     "API keys could not be loaded.": "Impossible de charger les clés API.",
     "Add context": "Ajouter du contexte",
@@ -236,6 +246,11 @@ export const copyHuFrUk = {
     "{name} can't work right now: {reason}. Choose another AI to keep chatting.": "{name} ne fonctionne pas pour le moment : {reason}. Choisissez une autre IA pour continuer à discuter."
   },
   "uk": {
+    "Hold to talk": "Утримуйте, щоб говорити",
+    "Recording. Release to insert text.": "Триває запис. Відпустіть, щоб вставити текст.",
+    "Requesting microphone…": "Запит доступу до мікрофона…",
+    "Transcribing…": "Триває розпізнавання мовлення…",
+    "Voice input failed.": "Не вдалося виконати голосове введення.",
     "API keys": "Ключі API",
     "API keys could not be loaded.": "Не вдалося завантажити ключі API.",
     "Add context": "Додати контекст",

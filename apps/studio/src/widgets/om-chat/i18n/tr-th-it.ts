@@ -1,5 +1,10 @@
 export const copyTrThIt = {
   "tr": {
+    "Hold to talk": "Konuşmak için basılı tutun",
+    "Recording. Release to insert text.": "Kaydediliyor. Metni eklemek için bırakın.",
+    "Requesting microphone…": "Mikrofon erişimi isteniyor…",
+    "Transcribing…": "Yazıya dönüştürülüyor…",
+    "Voice input failed.": "Sesli giriş başarısız oldu.",
     "API keys": "API anahtarları",
     "API keys could not be loaded.": "API anahtarları yüklenemedi.",
     "Add context": "Bağlam ekle",
@@ -118,6 +123,11 @@ export const copyTrThIt = {
     "{name} can't work right now: {reason}. Choose another AI to keep chatting.": "{name} şu anda çalışamıyor: {reason}. Sohbete devam etmek için başka bir yapay zeka seçin."
   },
   "th": {
+    "Hold to talk": "กดค้างไว้เพื่อพูด",
+    "Recording. Release to insert text.": "กำลังบันทึก ปล่อยเพื่อแทรกข้อความ",
+    "Requesting microphone…": "กำลังขอสิทธิ์ใช้ไมโครโฟน…",
+    "Transcribing…": "กำลังถอดเสียง…",
+    "Voice input failed.": "ป้อนข้อมูลด้วยเสียงไม่สำเร็จ",
     "API keys": "คีย์ API",
     "API keys could not be loaded.": "โหลดคีย์ API ไม่ได้",
     "Add context": "เพิ่มบริบท",
@@ -236,6 +246,11 @@ export const copyTrThIt = {
     "{name} can't work right now: {reason}. Choose another AI to keep chatting.": "{name} ใช้งานไม่ได้ในขณะนี้: {reason} เลือก AI อื่นเพื่อแชทต่อ"
   },
   "it": {
+    "Hold to talk": "Tieni premuto per parlare",
+    "Recording. Release to insert text.": "Registrazione in corso. Rilascia per inserire il testo.",
+    "Requesting microphone…": "Richiesta di accesso al microfono…",
+    "Transcribing…": "Trascrizione in corso…",
+    "Voice input failed.": "Inserimento vocale non riuscito.",
     "API keys": "Chiavi API",
     "API keys could not be loaded.": "Impossibile caricare le chiavi API.",
     "Add context": "Aggiungi contesto",

@@ -1,5 +1,10 @@
 export const copyJaKoPl = {
   "ja": {
+    "Hold to talk": "長押しして話す",
+    "Recording. Release to insert text.": "録音中。離すとテキストが挿入されます。",
+    "Requesting microphone…": "マイクへのアクセスをリクエスト中…",
+    "Transcribing…": "文字起こし中…",
+    "Voice input failed.": "音声入力に失敗しました。",
     "API keys": "API キー",
     "API keys could not be loaded.": "API キーを読み込めませんでした。",
     "Add context": "コンテキストを追加",
@@ -118,6 +123,11 @@ export const copyJaKoPl = {
     "{name} can't work right now: {reason}. Choose another AI to keep chatting.": "{name} は現在使用できません: {reason}。チャットを続けるには別のAIを選んでください。"
   },
   "ko": {
+    "Hold to talk": "길게 눌러 말하기",
+    "Recording. Release to insert text.": "녹음 중입니다. 손을 떼면 텍스트가 삽입됩니다.",
+    "Requesting microphone…": "마이크 접근 요청 중…",
+    "Transcribing…": "음성을 텍스트로 변환 중…",
+    "Voice input failed.": "음성 입력에 실패했습니다.",
     "API keys": "API 키",
     "API keys could not be loaded.": "API 키를 불러올 수 없습니다.",
     "Add context": "컨텍스트 추가",
@@ -236,6 +246,11 @@ export const copyJaKoPl = {
     "{name} can't work right now: {reason}. Choose another AI to keep chatting.": "지금은 {name}을 사용할 수 없습니다: {reason}. 채팅을 계속하려면 다른 AI를 선택하세요."
   },
   "pl": {
+    "Hold to talk": "Przytrzymaj, aby mówić",
+    "Recording. Release to insert text.": "Nagrywanie. Puść, aby wstawić tekst.",
+    "Requesting microphone…": "Prośba o dostęp do mikrofonu…",
+    "Transcribing…": "Transkrypcja w toku…",
+    "Voice input failed.": "Wprowadzanie głosowe nie powiodło się.",
     "API keys": "Klucze API",
     "API keys could not be loaded.": "Nie udało się wczytać kluczy API.",
     "Add context": "Dodaj kontekst",

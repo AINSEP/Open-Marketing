@@ -1,5 +1,10 @@
 export const copyZhcnZhtwPtbr = {
   "zh-CN": {
+    "Hold to talk": "按住说话",
+    "Recording. Release to insert text.": "正在录音。松开即可插入文字。",
+    "Requesting microphone…": "正在请求麦克风权限…",
+    "Transcribing…": "正在转写…",
+    "Voice input failed.": "语音输入失败。",
     "API keys": "API 密钥",
     "API keys could not be loaded.": "无法加载 API 密钥。",
     "Add context": "添加上下文",
@@ -118,6 +123,11 @@ export const copyZhcnZhtwPtbr = {
     "{name} can't work right now: {reason}. Choose another AI to keep chatting.": "{name} 目前无法使用：{reason}。请选择其他 AI 以继续聊天。"
   },
   "zh-TW": {
+    "Hold to talk": "按住說話",
+    "Recording. Release to insert text.": "正在錄音。放開即可插入文字。",
+    "Requesting microphone…": "正在要求麥克風權限…",
+    "Transcribing…": "正在轉錄…",
+    "Voice input failed.": "語音輸入失敗。",
     "API keys": "API 金鑰",
     "API keys could not be loaded.": "無法載入 API 金鑰。",
     "Add context": "新增脈絡",
@@ -236,6 +246,11 @@ export const copyZhcnZhtwPtbr = {
     "{name} can't work right now: {reason}. Choose another AI to keep chatting.": "{name} 目前無法使用：{reason}。請選擇其他 AI 以繼續聊天。"
   },
   "pt-BR": {
+    "Hold to talk": "Segure para falar",
+    "Recording. Release to insert text.": "Gravando. Solte para inserir o texto.",
+    "Requesting microphone…": "Solicitando acesso ao microfone…",
+    "Transcribing…": "Transcrevendo…",
+    "Voice input failed.": "Falha na entrada de voz.",
     "API keys": "Chaves de API",
     "API keys could not be loaded.": "Não foi possível carregar as chaves de API.",
     "Add context": "Adicionar contexto",

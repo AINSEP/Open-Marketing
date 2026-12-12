@@ -1,5 +1,10 @@
 export const copyEsIdDe = {
   "es": {
+    "Hold to talk": "Mantén pulsado para hablar",
+    "Recording. Release to insert text.": "Grabando. Suelta para insertar el texto.",
+    "Requesting microphone…": "Solicitando acceso al micrófono…",
+    "Transcribing…": "Transcribiendo…",
+    "Voice input failed.": "Falló la entrada de voz.",
     "API keys": "Claves de API",
     "API keys could not be loaded.": "No se pudieron cargar las claves de API.",
     "Add context": "Añadir contexto",
@@ -118,6 +123,11 @@ export const copyEsIdDe = {
     "{name} can't work right now: {reason}. Choose another AI to keep chatting.": "{name} no puede funcionar ahora: {reason}. Elige otra IA para seguir chateando."
   },
   "id": {
+    "Hold to talk": "Tahan untuk berbicara",
+    "Recording. Release to insert text.": "Merekam. Lepaskan untuk menyisipkan teks.",
+    "Requesting microphone…": "Meminta akses mikrofon…",
+    "Transcribing…": "Mentranskripsi…",
+    "Voice input failed.": "Input suara gagal.",
     "API keys": "Kunci API",
     "API keys could not be loaded.": "Kunci API gagal dimuat.",
     "Add context": "Tambah konteks",
@@ -236,6 +246,11 @@ export const copyEsIdDe = {
     "{name} can't work right now: {reason}. Choose another AI to keep chatting.": "{name} tidak bisa berfungsi saat ini: {reason}. Pilih AI lain untuk terus mengobrol."
   },
   "de": {
+    "Hold to talk": "Zum Sprechen gedrückt halten",
+    "Recording. Release to insert text.": "Aufnahme läuft. Zum Einfügen des Textes loslassen.",
+    "Requesting microphone…": "Mikrofonzugriff wird angefragt…",
+    "Transcribing…": "Wird transkribiert…",
+    "Voice input failed.": "Die Spracheingabe ist fehlgeschlagen.",
     "API keys": "API-Schlüssel",
     "API keys could not be loaded.": "API-Schlüssel konnten nicht geladen werden.",
     "Add context": "Kontext hinzufügen",

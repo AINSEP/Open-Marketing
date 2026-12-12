@@ -1,5 +1,10 @@
 export const copyRuFaAr = {
   "ru": {
+    "Hold to talk": "Удерживайте, чтобы говорить",
+    "Recording. Release to insert text.": "Идёт запись. Отпустите, чтобы вставить текст.",
+    "Requesting microphone…": "Запрашивается доступ к микрофону…",
+    "Transcribing…": "Распознавание речи…",
+    "Voice input failed.": "Не удалось выполнить голосовой ввод.",
     "API keys": "Ключи API",
     "API keys could not be loaded.": "Не удалось загрузить ключи API.",
     "Add context": "Добавить контекст",
@@ -118,6 +123,11 @@ export const copyRuFaAr = {
     "{name} can't work right now: {reason}. Choose another AI to keep chatting.": "{name} сейчас не работает: {reason}. Выберите другой ИИ, чтобы продолжить чат."
   },
   "fa": {
+    "Hold to talk": "برای صحبت کردن نگه دارید",
+    "Recording. Release to insert text.": "در حال ضبط. برای درج متن رها کنید.",
+    "Requesting microphone…": "در حال درخواست دسترسی به میکروفون…",
+    "Transcribing…": "در حال تبدیل گفتار به متن…",
+    "Voice input failed.": "ورودی صوتی ناموفق بود.",
     "API keys": "کلیدهای API",
     "API keys could not be loaded.": "کلیدهای API بارگیری نشدند.",
     "Add context": "افزودن زمینه",
@@ -236,6 +246,11 @@ export const copyRuFaAr = {
     "{name} can't work right now: {reason}. Choose another AI to keep chatting.": "{name} در حال حاضر کار نمی‌کند: {reason}. برای ادامه گفت‌وگو هوش مصنوعی دیگری انتخاب کنید."
   },
   "ar": {
+    "Hold to talk": "اضغط مطولًا للتحدث",
+    "Recording. Release to insert text.": "جارٍ التسجيل. حرّر الزر لإدراج النص.",
+    "Requesting microphone…": "جارٍ طلب إذن استخدام الميكروفون…",
+    "Transcribing…": "جارٍ تحويل الكلام إلى نص…",
+    "Voice input failed.": "تعذّر الإدخال الصوتي.",
     "API keys": "مفاتيح API",
     "API keys could not be loaded.": "تعذّر تحميل مفاتيح API.",
     "Add context": "إضافة سياق",

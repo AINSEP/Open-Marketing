@@ -1,5 +1,10 @@
 export const copyHiUrBn = {
   "hi": {
+    "Hold to talk": "बोलने के लिए दबाकर रखें",
+    "Recording. Release to insert text.": "रिकॉर्डिंग जारी है। टेक्स्ट डालने के लिए छोड़ें।",
+    "Requesting microphone…": "माइक्रोफ़ोन की अनुमति माँगी जा रही है…",
+    "Transcribing…": "बोली को टेक्स्ट में बदला जा रहा है…",
+    "Voice input failed.": "वॉइस इनपुट विफल रहा।",
     "API keys": "एपीआई कुंजियाँ",
     "API keys could not be loaded.": "एपीआई कुंजियाँ लोड नहीं हो सकीं।",
     "Add context": "संदर्भ जोड़ें",
@@ -118,6 +123,11 @@ export const copyHiUrBn = {
     "{name} can't work right now: {reason}. Choose another AI to keep chatting.": "{name} अभी काम नहीं कर सकता: {reason}। चैट जारी रखने के लिए कोई दूसरा AI चुनें।"
   },
   "ur": {
+    "Hold to talk": "بولنے کے لیے دبائے رکھیں",
+    "Recording. Release to insert text.": "ریکارڈنگ جاری ہے۔ متن شامل کرنے کے لیے چھوڑ دیں۔",
+    "Requesting microphone…": "مائیکروفون تک رسائی کی درخواست کی جا رہی ہے…",
+    "Transcribing…": "آواز کو متن میں بدلا جا رہا ہے…",
+    "Voice input failed.": "صوتی ان پٹ ناکام رہا۔",
     "API keys": "اے پی آئی کلیدیں",
     "API keys could not be loaded.": "اے پی آئی کلیدیں لوڈ نہیں ہو سکیں۔",
     "Add context": "سیاق شامل کریں",
@@ -236,6 +246,11 @@ export const copyHiUrBn = {
     "{name} can't work right now: {reason}. Choose another AI to keep chatting.": "{name} ابھی کام نہیں کر سکتا: {reason}۔ چیٹ جاری رکھنے کے لیے کوئی دوسرا AI منتخب کریں۔"
   },
   "bn": {
+    "Hold to talk": "কথা বলতে চেপে ধরে রাখুন",
+    "Recording. Release to insert text.": "রেকর্ড হচ্ছে। লেখা যোগ করতে ছেড়ে দিন।",
+    "Requesting microphone…": "মাইক্রোফোন ব্যবহারের অনুমতি চাওয়া হচ্ছে…",
+    "Transcribing…": "কথা থেকে লেখা তৈরি হচ্ছে…",
+    "Voice input failed.": "ভয়েস ইনপুট ব্যর্থ হয়েছে।",
     "API keys": "এপিআই কী",
     "API keys could not be loaded.": "এপিআই কী লোড করা যায়নি।",
     "Add context": "প্রসঙ্গ যোগ করুন",

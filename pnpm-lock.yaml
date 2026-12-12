@@ -363,6 +363,9 @@ importers:
       '@jini-ai/ui-kit':
         specifier: 0.7.12
         version: 0.7.12(react-dom@19.2.0(react@19.2.0))(react@19.2.0)
+      '@jini-ai/voice':
+        specifier: 0.7.12
+        version: 0.7.12(electron@43.8.13)(react@19.2.0)
       '@mcp-ui/client':
         specifier: 7.1.1
         version: 7.1.1(@cfworker/json-schema@4.1.6)(react-dom@19.2.0(react@19.2.0))(react@19.2.0)
@@ -1776,6 +1779,17 @@ packages:
       shiki:
         optional: true
       zod:
+        optional: true
+
+  '@jini-ai/voice@0.7.12':
+    resolution: {integrity: sha512-TFRg1iX58xIvLl6mLLhsVG3NAFQ4yxesVVNMUL+1MriO+hpfiTTMU7augTe5FhgZFQ5U2WTYxvji1leeOKcSFg==}
+    peerDependencies:
+      electron: '>=30.0.0'
+      react: ^18.3.0 || ^19.0.0
+    peerDependenciesMeta:
+      electron:
+        optional: true
+      react:
         optional: true
 
   '@jridgewell/resolve-uri@3.1.2':
@@ -5950,6 +5964,13 @@ snapshots:
       - '@types/react'
       - '@types/react-dom'
       - supports-color
+
+  '@jini-ai/voice@0.7.12(electron@43.8.13)(react@19.2.0)':
+    dependencies:
+      '@jini-ai/core': 0.7.15
+    optionalDependencies:
+      electron: 43.8.13
+      react: 19.2.0
 
   '@jridgewell/resolve-uri@3.1.2': {}
 
