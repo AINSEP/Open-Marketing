@@ -24,7 +24,7 @@
     "@jini-ai/chat": "0.7.16",
     "@jini-ai/cookie-consent": "0.7.12",
     "@jini-ai/cms": "0.7.12",
-    "@jini-ai/core": "0.7.16",
+    "@jini-ai/core": "0.7.17",
     "@jini-ai/db": "0.7.12",
     "@jini-ai/desktop-host": "0.7.15",
     "@jini-ai/diagnostics": "0.7.12",
@@ -36,7 +36,7 @@
     "@jini-ai/oauth": "0.7.12",
     "@jini-ai/platform": "0.7.12",
     "@jini-ai/plugins": "0.7.12",
-    "@jini-ai/protocol": "0.7.16",
+    "@jini-ai/protocol": "0.7.17",
     "@jini-ai/registry": "0.7.12",
     "@jini-ai/ui": "0.7.12",
     "@modelcontextprotocol/sdk": "1.32.1",
@@ -74,10 +74,10 @@
     "yaml": "2.8.4",
     "yauzl": "3.4.0",
     "zod": "4.6.7",
-    "@jini-ai/daemon": "0.7.16"
+    "@jini-ai/daemon": "0.7.17"
   },
   "devDependencies": {
-    "@jini-ai/provider-plugins": "0.7.16"
+    "@jini-ai/provider-plugins": "0.7.17"
   },
   "bin": {
     "om": "./dist/composition/cli.js"
