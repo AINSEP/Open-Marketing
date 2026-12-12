@@ -284,7 +284,7 @@ async function configuredStudioAsset(required: { request: HttpRequest; fs: Local
 }
 
 /** Client tracing cannot override trusted identity. Invalid/missing IDs receive injected IDs. */
-function ownerContext(required: { request: HttpRequest; context: CallContext; ids: IdPort }): CallContext {
+export function ownerContext(required: { request: HttpRequest; context: CallContext; ids: IdPort }): CallContext {
     const schema = z.string().min(1).max(256).regex(/^[A-Za-z0-9._:-]+$/);
     const correlation = schema.safeParse(required.request.headers?.['x-correlation-id']);
     const trace = schema.safeParse(required.request.headers?.['x-trace-id']);
@@ -552,7 +552,7 @@ async function startBootRuntime(required: { app: LifecyclePort; listener: NodeHt
 }
 
 /** Local environment, optional recipient and HTTPS public origin, validated before resources; never echoed. */
-function parseBootEnvironment(required: { env: Readonly<Record<string, string | undefined>> }) {
+export function parseBootEnvironment(required: { env: Readonly<Record<string, string | undefined>> }) {
     const config = parseLocalEnvironment(required);
     if (!config.ok) return config;
     const ownerEmail = z.email().max(254).optional().safeParse(required.env.OM_OWNER_EMAIL);
@@ -863,7 +863,7 @@ async function enableConnectedPlugin(required: { context: CallContext; pluginId:
 }
 
 /** The Electron main pid the desktop host passes to the server it spawns; absent in web mode. */
-function desktopPid({ env }: { env: Readonly<Record<string, string | undefined>> }): number | null {
+export function desktopPid({ env }: { env: Readonly<Record<string, string | undefined>> }): number | null {
     const pid = Number(env.OM_DESKTOP_PID);
     return Number.isInteger(pid) && pid > 0 ? pid : null;
 }
