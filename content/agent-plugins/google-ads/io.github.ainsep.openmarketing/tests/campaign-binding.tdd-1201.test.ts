@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { test } from "node:test";
+import { test } from "vitest";
 import type { PluginCapabilityDependencies } from "@open-marketing/contracts";
 import { translateCampaign } from "../src/campaign-translation.ts";
 import type { CampaignTranslationInput } from "../src/campaign-translation.ts";

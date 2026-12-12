@@ -25,6 +25,17 @@ jobs:
       - run: pnpm om:build-plugins
       - name: Desktop folder preload is emitted
         run: test -f apps/desktop/dist/folder-preload.cjs
+      - name: In-app browser driver contract
+        shell: bash
+        env:
+          ELECTRON_DISABLE_SANDBOX: '1'
+        run: |
+          pnpm --filter @open-marketing/desktop exec install-electron
+          OM_INAPP_BROWSER_E2E=$(pnpm --filter @open-marketing/desktop exec node -p 'require("electron")')
+          test -x "$OM_INAPP_BROWSER_E2E"
+          export OM_INAPP_BROWSER_E2E
+          xvfb-run -a pnpm --dir content/agent-plugins/browser-playwright exec vitest run \
+            io.github.ainsep.openmarketing/tests/driver.test.ts
       - name: Pack build output
         run: find apps features packages content -type d -name dist -not -path '*/node_modules/*' -prune -print0 | tar --null -czf desktop-dist.tgz -T -
       - uses: actions/upload-artifact@v4

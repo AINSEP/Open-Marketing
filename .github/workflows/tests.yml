@@ -96,7 +96,8 @@ jobs:
       - name: Test with coverage
         run: >
           pnpm --filter "${{ matrix.project.filter }}" --no-bail --workspace-concurrency=1 run test
-          --coverage.enabled --coverage.reporter=json-summary --coverage.reporter=text-summary
+          --coverage.enabled --coverage.include='src/**/*.{ts,tsx,js,mjs,cjs,cts}' --coverage.include='index.ts'
+          --coverage.reporter=json --coverage.reporter=json-summary --coverage.reporter=text-summary
           2>&1 | tee test.log; exit "${PIPESTATUS[0]}"
       - name: Coverage summary
         if: ${{ !cancelled() }}
@@ -108,6 +109,7 @@ jobs:
           path: |
             test.log
             **/coverage/coverage-summary.json
+            **/coverage/coverage-final.json
             !**/node_modules/**
           retention-days: 7
 
@@ -123,25 +125,78 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: pnpm --filter @open-marketing/contracts build
       - run: pnpm om:build-plugins
-      - name: Agent plugin tests
+      - name: Prepare Electron for the in-app browser contract
+        run: |
+          pnpm --filter @open-marketing/desktop build
+          pnpm --filter @open-marketing/desktop exec install-electron
+          electron=$(pnpm --filter @open-marketing/desktop exec node -p 'require("electron")')
+          test -x "$electron"
+          echo "OM_INAPP_BROWSER_E2E=$electron" >> "$GITHUB_ENV"
+      - name: Agent plugin tests with coverage
         shell: bash
         env:
           VITEST_MAX_FORKS: '2'
           VITEST_MAX_THREADS: '2'
         run: |
           status=0
+          coverage=(--coverage.enabled
+            --coverage.include='io.github.ainsep.openmarketing/{src,bin}/**/*.{ts,tsx,js,mjs,cjs,cts}'
+            --coverage.include='io.github.ainsep.openmarketing/*.{ts,tsx,js,mjs,cjs,cts}'
+            --coverage.reporter=json --coverage.reporter=json-summary --coverage.reporter=text-summary)
           for dir in content/agent-plugins/*/; do
-            tests=$(find "$dir" -maxdepth 5 -path '*/node_modules' -prune -o -type f -path '*/tests/*' \
-              \( -name '*.test.*' -o -name '*.spec.*' \) -print -quit)
-            [ -n "$tests" ] || continue
+            extension="${dir}io.github.ainsep.openmarketing"
+            if [[ -f "${dir}package.json" ]]; then
+              command=(pnpm --dir "$dir" run test)
+            elif compgen -G "$extension/*.mjs" > /dev/null; then
+              # Standalone runtime modules without a package or test suite still count.
+              command=(pnpm exec vitest run --root "$dir" --passWithNoTests)
+            else
+              continue
+            fi
+            runner=()
+            if [[ "$dir" == content/agent-plugins/browser-playwright/ ]]; then
+              runner=(env ELECTRON_DISABLE_SANDBOX=1 xvfb-run -a)
+            fi
             echo "::group::$dir"
-            pnpm --dir "$dir" run test 2>&1 | tee -a plugins.log || status=1
+            "${runner[@]}" "${command[@]}" "${coverage[@]}" 2>&1 | tee -a test.log || status=1
             echo "::endgroup::"
           done
-          exit $status
+          exit "$status"
+      - name: Coverage summary
+        if: ${{ !cancelled() }}
+        run: node development/scripts/ci-coverage-summary.mjs plugins >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@v4
         if: ${{ !cancelled() }}
         with:
           name: plugins-logs
-          path: plugins.log
+          path: |
+            test.log
+            content/agent-plugins/**/coverage/coverage-summary.json
+            content/agent-plugins/**/coverage/coverage-final.json
+            !**/node_modules/**
           retention-days: 7
+
+  coverage:
+    needs: [unit, plugins]
+    if: ${{ always() }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24.2.0
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: '{unit-*,plugins-logs}'
+          path: coverage-artifacts
+      - name: Repository coverage summary
+        if: ${{ always() }}
+        env:
+          UNIT_RESULT: ${{ needs.unit.result }}
+          PLUGINS_RESULT: ${{ needs.plugins.result }}
+        run: |
+          if [[ "$UNIT_RESULT" != success || "$PLUGINS_RESULT" != success ]]; then
+            printf '> Partial results. Unit job %s, plugins job %s.\n\n' "$UNIT_RESULT" "$PLUGINS_RESULT" >> "$GITHUB_STEP_SUMMARY"
+          fi
+          node development/scripts/ci-coverage-summary.mjs 'the repository' coverage-artifacts/* >> "$GITHUB_STEP_SUMMARY"

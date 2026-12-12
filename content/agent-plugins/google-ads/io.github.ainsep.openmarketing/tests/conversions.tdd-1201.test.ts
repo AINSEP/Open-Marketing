@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { test } from "node:test";
+import { test } from "vitest";
 import { createConversionDelivery, mapConversion } from "../src/conversions.ts";
 import { fixtureBinding, fixtureContext, fixtureTime } from "../src/fixture.ts";
 

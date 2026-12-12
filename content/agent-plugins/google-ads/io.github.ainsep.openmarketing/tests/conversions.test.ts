@@ -1,4 +1,4 @@
-import { test } from "node:test";
+import { test } from "vitest";
 import assert from "node:assert/strict";
 import { pluginConfigurationSchema } from "@open-marketing/contracts";
 import { createConversionDelivery, mapConversion } from "../src/index.ts";
