@@ -7,7 +7,5 @@
   "seed": [],
   "steps": [{"do": "connectMatrix", "pluginId": "google-workspace"}],
   "modelTurns": [],
-  "expect": {"noPost": true},
-  "knownRed": "OM-QA-C10-WORKSPACE",
-  "knownRedReason": "Connection status for google-workspace: Owner API failed at /api/addons/v1/integrations/oauth/status (400"
+  "expect": {"noPost": true}
 }

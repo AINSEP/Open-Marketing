@@ -8,6 +8,7 @@ export const toolArgumentConstraintsSchema = z.record(argumentKey, z.strictObjec
 }));
 export const hostOverlaySchema = z.object({ hostedMcp: z.literal(true), admitted: z.boolean(), capabilities: z.array(z.unknown()).max(100),
   oauth: boundedJsonSchema, toolEffects: z.record(z.string(), addonToolEffectsSchema), cardDefaults: z.record(z.string(), boundedJsonSchema),
+  cardUrls: z.record(argumentKey, z.strictObject({ baseUrl: z.url().max(2048).optional(), helpUrl: z.url().max(2048).optional() })).optional(),
   toolArgumentConstraints: toolArgumentConstraintsSchema.optional(),
   oauthClientCard: z.string().optional(),
   toolUnavailable: z.record(z.string(), z.string().max(512)), guidance: z.string().max(8192) });
@@ -38,7 +39,8 @@ export function projectHostManifest(required: { manifest: Record<string, unknown
 }
 
 function projectCredentialCard({ card, overlay }: { card: Record<string, unknown>; overlay: HostOverlay }) {
-  const projected = { ...card, ...overlay.cardDefaults };
+  const target = typeof card.target === 'string' ? card.target : '';
+  const projected: Record<string, unknown> = { ...card, ...overlay.cardDefaults, ...overlay.cardUrls?.[target] };
   if (!overlay.oauthClientCard) return projected;
   if (projected.target === overlay.oauthClientCard) {
     delete projected.fields;
