@@ -23,8 +23,10 @@ import { translateAssistantLabel } from './dock-chrome.hooks.js';
 import { ApiKeysDialog } from './ApiKeysDialog.js';
 import { assistantTitleKey, dockStateDeps, dockStateHooks, dockStateOverrides } from './assistant-dock-state.hooks.js';
 import { DockHost, useDockHost } from './dock-host.hooks.js';
+import { DockArchiveSelected, DockDispositionHistory } from './DockDisposition.js';
+import { StudioMicButton } from './DockMicButton.js';
 import { useDockChatCleanup } from './dock-cleanup.hooks.js';
-import { isDesktopAdmin, useDockBrowserFolder } from './dock-folders.hooks.js';
+import { isDesktopAdmin } from './dock-folders.hooks.js';
 import { skillInstallConfirmationHost } from './dock-skills.hooks.js';
 import { useStudioRunContext } from './dock-reply.hooks.js';
 import { useDockTitle } from './dock-title.hooks.js';
@@ -32,8 +34,6 @@ import { headerTitle } from './dock-title.rules.js';
 import { StudioChatContext, useStudioChatPane } from './dock-transcript.hooks.js';
 
 type PaneBinding = AssistantDockBinding['pane'];
-// Jini 0.7.5 ships mic state hooks, but Tovu's actual button is app-private.
-const unavailableVoiceInput = () => null;
 const noDockFetch: typeof fetch = async () => { throw new Error('This dock uses the Studio API.'); };
 const noDeepLink = () => {};
 
@@ -42,7 +42,7 @@ const AssistantDock = bindAssistantDockShell({
   pane: {
     kit: { JiniChatProvider, ConversationTitle: StudioTitle, ChatSettingsDialog,
       ChatCleanupPanel: StudioCleanupPanel, ChatCleanupSelectionActions: StudioCleanupSelectionActions,
-      PushToTalkMicButton: unavailableVoiceInput, chat: { useT: useChatT } },
+      PushToTalkMicButton: StudioMicButton, chat: { useT: useChatT } },
     hooks: {
       useDockChatCleanup,
       useWiredAssistantSubagentsSettings: () => ({ tooltipKey: useDockHost().runtime.subagents ? 'This chat can use subagents' : null }),
@@ -77,11 +77,9 @@ function StudioPane(bound: KitChatPaneProps) {
   const { props, chat } = useContext(DockHost)!;
   const { pane } = chat;
   const runContext = useStudioRunContext({ runContext: bound.runContext, replyLength: chat.reply.preferences.replyLength });
-  const workingDirectoryAccess = useDockBrowserFolder();
   return <ChatPane {...bound} {...pane} conversationId={null} agentControl={undefined} transport={bound.transport} runContext={runContext}
     deliverTypedAnswer={undefined} deliverMidRunMessage={undefined} subscribeToSurfaces={undefined}
     runtimeAccess={undefined} uploadAttachments={pane.uploadAttachments ? bound.uploadAttachments : undefined}
-    workingDirectoryAccess={workingDirectoryAccess} workingDirectoryControlPlacement={isDesktopAdmin() ? 'none' : 'composer'}
     redactUserText={redactChatText} useChatPaneHook={useStudioChatPane} agentHandle="chat"
     composerSlots={{ ...bound.composerSlots, footerLeadingAccessory: <>{bound.composerSlots?.footerLeadingAccessory}{props.open && <ServerEffort />}</> }} footer={<StudioStatus />} />;
 }
@@ -118,11 +116,16 @@ type CleanupPanelProps = ComponentProps<PaneBinding['kit']['ChatCleanupPanel']>;
 // The Admin binder carries a structural slice. Both slots receive the full state from useDockChatCleanup.
 function StudioCleanupPanel({ cleanup, confirm }: CleanupPanelProps) {
   const { props } = useContext(DockHost)!;
-  return props.api.deleteConversation && <ChatCleanupPanel cleanup={cleanup as WiredChatCleanup} confirm={confirm} />;
+  return props.api.deleteConversation && <>
+    <ChatCleanupPanel cleanup={cleanup as WiredChatCleanup} confirm={confirm} />
+    {cleanup.open && <DockDispositionHistory />}
+  </>;
 }
 
 function StudioCleanupSelectionActions({ cleanup, confirm }: CleanupPanelProps) {
-  return <ChatCleanupSelectionActions cleanup={cleanup as WiredChatCleanup} confirm={confirm} />;
+  return <><ChatCleanupSelectionActions cleanup={cleanup as WiredChatCleanup} confirm={confirm} />
+    <DockArchiveSelected cleanup={cleanup as WiredChatCleanup} />
+  </>;
 }
 
 /** Jini's ConversationTitle always repeats its label as the tooltip, so Studio draws the button and reuses Jini's editor. */
@@ -137,8 +140,13 @@ function StudioTitle({ title, displayTitle, onRename, disabled, report }: Compon
 
 function StudioLeadingAccessory(props: ComponentProps<typeof DockLeadingAccessory>) {
   const selectedPluginHandles = props.pluginChips.map(pluginHandle).join(' ');
-  return selectedPluginHandles ? <div data-chat-addons={selectedPluginHandles}><DockLeadingAccessory {...props} /></div>
-    : <DockLeadingAccessory {...props} />;
+  const { folderLimit } = useDockHost();
+  const t = useChatT();
+  const accessory = <DockLeadingAccessory {...props} folderDrop={folderLimit ? { ...props.folderDrop, notice: null } : props.folderDrop} />;
+  return <>
+    {selectedPluginHandles ? <div data-chat-addons={selectedPluginHandles}>{accessory}</div> : accessory}
+    {folderLimit && <p role="alert" className="jini-chat-pane__error">{t('You can attach up to 10 folder references to a message.')}</p>}
+  </>;
 }
 
 function pluginHandle({ pluginRefId }: { pluginRefId: string }) {

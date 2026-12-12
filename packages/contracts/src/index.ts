@@ -99,3 +99,6 @@ export { declaredLeadConsentSchema, manualLeadAddSchema, manualLeadProfileSchema
 export { teamRoleSchema, teamMemberSchema, teamInviteSchema, approverContextSchema, mayAnswerCard } from "./team/index.js";
 export type { TeamRole, TeamMember, TeamInvite, ApproverContext, ApprovalCardClass } from "./team/index.js";
 export { localAccessPath, localAccessStatusSchema, localAccessLockSchema, localAccessGetTool, localAccessSetTool, type LocalAccess } from "./values/index.js";
+
+export { conversationDispositionSchema, conversationMoveSchema } from './api/index.js';
+export type { ConversationDisposition, ConversationMove } from './api/index.js';

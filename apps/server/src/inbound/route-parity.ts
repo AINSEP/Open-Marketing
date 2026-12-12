@@ -22,6 +22,7 @@ const tools = {
     'POST /api/conversations': ['om_conversations_create', {}],
     'GET /api/conversations/:id': ['om_conversations_get', { id: 'fixture', limit: 5 }],
     'DELETE /api/conversations/:id': ['om_conversations_delete', { conversationId: 'fixture' }],
+    'POST /api/conversations/:id/move': ['om_conversation_move', { conversationId: 'fixture', move: 'archive' }],
     'POST /api/conversations/:id/rename': ['om_conversation_rename', { conversationId: 'fixture', title: 'Renamed' }],
     'GET /api/runs/:id/events': ['om_runs_events', { runId: 'fixture', after: 0 }],
     'POST /api/runs/:id/cancel': ['om_runs_cancel', { runId: 'fixture' }],

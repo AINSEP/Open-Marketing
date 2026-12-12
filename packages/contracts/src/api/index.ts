@@ -175,6 +175,10 @@ export const assistantRunRequestSchema = z.strictObject({ prompt: z.string({ err
 export type AssistantRunRequest = z.infer<typeof assistantRunRequestSchema>;
 
 /** Owner-scoped history DTOs; scope is bound by the authenticated server, never supplied here. */
+export const conversationDispositionSchema = z.enum(['archived', 'trashed']);
+export type ConversationDisposition = z.infer<typeof conversationDispositionSchema>;
+export const conversationMoveSchema = z.strictObject({ conversationId: idSchema, move: z.enum(['archive', 'restore_archive', 'restore_trash']) });
+export type ConversationMove = z.infer<typeof conversationMoveSchema>;
 export const conversationSummarySchema = z.strictObject({ conversationId: idSchema, title: z.string().max(200), createdAt: epochSchema, updatedAt: epochSchema, messageCount: z.number().int().nonnegative().optional() });
 export type ConversationSummary = z.infer<typeof conversationSummarySchema>;
 export const conversationListSchema = z.strictObject({ items: z.array(conversationSummarySchema).max(100), cursor: idSchema.nullable() });

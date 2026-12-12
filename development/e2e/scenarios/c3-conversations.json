@@ -207,7 +207,7 @@
     "noPost": true,
     "db": [
       {
-        "sql": "SELECT COUNT(*) AS remaining FROM ai_chats WHERE id=?",
+        "sql": "SELECT COUNT(*) AS remaining FROM ai_chats WHERE id=? AND owner_kind='user'",
         "params": [
           "{{archive.conversationId}}"
         ],

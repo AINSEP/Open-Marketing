@@ -1,3 +1,4 @@
+import type { Dispatch, SetStateAction } from 'react';
 import { createContext, createElement, useContext, useEffect, useLayoutEffect, useMemo } from 'react';
 import { type AgentEvent, type ChatAttachment, type ChatMessage as JiniMessage } from '@jini-ai/chat';
 import { createExtEventRendererRegistry, registerMcpUiSurfaceRenderer, createMcpUiToolCaller, useChatPane, useT as useChatT, type ExtEventRendererRegistry, type ExtEventRenderProps } from '@jini-ai/chat/react';
@@ -5,14 +6,16 @@ import { useI18n, useT } from '@jini-ai/ui';
 import { AGENT_FAILURE_EVENT, redactAgentFailure } from '@jini-ai/admin/shell/components/AssistantDock/agent-failure';
 import { assistantUsageSchema, browserHandoffStateSchema } from '@open-marketing/contracts';
 import { usePortSnapshot } from '../../shared/ui/index.js';
-import { a2uiSlotId, a2uiSlotName, redactChatText, usageEvents, sampleReplyUsage, useWatchState, type ChatSession, type ChatState, type WatchMode } from '../../features/chat-run/index.js';
+import { a2uiSlotId, a2uiSlotName, addonInstallSlot, redactChatText, usageEvents, sampleReplyUsage, useWatchState, type ChatSession, type ChatState, type WatchMode } from '../../features/chat-run/index.js';
 import type { StudioApiPort, StudioRuntime } from '../../shared/api/index.js';
 import type { ChartProviderRegistry } from '../../features/chart-providers/index.js';
+import { DockAddonInstall } from './DockAddonInstall.js';
 import { ChatApproval } from './ChatApproval.js';
 import { A2uiSurface } from './A2uiSurface.js';
 import { usageEvidenceKeys } from './usage-evidence.rules.js';
 import { sandboxProxyUrl } from './sandbox-proxy-url.js';
 import { readableAssistantMessage } from './dock-markdown.rules.js';
+import { useBoundedFolderComposer } from './dock-folders.hooks.js';
 import { useConversationDraft } from './dock-draft.hooks.js';
 
 export interface StudioChatBinding {
@@ -20,6 +23,7 @@ export interface StudioChatBinding {
   draftStorage?: StudioRuntime['draftStorage'];
   sample: boolean;
   chooseAnother(): void;
+  setFolderLimit: Dispatch<SetStateAction<boolean>>;
   renderedMessages: { current: readonly JiniMessage[] };
   releaseQueuedAttachments(input: { attachments: readonly ChatAttachment[] | undefined }): void;
 }
@@ -33,7 +37,8 @@ export function useStudioChatPane(input: Parameters<typeof useChatPane>[0]): Ret
   if (!binding) throw new Error('Studio chat requires its session binding.');
   const { session, releaseQueuedAttachments, draftStorage, sample } = binding;
   const state = usePortSnapshot(session);
-  const { draft, setDraft } = pane.composer;
+  const composer = useBoundedFolderComposer({ composer: pane.composer, onLimit: binding.setFolderLimit });
+  const { draft, setDraft } = composer;
   useConversationDraft({ storage: sample ? undefined : draftStorage, conversationId: state.conversationId, draft, setDraft });
   const { messages, setMessages, isStreaming, retry } = pane.conversation;
   const retained = isStreaming ? undefined : state.unconfirmedMessage;
@@ -53,7 +58,7 @@ export function useStudioChatPane(input: Parameters<typeof useChatPane>[0]): Ret
   const displayed = useMemo(() => visible.map(message => readableAssistantMessage({ message: displayFailure({
     message, retry, chooseAnother: binding.chooseAnother, blocked: isStreaming || pane.sendBlocker !== null,
   }) })), [visible, retry, binding.chooseAnother, isStreaming, pane.sendBlocker]);
-  return { ...pane, cancelQueuedMessage, conversation: { ...pane.conversation, messages: displayed, cancel,
+  return { ...pane, composer, cancelQueuedMessage, conversation: { ...pane.conversation, messages: displayed, cancel,
     sendError: retained ? null : pane.conversation.sendError } };
 }
 
@@ -177,7 +182,8 @@ function registerRenderers(required: { registry: ExtEventRendererRegistry; host:
     { terminalNotice: input => Boolean(failureNotice(input)) }), registerMcpUiSurfaceRenderer({ registry: required.registry,
     sandboxProxyUrl: sandboxProxyUrl({ location: window.location }),
     onToolCall: createMcpUiToolCaller({ baseUrl: '', fetch: postMcpUiAnswer }, { path: mcpUiAnswerPath }),
-  }), required.registry.register({ name: 'om.approval', renderer: render => createElement(ApprovalSlot, { render, host: required.host }) }),
+  }), required.registry.register({ name: addonInstallSlot, renderer: render => createElement(DockAddonInstall, render) }, { slotKey: slotIdentity }),
+    required.registry.register({ name: 'om.approval', renderer: render => createElement(ApprovalSlot, { render, host: required.host }) }),
     required.registry.register({ name: 'om.browser-handoff', renderer: render => createElement(BrowserHandoffLink, { data: render.events.at(-1) }) }),
     required.registry.register({ name: 'om.usage-evidence', renderer: render => createElement(UsageEvidence, { data: render.events.at(-1) }) }),
     required.registry.register({ name: 'om.usage-tokens', renderer: render => createElement(TokenEvidence, { data: render.events.at(-1) }) }),
