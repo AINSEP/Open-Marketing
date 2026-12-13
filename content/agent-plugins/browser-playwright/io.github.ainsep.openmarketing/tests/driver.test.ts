@@ -8,7 +8,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createInterface } from "node:readline";
 import { fileURLToPath } from "node:url";
-import { describe, it } from "vitest";
+import { beforeEach, describe, it } from "vitest";
 import { browserDriverSuite, driverSuiteHtml, DRIVER_SUITE_FRAME_HTML } from "@open-marketing/browser/testing";
 import { createBrowserBackend } from "../src/index.js";
 import type { CdpRelayEvent, CdpRelayPort, CdpRelayReply, OpenCdpRelay } from "../src/index.js";
@@ -28,6 +28,25 @@ function serve(required: { host: string; pages: Record<string, string> }): Promi
   }));
 }
 
+/** Failure-only CDP trace: directions, kinds, ids and methods only, never params, results or values. */
+type TraceEntry = { ms: number; dir: "out" | "in"; t: string; id?: number; method?: string; error: boolean };
+const traceLimit = 200;
+let traceStart = Date.now();
+const trace: TraceEntry[] = [];
+
+function traced(required: { entry: Omit<TraceEntry, "ms"> }): void {
+  trace.push({ ms: Date.now() - traceStart, ...required.entry });
+  if (trace.length > traceLimit) trace.shift();
+}
+
+beforeEach(({ onTestFailed }) => {
+  traceStart = Date.now();
+  trace.length = 0;
+  onTestFailed(() => {
+    for (const entry of trace) console.error(`[${entry.ms}ms] ${entry.dir} t=${entry.t}` + (entry.id === undefined ? "" : ` id=${entry.id}`) + (entry.method === undefined ? "" : ` ${entry.method}`) + (entry.error ? " error" : ""));
+  });
+});
+
 /** Test-side copy of the server's relay over the fixture's stdout lines. */
 function stdioRelay(required: { child: ReturnType<typeof spawn> }): OpenCdpRelay {
   let nextId = 1;
@@ -36,17 +55,24 @@ function stdioRelay(required: { child: ReturnType<typeof spawn> }): OpenCdpRelay
   const buffered: CdpRelayEvent[] = [];
   createInterface({ input: required.child.stdout! }).on("line", line => {
     if (!line.startsWith("OMB ")) return;
-    const message = JSON.parse(line.slice(4)) as { t: string; id?: number; error?: string; result?: unknown };
+    const message = JSON.parse(line.slice(4)) as { t: string; id?: number; method?: string; error?: string; result?: unknown };
+    traced({ entry: { dir: "in", t: message.t, id: message.id, method: message.method, error: message.error !== undefined } });
     if (message.t !== "res") { if (listeners.size === 0) buffered.push(message as CdpRelayEvent); for (const listener of listeners) listener(message as CdpRelayEvent); return; }
     const callback = pending.get(message.id!);
     pending.delete(message.id!);
     callback?.(message.error ? { error: new Error(message.error) } : { result: message.result });
   });
-  const call: CdpRelayPort["call"] = input => { const id = nextId++; pending.set(id, input.callback); required.child.stdin!.write("OMB " + JSON.stringify({ om: "browser", ...input.command, id }) + "\n"); };
+  const call: CdpRelayPort["call"] = input => {
+    const id = nextId++;
+    pending.set(id, input.callback);
+    traced({ entry: { dir: "out", t: input.command.t, id, method: "method" in input.command ? input.command.method : undefined, error: false } });
+    required.child.stdin!.write("OMB " + JSON.stringify({ om: "browser", ...input.command, id }) + "\n");
+  };
   return async () => {
     const hello = await new Promise<CdpRelayPort["hello"]>((resolve, reject) => {
       const id = nextId++;
       pending.set(id, reply => reply.error ? reject(reply.error) : resolve(reply.result as CdpRelayPort["hello"]));
+      traced({ entry: { dir: "out", t: "connect", id, error: false } });
       required.child.stdin!.write("OMB " + JSON.stringify({ om: "browser", t: "connect", id }) + "\n");
     });
     return { ok: true, value: { hello, artifactsDir: mkdtempSync(join(tmpdir(), "om-inapp-artifacts-")), call,
