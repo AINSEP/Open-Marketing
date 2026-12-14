@@ -538,8 +538,7 @@ it("applies sidebar, dock and FAB placement rules to the rendered shell", async 
     const fab = screen.getByRole("button", { name: "Open assistant" });
     expect(getComputedStyle(shell).display).toBe("grid");
     expect(getComputedStyle(shell).gridTemplateColumns).toContain("var(--jini-dock-width,0px)");
-    // The document stays still: the page scrolls inside its own bounded area, separately from the dock.
-    expect(getComputedStyle(document.documentElement).overflow).toBe("hidden");
+    // The layered document overflow and heading outline are checked in host-base.browser.test.ts.
     expect(getComputedStyle(canvas.parentElement!).overflowY).toBe("auto");
     expect(getComputedStyle(shell).getPropertyValue("--jini-dock-width")).toBe("");
     expect(getComputedStyle(sidebar).gridColumn).toBe("1");
@@ -555,7 +554,6 @@ it("applies sidebar, dock and FAB placement rules to the rendered shell", async 
     await user.click(screen.getByRole("link", { name: "Activity" }));
     const heading = screen.getByRole("heading", { name: "Activity", level: 1 });
     expect(document.activeElement).toBe(heading);
-    expect(getComputedStyle(heading).outline).toBe("none");
     await user.click(fab);
     expect(getComputedStyle(shell).getPropertyValue("--jini-dock-width")).toBe("380px");
     expect(getComputedStyle(screen.getByRole("complementary", { name: "Assistant" })).gridColumn).toBe("3");

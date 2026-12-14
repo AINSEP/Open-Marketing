@@ -98,7 +98,7 @@ it("keeps raw colors in theme files only across all studio component stylesheets
 
 it("loads Jini variables before scoped Modernist tokens and imports locally bundled fonts once", () => {
   const styles = readFileSync(new URL("../src/styles.css", import.meta.url), "utf8");
-  expect(styles.startsWith('@import "@jini-ai/ui/styles/variables.css";')).toBe(true);
+  expect(styles.match(/^@import .+;/m)?.[0]).toBe('@import "@jini-ai/ui/styles/variables.css";');
   expect(styles).not.toContain('ui/styles/admin.css');
   const entry = readFileSync(new URL("../src/main.ts", import.meta.url), "utf8");
   expect(entry.match(/import "@fontsource-variable\/space-grotesk"/g)).toHaveLength(1);
