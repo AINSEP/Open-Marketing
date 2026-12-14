@@ -31,12 +31,16 @@ afterEach(() => { vi.useRealTimers(); });
 
 it("clears the dialog only after a resolved dismiss and reports a sent receipt", async () => {
   vi.useFakeTimers();
+  const gate = Promise.withResolvers<void>();
   let during: Dialog | undefined;
   const tab = fakeTab();
-  const dialog = fakeDialog({ message: "Continue?", dismiss: async () => { during = tab.dialog; } });
+  const dialog = fakeDialog({ message: "Continue?", dismiss: async () => { during = tab.dialog; await gate.promise; } });
   tab.dialog = dialog;
   const dispatch = await planned({ tab, action: { kind: "dialog", action: "dismiss" } });
   const running = perform({ live: fakeLive(), tab, dispatch });
+  await vi.advanceTimersByTimeAsync(450);
+  expect(tab.dialog).toBe(dialog);
+  gate.resolve();
   await vi.advanceTimersByTimeAsync(450);
   const receipt = await running;
   if (!receipt.ok) throw new Error(receipt.error.message);
@@ -110,6 +114,30 @@ it("a dismiss that never settles times out as unknown and clears the dialog", as
   if (!receipt.ok) throw new Error(receipt.error.message);
   expect(receipt.value.status).toBe("unknown");
   expect(tab.dialog).toBeUndefined();
+});
+
+it("a dismiss that settles after the public timeout stays unknown and is not retried", async () => {
+  vi.useFakeTimers();
+  const gate = Promise.withResolvers<void>();
+  let calls = 0;
+  const dialog = fakeDialog({ message: "Continue?", dismiss: () => { calls += 1; return gate.promise; } });
+  const tab = fakeTab({ dialog });
+  try {
+    const dispatch = await planned({ tab, action: { kind: "dialog", action: "dismiss" } });
+    const running = perform({ live: fakeLive(), tab, dispatch });
+    await vi.advanceTimersByTimeAsync(10_450);
+    const receipt = await running;
+    if (!receipt.ok) throw new Error(receipt.error.message);
+    expect(receipt.value.status).toBe("unknown");
+    expect(tab.dialog).toBeUndefined();
+    gate.resolve();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(calls).toBe(1);
+    expect(tab.dialog).toBeUndefined();
+  } finally {
+    gate.resolve();
+    vi.useRealTimers();
+  }
 });
 
 it("ignores the dialog that was already open and reports the new one", async () => {
