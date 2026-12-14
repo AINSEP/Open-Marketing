@@ -1,6 +1,7 @@
 /** @vitest-environment jsdom */
 /** A5 written-only fixtures: real Jini renderer/driver, no model or vendor calls. */
 import { TestChatProviders } from "./support/studio.js";
+import { readFileSync } from 'node:fs';
 import { createElement } from 'react';
 import { act, cleanup, fireEvent, screen, waitFor } from '@testing-library/react';
 import { renderWithStudioUi as render } from './support/render.js';
@@ -112,6 +113,22 @@ it('uses the published surface card and reports browser mount evidence', async (
     await waitFor(() => expect(f.acknowledgements.map(ack => ack.status)).toContain('rendered'));
     expect(surfaceRenderStatus({ root: mounted.container, surfaceId: payload.surfaceId })).toBe('rendered');
     mounted.unmount(); expect(f.host.pending()).toBe(0);
+});
+it('puts the setup-check heading and each result on separate lines', async () => {
+    const f = browserFixture();
+    renderSurface({ surface: surface({ components: [
+        { id: 'root', component: 'Column', children: ['heading', 'token', 'permissions'] },
+        { id: 'heading', component: 'Text', text: 'checks' },
+        { id: 'token', component: 'Text', text: 'Access token · Passed' },
+        { id: 'permissions', component: 'Text', text: 'Permissions · Passed' },
+    ] }), api: f.api, runtime: f.host.runtime, streaming: false, succeeded: true });
+    const style = readFileSync(new URL('../src/widgets/om-chat/A2uiSurface.css', import.meta.url), 'utf8');
+    render(createElement('style', null, style));
+    const column = (await screen.findByText('checks')).parentElement!;
+    expect(screen.getByText('Access token · Passed').parentElement).toBe(column);
+    expect(screen.getByText('Permissions · Passed').parentElement).toBe(column);
+    expect(getComputedStyle(column).display).toBe('flex');
+    expect(getComputedStyle(column).flexDirection).toBe('column');
 });
 it('renders neutral charts as a table without a chart plugin', async () => {
     const f = browserFixture();

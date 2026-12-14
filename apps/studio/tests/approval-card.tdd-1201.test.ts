@@ -12,6 +12,7 @@ import { CampaignSafetyCanvas } from '../src/widgets/workspace-canvas/ui/Campaig
 import { testRuntime } from './support/runtime.js';
 import { screenDriver } from './support/page-driver.js';
 import { executePageCapability } from '@jini-ai/agentic';
+import { I18nProvider } from '@jini-ai/ui';
 
 afterEach(cleanup);
 
@@ -26,7 +27,7 @@ function groupedCard({ card, usd, jpy }: { card: ReturnType<typeof spendCard>['c
   return { ...card, arguments: {
     tool: 'om_campaign_deploy_paused',
     campaign: { schemaVersion: 2, operationId: 'spring-launch', audience: { countries: ['US', 'JP'] }, creativeDigest: 'a'.repeat(64),
-      name: 'Spring traffic', objective: 'traffic', schedule: { window: { start: 1000, end: 172801000 }, timezone: 'Asia/Tokyo' },
+      name: 'Spring traffic', objective: 'traffic', schedule: { window: { start: Date.UTC(2026, 11, 14, 15), end: Date.UTC(2026, 11, 17, 15) }, timezone: 'Asia/Tokyo' },
       ads: [{ creativeId: 'spring-banner', destinationUrl: 'https://example.test/spring' }],
       targets: [
         { pluginId: 'google-ads', connectionId: 'west', accountId: 'display-us', dailyBudget: { minorUnits: usd, currency: 'USD' },
@@ -112,10 +113,17 @@ it('shows grouped schedule, expiry, creatives and the separate activation review
   const summary = launch();
   expect(summary.getByRole('heading', { name: 'Spring traffic' }).textContent).toBe('Spring traffic');
   expect(summary.getByText(/^traffic/).textContent).toBe('traffic · 2 ad accounts');
-  expect(summary.getByText(/^1970-01-01T/).textContent).toBe('1970-01-01T00:00:01.000Z → 1970-01-03T00:00:01.000Z · Asia/Tokyo');
+  expect(summary.getByText('Dec 15, 2026 → Dec 18, 2026 · Asia/Tokyo')).toBeDefined();
   expect(summary.getByText(/^Images to send:/).textContent).toBe('Images to send: 1');
-  expect(summary.getByText(/^Expires:/).textContent).toBe('Expires: 1970-01-01T00:05:01.000Z');
+  expect(summary.getByText(/^Expires:/).textContent).toBe('Expires: Jan 1, 1970, 12:05:01 AM UTC');
   expect(summary.getByText(/Turning ads on/).textContent).toBe('The budgets shown are settings for later. Turning ads on requires a separate approval.');
+});
+
+it('uses the workspace language and campaign timezone for launch dates', () => {
+  const { card, props } = spendCard();
+  render(createElement(I18nProvider, { initialLocale: 'fr', dictionaries: {},
+    children: createElement(ApprovalCard, { ...props, card: groupedCard({ card, usd: 247, jpy: 302 }) }) }));
+  expect(screen.getByText('15 déc. 2026 → 18 déc. 2026 · Asia/Tokyo')).toBeDefined();
 });
 
 it('shows the exact review to the owner and publishes only public state to page tools', async () => {

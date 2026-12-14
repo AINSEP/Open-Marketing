@@ -145,7 +145,7 @@ it('Escape dismisses the active Jini effort menu before closing the dock', async
   } finally { host.dispose(); }
 });
 
-it('selects server effort with the keyboard and closes its listbox before the dock', async () => {
+it('uses the runtime picker for server effort and closes its menu before the dock', async () => {
   const host = testStudio(), writes: AssistantSettings[] = [];
   let config = status(), closes = 0;
   host.props.api.settings = async () => ({ ok: true, value: config });
@@ -158,20 +158,23 @@ it('selects server effort with the keyboard and closes its listbox before the do
     await host.props.session.refresh();
     const user = userEvent.setup();
     render(createElement(OMChatPane, { ...host.props, sample: false, available: true, open: true, toggle() { closes++; } }), { wrapper: TestChatProviders });
-    const reasoning = screen.getByRole('combobox', { name: 'Server model reasoning' });
+    const runtime = screen.getByRole('button', { name: 'Choose AI runtime' });
+    const reasoning = screen.getByRole('button', { name: 'Reasoning: Default' });
+    expect(runtime.nextElementSibling).toBe(reasoning);
+    expect(screen.queryByRole('combobox', { name: 'Server model reasoning' })).toBeNull();
     await user.click(reasoning);
-    expect((await screen.findByRole('listbox')).closest('#om-chat')).toBeNull();
+    await screen.findByRole('menu', { name: 'Reasoning' });
     await user.keyboard('{Escape}');
-    expect(screen.queryByRole('listbox')).toBeNull();
+    expect(screen.queryByRole('menu', { name: 'Reasoning' })).toBeNull();
     expect(document.activeElement).toBe(reasoning);
     expect(closes).toBe(0);
 
     await user.keyboard('{Enter}');
-    await screen.findByRole('listbox');
+    await screen.findByRole('menu', { name: 'Reasoning' });
     await user.keyboard('{End}{Enter}');
     await waitFor(() => expect(writes).toEqual([{ ...status().settings, effort: 'max' }]));
     expect(reasoning.textContent).toBe('Max');
-    expect(reasoning.getAttribute('data-agent-element')).toBe('chat-server-effort');
+    expect(reasoning.getAttribute('data-agent-element')).toBe('chat-runtime-reasoning');
     await user.keyboard('{Escape}');
     expect(closes).toBe(1);
   } finally { host.dispose(); }
@@ -534,9 +537,7 @@ it.each([
     const finishedReply = line.closest<HTMLElement>('.jini-message-assistant')!;
     expect(line.textContent?.replace('●', '').trim()).toBe(scenario.line);
     expect(within(finishedReply).getByRole('button', { name: 'Copy message' })).toBeDefined();
-    if (scenario.costBasis === 'unavailable') expect(within(finishedReply).queryByText(/Cost unknown|Partial total/)).toBeNull();
-    else if (scenario.costBasis === 'estimated') expect(within(finishedReply).getByText('Estimated cost / incomplete usage; totals include reported amounts only.')).toBeDefined();
-    if ('outputTokens' in scenario) expect(within(finishedReply).getByText('120 tokens')).toBeDefined();
+    expect(within(finishedReply).queryByText(/Estimated cost|incomplete usage|Cost unknown|Partial total|120 tokens/)).toBeNull();
     expect(host.usageRequests).toEqual(['server-run']);
     expect(host.props.session.getSnapshot().mode).toBe('model');
     expect(host.props.session.getSnapshot().status).toBe(scenario.cancelled ? 'cancelled' : 'complete');
