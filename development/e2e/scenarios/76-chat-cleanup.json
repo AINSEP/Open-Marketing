@@ -1,5 +1,5 @@
 {
-  "id": "76",
+  "id": "76-chat-cleanup",
   "why": "Move two stored conversations to Trash, then restore one from the Studio cleanup panel.",
   "guards": "Disposable owner workspace, scripted mode, and a read-only retention check.",
   "surfaces": ["web"],
