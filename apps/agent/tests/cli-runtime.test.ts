@@ -707,7 +707,8 @@ describe('owner-selected provider keys', () => {
   const gate = Promise.withResolvers<Record<string, string>>(); let calls = 0;
   const login = vi.fn(() => (++calls === 1 ? gate.promise : Promise.resolve({ SUBQ_API_KEY: 'fake-later', PATH: '/offline' })));
   const f = await cliFixture({ adapter: 'structural', runtimeId: 'codex', loginEnvironment: login });
-  const detect = vi.fn<typeof f.native.detectAgents>(async () => [f.detection]); f.native.detectAgents = detect;
+  // The fixture's detectAgents is declared without parameters, so type the probe arguments the runtime passes.
+  const detect = vi.fn(async (_query?: object, _options?: { force?: boolean }) => [f.detection]); f.native.detectAgents = detect;
   Object.assign(f.context.cliLaunch, { providerEnv: ['SUBQ_API_KEY'] });
   try {
    await f.runtime.startRun(f.request);

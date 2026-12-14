@@ -637,8 +637,8 @@ it('refuses provider keys from a non-owner without sending them to the inventory
  const f = await fixture({ adapter: 'sqlite', addons: cliAddons(), cliInventory });
  const agentContext: CallContext = { ...context, principal: { kind: 'agent', agentInstanceId: 'fixture', runId: 'fixture-run' } };
  try {
-  expect(await f.conversations.setSettings({ context: agentContext, settings: { mode: 'cli', provider: 'openai', runtimeId: 'opencode', model: 'offline-opencode', cliProviderKeys: { opencode: ['subq'] } } }))
-   .toMatchObject({ ok: false, error: { code: 'forbidden' } });
+  expect(await f.conversations.setSettings({ context: agentContext, settings: { mode: 'cli', provider: 'openai', runtimeId: 'opencode', model: 'offline-opencode', connectionId: null, cliProviderKeys: { opencode: ['subq'] } } }))
+   .toMatchObject({ ok: false, error: { code: 'forbidden', message: 'Only the owner can change CLI permissions.' } });
   expect(seen).toEqual([]);
  } finally { f.close(); }
 });
