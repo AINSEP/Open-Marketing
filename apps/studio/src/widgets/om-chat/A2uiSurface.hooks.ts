@@ -4,14 +4,13 @@ import { interpolate } from '@jini-ai/core/text';
 import { createContext, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import type { RefObject } from 'react';
 import { parseRendererToAgentMessage } from '@jini-ai/protocol/a2ui';
-import { DEFAULT_INTERACTIVE_UI_REGISTRY, InteractiveUiRegistry } from '@jini-ai/ui/interactive-ui';
+import type { InteractiveUiRegistry } from '@jini-ai/ui/interactive-ui';
 import { createChartProviderRegistry } from '@jini-ai/ui/charts';
 import type { ChartProviderRegistry } from '@jini-ai/ui/charts';
 import type { A2uiAgentActionOutcome, A2uiSurfaceCardProps } from '@jini-ai/chat/react';
 import { a2uiSurfacePayloadSchema, toolCallSchema } from '@open-marketing/contracts';
 import type { A2uiSurfacePayload, ConfirmationCard, SurfaceAcknowledgement, ToolResult } from '@open-marketing/contracts';
-import { createChartInteractiveRegistry } from '@jini-ai/ui/charts/react';
-import { defaultSiteChartProvider } from '../../features/chart-providers/index.js';
+import { defaultSiteChartProvider, reportRegistry } from '../../features/chart-providers/index.js';
 import type { StudioApiPort, StudioRuntime } from '../../shared/api/index.js';
 
 const surfaceEnglish: I18nContextValue['t'] = (key, vars = {}) => interpolate({ template: key, vars });
@@ -91,15 +90,14 @@ export function useA2uiSurface(required: { props: A2uiSurfaceProps; providers?: 
     const root = useRef<HTMLDivElement>(null);
     const [notice, setNotice] = useState('');
     const fallback = useMemo(() => createChartProviderRegistry({ providers: [] }), []);
-    const registry = useMemo(() => createChartInteractiveRegistry({
-        registry: new InteractiveUiRegistry({ entries: DEFAULT_INTERACTIVE_UI_REGISTRY.list() }), providers: required.providers ?? fallback,
-    }, { siteProvider: required.props.siteProvider || defaultSiteChartProvider }), [required.providers, required.props.siteProvider, fallback]);
+    const chartsLoading = required.props.chartsLoading;
+    const registry = useMemo(() => reportRegistry({ providers: required.providers ?? fallback, loading: chartsLoading,
+        siteProvider: required.props.siteProvider || defaultSiteChartProvider }), [required.providers, required.props.siteProvider, chartsLoading, fallback]);
     const revision = useRef(0);
     const acknowledgedInvocation = useRef<string | null>(null);
     const surface = required.props.surface;
     // A replacement replays a complete snapshot. Jini's card consumes appended events only.
     const cardKey = useMemo(() => ++revision.current, [registry, surface.invocationId]);
-    const chartsLoading = required.props.chartsLoading;
     const acknowledgementEnabled = required.props.acknowledgementEnabled !== false;
     useEffect(() => {
         if (!acknowledgementEnabled || chartsLoading || acknowledgedInvocation.current === surface.invocationId) return;
@@ -153,7 +151,7 @@ function readChartReceipts({ root, settled }: { root: HTMLElement | null; settle
         const id = host.querySelector<HTMLElement>('[data-om-chart-provider]')?.dataset.omChartProvider;
         if (!fallback) return;
         if (fallback.hidden && id) charts.push({ renderer: id });
-        else if (!fallback.hidden && (settled || fallback.querySelector('[data-chart-failure]'))) charts.push({ renderer: 'table fallback' });
+        else if (!fallback.hidden && (settled || host.getAttribute('aria-busy') === 'false')) charts.push({ renderer: 'table fallback' });
         else return;
     }
     return charts;

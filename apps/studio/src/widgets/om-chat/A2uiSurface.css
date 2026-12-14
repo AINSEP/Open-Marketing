@@ -9,3 +9,12 @@
   flex-direction: column;
   row-gap: var(--jini-space-1);
 }
+
+@layer host-match {
+  .om-report { display: grid; min-width: 0 }
+  .om-report > * { grid-area: 1 / 1; min-width: 0 }
+  .om-report .jini-chart-host[aria-busy="true"] { visibility: hidden }
+  .om-report [aria-busy="true"] > [data-chart-fallback],
+  .om-report [aria-busy="false"] + .om-chart-loading { display: none }
+  .om-chart-loading { display: block; background: var(--jini-surface) }
+}
