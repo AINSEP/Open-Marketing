@@ -9,7 +9,7 @@ import { localFailure } from './composition/local-auth.js';
 // The browser owns provider selection. Reuse Jini's generic spec manifest in the headless catalog and live edits.
 const chartSpec = chartCatalogManifests({ providers: [] }).find(({ id }) => id === CHART_SPEC_COMPONENT_ID)!;
 export const assistantUiManifests = [...ALL_MANIFESTS, { ...chartSpec,
-    description: 'Draw a chart from { spec: { kind, data, categoryKey, series: [{ key, label? }] } }. Supports multiple series. Studio selects an enabled chart provider or shows the data table.',
+    description: 'Draw a chart from { spec: { kind, data, categoryKey, series: [{ key, label? }] } }. For two metrics over the same periods prefer kind "combo" with exactly two series in chronological rows. The first uses bars on the left and the second a line on the right. Put currency codes in labels. Use kind "table" for a breakdown. Studio selects an enabled chart provider or shows the data table.',
 }];
 
 export const chartSurfaceInputSchema = z.discriminatedUnion('action', [
