@@ -1227,6 +1227,21 @@ it('seeds a declared registry package unchanged and retains activation on restar
     } finally { await binding.dispose(); await f.dispose(); }
 });
 
+it('trusts the bundled Calendar page without admitting an Open Marketing backend', async () => {
+    const f = await fixture({});
+    const binding = bindServerAddons({ ...f.dependencies, yamlReader: { read: readAddonYaml } });
+    const pluginId = 'calendar';
+    try {
+        const source = new URL('../../../content/agent-plugins/calendar/package-source.json', import.meta.url);
+        await writeBundledFixture({ root: f.root, pluginId, files: { 'package-source.json': await fs.readFile(source) } });
+        value({ result: await binding.start() });
+        expect(await binding.findTrustedPage({ context, pluginId })).toMatchObject({ pluginId });
+        expect(await binding.agentPluginState({ context, pluginId })).toMatchObject({
+            enabled: true, bundled: true, admitted: false, capabilities: [], metadata: {},
+        });
+    } finally { await binding.dispose(); await f.dispose(); }
+});
+
 it('copies a declared package page folder and trusts it only while the bundled plugin is switched on', async () => {
     const f = await fixture({});
     const dependencies = { ...f.dependencies, yamlReader: { read: ({ yaml }: { yaml: string }) => readAddonYaml({ yaml }) } };

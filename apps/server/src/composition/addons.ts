@@ -481,7 +481,9 @@ export function bindServerAddons(required: { context: CallContext; db: Credentia
     async function agentDeclarations(input: { plugin: PackageFiles; raw?: string }) {
         const manifest = z.record(z.string(), z.unknown()).parse(JSON.parse(input.raw ?? await credentialManifest(input)));
         const extensions = z.object({ extensions: z.record(z.string(), z.unknown()) }).parse(manifest).extensions;
-        const metadata = z.record(z.string(), z.unknown()).parse(extensions['io.github.ainsep.openmarketing']);
+        const metadata = z.record(z.string(), z.unknown()).optional().parse(extensions['io.github.ainsep.openmarketing']);
+        // A portable plugin such as Calendar can supply a trusted page without declaring an OM backend.
+        if (metadata === undefined) return { manifest, metadata: {} as Record<string, unknown>, admitted: false, capabilities: [] };
         const declaration = await agentCapabilities({ ...input, metadata });
         const admitted = z.boolean().default(true).parse(metadata.admitted) && declaration.admitted;
         return { manifest, metadata, admitted, capabilities: declaration.capabilities };
