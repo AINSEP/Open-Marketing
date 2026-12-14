@@ -1,0 +1,74 @@
+/** @vitest-environment jsdom */
+import { act, cleanup, fireEvent, screen } from '@testing-library/react';
+import { createElement } from 'react';
+import { afterEach, expect, it, vi } from 'vitest';
+import { OMChatPane } from '../src/widgets/om-chat/index.js';
+import { renderWithStudioUi as render } from './support/render.js';
+import { testStudio } from './support/studio.js';
+
+afterEach(cleanup);
+
+it('inserts a held voice transcript into the dock draft without sending', async () => {
+  const host = testStudio();
+  const start = vi.spyOn(host.props.api, 'start');
+  const capture = {
+    start: vi.fn(async () => {}),
+    stopAndTranscribe: vi.fn(async () => ({ text: 'spoken words', elapsedMs: 0 })),
+    cancel: vi.fn(async () => {}),
+  };
+  const voiceInput = { isAvailable: async () => ({ available: true }), createCapture: () => capture };
+  try {
+    render(createElement(OMChatPane, { ...host.props, runtime: { ...host.props.runtime, voiceInput },
+      sample: true, available: true, open: true, toggle() {} }));
+    const mic = await screen.findByRole('button', { name: 'Hold to talk' });
+    await act(async () => { fireEvent.pointerDown(mic); });
+    expect(mic.getAttribute('aria-pressed')).toBe('true');
+    await act(async () => { fireEvent.pointerUp(mic); });
+    expect(screen.getByRole('textbox')).toHaveProperty('value', 'spoken words');
+    expect(capture.start).toHaveBeenCalledOnce();
+    expect(capture.stopAndTranscribe).toHaveBeenCalledOnce();
+    expect(start).not.toHaveBeenCalled();
+  } finally { cleanup(); host.dispose(); }
+});
+
+it.each([false, undefined])('hides the mic when speech support is %s', async supported => {
+  const host = testStudio();
+  const voiceInput = supported === undefined ? undefined : {
+    isAvailable: async () => ({ available: supported }), createCapture: () => { throw new Error('Unavailable'); },
+  };
+  try {
+    const view = render(createElement(OMChatPane, { ...host.props, runtime: { ...host.props.runtime, voiceInput },
+      sample: true, available: true, open: true, toggle() {} }));
+    await act(async () => {});
+    expect(view.container.querySelector('.jini-push-to-talk')).toBeNull();
+  } finally { cleanup(); host.dispose(); }
+});
+
+class FakeSpeechRecognition {
+  lang = '';
+  onstart: (() => void) | null = null;
+  onend: (() => void) | null = null;
+  onerror = null;
+  onresult: ((event: { results: { transcript: string }[][] }) => void) | null = null;
+  start = vi.fn(() => this.onstart?.());
+  stop = vi.fn(() => {
+    this.onresult?.({ results: [[{ transcript: 'browser transcript' }]] });
+    this.onend?.();
+  });
+  abort = vi.fn();
+}
+
+it('starts the browser recognizer on the hold and collects the result after release', async () => {
+  const { browserVoiceInput } = await import('../src/composition/adapters/browser-speech.js');
+  const host = testStudio();
+  const recognition = new FakeSpeechRecognition();
+  vi.stubGlobal('SpeechRecognition', function Recognition() { return recognition; });
+  try {
+    const voiceInput = browserVoiceInput({ host: window, ...host.props.runtime });
+    const capture = voiceInput?.createCapture();
+    expect(recognition.start).not.toHaveBeenCalled();
+    await capture?.start();
+    await expect(capture?.stopAndTranscribe()).resolves.toMatchObject({ text: 'browser transcript' });
+    expect(recognition.stop).toHaveBeenCalledOnce();
+  } finally { vi.unstubAllGlobals(); host.dispose(); }
+});

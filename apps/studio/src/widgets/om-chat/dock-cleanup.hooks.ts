@@ -69,7 +69,7 @@ function cleanupCopy({ t, locale, untitled }: Parameters<CleanupHook>[0]): ChatC
     open: t({ key: 'Clean up chats' }), done: t({ key: 'Done' }), untitled,
     olderThan: t({ key: 'Delete chats older than this many days' }),
     deleteSelected: ({ count }) => t({ key: 'Delete selected' }) + ' (' + numbers.format(count) + ')',
-    deleteSelectedBody: t({ key: 'Delete the selected chats? This cannot be undone.' }),
+    deleteSelectedBody: t({ key: 'Move the selected chats to Trash?' }),
     reason: () => '',
     dialog: {
       preview: t({ key: 'Show what would be deleted' }), confirm: t({ key: 'Delete these chats' }),
