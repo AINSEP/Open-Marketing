@@ -5,7 +5,7 @@ import { expect, it, vi } from 'vitest';
 import { callContextSchema, runEventSchema, startRunSchema, type RunEvent, type StartRunRequest } from '@open-marketing/contracts';
 import type { createAgentControlClient } from '../src/agent-client/index.js';
 import type { HttpRuntime } from '../src/cli/http.js';
-import { awaitReadiness, createLocalAgent, createNodeAgentEffects } from '../src/composition/agent.js';
+import { agentProviderEnvironment, awaitReadiness, createLocalAgent, createNodeAgentEffects } from '../src/composition/agent.js';
 import type { AssistantRuns } from '../src/runs.js';
 
 // The Node adapter owns spawn; substitute the process boundary only. No child OS process is started.
@@ -256,4 +256,11 @@ it('supervises readiness, scoped run polling and cancellation, terminal event ca
         f.child.emit('exit', null, 'SIGKILL');
         await f.agent.stop({});
     }
+});
+
+it('projects only the selected provider credentials, trimmed and without blanks, from the host environment', () => {
+    expect(agentProviderEnvironment({ env: { OM_CLI_PROVIDER_ENV: ' SUBQ_API_KEY, ,SUBQ_API_KEY ', SUBQ_API_KEY: 'secret' } }))
+        .toStrictEqual({ SUBQ_API_KEY: 'secret' });
+    expect(agentProviderEnvironment({ env: { OM_CLI_PROVIDER_ENV: 'SUBQ_API_KEY' } })).toStrictEqual({});
+    expect(agentProviderEnvironment({ env: {} })).toStrictEqual({});
 });

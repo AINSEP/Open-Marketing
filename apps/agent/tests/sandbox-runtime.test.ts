@@ -182,6 +182,14 @@ it('validates sandbox-only environment and refuses vendor/production runtime sel
     for (const invalid of [{ ...env, OM_MODE: 'production' }, { ...env, OM_AGENT_SERVER_URL: 'https://vendor.invalid/' }, { ...env, OM_AGENT_CONTROL_TOKEN: undefined }, { ...env, OM_AGENT_CODEX_STORE: 'relative' }]) expect(parseAgentEnvironment({ env: invalid }).ok).toBe(false);
 });
 
+it('rejects sandbox server URLs that are not the bare 127.0.0.1 origin', () => {
+    const env = { OM_MODE: 'local-sandbox', OM_AGENT_CONTROL_TOKEN: 'a'.repeat(64), OM_AGENT_GRANT_KEY: 'b'.repeat(64), OM_AGENT_INSTANCE_ID: 'd1b7e940-4ead-4e2f-aaba-ecfaad60f301', OM_AGENT_SERVER_URL: 'http://127.0.0.1:32000', OM_AGENT_CODEX_STORE: process.cwd() };
+    expect(parseAgentEnvironment({ env }).ok).toBe(true);
+    for (const OM_AGENT_SERVER_URL of ['https://127.0.0.1:32000/', 'http://127.0.0.1:32000/agent', 'http://user:pass@127.0.0.1:32000/', 'http://user@127.0.0.1:32000/', 'http://:pass@127.0.0.1:32000/', 'http://127.0.0.1:32000/?query=1', 'http://127.0.0.1:32000/#fragment', 'http://localhost:32000/']) {
+        expect(parseAgentEnvironment({ env: { ...env, OM_AGENT_SERVER_URL } }).ok).toBe(false);
+    }
+});
+
 it('keeps the completed sandbox trace terminal when the final publication loses its acknowledgement', async () => {
     const attempted = vi.fn(async ({ event }: { event: RunEvent }): Promise<Outcome<void>> => {
         if (event.kind === 'ended') throw new Error('Final acknowledgement lost');

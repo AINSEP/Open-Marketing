@@ -101,3 +101,15 @@ it('refuses a sandbox navigation acknowledgement without calling the run service
     });
     expect(unexpected.mock.calls).toStrictEqual([]);
 });
+
+it('returns a campaign read failure from the snapshot without reading approvals or allowance', async () => {
+    const f = fixture();
+    const failure = { ok: false, error: { code: 'unavailable', message: 'Campaign store unavailable', retryable: false } } as const;
+    const campaigns = vi.spyOn(f.services.campaigns, 'list').mockResolvedValue(failure);
+    const approvals = vi.spyOn(f.services.confirmations, 'list');
+    const allowance = vi.spyOn(f.services.safety, 'getGenerationAllowanceView');
+    expect(await f.request({ method: 'GET', path: '/api/studio/snapshot' })).toStrictEqual({ status: 503, body: failure });
+    expect(campaigns.mock.calls).toStrictEqual([[{ context: f.context, query: { limit: 100 } }, undefined]]);
+    expect(approvals.mock.calls).toStrictEqual([]);
+    expect(allowance.mock.calls).toStrictEqual([]);
+});

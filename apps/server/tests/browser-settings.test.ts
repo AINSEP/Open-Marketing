@@ -74,6 +74,18 @@ it('saves explicit backend settings offline, probes live switches, and only retu
     } finally { await browser.dispose(); }
 });
 
+it('rejects non-owner browser ingress as forbidden browser.owner_only', async () => {
+    const db = ownerSettingsDb();
+    const unavailable = async () => ({ ok: false as const, error: { code: 'unavailable' as const, message: 'Fixture port', retryable: false } });
+    const browser = bindBrowser({ db, stateRoot: '/unused', env: {}, ids: { next: () => 'id' },
+        audit: { record: unavailable }, media: { uploadImage: unavailable, readImage: unavailable } });
+    const context: CallContext = { scope: { ownerId: 'owner', workspaceId: 'workspace' }, principal: { kind: 'agent', agentInstanceId: 'instance', runId: 'run' }, correlationId: 'browser', traceId: 'browser' };
+    try {
+        expect(await browser.handleRequest({ context, request: { method: 'GET', path: '/api/browser/state' } }))
+            .toMatchObject({ status: 403, body: { ok: false, error: { code: 'forbidden', message: 'browser.owner_only' } } });
+    } finally { await browser.dispose(); }
+});
+
 it('translates legacy controls to exact dispatcher calls using the request signal and idempotency key', async () => {
     const db = ownerSettingsDb();
     const unavailable = async () => ({ ok: false as const, error: { code: 'unavailable' as const, message: 'Fixture port', retryable: false } });
