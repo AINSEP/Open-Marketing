@@ -1,6 +1,6 @@
 {
   "id": "62-fifth",
-  "why": "The assistant reads installed instructions from Google Workspace and Yandex Direct.",
+  "why": "The assistant reads installed instructions from Calendar, Google Workspace and Yandex Direct.",
   "guards": "Each call must return its own installed source and skill text to the scripted model. No vendor handlers are called.",
   "surfaces": [
     "web"
@@ -8,6 +8,11 @@
   "live": false,
   "seed": [],
   "steps": [
+    {
+      "do": "prompt",
+      "text": "Read the installed Calendar guidance. Do not change any events.",
+      "reply": "I read the installed Calendar guidance."
+    },
     {
       "do": "prompt",
       "text": "Read the installed Google Workspace guidance. Do not connect or change any account.",
@@ -20,6 +25,22 @@
     }
   ],
   "modelTurns": [
+    {
+      "calls": [
+        {
+          "name": "execute_readonly_delegated_tool",
+          "input": {
+            "toolId": "addon_agent_plugin_5152790e278eb89039f8bfaa354b944e",
+            "input": {"skill": "calendar"}
+          }
+        }
+      ]
+    },
+    {
+      "after": "addon_agent_plugin_5152790e278eb89039f8bfaa354b944e",
+      "resultIncludes": ["name: calendar", "calendar_list_events"],
+      "text": ["I read the installed Calendar guidance."]
+    },
     {
       "calls": [
         {
@@ -56,6 +77,15 @@
   "expect": {
     "calls": [
       {
+        "name": "addon_agent_plugin_5152790e278eb89039f8bfaa354b944e",
+        "input": {"skill": "calendar"},
+        "result": {
+          "status": "completed",
+          "output": {"source": {"id": "calendar", "kind": "agent-plugin"}, "skills": [{"name": "calendar"}]}
+        },
+        "receipt": {"status": "completed"}
+      },
+      {
         "name": "addon_agent_plugin_a1f88ed96997755f9cd591bb26d8e108",
         "input": {"skill": "google-workspace"},
         "result": {
@@ -77,7 +107,7 @@
         }
       }
     ],
-    "guidance": ["google-workspace", "yandex-direct"],
+    "guidance": ["calendar", "google-workspace", "yandex-direct"],
     "companion": false
   }
 }
