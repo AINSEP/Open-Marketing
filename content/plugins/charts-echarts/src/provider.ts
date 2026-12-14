@@ -2,15 +2,16 @@
 import { getInstanceByDom, init, use } from 'echarts/core';
 import type { ECharts } from 'echarts';
 import { LineChart, BarChart, FunnelChart, HeatmapChart, PieChart } from 'echarts/charts';
-import { GridComponent, TooltipComponent, TitleComponent, LegendComponent, VisualMapComponent, GraphicComponent } from 'echarts/components';
+import { GridComponent, TooltipComponent, LegendComponent, VisualMapComponent, GraphicComponent } from 'echarts/components';
 import { LegacyGridContainLabel } from 'echarts/features';
 import { CanvasRenderer } from 'echarts/renderers';
 import { chartSpecSchema } from '@jini-ai/ui/charts';
 import type { ChartInstance, ChartMountOptions, ChartRenderInput, ChartSpec } from '@jini-ai/core/contracts/charts';
+import { renderHeading } from './heading.js';
 import { chartOption } from './options.js';
 import { applyChartTheme } from '@jini-ai/ui/charts/browser';
 
-use([LineChart, BarChart, FunnelChart, HeatmapChart, PieChart, GridComponent, TooltipComponent, TitleComponent, LegendComponent, VisualMapComponent, GraphicComponent, LegacyGridContainLabel, CanvasRenderer]);
+use([LineChart, BarChart, FunnelChart, HeatmapChart, PieChart, GridComponent, TooltipComponent, LegendComponent, VisualMapComponent, GraphicComponent, LegacyGridContainLabel, CanvasRenderer]);
 
 /** Boundary failure: the host retains its existing data table when a provider fails. */
 export class ChartProviderError extends Error {
@@ -63,6 +64,10 @@ export function mount({ element, ...input }: RenderInput & { element: HTMLElemen
   const spec = validate({ spec: input.spec });
   const frame = element.ownerDocument.createElement('div');
   frame.className = 'jini-chart'; frame.dataset.chartProvider = 'plugin.echarts';
+  const heading = element.ownerDocument.createElement('div');
+  const plot = element.ownerDocument.createElement('div');
+  plot.className = 'om-plot';
+  frame.append(heading, plot);
   element.append(frame);
   let chart: ECharts | undefined;
   let observer: ResizeObserver | undefined;
@@ -86,13 +91,14 @@ export function mount({ element, ...input }: RenderInput & { element: HTMLElemen
     const nextSpec = validate({ spec: next.spec });
     try {
       applyChartTheme({ element: frame, theme: next.theme });
+      renderHeading({ heading, spec: nextSpec });
       const render = { ...next, spec: nextSpec };
-      const nextOption = chartOption({ ...render, element: frame, initial: !current });
+      const nextOption = chartOption({ ...render, element: plot, initial: !current });
       frame.setAttribute('role', 'img'); frame.setAttribute('aria-label', nextSpec.description ?? nextSpec.title ?? 'Chart');
       chart!.setOption(nextOption, { notMerge: true });
       current = render;
-      width = frame.clientWidth;
-      height = frame.clientHeight;
+      width = plot.clientWidth;
+      height = plot.clientHeight;
     } catch (cause) { throw new ChartProviderError({ code: 'render_failed', cause }); }
   }
   /** ResizeObserver/window callback ABIs supply no chart input. */
@@ -100,20 +106,20 @@ export function mount({ element, ...input }: RenderInput & { element: HTMLElemen
     if (destroyed) return;
     try {
       chart!.resize();
-      if (!current || (width === frame.clientWidth && height === frame.clientHeight)) return;
-      chart!.setOption(chartOption({ ...current, element: frame, initial: false }), { notMerge: true });
-      width = frame.clientWidth;
-      height = frame.clientHeight;
+      if (!current || (width === plot.clientWidth && height === plot.clientHeight)) return;
+      chart!.setOption(chartOption({ ...current, element: plot, initial: false }), { notMerge: true });
+      width = plot.clientWidth;
+      height = plot.clientHeight;
     } catch (cause) { options.onError?.(new ChartProviderError({ code: 'render_failed', cause })); }
   }
   try {
-    chart = init(frame, undefined, { renderer: 'canvas' });
+    chart = init(plot, undefined, { renderer: 'canvas' });
     update({ ...input, spec });
     const Observer = (view as Window & { ResizeObserver?: typeof ResizeObserver }).ResizeObserver;
-    if (Observer) { observer = new Observer(resize); observer.observe(frame); }
+    if (Observer) { observer = new Observer(resize); observer.observe(plot); }
     else view.addEventListener('resize', resize);
   } catch (cause) {
-    chart ??= getInstanceByDom(frame);
+    chart ??= getInstanceByDom(plot);
     destroy();
     throw new ChartProviderError({ code: 'render_failed', cause });
   }

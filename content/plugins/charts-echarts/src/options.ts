@@ -63,7 +63,6 @@ function baseOption({ input, theme, formatValue }: { input: OptionsInput; theme:
     animation, animationDuration: 260, animationDurationUpdate: 0,
     color: theme.palette,
     textStyle: { color: theme.text, fontFamily: theme.fontFamily, fontSize: 12 },
-    title: { text: spec.title, left: 10, top: 5, padding: 0, textStyle: { color: theme.text, fontWeight: 600, fontSize: 14 } },
     tooltip: {
       renderMode: 'html', confine: true, className: 'jini-echarts-tooltip',
       backgroundColor: theme.surface, borderColor: theme.grid, textStyle: { color: theme.text, fontSize: 12 },
@@ -89,7 +88,7 @@ export function chartOption(input: OptionsInput): EChartsOption {
   const xFormat = formatter({ format: spec.axes?.x?.format });
   const formatValue = formatter({ format: spec.format });
   const categories = spec.data.map(row => xFormat({ value: row[spec.categoryKey!] }));
-  const top = spec.title ? 31 : 10;
+  const top = 12;
   const base = baseOption({ input, theme, formatValue });
   if (spec.kind === 'pie') return pie({ input, base, theme, categories, top, formatValue });
   if (spec.kind === 'funnel') return { ...base, series: [{
@@ -115,13 +114,13 @@ function cartesian({ input, theme, categories, top, bottom }: {
   const slot = Math.floor(((element.clientWidth || 360) - 60) / Math.max(1, categories.length));
   const rotate = slot < 44 && categories.length > 1 ? 35 : 0;
   return {
-    grid: { top: top + (spec.axes?.y?.label ? 14 : 0), bottom: bottom + (spec.axes?.x?.label ? 15 : 0),
+    grid: { top, bottom: bottom + (spec.axes?.x?.label ? 15 : 0),
       left: 8, right: 12, containLabel: true },
     xAxis: { type: 'category', data: categories, name: spec.axes?.x?.label, nameLocation: 'middle', nameGap: rotate ? 51 : 36,
       axisTick: { show: false }, axisLine: { lineStyle: { color: theme.grid } },
       axisLabel: { color: theme.axis, fontSize: 11, interval: 0, hideOverlap: false, rotate,
         width: Math.max(34, slot - 4), overflow: 'break', lineHeight: 13 } },
-    yAxis: { type: 'value', name: spec.axes?.y?.label,
+    yAxis: { type: 'value',
       axisLine: { show: false }, axisTick: { show: false },
       axisLabel: { color: theme.axis, fontSize: 11, formatter: function () { return yFormat({ value: arguments[0] }); } },
       splitLine: { lineStyle: { color: theme.grid, type: 'dashed' } } },
@@ -193,7 +192,7 @@ function heatmap({ spec, base, theme }: { spec: Spec; base: EChartsOption; theme
   const data = spec.series.flatMap((item, y) => spec.data.map((row, x) => [x, y, row[item.key] as number]));
   const values = data.map(cell => cell[2]!);
   return { ...base,
-    yAxis: { type: 'category', data: spec.series.map(item => item.label ?? item.key), name: spec.axes?.y?.label, axisLabel: { color: theme.axis } },
+    yAxis: { type: 'category', data: spec.series.map(item => item.label ?? item.key), axisLabel: { color: theme.axis } },
     visualMap: { min: Math.min(0, ...values), max: Math.max(1, ...values), bottom: 0, orient: 'horizontal',
       calculable: false, textStyle: { color: theme.text }, inRange: { color: [theme.surface, theme.palette[0]!] } },
     series: [{ type: 'heatmap', data }],

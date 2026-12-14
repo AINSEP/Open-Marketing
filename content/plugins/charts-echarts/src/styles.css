@@ -1,9 +1,19 @@
-/* Layout/theme adaptation of Jini's Recharts artifact; see NOTICE. */
-.jini-chart[data-chart-provider="plugin.echarts"] {
-  position: relative;
-  width: 100%;
-  min-width: 0;
-  height: var(--jini-chart-height, 17.5rem);
-  color: var(--jini-chart-text, var(--om-text, #172033));
-  font-family: var(--jini-chart-font, var(--om-font-body, sans-serif));
+@layer jini-plugin.vendor {
+  .jini-chart[data-chart-provider="plugin.echarts"] {
+    position: relative;
+    width: 100%;
+    min-width: 0;
+    color: var(--jini-chart-text, var(--om-text, #172033));
+    font-family: var(--jini-chart-font, var(--om-font-body, sans-serif));
+    font-variant-numeric: tabular-nums;
+  }
+  .om-plot-caption {
+    font-size: 12px;
+    font-weight: 600;
+    line-height: 18px;
+    color: var(--jini-chart-axis, var(--om-text-muted));
+    padding-inline-end: 28px;
+    overflow-wrap: anywhere;
+  }
+  .om-plot { height: var(--jini-chart-height, 17.5rem); min-width: 0 }
 }
