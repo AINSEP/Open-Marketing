@@ -11,6 +11,12 @@ export function presentReportTable({ element, spec, label }: { element: HTMLElem
         const category = withSeriesLabels({ spec: { ...spec, series: [{ key: categoryKey }] } });
         header.cells[0].textContent = spec.axes?.x?.label || category.series[0].label!;
     }
+    const totals = formatColumns({ table, spec });
+    if (categoryKey && spec.data.length > 1 && totals.size) totalsRow({ table, totals, label });
+}
+
+function formatColumns({ table, spec }: { table: HTMLTableElement; spec: ChartSpec }) {
+    const categoryKey = spec.categoryKey;
     const totals = new Map<number, string>();
     const keys = [...new Set([...(categoryKey ? [categoryKey] : []), ...spec.series.map(series => series.key)])];
     for (const column of spec.series) {
@@ -19,7 +25,7 @@ export function presentReportTable({ element, spec, label }: { element: HTMLElem
         const total = presentColumn({ spec, column, table, index });
         if (total) totals.set(index, total);
     }
-    if (categoryKey && spec.data.length > 1 && totals.size) totalsRow({ table, totals, label });
+    return totals;
 }
 
 type Column = ChartSpec['series'][number];
