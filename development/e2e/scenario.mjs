@@ -1,3 +1,4 @@
+import { playgroundReport } from './playground-report.mjs';
 import { receiptPdf } from './f10-receipt-fixture.mjs';
 import assert from 'node:assert/strict';
 import { access, readdir, readFile } from 'node:fs/promises';
@@ -76,6 +77,7 @@ const action = z.discriminatedUnion('do', [
   z.object({ do: z.literal('chrome') }),
   z.object({ do: z.literal('coverage') }),
   z.object({ do: z.literal('visualSweep'), dark: z.boolean() }),
+  z.object({ do: z.literal('playgroundReport') }),
   z.object({ do: z.literal('chartMarks'), chart: text, labels: z.array(z.object({ label: text, value: z.number() })).max(8) }),
   z.object({ do: z.literal('dockLayout') }),
   z.object({ do: z.literal('pickerWitness') }),
@@ -205,6 +207,7 @@ export async function perform({ ctx, step: raw }) {
     case 'chrome': return chromeWitness({ ctx });
     case 'coverage': return exerciseCoverage({ ctx });
     case 'visualSweep': return visualSweep({ ctx, dark: step.dark });
+    case 'playgroundReport': return playgroundReport({ ctx });
     case 'chartMarks': return chartMarks({ page, target: step.chart, labels: step.labels });
     case 'dockLayout': return screenshotFreeDock({ page });
     case 'pickerWitness': return pickerWitness({ ctx });
