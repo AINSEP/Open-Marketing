@@ -2,7 +2,7 @@ import { presentReportTable } from './report-table.js';
 import { createElement, useLayoutEffect, useMemo, useRef } from 'react';
 import { Skeleton, useT, useUiFailureReporter } from '@jini-ai/ui';
 import { DEFAULT_INTERACTIVE_UI_REGISTRY, InteractiveUiRegistry } from '@jini-ai/ui/interactive-ui';
-import { chartCapability, chartCatalogManifests, chartSpecSchema, chartWireManifests,
+import { chartCapability, chartCatalogManifests, chartSpecPropsSchema, chartSpecSchema, chartWireManifests,
     CHART_SPEC_COMPONENT_ID, LEGACY_CHART_KINDS, legacyChartSpec, withSeriesLabels } from '@jini-ai/ui/charts';
 import type { ChartProviderRegistry } from '@jini-ai/ui/charts';
 import type { ChartSpec } from '@jini-ai/core/contracts/charts';
@@ -20,6 +20,7 @@ export function reportRegistry(input: Inventory) {
         const generic = manifest.id === CHART_SPEC_COMPONENT_ID || chartWireManifests.some(wire => wire.id === manifest.id);
         function ReportChart(props: Record<string, unknown>) {
             const spec = useMemo(() => {
+                if (manifest.id === CHART_SPEC_COMPONENT_ID) return withSeriesLabels(chartSpecPropsSchema.parse(props));
                 const parsed = kind ? legacyChartSpec({ kind, props }) : chartSpecSchema.parse(props.spec);
                 return withSeriesLabels({ spec: generic ? parsed : { ...parsed, provider: manifest.provider } });
             }, [props]);
@@ -33,7 +34,8 @@ export function reportRegistry(input: Inventory) {
 
 function useReportFrame({ spec, providers, siteProvider, loading }: Inventory & { spec: ChartSpec }) {
     const ref = useRef<HTMLDivElement>(null);
-    const label = useT()('Total');
+    const t = useT();
+    const label = t('Total');
     const reporter = useUiFailureReporter();
     useLayoutEffect(() => {
         const element = ref.current!;
