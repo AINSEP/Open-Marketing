@@ -160,10 +160,12 @@ it('injects same-origin Studio configuration for buffer and string assets and re
                 expect(await asset.text()).toBe(configuredHtml);
             }
             fixture.dropOriginAfterTransportCheck();
-            const stopping = await fetch(origin + '/health');
+            const incidentId = 'listener-shutdown-trace';
+            const stopping = await fetch(origin + '/health', { headers: { 'x-trace-id': incidentId } });
             expect(stopping.status).toBe(503);
+            expect(stopping.headers.get('x-incident-id')).toBe(incidentId);
             expect(await stopping.json()).toStrictEqual({
-                ok: false, error: { code: 'unavailable', message: 'Server is stopping', retryable: false },
+                ok: false, error: { code: 'unavailable', message: 'Server is stopping', retryable: false, incidentId },
             });
         } finally {
             await result.value.stop({});

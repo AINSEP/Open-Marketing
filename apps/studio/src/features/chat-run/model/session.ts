@@ -1,3 +1,4 @@
+import { projectAddonInstall } from './addon-install-events.js';
 import { readAgentPluginChatState } from "@jini-ai/chat/react";
 import { redactUserText } from "@jini-ai/chat";
 import { holdsOpaqueToken, mayHoldToken, redactKeepingSafeIds, tokenPasteSchema, mcpUiSurfaceFrameSchema, postGuardName, browserHandoffStateSchema } from "@open-marketing/contracts";
@@ -14,6 +15,7 @@ import type { StudioRuntime } from "../../../shared/api/index.js";
 import { usageEvents, sampleReplyUsage } from './usage.js';
 import { postWithFrontendRecovery, type ReattachFrontend } from './frontend-start.js';
 import { composerPrompt } from './composer-context.js';
+import { unconfirmedStartNotice } from './localized-transport.js';
 import { runtimeSettings } from './runtime-selection.js';
 import { retainConversationNavigation, type ConversationNavigation } from './conversation-navigation.js';
 import type { AssistantProvider } from '@open-marketing/contracts';
@@ -66,6 +68,7 @@ export interface ChatSession {
   searchConversations(required: { query: string }): Promise<ChatState['conversations']>;
   renameConversation(required: { conversationId: string; title: string }): Promise<void>;
   deleteConversation(required: { conversationId: string }): Promise<boolean>;
+  archiveConversation(required: { conversationId: string }): Promise<boolean>;
   selectRuntime(required: RuntimeSelection, optional?: { ifUnset?: boolean }): Promise<boolean>;
   secureMessage(required: { text: string }): Promise<Outcome<{ text: string; saved: boolean }>>;
   /** Tell the owner a send did not happen. The message must be non-secret text. */
@@ -106,13 +109,27 @@ export function isActive(required: { status: ChatState["status"] }): boolean { r
 /** The agent run has ended, but a tool call or queued job from it may already have reached a vendor. */
 const runStoppedNotice = 'This run stopped before it finished. Anything it already started may still have gone through, so check Activity before you send a message to try again.';
 const runInterruptedNotice = 'This response was interrupted. Check Activity before trying again.';
-const unconfirmedStartNotice = "We couldn't confirm your message. Check saved chat before sending again.";
+type StartResult = Awaited<ReturnType<StudioApiPort['start']>>;
+
+function unconfirmedStart({ result }: { result?: StartResult }): StartResult {
+  const diagnostic = result?.ok === false ? result.error : undefined;
+  const error = diagnostic ? { ...diagnostic, message: unconfirmedStartNotice + ' ' + diagnostic.message }
+    : { code: 'unavailable' as const, message: unconfirmedStartNotice, retryable: false };
+  return { ok: false, acceptanceUnknown: true, error };
+}
+
+function composerTurn(input: Parameters<ChatTransport['startRun']>[0]) {
+  const attachments = chatAttachmentsSchema.safeParse(input.attachments ?? []);
+  if (!attachments.success) throw new Error('Invalid attachment.');
+  if (attachments.data.filter(ref => ref.kind === 'image').length > chatMaxImages) {
+    throw new Error('Send at most four images per turn. Remove an image and try again.');
+  }
+  const message = input.history.findLast(item => item.role === 'user');
+  const text = composerPrompt({ text: message?.content ?? '', context: input.context, folders: message?.folders });
+  return { text, watchText: message?.content, displayId: message?.id, attachments: attachments.data, signal: input.signal };
+}
 const startingNotice = 'Still starting… Checking saved chat for your message.';
 const SECRET_REFUSAL = 'This looks like a key or token, so it was not sent. Your draft is still here. Ask me for the connection card to save it.';
-function knownStartResult({ result }: { result?: Awaited<ReturnType<StudioApiPort['start']>> }): Outcome<StudioRun> | undefined {
-  if (!result || result.acceptanceUnknown) return;
-  return !result.ok || validReceipt(result.value) ? result : undefined;
-}
 export function validReceipt(receipt: StudioRun): boolean { return isSafeUiValue({ value: receipt, maxCharacters: 4096 }) && idSchema.safeParse(receipt.runId).success && epochSchema.safeParse(receipt.expiresAt).success && ["requested", "pending"].includes(receipt.status); }
 /** Append/replace a full shared ChatMessage, bounded to the latest 200 messages. */
 export function mergeMessage(required: { messages: readonly ChatMessage[]; message: ChatMessage }): readonly ChatMessage[] {
@@ -344,6 +361,8 @@ export function createChatSession(required: Dependencies): ChatSession {
     if (rendered) emit(rendered);
     const handoff = displayBrowserHandoff({ payload, tools: state.tools });
     if (handoff) emit(handoff);
+    const install = projectAddonInstall({ payload, tools: state.tools });
+    if (install) emit(install);
     if (active !== input.run) return false;
     await applyPayload({ payload, run: input.run });
     if (active !== input.run) return false;
@@ -601,13 +620,15 @@ export function createChatSession(required: Dependencies): ChatSession {
     postSignal.removeEventListener('abort', interrupt);
     if (signal.aborted) return null;
     required.runtime.timers.cancel({ handle: pendingTimer }); pendingTimer = null;
-    const receipt = knownStartResult({ result }) ?? await recoverStart({ messageId: input.message.id, conversationId, signal });
+    const receipt = await reconcileStart({ messageId: input.message.id, conversationId, signal, result });
     const run = acceptStartReceipt({ result: receipt, controller, frontendSessionId: attachment.sessionId });
-    if (run || (!signal.aborted && !receipt.ok && receipt.error.message !== unconfirmedStartNotice)) update({ unconfirmedMessage: undefined });
+    if (run || (!signal.aborted && !receipt.ok && !receipt.acceptanceUnknown)) update({ unconfirmedMessage: undefined });
     return run;
   }
-  /** Re-read history for the original send. The same request is never posted twice here. */
-  async function recoverStart(input: { messageId: string; conversationId?: string; signal: AbortSignal }): Promise<Outcome<StudioRun>> {
+  /** Re-read history for the original send when the POST did not establish acceptance. */
+  async function reconcileStart(input: { messageId: string; conversationId?: string; signal: AbortSignal; result?: StartResult }): Promise<StartResult> {
+    const { result } = input;
+    if (result && !result.acceptanceUnknown && (!result.ok || validReceipt(result.value))) return result;
     const deadline = required.runtime.abort();
     const signal = AbortSignal.any([input.signal, deadline.signal]);
     const timer = required.runtime.timers.schedule({ delayMs: 45000, callback: () => deadline.abort() });
@@ -622,7 +643,7 @@ export function createChatSession(required: Dependencies): ChatSession {
       required.runtime.timers.cancel({ handle: timer });
       if (!input.signal.aborted) update({ secureNotice: undefined });
     }
-    return { ok: false, error: { code: 'unavailable', message: unconfirmedStartNotice, retryable: false } };
+    return unconfirmedStart({ result });
   }
   async function findAcceptedStart(input: { messageId: string; conversationId?: string; signal: AbortSignal }): Promise<StudioRun | undefined> {
     const match = { prefix: 'om-chat-send-' + input.messageId + ':', signal: input.signal };
@@ -711,18 +732,29 @@ export function createChatSession(required: Dependencies): ChatSession {
     if (input.signal?.aborted) detach();
     else finishDisplay();
   }
+  async function removeConversation({ conversationId }: { conversationId: string }, options: {
+    remove?: (input: { conversationId: string }) => Promise<Outcome<unknown>> | undefined; notice?: string;
+  }): Promise<boolean> {
+    if (disposed || isActive({ status: state.status })) return false;
+    const result = await options.remove?.({ conversationId });
+    if (disposed) return false;
+    if (!result?.ok) {
+      if (options.notice) update({ notice: 'Chat deletion failed. Try again.', secureNotice: 'Chat deletion failed. Try again.' });
+      return false;
+    }
+    if (state.conversationId === conversationId) {
+      historyController?.abort();
+      update({ transcriptVersion: state.transcriptVersion + 1, unconfirmedMessage: undefined, conversationId: null, activeConversation: null,
+        messages: [], cards: [], tools: [], mcpSurfaces: [], surfaces: [], status: 'idle', notice: options.notice ?? '' });
+    }
+    await refresh();
+    return true;
+  }
   const transport: ChatTransport = {
     async startRun(input, handlers) {
-      const attachments = chatAttachmentsSchema.safeParse(input.attachments ?? []);
-      if (!attachments.success) throw new Error('Invalid attachment.');
-      if (attachments.data.filter(ref => ref.kind === 'image').length > chatMaxImages) {
-        throw new Error('Send at most four images per turn. Remove an image and try again.');
-      }
-      const message = input.history.findLast(item => item.role === 'user');
-      const text = composerPrompt({ text: message?.content ?? '', context: input.context, folders: message?.folders });
-      const run = await start({ text, watchText: message?.content, displayId: message?.id, attachments: attachments.data, signal: input.signal });
+      const run = await start(composerTurn(input));
       if (!run) {
-        if (state.notice === unconfirmedStartNotice) update({ transcriptNotice: state.notice });
+        if (state.notice.startsWith(unconfirmedStartNotice)) update({ transcriptNotice: state.notice });
         throw new Error(isActive({ status: state.status }) ? 'A reply is still running.' : state.notice);
       }
       observe({ handlers, signal: input.signal });
@@ -824,14 +856,10 @@ export function createChatSession(required: Dependencies): ChatSession {
         conversations: state.conversations.map(row => row.conversationId === input.conversationId ? summary : row) });
       await refreshHistory();
     },
-    async deleteConversation(input) {
-      if (disposed || isActive({ status: state.status })) return false;
-      const result = await required.api.deleteConversation?.(input);
-      if (!result?.ok) { update({ notice: 'Chat deletion failed. Try again.', secureNotice: 'Chat deletion failed. Try again.' }); throw new Error('Chat deletion failed. Try again.'); }
-      if (state.conversationId === input.conversationId) update({ transcriptVersion: state.transcriptVersion + 1, unconfirmedMessage: undefined, conversationId: null, activeConversation: null, messages: [], cards: [], tools: [], mcpSurfaces: [], surfaces: [], status: 'idle', notice: 'Chat deleted.' });
-      await refresh();
-      return true;
-    },
+    deleteConversation: input => removeConversation(input, { remove: required.api.deleteConversation, notice: 'Chat deleted.' }),
+    archiveConversation: input => removeConversation(input, {
+      remove: request => required.api.moveConversation?.({ ...request, move: 'archive' }),
+    }),
     async newConversation() {
       if (disposed || isActive({ status: state.status })) return;
       supersedeNavigation();

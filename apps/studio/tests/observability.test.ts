@@ -15,7 +15,7 @@ import { StudioErrorBoundary } from '../src/app/shell/StudioErrorBoundary.js';
 import { testRuntime } from './support/runtime.js';
 afterEach(() => { cleanup(); vi.restoreAllMocks(); });
 const viewed = { kind: 'product', name: 'screen.viewed', at: 1000, screen: 'settings' } as const;
-const failed = { ok: false, error: { code: 'unavailable', message: 'private-fixture', retryable: false } } as const;
+const failed = { ok: false, error: { code: 'unavailable', message: 'Approvals temporarily unavailable.', retryable: false } } as const;
 const recorded = { ok: true, value: { status: 'recorded' } } as const;
 /** Both concrete adapters pass the same wire/privacy fixtures; fetch is local and rejects unknown routes. */
 for (const mode of ['sample', 'http'] as const) it(mode + ' validates capture/read and excludes tainted fields and server traces', async () => {
@@ -57,18 +57,20 @@ it('one click/request/failure pair uses existing headers and preserves the respo
   const raw = createHttpStudioApi({ runtime, baseUrl: 'http://localhost', observer: { observe() { throw new Error('observer'); } }, fetch: async (url, init) => {
     if (String(url) === 'http://localhost/api/dev/events') { items.push(captureEventSchema.parse(JSON.parse(String(init?.body)))); return new Response(JSON.stringify(recorded)); }
     expect(String(url)).toBe('http://localhost/api/safety/approvals/' + card.cardId + '/answer');
-    headers = new Headers(init?.headers); writes++; return new Response(JSON.stringify(failed), { status: 503 });
+    headers = new Headers(init?.headers); writes++;
+    return new Response(JSON.stringify(failed), { status: 503, headers: { 'x-incident-id': headers.get('x-trace-id')! } });
   } });
   const observability = { ...createNoopObservabilityPort({}), trackRequest() { return { end() { throw new Error('tracker'); } }; } };
   const { api, runtime: observed } = instrumentStudioApi({ api: raw, runtime, observability });
   observed.track({ name: 'approval.clicked' }, { properties: { cardId: card.cardId, operationId: card.operationId, choice: 'allow', durationMs: 12 } });
   expect(await api.approve({ response: { cardId: card.cardId, operationId: card.operationId, argumentsDigest: card.argumentsDigest, choice: 'allow' } })).toEqual({
-    ok: false, error: { code: 'unavailable', message: 'Write response unavailable; outcome unknown. Refresh before another submission.', retryable: false },
+    ok: false, error: { code: 'unavailable', retryable: false, incidentId: headers.get('x-trace-id'),
+      message: failed.error.message + ' Write response unavailable; outcome unknown. Refresh before another submission. (Incident ID: ' + headers.get('x-trace-id') + ')' },
   });
   expect(writes).toBe(1); expect(items.map(item => item.name)).toEqual(['approval.clicked', 'approval.submit_failed']);
   expect(items[0]).toMatchObject({ correlationId: headers.get('x-correlation-id'), traceId: headers.get('x-trace-id') });
   expect(items[1]).toMatchObject({ correlationId: headers.get('x-correlation-id'), traceId: headers.get('x-trace-id'), errorCode: 'unavailable' });
-  expect(headers.get('idempotency-key')).toBe(headers.get('x-correlation-id')); expect(JSON.stringify(items)).not.toContain('private-fixture');
+  expect(headers.get('idempotency-key')).toBe(headers.get('x-correlation-id')); expect(JSON.stringify(items)).not.toContain(failed.error.message);
 });
 it('each throwing diagnostic destination preserves approval results and invocation count', async () => {
   for (const fault of ['clock', 'ids', 'capture', 'tracker']) {

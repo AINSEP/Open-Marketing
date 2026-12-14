@@ -1,7 +1,8 @@
 /** Written-only adapter contract and hostile wire tests. No live server/vendor network. */
 import { describe, expect, it } from 'vitest';
+import { createNoopObservabilityPort } from '@jini-ai/core/contracts/observability';
 import type { ApprovalResponse, Outcome, ObserverEvent, ToolCall } from '@open-marketing/contracts';
-import { createHttpStudioApi, createSampleStudioApi, parseStudioSnapshot } from '../src/shared/api/index.js';
+import { createHttpStudioApi, createSampleStudioApi, instrumentStudioApi, parseStudioSnapshot } from '../src/shared/api/index.js';
 import type { StudioSnapshot, StudioApiPort } from '../src/shared/api/index.js';
 import { testRuntime } from './support/runtime.js';
 
@@ -23,6 +24,22 @@ it('sends one catalog stage change, validates its response, and keeps sample lea
     expect(await createSampleStudioApi({ runtime: host.runtime }).setLeadStage!({ request })).toMatchObject({ ok: false, error: { code: 'unavailable' } });
     expect(calls).toHaveLength(2);
     expect(host.pending()).toBe(0);
+});
+
+it.each(['archive', 'restore_archive', 'restore_trash'] as const)('sends %s through the instrumented conversation API', async move => {
+    const { runtime } = testRuntime();
+    const input = { conversationId: 'fixture-chat', move };
+    const calls: ToolCall[] = [];
+    const raw = createHttpStudioApi({ runtime, baseUrl: 'http://fixture.test', observer: { observe() {} },
+        async fetch(url, init) {
+            expect(new URL(String(url)).pathname).toBe('/api/tools/call');
+            expect(init?.method).toBe('POST');
+            calls.push(JSON.parse(String(init?.body)) as ToolCall);
+            return Response.json({ ok: true, value: { status: 'completed', output: { moved: true } } });
+        } });
+    const { api } = instrumentStudioApi({ api: raw, runtime, observability: createNoopObservabilityPort({}) });
+    expect(await api.moveConversation!(input)).toEqual({ ok: true, value: { moved: true } });
+    expect(calls).toEqual([{ name: 'om_conversation_move', input, operationId: expect.any(String) }]);
 });
 
 it.each(['lost', 'foreign-card', 'foreign-receipt'] as const)('reconciles %s by the original operation ID without another POST', async fault => {
@@ -51,6 +68,27 @@ it.each(['lost', 'foreign-card', 'foreign-receipt'] as const)('reconciles %s by 
     expect(await api.deleteConversation!(input)).toEqual({ ok: true, value: { deleted: true } });
     expect(posts).toHaveLength(1);
     expect(api.toolOperations?.getSnapshot().unconfirmedId).toBeNull();
+});
+
+it('keeps a tool write incident when reconciliation finds no receipt', async () => {
+    const { runtime } = testRuntime();
+    let posts = 0;
+    const message = 'Tool service returned an invalid receipt.';
+    const error = { code: 'protocol_mismatch', message, incidentId: 'fixture-tool-trace', retryable: false };
+    const api = createHttpStudioApi({ runtime, baseUrl: 'http://fixture.test', observer: { observe() {} },
+        async fetch(_url, init) {
+            if (init?.method === 'POST') {
+                posts++;
+                return Response.json({ ok: false, error }, { status: 502 });
+            }
+            return Response.json({ ok: false, error: { code: 'unavailable', message: 'Receipt not found.', retryable: false } }, { status: 404 });
+        } });
+    if (!api.deleteConversation) throw new Error('HTTP delete port missing');
+    const result = await api.deleteConversation({ conversationId: 'chat' });
+    expect(result).toMatchObject({ ok: false, error: { code: error.code, incidentId: error.incidentId,
+        message: expect.stringMatching(/Tool service returned an invalid receipt\..+Incident ID: fixture-tool-trace.+Reconcile before submitting again\./) } });
+    expect(posts).toBe(1);
+    expect(api.toolOperations?.getSnapshot().unconfirmedId).toEqual(expect.any(String));
 });
 
 it('sends browser pilot controls over the generic call endpoint', async () => {
@@ -201,6 +239,38 @@ it('dispatches assistant requests once and reports transport failures without sa
         { path: '/api/runs/run/events?after=0', method: 'GET', body: undefined },
     ]);
     expect(host.pending()).toBe(0);
+});
+
+it.each([
+    { code: 'protocol_mismatch', status: 502 },
+    { code: 'unavailable', status: 503 },
+    { code: 'limit_exceeded', status: 429 },
+    { code: 'limit_exceeded', status: 413 },
+] as const)('keeps the write diagnostic and classifies HTTP $status', async ({ code, status }) => {
+    const { runtime } = testRuntime();
+    const message = 'Request reached the fixture service.';
+    const error = { code, message, retryable: true, retryAfterSeconds: 7 };
+    let calls = 0;
+    const api = createHttpStudioApi({ baseUrl: 'http://fixture.test', runtime, observer: { observe() {} },
+        async fetch() { calls++; return Response.json({ ok: false, error }, { status }); } });
+    const result = await api.start({ message: { id: 'message', role: 'user', text: 'fixture' }, conversationId: 'chat', signal: new AbortController().signal });
+    if (status === 413) expect(result).toEqual({ ok: false, error });
+    else expect(result).toEqual({ ok: false, acceptanceUnknown: true, error: { ...error,
+        message: message + ' Write response unavailable; outcome unknown. Refresh before another submission.' } });
+    expect(calls).toBe(1);
+});
+
+it.each([
+    { body: JSON.stringify({ ok: false, error: { code: 'unavailable', message: 'Fixture unavailable.', retryable: false, incidentId: 'server-trace' } }),
+        code: 'unavailable', message: 'Fixture unavailable.' },
+    { body: 'Fixture proxy unavailable', code: 'protocol_mismatch', message: 'Malformed or interrupted server response' },
+])('keeps HTTP incidents on uncertain writes ($code)', async ({ body, code, message }) => {
+    const { runtime } = testRuntime();
+    const api = createHttpStudioApi({ baseUrl: 'http://fixture.test', runtime, observer: { observe() {} },
+        fetch: async () => new Response(body, { status: 503, headers: { 'x-incident-id': 'server-trace' } }) });
+    const result = await api.start({ message: { id: 'message', role: 'user', text: 'fixture' }, conversationId: 'chat', signal: new AbortController().signal });
+    expect(result).toMatchObject({ ok: false, acceptanceUnknown: true, error: { code, incidentId: 'server-trace',
+        message: message + ' Write response unavailable; outcome unknown. Refresh before another submission. (Incident ID: server-trace)' } });
 });
 
 it('deadlines and abort release resources, and uncertain writes are sent once', async () => {

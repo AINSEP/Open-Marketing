@@ -408,6 +408,13 @@ it('rejects unknown Studio tool IDs through constants, wrappers, spreads and dat
     ]);
 });
 
+it('recognizes the exact optional catalog forwarder without exempting other optional calls', () => {
+    const file = 'apps/studio/src/shared/api/tool-operation.ts';
+    const source = `api.tool?.({ call: attempt.call, signal, trace });
+        api.tool?.({ call: external });`;
+    expect(studioToolReferences({ sources: [{ file, source }] }).map(ref => ref.name)).toEqual(['<unresolved>']);
+});
+
 const unavailable = async (): Promise<Outcome<never>> => ({
     ok: false, error: { code: 'unavailable', message: 'Catalog fixture has no external bindings', retryable: false },
 });
