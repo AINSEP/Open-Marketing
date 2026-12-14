@@ -54,9 +54,16 @@ function pickProviderValues(required: { env?: Readonly<Record<string, string | u
 async function guarded<T>(required: { read(): T | Promise<T> }): Promise<T | undefined> {
  try { return await required.read(); } catch { return undefined; }
 }
+/** One login-shell read per run: provider resolution and the flat host projection share the result. */
+function memoLogin(required: { deps: Dependencies }): Dependencies {
+ const read = required.deps.loginEnvironment;
+ if (!read) return required.deps;
+ let pending: Promise<NodeJS.ProcessEnv> | undefined;
+ return { ...required.deps, loginEnvironment: input => pending ??= read(input) };
+}
 /** The ONE value resolver for scan and launch. Order: login shell (skipped when nothing is selected), then the injected
- * name-gated source. Only selected names are picked and the rest of the environment is dropped at once. Nothing is cached,
- * so a rotated key is picked up by the next scan or launch. Values are returned to the caller only; never logged or stored.
+ * name-gated source. Only selected names are picked and the rest of the environment is dropped at once. Nothing is cached
+ * beyond one run, so a rotated key is picked up by the next scan or launch. Values are returned to the caller only; never logged or stored.
  * Owner-selected names are explicit consent to read exactly those names from the login shell, whatever the launch capabilities say.
  */
 async function resolveProviderEnv(required: { deps: Dependencies; selection: ProviderSelection }): Promise<ProviderValues> {
@@ -162,27 +169,30 @@ function launchFailure(required: { error: unknown }): { code: 'unavailable'; cat
 export function createCliRuntime(required: Dependencies): CliTurnRunner & { inventory(required: { refresh?: boolean; providerEnv?: Record<string, string[]> }): Promise<Outcome<CliInventory>> } {
  const launches: CliLaunchAudit[] = [];
  let detected: DetectedAgent[] | undefined;
- let detecting: Promise<void> | undefined;
+ let detecting: Promise<DetectedAgent[] | undefined> | undefined;
  let discoveryFailed = false;
  let forcing = false;
  let scanPrint = '';
  let lastSelection: ProviderSelection = {};
  let selectionSeq = 0;
  type Prepared = { values: ProviderValues; print: string; missing: Record<string, string[]> };
- async function prepare(input: { selection: ProviderSelection }): Promise<Prepared> {
-  const values = await resolveProviderEnv({ deps: required, selection: input.selection });
+ async function prepare(input: { selection: ProviderSelection; deps: Dependencies }): Promise<Prepared> {
+  const values = await resolveProviderEnv({ deps: input.deps, selection: input.selection });
   return { values, print: providerFingerprint({ selection: input.selection, values }), missing: missingProviderNames({ selection: input.selection, values }) };
  }
- function scan(input: { force?: boolean; prepared: Prepared }): Promise<void> {
+ function scan(input: { force?: boolean; prepared: Prepared }): Promise<DetectedAgent[] | undefined> {
   const changed = input.prepared.print !== scanPrint;
   if (detecting && !changed && (!input.force || forcing)) return detecting;
   const force = changed ? true : input.force;
-  // Jini queues its forced probes behind in-flight probes. Superseded snapshots must not win.
+  // Jini queues its forced probes behind in-flight probes. Superseded snapshots must not win, but the
+  // rows this probe fetched still belong to its caller.
   const pending = required.native.detectAgents({}, { force, ...configuredProbeEnv({ values: input.prepared.values }) }).then(value => {
-   if (detecting !== pending) return;
-   detected = value;
-   discoveryFailed = false;
-  }, () => { if (detecting === pending) discoveryFailed = true; }).finally(() => {
+   if (detecting === pending) { detected = value; discoveryFailed = false; }
+   return value;
+  }, () => {
+   if (detecting === pending) { discoveryFailed = true; scanPrint = ''; }
+   return undefined;
+  }).finally(() => {
    if (detecting !== pending) return;
    detecting = undefined;
    forcing = false;
@@ -192,16 +202,28 @@ export function createCliRuntime(required: Dependencies): CliTurnRunner & { inve
   forcing = force === true;
   return pending;
  }
- function snapshot(input: { missing?: Record<string, string[]> } = {}): Outcome<CliInventory> {
-  if (discoveryFailed && !detecting) return { ok: false, error: { code: 'unavailable', message: 'Local CLI discovery unavailable', retryable: true } };
-  const rows = detected ?? AGENT_DEFS.map(def => ({ ...def, models: def.fallbackModels, modelsSource: 'fallback' as const, available: false, authStatus: 'unknown' as const }));
+ /** A superseded run probes privately: same env shape, no force, and no write to the shared discovery state. */
+ async function ownProbe(input: { values: ProviderValues }): Promise<DetectedAgent[]> {
+  try { return await required.native.detectAgents({}, { ...configuredProbeEnv({ values: input.values }) }); }
+  catch { throw { code: 'unavailable', category: 'cli_failed' }; }
+ }
+ /** Rows a run may validate: only from a probe made with its own values, never another selection's snapshot. */
+ async function ownRows(input: { seq: number; prepared: Prepared }): Promise<DetectedAgent[]> {
+  if (input.seq !== selectionSeq) return ownProbe({ values: input.prepared.values });
+  const rows = await scan({ prepared: input.prepared });
+  if (rows) return rows;
+  throw { code: 'unavailable', category: 'cli_failed' };
+ }
+ function snapshot(input: { missing?: Record<string, string[]>; rows?: DetectedAgent[] } = {}): Outcome<CliInventory> {
+  if (!input.rows && discoveryFailed && !detecting) return { ok: false, error: { code: 'unavailable', message: 'Local CLI discovery unavailable', retryable: true } };
+  const rows = input.rows ?? detected ?? AGENT_DEFS.map(def => ({ ...def, models: def.fallbackModels, modelsSource: 'fallback' as const, available: false, authStatus: 'unknown' as const }));
   const runtimes = rows.slice(0, 64).map(agent => ({ ...runtimeFacts({ ...required, detected: agent, missing: input.missing?.[agent.id] }), discoveryPending: detecting !== undefined }));
   return { ok: true, value: cliInventorySchema.parse({ runtimes, launches }) };
  }
  async function inventory(input: { refresh?: boolean; providerEnv?: ProviderSelection }): Promise<Outcome<CliInventory>> {
   if (input.providerEnv) { lastSelection = normalizedSelection({ selection: input.providerEnv }); selectionSeq++; }
   const seq = selectionSeq;
-  const prepared = await prepare({ selection: lastSelection });
+  const prepared = await prepare({ selection: lastSelection, deps: required });
   // A newer selection arrived while values were resolving: this result is stale and must not reach discovery.
   if (seq !== selectionSeq) return snapshot();
   if (input.refresh || !detected && !discoveryFailed || prepared.print !== scanPrint) void scan({ force: input.refresh, prepared });
@@ -212,14 +234,14 @@ export function createCliRuntime(required: Dependencies): CliTurnRunner & { inve
    // Jini owns discovery freshness. Only an explicit rescan bypasses its cache.
    const selection = launchSelection({ launch: input.context.cliLaunch, last: lastSelection });
    lastSelection = selection; selectionSeq++;
-   await scan({ prepared: await prepare({ selection }) });
-   // A newer scan may have superseded ours; never read a snapshot mid-flight (bounded).
-   for (let attempt = 0; attempt < 3 && detecting; attempt++) await detecting;
-   const found = snapshot();
+   const seq = selectionSeq;
+   const deps = memoLogin({ deps: required });
+   const prepared = await prepare({ selection, deps });
+   const found = snapshot({ rows: await ownRows({ seq, prepared }) });
    if (!found.ok) throw { code: 'unavailable', category: 'cli_failed' };
    validateCliSelection({ input, inventory: found.value, native: required.native });
    if (input.signal.aborted) throw { code: 'unavailable', category: 'cancelled' };
-   return executeNative({ deps: required, input, launches });
+   return executeNative({ deps, input, launches, providerValues: prepared.values });
   },
  };
 }
@@ -229,7 +251,7 @@ function launchSelection(required: { launch: unknown; last: ProviderSelection })
  if (!launch.success) return required.last;
  return normalizedSelection({ selection: { ...required.last, [launch.data.runtimeId]: launch.data.providerEnv ?? [] } });
 }
-type NativeTurn = { deps: Dependencies; input: CliInput; launches: CliLaunchAudit[] };
+type NativeTurn = { deps: Dependencies; input: CliInput; launches: CliLaunchAudit[]; providerValues: ProviderValues };
 type NativeAttempt = NativeTurn & { runId: string; cwd: string; launch: CliLaunch; browser: ReturnType<typeof nativeBrowserOptions>; sessionKey: string;
  attachments?: Awaited<ReturnType<typeof prepareCliAttachments>>; resume?: CliSession };
 
@@ -381,14 +403,14 @@ const subagentGuidance = 'Hand long or many-step work to a subagent so this chat
 function nativeWorkingDirectory({ deps, launch, workspace }: { deps: Dependencies; launch: CliLaunch; workspace: string }): string {
  return (launch.nativeToolAccess ? deps.nativeCwd : undefined) ?? workspace;
 }
-/** Launch env: the flat host projection plus ONLY the owner-selected provider names for this runtime. */
+/** Launch env: the flat host projection plus ONLY the owner-selected provider names for this runtime.
+ * Provider values come from the run's single discovery resolution, never a second read of the login shell. */
 export type CliLaunchEnvironment = CliHostEnvironment & Record<string, string | undefined>;
-async function nativeEnvironment({ deps, launch }: { deps: Dependencies; launch: CliLaunch }): Promise<CliLaunchEnvironment> {
+async function nativeEnvironment({ deps, launch, providerValues }: { deps: Dependencies; launch: CliLaunch; providerValues: ProviderValues }): Promise<CliLaunchEnvironment> {
  const base = deps.native.hostEnv;
  const env = launch.nativeCapabilities.loginEnvironment ? await deps.loginEnvironment?.({ env: base }).catch(() => base) ?? base : base;
  const flat = cliHostEnvironmentSchema.parse(Object.fromEntries(Object.keys(cliHostEnvironmentSchema.shape).map(key => [key, env[key]])));
- const resolved = await resolveProviderEnv({ deps, selection: { [launch.runtimeId]: launch.providerEnv ?? [] } });
- const extra = Object.entries(resolved[launch.runtimeId] ?? {}).filter(([name]) => cliProviderEnvAllowed({ name }) && !(name in flat));
+ const extra = Object.entries(providerValues[launch.runtimeId] ?? {}).filter(([name]) => cliProviderEnvAllowed({ name }) && !(name in flat));
  return { ...flat, ...Object.fromEntries(extra) };
 }
 /** The durable snapshot supplies model/effort and policy; Jini supplies all vendor flags. */
@@ -411,7 +433,7 @@ async function launchNative(required: NativeAttempt & { executor: AgentExecutor 
    imagePaths: required.attachments?.paths, imageContents: input.context.images, uploadRoot: required.attachments?.root,
    permissionMode: launch.permissionMode, nativeToolAccess: launch.nativeToolAccess, nativeCapabilities: launch.nativeCapabilities,
    cliParity: launch.cliParity, settingSources: launch.settingSources, ...browser,
-   env: await nativeEnvironment({ deps, launch }),
+   env: await nativeEnvironment({ deps, launch, providerValues: required.providerValues }),
   });
  } catch (error) { throw launchFailure({ error }); }
  return { ...identity, sessionKey: required.sessionKey };
