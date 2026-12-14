@@ -190,6 +190,16 @@ export function bindServerAddons(required: { context: CallContext; db: Credentia
             if (current.verdict !== 'active') return null;
             return readPluginState({ ...input, catalog, bundled: record.origin === 'bundled' });
         },
+        /** The verdict a host page reads its fragment and assets through: the bundled package must be
+         * switched on in the catalog, active in Jini's activation record, and still carry the digest this
+         * build shipped. Anything else (disabled, uploaded over, tampered) returns undefined.
+         * @complexity O(installed plugins), one activation read each. */
+        async findTrustedPage(input: { context: CallContext; pluginId: string }): Promise<object | undefined> {
+            assertScope(input);
+            if (!(await repo.readAgentPlugin(input))?.enabled) return undefined;
+            const verdicts = await lifecycle.findTrustedPluginPackages({ workspaceId: scopeId, filename: 'plugin.json', contribution: 'Plugin pages', requireActive: true });
+            return verdicts.flatMap(verdict => 'trusted' in verdict && verdict.trusted.pluginId === input.pluginId ? [verdict.trusted] : [])[0];
+        },
         // Coordinator selects this only after the existing owner cookie/origin authentication.
         async handleChartRequest(input: { request: HttpRequest; context: CallContext }) {
             try { assertScope(input); }
@@ -849,7 +859,10 @@ type BundledDefault = { archiveDigest: string; enabled: boolean };
 const bundledExtensionSchema = z.object({ capabilities: z.union([
     z.array(z.unknown()), z.record(z.string(), z.object({ binding: z.string().optional() }).passthrough()),
 ]).optional() }).passthrough();
-const packageSourceSchema = z.strictObject({ registryPackage: z.string().max(128).regex(/^@jini-ai\/agent-plugins\/[a-z0-9]+(?:-[a-z0-9]+)*$/) });
+/** `pages` names package-relative folders a host page loads from the installed snapshot (Calendar's ui/).
+ * They are copied like bindings, so a trusted verdict's packageRoot holds the bytes the page serves. */
+const packageSourceSchema = z.strictObject({ registryPackage: z.string().max(128).regex(/^@jini-ai\/agent-plugins\/[a-z0-9]+(?:-[a-z0-9]+)*$/),
+    pages: z.array(z.string().min(1).max(128)).min(1).max(8).optional() });
 const bundledArtifacts = new Set(['node_modules', 'dist', 'build', '.git', '.cache', '.turbo', '.vite', 'coverage']);
 
 /** Removable host workaround for Jini 0.4.6's whole-tree packing and extraction-before-dedup.
@@ -912,10 +925,13 @@ async function readBundledPackage(required: { effects: AddonEffects; sourceDir: 
     let entries = await required.effects.filesystem.readdir(sourceDir, { withFileTypes: true });
     const declaration = entries.find(entry => entry.name === 'package-source.json');
     const hasLocalManifest = entries.some(entry => entry.name === 'plugin.json');
+    let pages: string[] = [];
     if (declaration) {
         if (hasLocalManifest || !declaration.isFile()) throw new Error('Invalid bundled package source');
         const bytes = await required.effects.skillFilesystem.readFile({ path: join(sourceDir, declaration.name), maxBytes: 1024 });
-        const { registryPackage } = packageSourceSchema.parse(JSON.parse(Buffer.from(bytes).toString('utf8')));
+        const source = packageSourceSchema.parse(JSON.parse(Buffer.from(bytes).toString('utf8')));
+        const { registryPackage } = source;
+        pages = bundledPaths({ paths: source.pages ?? [] });
         const manifestPath = createRequire(import.meta.url).resolve(registryPackage);
         z.literal('plugin.json').parse(basename(manifestPath));
         sourceDir = dirname(await required.effects.filesystem.realpath(manifestPath));
@@ -937,6 +953,7 @@ async function readBundledPackage(required: { effects: AddonEffects; sourceDir: 
         // The runtime folder, not just index.mjs: a bundle may read files shipped next to it at load time. Dotfiles (.gitkeep) stay out.
         ...(runtime.some(entry => entry.name === 'index.mjs') ? runtime.filter(entry => !entry.name.startsWith('.')).map(entry => 'io.github.ainsep.openmarketing/dist/' + entry.name) : []),
         ...bundledBindings({ value: manifest.manifest.extensions?.['io.github.ainsep.openmarketing'] }),
+        ...pages,
     ]);
     const scan: BundledScan = { files: new Map(), bytes: 0, entries: 0 };
     for (const path of paths) await readBundledPath({ ...required, sourceDir, path, scan });
@@ -951,15 +968,16 @@ async function readBundledPackage(required: { effects: AddonEffects; sourceDir: 
 function bundledBindings(required: { value: unknown }): string[] {
     const extension = bundledExtensionSchema.parse(required.value ?? {});
     if (!extension.capabilities || Array.isArray(extension.capabilities)) return [];
-    const paths: string[] = [];
-    for (const capability of Object.values(extension.capabilities)) {
-        if (!capability.binding) continue;
-        const path = capability.binding.replace(/^\.\//, '');
+    return bundledPaths({ paths: Object.values(extension.capabilities).flatMap(capability => capability.binding ? [capability.binding] : []) });
+}
+
+function bundledPaths(required: { paths: readonly string[] }): string[] {
+    return required.paths.map(binding => {
+        const path = binding.replace(/^\.\//, '');
         validateSkillPath({ filePath: path });
         if (path.split('/').some(name => isBundledArtifact({ name }))) throw new Error('Bundled binding points to build/dependency artifacts');
-        paths.push(path);
-    }
-    return paths;
+        return path;
+    });
 }
 
 /** Read selected files with Jini's no-follow bounded reader; skip caches inside skill trees.

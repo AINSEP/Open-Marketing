@@ -15,10 +15,9 @@ export type CalendarToolModule = { withWorkspace(required: { store: unknown; tim
 /** The Jini Calendar agent plugin as Open Marketing consumes it. `manifest` is the plugin's own
  * jini-agent-tools.json, `modules` maps each manifest `module` path to that file's default export,
  * and `createSqliteCalendarStore` comes from the plugin's lib/sqlite-store.mjs.
- * TODO(jini-calendar-release): @jini-ai/agent-plugins 0.7.16 (OM's pin) does not ship the calendar.
- * Once a published version does, serve.ts builds this object from static imports of
- * `@jini-ai/agent-plugins/calendar/jini-agent-tools.json`, `.../calendar/tools/*.mjs` and
- * `.../calendar/lib/sqlite-store.mjs` and passes it to bootServer as `calendar`.
+ * calendar-package.ts builds it from the installed package when OM bundles the Calendar.
+ * TODO(jini-calendar-release): @jini-ai/agent-plugins 0.7.16 (OM's pin) does not ship the calendar, so
+ * content/agent-plugins/calendar/package-source.json lands with the version bump that does.
  */
 export type CalendarPlugin = {
     manifest: unknown;
@@ -59,6 +58,9 @@ function toOutcome(required: { result: unknown }): Outcome<unknown> {
     const code = /^[A-Z_]{1,40}$/.test(parsed.data.error) ? parsed.data.error : 'CALENDAR_UNAVAILABLE';
     return localFailure(refusals[code] ?? { code: 'invalid_input', message: 'The calendar refused this input (' + code + '). See the calendar skill for time, range and recurrence rules.' });
 }
+
+/** The bundled Jini Calendar's manifest name; the add-on catalog keys its trust verdict by it. */
+export const calendarPluginId = 'calendar';
 
 /** Bind the Jini Calendar tools to Open Marketing's server-owned SQLite connection, one store per workspace.
  * Invariant: the calendar store issues synchronous statements on `db`. Every store construction and

@@ -7,6 +7,7 @@ import { describe, expect, it, vi } from 'vitest';
 import type { CallContext } from '@open-marketing/contracts';
 import { bindCalendarTools, type CalendarPlugin } from '../src/composition/calendar.js';
 import { bindServerDatabase } from '../src/composition/database.js';
+import { calendarDeclarationPath, loadBundledCalendar } from '../src/composition/calendar-package.js';
 import { createCalendarPage, handleCalendarPageRequest, type CalendarPageReader } from '../src/inbound/calendar-page.js';
 import type { HttpRequest } from '../src/ports.js';
 
@@ -187,5 +188,42 @@ describe('calendar page route', () => {
         expect(asset).toMatchObject({ status: 200, contentType: 'text/css; charset=utf-8' });
         expect(fixture.reads).toHaveLength(2);
         expect(fixture.reads[0]).not.toBe(fixture.reads[1]);
+    });
+});
+
+describe('bundled calendar loader', () => {
+    const root = '/pkg/calendar';
+    const loader = (required: { declared: boolean; modules?: Record<string, Record<string, unknown>> }) => {
+        const fragment = { readAgentPluginHtmlFragment: vi.fn(), readAgentPluginAsset: vi.fn() };
+        const modules: Record<string, Record<string, unknown>> = {
+            ...Object.fromEntries(entries.map(([, , module]) => ['file://' + root + '/' + module, { default: { withWorkspace: () => ({ invoke: async () => ({}) }) } }])),
+            ['file://' + root + '/lib/sqlite-store.mjs']: { createSqliteCalendarStore: () => ({}) },
+            'file:///pkg/dist/html-fragment.js': fragment, ...required.modules,
+        };
+        const checked: string[] = [];
+        return { fragment, input: { projectRoot: '/om',
+            exists: async ({ path }: { path: string }) => { checked.push(path); return required.declared; },
+            resolve: (specifier: string) => ({ '@jini-ai/agent-plugins/calendar': root + '/plugin.json', '@jini-ai/agent-plugins/html-fragment': '/pkg/dist/html-fragment.js' })[specifier]!,
+            readJson: async ({ path }: { path: string }) => { expect(path).toBe(root + '/jini-agent-tools.json'); return manifest; },
+            load: async ({ moduleUrl }: { moduleUrl: string }) => { if (!modules[moduleUrl]) throw new Error('missing ' + moduleUrl); return modules[moduleUrl]; } }, checked };
+    };
+
+    it('loads nothing unless Open Marketing bundles the Calendar', async () => {
+        const { input, checked } = loader({ declared: false });
+        expect(await loadBundledCalendar(input)).toBeUndefined();
+        expect(checked).toEqual(['/om/' + calendarDeclarationPath]);
+    });
+
+    it('builds the boot port from the installed package when declared', async () => {
+        const { input, fragment } = loader({ declared: true });
+        const calendar = (await loadBundledCalendar(input))!;
+        expect(calendar.plugin.manifest).toBe(manifest);
+        expect(Object.keys(calendar.plugin.modules)).toEqual(entries.map(([, , module]) => module));
+        expect(calendar.page).toEqual({ readFragment: fragment.readAgentPluginHtmlFragment, readAsset: fragment.readAgentPluginAsset });
+    });
+
+    it('fails boot for a declared package with a malformed tool module', async () => {
+        const { input } = loader({ declared: true, modules: { ['file://' + root + '/tools/get-event.mjs']: { default: {} } } });
+        await expect(loadBundledCalendar(input)).rejects.toThrow();
     });
 });
