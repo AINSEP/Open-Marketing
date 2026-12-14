@@ -40,3 +40,21 @@ it.skipIf(!existsSync(binary)).each([{ kind: 'pie', keys: ['a'] }, { kind: 'line
         await expect(page.getByRole('img', { name: 'Lead sources' }).count()).resolves.toBe(1);
     } finally { await page.close(); }
 });
+
+it.skipIf(!existsSync(binary))('shows both units in a single hover card at narrow widths', async () => {
+    const page = await browser!.newPage({ reducedMotion: 'reduce' });
+    try {
+        await mountArtifact({ page, spec: {
+            kind: 'combo', categoryKey: 'week', title: 'Weekly performance',
+            series: [{ key: 'spend', label: 'Spend (USD)' }, { key: 'clicks', label: 'Clicks' }],
+            data: [{ week: 'Nov 16', spend: 105.75, clicks: 1102 }, { week: 'Nov 23', spend: 115.27, clicks: 1234 }],
+        } });
+        await page.locator('canvas').first().hover({ position: { x: 244, y: 120 } });
+        const tooltip = page.locator('.jini-echarts-tooltip');
+        await tooltip.waitFor({ state: 'visible', timeout: 3000 });
+        const text = await tooltip.innerText();
+        expect(text).toContain('Nov 23');
+        expect(text).toContain('$115.27');
+        expect(text).toContain('1,234');
+    } finally { await page.close(); }
+});

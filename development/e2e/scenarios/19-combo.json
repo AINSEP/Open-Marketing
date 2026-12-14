@@ -2,7 +2,7 @@
   "id": "19-combo",
   "why": "Spend bars and a click line share the periods of a weekly breakdown.",
   "guards": "Observe chat during a stalled import, canvas text bounds, and the actual table fallback.",
-  "surfaces": ["web"], "live": false, "seed": [],
+  "surfaces": ["web", "desktop"], "live": false, "seed": [],
   "steps": [
     {"do": "click", "target": {"role": "link", "name": "Playground", "within": "#nav-system"}},
     {"do": "playgroundReport"}
