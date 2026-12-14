@@ -204,9 +204,8 @@ it('R12 keeps the confirmed model when a BYOK identifier is unknown', async () =
 it('R13 saves the direct effort choice from the CLI model-specific options', async () => {
   const host = await fixture({ settings: local });
   const { result } = host.renderRuntime();
-  await act(async () => { result.current.changeEffort({ value: 'high' }); });
-  expect(result.current.effortOptions).toEqual(effort.map(({ id, label }) => ({ value: id, label })));
-  expect(result.current.effort).toBe('high');
+  await act(async () => { result.current.changeEffort('high'); });
+  expect(result.current.byokRuntime.reasoning).toEqual({ options: effort, value: 'high' });
   expect(host.saved()).toEqual({ ...local, effort: 'high' });
 });
 
@@ -305,8 +304,7 @@ it('R21 presents the runtime effort options for an unavailable CLI without model
     runtimes: [{ ...offline, name: 'OpenCode', models: [] }],
   });
   const { result } = host.renderRuntime();
-  expect(result.current.effortOptions).toEqual([{ value: 'default', label: 'Default' }]);
-  expect(result.current.effort).toBe('default');
+  expect(result.current.byokRuntime.reasoning).toEqual({ options: [{ id: 'default', label: 'Default' }], value: 'default' });
 });
 
 it('R22 keeps the current effort when API mode is selected again', async () => {
