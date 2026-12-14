@@ -220,7 +220,7 @@ const forwardedCalls: Readonly<Record<string, string>> = {
     [adapter]: 'toolOperations.run({ ...input, api, runtime: required.runtime })',
     'apps/studio/src/composition/index.ts': 'api.tool!(input)',
     'apps/studio/src/widgets/om-chat/A2uiSurface.hooks.ts': 'required.props.api.tool({ call: call.data, runId: required.props.surface.runId, frontendSessionId: required.props.surface.frontendSessionId })',
-    'apps/studio/src/shared/api/tool-operation.ts': 'api.tool!({ call: attempt.call, signal, trace })',
+    'apps/studio/src/shared/api/tool-operation.ts': 'api.tool?.({ call: attempt.call, signal, trace })',
     'apps/studio/src/shared/api/addon-operation.hooks.ts': 'operations.run({ ...required, ...input, signal: controller.signal })',
 };
 
