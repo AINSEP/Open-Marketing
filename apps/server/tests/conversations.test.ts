@@ -130,7 +130,7 @@ async function fixture(required: { adapter?: 'memory' | 'sqlite'; integrations?:
  const kernel = db.kernel as unknown as KyselyKernel<AssistantDatabase>;
  const addons = required.addons === null ? undefined : required.addons ?? modelAddons({ providers: providerDeclarations });
  const conversations = createConversations({ addons, cliInventory: required.cliInventory, stores: required.adapter === 'memory' ? memoryStores({ now: () => 1000 }) : ({ scope }) => createSqliteChatStore({ kernel, scope, clock: { nowMs: () => 1000 } }),
-  db: { query: input => db.unit.transaction({ work: ({ session }) => session.query(input) }) }, kernel, ids, observer,
+  db: sql, kernel, ids, observer,
   integrations: required.integrations ?? { async list() { return { ok: true, value: { items: [], cursor: null } }; } } });
  const runs = createAssistantRuns({ kernel, conversations, clock, ids, observer, media: { readImage: async () => ({ ok: false as const, error: { code: 'unavailable' as const, message: 'unused', retryable: false } }) }, durable: createDurableRunStore({ kernel, isDaemonRunId: () => true }), ledger: createChatRunLedger({ kernel, isDaemonRunId: () => true }) });
  return { conversations, runs, kernel, native, sql, addons, advance(required: { ms?: number } = {}) { now += required.ms ?? 8000; }, close() { native.close(); } };
@@ -622,6 +622,117 @@ it('saves and merges the provider key selection, pruning undeclared entries and 
   expect(seen.at(-1)).toEqual({ opencode: ['SUBQ_API_KEY'] });
   value({ result: await f.conversations.setSettings({ context, settings: { ...base, cliProviderKeys: { opencode: [] } } }) });
   expect(seen.at(-1)).toEqual({});
+ } finally { f.close(); }
+});
+
+function providerKeyFixture(): { inventory: CliInventory; seen: unknown[]; cliInventory: NonNullable<Parameters<typeof createConversations>[0]['cliInventory']> } {
+ const inventory = cliInventoryFixture();
+ inventory.runtimes[1].models = [{ id: 'offline-opencode', label: 'Offline OpenCode' }];
+ const seen: unknown[] = [];
+ return { inventory, seen, cliInventory: async (input: { providerEnv?: Record<string, string[]> }) => { seen.push(input.providerEnv); return { ok: true, value: inventory }; } };
+}
+
+it('refuses provider keys from a non-owner without sending them to the inventory', async () => {
+ const { seen, cliInventory } = providerKeyFixture();
+ const f = await fixture({ adapter: 'sqlite', addons: cliAddons(), cliInventory });
+ const agentContext: CallContext = { ...context, principal: { kind: 'agent', agentInstanceId: 'fixture', runId: 'fixture-run' } };
+ try {
+  expect(await f.conversations.setSettings({ context: agentContext, settings: { mode: 'cli', provider: 'openai', runtimeId: 'opencode', model: 'offline-opencode', cliProviderKeys: { opencode: ['subq'] } } }))
+   .toMatchObject({ ok: false, error: { code: 'forbidden' } });
+  expect(seen).toEqual([]);
+ } finally { f.close(); }
+});
+
+it('leaves the agent on the stored selection when a save fails validation', async () => {
+ const { seen, cliInventory } = providerKeyFixture();
+ const f = await fixture({ adapter: 'sqlite', addons: cliAddons(), cliInventory });
+ const base: AssistantSettings = { mode: 'cli', provider: 'openai', runtimeId: 'opencode', model: 'offline-opencode', connectionId: null };
+ try {
+  value({ result: await f.conversations.setSettings({ context, settings: { ...base, cliProviderKeys: { opencode: ['subq'] } } }) });
+  expect(seen).toEqual([{ opencode: ['SUBQ_API_KEY'] }, { opencode: ['SUBQ_API_KEY'] }]);
+  expect(await f.conversations.setSettings({ context, settings: { ...base, cliProviderKeys: { opencode: [] }, effort: 'invented' } })).toMatchObject({ ok: false, error: { code: 'invalid_input' } });
+  expect(seen).toEqual([{ opencode: ['SUBQ_API_KEY'] }, { opencode: ['SUBQ_API_KEY'] }, {}, { opencode: ['SUBQ_API_KEY'] }]);
+ } finally { f.close(); }
+});
+
+it('does not send a new provider selection for an ifUnset save on an existing row', async () => {
+ const { seen, cliInventory } = providerKeyFixture();
+ const f = await fixture({ adapter: 'sqlite', addons: cliAddons(), cliInventory });
+ const base: AssistantSettings = { mode: 'cli', provider: 'openai', runtimeId: 'opencode', model: 'offline-opencode', connectionId: null };
+ try {
+  value({ result: await f.conversations.setSettings({ context, settings: { ...base, cliProviderKeys: { opencode: ['subq'] } } }) });
+  expect(seen).toEqual([{ opencode: ['SUBQ_API_KEY'] }, { opencode: ['SUBQ_API_KEY'] }]);
+  value({ result: await f.conversations.setSettings({ context, settings: { ...base, cliProviderKeys: { opencode: [] } }, ifUnset: true }) });
+  expect(seen).toEqual([{ opencode: ['SUBQ_API_KEY'] }, { opencode: ['SUBQ_API_KEY'] }, { opencode: ['SUBQ_API_KEY'] }, { opencode: ['SUBQ_API_KEY'] }]);
+ } finally { f.close(); }
+});
+
+it('returns the stored-read failure and sends nothing to the inventory', async () => {
+ const { seen, cliInventory } = providerKeyFixture();
+ const f = await fixture({ adapter: 'sqlite', addons: cliAddons(), cliInventory });
+ const query = f.sql.query;
+ try {
+  f.sql.query = async <Row extends Record<string, unknown>>(input: { text: string; values?: unknown[] }) => {
+   if (input.text.startsWith('SELECT')) throw new Error('Fixture stored settings read unavailable');
+   return query<Row>(input);
+  };
+  expect(await f.conversations.setSettings({ context, settings: { mode: 'sandbox', model: 'sandbox', connectionId: null } })).toMatchObject({ ok: false, error: { code: 'unavailable' } });
+  expect(seen).toEqual([]);
+ } finally { f.sql.query = query; f.close(); }
+});
+
+it('restores the newer stored keys when the stored row changes before a failed save rolls back', async () => {
+ const { seen, cliInventory } = providerKeyFixture();
+ const f = await fixture({ adapter: 'sqlite', addons: cliAddons(), cliInventory });
+ const base: AssistantSettings = { mode: 'cli', provider: 'openai', runtimeId: 'opencode', model: 'offline-opencode', connectionId: null };
+ const query = f.sql.query;
+ try {
+  value({ result: await f.conversations.setSettings({ context, settings: base }) });
+  let reads = 0;
+  f.sql.query = async <Row extends Record<string, unknown>>(input: { text: string; values?: unknown[] }) => {
+   const result = await query<Row>(input);
+   if (input.text.startsWith('SELECT') && ++reads === 1)
+    await query({ text: 'UPDATE om_assistant_settings SET settings_json=$1 WHERE owner_id=$2 AND workspace_id=$3',
+     values: [JSON.stringify({ ...base, cliProviderKeys: { opencode: ['subq'] } }), context.scope.ownerId, context.scope.workspaceId] });
+   return result;
+  };
+  expect(await f.conversations.setSettings({ context, settings: { ...base, cliProviderKeys: { opencode: [] }, effort: 'invented' } })).toMatchObject({ ok: false, error: { code: 'invalid_input' } });
+  expect(seen.at(-1)).toEqual({ opencode: ['SUBQ_API_KEY'] });
+ } finally { f.sql.query = query; f.close(); }
+});
+
+it('keeps the stored provider keys when the settings write fails', async () => {
+ const { seen, cliInventory } = providerKeyFixture();
+ const f = await fixture({ adapter: 'sqlite', addons: cliAddons(), cliInventory });
+ const base: AssistantSettings = { mode: 'cli', provider: 'openai', runtimeId: 'opencode', model: 'offline-opencode', connectionId: null };
+ const query = f.sql.query;
+ try {
+  value({ result: await f.conversations.setSettings({ context, settings: { ...base, cliProviderKeys: { opencode: ['subq'] } } }) });
+  f.sql.query = async <Row extends Record<string, unknown>>(input: { text: string; values?: unknown[] }) => {
+   if (input.text.startsWith('INSERT')) throw new Error('Fixture settings write unavailable');
+   return query<Row>(input);
+  };
+  expect(await f.conversations.setSettings({ context, settings: { ...base, cliProviderKeys: { opencode: [] } } })).toMatchObject({ ok: false, error: { code: 'unavailable' } });
+  expect(seen.at(-1)).toEqual({ opencode: ['SUBQ_API_KEY'] });
+ } finally { f.sql.query = query; f.close(); }
+});
+
+it('keeps the invalid_input outcome when the rollback push fails', async () => {
+ const inventory = cliInventoryFixture();
+ inventory.runtimes[1].models = [{ id: 'offline-opencode', label: 'Offline OpenCode' }];
+ let armed = false; let calls = 0;
+ const cliInventory: NonNullable<Parameters<typeof createConversations>[0]['cliInventory']> = async () => {
+  // The failing save's first push validates; its second push is the rollback.
+  if (armed && ++calls === 2) throw new Error('Fixture inventory unavailable during rollback');
+  return { ok: true, value: inventory };
+ };
+ const f = await fixture({ adapter: 'sqlite', addons: cliAddons(), cliInventory });
+ const base: AssistantSettings = { mode: 'cli', provider: 'openai', runtimeId: 'opencode', model: 'offline-opencode', connectionId: null };
+ try {
+  value({ result: await f.conversations.setSettings({ context, settings: base }) });
+  armed = true;
+  expect(await f.conversations.setSettings({ context, settings: { ...base, effort: 'invented' } })).toMatchObject({ ok: false, error: { code: 'invalid_input' } });
+  expect(calls).toBe(2);
  } finally { f.close(); }
 });
 
