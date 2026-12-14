@@ -694,6 +694,51 @@ describe('owner-selected provider keys', () => {
    expect(JSON.stringify(detect.mock.calls)).not.toContain(fake);
   } finally { gate.resolve({}); await f.close(); }
  });
+ it('launch env uses the value discovery saw even if the provider source would return a different value on a second call', async () => {
+  let calls = 0;
+  const source = vi.fn(({ names }: { names: string[] }) => Object.fromEntries(names.map(name => [name, ++calls === 1 ? 'fake-a' : 'fake-b'])));
+  const f = await cliFixture({ adapter: 'structural', runtimeId: 'codex', loginEnvironment: async () => ({ PATH: '/offline' }), providerEnvSource: source });
+  Object.assign(f.context.cliLaunch, { providerEnv: ['SUBQ_API_KEY'] });
+  try {
+   await f.runtime.startRun(f.request); await f.entered;
+   expect(f.launchEnvs[0]).toMatchObject({ SUBQ_API_KEY: 'fake-a' });
+   expect(source).toHaveBeenCalledTimes(1);
+  } finally { await f.close(); }
+ });
+ it('a rejected scan clears its identity so the next inventory with the same selection probes again', async () => {
+  const f = await fixture();
+  const failed = Promise.withResolvers<typeof f.detection[]>();
+  const detect = vi.fn<typeof f.native.detectAgents>().mockReturnValueOnce(failed.promise).mockResolvedValue([f.detection]);
+  f.native.detectAgents = detect;
+  try {
+   await f.cli.inventory({ providerEnv: subq });
+   failed.reject(new Error('private discovery failure'));
+   await failed.promise.catch(() => {});
+   await f.cli.inventory({});
+   expect(detect).toHaveBeenCalledTimes(2);
+   expect(detect).toHaveBeenLastCalledWith({}, { force: true, configuredEnvByAgent: { opencode: { SUBQ_API_KEY: fake } } });
+  } finally { failed.resolve([]); await f.close(); }
+ });
+ it('a superseded slow launch prepare probes once with its own values and keeps the later selection', async () => {
+  const gate = Promise.withResolvers<Record<string, string>>(); let calls = 0;
+  const login = vi.fn(() => (++calls === 1 ? gate.promise : Promise.resolve({ SUBQ_API_KEY: 'fake-later', PATH: '/offline' })));
+  const f = await cliFixture({ adapter: 'structural', runtimeId: 'codex', loginEnvironment: login });
+  // The fixture's detectAgents is declared without parameters, so type the probe arguments the runtime passes.
+  const detect = vi.fn(async (_query?: object, _options?: { force?: boolean }) => [f.detection]); f.native.detectAgents = detect;
+  Object.assign(f.context.cliLaunch, { providerEnv: ['SUBQ_API_KEY'] });
+  try {
+   await f.runtime.startRun(f.request);
+   await vi.waitFor(() => expect(login).toHaveBeenCalledTimes(1));
+   await f.cli.inventory({ providerEnv: { codex: ['SUBQ_API_KEY'] } });
+   gate.resolve({ SUBQ_API_KEY: fake, PATH: '/offline' });
+   await f.entered;
+   expect(detect).toHaveBeenCalledWith({}, { configuredEnvByAgent: { codex: { SUBQ_API_KEY: fake } } });
+   expect(detect.mock.calls.filter(([, options]) => options?.force === undefined)).toHaveLength(1);
+   const probes = detect.mock.calls.length;
+   await f.cli.inventory({});
+   expect(detect.mock.calls.length).toBe(probes);
+  } finally { gate.resolve({}); await f.close(); }
+ });
  it('a launch selection becomes current, so the next inventory does not rescan', async () => {
   const f = await fixture(); const detect = vi.fn<typeof f.native.detectAgents>(async () => [f.detection]); f.native.detectAgents = detect;
   fullAccess({ fixture: f }); Object.assign(f.context.cliLaunch, { providerEnv: ['SUBQ_API_KEY'] });
@@ -740,6 +785,43 @@ describe('owner-selected provider keys', () => {
     expect(await call({ query: { providerEnv: bad } })).toMatchObject({ status: 400, body: { ok: false, error: { code: 'invalid_input' } } });
    expect(await call({ query: { providerEnv: 'x'.repeat(8193) } })).toMatchObject({ status: 400 });
    expect(inventory).toHaveBeenCalledTimes(calls);
+  } finally { await f.close(); }
+ });
+ it('a run validates and launches against its own probe when a concurrent inventory replaces detection', async () => {
+  const f = await fixture(); const own = Promise.withResolvers<typeof f.detection[]>(); const concurrent = Promise.withResolvers<typeof f.detection[]>();
+  const detect = vi.fn<typeof f.native.detectAgents>().mockReturnValueOnce(own.promise).mockReturnValue(concurrent.promise);
+  f.native.detectAgents = detect; fullAccess({ fixture: f }); Object.assign(f.context.cliLaunch, { providerEnv: ['SUBQ_API_KEY'] });
+  try {
+   await f.runtime.startRun(f.request);
+   await vi.waitFor(() => expect(detect).toHaveBeenCalledTimes(1));
+   await f.cli.inventory({ providerEnv: {} });
+   expect(detect).toHaveBeenCalledTimes(2);
+   own.resolve([f.detection]); concurrent.resolve([{ ...f.detection, available: false }]);
+   await f.entered;
+   expect(f.launchEnvs).toHaveLength(1);
+  } finally { own.resolve([f.detection]); concurrent.resolve([f.detection]); await f.close(); }
+ });
+ it('a run fails with cli_failed when its own probe rejects behind a successful concurrent inventory probe', async () => {
+  const f = await fixture(); const own = Promise.withResolvers<typeof f.detection[]>(); const concurrent = Promise.withResolvers<typeof f.detection[]>();
+  const detect = vi.fn<typeof f.native.detectAgents>().mockReturnValueOnce(own.promise).mockReturnValue(concurrent.promise);
+  f.native.detectAgents = detect; fullAccess({ fixture: f }); Object.assign(f.context.cliLaunch, { providerEnv: ['SUBQ_API_KEY'] });
+  try {
+   await f.runtime.startRun(f.request);
+   await vi.waitFor(() => expect(detect).toHaveBeenCalledTimes(1));
+   await f.cli.inventory({ providerEnv: {} });
+   expect(detect).toHaveBeenCalledTimes(2);
+   own.reject(new Error('private discovery failure')); concurrent.resolve([f.detection]);
+   await vi.waitFor(async () => expect(await f.runtime.events({ runId: 'run', after: 0, limit: 100 })).toMatchObject({ ok: true, value: [{ kind: 'started' }, { kind: 'agent_plugins' }, { kind: 'error', payload: { code: 'unavailable', category: 'cli_failed' } }] }));
+   expect(f.launchEnvs).toEqual([]);
+  } finally { own.resolve([]); concurrent.resolve([f.detection]); await f.close(); }
+ });
+ it('reads the login shell once per launch when the loginEnvironment capability is on', async () => {
+  const login = vi.fn(loginEnvironment); const f = await fixture({ loginEnvironment: login });
+  fullAccess({ fixture: f }); Object.assign(f.context.cliLaunch, { providerEnv: ['SUBQ_API_KEY'] });
+  try {
+   await f.runtime.startRun(f.request); await f.entered;
+   expect(login).toHaveBeenCalledTimes(1);
+   expect(f.launchEnvs[0]).toMatchObject({ SUBQ_API_KEY: fake, PATH: '/offline' });
   } finally { await f.close(); }
  });
 });

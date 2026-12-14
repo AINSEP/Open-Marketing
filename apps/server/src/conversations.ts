@@ -78,16 +78,49 @@ export function createConversations(required: Dependencies): Conversations {
  const boundary = <T>(input: { context: CallContext; operation: string; work(): Promise<Outcome<T>> }) => conversationBoundary({ ...input, observer: required.observer });
  function settings(input: { context: CallContext; refresh?: boolean }, options?: { choices: ReturnType<typeof readChoices> }): Promise<Outcome<AssistantSettingsStatus>> {
   return boundary({ ...input, operation: 'assistant.settings.read', work: async () => {
-   const parsed = await readStoredSettings({ ...input, db: required.db });
-   if (!parsed.ok) return parsed;
-   const choices = await (options?.choices ?? readChoices({ ...input, settings: parsed.value }));
-   return readiness({ settings: parsed.value, ...choices });
+   const stored = await readStoredSettings({ ...input, db: required.db });
+   if (!stored.ok) return stored;
+   const choices = await (options?.choices ?? readChoices({ ...input, settings: stored.value.settings }));
+   return readiness({ settings: stored.value.settings, ...choices });
   } });
  }
  function readChoices(input: { context: CallContext; refresh?: boolean; settings?: AssistantSettings }) {
   const discovery = discoverAgentPlugins({ context: input.context, readers: required.addons }, { metadataOnly: true });
   return assistantChoices({ ...input, discovery, integrations: required.integrations, cliInventory: required.cliInventory });
  }
+  /** Best effort: a failed restore never masks the save outcome or the original write error. */
+  async function restoreAgentSelection(input: { context: CallContext }, options?: { fallback?: AssistantSettings }): Promise<void> {
+   const fresh = await readStoredSettings({ context: input.context, db: required.db }).catch(() => null);
+   const restored = fresh?.ok ? fresh.value.settings : options?.fallback;
+   if (restored) await readChoices({ context: input.context, settings: restored }).catch(() => undefined);
+  }
+  /** Persist the merged settings row; a failed write puts the agent back on the stored selection. */
+  async function writeSettings(input: { context: CallContext; settings: AssistantSettings; stored?: Record<string, string[] | null>; patch?: Record<string, string[] | null>; ifUnset?: boolean; fallback: AssistantSettings }): Promise<void> {
+   // Runtime switches and older clients omit permission preferences. Merge explicit changes atomically.
+   const onConflict = input.ifUnset ? 'DO NOTHING' : `DO UPDATE SET settings_json=json_patch(excluded.settings_json,json_object(
+    'fullCliAccess',json(coalesce(excluded.settings_json -> '$.fullCliAccess',om_assistant_settings.settings_json -> '$.fullCliAccess','null')),
+    'cliCapabilities',json(nullif(json_patch(coalesce(om_assistant_settings.settings_json -> '$.cliCapabilities','{}'),coalesce(excluded.settings_json -> '$.cliCapabilities','{}')),'{}')),
+    'nativeBrowserExtensions',json(nullif(json_patch(coalesce(om_assistant_settings.settings_json -> '$.nativeBrowserExtensions','{}'),coalesce(excluded.settings_json -> '$.nativeBrowserExtensions','{}')),'{}')),
+    'cliProviderKeys',json(nullif(json_patch(coalesce(om_assistant_settings.settings_json -> '$.cliProviderKeys','{}'),coalesce($4,'{}')),'{}'))))`;
+   try {
+    await required.db.query({ text: 'INSERT INTO om_assistant_settings(owner_id,workspace_id,settings_json) VALUES ($1,$2,$3) ON CONFLICT(owner_id,workspace_id) ' + onConflict,
+     values: [input.context.scope.ownerId, input.context.scope.workspaceId, JSON.stringify({ ...input.settings, cliProviderKeys: input.stored }), ...(input.ifUnset ? [] : [JSON.stringify(input.patch ?? {})])] });
+   } catch (error) {
+    await restoreAgentSelection({ context: input.context }, { fallback: input.fallback });
+    throw error;
+   }
+  }
+  /** Validate against the selection this save leaves stored; a failed save puts the agent back on the stored one. */
+  async function selectionForSave(input: { context: CallContext; settings: AssistantSettings; stored: { exists: boolean; settings: AssistantSettings }; ifUnset?: boolean }): Promise<{ choices: ReturnType<typeof readChoices>; selection: Outcome<unknown> }> {
+   const keepsStored = input.ifUnset === true && input.stored.exists;
+   const cliProviderKeys = keepsStored ? input.stored.settings.cliProviderKeys : mergedProviderKeys({ stored: input.stored.settings.cliProviderKeys, next: input.settings.cliProviderKeys });
+   const validating = { ...input.settings, cliProviderKeys };
+   const choices = readChoices({ context: input.context, settings: validating });
+   const selection = validateSelection({ settings: validating, ...await choices });
+   if (selection.ok) return { choices, selection };
+   await restoreAgentSelection({ context: input.context }, { fallback: input.stored.settings });
+   return { choices, selection };
+  }
  return { store, settings,
   async cliLaunches() {
    const found = await required.cliInventory?.({});
@@ -137,25 +170,16 @@ export function createConversations(required: Dependencies): Conversations {
   setSettings: input => boundary({ ...input, operation: 'assistant.settings.write', work: async () => {
    const parsed = parseBoundary({ schema: assistantSettingsSchema, input: input.settings });
    if (!parsed.ok) return parsed;
-   if (input.context.principal.kind !== 'owner' && (parsed.value.fullCliAccess !== undefined || parsed.value.cliCapabilities !== undefined))
+   if (!canChangeCliPermissions({ principal: input.context.principal, settings: parsed.value }))
     return localFailure({ code: 'forbidden', message: 'Only the owner can change CLI permissions.' });
-   // Validate against the selection this save will leave stored, so a save that omits provider keys never clears the agent's selection.
    const current = await readStoredSettings({ context: input.context, db: required.db });
-   const cliProviderKeys = mergedProviderKeys({ stored: current.ok ? current.value.cliProviderKeys : undefined, next: parsed.value.cliProviderKeys });
-   const choices = readChoices({ context: input.context, settings: { ...parsed.value, cliProviderKeys } });
-   const selection = validateSelection({ settings: parsed.value, ...await choices });
+   if (!current.ok) return current;
+   const { choices, selection } = await selectionForSave({ context: input.context, settings: parsed.value, stored: current.value, ifUnset: input.ifUnset });
    if (!selection.ok) return selection;
-   // Runtime switches and older clients omit permission preferences. Merge explicit changes atomically.
-   const onConflict = input.ifUnset ? 'DO NOTHING' : `DO UPDATE SET settings_json=json_patch(excluded.settings_json,json_object(
-    'fullCliAccess',json(coalesce(excluded.settings_json -> '$.fullCliAccess',om_assistant_settings.settings_json -> '$.fullCliAccess','null')),
-    'cliCapabilities',json(nullif(json_patch(coalesce(om_assistant_settings.settings_json -> '$.cliCapabilities','{}'),coalesce(excluded.settings_json -> '$.cliCapabilities','{}')),'{}')),
-    'nativeBrowserExtensions',json(nullif(json_patch(coalesce(om_assistant_settings.settings_json -> '$.nativeBrowserExtensions','{}'),coalesce(excluded.settings_json -> '$.nativeBrowserExtensions','{}')),'{}')),
-    'cliProviderKeys',json(nullif(json_patch(coalesce(om_assistant_settings.settings_json -> '$.cliProviderKeys','{}'),coalesce($4,'{}')),'{}'))))`;
    // Nulls (explicit clears) live only in the patch ($4); the stored row never contains them.
    const patch = prunedProviderKeys({ settings: parsed.value, cli: (await choices).cli });
    const stored = patch && Object.fromEntries(Object.entries(patch).filter(([, providers]) => providers !== null));
-   await required.db.query({ text: 'INSERT INTO om_assistant_settings(owner_id,workspace_id,settings_json) VALUES ($1,$2,$3) ON CONFLICT(owner_id,workspace_id) ' + onConflict,
-    values: [input.context.scope.ownerId, input.context.scope.workspaceId, JSON.stringify({ ...parsed.value, cliProviderKeys: stored }), ...(input.ifUnset ? [] : [JSON.stringify(patch ?? {})])] });
+   await writeSettings({ context: input.context, settings: parsed.value, stored, patch, ifUnset: input.ifUnset, fallback: current.value.settings });
    // A changed provider-key selection must reach the agent now, so re-read with the merged stored settings.
    return settings(input, parsed.value.cliProviderKeys ? undefined : { choices });
   } }),
@@ -176,11 +200,18 @@ export function createConversations(required: Dependencies): Conversations {
   } }),
  };
 }
-async function readStoredSettings(required: { context: CallContext; db: CampaignSqlPort }): Promise<Outcome<AssistantSettings>> {
+type StoredSettings = { exists: boolean; settings: AssistantSettings };
+async function readStoredSettings(required: { context: CallContext; db: CampaignSqlPort }): Promise<Outcome<StoredSettings>> {
  const { ownerId, workspaceId } = required.context.scope;
  const rows = await required.db.query({ text: 'SELECT settings_json FROM om_assistant_settings WHERE owner_id=$1 AND workspace_id=$2', values: [ownerId, workspaceId] });
  const value = rows.rows[0]?.settings_json;
- return parseBoundary({ schema: assistantSettingsSchema, input: value === undefined ? defaults : JSON.parse(String(value)) });
+ const parsed = parseBoundary({ schema: assistantSettingsSchema, input: value === undefined ? defaults : JSON.parse(String(value)) });
+ return parsed.ok ? { ok: true, value: { exists: value !== undefined, settings: parsed.value } } : parsed;
+}
+function canChangeCliPermissions(required: { principal: CallContext['principal']; settings: AssistantSettings }): boolean {
+ if (required.principal.kind === 'owner') return true;
+ const { fullCliAccess, cliCapabilities, cliProviderKeys } = required.settings;
+ return fullCliAccess === undefined && cliCapabilities === undefined && cliProviderKeys === undefined;
 }
 async function assistantChoices(required: { context: CallContext; discovery: AgentPluginDiscovery; integrations: Pick<Integrations, 'list'>; cliInventory?: CliInventoryReader; refresh?: boolean; settings?: AssistantSettings }) {
  const [providers, listed, cli] = await Promise.all([
@@ -273,7 +304,7 @@ async function runConfiguration(required: { context: CallContext; deps: Dependen
  const { context, deps } = required;
  const stored = await readStoredSettings({ context, db: deps.db });
  if (!stored.ok) return stored;
- const settings = stored.value;
+ const settings = stored.value.settings;
  if (settings.mode === 'sandbox') return { ok: true, value: { settings } };
  if (settings.mode === 'model') return modelRunConfiguration({ ...required, settings });
  const catalog = await readCliRuntimes({ context, addons: deps.addons, inventory: deps.cliInventory, settings });
