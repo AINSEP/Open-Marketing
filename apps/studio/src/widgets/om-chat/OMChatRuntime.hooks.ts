@@ -52,7 +52,7 @@ export function useOMChatRuntime(required: { sample: boolean; state: ChatState; 
     if (target) change(pickerSelection({ settings: null, runtimes: [target] }));
   };
   const effortOptions = selected?.models.find(model => model.id === choice?.model)?.reasoning ?? selected?.reasoningOptions ?? [];
-  const changeEffort = ({ value }: { value: string }): void => {
+  const changeEffort: NonNullable<ChatPaneProps['onByokReasoningChange']> = value => {
     if (['starting', 'running', 'cancelling'].includes(required.session.getSnapshot().status)) return;
     void required.session.selectRuntime({ effort: value });
   };
@@ -62,8 +62,9 @@ export function useOMChatRuntime(required: { sample: boolean; state: ChatState; 
   const inventory = useDockRuntimeInventory(required);
   return { nativeBrowser, subagents: selected?.mode === 'cli' && selected.supportsSubagents === true, agents: pickerAgents({ runtimes: required.sample || executionMode === 'api' ? runtimes : runtimes.filter(item => item.mode === 'cli'), selection, t, sample: required.sample }), selection, change,
     executionMode, changeMode, apiModeAvailable: choices.length > 0, byokChange,
-    byokRuntime: { providerLabel: selected?.mode === 'cli' ? t('Server models') : selected?.name, model: byok?.id, models: choices },
-    effortOptions: effortOptions.map(option => ({ value: option.id, label: t(option.label) })), effort: required.state.settings?.settings.effort ?? effortOptions[0]?.id ?? '', changeEffort, rescan: inventory.rescanAgents, scanning: inventory.scanningAgents, daemonOnline: required.available,
+    byokRuntime: { providerLabel: selected?.mode === 'cli' ? t('Server models') : selected?.name, model: byok?.id, models: choices,
+      reasoning: { value: required.state.settings?.settings.effort, options: effortOptions.map(option => ({ id: option.id, label: t(option.label) })) } },
+    changeEffort, rescan: inventory.rescanAgents, scanning: inventory.scanningAgents, daemonOnline: required.available,
     ...runtimeReadiness({ sample: required.sample, status: required.state.settings, selected, choice, t }) };
 }
 

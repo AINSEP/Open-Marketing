@@ -53,7 +53,6 @@ export interface OMChatPaneModel {
   readonly keys: ReturnType<typeof useDockDialogs>['keys'];
   readonly settings: ReturnType<typeof useDockDialogs>['settings'];
   readonly display: ReturnType<typeof useChatDisplay>;
-  readonly serverEffort: { options: ReturnType<typeof useOMChatRuntime>['effortOptions']; value: string; onChange(input: { value: string }): void; disabled: boolean } | null;
   readonly secureText: string; readonly navigationText: string; readonly modeText: string; readonly statusNotice: string; readonly attachmentNotice: string;
 }
 
@@ -224,7 +223,7 @@ export function useOMChatPane(required: OMChatPaneProps & { providers?: ChartPro
     const settingsTrigger = event.currentTarget.querySelector<HTMLButtonElement>('.jini-assistant-dock-icon-button[aria-expanded="true"]');
     // Jini handles Escape inside its portal. The expanded trigger only handles arrow keys.
     if (settingsTrigger) { settingsTrigger.click(); return; }
-    if (event.currentTarget.querySelector('.jini-runtime-dropup, .jini-composer-discovery-menu, .jini-composer-slash-menu, .om-chat-effort [aria-expanded="true"]')) return;
+    if (event.currentTarget.querySelector('.jini-runtime-dropup, .jini-composer-discovery-menu, .jini-composer-slash-menu')) return;
     event.stopPropagation(); draft.toggle();
   };
   function keysCapture(event: KeyboardEvent<HTMLElement>) {
@@ -236,6 +235,7 @@ export function useOMChatPane(required: OMChatPaneProps & { providers?: ChartPro
     initialDraft: draft.text, composerHandle: draft.handle,
     executionMode: runtime.executionMode, apiModeAvailable: runtime.apiModeAvailable, onExecutionModeChange: runtime.changeMode,
     byokRuntime: runtime.byokRuntime, onByokModelChange: runtime.byokChange, onRescanAgents: runtime.rescan, scanningAgents: runtime.scanning, daemonOnline: runtime.daemonOnline,
+    onByokReasoningChange: running ? undefined : runtime.changeEffort,
     agents: runtime.agents, selection: runtime.selection, onSelectionChange: runtime.change,
     // Typing never waits for CLI discovery or a selection save; the server still checks each send.
     // The owner never locks the composer for runtime state; sending is refused with the reason instead.
@@ -245,7 +245,7 @@ export function useOMChatPane(required: OMChatPaneProps & { providers?: ChartPro
       attachmentAccept,
     } : {}),
   } satisfies ChatPaneProps;
-  return { hasOpened: opened, binding, keys, keysCapture, state, busy, pane, runtime, serverEffort: runtime.executionMode === 'api' ? { options: runtime.effortOptions, value: runtime.effort, onChange: runtime.changeEffort, disabled: running } : null, panelRef, watch, fab, keyDown, click, history, registry, settings, display, composerCapabilities, refreshAddons, reply,
+  return { hasOpened: opened, binding, keys, keysCapture, state, busy, pane, runtime, panelRef, watch, fab, keyDown, click, history, registry, settings, display, composerCapabilities, refreshAddons, reply,
     chooseAnother: () => panelRef.current?.querySelector<HTMLElement>('.jini-runtime-trigger')?.click(),
     attachmentNotice: overLimit?.quota === quota ? t(overLimit.message) : '',
     secureText: t(state.secureNotice ?? '', state.secureNoticeVars), navigationText: navigationText({ state, t }), statusNotice: localizeChatRunNotice({ message: statusNotice({ state }), t }), modeText: state.notice === 'Assistant selection could not be saved.' ? t(state.notice) : runtime.notice };

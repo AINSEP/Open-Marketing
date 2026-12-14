@@ -15,10 +15,9 @@ import type { WiredChatCleanup } from '@jini-ai/chat/react/chat-cleanup/chat-cle
 import { dockSettingsMenuSections } from '@jini-ai/admin/shell/components/AssistantDock/dock-header-rules';
 import { CHAT_TOOL_CALL_OPTIONS } from '@jini-ai/admin/shell/components/AssistantDock/chat-display-preferences';
 import { RemixIcon, useT } from '@jini-ai/ui';
-import { InfoTip, Select } from '@jini-ai/ui/admin-widgets';
+import { InfoTip } from '@jini-ai/ui/admin-widgets';
 import { Button, Switch } from '@jini-ai/ui-kit/react';
 import { redactChatText } from '../../features/chat-run/index.js';
-import { selectChange } from '../../shared/ui/select-change.js';
 import { translateAssistantLabel } from './dock-chrome.hooks.js';
 import { ApiKeysDialog } from './ApiKeysDialog.js';
 import { assistantTitleKey, dockStateDeps, dockStateHooks, dockStateOverrides } from './assistant-dock-state.hooks.js';
@@ -71,10 +70,9 @@ export function StudioChatSurface({ props, chat }: NonNullable<ContextType<typeo
     <AssistantDock query={null} useConversationDeepLink={noDeepLink} />
   </StudioChatContext.Provider></DockHost.Provider>;
 }
-
 /** The bound pane owns the transcript key. Studio keeps its draft memory, single transport and queue. */
 function StudioPane(bound: KitChatPaneProps) {
-  const { props, chat } = useContext(DockHost)!;
+  const chat = useDockHost();
   const { pane } = chat;
   const runContext = useStudioRunContext({ runContext: bound.runContext, replyLength: chat.reply.preferences.replyLength });
   const workingDirectoryAccess = useDockBrowserFolder();
@@ -82,8 +80,7 @@ function StudioPane(bound: KitChatPaneProps) {
     deliverTypedAnswer={undefined} deliverMidRunMessage={undefined} subscribeToSurfaces={undefined}
     runtimeAccess={undefined} uploadAttachments={pane.uploadAttachments ? bound.uploadAttachments : undefined}
     workingDirectoryAccess={workingDirectoryAccess} workingDirectoryControlPlacement={isDesktopAdmin() ? 'none' : 'composer'}
-    redactUserText={redactChatText} useChatPaneHook={useStudioChatPane} agentHandle="chat"
-    composerSlots={{ ...bound.composerSlots, footerLeadingAccessory: <>{bound.composerSlots?.footerLeadingAccessory}{props.open && <ServerEffort />}</> }} footer={<StudioStatus />} />;
+    redactUserText={redactChatText} useChatPaneHook={useStudioChatPane} agentHandle="chat" footer={<StudioStatus />} />;
 }
 
 /** Jini owns the header and its menus. The history slot supplies server-side search and busy state. */
@@ -175,12 +172,4 @@ function StudioStatus() {
       {modeText && !blocked && <span>{modeText}</span>}{navigationText && <p>{navigationText}</p>}{statusNotice && <p>{statusNotice}</p>}
     </div>
   </>;
-}
-
-function ServerEffort() {
-  const { serverEffort } = useDockHost();
-  const t = useT();
-  return serverEffort?.options.length ? <div className="om-chat-effort">{t('Reasoning')}
-    <Select {...serverEffort} onChange={selectChange({ change: serverEffort.onChange })} aria-label={t('Server model reasoning')} agentHandle="chat-server-effort" translate={t} />
-  </div> : null;
 }

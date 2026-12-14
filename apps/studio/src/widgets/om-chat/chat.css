@@ -153,7 +153,6 @@ body:has(.om-jini-chat) .jini-runtime-agent__status { flex:1 1 0; min-width:0; p
   .om-jini-chat.chat-panel { position:fixed; inset:0 0 80px; height:auto; width:100%; z-index:4; border:0; }
 }
 
-.om-chat-effort { display:flex; align-items:center; gap:var(--jini-space-2); padding:var(--jini-space-1) 0; font-size:var(--jini-font-size-xs); color:var(--jini-muted); }
 
 .jini-chat-settings-dialog {
   --jini-chat-settings-bg:var(--jini-panel-bg); --jini-chat-settings-fg:var(--jini-panel-text);
