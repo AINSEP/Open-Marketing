@@ -1,7 +1,8 @@
 /** Written-only adapter contract and hostile wire tests. No live server/vendor network. */
 import { describe, expect, it } from 'vitest';
+import { createNoopObservabilityPort } from '@jini-ai/core/contracts/observability';
 import type { ApprovalResponse, Outcome, ObserverEvent, ToolCall } from '@open-marketing/contracts';
-import { createHttpStudioApi, createSampleStudioApi, parseStudioSnapshot } from '../src/shared/api/index.js';
+import { createHttpStudioApi, createSampleStudioApi, instrumentStudioApi, parseStudioSnapshot } from '../src/shared/api/index.js';
 import type { StudioSnapshot, StudioApiPort } from '../src/shared/api/index.js';
 import { testRuntime } from './support/runtime.js';
 
@@ -23,6 +24,22 @@ it('sends one catalog stage change, validates its response, and keeps sample lea
     expect(await createSampleStudioApi({ runtime: host.runtime }).setLeadStage!({ request })).toMatchObject({ ok: false, error: { code: 'unavailable' } });
     expect(calls).toHaveLength(2);
     expect(host.pending()).toBe(0);
+});
+
+it.each(['archive', 'restore_archive', 'restore_trash'] as const)('sends %s through the instrumented conversation API', async move => {
+    const { runtime } = testRuntime();
+    const input = { conversationId: 'fixture-chat', move };
+    const calls: ToolCall[] = [];
+    const raw = createHttpStudioApi({ runtime, baseUrl: 'http://fixture.test', observer: { observe() {} },
+        async fetch(url, init) {
+            expect(new URL(String(url)).pathname).toBe('/api/tools/call');
+            expect(init?.method).toBe('POST');
+            calls.push(JSON.parse(String(init?.body)) as ToolCall);
+            return Response.json({ ok: true, value: { status: 'completed', output: { moved: true } } });
+        } });
+    const { api } = instrumentStudioApi({ api: raw, runtime, observability: createNoopObservabilityPort({}) });
+    expect(await api.moveConversation!(input)).toEqual({ ok: true, value: { moved: true } });
+    expect(calls).toEqual([{ name: 'om_conversation_move', input, operationId: expect.any(String) }]);
 });
 
 it.each(['lost', 'foreign-card', 'foreign-receipt'] as const)('reconciles %s by the original operation ID without another POST', async fault => {

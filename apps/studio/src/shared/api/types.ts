@@ -106,7 +106,7 @@ export interface StudioApiPort {
   };
   renameConversation?(required: { conversationId: string; title: string }): Promise<Outcome<Conversation['conversation']>>;
   deleteConversation?(required: { conversationId: string }): Promise<Outcome<{ deleted: true }>>;
-  moveConversation?(required: ConversationMove): Promise<Outcome<{ moved: true }>>;
+  moveConversation?(required: ConversationMove & { trace?: StudioTrace }): Promise<Outcome<{ moved: true }>>;
   conversations?(required: { disposition?: ConversationDisposition; signal?: AbortSignal; trace?: StudioTrace; cursor?: string; query?: string }): Promise<Outcome<ConversationList>>;
   conversation?(required: { conversationId: string; signal?: AbortSignal; trace?: StudioTrace; cursor?: string }): Promise<Outcome<Conversation>>;
   settings?(required: { refresh?: boolean; signal?: AbortSignal; trace?: StudioTrace }): Promise<Outcome<AssistantSettingsStatus>>;

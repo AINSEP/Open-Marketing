@@ -343,9 +343,9 @@ export function createHttpStudioApi(required: Dependencies): StudioApiPort {
         renameConversation: input => action({ ...input, name: 'om_conversation_rename', input: { conversationId: input.conversationId, title: input.title },
             schema: conversationSchema.shape.conversation.refine(summary => summary.conversationId === input.conversationId) }),
         deleteConversation: input => action({ ...input, name: 'om_conversations_delete', input: { conversationId: input.conversationId }, schema: z.strictObject({ deleted: z.literal(true) }) }),
-        moveConversation: async input => {
-            const parsed = parseBoundary({ schema: conversationMoveSchema, input });
-            return parsed.ok ? action({ name: 'om_conversation_move', input: parsed.value, schema: z.strictObject({ moved: z.literal(true) }) }) : parsed;
+        moveConversation: async ({ conversationId, move, trace }) => {
+            const parsed = parseBoundary({ schema: conversationMoveSchema, input: { conversationId, move } });
+            return parsed.ok ? action({ name: 'om_conversation_move', input: parsed.value, trace, schema: z.strictObject({ moved: z.literal(true) }) }) : parsed;
         },
         conversations: input => request({ dependencies: required, origin, path: '/api/conversations?limit=25' + (input.cursor ? '&cursor=' + encodeURIComponent(input.cursor) : '') + (input.query ? '&query=' + encodeURIComponent(input.query) : '') + (input.disposition ? '&disposition=' + encodeURIComponent(input.disposition) : ''), method: 'GET', signal: input.signal, trace: input.trace,
             parse: value => parseBoundary({ schema: conversationListSchema, input: value.input }) }),
