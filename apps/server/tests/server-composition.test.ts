@@ -99,6 +99,18 @@ it('resolves the frozen provider key with a grant-scoped service context and sig
     expect(requireReconnect.mock.calls).toStrictEqual([]);
 });
 
+it('returns the persistence failure without reading plugin state or secrets', async () => {
+    const failure = { ok: false as const, error: { code: 'unavailable' as const, message: 'Run context unavailable', retryable: false } };
+    const contextRead = vi.fn(async () => failure);
+    const access = vi.fn(async () => { throw new Error('Unexpected secret read'); });
+    const agentPluginState = vi.fn(async () => { throw new Error('Unexpected plugin state read'); });
+    const credentials = bindModelCredentials({ persistence: { context: contextRead }, integrations: { access }, addons: { addons, agentPluginState } });
+    expect(await credentials.resolveProviderKey({ grant, signal: new AbortController().signal })).toStrictEqual(failure);
+    expect(contextRead.mock.calls).toStrictEqual([[{ grant }]]);
+    expect(agentPluginState.mock.calls).toStrictEqual([]);
+    expect(access.mock.calls).toStrictEqual([]);
+});
+
 it('leaves provider settings and alert delivery unbound without add-ons', () => {
     const transaction = vi.fn(async () => { throw new Error('Unexpected settings read'); });
     expect(bootOwnerSettings({ addons: undefined, unit: { transaction }, timezone: 'UTC' }))

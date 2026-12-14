@@ -148,3 +148,68 @@ it('publishes the server-supplied drawing descriptor on the native CLI MCP liste
   }));
  } finally { await f.close(); }
 });
+
+it('aborts only the canceled request signal, preserving the other in-flight response', async () => {
+ let table: Parameters<typeof startMcpHttpToolServer>[0]['tools'] = [];
+ const run = new AbortController();
+ const calls: { input: unknown; signal?: AbortSignal }[] = [];
+ const gates: Array<(result: { content: string }) => void> = [];
+ const bothStarted = Promise.withResolvers<void>();
+ const endpoint = await prepareCliBridge({ tools: [descriptor], signal: run.signal,
+  startHttp: async input => { table = input.tools; return { url: 'http://127.0.0.1:39999/mcp', token: 'endpoint-capability', async close() {} }; },
+  fetch: async () => new Response(null, { status: 405 }),
+  executeTool: async ({ call, signal }) => {
+   calls.push({ input: call.input, signal });
+   const gate = Promise.withResolvers<{ content: string }>();
+   gates.push(gate.resolve);
+   if (gates.length === 2) bothStarted.resolve();
+   return gate.promise;
+  },
+ });
+ try {
+  const first = new AbortController(); const second = new AbortController();
+  const invoke = ({ signal, toolId }: { signal: AbortSignal; toolId: string }) => table[0].handler({ args: { toolId, input: {} },
+   ctx: { baseUrl: 'http://127.0.0.1', fetchImpl: fetch, signal } });
+  const firstWork = invoke({ signal: first.signal, toolId: 'first' });
+  const secondWork = invoke({ signal: second.signal, toolId: 'second' });
+  await bothStarted.promise;
+  // The tool sees a signal joined with the run's, not the raw request signal.
+  expect(calls[0].signal).not.toBe(first.signal);
+  first.abort();
+  gates[0]({ content: 'first' }); gates[1]({ content: 'second' });
+  await expect(firstWork).rejects.toThrow('OM run interrupted');
+  await expect(secondWork).resolves.toEqual({ content: [{ type: 'text', text: 'second' }] });
+  expect(calls.map(call => call.signal?.aborted)).toEqual([true, false]);
+ } finally { await endpoint.close({}); }
+});
+
+it('aborts every in-flight request when the run itself is canceled', async () => {
+ let table: Parameters<typeof startMcpHttpToolServer>[0]['tools'] = [];
+ const run = new AbortController();
+ const calls: { signal?: AbortSignal }[] = [];
+ const gates: Array<(result: { content: string }) => void> = [];
+ const bothStarted = Promise.withResolvers<void>();
+ const endpoint = await prepareCliBridge({ tools: [descriptor], signal: run.signal,
+  startHttp: async input => { table = input.tools; return { url: 'http://127.0.0.1:39999/mcp', token: 'endpoint-capability', async close() {} }; },
+  fetch: async () => new Response(null, { status: 405 }),
+  executeTool: async ({ signal }) => {
+   calls.push({ signal });
+   const gate = Promise.withResolvers<{ content: string }>();
+   gates.push(gate.resolve);
+   if (gates.length === 2) bothStarted.resolve();
+   return gate.promise;
+  },
+ });
+ try {
+  const invoke = ({ signal, toolId }: { signal: AbortSignal; toolId: string }) => table[0].handler({ args: { toolId, input: {} },
+   ctx: { baseUrl: 'http://127.0.0.1', fetchImpl: fetch, signal } });
+  const firstWork = invoke({ signal: new AbortController().signal, toolId: 'first' });
+  const secondWork = invoke({ signal: new AbortController().signal, toolId: 'second' });
+  await bothStarted.promise;
+  run.abort();
+  gates[0]({ content: 'first' }); gates[1]({ content: 'second' });
+  await expect(firstWork).rejects.toThrow('OM run interrupted');
+  await expect(secondWork).rejects.toThrow('OM run interrupted');
+  expect(calls.map(call => call.signal?.aborted)).toEqual([true, true]);
+ } finally { await endpoint.close({}); }
+});

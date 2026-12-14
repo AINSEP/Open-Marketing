@@ -110,6 +110,28 @@ it('links to the selected campaign and keeps reference IDs off the Dashboard', a
   } finally { host.dispose(); }
 });
 
+it('updates the campaign accessible name in place and keeps its selection target when channel metadata arrives late', async () => {
+  const host = await overviewHost();
+  let release: () => void = () => {};
+  const gate = new Promise<void>(resolve => { release = () => resolve(); });
+  const list = host.api.addons!.list;
+  host.api.addons!.list = async input => { await gate; return list(input); };
+  try {
+    render(createElement(Shell, host.props));
+    const pending = await screen.findByRole('link', { name: /Summer hats Channel unavailable Not finished: open to complete/ });
+    expect(pending.getAttribute('href')).toBe('#campaigns?campaign=campaign-1');
+    expect(screen.queryByRole('link', { name: /Summer hats Search Ads/ })).toBeNull();
+    await act(async () => { release(); });
+    const ready = await screen.findByRole('link', { name: /Summer hats Search Ads Not finished: open to complete/ });
+    expect(ready).toBe(pending);
+    expect(ready.getAttribute('href')).toBe('#campaigns?campaign=campaign-1');
+    await userEvent.click(ready);
+    expect(await screen.findByRole('heading', { level: 1, name: 'Campaigns' })).toBeDefined();
+    const selected = await screen.findByRole('heading', { name: 'Summer hats' });
+    expect(selected.closest('[data-selected-campaign="true"]')).toBeTruthy();
+  } finally { host.dispose(); }
+});
+
 it('opens account setup without opening the assistant', async () => {
   const host = await overviewHost();
   try {
@@ -120,12 +142,17 @@ it('opens account setup without opening the assistant', async () => {
   } finally { host.dispose(); }
 });
 
+async function recentMediaLink() {
+  const section = await screen.findByRole('region', { name: 'Recent media' });
+  return within(section).findByRole('link', { name: media.title });
+}
+
 it.each(['installed', 'unavailable'] as const)('hides the completed checklist when companion status is %s', async installation => {
   const host = await overviewHost({ complete: true, installation });
   try {
     render(createElement(Shell, host.props));
-    await screen.findByRole('link', { name: 'Summer hats photo' });
     await act(() => host.props.session.refreshRuntime());
+    await recentMediaLink();
     await waitFor(() => expect(host.api.tool).toHaveBeenCalledWith(expect.objectContaining({ call: expect.objectContaining({ name: 'om_brand_get' }) })));
     expect(host.api.browserBackends).toHaveBeenCalled();
     await waitFor(() => expect(screen.queryByRole('heading', { name: 'Getting started' })).toBeNull());
@@ -147,7 +174,7 @@ it('opens a recent thumbnail in the existing Media preview', async () => {
   const restoreDialogs = stubStudioDialogs();
   try {
     render(createElement(Shell, host.props));
-    await userEvent.click(await screen.findByRole('link', { name: media.title }));
+    await userEvent.click(await recentMediaLink());
     expect(await screen.findByRole('heading', { level: 1, name: 'Media' })).toBeDefined();
     const dialog = await screen.findByRole('dialog');
     expect(within(dialog).getByRole('img', { name: media.title })).toBeTruthy();

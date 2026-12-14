@@ -28,3 +28,14 @@ it('sends hints only to the matching owner workspace and preserves add-on invali
         expect(await second.read()).toEqual({ type: 'addons-changed', frontendSessionId: second.id });
     } finally { await sessions.dispose({}); }
 });
+
+it('reports a stale Studio attachment before the message is accepted', async () => {
+    const sessions = createFrontendSessions({ clock: { now: () => 1 }, ids: { next: () => crypto.randomUUID() },
+        randomToken: () => 'fixture', schedule: () => () => {}, disconnected: async () => {},
+        authorize: () => ({ ok: true, value: undefined }) });
+    try {
+        expect(sessions.checkAttachment({ context: owner, frontendSessionId: 'stale', frontendBindToken: 'token' }))
+            .toEqual({ ok: false, error: { code: 'conflict', reason: 'frontend_attachment_stale',
+                message: 'Studio disconnected before your message was accepted.', retryable: true } });
+    } finally { await sessions.dispose({}); }
+});

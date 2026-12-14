@@ -18,4 +18,20 @@ for (const backend of ["memory", "sql"] as const) {
   expect(calls).toBe(0);
   harness.close();
  });
+ it(`${backend}: an expired permit after reservation prevents transport handoff`, async () => {
+  const harness = createHarness({ backend });
+  const confirmations = createMemoryConfirmationExchange({ ...harness.time, ttlMs: 1_000 });
+  const request = spendRequest();
+  const repo = { ...harness.repo, async reserve(input: Parameters<typeof harness.repo.reserve>[0]) {
+   const result = await harness.repo.reserve(input);
+   harness.time.setNow({ now: harness.time.clock.now({}) + 11 });
+   return result;
+  } };
+  const service = createSafetyService({ repo, confirmations, clock: harness.time.clock, ids: harness.time.ids, accountLocks: harness.locks, audit: harness.audit, policy: createMemorySpendPolicy({}), effects: createMemoryVerifiedEffectResolver({ effects: [{ scope: context.scope, request, envelope: request.envelope }] }), platformLimits: createMemoryPlatformLimitEvidence({ evidence: [{ scope: context.scope, evidence: capEvidence() }] }) }, { permitTtlMs: 10 });
+  const frozen = await approve({ harness: { ...harness, confirmations }, service, request });
+  let calls = 0;
+  expect((await service.withDispatch({ context, request: frozen, dispatch: async () => { calls++; return { ok: true, value: "sent" }; } })).ok).toBe(false);
+  expect(calls).toBe(0);
+  harness.close();
+ });
 }

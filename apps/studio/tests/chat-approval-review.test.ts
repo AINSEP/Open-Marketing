@@ -130,3 +130,20 @@ it('shows the server post review on the shared approval surface', () => {
   expect(scope.getByLabelText('Exact arguments').closest('details')).toBeTruthy();
   expect(scope.queryByText('Only the choices offered by the server are available.')).toBeNull();
 });
+
+it('keeps a server-readable review for a non-post tool instead of the chat summary', () => {
+  const { runtime } = testRuntime();
+  const api = createSampleStudioApi({ runtime });
+  const card = { cardId: 'review-card', operationId: 'review-operation', argumentsDigest: 'a'.repeat(64), expiresAt,
+    arguments: { tool: 'vendor_example_write', input: { target: 'record' } }, classification: 'write', allowedChoices: [...exact],
+    reviewTitle: 'Send the report as Alice?', reviewFacts: [{ label: 'Name', value: 'Alice' }],
+  } satisfies Omit<ConfirmationCard, 'classification'> & { classification: 'write'; reviewTitle: string; reviewFacts: { label: string; value: string }[] };
+  render(createElement(ChatApproval, { card, api, runtime, sample: false }));
+  const article = screen.getByRole('article', { name: 'Send the report as Alice?' });
+  const scope = within(article);
+  expect(scope.getByText('Name')).toBeTruthy();
+  expect(scope.getByText('Alice')).toBeTruthy();
+  expect(scope.getByRole('button', { name: 'Allow once' })).toBeTruthy();
+  expect(scope.getByLabelText('Exact arguments').closest('details')).toBeTruthy();
+  expect(article.querySelector('details')?.open).toBe(false);
+});

@@ -179,3 +179,9 @@ it('reports failed reconciliation as unknown while retaining the latest verified
 it('returns the fresh receipt from successful reconciliation', () => {
     expect(reconciliationObservation({ result: { ok: true, value: firstReceipt }, evidence })).toStrictEqual(firstReceipt);
 });
+
+it('preserves a valid uncertain conversion response after egress', () => {
+    expect(conversionOutcome({ result: { ok: true, value: { status: 'unknown' } },
+        attempt: { egressed: true, refused: false }, action: 'deliver' }))
+        .toStrictEqual({ ok: true, value: { status: 'unknown', diagnostics: undefined } });
+});
