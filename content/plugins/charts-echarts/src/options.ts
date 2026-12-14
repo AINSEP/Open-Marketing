@@ -114,9 +114,9 @@ function cartesian({ input, theme, categories, top, bottom }: {
   const slot = Math.floor(((element.clientWidth || 360) - 60) / Math.max(1, categories.length));
   const rotate = slot < 44 && categories.length > 1 ? 35 : 0;
   return {
-    grid: { top, bottom: bottom + (spec.axes?.x?.label ? 15 : 0),
+    grid: { top, bottom,
       left: 8, right: 12, containLabel: true },
-    xAxis: { type: 'category', data: categories, name: spec.axes?.x?.label, nameLocation: 'middle', nameGap: rotate ? 51 : 36,
+    xAxis: { type: 'category', data: categories,
       axisTick: { show: false }, axisLine: { lineStyle: { color: theme.grid } },
       axisLabel: { color: theme.axis, fontSize: 11, interval: 0, hideOverlap: false, rotate,
         width: Math.max(34, slot - 4), overflow: 'break', lineHeight: 13 } },

@@ -7,6 +7,7 @@ export function renderHeading({ heading, spec }: { heading: HTMLElement; spec: C
   const unit = spec.axes?.y?.label;
   const caption = heading.ownerDocument.createElement('div');
   caption.className = 'om-plot-caption';
-  caption.textContent = [title, unit && !title?.includes(unit) ? unit : undefined].filter(Boolean).join(' · ');
+  const context = [unit, spec.axes?.x?.label].filter(label => label && !title?.includes(label));
+  caption.textContent = [title, ...context].filter(Boolean).join(' · ');
   if (caption.textContent) heading.append(caption);
 }
