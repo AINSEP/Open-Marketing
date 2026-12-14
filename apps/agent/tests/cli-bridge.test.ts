@@ -168,10 +168,10 @@ it('aborts only the canceled request signal, preserving the other in-flight resp
  });
  try {
   const first = new AbortController(); const second = new AbortController();
-  const invoke = (signal: AbortSignal, toolId: string) => table[0].handler({ args: { toolId, input: {} },
+  const invoke = ({ signal, toolId }: { signal: AbortSignal; toolId: string }) => table[0].handler({ args: { toolId, input: {} },
    ctx: { baseUrl: 'http://127.0.0.1', fetchImpl: fetch, signal } });
-  const firstWork = invoke(first.signal, 'first');
-  const secondWork = invoke(second.signal, 'second');
+  const firstWork = invoke({ signal: first.signal, toolId: 'first' });
+  const secondWork = invoke({ signal: second.signal, toolId: 'second' });
   await bothStarted.promise;
   // The tool sees a signal joined with the run's, not the raw request signal.
   expect(calls[0].signal).not.toBe(first.signal);
@@ -201,10 +201,10 @@ it('aborts every in-flight request when the run itself is canceled', async () =>
   },
  });
  try {
-  const invoke = (signal: AbortSignal, toolId: string) => table[0].handler({ args: { toolId, input: {} },
+  const invoke = ({ signal, toolId }: { signal: AbortSignal; toolId: string }) => table[0].handler({ args: { toolId, input: {} },
    ctx: { baseUrl: 'http://127.0.0.1', fetchImpl: fetch, signal } });
-  const firstWork = invoke(new AbortController().signal, 'first');
-  const secondWork = invoke(new AbortController().signal, 'second');
+  const firstWork = invoke({ signal: new AbortController().signal, toolId: 'first' });
+  const secondWork = invoke({ signal: new AbortController().signal, toolId: 'second' });
   await bothStarted.promise;
   run.abort();
   gates[0]({ content: 'first' }); gates[1]({ content: 'second' });
