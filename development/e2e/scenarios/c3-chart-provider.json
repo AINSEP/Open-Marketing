@@ -54,7 +54,8 @@
                   "line",
                   "bar",
                   "funnel",
-                  "heatmap"
+                  "heatmap",
+                  "pie"
                 ]
               },
               {

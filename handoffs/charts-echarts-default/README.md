@@ -31,7 +31,7 @@ The Playground replay also first failed before reaching Studio. Its render tool 
 | Generated package | `content/plugins/charts-echarts/0.1.0/{jini.plugin.json,NOTICE,client/provider.js,client/styles.css}` |
 | Studio | `apps/studio/src/app/shell/{ChartProviderPicker.tsx,Shell.tsx,settings-i18n.ts}`, `features/chart-providers/{charts.ts,index.ts,site-preference.ts}`, `widgets/om-chat/{A2uiSurface.hooks.ts,OMChatPane.hooks.ts,dock-transcript.hooks.ts}` |
 | Server | `apps/server/src/{composition/addons.ts,plugin-host.ts,chart-surfaces.ts,ui-tools.ts}`, `apps/server/tests/{catalog-composition.test.ts,chart-surfaces.test.ts,om-tools.test.ts}` |
-| Studio and browser tests | `apps/studio/tests/{browser-tools.test.ts,chart-providers.test.ts,chart-artifact.browser.test.ts}`, `development/e2e/{demo-witness.mjs,hard/demo-chart.mjs}` |
+| Studio and browser tests | `apps/studio/tests/{browser-tools.test.ts,chart-providers.test.ts,chart-artifact.browser.test.ts}`, `development/e2e/{demo-witness.mjs,hard/demo-chart.mjs,scenarios/c3-chart-provider.json}` |
 
 ## Verification and rollout
 
