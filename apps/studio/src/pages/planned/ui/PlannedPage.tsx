@@ -1,7 +1,7 @@
 import { Skeleton, useT } from '@jini-ai/ui';
 import { ComingSoonPanel } from '@jini-ai/ui/admin-widgets';
 import type { PlannedNavigationTarget } from '@open-marketing/contracts';
-import { MONTH_MARKS, SKETCH_LAYOUT, sketchParts } from '../model/sketches.js';
+import { SKETCH_LAYOUT, sketchParts } from '../model/sketches.js';
 import type { SketchPart } from '../model/sketches.js';
 import './planned.css';
 
@@ -26,7 +26,6 @@ function renderPart(part: SketchPart) {
 
 function Part(props: SketchPart) {
   switch (props.layout) {
-    case 'month': return <div className="om-planned-cell"><Skeleton className={BAR} width="40%" height={8} />{MONTH_MARKS.has(props.index) && <Skeleton className={BAR} width="100%" height={10} />}</div>;
     case 'list': return <div className="om-planned-row"><Skeleton className={BAR} width={28} height={28} radius="50%" /><div><Skeleton className={BAR} width="40%" height={10} /><Skeleton className={BAR} width="75%" height={8} /></div></div>;
     case 'tiles': return <div className="om-planned-tile"><Skeleton className={BAR} width={32} height={32} radius="50%" /><Skeleton className={BAR} width="60%" height={10} /><Skeleton className={BAR} width={56} height={18} radius={9} /></div>;
     case 'steps': return <div className="om-planned-step"><Skeleton className={BAR} width={24} height={24} radius="50%" /><div><Skeleton className={BAR} width="50%" height={10} /><Skeleton className={BAR} width="80%" height={8} /></div></div>;

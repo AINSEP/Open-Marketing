@@ -14,6 +14,7 @@ import { createNavigationController } from "../features/navigate/index.js";
 import type { BrowserRoutePort } from "../features/navigate/index.js";
 import { bindPageActions, createStudioPageDriver, createChatSession, createWatchMode } from "../features/chat-run/index.js";
 import type { StudioChartHost } from '../features/chart-providers/index.js';
+import type { StudioCalendarHost } from '../pages/calendar/index.js';
 import { SIDEBAR_RAIL_HANDLE, HISTORY_BACK_HANDLE, HISTORY_FORWARD_HANDLE, navGroupToggleHandles } from '../shared/navigation/index.js';
 import type { Locale, ObserverPort } from '@open-marketing/contracts';
 import { applyAppearance, pageTabWriteHandles } from "../shared/ui/index.js";
@@ -29,6 +30,7 @@ export interface StudioAppDependencies { readonly root: Root; readonly runtime: 
   readonly doc?: Document;
   readonly observer?: ObserverPort;
   readonly charts?: StudioChartHost;
+  readonly calendar?: StudioCalendarHost;
   readonly frontend?: { root: HTMLElement; transport: Parameters<typeof bindPageActions>[0]['transport'];
     reducedMotion(required: Record<string, never>): boolean;
     scroll(required: { element: Element; options: ScrollIntoViewOptions }): void };
@@ -97,7 +99,7 @@ export function createStudioApp(required: StudioAppDependencies) {
       function paint() {
         if (!language || !mounted) return;
         const shell = createElement(StudioI18n, { api, navigation, session, runtime, appearance: required.appearance, doc, watch, chatDisplay, ...language, online, reconnectVersion, addonRevision,
-          charts: required.charts ? { host: required.charts, revision: addonRevision } : undefined });
+          charts: required.charts ? { host: required.charts, revision: addonRevision } : undefined, calendar: required.calendar });
         const content = createElement(KitProvider, { overlayContainer: doc?.body,
           children: createElement(UiKitProvider, { kit: studioUiKit,
             children: createElement(AdminKitProvider, { kit: studioAdminKit, children: shell }) }) });
