@@ -217,6 +217,8 @@ function propertyNames({ node, checker }: { node: ts.PropertyName; checker: ts.T
 const adapter = 'apps/studio/src/shared/api/http.ts';
 // These calls forward tool names supplied by their callers. Catalog dispatch checks the names at runtime.
 const forwardedCalls: Readonly<Record<string, string>> = {
+    // Jini supplies the tool name. The bridge restricts it to calendar_* before adding the OM prefix.
+    'apps/studio/src/pages/calendar/model/calendar.ts': "operations.run({ ...context, name: 'om_' + name, input, schema: z.unknown(), target: required.runtime.ids.next({}) })",
     [adapter]: 'toolOperations.run({ ...input, api, runtime: required.runtime })',
     'apps/studio/src/composition/index.ts': 'api.tool!(input)',
     'apps/studio/src/widgets/om-chat/A2uiSurface.hooks.ts': 'required.props.api.tool({ call: call.data, runId: required.props.surface.runId, frontendSessionId: required.props.surface.frontendSessionId })',

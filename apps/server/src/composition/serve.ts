@@ -29,7 +29,7 @@ import { createStudioDevProxy, studioDevUrl } from './studio-dev.js';
 /** The bundled Jini Calendar, loaded through this file's URL import; absent unless OM declares it. */
 function bundledCalendar(required: { projectRoot: string }) {
     const require = createRequire(import.meta.url);
-    return loadBundledCalendar({ ...required, resolve: specifier => require.resolve(specifier), load: loadPluginModule,
+    return loadBundledCalendar({ ...required, resolve: ({ specifier }) => require.resolve(specifier), load: loadPluginModule,
         exists: ({ path }) => fs.stat(path).then(() => true, (error: NodeJS.ErrnoException) => { if (error.code === 'ENOENT') return false; throw error; }),
         readJson: async ({ path }) => JSON.parse(Buffer.from(await readLocalFile({ fs, path, maxBytes: 65536 })).toString('utf8')) as unknown });
 }

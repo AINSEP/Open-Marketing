@@ -203,7 +203,7 @@ describe('bundled calendar loader', () => {
         const checked: string[] = [];
         return { fragment, input: { projectRoot: '/om',
             exists: async ({ path }: { path: string }) => { checked.push(path); return required.declared; },
-            resolve: (specifier: string) => ({ '@jini-ai/agent-plugins/calendar': root + '/plugin.json', '@jini-ai/agent-plugins/html-fragment': '/pkg/dist/html-fragment.js' })[specifier]!,
+            resolve: ({ specifier }: { specifier: string }) => ({ '@jini-ai/agent-plugins/calendar': root + '/plugin.json', '@jini-ai/agent-plugins/html-fragment': '/pkg/dist/html-fragment.js' })[specifier]!,
             readJson: async ({ path }: { path: string }) => { expect(path).toBe(root + '/jini-agent-tools.json'); return manifest; },
             load: async ({ moduleUrl }: { moduleUrl: string }) => { if (!modules[moduleUrl]) throw new Error('missing ' + moduleUrl); return modules[moduleUrl]; } }, checked };
     };

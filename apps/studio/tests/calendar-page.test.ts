@@ -8,9 +8,9 @@ import { Shell } from '../src/app/shell/Shell.js';
 import { SOON_TARGETS } from '../src/shared/navigation/index.js';
 import { CalendarPage, createBrowserCalendarHost } from '../src/pages/calendar/index.js';
 import type { StudioCalendarHost } from '../src/pages/calendar/index.js';
-import { calendarRefusal, settledCalendarWrites } from '../src/pages/calendar/model/calendar.js';
+import { calendarInvoke, calendarRefusal, settledCalendarWrites } from '../src/pages/calendar/model/calendar.js';
 import type { CalendarChat } from '../src/pages/calendar/model/calendar.hooks.js';
-import { createSampleStudioApi } from '../src/shared/api/index.js';
+import { createSampleStudioApi, createStudioToolOperations } from '../src/shared/api/index.js';
 import { renderWithStudioUi as render } from './support/render.js';
 import { testRuntime } from './support/runtime.js';
 import { testStudio } from './support/studio.js';
@@ -28,6 +28,21 @@ it('maps OM failures onto the refusal codes the plugin page knows, letting a nam
   expect(calendarRefusal({ error: { code: 'conflict', message: 'Busy', retryable: true } })).toEqual({ error: 'CHANGED' });
   expect(calendarRefusal({ error: { code: 'cancelled', message: 'Stopped', retryable: false } })).toEqual({ error: 'ABORTED' });
   expect(calendarRefusal({ error: { code: 'protocol_mismatch', message: 'Boom', retryable: false } })).toEqual({ error: 'CALENDAR_UNAVAILABLE' });
+});
+
+it('forwards only Calendar tools from the positional plugin callback', async () => {
+  const { runtime } = testRuntime();
+  const toolOperations = createStudioToolOperations();
+  const run = vi.spyOn(toolOperations, 'run').mockResolvedValue({ ok: true, value: { events: [] } });
+  const api = { ...createSampleStudioApi({ runtime }), toolOperations };
+  const invoke = calendarInvoke({ api, runtime, signal: new AbortController().signal });
+  try {
+    const input = { limit: 10 };
+    await expect(invoke('calendar_list_events', input)).resolves.toEqual({ events: [] });
+    expect(run).toHaveBeenCalledWith(expect.objectContaining({ name: 'om_calendar_list_events', input }));
+    await expect(invoke('campaign_create', input)).resolves.toEqual({ error: 'CALENDAR_UNAVAILABLE' });
+    expect(run).toHaveBeenCalledTimes(1);
+  } finally { toolOperations.dispose(); }
 });
 
 it('counts each completed calendar write once and never a read or an unfinished call', () => {
@@ -65,7 +80,7 @@ function fakeChat() {
   let tools: { operationId: string; name: string; status: string }[] = [{ operationId: 'old', name: 'om_calendar_create_event', status: 'completed' }];
   const listeners = new Set<() => void>();
   const chat: CalendarChat = { getSnapshot: () => ({ tools }), subscribe: ({ listener }) => { listeners.add(listener); return () => listeners.delete(listener); } };
-  return { chat, listeners, emit(next: typeof tools) { tools = next; for (const listener of listeners) listener(); } };
+  return { chat, listeners, emit({ next }: { next: typeof tools }) { tools = next; for (const listener of listeners) listener(); } };
 }
 
 it('mounts the plugin fragment, refreshes it when a chat write completes, and tears everything down on leave', async () => {
@@ -89,9 +104,9 @@ it('mounts the plugin fragment, refreshes it when a chat write completes, and te
   expect(target.root.getAttribute('aria-label')).toBe('Calendar');
   expect(options).toEqual({ locale: 'en' });
   expect(mounted.refresh).not.toHaveBeenCalled();
-  act(() => emit([...chat.getSnapshot().tools, { operationId: 'new', name: 'om_calendar_list_events', status: 'completed' }]));
+  act(() => emit({ next: [...chat.getSnapshot().tools, { operationId: 'new', name: 'om_calendar_list_events', status: 'completed' }] }));
   expect(mounted.refresh).not.toHaveBeenCalled();
-  act(() => emit([...chat.getSnapshot().tools, { operationId: 'write', name: 'om_calendar_update_event', status: 'completed' }]));
+  act(() => emit({ next: [...chat.getSnapshot().tools, { operationId: 'write', name: 'om_calendar_update_event', status: 'completed' }] }));
   expect(mounted.refresh).toHaveBeenCalledTimes(1);
   view.unmount();
   expect(mounted.destroy).toHaveBeenCalledTimes(1);

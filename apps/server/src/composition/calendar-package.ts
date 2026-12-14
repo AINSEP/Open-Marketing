@@ -21,26 +21,26 @@ const fragmentSchema = z.object({
  * calendar, and a missing or malformed file fails boot like any other bundled package.
  * Module loading is injected because only serve.ts may import by URL.
  * Trust stays with the add-on catalog: bootCalendar gates tools and page on its verdict.
- * @example const calendar = await loadBundledCalendar({ projectRoot, exists, resolve: require.resolve, readJson, load: loadPluginModule });
+ * @example const calendar = await loadBundledCalendar({ projectRoot, exists, resolve: ({ specifier }) => require.resolve(specifier), readJson, load: loadPluginModule });
  * @returns The boot port's `calendar`, or undefined when OM does not bundle the Calendar.
  * @complexity O(calendar tools) module loads, once at boot.
  */
 export async function loadBundledCalendar(required: {
     projectRoot: string;
     exists(input: { path: string }): Promise<boolean>;
-    resolve(specifier: string): string;
+    resolve(input: { specifier: string }): string;
     readJson(input: { path: string }): Promise<unknown>;
     load(input: { moduleUrl: string }): Promise<Record<string, unknown>>;
 }): Promise<{ plugin: CalendarPlugin; page: Omit<CalendarPageReader, 'findVerdict'> } | undefined> {
     if (!await required.exists({ path: join(required.projectRoot, calendarDeclarationPath) })) return undefined;
-    const root = dirname(required.resolve(calendarPackage));
+    const root = dirname(required.resolve({ specifier: calendarPackage }));
     const manifest = await required.readJson({ path: join(root, 'jini-agent-tools.json') });
     const modules: Record<string, CalendarToolModule> = {};
     for (const { module } of toolsManifestSchema.parse(manifest).tools) {
         modules[module] = moduleSchema.parse(await required.load({ moduleUrl: pathToFileURL(join(root, module)).href })).default;
     }
     const store = storeSchema.parse(await required.load({ moduleUrl: pathToFileURL(join(root, 'lib/sqlite-store.mjs')).href }));
-    const fragment = fragmentSchema.parse(await required.load({ moduleUrl: pathToFileURL(required.resolve(htmlFragmentPackage)).href }));
+    const fragment = fragmentSchema.parse(await required.load({ moduleUrl: pathToFileURL(required.resolve({ specifier: htmlFragmentPackage })).href }));
     return {
         plugin: { manifest, modules, createSqliteCalendarStore: store.createSqliteCalendarStore },
         page: { readFragment: fragment.readAgentPluginHtmlFragment, readAsset: fragment.readAgentPluginAsset },

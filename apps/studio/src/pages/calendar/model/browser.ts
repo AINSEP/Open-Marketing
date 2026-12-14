@@ -1,11 +1,11 @@
 /** Browser effects for the Calendar page; main.ts injects the document, the API origin and the module loader. */
 import type { StudioRuntime } from '../../../shared/api/index.js';
+import type { calendarInvoke } from './calendar.js';
 
-export type CalendarInvoke = (name: string, input: unknown) => Promise<unknown>;
 /** The surface `mountCalendar` from `@jini-ai/agent-plugins/calendar/ui/calendar.mjs` returns. */
 export interface MountedCalendar { readonly ready: Promise<unknown>; refresh(): Promise<unknown>; destroy(): void }
 export interface CalendarModule {
-    mountCalendar(target: { root: HTMLElement; invoke: CalendarInvoke }, options: { locale?: string; timeZone?: string }): MountedCalendar;
+    mountCalendar(target: { root: HTMLElement; invoke: ReturnType<typeof calendarInvoke> }, options: { locale?: string; timeZone?: string }): MountedCalendar;
 }
 export interface StudioCalendarHost {
     /** Parse the server-verified fragment inertly into `container`; returns the plugin's root section. */
@@ -25,7 +25,7 @@ export interface StudioCalendarHost {
 export function createBrowserCalendarHost(required: {
     document: Document; runtime: StudioRuntime; baseUrl: string; importModule(required: { url: string }): Promise<unknown>;
 }): StudioCalendarHost {
-    const absolute = (path: string) => new URL(path, required.baseUrl).href;
+    const absolute = ({ path }: { path: string }) => new URL(path, required.baseUrl).href;
     return {
         render: ({ container, html }) => {
             // A template parses without running scripts or loading resources; the server already refused unsafe fragments.
@@ -34,8 +34,8 @@ export function createBrowserCalendarHost(required: {
             container.replaceChildren(template.content.cloneNode(true));
             return container.querySelector<HTMLElement>('section.jini-calendar') ?? undefined;
         },
-        loadStylesheet: ({ path, signal }) => stylesheet({ ...required, url: absolute(path), signal }),
-        importModule: async ({ path }) => calendarModule({ value: await required.importModule({ url: absolute(path) }) }),
+        loadStylesheet: ({ path, signal }) => stylesheet({ ...required, url: absolute({ path }), signal }),
+        importModule: async ({ path }) => calendarModule({ value: await required.importModule({ url: absolute({ path }) }) }),
     };
 }
 
