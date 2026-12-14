@@ -3,7 +3,7 @@ import { getInstanceByDom, init, use } from 'echarts/core';
 import type { ECharts } from 'echarts';
 import { LineChart, BarChart, FunnelChart, HeatmapChart, PieChart } from 'echarts/charts';
 import { GridComponent, TooltipComponent, LegendComponent, VisualMapComponent, GraphicComponent } from 'echarts/components';
-import { LegacyGridContainLabel } from 'echarts/features';
+import { LabelLayout, LegacyGridContainLabel } from 'echarts/features';
 import { CanvasRenderer } from 'echarts/renderers';
 import { chartSpecSchema } from '@jini-ai/ui/charts';
 import type { ChartInstance, ChartMountOptions, ChartRenderInput, ChartSpec } from '@jini-ai/core/contracts/charts';
@@ -11,7 +11,7 @@ import { renderHeading } from './heading.js';
 import { chartOption } from './options.js';
 import { applyChartTheme } from '@jini-ai/ui/charts/browser';
 
-use([LineChart, BarChart, FunnelChart, HeatmapChart, PieChart, GridComponent, TooltipComponent, LegendComponent, VisualMapComponent, GraphicComponent, LegacyGridContainLabel, CanvasRenderer]);
+use([LineChart, BarChart, FunnelChart, HeatmapChart, PieChart, GridComponent, TooltipComponent, LegendComponent, VisualMapComponent, GraphicComponent, LabelLayout, LegacyGridContainLabel, CanvasRenderer]);
 
 /** Boundary failure: the host retains its existing data table when a provider fails. */
 export class ChartProviderError extends Error {
@@ -21,7 +21,7 @@ export class ChartProviderError extends Error {
   }
 }
 
-const kinds = ['line', 'bar', 'funnel', 'heatmap', 'pie'];
+const kinds = ['line', 'bar', 'funnel', 'heatmap', 'pie', 'combo'];
 type RenderInput = { spec: ChartSpec; theme: ChartRenderInput['theme'] };
 
 /** Validate the published schema and plotted cells before invoking vendor code.
@@ -33,6 +33,7 @@ function validate({ spec }: { spec: ChartSpec }): ChartSpec {
   if (!parsed.success) throw new ChartProviderError({ code: 'invalid_spec', cause: parsed.error });
   const next = parsed.data;
   if (!kinds.includes(next.kind) || !next.categoryKey || next.series.length === 0) throw new ChartProviderError({ code: 'invalid_spec' });
+  if (next.kind === 'combo' && next.series.length !== 2) throw new ChartProviderError({ code: 'invalid_spec' });
   if (next.data.length * next.series.length > 5000) throw new ChartProviderError({ code: 'invalid_spec' });
   if (isSingleSeries({ kind: next.kind }) && next.series.length !== 1) throw new ChartProviderError({ code: 'invalid_spec' });
   for (const row of next.data) validateRow({ row, spec: next });
@@ -76,6 +77,7 @@ export function mount({ element, ...input }: RenderInput & { element: HTMLElemen
   let width = 0;
   let height = 0;
   const view = element.ownerDocument.defaultView!;
+  const lineY = ({ value }: { value: number }) => chart!.convertToPixel({ yAxisIndex: 1 }, value);
   /** Disconnect callbacks before disposing the renderer; always remove the owned frame. */
   function destroy(_input = {}, _options = {}): void {
     if (destroyed) return;
@@ -93,9 +95,12 @@ export function mount({ element, ...input }: RenderInput & { element: HTMLElemen
       applyChartTheme({ element: frame, theme: next.theme });
       renderHeading({ heading, spec: nextSpec });
       const render = { ...next, spec: nextSpec };
-      const nextOption = chartOption({ ...render, element: plot, initial: !current });
+      const nextOption = chartOption({ ...render, element: plot, lineY, initial: !current });
       frame.setAttribute('role', 'img'); frame.setAttribute('aria-label', nextSpec.description ?? nextSpec.title ?? 'Chart');
-      chart!.setOption(nextOption, { notMerge: true });
+      // The heading changes plot height. Measure it before initializing or updating the canvas.
+      if (!chart) chart = init(plot, undefined, { renderer: 'canvas' });
+      else if (width !== plot.clientWidth || height !== plot.clientHeight) chart.resize();
+      chart.setOption(nextOption, { notMerge: true });
       current = render;
       width = plot.clientWidth;
       height = plot.clientHeight;
@@ -105,15 +110,14 @@ export function mount({ element, ...input }: RenderInput & { element: HTMLElemen
   function resize(): void {
     if (destroyed) return;
     try {
-      chart!.resize();
       if (!current || (width === plot.clientWidth && height === plot.clientHeight)) return;
-      chart!.setOption(chartOption({ ...current, element: plot, initial: false }), { notMerge: true });
+      chart!.resize();
+      chart!.setOption(chartOption({ ...current, element: plot, lineY, initial: false }), { notMerge: true });
       width = plot.clientWidth;
       height = plot.clientHeight;
     } catch (cause) { options.onError?.(new ChartProviderError({ code: 'render_failed', cause })); }
   }
   try {
-    chart = init(plot, undefined, { renderer: 'canvas' });
     update({ ...input, spec });
     const Observer = (view as Window & { ResizeObserver?: typeof ResizeObserver }).ResizeObserver;
     if (Observer) { observer = new Observer(resize); observer.observe(plot); }

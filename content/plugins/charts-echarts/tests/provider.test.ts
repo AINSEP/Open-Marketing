@@ -9,7 +9,7 @@ const vendor = vi.hoisted(() => ({ use: vi.fn(), init: vi.fn(), getInstanceByDom
 vi.mock('echarts/core', () => ({ use: vendor.use, init: vendor.init, getInstanceByDom: vendor.getInstanceByDom }));
 vi.mock('echarts/charts', () => ({ LineChart: 'line', BarChart: 'bar', FunnelChart: 'funnel', HeatmapChart: 'heatmap', PieChart: 'pie' }));
 vi.mock('echarts/components', () => ({ GridComponent: 'grid', TooltipComponent: 'tooltip', LegendComponent: 'legend', VisualMapComponent: 'visualMap', GraphicComponent: 'graphic' }));
-vi.mock('echarts/features', () => ({ LegacyGridContainLabel: 'containLabel' }));
+vi.mock('echarts/features', () => ({ LabelLayout: 'labelLayout', LegacyGridContainLabel: 'containLabel' }));
 vi.mock('echarts/renderers', () => ({ CanvasRenderer: 'canvas' }));
 const spec = ({ overrides = {} }: { overrides?: Partial<ChartSpec> } = {}): ChartSpec => ({ kind: 'line', categoryKey: 'date', series: [{ key: 'a', label: 'Visits' }, { key: 'b' }], data: [{ date: '2026-10-25', a: 0, b: 2 }, { date: '2026-10-01', a: 3, b: -1 }], ...overrides });
 const theme = { mode: 'light' as const };
@@ -27,7 +27,7 @@ afterEach(() => { vi.unstubAllGlobals(); vi.restoreAllMocks(); });
 it('registers the supported series, used components and canvas renderer', async () => {
   vi.resetModules();
   await import('../src/provider.js');
-  expect(vendor.use).toHaveBeenCalledExactlyOnceWith(['line', 'bar', 'funnel', 'heatmap', 'pie', 'grid', 'tooltip', 'legend', 'visualMap', 'graphic', 'containLabel', 'canvas']);
+  expect(vendor.use).toHaveBeenCalledExactlyOnceWith(['line', 'bar', 'funnel', 'heatmap', 'pie', 'grid', 'tooltip', 'legend', 'visualMap', 'graphic', 'labelLayout', 'containLabel', 'canvas']);
 });
 
 it.each(['line', 'bar'])('maps %s series, zero and date order without coercion', kind => {
@@ -76,7 +76,7 @@ it.each<Partial<ChartSpec>>([
   { data: [{ date: true, a: 1, b: 2 }] },
   { data: Array.from({ length: 5001 }, () => ({ date: 'x', a: 1 })), series: [{ key: 'a' }] },
   { data: Array.from({ length: 2501 }, () => ({ date: 'x', a: 1, b: 2 })) },
-  { kind: 'funnel' }, { kind: 'funnel', series: [{ key: 'b' }] },
+  { kind: 'funnel' }, { kind: 'funnel', series: [{ key: 'b' }] }, { kind: 'combo', series: [{ key: 'a' }] },
 ])('rejects unsupported or partially invalid data before vendor effects: %j', overrides => {
   expect(() => mount({ element: element(), theme, spec: spec({ overrides: overrides }) })).toThrow(ChartProviderError);
   expect(vendor.init).not.toHaveBeenCalled();
@@ -103,15 +103,19 @@ it('updates kind, labels, format and theme; replaces old tokens', () => {
 });
 it('resizes, reports asynchronous failures, then releases its observer once', () => {
   const host = element(); const onError = vi.fn(); const instance = mount({ element: host, theme, spec: spec() }, { onError });
+  vendor.resized!(); expect(vendor.resize).not.toHaveBeenCalled();
+  const width = vi.spyOn(host.querySelector('.om-plot')!, 'clientWidth', 'get').mockReturnValue(420);
   vendor.resized!(); expect(vendor.resize).toHaveBeenCalledOnce();
+  width.mockReturnValue(500);
   vendor.resize.mockImplementationOnce(() => { throw new Error('resize'); }); vendor.resized!();
   expect(onError).toHaveBeenCalledWith(expect.any(ChartProviderError));
   instance.destroy({}); instance.destroy({}); instance.update({ theme, spec: spec() }); vendor.resized!();
   expect(vendor.disconnect).toHaveBeenCalledOnce(); expect(vendor.dispose).toHaveBeenCalledOnce();
-  expect(vendor.setOption).toHaveBeenCalledOnce(); expect(host.childElementCount).toBe(0);
+  expect(vendor.setOption).toHaveBeenCalledTimes(2); expect(host.childElementCount).toBe(0);
 });
 it('uses window resize when ResizeObserver is unavailable', () => {
   vi.stubGlobal('ResizeObserver', undefined); const instance = mount({ element: element(), theme, spec: spec() });
+  vi.spyOn(document.querySelector('.om-plot')!, 'clientWidth', 'get').mockReturnValue(480);
   window.dispatchEvent(new Event('resize')); instance.destroy({}); window.dispatchEvent(new Event('resize'));
   expect(vendor.resize).toHaveBeenCalledOnce();
 });
@@ -167,5 +171,19 @@ it('does not total rates or compare against a zero baseline', () => {
     data: [{ week: 'A', ctr: 0 }, { week: 'B', ctr: 42 }],
   } }) });
   expect(host.textContent).not.toMatch(/total|infinity|NaN/i);
+  instance.destroy({});
+});
+
+it.each([true, false])('animates only the first paint with reduced motion set to %s', reduced => {
+  vi.stubGlobal('matchMedia', vi.fn().mockReturnValue({ matches: reduced }));
+  const input = { theme, spec: spec({ overrides: { kind: 'bar' } }) };
+  const instance = mount({ element: element(), ...input });
+  expect(vendor.setOption.mock.lastCall![0]).toMatchObject({
+    animation: !reduced,
+    xAxis: { axisLabel: { fontSize: 10, fontWeight: 500 } },
+    yAxis: { splitLine: { lineStyle: { width: 1, type: [4, 4] } } },
+  });
+  instance.update(input);
+  expect(vendor.setOption.mock.lastCall![0].animation).toBe(false);
   instance.destroy({});
 });

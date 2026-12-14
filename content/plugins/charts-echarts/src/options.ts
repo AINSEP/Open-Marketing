@@ -1,3 +1,4 @@
+import { formatter, metricFormat } from './metrics.js';
 import type { EChartsOption, TooltipComponentOption } from 'echarts';
 import type { BarSeriesOption, LineSeriesOption } from 'echarts/charts';
 import type { ChartRenderInput, ChartSpec } from '@jini-ai/core/contracts/charts';
@@ -11,7 +12,7 @@ type Series = { key: string; label?: string; color?: string };
 type Spec = Pick<ChartSpec, 'kind' | 'categoryKey' | 'title' | 'axes' | 'format'> & {
   data: Record<string, unknown>[]; series: Series[];
 };
-type OptionsInput = { spec: Spec; theme: ChartRenderInput['theme']; element: HTMLElement; initial: boolean };
+type OptionsInput = { spec: Spec; theme: ChartRenderInput['theme']; element: HTMLElement; initial: boolean; lineY: (input: { value: number }) => number };
 type ValueFormatter = ReturnType<typeof formatter>;
 
 function chartMode({ element, theme }: Pick<OptionsInput, 'element' | 'theme'>) {
@@ -48,25 +49,17 @@ function appearance({ element, theme }: OptionsInput) {
   };
 }
 
-function formatter({ format }: { format: ChartSpec['format'] }) {
-  const number = new Intl.NumberFormat(format?.locale ?? 'en-US', { notation: format?.notation ?? 'standard', maximumFractionDigits: 20 });
-  return ({ value }: { value: unknown }): string => {
-    const scalar = Array.isArray(value) ? value.at(-1) : value;
-    return typeof scalar === 'number' ? number.format(scalar) : String(scalar ?? '—');
-  };
-}
-
 function baseOption({ input, theme, formatValue }: { input: OptionsInput; theme: ReturnType<typeof appearance>; formatValue: ValueFormatter }): EChartsOption {
-  const { spec, element, initial } = input;
+  const { element, initial } = input;
   const animation = initial && !element.ownerDocument.defaultView?.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
   return {
-    animation, animationDuration: 260, animationDurationUpdate: 0,
+    animation, animationDuration: 260, animationEasing: 'cubicOut', animationDurationUpdate: 0,
     color: theme.palette,
     textStyle: { color: theme.text, fontFamily: theme.fontFamily, fontSize: 12 },
     tooltip: {
-      renderMode: 'html', confine: true, className: 'jini-echarts-tooltip',
+      renderMode: 'html', confine: true, padding: [10, 14], className: 'jini-echarts-tooltip',
       backgroundColor: theme.surface, borderColor: theme.grid, textStyle: { color: theme.text, fontSize: 12 },
-      extraCssText: 'border-color:var(--jini-chart-tooltip-border, var(--jini-chart-grid, var(--om-border, #dee6ec)));'
+      extraCssText: 'font-variant-numeric:tabular-nums;line-height:1.5;border-color:var(--jini-chart-tooltip-border, var(--jini-chart-grid, var(--om-border, #dee6ec)));'
         + 'border-radius:var(--jini-chart-tooltip-radius, var(--jini-radius-md, 8px));'
         + 'box-shadow:var(--jini-chart-tooltip-shadow, var(--jini-shadow-md, 0 4px 16px #0002));',
       // ECharts supplies the value as the first positional argument to this callback.
@@ -95,13 +88,13 @@ export function chartOption(input: OptionsInput): EChartsOption {
     type: 'funnel', sort: 'none', top, bottom: 12, name: spec.series[0]!.label ?? spec.series[0]!.key,
     data: slices({ spec, categories }), label: { color: theme.text },
   }] };
-  const showLegend = spec.series.length > 1;
+  const showLegend = spec.series.length > 1 && spec.kind !== 'combo';
   const axes = cartesian({ input, theme, categories, top, bottom: showLegend || spec.kind === 'heatmap' ? 37 : 7 });
   if (spec.kind === 'heatmap') return heatmap({ spec, base: { ...base, ...axes }, theme });
   return { ...base, ...axes, legend: { ...legend({ theme }), show: showLegend },
-    tooltip: { ...base.tooltip, trigger: 'axis', axisPointer: { type: spec.kind === 'bar' ? 'shadow' : 'line' } },
+    tooltip: { ...base.tooltip, trigger: 'axis', axisPointer: { type: 'shadow', shadowStyle: { color: theme.palette[0], opacity: 0.06 } } },
     series: spec.series.map((item, index) => cartesianSeries({
-      spec, item, color: item.color ? color({ element, value: item.color }) : theme.palette[index % theme.palette.length]!,
+      spec, index, theme, lineY: input.lineY, width: element.clientWidth || 360, color: item.color ? color({ element, value: item.color }) : theme.palette[index % theme.palette.length]!,
     })),
   };
 }
@@ -110,34 +103,62 @@ function cartesian({ input, theme, categories, top, bottom }: {
   input: OptionsInput; theme: ReturnType<typeof appearance>; categories: string[]; top: number; bottom: number;
 }): Pick<EChartsOption, 'grid' | 'xAxis' | 'yAxis'> {
   const { spec, element } = input;
-  const yFormat = formatter({ format: spec.axes?.y?.format ?? spec.format });
-  const slot = Math.floor(((element.clientWidth || 360) - 60) / Math.max(1, categories.length));
+  const combo = spec.kind === 'combo';
+  const slot = Math.floor(((element.clientWidth || 360) - (combo ? 110 : 60)) / Math.max(1, categories.length));
   const rotate = slot < 44 && categories.length > 1 ? 35 : 0;
+  const primary = valueAxis({ spec, theme, index: 0 });
   return {
-    grid: { top, bottom,
-      left: 8, right: 12, containLabel: true },
+    grid: { top: top + 12, bottom: bottom + 4, left: 4, right: 6, containLabel: true },
     xAxis: { type: 'category', data: categories,
       axisTick: { show: false }, axisLine: { lineStyle: { color: theme.grid } },
-      axisLabel: { color: theme.axis, fontSize: 11, interval: 0, hideOverlap: false, rotate,
-        width: Math.max(34, slot - 4), overflow: 'break', lineHeight: 13 } },
-    yAxis: { type: 'value',
-      axisLine: { show: false }, axisTick: { show: false },
-      axisLabel: { color: theme.axis, fontSize: 11, formatter: function () { return yFormat({ value: arguments[0] }); } },
-      splitLine: { lineStyle: { color: theme.grid, type: 'dashed' } } },
+      axisLabel: { color: theme.axis, fontSize: 10, fontWeight: 500, margin: 12,
+        interval: slot < 24 ? 'auto' : 0, hideOverlap: true, rotate,
+        width: Math.max(36, Math.floor(slot * 0.82)), overflow: 'truncate', lineHeight: 13 } },
+    yAxis: combo ? [primary, valueAxis({ spec, theme, index: 1 })] : primary,
   };
 }
 
-function cartesianSeries({ spec, item, color }: { spec: Spec; item: Series; color: string }): BarSeriesOption | LineSeriesOption {
+type SeriesInput = { spec: Spec; index: number; theme: ReturnType<typeof appearance> };
+
+function valueAxis({ spec, theme, index }: SeriesInput) {
+  const format = metricFormat({ spec, index });
+  return {
+    type: 'value' as const, splitNumber: 4, alignTicks: index === 1,
+    axisLine: { show: false }, axisTick: { show: false },
+    axisLabel: { color: theme.axis, fontSize: 10, fontWeight: 500, margin: 10,
+      formatter: function () { return format({ value: arguments[0] }); } },
+    splitLine: { show: !index, lineStyle: { color: theme.grid, width: 1, type: [4, 4] } },
+  };
+}
+
+function cartesianSeries({ spec, index, theme, color, width, lineY }: SeriesInput & Pick<OptionsInput, 'lineY'> & { color: string; width: number }): BarSeriesOption | LineSeriesOption {
+  const item = spec.series[index];
   const name = item.label ?? item.key;
-  if (spec.kind === 'bar') return {
-    type: 'bar', name, barMaxWidth: 38, barCategoryGap: '26%', itemStyle: { color },
+  const format = metricFormat({ spec, index });
+  const tooltip = { valueFormatter: function () { return format({ value: arguments[0] }); } };
+  const combo = spec.kind === 'combo';
+  if (spec.kind === 'bar' || (combo && !index)) return {
+    type: 'bar', name, tooltip, barMaxWidth: 26, barCategoryGap: '54%', itemStyle: { color },
+    emphasis: { itemStyle: { opacity: 0.85 } },
+    label: { show: spec.data.length <= 8 && (width - 110) / spec.data.length >= (combo ? 1 : spec.series.length) * 58,
+      position: 'top', distance: 7, fontSize: 11, fontWeight: 600, color: theme.text,
+      formatter: ({ value }) => format({ value }) },
+    // Lift a label only when its own secondary marker would cross it.
+    labelLayout: ({ dataIndex, labelRect }) => {
+      if (!combo || dataIndex === undefined) return { hideOverlap: true };
+      const point = lineY({ value: spec.data[dataIndex][spec.series[1].key] as number });
+      const offset = point - (labelRect.y + labelRect.height / 2);
+      return { hideOverlap: true, dy: Math.abs(offset) < 16 ? offset - 16 : 0 };
+    },
     data: spec.data.map(row => {
       const value = row[item.key] as number;
-      return { value, itemStyle: { borderRadius: value < 0 ? [0, 0, 4, 4] : [4, 4, 0, 0] } };
+      return { value, label: { position: value < 0 ? 'bottom' : 'top' },
+        itemStyle: { borderRadius: value < 0 ? [0, 0, 6, 6] : [6, 6, 0, 0] } };
     }),
   };
-  return { type: 'line', name, smooth: true, symbol: 'circle', symbolSize: 5, lineStyle: { width: 2 },
-    itemStyle: { color }, areaStyle: spec.series.length === 1 ? { color, opacity: 0.12 } : undefined,
+  return { type: 'line', name, tooltip, yAxisIndex: combo ? 1 : 0, smooth: 0.24, symbol: 'circle', symbolSize: 7,
+    lineStyle: { width: 2.5 }, itemStyle: { color, borderWidth: 2, borderColor: theme.surface },
+    areaStyle: spec.series.length === 1 ? { color, opacity: 0.09 } : undefined,
     data: spec.data.map(row => row[item.key] as number),
   };
 }

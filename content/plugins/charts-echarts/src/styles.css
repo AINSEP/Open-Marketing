@@ -16,4 +16,43 @@
     overflow-wrap: anywhere;
   }
   .om-plot { height: var(--jini-chart-height, 17.5rem); min-width: 0 }
+  .om-plot-summary, .om-plot-metric {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 6px;
+    color: var(--jini-chart-axis, var(--om-text-muted));
+    font-size: 11px;
+    line-height: 16px;
+  }
+  .om-plot-summary { margin-block: 8px; gap: 12px 32px }
+  .om-plot-metric strong {
+    font-size: 24px;
+    font-weight: 600;
+    letter-spacing: -.035em;
+    line-height: 30px;
+    color: var(--jini-chart-text, var(--om-text));
+  }
+  .om-plot-key { display: flex; flex-basis: 100%; align-items: center; gap: 6px; font-weight: 600 }
+  .om-plot-key::before {
+    content: "";
+    width: 9px;
+    height: 9px;
+    border-radius: 3px;
+    background: var(--jini-chart-1, var(--om-accent-text));
+  }
+  .om-plot-metric + .om-plot-metric .om-plot-key::before {
+    width: 14px;
+    height: 3px;
+    background: var(--jini-chart-2);
+  }
+  .om-plot-change {
+    padding: 2px 6px;
+    margin-inline-start: 4px;
+    font-weight: 600;
+    border-radius: 6px;
+    background: var(--jini-accent-soft);
+    color: var(--jini-accent-strong);
+  }
+  .jini-chart:has(.om-plot-summary) .om-plot { height: var(--jini-chart-height, 14rem) }
 }
