@@ -2,7 +2,7 @@
 import { z } from 'zod';
 import { NAVIGATION_CAPABILITIES, PAGE_CAPABILITIES } from '@jini-ai/agentic';
 import { findCapabilityInputError } from '@jini-ai/core/contracts/capabilities';
-import { createA2uiInterpreter, createLabCatalog, flattenRenderTree } from '@jini-ai/protocol/a2ui';
+import { A2UI_DISPLAY_ONLY_PROPERTY, createA2uiInterpreter, createLabCatalog, flattenRenderTree } from '@jini-ai/protocol/a2ui';
 import type { Catalog, ComponentInstance } from '@jini-ai/protocol/a2ui';
 import { describeComponentTool, searchComponentsTool } from '@jini-ai/mcp';
 import { toJsonSchemaCompat } from '@modelcontextprotocol/sdk/server/zod-json-schema-compat.js';
@@ -65,7 +65,9 @@ export function prepareUiSurface(required: { input: unknown; surfaceId: string; 
     if (!parsed.ok) return parsed;
     const catalog = createUiCatalog({});
     const messages = [
-        { version: 'v1.0', createSurface: { surfaceId: required.surfaceId, catalogId: catalog.catalogId, dataModel: {} } },
+        { version: 'v1.0', createSurface: { surfaceId: required.surfaceId, catalogId: catalog.catalogId, dataModel: {},
+            // One-shot rendering waits for a browser receipt. Questions use a separate exchange.
+            surfaceProperties: { [A2UI_DISPLAY_ONLY_PROPERTY]: true } } },
         { version: 'v1.0', updateComponents: { surfaceId: required.surfaceId, components: parsed.value.components } },
     ];
     if (!boundedJsonSchema.safeParse(messages).success) return localFailure({ code: 'limit_exceeded', message: 'Surface exceeds 64 KiB/depth 16' });

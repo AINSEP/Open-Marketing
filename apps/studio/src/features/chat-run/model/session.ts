@@ -5,7 +5,7 @@ import { holdsOpaqueToken, mayHoldToken, redactKeepingSafeIds, tokenPasteSchema,
 import type { ChatTextRedactor, McpUiSurfaceFrame } from "@open-marketing/contracts";
 import type { AgentEvent, ChatTransport, RunHandlers, ChatRunStatus } from "@jini-ai/chat";
 import type { A2uiSurfacePayload } from '@open-marketing/contracts';
-import { a2uiSlotId, a2uiSlotName } from './a2ui-slot.js';
+import { a2uiSlotName, surfaceSlotData } from './a2ui-slot.js';
 import { excludedAgentPluginLimit, cliFailureSchema, a2uiSurfacePayloadSchema, confirmationCardSchema, assistantSettingsStatusSchema, assistantUsageSchema, chatAttachmentsSchema, chatMaxImages, conversationListSchema, conversationSchema, conversationSummarySchema, chatMessageSchema, idSchema, epochSchema, parseBoundary } from "@open-marketing/contracts";
 import type { ChatAttachmentRef, AssistantSettings, AssistantSettingsStatus, ConversationSummary, Conversation, ChatMessage, ConfirmationCard, NavigationAction, NavigationResult, ObserverPort, Outcome } from "@open-marketing/contracts";
 import type { StudioApiPort, StudioPayload, StudioRun } from "../../../shared/api/index.js";
@@ -181,12 +181,12 @@ export function createChatSession(required: Dependencies): ChatSession {
       mcpDocuments.set(uri, surface.resource);
       emit({ kind: 'ext', name: 'mcp-ui', data: surface.resource });
     }
-    const slots = [...state.cards.map(card => ({ name: 'om.approval', id: card.cardId })),
-      ...state.surfaces.map(surface => ({ name: a2uiSlotName, id: a2uiSlotId(surface) }))];
+    const slots = [...state.cards.map(card => ({ name: 'om.approval', data: { id: card.cardId } })),
+      ...state.surfaces.map(surface => ({ name: a2uiSlotName, data: surfaceSlotData(surface) }))];
     for (const slot of slots) {
-      const key = slot.name + ':' + slot.id;
+      const key = slot.name + ':' + slot.data.id;
       if (extensionIds.has(key)) continue;
-      extensionIds.add(key); emit({ kind: 'ext', name: slot.name, data: { id: slot.id } });
+      extensionIds.add(key); emit({ kind: 'ext', name: slot.name, data: slot.data });
     }
   };
   const finishDisplay = ({ footerOnly }: { footerOnly?: boolean } = {}): void => {

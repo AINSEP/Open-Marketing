@@ -9,7 +9,7 @@ import { AGENT_FAILURE_EVENT, projectAgentFailureMessage } from '@jini-ai/admin/
 import { formatUserFacingError } from '@jini-ai/core';
 import { browserHandoffStateSchema } from '@open-marketing/contracts';
 import { usePortSnapshot } from '../../shared/ui/index.js';
-import { a2uiSlotId, a2uiSlotName, addonInstallSlot, redactChatText, usageEvents, sampleReplyUsage, useWatchState, type ChatSession, type ChatState, type WatchMode } from '../../features/chat-run/index.js';
+import { a2uiSlotId, a2uiSlotName, surfaceSlotData, addonInstallSlot, redactChatText, usageEvents, sampleReplyUsage, useWatchState, type ChatSession, type ChatState, type WatchMode } from '../../features/chat-run/index.js';
 import type { StudioApiPort, StudioRuntime } from '../../shared/api/index.js';
 import type { ChartProviderRegistry } from '../../features/chart-providers/index.js';
 import { DockAddonInstall } from './DockAddonInstall.js';
@@ -105,7 +105,7 @@ export function savedMessages(required: { state: ChatState; sample?: boolean }):
     createdAt: message.createdAt, startedAt: message.startedAt, endedAt: message.endedAt, runId: message.runId, runStatus: message.runStatus,
     events: required.sample ? sampleUsage({ sample: true, message }) : message.usage ? [{ kind: 'text', text: message.text }, ...usageEvents({ usage: message.usage })] : undefined }));
   const slots: AgentEvent[] = [...(required.state.mcpSurfaces ?? []).map(surface => ({ kind: 'ext' as const, name: 'mcp-ui', data: surface.resource })),...required.state.cards.map(card => ({ kind: 'ext' as const, name: 'om.approval', data: { id: card.cardId } })),
-    ...required.state.surfaces.map(surface => ({ kind: 'ext' as const, name: a2uiSlotName, data: { id: a2uiSlotId(surface) } }))];
+    ...required.state.surfaces.map(surface => ({ kind: 'ext' as const, name: a2uiSlotName, data: surfaceSlotData(surface) }))];
   if (!slots.length) return messages;
   const last = messages.findLast(message => message.role === 'assistant');
   if (!last) return [...messages, { id: 'om-extensions', role: 'assistant', content: '', events: slots }];
