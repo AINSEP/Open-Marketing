@@ -1541,7 +1541,9 @@ it.each([{ kind: 'line', keys: ['a', 'b'] }, { kind: 'bar', keys: ['a', 'b', 'c'
         const input = { components: [{ id: 'root', component: 'chart.spec', spec: {
             kind, data: [{ name: 'A', a: 2, b: 4, c: 8, d: 16 }], categoryKey: 'name', series: keys.map(key => ({ key })),
         } }] };
-        expect(prepareUiSurface({ ...f, surfaceId: 'surface', input })).toMatchObject({ ok: true });
+        expect(prepareUiSurface({ ...f, surfaceId: 'surface', input })).toMatchObject({
+            ok: true, value: [{ createSurface: { surfaceProperties: { displayOnly: true } } }, { updateComponents: { surfaceId: 'surface' } }],
+        });
     } finally { await f.tools.dispose({}); }
 });
 it('never turns sent or foreign acknowledgements into rendered', async () => {

@@ -8,8 +8,8 @@ import { ChartProviderError, mount } from '../src/provider.js';
 const vendor = vi.hoisted(() => ({ use: vi.fn(), init: vi.fn(), getInstanceByDom: vi.fn(), setOption: vi.fn(), dispose: vi.fn(), resize: vi.fn(), observe: vi.fn(), disconnect: vi.fn(), resized: undefined as (() => void) | undefined }));
 vi.mock('echarts/core', () => ({ use: vendor.use, init: vendor.init, getInstanceByDom: vendor.getInstanceByDom }));
 vi.mock('echarts/charts', () => ({ LineChart: 'line', BarChart: 'bar', FunnelChart: 'funnel', HeatmapChart: 'heatmap', PieChart: 'pie' }));
-vi.mock('echarts/components', () => ({ GridComponent: 'grid', TooltipComponent: 'tooltip', TitleComponent: 'title', LegendComponent: 'legend', VisualMapComponent: 'visualMap', GraphicComponent: 'graphic' }));
-vi.mock('echarts/features', () => ({ LegacyGridContainLabel: 'containLabel' }));
+vi.mock('echarts/components', () => ({ GridComponent: 'grid', TooltipComponent: 'tooltip', LegendComponent: 'legend', VisualMapComponent: 'visualMap', GraphicComponent: 'graphic' }));
+vi.mock('echarts/features', () => ({ LabelLayout: 'labelLayout', LegacyGridContainLabel: 'containLabel' }));
 vi.mock('echarts/renderers', () => ({ CanvasRenderer: 'canvas' }));
 const spec = ({ overrides = {} }: { overrides?: Partial<ChartSpec> } = {}): ChartSpec => ({ kind: 'line', categoryKey: 'date', series: [{ key: 'a', label: 'Visits' }, { key: 'b' }], data: [{ date: '2026-10-25', a: 0, b: 2 }, { date: '2026-10-01', a: 3, b: -1 }], ...overrides });
 const theme = { mode: 'light' as const };
@@ -27,7 +27,7 @@ afterEach(() => { vi.unstubAllGlobals(); vi.restoreAllMocks(); });
 it('registers the supported series, used components and canvas renderer', async () => {
   vi.resetModules();
   await import('../src/provider.js');
-  expect(vendor.use).toHaveBeenCalledExactlyOnceWith(['line', 'bar', 'funnel', 'heatmap', 'pie', 'grid', 'tooltip', 'title', 'legend', 'visualMap', 'graphic', 'containLabel', 'canvas']);
+  expect(vendor.use).toHaveBeenCalledExactlyOnceWith(['line', 'bar', 'funnel', 'heatmap', 'pie', 'grid', 'tooltip', 'legend', 'visualMap', 'graphic', 'labelLayout', 'containLabel', 'canvas']);
 });
 
 it.each(['line', 'bar'])('maps %s series, zero and date order without coercion', kind => {
@@ -76,7 +76,7 @@ it.each<Partial<ChartSpec>>([
   { data: [{ date: true, a: 1, b: 2 }] },
   { data: Array.from({ length: 5001 }, () => ({ date: 'x', a: 1 })), series: [{ key: 'a' }] },
   { data: Array.from({ length: 2501 }, () => ({ date: 'x', a: 1, b: 2 })) },
-  { kind: 'funnel' }, { kind: 'funnel', series: [{ key: 'b' }] },
+  { kind: 'funnel' }, { kind: 'funnel', series: [{ key: 'b' }] }, { kind: 'combo', series: [{ key: 'a' }] },
 ])('rejects unsupported or partially invalid data before vendor effects: %j', overrides => {
   expect(() => mount({ element: element(), theme, spec: spec({ overrides: overrides }) })).toThrow(ChartProviderError);
   expect(vendor.init).not.toHaveBeenCalled();
@@ -92,7 +92,9 @@ it('updates kind, labels, format and theme; replaces old tokens', () => {
   vi.spyOn(window, 'getComputedStyle').mockReturnValue({ color: 'rgb(1, 2, 3)' } as CSSStyleDeclaration);
   instance.update({ spec: spec({ overrides: { kind: 'bar', title: 'New', format: { locale: 'de-DE' }, axes: { y: { label: 'Count' } } } }), theme: { mode: 'dark', tokens: { '--jini-chart-1': '#123456' } } });
   const options = vendor.setOption.mock.lastCall![0];
-  expect(options).toMatchObject({ title: { text: 'New' }, yAxis: { name: 'Count' }, textStyle: { color: 'rgb(1, 2, 3)' },
+  expect(host.querySelector('.om-plot-caption')?.textContent).toBe('New · Count');
+  expect(options.yAxis.name).toBeUndefined();
+  expect(options).toMatchObject({ textStyle: { color: 'rgb(1, 2, 3)' },
     series: [expect.objectContaining({ itemStyle: { color: 'rgb(1, 2, 3)' } }), expect.objectContaining({ itemStyle: { color: 'rgb(1, 2, 3)' } })] });
   expect(options.yAxis.axisLabel.formatter(1234.5)).toBe('1.234,5');
   expect(host.firstElementChild!.getAttribute('data-chart-theme')).toBe('dark');
@@ -101,15 +103,19 @@ it('updates kind, labels, format and theme; replaces old tokens', () => {
 });
 it('resizes, reports asynchronous failures, then releases its observer once', () => {
   const host = element(); const onError = vi.fn(); const instance = mount({ element: host, theme, spec: spec() }, { onError });
+  vendor.resized!(); expect(vendor.resize).not.toHaveBeenCalled();
+  const width = vi.spyOn(host.querySelector('.om-plot')!, 'clientWidth', 'get').mockReturnValue(420);
   vendor.resized!(); expect(vendor.resize).toHaveBeenCalledOnce();
+  width.mockReturnValue(500);
   vendor.resize.mockImplementationOnce(() => { throw new Error('resize'); }); vendor.resized!();
   expect(onError).toHaveBeenCalledWith(expect.any(ChartProviderError));
   instance.destroy({}); instance.destroy({}); instance.update({ theme, spec: spec() }); vendor.resized!();
   expect(vendor.disconnect).toHaveBeenCalledOnce(); expect(vendor.dispose).toHaveBeenCalledOnce();
-  expect(vendor.setOption).toHaveBeenCalledOnce(); expect(host.childElementCount).toBe(0);
+  expect(vendor.setOption).toHaveBeenCalledTimes(2); expect(host.childElementCount).toBe(0);
 });
 it('uses window resize when ResizeObserver is unavailable', () => {
   vi.stubGlobal('ResizeObserver', undefined); const instance = mount({ element: element(), theme, spec: spec() });
+  vi.spyOn(document.querySelector('.om-plot')!, 'clientWidth', 'get').mockReturnValue(480);
   window.dispatchEvent(new Event('resize')); instance.destroy({}); window.dispatchEvent(new Event('resize'));
   expect(vendor.resize).toHaveBeenCalledOnce();
 });
@@ -137,4 +143,47 @@ it('disposes a failed first render and keeps the real host table visible', async
   expect(host.querySelector('table')!.textContent).toContain('2026-10-25');
   expect((host.querySelector('[data-chart-fallback]') as HTMLElement).hidden).toBe(false);
   expect(vendor.dispose).toHaveBeenCalledOnce(); expect(host.querySelector('.jini-chart')).toBeNull(); instance.destroy({});
+});
+
+it('plots spend and clicks on independent scales with a formatted weekly comparison', () => {
+  const host = element();
+  const instance = mount({ element: host, theme, spec: spec({ overrides: {
+    kind: 'combo', categoryKey: 'week', title: 'Spend and clicks', format: { locale: 'en-US' },
+    data: [{ week: 'Nov 16', spend: 105.75, clicks: 1102 }, { week: 'Nov 23', spend: 115.27, clicks: 1234 }],
+    series: [{ key: 'spend', label: 'Spend (USD)' }, { key: 'clicks', label: 'Clicks' }],
+  } }) });
+  const options = vendor.setOption.mock.lastCall![0];
+  expect(options.series).toMatchObject([{ type: 'bar', data: [{ itemStyle: { borderRadius: [6, 6, 0, 0] } }, { value: 115.27 }] },
+    { type: 'line', yAxisIndex: 1, data: [1102, 1234] }]);
+  expect(options.series[0].barMaxWidth).toBeLessThan(32);
+  expect(options.yAxis[0].axisLabel.formatter(115.27)).toBe('$115.27');
+  expect(options.yAxis[1].axisLabel.formatter(1234)).toBe('1,234');
+  expect(host.textContent).toContain('$221.02');
+  expect(host.textContent).toContain('+9%');
+  expect(host.textContent).toContain('2,336');
+  instance.destroy({});
+});
+
+it('does not total rates or compare against a zero baseline', () => {
+  const host = element();
+  const instance = mount({ element: host, theme, spec: spec({ overrides: {
+    kind: 'bar', categoryKey: 'week', series: [{ key: 'ctr', label: 'Click rate' }],
+    data: [{ week: 'A', ctr: 0 }, { week: 'B', ctr: 42 }],
+  } }) });
+  expect(host.textContent).not.toMatch(/total|infinity|NaN/i);
+  instance.destroy({});
+});
+
+it.each([true, false])('animates only the first paint with reduced motion set to %s', reduced => {
+  vi.stubGlobal('matchMedia', vi.fn().mockReturnValue({ matches: reduced }));
+  const input = { theme, spec: spec({ overrides: { kind: 'bar' } }) };
+  const instance = mount({ element: element(), ...input });
+  expect(vendor.setOption.mock.lastCall![0]).toMatchObject({
+    animation: !reduced,
+    xAxis: { axisLabel: { fontSize: 10, fontWeight: 500 } },
+    yAxis: { splitLine: { lineStyle: { width: 1, type: [4, 4] } } },
+  });
+  instance.update(input);
+  expect(vendor.setOption.mock.lastCall![0].animation).toBe(false);
+  instance.destroy({});
 });

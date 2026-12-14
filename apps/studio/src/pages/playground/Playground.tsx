@@ -2,7 +2,6 @@ import { Button } from '@jini-ai/ui-kit/react';
 import { useT } from '@jini-ai/ui';
 import type { RefCallback } from 'react';
 import { setPlaygroundRenderTarget } from '@jini-ai/admin/shell/lib/playground-render-target-bus';
-import './playground.css';
 
 /** The callback ref mirrors Tovu's attach/detach lifecycle. Only the dock draws into this node. */
 const registerCanvas: RefCallback<HTMLDivElement> = node => {

@@ -68,7 +68,10 @@ type PackageFiles = PackageIdentity & Pick<InstalledAgentPlugin, 'files'>;
 type DeclarationPackage = PackageFiles & { raw: string };
 
 // Keep same-version replacement scoped to the exact previously shipped package bytes.
-const supersededChartRevisions = new Set(['feb8cf431938e9a8c93aace4926ed7865877a217beb2e49b9d5347da523294ee']);
+const supersededChartRevisions = new Set([
+    'feb8cf431938e9a8c93aace4926ed7865877a217beb2e49b9d5347da523294ee',
+    'a78f800cb005654798aa389a418f03e72f9c53884dee59839441fdfa7784b91c',
+]);
 
 /** One binding per authenticated owner/workspace. The hash binds both identity fields into paths.
  * No filesystem/network work at construction. start seeds bundled packages with declared activation

@@ -1,0 +1,16 @@
+@layer host-base {
+  :root {
+    --jini-chart-1: var(--jini-accent);
+    --jini-chart-2: #5fa8ff;
+    --jini-chart-3: #a78bfa;
+    --jini-chart-axis: var(--jini-muted);
+    --jini-chart-text: var(--jini-text);
+    --jini-chart-grid: var(--jini-border);
+    --jini-chart-surface: var(--jini-panel-bg);
+    --jini-chart-tooltip-border: var(--jini-border);
+    --jini-chart-tooltip-radius: var(--jini-radius-md);
+    --om-chart-surface-2: var(--jini-bg-subtle);
+    --om-chart-radius: 14px;
+    --om-chart-padding: 12px 12px 6px;
+  }
+}

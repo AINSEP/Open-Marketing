@@ -55,7 +55,8 @@
                   "bar",
                   "funnel",
                   "heatmap",
-                  "pie"
+                  "pie",
+                  "combo"
                 ]
               },
               {

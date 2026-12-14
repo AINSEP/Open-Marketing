@@ -23,16 +23,17 @@
         "bar",
         "funnel",
         "heatmap",
-        "pie"
+        "pie",
+        "combo"
       ],
       "javascript": "client/provider.js",
       "stylesheet": "client/styles.css"
     }
   ],
   "integrity": {
-    "client/provider.js": "sha256-161340237638aa9aec31615f4dfaf7c7b0bacb343627d7ba5e03f65a3344d4f4",
-    "client/styles.css": "sha256-c27265b6743f480558436e851d597b4506ac6d49d80d8156fa6e6df8057200c1",
+    "client/provider.js": "sha256-a64462c85c93b775ebb7771b06ee4dbcca79e58e3196902a56c7f15f7cc71d70",
+    "client/styles.css": "sha256-ffaa66904e6732c033f61526649359ea4fa50ef26c14731d9e20865eb7025abb",
     "server/index.mjs": "sha256-f0417178b69fc2e0462e15e28fc1750e86c7ea77c3fe28fe91ed006ed1bbf6b2",
-    "NOTICE": "sha256-08d1137045d538fa0390431e0a30b0cc1875d1594838060c844e8585c1332643"
+    "NOTICE": "sha256-9e9117b8373df99157c34e43bc2e6b20892732fd50a8542c4fd3bad4c716353f"
   }
 }

@@ -9,3 +9,34 @@
   flex-direction: column;
   row-gap: var(--jini-space-1);
 }
+
+.om-report {
+  display: grid;
+  min-width: 0;
+  border: 1px solid var(--jini-border);
+  border-radius: var(--om-chart-radius);
+  background: var(--om-chart-surface-2);
+  overflow: hidden;
+}
+.om-report [data-chart-renderer]:not(:empty) { padding: var(--om-chart-padding) }
+.om-report [data-chart-fallback] { background: transparent; border: 0; border-radius: 0 }
+.om-report caption {
+  padding: 12px 36px 12px 14px;
+  text-align: start;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--jini-muted);
+}
+.om-report .jini-ui-data-table { font-variant-numeric: tabular-nums }
+.om-report [data-numeric=true] { text-align: end }
+.om-report .jini-ui-data-table th { background: var(--om-chart-surface-2); border-block: 1px solid var(--jini-border) }
+.om-report .jini-ui-data-table tbody tr { background: var(--jini-panel-bg) }
+.om-report .jini-ui-data-table tbody tr:hover { background: var(--jini-accent-soft) }
+.om-report tfoot :is(th,td) { font-weight: 600; border-block: 1px solid var(--jini-border) }
+.om-report tfoot tr > :is(th,td) { border-bottom: none; color: var(--jini-text); position: static }
+
+.om-report > * { grid-area: 1 / 1; min-width: 0 }
+.om-report .jini-chart-host[aria-busy="true"] { visibility: hidden }
+.om-report [aria-busy="true"] > [data-chart-fallback],
+.om-report [aria-busy="false"] + .om-chart-loading { display: none }
+.om-chart-loading { display: block; background: var(--jini-surface) }

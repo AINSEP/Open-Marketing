@@ -2,6 +2,9 @@ import type { Locale } from '@open-marketing/contracts';
 
 export const chatRunDictionaries: Record<Exclude<Locale, 'en'>, Record<string, string>> = {
   "es": {
+    "Total": "Total general",
+    "Report": "Informe",
+    "Chart update": "Actualización del gráfico",
     "The tool arguments need correction.": "Hay que corregir los argumentos de la herramienta.",
     "The tool request is not in the expected format.": "La solicitud de la herramienta no tiene el formato esperado.",
     "A reply is still running.": "Ya se está generando una respuesta.",
@@ -73,6 +76,9 @@ export const chatRunDictionaries: Record<Exclude<Locale, 'en'>, Record<string, s
     "Your message changed while it was being checked. Press Send again.": "Tu mensaje cambió durante la revisión. Pulsa Enviar de nuevo."
   },
   "id": {
+    "Total": "Jumlah",
+    "Report": "Laporan",
+    "Chart update": "Pembaruan grafik",
     "The tool arguments need correction.": "Argumen alat perlu diperbaiki.",
     "The tool request is not in the expected format.": "Format permintaan alat tidak sesuai.",
     "A reply is still running.": "Balasan masih diproses.",
@@ -144,6 +150,9 @@ export const chatRunDictionaries: Record<Exclude<Locale, 'en'>, Record<string, s
     "Your message changed while it was being checked. Press Send again.": "Pesan berubah saat diperiksa. Tekan Kirim lagi."
   },
   "de": {
+    "Total": "Gesamt",
+    "Report": "Bericht",
+    "Chart update": "Diagrammaktualisierung",
     "The tool arguments need correction.": "Die Werkzeugargumente müssen korrigiert werden.",
     "The tool request is not in the expected format.": "Die Werkzeuganfrage hat nicht das erwartete Format.",
     "A reply is still running.": "Eine Antwort wird noch erstellt.",
@@ -215,6 +224,9 @@ export const chatRunDictionaries: Record<Exclude<Locale, 'en'>, Record<string, s
     "Your message changed while it was being checked. Press Send again.": "Deine Nachricht wurde während der Prüfung geändert. Drücke erneut auf Senden."
   },
   "zh-CN": {
+    "Total": "总计",
+    "Report": "报表",
+    "Chart update": "更新图表",
     "The tool arguments need correction.": "工具参数需要更正。",
     "The tool request is not in the expected format.": "工具请求的格式不正确。",
     "A reply is still running.": "回复仍在生成中。",
@@ -286,6 +298,9 @@ export const chatRunDictionaries: Record<Exclude<Locale, 'en'>, Record<string, s
     "Your message changed while it was being checked. Press Send again.": "检查期间消息有变动。请再次点击「发送」。"
   },
   "zh-TW": {
+    "Total": "總計",
+    "Report": "報表",
+    "Chart update": "更新圖表",
     "The tool arguments need correction.": "工具參數需要修正。",
     "The tool request is not in the expected format.": "工具請求的格式不符。",
     "A reply is still running.": "仍在產生回覆。",
@@ -357,6 +372,9 @@ export const chatRunDictionaries: Record<Exclude<Locale, 'en'>, Record<string, s
     "Your message changed while it was being checked. Press Send again.": "檢查期間訊息有變動。請再次按下「傳送」。"
   },
   "pt-BR": {
+    "Total": "Total geral",
+    "Report": "Relatório",
+    "Chart update": "Atualização do gráfico",
     "The tool arguments need correction.": "Os argumentos da ferramenta precisam ser corrigidos.",
     "The tool request is not in the expected format.": "A solicitação da ferramenta não está no formato esperado.",
     "A reply is still running.": "Uma resposta ainda está sendo gerada.",
@@ -428,6 +446,9 @@ export const chatRunDictionaries: Record<Exclude<Locale, 'en'>, Record<string, s
     "Your message changed while it was being checked. Press Send again.": "Sua mensagem mudou durante a verificação. Pressione Enviar novamente."
   },
   "ru": {
+    "Total": "Итого",
+    "Report": "Отчёт",
+    "Chart update": "Обновление диаграммы",
     "The tool arguments need correction.": "Нужно исправить аргументы инструмента.",
     "The tool request is not in the expected format.": "Запрос к инструменту имеет неверный формат.",
     "A reply is still running.": "Ответ ещё формируется.",
@@ -499,6 +520,9 @@ export const chatRunDictionaries: Record<Exclude<Locale, 'en'>, Record<string, s
     "Your message changed while it was being checked. Press Send again.": "Сообщение изменилось во время проверки. Нажмите «Отправить» ещё раз."
   },
   "fa": {
+    "Total": "جمع",
+    "Report": "گزارش",
+    "Chart update": "به‌روزرسانی نمودار",
     "The tool arguments need correction.": "ورودی‌های ابزار نیاز به اصلاح دارند.",
     "The tool request is not in the expected format.": "قالب درخواست ابزار درست نیست.",
     "A reply is still running.": "هنوز پاسخی در حال تولید است.",
@@ -570,6 +594,9 @@ export const chatRunDictionaries: Record<Exclude<Locale, 'en'>, Record<string, s
     "Your message changed while it was being checked. Press Send again.": "پیامتان هنگام بررسی تغییر کرد. دوباره «ارسال» را بزنید."
   },
   "ar": {
+    "Total": "الإجمالي",
+    "Report": "تقرير",
+    "Chart update": "تحديث المخطط",
     "The tool arguments need correction.": "يجب تصحيح مدخلات الأداة.",
     "The tool request is not in the expected format.": "طلب الأداة ليس بالتنسيق المتوقع.",
     "A reply is still running.": "لا يزال الردّ قيد الإنشاء.",
@@ -641,6 +668,9 @@ export const chatRunDictionaries: Record<Exclude<Locale, 'en'>, Record<string, s
     "Your message changed while it was being checked. Press Send again.": "تغيّرت رسالتك أثناء التحقّق منها. اضغط على «إرسال» مرة أخرى."
   },
   "ja": {
+    "Total": "合計",
+    "Report": "レポート",
+    "Chart update": "グラフの更新",
     "The tool arguments need correction.": "ツールの引数を修正する必要があります。",
     "The tool request is not in the expected format.": "ツールへのリクエストが想定された形式ではありません。",
     "A reply is still running.": "応答を生成中です。",
@@ -712,6 +742,9 @@ export const chatRunDictionaries: Record<Exclude<Locale, 'en'>, Record<string, s
     "Your message changed while it was being checked. Press Send again.": "確認中にメッセージが変わりました。もう一度「送信」を押してください。"
   },
   "ko": {
+    "Total": "합계",
+    "Report": "보고서",
+    "Chart update": "차트 업데이트",
     "The tool arguments need correction.": "도구 인수를 수정해야 합니다.",
     "The tool request is not in the expected format.": "도구 요청의 형식이 올바르지 않습니다.",
     "A reply is still running.": "아직 답변을 생성 중입니다.",
@@ -783,6 +816,9 @@ export const chatRunDictionaries: Record<Exclude<Locale, 'en'>, Record<string, s
     "Your message changed while it was being checked. Press Send again.": "확인 중에 메시지가 변경되었습니다. 보내기를 다시 누르세요."
   },
   "pl": {
+    "Total": "Razem",
+    "Report": "Raport",
+    "Chart update": "Aktualizacja wykresu",
     "The tool arguments need correction.": "Argumenty narzędzia wymagają poprawy.",
     "The tool request is not in the expected format.": "Żądanie do narzędzia ma nieprawidłowy format.",
     "A reply is still running.": "Odpowiedź wciąż jest tworzona.",
@@ -854,6 +890,9 @@ export const chatRunDictionaries: Record<Exclude<Locale, 'en'>, Record<string, s
     "Your message changed while it was being checked. Press Send again.": "Wiadomość zmieniła się podczas sprawdzania. Naciśnij ponownie „Wyślij”."
   },
   "hu": {
+    "Total": "Összesen",
+    "Report": "Jelentés",
+    "Chart update": "Diagram frissítése",
     "The tool arguments need correction.": "Az eszköz argumentumait javítani kell.",
     "The tool request is not in the expected format.": "Az eszközkérés formátuma nem megfelelő.",
     "A reply is still running.": "Még készül egy válasz.",
@@ -925,6 +964,9 @@ export const chatRunDictionaries: Record<Exclude<Locale, 'en'>, Record<string, s
     "Your message changed while it was being checked. Press Send again.": "Az üzenet megváltozott ellenőrzés közben. Nyomd meg újra a Küldés gombot."
   },
   "fr": {
+    "Total": "Total général",
+    "Report": "Rapport",
+    "Chart update": "Mise à jour du graphique",
     "The tool arguments need correction.": "Les arguments de l’outil doivent être corrigés.",
     "The tool request is not in the expected format.": "La requête envoyée à l’outil n’a pas le format attendu.",
     "A reply is still running.": "Une réponse est toujours en cours.",
@@ -996,6 +1038,9 @@ export const chatRunDictionaries: Record<Exclude<Locale, 'en'>, Record<string, s
     "Your message changed while it was being checked. Press Send again.": "Votre message a changé pendant la vérification. Appuyez à nouveau sur Envoyer."
   },
   "uk": {
+    "Total": "Разом",
+    "Report": "Звіт",
+    "Chart update": "Оновлення діаграми",
     "The tool arguments need correction.": "Потрібно виправити аргументи інструмента.",
     "The tool request is not in the expected format.": "Запит до інструмента має неправильний формат.",
     "A reply is still running.": "Відповідь ще формується.",
@@ -1067,6 +1112,9 @@ export const chatRunDictionaries: Record<Exclude<Locale, 'en'>, Record<string, s
     "Your message changed while it was being checked. Press Send again.": "Повідомлення змінилося під час перевірки. Натисніть «Надіслати» ще раз."
   },
   "tr": {
+    "Total": "Toplam",
+    "Report": "Rapor",
+    "Chart update": "Grafik güncellemesi",
     "The tool arguments need correction.": "Araç argümanlarının düzeltilmesi gerekiyor.",
     "The tool request is not in the expected format.": "Araç isteği beklenen biçimde değil.",
     "A reply is still running.": "Bir yanıt hâlâ hazırlanıyor.",
@@ -1138,6 +1186,9 @@ export const chatRunDictionaries: Record<Exclude<Locale, 'en'>, Record<string, s
     "Your message changed while it was being checked. Press Send again.": "Mesajınız kontrol sırasında değişti. Gönder’e tekrar basın."
   },
   "th": {
+    "Total": "รวม",
+    "Report": "รายงาน",
+    "Chart update": "การอัปเดตแผนภูมิ",
     "The tool arguments need correction.": "ต้องแก้ไขอาร์กิวเมนต์ของเครื่องมือ",
     "The tool request is not in the expected format.": "คำขอใช้เครื่องมือไม่อยู่ในรูปแบบที่กำหนด",
     "A reply is still running.": "ยังอยู่ระหว่างสร้างคำตอบ",
@@ -1209,6 +1260,9 @@ export const chatRunDictionaries: Record<Exclude<Locale, 'en'>, Record<string, s
     "Your message changed while it was being checked. Press Send again.": "ข้อความเปลี่ยนระหว่างการตรวจสอบ โปรดกดส่งอีกครั้ง"
   },
   "it": {
+    "Total": "Totale",
+    "Report": "Resoconto",
+    "Chart update": "Aggiornamento del grafico",
     "The tool arguments need correction.": "Gli argomenti dello strumento devono essere corretti.",
     "The tool request is not in the expected format.": "La richiesta allo strumento non è nel formato previsto.",
     "A reply is still running.": "Una risposta è ancora in corso.",
@@ -1280,6 +1334,9 @@ export const chatRunDictionaries: Record<Exclude<Locale, 'en'>, Record<string, s
     "Your message changed while it was being checked. Press Send again.": "Il messaggio è cambiato durante il controllo. Premi di nuovo Invia."
   },
   "hi": {
+    "Total": "कुल",
+    "Report": "रिपोर्ट",
+    "Chart update": "चार्ट अपडेट",
     "The tool arguments need correction.": "टूल के इनपुट में सुधार करना होगा।",
     "The tool request is not in the expected format.": "टूल का अनुरोध अपेक्षित प्रारूप में नहीं है।",
     "A reply is still running.": "एक जवाब अभी तैयार हो रहा है।",
@@ -1351,6 +1408,9 @@ export const chatRunDictionaries: Record<Exclude<Locale, 'en'>, Record<string, s
     "Your message changed while it was being checked. Press Send again.": "जाँच के दौरान आपका संदेश बदल गया। फिर से भेजें दबाएँ।"
   },
   "ur": {
+    "Total": "کل",
+    "Report": "رپورٹ",
+    "Chart update": "چارٹ اپ ڈیٹ",
     "The tool arguments need correction.": "ٹول کے ان پٹس درست کرنے کی ضرورت ہے۔",
     "The tool request is not in the expected format.": "ٹول کی درخواست متوقع فارمیٹ میں نہیں ہے۔",
     "A reply is still running.": "ایک جواب ابھی تیار ہو رہا ہے۔",
@@ -1422,6 +1482,9 @@ export const chatRunDictionaries: Record<Exclude<Locale, 'en'>, Record<string, s
     "Your message changed while it was being checked. Press Send again.": "جانچ کے دوران آپ کا پیغام بدل گیا۔ دوبارہ بھیجیں دبائیں۔"
   },
   "bn": {
+    "Total": "মোট",
+    "Report": "প্রতিবেদন",
+    "Chart update": "চার্ট আপডেট",
     "The tool arguments need correction.": "টুলের ইনপুটগুলো সংশোধন করতে হবে।",
     "The tool request is not in the expected format.": "টুলের অনুরোধটি প্রত্যাশিত ফরম্যাটে নেই।",
     "A reply is still running.": "একটি উত্তর এখনো তৈরি হচ্ছে।",

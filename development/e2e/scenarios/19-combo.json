@@ -1,0 +1,31 @@
+{
+  "id": "19-combo",
+  "why": "Spend bars and a click line share the periods of a weekly breakdown.",
+  "guards": "Observe chat during a stalled import, canvas text bounds, and the actual table fallback.",
+  "surfaces": ["web", "desktop"], "live": false, "seed": [],
+  "steps": [
+    {"do": "click", "target": {"role": "link", "name": "Playground", "within": "#nav-system"}},
+    {"do": "playgroundReport"}
+  ],
+  "modelTurns": [
+    {"calls": [{"name": "execute_delegated_tool", "input": {"toolId": "assistant_render_ui", "input": {
+      "components": [
+        {"id": "root", "component": "Column", "children": ["summary", "details"]},
+        {"id": "summary", "component": "chart.spec", "spec": {
+          "kind": "combo", "title": "Weekly spend and clicks", "categoryKey": "week",
+          "axes": {"x": {"label": "Week (UTC)"}}, "format": {"locale":"en-US"},
+          "series": [{"key": "spend", "label": "Spend (USD)"}, {"key": "clicks", "label": "Clicks"}],
+          "data": [{"week":"Nov 2","spend":86.75,"clicks":1024},{"week":"Nov 9","spend":125.51,"clicks":1358},{"week":"Nov 16","spend":105.75,"clicks":1102},{"week":"Nov 23","spend":115.27,"clicks":1234}]
+        }},
+        {"id": "details", "component": "chart.spec", "spec": {
+          "kind": "table", "title": "Weekly breakdown", "categoryKey": "week",
+          "axes": {"x": {"label": "Week"}}, "format": {"locale":"en-US"},
+          "series": [{"key": "spend", "label": "Spend (USD)"}, {"key": "clicks", "label": "Clicks"}],
+          "data": [{"week":"Nov 2","spend":86.75,"clicks":1024},{"week":"Nov 9","spend":125.51,"clicks":1358},{"week":"Nov 16","spend":105.75,"clicks":1102},{"week":"Nov 23","spend":115.27,"clicks":1234}]
+        }}
+      ]
+    }}}]},
+    {"after": "assistant_render_ui", "text": ["Here are the last four weeks."]}
+  ],
+  "expect": {"calls": [{"name": "assistant_render_ui", "result": {"status": "completed", "output": {"status":"rendered"}}}]}
+}

@@ -29,9 +29,10 @@
   place-items: center;
   width: var(--jini-space-6);
   height: var(--jini-space-6);
+  min-height: 0;
   padding: 0;
   font-size: 0;
-  color: var(--jini-text-muted);
+  color: var(--jini-muted);
   background: transparent;
   border: 0;
   border-radius: var(--jini-radius-sm);
@@ -47,6 +48,8 @@
 }
 .playground-drawn-surface-dismiss:hover { color: var(--jini-text); background: var(--jini-surface-hover, var(--jini-surface)) }
 
-/* Table fallback of a chart: left-aligned caption with room, and a gap between stacked tables. */
-.playground-drawn-surface caption { padding-block: var(--jini-space-2); text-align: start }
-.playground-drawn-surface table + table { margin-block-start: var(--jini-space-4) }
+/* A single assistant surface can contain several report cards. */
+.playground-drawn-surface .a2ui-column:has(> :is(.om-report, .jini-ui-data-table-frame)) {
+  row-gap: var(--jini-space-4);
+  min-width: 0;
+}

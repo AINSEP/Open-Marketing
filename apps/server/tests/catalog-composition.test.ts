@@ -843,7 +843,7 @@ it('real boot injects direct chart inventory into the catalog as providers enabl
         seedLegacyChartDisable({ file: join(directory, 'state', 'om.sqlite') });
         ({ origin, headers } = await connect());
         const restored = await http();
-        expect(restored.providers).toContainEqual(expect.objectContaining({ id: 'plugin.echarts', kinds: expect.arrayContaining(['pie']) }));
+        expect(restored.providers).toContainEqual(expect.objectContaining({ id: 'plugin.echarts', kinds: expect.arrayContaining(['pie', 'combo']) }));
         expect(restored.providers).not.toContainEqual(expect.objectContaining({ id: 'plugin.recharts' }));
     } finally { await server?.stop({}); await removeStateRoot({ path: directory }); }
 });
