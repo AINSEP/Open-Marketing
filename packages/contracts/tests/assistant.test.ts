@@ -103,6 +103,8 @@ it("distinguishes pending tools from actual results and interrupted operations",
  expect(toolDescriptorSchema.parse({ name: "report", description: "Report", inputSchema: {}, effects: ["read"] }).effects).toEqual(["read"]);
  expect(toolDescriptorSchema.safeParse({ name: "report", description: "Report", inputSchema: "invalid", effects: ["read"] }).success).toBe(false);
  expect(toolSearchSchema.safeParse({ limit: 101 }).success).toBe(false);
+ expect(toolSearchSchema.parse({ cursor: "100" })).toEqual({ limit: 25, cursor: "100" });
+ expect(toolSearchSchema.safeParse({ cursor: "next" }).success).toBe(false);
  expect(operationPollSchema.parse({ operationId: "op", intervalMs: 1000, deadlineAt: 100 }).intervalMs).toBe(1000);
  expect(operationPollSchema.safeParse({ operationId: "op", intervalMs: 999, deadlineAt: 100 }).success).toBe(false);
 });

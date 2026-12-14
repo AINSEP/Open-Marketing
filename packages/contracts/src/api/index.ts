@@ -242,10 +242,15 @@ export type AssistantContext = z.infer<typeof assistantContextSchema>;
 /** Discovery data only; effects are classified and authority is rechecked by the server. */
 export const toolDescriptorSchema = z.strictObject({ name: idSchema, description: z.string().max(4096), inputSchema: boundedJsonSchema.pipe(z.record(z.string(), z.json())), effects: z.array(effectCategorySchema).min(1).max(10) });
 export type ToolDescriptor = z.infer<typeof toolDescriptorSchema>;
-const toolSearchWireSchema = z.strictObject({ query: z.string().max(1024).optional(), limit: z.number().int().min(1).max(100).default(25) });
+/** Offset into the filtered tool list. The catalog outgrows one page once add-on and plugin tools join it. */
+const toolCursorSchema = z.string().regex(/^\d{1,6}$/);
+const toolSearchWireSchema = z.strictObject({ query: z.string().max(1024).optional(), limit: z.number().int().min(1).max(100).default(25), cursor: toolCursorSchema.optional() });
 export type ToolSearch = z.infer<typeof toolSearchWireSchema>;
 /** Preserve Zod pipe compatibility for callers that already supply a numeric limit. Boundary parsing accepts omission. */
 export const toolSearchSchema = toolSearchWireSchema as typeof toolSearchWireSchema & z.ZodType<ToolSearch, ToolSearch>;
+/** One page of tool descriptors; a null cursor means the list is complete. */
+export const toolPageSchema = z.strictObject({ items: toolDescriptorSchema.array().max(100), cursor: toolCursorSchema.nullable() });
+export type ToolPage = z.infer<typeof toolPageSchema>;
 export const toolCallSchema = z.strictObject({ name: idSchema, input: boundedJsonSchema, operationId: idSchema });
 export type ToolCall = z.infer<typeof toolCallSchema>;
 /** Pending means no tool output yet. A completed result carries the actual bounded output. */

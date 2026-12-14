@@ -492,7 +492,7 @@ it.each(['state', 'module', 'descriptors'] as const)('isolates one plugin %s fai
         const confirmations = createMemoryConfirmationExchange({ ...answerAudit(), clock, ids: f.ids });
         const tools = createOmTools({ definitions: input => f.binding.definitions(input), confirmations, clock, observer, authorize: () => ({ ok: true, value: undefined }) });
         try {
-            const listed = value({ result: await tools.list({ context, limit: 100 }) });
+            const listed = value({ result: await tools.list({ context, limit: 100 }) }).items;
             expect(listed.some(tool => tool.name === readNames['linkedin-ads'])).toBe(true);
         } finally { tools.dispose({}); }
         expect(f.calls).toEqual([]); expect(f.accesses).toEqual([]);

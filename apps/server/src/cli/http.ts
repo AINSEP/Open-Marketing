@@ -4,7 +4,7 @@ import { z } from "zod";
 import { oauthStartResultSchema, oauthStatusSchema } from '../integration-oauth-contracts.js';
 import {
   cliLaunchAuditSchema, assistantUsageSchema, assistantSettingsStatusSchema, conversationListSchema, conversationSchema, appErrorSchema, chatAttachmentSchema, chatMessageSchema, confirmationCardSchema, epochSchema, idSchema, localeSchema, moneySchema, navigationTargetSchema, parseBoundary, runEventSchema,
-  toolDescriptorSchema, toolOperationSchema, toolResultSchema, studioContributionsSchema,
+  toolDescriptorSchema, toolOperationSchema, toolPageSchema, toolResultSchema, studioContributionsSchema,
 } from "@open-marketing/contracts";
 import type { AppError, Locale, Outcome } from "@open-marketing/contracts";
 import { leadSchema } from '../lead-route-schema.js';
@@ -27,7 +27,7 @@ const studioSnapshot = z.strictObject({
  */
 export const routes = {
   cliLaunches: { method: 'GET', path: '/api/assistant/cli-launches', schema: z.array(cliLaunchAuditSchema).max(32) },
-  tools: { method: 'GET', path: '/api/tools', schema: toolDescriptorSchema.array().max(100) },
+  tools: { method: 'GET', path: '/api/tools', schema: toolPageSchema },
   describeTool: { method: 'GET', path: '/api/tools/describe/:id', schema: toolDescriptorSchema },
   callTool: { method: 'POST', path: '/api/tools/call', schema: toolResultSchema },
   toolOperation: { method: 'GET', path: '/api/tools/operations/:id', schema: toolOperationSchema },

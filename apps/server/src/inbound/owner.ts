@@ -15,7 +15,7 @@ import type { FrontendSessions } from './frontend.js';
 import type { AssistantRunRequest } from '@open-marketing/contracts';
 import { surfaceAcknowledgementSchema } from '@open-marketing/contracts';
 import type { ClockPort, IdPort } from '@open-marketing/contracts';
-import { chatAttachmentSchema, chatMaxAttachments, chatUploadKind, assistantRunRequestSchema, assistantRunRequestError, assistantSettingsSchema, approvalResponseSchema, idSchema, pageQuerySchema, parseBoundary, toolCallSchema, toolDescriptorSchema, toolOperationSchema, toolResultSchema, toolSearchSchema } from '@open-marketing/contracts';
+import { chatAttachmentSchema, chatMaxAttachments, chatUploadKind, assistantRunRequestSchema, assistantRunRequestError, assistantSettingsSchema, approvalResponseSchema, idSchema, pageQuerySchema, parseBoundary, toolCallSchema, toolDescriptorSchema, toolOperationSchema, toolPageSchema, toolResultSchema, toolSearchSchema } from '@open-marketing/contracts';
 import type { ApproverRef, CallContext, CallOptions, Outcome, PageQuery, StudioContribution } from '@open-marketing/contracts';
 import type { FormSubjectPort } from '@open-marketing/forms';
 import { stageSchema as leadStageInputSchema, type LeadsService } from '@open-marketing/leads';
@@ -411,9 +411,9 @@ async function surfaceToolCall(required: OwnerInput & { tools: OmTools; body: un
     return respond({ outcome: result ?? localFailure({ message: 'Watch continuation unavailable' }), schema: toolResultSchema });
 }
 async function ownerToolList(required: OwnerInput & { tools: OmTools }): Promise<HttpResponse> {
-    const parsed = parseBoundary({ schema: z.strictObject({ query: z.string().max(1024).optional(), limit: z.string().regex(/^\d{1,3}$/).default('25').transform(Number) }).pipe(toolSearchSchema), input: required.request.query ?? {} });
+    const parsed = parseBoundary({ schema: z.strictObject({ query: z.string().max(1024).optional(), limit: z.string().regex(/^\d{1,3}$/).default('25').transform(Number), cursor: z.string().optional() }).pipe(toolSearchSchema), input: required.request.query ?? {} });
     if (!parsed.ok) return { status: 400, body: parsed };
-    return respond({ outcome: await required.tools.list({ context: required.context, ...parsed.value }), schema: toolDescriptorSchema.array().max(100) });
+    return respond({ outcome: await required.tools.list({ context: required.context, ...parsed.value }), schema: toolPageSchema });
 }
 async function ownerToolResource(required: OwnerInput & { tools: OmTools }): Promise<HttpResponse> {
     const match = /^\/api\/tools\/(describe|operations)\/([^/]+)$/.exec(required.request.path);
