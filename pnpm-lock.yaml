@@ -151,8 +151,8 @@ importers:
   apps/server:
     dependencies:
       '@jini-ai/agent-plugins':
-        specifier: 0.7.16
-        version: 0.7.16(@jini-ai/core@0.7.17)(react@19.2.0)
+        specifier: 0.7.18
+        version: 0.7.18(@jini-ai/core@0.7.17)(react@19.2.0)
       '@jini-ai/agentic':
         specifier: 0.7.16
         version: 0.7.16(@jini-ai/core@0.7.17)(react@19.2.0)
@@ -335,8 +335,8 @@ importers:
         specifier: 0.7.12
         version: 0.7.12(@jini-ai/agentic@0.7.16(@jini-ai/core@0.7.17)(react@19.2.0))(@jini-ai/core@0.7.17)(react-dom@19.2.0(react@19.2.0))(react@19.2.0)
       '@jini-ai/agent-plugins':
-        specifier: 0.7.16
-        version: 0.7.16(@jini-ai/core@0.7.17)(react@19.2.0)
+        specifier: 0.7.18
+        version: 0.7.18(@jini-ai/core@0.7.17)(react@19.2.0)
       '@jini-ai/agent-runtime':
         specifier: 0.7.17
         version: 0.7.17(better-sqlite3@13.0.3)(kysely@0.29.6)(react-dom@19.2.0(react@19.2.0))(react@19.2.0)(typescript@5.9.3)
@@ -753,8 +753,8 @@ importers:
   features/plugins:
     dependencies:
       '@jini-ai/agent-plugins':
-        specifier: 0.7.16
-        version: 0.7.16(@jini-ai/core@0.7.17)(react@19.2.0)
+        specifier: 0.7.18
+        version: 0.7.18(@jini-ai/core@0.7.17)(react@19.2.0)
       '@open-marketing/contracts':
         specifier: workspace:*
         version: link:../../packages/contracts
@@ -1486,8 +1486,8 @@ packages:
       react-dom:
         optional: true
 
-  '@jini-ai/agent-plugins@0.7.16':
-    resolution: {integrity: sha512-bc9K1WioR+39cZsPABLINAgWoMVnHLZka0Q7qQpOLxkF8Px1KtMlN7chRZD5/3c5FfgNVn7ZrXg7DiCtxsuwHw==}
+  '@jini-ai/agent-plugins@0.7.18':
+    resolution: {integrity: sha512-0A/Csqw05uwgH5YSF8KkQ4/Z7bVtFN3ponhR6qr6W1XhNQb1kXzrDfnaqM+AsUYcqt6ZLErMuDI9aH/i9JDdkw==}
     peerDependencies:
       '@jini-ai/core': ^0.7.12
       react: ^18.3.0 || ^19.0.0
@@ -5698,7 +5698,7 @@ snapshots:
       react: 19.2.0
       react-dom: 19.2.0(react@19.2.0)
 
-  '@jini-ai/agent-plugins@0.7.16(@jini-ai/core@0.7.17)(react@19.2.0)':
+  '@jini-ai/agent-plugins@0.7.18(@jini-ai/core@0.7.17)(react@19.2.0)':
     dependencies:
       '@cfworker/json-schema': 4.1.6
       '@jini-ai/core': 0.7.17
