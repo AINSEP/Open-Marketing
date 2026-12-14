@@ -84,6 +84,15 @@ function connectionRequest({ pluginId, card, form, ids }: { pluginId: string; ca
   return connectIntegrationTokenSchema.safeParse({ pluginId, connectionId: form.connectionId || ids.next({}), plaintext }).data;
 }
 
+function connectionSaveError({ message, card, values }: { message: string; card: CredentialCard; values: Record<string, string> }): string {
+  const fields = card.saveKind === 'api-key' ? ['token'] : (card.secretFields ?? []).map(field => field.name);
+  const echoed = fields.some(name => {
+    const value = values[name];
+    return value && (message.includes(value) || message.includes(JSON.stringify(value).slice(1, -1)));
+  });
+  return echoed ? 'Connection could not be saved. Refresh before another submission.' : withRefreshHint({ message });
+}
+
 /** Private forms and connection management. Read one installed-plugin page (<=100), including disabled rows.
  * Each plugin reads its own cards; HTTP deadlines bound this accepted N+1 discovery. @example useIntegrations({ api, runtime }); */
 export function useIntegrations(required: IntegrationsPageProps) {
@@ -152,7 +161,7 @@ export function useIntegrations(required: IntegrationsPageProps) {
     try {
       const result = await required.api.addons.connect({ request });
       if (!mounted.current) return;
-      if (!result.ok) { setError(withRefreshHint({ message: result.error.message })); return; }
+      if (!result.ok) { setError(connectionSaveError({ message: result.error.message, card: input.card, values: form.values })); return; }
       setNotice('Credentials saved on the server. Vendor access is unverified.'); await load();
     } catch { if (mounted.current) setError('Response unavailable. Refresh before another submission.'); }
     finally { lock.current = false; if (mounted.current) setBusy(false); }
