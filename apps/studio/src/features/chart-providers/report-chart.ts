@@ -1,3 +1,4 @@
+import { presentReportTable } from './report-table.js';
 import { createElement, useLayoutEffect, useMemo, useRef } from 'react';
 import { Skeleton, useUiFailureReporter } from '@jini-ai/ui';
 import { DEFAULT_INTERACTIVE_UI_REGISTRY, InteractiveUiRegistry } from '@jini-ai/ui/interactive-ui';
@@ -40,7 +41,9 @@ function useReportFrame({ spec, providers, siteProvider, loading }: Inventory & 
         const chart = mountChart({ element, spec, registry: providers }, { siteProvider, reporter });
         let active = true;
         void chart.ready.then(() => {
-            if (active) element.setAttribute('aria-busy', 'false');
+            if (!active) return;
+            presentReportTable({ element, spec });
+            element.setAttribute('aria-busy', 'false');
         });
         return () => { active = false; chart.destroy({}); };
     }, [spec, providers, siteProvider, loading, reporter]);
