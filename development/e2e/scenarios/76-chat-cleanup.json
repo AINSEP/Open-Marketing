@@ -1,6 +1,6 @@
 {
   "id": "76",
-  "why": "Select two stored conversations in the Studio cleanup panel and move both to Trash.",
+  "why": "Move two stored conversations to Trash, then restore one from the Studio cleanup panel.",
   "guards": "Disposable owner workspace, scripted mode, and a read-only retention check.",
   "surfaces": ["web"],
   "live": false,
@@ -31,12 +31,19 @@
     {"do":"click","target":{"role":"menuitem","name":"More settings…"}},
     {"do":"click","target":{"role":"button","name":"Trashed chats"}},
     {"do":"visible","target":{"role":"button","name":"Restore Cleanup one"}},
+    {"do":"visible","target":{"role":"button","name":"Restore Cleanup two"}},
+    {"do":"click","target":{"role":"button","name":"Restore Cleanup one"}},
+    {"do":"hidden","target":{"role":"button","name":"Restore Cleanup one"}},
     {"do":"visible","target":{"role":"button","name":"Restore Cleanup two"}}
   ],
   "modelTurns": [],
   "expect": {
+    "operationReceipts": [
+      {"name":"om_conversation_move","input":{"conversationId":"{{one.conversationId}}","move":"restore_trash"},"state":{"status":"completed","output":{"moved":true}}}
+    ],
     "db": [
-      {"sql":"SELECT COUNT(*) AS retained FROM ai_chats WHERE id IN (?, ?) AND owner_kind='guest'","params":["{{one.conversationId}}","{{two.conversationId}}"],"rows":[{"retained":2}]}
+      {"sql":"SELECT owner_kind FROM ai_chats WHERE id=?","params":["{{one.conversationId}}"],"rows":[{"owner_kind":"user"}]},
+      {"sql":"SELECT owner_kind FROM ai_chats WHERE id=?","params":["{{two.conversationId}}"],"rows":[{"owner_kind":"guest"}]}
     ]
   }
 }
