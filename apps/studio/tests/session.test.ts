@@ -305,3 +305,16 @@ it.each([true, false])('reattaches after a stale frontend refusal and sends at m
     ]);
   } finally { session.dispose(); }
 });
+
+it('clears the stale history-load notice once the conversation list loads', async () => {
+  let ready = false;
+  const summary = { conversationId: 'saved', title: 'Saved chat', createdAt: 1000, updatedAt: 1000 };
+  const f = setup({ override: {
+    conversation: async () => ready ? { ok: true, value: { conversation: summary, messages: [], cursor: null } } : { ok: false, error: { code: 'unavailable', message: 'Connecting', retryable: true } },
+    conversations: async () => ({ ok: true, value: { items: [summary], cursor: null } }) } });
+  await f.session.selectConversation({ conversationId: 'saved' });
+  expect(f.session.getSnapshot().notice).toBe('Conversation could not be safely loaded.');
+  ready = true; await f.session.refreshHistory();
+  expect(f.session.getSnapshot().notice).toBe('');
+  f.session.dispose();
+});
