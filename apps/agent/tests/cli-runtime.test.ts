@@ -471,15 +471,17 @@ it('removes staged images when bridge setup fails before any CLI launch', async 
 });
 
 for (const runtimeId of ['codex', 'claude']) it(runtimeId + ' contains late completion after runtime disposal and run eviction', async () => {
- const f = await cliFixture({ adapter: 'jini', runtimeId });
+ const f = await cliFixture({ adapter: 'jini', runtimeId, deferCloseOnStop: true });
  try { await f.runtime.startRun(f.request); await f.entered; }
  finally { await f.close(); }
  await vi.waitFor(async () => expect(await f.lifecycle.get({ runId: f.request.runId })).toBeUndefined());
  const before = [...f.publications];
  const finish = vi.spyOn(f.lifecycle, 'finish');
  try {
-  await f.finish();
-  await vi.waitFor(() => expect(finish).toHaveBeenCalled());
+  // A child exits once. Its pipes can close after the run has already been evicted.
+  expect(f.child.exitCode).toBe(1);
+  f.child.emit('close', f.child.exitCode, null);
+  await vi.waitFor(() => expect(finish).toHaveBeenCalledTimes(1));
   await expect(finish.mock.results[0].value).rejects.toThrow('unknown run');
   expect(f.publications).toEqual(before);
  } finally { finish.mockRestore(); }

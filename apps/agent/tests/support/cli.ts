@@ -41,7 +41,7 @@ function cliChild(required: { pid: number; prompts: string[] }) {
 
 /** Same OM runtime contract with either a structural executor or published Jini subprocess adapter. */
 export async function cliFixture(required: { adapter: 'structural' | 'jini'; runtimeId?: string; model?: string; bridgeFails?: boolean; cwd?: string; home?: string; store?: string;
- messages?: AssistantContext['messages']; prepareBridge?: CliDependencies['prepareBridge'];
+ messages?: AssistantContext['messages']; prepareBridge?: CliDependencies['prepareBridge']; deferCloseOnStop?: boolean;
  observer?: CliDependencies['observer']; exitDeadline?: ModelClient['deadline'];
  loginEnvironment?: CliDependencies['loginEnvironment']; providerEnvSource?: CliDependencies['providerEnvSource'];
  stdio?(input: { home: string; ports: AgentExecutorRuntimePorts }): Promise<StdioFixture> }) {
@@ -71,7 +71,10 @@ export async function cliFixture(required: { adapter: 'structural' | 'jini'; run
  const stopped: number[][] = []; let bridgeClosed = 0; let factories = 0; let prepared = 0;
  let child = cliChild({ pid: 123456, prompts });
  const children = [child];
- const finishProcess = ({ code }: { code: number }): void => { child.exitCode = code; child.stdout.end(); child.stderr.end(); child.emit('exit', code, null); child.emit('close', code, null); };
+ const finishProcess = ({ code, deferClose }: { code: number; deferClose?: boolean }): void => {
+  child.exitCode = code; child.stdout.end(); child.stderr.end(); child.emit('exit', code, null);
+  if (!deferClose) child.emit('close', code, null);
+ };
  const ports = createNodeCliExecutorPorts({ hostEnv: native.hostEnv });
  const stdio = await required.stdio?.({ home, ports });
  const executorRuntime: AgentExecutorRuntimePorts = { ...ports,
@@ -90,7 +93,7 @@ export async function cliFixture(required: { adapter: 'structural' | 'jini'; run
   processes: stdio ? ports.processes : {
    async listProcessSnapshots() { return [{ pid: child.pid, ppid: 1, command: 'offline parent' }, { pid: child.pid + 1, ppid: child.pid, command: 'offline descendant' }]; },
    async stopProcesses({ pids }) {
-    const ids = pids.map(Number); stopped.push(ids); finishProcess({ code: 1 });
+    const ids = pids.map(Number); stopped.push(ids); finishProcess({ code: 1, deferClose: required.deferCloseOnStop });
     return { alreadyStopped: false, forcedPids: [], matchedPids: ids, remainingPids: [], stoppedPids: ids };
    },
    async waitForProcessExit() { return true; },
