@@ -1,6 +1,3 @@
-@import "@jini-ai/ui/interactive-ui.css" layer(jini-plugin.vendor);
-
-@layer host-match {
 /* Give the published Jini caption Row its layout in both chat and Playground. */
 .a2ui-surface-card .a2ui-row:has(> .a2ui-text + .a2ui-text) {
   display: flex;
@@ -43,4 +40,3 @@
   .om-report [aria-busy="true"] > [data-chart-fallback],
   .om-report [aria-busy="false"] + .om-chart-loading { display: none }
   .om-chart-loading { display: block; background: var(--jini-surface) }
-}

@@ -4,7 +4,6 @@ import { A2uiSurfaceCard } from '@jini-ai/chat/react';
 import type { A2uiSurfaceCardProps } from '@jini-ai/chat/react';
 import { RoutedA2uiSurfaceCard } from '@jini-ai/chat/react/components/RoutedA2uiSurfaceCard';
 import { useRoutedA2uiSurfaceCard } from '@jini-ai/admin/shell/components/AssistantDock/hooks/use-routed-a2ui-surface-card.hooks';
-import './A2uiSurface.css';
 import { SurfaceRenderContext, useA2uiSurface, useSurfaceChartRegistry } from './A2uiSurface.hooks.js';
 import type { A2uiSurfaceProps } from './A2uiSurface.hooks.js';
 

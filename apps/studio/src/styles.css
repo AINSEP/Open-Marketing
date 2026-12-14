@@ -4,6 +4,8 @@
 @import "@jini-ai/ui-kit/react/native/styles.css";
 @import "./themes/index.css";
 @import "./shared/ui/native-dialog.css";
+@import "@jini-ai/ui/interactive-ui.css" layer(jini-plugin.vendor);
+@import "./widgets/om-chat/A2uiSurface.css" layer(host-match);
 @import "./host-match.css" layer(host-match);
 
 :root {
