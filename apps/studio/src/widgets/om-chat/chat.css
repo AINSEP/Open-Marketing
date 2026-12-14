@@ -144,10 +144,6 @@ body:has(.om-jini-chat) .jini-runtime-agent__status { flex:1 1 0; min-width:0; p
   color:var(--jini-chat-muted); background:var(--jini-chat-subtle); opacity:1;
   box-shadow:inset 0 0 0 var(--jini-border-width) var(--jini-chat-border-strong);
 }
-/* Below 650px the page is the document's scroller; the full-screen dock must not chain into it. */
-@media(max-width:650px) {
-  html:has(.shell[data-chat-open=true]) { overflow:hidden; }
-}
 @media(max-width:900px) {
   .shell[data-chat-open=true] { --jini-dock-width:0px; }
   .om-jini-chat.chat-panel { position:fixed; inset:0 0 80px; height:auto; width:100%; z-index:4; border:0; }
