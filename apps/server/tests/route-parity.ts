@@ -21,7 +21,7 @@ const baseline = JSON.parse(readFileSync(new URL('../../../development/parity-ba
 const modelKeys = Object.values(modelProtocols).map(protocol => 'POST /api/agent/v1/model/:providerId' + protocol.inboundSuffix.replace('{model}', ':model'));
 type RouteSource = { file: string; source?: string; constants?: Readonly<Record<string, string>>; map?: string };
 const sourceFiles: RouteSource[] = [
-    { file: 'composition/local-auth.ts' }, { file: 'inbound/chart-assets.ts' }, { file: 'inbound/public.ts' },
+    { file: 'composition/local-auth.ts' }, { file: 'inbound/chart-assets.ts' }, { file: 'inbound/calendar-page.ts' }, { file: 'inbound/public.ts' },
     { file: 'inbound/messaging-webhooks.ts' }, { file: 'inbound/om.ts' },
     { file: 'inbound/frontend.ts', constants: Object.fromEntries(frontendRouteKeys.map((route, index) => ['frontendRouteKeys[' + index + ']', route])) },
     { file: 'inbound/sandbox-proxy.ts', constants: { sandboxProxyPath } },
@@ -217,6 +217,8 @@ function propertyNames({ node, checker }: { node: ts.PropertyName; checker: ts.T
 const adapter = 'apps/studio/src/shared/api/http.ts';
 // These calls forward tool names supplied by their callers. Catalog dispatch checks the names at runtime.
 const forwardedCalls: Readonly<Record<string, string>> = {
+    // Jini supplies the tool name. The bridge restricts it to calendar_* before adding the OM prefix.
+    'apps/studio/src/pages/calendar/model/calendar.ts': "operations.run({ ...context, name: 'om_' + name, input, schema: z.unknown(), target: required.runtime.ids.next({}) })",
     [adapter]: 'toolOperations.run({ ...input, api, runtime: required.runtime })',
     'apps/studio/src/composition/index.ts': 'api.tool!(input)',
     'apps/studio/src/widgets/om-chat/A2uiSurface.hooks.ts': 'required.props.api.tool({ call: call.data, runId: required.props.surface.runId, frontendSessionId: required.props.surface.frontendSessionId })',

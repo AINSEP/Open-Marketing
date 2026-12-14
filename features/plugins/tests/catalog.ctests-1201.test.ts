@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { createInterface } from 'node:readline';
 import { fileURLToPath } from 'node:url';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import type { AddonList, AddonSummary, AddonUpload, Outcome, ToolDescriptor } from '@open-marketing/contracts';
+import type { AddonList, AddonSummary, AddonUpload, Outcome, ToolDescriptor, ToolPage } from '@open-marketing/contracts';
 import { createMemoryPluginAudit, createMemoryPluginObserver, createMemoryPluginRepo, createPluginService } from '../index.js';
 import type { AddonPackageAdapter } from '../index.js';
 import { context } from './fixtures/plugin.js';
@@ -159,8 +159,8 @@ describe('owner tool catalog', () => {
         result: await request<AddonSummary>({ path: '/api/addons/v1/set-enabled', body: { kind: 'agent-plugin', id, enabled } }),
     });
     const search = async ({ query, limit = 10 }: { query: string; limit?: number }) => success({
-        result: await request<ToolDescriptor[]>({ path: `/api/tools?${new URLSearchParams({ query, limit: String(limit) })}` }),
-    });
+        result: await request<ToolPage>({ path: `/api/tools?${new URLSearchParams({ query, limit: String(limit) })}` }),
+    }).items;
     const packages = async () => success({ result: await request<AddonList>({ path: packagesPath }) }).items;
     const installFixture = async ({ id, admitted }: { id: string; admitted?: boolean }) => success({
         result: await install({ upload: pluginUpload({ id, admitted, version: '1.0.0', description: 'Catalog visibility fixture' }) }),

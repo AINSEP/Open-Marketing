@@ -1227,6 +1227,58 @@ it('seeds a declared registry package unchanged and retains activation on restar
     } finally { await binding.dispose(); await f.dispose(); }
 });
 
+it('trusts the bundled Calendar page without admitting an Open Marketing backend', async () => {
+    const f = await fixture({});
+    const binding = bindServerAddons({ ...f.dependencies, yamlReader: { read: readAddonYaml } });
+    const pluginId = 'calendar';
+    try {
+        const source = new URL('../../../content/agent-plugins/calendar/package-source.json', import.meta.url);
+        await writeBundledFixture({ root: f.root, pluginId, files: { 'package-source.json': await fs.readFile(source) } });
+        value({ result: await binding.start() });
+        const catalog = async () => value({ result: await binding.addons.list({ context, query: { limit: 100 } }) }).items;
+        expect(await catalog()).toMatchObject([{ id: pluginId, enabled: true, admitted: true }]);
+        expect(await binding.findTrustedPage({ context, pluginId })).toMatchObject({ pluginId });
+        expect(await binding.agentPluginState({ context, pluginId })).toMatchObject({
+            enabled: true, bundled: true, admitted: false, capabilities: [], metadata: {},
+        });
+        value({ result: await binding.addons.setEnabled({ context, request: { kind: 'agent-plugin', id: pluginId, enabled: false } }) });
+        expect(await catalog()).toMatchObject([{ id: pluginId, enabled: false, admitted: false }]);
+    } finally { await binding.dispose(); await f.dispose(); }
+});
+
+it('copies a declared package page folder and trusts it only while the bundled plugin is switched on', async () => {
+    const f = await fixture({});
+    const dependencies = { ...f.dependencies, yamlReader: { read: ({ yaml }: { yaml: string }) => readAddonYaml({ yaml }) } };
+    const binding = bindServerAddons(dependencies);
+    const upstream = new URL('../node_modules/@jini-ai/agent-plugins/google-workspace/', import.meta.url);
+    try {
+        const source = join(f.root, 'content/agent-plugins/google-workspace');
+        await fs.mkdir(source, { recursive: true });
+        await fs.writeFile(join(source, 'package-source.json'), JSON.stringify({ registryPackage: '@jini-ai/agent-plugins/google-workspace', pages: ['ui'] }));
+        value({ result: await binding.start() });
+        const directory = await binding.packageDirectory({ context, query: { kind: 'agent-plugin', id: 'google-workspace' } });
+        const pages = (await fs.readdir(new URL('ui/', upstream))).filter(name => !name.startsWith('.'));
+        expect(pages.length).toBeGreaterThan(0);
+        for (const name of pages) expect(await fs.readFile(join(directory.rootDir, 'ui', name))).toEqual(await fs.readFile(new URL('ui/' + name, upstream)));
+        const trusted = await binding.findTrustedPage({ context, pluginId: 'google-workspace' });
+        expect(trusted).toMatchObject({ pluginId: 'google-workspace', packageRoot: directory.rootDir });
+        expect(await binding.findTrustedPage({ context, pluginId: 'higgsfield-media' })).toBeUndefined();
+        await expect(binding.findTrustedPage({ context: { ...context, scope: { ...context.scope, workspaceId: 'elsewhere' } }, pluginId: 'google-workspace' })).rejects.toThrow('Add-on scope mismatch');
+        value({ result: await binding.addons.setEnabled({ context, request: { kind: 'agent-plugin', id: 'google-workspace', enabled: false } }) });
+        expect(await binding.findTrustedPage({ context, pluginId: 'google-workspace' })).toBeUndefined();
+    } finally { await binding.dispose(); await f.dispose(); }
+});
+
+it.each([['dependency folder', 'node_modules'], ['parent escape', '../outside'], ['absolute path', '/etc']] as const)('rejects a package source page path: %s', async (_issue, page) => {
+    const f = await fixture({});
+    try {
+        await writeBundledFixture({ root: f.root, files: { 'package-source.json': JSON.stringify({ registryPackage: '@jini-ai/agent-plugins/higgsfield-media', pages: [page] }) } });
+        await fs.rename(join(f.root, 'content/agent-plugins/fixture-agent'), join(f.root, 'content/agent-plugins/higgsfield-media'));
+        expect(await f.binding.start()).toMatchObject({ ok: false, error: { code: 'unavailable' } });
+        expect(value({ result: await f.binding.addons.list({ context, query: { limit: 100 } }) }).items).toEqual([]);
+    } finally { await f.dispose(); }
+});
+
 it.each(['ambiguous', 'mismatched', 'unknown key', 'oversized'] as const)('rejects invalid package source declarations: %s', async issue => {
     const f = await fixture({});
     try {

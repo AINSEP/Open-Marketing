@@ -16,7 +16,7 @@ import { awaitRelease, modelUpstream, setting } from './model.mjs';
 import { installPickerInventory } from './picker-fixture.mjs';
 import { createNodeAgentEffects } from '../../apps/server/dist/composition/agent.js';
 import { bootServer } from '../../apps/server/dist/composition/index.js';
-import { createNodeBootIo } from '../../apps/server/dist/composition/serve.js';
+import { bundledCalendar, createNodeBootIo } from '../../apps/server/dist/composition/serve.js';
 import { processChannel } from '../../apps/server/dist/composition/desktop-bridge.js';
 
 const configuration = z.object({
@@ -212,6 +212,7 @@ async function main() {
     process.stdout.write('OM_READY ' + JSON.stringify({ studioUrl }) + '\n');
   };
   const io = { ...createNodeBootIo({ projectRoot: root, studioRoot: join(root, 'apps/studio/dist'), ready }),
+    calendar: await bundledCalendar({ projectRoot: root }),
     ...(config.fixture === 'hard3-creative' ? { renderSandboxImage: fixtureCreativeRenderer() } : {}) };
   if (['59', '76'].includes(config.scenario)) await writeFile(join(env.OM_STATE_ROOT, 'picker-codex'), '', { mode: 0o600 });
   configureAgentEffects({ io, env, config });

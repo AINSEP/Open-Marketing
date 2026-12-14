@@ -235,11 +235,11 @@ it('finds an enabled package by embedded skill metadata and refuses disabled or 
         expect(source.name).toBe(source.id);
         const definitions = [{ ...source, capability: source.name, policy: 'read' as const, parse: vi.fn(), invoke: vi.fn() }];
         for (const query of ['fixture-skill', 'load instructions for']) {
-            expect(value({ result: listOmTools({ clock: { now: () => 0 }, definitions, query, limit: 25 }) })).toMatchObject([
+            expect(value({ result: listOmTools({ clock: { now: () => 0 }, definitions, query, limit: 25 }) }).items).toMatchObject([
                 { name: source.id, inputSchema: { properties: { skill: { type: 'string' } } } },
             ]);
         }
-        expect(value({ result: listOmTools({ clock: { now: () => 0 }, definitions, query: 'Fixture-only', limit: 25 }) })).toEqual([]);
+        expect(value({ result: listOmTools({ clock: { now: () => 0 }, definitions, query: 'Fixture-only', limit: 25 }) })).toEqual({ items: [], cursor: null });
         expect(JSON.stringify(sources)).not.toContain(f.root);
         expect(await invokeAddonTool({ context, dependencies, sourceId: source.id, revision: 'stale', input: { skill: 'fixture-skill' } }))
             .toMatchObject({ ok: false, error: { code: 'conflict' } });
@@ -298,7 +298,7 @@ it('enabled package lookup matches installed name and ID', async () => {
         const [source] = value({ result: await loadAddonToolSources({ context, dependencies }) });
         const definitions = [{ ...source, capability: source.name, policy: 'read' as const, parse: vi.fn(), invoke: vi.fn() }];
         for (const query of ['Reporting-Companion', 'fixture agent']) {
-            expect(value({ result: listOmTools({ clock: { now: () => 0 }, definitions, query, limit: 1 }) })).toMatchObject([{ name: source.name,
+            expect(value({ result: listOmTools({ clock: { now: () => 0 }, definitions, query, limit: 1 }) }).items).toMatchObject([{ name: source.name,
                 description: expect.stringContaining('Reporting Companion (fixture-agent)') }]);
         }
     } finally { await f.dispose(); }
@@ -317,7 +317,7 @@ it('selected package guidance is attributed separately from standalone prose', a
         const standalone = sources.find(source => source.kind === 'skill')!;
         const embedded = sources.find(source => source.kind === 'agent-plugin')!;
         const definitions = [standalone, embedded].map(source => ({ ...source, capability: source.name, policy: 'read' as const, parse: vi.fn(), invoke: vi.fn() }));
-        const found = value({ result: listOmTools({ clock: { now: () => 0 }, definitions, query: 'fixture agent', limit: 2 }) });
+        const found = value({ result: listOmTools({ clock: { now: () => 0 }, definitions, query: 'fixture agent', limit: 2 }) }).items;
         expect(found.map(tool => tool.name)).toEqual([embedded.name, standalone.name]);
         expect(found[1].description).toContain('Standalone skill: fixture-skill (skill_fixture-skill)');
         for (const source of [embedded, standalone]) {

@@ -35,7 +35,7 @@ const help = [
   "om approvals answer <card-id> --choice <allow|allow_chat|always_allow|cancel> [--confirm-digest <digest>]",
   "om ads halt --account <id>", "om settings generation show",
   "om ask <prompt> [--conversation <id>] [--attach <file> ...] | om ask --prompt-file <path|-> [--conversation <id>] [--attach <file> ...] (up to 10 files, including at most 4 PNG/JPEG/WebP images at 25 MiB each; PDF/CSV/TXT/Markdown/JSON at 10 MiB each)", "All commands: --json, --help",
-  "om tools list [--limit 1..100]", "om tools show <name>", "om tools call <name> --input-file <path|->",
+  "om tools list [--limit 1..100] [--cursor C]", "om tools show <name>", "om tools call <name> --input-file <path|->",
   "om tools call om_campaign_update --input-file edit.json",
   "Tool calls use the server policy. Text mode displays/answers its exact card; --json returns a pending receipt.",
   "om addons list|install|enable|disable|uninstall --help", "om integrations list|connect|disconnect --help",
@@ -114,7 +114,7 @@ function buildCommand(required: { name: Command["name"]; operands: readonly stri
       return commandInput({ ...required, name, allowed: ["limit", "cursor"], count: 0,
         schema: z.strictObject({ query: pageInput }), input: { query: { limit: values.limit, cursor: values.cursor } } });
     case "tools-list":
-      return commandInput({ ...required, name, allowed: ["limit"], count: 0, schema: z.strictObject({ query: pageInput }), input: { query: { limit: values.limit ?? "100" } } });
+      return commandInput({ ...required, name, allowed: ["limit", "cursor"], count: 0, schema: z.strictObject({ query: pageInput }), input: { query: { limit: values.limit ?? "100", cursor: values.cursor } } });
     case "tools-show":
       return commandInput({ ...required, name, allowed: [], count: 1, schema: z.strictObject({ id: pathId }), input: { id: operands[0] } });
     case "tools-call":

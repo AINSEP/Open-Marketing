@@ -152,7 +152,7 @@ function dependencyDeclarationViolations({ pkg, name, version, packages }) {
 }
 /** Uploaded plugins are unrestricted (owner, 2026-10-13), so their code must be loaded by computed URL.
  * Only the two executable boundaries may do that and inject the loader: the server's serve.ts (plugin code)
- * and studio's main.ts (enabled chart-provider bundles in the browser).
+ * and studio's main.ts (enabled chart-provider bundles and the trusted Calendar page module in the browser).
  */
 const pluginLoaderFiles = new Set(['apps/server/src/composition/serve.ts', 'apps/studio/src/main.ts']);
 export function nonliteralImportAllowed({ file }) {

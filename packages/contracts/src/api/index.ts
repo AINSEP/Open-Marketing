@@ -11,11 +11,17 @@ export const marketplaceNavigationTargetSchema = z.enum(["/marketplace/creators"
 export type MarketplaceNavigationTarget = z.infer<typeof marketplaceNavigationTargetSchema>;
 /** Every page a user can open; assistant navigation accepts exactly this set (one schema, no second list). */
 /** Pages the sidebar shows before they open: each renders a layout sketch and a Soon note. */
-export const plannedNavigationTargetSchema = z.enum(["/connect", "/calendar", "/audience", "/inbox", "/automations", "/reports"]);
+export const plannedNavigationTargetSchema = z.enum(["/connect", "/audience", "/inbox", "/automations", "/reports"]);
 export type PlannedNavigationTarget = z.infer<typeof plannedNavigationTargetSchema>;
 
-export const studioNavigationTargetSchema = z.union([navigationTargetSchema, addonNavigationTargetSchema, marketplaceNavigationTargetSchema, plannedNavigationTargetSchema, z.literal("appearance"), z.literal("browser"), z.literal("playground"), z.literal("/chat"), z.literal("/ai-agents")]);
+export const studioNavigationTargetSchema = z.union([navigationTargetSchema, addonNavigationTargetSchema, marketplaceNavigationTargetSchema, plannedNavigationTargetSchema, z.literal("appearance"), z.literal("browser"), z.literal("playground"), z.literal("/chat"), z.literal("/ai-agents"), z.literal("/calendar")]);
 export type StudioNavigationTarget = z.infer<typeof studioNavigationTargetSchema>;
+/** The Calendar agent plugin's trusted fragment: inert HTML plus the asset URLs the server will serve for it. */
+export const calendarPageSchema = z.strictObject({
+  html: z.string().max(1_048_576),
+  assets: z.array(z.string().regex(/^\/api\/addons\/v1\/calendar-assets\/[A-Za-z0-9_./-]{1,300}$/).refine(path => !path.split("/").includes(".."), "Asset paths stay inside the plugin")).max(32),
+});
+export type CalendarPage = z.infer<typeof calendarPageSchema>;
 /** Frontend effects OM binds. Jini owns these tools' schemas and implementations. */
 export const studioPageToolIds: readonly string[] = Object.freeze([
  'navigation.list', 'navigation.open', 'page.context', 'page.navigate', 'page.find_elements',
@@ -246,10 +252,15 @@ export type AssistantContext = z.infer<typeof assistantContextSchema>;
 /** Discovery data only; effects are classified and authority is rechecked by the server. */
 export const toolDescriptorSchema = z.strictObject({ name: idSchema, description: z.string().max(4096), inputSchema: boundedJsonSchema.pipe(z.record(z.string(), z.json())), effects: z.array(effectCategorySchema).min(1).max(10) });
 export type ToolDescriptor = z.infer<typeof toolDescriptorSchema>;
-const toolSearchWireSchema = z.strictObject({ query: z.string().max(1024).optional(), limit: z.number().int().min(1).max(100).default(25) });
+/** Offset into the filtered tool list. The catalog outgrows one page once add-on and plugin tools join it. */
+const toolCursorSchema = z.string().regex(/^\d{1,6}$/);
+const toolSearchWireSchema = z.strictObject({ query: z.string().max(1024).optional(), limit: z.number().int().min(1).max(100).default(25), cursor: toolCursorSchema.optional() });
 export type ToolSearch = z.infer<typeof toolSearchWireSchema>;
 /** Preserve Zod pipe compatibility for callers that already supply a numeric limit. Boundary parsing accepts omission. */
 export const toolSearchSchema = toolSearchWireSchema as typeof toolSearchWireSchema & z.ZodType<ToolSearch, ToolSearch>;
+/** One page of tool descriptors; a null cursor means the list is complete. */
+export const toolPageSchema = z.strictObject({ items: toolDescriptorSchema.array().max(100), cursor: toolCursorSchema.nullable() });
+export type ToolPage = z.infer<typeof toolPageSchema>;
 export const toolCallSchema = z.strictObject({ name: idSchema, input: boundedJsonSchema, operationId: idSchema });
 export type ToolCall = z.infer<typeof toolCallSchema>;
 /** Pending means no tool output yet. A completed result carries the actual bounded output. */

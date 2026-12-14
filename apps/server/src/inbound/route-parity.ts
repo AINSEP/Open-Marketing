@@ -78,8 +78,9 @@ const exempt = [
         ...Object.values(modelProtocols).map(protocol => 'POST /api/agent/v1/model/:providerId' + protocol.inboundSuffix.replace('{model}', ':model'))]],
     ['binary-ingress', 'Owner media bytes through the same canonical library', ['POST /api/media/upload']],
     ['binary-ingress', 'Scoped staging reference or cleanup of an uncommitted attachment batch', ['POST /api/attachments', 'DELETE /api/attachments']],
-    ['bytes-download', 'Byte response scoped to media, chart, credential-card asset or run document', [
+    ['bytes-download', 'Byte response scoped to media, chart, Calendar page fragment, credential-card asset or run document', [
         'GET /api/media/:id/content', 'GET /api/media/:id/poster', 'GET /api/addons/v1/chart-assets/:digest/:file', 'GET /api/addons/v1/integrations/credential-asset',
+        'GET /api/addons/v1/calendar-page', 'GET /api/addons/v1/calendar-assets/:path',
         'GET /api/agent/v1/runs/:id/context/documents/:assetId', 'GET /:studioAsset']],
     ['secret-once', 'Owner enters sealed credentials or receives launch credentials', [
         'POST ' + localAccessPath, 'POST /api/addons/v1/integrations/token', 'POST /api/addons/v1/integrations/token-paste',

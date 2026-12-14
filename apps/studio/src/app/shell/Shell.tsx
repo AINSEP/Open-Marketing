@@ -7,6 +7,7 @@ import { PluginsPage, AgentPluginsPage, SkillsPage, InstalledAgentAddons } from 
 import { MarketplacePage, MarketplaceLink } from "../../pages/marketplace/index.js";
 import { AgentRuntimes } from "../../pages/ai-agents/index.js";
 import { PlannedPage } from "../../pages/planned/index.js";
+import { CalendarPage } from "../../pages/calendar/index.js";
 import type { AddonNavigationTarget } from "@open-marketing/contracts";
 import { NAV_ICONS, WORKSPACE_CANVAS_HANDLE, SIDEBAR_RAIL_HANDLE, navGroupToggleHandle } from "../../shared/navigation/index.js";
 import { BrandMark, PageTabIcon } from "../../shared/ui/index.js";
@@ -54,6 +55,7 @@ export function Shell(props: ShellProps) {
         {shell.target === "activity" && <ActivitySections leads={<LeadsPage api={props.api} runtime={props.runtime} />} alerts={shell.snapshot && <AlertsFeed api={props.api} runtime={props.runtime} />} activity={shell.snapshot && <WorkspaceCanvas target="activity" snapshot={shell.snapshot} cards={shell.session.cards} onOpenChat={shell.openChat} api={props.api} runtime={props.runtime} />} />}
         {shell.marketplaceTarget && <MarketplacePage target={shell.marketplaceTarget} />}
         {shell.plannedTarget && <PlannedPage target={shell.plannedTarget} />}
+        {shell.target === "/calendar" && <CalendarPage api={props.api} runtime={props.runtime} session={props.session} host={props.calendar} revision={props.addonRevision ?? props.reconnectVersion} />}
         <WorkspacePage shell={shell} host={props} />
       </div>
     </main>

@@ -430,7 +430,7 @@ it('exposes scoped results and replay-safe campaign refresh through the shared t
         const confirmations = createMemoryConfirmationExchange({ clock: f.clock, ids: f.ids, async recordAnswer() { return { ok: true, value: undefined }; } });
         const services = { reporting, confirmations, campaigns: createMemoryCampaignRepo({}), safety: createMemorySafetyRepo({ clock: f.clock, ids: f.ids, ownerTimezone: 'UTC' }) };
         const definitions = value({ result: await buildOmToolDefinitions({ context, services }) });
-        const hits = value({ result: listOmTools({ definitions, clock: f.clock, query: 'campaign results attributed unattributed enquiries', limit: 1 }) });
+        const hits = value({ result: listOmTools({ definitions, clock: f.clock, query: 'campaign results attributed unattributed enquiries', limit: 1 }) }).items;
         expect(hits).toMatchObject([{ name: 'om_measure_results' }]);
         expect(hits[0]?.description).toMatch(/attributed.*unattributed/i);
         const results = definitions.find(tool => tool.name === 'om_measure_results')!;

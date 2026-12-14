@@ -800,7 +800,7 @@ it('returns specific unavailable tool reasons without changing owner HTTP invent
     try {
         const services = { ...f.services, tools };
         expect(await handleOwnerRequest({ context: owner, services, request: { method: 'GET', path: '/api/tools' } }))
-            .toMatchObject({ status: 200, body: { ok: true, value: [{ name: unavailable.name }, { name: f.definition.name }] } });
+            .toMatchObject({ status: 200, body: { ok: true, value: { items: [{ name: unavailable.name }, { name: f.definition.name }], cursor: null } } });
         expect(await handleOwnerRequest({ context: owner, services, request: { method: 'GET', path: '/api/tools/describe/' + unavailable.name } }))
             .toMatchObject({ status: 200, body: { ok: true, value: { name: unavailable.name } } });
         expect(await discover({ name: META_TOOLS.describe, arguments: { id: unavailable.name } }))
@@ -1024,11 +1024,16 @@ it('restores owner-disabled and owner-enabled states for a bundled agent plugin 
         await setEnabled({ enabled: true });
         value({ result: await session.running.stop({}) });
         session = await start();
-        // The owner search caps broad matches at 100; verify any missing names with targeted searches.
+        // Broad matches span several pages of at most 100; follow the cursor to the end.
         const found = async ({ name }: { name: string }): Promise<string[]> => {
-            const page = await fetch(session.origin + '/api/tools?limit=100&query=' + encodeURIComponent(name), { headers: session.headers });
-            expect(page.status).toBe(200);
-            return ((await page.json()) as { value: { name: string }[] }).value.map(tool => tool.name);
+            const names: string[] = [];
+            for (let cursor: string | null = ''; cursor !== null;) {
+                const page = await fetch(session.origin + '/api/tools?limit=100&query=' + encodeURIComponent(name) + (cursor ? '&cursor=' + cursor : ''), { headers: session.headers });
+                expect(page.status).toBe(200);
+                const body = (await page.json()) as { value: { items: { name: string }[]; cursor: string | null } };
+                names.push(...body.value.items.map(tool => tool.name)); cursor = body.value.cursor;
+            }
+            return names;
         };
         const expected = 'addon_agent_plugin_' + createHash('sha256').update(seeded.id).digest('hex').slice(0, 32);
         expect(await found({ name: expected })).toContain(expected);
@@ -1400,13 +1405,13 @@ it('reads instructions without a card and re-resolves removal before another inv
     const tools = createOmTools({ clock: f.clock, observer: f.observer, confirmations: f.services.confirmations as ReturnType<typeof createMemoryConfirmationExchange>,
         authorize: () => ({ ok: true, value: undefined }), definitions: input => buildOmToolDefinitions({ ...input, services: f.services, addons }) });
     try {
-        const catalog = value({ result: await tools.list({ context: owner, limit: 100 }) });
+        const catalog = value({ result: await tools.list({ context: owner, limit: 100 }) }).items;
         const source = catalog.find(tool => tool.name.startsWith('addon_plugin_'))!;
         expect(await tools.dispatch({ context: agent, call: { name: source.name, operationId: 'addon-operation', input: {} } })).toMatchObject({ value: { status: 'completed', output: { instructions: 'Fixture contribution' } } });
         expect(value({ result: await f.services.confirmations.list({ context: owner, query: { limit: 100 } }) }).items).toEqual([]);
         addons.addons.list = async () => ({ ok: true, value: { items: [], cursor: null } });
         expect(await tools.dispatch({ context: agent, call: { name: source.name, operationId: 'after-removal', input: {} } })).toMatchObject({ ok: false });
-        expect(value({ result: await tools.list({ context: owner, limit: 100 }) }).some(tool => tool.name === source.name)).toBe(false);
+        expect(value({ result: await tools.list({ context: owner, limit: 100 }) }).items.some(tool => tool.name === source.name)).toBe(false);
     } finally { await tools.dispose({}); await f.tools.dispose({}); }
 });
 
@@ -2204,9 +2209,46 @@ it('CLI spend requires an exact card on every operation, rejects Always allow an
 
 it('matches every query word across the tool name and description and returns its schema', async () => {
  const f = fixture({});
- const found = value({ result: await f.tools.list({ context: owner, query: 'exact fixture', limit: 10 }) });
+ const found = value({ result: await f.tools.list({ context: owner, query: 'exact fixture', limit: 10 }) }).items;
  expect(found).toHaveLength(1); expect(found[0]).toMatchObject({ name: 'fixture_write', inputSchema: expect.any(Object) });
- expect(value({ result: await f.tools.list({ context: owner, query: 'fixture absent', limit: 10 }) })).toEqual([]);
+ expect(value({ result: await f.tools.list({ context: owner, query: 'fixture absent', limit: 10 }) })).toEqual({ items: [], cursor: null });
+});
+
+it('pages the owner tool list with a cursor so tools past the first page stay reachable', async () => {
+ const f = fixture({});
+ const names = ['a', 'b', 'c', 'd', 'e'].map(suffix => 'fixture_page_' + suffix);
+ const tools = createOmTools({ clock: f.clock, observer: f.observer, confirmations: f.services.confirmations as ReturnType<typeof createMemoryConfirmationExchange>,
+  authorize: () => ({ ok: true, value: undefined }), definitions: async () => ({ ok: true, value: names.map(name => ({ ...f.definition, name })) }) });
+ const services = { ...f.services, tools };
+ try {
+  expect(value({ result: await tools.list({ context: owner, limit: 100 }) })).toMatchObject({ items: names.map(name => ({ name })), cursor: null });
+  const paged: string[] = [];
+  for (let cursor: string | undefined; ;) {
+   const page = value({ result: await tools.list({ context: owner, limit: 2, ...(cursor === undefined ? {} : { cursor }) }) });
+   paged.push(...page.items.map(tool => tool.name));
+   if (page.cursor === null) break;
+   cursor = page.cursor;
+  }
+  expect(paged).toEqual(names);
+  expect(value({ result: await tools.list({ context: owner, limit: 2, cursor: '4' }) })).toMatchObject({ items: [{ name: names[4] }], cursor: null });
+  expect(value({ result: await tools.list({ context: owner, limit: 2, cursor: '5' }) })).toEqual({ items: [], cursor: null });
+  expect(value({ result: await tools.list({ context: owner, query: 'fixture', limit: 2, cursor: '2' }) })).toMatchObject({ items: [{}, {}], cursor: '4' });
+  expect(await handleOwnerRequest({ context: owner, services, request: { method: 'GET', path: '/api/tools', query: { limit: '2', cursor: '2' } } }))
+   .toMatchObject({ status: 200, body: { ok: true, value: { items: [{ name: names[2] }, { name: names[3] }], cursor: '4' } } });
+  for (const cursor of ['-1', 'abc', '1234567']) {
+   expect(await handleOwnerRequest({ context: owner, services, request: { method: 'GET', path: '/api/tools', query: { cursor } } }))
+    .toMatchObject({ status: 400, body: { ok: false, error: { code: 'invalid_input' } } });
+  }
+ } finally { await tools.dispose({}); await f.tools.dispose({}); }
+});
+
+it('CLI tools list forwards a cursor to the owner route', async () => {
+ const f = toolCliFixture();
+ try {
+  value({ result: await runOmCli({ argv: ['tools', 'list', '--limit', '1', '--cursor', '1', '--json'], runtime: f.runtime }) });
+  expect(f.requests[0]).toMatchObject({ path: '/api/tools', method: 'GET' });
+  expect(f.stdout.join('')).toContain('"cursor"');
+ } finally { await f.tools.dispose({}); }
 });
 
 it('updates and restores media without a card, but requires an exact Trash card', async () => {

@@ -7,14 +7,14 @@ import type { CreativeService } from '@open-marketing/creative';
 import type { DispatchPermit, EffectRequest, FrozenDispatchRequest, SafetyService } from '@open-marketing/safety';
 import { effectRequestSchema } from '@open-marketing/safety';
 import type { routes } from './cli/http.js';
-import type { ApproverRef, ApprovalResponse, CallContext, CallOptions, ConfirmationCard, Outcome, ToolCall, ToolDescriptor, ToolOperation, ToolResult } from '@open-marketing/contracts';
+import type { ApproverRef, ApprovalResponse, CallContext, CallOptions, ConfirmationCard, Outcome, ToolCall, ToolDescriptor, ToolOperation, ToolPage, ToolResult } from '@open-marketing/contracts';
 
 /** Leaf dispatcher contract shared by owner ingress and the catalog implementation.
  * Unknown outcomes remain queryable for reconciliation and never authorize a retry.
  * @example const operation = await tools.operation({ context, operationId });
  */
 export interface OmTools {
-    list(required: { context: CallContext; query?: string; limit: number; names?: readonly string[] }): Promise<Outcome<readonly ToolDescriptor[]>>;
+    list(required: { context: CallContext; query?: string; limit: number; cursor?: string; names?: readonly string[] }): Promise<Outcome<ToolPage>>;
     model: {
         readonly tools: CommandSurface['tools'];
         call(required: CommandSurfaceRequest & { callContext: CallContext; operationId: string }): ReturnType<CommandSurface['call']>;

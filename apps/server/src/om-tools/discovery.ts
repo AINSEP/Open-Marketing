@@ -1,4 +1,4 @@
-import { parseBoundary, toolDescriptorSchema, toolSearchSchema, type ClockPort, type Outcome, type ToolDescriptor } from '@open-marketing/contracts';
+import { parseBoundary, toolDescriptorSchema, toolSearchSchema, type ClockPort, type Outcome, type ToolDescriptor, type ToolPage } from '@open-marketing/contracts';
 import { buildToolCatalogQuery, createMemoryCatalogStoreFactory } from '@jini-ai/registry/tool-catalog-builder';
 import { createSearchEnricher } from '@jini-ai/core/tool-catalog-memory';
 import type { OmToolDefinition } from '../om-tool-types.js';
@@ -52,12 +52,15 @@ function presentationPriority({ definition, query }: { definition: OmToolDefinit
     return exactPackage ? 1 : 2;
 }
 
-/** Owner HTTP retains its inventories and full descriptor contract. */
-export function listOmTools(input: CatalogInput & { query?: string; limit: number }): Outcome<readonly ToolDescriptor[]> {
-    const parsed = parseBoundary({ schema: toolSearchSchema, input: { query: input.query, limit: input.limit } });
+/** Owner HTTP retains its inventories and full descriptor contract, one page at a time.
+ * The cursor is an offset into the filtered list, so a page can shift if the catalog changes between reads. */
+export function listOmTools(input: CatalogInput & { query?: string; limit: number; cursor?: string }): Outcome<ToolPage> {
+    const parsed = parseBoundary({ schema: toolSearchSchema, input: { query: input.query, limit: input.limit, cursor: input.cursor } });
     if (!parsed.ok) return parsed;
     const query = parsed.value.query?.trim();
     const byId = new Map(input.definitions.map(tool => [tool.name, tool]));
-    const definitions = query ? searchCatalog({ ...input, query }).map(hit => byId.get(hit.id)!) : input.definitions;
-    return { ok: true, value: definitions.slice(0, input.limit).map(definition => descriptor({ definition })) };
+    const definitions = query ? searchCatalog({ ...input, query, limit: input.definitions.length }).map(hit => byId.get(hit.id)!) : input.definitions;
+    const start = Number(parsed.value.cursor ?? 0);
+    const end = start + parsed.value.limit;
+    return { ok: true, value: { items: definitions.slice(start, end).map(definition => descriptor({ definition })), cursor: end < definitions.length ? String(end) : null } };
 }

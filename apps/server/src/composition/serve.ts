@@ -22,9 +22,17 @@ import { createOAuthUrlGuard, type OAuthHttpPorts } from '@jini-ai/oauth';
 import { createHttpClient, createNodeGuardedHttpPorts, guardedFetch } from '@jini-ai/platform/http/guarded';
 import { oauthCallbackPath } from '../integration-oauth-contracts.js';
 import { bootServer, type BootedServer, type ServerBootIo } from './index.js';
+import { loadBundledCalendar } from './calendar-package.js';
 import { processChannel } from './desktop-bridge.js';
 import { localFailure, localStateRoot, readLocalFile, type LocalFilesystem } from './local-auth.js';
 import { createStudioDevProxy, studioDevUrl } from './studio-dev.js';
+/** The bundled Jini Calendar, loaded through this file's URL import; absent unless OM declares it. */
+export function bundledCalendar(required: { projectRoot: string }) {
+    const require = createRequire(import.meta.url);
+    return loadBundledCalendar({ ...required, resolve: ({ specifier }) => require.resolve(specifier), load: loadPluginModule,
+        exists: ({ path }) => fs.stat(path).then(() => true, (error: NodeJS.ErrnoException) => { if (error.code === 'ENOENT') return false; throw error; }),
+        readJson: async ({ path }) => JSON.parse(Buffer.from(await readLocalFile({ fs, path, maxBytes: 65536 })).toString('utf8')) as unknown });
+}
 async function loadPluginModule({ moduleUrl }: { moduleUrl: string }): Promise<Record<string, unknown>> { return import(moduleUrl); }
 /** Load a verified snapshot URL's default export; import errors propagate and plugin cost is unbounded. */
 export async function loadAddonModule(required: { moduleUrl: string }): Promise<unknown> { return (await loadPluginModule(required)).default; }
@@ -168,7 +176,7 @@ async function main(): Promise<void> {
             process.stdout.write('OM_READY ' + JSON.stringify(value) + '\n');
         } }, { studioDevUrl: devUrl.value });
     const result = await bootServer({ env: { ...process.env, OM_STATE_ROOT: localStateRoot({ env: process.env, home: homedir() }),
-        OM_TIMEZONE: process.env.OM_TIMEZONE ?? Intl.DateTimeFormat().resolvedOptions().timeZone }, io, clock, ids, observer },
+        OM_TIMEZONE: process.env.OM_TIMEZONE ?? Intl.DateTimeFormat().resolvedOptions().timeZone }, io: { ...io, calendar: await bundledCalendar({ projectRoot: io.projectRoot }) }, clock, ids, observer },
         { desktop: processChannel({ process }) });
     if (!result.ok) {
         process.off('SIGTERM', onSignal);

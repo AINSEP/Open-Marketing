@@ -160,9 +160,9 @@ it.each(['agent', 'owner'] as const)('Higgsfield %s-first discovery recovers aft
     f.controls.saved = 'oauth-completed';
     cooldown.abort();
     const list = { query: 'job_status', limit: 5 };
-    const firstResult = value({ result: await f.tools.list({ ...list, context }) });
+    const firstResult = value({ result: await f.tools.list({ ...list, context }) }).items;
     expect(firstResult).toHaveLength(1);
-    expect(value({ result: await f.tools.list({ ...list, context: first === 'agent' ? f.context : f.agent }) })).toEqual(firstResult);
+    expect(value({ result: await f.tools.list({ ...list, context: first === 'agent' ? f.context : f.agent }) }).items).toEqual(firstResult);
     const name = firstResult[0].name;
     const call = { name, operationId: 'job-status', input: { operationId: 'job-status', arguments: { jobId: 'fixture-job' } } };
     expect(await f.tools.dispatch({ context: f.agent, call })).toMatchObject({ ok: true, value: { status: 'completed', output: { status: 'succeeded',
@@ -192,7 +192,7 @@ it('hosted reads report safe failures and deferred video stays unavailable', asy
     const read = definitions.find(tool => tool.name.endsWith('_job_status'))!;
     expect(video.unavailableReason).toContain('Video generation is deferred');
     const diagnostic = { name: video.name, description: expect.stringContaining(video.unavailableReason!) };
-    expect(await f.tools.list({ context: f.agent, query: 'generate_video', limit: 5 })).toMatchObject({ ok: true, value: [diagnostic] });
+    expect(await f.tools.list({ context: f.agent, query: 'generate_video', limit: 5 })).toMatchObject({ ok: true, value: { items: [diagnostic], cursor: null } });
     expect(await f.tools.describe({ context: f.agent, name: video.name })).toMatchObject({ ok: true, value: diagnostic });
     expect(await f.tools.dispatch({ context: f.context, call: { name: video.name, operationId: 'video', input: { operationId: 'video', arguments: {} } } }))
       .toMatchObject({ ok: false, error: { code: 'not_implemented', message: video.unavailableReason } });
@@ -699,12 +699,12 @@ it('package and leaf find the same hosted tool', async () => {
   const tools = createOmTools({ definitions: input => sessions.definitions(input), clock, observer: { observe() {} }, authorize: () => ({ ok: true, value: undefined }),
     confirmations: createMemoryConfirmationExchange({ ...answerAudit(), clock, ids: { next: () => 'unused-card' } }) });
   try {
-    const leaf = value({ result: await tools.list({ context: f.context, query: 'echo', limit: 100 }) });
+    const leaf = value({ result: await tools.list({ context: f.context, query: 'echo', limit: 100 }) }).items;
     expect(leaf).toHaveLength(1);
     expect(leaf[0]).toMatchObject({ name: expect.stringMatching(/^mcp_[a-f0-9]{16}_echo$/),
       inputSchema: { properties: { arguments: { required: ['query'] } } } });
-    expect(value({ result: await tools.list({ context: f.context, query: 'Installed Media', limit: 100 }) })).toEqual(leaf);
-    expect(value({ result: await tools.list({ context: f.context, query: 'fixture-plugin', limit: 100 }) })).toEqual(leaf);
+    expect(value({ result: await tools.list({ context: f.context, query: 'Installed Media', limit: 100 }) }).items).toEqual(leaf);
+    expect(value({ result: await tools.list({ context: f.context, query: 'fixture-plugin', limit: 100 }) }).items).toEqual(leaf);
   } finally { tools.dispose({}); await sessions.close({ context: f.context, connectionId: f.connection.connectionId }); }
 });
 
