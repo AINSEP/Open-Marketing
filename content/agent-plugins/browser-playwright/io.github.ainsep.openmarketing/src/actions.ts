@@ -1,4 +1,4 @@
-import type { Page } from "playwright-core";
+import type { Dialog, Page } from "playwright-core";
 import { browserRefusal } from "@open-marketing/contracts";
 import type { BrowserActReceipt, BrowserAction, Outcome } from "@open-marketing/contracts";
 import type { Live, TabState } from "./connection.js";
@@ -8,7 +8,7 @@ const actionTimeoutMs = 10_000;
 const settleMs = 400;
 const downloadWaitMs = 30_000;
 const popupWaitMs = 5000;
-type Dispatch = { run: () => Promise<unknown>; download?: boolean; downloadUrl?: string };
+type Dispatch = { run: () => Promise<unknown>; download?: boolean; downloadUrl?: string; priorDialog?: Dialog };
 
 const ok = <T>(input: { value: T }): Outcome<T> => ({ ok: true, value: input.value });
 const delay = (input: { ms: number }) => new Promise<void>(resolve => { setTimeout(resolve, input.ms); });
@@ -77,7 +77,15 @@ function dialogAction(required: { tab: TabState; action: Extract<BrowserAction, 
   const { action, tab } = required;
   const dialog = tab.dialog;
   if (!dialog) return browserRefusal({ reason: "stale_ref", detail: "no dialog is open" });
-  return ok({ value: { run: async () => { tab.dialog = undefined; await (action.action === "accept" ? dialog.accept(action.text) : dialog.dismiss()); } } });
+  return ok({ value: { priorDialog: dialog, run: async () => {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const timeout = new Promise<never>((_, reject) => {
+      timer = setTimeout(() => reject(new Error("dialog handling timed out")), actionTimeoutMs);
+    });
+    try { await Promise.race([action.action === "accept" ? dialog.accept(action.text) : dialog.dismiss(), timeout]); }
+    // Playwright marks a dialog handled before the CDP call, so a rejected accept/dismiss can never be retried: clear it once the call settles.
+    finally { clearTimeout(timer); if (tab.dialog === dialog) tab.dialog = undefined; }
+  } } });
 }
 
 function downloadAction(required: { page: Page; action: Extract<BrowserAction, { kind: "download" }> }): Outcome<Dispatch> | undefined {
@@ -110,10 +118,12 @@ export async function plan(required: { tab: TabState; action: BrowserAction; loc
   return element ?? browserRefusal({ reason: "unsupported", detail: action.kind + " is not available in the in-app browser" });
 }
 
-/** Waits for the click to finish, a dialog to open (a pending dialog blocks the click), or the timeout. */
-async function settle(required: { tab: TabState; running: Promise<unknown> }): Promise<"done" | "dialog"> {
+/** Waits for the click to finish, a new dialog to open (a pending dialog blocks the click), or the timeout. A dialog
+ * that was already open before the action does not count: it is the one the action is dismissing. */
+async function settle(required: { tab: TabState; running: Promise<unknown> }, optional: { prior?: TabState["dialog"] } = {}): Promise<"done" | "dialog"> {
   let polling = true;
-  const dialog = (async () => { while (polling && !required.tab.dialog) await delay({ ms: 50 }); return "dialog" as const; })();
+  const opened = () => required.tab.dialog !== undefined && required.tab.dialog !== optional.prior;
+  const dialog = (async () => { while (polling && !opened()) await delay({ ms: 50 }); return "dialog" as const; })();
   try { return await Promise.race([required.running.then(() => "done" as const), dialog]); }
   finally { polling = false; }
 }
@@ -161,7 +171,7 @@ export async function perform(required: { live: Live; tab: TabState; dispatch: D
   const running = required.dispatch.run();
   running.catch(() => undefined); // a click held by a dialog settles later
   let status: BrowserActReceipt["status"] = "sent";
-  try { if (await settle({ tab, running }) === "done") await delay({ ms: settleMs }); }
+  try { if (await settle({ tab, running }, { prior: required.dispatch.priorDialog }) === "done") await delay({ ms: settleMs }); }
   catch { status = "unknown"; }
   const staged = await exactDownload;
   const download = exactDownload ? staged : required.dispatch.download ? await awaitDownload({ live, before: before.downloads }) : undefined;
