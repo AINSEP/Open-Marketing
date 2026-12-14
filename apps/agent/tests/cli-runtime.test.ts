@@ -159,6 +159,22 @@ it('published Jini definitions prove Codex read-only and every explicit OFF; not
  expect(argv).not.toContain('danger-full-access'); expect(argv).not.toContain('workspace-write'); expect(def.promptViaStdin).toBe(true);
 });
 
+it.each([
+ { cliVersion: 'codex-cli 0.174.0', legacySkills: true },
+ { cliVersion: 'codex-cli 0.177.3', legacySkills: false },
+])('uses the detected $cliVersion when building the restricted Codex launch', async ({ cliVersion, legacySkills }) => {
+ const f = await cliFixture({ adapter: 'jini', runtimeId: 'codex' });
+ const resolveLaunch = f.native.resolveAgentLaunch;
+ f.native.resolveAgentLaunch = () => ({ ...resolveLaunch(), cliVersion });
+ try {
+  await f.runtime.startRun(f.request); await f.entered;
+  const { argv } = f.launches[0];
+  expect(argv.includes('features.skills=false')).toBe(legacySkills);
+  expect(argv).toContain('skills.include_instructions=false');
+  expect(argv).toContain('skills.bundled.enabled=false');
+ } finally { await f.close(); }
+});
+
 it('published Jini Claude policy omits bypass, denies native tools and retains strict MCP; not yet exercised', () => {
  const native = createNativeAgentRuntime({ env: {} }); native.state.capabilities.set('claude', { partialMessages: true, effort: true });
  const def = native.getAgentDef({ id: 'claude' })!;
