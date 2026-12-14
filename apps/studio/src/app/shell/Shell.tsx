@@ -17,6 +17,8 @@ import { useToggleSlot } from "./TopBar.hooks.js";
 import { LocalAccessSettings } from './LocalAccessSettings.js';
 import { Events } from "./Events.js";
 import { AppearancePicker } from "./AppearancePicker.js";
+import { ChartProviderPicker } from './ChartProviderPicker.js';
+import { useChartProviderPreference } from '../../features/chart-providers/index.js';
 import { TrackingPage } from "../../pages/tracking/index.js";
 import { LeadsPage } from "../../pages/leads/index.js";
 import { BrowserPage, BrowserStopButton } from "../../pages/browser/index.js";
@@ -29,6 +31,7 @@ import { MeasureSections, SettingsSections, ActivitySections, WorkspaceLanguage 
 export function Shell(props: ShellProps) {
   const t = useT();
   const shell = useShell(props);
+  const chartPreference = useChartProviderPreference({ storage: props.appearance?.storage ?? null });
   const review = useOperationReview(props);
   useStudioTooltips();
   const toggleSlot = useToggleSlot();
@@ -45,6 +48,7 @@ export function Shell(props: ShellProps) {
         {shell.target === "browser" && <BrowserPage api={props.api} runtime={props.runtime} handoffOperationId={shell.handoffOperationId} />}
         {shell.target === "playground" && <Playground onOpenAssistant={shell.focusAssistant} />}
         {shell.target === "settings" && <LocalAccessSettings api={props.api} runtime={props.runtime} />}
+        {shell.target === "settings" && props.charts && <ChartProviderPicker charts={props.charts} preference={chartPreference} />}
         {shell.target === "settings" && shell.settingsReady && <ShellSettings shell={shell} host={props} />}
         {shell.target === "measure" && <MeasureSections tracking={<TrackingPage api={props.api} runtime={props.runtime} />} results={<><MeasurePage api={props.api} runtime={props.runtime} storage={props.appearance?.storage} />{shell.snapshot && <WorkspaceCanvas target="measure" snapshot={shell.snapshot} cards={shell.session.cards} onOpenChat={shell.openChat} api={props.api} runtime={props.runtime} />}</>} />}
         {shell.target === "activity" && <ActivitySections leads={<LeadsPage api={props.api} runtime={props.runtime} />} alerts={shell.snapshot && <AlertsFeed api={props.api} runtime={props.runtime} />} activity={shell.snapshot && <WorkspaceCanvas target="activity" snapshot={shell.snapshot} cards={shell.session.cards} onOpenChat={shell.openChat} api={props.api} runtime={props.runtime} />} />}
@@ -53,7 +57,7 @@ export function Shell(props: ShellProps) {
         <WorkspacePage shell={shell} host={props} />
       </div>
     </main>
-    <OMChatPane inventory={shell.inventory} deferDefault={shell.target === '/ai-agents'} installedAddons={shell.installedAddons}
+    <OMChatPane inventory={shell.inventory} deferDefault={shell.target === '/ai-agents'} installedAddons={shell.installedAddons} siteProvider={chartPreference.provider}
       focusRequest={shell.chatRoute.focusRequest} sampleSelection={shell.chatRoute.sampleSelection} onSampleSelection={shell.chatRoute.setSampleSelection} toggleSlot={toggleSlot.element} watch={props.watch} storage={props.appearance?.storage} display={props.chatDisplay} session={props.session} api={props.api} runtime={props.runtime} charts={props.charts} addonRevision={props.addonRevision} sample={shell.mode === "sample"} available={shell.chatAvailable} open={shell.chatOpen} toggle={shell.toggleChat} prefill={shell.prefill} setupRequest={shell.setupRequest} />
     <dialog {...review.dialog.props}>
       {review.card && <OwnerApprovalCard key={review.card.cardId} titleId={review.dialog.titleId} card={review.card} api={props.api} runtime={props.runtime} sample={false} />}

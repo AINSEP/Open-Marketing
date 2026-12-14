@@ -11,6 +11,7 @@ import type { A2uiAgentActionOutcome, A2uiSurfaceCardProps } from '@jini-ai/chat
 import { a2uiSurfacePayloadSchema, toolCallSchema } from '@open-marketing/contracts';
 import type { A2uiSurfacePayload, ConfirmationCard, SurfaceAcknowledgement, ToolResult } from '@open-marketing/contracts';
 import { createChartInteractiveRegistry } from '@jini-ai/ui/charts/react';
+import { defaultSiteChartProvider } from '../../features/chart-providers/index.js';
 import type { StudioApiPort, StudioRuntime } from '../../shared/api/index.js';
 
 const surfaceEnglish: I18nContextValue['t'] = (key, vars = {}) => interpolate({ template: key, vars });
@@ -28,6 +29,7 @@ export interface A2uiSurfaceProps {
     streaming: boolean; succeeded: boolean;
     /** Chat owns one provider snapshot shared by all mounted surfaces. */
     providers?: ChartProviderRegistry;
+    siteProvider?: string;
     chartsLoading?: boolean;
     /** A retained surface can mount again without an outstanding server invocation. */
     acknowledgementEnabled?: boolean;
@@ -91,7 +93,7 @@ export function useA2uiSurface(required: { props: A2uiSurfaceProps; providers?: 
     const fallback = useMemo(() => createChartProviderRegistry({ providers: [] }), []);
     const registry = useMemo(() => createChartInteractiveRegistry({
         registry: new InteractiveUiRegistry({ entries: DEFAULT_INTERACTIVE_UI_REGISTRY.list() }), providers: required.providers ?? fallback,
-    }), [required.providers, fallback]);
+    }, { siteProvider: required.props.siteProvider || defaultSiteChartProvider }), [required.providers, required.props.siteProvider, fallback]);
     const revision = useRef(0);
     const acknowledgedInvocation = useRef<string | null>(null);
     const surface = required.props.surface;

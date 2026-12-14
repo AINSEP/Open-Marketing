@@ -2,7 +2,7 @@
  * Produces the same five-file OM artifact; run only after Coordinator dependency provisioning.
  */
 import { build } from 'esbuild';
-import { mkdir, readFile, readdir, writeFile } from 'node:fs/promises';
+import { copyFile, mkdir, readFile, readdir, writeFile } from 'node:fs/promises';
 import { createHash } from 'node:crypto';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -12,6 +12,7 @@ const artifact = join(root, '0.1.0');
 const metadata = JSON.parse(await readFile(join(root, 'package.json'), 'utf8'));
 if (!metadata.private) throw new Error('Chart build packages must remain private.');
 await mkdir(join(artifact, 'client'), { recursive: true });
+await copyFile(join(root, 'src/styles.css'), join(artifact, 'client/styles.css'));
 const result = await build({
   absWorkingDir: root, entryPoints: ['src/provider.ts'], outfile: '0.1.0/client/provider.js',
   bundle: true, format: 'esm', platform: 'browser', target: 'es2022', minify: true,
@@ -52,8 +53,10 @@ for (const [directory, info] of packages) {
 }
 const separator = 'Bundled dependency licenses:\n';
 const previous = await readFile(join(artifact, 'NOTICE'), 'utf8');
-const provenance = previous.split(separator)[0].replace(/SOURCE ONLY:[\s\S]*/, 'Standalone bundle; all runtime dependencies are included.\n');
-await writeFile(join(artifact, 'NOTICE'), provenance.trimEnd() + '\n\n' + separator + licenses.join('\n\n') + '\n');
+const provenance = previous.split(separator)[0]
+  .replace(/Provider targets the published @jini-ai\/ui@[^ ]+/, 'Provider targets the published @jini-ai/ui@' + metadata.devDependencies['@jini-ai/ui'])
+  .replace(/SOURCE ONLY:[\s\S]*/, 'Standalone bundle; all runtime dependencies are included.\n');
+await writeFile(join(artifact, 'NOTICE'), provenance.trimEnd() + '\n\n' + separator + licenses.join('\n\n').trimEnd() + '\n');
 const paths = ['client/provider.js', 'client/styles.css', 'server/index.mjs', 'NOTICE'];
 const integrity = {};
 for (const path of paths) {

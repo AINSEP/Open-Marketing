@@ -77,6 +77,7 @@ interface TranscriptHost {
   session: ChatSession;
   watch?: WatchMode;
   chartsLoading?: boolean;
+  siteProvider?: string;
 }
 
 /** Renderers are scoped to one dock and unregister on teardown and provider changes. */
@@ -85,8 +86,8 @@ export function useDockRegistry(required: TranscriptHost & { providers?: ChartPr
     const owned = createExtEventRendererRegistry({});
     registerRenderers({ registry: owned, host: required, providers: required.providers });
     return owned;
-  }, [required.api, required.runtime, required.sample, required.session, required.providers, required.chartsLoading]);
-  useLayoutEffect(() => registerRenderers({ registry, host: required, providers: required.providers }), [registry, required.api, required.runtime, required.sample, required.session, required.providers, required.chartsLoading]);
+  }, [required.api, required.runtime, required.sample, required.session, required.providers, required.chartsLoading, required.siteProvider]);
+  useLayoutEffect(() => registerRenderers({ registry, host: required, providers: required.providers }), [registry, required.api, required.runtime, required.sample, required.session, required.providers, required.chartsLoading, required.siteProvider]);
   return registry;
 }
 
@@ -132,6 +133,7 @@ function SurfaceSlot(required: { render: ExtEventRenderProps; host: TranscriptHo
   const id = slotIdentity({ data: required.render.events.at(-1) });
   const surface = state.surfaces.find(item => a2uiSlotId(item) === id);
   return surface ? createElement(A2uiSurface, { surface, api: required.host.api, runtime: required.host.runtime, providers: required.providers, chartsLoading: required.host.chartsLoading,
+    siteProvider: required.host.siteProvider,
     acknowledgementEnabled: required.host.session.currentRun()?.runId === surface.runId,
     streaming: required.render.runStreaming, succeeded: required.render.runSucceeded, onPendingApproval: required.host.session.addSurfaceApproval }) : null;
 }

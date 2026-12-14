@@ -3,7 +3,7 @@ import { chartProviderListSchema } from '@open-marketing/contracts';
 import type { ChartProviderDescriptor, Outcome } from '@open-marketing/contracts';
 import { createChartProviderRegistry } from '@jini-ai/ui/charts';
 import type { ChartProviderRegistry } from '@jini-ai/ui/charts';
-import type { ChartInstance, ChartProvider } from '@jini-ai/core/contracts/charts';
+import type { ChartInstance, ChartProvider, ChartProviderEntry } from '@jini-ai/core/contracts/charts';
 import { loadChartProvider } from '@jini-ai/ui/charts/browser';
 
 export interface StudioChartDependencies {
@@ -13,6 +13,7 @@ export interface StudioChartDependencies {
     readonly loadStylesheet: (required: { url: string; signal: AbortSignal }) => Promise<() => void>;
 }
 type ProviderInput = { descriptor: ChartProviderDescriptor; importModule: (required: { url: string }) => Promise<unknown>; dependencies: StudioChartDependencies };
+type ChartSupport = NonNullable<ChartProviderEntry['supports']>;
 
 /** Validate server inventory before any effect; imports/CSS load lazily through Jini's provider ABI.
  * Abort revokes old mounts and releases their CSS, including loads that finish after disable.
@@ -27,12 +28,31 @@ export async function loadStudioChartProviders(required: { descriptors: unknown;
     const descriptors = parsed.data.providers;
     if (new Set(descriptors.map(row => row.id)).size !== descriptors.length) return invalidInventory();
     if (descriptors.some(row => !row.javascript.startsWith('/api/addons/v1/chart-assets/' + row.digest + '/'))) return invalidInventory();
-    const providers = descriptors.map(descriptor => {
-        let pending: Promise<ChartProvider<HTMLElement>> | undefined;
-        return { id: descriptor.id, kinds: descriptor.kinds, enabled: true,
-            load: () => pending ??= loadProvider({ ...required, descriptor }) };
-    });
+    const providers = descriptors.map(descriptor => providerEntry({ ...required, descriptor }));
     return { ok: true, value: createChartProviderRegistry({ providers }) };
+}
+
+/** Jini selects synchronously, so module admission becomes available after the first lazy load. */
+function providerEntry(required: ProviderInput): ChartProviderEntry<HTMLElement> {
+    const { id, kinds } = required.descriptor;
+    let pending: Promise<ChartProvider<HTMLElement>> | undefined;
+    let predicate: ChartSupport | undefined;
+    const supports: ChartSupport = input => {
+        try { return predicate?.(input) !== false; }
+        catch { return false; }
+    };
+    return { id, kinds, enabled: true, supports,
+        load: () => pending ??= loadProvider(required).then(provider => {
+            predicate = moduleSupport({ provider });
+            return revocableProvider({ provider, signal: required.dependencies.signal, id, supports });
+        }) };
+}
+
+function moduleSupport({ provider }: { provider: ChartProvider<HTMLElement> }): ChartSupport | undefined {
+    // The shipped Recharts ABI predates the generic export name.
+    const module = provider as ChartProvider<HTMLElement> & { supports?: unknown; supportsRechartsSpec?: unknown };
+    const candidate = module.supports ?? module.supportsRechartsSpec;
+    return typeof candidate === 'function' ? candidate as ChartSupport : undefined;
 }
 
 /** A stylesheet is released on load failure or snapshot abort; late completions cannot mount. */
@@ -47,7 +67,7 @@ async function loadProvider(required: ProviderInput): Promise<ChartProvider<HTML
         assertActive({ signal });
         const provider = await loadChartProvider({ url: required.descriptor.javascript }, { importModule: required.importModule });
         assertActive({ signal });
-        return revocableProvider({ provider, signal, id: required.descriptor.id });
+        return provider;
     } catch {
         signal.removeEventListener('abort', cleanup);
         cleanup();
@@ -58,9 +78,10 @@ async function loadProvider(required: ProviderInput): Promise<ChartProvider<HTML
 /** Foreign mount/update/destroy ABI is wrapped once. Revocation reports through Jini's onError
  * so mounted charts reveal the table immediately; a disabled snapshot cannot mount again.
  */
-function revocableProvider(required: { provider: ChartProvider<HTMLElement>; signal: AbortSignal; id: string }): ChartProvider<HTMLElement> {
+function revocableProvider(required: { provider: ChartProvider<HTMLElement>; signal: AbortSignal; id: string; supports: ChartSupport }): ChartProvider<HTMLElement> {
     return { mount(input, options) {
         assertActive(required);
+        if (!required.supports({ spec: input.spec })) throw new Error('Chart provider does not support the specification');
         input.element.dataset.omChartProvider = required.id;
         const instance = required.provider.mount(input, options);
         let destroyed = false;

@@ -1,0 +1,9 @@
+/* Layout/theme adaptation of Jini's Recharts artifact; see NOTICE. */
+.jini-chart[data-chart-provider="plugin.echarts"] {
+  position: relative;
+  width: 100%;
+  min-width: 0;
+  height: var(--jini-chart-height, 17.5rem);
+  color: var(--jini-chart-text, var(--om-text, #172033));
+  font-family: var(--jini-chart-font, var(--om-font-body, sans-serif));
+}

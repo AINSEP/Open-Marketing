@@ -8,7 +8,7 @@ import Database from 'better-sqlite3';
 import sharp from 'sharp';
 import ExcelJS from 'exceljs';
 import { z } from 'zod';
-import { readFileSync } from 'node:fs';
+import { globSync, readFileSync } from 'node:fs';
 import { mkdir, mkdtemp, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -832,13 +832,27 @@ it('real boot injects direct chart inventory into the catalog as providers enabl
         expect(await inventory()).toEqual(enabled);
         expect((await setEnabled({ enabled: false })).status).toBe(200);
         await server!.stop({});
+        await seedPriorECharts({ root: join(directory, 'state') });
         seedLegacyChartDisable({ file: join(directory, 'state', 'om.sqlite') });
         ({ origin, headers } = await connect());
         const restored = await http();
-        expect(restored.providers).toContainEqual(expect.objectContaining({ id: 'plugin.echarts' }));
+        expect(restored.providers).toContainEqual(expect.objectContaining({ id: 'plugin.echarts', kinds: expect.arrayContaining(['pie']) }));
         expect(restored.providers).not.toContainEqual(expect.objectContaining({ id: 'plugin.recharts' }));
     } finally { await server?.stop({}); await removeStateRoot({ path: directory }); }
 });
+
+/** Recreate the earlier built-in catalog revision and its pre-pie manifest. */
+async function seedPriorECharts({ root }: { root: string }) {
+    const path = join(root, globSync('addons/*/plugins/charts-echarts/0.1.0/jini.plugin.json', { cwd: root })[0]!);
+    const manifest = JSON.parse(readFileSync(path, 'utf8'));
+    manifest.browserProviders[0].kinds = ['line', 'bar', 'funnel', 'heatmap'];
+    await writeFile(path, JSON.stringify(manifest));
+    const db = new Database(join(root, 'om.sqlite'));
+    try {
+        db.prepare("UPDATE addon_package SET summary=json_set(summary, '$.revision', ?) WHERE kind='plugin' AND addon_id='charts-echarts'")
+            .run('feb8cf431938e9a8c93aace4926ed7865877a217beb2e49b9d5347da523294ee');
+    } finally { db.close(); }
+}
 
 /** Simulate an old seed and an existing installation beyond the general audit page cap. */
 function seedLegacyChartDisable({ file }: { file: string }) {

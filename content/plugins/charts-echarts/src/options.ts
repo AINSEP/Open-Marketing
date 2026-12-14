@@ -1,0 +1,201 @@
+import type { EChartsOption, TooltipComponentOption } from 'echarts';
+import type { BarSeriesOption, LineSeriesOption } from 'echarts/charts';
+import type { ChartRenderInput, ChartSpec } from '@jini-ai/core/contracts/charts';
+
+// The accent is followed by blue, amber, plum, vermilion and sky, with a lighter
+// set for dark surfaces. Blue and sky remain distinct in luminance.
+const lightPalette = ['#007A52', '#2465A4', '#A96600', '#8C509A', '#BD412A', '#49A4C8'];
+const darkPalette = ['#35D29C', '#79A7FF', '#F2B650', '#DC99DF', '#FF795D', '#64D5E9'];
+
+type Series = { key: string; label?: string; color?: string };
+type Spec = Pick<ChartSpec, 'kind' | 'categoryKey' | 'title' | 'axes' | 'format'> & {
+  data: Record<string, unknown>[]; series: Series[];
+};
+type OptionsInput = { spec: Spec; theme: ChartRenderInput['theme']; element: HTMLElement; initial: boolean };
+type ValueFormatter = ReturnType<typeof formatter>;
+
+function chartMode({ element, theme }: Pick<OptionsInput, 'element' | 'theme'>) {
+  if (theme.mode !== 'auto') return theme.mode;
+  const scheme = element.closest('[data-color-scheme]')?.getAttribute('data-color-scheme');
+  if (scheme === 'light' || scheme === 'dark') return scheme;
+  return element.ownerDocument.defaultView?.matchMedia?.('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+}
+
+/** Resolve CSS variables through the supplied document because canvas needs concrete colors. */
+function color({ element, value }: { element: HTMLElement; value: string }): string {
+  const swatch = element.ownerDocument.createElement('span');
+  swatch.style.color = value;
+  element.append(swatch);
+  const resolved = element.ownerDocument.defaultView!.getComputedStyle(swatch).color;
+  swatch.remove();
+  return resolved;
+}
+
+function appearance({ element, theme }: OptionsInput) {
+  const dark = chartMode({ element, theme }) === 'dark';
+  const defaults = dark ? darkPalette : lightPalette;
+  const palette = defaults.map((fallback, index) => color({ element,
+    value: `var(--jini-chart-${index + 1}, var(--jini-chart-default-${index + 1}, ${index === 0
+      ? `var(--om-accent-text, ${fallback})` : fallback}))`,
+  }));
+  return {
+    palette,
+    fontFamily: element.ownerDocument.defaultView!.getComputedStyle(element).fontFamily || 'sans-serif',
+    text: color({ element, value: `var(--jini-chart-text, var(--om-text, ${dark ? '#E2E8F0' : '#172033'}))` }),
+    axis: color({ element, value: `var(--jini-chart-axis, var(--om-text-muted, ${dark ? '#A2B1C4' : '#526278'}))` }),
+    grid: color({ element, value: `var(--jini-chart-grid, var(--om-border, ${dark ? '#334155' : '#DEE6EC'}))` }),
+    surface: color({ element, value: `var(--jini-chart-surface, var(--om-surface, ${dark ? '#172033' : '#FFFFFF'}))` }),
+  };
+}
+
+function formatter({ format }: { format: ChartSpec['format'] }) {
+  const number = new Intl.NumberFormat(format?.locale ?? 'en-US', { notation: format?.notation ?? 'standard', maximumFractionDigits: 20 });
+  return ({ value }: { value: unknown }): string => {
+    const scalar = Array.isArray(value) ? value.at(-1) : value;
+    return typeof scalar === 'number' ? number.format(scalar) : String(scalar ?? '—');
+  };
+}
+
+function baseOption({ input, theme, formatValue }: { input: OptionsInput; theme: ReturnType<typeof appearance>; formatValue: ValueFormatter }): EChartsOption {
+  const { spec, element, initial } = input;
+  const animation = initial && !element.ownerDocument.defaultView?.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+  return {
+    animation, animationDuration: 260, animationDurationUpdate: 0,
+    color: theme.palette,
+    textStyle: { color: theme.text, fontFamily: theme.fontFamily, fontSize: 12 },
+    title: { text: spec.title, left: 10, top: 5, padding: 0, textStyle: { color: theme.text, fontWeight: 600, fontSize: 14 } },
+    tooltip: {
+      renderMode: 'html', confine: true, className: 'jini-echarts-tooltip',
+      backgroundColor: theme.surface, borderColor: theme.grid, textStyle: { color: theme.text, fontSize: 12 },
+      extraCssText: 'border-color:var(--jini-chart-tooltip-border, var(--jini-chart-grid, var(--om-border, #dee6ec)));'
+        + 'border-radius:var(--jini-chart-tooltip-radius, var(--jini-radius-md, 8px));'
+        + 'box-shadow:var(--jini-chart-tooltip-shadow, var(--jini-shadow-md, 0 4px 16px #0002));',
+      // ECharts supplies the value as the first positional argument to this callback.
+      valueFormatter: function () { return formatValue({ value: arguments[0] }); },
+    },
+  };
+}
+
+function legend({ theme }: { theme: ReturnType<typeof appearance> }): EChartsOption['legend'] {
+  return { type: 'scroll', icon: 'circle', itemWidth: 8, itemHeight: 8, itemGap: 12, bottom: 4,
+    left: 'center', width: '90%', textStyle: { color: theme.text, fontSize: 11 },
+    pageIconColor: theme.text, pageIconInactiveColor: theme.grid, pageTextStyle: { color: theme.text } };
+}
+
+/** Translate a validated spec. The chart title is optional and the description labels the host image. */
+export function chartOption(input: OptionsInput): EChartsOption {
+  const { spec, element } = input;
+  const theme = appearance(input);
+  const xFormat = formatter({ format: spec.axes?.x?.format });
+  const formatValue = formatter({ format: spec.format });
+  const categories = spec.data.map(row => xFormat({ value: row[spec.categoryKey!] }));
+  const top = spec.title ? 31 : 10;
+  const base = baseOption({ input, theme, formatValue });
+  if (spec.kind === 'pie') return pie({ input, base, theme, categories, top, formatValue });
+  if (spec.kind === 'funnel') return { ...base, series: [{
+    type: 'funnel', sort: 'none', top, bottom: 12, name: spec.series[0]!.label ?? spec.series[0]!.key,
+    data: slices({ spec, categories }), label: { color: theme.text },
+  }] };
+  const showLegend = spec.series.length > 1;
+  const axes = cartesian({ input, theme, categories, top, bottom: showLegend || spec.kind === 'heatmap' ? 37 : 7 });
+  if (spec.kind === 'heatmap') return heatmap({ spec, base: { ...base, ...axes }, theme });
+  return { ...base, ...axes, legend: { ...legend({ theme }), show: showLegend },
+    tooltip: { ...base.tooltip, trigger: 'axis', axisPointer: { type: spec.kind === 'bar' ? 'shadow' : 'line' } },
+    series: spec.series.map((item, index) => cartesianSeries({
+      spec, item, color: item.color ? color({ element, value: item.color }) : theme.palette[index % theme.palette.length]!,
+    })),
+  };
+}
+
+function cartesian({ input, theme, categories, top, bottom }: {
+  input: OptionsInput; theme: ReturnType<typeof appearance>; categories: string[]; top: number; bottom: number;
+}): Pick<EChartsOption, 'grid' | 'xAxis' | 'yAxis'> {
+  const { spec, element } = input;
+  const yFormat = formatter({ format: spec.axes?.y?.format ?? spec.format });
+  const slot = Math.floor(((element.clientWidth || 360) - 60) / Math.max(1, categories.length));
+  const rotate = slot < 44 && categories.length > 1 ? 35 : 0;
+  return {
+    grid: { top: top + (spec.axes?.y?.label ? 14 : 0), bottom: bottom + (spec.axes?.x?.label ? 15 : 0),
+      left: 8, right: 12, containLabel: true },
+    xAxis: { type: 'category', data: categories, name: spec.axes?.x?.label, nameLocation: 'middle', nameGap: rotate ? 51 : 36,
+      axisTick: { show: false }, axisLine: { lineStyle: { color: theme.grid } },
+      axisLabel: { color: theme.axis, fontSize: 11, interval: 0, hideOverlap: false, rotate,
+        width: Math.max(34, slot - 4), overflow: 'break', lineHeight: 13 } },
+    yAxis: { type: 'value', name: spec.axes?.y?.label,
+      axisLine: { show: false }, axisTick: { show: false },
+      axisLabel: { color: theme.axis, fontSize: 11, formatter: function () { return yFormat({ value: arguments[0] }); } },
+      splitLine: { lineStyle: { color: theme.grid, type: 'dashed' } } },
+  };
+}
+
+function cartesianSeries({ spec, item, color }: { spec: Spec; item: Series; color: string }): BarSeriesOption | LineSeriesOption {
+  const name = item.label ?? item.key;
+  if (spec.kind === 'bar') return {
+    type: 'bar', name, barMaxWidth: 38, barCategoryGap: '26%', itemStyle: { color },
+    data: spec.data.map(row => {
+      const value = row[item.key] as number;
+      return { value, itemStyle: { borderRadius: value < 0 ? [0, 0, 4, 4] : [4, 4, 0, 0] } };
+    }),
+  };
+  return { type: 'line', name, smooth: true, symbol: 'circle', symbolSize: 5, lineStyle: { width: 2 },
+    itemStyle: { color }, areaStyle: spec.series.length === 1 ? { color, opacity: 0.12 } : undefined,
+    data: spec.data.map(row => row[item.key] as number),
+  };
+}
+
+function slices({ spec, categories }: { spec: Spec; categories: string[] }) {
+  const key = spec.series[0]!.key;
+  return spec.data.map((row, index) => ({ name: categories[index]!, value: row[key] as number }));
+}
+
+function pie({ input, base, theme, categories, top, formatValue }: {
+  input: OptionsInput; base: EChartsOption; theme: ReturnType<typeof appearance>; categories: string[]; top: number; formatValue: ValueFormatter;
+}): EChartsOption {
+  const { spec, element } = input;
+  const data = slices({ spec, categories });
+  const total = data.reduce((sum, row) => sum + row.value, 0);
+  const totalFormat = formatter({ format: { notation: 'compact', ...spec.format } });
+  const percent = new Intl.NumberFormat(spec.format?.locale ?? 'en-US', { style: 'percent', maximumFractionDigits: 1 });
+  const bottom = 32;
+  const center = ((element.clientHeight || 280) + top - bottom) / 2;
+  const firstColor = spec.series[0]!.color;
+  const palette = firstColor ? [color({ element, value: firstColor }), ...theme.palette.slice(1)] : theme.palette;
+  return { ...base, color: palette, legend: legend({ theme }),
+    tooltip: { ...base.tooltip, trigger: 'item', formatter: donutTooltip({ element, formatValue, percent }) },
+    graphic: { elements: [{ type: 'group', silent: true, left: 'center', top: center - 19, children: [
+      { type: 'text', style: { text: totalFormat({ value: total }), align: 'center', fill: theme.text, fontFamily: theme.fontFamily, fontSize: 22, fontWeight: 600 } },
+      { type: 'text', y: 25, style: { text: 'Total', align: 'center', fill: theme.axis, fontFamily: theme.fontFamily, fontSize: 11 } },
+    ] }] },
+    series: [{ type: 'pie', top, bottom, radius: ['55%', '84%'], padAngle: 2, stillShowZeroSum: false,
+      itemStyle: { borderRadius: 3 }, label: { show: false }, data }],
+  };
+}
+
+/** ECharts supplies one item for an item-triggered tooltip. Use DOM text for untrusted labels. */
+type TooltipFormatter = Exclude<TooltipComponentOption['formatter'], string | undefined>;
+function donutTooltip({ element, formatValue, percent }: { element: HTMLElement; formatValue: ValueFormatter; percent: Intl.NumberFormat }): TooltipFormatter {
+  return function () {
+    const params: Parameters<TooltipFormatter>[0] = arguments[0];
+    const item = Array.isArray(params) ? params[0] : params;
+    const content = element.ownerDocument.createElement('div');
+    if (!item || !('percent' in item) || typeof item.percent !== 'number') return content;
+    const label = element.ownerDocument.createElement('div');
+    label.textContent = item.name;
+    const value = element.ownerDocument.createElement('strong');
+    value.textContent = `${formatValue({ value: item.value })} (${percent.format(item.percent / 100)})`;
+    content.append(label, value);
+    return content;
+  };
+}
+
+/** Bound extrema and retain a nonzero visual range for empty/all-zero heatmaps. */
+function heatmap({ spec, base, theme }: { spec: Spec; base: EChartsOption; theme: ReturnType<typeof appearance> }): EChartsOption {
+  const data = spec.series.flatMap((item, y) => spec.data.map((row, x) => [x, y, row[item.key] as number]));
+  const values = data.map(cell => cell[2]!);
+  return { ...base,
+    yAxis: { type: 'category', data: spec.series.map(item => item.label ?? item.key), name: spec.axes?.y?.label, axisLabel: { color: theme.axis } },
+    visualMap: { min: Math.min(0, ...values), max: Math.max(1, ...values), bottom: 0, orient: 'horizontal',
+      calculable: false, textStyle: { color: theme.text }, inRange: { color: [theme.surface, theme.palette[0]!] } },
+    series: [{ type: 'heatmap', data }],
+  };
+}

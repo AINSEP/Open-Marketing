@@ -420,6 +420,30 @@ it('shares one plugin inventory across chart surfaces and refreshes it on revisi
     view.unmount(); expect(signals[1]?.aborted).toBe(true); await f.stop();
 });
 
+it('prefers the site chart provider over inventory order and accepts an owner override', async () => {
+    const f = await liveChatFixture();
+    const providers = ['plugin.chartjs', 'plugin.echarts', 'plugin.recharts'].map((id, index) => {
+        const digest = String(index).repeat(64);
+        return { id, pluginId: id, version: '1.0.0', digest, contractVersion: 1 as const, kinds: ['bar'],
+            javascript: '/api/addons/v1/chart-assets/' + digest + '/provider.js' };
+    });
+    const mount = vi.fn((input: { element: HTMLElement }) => { input.element.textContent = 'Rendered'; return { update() {}, destroy() {} }; });
+    const host: StudioChartHost = { runtime: f.host.runtime, async readInventory() { return { ok: true, value: { providers } }; },
+        async importModule() { return { mount }; }, async loadStylesheet() { return () => {}; } };
+    f.session.receiveSurface({ input: surface({ components: [{ id: 'root', component: 'chart.spec', spec: {
+        kind: 'bar', data: [{ name: 'Alpha', count: 7 }], categoryKey: 'name', series: [{ key: 'count' }],
+    } }] }) });
+    const props = { session: f.session, api: f.api, runtime: f.host.runtime, sample: false, available: true, open: true,
+        toggle() {}, charts: { host, revision: 1 } };
+    const view = render(createElement(OMChatPane, props), { wrapper: TestChatProviders });
+    try {
+        await waitFor(() => expect(view.container.querySelector('[data-om-chart-provider]')?.getAttribute('data-om-chart-provider')).toBe('plugin.echarts'));
+        const override = { ...props, siteProvider: 'plugin.chartjs' };
+        view.rerender(createElement(OMChatPane, override));
+        await waitFor(() => expect(view.container.querySelector('[data-om-chart-provider]')?.getAttribute('data-om-chart-provider')).toBe('plugin.chartjs'));
+    } finally { view.unmount(); await f.stop(); }
+});
+
 it('accepts the server binding before the start receipt and cancels its early surface card', async () => {
     const f = browserFixture(); const receipt = Promise.withResolvers<import('@open-marketing/contracts').Outcome<import('../src/shared/api/index.js').StudioRun>>();
     const cancelled: string[] = [];

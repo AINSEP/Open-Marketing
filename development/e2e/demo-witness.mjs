@@ -4,19 +4,20 @@ import { until } from './environment.mjs';
 export const replySelector = '[data-agent-label="A reply from the assistant"]';
 
 export async function chartMarks({ page, target, labels }) {
-  const chart = page.locator(target);
-  await chart.waitFor();
-  const marks = chart.locator('svg .recharts-bar-rectangle path, svg path.recharts-bar-rectangle');
-  await until({ label: 'real chart marks', check: async () => (await marks.count()) === labels.length });
-  for (const [index, { label, value }] of labels.entries()) {
-    const mark = marks.nth(index);
-    await until({ label: 'positive bar for ' + label, check: async () => {
-      const box = await mark.boundingBox();
-      return box && box.width > 0 && box.height > 0;
-    } });
-    await chart.getByText(label, { exact: true }).and(chart.locator('svg text tspan')).waitFor();
-    await mark.hover();
-    await chart.locator('.jini-chart-tooltip').getByText(String(value), { exact: true }).waitFor();
+  const chart = page.locator(target).locator('xpath=ancestor-or-self::*[contains(concat(" ", normalize-space(@class), " "), " jini-chart-host ")][1]');
+  const fallback = chart.locator('[data-chart-fallback][hidden]');
+  await fallback.waitFor({ state: 'attached' });
+  const drawing = chart.locator('[data-chart-renderer] [data-om-chart-provider] :is(canvas, svg)').first();
+  await drawing.waitFor();
+  await until({ label: 'painted chart', check: () => drawing.evaluate(function () {
+    const [element] = arguments; // Playwright supplies the drawing element as the first argument.
+    if (!(element instanceof HTMLCanvasElement)) return Boolean(element.querySelector('path, rect, line, circle, polygon'));
+    const pixels = element.getContext('2d')?.getImageData(0, 0, element.width, element.height).data;
+    return pixels?.some((value, index) => index % 4 === 3 && value > 0);
+  }) });
+  for (const { label, value } of labels) {
+    const row = fallback.getByRole('row', { includeHidden: true }).filter({ hasText: label });
+    await row.getByText(String(value), { exact: true }).waitFor({ state: 'attached' });
   }
 }
 

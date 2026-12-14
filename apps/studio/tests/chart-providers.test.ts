@@ -71,6 +71,31 @@ it('renders a safe data table with no provider or an unsupported chart kind', as
     expect(f.importModule).not.toHaveBeenCalled(); f.abort.abort();
 });
 
+it.each(['admission', 'legacy admission', 'mount'] as const)('continues to the next provider after a spec rejection at %s', async phase => {
+    const f = fixture();
+    const rejecting = { ...descriptor, id: 'uploaded.limited', javascript: descriptor.javascript.replace('provider.js', 'limited.js') };
+    const reject = vi.fn(() => { throw new Error('Unsupported multi-series chart'); });
+    const supports = vi.fn(() => false);
+    const candidates = { admission: { supports }, 'legacy admission': { supportsRechartsSpec: supports }, mount: {} };
+    const limited = { mount: reject, ...candidates[phase] };
+    const importModule = vi.fn(async ({ url }: { url: string }) => url === rejecting.javascript ? limited : { mount: f.mount });
+    const providers = registry({ result: await loadStudioChartProviders({ descriptors: [rejecting, descriptor], importModule,
+        dependencies: { signal: f.abort.signal, loadStylesheet: f.loadStylesheet } }) });
+    const host = element();
+    const onProviderError = vi.fn();
+    const mounted = mountChart({ element: host, registry: providers, spec: { ...spec, provider: rejecting.id,
+        series: [...spec.series, { key: 'other' }], data: [{ name: 'Alpha', value: 12, other: 5 }] } }, { onProviderError });
+    try {
+        await mounted.ready;
+        expect(fallback({ element: host }).hidden).toBe(true);
+        expect(host.querySelector('[data-om-chart-provider]')?.getAttribute('data-om-chart-provider')).toBe(descriptor.id);
+        if (phase !== 'mount') {
+            expect(supports).toHaveBeenCalledOnce();
+            expect(reject).not.toHaveBeenCalled();
+        } else expect(onProviderError).toHaveBeenCalledWith({ provider: rejecting.id, error: expect.any(Error) });
+    } finally { mounted.destroy({}); f.abort.abort(); }
+});
+
 it.each(['import', 'ABI', 'stylesheet'])('keeps the table when %s loading fails', async failure => {
     const f = fixture();
     const importModule = vi.fn(async () => { if (failure === 'import') throw new Error('fixture'); return failure === 'ABI' ? {} : { mount: f.mount }; });

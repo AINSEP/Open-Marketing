@@ -6,3 +6,4 @@ export { mountChart } from '@jini-ai/ui/charts/browser';
 export { createBrowserChartHost } from './browser.js';
 export type { StudioChartHost } from './browser.js';
 export { useStudioChartProviders } from './use-chart-providers.js';
+export { defaultSiteChartProvider, useChartProviderPreference } from './site-preference.js';

@@ -7,8 +7,9 @@ import { ChartProviderError, mount } from '../src/provider.js';
 
 const vendor = vi.hoisted(() => ({ use: vi.fn(), init: vi.fn(), getInstanceByDom: vi.fn(), setOption: vi.fn(), dispose: vi.fn(), resize: vi.fn(), observe: vi.fn(), disconnect: vi.fn(), resized: undefined as (() => void) | undefined }));
 vi.mock('echarts/core', () => ({ use: vendor.use, init: vendor.init, getInstanceByDom: vendor.getInstanceByDom }));
-vi.mock('echarts/charts', () => ({ LineChart: 'line', BarChart: 'bar', FunnelChart: 'funnel', HeatmapChart: 'heatmap' }));
-vi.mock('echarts/components', () => ({ GridComponent: 'grid', TooltipComponent: 'tooltip', TitleComponent: 'title', LegendComponent: 'legend', VisualMapComponent: 'visualMap' }));
+vi.mock('echarts/charts', () => ({ LineChart: 'line', BarChart: 'bar', FunnelChart: 'funnel', HeatmapChart: 'heatmap', PieChart: 'pie' }));
+vi.mock('echarts/components', () => ({ GridComponent: 'grid', TooltipComponent: 'tooltip', TitleComponent: 'title', LegendComponent: 'legend', VisualMapComponent: 'visualMap', GraphicComponent: 'graphic' }));
+vi.mock('echarts/features', () => ({ LegacyGridContainLabel: 'containLabel' }));
 vi.mock('echarts/renderers', () => ({ CanvasRenderer: 'canvas' }));
 const spec = ({ overrides = {} }: { overrides?: Partial<ChartSpec> } = {}): ChartSpec => ({ kind: 'line', categoryKey: 'date', series: [{ key: 'a', label: 'Visits' }, { key: 'b' }], data: [{ date: '2026-10-25', a: 0, b: 2 }, { date: '2026-10-01', a: 3, b: -1 }], ...overrides });
 const theme = { mode: 'light' as const };
@@ -23,25 +24,41 @@ beforeEach(() => {
 });
 afterEach(() => { vi.unstubAllGlobals(); vi.restoreAllMocks(); });
 
-it('registers only the four supported series, used components and canvas renderer', async () => {
+it('registers the supported series, used components and canvas renderer', async () => {
   vi.resetModules();
   await import('../src/provider.js');
-  expect(vendor.use).toHaveBeenCalledExactlyOnceWith(['line', 'bar', 'funnel', 'heatmap', 'grid', 'tooltip', 'title', 'legend', 'visualMap', 'canvas']);
+  expect(vendor.use).toHaveBeenCalledExactlyOnceWith(['line', 'bar', 'funnel', 'heatmap', 'pie', 'grid', 'tooltip', 'title', 'legend', 'visualMap', 'graphic', 'containLabel', 'canvas']);
 });
 
 it.each(['line', 'bar'])('maps %s series, zero and date order without coercion', kind => {
   const input = spec({ overrides: { kind } }); const original = JSON.stringify(input);
   const instance = mount({ element: element(), spec: input, theme });
   expect(vendor.setOption).toHaveBeenLastCalledWith(expect.objectContaining({
-    animation: false, xAxis: expect.objectContaining({ type: 'category', data: ['2026-10-25', '2026-10-01'] }),
-    series: [{ type: kind, name: 'Visits', data: [0, 3] }, { type: kind, name: 'b', data: [2, -1] }],
-    tooltip: expect.objectContaining({ renderMode: 'richText' }),
+    animationDuration: 260, xAxis: expect.objectContaining({ type: 'category', data: ['2026-10-25', '2026-10-01'], axisLabel: expect.objectContaining({ interval: 0 }) }),
+    series: [expect.objectContaining({ type: kind, name: 'Visits' }), expect.objectContaining({ type: kind, name: 'b' })],
+    tooltip: expect.objectContaining({ renderMode: 'html' }),
   }), { notMerge: true });
+  const values = vendor.setOption.mock.lastCall![0].series.map(({ data }: { data: (number | { value: number })[] }) =>
+    data.map(point => typeof point === 'number' ? point : point.value));
+  expect(values).toEqual([[0, 3], [2, -1]]);
   expect(JSON.stringify(input)).toBe(original); instance.destroy({});
 });
 it('keeps funnel stage order and zeros', () => {
   const instance = mount({ element: element(), theme, spec: spec({ overrides: { kind: 'funnel', series: [{ key: 'a' }] } }) });
   expect(vendor.setOption.mock.lastCall![0].series).toEqual([expect.objectContaining({ type: 'funnel', sort: 'none', data: [{ name: '2026-10-25', value: 0 }, { name: '2026-10-01', value: 3 }] })]);
+  instance.destroy({});
+});
+it('draws one nonnegative series as a donut with category labels and a total', () => {
+  const instance = mount({ element: element(), theme, spec: spec({ overrides: { kind: 'pie', series: [{ key: 'a' }] } }) });
+  expect(vendor.setOption.mock.lastCall![0]).toMatchObject({
+    legend: { icon: 'circle' },
+    series: [{ type: 'pie', radius: ['55%', '84%'], label: { show: false },
+      data: [{ name: '2026-10-25', value: 0 }, { name: '2026-10-01', value: 3 }] }],
+  });
+  expect(vendor.setOption.mock.lastCall![0].graphic.elements[0].children[0].style.text).toBe('3');
+  const tooltip = vendor.setOption.mock.lastCall![0].tooltip.formatter({ name: '<em>Meta</em>', value: 3, percent: 100 });
+  expect(tooltip.textContent).toBe('<em>Meta</em>3 (100%)');
+  expect(tooltip.querySelector('em')).toBeNull();
   instance.destroy({});
 });
 it('maps every heatmap cell with stable row and column indices', () => {
@@ -53,7 +70,7 @@ it('maps every heatmap cell with stable row and column indices', () => {
   }); instance.destroy({});
 });
 it.each<Partial<ChartSpec>>([
-  { kind: 'pie' }, { series: [] }, { categoryKey: undefined }, { series: Array.from({ length: 17 }, () => ({ key: 'a' })) },
+  { kind: 'pie' }, { kind: 'pie', series: [{ key: 'b' }] }, { series: [] }, { categoryKey: undefined }, { series: Array.from({ length: 17 }, () => ({ key: 'a' })) },
   { data: [{ date: 'x', a: 1, b: null }] }, { data: [{ date: 'x', a: 1, b: '2' }] },
   { data: [{ date: 'x', a: 1, b: Infinity }] }, { data: [{ date: 'x', a: 1 }] },
   { data: [{ date: true, a: 1, b: 2 }] },
@@ -75,7 +92,8 @@ it('updates kind, labels, format and theme; replaces old tokens', () => {
   vi.spyOn(window, 'getComputedStyle').mockReturnValue({ color: 'rgb(1, 2, 3)' } as CSSStyleDeclaration);
   instance.update({ spec: spec({ overrides: { kind: 'bar', title: 'New', format: { locale: 'de-DE' }, axes: { y: { label: 'Count' } } } }), theme: { mode: 'dark', tokens: { '--jini-chart-1': '#123456' } } });
   const options = vendor.setOption.mock.lastCall![0];
-  expect(options).toMatchObject({ title: { text: 'New' }, yAxis: { name: 'Count' }, textStyle: { color: 'rgb(1, 2, 3)' }, color: ['rgb(1, 2, 3)', 'rgb(1, 2, 3)'] });
+  expect(options).toMatchObject({ title: { text: 'New' }, yAxis: { name: 'Count' }, textStyle: { color: 'rgb(1, 2, 3)' },
+    series: [expect.objectContaining({ itemStyle: { color: 'rgb(1, 2, 3)' } }), expect.objectContaining({ itemStyle: { color: 'rgb(1, 2, 3)' } })] });
   expect(options.yAxis.axisLabel.formatter(1234.5)).toBe('1.234,5');
   expect(host.firstElementChild!.getAttribute('data-chart-theme')).toBe('dark');
   instance.update({ spec: spec(), theme });

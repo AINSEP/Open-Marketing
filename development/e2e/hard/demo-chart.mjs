@@ -6,8 +6,8 @@ const configure = ({ provider }) => ({ do: 'api', path: '/api/addons/v1/set-enab
 const lead = ({ name, email, source }) => ({ do: 'tool', name: 'om_leads_add', operationId: 'demo-chart-' + email,
   input: { name, email, source, consent: 'unknown' } });
 const labels = [{ label: 'Referral', value: 1 }, { label: 'Trade show', value: 2 }];
-const chart = { id: 'root', component: 'recharts.bar-chart', data: labels.map(({ label, value }) => ({ source: label, leads: value })),
-  categoryKey: 'source', valueKey: 'leads' };
+const chart = { id: 'root', component: 'chart.spec', spec: { kind: 'bar',
+  data: labels.map(({ label, value }) => ({ source: label, leads: value })), categoryKey: 'source', series: [{ key: 'leads' }] } };
 
 export const demoChart = {
   id: '40', why: 'Playground draws real lead bars in the open tab immediately after enabling a chart add-on.',
@@ -20,12 +20,12 @@ export const demoChart = {
     lead({ name: 'Rowan Moss', email: 'rowan@example.test', source: 'Referral' }),
     { do: 'click', target: { role: 'button', name: 'Open assistant' } },
     { do: 'click', target: { role: 'link', name: 'Playground' } },
-    { do: 'prompt', text: 'Turn on Recharts and draw a bar chart of the Leads by source on Playground.' },
-    { do: 'chartMarks', chart: '.playground-render-target [data-chart-provider="plugin.recharts"]', labels },
+    { do: 'prompt', text: 'Turn on Apache ECharts and draw a bar chart of the Leads by source on Playground.' },
+    { do: 'chartMarks', chart: '.playground-render-target .jini-chart-host', labels },
   ],
   modelTurns: [
     tool({ name: 'om_leads_list', readOnly: true, input: { query: { page: { limit: 3 } } } }),
-    tool({ name: 'addons_set_enabled', input: { kind: 'plugin', id: 'charts-recharts', enabled: true },
+    tool({ name: 'addons_set_enabled', input: { kind: 'plugin', id: 'charts-echarts', enabled: true },
       after: 'om_leads_list', resultIncludes: ['Trade show', 'Referral'] }),
     tool({ name: renderer, input: { components: [chart] }, after: 'addons_set_enabled' }),
     { after: renderer, text: ['Fixture chart request finished.'] },

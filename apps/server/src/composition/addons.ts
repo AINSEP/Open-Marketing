@@ -66,6 +66,9 @@ type PackageIdentity = Pick<InstalledAgentPlugin, 'archiveDigest' | 'pluginId' |
 type PackageFiles = PackageIdentity & Pick<InstalledAgentPlugin, 'files'>;
 type DeclarationPackage = PackageFiles & { raw: string };
 
+// Keep same-version replacement scoped to the exact previously shipped package bytes.
+const supersededChartRevisions = new Set(['feb8cf431938e9a8c93aace4926ed7865877a217beb2e49b9d5347da523294ee']);
+
 /** One binding per authenticated owner/workspace. The hash binds both identity fields into paths.
  * No filesystem/network work at construction. start seeds bundled packages with declared activation
  * and restores persisted operator choices; dispose closes runtimes without changing those choices.
@@ -313,13 +316,14 @@ export function bindServerAddons(required: { context: CallContext; db: Credentia
         for (const id of chartIds) {
             builtInCharts.add(id);
             const previous = installed.get(id);
-            if (previous && (previous.enabled || !ownerDisabled || ownerDisabled.has(id))) continue;
-            await seedChartPlugin({ id, previous });
+            const preserveDisabled = previous?.enabled === false && (!ownerDisabled || ownerDisabled.has(id));
+            if (previous && !supersededChartRevisions.has(previous.revision) && (previous.enabled || preserveDisabled)) continue;
+            await seedChartPlugin({ id, previous, enabled: !preserveDisabled });
         }
     }
 
     /** Publish the enabled default for Jini boot restore. Only the bundled revision can be upgraded. */
-    async function seedChartPlugin(input: { id: string; previous?: AddonSummary }): Promise<void> {
+    async function seedChartPlugin(input: { id: string; previous?: AddonSummary; enabled: boolean }): Promise<void> {
         const { context, effects } = required;
         const sourceDir = join(required.projectRoot, 'content', 'plugins', input.id, '0.1.0');
         const entries = await bundledSourceEntries({ effects, path: sourceDir });
@@ -329,12 +333,19 @@ export function bindServerAddons(required: { context: CallContext; db: Credentia
             await readBundledPath({ effects, sourceDir, path, scan });
         }
         const upload = { kind: 'files' as const, files: [...scan.files].map(([path, content]) => ({ path, base64: Buffer.from(content).toString('base64') })) };
-        if (input.previous) {
-            const decoded = checked({ result: await decodeAddonUpload({ archiveReader: effects.archiveReader, upload }) });
-            if (decoded.revision !== input.previous.revision) return;
+        const previous = input.previous;
+        if (!previous) {
+            const addon = checked({ result: await addons.install({ context, request: { kind: 'plugin', upload } }) });
+            await repo.save({ context, addon: { ...addon, enabled: input.enabled } });
+            return;
         }
-        const addon = input.previous ?? checked({ result: await addons.install({ context, request: { kind: 'plugin', upload } }) });
-        await repo.save({ context, addon: { ...addon, enabled: true } });
+        const decoded = checked({ result: await decodeAddonUpload({ archiveReader: effects.archiveReader, upload }) });
+        if (decoded.revision === previous.revision) {
+            await repo.save({ context, addon: { ...previous, enabled: input.enabled } });
+        } else if (supersededChartRevisions.has(previous.revision)) {
+            const addon = await packages.plugin.replaceBundled({ ...decoded, context, previous });
+            await repo.save({ context, addon: { ...addon, enabled: input.enabled } });
+        }
     }
 
     /** Resolve only retained catalog identities through the existing installer layouts.

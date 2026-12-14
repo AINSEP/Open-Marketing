@@ -6,7 +6,7 @@ import type { CapabilityScopedSdkCoreDeps, ManifestHostPorts, PluginActivationRe
 import type { PluginSdk } from '@jini-ai/core/contracts/plugin-sdk';
 import { discoverPlugins, installSitePlugin, loadPlugin, PluginInstallError, previewSitePluginInstall, siteEntryPath, verifyPluginSnapshotIntegrity } from '@jini-ai/plugins/host/node';
 import type { VerifyDigestPort } from '@jini-ai/plugins/host';
-import type { CallContext } from '@open-marketing/contracts';
+import type { AddonSummary, CallContext } from '@open-marketing/contracts';
 import type { AddonPackageAdapter } from './addons.js';
 import { addonFailure } from './addons.js';
 import { addonToolEffectsSchema } from '@open-marketing/contracts';
@@ -54,7 +54,9 @@ export interface ExecutablePluginHostDependencies {
  * @example const packages = createExecutablePluginHost({ host, installDir, activations, registry, ...effects });
  * @complexity Bounded package bytes plus Jini's claim checks; arbitrary plugin setup is owner-unrestricted.
  */
-export function createExecutablePluginHost(required: ExecutablePluginHostDependencies): AddonPackageAdapter {
+export function createExecutablePluginHost(required: ExecutablePluginHostDependencies): AddonPackageAdapter & {
+    replaceBundled(input: Parameters<AddonPackageAdapter['prepare']>[0] & { previous: AddonSummary }): Promise<AddonSummary>;
+} {
     const discover = () => discoverPlugins({ ...required.host, installDir: required.installDir, builtIns: [], tierPolicy: required.tierPolicy });
     const conflicts = async (input: { manifest: PluginManifest }) => {
         const discovery = await discover();
@@ -63,16 +65,26 @@ export function createExecutablePluginHost(required: ExecutablePluginHostDepende
             { id: input.manifest.id, name: input.manifest.name, version: input.manifest.version, source: 'site', status: 'valid', errors: [], manifest: input.manifest }], activations,
             coreClaims: [{ kind: 'route', key: '/api/addons/*', mode: 'exclusive' }] }, { candidateId: input.manifest.id }).get(input.manifest.id) ?? [];
     };
+    async function prepare(input: Parameters<AddonPackageAdapter['prepare']>[0], options: { replace?: boolean } = {}): ReturnType<AddonPackageAdapter['prepare']> {
+        const archiveReader = async () => new Map(input.files);
+        const deps = { ...required.host, installDir: required.installDir, builtInIds: [], archiveReader,
+            tierPolicy: required.tierPolicy, repo: required.activations, conflicts };
+        const request = { archive: new Uint8Array([0]), deps, replace: options.replace }; // The reader retains validated files.
+        const preview = await previewSitePluginInstall(request).catch(error => refuseExecutableInstall({ error }));
+        return { summary: { id: preview.id, kind: 'plugin', name: preview.name, description: '',
+            version: preview.version, enabled: false, revision: input.revision },
+            async commit() { await installSitePlugin({ ...request, expectedDigest: preview.digest }).catch(error => refuseExecutableInstall({ error })); } };
+    }
     return {
-        async prepare(input) {
-            const archiveReader = async () => new Map(input.files);
-            const deps = { ...required.host, installDir: required.installDir, builtInIds: [], archiveReader,
-                tierPolicy: required.tierPolicy, repo: required.activations, conflicts };
-            const archive = new Uint8Array([0]); // Retained files are the reader input; no second ZIP parser.
-            const preview = await previewSitePluginInstall({ archive, deps }).catch(error => refuseExecutableInstall({ error }));
-            return { summary: { id: preview.id, kind: 'plugin', name: preview.name, description: '',
-                version: preview.version, enabled: false, revision: input.revision },
-                async commit() { await installSitePlugin({ archive, deps, expectedDigest: preview.digest }).catch(error => refuseExecutableInstall({ error })); } };
+        prepare,
+        async replaceBundled(input) {
+            // Boot invokes this only for a known built-in digest. Keep the catalog row until the
+            // atomic Jini replacement succeeds, so restart can retry with the same owner choice.
+            await this.setEnabled({ context: input.context, addon: input.previous, enabled: false });
+            const prepared = await prepare(input, { replace: true });
+            if (prepared.summary.id !== input.previous.id) throw new Error('Bundled plugin identity changed');
+            await prepared.commit({ previous: input.previous });
+            return prepared.summary;
         },
         async setEnabled(input) {
             const discovery = await discover();
