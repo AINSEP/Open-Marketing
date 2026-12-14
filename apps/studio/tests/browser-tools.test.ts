@@ -2,6 +2,8 @@
 /** A5 written-only fixtures: real Jini renderer/driver, no model or vendor calls. */
 import { TestChatProviders } from "./support/studio.js";
 import { readFileSync } from 'node:fs';
+import { dirname, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { createElement } from 'react';
 import { act, cleanup, fireEvent, screen, waitFor } from '@testing-library/react';
 import { renderWithStudioUi as render } from './support/render.js';
@@ -122,7 +124,7 @@ it('puts the setup-check heading and each result on separate lines', async () =>
         { id: 'token', component: 'Text', text: 'Access token · Passed' },
         { id: 'permissions', component: 'Text', text: 'Permissions · Passed' },
     ] }), api: f.api, runtime: f.host.runtime, streaming: false, succeeded: true });
-    const style = readFileSync(new URL('../src/widgets/om-chat/A2uiSurface.css', import.meta.url), 'utf8');
+    const style = readFileSync(resolve(dirname(fileURLToPath(import.meta.url)), '../src/widgets/om-chat/A2uiSurface.css'), 'utf8');
     render(createElement('style', null, style));
     const column = (await screen.findByText('checks')).parentElement!;
     expect(screen.getByText('Access token · Passed').parentElement).toBe(column);
