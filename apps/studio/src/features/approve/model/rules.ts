@@ -36,6 +36,17 @@ const groupedLaunchSchema = z.object({ tool: z.literal('om_campaign_deploy_pause
     ages: z.object({ min: z.int().positive(), max: z.int().positive() }).refine(ages => ages.min <= ages.max).optional(),
     geography: z.string().min(1).max(1400) }).nullable()).max(4).default([]) });
 export interface LaunchDestinationSummary { readonly key: string; readonly vendor: string; readonly account: string; readonly connection: string; readonly budgetText: string; readonly state: string; readonly ages?: string; readonly geography?: string; readonly validation?: string }
+
+function scheduleDates({ window, timezone, locale }: { window: { start: number; end: number }; timezone: string; locale: string }) {
+  const date = new Intl.DateTimeFormat(locale, { dateStyle: 'medium', timeZone: timezone });
+  return date.format(window.start) + ' → ' + date.format(window.end) + ' · ' + timezone;
+}
+
+function expiryDate({ epoch, locale }: { epoch: number; locale: string }) {
+  if (epoch > 8640000000000000) return String(epoch);
+  return new Intl.DateTimeFormat(locale, { dateStyle: 'medium', timeStyle: 'long', timeZone: 'UTC' }).format(epoch);
+}
+
 /** Display an optional grouped summary without replacing or altering the complete frozen arguments.
  * Invalid/oversized/secret-bearing cards yield no summary and remain subject to readApprovalCard.
  * @example useLaunchSummary({ card });
@@ -51,8 +62,8 @@ export function useLaunchSummary(required: { card: unknown; compact?: boolean })
   const { campaign, calls, validation, destinationReviews } = parsed.data;
   const numbers = new Intl.NumberFormat(locale);
   return { name: campaign.name, notice: parsed.data.review, objective: t(campaign.objective), creativeCount: numbers.format(campaign.ads.length),
-    schedule: new Date(campaign.schedule.window.start).toISOString() + ' → ' + new Date(campaign.schedule.window.end).toISOString() + ' · ' + campaign.schedule.timezone,
-    callCount: numbers.format(calls?.length ?? campaign.targets.length), expires: card.value.expiresAt <= 8640000000000000 ? new Date(card.value.expiresAt).toISOString() : String(card.value.expiresAt),
+    schedule: scheduleDates({ ...campaign.schedule, locale }),
+    callCount: numbers.format(calls?.length ?? campaign.targets.length), expires: expiryDate({ epoch: card.value.expiresAt, locale }),
     destinations: campaign.targets.map((target, index) => {
       const review = destinationReviews[index];
       return { key: String(index), vendor: humanizeSkillCategory(target.pluginId), account: t('Account {account}', { account: target.accountId }),
@@ -98,8 +109,8 @@ export function useActivationSummary({ card }: { card: unknown }) {
   const provider = humanizeSkillCategory(activation.pluginId);
   return { name: activation.name, destination: t('Campaign {campaign} · Deployment {deployment} · Account {account}', {
     campaign: input.campaignId, deployment: input.deploymentOperationId, account: provider + ' ' + activation.connectionId + ' / ' + activation.accountId,
-  }), schedule: new Date(coverage.start).toISOString() + ' → ' + new Date(coverage.end).toISOString() + ' · ' + activation.timezone,
-    expires: checked.value.expiresAt <= 8640000000000000 ? new Date(checked.value.expiresAt).toISOString() : String(checked.value.expiresAt),
+  }), schedule: scheduleDates({ window: coverage, timezone: activation.timezone, locale }),
+    expires: expiryDate({ epoch: checked.value.expiresAt, locale }),
     budget: t('Configured daily budget: {budget}', { budget: money(activation.configuredBudget) }),
     ceilings: t('Maximum billed per day: {daily} · Maximum billed for flight: {flight}', { daily: money(activation.dailyCeiling), flight: money(activation.flightCeiling) }),
     account: t('Resettable account cap: {cap} · Current room: {room}', { cap: money(accountLimit.cap), room: money(accountLimit.room) }),
