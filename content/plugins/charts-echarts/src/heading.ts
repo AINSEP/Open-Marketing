@@ -23,7 +23,8 @@ function metric({ parent, spec, index }: { parent: HTMLElement; spec: ChartSpec;
     group.append(legend);
   }
   if (/^(spend|clicks|impressions|conversions|revenue|orders|leads)$/i.test(key)) {
-    const sum = spec.data.reduce((total, row) => total + (row[key] as number), 0);
+    let sum = 0;
+    for (const row of spec.data) sum += row[key] as number;
     const number = doc.createElement('strong');
     number.textContent = metricFormat({ spec, index })({ value: sum });
     if (Number.isFinite(sum)) group.append(number, ' total');
@@ -51,7 +52,7 @@ export function renderHeading({ heading, spec }: { heading: HTMLElement; spec: C
   if (spec.kind !== 'combo' && (spec.series.length > 1 || !['bar', 'line'].includes(spec.kind))) return;
   const summary = heading.ownerDocument.createElement('div');
   summary.className = 'om-plot-summary';
-  spec.series.forEach((_, index) => metric({ parent: summary, spec, index }));
+  for (let index = 0; index < spec.series.length; index += 1) metric({ parent: summary, spec, index });
   if (summary.childElementCount) heading.append(summary);
 }
 
