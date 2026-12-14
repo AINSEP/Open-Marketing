@@ -1,6 +1,6 @@
 import { presentReportTable } from './report-table.js';
 import { createElement, useLayoutEffect, useMemo, useRef } from 'react';
-import { Skeleton, useUiFailureReporter } from '@jini-ai/ui';
+import { Skeleton, useT, useUiFailureReporter } from '@jini-ai/ui';
 import { DEFAULT_INTERACTIVE_UI_REGISTRY, InteractiveUiRegistry } from '@jini-ai/ui/interactive-ui';
 import { chartCapability, chartCatalogManifests, chartSpecSchema, chartWireManifests,
     CHART_SPEC_COMPONENT_ID, LEGACY_CHART_KINDS, legacyChartSpec, withSeriesLabels } from '@jini-ai/ui/charts';
@@ -33,6 +33,7 @@ export function reportRegistry(input: Inventory) {
 
 function useReportFrame({ spec, providers, siteProvider, loading }: Inventory & { spec: ChartSpec }) {
     const ref = useRef<HTMLDivElement>(null);
+    const label = useT()('Total');
     const reporter = useUiFailureReporter();
     useLayoutEffect(() => {
         const element = ref.current!;
@@ -42,11 +43,11 @@ function useReportFrame({ spec, providers, siteProvider, loading }: Inventory & 
         let active = true;
         void chart.ready.then(() => {
             if (!active) return;
-            presentReportTable({ element, spec });
+            presentReportTable({ element, spec, label });
             element.setAttribute('aria-busy', 'false');
         });
         return () => { active = false; chart.destroy({}); };
-    }, [spec, providers, siteProvider, loading, reporter]);
+    }, [spec, providers, siteProvider, loading, reporter, label]);
     return createElement('div', { className: 'om-report' },
         createElement('div', { ref, className: 'jini-chart-host' }),
         createElement(Skeleton, { className: 'om-chart-loading', height: 'var(--jini-chart-height, 17.5rem)', width: '100%' }));
