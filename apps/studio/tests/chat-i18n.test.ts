@@ -39,9 +39,9 @@ const dictionaries = [
 it('translates the saved-chat instruction while retaining the incident diagnostic', () => {
   const instruction = "We couldn't confirm your message. Check saved chat before sending again.";
   const diagnostic = 'Run service unavailable. (Incident ID: fixture-trace)';
-  const t = (key: string) => key === instruction ? chatRunDictionaries.es[instruction] : key;
-  expect(localizeChatRunNotice({ message: instruction + ' ' + diagnostic, t }))
-    .toBe(t(instruction) + ' ' + diagnostic);
+  const translate = ({ key }: { key: string }) => key === instruction ? chatRunDictionaries.es[instruction] : key;
+  expect(localizeChatRunNotice({ message: instruction + ' ' + diagnostic, t: key => translate({ key }) }))
+    .toBe(chatRunDictionaries.es[instruction] + ' ' + diagnostic);
 });
 
 it.each(dictionaries)('$feature covers the same source keys and placeholders in all 21 locales', ({ dictionary, sourceKeys }) => {
