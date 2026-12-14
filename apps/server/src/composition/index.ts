@@ -87,6 +87,8 @@ import { isDeepStrictEqual } from 'node:util';
 import { createConsentFileRecords, createNodeConsentFiles } from '@jini-ai/cookie-consent/node';
 import { writeJsonFileAtomicAsync } from '@jini-ai/platform/fs';
 import type Database from 'better-sqlite3';
+import { bindCalendarTools, type CalendarPlugin } from './calendar.js';
+import { createCalendarPage, handleCalendarPageRequest, type CalendarPageReader } from '../inbound/calendar-page.js';
 import type { CallContext, ClockPort, IdPort, ObserverPort, Outcome, UnitOfWork } from '@open-marketing/contracts';
 import { z } from 'zod';
 import { createSqlCampaignRepo, type CampaignSqlPort } from '@open-marketing/campaigns';
@@ -135,6 +137,9 @@ export interface ServerBootIo extends HttpEffects {
     readonly renderSandboxImage?: SandboxImageRenderer;
     readonly mediaHttpPorts?: CatalogMediaHttpPorts;
     readonly mediaSharePlugins?: (input: { env: Readonly<Record<string, string | undefined>> }) => Promise<ShareRuntime>;
+    /** The Jini Calendar plugin's tools and SQLite store, and its trusted page reader. Absent until serve.ts
+     * can import a published @jini-ai/agent-plugins that ships the calendar (TODO(jini-calendar-release)). */
+    readonly calendar?: { plugin: CalendarPlugin; page?: CalendarPageReader };
     readonly oauth?: OAuthHttpPorts & { pluginExchangeGet?: OAuthHttpPorts['fetchFn'] };
     readonly loadCredentialMaster?: (required: { configuration: KeyringConfiguration; masterHex?: string }) => Promise<Outcome<Uint8Array>>;
     /** Development only (desktop:dev): serve Studio from Vite instead of studioRoot, behind the same owner auth. */
@@ -426,6 +431,8 @@ export async function bootServer(required: {
         resources.addons = bindBootAddons({ ...required, oauthOverlay: sharePlugins?.oauth, context, db: campaignDb, unit: database.unit, stateRoot: config.value.stateRoot, integrations, syncOAuthProvider: syncProvider, changed: addonsChanged });
         services.addons = resources.addons?.addons;
         services.handleChartRequest = resources.addons?.handleChartRequest;
+        const calendar = bootCalendar({ calendar: required.io.calendar, native: resources.native, unit: database.unit, timeZone: config.value.timezone, observer: required.observer });
+        services.handleCalendarRequest = calendar?.handleRequest;
         const visits = createVisitTokens({ key: localKey({ ownerToken: credentials.value.token, domain: 'visits' }), clock: required.clock, ids: required.ids });
         const digestKey = localKey({ ownerToken: credentials.value.token, domain: 'contacts' });
         const subjectLane = createSubjectLane({ resolveSubject: createSqlContactRepo({ uow: database.reads }).get });
@@ -539,7 +546,7 @@ export async function bootServer(required: {
                 const value = [...base.value, bindAccountTool({ ...required, context: context!, repo: catalogScope.accountBindings, plugins: pluginBackends })];
                 if (resources.addons) value.push(createIntegrationConnectionCard({ ids: required.ids, integrations, addons: resources.addons.addons,
                     readCredentialCards: resources.addons.readCredentialCards, frontend: resources.frontend!, surfaceExchanges }));
-                const extra = await bootExtraDefinitions({ sources: [pluginBackends, resources.addons?.federation], input });
+                const extra = await bootExtraDefinitions({ sources: [pluginBackends, resources.addons?.federation, calendar], input });
                 if (!extra.ok) return extra;
                 if (extra.value.some(tool => tool.name === savedResultsToolName))
                     return localFailure({ code: 'conflict', message: 'Tool catalog contains the reserved saved-results name' });
@@ -918,4 +925,18 @@ async function enableConnectedPlugin(required: { context: CallContext; pluginId:
 export function desktopPid({ env }: { env: Readonly<Record<string, string | undefined>> }): number | null {
     const pid = Number(env.OM_DESKTOP_PID);
     return Number.isInteger(pid) && pid > 0 ? pid : null;
+}
+
+/** Bind the Jini Calendar when serve.ts supplies it: its tools join the catalog as an extra definition
+ * source, so an invalid plugin manifest fails catalog projection with the calendar's own error.
+ * @complexity O(calendar tools) once at boot; no I/O until a tool or page request runs. */
+function bootCalendar(required: { calendar: ServerBootIo['calendar']; native: Database.Database; unit: UnitOfWork; timeZone: string; observer: ObserverPort }) {
+    if (!required.calendar) return undefined;
+    const tools = bindCalendarTools({ plugin: required.calendar.plugin, db: required.native, unit: required.unit, timeZone: required.timeZone });
+    const reader = required.calendar.page;
+    const page = reader ? createCalendarPage({ reader }) : undefined;
+    return {
+        definitions: async () => tools,
+        handleRequest: page ? (input: { request: HttpRequest; context: CallContext }) => handleCalendarPageRequest({ ...input, calendar: page, observer: required.observer }) : undefined,
+    };
 }

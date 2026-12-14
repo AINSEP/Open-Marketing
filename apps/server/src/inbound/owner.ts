@@ -60,6 +60,8 @@ export interface OwnerServices {
     ownerLanguage?: ReturnType<typeof bindOwnerLanguage>;
     addons?: InspectableAddons;
     handleChartRequest?: (required: { request: HttpRequest; context: CallContext }) => Promise<HttpResponse>;
+    /** Jini Calendar fragment and declared assets; absent until serve.ts supplies the calendar plugin. */
+    handleCalendarRequest?: (required: { request: HttpRequest; context: CallContext }) => Promise<HttpResponse>;
     /** Browser driver owner routes (state, Stop-all, resume, site rules, backend choice); composition/browser.ts. */
     handleBrowserRequest?: (required: { request: HttpRequest; context: CallContext; tools?: Pick<OmTools, 'dispatch'> }) => Promise<HttpResponse>;
     integrations?: Integrations;
@@ -601,6 +603,9 @@ async function addonOwnerRequest(required: OwnerInput): Promise<HttpResponse> {
     }
     if (required.request.path === '/api/addons/v1/chart-providers' || required.request.path.startsWith('/api/addons/v1/chart-assets/')) {
         return required.services.handleChartRequest?.(required) ?? { status: 503, body: localFailure({ message: 'Chart providers unavailable' }) };
+    }
+    if (required.request.path === '/api/addons/v1/calendar-page' || required.request.path.startsWith('/api/addons/v1/calendar-assets/')) {
+        return required.services.handleCalendarRequest?.(required) ?? { status: 503, body: localFailure({ message: 'The Calendar plugin is not installed on this server' }) };
     }
     if (required.services.addons) return handleAddonRequest({ ...required, addons: required.services.addons });
     return { status: 503, body: localFailure({ message: 'Add-ons unavailable on this server' }) };
