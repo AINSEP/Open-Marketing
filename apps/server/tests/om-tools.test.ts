@@ -1486,9 +1486,13 @@ it('publishes the Studio navigation tools without advertising an unbound file up
 it('discovers charts and describes published Zod 3 props as plain JSON through the existing SDK', async () => {
     const f = await uiFixture();
     const search = await f.tools.dispatch({ context: agent, call: { name: 'search_components', input: { query: 'chart' }, operationId: 'search-chart' } });
-    expect(search).toMatchObject({ ok: true, value: { status: 'completed', output: expect.arrayContaining([expect.objectContaining({ id: 'recharts.bar-chart' })]) } });
+    expect(search).toMatchObject({ ok: true, value: { status: 'completed', output: expect.arrayContaining([
+        expect.objectContaining({ id: 'recharts.bar-chart' }), expect.objectContaining({ id: 'chart.spec' }),
+    ]) } });
     const describe = await f.tools.dispatch({ context: agent, call: { name: 'describe_component', input: { id: 'recharts.bar-chart' }, operationId: 'describe-chart' } });
     expect(describe).toMatchObject({ ok: true, value: { output: { propsSchema: { type: 'object', required: expect.arrayContaining(['data', 'categoryKey', 'valueKey']) } } } });
+    const generic = await f.tools.dispatch({ context: agent, call: { name: 'describe_component', input: { id: 'chart.spec' }, operationId: 'describe-chart-spec' } });
+    expect(generic).toMatchObject({ ok: true, value: { output: { propsSchema: { type: 'object', required: ['spec'] } } } });
     expect(f.delivered).toEqual([]); await f.tools.dispose({});
 });
 it('renders without a card and returns the real browser acknowledgement', async () => {
@@ -1525,6 +1529,15 @@ it('accepts neutral chart wire IDs without a chart npm dependency', async () => 
     const f = fixture({});
     expect(prepareUiSurface({ ...f, surfaceId: 'surface', input: { components: [{ id: 'root', component: 'recharts.bar-chart', data: [{ name: 'A', count: 2 }], categoryKey: 'name', valueKey: 'count' }] } })).toMatchObject({ ok: true });
     await f.tools.dispose({});
+});
+it.each([{ kind: 'line', keys: ['a', 'b'] }, { kind: 'bar', keys: ['a', 'b', 'c', 'd'] }])('accepts a neutral multi-series $kind from the assistant', async ({ kind, keys }) => {
+    const f = fixture({});
+    try {
+        const input = { components: [{ id: 'root', component: 'chart.spec', spec: {
+            kind, data: [{ name: 'A', a: 2, b: 4, c: 8, d: 16 }], categoryKey: 'name', series: keys.map(key => ({ key })),
+        } }] };
+        expect(prepareUiSurface({ ...f, surfaceId: 'surface', input })).toMatchObject({ ok: true });
+    } finally { await f.tools.dispose({}); }
 });
 it('never turns sent or foreign acknowledgements into rendered', async () => {
     const input = { status: 'sent', surfaceId: 'surface', invocationId: 'invocation', runId: 'run', frontendSessionId: 'frontend' };

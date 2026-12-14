@@ -2,8 +2,15 @@
 import { z } from 'zod';
 import { parseAgentToRendererMessage, type WireComponent } from '@jini-ai/protocol/a2ui';
 import { ALL_MANIFESTS } from '@jini-ai/ui/interactive-ui/manifests';
+import { CHART_SPEC_COMPONENT_ID, chartCatalogManifests } from '@jini-ai/ui/charts';
 import { idSchema, type Outcome, type SurfaceAcknowledgement } from '@open-marketing/contracts';
 import { localFailure } from './composition/local-auth.js';
+
+// The browser owns provider selection. Reuse Jini's generic spec manifest in the headless catalog and live edits.
+const chartSpec = chartCatalogManifests({ providers: [] }).find(({ id }) => id === CHART_SPEC_COMPONENT_ID)!;
+export const assistantUiManifests = [...ALL_MANIFESTS, { ...chartSpec,
+    description: 'Draw a chart from { spec: { kind, data, categoryKey, series: [{ key, label? }] } }. Supports multiple series. Studio selects an enabled chart provider or shows the data table.',
+}];
 
 export const chartSurfaceInputSchema = z.discriminatedUnion('action', [
     z.strictObject({ action: z.literal('read') }),
@@ -39,7 +46,7 @@ function withoutNote({ components, id }: { components: WireComponent[]; id: stri
  */
 export function createLiveChartSurfaces() {
     const byId = new Map<string, Chart>();
-    const chartTypes = new Set(ALL_MANIFESTS.filter(manifest => manifest.capabilities.includes('chart')).map(manifest => manifest.id));
+    const chartTypes = new Set(assistantUiManifests.filter(manifest => manifest.capabilities.includes('chart')).map(manifest => manifest.id));
 
     function remember({ conversationId, result, messages }: { conversationId: string; result: SurfaceAcknowledgement; messages: readonly unknown[] }) {
         if (result.status !== 'rendered' || !result.placement || !result.charts?.length) return;

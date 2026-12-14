@@ -5,13 +5,12 @@ import { findCapabilityInputError } from '@jini-ai/core/contracts/capabilities';
 import { createA2uiInterpreter, createLabCatalog, flattenRenderTree } from '@jini-ai/protocol/a2ui';
 import type { Catalog, ComponentInstance } from '@jini-ai/protocol/a2ui';
 import { describeComponentTool, searchComponentsTool } from '@jini-ai/mcp';
-import { ALL_MANIFESTS } from '@jini-ai/ui/interactive-ui/manifests';
 import { toJsonSchemaCompat } from '@modelcontextprotocol/sdk/server/zod-json-schema-compat.js';
 import { boundedJsonSchema, chatDisplayActionHandle, chatDisplaySchema, chatWatchPreferenceHandle, epochSchema, idSchema, moneySchema, parseBoundary, studioPageToolIds, surfaceAcknowledgementSchema, toolDescriptorSchema, watchPreferenceSchema } from '@open-marketing/contracts';
 import type { CallContext, ClockPort, IdPort, Outcome, SurfaceAcknowledgement } from '@open-marketing/contracts';
 import type { OmToolDefinition } from './om-tool-types.js';
 import { localFailure } from './composition/local-auth.js';
-import { chartSurfaceInputSchema, type ChartSurfaceInput } from './chart-surfaces.js';
+import { assistantUiManifests, chartSurfaceInputSchema, type ChartSurfaceInput } from './chart-surfaces.js';
 
 /** Host binds the current run to exactly one authenticated frontend; headless calls fail closed.
  * Implementations retain the run deadline/signal, recheck authority before delivery, and validate
@@ -53,7 +52,7 @@ export function targetsAssistantUi({ name, names }: { name?: string; names?: rea
 export function createUiCatalog(required: Record<string, never>): Catalog {
     const base = createLabCatalog(required);
     const components = new Map(base.components);
-    for (const manifest of ALL_MANIFESTS) components.set(manifest.id, { kind: 'container', propsSchema: manifest.propsSchema });
+    for (const manifest of assistantUiManifests) components.set(manifest.id, { kind: 'container', propsSchema: manifest.propsSchema });
     return { ...base, components };
 }
 
@@ -173,7 +172,7 @@ function isAllowanceProposal({ text }: { text: unknown }): boolean {
 }
 
 function componentSummary(required: { id: string }) {
-    const manifest = ALL_MANIFESTS.find(item => item.id === required.id);
+    const manifest = assistantUiManifests.find(item => item.id === required.id);
     return { id: required.id, provider: manifest?.provider ?? 'a2ui.basic', capabilities: manifest?.capabilities ?? [required.id.toLowerCase()], description: manifest?.description ?? required.id };
 }
 function rejectRouteQuery({ input }: { input: unknown }): Outcome<never> {

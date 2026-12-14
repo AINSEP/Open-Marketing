@@ -21,14 +21,16 @@ Chromium rendered each provider in the same 494 px card using the same rows and 
 
 **Root (OM adapter and provider)** — Recharts has a single-series renderer and Studio discarded its admission export. Studio now uses the module predicate and Jini’s existing failover. Imports remain lazy. On first use the resolved module is checked before mount. Later selections can use the registry predicate directly.
 
+The Playground replay also first failed before reaching Studio. Its render tool returned `invalid_input`, the server’s A2UI interpreter rejected `chart.spec`, the static catalog only contained the legacy chart aliases, and OM sourced that catalog from `ALL_MANIFESTS` while the browser used `chartCatalogManifests`. **Root (OM server)** — the two sides did not share Jini’s generic chart manifest. Discovery, validation and live edits now use that published manifest.
+
 ## Files
 
 | Scope | Files |
 | --- | --- |
 | Provider | `content/plugins/charts-echarts/src/{provider.ts,options.ts,styles.css}`, `scripts/build-artifact.mjs`, `tests/provider.test.ts` |
 | Generated package | `content/plugins/charts-echarts/0.1.0/{jini.plugin.json,NOTICE,client/provider.js,client/styles.css}` |
-| Studio | `apps/studio/src/app/shell/{ChartProviderPicker.tsx,Shell.tsx}`, `features/chart-providers/{charts.ts,index.ts,site-preference.ts}`, `widgets/om-chat/{A2uiSurface.hooks.ts,OMChatPane.hooks.ts,dock-transcript.hooks.ts}` |
-| Server | `apps/server/src/{composition/addons.ts,plugin-host.ts}`, `apps/server/tests/catalog-composition.test.ts` |
+| Studio | `apps/studio/src/app/shell/{ChartProviderPicker.tsx,Shell.tsx,settings-i18n.ts}`, `features/chart-providers/{charts.ts,index.ts,site-preference.ts}`, `widgets/om-chat/{A2uiSurface.hooks.ts,OMChatPane.hooks.ts,dock-transcript.hooks.ts}` |
+| Server | `apps/server/src/{composition/addons.ts,plugin-host.ts,chart-surfaces.ts,ui-tools.ts}`, `apps/server/tests/{catalog-composition.test.ts,chart-surfaces.test.ts,om-tools.test.ts}` |
 | Studio and browser tests | `apps/studio/tests/{browser-tools.test.ts,chart-providers.test.ts,chart-artifact.browser.test.ts}`, `development/e2e/{demo-witness.mjs,hard/demo-chart.mjs}` |
 
 ## Verification and rollout

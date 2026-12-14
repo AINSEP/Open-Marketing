@@ -6,6 +6,9 @@ import { prepareUiSurface } from '../src/ui-tools.js';
 const chart = { id: 'chart', component: 'recharts.bar-chart',
     data: [{ name: 'A', clicks: 23 }, { name: 'B', clicks: 7 }], categoryKey: 'name', valueKey: 'clicks',
 };
+const neutralChart = { id: 'chart', component: 'chart.spec', spec: { kind: 'bar',
+    data: [{ name: 'A', clicks: 23, visits: 30 }], categoryKey: 'name', series: [{ key: 'clicks' }, { key: 'visits' }],
+} };
 const note = { id: 'note', component: 'Text', text: 'Remove only this note' };
 const source = { id: 'source', component: 'Text', text: 'Source: fixture' };
 const root = { id: 'root', component: 'Column', children: ['chart', 'note', 'source'] };
@@ -15,9 +18,9 @@ const receipt: SurfaceAcknowledgement = {
 };
 const edit = { action: 'remove_note', surfaceId: 'surface', componentId: 'note', revision: 1 } as const;
 
-function fixture() {
+function fixture({ chartNode = chart }: { chartNode?: typeof chart | typeof neutralChart } = {}) {
     const surfaces = createLiveChartSurfaces();
-    const prepared = prepareUiSurface({ surfaceId: 'surface', input: { components: [root, chart, note, source] },
+    const prepared = prepareUiSurface({ surfaceId: 'surface', input: { components: [root, chartNode, note, source] },
         clock: { now: () => 0 }, ids: { next: () => 'unused' } });
     if (!prepared.ok) throw new Error(prepared.error.message);
     surfaces.remember({ conversationId: 'thread', messages: prepared.value, result: receipt });
@@ -25,8 +28,8 @@ function fixture() {
     return { surfaces, replace };
 }
 
-it('replaces one note by ID without changing the chart or source and returns the renderer readback', async () => {
-    const { surfaces, replace } = fixture();
+it.each([chart, neutralChart])('replaces one note beside $component and returns the renderer readback', async chartNode => {
+    const { surfaces, replace } = fixture({ chartNode });
     expect(surfaces.read({ conversationId: 'thread' })).toMatchObject({ ok: true, value: { revision: 1, text: [
         { id: 'note', text: note.text }, { id: 'source', text: source.text },
     ] } });
@@ -34,7 +37,7 @@ it('replaces one note by ID without changing the chart or source and returns the
         surfaceId: 'surface', revision: 2, placement: 'playground', charts: [{ renderer: 'fixture' }], runId: 'run-two',
     } });
     expect(replace).toHaveBeenCalledExactlyOnceWith({ surfaceId: 'surface', components: [
-        { ...root, children: ['chart', 'source'] }, chart, source,
+        { ...root, children: ['chart', 'source'] }, chartNode, source,
     ] });
     expect(surfaces.read({ conversationId: 'thread' })).toMatchObject({ ok: true, value: { revision: 2, text: [
         { id: 'source', text: source.text },
