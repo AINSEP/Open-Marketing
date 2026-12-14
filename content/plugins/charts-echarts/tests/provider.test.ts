@@ -138,3 +138,32 @@ it('disposes a failed first render and keeps the real host table visible', async
   expect((host.querySelector('[data-chart-fallback]') as HTMLElement).hidden).toBe(false);
   expect(vendor.dispose).toHaveBeenCalledOnce(); expect(host.querySelector('.jini-chart')).toBeNull(); instance.destroy({});
 });
+
+it('plots spend and clicks on independent scales with a formatted weekly comparison', () => {
+  const host = element();
+  const instance = mount({ element: host, theme, spec: spec({ overrides: {
+    kind: 'combo', categoryKey: 'week', title: 'Spend and clicks', format: { locale: 'en-US' },
+    data: [{ week: 'Nov 16', spend: 105.75, clicks: 1102 }, { week: 'Nov 23', spend: 115.27, clicks: 1234 }],
+    series: [{ key: 'spend', label: 'Spend (USD)' }, { key: 'clicks', label: 'Clicks' }],
+  } }) });
+  const options = vendor.setOption.mock.lastCall![0];
+  expect(options.series).toMatchObject([{ type: 'bar', data: [{ itemStyle: { borderRadius: [6, 6, 0, 0] } }, { value: 115.27 }] },
+    { type: 'line', yAxisIndex: 1, data: [1102, 1234] }]);
+  expect(options.series[0].barMaxWidth).toBeLessThan(32);
+  expect(options.yAxis[0].axisLabel.formatter(115.27)).toBe('$115.27');
+  expect(options.yAxis[1].axisLabel.formatter(1234)).toBe('1,234');
+  expect(host.textContent).toContain('$221.02');
+  expect(host.textContent).toContain('+9%');
+  expect(host.textContent).toContain('2,336');
+  instance.destroy({});
+});
+
+it('does not total rates or compare against a zero baseline', () => {
+  const host = element();
+  const instance = mount({ element: host, theme, spec: spec({ overrides: {
+    kind: 'bar', categoryKey: 'week', series: [{ key: 'ctr', label: 'Click rate' }],
+    data: [{ week: 'A', ctr: 0 }, { week: 'B', ctr: 42 }],
+  } }) });
+  expect(host.textContent).not.toMatch(/total|infinity|NaN/i);
+  instance.destroy({});
+});
