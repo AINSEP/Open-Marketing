@@ -58,11 +58,17 @@ function insideStore({ root, store }) {
   return typeof root === 'string' && (root === store || root.startsWith(store + sep)) && !root.split(sep).includes('..');
 }
 
-/** Jini's session store may add its own index root and file-auth choice to the staged config; nothing else. */
+/** The restricted Jini home can carry its index root, file auth and the legacy skills gate. */
 function storeKeysOnly({ staged, store }) {
   const extra = Object.keys(staged).filter(key => key !== 'mcp_servers');
   return extra.every(key => (key === 'sqlite_home' && insideStore({ root: staged.sqlite_home, store })) ||
-    (key === 'cli_auth_credentials_store' && staged.cli_auth_credentials_store === 'file'));
+    (key === 'cli_auth_credentials_store' && staged.cli_auth_credentials_store === 'file') ||
+    (key === 'features' && legacySkillsOff({ features: staged.features })));
+}
+
+function legacySkillsOff({ features }) {
+  return features !== null && typeof features === 'object' && !Array.isArray(features) &&
+    Object.keys(features).length === 1 && features.skills === false;
 }
 
 function stagedEndpoint({ config, store }) {
