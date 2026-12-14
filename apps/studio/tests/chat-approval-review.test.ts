@@ -100,6 +100,7 @@ it('keeps the activation destination visible outside Details in chat', () => {
   const destination = within(review).getByText(/^Campaign spring-campaign/);
   expect(destination.textContent).toContain('Example Ads east-connection / account-42');
   expect(destination.textContent).toContain('spring-deployment');
+  expect(within(review).getByText('Jan 1, 1970 → Jan 2, 1970 · UTC')).toBeDefined();
 });
 
 it('keeps the activation-specific choice in chat', () => {

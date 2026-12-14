@@ -3,3 +3,9 @@
   display: flex;
   column-gap: var(--jini-space-2);
 }
+
+.a2ui-surface-card .a2ui-column {
+  display: flex;
+  flex-direction: column;
+  row-gap: var(--jini-space-1);
+}

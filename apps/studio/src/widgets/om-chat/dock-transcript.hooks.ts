@@ -1,19 +1,18 @@
 import { createContext, createElement, useContext, useEffect, useLayoutEffect, useMemo } from 'react';
 import { type AgentEvent, type ChatAttachment, type ChatMessage as JiniMessage } from '@jini-ai/chat';
 import { createExtEventRendererRegistry, registerMcpUiSurfaceRenderer, createMcpUiToolCaller, useChatPane, useT as useChatT, type ExtEventRendererRegistry, type ExtEventRenderProps } from '@jini-ai/chat/react';
-import { useI18n, useT } from '@jini-ai/ui';
+import { useT } from '@jini-ai/ui';
 import { AgentFailureCard } from '@jini-ai/admin/shell/components/AssistantDock/AgentFailureCard';
 import { hasAgentFailureNotice, useAgentFailureCard } from '@jini-ai/admin/shell/components/AssistantDock/AgentFailureCard.hooks';
 import { AGENT_FAILURE_EVENT, projectAgentFailureMessage } from '@jini-ai/admin/shell/components/AssistantDock/agent-failure';
 import { formatUserFacingError } from '@jini-ai/core';
-import { assistantUsageSchema, browserHandoffStateSchema } from '@open-marketing/contracts';
+import { browserHandoffStateSchema } from '@open-marketing/contracts';
 import { usePortSnapshot } from '../../shared/ui/index.js';
 import { a2uiSlotId, a2uiSlotName, redactChatText, usageEvents, sampleReplyUsage, useWatchState, type ChatSession, type ChatState, type WatchMode } from '../../features/chat-run/index.js';
 import type { StudioApiPort, StudioRuntime } from '../../shared/api/index.js';
 import type { ChartProviderRegistry } from '../../features/chart-providers/index.js';
 import { ChatApproval } from './ChatApproval.js';
 import { A2uiSurface } from './A2uiSurface.js';
-import { usageEvidenceKeys } from './usage-evidence.rules.js';
 import { sandboxProxyUrl } from './sandbox-proxy-url.js';
 import { readableAssistantMessage } from './dock-markdown.rules.js';
 import { useConversationDraft } from './dock-draft.hooks.js';
@@ -149,8 +148,6 @@ function registerRenderers(required: { registry: ExtEventRendererRegistry; host:
     onToolCall: createMcpUiToolCaller({ baseUrl: '', fetch: postMcpUiAnswer }, { path: mcpUiAnswerPath }),
   }), required.registry.register({ name: 'om.approval', renderer: render => createElement(ApprovalSlot, { render, host: required.host }) }),
     required.registry.register({ name: 'om.browser-handoff', renderer: render => createElement(BrowserHandoffLink, { data: render.events.at(-1) }) }),
-    required.registry.register({ name: 'om.usage-evidence', renderer: render => createElement(UsageEvidence, { data: render.events.at(-1) }) }),
-    required.registry.register({ name: 'om.usage-tokens', renderer: render => createElement(TokenEvidence, { data: render.events.at(-1) }) }),
     required.registry.register({ name: 'om.sample-usage', renderer: () => createElement(SampleUsageEvidence) }),
     required.registry.register({ name: a2uiSlotName, renderer: render => createElement(SurfaceSlot, { render, host: required.host, providers: required.providers }) }, { slotKey: slotIdentity })];
   return () => { dispose.forEach(unregister => unregister()); };
@@ -174,18 +171,4 @@ const postMcpUiAnswer: typeof fetch = async (input, init) => {
 function SampleUsageEvidence() {
  const t = useT();
  return createElement('small', { className: 'om-usage-evidence' }, t('Sample timing and cost · no vendor call'));
-}
-
-function UsageEvidence(required: { data: unknown }) {
-  const t = useT();
-  const parsed = assistantUsageSchema.pick({ costBasis: true, complete: true, totalCostUsdMicros: true }).safeParse(required.data);
-  const keys = usageEvidenceKeys({ data: parsed.success ? parsed.data : undefined });
-  return keys ? createElement('small', { className: 'om-usage-evidence' }, [keys.text && t(keys.text), keys.partial && t('Partial total')].filter(Boolean).join(' · ')) : null;
-}
-
-function TokenEvidence({ data }: { data: unknown }) {
-  const { locale, t } = useI18n();
-  const count = (data as { count?: unknown } | null)?.count;
-  if (typeof count !== 'number' || !Number.isSafeInteger(count) || count < 0) return null;
-  return createElement('small', { className: 'om-usage-evidence' }, t('{n} tokens', { n: count.toLocaleString(locale) }));
 }
