@@ -2,7 +2,7 @@
 
 Studio passes `plugin.echarts` to Jini as its site preference. **Settings → Chart renderer** can override it on the current device. An explicit chart-level provider still takes precedence. Jini tries each eligible provider before showing the data table.
 
-The ECharts artifact adds a donut with a total and value/percent tooltip. The updated Cartesian layout uses compact titles, every category label, rounded bars and stronger lines. Colors, fonts and tooltip styling follow host tokens.
+The ECharts artifact adds a donut with a total and value/percent tooltip. The updated Cartesian layout uses compact titles, every category label, rounded bars and stronger lines. Colors, fonts and tooltip styling follow host tokens. The fallback palettes were checked under simulated protanopia, deuteranopia and tritanopia. Each swatch has at least 3:1 contrast on its base surface.
 
 ## Screenshots
 

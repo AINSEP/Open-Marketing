@@ -2,10 +2,10 @@ import type { EChartsOption, TooltipComponentOption } from 'echarts';
 import type { BarSeriesOption, LineSeriesOption } from 'echarts/charts';
 import type { ChartRenderInput, ChartSpec } from '@jini-ai/core/contracts/charts';
 
-// The accent is followed by blue, amber, plum, vermilion and sky, with a lighter
-// set for dark surfaces. Blue and sky remain distinct in luminance.
-const lightPalette = ['#007A52', '#2465A4', '#A96600', '#8C509A', '#BD412A', '#49A4C8'];
-const darkPalette = ['#35D29C', '#79A7FF', '#F2B650', '#DC99DF', '#FF795D', '#64D5E9'];
+// Separate hue and lightness under protanopia, deuteranopia and tritanopia.
+// Keep the accent first and at least 3:1 contrast on the corresponding base surface.
+const lightPalette = ['#007A52', '#284971', '#A28B15', '#9132AF', '#74351B', '#3394C1'];
+const darkPalette = ['#35D29C', '#909AEA', '#E2AA1D', '#EABEF4', '#EA643D', '#328F8F'];
 
 type Series = { key: string; label?: string; color?: string };
 type Spec = Pick<ChartSpec, 'kind' | 'categoryKey' | 'title' | 'axes' | 'format'> & {
