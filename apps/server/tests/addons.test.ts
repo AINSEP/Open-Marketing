@@ -1235,10 +1235,14 @@ it('trusts the bundled Calendar page without admitting an Open Marketing backend
         const source = new URL('../../../content/agent-plugins/calendar/package-source.json', import.meta.url);
         await writeBundledFixture({ root: f.root, pluginId, files: { 'package-source.json': await fs.readFile(source) } });
         value({ result: await binding.start() });
+        const catalog = async () => value({ result: await binding.addons.list({ context, query: { limit: 100 } }) }).items;
+        expect(await catalog()).toMatchObject([{ id: pluginId, enabled: true, admitted: true }]);
         expect(await binding.findTrustedPage({ context, pluginId })).toMatchObject({ pluginId });
         expect(await binding.agentPluginState({ context, pluginId })).toMatchObject({
             enabled: true, bundled: true, admitted: false, capabilities: [], metadata: {},
         });
+        value({ result: await binding.addons.setEnabled({ context, request: { kind: 'agent-plugin', id: pluginId, enabled: false } }) });
+        expect(await catalog()).toMatchObject([{ id: pluginId, enabled: false, admitted: false }]);
     } finally { await binding.dispose(); await f.dispose(); }
 });
 

@@ -41,6 +41,7 @@ import { memoizePluginStates, type AgentPluginDiscovery } from '../agent-plugin-
 import { credentialAssetMatches, credentialIcon, maxCredentialAssetBytes, parseCredentialCardManifest } from '../integration-credential-cards.js';
 import type { CredentialCardReader } from '../integration-credential-cards.js';
 import { hostOverlaySchema, projectHostManifest } from './agent-plugin-overlay.js';
+import { calendarPluginId } from './calendar.js';
 import { addonOperatorPrefix, legacyDisabledAddons, type ReadAddonChoices } from './bundled-addon-choices.js';
 
 /** Native effects are created ONLY here; tests inject temporary roots/readers/clock/ids.
@@ -197,8 +198,7 @@ export function bindServerAddons(required: { context: CallContext; db: Credentia
         async findTrustedPage(input: { context: CallContext; pluginId: string }): Promise<object | undefined> {
             assertScope(input);
             if (!(await repo.readAgentPlugin(input))?.enabled) return undefined;
-            const verdicts = await lifecycle.findTrustedPluginPackages({ workspaceId: scopeId, filename: 'plugin.json', contribution: 'Plugin pages', requireActive: true });
-            return verdicts.flatMap(verdict => 'trusted' in verdict && verdict.trusted.pluginId === input.pluginId ? [verdict.trusted] : [])[0];
+            return trustedPage(input);
         },
         // Coordinator selects this only after the existing owner cookie/origin authentication.
         async handleChartRequest(input: { request: HttpRequest; context: CallContext }) {
@@ -462,6 +462,11 @@ export function bindServerAddons(required: { context: CallContext; db: Credentia
         return overlay ? JSON.stringify(projectHostManifest({ manifest: JSON.parse(raw), overlay })) : raw;
     }
 
+    async function trustedPage(input: { pluginId: string }) {
+        const verdicts = await lifecycle.findTrustedPluginPackages({ workspaceId: scopeId, filename: 'plugin.json', contribution: 'Plugin pages', requireActive: true });
+        return verdicts.flatMap(verdict => 'trusted' in verdict && verdict.trusted.pluginId === input.pluginId ? [verdict.trusted] : [])[0];
+    }
+
     /** Catalog visibility uses the same validated manifest as the connection panel. */
     async function agentCatalogDisplay(input: CatalogPackageLookup) {
         const plugin = await declarationPackage(input);
@@ -474,7 +479,11 @@ export function bindServerAddons(required: { context: CallContext; db: Credentia
         const accountKinds: NonNullable<AddonSummary['accountKinds']> = [];
         if (capabilities.some(id => id?.startsWith('campaign.'))) accountKinds.push('ad');
         if (capabilities.some(id => id?.startsWith('organic.') || id?.startsWith('social.'))) accountKinds.push('social');
-        return { admitted: declarations?.admitted ?? false, hasCredentialCards: cards.ok && cards.value.credentialCards.length > 0, accountKinds };
+        // bootCalendar gates its tools on the active bundled page, independently of backend capabilities.
+        const admitted = input.pluginId === calendarPluginId
+            ? input.catalog?.enabled === true && (await trustedPage(input))?.packageRoot === plugin.packageRoot
+            : declarations?.admitted ?? false;
+        return { admitted, hasCredentialCards: cards.ok && cards.value.credentialCards.length > 0, accountKinds };
     }
 
     /** Installed declarations are shared by catalog presentation and fresh runtime state. */
