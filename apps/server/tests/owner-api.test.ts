@@ -274,7 +274,9 @@ it('preserves typed expiry over the owner answer endpoint and keeps standalone c
         expect(answer).toHaveBeenCalledExactlyOnceWith({ context: fixture.context, approver: fixture.approver, response: managed });
         const failed = await fixture.post({ path, body: { ...managed, operationId: 'lookup-error' } });
         expect(failed.status).toBe(503);
-        expect(await failed.json()).toEqual({ ok: false, error: unavailable });
+        const incidentId = failed.headers.get('x-incident-id');
+        expect(incidentId).toEqual(expect.any(String));
+        expect(await failed.json()).toEqual({ ok: false, error: { ...unavailable, incidentId } });
         expect(fixture.answers).toEqual([]);
         const card = value({ result: await fixture.confirmations.present({ context: fixture.context, request: effect({ operationId: 'standalone' }) }) });
         const standalone = await fixture.post({ path: '/api/safety/approvals/' + card.cardId + '/answer', body: {
@@ -458,9 +460,11 @@ it.each([
     f.services.media = { uploadImage: vi.fn().mockResolvedValue({ ok: false, error: { code, message } }) };
     try {
         const response = await fetch(f.origin + '/api/attachments?name=image.png', { method: 'POST',
-            headers: { authorization: 'Bearer ' + f.token }, body: attachmentBytes });
+            headers: { authorization: 'Bearer ' + f.token, 'x-trace-id': 'image-refusal-trace' }, body: attachmentBytes });
         expect(response.status).toBe(status);
-        expect(await response.json()).toEqual({ ok: false, error: { code, message: expected, retryable: false } });
+        const incident = status === 503 ? { incidentId: 'image-refusal-trace' } : {};
+        expect(response.headers.get('x-incident-id')).toBe(incident.incidentId ?? null);
+        expect(await response.json()).toEqual({ ok: false, error: { code, message: expected, retryable: false, ...incident } });
     } finally { await f.close(); }
 });
 
