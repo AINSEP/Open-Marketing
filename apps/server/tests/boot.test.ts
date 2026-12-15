@@ -936,7 +936,9 @@ it('local access rejects cross-site OAuth navigation and presents a same-origin 
         expect(landing.status).toBe(403);
         expect(landing.headers['content-type']).toContain('text/html');
         expect(landing.headers['referrer-policy']).toBe('no-referrer');
-        expect(landing.body).toContain('<a href="">Open Marketing</a>');
+        expect(landing.body).toContain('Almost done');
+        expect(landing.body).toContain('<a href="">Finish connecting</a>');
+        expect(landing.body).toContain('one more click');
         expect(landing.body).not.toContain('fixture-');
         const denied = await localAccessRequest({ origin, path, headers: { ...headers, origin: 'null' } });
         expect(denied.headers['content-type']).toContain('application/json');

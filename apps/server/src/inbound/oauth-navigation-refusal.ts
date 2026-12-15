@@ -2,8 +2,8 @@ import { isLoopbackPeerAddress } from '@jini-ai/core/net';
 import { oauthCallbackPath } from '../integration-oauth-contracts.js';
 import type { HttpRequest, HttpResponse } from '../ports.js';
 
-/** Decline the cross-site write. The link lets the owner repeat the exact URL from a local
- * document. The callback consumes and verifies its single-use state on the new request. */
+/** Decline the cross-site write. The page says why and the link lets the owner repeat the exact URL
+ * from a local document. The callback consumes and verifies its single-use state on the new request. */
 export function oauthNavigationRefusal({ request, origin }: { request: HttpRequest; origin: string }): HttpResponse | undefined {
     if (request.method !== 'GET' || request.path !== oauthCallbackPath) return;
     const headers = request.headers ?? {};
@@ -13,5 +13,5 @@ export function oauthNavigationRefusal({ request, origin }: { request: HttpReque
     return { status: 403, contentType: 'text/html; charset=utf-8', headers: {
         'content-security-policy': "default-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'",
         'cache-control': 'no-store', 'referrer-policy': 'no-referrer',
-    }, body: '<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Open Marketing</title><main><a href="">Open Marketing</a></main>' };
+    }, body: '<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Open Marketing</title><main><h1>Almost done</h1><p>For your safety, Open Marketing needs one more click to finish connecting this account.</p><p><a href="">Finish connecting</a></p></main>' };
 }

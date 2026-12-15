@@ -344,9 +344,17 @@ it('denies cross-scope, stale revision, revoked fence and malformed reload befor
 
 it('bounds native HTTP response bytes without redirects and never constructs a process for HTTP', async () => {
   const options: RequestInit[] = [];
-  const effects = createNodeFederationEffects({ fetch: async (_, init) => { options.push(init!); return new Response('x'.repeat(262145)); }, stdio() { throw new Error('HTTP must not spawn'); } });
-  await expect(effects.exchange.send({ url: 'https://fixture.invalid', method: 'POST', headers: {} }, { body: '{}' })).rejects.toThrow();
+  const effects = createNodeFederationEffects({ fetch: async (_, init) => { options.push(init!); return new Response('x'.repeat(4194305)); }, stdio() { throw new Error('HTTP must not spawn'); } });
+  await expect(effects.exchange.send({ url: 'https://fixture.invalid', method: 'POST', headers: {} }, { body: '{}' })).rejects.toThrow('MCP response byte cap');
   expect(options).toHaveLength(1); expect(options[0].redirect).toBe('error');
+});
+
+// Root: the 256 KiB cap was sized for synthetic fixtures; Higgsfield's real tools/list is larger, so every catalog read failed.
+it('reads a hosted tool catalog larger than 256 KiB', async () => {
+  const catalog = JSON.stringify({ jsonrpc: '2.0', id: 1, result: { tools: [{ name: 'generate_image', description: 'x'.repeat(1048576) }] } });
+  const effects = createNodeFederationEffects({ fetch: async () => new Response(catalog), stdio() { throw new Error('HTTP must not spawn'); } });
+  const response = await effects.exchange.send({ url: 'https://fixture.invalid', method: 'POST', headers: {} }, { body: '{}' });
+  expect(response.text).toBe(catalog);
 });
 
 it('disabling while credential lookup is pending fences late session initialization', async () => {
