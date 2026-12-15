@@ -34,10 +34,11 @@ const renderLead = ((row: LeadRowProps) => <LeadRow key={row.lead.leadId} {...ro
 function LeadRow(props: LeadRowProps) {
   const t = useT();
   const campaign = props.lead.attribution.campaign;
-  const label = props.lead.manual?.name ?? t(sourceKinds[props.lead.source.kind]);
+  const manual = props.lead.manual;
+  const label = manual?.name ?? t(sourceKinds[props.lead.source.kind]);
   return <li data-agent-selection="row" data-agent-selection-id={props.lead.leadId} {...agentHandle({ handle: 'lead-row-' + agentHandleSegment({ value: props.lead.leadId }) }, { label, role: 'region' })}>
     <p><strong>{label}</strong></p>
-    {props.lead.manual && <p>{props.lead.manual.source} · {t(leadConsentCopy[props.lead.manual.consent])}</p>}
+    {manual && <p>{sourceLine({ manual, tags: props.lead.tags })}{t(leadConsentCopy[manual.consent])}</p>}
     <p>{campaign ? t('Campaign-attributed') : t('Unattributed')}</p>
     {props.tagLinks.length > 0 && <ul aria-label={t('Tags')}>{props.tagLinks.map(renderTag)}</ul>}
     <label>{t('Stage for {reference}', { reference: label })}
@@ -51,4 +52,8 @@ function LeadRow(props: LeadRowProps) {
 
 function renderTag({ tag, href }: LeadRowProps["tagLinks"][number]) {
   return <li key={tag}><a href={href}>{tag}</a></li>;
+}
+
+function sourceLine({ manual, tags }: { manual: NonNullable<LeadRowProps['lead']['manual']>; tags?: string[] }): string {
+  return tags?.includes(manual.source) ? '' : manual.source + ' · ';
 }
