@@ -11,7 +11,7 @@
   "dependencies": { "chart.js": "4.6.1" },
   "devDependencies": {
     "@jini-ai/core": "0.7.20",
-    "@jini-ai/ui": "0.7.20",
+    "@jini-ai/ui": "0.7.21",
     "@types/node": "24.10.1",
     "zod": "3.25.76",
     "esbuild": "0.28.1",
