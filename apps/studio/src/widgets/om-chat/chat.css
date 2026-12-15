@@ -176,7 +176,9 @@ body:has(.om-jini-chat) .jini-runtime-agent__status { flex:1 1 0; min-width:0; p
 /* Jini 0.7.20 floors the footer's accessories at their min-content, and an unbroken picker label never
    shrinks to its ellipsis, so a long agent or model name pushed Send past the dock's edge. Let the
    picker shrink and truncate; the footer stays on one row. */
-.om-jini-chat .jini-composer-footer-accessories { min-width:0; flex:0 1 auto; }
+.om-jini-chat .jini-composer-footer-accessories { min-width:0; flex:0 1 auto; justify-content:flex-end; }
+.om-jini-chat .jini-composer-footer-leading { min-width:0; }
+.om-jini-chat .jini-composer-send-group { flex:none; }
 .om-jini-chat .jini-composer-footer-accessories .jini-runtime-picker { flex:0 1 auto; min-width:0; }
 .om-jini-chat .jini-composer-footer-trailing { min-width:0; flex:0 1 auto; }
 .om-jini-chat .jini-composer-footer .jini-composer-send { flex:none; }
