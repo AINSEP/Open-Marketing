@@ -11,6 +11,8 @@ onlyBuiltDependencies:
   - better-sqlite3
 
 overrides:
+  # LOCAL TRIAL ONLY - do not commit: Jini calendar-plugin worktree build.
+  '@jini-ai/agent-plugins': file:/Users/la/.claude/harness-tmp/claude-501/s/482915650934/scratchpad/pack/jini-ai-agent-plugins-0.7.16.tgz
   # Keep Vitest's Vite resolution in step with Studio.
   'vitest>vite': 7.3.7
   # No compatible parent update reaches these fixed versions.
