@@ -4,7 +4,7 @@ export const displayId = z.string().min(1).max(256);
 /** Studio reads only the inbox presentation fields; backend lifecycle types stay on the server. */
 export const leadDisplaySchema = z.object({
   leadId: displayId, source: z.object({ kind: z.enum(['form', 'call', 'booking', 'manual']), ref: displayId }),
-  manual: manualLeadProfileSchema.optional(),
+  manual: manualLeadProfileSchema.optional(), createdAt: epochSchema.optional(),
   stage: z.enum(['new', 'qualified', 'won', 'disqualified', 'spam']), revision: epochSchema.min(1), erased: z.boolean(),
   attribution: z.object({ campaign: campaignKeySchema.nullable() }),
 });

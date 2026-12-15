@@ -1,4 +1,4 @@
-import { useT } from '@jini-ai/ui';
+import { useI18n, useT } from '@jini-ai/ui';
 import { agentHandle, agentHandleSegment } from '@jini-ai/core/agent-handles';
 import { LeadEntryForm } from './LeadEntryForm.js';
 import { leadConsentCopy } from '../model/lead-entry.js';
@@ -30,25 +30,32 @@ export function LeadsPage(props: LeadsProps) {
 /** React map ABI; all event handlers are supplied by the model. */
 const renderLead = ((row: LeadRowProps) => <LeadRow key={row.lead.leadId} {...row} />) satisfies Parameters<LeadRowProps[]['map']>[0];
 
-/** Render scoped references only; no contact details or form answers enter the inbox. */
+/** Render scoped references only; no contact details or form answers enter the inbox.
+ * One compact row: name, source chip, tags, stage, date. Consent shows only when it says something. */
 function LeadRow(props: LeadRowProps) {
-  const t = useT();
-  const campaign = props.lead.attribution.campaign;
-  const label = props.lead.manual?.name ?? t(sourceKinds[props.lead.source.kind]);
-  return <li data-agent-selection="row" data-agent-selection-id={props.lead.leadId} {...agentHandle({ handle: 'lead-row-' + agentHandleSegment({ value: props.lead.leadId }) }, { label, role: 'region' })}>
-    <p><strong>{label}</strong></p>
-    {props.lead.manual && <p>{props.lead.manual.source} · {t(leadConsentCopy[props.lead.manual.consent])}</p>}
-    <p>{campaign ? t('Campaign-attributed') : t('Unattributed')}</p>
-    {props.tagLinks.length > 0 && <ul aria-label={t('Tags')}>{props.tagLinks.map(renderTag)}</ul>}
-    <label>{t('Stage for {reference}', { reference: label })}
-      <select className="jini-input" data-agent-element={"lead-stage-" + props.lead.leadId} value={props.lead.stage} onChange={props.onChange} disabled={props.disabled}>
+  const { t, locale } = useI18n();
+  const { lead } = props;
+  const label = lead.manual?.name ?? t(sourceKinds[lead.source.kind]);
+  const consent = lead.manual && lead.manual.consent !== 'unknown' ? t(leadConsentCopy[lead.manual.consent]) : '';
+  const added = lead.createdAt ? new Intl.DateTimeFormat(locale, { month: 'short', day: 'numeric', year: 'numeric' }).format(lead.createdAt) : '';
+  return <li className="lead-row" data-agent-selection="row" data-agent-selection-id={lead.leadId} {...agentHandle({ handle: 'lead-row-' + agentHandleSegment({ value: lead.leadId }) }, { label, role: 'region' })}>
+    <strong className="lead-name">{label}</strong>
+    <span className="lead-chips">
+      {lead.manual && <span className="lead-chip">{lead.manual.source}</span>}
+      {props.tagLinks.map(renderTag)}
+      {lead.attribution.campaign && <span className="lead-chip lead-chip-campaign">{t('Campaign-attributed')}</span>}
+      {consent && <span className="lead-chip">{consent}</span>}
+    </span>
+    <label className="lead-stage">{t('Stage for {reference}', { reference: label })}
+      <select className="jini-input" data-agent-element={"lead-stage-" + lead.leadId} value={lead.stage} onChange={props.onChange} disabled={props.disabled}>
         <option value="new">{t("New")}</option><option value="qualified">{t("Qualified")}</option><option value="won">{t("Won")}</option>
         <option value="disqualified">{t("Disqualified")}</option><option value="spam">{t("Spam")}</option>
       </select>
     </label>
+    {added && <time className="lead-date" dateTime={new Date(lead.createdAt!).toISOString()}>{added}</time>}
   </li>;
 }
 
 function renderTag({ tag, href }: LeadRowProps["tagLinks"][number]) {
-  return <li key={tag}><a href={href}>{tag}</a></li>;
+  return <a key={tag} className="lead-chip" href={href}>{tag}</a>;
 }
