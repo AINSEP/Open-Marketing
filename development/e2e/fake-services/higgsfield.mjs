@@ -23,6 +23,12 @@ const imageTool = { name: 'generate_image', inputSchema: { type: 'object', requi
 const videoTool = { ...imageTool, name: 'generate_video' };
 
 export function installHiggsfieldFixture({ io, fault }) {
+  installHiggsfieldOAuthFixture({ io, fault });
+  io.addonFederation.exchange.send = hostedMcp({ fault, respond });
+}
+
+/** Fake Higgsfield OAuth discovery, registration and token exchange; no network. */
+export function installHiggsfieldOAuthFixture({ io, fault }) {
   io.oauth.fetchFn = async ({ url: address }, { method } = {}) => {
     const url = new URL(address);
     const path = method + ' ' + url.pathname;
@@ -30,18 +36,22 @@ export function installHiggsfieldFixture({ io, fault }) {
     if (url.origin !== origin || url.search || !fixture) throw fault({ message: 'Unexpected hosted OAuth fixture request: ' + path });
     return Response.json(fixture.body, { status: fixture.status ?? 200 });
   };
-  io.addonFederation.exchange.send = async ({ url, method, headers }, { body } = {}) => {
+}
+
+/** One JSON-RPC hosted MCP endpoint; `respond` answers each request frame after the bearer check. */
+export function hostedMcp({ fault, respond: answer }) {
+  return async ({ url, method, headers }, { body } = {}) => {
     if (String(url) !== origin + '/mcp' || method !== 'POST')
       throw fault({ message: 'Unexpected hosted MCP fixture request' });
     const frame = JSON.parse(String(body));
     if (frame.id === undefined) return { status: 202, contentType: '', text: '' };
+    assert.equal(new Headers(headers).get('authorization'), 'Bearer ' + token, 'Hosted fixture did not receive the bound token');
     return { status: 200, contentType: 'application/json', text: JSON.stringify({ jsonrpc: '2.0', id: frame.id,
-      result: respond({ frame, headers }) }) };
+      result: await answer({ frame, headers }) }) };
   };
 }
 
-function respond({ frame, headers }) {
-  assert.equal(new Headers(headers).get('authorization'), 'Bearer ' + token, 'Hosted fixture did not receive the bound token');
+function respond({ frame }) {
   switch (frame.method) {
     case 'initialize': return { protocolVersion: '2025-03-26', capabilities: { tools: {} }, serverInfo: { name: 'fixture-higgsfield', version: '1' } };
     case 'tools/list': return { tools: [readTool, imageTool, videoTool] };

@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { chromium } from 'playwright-core';
 import { installHiggsfieldFixture } from './fake-services/higgsfield.mjs';
+import { recordHiggsfield, replayHiggsfield } from './fake-services/higgsfield-replay.mjs';
 import { configureItem3 } from './fake-services/item3.mjs';
 import { fakeMediaShare } from './fake-services/media-share.mjs';
 import { mediaImportHttp } from './fake-services/media-import.mjs';
@@ -227,6 +228,7 @@ async function main() {
   io.oauth.pluginExchangeGet = refuseOAuth;
   if (config.scenario === '77-callbacks') (await import('./fake-services/f7-oauth.mjs')).configureFix7OAuth({ io });
   if (config.fixture === 'higgsfield') installHiggsfieldFixture({ io, fault });
+  demoHiggsfield({ io, env, config, fault });
   guardBrowserModules({ io, config, fault });
   io.modelUpstream = modelUpstream({ config, files, fault,
     release: ({ signal }) => awaitRelease({ file: join(env.OM_STATE_ROOT, 'e2e-release'), signal, exists: existsSync }) });
@@ -241,6 +243,15 @@ async function main() {
   if (!result.ok) throw fault({ message: 'OM fixture server boot failed (' + result.error.code + ': ' + (result.error.message ?? '') + ')' });
   owned = result.value;
   if (stopping) await stop();
+}
+
+/** Demo clips only (scenario demo-*): replay a saved real Higgsfield image, or record one from the real
+ * Higgsfield send installed before this call. Never active in product runs or ordinary e2e scenarios. */
+function demoHiggsfield({ io, env, config, fault }) {
+  if (!String(config.scenario).startsWith('demo-')) return;
+  const note = line => appendFileSync(join(env.OM_STATE_ROOT, 'demo-higgsfield.log'), new Date().toISOString() + ' ' + line + '\n');
+  if (env.DEMO_HIGGSFIELD_REPLAY) replayHiggsfield({ io, dir: env.DEMO_HIGGSFIELD_REPLAY, fault, note });
+  else if (env.DEMO_HIGGSFIELD_RECORD) recordHiggsfield({ io, dir: env.DEMO_HIGGSFIELD_RECORD, note });
 }
 
 if (import.meta.main) main().catch(error => {
