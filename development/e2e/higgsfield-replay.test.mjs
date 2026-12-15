@@ -22,7 +22,7 @@ const fault = ({ message }) => new Error(message);
 function call({ id, name, args }) { return [{ url: mcp, method: 'POST', headers: { authorization: 'Bearer fixture-higgsfield-access' } }, { body: JSON.stringify({ jsonrpc: '2.0', id, method: 'tools/call', params: { name, arguments: args } }) }]; }
 function list({ id }) { return [{ url: mcp, method: 'POST', headers: { authorization: 'Bearer fixture-higgsfield-access' } }, { body: JSON.stringify({ jsonrpc: '2.0', id, method: 'tools/list', params: {} }) }]; }
 
-const eachRow = ({ rows, name }, { body }) => rows.forEach(row => test(name + ' (' + row.label + ')', () => body(row)));
+const eachRow = ({ rows, name }, { body }) => rows.forEach(({ ...row }) => test(name + ' (' + row.label + ')', () => body(row)));
 eachRow({ rows: [{ label: 'resource link, get_cost', final: done, price: { name: 'generate_image', extra: { get_cost: true } } },
   { label: 'live rawUrl, estimate_image_cost', final: liveDone, price: { name: 'estimate_image_cost', extra: {} } }],
 name: 'a recorded real generation replays through the same tool calls and serves the saved image' }, { body: async ({ final, price }) => {

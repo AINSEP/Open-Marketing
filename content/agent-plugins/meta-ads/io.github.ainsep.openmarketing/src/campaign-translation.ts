@@ -199,7 +199,7 @@ async function objectiveOptions(required: CampaignTranslationInput, optional?: C
   return pixelOutcome({ pixels: pixels.data, pixelId: pixel.data, settings, cta: cta.data, objective: required.campaign.objective });
 }
 
-function pixelOutcome(required: { pixels: z.infer<typeof pixelPageSchema>; pixelId: string; settings: ObjectiveSettings; cta: z.infer<typeof ctaSchema>; objective: MetaPausedPlan["campaign"]["objective"] }): Outcome<ObjectiveOptions> {
+function pixelOutcome(required: { pixels: z.infer<typeof pixelPageSchema>; pixelId: string; settings: ObjectiveSettings; cta: z.infer<typeof ctaSchema>; objective: CampaignTranslationInput["campaign"]["objective"] }): Outcome<ObjectiveOptions> {
   const { pixels, pixelId, settings, cta, objective } = required;
   if (pixels.data.some(row => row.id === pixelId)) {
     return { ok: true, value: { ...settings, callToAction: cta, promotedObject: { pixel_id: pixelId, custom_event_type: objective === "leads" ? "LEAD" : "PURCHASE" } } };

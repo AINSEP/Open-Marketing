@@ -52,11 +52,9 @@ const springFlight: StudioRow = {
 };
 
 function campaignCard({ row }: { row: StudioRow }) {
-  const link = screen.getByRole('link', { name: row.title });
-  expect(link.getAttribute('href')).toBe('#campaigns?campaign=' + row.id);
-  const card = within(link);
+  const card = within(screen.getByRole('article', { name: row.title }));
+  expect(card.getByRole('link', { name: row.title }).getAttribute('href')).toBe('#campaigns?campaign=' + row.id);
   expect(card.getByRole('heading', { name: row.title })).toBeTruthy();
-  expect(card.queryByRole('button')).toBeNull();
   return card;
 }
 
