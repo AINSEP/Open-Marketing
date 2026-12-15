@@ -214,3 +214,34 @@ it('inspects the complete boot registry, including bundled plug-ins, without dis
         await removeStateRoot({ path: root });
     }
 }, 120000);
+
+it('pages a 300 KiB tool schema through describe_tool so no schema is cut and no reply exceeds the agent bound', async () => {
+    // Root: the agent refused callback replies over 128 KiB, so a vendor tool with a large schema could not be described.
+    const properties = Object.fromEntries(Array.from({ length: 300 }, (_, index) =>
+        ['field_' + index, { type: 'string', description: 'Option ' + index + ' ' + 'x'.repeat(1000) }]));
+    const definition: OmToolDefinition = { name: 'vendor_large', description: 'Large vendor tool', capability: 'Large vendor tool',
+        effects: ['read'], policy: 'read', revision: '1', inputSchema: { type: 'object', properties },
+        parse: () => ({ ok: true, value: {} }), invoke: async () => ({ ok: true, value: {} }) };
+    expect(JSON.stringify(definition.inputSchema).length).toBeGreaterThan(300 * 1024);
+    const binding = createOmCommandBinding({
+        async catalog() { return { ok: true, value: [definition] }; },
+        admitted: () => ({ ok: true, value: undefined }),
+        async dispatch() { return { ok: true, value: { status: 'completed', output: {} } }; },
+    });
+    const host = { callContext, operationId: context.operationId };
+    const first = await binding.call({ ...host, name: META_TOOLS.describe, input: { id: definition.name } });
+    let page = JSON.parse(first.content[0].type === 'text' ? first.content[0].text : '') as { resultId: string; nextOffset: number | null; text: string };
+    let text = page.text;
+    while (page.nextOffset !== null) {
+        const reply = await binding.call({ ...host, name: META_TOOLS.executeReadonly, input: { toolId: 'read_result_page', input: { resultId: page.resultId, offset: page.nextOffset } } });
+        const block = reply.content[0];
+        expect(reply.isError).not.toBe(true);
+        expect(block.type === 'text' && Buffer.byteLength(block.text)).toBeLessThan(64 * 1024);
+        page = (JSON.parse(block.type === 'text' ? block.text : '') as { output: typeof page }).output;
+        text += page.text;
+    }
+    expect(JSON.parse(text)).toMatchObject({ inputSchema: { properties } });
+    const stranger = { ...host, callContext: { ...callContext, scope: { ownerId: 'owner', workspaceId: 'other' } } };
+    const denied = await binding.call({ ...stranger, name: META_TOOLS.executeReadonly, input: { toolId: 'read_result_page', input: { resultId: page.resultId } } });
+    expect(denied.isError).toBe(true);
+});
