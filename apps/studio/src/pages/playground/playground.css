@@ -14,9 +14,8 @@
   flex: 1;
   grid-template-rows: minmax(0, 1fr);
   min-width: 0;
-  padding: var(--jini-space-5);
-  border-radius: var(--jini-radius-lg);
-  background: var(--jini-surface);
+  /* No board of its own: cards sit on the page, lined up with the heading. */
+  padding: var(--jini-space-1) 0 var(--jini-space-5);
 }
 
 .playground-render-target, .playground-empty-state { grid-area: 1 / 1 }
@@ -45,6 +44,9 @@
    its `border` utility sets only a width, so the frame paints currentColor. */
 .playground-render-target [class~="border"] { border-color: var(--jini-border) }
 .playground-render-target [class~="bg-card"] { background: var(--jini-panel-bg) }
+
+/* Drawn cards and reports are white panels with a hairline frame and a soft lift, never grey. */
+.playground-render-target :is([class~="bg-card"], .om-report) { background: var(--jini-panel-bg); box-shadow: var(--jini-shadow-sm) }
 
 /* Two or more sibling text cards (Jini's shadcn.card) read as a set: auto-fit columns that stack
    when narrow. Jini's chat renderer gives Row and Column no layout of their own, so the set sets it. */

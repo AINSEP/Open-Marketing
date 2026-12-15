@@ -12,14 +12,20 @@ it('lets the Playground canvas be the page, without an outer frame', () => {
   expect(canvas).not.toMatch(/border|background|padding/);
 });
 
-it('paints the board with the surface token and fills the height the heading leaves', () => {
+it('draws no board of its own (no fill, no frame) and fills the height the heading leaves', () => {
   const board = rule({ selector: '.playground-board' });
-  expect(board).toMatch(/background:\s*var\(--jini-surface\)/);
+  expect(board).not.toMatch(/background|border/);
   expect(board).toMatch(/flex:\s*1/);
-  expect(board).not.toMatch(/\bborder\s*:/);
   const page = rule({ selector: '.workspace-main[data-agent-page="playground"] .canvas-content' });
   expect(page).toMatch(/display:\s*flex/);
   expect(page).toMatch(/flex:\s*1/);
+});
+
+// Reports used --om-chart-surface-2 (grey) and sat on a grey board; on the page they read as white panels.
+it('gives drawn cards and reports a white panel fill with a soft shadow, never grey', () => {
+  const panel = rule({ selector: '.playground-render-target :is([class~="bg-card"], .om-report)' });
+  expect(panel).toMatch(/background:\s*var\(--jini-panel-bg\)/);
+  expect(panel).toMatch(/box-shadow:\s*var\(--jini-shadow-sm\)/);
 });
 
 // The shared .canvas-content centres with `margin: auto`; inside a flex parent that shrinks it to its content.
