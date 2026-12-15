@@ -6,7 +6,6 @@ const component = readFileSync(new URL('../src/pages/playground/Playground.tsx',
 const hooks = readFileSync(new URL('../src/pages/playground/Playground.hooks.ts', import.meta.url), 'utf8');
 const rules = [...css.matchAll(/([^{}]+)\{([^{}]*)\}/g)].map(([, selector, body]) => ({ selector: selector.trim(), body }));
 const rule = ({ selector }: { selector: string }) => rules.find(entry => entry.selector === selector)?.body ?? '';
-const matching = (declaration: RegExp) => rules.filter(entry => declaration.test(entry.body));
 
 it('lets the Playground canvas be the page, without an outer frame', () => {
   const canvas = rule({ selector: '.playground-canvas' });
