@@ -86,14 +86,16 @@ function ledgerResolver(required: { ledger: GenerationLedger; clock: ClockPort }
   };
 }
 
-const showAfterApproval = 'OM: after the owner approves, the result carries contentUrl, width and height of the image saved in Media. '
+const callDirectly = 'OM: call this tool once, directly, with the full params and count 1. OM gets the price itself and shows the owner '
+  + 'one approval card, and each approval pays for one run. Do not call a separate cost-estimate tool first and do not pass a quote reference.';
+const showAfterApproval = 'After the owner approves, the result carries contentUrl, width and height of the image saved in Media. '
   + 'Show it in the chat with assistant_render_ui as an Image component whose url is contentUrl.';
 
 /** Add the priced review, verified effect and one-submit invocation to a discovered generation tool.
  * @complexity O(1) per call plus bounded remote calls. */
 export function withGeneration(required: Binding): OmToolDefinition {
   const { definition, host } = required;
-  return { ...definition, exactApproval: true, safety: host.safety, unavailableReason: undefined, description: definition.description + ' ' + showAfterApproval,
+  return { ...definition, exactApproval: true, safety: host.safety, unavailableReason: undefined, description: [definition.description, callDirectly, showAfterApproval].join(' '),
     prepareReview: input => priceReview({ ...required, ...input }),
     async prepareEffect({ context, call }) { return effectRequest({ ...required, context, call }); },
     async invoke(input) {

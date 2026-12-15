@@ -156,6 +156,12 @@ it('a priced Higgsfield image shows one credit card, submits once, polls and sav
     const image = listed.find(tool => tool.name.endsWith('_generate_image'))!;
     expect(image.unavailableReason).toBeUndefined();
     expect(listed.some(tool => tool.name.endsWith('_unavailable') || tool.name.includes('_undeclared_'))).toBe(false);
+    // The demo take: the model passed the vendor's quote reference instead of params. It must not reach the vendor or a card.
+    const quoted = { operationId: 'quote-ref', arguments: { params: { ref: 'quote:2mRSQLY5U7cnBkEuEmKzxw' } } };
+    expect(await f.tools.dispatch({ context: f.agent, call: { name: image.name, operationId: quoted.operationId, input: quoted } }))
+      .toMatchObject({ ok: false, error: { code: 'invalid_input' } });
+    expect(f.calls).toEqual([]);
+    expect(image.description).toMatch(/call this tool once, directly.*Do not call a separate cost-estimate tool first and do not pass a quote reference/);
     const operationId = 'dewy-image';
     const input = { operationId, arguments: { params: { prompt: 'Dewy Skin Tint product photo', count: 1 } } };
     expect(await f.tools.dispatch({ context: f.agent, call: { name: image.name, operationId, input } })).toMatchObject({ ok: true, value: { status: 'pending' } });
