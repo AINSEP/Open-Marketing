@@ -1,0 +1,389 @@
+{
+  "id": "19-followup",
+  "why": "Two charts asked for side by side stay two Playground cards; a follow-up that targets one chart updates that card in place, and a later text-only reply neither stacks nor re-draws cards.",
+  "guards": "Scripted model turns render spend and leads as two untargeted cards, then read the live chart and re-render the leads chart with target set to its surfaceId, then answer a thank-you with text; exactly two drawn surfaces remain and no approval card is created.",
+  "surfaces": [
+    "web"
+  ],
+  "live": false,
+  "seed": [
+    {
+      "do": "api",
+      "path": "/api/addons/v1/set-enabled",
+      "body": {
+        "kind": "plugin",
+        "id": "charts-chartjs",
+        "enabled": false
+      }
+    },
+    {
+      "do": "api",
+      "path": "/api/addons/v1/set-enabled",
+      "body": {
+        "kind": "plugin",
+        "id": "charts-echarts",
+        "enabled": false
+      }
+    },
+    {
+      "do": "api",
+      "path": "/api/addons/v1/set-enabled",
+      "body": {
+        "kind": "plugin",
+        "id": "charts-recharts",
+        "enabled": true
+      }
+    }
+  ],
+  "steps": [
+    {
+      "do": "click",
+      "target": {
+        "role": "link",
+        "name": "Playground"
+      }
+    },
+    {
+      "do": "prompt",
+      "text": "Show me weekly spend and leads side by side.",
+      "reply": "Here are spend and leads side by side."
+    },
+    {
+      "do": "visible",
+      "target": {
+        "css": ":scope > .playground-drawn-surface:nth-child(2):last-child .jini-chart-host",
+        "within": ".playground-render-target"
+      }
+    },
+    {
+      "do": "prompt",
+      "text": "Make the leads chart a line chart.",
+      "reply": "The leads chart is now a line chart."
+    },
+    {
+      "do": "visible",
+      "target": {
+        "css": ":scope > .playground-drawn-surface:nth-child(2):last-child .jini-chart-host",
+        "within": ".playground-render-target"
+      }
+    },
+    {
+      "do": "prompt",
+      "text": "Thanks, that is all for now.",
+      "reply": "You are welcome."
+    },
+    {
+      "do": "visible",
+      "target": {
+        "css": ":scope > .playground-drawn-surface:nth-child(2):last-child .jini-chart-host",
+        "within": ".playground-render-target"
+      }
+    },
+    {
+      "do": "visible",
+      "target": {
+        "text": "Weekly spend and clicks",
+        "within": ".playground-render-target"
+      }
+    },
+    {
+      "do": "visible",
+      "target": {
+        "text": "Leads by week as a line",
+        "within": ".playground-render-target"
+      }
+    },
+    {
+      "do": "hidden",
+      "target": {
+        "text": "Weekly leads",
+        "within": ".playground-render-target"
+      }
+    }
+  ],
+  "modelTurns": [
+    {
+      "calls": [
+        {
+          "name": "execute_delegated_tool",
+          "input": {
+            "toolId": "assistant_render_ui",
+            "input": {
+              "components": [
+                {
+                  "id": "root",
+                  "component": "Column",
+                  "children": [
+                    "title",
+                    "chart"
+                  ]
+                },
+                {
+                  "id": "title",
+                  "component": "Text",
+                  "text": "Weekly spend and clicks"
+                },
+                {
+                  "id": "chart",
+                  "component": "chart.spec",
+                  "spec": {
+                    "kind": "combo",
+                    "categoryKey": "week",
+                    "series": [
+                      {
+                        "key": "spend",
+                        "label": "Spend (USD)"
+                      },
+                      {
+                        "key": "clicks",
+                        "label": "Clicks"
+                      }
+                    ],
+                    "data": [
+                      {
+                        "week": "Nov 2",
+                        "spend": 86.75,
+                        "clicks": 1024
+                      },
+                      {
+                        "week": "Nov 9",
+                        "spend": 125.51,
+                        "clicks": 1358
+                      },
+                      {
+                        "week": "Nov 16",
+                        "spend": 105.75,
+                        "clicks": 1102
+                      },
+                      {
+                        "week": "Nov 23",
+                        "spend": 115.27,
+                        "clicks": 1234
+                      }
+                    ]
+                  }
+                }
+              ]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "after": "assistant_render_ui",
+      "calls": [
+        {
+          "name": "execute_delegated_tool",
+          "input": {
+            "toolId": "assistant_render_ui",
+            "input": {
+              "components": [
+                {
+                  "id": "root",
+                  "component": "Column",
+                  "children": [
+                    "title",
+                    "chart"
+                  ]
+                },
+                {
+                  "id": "title",
+                  "component": "Text",
+                  "text": "Weekly leads"
+                },
+                {
+                  "id": "chart",
+                  "component": "chart.spec",
+                  "spec": {
+                    "kind": "bar",
+                    "categoryKey": "week",
+                    "series": [
+                      {
+                        "key": "leads",
+                        "label": "Leads"
+                      }
+                    ],
+                    "data": [
+                      {
+                        "week": "Nov 2",
+                        "leads": 14
+                      },
+                      {
+                        "week": "Nov 9",
+                        "leads": 19
+                      },
+                      {
+                        "week": "Nov 16",
+                        "leads": 16
+                      },
+                      {
+                        "week": "Nov 23",
+                        "leads": 21
+                      }
+                    ]
+                  }
+                }
+              ]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "after": "assistant_render_ui",
+      "text": [
+        "Here are spend and leads side by side."
+      ]
+    },
+    {
+      "calls": [
+        {
+          "name": "execute_delegated_tool",
+          "input": {
+            "toolId": "assistant_chart_surface",
+            "input": {
+              "action": "read"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "after": "assistant_chart_surface",
+      "calls": [
+        {
+          "name": "execute_delegated_tool",
+          "input": {
+            "toolId": "assistant_render_ui",
+            "input": {
+              "components": [
+                {
+                  "id": "root",
+                  "component": "Column",
+                  "children": [
+                    "title",
+                    "chart"
+                  ]
+                },
+                {
+                  "id": "title",
+                  "component": "Text",
+                  "text": "Leads by week as a line"
+                },
+                {
+                  "id": "chart",
+                  "component": "chart.spec",
+                  "spec": {
+                    "kind": "line",
+                    "categoryKey": "week",
+                    "series": [
+                      {
+                        "key": "leads",
+                        "label": "Leads"
+                      }
+                    ],
+                    "data": [
+                      {
+                        "week": "Nov 2",
+                        "leads": 14
+                      },
+                      {
+                        "week": "Nov 9",
+                        "leads": 19
+                      },
+                      {
+                        "week": "Nov 16",
+                        "leads": 16
+                      },
+                      {
+                        "week": "Nov 23",
+                        "leads": 21
+                      }
+                    ]
+                  }
+                }
+              ],
+              "target": "{{result.assistant_chart_surface.surfaceId}}"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "after": "assistant_render_ui",
+      "resultIncludes": [
+        "\"revision\":2",
+        "\"placement\":\"playground\""
+      ],
+      "text": [
+        "The leads chart is now a line chart."
+      ]
+    },
+    {
+      "text": [
+        "You are welcome."
+      ]
+    }
+  ],
+  "expect": {
+    "calls": [
+      {
+        "name": "assistant_render_ui",
+        "result": {
+          "status": "completed",
+          "output": {
+            "status": "rendered",
+            "placement": "playground"
+          }
+        }
+      },
+      {
+        "name": "assistant_render_ui",
+        "result": {
+          "status": "completed",
+          "output": {
+            "status": "rendered",
+            "placement": "playground"
+          }
+        }
+      },
+      {
+        "name": "assistant_chart_surface",
+        "input": {
+          "action": "read"
+        },
+        "result": {
+          "status": "completed",
+          "output": {
+            "revision": 1,
+            "placement": "playground"
+          }
+        }
+      },
+      {
+        "name": "assistant_render_ui",
+        "result": {
+          "status": "completed",
+          "output": {
+            "status": "rendered",
+            "revision": 2,
+            "placement": "playground"
+          }
+        }
+      }
+    ],
+    "cards": 0,
+    "db": [
+      {
+        "sql": "SELECT COUNT(*) AS receipts, COUNT(DISTINCT json_extract(event_json, '$.payload.result.output.surfaceId')) AS surface_ids FROM om_assistant_events WHERE json_extract(event_json, '$.payload.type')='tool_result' AND json_extract(event_json, '$.payload.result.output.status')='rendered' AND json_extract(event_json, '$.payload.result.output.placement')='playground'",
+        "rows": [
+          {
+            "receipts": 3,
+            "surface_ids": 2
+          }
+        ]
+      }
+    ],
+    "noPost": true
+  }
+}

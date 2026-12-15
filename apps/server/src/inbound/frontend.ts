@@ -221,7 +221,7 @@ export function createFrontendSessions(required: {
             if (!binding.ok) return binding;
             const { session, conversationId } = binding.value;
             if (!conversationId) return localFailure({ code: 'unavailable', message: 'No live conversation is bound to this run' });
-            if (input.input.action === 'read') return session.charts.read({ conversationId });
+            if (input.input.action === 'read') return session.charts.read({ conversationId, surfaceId: input.input.surfaceId });
             return session.charts.applyEdit({ conversationId, edit: input.input, replace: replacement => {
                 const messages = prepareUiSurface({ ...required, input: { components: replacement.components }, surfaceId: replacement.surfaceId });
                 if (!messages.ok) return Promise.resolve(messages);
