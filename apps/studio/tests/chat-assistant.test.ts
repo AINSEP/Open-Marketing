@@ -179,6 +179,27 @@ it('HTTP polling reports a failed interval and silently ends an owner-cancelled 
   expect(calls).toBe(1); expect(host.pending()).toBe(0);
  }
 });
+it('a follow-up run shows only its own surfaces, not the earlier reply\'s chart again', async () => {
+ const host = testRuntime(); let runs = 0;
+ const surface = { type: 'a2ui' as const, surfaceId: 'chart', invocationId: 'invocation', runId: 'run-1', frontendSessionId: 'frontend', version: 'v1.0' as const, messages: [{ createSurface: { surfaceId: 'chart', catalogId: 'basic', theme: {} } }] };
+ const api: StudioApiPort = { ...createSampleStudioApi({ runtime: host.runtime }),
+  async start() { runs += 1; return { ok: true, value: { runId: 'run-' + runs, conversationId: 'chat', mode: 'model', status: 'pending', expiresAt: 301000 } }; },
+  async *events(input) {
+   if (input.runId === 'run-1') yield { ok: true, value: { ...event({ sequence: 1, payload: surface }), runId: 'run-1' } };
+   yield { ok: true, value: { ...event({ sequence: 2, kind: 'ended', payload: {} }), runId: input.runId } };
+  } };
+ const session = createChatSession({ api, runtime: host.runtime, frontendSessionId: () => 'frontend', async navigate({ action }) { return { status: 'completed', actionId: action.actionId, target: action.target }; } });
+ const replySlots = async (text: string) => {
+  const done = Promise.withResolvers<import('@jini-ai/chat').AgentEvent[]>();
+  await session.transport.startRun({ history: [{ id: text, role: 'user', content: text }], signal: new AbortController().signal }, { onEvent() {}, onError() {}, onDone: done.resolve });
+  return (await done.promise).filter(value => value.kind === 'ext' && value.name === 'a2ui');
+ };
+ try {
+  expect(await replySlots('chart')).toEqual([{ kind: 'ext', name: 'a2ui', data: { id: 'run-1:chart' } }]);
+  expect(await replySlots('thanks')).toEqual([]);
+  expect(session.getSnapshot().surfaces.map(item => item.surfaceId)).toEqual(['chart']);
+ } finally { session.dispose(); }
+});
 it('HTTP polling stops at the unique event cap without waiting or fetching again', async () => {
  const host = testRuntime(); let calls = 0;
  const api = createHttpStudioApi({ baseUrl: 'http://127.0.0.1:31000', runtime: host.runtime, observer: { observe() {} },

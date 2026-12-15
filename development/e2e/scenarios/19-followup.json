@@ -1,7 +1,7 @@
 {
   "id": "19-followup",
-  "why": "A repeated chart render and a follow-up chart request both update the one Playground chart card instead of stacking new cards.",
-  "guards": "Scripted model turns render the weekly chart twice, then a cost-per-click line chart; one drawn surface remains and no approval card is created.",
+  "why": "A repeated chart render, a follow-up chart request and a later text-only reply all leave one Playground chart card instead of stacking or re-drawing cards.",
+  "guards": "Scripted model turns render the weekly chart twice, then a cost-per-click line chart, then answer a thank-you with text; one drawn surface remains and no approval card is created.",
   "surfaces": [
     "web"
   ],
@@ -15,6 +15,8 @@
     {"do": "click", "target": {"role": "link", "name": "Playground"}},
     {"do": "prompt", "text": "Show weekly spend and clicks for the last four weeks with a breakdown table.", "reply": "Here are the last four weeks."},
     {"do": "prompt", "text": "Now show cost per click by week as a line chart instead.", "reply": "Here is cost per click by week."},
+    {"do": "visible", "target": {"css": ":scope > .playground-drawn-surface:only-child .jini-chart-host", "within": ".playground-render-target"}},
+    {"do": "prompt", "text": "Thanks, that is all for now.", "reply": "You are welcome."},
     {"do": "visible", "target": {"css": ":scope > .playground-drawn-surface:only-child .jini-chart-host", "within": ".playground-render-target"}},
     {"do": "visible", "target": {"text": "Cost per click by week", "within": ".playground-render-target"}},
     {"do": "hidden", "target": {"text": "Weekly spend and clicks", "within": ".playground-render-target"}}
@@ -45,7 +47,7 @@
       ]
     }}}]},
     {"after": "assistant_render_ui", "text": ["Here are the last four weeks."]},
-    {"after": "assistant_render_ui", "calls": [{"name": "execute_delegated_tool", "input": {"toolId": "assistant_render_ui", "input": {
+    {"calls": [{"name": "execute_delegated_tool", "input": {"toolId": "assistant_render_ui", "input": {
       "components": [
         {"id": "root", "component": "Column", "children": ["title", "chart"]},
         {"id": "title", "component": "Text", "text": "Cost per click by week"},
@@ -56,7 +58,8 @@
         }}
       ]
     }}}]},
-    {"after": "assistant_render_ui", "text": ["Here is cost per click by week."]}
+    {"after": "assistant_render_ui", "text": ["Here is cost per click by week."]},
+    {"text": ["You are welcome."]}
   ],
   "expect": {
     "calls": [

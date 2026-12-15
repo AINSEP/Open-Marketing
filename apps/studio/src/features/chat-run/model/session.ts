@@ -182,13 +182,19 @@ export function createChatSession(required: Dependencies): ChatSession {
       mcpDocuments.set(uri, surface.resource);
       emit({ kind: 'ext', name: 'mcp-ui', data: surface.resource });
     }
-    const slots = [...state.cards.map(card => ({ name: 'om.approval', data: { id: card.cardId } })),
-      ...state.surfaces.map(surface => ({ name: a2uiSlotName, data: surfaceSlotData(surface) }))];
-    for (const slot of slots) {
+    for (const slot of extensionSlots()) {
       const key = slot.name + ':' + slot.data.id;
       if (extensionIds.has(key)) continue;
       extensionIds.add(key); emit({ kind: 'ext', name: slot.name, data: slot.data });
     }
+  };
+  const extensionSlots = () => [...state.cards.map(card => ({ name: 'om.approval', data: { id: card.cardId } })),
+    ...state.surfaces.map(surface => ({ name: a2uiSlotName, data: surfaceSlotData(surface) }))];
+  // Cards and surfaces outlive a run, and an earlier reply already shows them. A new run marks
+  // them delivered, so it shows only what it adds; re-sending them drew every chart twice.
+  const keepDeliveredSlots = (): void => {
+    extensionIds.clear();
+    for (const slot of extensionSlots()) extensionIds.add(slot.name + ':' + slot.data.id);
   };
   const finishDisplay = ({ footerOnly }: { footerOnly?: boolean } = {}): void => {
     releaseRender();
@@ -588,7 +594,7 @@ export function createChatSession(required: Dependencies): ChatSession {
     const text = input.text || (input.attachments?.length ? 'Please review the attached files.' : '');
     const message = prepareMessage({ text: redactChatText({ text }).text, id: required.runtime.ids.next({}) });
     if (!message.ok) { secureFailure({ message: message.error.message }); return null; }
-    display?.release(); extensionIds.clear(); mcpDocuments.clear(); displayEvents = []; lastRun = null;
+    display?.release(); keepDeliveredSlots(); mcpDocuments.clear(); displayEvents = []; lastRun = null;
     historyController?.abort(); frontendRun = null;
     frontendCardIds.clear();
     const sent = { ...message.value, attachments: input.attachments };
