@@ -1,6 +1,9 @@
 import type { CallContext } from '@open-marketing/contracts';
-import { expect, it } from 'vitest';
+import { expect, it, vi } from 'vitest';
 import { createFrontendSessions } from '../src/inbound/frontend.js';
+import { withProjectionInvalidation } from '../src/om-tools/projection-invalidation.js';
+import type { StoredToolOperation } from '../src/om-tool-types.js';
+import type { ToolOperationStore } from '../src/tool-operations.js';
 
 const owner: CallContext = { scope: { ownerId: 'owner', workspaceId: 'work' }, principal: { kind: 'owner', ownerId: 'owner' },
     correlationId: 'correlation', traceId: 'trace' };
@@ -38,4 +41,16 @@ it('reports a stale Studio attachment before the message is accepted', async () 
             .toEqual({ ok: false, error: { code: 'conflict', reason: 'frontend_attachment_stale',
                 message: 'Studio disconnected before your message was accepted.', retryable: true } });
     } finally { await sessions.dispose({}); }
+});
+
+it('tells an open Media page to reload after a tool saves media, including an approved generation', async () => {
+    const changed = vi.fn();
+    const inner = { save: async () => ({ ok: true as const, value: undefined }) } as unknown as ToolOperationStore;
+    const store = withProjectionInvalidation({ store: inner, changed });
+    const save = (name: string, state: Record<string, unknown>) => store.save({ context: owner, operation: { call: { name }, state } as unknown as StoredToolOperation });
+    await save('mcp_vendor_generate_image', { status: 'pending', operationId: 'g' });
+    await save('mcp_vendor_generate_image', { status: 'completed', operationId: 'g', output: { media: { id: 'asset-1' }, saved: 'media-library' } });
+    await save('media_import_from_url', { status: 'completed', operationId: 'i', output: { media: { id: 'asset-2' } } });
+    await save('mcp_vendor_job_status', { status: 'completed', operationId: 's', output: { saved: 'elsewhere' } });
+    expect(changed.mock.calls.map(([input]) => input.projection)).toEqual(['media', 'media']);
 });
