@@ -14,6 +14,8 @@ import { useI18n, useT } from '@jini-ai/ui';
 import { PageTabs, PageTabIcon } from '../../../shared/ui/index.js';
 import { CampaignDetail } from './CampaignDetail.js';
 import { campaignDates, campaignHref, campaignsHref, dailyAmount, objectives } from './CampaignDetail.rules.js';
+import { useCampaignCardActions } from './campaign-card.hooks.js';
+import { studioAdminKit } from '../../../shared/ui/admin-kit.js';
 import { hasPaidSending } from './allowance.rules.js';
 import { useCampaignSelection } from './canvas-selection.hooks.js';
 
@@ -25,7 +27,7 @@ export function WorkspaceCanvas(props: WorkspaceCanvasProps): ReactElement {
   return <section className="workspace-canvas" data-view={props.target}>
     {props.snapshot.mode === "sample" && <div className="preview-notice"><span aria-hidden="true">◈</span><p>{t("Preview workspace. All content and approvals are samples; no external call or spend will run.")}</p></div>}
     {campaign.hasSelection && <article className="canvas-card" ref={campaign.ref} tabIndex={-1} data-selected-campaign="true" data-agent-selection="row" data-agent-selection-id={campaign.selected?.id}>
-      {campaign.selected ? <CampaignDetail key={campaign.selected.id} row={campaign.selected} api={props.api} runtime={props.runtime} refresh={campaign.refresh} />
+      {campaign.selected ? <CampaignDetail key={campaign.selected.id} row={campaign.selected} api={props.api} runtime={props.runtime} refresh={campaign.refresh} startEditing={campaign.edit} />
         : <div className="canvas-card-body"><a href={campaignsHref}>{t('Back to campaigns')}</a><p role="status">{t(campaign.loading ? 'Loading campaign…' : 'Campaign not available')}</p></div>}
     </article>}
     {props.target === "campaigns" && <div>{canvas.launches.map(renderLaunch)}</div>}
@@ -102,20 +104,26 @@ function renderRows({ rows, campaign, media }: { rows: readonly StudioRow[]; cam
   return cards;
 }
 
+const { Button } = studioAdminKit.components;
+
 function CampaignListCard({ row, media }: { row: StudioRow; media?: StudioApiPort["media"] }) {
   const { t, locale } = useI18n();
-  return <a href={campaignHref(row)} aria-label={row.title} className="canvas-card campaign-card-link" data-agent-selection="row" data-agent-selection-id={row.id}>
+  const actions = useCampaignCardActions({ row });
+  return <article aria-label={row.title} className="canvas-card campaign-card" data-agent-selection="row" data-agent-selection-id={row.id}>
     {row.thumbnailId && media && <img className="campaign-card-thumb" src={media.contentUrl({ id: row.thumbnailId })} alt="" />}
     <div className="canvas-card-body"><CampaignStatus status={row.status} deployed={!!row.deploymentOperationId} />
-      <h3>{row.title}</h3>
+      <h3><a href={campaignHref(row)} className="campaign-card-title">{row.title}</a></h3>
       {row.headline && <p className="campaign-card-headline">{row.headline}</p>}
       <p>{row.objective ? t(objectives[row.objective]) : row.detail}</p>
       {row.objective && row.detail !== row.objective && <p>{row.detail}</p>}
       <p>{row.dailySpendCap ? t('{amount} per day', { amount: dailyAmount({ cap: row.dailySpendCap, locale }) }) : t('Not set')}</p>
       <p>{row.schedule ? campaignDates({ schedule: row.schedule, locale }) : t('Not set')}</p>
-      <span className="campaign-card-more">{t('View details')}</span>
+      <div className="integration-actions campaign-card-actions">
+        <Button variant="primary" onPress={actions.view} attrs={{ 'aria-label': t('View {title}', { title: row.title }) }}>{t('View')}</Button>
+        {actions.editable && <Button variant="secondary" onPress={actions.edit} attrs={{ 'aria-label': t('Edit {title}', { title: row.title }) }}>{t('Edit')}</Button>}
+      </div>
     </div>
-  </a>;
+  </article>;
 }
 
 function renderLaunch(props: CampaignLaunchReviewProps) { return <CampaignLaunchReview key={props.operationId} {...props} />; }

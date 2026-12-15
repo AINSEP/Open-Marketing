@@ -11,12 +11,11 @@ const { Badge, Button, ConfirmDialog, Menu, Notice, Select, TextArea, TextField 
 type Props = Parameters<typeof useCampaignDetail>[0];
 type Model = ReturnType<typeof useCampaignDetail>;
 
-export function CampaignDetail({ row, api, runtime, refresh }: Props) {
+export function CampaignDetail({ row, api, runtime, refresh, startEditing }: Props) {
   const { t, locale } = useI18n();
-  const model = useCampaignDetail({ row, api, runtime, refresh });
+  const model = useCampaignDetail({ row, api, runtime, refresh, startEditing });
   const deployed = !!row.deploymentOperationId;
   const missing = model.missing;
-  const editable = !deployed && row.revision !== undefined && !!api.tool;
   return <div className="canvas-card-body">
     <a href={campaignsHref}>{t('Back to campaigns')}</a>
     <h3>{row.title}</h3><CampaignStatus status={row.status} deployed={deployed} />
@@ -34,7 +33,7 @@ export function CampaignDetail({ row, api, runtime, refresh }: Props) {
         <div><dt>{t('Ad accounts')}</dt><dd>{row.targetAccountIds?.join(', ') || t('No ad account selected')}</dd></div>
       </dl>
       {adPreviews({ row, api })}
-      {editable && <div className="integration-actions"><Button onPress={model.edit} disabled={model.busy}>{t('Edit campaign')}</Button>
+      {model.editable && <div className="integration-actions"><Button onPress={model.edit} disabled={model.busy}>{t('Edit campaign')}</Button>
         <Menu label={t('More actions')} items={model.actions} disabled={model.busy} /></div>}
     </>}
     {row.status === 'paused' && row.deploymentOperationId && <CampaignLaunchAction key={row.deploymentOperationId} api={api} runtime={runtime}

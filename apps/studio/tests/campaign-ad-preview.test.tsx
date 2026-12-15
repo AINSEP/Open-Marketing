@@ -53,17 +53,32 @@ it('shows a drafted campaign’s whole ad on its detail page: text, picture, sit
   expect(screen.getByText('Daily limit')).toBeDefined();
 });
 
-it('shows the creative thumbnail and headline on the campaign list card and invites a click into the details', async () => {
+it('shows the creative thumbnail, headline and View and Edit buttons on the campaign list card', async () => {
   const { api, runtime } = host();
   const sample = await api.snapshot({});
   if (!sample.ok) throw new Error(sample.error.message);
-  const snapshot: StudioSnapshot = { ...sample.value, mode: 'connected', pages: undefined, cards: [], rows: { campaigns: [campaign] } };
+  const deployed = { ...campaign, id: 'lumen-sent', title: 'Lumen sent', deploymentOperationId: 'deployment' };
+  const snapshot: StudioSnapshot = { ...sample.value, mode: 'connected', pages: undefined, cards: [], rows: { campaigns: [campaign, deployed] } };
   render(createElement(WorkspaceCanvas, { snapshot, api, runtime, onOpenChat() {}, target: 'campaigns' }));
-  const card = screen.getByRole('link', { name: 'Lumen skin tint launch' });
-  expect(card.getAttribute('href')).toBe('#campaigns?campaign=lumen-launch');
-  expect(within(card).getByText('Dewy Skin Tint Launch')).toBeDefined();
-  expect(within(card).getByText('View details')).toBeDefined();
-  expect(card.querySelector('img')?.getAttribute('src')).toBe('/media/tint-photo');
+  const card = within(screen.getByRole('article', { name: 'Lumen skin tint launch' }));
+  expect(card.getByRole('link', { name: 'Lumen skin tint launch' }).getAttribute('href')).toBe('#campaigns?campaign=lumen-launch');
+  expect(card.getByText('Dewy Skin Tint Launch')).toBeDefined();
+  expect(screen.getByRole('article', { name: 'Lumen skin tint launch' }).querySelector('img')?.getAttribute('src')).toBe('/media/tint-photo');
+  fireEvent.click(card.getByRole('button', { name: 'View Lumen skin tint launch' }));
+  expect(window.location.hash).toBe('#campaigns?campaign=lumen-launch');
+  fireEvent.click(card.getByRole('button', { name: 'Edit Lumen skin tint launch' }));
+  expect(window.location.hash).toBe('#campaigns?campaign=lumen-launch&edit=1');
+  const sent = within(screen.getByRole('article', { name: 'Lumen sent' }));
+  expect(sent.getByRole('button', { name: 'View Lumen sent' })).toBeDefined();
+  expect(sent.queryByRole('button', { name: 'Edit Lumen sent' })).toBeNull();
+});
+
+it('opens the editor when the campaign is opened through Edit, then drops the flag from the address', () => {
+  const { api, runtime } = host();
+  window.history.replaceState(null, '', '#campaigns?campaign=lumen-launch&edit=1');
+  const view = renderHook(useCampaignDetail, { initialProps: { row: campaign, api, runtime, refresh() {}, startEditing: true }, wrapper: TestStudioUi });
+  expect(view.result.current.editor?.fields.ads[0]?.headline).toBe('Dewy Skin Tint Launch');
+  expect(window.location.hash).toBe('#campaigns?campaign=lumen-launch');
 });
 
 it('edits the ad copy and saves it on the ad, ignoring a button value the contract does not know', async () => {

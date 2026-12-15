@@ -5,6 +5,8 @@ import type { StudioRow } from '../../../shared/api/index.js';
 
 export const campaignsHref = '#campaigns';
 export const campaignHref = ({ id }: { id: string }) => campaignsHref + '?campaign=' + encodeURIComponent(id);
+/** Opens the campaign with its editor already open; the detail page drops the flag once it has read it. */
+export const campaignEditHref = ({ id }: { id: string }) => campaignHref({ id }) + '&edit=1';
 export const objectives = { traffic: 'Website visits', leads: 'Leads', sales: 'Sales' } as const;
 type Ad = NonNullable<StudioRow['ads']>[number];
 export type EditFields = { name: string; objective: keyof typeof objectives; amount: string; currency: string; start: string; end: string; timezone: string; ads: Ad[] };

@@ -8,13 +8,13 @@ import type { StudioApiPort, StudioRow, StudioRuntime } from '../../../shared/ap
 import { campaignHref, campaignsHref, editFields, objectives, updateInput, type EditFields } from './CampaignDetail.rules.js';
 import { knownCallToAction } from './ad-preview.rules.js';
 
-type Props = { row: StudioRow; api: StudioApiPort; runtime: StudioRuntime; refresh(): void };
+type Props = { row: StudioRow; api: StudioApiPort; runtime: StudioRuntime; refresh(): void; startEditing?: boolean };
 type Editor = { row: StudioRow; original: EditFields; fields: EditFields };
 type AdField = 'creativeId' | 'destinationUrl' | 'headline' | 'primaryText' | 'description' | 'callToAction';
 const stale = 'This campaign changed while you were editing. Reload the latest version before saving.';
 const unknown = 'We couldn’t verify the change. Check status before trying again.';
 
-export function useCampaignDetail({ row, api, runtime, refresh }: Props) {
+export function useCampaignDetail({ row, api, runtime, refresh, startEditing }: Props) {
   const t = useT();
   const [editor, setEditor] = useState<Editor | null>(null);
   const [notice, setNotice] = useState('');
@@ -32,6 +32,15 @@ export function useCampaignDetail({ row, api, runtime, refresh }: Props) {
     setNotice('');
     setEditor({ row, original: fields, fields });
   }
+  const editable = !row.deploymentOperationId && row.revision !== undefined && !!api.tool;
+  useEffect(() => {
+    if (!startEditing) return;
+    window.history.replaceState(window.history.state, '', campaignHref(row));
+    if (editable) {
+      const fields = editFields({ row });
+      setEditor({ row, original: fields, fields });
+    }
+  }, [startEditing, editable, row]);
   function change<K extends keyof EditFields>({ key }: { key: K }) {
     return ({ value }: { value: EditFields[K] }) => setEditor(old => old && { ...old, fields: { ...old.fields, [key]: value } });
   }
@@ -77,7 +86,7 @@ export function useCampaignDetail({ row, api, runtime, refresh }: Props) {
   function remove() { void command({ name: 'om_campaign_delete', input: { campaignId: row.id, expectedRevision: row.revision } }); }
 
   const missing = row.missing?.length ? t('Missing: {items}', { items: row.missing.map(item => t(item)).join(', ') }) : '';
-  return { editor, images, isDirty, busy, notice, missing, edit, change, objective, changeAd, dateChange, addAd, removeAd, save, discard,
+  return { editor, images, isDirty, busy, notice, missing, editable, edit, change, objective, changeAd, dateChange, addAd, removeAd, save, discard,
     objectiveOptions: Object.entries(objectives).map(([value, label]) => ({ value, label: t(label) })),
     actions: [{ id: 'duplicate', label: t('Duplicate'), onPress: duplicate }, { id: 'delete', label: t('Delete'), onPress: remove }],
   };

@@ -12,6 +12,7 @@ export function useCampaignSelection({ target, snapshot, rows, api, runtime }: C
   rows: readonly StudioRow[];
 }) {
   const requested = useHashSelection({ page: 'campaigns', key: 'campaign' });
+  const editRequested = useHashSelection({ page: 'campaigns', key: 'edit' }) === '1';
   const campaignId = target === 'campaigns' ? idSchema.safeParse(requested).data : undefined;
   const live = target === 'campaigns' && snapshot.mode === 'connected' ? api.campaigns : undefined;
   const revision = useProjectionRevision({ revisions: api.projections, projection: 'campaigns' });
@@ -27,7 +28,7 @@ export function useCampaignSelection({ target, snapshot, rows, api, runtime }: C
     const frame = window.requestAnimationFrame(() => ref.current?.focus({ preventScroll: true }));
     return () => window.cancelAnimationFrame(frame);
   }, [selectedId]);
-  return { selected, ref, rows: currentRows, hasSelection: target === 'campaigns' && requested !== null,
+  return { selected, ref, rows: currentRows, hasSelection: target === 'campaigns' && requested !== null, edit: editRequested,
     loading: !!(campaignId && live && !direct), refresh: () => setLocalRevision(value => value + 1) };
 }
 
