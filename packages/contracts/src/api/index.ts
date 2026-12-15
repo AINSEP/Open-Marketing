@@ -20,6 +20,8 @@ export type StudioNavigationTarget = z.infer<typeof studioNavigationTargetSchema
 export const calendarPageSchema = z.strictObject({
   html: z.string().max(1_048_576),
   assets: z.array(z.string().regex(/^\/api\/addons\/v1\/calendar-assets\/[A-Za-z0-9_./-]{1,300}$/).refine(path => !path.split("/").includes(".."), "Asset paths stay inside the plugin")).max(32),
+  /** The owner's configured zone, so the page shows the clock the assistant speaks in. */
+  timeZone: z.string().min(1).max(100).optional(),
 });
 export type CalendarPage = z.infer<typeof calendarPageSchema>;
 /** Frontend effects OM binds. Jini owns these tools' schemas and implementations. */

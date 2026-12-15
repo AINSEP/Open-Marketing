@@ -62,7 +62,7 @@ async function openCalendar(input: OpenInput): Promise<Outcome<MountedCalendar>>
     if (!root) return { ok: false, error: { code: 'protocol_mismatch', message: 'The Calendar fragment has no calendar section', retryable: false } };
     const module = await host.importModule({ path: entry });
     const mounted = module.mountCalendar({ root, invoke: calendarInvoke({ api: input.api, runtime: input.runtime, signal: input.signal }) },
-        input.locale ? { locale: input.locale } : {});
+        { ...(input.locale ? { locale: input.locale } : {}), ...(page.value.timeZone ? { timeZone: page.value.timeZone } : {}) });
     await mounted.ready;
     return { ok: true, value: mounted };
 }

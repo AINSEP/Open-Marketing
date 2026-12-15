@@ -23,7 +23,7 @@ const headers = { 'cache-control': 'no-store', 'x-content-type-options': 'nosnif
 
 /** Remember which verdict objects have had their fragment read. The Jini reader admits assets per
  * verdict object, so a new verdict must read the fragment again before any asset is served. */
-export function createCalendarPage(required: { reader: CalendarPageReader }) {
+export function createCalendarPage(required: { reader: CalendarPageReader; timeZone?: string }) {
     const fragmentRead = new WeakSet<object>();
     const fragment = async ({ plugin }: { plugin: object }) => {
         const read = await required.reader.readFragment({ plugin, entryPath: calendarEntryPath });
@@ -31,11 +31,11 @@ export function createCalendarPage(required: { reader: CalendarPageReader }) {
         return read;
     };
     return {
-        async page(input: { context: CallContext }): Promise<{ html: string; assets: string[] } | undefined> {
+        async page(input: { context: CallContext }): Promise<{ html: string; assets: string[]; timeZone?: string } | undefined> {
             const plugin = await required.reader.findVerdict(input);
             if (!plugin) return undefined;
             const read = await fragment({ plugin });
-            return { html: read.html, assets: read.assets.map(path => calendarAssetPrefix + path) };
+            return { html: read.html, assets: read.assets.map(path => calendarAssetPrefix + path), ...(required.timeZone ? { timeZone: required.timeZone } : {}) };
         },
         async asset(input: { context: CallContext; path: string }) {
             const plugin = await required.reader.findVerdict({ context: input.context });

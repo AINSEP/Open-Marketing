@@ -166,6 +166,12 @@ describe('calendar page route', () => {
         }
     });
 
+    it("tells the page the owner's configured time zone so it shows the same clock as the assistant", async () => {
+        const calendar = createCalendarPage({ reader: readerFixture().reader, timeZone: 'America/Los_Angeles' });
+        const page = await handleCalendarPageRequest({ request: request({ path: '/api/addons/v1/calendar-page' }), context, calendar, observer });
+        expect(page).toMatchObject({ status: 200, body: { ok: true, value: { timeZone: 'America/Los_Angeles' } } });
+    });
+
     it('refuses a non-owner principal, a write method and an inactive plugin', async () => {
         const fixture = readerFixture();
         const calendar = createCalendarPage({ reader: fixture.reader });

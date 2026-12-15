@@ -939,7 +939,7 @@ function bootCalendar(required: { calendar: ServerBootIo['calendar']; addons: Bo
     const tools = bindCalendarTools({ plugin: required.calendar.plugin, db: required.native, unit: required.unit, timeZone: required.timeZone });
     const findVerdict = (input: { context: CallContext }) => addons.findTrustedPage({ context: input.context, pluginId: calendarPluginId });
     const reader = required.calendar.page;
-    const page = reader ? createCalendarPage({ reader: { ...reader, findVerdict } }) : undefined;
+    const page = reader ? createCalendarPage({ reader: { ...reader, findVerdict }, timeZone: required.timeZone }) : undefined;
     return {
         definitions: async (input: { context: CallContext }) => await findVerdict(input) ? tools : { ok: true as const, value: [] },
         handleRequest: page ? (input: { request: HttpRequest; context: CallContext }) => handleCalendarPageRequest({ ...input, calendar: page, observer: required.observer }) : undefined,
