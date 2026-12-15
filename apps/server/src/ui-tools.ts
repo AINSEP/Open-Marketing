@@ -24,7 +24,7 @@ export interface UiFrontendPort {
 }
 const searchSchema = z.strictObject({ query: z.string().min(1).max(1024), limit: z.number().int().min(1).max(25).default(10) });
 const describeSchema = z.strictObject({ id: idSchema });
-const renderSchema = z.strictObject({ components: z.array(boundedJsonSchema).min(1).max(100) });
+const renderSchema = z.strictObject({ components: z.array(boundedJsonSchema).min(1).max(100), target: idSchema.optional() });
 const allowanceHandoff = 'allowance-owner-handoff';
 const allowanceProposalSchema = z.strictObject({ minorUnits: moneySchema.shape.minorUnits, revision: epochSchema });
 const tabExample = 'Use navigation.open({page:"activity",tab:"leads"}) for a tab.';
@@ -136,7 +136,7 @@ export function buildUiToolDefinitions(required: { runtime: { clock: ClockPort; 
                 const propsSchema = toJsonSchemaCompat(component.propsSchema as unknown as Parameters<typeof toJsonSchemaCompat>[0]);
                 return parseBoundary({ schema: boundedJsonSchema, input: { ...componentSummary({ id }), propsSchema } });
             } }),
-        definition({ name: renderUiToolName, description: 'Present a chart or table using retrieved rows. To show text options side by side to pick one (headlines, captions, email drafts), do not use a table: make a Row whose children are shadcn.card components, one per option, with the full text in content. Pass a flat array of {id, component, ...props} with exactly one id "root"; reference children by ID. Use search_components and describe_component for exact chart and table props. Read the returned charts array in display order. Each renderer is either the provider ID that drew the chart or "table fallback". Never claim a chart was drawn based only on rendered status. Draw each chart once per request. A chat keeps one live chart card: rendering a chart while one is shown (another chart type, grouping, a filter) updates that card in place, and the result carries its new revision. To remove a note or undo an edit, use assistant_chart_surface.', schema: renderSchema, policy: 'write', frontend: true, parse: checkedRenderInput,
+        definition({ name: renderUiToolName, description: 'Present a chart or table using retrieved rows. To show text options side by side to pick one (headlines, captions, email drafts), do not use a table: make a Row whose children are shadcn.card components, one per option, with the full text in content. Pass a flat array of {id, component, ...props} with exactly one id "root"; reference children by ID. Use search_components and describe_component for exact chart and table props. Read the returned charts array in display order. Each renderer is either the provider ID that drew the chart or "table fallback". Never claim a chart was drawn based only on rendered status. Draw each chart once per request. Without target, each call adds a new card, so charts the user wants side by side are separate cards. When the user asks to change a chart already shown (another chart type, grouping, a filter), pass target: the surfaceId of that chart, from its render result or from assistant_chart_surface read, with the full new components. The same card then updates in place and the result carries its new revision. To remove a note or undo an edit, use assistant_chart_surface.', schema: renderSchema, policy: 'write', frontend: true, parse: checkedRenderInput,
             invoke: async input => {
                 if (!required.frontend || !required.runtime || !input.context.runId) return localFailure({ code: 'unavailable', message: 'No live frontend is bound to this run' });
                 const parsed = checkedRenderInput({ input: input.input });
@@ -144,13 +144,13 @@ export function buildUiToolDefinitions(required: { runtime: { clock: ClockPort; 
                 const surfaceId = required.runtime.ids.next({});
                 const messages = prepareUiSurface({ ...required.runtime, input: parsed.value, surfaceId });
                 if (!messages.ok) return messages;
-                const replaced = await replaceShownChart({ frontend: required.frontend, context: input.context, components: parsed.value.components });
-                if (replaced) return replaced;
+                const { target, components } = parsed.value;
+                if (target) return replaceTargetChart({ frontend: required.frontend, context: input.context }, { target, components });
                 const result = await required.frontend.render({ ...input, surfaceId, messages: messages.value });
                 if (!result.ok) return result;
                 return checkedSurfaceAcknowledgement({ input: result.value, surfaceId, runId: input.context.runId ?? '' });
             } }),
-        definition({ name: chartSurfaceToolName, description: 'Read the latest chart in this live conversation and its last acknowledged placement. To remove one note without changing the chart, first pass {action:"read"}. Then pass {action:"remove_note", surfaceId, revision, componentId} using that readback, choosing only the text note requested by the user. To undo the last edit, read the current revision and, when canUndo is true, pass {action:"undo", surfaceId, revision}. Check placement, revision and renderer in the replacement receipt. To change the chart itself (follow-ups such as "show it as a line chart" or "group by channel"), pass {action:"replace", surfaceId, revision, components} with the full new flat component array; it updates the same card instead of adding another. This tool edits live charts only.', schema: chartSurfaceInputSchema, policy: 'write', frontend: true,
+        definition({ name: chartSurfaceToolName, description: 'Read the latest chart in this live conversation and its last acknowledged placement, or pass {action:"read", surfaceId} for one chart. To remove one note without changing the chart, first pass {action:"read"}. Then pass {action:"remove_note", surfaceId, revision, componentId} using that readback, choosing only the text note requested by the user. To undo the last edit, read the current revision and, when canUndo is true, pass {action:"undo", surfaceId, revision}. Check placement, revision and renderer in the replacement receipt. To change the chart itself (follow-ups such as "show it as a line chart" or "group by channel"), pass {action:"replace", surfaceId, revision, components} with the full new flat component array; it updates the same card instead of adding another. This tool edits live charts only.', schema: chartSurfaceInputSchema, policy: 'write', frontend: true,
             invoke: async input => required.frontend?.chartSurface?.({ ...input, input: chartSurfaceInputSchema.parse(input.input) })
                 ?? localFailure({ code: 'unavailable', message: 'No live chart transport is bound to this run' }) }),
         ...studioCapabilities.map((capability): OmToolDefinition => ({ name: capability.id, capability: capability.description,
@@ -172,21 +172,20 @@ function checkedRenderInput({ input }: { input: unknown }): Outcome<z.infer<type
         message: `Invalid components[${nested}].props. Put fields such as text or series directly beside id and component. For example, {"id":"root","component":"Text","text":"Note"}.` });
 }
 
-/** One chart card per conversation: a later chart render updates the live chart surface in
- * place (a duplicate render or a follow-up such as "show it as a line chart") instead of
- * stacking another card. Non-chart renders and conversations without a settled chart keep
- * the normal new-surface path.
+/** A render with a target updates that live chart card in place at its next revision; the
+ * model names the card, so side-by-side charts stay separate. An unknown target fails closed.
  */
-async function replaceShownChart(required: { frontend: UiFrontendPort; context: CallContext; components: readonly unknown[] }): Promise<Outcome<unknown> | undefined> {
+async function replaceTargetChart(required: { frontend: UiFrontendPort; context: CallContext }, render: { target: string; components: readonly unknown[] }): Promise<Outcome<unknown>> {
     const chartSurface = required.frontend.chartSurface;
-    const components = chartRender({ components: required.components });
-    if (!chartSurface || !components) return undefined;
-    const current = await chartSurface({ context: required.context, input: { action: 'read' } });
+    const components = chartRender({ components: render.components });
+    if (!chartSurface) return localFailure({ code: 'unavailable', message: 'No live chart transport is bound to this run' });
+    if (!components) return localFailure({ code: 'invalid_input', message: 'A target replaces a chart card, so components must include a chart. Omit target to add a new card.' });
+    const current = await chartSurface({ context: required.context, input: { action: 'read', surfaceId: render.target } });
     const readback = current.ok ? chartReadbackSchema.safeParse(current.value) : undefined;
-    if (!readback || !readback.success) return undefined;
+    if (!readback?.success) return localFailure({ code: 'unavailable',
+        message: `Target ${render.target} is not a settled chart card in this chat. Read assistant_chart_surface for the live surfaceId, or omit target to add a new card.` });
     // The replacement receipt is the relayed browser acknowledgement plus the chart revision.
-    return chartSurface({ context: required.context, input: { action: 'replace',
-        surfaceId: readback.data.surfaceId, revision: readback.data.revision, components } });
+    return chartSurface({ context: required.context, input: { action: 'replace', surfaceId: render.target, revision: readback.data.revision, components } });
 }
 
 function isAllowanceProposal({ text }: { text: unknown }): boolean {

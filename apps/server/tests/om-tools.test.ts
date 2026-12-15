@@ -1534,7 +1534,7 @@ function chartUiFixture() {
             return { ok: true, value: ack };
         },
         async chartSurface(input) {
-            if (input.input.action === 'read') return surfaces.read({ conversationId: 'thread' });
+            if (input.input.action === 'read') return surfaces.read({ conversationId: 'thread', surfaceId: input.input.surfaceId });
             return surfaces.applyEdit({ conversationId: 'thread', edit: input.input, replace: async ({ surfaceId, components }) => {
                 replacements.push(components);
                 const messages = prepareUiSurface({ surfaceId, input: { components }, clock: { now: () => 0 }, ids: { next: () => 'unused' } });
@@ -1551,23 +1551,31 @@ function chartUiFixture() {
 function surfaceComponents({ messages }: { messages: readonly unknown[] }): unknown[] {
     return (messages[1] as { updateComponents: { components: unknown[] } }).updateComponents.components;
 }
-it('replaces a repeated chart render in the same conversation instead of stacking a second card', async () => {
+it('adds a second card for a chart render without a target, so charts can sit side by side', async () => {
     const f = chartUiFixture();
     expect(await f.tool.invoke({ context: agent, input: { components: weeklyChart } })).toMatchObject({ ok: true, value: { status: 'rendered', surfaceId: 'surface-1' } });
-    expect(await f.tool.invoke({ context: agent, input: { components: weeklyChart } })).toMatchObject({ ok: true,
-        value: { status: 'rendered', surfaceId: 'surface-1', revision: 2 } });
-    expect(f.renders).toHaveLength(1);
-    expect(f.replacements).toEqual([weeklyChart]);
+    expect(await f.tool.invoke({ context: agent, input: { components: cpcChart } })).toMatchObject({ ok: true, value: { status: 'rendered', surfaceId: 'surface-2' } });
+    expect(f.renders.map(item => item.surfaceId)).toEqual(['surface-1', 'surface-2']);
+    expect(f.replacements).toEqual([]);
 });
-it('updates the same chart card for a follow-up line chart instead of adding a third', async () => {
+it('updates the targeted chart card in place at the next revision', async () => {
     const f = chartUiFixture();
     await f.tool.invoke({ context: agent, input: { components: weeklyChart } });
+    await f.tool.invoke({ context: agent, input: { components: cpcChart } });
+    expect(await f.tool.invoke({ context: agent, input: { components: cpcChart, target: 'surface-1' } })).toMatchObject({ ok: true,
+        value: { status: 'rendered', surfaceId: 'surface-1', revision: 2, placement: 'playground' } });
+    expect(await f.tool.invoke({ context: agent, input: { components: weeklyChart, target: 'surface-1' } })).toMatchObject({ ok: true,
+        value: { surfaceId: 'surface-1', revision: 3 } });
+    expect(f.renders).toHaveLength(2);
+    expect(f.replacements).toEqual([cpcChart, weeklyChart]);
+    expect(f.surfaces.read({ conversationId: 'thread', surfaceId: 'surface-2' })).toMatchObject({ ok: true, value: { surfaceId: 'surface-2', revision: 1 } });
+});
+it('fails a render whose target is not a live chart card in this chat', async () => {
+    const f = chartUiFixture();
     await f.tool.invoke({ context: agent, input: { components: weeklyChart } });
-    expect(await f.tool.invoke({ context: agent, input: { components: cpcChart } })).toMatchObject({ ok: true,
-        value: { status: 'rendered', surfaceId: 'surface-1', revision: 3, placement: 'playground' } });
+    expect(await f.tool.invoke({ context: agent, input: { components: cpcChart, target: 'surface-9' } })).toMatchObject({ ok: false });
     expect(f.renders).toHaveLength(1);
-    expect(f.replacements.at(-1)).toEqual(cpcChart);
-    expect(f.surfaces.read({ conversationId: 'thread' })).toMatchObject({ ok: true, value: { surfaceId: 'surface-1', revision: 3, canUndo: true } });
+    expect(f.replacements).toEqual([]);
 });
 it('keeps a separate card for a non-chart render after a chart', async () => {
     const f = chartUiFixture();

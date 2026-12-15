@@ -13,7 +13,7 @@ export const assistantUiManifests = [...ALL_MANIFESTS, { ...chartSpec,
 }];
 
 export const chartSurfaceInputSchema = z.discriminatedUnion('action', [
-    z.strictObject({ action: z.literal('read') }),
+    z.strictObject({ action: z.literal('read'), surfaceId: idSchema.optional() }),
     z.strictObject({ action: z.literal('remove_note'), surfaceId: idSchema, revision: z.number().int().positive(), componentId: idSchema }),
     z.strictObject({ action: z.literal('replace'), surfaceId: idSchema, revision: z.number().int().positive(),
         components: z.array(z.record(z.string(), z.unknown())).min(1).max(100) }),
@@ -31,8 +31,8 @@ export const chartReadbackSchema = z.strictObject({ surfaceId: idSchema, revisio
     placement: z.enum(['chat', 'playground']), charts: z.array(z.strictObject({ renderer: idSchema })),
     text: z.array(z.strictObject({ id: idSchema, text: z.string() })), canUndo: z.boolean() });
 
-/** The declared components when a render includes a chart: the host keeps one live chart
- * per conversation and updates it instead of stacking another card.
+/** The declared components when a render includes a chart, so a targeted render can
+ * replace a live chart card in place.
  * @complexity O(c), c <=100 declared components.
  */
 export function chartRender({ components }: { components: readonly unknown[] }): Record<string, unknown>[] | undefined {
@@ -74,9 +74,9 @@ export function createLiveChartSurfaces() {
         if (byId.size > 20) byId.delete(byId.keys().next().value!);
     }
 
-    function read({ conversationId }: { conversationId: string }) {
-        const chart = [...byId.values()].findLast(item => item.conversationId === conversationId);
-        if (!chart || chart.editing) return localFailure({ code: 'unavailable', message: 'No settled chart in this live conversation' });
+    function read({ conversationId, surfaceId }: { conversationId: string; surfaceId?: string }) {
+        const chart = surfaceId ? byId.get(surfaceId) : [...byId.values()].findLast(item => item.conversationId === conversationId);
+        if (!chart || chart.conversationId !== conversationId || chart.editing) return localFailure({ code: 'unavailable', message: 'No settled chart in this live conversation' });
         const text = chart.components.filter(component => removableText({ component })).map(component => ({ id: component.id, text: component.text }));
         return { ok: true as const, value: { ...chart.receipt, text, canUndo: chart.previous !== undefined } };
     }

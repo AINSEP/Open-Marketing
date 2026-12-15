@@ -236,7 +236,7 @@
         "input": {"action": "read"},
         "result": {
           "status": "completed",
-          "output": {"placement": "chat", "revision": 2, "charts": [{"renderer": "table fallback"}]}
+          "output": {"placement": "chat", "revision": 1, "charts": [{"renderer": "table fallback"}]}
         }
       }
     ]
