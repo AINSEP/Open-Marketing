@@ -149,6 +149,17 @@ it("stacks the package inspector at narrow widths and keeps the code pane indepe
   expect(Array.from(mobile.cssRules).find(rule => (rule as CSSStyleRule).selectorText === ".package-file-browser")?.cssText).toContain("flex-direction: column");
   expect(rules.find(rule => (rule as CSSStyleRule).selectorText === ".package-code-scroll")?.cssText).toContain("overflow: auto");
 });
+it("scrolls the navigation instead of the sidebar so the rail toggle stays at the viewport bottom", () => {
+  mountShellStyles();
+  const style = document.querySelector<HTMLStyleElement>("style[data-shell-fixture]")!;
+  const rules = Array.from(style.sheet!.cssRules) as CSSStyleRule[];
+  const rule = ({ selector }: { selector: string }) => rules.find(item => item.selectorText === selector);
+  expect(rule({ selector: ".sidebar-inner" })?.style.overflow).toBe("hidden");
+  expect(rule({ selector: ".nav-groups" })?.style.overflowY).toBe("auto");
+  expect(rule({ selector: ".nav-groups" })?.style.minHeight).toBe("0");
+  expect(rule({ selector: ".sidebar-footer" })?.style.flexShrink).toBe("0");
+});
+
 it("reads subscription-time changes, keeps a stable subscription and releases replaced stores", () => {
   let snapshot = "workspaces";
   const listeners = new Set<() => void>();

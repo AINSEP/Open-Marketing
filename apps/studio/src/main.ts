@@ -1,3 +1,4 @@
+import "./layers.css";
 import { createRoot } from "react-dom/client";
 import { REMIXICON_STYLESHEET_MARKER } from "@jini-ai/ui";
 import remixiconCss from "@jini-ai/ui/remixicon.css?inline";
