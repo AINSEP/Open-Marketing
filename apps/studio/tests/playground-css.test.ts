@@ -23,19 +23,36 @@ it('paints the board with the surface token and fills the height the heading lea
   expect(page).toMatch(/flex:\s*1/);
 });
 
+// The shared .canvas-content centres with `margin: auto`; inside a flex parent that shrinks it to its content.
+it('keeps the page column full width inside the flex page', () => {
+  const page = rule({ selector: '.workspace-main[data-agent-page="playground"] .canvas-content' });
+  expect(page).toMatch(/width:\s*100%/);
+});
+
 it('gives Jini content cards a token border and panel paint until Jini colours them', () => {
   expect(rule({ selector: '.playground-render-target [class~="border"]' })).toMatch(/border-color:\s*var\(--jini-border\)/);
   expect(rule({ selector: '.playground-render-target [class~="bg-card"]' })).toMatch(/background:\s*var\(--jini-panel-bg\)/);
 });
 
-it('lays two or more sibling text cards in an auto-fit grid and keeps charts and tables on the full row', () => {
-  const [set] = matching(/auto-fit/);
-  expect(set?.selector).toMatch(/^\.playground-render-target \.a2ui-column:has\(> \.a2ui-text \+ \.a2ui-text\)/);
-  expect(set?.body).toMatch(/repeat\(auto-fit,\s*minmax\(min\(100%,\s*16rem\),\s*1fr\)\)/);
-  const [span] = matching(/grid-column:/);
-  expect(span?.selector).toMatch(/^\.playground-render-target \.a2ui-column:has\(/);
-  for (const child of ['.om-report', '.jini-ui-data-table-frame', '.jini-chart-host']) expect(span?.selector).toContain(child);
-  expect(span?.body).toMatch(/grid-column:\s*1\s*\/\s*-1/);
+// Jini's shadcn.card renders `rounded-xl border bg-card`, straight inside an unstyled a2ui-row or a2ui-column.
+const cardSet = '.playground-render-target :is(.a2ui-row, .a2ui-column):has(> [class~="bg-card"] + [class~="bg-card"])';
+
+it('lays two or more sibling text cards side by side in an auto-fit grid, in a Row or a Column', () => {
+  const set = rule({ selector: cardSet });
+  expect(set).toMatch(/display:\s*grid/);
+  expect(set).toMatch(/repeat\(auto-fit,\s*minmax\(min\(100%,\s*13rem\),\s*1fr\)\)/);
+});
+
+it('keeps headings, charts and tables in a card set on the full row', () => {
+  expect(rule({ selector: cardSet + ' > :not([class~="bg-card"])' })).toMatch(/grid-column:\s*1\s*\/\s*-1/);
+});
+
+it('leads a text card with its title, then the hero line, then a muted body, without p-6 gulfs', () => {
+  const card = '.playground-render-target [class~="bg-card"]';
+  expect(rule({ selector: card + ' [class~="tracking-tight"]' })).toMatch(/font-size:\s*var\(--jini-font-size-lg\)/);
+  expect(rule({ selector: card + ' [class~="text-muted-foreground"]' })).toMatch(/color:\s*var\(--jini-text\)/);
+  expect(rule({ selector: card + ' > [class~="pt-0"]' })).toMatch(/color:\s*var\(--jini-muted\)/);
+  expect(rule({ selector: card + ' > [class~="p-6"]:not([class~="pt-0"])' })).toMatch(/padding:/);
 });
 
 it('offers Clear canvas and Ask the assistant above the board, clearing through Jini’s own control', () => {
