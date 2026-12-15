@@ -6,9 +6,11 @@ import { studioAdminKit } from '../../../shared/ui/admin-kit.js';
 import { useAddonOperation } from '../../../shared/api/addon-operation.hooks.js';
 import type { StudioApiPort, StudioRow, StudioRuntime } from '../../../shared/api/index.js';
 import { campaignHref, campaignsHref, editFields, objectives, updateInput, type EditFields } from './CampaignDetail.rules.js';
+import { knownCallToAction } from './ad-preview.rules.js';
 
 type Props = { row: StudioRow; api: StudioApiPort; runtime: StudioRuntime; refresh(): void };
 type Editor = { row: StudioRow; original: EditFields; fields: EditFields };
+type AdField = 'creativeId' | 'destinationUrl' | 'headline' | 'primaryText' | 'description' | 'callToAction';
 const stale = 'This campaign changed while you were editing. Reload the latest version before saving.';
 const unknown = 'We couldn’t verify the change. Check status before trying again.';
 
@@ -36,10 +38,13 @@ export function useCampaignDetail({ row, api, runtime, refresh }: Props) {
   function objective({ value }: { value: string }) {
     if (value === 'traffic' || value === 'leads' || value === 'sales') change({ key: 'objective' })({ value });
   }
-  function changeAd({ index, key }: { index: number; key: 'creativeId' | 'destinationUrl' }) {
-    return ({ value }: { value: string }) => setEditor(old => old && { ...old, fields: {
-      ...old.fields, ads: old.fields.ads.map((ad, i) => i === index ? { ...ad, [key]: value || undefined } : ad),
-    } });
+  function changeAd({ index, key }: { index: number; key: AdField }) {
+    return ({ value }: { value: string }) => {
+      if (key === 'callToAction' && value && !knownCallToAction({ value })) return;
+      setEditor(old => old && { ...old, fields: {
+        ...old.fields, ads: old.fields.ads.map((ad, i) => i === index ? { ...ad, [key]: value.trim() ? value : undefined } : ad),
+      } });
+    };
   }
   function dateChange({ key }: { key: 'start' | 'end' }) {
     return (event: ChangeEvent<HTMLInputElement>) => change({ key })({ value: event.currentTarget.value });

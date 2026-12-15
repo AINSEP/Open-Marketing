@@ -1,9 +1,9 @@
 import { z } from "zod";
-import type { CallContext, CallOptions, CampaignDeploymentRequired, NeutralCampaignLaunch, Outcome, PluginCapabilityDependencies } from "@open-marketing/contracts";
+import type { AdCallToAction, CallContext, CallOptions, CampaignDeploymentRequired, NeutralCampaignLaunch, Outcome, PluginCapabilityDependencies } from "@open-marketing/contracts";
 import { digestSchema, idSchema } from "@open-marketing/contracts";
 import { readReviewedAdImage } from "./ad-image.js";
 import { vendorIdSchema } from "./commands.js";
-import { campaignDeploymentPlanSchema } from "./campaign-deployment.js";
+import { campaignDeploymentPlanSchema, metaCallToActions } from "./campaign-deployment.js";
 import { digest, failure, parse } from "./boundary.js";
 import { adsGraphVersion, createConfiguredDispatch } from "./instagram-fetch.js";
 import type { MetaInstagramDispatch } from "./instagram.js";
@@ -89,8 +89,13 @@ function translatedAd(required: { input: CampaignTranslationInput; resolved: z.i
   if (required.input.resolved !== null) return { creativeId: required.resolved.vendorCreativeId };
   return { assetId: campaign.ads[0].creativeId, digest: campaign.creativeDigest, pageId: required.resolved.pageId,
     instagramUserId: required.resolved.instagramUserId, callToAction: required.callToAction,
-    message: target.options?.primaryText ?? campaign.name,
-    ...(target.options?.headline === undefined ? {} : { headline: target.options.headline }), link: campaign.ads[0].destinationUrl };
+    ...adText({ ad: campaign.ads[0], options: target.options, name: campaign.name }), link: campaign.ads[0].destinationUrl };
+}
+/** The ad's own neutral copy wins; older drafts fall back to target options, then the campaign name. */
+function adText({ ad, options, name }: { ad: NeutralCampaignLaunch["ads"][number]; options?: Record<string, string>; name: string }) {
+  const headline = ad.headline ?? options?.headline;
+  return { message: ad.primaryText ?? options?.primaryText ?? name, ...(headline === undefined ? {} : { headline }),
+    ...(ad.description === undefined ? {} : { description: ad.description }) };
 }
 
 /** Local criteria replace countries; postal lookup binds the selected scope/account before I/O.
@@ -166,7 +171,9 @@ const objectiveSettings = {
   leads: { objective: "OUTCOME_LEADS", optimizationGoal: "OFFSITE_CONVERSIONS", callToAction: "SIGN_UP" },
   sales: { objective: "OUTCOME_SALES", optimizationGoal: "OFFSITE_CONVERSIONS", callToAction: "SHOP_NOW" },
 } as const;
-const ctaSchema = z.enum(["LEARN_MORE", "SIGN_UP", "SHOP_NOW", "CONTACT_US"]);
+const ctaSchema = z.enum(metaCallToActions);
+const neutralCallToActions = { learn_more: "LEARN_MORE", shop_now: "SHOP_NOW", sign_up: "SIGN_UP", contact_us: "CONTACT_US",
+  book_now: "BOOK_NOW", download: "DOWNLOAD", subscribe: "SUBSCRIBE", get_quote: "GET_QUOTE" } as const satisfies Record<AdCallToAction, z.infer<typeof ctaSchema>>;
 const pixelPageSchema = z.object({
   data: z.array(z.object({ id: vendorIdSchema })).max(100),
   paging: z.object({ next: z.string().min(1).max(8192).optional() }).optional(),
@@ -176,8 +183,9 @@ type ObjectiveOptions = { objective: MetaPausedPlan["campaign"]["objective"]; op
 /** Website leads/sales never degrade to traffic; one account-bound pixel read, no paging/retries. */
 async function objectiveOptions(required: CampaignTranslationInput, optional?: CallOptions): Promise<Outcome<ObjectiveOptions>> {
   const settings = objectiveSettings[required.campaign.objective];
-  const cta = ctaSchema.safeParse(required.target.options?.callToAction ?? settings.callToAction);
-  if (!cta.success) return failure({ code: "invalid_input", message: "Choose CTA LEARN_MORE, SIGN_UP, SHOP_NOW or CONTACT_US" });
+  const neutral = required.campaign.ads[0].callToAction;
+  const cta = ctaSchema.safeParse(neutral ? neutralCallToActions[neutral] : required.target.options?.callToAction ?? settings.callToAction);
+  if (!cta.success) return failure({ code: "invalid_input", message: "Choose CTA " + metaCallToActions.join(", ") });
   if (required.campaign.objective === "traffic") return { ok: true, value: { ...settings, callToAction: cta.data } };
   const pixel = vendorIdSchema.safeParse(required.target.options?.pixelId);
   if (!pixel.success) return failure({ code: "conflict", message: "Select options.pixelId for a pixel owned by this ad account" });

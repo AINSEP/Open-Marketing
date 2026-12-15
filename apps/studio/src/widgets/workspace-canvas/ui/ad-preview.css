@@ -1,0 +1,15 @@
+/* Ad preview card: design tokens only, so it follows the light and dark themes. */
+.ad-preview-list { display:grid; grid-template-columns:repeat(auto-fill,minmax(min(100%,320px),1fr)); gap:var(--jini-space-4); margin-top:var(--jini-space-4); }
+.ad-preview { display:flex; flex-direction:column; max-width:480px; overflow:hidden; color:var(--jini-text); background:var(--jini-surface);
+  border:var(--jini-border-width) solid var(--jini-panel-border); border-radius:var(--jini-radius-lg); }
+.canvas-card .ad-preview-text { margin:0; padding:var(--jini-space-3) var(--jini-space-4); white-space:pre-line; line-height:var(--jini-line-normal); }
+.ad-preview-image { display:block; width:100%; aspect-ratio:1/1; object-fit:cover; background:var(--jini-bg); }
+.ad-preview-footer { display:flex; align-items:center; justify-content:space-between; gap:var(--jini-space-3); padding:var(--jini-space-3) var(--jini-space-4);
+  background:var(--jini-panel-bg); border-top:var(--jini-border-width) solid var(--jini-panel-border); }
+.ad-preview-copy { display:flex; flex-direction:column; gap:var(--jini-space-1); min-width:0; }
+.ad-preview-host { color:var(--jini-muted); font-size:var(--jini-font-size-xs); text-transform:uppercase; overflow-wrap:anywhere; }
+.ad-preview-headline { font-weight:var(--jini-font-weight-semibold); overflow-wrap:anywhere; }
+.ad-preview-description { color:var(--jini-muted); font-size:var(--jini-font-size-sm); overflow-wrap:anywhere; }
+.ad-preview-cta { flex-shrink:0; padding:var(--jini-space-2) var(--jini-space-3); border:var(--jini-border-width) solid var(--jini-control-border);
+  border-radius:var(--jini-radius-sm); background:var(--jini-control-bg); color:var(--jini-text); font-size:var(--jini-font-size-sm); font-weight:var(--jini-font-weight-semibold); white-space:nowrap; }
+.ad-preview-link { padding:0 var(--jini-space-4) var(--jini-space-3); background:var(--jini-panel-bg); font-size:var(--jini-font-size-xs); overflow-wrap:anywhere; }

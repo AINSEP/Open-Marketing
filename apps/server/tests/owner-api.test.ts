@@ -171,7 +171,8 @@ it('projects only saved deployment evidence onto neutral campaign rows', async (
     const budget = { currency: 'USD', minorUnits: 100 };
     const campaign = { schemaVersion: 2 as const, operationId: 'neutral-draft', name: 'Neutral draft', objective: 'leads' as const,
         schedule: { window: { start: 1000, end: 86401000 }, timezone: 'UTC' }, audience: { countries: ['US'] },
-        ads: [{ creativeId: 'fixture-creative', destinationUrl: 'https://example.com' }], creativeDigest: 'c'.repeat(64),
+        ads: [{ creativeId: 'fixture-creative', destinationUrl: 'https://example.com', headline: 'Dewy Skin Tint Launch',
+            primaryText: 'Glow that lasts all day.', description: 'Free shipping', callToAction: 'shop_now' as const }], creativeDigest: 'c'.repeat(64),
         targets: [{ pluginId: 'fixture-plugin', connectionId: 'fixture-connection', accountId: 'fixture-account', dailyBudget: budget, expectedExposure: budget }] };
     try {
         const draft = value({ result: await f.campaigns.saveNeutral({ context: f.context, campaign }) });
@@ -182,7 +183,8 @@ it('projects only saved deployment evidence onto neutral campaign rows', async (
         f.services.campaignDeployments = deployments;
         const listed = await f.get({ path: '/api/campaigns' });
         expect(await listed.json()).toMatchObject({ ok: true, value: { items: expect.arrayContaining([
-            expect.objectContaining({ id: draft.campaignId, status: 'draft', detail: 'leads', objective: 'leads', dailySpendCap: budget, schedule: campaign.schedule }),
+            expect.objectContaining({ id: draft.campaignId, status: 'draft', detail: 'leads', objective: 'leads', dailySpendCap: budget, schedule: campaign.schedule,
+                thumbnailId: 'fixture-creative', headline: 'Dewy Skin Tint Launch' }),
             expect.objectContaining({ id: partial.campaignId, status: 'partial', deploymentOperationId: 'partial-launch', detail: expect.stringContaining('saved-partial-ref') }),
         ]) } });
         expect(deployments).toHaveBeenCalledOnce();
@@ -191,14 +193,17 @@ it('projects only saved deployment evidence onto neutral campaign rows', async (
             { campaignId: partial.campaignId, draftOperationId: 'partial-draft' },
         ]) });
         const detail = await f.get({ path: '/api/campaigns/' + partial.campaignId });
-        expect(await detail.json()).toMatchObject({ ok: true, value: { id: partial.campaignId, status: 'partial', deploymentOperationId: 'partial-launch',
+        const detailBody = await detail.json();
+        expect(detailBody.value.ads).toEqual(campaign.ads);
+        expect(detailBody).toMatchObject({ ok: true, value: { id: partial.campaignId, status: 'partial', deploymentOperationId: 'partial-launch',
             detail: expect.stringContaining('saved-partial-ref'), revision: 0, missing: [], countries: ['US'], ads: campaign.ads, targetAccountIds: ['fixture-account'], localState: 'draft' } });
         value({ result: await runOmCli({ argv: ['campaigns', 'show', partial.campaignId, '--json'], runtime: f.runtime }) });
         expect(JSON.parse(f.output.join(''))).toMatchObject({ ok: true, value: { deploymentOperationId: 'partial-launch', status: 'partial' } });
         const snapshot = value({ result: await readStudioSnapshot({ context: f.context, services: f.services }) });
+        const preview = { thumbnailId: 'fixture-creative', headline: 'Dewy Skin Tint Launch' };
         expect(snapshot.rows.workspaces).toEqual([
-            { id: partial.campaignId, title: campaign.name, status: 'partial', detail: 'leads', objective: 'leads', schedule: campaign.schedule, dailySpendCap: budget, channelIds: ['fixture-plugin'], deploymentOperationId: 'partial-launch' },
-            { id: draft.campaignId, title: campaign.name, status: 'draft', detail: 'leads', objective: 'leads', schedule: campaign.schedule, dailySpendCap: budget, channelIds: ['fixture-plugin'] },
+            { id: partial.campaignId, title: campaign.name, status: 'partial', detail: 'leads', objective: 'leads', schedule: campaign.schedule, dailySpendCap: budget, channelIds: ['fixture-plugin'], deploymentOperationId: 'partial-launch', ...preview },
+            { id: draft.campaignId, title: campaign.name, status: 'draft', detail: 'leads', objective: 'leads', schedule: campaign.schedule, dailySpendCap: budget, channelIds: ['fixture-plugin'], ...preview },
         ]);
     } finally { await f.close(); }
 });

@@ -1,6 +1,6 @@
 import { formatMoney, useWorkspaceCanvas } from "./WorkspaceCanvas.hooks.js";
 import type { WorkspaceCanvasProps, WorkspaceCanvasModel, CampaignLaunchReviewProps } from "./WorkspaceCanvas.hooks.js";
-import type { StudioRow } from "../../../shared/api/index.js";
+import type { StudioApiPort, StudioRow } from "../../../shared/api/index.js";
 import type { NavigationTarget } from "@open-marketing/contracts";
 import type { ReactElement, ReactNode } from "react";
 import { CreativeMediaCanvas } from "./CreativeMediaCanvas.js";
@@ -43,7 +43,7 @@ function CanvasContent({ props, canvas, rows }: { readonly props: WorkspaceCanva
   if (target === "measure" && props.snapshot.mode === "connected" && !canvas.operations) return null;
   if (!canvas.emptyState) return <DomainCanvas model={canvas} target={target} action={props.allowanceAction} paidAction={props.paidSendingAction} />;
   const recorded = recordedLabel({ target, mode: props.snapshot.mode, hasRows: rows.length > 0 });
-  if (recorded !== null) return <SnapshotRows rows={rows} label={t(recorded)} campaign={target === "campaigns" && props.snapshot.mode === "connected"} />;
+  if (recorded !== null) return <SnapshotRows rows={rows} label={t(recorded)} campaign={target === "campaigns" && props.snapshot.mode === "connected"} media={props.api.media} />;
   if (target === "campaigns" && canvas.launches.length) return null;
   return <>
     <CanvasEmptyState model={canvas.emptyState} onOpenChat={props.onOpenChat} />
@@ -65,7 +65,7 @@ function recordedLabel({ target, mode, hasRows }: { target: NavigationTarget; mo
   return target === 'activity' && mode === 'connected' ? 'Recorded activity' : null;
 }
 
-function SnapshotRows(props: { readonly rows: readonly StudioRow[]; readonly label?: string; readonly campaign?: boolean }) {
+function SnapshotRows(props: { readonly rows: readonly StudioRow[]; readonly label?: string; readonly campaign?: boolean; readonly media?: StudioApiPort["media"] }) {
   return props.rows.length === 0 ? null : <>
     {props.label && <div className="section-heading"><h2>{props.label}</h2></div>}<div className="canvas-grid">{renderRows(props)}</div>
   </>;
@@ -93,24 +93,27 @@ function DomainCanvas(props: { readonly model: WorkspaceCanvasModel; readonly ta
     default: { const exhaustive: never = props.target; throw new Error("Unsupported domain canvas: " + exhaustive); }
   }
 }
-function renderRows({ rows, campaign }: { rows: readonly StudioRow[]; campaign?: boolean }) {
+function renderRows({ rows, campaign, media }: { rows: readonly StudioRow[]; campaign?: boolean; media?: StudioApiPort["media"] }) {
   const cards: ReactElement[] = [];
   for (const row of rows) {
-    cards.push(campaign ? <CampaignListCard key={row.id} row={row} /> : <article key={row.id} className="canvas-card" data-agent-selection="row" data-agent-selection-id={row.id}>
+    cards.push(campaign ? <CampaignListCard key={row.id} row={row} media={media} /> : <article key={row.id} className="canvas-card" data-agent-selection="row" data-agent-selection-id={row.id}>
       <div className="canvas-card-body"><span className="row-status">{row.status}</span><h3>{row.title}</h3><p>{row.detail}</p></div></article>);
   }
   return cards;
 }
 
-function CampaignListCard({ row }: { row: StudioRow }) {
+function CampaignListCard({ row, media }: { row: StudioRow; media?: StudioApiPort["media"] }) {
   const { t, locale } = useI18n();
   return <a href={campaignHref(row)} aria-label={row.title} className="canvas-card campaign-card-link" data-agent-selection="row" data-agent-selection-id={row.id}>
+    {row.thumbnailId && media && <img className="campaign-card-thumb" src={media.contentUrl({ id: row.thumbnailId })} alt="" />}
     <div className="canvas-card-body"><CampaignStatus status={row.status} deployed={!!row.deploymentOperationId} />
       <h3>{row.title}</h3>
+      {row.headline && <p className="campaign-card-headline">{row.headline}</p>}
       <p>{row.objective ? t(objectives[row.objective]) : row.detail}</p>
       {row.objective && row.detail !== row.objective && <p>{row.detail}</p>}
       <p>{row.dailySpendCap ? t('{amount} per day', { amount: dailyAmount({ cap: row.dailySpendCap, locale }) }) : t('Not set')}</p>
       <p>{row.schedule ? campaignDates({ schedule: row.schedule, locale }) : t('Not set')}</p>
+      <span className="campaign-card-more">{t('View details')}</span>
     </div>
   </a>;
 }

@@ -31,7 +31,7 @@ export function campaignDefinitions(required: { campaignWorkflow?: CampaignServi
     if (!service) return [];
     const addons = required.addons?.addons;
     const save = serviceDefinition({ name: 'om_campaign_save_local',
-        capability: 'Save a campaign only here, without sending or spending. For “save it paused” use {state:"paused",campaign:{...},dailySpendCap?}. Images and links can be left out until sending. If images are supplied, use owned Media IDs and their digest. Targets may be empty for local Paused. For changes to a saved campaign, read its revision and use om_campaign_update. A bare campaign input saves a Draft',
+        capability: 'Save a campaign only here, without sending or spending. For “save it paused” use {state:"paused",campaign:{...},dailySpendCap?}. Images and links can be left out until sending. If images are supplied, use owned Media IDs and their digest. Targets may be empty for local Paused. For changes to a saved campaign, read its revision and use om_campaign_update. A bare campaign input saves a Draft. Whenever you write ad copy, save it on each ad as headline, primaryText, description and callToAction (learn_more, shop_now, sign_up, contact_us, book_now, download, subscribe or get_quote) so the user sees the whole ad in Campaigns',
         policy: 'write', sideEffects: 'local-record', schema: saveCampaignLocallySchema,
         invoke: ({ context, value, signal }) => service.saveLocal({ context, ...('state' in value
             ? { campaign: value.campaign, localState: value.state, dailySpendCap: value.dailySpendCap }
@@ -68,7 +68,7 @@ function campaignEditDefinitions({ service }: { service: CampaignService }): OmT
     const outputSchema = campaignEditReceiptSchema;
     const sideEffects = 'local-record' as const;
     return [
-        serviceDefinition({ name: 'om_campaign_update', capability: 'Change a saved Draft or Paused campaign that was not sent. Read the campaign first for campaignId and revision. Nothing is sent or spent',
+        serviceDefinition({ name: 'om_campaign_update', capability: 'Change a saved Draft or Paused campaign that was not sent. Read the campaign first for campaignId and revision. patch.ads replaces every ad, so keep each ad’s image, link and copy. Nothing is sent or spent. Whenever you write ad copy, save it on each ad as headline, primaryText, description and callToAction (learn_more, shop_now, sign_up, contact_us, book_now, download, subscribe or get_quote) so the user sees the whole ad in Campaigns',
             schema: updateCampaignSchema, policy: 'write', sideEffects, outputSchema,
             invoke: ({ context, value, signal }) => service.updateLocal({ context, ...value }, { signal }) }),
         serviceDefinition({ name: 'om_campaign_duplicate', capability: 'Make a new local copy of the saved campaign with its current settings. Nothing is sent or started',

@@ -67,6 +67,12 @@ function limitPatch({ original, fields }: { original: EditFields; fields: EditFi
   return { currency: fields.currency, minorUnits: Math.round(scaled) };
 }
 
+/** Cleared fields leave no undefined keys, which the JSON tool boundary refuses; a fully blank ad is dropped. */
+function savedAds({ ads }: { ads: Ad[] }): Ad[] {
+  return ads.map(ad => Object.fromEntries(Object.entries(ad).filter(([, value]) => value !== undefined)) as Ad)
+    .filter(ad => Object.keys(ad).length > 0);
+}
+
 export function updateInput({ row, original, fields }: { row: StudioRow; original: EditFields; fields: EditFields }) {
   try {
     const schedule = schedulePatch({ row, original, fields });
@@ -76,7 +82,7 @@ export function updateInput({ row, original, fields }: { row: StudioRow; origina
       ...(original.objective !== fields.objective ? { objective: fields.objective } : {}),
       ...(schedule ? { schedule } : {}),
       ...(dailySpendCap !== undefined ? { dailySpendCap } : {}),
-      ...(JSON.stringify(original.ads) !== JSON.stringify(fields.ads) ? { ads: fields.ads.filter(ad => ad.creativeId || ad.destinationUrl) } : {}),
+      ...(JSON.stringify(original.ads) !== JSON.stringify(fields.ads) ? { ads: savedAds({ ads: fields.ads }) } : {}),
     } }).data;
   } catch { return undefined; }
 }

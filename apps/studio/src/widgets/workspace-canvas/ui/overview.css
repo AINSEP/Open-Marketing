@@ -42,3 +42,12 @@
 
 .workspace-canvas .campaign-card-link { display:block; color:inherit; text-decoration:none; }
 .campaign-card-link:focus-visible { outline:2px solid var(--jini-accent-strong); outline-offset:2px; }
+.workspace-canvas .campaign-card-link { overflow:hidden; cursor:pointer; transition:border-color .15s ease, box-shadow .15s ease; }
+.campaign-card-link:hover { border-color:var(--jini-accent-strong); box-shadow:var(--jini-overlay-shadow); }
+.campaign-card-thumb { display:block; width:100%; aspect-ratio:16/9; object-fit:cover; background:var(--jini-bg); border-bottom:var(--jini-border-width) solid var(--jini-panel-border); }
+.canvas-card .campaign-card-headline { font-weight:var(--jini-font-weight-semibold); }
+.campaign-card-more { display:inline-block; margin-top:var(--jini-space-3); color:var(--jini-accent-strong); font-size:var(--jini-font-size-sm); font-weight:var(--jini-font-weight-semibold); }
+.campaign-card-more::after { content:" →"; }
+[dir="rtl"] .campaign-card-more::after { content:" ←"; }
+.campaign-card-link:hover .campaign-card-more { text-decoration:underline; }
+@media (prefers-reduced-motion:reduce) { .workspace-canvas .campaign-card-link { transition:none; } }
