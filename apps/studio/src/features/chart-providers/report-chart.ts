@@ -6,6 +6,7 @@ import { chartCapability, chartCatalogManifests, chartSpecPropsSchema, chartSpec
     CHART_SPEC_COMPONENT_ID, LEGACY_CHART_KINDS, legacyChartSpec, withSeriesLabels } from '@jini-ai/ui/charts';
 import type { ChartProviderRegistry } from '@jini-ai/ui/charts';
 import type { ChartSpec } from '@jini-ai/core/contracts/charts';
+import { providerSpec } from './charts.js';
 import { mountChart } from '@jini-ai/ui/charts/browser';
 
 type Inventory = { providers: ChartProviderRegistry; siteProvider: string; loading?: boolean };
@@ -42,8 +43,7 @@ function useReportFrame({ spec, providers, siteProvider, loading }: Inventory & 
         element.setAttribute('aria-busy', 'true');
         if (loading) return;
         // OM draws its own formatted totals row, so Jini's fallback must not also draw one.
-        const { totals: _totals, ...mounted } = spec as ChartSpec & { totals?: unknown };
-        const chart = mountChart({ element, spec: mounted as ChartSpec, registry: providers }, { siteProvider, reporter });
+        const chart = mountChart({ element, spec: providerSpec({ spec }), registry: providers }, { siteProvider, reporter });
         let active = true;
         void chart.ready.then(() => {
             if (!active) return;
