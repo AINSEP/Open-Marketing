@@ -1,5 +1,6 @@
 /** @vitest-environment jsdom */
 /** The report registry renders through the real Jini chart lifecycle with an injected provider. */
+import { readFileSync } from 'node:fs';
 import { afterEach, expect, it, vi } from 'vitest';
 import { createElement } from 'react';
 import { cleanup, render, waitFor } from '@testing-library/react';
@@ -25,7 +26,12 @@ it.each(['bar', 'combo'])('mounts the provider for a %s spec and shows exactly o
     await waitFor(() => expect(view.container.querySelector('.jini-chart-host')?.getAttribute('aria-busy')).toBe('false'));
     expect(mount).toHaveBeenCalledTimes(1);
     expect(view.container.querySelector('canvas')).toBeTruthy();
-    expect(view.container.querySelector<HTMLElement>('[data-chart-fallback]')?.hidden).toBe(true);
+    const fallback = view.container.querySelector<HTMLElement>('[data-chart-fallback]')!;
+    expect(fallback.hidden).toBe(true);
+    const style = document.createElement('style');
+    style.textContent = readFileSync('src/widgets/om-chat/A2uiSurface.css', 'utf8');
+    document.head.append(style);
+    expect(getComputedStyle(fallback).display).toBe('none');
     const totals = [...view.container.querySelectorAll('tfoot tr')].map(row => row.textContent);
     expect(totals).toEqual(['Total$416.16772']);
 });
