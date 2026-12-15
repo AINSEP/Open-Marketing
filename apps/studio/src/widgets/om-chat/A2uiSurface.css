@@ -37,8 +37,8 @@
 
 .om-report > * { grid-area: 1 / 1; min-width: 0 }
 .om-report .jini-chart-host[aria-busy="true"] { visibility: hidden }
-/* TEMP until Jini 0.7.22 (.jini-ui-data-table-frame[hidden]); remove on upgrade. Jini's frame display:block beats [hidden]. */
-.om-report [data-chart-fallback][hidden] { display: none }
+/* TEMP until Jini 0.7.22 (.jini-ui-data-table-frame[hidden]); remove on upgrade. Jini injects an unlayered .jini-ui-data-table-frame{display:block}, which beats [hidden] and this layer, so !important. */
+.om-report [data-chart-fallback][hidden] { display: none !important }
 .om-report [aria-busy="true"] > [data-chart-fallback],
 .om-report [aria-busy="false"] + .om-chart-loading { display: none }
 .om-chart-loading { display: block; background: var(--jini-surface) }
