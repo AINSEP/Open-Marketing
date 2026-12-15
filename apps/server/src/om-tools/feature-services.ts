@@ -20,6 +20,7 @@ import type { AuditService } from '@open-marketing/audit';
 import type { BrandRepoPort } from '@open-marketing/brand';
 import type { MediaLibrary, createMediaSharing } from '@open-marketing/media-library';
 import type { CreativeToolBinding, OmToolDefinition } from '../om-tool-types.js';
+import type { DataSchemaReader } from './data-describe.js';
 
 /** Composition supplies public feature services. The catalog lists tools for the supplied services. */
 export interface OmFeatureServices {
@@ -47,4 +48,5 @@ export interface OmFeatureServices {
     paidSending?: PaidSendingAllowances;
     measurementGrants?: ReturnType<typeof bindMeasurementGrants>;
     browser?: BrowserToolBinding;
+    dataSchema?: DataSchemaReader;
 }

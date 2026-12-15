@@ -98,6 +98,7 @@ import type { HttpRequest, HttpListenerPort, LifecyclePort, HttpResponse } from 
 import { handleMcpRequest, handleOmRequest, type RunGrantVerifierPort } from '../inbound/om.js';
 import { createNodeHttpListener, prepareStudioAssets, serveStudioAsset, type HttpEffects, type NodeHttpListener } from '../inbound/http.js';
 import { bindServerDatabase, provisionWorkspace } from './database.js';
+import { createSqliteDataSchemaReader } from './data-schema.js';
 import { loadMigrations } from './migrations.js';
 import { runMigrations } from '../platform/jini-compat/db/src/index.js';
 import type { StudioAssetSource } from './studio-dev.js';
@@ -458,7 +459,7 @@ export async function bootServer(required: {
             creative: bindSandboxCreative({ unit: database.unit, media, safetyRepo: services.safety, confirmations: resources.confirmations,
                 clock: required.clock, ids: required.ids, observer: required.observer, audit, render: required.io.renderSandboxImage }),
             campaignWorkflow: bindSandboxCampaigns({ unit: database.unit, repo: services.campaigns, safety: services.safety, clock: required.clock, ids: required.ids, observer: required.observer, audit, media }),
-            audit, contacts: identity.contacts, forms: forms.forms, leads: forms.leads, webEvents: identity.webEvents, privacy: resources.privacy.privacy,
+            audit, dataSchema: createSqliteDataSchemaReader({ reads: database.reads }), contacts: identity.contacts, forms: forms.forms, leads: forms.leads, webEvents: identity.webEvents, privacy: resources.privacy.privacy,
             measure: bindCatalogMeasure({ repo: measure, links: publicServices.links, reports: sandboxPlatformReports(required), clock: required.clock, observer: required.observer }),
         });
         // Migration 17 supplies these table types on the existing kernel; this assertion opens no second kernel.

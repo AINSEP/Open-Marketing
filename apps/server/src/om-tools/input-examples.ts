@@ -55,6 +55,7 @@ export const omInputExamples: Readonly<Record<string, CommandDefinition['example
     "om_creative_cancel": {"generationId": "record_123"},
     "om_creative_generate": {"prompt": "A simple product photo","surface": "image","model": "sandbox","rightsEvidenceId": "record_123","deadlineAt": 1912032000000},
     "om_creative_status": {"generationId": "record_123"},
+    "om_data_describe": {},
     "om_email_review_cancel": {"draftId": "example-draft","revision": 1},
     "om_email_schedule_review": {"draftId": "example-draft","revision": 1,"scheduledAt": 1911945600000,"timeZone": "UTC"},
     "om_forms_preview": {"slug": "sample-enquiries"},
