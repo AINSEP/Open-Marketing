@@ -19,7 +19,8 @@ const cli = { id: 'cli:codex', mode: 'cli', runtimeId: 'codex', provider: 'opena
 const offline = { ...cli, available: false, models: [] };
 const initial = { mode: 'model', provider: left.id, model: 'sample-large', connectionId: 'provider-a-owner', effort: 'low' } satisfies AssistantSettings;
 const savedSmall = { mode: 'model', provider: left.id, model: 'sample-small', connectionId: 'provider-a-owner', effort: 'high' } satisfies AssistantSettings;
-const savedSmallDefault = { ...savedSmall, effort: 'default' } satisfies AssistantSettings;
+const savedLargeMedium = { ...initial, effort: 'medium' } satisfies AssistantSettings;
+const savedLargeHigh = { ...initial, effort: 'high' } satisfies AssistantSettings;
 const savedBalanced = { mode: 'model', provider: right.id, model: 'sample-balanced', connectionId: null } satisfies AssistantSettings;
 const error = { ok: false, error: { code: 'unavailable', message: 'Settings service unavailable', retryable: true } } as const;
 
@@ -138,7 +139,7 @@ it('rolls back the visible setting on failure and persists a deliberate retry', 
 });
 
 it('queues an effort edit behind the in-flight model save and persists it against that model', async () => {
-  const f = settingsPort({ accepted: [savedSmall, savedSmallDefault] });
+  const f = settingsPort({ accepted: [savedLargeMedium, savedLargeHigh] });
   const session = f.host.props.session;
   const first = Promise.withResolvers<void>();
   try {
@@ -149,15 +150,15 @@ it('queues an effort edit behind the in-flight model save and persists it agains
       return save(input);
     };
     await session.refresh();
-    const modelSave = session.selectRuntime({ provider: left.id, model: 'sample-small', effort: 'high' });
-    const effortSave = session.selectRuntime({ effort: 'default' });
+    const modelSave = session.selectRuntime({ provider: left.id, model: 'sample-large', effort: 'medium' });
+    const effortSave = session.selectRuntime({ effort: 'high' });
     expect({ visible: session.getSnapshot().settings?.settings, stored: f.stored(), attempts: f.attempts })
-      .toEqual({ visible: savedSmall, stored: initial, attempts: [] });
+      .toEqual({ visible: savedLargeMedium, stored: initial, attempts: [] });
     first.resolve();
     await Promise.all([modelSave, effortSave]);
-    expect(f.attempts).toEqual([savedSmall, savedSmallDefault]);
+    expect(f.attempts).toEqual([savedLargeMedium, savedLargeHigh]);
     expect({ settings: session.getSnapshot().settings?.settings, stored: f.stored() })
-      .toEqual({ settings: savedSmallDefault, stored: savedSmallDefault });
+      .toEqual({ settings: savedLargeHigh, stored: savedLargeHigh });
   } finally { first.resolve(); f.host.dispose(); }
 });
 

@@ -67,7 +67,7 @@ it('prefixes a provider ID reserved by Jini and maps the selection back to the s
 
 it('normalizes per-model effort without granting an unadvertised model or vendor', () => {
   const runtimes = sampleRuntimes;
-  expect(runtimeChoice({ runtimes, selection: { agentId: 'om-runtime:sample-provider-a', model: 'sample-small', reasoning: 'max' } })).toEqual({ provider: 'sample-provider-a', model: 'sample-small', effort: 'default' });
+  expect(runtimeChoice({ runtimes, selection: { agentId: 'om-runtime:sample-provider-a', model: 'sample-small', reasoning: 'max' } })).toEqual({ provider: 'sample-provider-a', model: 'sample-small', effort: 'high' });
   expect(runtimeChoice({ runtimes, selection: { agentId: 'unknown', model: 'sample-large' } })).toBeNull();
   expect(runtimeChoice({ runtimes, selection: { agentId: 'om-runtime:sample-provider-a', model: 'unadvertised' } })).toBeNull();
   const config = status();
@@ -124,7 +124,7 @@ it('renders real model and effort drop-ups in sample mode and never writes previ
     expect(screen.getByRole('button', { name: 'Choose AI runtime' })).toBeDefined();
     expect(screen.getByRole('button', { name: 'Chat history' })).toBeDefined();
     expect(screen.queryByRole('combobox')).toBeNull();
-    await user.click(screen.getByRole('button', { name: 'Reasoning: Default' }));
+    await user.click(screen.getByRole('button', { name: 'Reasoning: Low' }));
     await user.click(screen.getByRole('menuitemradio', { name: 'High' }));
     expect(screen.getByRole('button', { name: 'Reasoning: High' })).toBeDefined();
     expect(writes).toEqual([]);
@@ -137,7 +137,7 @@ it('Escape dismisses the active Jini effort menu before closing the dock', async
   try {
     const user = userEvent.setup();
     render(createElement(OMChatPane, { ...host.props, sample: true, available: true, open: true, toggle() { closes++; } }), { wrapper: TestChatProviders });
-    await user.click(screen.getByRole('button', { name: 'Reasoning: Default' }));
+    await user.click(screen.getByRole('button', { name: 'Reasoning: Low' }));
     await user.keyboard('{Escape}');
     expect(screen.queryByRole('menu', { name: 'Reasoning' })).toBeNull();
     expect(closes).toBe(0);
@@ -159,7 +159,7 @@ it('uses the runtime picker for server effort and closes its menu before the doc
     const user = userEvent.setup();
     render(createElement(OMChatPane, { ...host.props, sample: false, available: true, open: true, toggle() { closes++; } }), { wrapper: TestChatProviders });
     const runtime = screen.getByRole('button', { name: 'Choose AI runtime' });
-    const reasoning = screen.getByRole('button', { name: 'Reasoning: Default' });
+    const reasoning = screen.getByRole('button', { name: 'Reasoning: Low' });
     expect(runtime.nextElementSibling).toBe(reasoning);
     expect(screen.queryByRole('combobox', { name: 'Server model reasoning' })).toBeNull();
     await user.click(reasoning);
@@ -172,8 +172,8 @@ it('uses the runtime picker for server effort and closes its menu before the doc
     await user.keyboard('{Enter}');
     await screen.findByRole('menu', { name: 'Reasoning' });
     await user.keyboard('{End}{Enter}');
-    await waitFor(() => expect(writes).toEqual([{ ...status().settings, effort: 'max' }]));
-    expect(reasoning.textContent).toBe('Max');
+    await waitFor(() => expect(writes).toEqual([{ ...status().settings, effort: 'high' }]));
+    expect(reasoning.textContent).toBe('High');
     expect(reasoning.getAttribute('data-agent-element')).toBe('chat-runtime-reasoning');
     await user.keyboard('{Escape}');
     expect(closes).toBe(1);

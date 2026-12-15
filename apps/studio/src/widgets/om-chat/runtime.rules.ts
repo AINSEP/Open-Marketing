@@ -108,7 +108,7 @@ export function runtimeReadiness(required: { sample: boolean; status: AssistantS
   if (required.selected?.id === selectedId && required.selected?.discoveryPending) return { ready: false, checking: true, notice: t('Checking your AI tools…') };
   if (!required.selected?.available || !required.status.ready) return { ready: false,
     notice: required.selected ? unrunnableNotice({ runtime: required.selected, t }) : t('Select an available runtime before sending.') };
-  if (!matchesRuntimeChoice({ choice: required.choice, selectedId, configured })) return changedModelReadiness({ configured, t });
+  if (!matchesRuntimeChoice({ choice: required.choice, selectedId, configured, selected: required.selected })) return changedModelReadiness({ configured, t });
   return { ready: true, notice: '' };
 }
 
@@ -126,9 +126,12 @@ function unconfiguredReadiness({ runtimes, t }: { runtimes: readonly Runtime[]; 
     : t('No AI connected.') };
 }
 
-function matchesRuntimeChoice({ choice, selectedId, configured }: { choice: ReturnType<typeof runtimeChoice>; selectedId?: string; configured: AssistantSettingsStatus['settings'] }): boolean {
+/** A saved effort the runtime no longer advertises (for example the retired "default") follows the picker's preselected level. */
+function matchesRuntimeChoice({ choice, selectedId, configured, selected }: { choice: ReturnType<typeof runtimeChoice>; selectedId?: string; configured: AssistantSettingsStatus['settings']; selected?: Runtime }): boolean {
+  const efforts = selected?.models.find(model => model.id === configured.model)?.reasoning ?? selected?.reasoningOptions ?? [];
+  const effortAdvertised = efforts.some(item => item.id === configured.effort);
   return choice?.provider === selectedId && choice?.model === configured.model
-    && (configured.effort === undefined || choice?.effort === configured.effort);
+    && (configured.effort === undefined || !effortAdvertised || choice?.effort === configured.effort);
 }
 
 /** Facts stay distinct even when authentication cannot be probed by a CLI. */
