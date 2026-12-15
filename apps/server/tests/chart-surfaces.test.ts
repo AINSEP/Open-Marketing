@@ -84,3 +84,14 @@ it('undoes the last chart edit in place at the current revision in the same conv
     expect(await surfaces.applyEdit({ conversationId: 'thread', edit: { ...undo, revision: 3 }, replace })).toMatchObject({ ok: false });
     expect(replace).toHaveBeenCalledTimes(2);
 });
+
+it('replaces the whole chart in place for a follow-up such as "show it as a line chart"', async () => {
+    const { surfaces, replace } = fixture();
+    const line = { ...chart, component: 'recharts.line-chart' };
+    const components = [root, line, note, source];
+    const input = { action: 'replace', surfaceId: 'surface', revision: 1, components } as const;
+    expect(chartSurfaceInputSchema.safeParse(input).success).toBe(true);
+    expect(await surfaces.applyEdit({ conversationId: 'thread', edit: input, replace })).toMatchObject({ ok: true, value: { surfaceId: 'surface', revision: 2 } });
+    expect(replace).toHaveBeenCalledExactlyOnceWith({ surfaceId: 'surface', components });
+    expect(surfaces.read({ conversationId: 'thread' })).toMatchObject({ ok: true, value: { revision: 2, canUndo: true } });
+});
