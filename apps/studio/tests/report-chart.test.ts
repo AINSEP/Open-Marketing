@@ -68,8 +68,8 @@ it('names the rejected key in a console warning when a provider refuses a spec',
     const loaded = await loadStudioChartProviders({ descriptors: [descriptor], importModule: async () => ({ mount: strictMount }),
         dependencies: { signal: new AbortController().signal, loadStylesheet: async () => () => {} } });
     if (!loaded.ok) throw new Error(loaded.error.code);
-    const provider = await loaded.value.list()[0].load();
-    expect(() => provider.mount({ element: document.createElement('div'), spec: { ...demoSpec, mystery: 1 } as never, theme: {} as never }, {})).toThrow();
+    const provider = await loaded.value.list()[0].load({});
+    expect(() => provider.mount({ element: document.createElement('div'), spec: { ...demoSpec, mystery: 1 } as never, theme: {} as never, applyTheme: () => {} } as never, {})).toThrow();
     expect(warn.mock.calls[0][0]).toContain('mystery');
     warn.mockRestore();
 });
