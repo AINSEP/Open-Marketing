@@ -1,6 +1,8 @@
-/* The page column fills the window; the board takes the height the heading leaves. */
+/* The page column fills the window; the board takes the height the heading leaves.
+   The shared column centres itself with `margin: auto`, and auto margins in a flex parent
+   shrink an item to its content, so the column states its full width here. */
 .workspace-main[data-agent-page="playground"] { display: flex; flex-direction: column }
-.workspace-main[data-agent-page="playground"] .canvas-content { display: flex; flex: 1; flex-direction: column }
+.workspace-main[data-agent-page="playground"] .canvas-content { display: flex; flex: 1; flex-direction: column; width: 100% }
 
 /* The canvas is the page itself: no outer frame, so cards keep one border. */
 .playground-canvas { display: flex; flex: 1; flex-direction: column; gap: var(--jini-space-3); min-width: 0 }
@@ -44,18 +46,25 @@
 .playground-render-target [class~="border"] { border-color: var(--jini-border) }
 .playground-render-target [class~="bg-card"] { background: var(--jini-panel-bg) }
 
-/* Two or more sibling text cards read as a set: auto-fit columns that stack when narrow. */
-.playground-render-target .a2ui-column:has(> .a2ui-text + .a2ui-text) {
+/* Two or more sibling text cards (Jini's shadcn.card) read as a set: auto-fit columns that stack
+   when narrow. Jini's chat renderer gives Row and Column no layout of their own, so the set sets it. */
+.playground-render-target :is(.a2ui-row, .a2ui-column):has(> [class~="bg-card"] + [class~="bg-card"]) {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 16rem), 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 13rem), 1fr));
   align-items: stretch;
   gap: var(--jini-space-4);
 }
 
-/* Charts and tables keep the whole row inside that set. */
-.playground-render-target .a2ui-column:has(> .a2ui-text + .a2ui-text) > :is(.om-report, .jini-ui-data-table-frame, .a2ui-row, .a2ui-column, :has(.jini-chart-host), :has(table)) {
+/* Anything else in that set (a heading, chart or table) keeps the whole row. */
+.playground-render-target :is(.a2ui-row, .a2ui-column):has(> [class~="bg-card"] + [class~="bg-card"]) > :not([class~="bg-card"]) {
   grid-column: 1 / -1;
 }
+
+/* In a text card the title leads, the first line is the hero and the body recedes, without p-6 gulfs. */
+.playground-render-target [class~="bg-card"] > [class~="p-6"]:not([class~="pt-0"]) { padding: var(--jini-space-5) var(--jini-space-5) var(--jini-space-2) }
+.playground-render-target [class~="bg-card"] > [class~="pt-0"] { padding: 0 var(--jini-space-5) var(--jini-space-5); color: var(--jini-muted); font-size: var(--jini-font-size-sm) }
+.playground-render-target [class~="bg-card"] [class~="tracking-tight"] { font-size: var(--jini-font-size-lg); font-weight: var(--jini-font-weight-heading); line-height: var(--jini-line-tight) }
+.playground-render-target [class~="bg-card"] [class~="text-muted-foreground"] { color: var(--jini-text); font-size: var(--jini-font-size-base) }
 
 /* Inside a drawn card the heading leads, the body reads, and captions recede. */
 .playground-render-target :is(h1, h2, h3, h4, h5, h6) {

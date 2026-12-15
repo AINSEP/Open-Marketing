@@ -58,6 +58,10 @@ export async function playgroundReport({ ctx }) {
   const last = await cards.last().boundingBox();
   const cells = await table.getByRole('cell').allTextContents();
   const heading = await first.innerText();
+  const column = await page.locator('.canvas-content').evaluate(function () {
+    const [content] = arguments;
+    return { width: content.getBoundingClientRect().width, room: Math.min(content.parentElement.clientWidth, parseFloat(getComputedStyle(content).maxWidth)) };
+  });
   const checks = {
     '1 separate title and unit': heading.includes('Weekly spend') && (!unit || !title || Math.abs(unit - title) >= 16),
     '2 fully visible axis name': heading.includes('UTC') && labels['Nov 23'] < height - 5 && (!week || week <= height - 7),
@@ -69,6 +73,7 @@ export async function playgroundReport({ ctx }) {
     '8 card spacing': last.y - previous.y - previous.height >= 12,
     '9 plain render activity': !/Assistant Render Ui|assistant_render_ui/i.test(chat) && /report|visualization/i.test(chat),
     '10 no phantom question': !chat.includes('Waiting for your answer above'),
+    '11 full-width page column': column.width >= column.room - 1,
   };
   if (ctx.scenario.id === '19-combo') {
     const values = ['$86.75', '$125.51', '$105.75', '$115.27'];
