@@ -216,6 +216,18 @@ for (const backend of ["memory", "sql"] as const) describe("safety repository po
   const view = unwrap({ outcome: await harness.repo.getGenerationAllowanceView({ context }) });
   expect(view.remaining).toEqual({ currency: "USD", minorUnits: 1000 });
  });
+ it("reserves an explicitly approved provider-credit bound outside the USD allowance", async () => {
+  const generation = generationRequest({ operationId: "credit-generation" }).generation;
+  const credits = { currency: "XCR", minorUnits: 125 };
+  const quote = { ...generation.quote, estimated: credits, upperBound: credits };
+  const assessment = unwrap({ outcome: await harness.repo.assessGeneration({ context, ...generation, quote }) });
+  expect(assessment).toMatchObject({ kind: "exact_spend", reason: "unknown_stale_or_incomparable_quote" });
+  expect(await harness.repo.reserveGeneration({ context, ...generation, quote, expectedKind: "normal_write", expectedRevision: 0 })).toMatchObject({ ok: false, error: { code: "conflict" } });
+  const reserved = unwrap({ outcome: await harness.repo.reserveGeneration({ context, ...generation, quote, expectedKind: "exact_spend", expectedRevision: 0 }) });
+  expect(reserved).toMatchObject({ operationId: "credit-generation", amount: credits, kind: "exact_spend" });
+  const view = unwrap({ outcome: await harness.repo.getGenerationAllowanceView({ context }) });
+  expect(view.remaining).toEqual({ currency: "USD", minorUnits: 1000 });
+ });
  it("denies a fractional exposure before it can change the account total", async () => {
   const request = exposure({ operationId: "fractional-exposure", cents: 600.5 });
   expect(await harness.repo.reserve({ context, request, admission: admission() })).toEqual({

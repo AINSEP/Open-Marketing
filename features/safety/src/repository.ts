@@ -1,4 +1,4 @@
-import type { CallContext, Outcome, Money } from "@open-marketing/contracts";
+import type { CallContext, GenerationCostQuote, Outcome, Money } from "@open-marketing/contracts";
 import { idSchema, moneyExposureSchema } from "@open-marketing/contracts";
 import type { SafetyRepoPort } from "./ports.js";
 import type { AdSpendCap, CutMandate, DispatchPermit, DispatchAdmission, EffectRequest, FrozenDispatchRequest, FrozenGenerationRequest, GenerationReservation, SafetySnapshot } from "./types.js";
@@ -79,13 +79,20 @@ function reserveGenerationInState(required: { state: SafetyState; request: Froze
  if (required.quote.expiresAt <= required.dependencies.clock.now({})) return failure({ code: "expired", message: "Pricing evidence expired before dispatch" });
  const assessment = assessInState({ ...required, now: required.dependencies.clock.now({}) });
  if (assessment.kind === "denied" || assessment.kind !== required.expectedKind || assessment.allowanceRevision !== required.expectedRevision) return failure({ code: "conflict", message: "Allowance authority changed before reservation" });
- if (!required.quote.upperBound || required.quote.upperBound.currency !== "USD") return failure({ message: "No enforceable USD upper bound" });
+ const bound = enforceableBound(required);
+ if (!bound) return failure({ message: "No enforceable USD upper bound" });
  const key = recordKey({ id: required.request.operationId });
  const existing = required.state.generations[key];
  if (existing) return generationRetry({ ...required, existing });
- const reservation: GenerationReservation = { reservationId: required.dependencies.ids.next({}), operationId: required.request.operationId, quoteId: required.quote.quoteId, dispatchDay: assessment.dispatchDay, allowanceRevision: assessment.allowanceRevision, amount: required.quote.upperBound, kind: required.expectedKind };
+ const reservation: GenerationReservation = { reservationId: required.dependencies.ids.next({}), operationId: required.request.operationId, quoteId: required.quote.quoteId, dispatchDay: assessment.dispatchDay, allowanceRevision: assessment.allowanceRevision, amount: bound, kind: required.expectedKind };
  required.state.generations[key] = { request: structuredClone(required.request), quote: structuredClone(required.quote), reservation, latestObservation: null, actual: null };
  return success({ value: reservation });
+}
+/** Delegated generation needs a USD bound. An explicit spend approval may hold a provider-unit
+ * bound (for example vendor credits); it never counts against the USD allowance. @complexity O(1). */
+function enforceableBound(required: { state: SafetyState; quote: GenerationCostQuote; expectedKind: "normal_write" | "exact_spend" }): Money | null {
+ const bound = required.quote.upperBound;
+ return bound && (bound.currency === required.state.settings.amount.currency || required.expectedKind === "exact_spend") ? bound : null;
 }
 /** A settlement prevents duplicate provider execution; changed quotes require a new exact operation. @complexity O(n log n), bounded DTO. */
 function generationRetry(required: { existing: SafetyState["generations"][string]; request: FrozenGenerationRequest; quote: Parameters<SafetyRepoPort["reserveGeneration"]>[0]["quote"] }): Outcome<GenerationReservation> {
