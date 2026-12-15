@@ -17,7 +17,10 @@ export function createBrowserChartHost(required: {
     document: Document; api: Pick<StudioApiPort, 'tool'>; runtime: StudioRuntime;
     importModule: StudioChartHost['importModule'];
 }): StudioChartHost {
-    return { runtime: required.runtime, importModule: required.importModule,
+    // Vite dev appends ?import to a variable import("/path"), and the asset route refuses any query, so
+    // every dev-served chart fell back to its table. An absolute URL is left untouched by Vite.
+    const importModule: StudioChartHost['importModule'] = ({ url }) => required.importModule({ url: new URL(url, required.document.location.origin).href });
+    return { runtime: required.runtime, importModule,
         readInventory: input => readInventory({ ...required, signal: input.signal }),
         loadStylesheet: input => stylesheet({ ...required, ...input }),
     };
