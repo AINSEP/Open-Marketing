@@ -159,3 +159,9 @@ it('attributes Meta guidance to dated review evidence without stale access claim
   expect(limits).toContain('Description guidance and character maximums remain Unknown for both placements.');
   expect(skill + limits).not.toMatch(/login-blocked|redirect(?:ed)? to login|recommendations remain unverified|recommendations remain unresolved/i);
 });
+
+it.each(['om-playbook', 'strategy-and-brief', 'ad-copy-variants'])('tells %s writers to load the confirmed brand kit and never leave placeholders', name => {
+  const skill = read({ path: 'om-playbook/skills/' + name + '/SKILL.md' });
+  expect(skill).toContain('om_brand_confirmed');
+  expect(skill).toMatch(/placeholder/i);
+});

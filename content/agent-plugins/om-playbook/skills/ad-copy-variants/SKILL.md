@@ -7,6 +7,10 @@ description: Draft evidence-grounded paid ad copy variants using audience awaren
 
 Turn confirmed product facts into distinct ad drafts for the requested audience, platform/format and action. Use the requested voice and variant count where supplied. Use existing confirmed context or an explicit owner brief; no companion skill or brand integration is required. Ask only for missing information needed to finish; continue with supported drafts where possible.
 
+## Brand kit
+
+Before writing any brief, ad copy, caption, email or other creative text, call `om_brand_confirmed` and write from the confirmed brand facts, voice and offers it returns. If there is no confirmed brand kit, say so and offer to set one up in Brand; do not invent facts. Never leave bracketed placeholders such as "[similar task]" or "[brand]" in the answer.
+
 ## Evidence and honesty
 
 When `om_brand_confirmed` is available, read it first. Use its confirmed business and offer facts and prohibited claims, citing `brand revision N` as the fact source. Never cite a draft revision; if no confirmed profile exists, keep the explicit-owner-brief fallback above.
