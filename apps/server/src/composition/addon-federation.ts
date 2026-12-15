@@ -193,15 +193,13 @@ function guardedEffects(required: { dependencies: Dependencies; binding: Binding
 
 /** Bounded descriptors join the same catalog. An unadmitted vendor is skipped before discovery.
  * Cached discovery is connection-owned and discarded by reload/close; invocation checks fresh schemas.
- * @complexity <=100 connections, <=100 tools/connection, <=1000 total. Failed discovery backs off per binding.
+ * @complexity <=100 connections; no tool count cap (plugins narrow to their declared tools). Failed discovery backs off per binding.
  */
 async function federationDefinitions(required: { dependencies: Dependencies; context: CallContext; bindings: Map<string, Binding> }): Promise<Outcome<readonly OmToolDefinition[]>> {
   if (!sameScope({ context: required.context, expected: required.dependencies.context })) return denied();
   const definitions: OmToolDefinition[] = [];
   for (const binding of required.bindings.values()) {
-    const tools = await bindingDefinitions({ ...required, binding });
-    if (definitions.length + tools.length > 1000) return { ok: false, error: { code: 'limit_exceeded', message: 'MCP catalog cap', retryable: false } };
-    definitions.push(...tools);
+    definitions.push(...await bindingDefinitions({ ...required, binding }));
   }
   return { ok: true, value: definitions };
 }
@@ -288,7 +286,7 @@ function mcpDefinition(required: McpInput): OmToolDefinition {
   const policy = toolPolicy({ effects });
   const host = policy === 'generation' && !required.unavailable && required.generation && required.dependencies.jobs ? required.dependencies.generation?.() : undefined;
   const description = required.packageLabel ? `Package ${required.packageLabel}. Tool ${tool.name}. ${tool.description ?? ''}`.trim() : tool.description || tool.name;
-  const definition: OmToolDefinition = { name, description: description.slice(0, 4096), inputSchema: toolDescriptorSchema.shape.inputSchema.parse(inputSchema), effects, policy, bindOperationId: true,
+  const definition: OmToolDefinition = { name, description, inputSchema: toolDescriptorSchema.shape.inputSchema.parse(inputSchema), effects, policy, bindOperationId: true,
     capability: 'External MCP ' + tool.name, revision: binding.connection.revision + ':' + sha({ value: constraint ? { ...tool, inputSchema: argumentSchema } : tool })
       + (host ? ':' + sha({ value: required.generation }).slice(0, 16) : ''),
     unavailableReason: required.unavailable ?? (['spend', 'generation', 'internal'].includes(policy) && !host ? 'MCP tool requires a verified financial quote, verified exposure or typed backend workflow' : undefined),
@@ -423,8 +421,8 @@ function jsonContext(required: { context: CallContext }): CallContext {
 }
 
 /** Reuse Jini for HTTP and the installed MCP SDK's handshake/listTools parser for stdio.
- * Stdio supports one bounded page. HTTP pagination is bounded by Jini and the exchange cap.
- * @complexity <=100 descriptors/256 KiB, 15s total deadline; session closes on every path.
+ * Stdio follows every tools/list page. Jini bounds HTTP pages; the 15s deadline bounds both.
+ * @complexity O(n) descriptors, 15s total deadline; session closes on every path.
  */
 type DiscoveryInput = { dependencies: Dependencies; context: CallContext; binding: Binding; bindings: Map<string, Binding>;
   signal?: AbortSignal; onAuthRefused?(): void };
@@ -438,10 +436,24 @@ async function discover(required: DiscoveryInput): Promise<RemoteTool[]> {
     if (required.binding.connection.server.type === 'streamable-http') return await discoverHttp({ ...required, effects, signal });
     const transport = await discoveryTransport({ ...required, effects, signal });
     await client.connect(transport, { signal, timeout: 15000 });
-    const result = await client.listTools({}, { signal, timeout: 15000 });
-    if (result.nextCursor) throw new RangeError('MCP catalog pagination cap');
-    return parseRemoteTools({ tools: result.tools, allow: await declaredTools(required) });
+    return parseRemoteTools({ tools: await stdioCatalog({ client, signal }), allow: await declaredTools(required) });
   } finally { await client.close(); required.binding.discovery.delete(client); }
+}
+
+/** Follow tools/list cursors until the server stops sending one. A repeated cursor is a loop, not a page;
+ * the discovery deadline still ends a server that invents fresh cursors forever. */
+async function stdioCatalog(required: { client: Client; signal: AbortSignal }): Promise<unknown[]> {
+  const tools: unknown[] = [];
+  const seen = new Set<string>();
+  let cursor: string | undefined;
+  do {
+    const page = await required.client.listTools(cursor ? { cursor } : {}, { signal: required.signal, timeout: 15000 });
+    tools.push(...page.tools);
+    cursor = page.nextCursor;
+    if (cursor && seen.has(cursor)) throw new RangeError('MCP tools/list repeated a cursor');
+    if (cursor) seen.add(cursor);
+  } while (cursor);
+  return tools;
 }
 
 /** SDK HTTP accepts injected bounded exchange; stdio accepts the existing injected Jini channel.
@@ -498,14 +510,12 @@ function usesPluginOAuth({ connection, metadata }: { connection: ExternalMcpConn
   return servers.success && servers.data[connection.connectionId.split(':').at(-1)!]?.authMode === 'oauth';
 }
 
-/** Use Jini for HTTP handshake, bearer headers and listing; retain OM's lifecycle fence and caps. */
+/** Use Jini for HTTP handshake, bearer headers and listing; retain OM's lifecycle fence and deadline. */
 async function discoverHttp(required: Omit<DiscoveryInput, 'bindings'> & { effects: AddonFederationEffects; signal: AbortSignal }): Promise<RemoteTool[]> {
   const connection = required.binding.connection;
   if (connection.server.type !== 'streamable-http') throw new Error('HTTP required');
-  let exchanges = 0;
   const tools = await listJiniHttpMcpTools({ spec: { url: connection.server.url, headers: connection.server.headers ?? {} },
     exchange: { async send(input, options) {
-      if (++exchanges > 104) throw new RangeError('MCP discovery exchange cap');
       const response = await required.effects.exchange.send(input, { ...options, signal: required.signal });
       if (input.method === 'POST' && response.status === 401) required.onAuthRefused?.();
       return response;
@@ -514,8 +524,8 @@ async function discoverHttp(required: Omit<DiscoveryInput, 'bindings'> & { effec
   return parseRemoteTools({ tools, allow: await declaredTools(required) });
 }
 
-/** A plugin server's declared tools (Jini `defaultTools.allow` plus host risk hints) bound discovery;
- * an operator-added server declares none and keeps the plain cap. */
+/** A plugin server's declared tools (Jini `defaultTools.allow` plus host risk hints) narrow discovery;
+ * an operator-added server declares none and keeps its whole catalog. */
 async function declaredTools(required: { dependencies: Dependencies; context: CallContext; binding: Binding }): Promise<readonly string[] | undefined> {
   const { pluginId, connectionId } = required.binding.connection;
   if (!pluginId) return undefined;

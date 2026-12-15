@@ -23,8 +23,9 @@ export function createNodeFederationEffects(required: { fetch: typeof fetch; std
   };
 }
 
-/** Hosted catalogs (e.g. Higgsfield's tools/list) exceed 256 KiB; 4 MiB still bounds a hostile server. */
-const maxResponseBytes = 4194304;
+/** Not a catalog limit: a memory guard against a server that streams without end (the 1.5 MB Higgsfield
+ * catalog is far below it). One value for HTTP bodies and stdio lines. */
+const maxResponseBytes = 32 * 1024 * 1024;
 
 /** Bound streamed HTTP bytes before decoding; close the body even on oversize/invalid UTF-8. */
 async function readResponse(required: { response: Response }): Promise<string> {
@@ -51,7 +52,7 @@ async function openStdio(required: Parameters<AddonFederationEffects['openStdio'
 }): ReturnType<AddonFederationEffects['openStdio']> {
   required.signal?.throwIfAborted();
   const transport = required.stdio({ command: required.server.command, args: [...required.server.args ?? []],
-    env: { ...required.server.env }, cwd: required.server.cwd, stderr: 'ignore', maxBufferSize: 262144 });
+    env: { ...required.server.env }, cwd: required.server.cwd, stderr: 'ignore', maxBufferSize: maxResponseBytes });
   let receive: (input: { message: string }) => void = () => undefined;
   let closed: (input: { reason: string }) => void = () => undefined;
   const close = (): void => { void transport.close().catch(() => closed({ reason: 'MCP channel close failed' })); };

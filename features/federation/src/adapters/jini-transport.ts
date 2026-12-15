@@ -181,15 +181,13 @@ async function closeActive(required: { active: ActiveCall }): Promise<Outcome<vo
 }
 
 /** Discover hosted tools with Jini's bearer supplier and protocol adapter; always close the session.
- * @complexity <=1000 listed tools; bounded exchange is supplied by the caller, no registration or retry.
+ * @complexity O(n) listed tools; Jini bounds pages, the caller bounds bytes and time. No registration or retry.
  */
 export async function listJiniHttpMcpTools(required: Pick<JiniHttpTransportDependencies, 'spec' | 'exchange' | 'bearerToken'>): Promise<unknown[]> {
   const session = await connectMcpHttpSession({ ...required, requestTimeoutMs: 15000,
     clientInfo: { name: 'Open Marketing', version: '0.0.0' }, messages: defaultFederationMessages });
   try {
-    const tools = await session.listTools();
-    // Large hosted catalogs are listed whole; the host narrows them to the plugin's declared tools and caps that set.
-    if (tools.length > 1000) throw new RangeError('MCP catalog cap');
-    return tools;
+    // Hosted catalogs are listed whole; the host narrows them to the plugin's declared tools.
+    return await session.listTools();
   } finally { await session.close({}); }
 }

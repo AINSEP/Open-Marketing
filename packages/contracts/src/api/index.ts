@@ -102,10 +102,10 @@ export type ChatMessage = z.infer<typeof chatMessageSchema>;
  * Pure schema guard; returns false beyond depth 16, without mutating the input.
  * @complexity O(n) values visited, O(16) stack; ingress byte bounds belong to the transport.
  */
-function boundedJsonDepth(required: { value: unknown; depth: number }): boolean {
- if (required.depth > 16) return false;
+function boundedJsonDepth(required: { value: unknown; depth: number; max?: number }): boolean {
+ if (required.depth > (required.max ?? 16)) return false;
  if (typeof required.value !== "object" || required.value === null) return true;
- return Object.values(required.value).every(value => boundedJsonDepth({ value, depth: required.depth + 1 }));
+ return Object.values(required.value).every(value => boundedJsonDepth({ value, depth: required.depth + 1, max: required.max }));
 }
 
 /** JSON wire data: depth <=16 and at most 64 KiB serialized UTF-8, including keys.
@@ -116,6 +116,15 @@ export const boundedJsonSchema = z.unknown()
  .refine(value => boundedJsonDepth({ value, depth: 0 }), "JSON nesting exceeds 16")
  .pipe(z.json())
  .refine(value => new TextEncoder().encode(JSON.stringify(value)).length <= 65536, "JSON exceeds 64 KiB");
+
+/** A tool's JSON Schema document. No byte or description limit: vendor catalogs ship large schemas.
+ * The only bound is nesting depth 64, a stack guard for the recursive parsers and Ajv compile;
+ * one pathological schema then drops only its own tool, never the catalog.
+ * @example toolSchemaDocumentSchema.safeParse({ type: "object" })
+ */
+export const toolSchemaDocumentSchema = z.unknown()
+ .refine(value => boundedJsonDepth({ value, depth: 0, max: 64 }), "JSON Schema nesting exceeds 64")
+ .pipe(z.json());
 
 const cliProviderEnvDenied = { prefixes: ['OM_', 'JINI_', 'NODE_', 'LD_', 'DYLD_', 'OPENCODE_', 'ANTHROPIC_', 'OPENAI_', 'CODEX_', 'CLAUDE_', 'GOOGLE_', 'GEMINI_', 'AWS_', 'SSH_', 'GIT_', 'PYTHON', 'ELECTRON_', 'NPM_', 'SSL_', 'GITHUB_', 'GH_'],
  exact: ['NODE_OPTIONS', 'NODE_EXTRA_CA_CERTS', 'DATABASE_URL'], suffixes: ['_PROXY', '_ROOT_KEY'] } as const;
@@ -252,7 +261,7 @@ export const assistantContextSchema = z.strictObject({ settings: assistantSettin
 export type AssistantContext = z.infer<typeof assistantContextSchema>;
 
 /** Discovery data only; effects are classified and authority is rechecked by the server. */
-export const toolDescriptorSchema = z.strictObject({ name: idSchema, description: z.string().max(4096), inputSchema: boundedJsonSchema.pipe(z.record(z.string(), z.json())), effects: z.array(effectCategorySchema).min(1).max(10) });
+export const toolDescriptorSchema = z.strictObject({ name: idSchema, description: z.string(), inputSchema: toolSchemaDocumentSchema.pipe(z.record(z.string(), z.json())), effects: z.array(effectCategorySchema).min(1).max(10) });
 export type ToolDescriptor = z.infer<typeof toolDescriptorSchema>;
 /** Offset into the filtered tool list. The catalog outgrows one page once add-on and plugin tools join it. */
 const toolCursorSchema = z.string().regex(/^\d{1,6}$/);

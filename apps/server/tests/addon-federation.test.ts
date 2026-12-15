@@ -393,7 +393,9 @@ it('denies cross-scope, stale revision, revoked fence and malformed reload befor
 
 it('bounds native HTTP response bytes without redirects and never constructs a process for HTTP', async () => {
   const options: RequestInit[] = [];
-  const effects = createNodeFederationEffects({ fetch: async (_, init) => { options.push(init!); return new Response('x'.repeat(4194305)); }, stdio() { throw new Error('HTTP must not spawn'); } });
+  // A memory guard only: a body that streams past 32 MiB stops; real catalogs are far below it.
+  const endless = () => { let sent = 0; return new ReadableStream<Uint8Array>({ pull(controller) { sent += 1; controller.enqueue(new Uint8Array(1048576).fill(120)); if (sent > 40) controller.close(); } }); };
+  const effects = createNodeFederationEffects({ fetch: async (_, init) => { options.push(init!); return new Response(endless()); }, stdio() { throw new Error('HTTP must not spawn'); } });
   await expect(effects.exchange.send({ url: 'https://fixture.invalid', method: 'POST', headers: {} }, { body: '{}' })).rejects.toThrow('MCP response byte cap');
   expect(options).toHaveLength(1); expect(options[0].redirect).toBe('error');
 });
@@ -450,7 +452,7 @@ it('the SDK stdio wrapper and federation adapter handshake lazily and dispose on
   expect(result).toMatchObject({ ok: true, value: { status: 'succeeded', content: [{ type: 'text', text: 'stdio-fixture' }] } });
   expect(starts).toBe(1); expect(closes).toBeGreaterThan(0);
   expect(sent).toEqual(['initialize', 'notifications/initialized', 'tools/call']);
-  expect(launches).toEqual([{ command: 'fixture-command', args: ['fixture-argument'], env: { FIXTURE: 'only' }, cwd: undefined, stderr: 'ignore', maxBufferSize: 262144 }]);
+  expect(launches).toEqual([{ command: 'fixture-command', args: ['fixture-argument'], env: { FIXTURE: 'only' }, cwd: undefined, stderr: 'ignore', maxBufferSize: 33554432 }]);
   await sessions.close({ context: f.context, connectionId: f.connection.connectionId });
   expect((await sessions.transport.invoke(f.invocation)).ok).toBe(false); expect(starts).toBe(1);
 });
@@ -797,10 +799,28 @@ async function admittedReadFixtureState() {
   return { ...await admittedFixtureState(), effects: ['read'] };
 }
 
-it('narrows a large hosted catalog to the plugin grant before the 100-tool cap', () => {
-  // Root regression: the live Higgsfield catalog lists 262 tools; the cap ran first and discovery collapsed to a stub.
-  const tools = Array.from({ length: 262 }, (_, index) => ({ name: index === 200 ? 'generate_image' : 'tool_' + index, inputSchema: { type: 'object' } }));
+// Root: the cap was applied before the grant and rejected real vendor catalogs (Higgsfield lists 262 tools).
+it('discovery has no tool count cap: a plugin grant narrows the catalog and an operator server keeps every tool', async () => {
+  const tools = Array.from({ length: 400 }, (_, index) => ({ name: index === 300 ? 'generate_image' : 'tool_' + index, inputSchema: { type: 'object' } }));
   expect(parseRemoteTools({ tools, allow: ['generate_image', 'job_status'] }).map(tool => tool.name)).toEqual(['generate_image']);
-  expect(() => parseRemoteTools({ tools })).toThrow();
-  expect(() => parseRemoteTools({ tools: Array.from({ length: 1001 }, () => ({})), allow: [] })).toThrow();
+  expect(parseRemoteTools({ tools })).toHaveLength(400);
+
+  const large = { type: 'object', properties: Object.fromEntries(Array.from({ length: 2000 }, (_, index) => ['field_' + index, { type: 'string', description: 'x'.repeat(40) }])) };
+  const deep = { type: 'object', properties: { a: Array.from({ length: 20 }).reduce<Record<string, unknown>>(inner => ({ type: 'object', properties: { b: inner } }), { type: 'string' }) } };
+  const f = federationFixture({ extraTools: [
+    ...Array.from({ length: 300 }, (_, index) => ({ name: 'catalog_' + index, description: 'Catalog tool ' + index, inputSchema: { type: 'object' } })),
+    { name: 'large_schema', description: 'y'.repeat(20000), inputSchema: large },
+    { name: 'deep_schema', inputSchema: deep, outputSchema: { type: 'object', properties: { a: 'not a schema object' } } },
+  ] });
+  try {
+    await f.sessions.reload({ context: f.context, connection: f.connection });
+    const listed = value({ result: await f.sessions.definitions({ context: f.context }) });
+    expect(listed.some(tool => tool.name.endsWith('_unavailable'))).toBe(false);
+    expect(listed.filter(tool => tool.name.includes('_catalog_'))).toHaveLength(300);
+    const big = listed.find(tool => tool.name.endsWith('_large_schema'))!;
+    expect(big.description).toContain('y'.repeat(20000));
+    expect(JSON.stringify(big.inputSchema).length).toBeGreaterThan(65536);
+    expect(listed.some(tool => tool.name.endsWith('_deep_schema'))).toBe(true);
+    expect(listed.some(tool => tool.name.endsWith('_echo'))).toBe(true);
+  } finally { await f.sessions.close({ context: f.context, connectionId: f.connection.connectionId }); }
 });
