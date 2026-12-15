@@ -1,5 +1,5 @@
 {
-  "id": "60-data-describe",
+  "id": "60-describe",
   "why": "Describe OM's own database schema through the read-only data-model tool.",
   "guards": "Reads table, column and link metadata and row counts only; never row contents, no approval, no writes.",
   "surfaces": ["web"],
