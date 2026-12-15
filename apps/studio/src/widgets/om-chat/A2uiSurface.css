@@ -43,6 +43,7 @@
 .om-report [aria-busy="false"] + .om-chart-loading { display: none }
 .om-chart-loading { display: block; background: var(--jini-surface) }
 
-/* Side-by-side text options (a Row of cards): wrap long text, never truncate, stack when narrow. */
-.a2ui-surface-card .a2ui-row:has(> [class*="rounded-xl"]) { flex-wrap: wrap; gap: var(--jini-space-2); align-items: stretch }
+/* Side-by-side text options (a Row of cards): wrap long text, never truncate, stack when narrow.
+   Jini's chat renderer gives a2ui-row no layout of its own, so this rule makes it a flex row. */
+.a2ui-surface-card .a2ui-row:has(> [class*="rounded-xl"]) { display: flex; flex-wrap: wrap; gap: var(--jini-space-2); align-items: stretch }
 .a2ui-surface-card .a2ui-row > [class*="rounded-xl"] { flex: 1 1 14rem; min-width: 0; white-space: normal; overflow-wrap: anywhere; text-overflow: clip; overflow: visible }
