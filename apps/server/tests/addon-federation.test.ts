@@ -167,7 +167,9 @@ it('a priced Higgsfield image shows one credit card, submits once, polls and sav
     expect(await f.tools.answer({ context: f.context, approver, response: { cardId: card.cardId, operationId, argumentsDigest: card.argumentsDigest, choice: 'allow' } })).toMatchObject({ ok: true });
     await vi.waitFor(async () => expect(await f.tools.operation({ context: f.context, operationId })).toMatchObject({ ok: true, value: { status: 'completed' } }));
     expect(await f.tools.operation({ context: f.context, operationId })).toMatchObject({ ok: true, value: { output: {
-      media: { id: 'asset-1', title: 'Generate one image with Higgsfield' }, contentUrl: '/api/media/asset-1/content', jobId: 'job-1', saved: 'media-library' } } });
+      media: { id: 'asset-1', title: 'Generate one image with Higgsfield' }, contentUrl: '/api/media/asset-1/content', width: 768, height: 1344, jobId: 'job-1', saved: 'media-library',
+      show: expect.stringMatching(/assistant_render_ui.*Image component whose url is contentUrl/) } } });
+    expect(image.description).toMatch(/Show it in the chat with assistant_render_ui as an Image component whose url is contentUrl/);
     expect(f.calls.map(call => call.tool)).toEqual(['estimate_image_cost', 'generate_image', 'job_status', 'job_status']);
     expect(f.calls[1].arguments).toEqual({ params: { ...input.arguments.params, use_unlim: false } });
     expect(f.calls[2].arguments).toEqual({ jobId: 'job-1' });
@@ -469,7 +471,16 @@ function fakeMedia() {
   return {
     importAsset: vi.fn(async (_required: { request: Record<string, unknown> }) => ({ ok: true as const, value: asset() })),
     updateDetails: vi.fn(async (required: { details: Record<string, unknown> }) => ({ ok: true as const, value: asset(required.details) })),
+    readImage: vi.fn(async () => ({ ok: true as const, value: { asset: asset(), bytes: pngHeader({ width: 768, height: 1344 }) } })),
   };
+}
+/** The first 24 bytes of a PNG: signature, IHDR length and type, then big-endian width and height. */
+function pngHeader(required: { width: number; height: number }): Uint8Array {
+  const bytes = new Uint8Array(24);
+  bytes.set([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 13, 0x49, 0x48, 0x44, 0x52]);
+  new DataView(bytes.buffer).setUint32(16, required.width);
+  new DataView(bytes.buffer).setUint32(20, required.height);
+  return bytes;
 }
 async function unusedJob(): Promise<never> { throw new Error('Federation must not use deployment journals'); }
 

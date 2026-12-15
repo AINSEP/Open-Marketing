@@ -11,6 +11,7 @@ import type { ConfirmationExchangePort, EffectRequest, SafetyAuditPort, SafetyRe
 import type { OmToolDefinition } from '../om-tool-types.js';
 import { mediaItem } from '../inbound/media.js';
 import { localFailure } from './local-auth.js';
+import { imageSize } from './image-size.js';
 import type { ToolGeneration } from './addon-generation-hint.js';
 
 type Review = { reviewTitle: string; reviewFacts: { label: string; value: string }[] };
@@ -24,7 +25,7 @@ export interface FederationGenerationHost {
   readonly safety: SafetyService;
   readonly ledger: GenerationLedger;
   readonly clock: ClockPort;
-  readonly media: Pick<MediaLibrary, 'importAsset' | 'updateDetails'>;
+  readonly media: Pick<MediaLibrary, 'importAsset' | 'updateDetails' | 'readImage'>;
   wait(required: { ms: number; signal?: AbortSignal }): Promise<void>;
 }
 export type RemoteCall = (required: { context: CallContext; tool: string; operationId: string; arguments: Record<string, unknown>; signal?: AbortSignal }) => Promise<Outcome<ExternalToolResult>>;
@@ -85,11 +86,14 @@ function ledgerResolver(required: { ledger: GenerationLedger; clock: ClockPort }
   };
 }
 
+const showAfterApproval = 'OM: after the owner approves, the result carries contentUrl, width and height of the image saved in Media. '
+  + 'Show it in the chat with assistant_render_ui as an Image component whose url is contentUrl.';
+
 /** Add the priced review, verified effect and one-submit invocation to a discovered generation tool.
  * @complexity O(1) per call plus bounded remote calls. */
 export function withGeneration(required: Binding): OmToolDefinition {
   const { definition, host } = required;
-  return { ...definition, exactApproval: true, safety: host.safety, unavailableReason: undefined,
+  return { ...definition, exactApproval: true, safety: host.safety, unavailableReason: undefined, description: definition.description + ' ' + showAfterApproval,
     prepareReview: input => priceReview({ ...required, ...input }),
     async prepareEffect({ context, call }) { return effectRequest({ ...required, context, call }); },
     async invoke(input) {
@@ -252,7 +256,20 @@ async function saveMedia(required: Run & { jobId: string; uri: string }): Promis
   const updated = await required.host.media.updateDetails({ context, assetId: imported.value.record.id, details }, { signal: required.signal });
   const asset = updated.ok ? updated.value : imported.value;
   const media = mediaItem({ asset });
-  return { ok: true, value: { media, contentUrl: '/api/media/' + encodeURIComponent(media.id) + '/content', jobId: required.jobId, saved: 'media-library' } };
+  const contentUrl = '/api/media/' + encodeURIComponent(media.id) + '/content';
+  const size = await savedSize({ ...required, assetId: media.id });
+  return { ok: true, value: { media, contentUrl, width: size?.width ?? null, height: size?.height ?? null, jobId: required.jobId, saved: 'media-library',
+    show: showImage } };
+}
+
+/** The model reads this tool result, not plugin guidance, so the result itself says how to show the picture. */
+const showImage = 'Show this image in the chat now: call assistant_render_ui with one Image component whose url is contentUrl and whose description is media.alt. '
+  + 'Then tell the owner it is saved in Media. Do not paste the media ID or file name instead of the picture.';
+
+/** Intrinsic pixel size of the saved file; undefined when it cannot be read. Bounded like the guarded importer. */
+async function savedSize(required: Run & { assetId: string }) {
+  const read = await required.host.media.readImage({ context: required.context, assetId: required.assetId, maxBytes: 10_000_000 }, { signal: required.signal });
+  return read.ok ? imageSize({ bytes: read.value.bytes }) : undefined;
 }
 
 function structured(required: { result: ExternalToolResult }): unknown {
