@@ -10,7 +10,7 @@ import { boundedJsonSchema, chatDisplayActionHandle, chatDisplaySchema, chatWatc
 import type { CallContext, ClockPort, IdPort, Outcome, SurfaceAcknowledgement } from '@open-marketing/contracts';
 import type { OmToolDefinition } from './om-tool-types.js';
 import { localFailure } from './composition/local-auth.js';
-import { assistantUiManifests, chartSurfaceInputSchema, type ChartSurfaceInput } from './chart-surfaces.js';
+import { assistantUiManifests, chartReadbackSchema, chartRender, chartSurfaceInputSchema, type ChartSurfaceInput } from './chart-surfaces.js';
 
 /** Host binds the current run to exactly one authenticated frontend; headless calls fail closed.
  * Implementations retain the run deadline/signal, recheck authority before delivery, and validate
@@ -139,9 +139,13 @@ export function buildUiToolDefinitions(required: { runtime: { clock: ClockPort; 
         definition({ name: renderUiToolName, description: 'Present a chart or table using retrieved rows. To show text options side by side to pick one (headlines, captions, email drafts), do not use a table: make a Row whose children are shadcn.card components, one per option, with the full text in content. Pass a flat array of {id, component, ...props} with exactly one id "root"; reference children by ID. Use search_components and describe_component for exact chart and table props. Read the returned charts array in display order. Each renderer is either the provider ID that drew the chart or "table fallback". Never claim a chart was drawn based only on rendered status. Draw each chart once per request, never two identical cards. To change a chart already shown (another chart type, grouping, a filter), do not render a new card: read it with assistant_chart_surface and replace it in place.', schema: renderSchema, policy: 'write', frontend: true, parse: checkedRenderInput,
             invoke: async input => {
                 if (!required.frontend || !required.runtime || !input.context.runId) return localFailure({ code: 'unavailable', message: 'No live frontend is bound to this run' });
+                const parsed = checkedRenderInput({ input: input.input });
+                if (!parsed.ok) return parsed;
                 const surfaceId = required.runtime.ids.next({});
-                const messages = prepareUiSurface({ ...required.runtime, input: input.input, surfaceId });
+                const messages = prepareUiSurface({ ...required.runtime, input: parsed.value, surfaceId });
                 if (!messages.ok) return messages;
+                const replaced = await replaceShownChart({ frontend: required.frontend, context: input.context, components: parsed.value.components });
+                if (replaced) return replaced;
                 const result = await required.frontend.render({ ...input, surfaceId, messages: messages.value });
                 if (!result.ok) return result;
                 return checkedSurfaceAcknowledgement({ input: result.value, surfaceId, runId: input.context.runId ?? '' });
@@ -166,6 +170,23 @@ function checkedRenderInput({ input }: { input: unknown }): Outcome<z.infer<type
     const nested = parsed.value.components.findIndex(component => component !== null && typeof component === 'object' && Object.hasOwn(component, 'props'));
     return nested === -1 ? parsed : localFailure({ code: 'invalid_input',
         message: `Invalid components[${nested}].props. Put fields such as text or series directly beside id and component. For example, {"id":"root","component":"Text","text":"Note"}.` });
+}
+
+/** One chart card per conversation: a later chart render updates the live chart surface in
+ * place (a duplicate render or a follow-up such as "show it as a line chart") instead of
+ * stacking another card. Non-chart renders and conversations without a settled chart keep
+ * the normal new-surface path.
+ */
+async function replaceShownChart(required: { frontend: UiFrontendPort; context: CallContext; components: readonly unknown[] }): Promise<Outcome<unknown> | undefined> {
+    const chartSurface = required.frontend.chartSurface;
+    const components = chartRender({ components: required.components });
+    if (!chartSurface || !components) return undefined;
+    const current = await chartSurface({ context: required.context, input: { action: 'read' } });
+    const readback = current.ok ? chartReadbackSchema.safeParse(current.value) : undefined;
+    if (!readback?.success) return undefined;
+    // The replacement receipt is the relayed browser acknowledgement plus the chart revision.
+    return chartSurface({ context: required.context, input: { action: 'replace',
+        surfaceId: readback.data.surfaceId, revision: readback.data.revision, components } });
 }
 
 function isAllowanceProposal({ text }: { text: unknown }): boolean {

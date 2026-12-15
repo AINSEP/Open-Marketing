@@ -1,0 +1,78 @@
+{
+  "id": "19-followup",
+  "why": "A repeated chart render and a follow-up chart request both update the one Playground chart card instead of stacking new cards.",
+  "guards": "Scripted model turns render the weekly chart twice, then a cost-per-click line chart; one drawn surface remains and no approval card is created.",
+  "surfaces": [
+    "web"
+  ],
+  "live": false,
+  "seed": [
+    {"do": "api", "path": "/api/addons/v1/set-enabled", "body": {"kind": "plugin", "id": "charts-chartjs", "enabled": false}},
+    {"do": "api", "path": "/api/addons/v1/set-enabled", "body": {"kind": "plugin", "id": "charts-echarts", "enabled": false}},
+    {"do": "api", "path": "/api/addons/v1/set-enabled", "body": {"kind": "plugin", "id": "charts-recharts", "enabled": true}}
+  ],
+  "steps": [
+    {"do": "click", "target": {"role": "link", "name": "Playground"}},
+    {"do": "prompt", "text": "Chart weekly spend and clicks for the fixture campaign report.", "reply": "Here are the last four weeks."},
+    {"do": "prompt", "text": "Now show cost per click by week as a line chart instead.", "reply": "Here is cost per click by week."},
+    {"do": "visible", "target": {"css": ":scope > .playground-drawn-surface:only-child .jini-chart-host", "within": ".playground-render-target"}},
+    {"do": "visible", "target": {"text": "Cost per click by week", "within": ".playground-render-target"}},
+    {"do": "hidden", "target": {"text": "Weekly spend and clicks", "within": ".playground-render-target"}}
+  ],
+  "modelTurns": [
+    {"calls": [{"name": "execute_delegated_tool", "input": {"toolId": "assistant_render_ui", "input": {
+      "components": [
+        {"id": "root", "component": "Column", "children": ["title", "chart"]},
+        {"id": "title", "component": "Text", "text": "Weekly spend and clicks"},
+        {"id": "chart", "component": "chart.spec", "spec": {
+          "kind": "combo", "categoryKey": "week",
+          "series": [{"key": "spend", "label": "Spend (USD)"}, {"key": "clicks", "label": "Clicks"}],
+          "data": [{"week": "Nov 2", "spend": 86.75, "clicks": 1024}, {"week": "Nov 9", "spend": 125.51, "clicks": 1358},
+            {"week": "Nov 16", "spend": 105.75, "clicks": 1102}, {"week": "Nov 23", "spend": 115.27, "clicks": 1234}]
+        }}
+      ]
+    }}}]},
+    {"after": "assistant_render_ui", "calls": [{"name": "execute_delegated_tool", "input": {"toolId": "assistant_render_ui", "input": {
+      "components": [
+        {"id": "root", "component": "Column", "children": ["title", "chart"]},
+        {"id": "title", "component": "Text", "text": "Weekly spend and clicks"},
+        {"id": "chart", "component": "chart.spec", "spec": {
+          "kind": "combo", "categoryKey": "week",
+          "series": [{"key": "spend", "label": "Spend (USD)"}, {"key": "clicks", "label": "Clicks"}],
+          "data": [{"week": "Nov 2", "spend": 86.75, "clicks": 1024}, {"week": "Nov 9", "spend": 125.51, "clicks": 1358},
+            {"week": "Nov 16", "spend": 105.75, "clicks": 1102}, {"week": "Nov 23", "spend": 115.27, "clicks": 1234}]
+        }}
+      ]
+    }}}]},
+    {"after": "assistant_render_ui", "text": ["Here are the last four weeks."]},
+    {"after": "assistant_render_ui", "calls": [{"name": "execute_delegated_tool", "input": {"toolId": "assistant_render_ui", "input": {
+      "components": [
+        {"id": "root", "component": "Column", "children": ["title", "chart"]},
+        {"id": "title", "component": "Text", "text": "Cost per click by week"},
+        {"id": "chart", "component": "chart.spec", "spec": {
+          "kind": "line", "categoryKey": "week",
+          "series": [{"key": "cpc", "label": "CPC (USD)"}],
+          "data": [{"week": "Nov 2", "cpc": 8}, {"week": "Nov 9", "cpc": 12}, {"week": "Nov 16", "cpc": 10}, {"week": "Nov 23", "cpc": 11}]
+        }}
+      ]
+    }}}]},
+    {"after": "assistant_render_ui", "text": ["Here is cost per click by week."]}
+  ],
+  "expect": {
+    "calls": [
+      {"name": "assistant_render_ui", "result": {"status": "completed", "output": {"status": "rendered", "placement": "playground"}}},
+      {"name": "assistant_render_ui", "result": {"status": "completed", "output": {"status": "rendered", "revision": 2, "placement": "playground"}}},
+      {"name": "assistant_render_ui", "result": {"status": "completed", "output": {"status": "rendered", "revision": 3, "placement": "playground"}}}
+    ],
+    "cards": 0,
+    "db": [
+      {
+        "sql": "SELECT COUNT(*) AS receipts, COUNT(DISTINCT json_extract(event_json, '$.payload.result.output.surfaceId')) AS surface_ids FROM om_assistant_events WHERE json_extract(event_json, '$.payload.type')='tool_result' AND json_extract(event_json, '$.payload.result.output.status')='rendered' AND json_extract(event_json, '$.payload.result.output.placement')='playground'",
+        "rows": [
+          {"receipts": 3, "surface_ids": 1}
+        ]
+      }
+    ],
+    "noPost": true
+  }
+}

@@ -24,6 +24,22 @@ type ChartEdit = Exclude<ChartSurfaceInput, { action: 'read' }>;
 type Rendered = Extract<SurfaceAcknowledgement, { status: 'rendered' }>;
 type ChartReadback = { surfaceId: string; revision: number; placement: NonNullable<Rendered['placement']>; charts: NonNullable<Rendered['charts']> };
 type Chart = { conversationId: string; receipt: ChartReadback; components: WireComponent[]; previous?: WireComponent[]; editing: boolean };
+const chartTypes = new Set(assistantUiManifests.filter(manifest => manifest.capabilities.includes('chart')).map(manifest => manifest.id));
+
+/** The readback `read` returns, validated before a render follows it in place. */
+export const chartReadbackSchema = z.strictObject({ surfaceId: idSchema, revision: z.number().int().positive(),
+    placement: z.enum(['chat', 'playground']), charts: z.array(z.strictObject({ renderer: idSchema })),
+    text: z.array(z.strictObject({ id: idSchema, text: z.string() })), canUndo: z.boolean() });
+
+/** The declared components when a render includes a chart: the host keeps one live chart
+ * per conversation and updates it instead of stacking another card.
+ * @complexity O(c), c <=100 declared components.
+ */
+export function chartRender({ components }: { components: readonly unknown[] }): Record<string, unknown>[] | undefined {
+    const records = components.every(component => component !== null && typeof component === 'object' && !Array.isArray(component))
+        ? components as Record<string, unknown>[] : undefined;
+    return records?.some(component => chartTypes.has(String(component.component))) ? records : undefined;
+}
 
 function componentsFrom({ messages }: { messages: readonly unknown[] }): WireComponent[] {
     const update = parseAgentToRendererMessage({ raw: messages[1] });
@@ -48,7 +64,6 @@ function withoutNote({ components, id }: { components: WireComponent[]; id: stri
  */
 export function createLiveChartSurfaces() {
     const byId = new Map<string, Chart>();
-    const chartTypes = new Set(assistantUiManifests.filter(manifest => manifest.capabilities.includes('chart')).map(manifest => manifest.id));
 
     function remember({ conversationId, result, messages }: { conversationId: string; result: SurfaceAcknowledgement; messages: readonly unknown[] }) {
         if (result.status !== 'rendered' || !result.placement || !result.charts?.length) return;

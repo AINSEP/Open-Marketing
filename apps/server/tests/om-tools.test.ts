@@ -16,7 +16,7 @@ import { fileURLToPath } from 'node:url';
 import { describe, expect, it, vi } from 'vitest';
 import { z } from 'zod';
 import { appErrorSchema, parseBoundary, toolDescriptorSchema, toolOperationSchema, toolResultSchema, watchCapability } from '@open-marketing/contracts';
-import type { AddonList, ApprovalResponse, CallContext, LocalAccess, Outcome, ToolCall, ToolResult } from '@open-marketing/contracts';
+import type { AddonList, ApprovalResponse, CallContext, LocalAccess, Outcome, SurfaceAcknowledgement, ToolCall, ToolResult } from '@open-marketing/contracts';
 import { createMemoryConfirmationExchange, createMemorySafetyRepo, createMemoryAccountDispatchLock, createMemoryPlatformLimitEvidence, createMemorySpendPolicy, createMemoryVerifiedEffectResolver, createMemorySafetyAudit, createSafetyService, digestArguments } from '@open-marketing/safety';
 import { createLeadsService, createMemoryLeadsRepo } from '@open-marketing/leads';
 import { createMemoryCampaignRepo } from '@open-marketing/campaigns';
@@ -1429,6 +1429,7 @@ it('typed backend effects cannot be disguised by combining them with read/write/
 // A5: same dispatcher and real Jini wire/props validation, no browser/vendor I/O.
 import { buildUiToolDefinitions, prepareUiSurface, checkedSurfaceAcknowledgement } from '../src/ui-tools.js';
 import type { UiFrontendPort } from '../src/ui-tools.js';
+import { createLiveChartSurfaces } from '../src/chart-surfaces.js';
 
 /** Captured approval evidence; each fixture owns its audit records. */
 function answerAudit() {
@@ -1506,6 +1507,76 @@ it('renders without a card and returns the real browser acknowledgement', async 
     expect(await f.tools.card({ context: owner, operationId: call.operationId })).toEqual({ ok: true, value: null });
     expect(await f.tools.operation({ context: agent, operationId: call.operationId })).toMatchObject({ ok: true, value: { status: 'completed', output: { status: 'rendered', runId: 'run' } } });
     await f.tools.dispatch({ context: agent, call }); expect(f.delivered).toHaveLength(1); await f.tools.dispose({});
+});
+const weeklyChart = [
+    { id: 'root', component: 'Column', children: ['chart'] },
+    { id: 'chart', component: 'chart.spec', spec: { kind: 'combo', title: 'Weekly spend and clicks', categoryKey: 'week',
+        series: [{ key: 'spend', label: 'Spend (USD)' }, { key: 'clicks', label: 'Clicks' }],
+        data: [{ week: 'Nov 2', spend: 86.75, clicks: 1024 }, { week: 'Nov 9', spend: 125.51, clicks: 1358 }] } },
+];
+const cpcChart = [
+    { id: 'root', component: 'Column', children: ['chart'] },
+    { id: 'chart', component: 'chart.spec', spec: { kind: 'line', title: 'Cost per click by week', categoryKey: 'week',
+        series: [{ key: 'cpc', label: 'CPC (USD)' }], data: [{ week: 'Nov 2', cpc: 0.08 }, { week: 'Nov 9', cpc: 0.12 }] } },
+];
+function chartUiFixture() {
+    const surfaces = createLiveChartSurfaces();
+    const renders: { surfaceId: string; components: unknown[] }[] = [];
+    const replacements: unknown[][] = [];
+    const frontend: UiFrontendPort = {
+        async acknowledge() { return { ok: true, value: undefined }; },
+        async page() { return { ok: true, value: {} }; },
+        async render(input) {
+            renders.push({ surfaceId: input.surfaceId, components: surfaceComponents({ messages: input.messages }) });
+            const ack: SurfaceAcknowledgement = { status: 'rendered', surfaceId: input.surfaceId, invocationId: 'invocation-' + renders.length,
+                runId: input.context.runId!, frontendSessionId: 'frontend', placement: 'playground', charts: [{ renderer: 'fixture' }] };
+            surfaces.remember({ conversationId: 'thread', result: ack, messages: input.messages });
+            return { ok: true, value: ack };
+        },
+        async chartSurface(input) {
+            if (input.input.action === 'read') return surfaces.read({ conversationId: 'thread' });
+            return surfaces.applyEdit({ conversationId: 'thread', edit: input.input, replace: async ({ surfaceId, components }) => {
+                replacements.push(components);
+                const messages = prepareUiSurface({ surfaceId, input: { components }, clock: { now: () => 0 }, ids: { next: () => 'unused' } });
+                if (!messages.ok) return messages;
+                return { ok: true, value: { status: 'rendered', surfaceId, invocationId: 'replacement-' + replacements.length,
+                    runId: input.context.runId!, frontendSessionId: 'frontend', placement: 'playground', charts: [{ renderer: 'fixture' }] } };
+            } });
+        },
+    };
+    const tool = buildUiToolDefinitions({ runtime: { clock: { now: () => 0 }, ids: { next: () => 'surface-' + (renders.length + 1) } }, frontend })
+        .find(item => item.name === 'assistant_render_ui')!;
+    return { renders, replacements, surfaces, tool };
+}
+function surfaceComponents({ messages }: { messages: readonly unknown[] }): unknown[] {
+    return (messages[1] as { updateComponents: { components: unknown[] } }).updateComponents.components;
+}
+it('replaces a repeated chart render in the same conversation instead of stacking a second card', async () => {
+    const f = chartUiFixture();
+    expect(await f.tool.invoke({ context: agent, input: { components: weeklyChart } })).toMatchObject({ ok: true, value: { status: 'rendered', surfaceId: 'surface-1' } });
+    expect(await f.tool.invoke({ context: agent, input: { components: weeklyChart } })).toMatchObject({ ok: true,
+        value: { status: 'rendered', surfaceId: 'surface-1', revision: 2 } });
+    expect(f.renders).toHaveLength(1);
+    expect(f.replacements).toEqual([weeklyChart]);
+});
+it('updates the same chart card for a follow-up line chart instead of adding a third', async () => {
+    const f = chartUiFixture();
+    await f.tool.invoke({ context: agent, input: { components: weeklyChart } });
+    await f.tool.invoke({ context: agent, input: { components: weeklyChart } });
+    expect(await f.tool.invoke({ context: agent, input: { components: cpcChart } })).toMatchObject({ ok: true,
+        value: { status: 'rendered', surfaceId: 'surface-1', revision: 3, placement: 'playground' } });
+    expect(f.renders).toHaveLength(1);
+    expect(f.replacements.at(-1)).toEqual(cpcChart);
+    expect(f.surfaces.read({ conversationId: 'thread' })).toMatchObject({ ok: true, value: { surfaceId: 'surface-1', revision: 3, canUndo: true } });
+});
+it('keeps a separate card for a non-chart render after a chart', async () => {
+    const f = chartUiFixture();
+    await f.tool.invoke({ context: agent, input: { components: weeklyChart } });
+    expect(await f.tool.invoke({ context: agent, input: { components: [{ id: 'root', component: 'Row', children: ['option'] },
+        { id: 'option', component: 'shadcn.card', title: 'Detail', content: 'Rows' }] } }))
+        .toMatchObject({ ok: true, value: { status: 'rendered', surfaceId: 'surface-2' } });
+    expect(f.renders).toHaveLength(2);
+    expect(f.replacements).toEqual([]);
 });
 it('reports missing browser transport and never creates a page approval', async () => {
     const f = fixture({}); const definitions = buildUiToolDefinitions({ runtime: null });
