@@ -11,6 +11,7 @@ import { createSurfaceExchangeStore } from '@jini-ai/daemon/surface-exchanges';
 import { createIntegrationConnectionCard, createTokenPaste } from '../integration-connection-card.js';
 import { digestArguments } from '@open-marketing/safety';
 import { bindSandboxCreative } from './creative.js';
+import { createFederationGenerationHost, type FederationGenerationHost } from './addon-federation-generation.js';
 import type { SandboxImageRenderer } from './creative-sandbox.js';
 import { bindAccountTool } from './account-binding.js';
 import { createNoopTracker } from '@jini-ai/diagnostics/observability';
@@ -430,7 +431,9 @@ export async function bootServer(required: {
             confirmations: resources.confirmations, integrations, approver: localApprover({ credentials: credentials.value }),
         };
         const sharePlugins = await required.io.mediaSharePlugins?.({ env: required.env });
-        resources.addons = bindBootAddons({ ...required, oauthOverlay: sharePlugins?.oauth, context, db: campaignDb, unit: database.unit, stateRoot: config.value.stateRoot, integrations, syncOAuthProvider: syncProvider, changed: addonsChanged });
+        // Media and audit are bound after addons; the priced-generation host joins once they exist.
+        let federationGeneration: FederationGenerationHost | undefined;
+        resources.addons = bindBootAddons({ ...required, generation: () => federationGeneration, oauthOverlay: sharePlugins?.oauth, context, db: campaignDb, unit: database.unit, stateRoot: config.value.stateRoot, integrations, syncOAuthProvider: syncProvider, changed: addonsChanged });
         services.addons = resources.addons?.addons;
         services.handleChartRequest = resources.addons?.handleChartRequest;
         const calendar = bootCalendar({ calendar: required.io.calendar, addons: resources.addons, native: resources.native, unit: database.unit, timeZone: config.value.timezone, observer: required.observer });
@@ -453,6 +456,8 @@ export async function bootServer(required: {
         const media = bindCatalogMedia({ db: campaignDb, context, clock: required.clock, ids: required.ids, observer: required.observer, audit,
             effects: createCatalogMediaEffects({ stateRoot: config.value.stateRoot, clock: required.clock }, { httpPorts: required.io.mediaHttpPorts }) });
         const sharing = bindMediaSharing({ ...required, plugins: sharePlugins, db: campaignDb, unit: database.unit, media, integrations, addons: resources.addons });
+        federationGeneration = createFederationGenerationHost({ safetyRepo: services.safety, confirmations: resources.confirmations, clock: required.clock, ids: required.ids,
+            audit: catalogAuditPort({ audit }), media: sharing.media, observer: required.observer });
         const catalogScope = bindCatalogScope({ database, safetyDb, clock: required.clock, ids: required.ids, observer: required.observer, timezone: config.value.timezone });
         Object.assign(services, catalogScope, {
             media: sharing.media, mediaLibrary: sharing.media, mediaSharing: sharing.sharing,
@@ -878,12 +883,13 @@ function unavailableAddonSessions(): ExternalMcpSessions {
  * @complexity O(1) construction; start/dispose remain owned by bootResources.
  */
 function bindBootAddons(required: { io: ServerBootIo; context: CallContext; db: CampaignSqlPort; unit: UnitOfWork; stateRoot: string; clock: ClockPort; ids: IdPort;
-    observer: ObserverPort; integrations: Integrations; oauthOverlay?: ReadonlyMap<string, unknown>; syncOAuthProvider: SyncAddonOAuth; changed(input: { context: CallContext; pluginId: string }): void }): (ReturnType<typeof bindServerAddons> & { federation?: ReturnType<typeof bindAddonFederationSessions> }) | undefined {
+    observer: ObserverPort; integrations: Integrations; oauthOverlay?: ReadonlyMap<string, unknown>; syncOAuthProvider: SyncAddonOAuth;
+    generation?(): FederationGenerationHost | undefined; changed(input: { context: CallContext; pluginId: string }): void }): (ReturnType<typeof bindServerAddons> & { federation?: ReturnType<typeof bindAddonFederationSessions> }) | undefined {
     if (!required.io.addonEffects || !required.io.addonYaml) return undefined;
     let binding: ReturnType<typeof bindServerAddons>;
     const federation = required.io.addonFederation
         ? bindAddonFederationSessions({ context: required.context, effects: required.io.addonFederation, integrations: required.integrations, observer: required.observer,
-            pluginState: input => binding.agentPluginState(input),
+            pluginState: input => binding.agentPluginState(input), generation: required.generation,
             jobs: bindAgentPluginJobs({ unit: required.unit, clock: required.clock, ids: required.ids, observer: required.observer }) }) : undefined;
     const audit = bindCatalogAudit(required);
     binding = bindServerAddons({ ...required, projectRoot: required.io.projectRoot,

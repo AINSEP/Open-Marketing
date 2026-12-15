@@ -13,6 +13,7 @@ import { stubStudioDialogs, testStudio } from './support/studio.js';
 import { renderWithStudioUi as render } from './support/render.js';
 import { createChatSession, createStudioPageDriver, createWatchMode } from '../src/features/chat-run/index.js';
 import { testRuntime } from './support/runtime.js';
+import { createProjectionRevisions } from '../src/shared/api/projections.js';
 
 let restoreDialogs: () => void;
 beforeEach(() => {
@@ -51,7 +52,7 @@ function host(required: { items: MediaItem[] }) {
   });
   const props: MediaLibraryProps = { api: { ...createSampleStudioApi({ runtime }), media: { ...media, upload }, tool,
     async operation({ operationId }) { return { ok: true, value: { status: 'completed', operationId, output: completed.get(operationId)! } }; } }, runtime };
-  return { props, media, tool, upload };
+  return { props, media, tool, upload, store };
 }
 const control = ({ name }: { name: string }) => document.querySelector<HTMLElement>('[data-agent-element="' + name + '"]')!;
 
@@ -79,6 +80,16 @@ it('shows pictures from the server and tells the owner when there are none', asy
     fireEvent.click(screen.getByRole('button', { name: 'Clear search' }));
     expect(screen.getByRole('img', { name: 'B poster' })).toBeTruthy();
   }
+});
+
+it('shows an image another tool saved, such as an approved generation, without pressing Refresh', async () => {
+  const projections = createProjectionRevisions();
+  const open = host({ items: [item({ id: 'a', alt: 'A poster' })] });
+  render(createElement(MediaLibrary, { ...open.props, api: { ...open.props.api, projections } }));
+  await screen.findByRole('img', { name: 'A poster' });
+  open.store.items = [...open.store.items, item({ id: 'generated', alt: 'Dewy Skin Tint product photo' })];
+  act(() => projections.media.invalidate());
+  expect((await screen.findByRole('img', { name: 'Dewy Skin Tint product photo' })).getAttribute('src')).toBe('/api/media/generated/content');
 });
 
 it('keeps the assistant outside the Media preview interactive', async () => {

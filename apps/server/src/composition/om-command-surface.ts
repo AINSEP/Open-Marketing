@@ -4,6 +4,7 @@ import type { DelegatedOperationReceipt } from '@jini-ai/protocol';
 import { boundedJsonSchema, type CallContext, type Outcome } from '@open-marketing/contracts';
 import { omInputExamples } from '../om-tools/input-examples.js';
 import type { OmToolDefinition, OmTools } from '../om-tool-types.js';
+import { createResultPages } from './om-result-pages.js';
 
 type Caller = { callContext: CallContext; operationId: string; visible: ReadonlySet<string> };
 type Request = Parameters<OmTools['model']['call']>[0];
@@ -12,6 +13,7 @@ export type SurfaceCommand = Parameters<Admission>[0]['command'];
 type Dependencies = Pick<OmTools, 'dispatch'> & {
     catalog(required: { context: CallContext; signal?: AbortSignal }): Promise<Outcome<readonly OmToolDefinition[]>>;
     admitted(required: { context: CallContext; signal?: AbortSignal }): Outcome<void>;
+    pages?: ReturnType<typeof createResultPages>;
 };
 
 export function bindOmCommandSurface(required: CommandSurfaceHost<Caller>) {
@@ -25,11 +27,14 @@ export function bindOmCommandSurface(required: CommandSurfaceHost<Caller>) {
 export function createOmCommandBinding(required: Dependencies): OmTools['model'] {
     const admit: Admission = ({ toolId, context, signal }) =>
         context.visible.has(toolId) && required.admitted({ context: context.callContext, signal }).ok;
+    const pages = required.pages ?? createResultPages({});
     const bind = (input: { commands: readonly SurfaceCommand[] }) => ({
         surface: bindOmCommandSurface({
             commands: input.commands,
             admit,
-            dispatch: (call, context) => dispatchCommand({ ...required, context, call }),
+            dispatch: (call, context) => call.toolId === pages.command.id
+                ? pages.read({ owner: pages.owner(context.callContext), input: call.input })
+                : dispatchCommand({ ...required, context, call }),
         }),
         visible: new Set(input.commands.map(command => command.id)),
     });
@@ -41,7 +46,8 @@ export function createOmCommandBinding(required: Dependencies): OmTools['model']
             const { code, message } = found.error;
             return { ...errorResult({ message }), structuredContent: { code, message } };
         }
-        const commands = found.value.map(toOmCommand);
+        const owner = pages.owner(callContext);
+        const commands = [...found.value.map(toOmCommand), ...(pages.has(owner) ? [pages.command] : [])];
         const key = JSON.stringify(commands);
         const entry = catalogs.get(key) ?? bind({ commands });
         catalogs.delete(key);
@@ -49,7 +55,7 @@ export function createOmCommandBinding(required: Dependencies): OmTools['model']
         const oldest = catalogs.keys().next().value;
         if (catalogs.size > 8 && oldest !== undefined) catalogs.delete(oldest);
         const reply = await entry.surface.call(request, { context: { callContext, operationId, visible: entry.visible } });
-        return preserveUnavailableCode({ request, definitions: found.value, reply });
+        return pages.project({ owner, name: request.name, reply: preserveUnavailableCode({ request, definitions: found.value, reply }) });
     } };
 }
 

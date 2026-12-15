@@ -11,6 +11,7 @@ import type { A2uiAgentActionOutcome, A2uiSurfaceCardProps } from '@jini-ai/chat
 import { a2uiSurfacePayloadSchema, toolCallSchema } from '@open-marketing/contracts';
 import type { A2uiSurfacePayload, ConfirmationCard, SurfaceAcknowledgement, ToolResult } from '@open-marketing/contracts';
 import { defaultSiteChartProvider, reportRegistry } from '../../features/chart-providers/index.js';
+import { withImage } from './A2uiImage.js';
 import type { StudioApiPort, StudioRuntime } from '../../shared/api/index.js';
 
 const surfaceEnglish: I18nContextValue['t'] = (key, vars = {}) => interpolate({ template: key, vars });
@@ -91,8 +92,9 @@ export function useA2uiSurface(required: { props: A2uiSurfaceProps; providers?: 
     const [notice, setNotice] = useState('');
     const fallback = useMemo(() => createChartProviderRegistry({ providers: [] }), []);
     const chartsLoading = required.props.chartsLoading;
-    const registry = useMemo(() => reportRegistry({ providers: required.providers ?? fallback, loading: chartsLoading,
-        siteProvider: required.props.siteProvider || defaultSiteChartProvider }), [required.providers, required.props.siteProvider, chartsLoading, fallback]);
+    const registry = useMemo(() => withImage(reportRegistry({ providers: required.providers ?? fallback, loading: chartsLoading,
+        siteProvider: required.props.siteProvider || defaultSiteChartProvider })),
+        [required.providers, required.props.siteProvider, chartsLoading, fallback]);
     const revision = useRef(0);
     const acknowledgedInvocation = useRef<string | null>(null);
     const surface = required.props.surface;

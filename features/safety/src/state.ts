@@ -59,10 +59,11 @@ export function activeCycle(required: { state: SafetyState; now: number }): NonN
  required.state.cycle = cycle;
  return cycle;
 }
-/** Outstanding exposure counts across days; observed charges belong to their dispatch day. @complexity O(g), O(g) scan, bounded g <=10,000. */
+/** Outstanding exposure counts across days; observed charges belong to their dispatch day. Provider-unit reservations (explicit spend) never use the allowance. @complexity O(g), O(g) scan, bounded g <=10,000. */
 export function generationUsage(required: { state: SafetyState; day: string; excludingOperationId?: string }): number {
  return Object.values(required.state.generations).reduce((total, record) => {
   if (record.request.operationId === required.excludingOperationId) return total;
+  if (record.reservation.amount.currency !== required.state.settings.amount.currency) return total;
   const amount = generationExposure({ record, day: required.day });
   const next = total + amount;
   return Number.isSafeInteger(next) ? next : Infinity;

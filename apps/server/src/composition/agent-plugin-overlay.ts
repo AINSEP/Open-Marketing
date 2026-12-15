@@ -1,6 +1,7 @@
 /** Host metadata projection for unchanged registry payloads; no plugin bytes or grants are mutated. */
 import { z } from 'zod';
 import { addonToolEffectsSchema, boundedJsonSchema } from '@open-marketing/contracts';
+import { toolGenerationsSchema } from './addon-generation-hint.js';
 
 const argumentKey = z.string().regex(/^[A-Za-z0-9_-]{1,64}$/);
 export const toolArgumentConstraintsSchema = z.record(argumentKey, z.strictObject({
@@ -10,6 +11,8 @@ export const hostOverlaySchema = z.object({ hostedMcp: z.literal(true), admitted
   oauth: boundedJsonSchema, toolEffects: z.record(z.string(), addonToolEffectsSchema), cardDefaults: z.record(z.string(), boundedJsonSchema),
   cardUrls: z.record(argumentKey, z.strictObject({ baseUrl: z.url().max(2048).optional(), helpUrl: z.url().max(2048).optional() })).optional(),
   toolArgumentConstraints: toolArgumentConstraintsSchema.optional(),
+  /** Generic priced-generation hints: no-submit price flag, job polling and media credit. */
+  toolGenerations: toolGenerationsSchema.optional(),
   oauthClientCard: z.string().optional(),
   toolUnavailable: z.record(z.string(), z.string().max(512)), guidance: z.string().max(8192) });
 export type HostOverlay = z.infer<typeof hostOverlaySchema>;
@@ -28,9 +31,10 @@ export function projectHostManifest(required: { manifest: Record<string, unknown
     ])).default({}) }).parse(extensions.jini ?? extensions.tovu);
   const servers = Object.fromEntries(Object.entries(source.mcpServers).map(([id, server]) => [id, {
     authMode: server.authMode, unavailableTools: required.overlay.toolUnavailable, defaultTools: server.defaultTools,
-    argumentConstraints: required.overlay.toolArgumentConstraints,
-    riskHints: Object.fromEntries(server.defaultTools.allow.map(tool => [tool,
-      required.overlay.toolEffects[tool] ?? (server.defaultTools.read.includes(tool) ? ['read'] : ['write'])])),
+    argumentConstraints: required.overlay.toolArgumentConstraints, generations: required.overlay.toolGenerations,
+    // Host overlay effects may also name helper tools outside the plugin's allow list (e.g. a read-only price quote).
+    riskHints: { ...required.overlay.toolEffects, ...Object.fromEntries(server.defaultTools.allow.map(tool => [tool,
+      required.overlay.toolEffects[tool] ?? (server.defaultTools.read.includes(tool) ? ['read'] : ['write'])])) },
   }]));
   return { ...required.manifest, extensions: { ...extensions, 'io.github.ainsep.openmarketing': {
     hostedMcp: true, admitted: required.overlay.admitted, capabilities: required.overlay.capabilities, servers,

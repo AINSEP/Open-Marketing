@@ -14,6 +14,8 @@ import type { AgentPluginState, bindAgentPluginJobs } from './agent-plugin-backe
 import { parseExternalMcpConnection, type ExternalMcpConnection, type ExternalMcpSessions } from '../external-mcp.js';
 import type { Integrations, OAuthVerification } from '../integrations.js';
 import { toolArgumentConstraintsSchema } from './agent-plugin-overlay.js';
+import { withGeneration, type FederationGenerationHost, type RemoteCall } from './addon-federation-generation.js';
+import { toolGenerationsSchema, type ToolGeneration } from './addon-generation-hint.js';
 import { parseRemoteTools, type RemoteTool } from './addon-mcp-descriptors.js';
 
 /** Native I/O is supplied by serve; protocol parsing/fencing belongs to the federation package. */
@@ -25,7 +27,9 @@ type Binding = { connection: ExternalMcpConnection; active: Set<McpTransportPort
   catalog?: Promise<OmToolDefinition[]>; failures: number; retryAfter?: AbortSignal };
 type Dependencies = { context: CallContext; effects: AddonFederationEffects; integrations: Pick<Integrations, 'access'> & Partial<Pick<Integrations, 'list'>>; observer: ObserverPort;
   pluginState?(required: { context: CallContext; pluginId: string }): Promise<AgentPluginState | null>;
-  jobs?: Pick<ReturnType<typeof bindAgentPluginJobs>, 'dispatch' | 'checkpoint' | 'history'> };
+  jobs?: Pick<ReturnType<typeof bindAgentPluginJobs>, 'dispatch' | 'checkpoint' | 'history'>;
+  /** Late-bound host for priced generation; absent keeps generation tools unavailable. */
+  generation?(): FederationGenerationHost | undefined };
 type VerifyOAuth = (required: Parameters<Integrations['access']>[0], optional?: CallOptions) => Promise<Outcome<OAuthVerification>>;
 type Sessions = ExternalMcpSessions & { invalidateCatalog(input: { pluginId: string }): void; transport: McpTransportPort; verifyOAuth: VerifyOAuth;
   definitions(required: { context: CallContext }): Promise<Outcome<readonly OmToolDefinition[]>> };
@@ -189,15 +193,13 @@ function guardedEffects(required: { dependencies: Dependencies; binding: Binding
 
 /** Bounded descriptors join the same catalog. An unadmitted vendor is skipped before discovery.
  * Cached discovery is connection-owned and discarded by reload/close; invocation checks fresh schemas.
- * @complexity <=100 connections, <=100 tools/connection, <=1000 total. Failed discovery backs off per binding.
+ * @complexity <=100 connections; no tool count cap (plugins narrow to their declared tools). Failed discovery backs off per binding.
  */
 async function federationDefinitions(required: { dependencies: Dependencies; context: CallContext; bindings: Map<string, Binding> }): Promise<Outcome<readonly OmToolDefinition[]>> {
   if (!sameScope({ context: required.context, expected: required.dependencies.context })) return denied();
   const definitions: OmToolDefinition[] = [];
   for (const binding of required.bindings.values()) {
-    const tools = await bindingDefinitions({ ...required, binding });
-    if (definitions.length + tools.length > 1000) return { ok: false, error: { code: 'limit_exceeded', message: 'MCP catalog cap', retryable: false } };
-    definitions.push(...tools);
+    definitions.push(...await bindingDefinitions({ ...required, binding }));
   }
   return { ok: true, value: definitions };
 }
@@ -237,14 +239,15 @@ async function discoveredDefinitions(required: Parameters<typeof bindingDefiniti
   const state = pluginId ? await required.dependencies.pluginState?.({ context: required.context, pluginId }) : null;
   const serverId = binding.connection.connectionId.split(':').at(-1)!;
   const servers = z.record(z.string(), z.object({ riskHints: z.record(z.string(), addonToolEffectsSchema).optional(),
-    unavailableTools: z.record(z.string(), z.string().max(512)).optional(), argumentConstraints: toolArgumentConstraintsSchema.optional() }).passthrough()).parse(state?.metadata.servers ?? {});
+    unavailableTools: z.record(z.string(), z.string().max(512)).optional(), argumentConstraints: toolArgumentConstraintsSchema.optional(),
+    generations: toolGenerationsSchema.optional() }).passthrough()).parse(state?.metadata.servers ?? {});
   const server = servers[serverId];
   const displayName = z.string().trim().catch('').parse(state?.metadata.displayName).slice(0, 64);
   const packageLabel = pluginId && (displayName && displayName !== pluginId ? displayName + ' (' + pluginId + ')' : pluginId);
   const definitions = required.tools.flatMap(tool => {
     const effects = addonToolEffectsSchema.parse(server?.riskHints?.[tool.name] ?? state?.effects ?? ['write']);
     return compilableDefinition({ ...required, binding, tool, packageLabel, effects,
-      unavailable: server?.unavailableTools?.[tool.name], constraint: server?.argumentConstraints?.[tool.name] });
+      unavailable: server?.unavailableTools?.[tool.name], constraint: server?.argumentConstraints?.[tool.name], generation: server?.generations?.[tool.name] });
   });
   if (required.tools.length && !definitions.length) throw new Error('No usable remote MCP definitions');
   return definitions;
@@ -261,7 +264,9 @@ function compilableDefinition(required: Parameters<typeof mcpDefinition>[0]): Om
 /** Remote annotations never classify policy. Unknown effects remain write; generation without
  * a verified quote is unavailable. No second confirmation is delegated to the federation transport.
  */
-function mcpDefinition(required: Parameters<typeof federationDefinitions>[0] & { binding: Binding; tool: RemoteTool; packageLabel: string | null; effects: string[]; unavailable?: string; constraint?: ArgumentConstraint }): OmToolDefinition {
+type McpInput = Parameters<typeof federationDefinitions>[0] & { binding: Binding; tool: RemoteTool; packageLabel: string | null; effects: string[];
+  unavailable?: string; constraint?: ArgumentConstraint; generation?: ToolGeneration };
+function mcpDefinition(required: McpInput): OmToolDefinition {
   const { binding, tool, constraint } = required;
   const effects = addonToolEffectsSchema.parse(required.effects);
   const name = 'mcp_' + sha({ value: binding.connection.connectionId }).slice(0, 16) + '_' + tool.name;
@@ -279,10 +284,12 @@ function mcpDefinition(required: Parameters<typeof federationDefinitions>[0] & {
   (inputSchema.properties as Record<string, unknown>).arguments = argumentSchema;
   const validate = new AjvJsonSchemaValidator().getValidator(argumentSchema);
   const policy = toolPolicy({ effects });
+  const host = policy === 'generation' && !required.unavailable && required.generation && required.dependencies.jobs ? required.dependencies.generation?.() : undefined;
   const description = required.packageLabel ? `Package ${required.packageLabel}. Tool ${tool.name}. ${tool.description ?? ''}`.trim() : tool.description || tool.name;
-  return { name, description: description.slice(0, 4096), inputSchema: toolDescriptorSchema.shape.inputSchema.parse(inputSchema), effects, policy, bindOperationId: true,
-    capability: 'External MCP ' + tool.name, revision: binding.connection.revision + ':' + sha({ value: constraint ? { ...tool, inputSchema: argumentSchema } : tool }),
-    unavailableReason: required.unavailable ?? (['spend', 'generation', 'internal'].includes(policy) ? 'MCP tool requires a verified financial quote, verified exposure or typed backend workflow' : undefined),
+  const definition: OmToolDefinition = { name, description, inputSchema: toolDescriptorSchema.shape.inputSchema.parse(inputSchema), effects, policy, bindOperationId: true,
+    capability: 'External MCP ' + tool.name, revision: binding.connection.revision + ':' + sha({ value: constraint ? { ...tool, inputSchema: argumentSchema } : tool })
+      + (host ? ':' + sha({ value: required.generation }).slice(0, 16) : ''),
+    unavailableReason: required.unavailable ?? (['spend', 'generation', 'internal'].includes(policy) && !host ? 'MCP tool requires a verified financial quote, verified exposure or typed backend workflow' : undefined),
     parse(input) { const parsed = parseBoundary({ schema, input: input.input });
       if (!parsed.ok) return parsed;
       return validate(parsed.value.arguments).valid ? parsed : { ok: false, error: { code: 'invalid_input', message: 'MCP arguments invalid', retryable: false } }; },
@@ -297,6 +304,31 @@ function mcpDefinition(required: Parameters<typeof federationDefinitions>[0] & {
       return required.dependencies.jobs.dispatch({ context: input.context, pluginId: binding.connection.pluginId ?? binding.connection.connectionId,
         input: { ...parsed.data, connectionId: binding.connection.connectionId, accountId: null }, execute });
     } };
+  if (!host || !required.generation || !required.dependencies.jobs) return definition;
+  const jobs = required.dependencies.jobs;
+  return withGeneration({ definition, hint: required.generation, host, call: remoteCall(required), toolName: tool.name,
+    pluginId: binding.connection.pluginId ?? binding.connection.connectionId,
+    admit({ context, input }) {
+      const parsed = schema.safeParse(input);
+      if (!sameScope({ context, expected: required.dependencies.context }) || !parsed.success || !validate(parsed.data.arguments).valid) return denied();
+      return { ok: true, value: parsed.data };
+    },
+    once: ({ context, input, execute }) => jobs.dispatch({ context, pluginId: binding.connection.pluginId ?? binding.connection.connectionId,
+      input: { operationId: input.operationId, arguments: z.record(z.string(), z.json()).parse(input.arguments), connectionId: binding.connection.connectionId, accountId: null }, execute }) });
+}
+
+/** The priced tool itself goes straight to the bound egress; a sibling (job status) must be a listed read tool. */
+function remoteCall(required: McpInput): RemoteCall {
+  return async input => {
+    const call = { ...required, context: input.context, input: { operationId: input.operationId, arguments: input.arguments }, signal: input.signal };
+    if (input.tool === required.tool.name) return await invokeDiscovered(call) as Outcome<ExternalToolResult>;
+    try {
+      const sibling = (await discover(call)).find(tool => tool.name === input.tool);
+      const [definition] = sibling ? await discoveredDefinitions({ ...call, tools: [sibling] }) : [];
+      if (definition?.policy !== 'read' || definition.unavailableReason) return denied();
+      return await definition.invoke({ context: input.context, input: call.input, signal: input.signal }) as Outcome<ExternalToolResult>;
+    } catch { return denied(); }
+  };
 }
 
 type DiscoveredCall = Parameters<typeof mcpDefinition>[0] & { input: { operationId: string; arguments: Record<string, unknown> }; signal?: AbortSignal };
@@ -389,8 +421,8 @@ function jsonContext(required: { context: CallContext }): CallContext {
 }
 
 /** Reuse Jini for HTTP and the installed MCP SDK's handshake/listTools parser for stdio.
- * Stdio supports one bounded page. HTTP pagination is bounded by Jini and the exchange cap.
- * @complexity <=100 descriptors/256 KiB, 15s total deadline; session closes on every path.
+ * Stdio follows every tools/list page. Jini bounds HTTP pages; the 15s deadline bounds both.
+ * @complexity O(n) descriptors, 15s total deadline; session closes on every path.
  */
 type DiscoveryInput = { dependencies: Dependencies; context: CallContext; binding: Binding; bindings: Map<string, Binding>;
   signal?: AbortSignal; onAuthRefused?(): void };
@@ -404,10 +436,24 @@ async function discover(required: DiscoveryInput): Promise<RemoteTool[]> {
     if (required.binding.connection.server.type === 'streamable-http') return await discoverHttp({ ...required, effects, signal });
     const transport = await discoveryTransport({ ...required, effects, signal });
     await client.connect(transport, { signal, timeout: 15000 });
-    const result = await client.listTools({}, { signal, timeout: 15000 });
-    if (result.nextCursor) throw new RangeError('MCP catalog pagination cap');
-    return parseRemoteTools({ tools: result.tools });
+    return parseRemoteTools({ tools: await stdioCatalog({ client, signal }), allow: await declaredTools(required) });
   } finally { await client.close(); required.binding.discovery.delete(client); }
+}
+
+/** Follow tools/list cursors until the server stops sending one. A repeated cursor is a loop, not a page;
+ * the discovery deadline still ends a server that invents fresh cursors forever. */
+async function stdioCatalog(required: { client: Client; signal: AbortSignal }): Promise<unknown[]> {
+  const tools: unknown[] = [];
+  const seen = new Set<string>();
+  let cursor: string | undefined;
+  do {
+    const page = await required.client.listTools(cursor ? { cursor } : {}, { signal: required.signal, timeout: 15000 });
+    tools.push(...page.tools);
+    cursor = page.nextCursor;
+    if (cursor && seen.has(cursor)) throw new RangeError('MCP tools/list repeated a cursor');
+    if (cursor) seen.add(cursor);
+  } while (cursor);
+  return tools;
 }
 
 /** SDK HTTP accepts injected bounded exchange; stdio accepts the existing injected Jini channel.
@@ -464,18 +510,28 @@ function usesPluginOAuth({ connection, metadata }: { connection: ExternalMcpConn
   return servers.success && servers.data[connection.connectionId.split(':').at(-1)!]?.authMode === 'oauth';
 }
 
-/** Use Jini for HTTP handshake, bearer headers and listing; retain OM's lifecycle fence and caps. */
+/** Use Jini for HTTP handshake, bearer headers and listing; retain OM's lifecycle fence and deadline. */
 async function discoverHttp(required: Omit<DiscoveryInput, 'bindings'> & { effects: AddonFederationEffects; signal: AbortSignal }): Promise<RemoteTool[]> {
   const connection = required.binding.connection;
   if (connection.server.type !== 'streamable-http') throw new Error('HTTP required');
-  let exchanges = 0;
   const tools = await listJiniHttpMcpTools({ spec: { url: connection.server.url, headers: connection.server.headers ?? {} },
     exchange: { async send(input, options) {
-      if (++exchanges > 104) throw new RangeError('MCP discovery exchange cap');
       const response = await required.effects.exchange.send(input, { ...options, signal: required.signal });
       if (input.method === 'POST' && response.status === 401) required.onAuthRefused?.();
       return response;
     } },
     bearerToken: () => bearerToken({ ...required.dependencies, connection, context: required.context }, { signal: required.signal }) });
-  return parseRemoteTools({ tools });
+  return parseRemoteTools({ tools, allow: await declaredTools(required) });
+}
+
+/** A plugin server's declared tools (Jini `defaultTools.allow` plus host risk hints) narrow discovery;
+ * an operator-added server declares none and keeps its whole catalog. */
+async function declaredTools(required: { dependencies: Dependencies; context: CallContext; binding: Binding }): Promise<readonly string[] | undefined> {
+  const { pluginId, connectionId } = required.binding.connection;
+  if (!pluginId) return undefined;
+  const state = await required.dependencies.pluginState?.({ context: required.context, pluginId });
+  const declared = z.record(z.string(), z.object({ defaultTools: z.object({ allow: z.array(z.string()) }).optional(),
+    riskHints: z.record(z.string(), z.unknown()).optional() })).catch({}).parse(state?.metadata.servers ?? {})[connectionId.split(':').at(-1)!];
+  if (!declared?.defaultTools && !declared?.riskHints) return undefined;
+  return [...declared.defaultTools?.allow ?? [], ...Object.keys(declared.riskHints ?? {})];
 }

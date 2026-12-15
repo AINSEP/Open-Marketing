@@ -1,5 +1,6 @@
 /** Server composition fixtures, separate from the HTTP-only CLI boundary. */
 import { expect, it, vi } from 'vitest';
+import { parseRemoteTools } from '../src/composition/addon-mcp-descriptors.js';
 import { execFile } from 'node:child_process';
 import * as fs from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -9,7 +10,9 @@ import { promisify } from 'node:util';
 import Database from 'better-sqlite3';
 import { createOmTools } from '../src/om-tools.js';
 import { handleOmRequest } from '../src/inbound/om.js';
-import { createMemoryConfirmationExchange } from '@open-marketing/safety';
+import { createMemoryConfirmationExchange, createMemorySafetyAudit, createMemorySafetyRepo } from '@open-marketing/safety';
+import type { Asset } from '@open-marketing/media-library';
+import { createFederationGenerationHost, type FederationGenerationHost } from '../src/composition/addon-federation-generation.js';
 import type { Outcome } from '@open-marketing/contracts';
 import type { CallContext } from '@open-marketing/contracts';
 import { createNodeBootIo, readAddonYaml } from '../src/composition/serve.js';
@@ -28,7 +31,7 @@ import type { StdioServerParameters } from '@modelcontextprotocol/sdk/client/std
 import { removeStateRoot } from './state-root.js';
 
 /** Use the shipped registry manifest and OM overlay with a synthetic OAuth inventory and bounded HTTP. */
-async function higgsfieldFixture() {
+async function higgsfieldFixture(options: { generation?: boolean; extraTools?: number } = {}) {
   const f = federationFixture();
   const manifest = JSON.parse(await fs.readFile(new URL('../node_modules/@jini-ai/agent-plugins/higgsfield-media/plugin.json', import.meta.url), 'utf8'));
   const overlay = hostOverlaySchema.parse(JSON.parse(await fs.readFile(new URL('../../../content/agent-plugin-overlays/higgsfield-media.json', import.meta.url), 'utf8')));
@@ -36,15 +39,19 @@ async function higgsfieldFixture() {
     server: { type: 'streamable-http' as const, url: 'https://fixture.invalid/mcp' } };
   const agent: CallContext = { ...f.context, principal: { kind: 'agent', agentInstanceId: 'fixture-agent', runId: 'fixture-run' }, runId: 'fixture-run', traceId: 'agent-trace' };
   const imageArgs = { type: 'object', required: ['params'], properties: { params: { type: 'object', required: ['prompt'],
-    properties: { prompt: { type: 'string' }, count: { type: 'integer' } }, additionalProperties: false } }, additionalProperties: false,
+    properties: { prompt: { type: 'string' }, count: { type: 'integer' }, use_unlim: { type: 'boolean' } }, additionalProperties: false } }, additionalProperties: false,
     allOf: [{ type: 'object', properties: { params: { type: 'object', properties: { prompt: { type: 'string', minLength: 1 } } } } }] };
   const definitions = [{ name: 'generate_image', inputSchema: imageArgs }, { name: 'generate_video', inputSchema: { type: 'object' } },
-    { name: 'job_status', inputSchema: { type: 'object', properties: { jobId: { type: 'string' } }, required: ['jobId'] } }];
+    { name: 'job_status', inputSchema: { type: 'object', properties: { jobId: { type: 'string' } }, required: ['jobId'] } },
+    { name: 'estimate_image_cost', inputSchema: imageArgs },
+    // The live hosted catalog lists hundreds of tools beyond the plugin's declared set.
+    ...Array.from({ length: options.extraTools ?? 0 }, (_, index) => ({ name: 'undeclared_' + index, inputSchema: { type: 'object' } }))];
   const uri = 'https://fixture-cdn.invalid/image.png?signature=fixture';
   const terminal = { content: [{ type: 'text', text: 'Job succeeded' }, { type: 'resource_link', name: 'Image', uri, mimeType: 'image/png' }] };
   const calls: { tool: string; arguments: unknown }[] = [];
   const controls = { saved: 'initial-credential', constraint: true, fixtureWrite: false,
-    reply: undefined as ((input: { signal?: AbortSignal | null }) => Response | Promise<Response>) | undefined };
+    reply: undefined as ((input: { signal?: AbortSignal | null }) => Response | Promise<Response>) | undefined,
+    result: undefined as ((input: { tool: string; arguments: Record<string, unknown> }) => unknown) | undefined };
   const fetch = vi.fn<typeof globalThis.fetch>(async (_url, init) => {
     const frame = JSON.parse(String(init?.body));
     if (frame.method === 'tools/call') {
@@ -52,7 +59,7 @@ async function higgsfieldFixture() {
       if (controls.reply) return controls.reply({ signal: init?.signal });
     }
     const result = frame.method === 'initialize' ? { protocolVersion: '2025-03-26', capabilities: { tools: {} }, serverInfo: { name: 'fixture', version: '1' } }
-      : frame.method === 'tools/list' ? { tools: definitions } : terminal;
+      : frame.method === 'tools/list' ? { tools: definitions } : (frame.method === 'tools/call' ? controls.result?.({ tool: frame.params.name, arguments: frame.params.arguments }) : undefined) ?? terminal;
     return frame.id === undefined ? new Response(null, { status: 202 }) : Response.json({ jsonrpc: '2.0', id: frame.id, result });
   });
   const list = vi.fn<Integrations['list']>(async ({ context }) => context.principal.kind === 'service' ? { ok: true, value: { cursor: null, items: [
@@ -61,7 +68,8 @@ async function higgsfieldFixture() {
   ] } } : { ok: false, error: { code: 'forbidden', message: 'Fixture denied direct lookup', retryable: false } });
   const access = vi.fn<Integrations['access']>(async ({ connectionId }) => ({ ok: true, value: { accessToken: 'fixture-' + connectionId } }));
   const observer = { observe() {} };
-  const sessions = bindAddonFederationSessions({ context: f.context, effects: createNodeFederationEffects({ fetch, stdio() { throw new Error('Hosted HTTP must not spawn stdio'); } }), observer,
+  let generation: FederationGenerationHost | undefined;
+  const sessions = bindAddonFederationSessions({ generation: () => generation, context: f.context, effects: createNodeFederationEffects({ fetch, stdio() { throw new Error('Hosted HTTP must not spawn stdio'); } }), observer,
     integrations: { list, access }, jobs: { dispatch: input => input.execute({ jobId: 'fixture-job' }), checkpoint: unusedJob, history: unusedJob },
     async pluginState() {
       const projected = projectHostManifest({ manifest, overlay: { ...overlay, toolArgumentConstraints: controls.constraint ? overlay.toolArgumentConstraints : undefined,
@@ -73,9 +81,13 @@ async function higgsfieldFixture() {
   const clock = { now: () => 1000 }; let sequence = 0;
   const confirmations = createMemoryConfirmationExchange({ ...answerAudit(), clock, ids: { next: () => 'hosted-card-' + ++sequence } });
   const tools = createOmTools({ ...f, definitions: input => sessions.definitions(input), confirmations, clock, observer, authorize: () => ({ ok: true, value: undefined }) });
+  const media = fakeMedia();
+  const waits: number[] = [];
+  if (options.generation) generation = createFederationGenerationHost({ safetyRepo: createMemorySafetyRepo({ clock, ids: { next: () => 'safety-' + ++sequence }, ownerTimezone: 'UTC' }),
+    confirmations, clock, ids: { next: () => 'safety-' + ++sequence }, audit: createMemorySafetyAudit({}), media, observer }, { wait: async ({ ms }) => { waits.push(ms); } });
   const reload = () => sessions.reload({ context: f.context, connection });
   await reload();
-  return { context: f.context, agent, connection, controls, calls, fetch, list, access, uri, sessions, confirmations, tools, reload,
+  return { context: f.context, agent, connection, controls, calls, fetch, media, waits, list, access, uri, sessions, confirmations, tools, reload,
     async close() { await tools.dispose({}); await sessions.close({ context: f.context, connectionId: connection.connectionId }); } };
 }
 
@@ -90,7 +102,7 @@ it('only one hosted image can reach an exact card or dispatch', async () => {
       response: { cardId: card.cardId, operationId, argumentsDigest: card.argumentsDigest, choice: 'allow' } });
   };
   try {
-    expect(await f.tools.dispatch({ context: f.context, call })).toMatchObject({ ok: false, error: { code: 'not_implemented', message: expect.stringContaining('verified quote') } });
+    expect(await f.tools.dispatch({ context: f.context, call })).toMatchObject({ ok: false, error: { code: 'not_implemented', message: expect.stringContaining('verified financial quote') } });
     expect(await image.invoke({ context: f.context, input: call.input })).toMatchObject({ ok: false });
 
     // Exercise exact review independently of the real financial gate using a fixture-only publish policy.
@@ -126,6 +138,51 @@ it('only one hosted image can reach an exact card or dispatch', async () => {
     expect(await answer({ operationId: call.operationId })).toMatchObject({ ok: true });
     expect(await f.tools.dispatch({ context: f.context, call })).toMatchObject({ ok: true, value: { status: 'completed' } });
     expect(f.calls).toEqual([{ tool: 'generate_image', arguments: call.input.arguments }]);
+  } finally { await f.close(); }
+});
+
+it('a priced Higgsfield image shows one credit card, submits once, polls and saves to Media', async () => {
+  // Shapes follow the live catalog: a sibling price tool, use_unlim pinned to credits, and the file URL in generation.results.
+  const f = await higgsfieldFixture({ generation: true, extraTools: 262 });
+  const quotes = { cost: { credits: 1, credits_exact: 1.25 } };
+  f.controls.result = ({ tool }) => {
+    if (tool === 'estimate_image_cost') return { content: [{ type: 'text', text: 'Cost: 1.25 credits' }], structuredContent: quotes };
+    if (tool === 'generate_image') return { content: [{ type: 'text', text: 'Submitted 1 job' }], structuredContent: { results: [{ id: 'job-1', type: 'image', status: 'pending' }] } };
+    if (f.calls.filter(call => call.tool === 'job_status').length === 1) return { content: [{ type: 'text', text: 'in_progress' }], structuredContent: { generation: { status: 'in_progress' }, poll_after_seconds: 3 } };
+    return { content: [{ type: 'text', text: 'Done' }], structuredContent: { generation: { id: 'job-1', status: 'completed', results: { rawUrl: f.uri } } } };
+  };
+  try {
+    const listed = value({ result: await f.sessions.definitions({ context: f.context }) });
+    const image = listed.find(tool => tool.name.endsWith('_generate_image'))!;
+    expect(image.unavailableReason).toBeUndefined();
+    expect(listed.some(tool => tool.name.endsWith('_unavailable') || tool.name.includes('_undeclared_'))).toBe(false);
+    // The demo take: the model passed the vendor's quote reference instead of params. It must not reach the vendor or a card.
+    const quoted = { operationId: 'quote-ref', arguments: { params: { ref: 'quote:2mRSQLY5U7cnBkEuEmKzxw' } } };
+    expect(await f.tools.dispatch({ context: f.agent, call: { name: image.name, operationId: quoted.operationId, input: quoted } }))
+      .toMatchObject({ ok: false, error: { code: 'invalid_input' } });
+    expect(f.calls).toEqual([]);
+    expect(image.description).toMatch(/call this tool once, directly.*Do not call a separate cost-estimate tool first and do not pass a quote reference/);
+    const operationId = 'dewy-image';
+    const input = { operationId, arguments: { params: { prompt: 'Dewy Skin Tint product photo', count: 1 } } };
+    expect(await f.tools.dispatch({ context: f.agent, call: { name: image.name, operationId, input } })).toMatchObject({ ok: true, value: { status: 'pending' } });
+    const card = value({ result: await f.tools.card({ context: f.context, operationId }) })!;
+    expect(card.arguments).toMatchObject({ tool: image.name, input, reviewTitle: 'Generate one image with Higgsfield',
+      reviewFacts: expect.arrayContaining([{ label: 'Cost', value: '1.25 Higgsfield credits' }, { label: 'Prompt', value: 'Dewy Skin Tint product photo' }]) });
+    expect(f.calls).toEqual([{ tool: 'estimate_image_cost', arguments: { params: { prompt: 'Dewy Skin Tint product photo', count: 1, use_unlim: false } } }]);
+    const approver = { kind: 'local_token' as const, ownerId: f.context.scope.ownerId, deviceId: 'fixture-device', tokenId: 'fixture-token-reference' };
+    expect(await f.tools.answer({ context: f.context, approver, response: { cardId: card.cardId, operationId, argumentsDigest: card.argumentsDigest, choice: 'allow' } })).toMatchObject({ ok: true });
+    await vi.waitFor(async () => expect(await f.tools.operation({ context: f.context, operationId })).toMatchObject({ ok: true, value: { status: 'completed' } }));
+    expect(await f.tools.operation({ context: f.context, operationId })).toMatchObject({ ok: true, value: { output: {
+      media: { id: 'asset-1', title: 'Generate one image with Higgsfield' }, contentUrl: '/api/media/asset-1/content', width: 768, height: 1344, jobId: 'job-1', saved: 'media-library',
+      show: expect.stringMatching(/assistant_render_ui.*Image component whose url is contentUrl/) } } });
+    expect(image.description).toMatch(/Show it in the chat with assistant_render_ui as an Image component whose url is contentUrl/);
+    expect(f.calls.map(call => call.tool)).toEqual(['estimate_image_cost', 'generate_image', 'job_status', 'job_status']);
+    expect(f.calls[1].arguments).toEqual({ params: { ...input.arguments.params, use_unlim: false } });
+    expect(f.calls[2].arguments).toEqual({ jobId: 'job-1' });
+    expect(f.waits).toEqual([3000]);
+    expect(f.media.importAsset).toHaveBeenCalledTimes(1);
+    expect(f.media.importAsset.mock.calls[0][0].request).toMatchObject({ sourceUrl: f.uri, operationId, provenance: {
+      operationId, prompt: 'Dewy Skin Tint product photo', providerJobId: 'job-1', rights: { evidenceId: 'higgsfield-generation-terms' } } });
   } finally { await f.close(); }
 });
 
@@ -344,7 +401,9 @@ it('denies cross-scope, stale revision, revoked fence and malformed reload befor
 
 it('bounds native HTTP response bytes without redirects and never constructs a process for HTTP', async () => {
   const options: RequestInit[] = [];
-  const effects = createNodeFederationEffects({ fetch: async (_, init) => { options.push(init!); return new Response('x'.repeat(4194305)); }, stdio() { throw new Error('HTTP must not spawn'); } });
+  // A memory guard only: a body that streams past 32 MiB stops; real catalogs are far below it.
+  const endless = () => { let sent = 0; return new ReadableStream<Uint8Array>({ pull(controller) { sent += 1; controller.enqueue(new Uint8Array(1048576).fill(120)); if (sent > 40) controller.close(); } }); };
+  const effects = createNodeFederationEffects({ fetch: async (_, init) => { options.push(init!); return new Response(endless()); }, stdio() { throw new Error('HTTP must not spawn'); } });
   await expect(effects.exchange.send({ url: 'https://fixture.invalid', method: 'POST', headers: {} }, { body: '{}' })).rejects.toThrow('MCP response byte cap');
   expect(options).toHaveLength(1); expect(options[0].redirect).toBe('error');
 });
@@ -401,7 +460,7 @@ it('the SDK stdio wrapper and federation adapter handshake lazily and dispose on
   expect(result).toMatchObject({ ok: true, value: { status: 'succeeded', content: [{ type: 'text', text: 'stdio-fixture' }] } });
   expect(starts).toBe(1); expect(closes).toBeGreaterThan(0);
   expect(sent).toEqual(['initialize', 'notifications/initialized', 'tools/call']);
-  expect(launches).toEqual([{ command: 'fixture-command', args: ['fixture-argument'], env: { FIXTURE: 'only' }, cwd: undefined, stderr: 'ignore', maxBufferSize: 262144 }]);
+  expect(launches).toEqual([{ command: 'fixture-command', args: ['fixture-argument'], env: { FIXTURE: 'only' }, cwd: undefined, stderr: 'ignore', maxBufferSize: 33554432 }]);
   await sessions.close({ context: f.context, connectionId: f.connection.connectionId });
   expect((await sessions.transport.invoke(f.invocation)).ok).toBe(false); expect(starts).toBe(1);
 });
@@ -410,6 +469,25 @@ it('the SDK stdio wrapper and federation adapter handshake lazily and dispose on
 async function admittedFixtureState() { return { admitted: true, enabled: true, bundled: true, revision: 'a'.repeat(64), metadata: {} }; }
 function value<T>(required: { result: Outcome<T> }): T { if (!required.result.ok) throw new Error(required.result.error.message); return required.result.value; }
 /** Federation never uses deployment journals; reaching these would be a wiring bug. */
+function fakeMedia() {
+  const record = { id: 'asset-1', workspaceId: 'workspace', title: 'Imported', slug: 'imported', alt: '', caption: '', credit: '', originalFilename: null,
+    source: { sha256: 'a'.repeat(64), contentType: 'image/png' }, status: 'active', createdAt: '2026-12-15T00:00:00.000Z', updatedAt: '2026-12-15T00:00:00.000Z',
+    version: 1, width: 1024, height: 1024, cssClass: null, htmlAttributes: null };
+  const asset = (details: Record<string, unknown> = {}) => ({ record: { ...record, ...details }, blob: null }) as unknown as Asset;
+  return {
+    importAsset: vi.fn(async (_required: { request: Record<string, unknown> }) => ({ ok: true as const, value: asset() })),
+    updateDetails: vi.fn(async (required: { details: Record<string, unknown> }) => ({ ok: true as const, value: asset(required.details) })),
+    readImage: vi.fn(async () => ({ ok: true as const, value: { asset: asset(), bytes: pngHeader({ width: 768, height: 1344 }) } })),
+  };
+}
+/** The first 24 bytes of a PNG: signature, IHDR length and type, then big-endian width and height. */
+function pngHeader(required: { width: number; height: number }): Uint8Array {
+  const bytes = new Uint8Array(24);
+  bytes.set([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 13, 0x49, 0x48, 0x44, 0x52]);
+  new DataView(bytes.buffer).setUint32(16, required.width);
+  new DataView(bytes.buffer).setUint32(20, required.height);
+  return bytes;
+}
 async function unusedJob(): Promise<never> { throw new Error('Federation must not use deployment journals'); }
 
 it('unadmitted vendor MCP refuses discovery and tools/call without any network or credential call', async () => {
@@ -737,3 +815,29 @@ it('makes newly verified connection tools callable in the existing chat without 
 async function admittedReadFixtureState() {
   return { ...await admittedFixtureState(), effects: ['read'] };
 }
+
+// Root: the cap was applied before the grant and rejected real vendor catalogs (Higgsfield lists 262 tools).
+it('discovery has no tool count cap: a plugin grant narrows the catalog and an operator server keeps every tool', async () => {
+  const tools = Array.from({ length: 400 }, (_, index) => ({ name: index === 300 ? 'generate_image' : 'tool_' + index, inputSchema: { type: 'object' } }));
+  expect(parseRemoteTools({ tools, allow: ['generate_image', 'job_status'] }).map(tool => tool.name)).toEqual(['generate_image']);
+  expect(parseRemoteTools({ tools })).toHaveLength(400);
+
+  const large = { type: 'object', properties: Object.fromEntries(Array.from({ length: 2000 }, (_, index) => ['field_' + index, { type: 'string', description: 'x'.repeat(40) }])) };
+  const deep = { type: 'object', properties: { a: Array.from({ length: 20 }).reduce<Record<string, unknown>>(inner => ({ type: 'object', properties: { b: inner } }), { type: 'string' }) } };
+  const f = federationFixture({ extraTools: [
+    ...Array.from({ length: 300 }, (_, index) => ({ name: 'catalog_' + index, description: 'Catalog tool ' + index, inputSchema: { type: 'object' } })),
+    { name: 'large_schema', description: 'y'.repeat(20000), inputSchema: large },
+    { name: 'deep_schema', inputSchema: deep, outputSchema: { type: 'object', properties: { a: 'not a schema object' } } },
+  ] });
+  try {
+    await f.sessions.reload({ context: f.context, connection: f.connection });
+    const listed = value({ result: await f.sessions.definitions({ context: f.context }) });
+    expect(listed.some(tool => tool.name.endsWith('_unavailable'))).toBe(false);
+    expect(listed.filter(tool => tool.name.includes('_catalog_'))).toHaveLength(300);
+    const big = listed.find(tool => tool.name.endsWith('_large_schema'))!;
+    expect(big.description).toContain('y'.repeat(20000));
+    expect(JSON.stringify(big.inputSchema).length).toBeGreaterThan(65536);
+    expect(listed.some(tool => tool.name.endsWith('_deep_schema'))).toBe(true);
+    expect(listed.some(tool => tool.name.endsWith('_echo'))).toBe(true);
+  } finally { await f.sessions.close({ context: f.context, connectionId: f.connection.connectionId }); }
+});

@@ -1,10 +1,12 @@
-import { useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import type { ComponentProps, SyntheticEvent } from 'react';
 import type { MediaItem } from '@open-marketing/contracts';
 import { useT } from '@jini-ai/ui';
+import { useInvalidate } from '@jini-ai/ui/fetch-query';
 import type { FindBar } from '@jini-ai/ui/find-bar';
 import type { WatchMode } from '../../../features/chat-run/index.js';
 import type { StudioApiPort, StudioRuntime } from '../../../shared/api/index.js';
+import { useProjectionRevision, type ProjectionRevisions } from '../../../shared/api/projections.js';
 import { createMediaAdminPort, type OwnerMediaApi } from './media-admin-port.js';
 import { mediaPermissions, useMediaAdmin } from './media-admin.hooks.js';
 import { useMediaTrash } from './media-trash.hooks.js';
@@ -57,7 +59,21 @@ export function attachVideoPoster(event: SyntheticEvent<HTMLElement>): void {
   if (src && /^\/api\/media\/[^/]+\/content$/.test(src)) video.poster = src.replace(/\/content$/, '/poster');
 }
 
+/** Reload the open list when the server says a tool saved or changed media, such as an approved generation.
+ * The mount itself loads the list, so only later revisions reload. */
+export function useMediaProjectionRefresh(required: { revisions?: ProjectionRevisions }): void {
+  const revision = useProjectionRevision({ revisions: required.revisions, projection: 'media' });
+  const invalidate = useInvalidate();
+  const seen = useRef(revision);
+  useEffect(() => {
+    if (revision === seen.current) return;
+    seen.current = revision;
+    void invalidate({ key: ['media'] });
+  }, [invalidate, revision]);
+}
+
 export function useMediaLibrary(props: MediaLibraryProps): MediaLibraryModel {
+  useMediaProjectionRefresh({ revisions: props.api.projections });
   const rows = useRef(new Map<string, MediaItem>()).current;
   const review = useMediaTrash({ ...props, rows });
   const currentTrash = useRef(review.trash);
