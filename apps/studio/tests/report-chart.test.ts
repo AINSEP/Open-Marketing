@@ -29,9 +29,10 @@ it.each(['bar', 'combo'])('mounts the provider for a %s spec and shows exactly o
     const fallback = view.container.querySelector<HTMLElement>('[data-chart-fallback]')!;
     expect(fallback.hidden).toBe(true);
     const style = document.createElement('style');
-    // As in the real page: OM's CSS is in a layer, Jini injects its frame rule unlayered after it.
-    style.textContent = `@layer host-match{${readFileSync('src/widgets/om-chat/A2uiSurface.css', 'utf8')}}`
-        + '.jini-ui-data-table-frame{display:block}';
+    // jsdom cannot rank layered !important above Jini's unlayered rule (real Chrome does), so pin the source too.
+    const css = readFileSync('src/widgets/om-chat/A2uiSurface.css', 'utf8');
+    expect(css).toMatch(/\.om-report \[data-chart-fallback\]\[hidden\]\s*\{\s*display:\s*none\s*!important/);
+    style.textContent = css;
     document.head.append(style);
     expect(getComputedStyle(fallback).display).toBe('none');
     const totals = [...view.container.querySelectorAll('tfoot tr')].map(row => row.textContent);
