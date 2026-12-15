@@ -470,7 +470,7 @@ export async function bootServer(required: {
             durable: createDurableRunStore({ kernel: chatKernel, isDaemonRunId: () => true }),
             ledger: createChatRunLedger({ kernel: chatKernel, isDaemonRunId: () => true }, { now: () => required.clock.now({}) }) });
         const manualLeads = bindManualLeads({ ...required, unit: database.unit, reads: database.reads, digestKey, tokens: visits.tokens, subjectLane });
-        services.leadEntry = { ...manualLeads, ...bindLeadImport({ manual: manualLeads, read: media.readAttachment, canRead: persistence.hasLeadAttachment }) };
+        services.leadEntry = { ...manualLeads, ...bindLeadImport({ manual: manualLeads, read: media.readAttachment, canRead: persistence.hasLeadAttachment, resolveName: persistence.leadAttachmentIdByName }) };
         const interrupted = await persistence.initialize({ context });
         if (!interrupted.ok) throw new Error('Assistant recovery unavailable');
         services.conversations = conversations;
@@ -940,7 +940,7 @@ function bootCalendar(required: { calendar: ServerBootIo['calendar']; addons: Bo
     const tools = bindCalendarTools({ plugin: required.calendar.plugin, db: required.native, unit: required.unit, timeZone: required.timeZone });
     const findVerdict = (input: { context: CallContext }) => addons.findTrustedPage({ context: input.context, pluginId: calendarPluginId });
     const reader = required.calendar.page;
-    const page = reader ? createCalendarPage({ reader: { ...reader, findVerdict } }) : undefined;
+    const page = reader ? createCalendarPage({ reader: { ...reader, findVerdict }, timeZone: required.timeZone }) : undefined;
     return {
         definitions: async (input: { context: CallContext }) => await findVerdict(input) ? tools : { ok: true as const, value: [] },
         handleRequest: page ? (input: { request: HttpRequest; context: CallContext }) => handleCalendarPageRequest({ ...input, calendar: page, observer: required.observer }) : undefined,

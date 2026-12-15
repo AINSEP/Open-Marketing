@@ -142,6 +142,7 @@ export function mergeMessage(required: { messages: readonly ChatMessage[]; messa
  * @example createChatSession({ api, runtime, navigate })
  * @complexity O(messages + cards) per update, bounded to 200/50; 8,192 unique events/2 MiB per run.
  */
+const historyLoadFailedNotice = 'Conversation could not be safely loaded.';
 export function createChatSession(required: Dependencies): ChatSession {
   let state: ChatState = { transcriptVersion: 0, mcpSurfaces: [], surfaces: [], messages: [], cards: [], status: "idle", notice: "Agent runtime is not connected.", navigation: null, conversationId: null, activeConversation: null, conversations: [], historyStatus: 'loading', settings: null, settingsPending: false, mode: null, tools: [] };
   let active: ActiveRun | null = null;
@@ -433,7 +434,8 @@ export function createChatSession(required: Dependencies): ChatSession {
     if (state.activeConversation) cached.set(state.activeConversation.conversationId, state.activeConversation);
     const conversations = list.data.items.map(row => newestConversation({ cached: cached.get(row.conversationId), incoming: row }));
     const active = conversations.find(row => row.conversationId === state.conversationId);
-    update({ historyStatus: 'ready', conversations, activeConversation: active ?? state.activeConversation });
+    // A working list proves history is readable again, so a stale load failure must not linger.
+    update({ historyStatus: 'ready', conversations, activeConversation: active ?? state.activeConversation, ...(state.notice === historyLoadFailedNotice ? { notice: '' } : {}) });
   }
   /** Intercept before redaction, transcript insertion or queueing. O(n) bounded owner request;
    * opaque failures retain the draft and never fall through to run dispatch.
@@ -683,7 +685,7 @@ export function createChatSession(required: Dependencies): ChatSession {
     const saved = await readConversation({ ...input, signal: controller.signal }).catch(() => undefined);
     if (controller.signal.aborted || disposed) return;
     if (options?.canCommit() === false) { update({ notice: blocked }); return; }
-    if (!saved) { update({ notice: 'Conversation could not be safely loaded.' }); return; }
+    if (!saved) { update({ notice: historyLoadFailedNotice }); return; }
     const cached = state.activeConversation?.conversationId === input.conversationId ? state.activeConversation : state.conversations.find(row => row.conversationId === input.conversationId);
     update({ transcriptVersion: state.transcriptVersion + 1, unconfirmedMessage: undefined, conversationId: input.conversationId, activeConversation: newestConversation({ cached, incoming: saved.conversation }), mcpSurfaces: [], surfaces: [], messages: saved.messages, cards: [], tools: [], status: 'idle', mode: null,
       notice: saved.cursor ? 'Saved conversation. Showing the first 100 messages.' : 'Saved conversation.' });

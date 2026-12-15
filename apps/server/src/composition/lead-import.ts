@@ -8,8 +8,9 @@ import type { bindManualLeads } from './manual-leads.js';
 import { bindBrowserLeadImport, importRow } from './browser-lead-import.js';
 import { localFailure } from './local-auth.js';
 
-export const leadImportSchema = z.strictObject({ attachmentId: idSchema, sheet: z.number().int().min(0).max(100).optional() });
-type Request = z.infer<typeof leadImportSchema> & { context: CallContext };
+export const leadImportSchema = z.strictObject({ attachmentId: idSchema.optional(), attachmentName: z.string().min(1).max(255).optional(), sheet: z.number().int().min(0).max(100).optional() })
+    .refine(value => value.attachmentId !== undefined || value.attachmentName !== undefined, { message: 'Pass attachmentId, or attachmentName for a file attached in chat' });
+type Request = Omit<z.infer<typeof leadImportSchema>, 'attachmentId'> & { context: CallContext; attachmentId: string };
 type Table = { header: readonly string[]; rows: readonly (readonly string[])[]; nextCursor?: string };
 const limits: FileReadLimits = { maxInputBytes: 1_048_576, maxOutputBytes: 160_000, maxRows: 100, maxColumns: 20, maxSheets: 1,
     maxExpandedBytes: 12_000_000, maxLines: 100, maxPages: 1 };
@@ -20,9 +21,13 @@ const csvReader = createFileReader({ roots: {} }, { limits });
 export function bindLeadImport(deps: {
     manual: ReturnType<typeof bindManualLeads>; read: ChatMedia['readAttachment'];
     canRead(input: Pick<Request, 'context' | 'attachmentId'>): Promise<boolean>;
+    resolveName?(input: { context: CallContext; name: string }): Promise<string | undefined>;
 }) {
-    async function importFile(input: Request, options?: CallOptions) {
-        const { context, attachmentId } = input;
+    async function importFile(named: Omit<Request, 'attachmentId'> & { attachmentId?: string }, options?: CallOptions) {
+        const attachmentId = named.attachmentId ?? (named.attachmentName ? await deps.resolveName?.({ context: named.context, name: named.attachmentName }) : undefined);
+        if (!attachmentId) return localFailure<never>({ code: 'invalid_input', message: `No CSV or XLSX named "${named.attachmentName ?? ''}" is attached to this chat turn. Ask the owner to attach it again.` });
+        const input = { ...named, attachmentId };
+        const { context } = input;
         if (!await deps.canRead(input)) return localFailure<never>({ code: 'forbidden', message: 'Lead file is not attached to this request.' });
         const loaded = await deps.read({ context, assetId: attachmentId, maxBytes: limits.maxInputBytes }, options);
         if (!loaded.ok) return loaded;

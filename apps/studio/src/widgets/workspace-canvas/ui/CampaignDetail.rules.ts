@@ -5,6 +5,8 @@ import type { StudioRow } from '../../../shared/api/index.js';
 
 export const campaignsHref = '#campaigns';
 export const campaignHref = ({ id }: { id: string }) => campaignsHref + '?campaign=' + encodeURIComponent(id);
+/** Opens the campaign with its editor already open; the detail page drops the flag once it has read it. */
+export const campaignEditHref = ({ id }: { id: string }) => campaignHref({ id }) + '&edit=1';
 export const objectives = { traffic: 'Website visits', leads: 'Leads', sales: 'Sales' } as const;
 type Ad = NonNullable<StudioRow['ads']>[number];
 export type EditFields = { name: string; objective: keyof typeof objectives; amount: string; currency: string; start: string; end: string; timezone: string; ads: Ad[] };
@@ -20,7 +22,9 @@ export function dailyAmount({ cap, locale }: { cap: Money; locale: string }): st
 }
 export function campaignDates({ schedule, locale }: { schedule: NonNullable<StudioRow['schedule']>; locale: string }) {
   const dates = new Intl.DateTimeFormat(locale, { month: 'short', day: 'numeric', timeZone: schedule.timezone });
-  return dates.format(schedule.window.start) + ' – ' + dates.format(schedule.window.end);
+  const { start, end } = schedule.window;
+  // The window is half-open: it ends at the midnight that starts the next day, so name the last day it covers.
+  return dates.format(start) + ' – ' + dates.format(end > start ? end - 1 : end);
 }
 function dateValue({ epoch, timezone }: { epoch: number; timezone: string }) {
   return formatTimestamp({ iso: new Date(epoch).toISOString() }, { viewerTimeZone: timezone }).split(' ')[0];
@@ -65,6 +69,12 @@ function limitPatch({ original, fields }: { original: EditFields; fields: EditFi
   return { currency: fields.currency, minorUnits: Math.round(scaled) };
 }
 
+/** Cleared fields leave no undefined keys, which the JSON tool boundary refuses; a fully blank ad is dropped. */
+function savedAds({ ads }: { ads: Ad[] }): Ad[] {
+  return ads.map(ad => Object.fromEntries(Object.entries(ad).filter(([, value]) => value !== undefined)) as Ad)
+    .filter(ad => Object.keys(ad).length > 0);
+}
+
 export function updateInput({ row, original, fields }: { row: StudioRow; original: EditFields; fields: EditFields }) {
   try {
     const schedule = schedulePatch({ row, original, fields });
@@ -74,7 +84,7 @@ export function updateInput({ row, original, fields }: { row: StudioRow; origina
       ...(original.objective !== fields.objective ? { objective: fields.objective } : {}),
       ...(schedule ? { schedule } : {}),
       ...(dailySpendCap !== undefined ? { dailySpendCap } : {}),
-      ...(JSON.stringify(original.ads) !== JSON.stringify(fields.ads) ? { ads: fields.ads.filter(ad => ad.creativeId || ad.destinationUrl) } : {}),
+      ...(JSON.stringify(original.ads) !== JSON.stringify(fields.ads) ? { ads: savedAds({ ads: fields.ads }) } : {}),
     } }).data;
   } catch { return undefined; }
 }

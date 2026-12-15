@@ -22,7 +22,9 @@ const targetingSchema = z.strictObject({
  * Parent slots cannot name arbitrary substitution paths; parsing enforces geography exclusivity.
  */
 const existingAdSchema = commandSchema.options[2].extend({ adsetId: z.strictObject({ from: z.literal("adset") }), destinationUrl: z.url({ protocol: /^https?$/ }).max(2048) });
-const imageAdSchema = existingAdSchema.omit({ creativeId: true }).extend({ assetId: idSchema, digest: digestSchema, pageId: vendorIdSchema, instagramUserId: vendorIdSchema, callToAction: z.enum(["LEARN_MORE", "SIGN_UP", "SHOP_NOW", "CONTACT_US"]), message: z.string().min(1).max(5000), headline: z.string().min(1).max(255).optional(), link: z.url({ protocol: /^https?$/ }).max(2048) });
+/** Meta button types this plugin builds; core sends neutral values mapped in campaign-translation. */
+export const metaCallToActions = ["LEARN_MORE", "SIGN_UP", "SHOP_NOW", "CONTACT_US", "BOOK_NOW", "DOWNLOAD", "SUBSCRIBE", "GET_QUOTE"] as const;
+const imageAdSchema = existingAdSchema.omit({ creativeId: true }).extend({ assetId: idSchema, digest: digestSchema, pageId: vendorIdSchema, instagramUserId: vendorIdSchema, callToAction: z.enum(metaCallToActions), message: z.string().min(1).max(5000), headline: z.string().min(1).max(255).optional(), description: z.string().min(1).max(255).optional(), link: z.url({ protocol: /^https?$/ }).max(2048) });
 export const campaignDeploymentPlanSchema = z.strictObject({
   campaign: commandSchema.options[0].extend({ objective: z.enum(["OUTCOME_TRAFFIC", "OUTCOME_LEADS", "OUTCOME_SALES"]), specialAdCategories: z.array(z.never()).max(0) }),
   adset: commandSchema.options[1].extend({ campaignId: z.strictObject({ from: z.literal("campaign") }), targeting: targetingSchema, schedule: commandSchema.options[1].shape.schedule.unwrap(), optimizationGoal: z.enum(["LINK_CLICKS", "OFFSITE_CONVERSIONS"]), promotedObject: z.strictObject({ pixel_id: vendorIdSchema, custom_event_type: z.enum(["LEAD", "PURCHASE"]) }).optional() }),
@@ -184,7 +186,7 @@ function creationBody(required: { input: Checked; step: keyof References; refere
   const { input, step, references } = required;
   if (step === "campaign") return { name: input.plan.campaign.name, objective: input.plan.campaign.objective, special_ad_categories: input.plan.campaign.specialAdCategories, is_adset_budget_sharing_enabled: false, status: "PAUSED" };
   if (step === "creative" && "assetId" in input.plan.ad) return { name: input.plan.campaign.name + " creative", object_story_spec: { page_id: input.plan.ad.pageId, instagram_user_id: input.plan.ad.instagramUserId,
-    link_data: { call_to_action: { type: input.plan.ad.callToAction, value: { link: input.plan.ad.link } }, image_hash: references.image, link: input.plan.ad.link, message: input.plan.ad.message, ...(input.plan.ad.headline ? { name: input.plan.ad.headline } : {}) } } };
+    link_data: { call_to_action: { type: input.plan.ad.callToAction, value: { link: input.plan.ad.link } }, image_hash: references.image, link: input.plan.ad.link, message: input.plan.ad.message, ...(input.plan.ad.headline ? { name: input.plan.ad.headline } : {}), ...(input.plan.ad.description ? { description: input.plan.ad.description } : {}) } } };
   if (step === "ad") return { name: input.plan.ad.name, adset_id: references.adset, creative: { creative_id: "creativeId" in input.plan.ad ? input.plan.ad.creativeId : references.creative }, status: "PAUSED" };
   const command = input.plan.adset;
   const { age_min, age_max, ...geo_locations } = command.targeting;

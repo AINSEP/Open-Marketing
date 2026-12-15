@@ -351,6 +351,14 @@ it("rejects unsupported CTA and accepts CONTACT_US", async () => {
   expect(bad.reads).toEqual([]);
   expect(await translateCampaign(liveFixture({ options: { callToAction: "CONTACT_US" } }).candidate)).toMatchObject({ ok: true, value: { ad: { callToAction: "CONTACT_US" } } });
 });
+it("builds the creative from the ad's neutral copy and maps its CTA inside the plugin", async () => {
+  const f = liveFixture({ options: { primaryText: "Old option text", headline: "Old option headline", callToAction: "LEARN_MORE" } });
+  const copy = { headline: "Dewy Skin Tint Launch", primaryText: "Glow that lasts all day.", description: "Free shipping", callToAction: "shop_now" as const };
+  const candidate = { ...f.candidate, campaign: { ...f.candidate.campaign, ads: [{ ...campaign.ads[0], ...copy }] } };
+  expect(await translateCampaign(candidate)).toMatchObject({ ok: true, value: { ad: { message: copy.primaryText, headline: copy.headline,
+    description: copy.description, callToAction: "SHOP_NOW" } } });
+  expect(await translateCampaign(f.candidate)).toMatchObject({ ok: true, value: { ad: { message: "Old option text", headline: "Old option headline", callToAction: "LEARN_MORE" } } });
+});
 it("binds CTA, linked identity, objective and pixel into the reviewed plan digest", async () => {
   const cases = [
     liveFixture({ objective: "leads", options: { pixelId: "111" } }),

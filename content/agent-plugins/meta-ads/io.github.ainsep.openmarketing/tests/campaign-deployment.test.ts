@@ -252,7 +252,7 @@ it("checkpoints image and creative before a PAUSED hierarchy; saved creative is 
   const f = fixture(); const writes: { path: string; body: Record<string, string> }[] = [];
   const rows = new Map<string, object>();
   f.input.plan = { ...plan, ad: { kind: "create-ad", name: "Traffic", adsetId: { from: "adset" }, destinationUrl: plan.ad.destinationUrl,
-    assetId: "asset", digest: imageDigest, pageId: "456", instagramUserId: "789", callToAction: "LEARN_MORE", message: "Hello", headline: "Headline", link: plan.ad.destinationUrl } };
+    assetId: "asset", digest: imageDigest, pageId: "456", instagramUserId: "789", callToAction: "LEARN_MORE", message: "Hello", headline: "Headline", description: "Free shipping", link: plan.ad.destinationUrl } };
   f.input.assets = { readImage: async () => ({ ok: true, value: { bytes: imageBytes } }) };
   f.input.dependencies = { ...f.input.dependencies, fetch: async (url, init) => {
     const path = new URL(String(url)).pathname;
@@ -264,7 +264,7 @@ it("checkpoints image and creative before a PAUSED hierarchy; saved creative is 
   } };
   expect(await deployCampaignPaused(f.input)).toMatchObject({ ok: true, value: { status: "acknowledged", entityIds: ["203", "204", "205"], references: { image: "hash", creative: "202" } } });
   expect(writes.map(write => write.path.split("/").at(-1))).toEqual(["adimages", "adcreatives", "campaigns", "adsets", "ads"]);
-  expect(JSON.parse(writes[1].body.object_story_spec)).toEqual({ page_id: "456", instagram_user_id: "789", link_data: { call_to_action: { type: "LEARN_MORE", value: { link: plan.ad.destinationUrl } }, image_hash: "hash", link: plan.ad.destinationUrl, message: "Hello", name: "Headline" } });
+  expect(JSON.parse(writes[1].body.object_story_spec)).toEqual({ page_id: "456", instagram_user_id: "789", link_data: { call_to_action: { type: "LEARN_MORE", value: { link: plan.ad.destinationUrl } }, image_hash: "hash", link: plan.ad.destinationUrl, message: "Hello", name: "Headline", description: "Free shipping" } });
   expect(writes.slice(2).every(write => write.body.status === "PAUSED")).toBe(true);
   expect(writes.map(write => write.body.name)).toEqual([undefined, "Traffic creative", "Traffic", "Traffic", "Traffic"]);
   expect(JSON.stringify(writes)).not.toContain("instagram_actor_id");

@@ -81,9 +81,10 @@ async function loadProvider(required: ProviderInput): Promise<ChartProvider<HTML
 function revocableProvider(required: { provider: ChartProvider<HTMLElement>; signal: AbortSignal; id: string; supports: ChartSupport }): ChartProvider<HTMLElement> {
     return { mount(input, options) {
         assertActive(required);
+        input = { ...input, spec: providerSpec({ spec: input.spec }) };
         if (!required.supports({ spec: input.spec })) throw new Error('Chart provider does not support the specification');
         input.element.dataset.omChartProvider = required.id;
-        const instance = required.provider.mount(input, options);
+        const instance = mountReported({ ...required, input, options });
         let destroyed = false;
         const destroy = () => {
             if (destroyed) return;
@@ -101,6 +102,24 @@ function revocableProvider(required: { provider: ChartProvider<HTMLElement>; sig
             update(next) { if (destroyed) return; assertActive(required); return instance.update(next); }, destroy };
         return wrapped;
     } };
+}
+
+/** Providers built against an older Jini schema reject newer keys (strict objects), so hand them only
+ * accepted fields. `totals` is the one OM draws itself; axes, format and the rest are accepted. */
+export function providerSpec<S extends object>({ spec }: { spec: S }): S {
+    const { totals: _totals, ...accepted } = spec as S & { totals?: unknown };
+    return accepted as S;
+}
+
+/** Jini swallows a provider's mount error into its table fallback; name the rejected keys in the console. */
+function mountReported(required: { provider: ChartProvider<HTMLElement>; id: string; input: Parameters<ChartProvider<HTMLElement>['mount']>[0]; options: Parameters<ChartProvider<HTMLElement>['mount']>[1] }): ChartInstance {
+    try { return required.provider.mount(required.input, required.options); }
+    catch (error) {
+        const issues = ((error as { details?: { cause?: { issues?: { keys?: string[]; path?: unknown[] }[] } } }).details?.cause?.issues ?? []);
+        const keys = issues.flatMap(issue => issue.keys ?? [issue.path?.join('.') ?? '']).filter(Boolean);
+        console.warn(`Chart provider ${required.id} rejected the spec${keys.length ? ' (keys: ' + keys.join(', ') + ')' : ''}; showing the table.`, error);
+        throw error;
+    }
 }
 
 function assertActive(required: { signal: AbortSignal }): void {

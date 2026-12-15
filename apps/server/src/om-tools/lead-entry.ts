@@ -15,7 +15,7 @@ export function leadEntryDefinitions({ leadEntry }: { leadEntry?: LeadEntry }) {
             policy: 'write', schema: manualLeadAddSchema, invoke: ({ context, value, operationId, signal }) => operationId
                 ? leadEntry.add({ context, row: value, sourceId: JSON.stringify(['lead-add', operationId]) }, { signal })
                 : Promise.resolve(localFailure({ code: 'invalid_input', message: 'Lead operation ID is required.' })) }),
-        serviceDefinition({ name: 'om_leads_import', capability: 'Import leads from an attached CSV or XLSX sheet without granting marketing consent',
+        serviceDefinition({ name: 'om_leads_import', capability: 'Import leads from an attached CSV or XLSX sheet without granting marketing consent. Pass attachmentName (the file name the owner uploaded in chat) or attachmentId',
             policy: 'write', schema: leadImportSchema, invoke: ({ context, value, signal }) => leadEntry.importFile({ context, ...value }, { signal }) }),
         serviceDefinition({ name: 'om_leads_import_preview', capability: 'Preview up to 100 observed browser rows in one batch. Supply exact name, source and email or international phone per row plus a separate tag. Missing identity fails. Consent is always unknown. No writes',
             policy: 'read', preservePrincipal: true, schema: leadRowsSchema, invoke: ({ context, value, signal }) => leadEntry.previewRows({ context, ...value }, { signal }) }),

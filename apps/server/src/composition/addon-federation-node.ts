@@ -23,6 +23,9 @@ export function createNodeFederationEffects(required: { fetch: typeof fetch; std
   };
 }
 
+/** Hosted catalogs (e.g. Higgsfield's tools/list) exceed 256 KiB; 4 MiB still bounds a hostile server. */
+const maxResponseBytes = 4194304;
+
 /** Bound streamed HTTP bytes before decoding; close the body even on oversize/invalid UTF-8. */
 async function readResponse(required: { response: Response }): Promise<string> {
   const reader = required.response.body?.getReader();
@@ -34,7 +37,7 @@ async function readResponse(required: { response: Response }): Promise<string> {
       const chunk = await reader.read();
       if (chunk.done) return text + decoder.decode();
       size += chunk.value.byteLength;
-      if (size > 262144) throw new RangeError('MCP response byte cap');
+      if (size > maxResponseBytes) throw new RangeError('MCP response byte cap');
       text += decoder.decode(chunk.value, { stream: true });
     }
   } finally { await reader.cancel(); reader.releaseLock(); }

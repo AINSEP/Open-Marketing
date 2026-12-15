@@ -17,7 +17,7 @@ Separate Meta tokens can be saved under distinct connection IDs in the same work
 
 1. Use `integrations_list` to find the saved `connectionId` for the intended Meta account. If the connection or account is ambiguous, ask the owner which to use. If the owner needs a new connection, use the OM Playbook connection flow and check current OAuth status. Call `vendor_meta_ads_accounts_discover` with the selected top-level `connectionId` and `accountId: null`. To look up a specific account, pass its ID as `arguments.accountId`. Have the owner bind the returned account through `om_account_bind` using `pluginId: meta-ads`, that `connectionId`, and the returned `accountId`. Use that same `connectionId` and the bound `accountId` for account-scoped calls and campaign targets.
 2. Use `om_media_list` to obtain the uploaded JPEG's asset ID and sha256. Keep bytes out of tool JSON.
-3. Run `vendor_meta_ads_setup_check` and fix blocked items. Use `om_campaign_save_local`: traffic, website leads or sales objective, one ad with `creativeId` set to that asset ID and `creativeDigest` to its sha256, explicit destination URL, discovered currency/timezone, and target `options.pageId` (plus optional `primaryText`/`headline`).
+3. Run `vendor_meta_ads_setup_check` and fix blocked items. Use `om_campaign_save_local`: traffic, website leads or sales objective, one ad with `creativeId` set to that asset ID and `creativeDigest` to its sha256, explicit destination URL, discovered currency/timezone, and target `options.pageId`. Put the ad copy on the ad itself: `headline`, `primaryText`, optional `description` and a neutral `callToAction` such as `shop_now`.
 4. Use `om_campaign_deploy_paused` with the saved campaign ID. Check the destination account and keep the deployment paused. The owner must Allow the exact card before anything is sent to Meta. This step does not spend money. Never call the vendor deploy tool directly or `om_campaign_create_paused`, which returns fixture evidence.
 5. Report returned campaign, ad-set and ad IDs only after complete configured-PAUSED readback. Use `om_campaign_reconcile_deployment` for uncertainty and `campaign.status.v1` through the catalog for status evidence. Never claim success from a fixture or acknowledgement alone.
 
@@ -49,7 +49,8 @@ The checked paused-image scopes are `ads_read`, `ads_management`, `pages_show_li
 Plugin-owned target options:
 - `pageId`: select an accessible Facebook Page (required when Page discovery is ambiguous).
 - `instagramUserId`: optional; must equal the Page's linked professional Instagram ID, which is the default.
-- `callToAction`: `LEARN_MORE`, `SIGN_UP`, `SHOP_NOW` or `CONTACT_US`; defaults are respectively `LEARN_MORE` for traffic, `SIGN_UP` for leads and `SHOP_NOW` for sales.
+- `callToAction`: legacy override (`LEARN_MORE`, `SIGN_UP`, `SHOP_NOW`, `CONTACT_US`, `BOOK_NOW`, `DOWNLOAD`, `SUBSCRIBE` or `GET_QUOTE`); defaults are respectively `LEARN_MORE` for traffic, `SIGN_UP` for leads and `SHOP_NOW` for sales.
+- Prefer the ad's own neutral copy: `headline`, `primaryText`, `description` and `callToAction` (`shop_now`, `learn_more`, …) on each ad. It wins over the `primaryText`/`headline`/`callToAction` options.
 - `pixelId`: required for website leads and sales; the selected ad account must own the pixel. Leads optimize for LEAD, sales for PURCHASE. Missing/foreign pixels fail setup; no fallback to traffic.
 
 Payment and Instagram-link blockers stop preparation before the approval card. Unknown setup evidence also stops preparation. Automatic placements remain in use. The image creative sends `instagram_user_id` beside `page_id` and an explicit CTA whose link matches the destination. Reviewed names are preserved; references and checkpoints identify objects.

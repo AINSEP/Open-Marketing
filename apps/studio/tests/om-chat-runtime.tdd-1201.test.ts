@@ -18,10 +18,10 @@ const fullAccess: Runtime = { ...codex, id: 'cli:full-access', runtimeId: 'full-
 const offline: Runtime = { ...codex, id: 'cli:opencode', name: 'OpenCode', runtimeId: 'opencode', available: false, authStatus: 'missing' };
 const sandbox: AssistantSettings = { mode: 'sandbox', model: 'sandbox', connectionId: null };
 const connected: AssistantSettings = { mode: 'model', provider: 'sample-provider-a', model: 'sample-large',
-  connectionId: 'connected-a', effort: 'default' };
+  connectionId: 'connected-a', effort: 'low' };
 const local: AssistantSettings = { mode: 'cli', provider: 'openai', runtimeId: 'codex', model: 'local-model', connectionId: null, effort: 'low' };
 const localSelection = { agentId: 'codex', model: 'local-model', reasoning: 'low' };
-const secondSelection = { agentId: 'om-runtime:sample-provider-b', model: 'sample-balanced', reasoning: 'default' };
+const secondSelection = { agentId: 'om-runtime:sample-provider-b', model: 'sample-balanced', reasoning: 'low' };
 const unavailable = { ok: false, error: { code: 'unavailable', message: 'Settings service unavailable', retryable: true } } as const;
 
 const hosts: ReturnType<typeof testStudio>[] = [];
@@ -153,7 +153,7 @@ it('R06 preserves a confirmed model when the picker supplies an unadvertised mod
   const host = await fixture();
   const { result } = host.renderRuntime();
   await act(async () => { result.current.change({ ...secondSelection, model: 'missing-model' }); });
-  expect(result.current.selection).toEqual({ agentId: 'om-runtime:sample-provider-a', model: 'sample-large', reasoning: 'default' });
+  expect(result.current.selection).toEqual({ agentId: 'om-runtime:sample-provider-a', model: 'sample-large', reasoning: 'low' });
   expect(host.saved()).toEqual(connected);
 });
 
@@ -255,7 +255,7 @@ it('R17 queues an effort change behind an in-flight model write for that model',
   const host = await fixture();
   const first = Promise.withResolvers<void>();
   host.api.setSettings = async ({ settings }) => {
-    if (settings.effort === 'default') await first.promise;
+    if (settings.effort === 'low') await first.promise;
     return host.commit(settings);
   };
   const { result } = host.renderRuntime();

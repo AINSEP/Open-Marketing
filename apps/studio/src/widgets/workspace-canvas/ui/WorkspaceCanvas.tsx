@@ -1,6 +1,6 @@
 import { formatMoney, useWorkspaceCanvas } from "./WorkspaceCanvas.hooks.js";
 import type { WorkspaceCanvasProps, WorkspaceCanvasModel, CampaignLaunchReviewProps } from "./WorkspaceCanvas.hooks.js";
-import type { StudioRow } from "../../../shared/api/index.js";
+import type { StudioApiPort, StudioRow } from "../../../shared/api/index.js";
 import type { NavigationTarget } from "@open-marketing/contracts";
 import type { ReactElement, ReactNode } from "react";
 import { CreativeMediaCanvas } from "./CreativeMediaCanvas.js";
@@ -14,6 +14,8 @@ import { useI18n, useT } from '@jini-ai/ui';
 import { PageTabs, PageTabIcon } from '../../../shared/ui/index.js';
 import { CampaignDetail } from './CampaignDetail.js';
 import { campaignDates, campaignHref, campaignsHref, dailyAmount, objectives } from './CampaignDetail.rules.js';
+import { useCampaignCardActions } from './campaign-card.hooks.js';
+import { studioAdminKit } from '../../../shared/ui/admin-kit.js';
 import { hasPaidSending } from './allowance.rules.js';
 import { useCampaignSelection } from './canvas-selection.hooks.js';
 
@@ -25,7 +27,7 @@ export function WorkspaceCanvas(props: WorkspaceCanvasProps): ReactElement {
   return <section className="workspace-canvas" data-view={props.target}>
     {props.snapshot.mode === "sample" && <div className="preview-notice"><span aria-hidden="true">◈</span><p>{t("Preview workspace. All content and approvals are samples; no external call or spend will run.")}</p></div>}
     {campaign.hasSelection && <article className="canvas-card" ref={campaign.ref} tabIndex={-1} data-selected-campaign="true" data-agent-selection="row" data-agent-selection-id={campaign.selected?.id}>
-      {campaign.selected ? <CampaignDetail key={campaign.selected.id} row={campaign.selected} api={props.api} runtime={props.runtime} refresh={campaign.refresh} />
+      {campaign.selected ? <CampaignDetail key={campaign.selected.id} row={campaign.selected} api={props.api} runtime={props.runtime} refresh={campaign.refresh} startEditing={campaign.edit} />
         : <div className="canvas-card-body"><a href={campaignsHref}>{t('Back to campaigns')}</a><p role="status">{t(campaign.loading ? 'Loading campaign…' : 'Campaign not available')}</p></div>}
     </article>}
     {props.target === "campaigns" && <div>{canvas.launches.map(renderLaunch)}</div>}
@@ -43,7 +45,7 @@ function CanvasContent({ props, canvas, rows }: { readonly props: WorkspaceCanva
   if (target === "measure" && props.snapshot.mode === "connected" && !canvas.operations) return null;
   if (!canvas.emptyState) return <DomainCanvas model={canvas} target={target} action={props.allowanceAction} paidAction={props.paidSendingAction} />;
   const recorded = recordedLabel({ target, mode: props.snapshot.mode, hasRows: rows.length > 0 });
-  if (recorded !== null) return <SnapshotRows rows={rows} label={t(recorded)} campaign={target === "campaigns" && props.snapshot.mode === "connected"} />;
+  if (recorded !== null) return <SnapshotRows rows={rows} label={t(recorded)} campaign={target === "campaigns" && props.snapshot.mode === "connected"} media={props.api.media} />;
   if (target === "campaigns" && canvas.launches.length) return null;
   return <>
     <CanvasEmptyState model={canvas.emptyState} onOpenChat={props.onOpenChat} />
@@ -65,7 +67,7 @@ function recordedLabel({ target, mode, hasRows }: { target: NavigationTarget; mo
   return target === 'activity' && mode === 'connected' ? 'Recorded activity' : null;
 }
 
-function SnapshotRows(props: { readonly rows: readonly StudioRow[]; readonly label?: string; readonly campaign?: boolean }) {
+function SnapshotRows(props: { readonly rows: readonly StudioRow[]; readonly label?: string; readonly campaign?: boolean; readonly media?: StudioApiPort["media"] }) {
   return props.rows.length === 0 ? null : <>
     {props.label && <div className="section-heading"><h2>{props.label}</h2></div>}<div className="canvas-grid">{renderRows(props)}</div>
   </>;
@@ -93,26 +95,35 @@ function DomainCanvas(props: { readonly model: WorkspaceCanvasModel; readonly ta
     default: { const exhaustive: never = props.target; throw new Error("Unsupported domain canvas: " + exhaustive); }
   }
 }
-function renderRows({ rows, campaign }: { rows: readonly StudioRow[]; campaign?: boolean }) {
+function renderRows({ rows, campaign, media }: { rows: readonly StudioRow[]; campaign?: boolean; media?: StudioApiPort["media"] }) {
   const cards: ReactElement[] = [];
   for (const row of rows) {
-    cards.push(campaign ? <CampaignListCard key={row.id} row={row} /> : <article key={row.id} className="canvas-card" data-agent-selection="row" data-agent-selection-id={row.id}>
+    cards.push(campaign ? <CampaignListCard key={row.id} row={row} media={media} /> : <article key={row.id} className="canvas-card" data-agent-selection="row" data-agent-selection-id={row.id}>
       <div className="canvas-card-body"><span className="row-status">{row.status}</span><h3>{row.title}</h3><p>{row.detail}</p></div></article>);
   }
   return cards;
 }
 
-function CampaignListCard({ row }: { row: StudioRow }) {
+const { Button } = studioAdminKit.components;
+
+function CampaignListCard({ row, media }: { row: StudioRow; media?: StudioApiPort["media"] }) {
   const { t, locale } = useI18n();
-  return <a href={campaignHref(row)} aria-label={row.title} className="canvas-card campaign-card-link" data-agent-selection="row" data-agent-selection-id={row.id}>
+  const actions = useCampaignCardActions({ row });
+  return <article aria-label={row.title} className="canvas-card campaign-card" data-agent-selection="row" data-agent-selection-id={row.id}>
+    {row.thumbnailId && media && <img className="campaign-card-thumb" src={media.contentUrl({ id: row.thumbnailId })} alt="" />}
     <div className="canvas-card-body"><CampaignStatus status={row.status} deployed={!!row.deploymentOperationId} />
-      <h3>{row.title}</h3>
+      <h3><a href={campaignHref(row)} className="campaign-card-title">{row.title}</a></h3>
+      {row.headline && <p className="campaign-card-headline">{row.headline}</p>}
       <p>{row.objective ? t(objectives[row.objective]) : row.detail}</p>
       {row.objective && row.detail !== row.objective && <p>{row.detail}</p>}
       <p>{row.dailySpendCap ? t('{amount} per day', { amount: dailyAmount({ cap: row.dailySpendCap, locale }) }) : t('Not set')}</p>
       <p>{row.schedule ? campaignDates({ schedule: row.schedule, locale }) : t('Not set')}</p>
+      <div className="integration-actions campaign-card-actions">
+        <Button variant="primary" onPress={actions.view} attrs={{ 'aria-label': t('View {title}', { title: row.title }) }}>{t('View')}</Button>
+        {actions.editable && <Button variant="secondary" onPress={actions.edit} attrs={{ 'aria-label': t('Edit {title}', { title: row.title }) }}>{t('Edit')}</Button>}
+      </div>
     </div>
-  </a>;
+  </article>;
 }
 
 function renderLaunch(props: CampaignLaunchReviewProps) { return <CampaignLaunchReview key={props.operationId} {...props} />; }

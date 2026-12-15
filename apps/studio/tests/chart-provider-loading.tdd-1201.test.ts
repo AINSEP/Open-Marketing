@@ -21,7 +21,7 @@ const denied: Outcome<ChartProviderList> = { ok: false, error: { code: 'forbidde
 const generic = { code: 'unavailable', message: 'Chart providers unavailable', retryable: false };
 
 const importFixture: StudioChartHost['importModule'] = async ({ url }) => {
-  if (url !== descriptor.javascript) throw new Error('Unexpected chart module: ' + url);
+  if (new URL(url, document.location.origin).href !== new URL(descriptor.javascript, document.location.origin).href) throw new Error('Unexpected chart module: ' + url);
   const provider: ChartProvider<HTMLElement> = {
     mount({ element, spec: chart }) {
       element.textContent = 'Provider plotted ' + chart.data[0].quarter + ': ' + chart.data[0].revenue;
@@ -188,4 +188,16 @@ it('C09 discards validated inventory if the revision changes before it can publi
   } finally {
     await act(async () => { root.unmount(); });
   }
+});
+
+it('C-dev hands the module loader an absolute URL so Vite dev cannot append ?import to a chart asset', async () => {
+  // Vite's dev client rewrites a variable import("/path") to "/path?import"; the asset route refuses any query,
+  // which silently turned every dev-served chart into a table. Absolute URLs are left alone by Vite.
+  const seen: string[] = [];
+  const time = testRuntime();
+  const host = createBrowserChartHost({ document, api: { tool: async () => ({ ok: true, value: {} }) } as never, runtime: time.runtime,
+    importModule: async ({ url }) => { seen.push(url); return {}; } });
+  await host.importModule({ url: descriptor.javascript });
+  expect(seen).toEqual([new URL(descriptor.javascript, document.location.origin).href]);
+  expect(seen[0]).toMatch(/^https?:\/\//);
 });

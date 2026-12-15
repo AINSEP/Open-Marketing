@@ -144,3 +144,16 @@ it('loads plugin assets by absolute URL so the dev server cannot add a query the
   (await loading)();
   expect(link?.isConnected).toBe(false);
 });
+
+it("mounts the calendar in the owner's configured time zone, not the browser's", async () => {
+  const { runtime } = testRuntime();
+  const api = { ...createSampleStudioApi({ runtime }), calendarPage: async (): Promise<Outcome<CalendarPageData>> => ({ ok: true, value: { ...page, timeZone: 'America/Los_Angeles' } }) };
+  const mountCalendar = vi.fn(() => ({ ready: Promise.resolve(), refresh: vi.fn(async () => undefined), destroy: vi.fn() }));
+  const calendarHost: StudioCalendarHost = {
+    render: ({ container, html }) => { container.innerHTML = html; return container.querySelector<HTMLElement>('section.jini-calendar') ?? undefined; },
+    loadStylesheet: vi.fn(async () => () => {}), importModule: vi.fn(async () => ({ mountCalendar })),
+  };
+  render(createElement(CalendarPage, { api, runtime, session: fakeChat().chat, host: calendarHost }));
+  await waitFor(() => expect(mountCalendar).toHaveBeenCalledTimes(1));
+  expect((mountCalendar.mock.calls as unknown as [[unknown, { timeZone?: string }]])[0][1].timeZone).toBe('America/Los_Angeles');
+});

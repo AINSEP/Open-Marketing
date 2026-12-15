@@ -1,3 +1,4 @@
+import { useEffect } from 'react';
 import { createPortal } from 'react-dom';
 import { ChatSurfacesProvider, type ChatSurfaces } from '@jini-ai/chat/react';
 import { ChatFab } from '@jini-ai/admin/shell/components/ChatFab/ChatFab';
@@ -48,8 +49,22 @@ function ChatPaneView({ props, chat }: { props: OMChatPaneProps; chat: OMChatPan
   </>;
 }
 
+/** Jini's toggle always sets a hover title that repeats its aria-label; drop it so the top bar stays quiet. */
+function useQuietTitle(input: { slot: HTMLElement | null | undefined }): void {
+  useEffect(() => {
+    const { slot } = input;
+    if (!slot) return;
+    const strip = (): void => { slot.querySelector('button[title]')?.removeAttribute('title'); };
+    strip();
+    const observer = new MutationObserver(strip);
+    observer.observe(slot, { attributes: true, attributeFilter: ['title'], childList: true, subtree: true });
+    return () => observer.disconnect();
+  }, [input.slot]);
+}
+
 /** A host that supplies a top-bar slot gets the toggle there, fixed in place; without one the toggle floats and drags. */
 function AssistantToggle({ slot, fab }: { slot: HTMLElement | null | undefined; fab: OMChatPaneModel['fab'] }) {
+  useQuietTitle({ slot });
   if (slot === undefined) return <ChatFab {...fab} />;
   return slot ? createPortal(<ChatFab {...fab} useFab={fixedFabPosition} />, slot) : null;
 }

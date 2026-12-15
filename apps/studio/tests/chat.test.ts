@@ -67,7 +67,7 @@ it('closing the dock preserves the Jini draft; New chat resets it', async () => 
     await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'New' })); });
     expect(dock.queryByDisplayValue('Keep this draft')).toBeNull();
     expect(host.props.session.getSnapshot().conversationId).toBeNull();
-    expect(await dock.findByRole('button', { name: 'Reasoning: Default' })).toBeDefined();
+    expect(await dock.findByRole('button', { name: 'Reasoning: Medium' })).toBeDefined();
     expect(await dock.findByRole('button', { name: 'Model: Sample Large' })).toBeDefined();
     expect(screen.queryByText(/coming soon/i)).toBeNull();
   } finally { host.dispose(); }

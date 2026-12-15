@@ -82,28 +82,28 @@
       "do": "visible",
       "target": {
         "text": "Paused · saved here only",
-        "within": "a.canvas-card"
+        "within": "article.campaign-card"
       }
     },
     {
       "do": "visible",
       "target": {
         "text": "$5 per day",
-        "within": "a.canvas-card"
+        "within": "article.campaign-card"
       }
     },
     {
       "do": "visible",
       "target": {
         "text": "Dec 15 – Dec 31",
-        "within": "a.canvas-card"
+        "within": "article.campaign-card"
       }
     },
     {
       "do": "visible",
       "target": {
         "text": "Website visits",
-        "within": "a.canvas-card"
+        "within": "article.campaign-card"
       }
     },
     {

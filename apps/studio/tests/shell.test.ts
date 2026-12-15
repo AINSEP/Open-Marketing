@@ -123,7 +123,7 @@ it("refreshes the open add-on view on reattachment and preserves the search and 
   const hydrate = vi.spyOn(props.session, "hydrate");
   try {
     const user = userEvent.setup(); const view = render(createElement(Shell, props));
-    await screen.findByText("Connected");
+    await screen.findByText("Server connected");
     act(() => props.navigation.select({ target: "connections" }));
     await screen.findByRole("listitem", { name: "Sample key service" });
     await user.type(screen.getByRole("searchbox", { name: "Search add-ons" }), "Sample key");
@@ -169,7 +169,7 @@ it("reads subscription-time changes, keeps a stable subscription and releases re
   view.unmount(); expect(nextUnsubscribe).toHaveBeenCalledTimes(1);
 });
 it.each([
-  ["connected", "Connected", "Server connected"],
+  ["connected", null, "Server connected"],
   ["sample", "Sample data", "Local sandbox · preview"],
   ["unavailable", "Unavailable", "Server unavailable"],
 ] as const)("presents %s consistently in both connection labels", async (mode, badge, sidebar) => {
@@ -179,8 +179,9 @@ it.each([
   const api = { ...host.props.api, snapshot: async () => ({ ok: true, value: { ...original.value, mode } } as const) };
   try {
     render(createElement(Shell, { ...host.props, api }));
-    expect(await screen.findByText(badge)).toBeDefined();
-    expect(screen.getByText(sidebar)).toBeDefined();
+    expect(await screen.findByText(sidebar)).toBeDefined();
+    if (badge) expect(screen.getByText(badge).closest(".mode-badge")).not.toBeNull();
+    else { expect(screen.queryByText("Connected")).toBeNull(); expect(document.querySelector(".mode-badge")).toBeNull(); }
     expect(screen.queryByText("Connection pending")).toBeNull();
     expect(screen.queryByText("Server status unconfirmed")).toBeNull();
   } finally { host.dispose(); }

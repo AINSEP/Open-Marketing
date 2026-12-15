@@ -4,17 +4,18 @@ import { studioAdminKit } from '../../../shared/ui/admin-kit.js';
 import { CampaignLaunchAction, CampaignStatus } from './CampaignSafetyCanvas.js';
 import { campaignDates, campaignsHref, dailyAmount, objectives } from './CampaignDetail.rules.js';
 import { imageOptions, useCampaignDetail } from './CampaignDetail.hooks.js';
+import { AdPreview } from './AdPreview.js';
+import { callToActionOptions } from './ad-preview.rules.js';
 
-const { Badge, Button, ConfirmDialog, Menu, Notice, Select, TextField } = studioAdminKit.components;
+const { Badge, Button, ConfirmDialog, Menu, Notice, Select, TextArea, TextField } = studioAdminKit.components;
 type Props = Parameters<typeof useCampaignDetail>[0];
 type Model = ReturnType<typeof useCampaignDetail>;
 
-export function CampaignDetail({ row, api, runtime, refresh }: Props) {
+export function CampaignDetail({ row, api, runtime, refresh, startEditing }: Props) {
   const { t, locale } = useI18n();
-  const model = useCampaignDetail({ row, api, runtime, refresh });
+  const model = useCampaignDetail({ row, api, runtime, refresh, startEditing });
   const deployed = !!row.deploymentOperationId;
   const missing = model.missing;
-  const editable = !deployed && row.revision !== undefined && !!api.tool;
   return <div className="canvas-card-body">
     <a href={campaignsHref}>{t('Back to campaigns')}</a>
     <h3>{row.title}</h3><CampaignStatus status={row.status} deployed={deployed} />
@@ -32,7 +33,7 @@ export function CampaignDetail({ row, api, runtime, refresh }: Props) {
         <div><dt>{t('Ad accounts')}</dt><dd>{row.targetAccountIds?.join(', ') || t('No ad account selected')}</dd></div>
       </dl>
       {adPreviews({ row, api })}
-      {editable && <div className="integration-actions"><Button onPress={model.edit} disabled={model.busy}>{t('Edit campaign')}</Button>
+      {model.editable && <div className="integration-actions"><Button onPress={model.edit} disabled={model.busy}>{t('Edit campaign')}</Button>
         <Menu label={t('More actions')} items={model.actions} disabled={model.busy} /></div>}
     </>}
     {row.status === 'paused' && row.deploymentOperationId && <CampaignLaunchAction key={row.deploymentOperationId} api={api} runtime={runtime}
@@ -45,11 +46,8 @@ export function CampaignDetail({ row, api, runtime, refresh }: Props) {
 
 function adPreviews({ row, api }: Pick<Props, 'row' | 'api'>) {
   const result: ReactElement[] = [];
-  for (const [index, ad] of (row.ads ?? []).entries()) result.push(<div key={index} className="integration-actions">
-    {ad.creativeId && api.media && <img width={96} src={api.media.contentUrl({ id: ad.creativeId })} alt="" />}
-    {ad.destinationUrl && <a href={ad.destinationUrl} target="_blank" rel="noreferrer">{ad.destinationUrl}</a>}
-  </div>);
-  return result;
+  for (const [index, ad] of (row.ads ?? []).entries()) result.push(<AdPreview key={index} ad={ad} number={index + 1} media={api.media} />);
+  return result.length ? <div className="ad-preview-list">{result}</div> : null;
 }
 
 function CampaignForm({ model, row, api }: Pick<Props, 'row' | 'api'> & { model: Model }) {
@@ -85,6 +83,10 @@ function adFields({ model, api, t, ads }: { model: Model; api: Props['api']; t: 
       options={imageOptions({ items: model.images, selected: ad.creativeId, none: t('No image') })} />
     {ad.creativeId && api.media && <img width={96} src={api.media.contentUrl({ id: ad.creativeId })} alt="" />}
     <TextField type="url" label={t('Landing page link')} value={ad.destinationUrl ?? ''} onValueChange={model.changeAd({ index, key: 'destinationUrl' })} />
+    <TextField label={t('Headline')} value={ad.headline ?? ''} onValueChange={model.changeAd({ index, key: 'headline' })} />
+    <TextArea label={t('Primary text')} rows={3} value={ad.primaryText ?? ''} onValueChange={model.changeAd({ index, key: 'primaryText' })} />
+    <TextField label={t('Link description')} value={ad.description ?? ''} onValueChange={model.changeAd({ index, key: 'description' })} />
+    <Select label={t('Button text')} value={ad.callToAction ?? ''} options={callToActionOptions({ t })} onValueChange={model.changeAd({ index, key: 'callToAction' })} />
     <Button variant="secondary" onPress={model.removeAd({ index })}>{t('Remove ad')}</Button>
   </fieldset>);
   return result;

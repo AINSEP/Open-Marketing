@@ -40,5 +40,11 @@
   .overview-campaign strong { grid-column:1/-1; }
 }
 
-.workspace-canvas .campaign-card-link { display:block; color:inherit; text-decoration:none; }
-.campaign-card-link:focus-visible { outline:2px solid var(--jini-accent-strong); outline-offset:2px; }
+.workspace-canvas .campaign-card { overflow:hidden; transition:border-color .15s ease, box-shadow .15s ease; }
+.campaign-card:hover, .campaign-card:focus-within { border-color:var(--jini-accent-strong); box-shadow:var(--jini-overlay-shadow); }
+.campaign-card-thumb { display:block; width:100%; aspect-ratio:16/9; object-fit:cover; background:var(--jini-bg); border-bottom:var(--jini-border-width) solid var(--jini-panel-border); }
+.campaign-card-title { color:inherit; text-decoration:none; }
+.campaign-card-title:hover { text-decoration:underline; }
+.canvas-card .campaign-card-headline { font-weight:var(--jini-font-weight-semibold); }
+.campaign-card-actions { margin-top:var(--jini-space-4); }
+@media (prefers-reduced-motion:reduce) { .workspace-canvas .campaign-card { transition:none; } }

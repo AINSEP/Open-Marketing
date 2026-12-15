@@ -15,6 +15,8 @@ export const assistantUiManifests = [...ALL_MANIFESTS, { ...chartSpec,
 export const chartSurfaceInputSchema = z.discriminatedUnion('action', [
     z.strictObject({ action: z.literal('read') }),
     z.strictObject({ action: z.literal('remove_note'), surfaceId: idSchema, revision: z.number().int().positive(), componentId: idSchema }),
+    z.strictObject({ action: z.literal('replace'), surfaceId: idSchema, revision: z.number().int().positive(),
+        components: z.array(z.record(z.string(), z.unknown())).min(1).max(100) }),
     z.strictObject({ action: z.literal('undo'), surfaceId: idSchema, revision: z.number().int().positive() }),
 ]);
 export type ChartSurfaceInput = z.infer<typeof chartSurfaceInputSchema>;
@@ -90,6 +92,7 @@ export function createLiveChartSurfaces() {
 
 function editedComponents({ chart, edit }: { chart: Chart; edit: ChartEdit }): Outcome<WireComponent[]> {
     if (edit.action === 'remove_note') return withoutNote({ components: chart.components, id: edit.componentId });
+    if (edit.action === 'replace') return { ok: true, value: edit.components as WireComponent[] };
     if (chart.previous) return { ok: true, value: chart.previous };
     return localFailure({ code: 'unavailable', message: 'There is no chart edit to undo.' });
 }

@@ -72,7 +72,7 @@ async function page(required: { deps: Dependencies; row: RunRow; after: number }
  * @example const runs = createAssistantRuns({ kernel, durable, ledger, conversations, media, clock, ids, observer });
  * @complexity <=8,192 events/2 MiB per run; indexed reads and one locked transaction per accepted event.
  */
-export function createAssistantRuns(required: Dependencies): AssistantRuns & { readAttachmentFile: ReadRunAttachmentFile; hasRunZip(required: { context: CallContext; id: string; name: string }): Promise<boolean>; hasLeadAttachment(required: { context: CallContext; attachmentId: string }): Promise<boolean> } {
+export function createAssistantRuns(required: Dependencies): AssistantRuns & { readAttachmentFile: ReadRunAttachmentFile; hasRunZip(required: { context: CallContext; id: string; name: string }): Promise<boolean>; hasLeadAttachment(required: { context: CallContext; attachmentId: string }): Promise<boolean>; leadAttachmentIdByName(required: { context: CallContext; name: string }): Promise<string | undefined> } {
  const boundary = <T>(input: { context: CallContext; operation: string; work(): Promise<Outcome<T>> }) => conversationBoundary({ ...input, observer: required.observer });
  const cliSessions = conversationCliSessions(required);
  const reader = createRunFileReader({});
@@ -108,6 +108,8 @@ export function createAssistantRuns(required: Dependencies): AssistantRuns & { r
   hasLeadAttachment(input) {
    return acceptsRunFile({ ...input, deps: required, id: input.attachmentId, matches: ref => /\.(csv|xlsx)$/i.test(ref.name) });
   },
+  leadAttachmentIdByName: async input => (await runFileRefs({ ...input, deps: required })).find(ref => ref.kind === 'file'
+   && ref.name.toLowerCase() === input.name.toLowerCase() && /\.(csv|xlsx)$/i.test(ref.name))?.path,
   initialize: input => boundary({ ...input, operation: 'assistant.runs.interrupt', work: async () => {
    // Bounded boot batches interrupt, never reissue a model request or restore a token.
    while (true) {
@@ -123,14 +125,20 @@ export function createAssistantRuns(required: Dependencies): AssistantRuns & { r
  };
 }
 
+/** File receipts frozen into the authenticated current turn. Owners use scoped storage and have none here. */
+async function runFileRefs(input: { context: CallContext; deps: Dependencies }): Promise<ChatAttachmentRef[]> {
+ const runId = input.context.runId ?? (input.context.principal.kind === 'agent' ? input.context.principal.runId : undefined);
+ if (!runId) return [];
+ const row = await ownedRun({ ...input, runId });
+ if (!row || !activeRun({ ...input, row })) return [];
+ return assistantContextSchema.parse(JSON.parse(row.settings_json)).attachments ?? [];
+}
+
 /** Match only file receipts frozen into the authenticated current turn. Owners use scoped storage. */
 async function acceptsRunFile(input: { context: CallContext; id: string; deps: Dependencies; matches(ref: ChatAttachmentRef): boolean }): Promise<boolean> {
  const runId = input.context.runId ?? (input.context.principal.kind === 'agent' ? input.context.principal.runId : undefined);
  if (!runId) return input.context.principal.kind === 'owner';
- const row = await ownedRun({ ...input, runId });
- if (!row || !activeRun({ ...input, row })) return false;
- const frozen = assistantContextSchema.parse(JSON.parse(row.settings_json));
- return frozen.attachments?.some(ref => ref.kind === 'file' && ref.path === input.id && input.matches(ref)) ?? false;
+ return (await runFileRefs(input)).some(ref => ref.kind === 'file' && ref.path === input.id && input.matches(ref));
 }
 
 function grantContext(required: { grant: RunGrantMetadata }): CallContext {

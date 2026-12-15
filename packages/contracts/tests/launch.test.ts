@@ -54,3 +54,11 @@ it("rejects cycles, BigInt and combined JSON above 64 KiB", () => {
   const input = { ...launch(), ads: Array.from({ length: 20 }, (_, index) => ({ creativeId: String(index), destinationUrl: "https://example.test/" + "界".repeat(1900) })) };
   expect(neutralCampaignLaunchSchema.safeParse(input).success).toBe(false);
 });
+it("keeps optional neutral ad copy and rejects vendor CTAs, blank or oversized copy", () => {
+  const copy = { headline: "Dewy Skin Tint", primaryText: "Glow that lasts all day.", description: "Free shipping", callToAction: "shop_now" };
+  const ad = { ...launch().ads[0], ...copy };
+  expect(neutralCampaignLaunchSchema.parse({ ...launch(), ads: [ad] }).ads[0]).toEqual(ad);
+  expect(neutralCampaignLaunchSchema.parse(launch()).ads[0]).toEqual(launch().ads[0]);
+  for (const bad of [{ callToAction: "SHOP_NOW" }, { headline: "  " }, { headline: "h".repeat(256) }, { primaryText: "p".repeat(2201) }, { description: "" }, { cta: "shop_now" }])
+    expect(neutralCampaignLaunchSchema.safeParse({ ...launch(), ads: [{ ...launch().ads[0], ...bad }] }).success).toBe(false);
+});

@@ -18,7 +18,7 @@ it('labels form submissions without exposing references, plus attribution and al
   const f = fixture();
   const { container } = render(<LeadsPage api={f.api} runtime={f.host.runtime} />);
   expect(await screen.findByText('Form submission')).toBeTruthy();
-  expect(screen.getByText('Unattributed')).toBeTruthy();
+  expect(screen.queryByText('Unattributed')).toBeNull();
   expect(screen.getByText('Campaign-attributed')).toBeTruthy();
   expect(container.textContent).not.toContain('submission-1');
   expect(container.textContent).not.toContain('paid-campaign');
@@ -83,4 +83,19 @@ it('sends a wire-safe email-only lead and refreshes the list', async () => {
   const call = tool.mock.calls[1][0].call;
   expect(call.name).toBe('om_leads_add');
   expect(call.input).toStrictEqual({ name: 'Taylor Moss', email: 'taylor@example.test', source: 'Manual referral', consent: 'unknown' });
+});
+
+it('lists an imported lead compactly: name, visible source chip, tags, stage and date, without per-row consent noise', async () => {
+  const imported = { ...unattributed, leadId: 'lead-csv', source: { kind: 'manual' as const, ref: 'import-1' }, createdAt: Date.UTC(2026, 11, 14, 12),
+    manual: { name: 'Ada Lovelace', source: 'sunrise-leads.csv', consent: 'unknown' as const }, tags: ['sunrise'] };
+  const f = fixture({ items: [imported] });
+  render(<LeadsPage api={f.api} runtime={f.host.runtime} />);
+  const row = (await screen.findByText('Ada Lovelace')).closest('li')!;
+  const chip = within(row).getByText('sunrise-leads.csv');
+  expect(chip.classList.contains('lead-chip')).toBe(true);
+  expect(within(row).getByRole('link', { name: 'sunrise' })).toBeTruthy();
+  expect(within(row).getByText('Dec 14, 2026')).toBeTruthy();
+  expect(row.textContent).not.toContain('Consent not known');
+  expect(row.textContent).not.toContain('Unattributed');
+  expect(within(row).getByRole('combobox', { name: 'Stage for Ada Lovelace' })).toBeTruthy();
 });

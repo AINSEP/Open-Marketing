@@ -37,6 +37,12 @@
 
 .om-report > * { grid-area: 1 / 1; min-width: 0 }
 .om-report .jini-chart-host[aria-busy="true"] { visibility: hidden }
+/* TEMP until Jini 0.7.22 (.jini-ui-data-table-frame[hidden]); remove on upgrade. Jini injects an unlayered .jini-ui-data-table-frame{display:block}, which beats [hidden] and this layer, so !important. */
+.om-report [data-chart-fallback][hidden] { display: none !important }
 .om-report [aria-busy="true"] > [data-chart-fallback],
 .om-report [aria-busy="false"] + .om-chart-loading { display: none }
 .om-chart-loading { display: block; background: var(--jini-surface) }
+
+/* Side-by-side text options (a Row of cards): wrap long text, never truncate, stack when narrow. */
+.a2ui-surface-card .a2ui-row:has(> [class*="rounded-xl"]) { flex-wrap: wrap; gap: var(--jini-space-2); align-items: stretch }
+.a2ui-surface-card .a2ui-row > [class*="rounded-xl"] { flex: 1 1 14rem; min-width: 0; white-space: normal; overflow-wrap: anywhere; text-overflow: clip; overflow: visible }

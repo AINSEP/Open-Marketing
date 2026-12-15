@@ -24,7 +24,7 @@ export function TopBar(props: TopBarProps) {
       <button className="history-button" type="button" onClick={props.history.forward} disabled={!props.history.canForward} aria-label={t('Forward')} title={t('Forward')} data-agent-element={HISTORY_FORWARD_HANDLE} data-agent-label={t('Forward')} data-agent-role="button"><TopBarIcon markup={NAV_ICONS.forward} /></button>
     </div>
     <div className="topbar-actions">
-      <span className="mode-badge" role="status" data-state={props.connection.state}>{props.connection.badge}</span>
+      {props.connection.state === 'connected' ? null : <span className="mode-badge" role="status" data-state={props.connection.state}>{props.connection.badge}</span>}
       <span className="topbar-chat-slot" ref={props.toggleRef} />
       <SettingsMenu api={props.api} active={props.settingsActive} />
     </div>
