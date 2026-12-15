@@ -20,7 +20,9 @@ export function dailyAmount({ cap, locale }: { cap: Money; locale: string }): st
 }
 export function campaignDates({ schedule, locale }: { schedule: NonNullable<StudioRow['schedule']>; locale: string }) {
   const dates = new Intl.DateTimeFormat(locale, { month: 'short', day: 'numeric', timeZone: schedule.timezone });
-  return dates.format(schedule.window.start) + ' – ' + dates.format(schedule.window.end);
+  const { start, end } = schedule.window;
+  // The window is half-open: it ends at the midnight that starts the next day, so name the last day it covers.
+  return dates.format(start) + ' – ' + dates.format(end > start ? end - 1 : end);
 }
 function dateValue({ epoch, timezone }: { epoch: number; timezone: string }) {
   return formatTimestamp({ iso: new Date(epoch).toISOString() }, { viewerTimeZone: timezone }).split(' ')[0];

@@ -100,11 +100,20 @@ function campaignRow(required: { record: CampaignRecord | NeutralCampaignRecord;
         const detail = references ? record.campaign.objective + ' · References: ' + references : record.campaign.objective;
         return { id: record.campaignId, title: record.campaign.name, detail: record.cancelledDeployment && !deployment
             ? 'Sending cancelled. Nothing was sent to the ad platform.' : detail,
-            objective: record.campaign.objective, schedule: record.campaign.schedule, dailySpendCap: record.dailySpendCap ?? null,
+            objective: record.campaign.objective, schedule: record.campaign.schedule, dailySpendCap: dailyLimit({ record }),
             status: deployment?.status ?? record.localState ?? 'draft', ...(deployment ? { deploymentOperationId: deployment.operationId } : {}) };
     }
     return { id: record.receipt.campaignId, title: record.draft.name, detail: record.draft.objective,
         status: record.observation?.state ?? 'unknown' };
+}
+
+/** A saved cap wins; an unpaused draft keeps its budget on each target, so show their per-day total (one currency only). */
+function dailyLimit({ record }: { record: NeutralCampaignRecord }) {
+    if (record.dailySpendCap) return record.dailySpendCap;
+    const budgets = record.campaign.targets.map(target => target.dailyBudget);
+    const currency = budgets[0]?.currency;
+    if (!currency || budgets.some(budget => budget.currency !== currency)) return null;
+    return { currency, minorUnits: budgets.reduce((sum, budget) => sum + budget.minorUnits, 0) };
 }
 
 /** Resolve one scoped campaign and attach the same saved evidence used by the campaign list. */
