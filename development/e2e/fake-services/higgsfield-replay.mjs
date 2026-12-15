@@ -19,10 +19,10 @@ export function rpcReply({ text }) {
 
 const promptOf = ({ args }) => String(args?.params?.prompt ?? '').trim();
 const keyOf = ({ prompt }) => createHash('sha256').update(prompt).digest('hex').slice(0, 16);
-const https = value => typeof value === 'string' && value.startsWith('https:') ? value : undefined;
+const https = ({ value }) => typeof value === 'string' && value.startsWith('https:') ? value : undefined;
 /** The finished file: a resource link, or the live API's generation.results.rawUrl once the job completed. */
-const linkOf = ({ result }) => https(result?.content?.find(item => item?.type === 'resource_link')?.uri)
-  ?? (result?.structuredContent?.generation?.status === 'completed' ? https(result.structuredContent.generation.results?.rawUrl) : undefined);
+const linkOf = ({ result }) => https({ value: result?.content?.find(({ type }) => type === 'resource_link')?.uri })
+  ?? (result?.structuredContent?.generation?.status === 'completed' ? https({ value: result.structuredContent.generation.results?.rawUrl }) : undefined);
 /** Price calls: the live sibling estimate tool, or the older in-tool get_cost flag. */
 const isQuote = ({ name, args }) => name === 'estimate_image_cost' || (name === 'generate_image' && Boolean(args?.params?.get_cost));
 /** Drop signatures from every other URL (thumbnails, previews) before a reply is saved. */
@@ -31,14 +31,14 @@ const save = ({ dir, name, value }) => writeFileSync(join(dir, name), JSON.strin
 
 /** Wrap the real hosted MCP send: keep the catalog, quote, submit, every job_status reply and the image bytes.
  * Saves no headers or tokens; the signed image URL is replaced with a placeholder. */
-export function recordHiggsfield({ io, dir, note = () => {}, fetchImage = url => fetch(url) }) {
+export function recordHiggsfield({ io, dir, note = () => {}, fetchImage = ({ url }) => fetch(url) }) {
   const real = io.addonFederation.exchange.send;
   const state = { quotes: new Map(), jobs: new Map() };
   mkdirSync(dir, { recursive: true });
-  io.addonFederation.exchange.send = async (request, options) => {
+  io.addonFederation.exchange.send = async ({ ...request }, { ...options } = {}) => {
     const reply = await real(request, options);
     try { await capture({ dir, state, frame: JSON.parse(String(options?.body ?? '{}')), reply: rpcReply({ text: reply.text }), fetchImage, note }); }
-    catch (error) { note('replay-record failed: ' + String(error?.message ?? error).slice(0, 200)); }
+    catch (error) { note({ line: 'replay-record failed: ' + String(error?.message ?? error).slice(0, 200) }); }
     return reply;
   };
 }
@@ -65,13 +65,13 @@ function startRecording({ dir, state, args, result, note }) {
   save({ dir: folder, name: 'quote.json', value: state.quotes.get(prompt) ?? null });
   save({ dir: folder, name: 'submit.json', value: result });
   state.jobs.set(String(jobId), { folder, statuses: [] });
-  note('replay-record started ' + folder);
+  note({ line: 'replay-record started ' + folder });
 }
 
 async function recordStatus({ job, result, fetchImage, note }) {
   const uri = linkOf({ result });
   if (!uri) return job.statuses.push(result);
-  const response = await fetchImage(uri);
+  const response = await fetchImage({ url: uri });
   const contentType = String(response.headers.get('content-type') ?? '').split(';')[0].trim();
   if (!response.ok || !extensions[contentType]) throw new Error('image download failed: ' + response.status + ' ' + contentType);
   const bytes = Buffer.from(await response.arrayBuffer());
@@ -81,7 +81,7 @@ async function recordStatus({ job, result, fetchImage, note }) {
   save({ dir: job.folder, name: 'statuses.json', value: job.statuses });
   save({ dir: job.folder, name: 'image.json', value: { file, contentType, bytes: bytes.length, sha256: createHash('sha256').update(bytes).digest('hex'),
     source: new URL(uri).origin + new URL(uri).pathname } });
-  note('replay-record saved ' + join(job.folder, file));
+  note({ line: 'replay-record saved ' + join(job.folder, file) });
 }
 
 /** Serve a recording through the fake Higgsfield OAuth + hosted MCP, and its image through the media import fixture.
@@ -92,16 +92,16 @@ export function replayHiggsfield({ io, dir, fault, note = () => {} }) {
   const tools = JSON.parse(readFileSync(join(dir, 'tools.json'), 'utf8'));
   const models = existsSync(join(dir, 'models_explore.json')) ? JSON.parse(readFileSync(join(dir, 'models_explore.json'), 'utf8')) : null;
   const load = ({ folder }) => {
-    const read = name => JSON.parse(readFileSync(join(dir, folder, name), 'utf8'));
-    const image = read('image.json');
-    return { folder, quote: read('quote.json'), submit: read('submit.json'), statuses: read('statuses.json'), image,
+    const read = ({ name }) => JSON.parse(readFileSync(join(dir, folder, name), 'utf8'));
+    const image = read({ name: 'image.json' });
+    return { folder, quote: read({ name: 'quote.json' }), submit: read({ name: 'submit.json' }), statuses: read({ name: 'statuses.json' }), image,
       url: replayHost + folder + '/' + image.file, bytes: readFileSync(join(dir, folder, image.file)) };
   };
   const pick = ({ args }) => {
     const exact = keyOf({ prompt: promptOf({ args }) });
     const folder = recordings.includes(exact) ? exact : recordings.length === 1 ? recordings[0] : undefined;
     if (!folder) throw fault({ message: 'No Higgsfield replay matches this prompt' });
-    note('replay ' + (folder === exact ? 'matched prompt ' : 'used the only recording ') + folder);
+    note({ line: 'replay ' + (folder === exact ? 'matched prompt ' : 'used the only recording ') + folder });
     return load({ folder });
   };
   const state = { active: undefined, polls: 0 };

@@ -249,7 +249,7 @@ async function main() {
  * Higgsfield send installed before this call. Never active in product runs or ordinary e2e scenarios. */
 function demoHiggsfield({ io, env, config, fault }) {
   if (!String(config.scenario).startsWith('demo-')) return;
-  const note = line => appendFileSync(join(env.OM_STATE_ROOT, 'demo-higgsfield.log'), new Date().toISOString() + ' ' + line + '\n');
+  const note = ({ line }) => appendFileSync(join(env.OM_STATE_ROOT, 'demo-higgsfield.log'), new Date().toISOString() + ' ' + line + '\n');
   if (env.DEMO_HIGGSFIELD_REPLAY) replayHiggsfield({ io, dir: env.DEMO_HIGGSFIELD_REPLAY, fault, note });
   else if (env.DEMO_HIGGSFIELD_RECORD) recordHiggsfield({ io, dir: env.DEMO_HIGGSFIELD_RECORD, note });
 }

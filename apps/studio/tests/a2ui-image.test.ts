@@ -14,27 +14,27 @@ import { withImage } from '../src/widgets/om-chat/A2uiImage.js';
 
 afterEach(cleanup);
 const catalogId = createLabCatalog({}).catalogId;
-const imageSurface = (url: string) => [
+const imageSurface = ({ url }: { url: string }) => [
   { version: 'v1.0', createSurface: { surfaceId: 'photo', catalogId } },
   { version: 'v1.0', updateComponents: { surfaceId: 'photo', components: [
     { id: 'root', component: 'Image', url, description: 'Dewy Skin Tint bottle on beige', fit: 'contain', variant: 'largeFeature' }] } },
 ];
 
-function show(registry: InteractiveUiRegistry, url: string) {
+function show({ registry, url }: { registry: InteractiveUiRegistry; url: string }) {
   const surfaces = { mcpUi: { Host: () => null }, interactiveUi: { defaultRegistry: registry },
     a2ui: { catalogFromRegistry: buildA2uiCatalogFromRegistry } };
-  const card = createElement(A2uiSurfaceCard, { events: imageSurface(url), runId: 'run', registry,
+  const card = createElement(A2uiSurfaceCard, { events: imageSurface({ url }), runId: 'run', registry,
     onAgentAction: async () => ({ ok: true }), clock: { nowMs: () => 0 } } as never);
   return render(createElement(ChatSurfacesProvider, { surfaces } as never, card)).container;
 }
 const omRegistry = () => reportRegistry({ providers: createChartProviderRegistry({ providers: [] }), siteProvider: 'echarts' });
 
 it('reproduces the gap: the chart registry alone cannot draw an Image', () => {
-  expect(show(omRegistry(), '/api/media/m1/content').textContent).toMatch(/no renderer yet/);
+  expect(show({ registry: omRegistry(), url: '/api/media/m1/content' }).textContent).toMatch(/no renderer yet/);
 });
 
 it('shows an image saved in Media inline in the chat', () => {
-  const view = show(withImage(omRegistry()), '/api/media/f824ca5d-116e/content');
+  const view = show({ registry: withImage(omRegistry()), url: '/api/media/f824ca5d-116e/content' });
   const image = view.querySelector('img')!;
   expect(view.textContent).not.toMatch(/no renderer yet/);
   expect(image.getAttribute('src')).toBe('/api/media/f824ca5d-116e/content');
@@ -44,7 +44,7 @@ it('shows an image saved in Media inline in the chat', () => {
 });
 
 it('refuses an image from outside Media, so nothing loads from a third party', () => {
-  const view = show(withImage(omRegistry()), 'https://tracker.example/pixel.png');
+  const view = show({ registry: withImage(omRegistry()), url: 'https://tracker.example/pixel.png' });
   expect(view.querySelector('img')).toBeNull();
   expect(view.textContent).toMatch(/Only images saved in Media/);
 });

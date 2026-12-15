@@ -132,16 +132,16 @@ function quoteArguments(required: { args: Record<string, unknown>; hint: ToolGen
   const pinned = pinArguments(required);
   if (!required.hint.quote.flag) return pinned;
   const [object, flag] = required.hint.quote.flag;
-  return { ...pinned, [object]: { ...asRecord(pinned[object]), [flag]: true } };
+  return { ...pinned, [object]: { ...asRecord({ value: pinned[object] }), [flag]: true } };
 }
 
 function pinArguments(required: { args: Record<string, unknown>; hint: ToolGeneration }): Record<string, unknown> {
   let args = required.args;
-  for (const { path: [object, field], value } of required.hint.pinned) args = { ...args, [object]: { ...asRecord(args[object]), [field]: value } };
+  for (const { path: [object, field], value } of required.hint.pinned) args = { ...args, [object]: { ...asRecord({ value: args[object] }), [field]: value } };
   return args;
 }
 
-function asRecord(value: unknown): Record<string, unknown> {
+function asRecord({ value }: { value: unknown }): Record<string, unknown> {
   return z.record(z.string(), z.unknown()).catch({}).parse(value);
 }
 
@@ -248,13 +248,13 @@ async function saveMedia(required: Run & { jobId: string; uri: string }): Promis
   const { hint, input, context } = required;
   const prompt = valueAt({ value: input.arguments, path: hint.media.prompt });
   const model = hint.media.model ? valueAt({ value: input.arguments, path: hint.media.model }) : undefined;
-  const text = (value: unknown) => typeof value === 'string' && value.trim() ? value.slice(0, 2000) : null;
-  const provenance = { operationId: input.operationId, source: 'agent-plugin-generation', prompt: text(prompt), model: text(model), seed: null, cost: null,
+  const text = ({ value }: { value: unknown }) => typeof value === 'string' && value.trim() ? value.slice(0, 2000) : null;
+  const provenance = { operationId: input.operationId, source: 'agent-plugin-generation', prompt: text({ value: prompt }), model: text({ value: model }), seed: null, cost: null,
     vendorTerms: null, rights: { evidenceId: hint.media.evidenceId, license: hint.media.license, permittedUses: hint.media.permittedUses },
     quoteId: 'quote:' + input.operationId, providerJobId: required.jobId, reservationId: required.reservationId };
   const imported = await required.host.media.importAsset({ context, request: { sourceUrl: required.uri, operationId: input.operationId, provenance } }, { signal: required.signal });
   if (!imported.ok) return imported;
-  const details = { title: hint.title, credit: hint.media.credit, ...(text(prompt) ? { alt: text(prompt)!, caption: text(prompt)! } : {}) };
+  const details = { title: hint.title, credit: hint.media.credit, ...(text({ value: prompt }) ? { alt: text({ value: prompt })!, caption: text({ value: prompt })! } : {}) };
   const updated = await required.host.media.updateDetails({ context, assetId: imported.value.record.id, details }, { signal: required.signal });
   const asset = updated.ok ? updated.value : imported.value;
   const media = mediaItem({ asset });

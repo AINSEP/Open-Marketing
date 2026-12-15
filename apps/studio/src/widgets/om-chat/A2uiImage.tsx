@@ -11,16 +11,16 @@ const mediaContentUrl = /^\/api\/media\/[A-Za-z0-9._~%-]{1,200}\/content$/;
 const objectFit: Readonly<Record<string, string>> = { contain: 'contain', cover: 'cover', fill: 'fill', none: 'none', scaleDown: 'scale-down' };
 const variants = new Set(['icon', 'avatar', 'smallFeature', 'mediumFeature', 'largeFeature', 'header']);
 
-const text = (value: unknown) => (typeof value === 'string' ? value : '');
+const text = ({ value }: { value: unknown }) => (typeof value === 'string' ? value : '');
 
 export function A2uiImage(props: Record<string, unknown>) {
   const t = useT();
-  const url = text(props.url);
+  const url = text({ value: props.url });
   if (!mediaContentUrl.test(url))
     return <span className="a2ui-placeholder" data-a2ui-status="image-refused">{t('Only images saved in Media can be shown here.')}</span>;
-  const variant = variants.has(text(props.variant)) ? text(props.variant) : 'mediumFeature';
-  return <img className={'a2ui-image a2ui-image-' + variant} src={url} alt={text(props.description)} loading="lazy"
-    decoding="async" style={{ objectFit: (objectFit[text(props.fit)] ?? 'fill') as 'fill' }} />;
+  const variant = variants.has(text({ value: props.variant })) ? text({ value: props.variant }) : 'mediumFeature';
+  return <img className={'a2ui-image a2ui-image-' + variant} src={url} alt={text({ value: props.description })} loading="lazy"
+    decoding="async" style={{ objectFit: (objectFit[text({ value: props.fit })] ?? 'fill') as 'fill' }} />;
 }
 
 export const a2uiImageEntry: InteractiveComponentEntry = {

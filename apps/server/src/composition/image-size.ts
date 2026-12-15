@@ -15,30 +15,30 @@ export function imageSize(required: { bytes: Uint8Array }): ImageSize | undefine
   return undefined;
 }
 
-const ascii = (bytes: Uint8Array, at: number, text: string) => bytes.length >= at + text.length && [...text].every((char, i) => bytes[at + i] === char.charCodeAt(0));
+const ascii = ({ bytes, at, text }: { bytes: Uint8Array; at: number; text: string }) => bytes.length >= at + text.length && [...text].every((char, i) => bytes[at + i] === char.charCodeAt(0));
 const view = (bytes: Uint8Array) => new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
 
 function png(bytes: Uint8Array): ImageSize | undefined {
-  if (bytes.length < 24 || bytes[0] !== 0x89 || !ascii(bytes, 1, 'PNG') || !ascii(bytes, 12, 'IHDR')) return undefined;
+  if (bytes.length < 24 || bytes[0] !== 0x89 || !ascii({ bytes, at: 1, text: 'PNG' }) || !ascii({ bytes, at: 12, text: 'IHDR' })) return undefined;
   return { width: view(bytes).getUint32(16), height: view(bytes).getUint32(20) };
 }
 
 function gif(bytes: Uint8Array): ImageSize | undefined {
-  if (bytes.length < 10 || !ascii(bytes, 0, 'GIF8')) return undefined;
+  if (bytes.length < 10 || !ascii({ bytes, at: 0, text: 'GIF8' })) return undefined;
   return { width: view(bytes).getUint16(6, true), height: view(bytes).getUint16(8, true) };
 }
 
 function webp(bytes: Uint8Array): ImageSize | undefined {
-  if (bytes.length < 30 || !ascii(bytes, 0, 'RIFF') || !ascii(bytes, 8, 'WEBP')) return undefined;
+  if (bytes.length < 30 || !ascii({ bytes, at: 0, text: 'RIFF' }) || !ascii({ bytes, at: 8, text: 'WEBP' })) return undefined;
   const data = view(bytes);
-  if (ascii(bytes, 12, 'VP8 ')) return { width: data.getUint16(26, true) & 0x3fff, height: data.getUint16(28, true) & 0x3fff };
-  if (ascii(bytes, 12, 'VP8L')) {
+  if (ascii({ bytes, at: 12, text: 'VP8 ' })) return { width: data.getUint16(26, true) & 0x3fff, height: data.getUint16(28, true) & 0x3fff };
+  if (ascii({ bytes, at: 12, text: 'VP8L' })) {
     const bits = data.getUint32(21, true);
     return { width: (bits & 0x3fff) + 1, height: ((bits >>> 14) & 0x3fff) + 1 };
   }
-  if (!ascii(bytes, 12, 'VP8X')) return undefined;
-  const uint24 = (at: number) => data.getUint16(at, true) + (data.getUint8(at + 2) << 16);
-  return { width: uint24(24) + 1, height: uint24(27) + 1 };
+  if (!ascii({ bytes, at: 12, text: 'VP8X' })) return undefined;
+  const uint24 = ({ at }: { at: number }) => data.getUint16(at, true) + (data.getUint8(at + 2) << 16);
+  return { width: uint24({ at: 24 }) + 1, height: uint24({ at: 27 }) + 1 };
 }
 
 /** Walk JPEG segments to the first start-of-frame marker (C0-CF, except C4, C8 and CC). */

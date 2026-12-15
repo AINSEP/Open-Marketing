@@ -28,7 +28,7 @@ export function createResultPages(optional: { newId?: () => string } = {}) {
     return {
         command: pageCommand(),
         owner: ownerOf,
-        has: (owner: string) => [...saved.values()].some(entry => entry.owner === owner),
+        has: ({ owner }: { owner: string }) => [...saved.values()].some(entry => entry.owner === owner),
         project(required: { owner: string; name: string; reply: Reply }): Reply {
             const text = replyText(required);
             if (text === undefined) return required.reply;

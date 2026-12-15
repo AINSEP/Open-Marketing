@@ -47,10 +47,10 @@ it('tells an open Media page to reload after a tool saves media, including an ap
     const changed = vi.fn();
     const inner = { save: async () => ({ ok: true as const, value: undefined }) } as unknown as ToolOperationStore;
     const store = withProjectionInvalidation({ store: inner, changed });
-    const save = (name: string, state: Record<string, unknown>) => store.save({ context: owner, operation: { call: { name }, state } as unknown as StoredToolOperation });
-    await save('mcp_vendor_generate_image', { status: 'pending', operationId: 'g' });
-    await save('mcp_vendor_generate_image', { status: 'completed', operationId: 'g', output: { media: { id: 'asset-1' }, saved: 'media-library' } });
-    await save('media_import_from_url', { status: 'completed', operationId: 'i', output: { media: { id: 'asset-2' } } });
-    await save('mcp_vendor_job_status', { status: 'completed', operationId: 's', output: { saved: 'elsewhere' } });
+    const save = ({ name, state }: { name: string; state: Record<string, unknown> }) => store.save({ context: owner, operation: { call: { name }, state } as unknown as StoredToolOperation });
+    await save({ name: 'mcp_vendor_generate_image', state: { status: 'pending', operationId: 'g' } });
+    await save({ name: 'mcp_vendor_generate_image', state: { status: 'completed', operationId: 'g', output: { media: { id: 'asset-1' }, saved: 'media-library' } } });
+    await save({ name: 'media_import_from_url', state: { status: 'completed', operationId: 'i', output: { media: { id: 'asset-2' } } } });
+    await save({ name: 'mcp_vendor_job_status', state: { status: 'completed', operationId: 's', output: { saved: 'elsewhere' } } });
     expect(changed.mock.calls.map(([input]) => input.projection)).toEqual(['media', 'media']);
 });

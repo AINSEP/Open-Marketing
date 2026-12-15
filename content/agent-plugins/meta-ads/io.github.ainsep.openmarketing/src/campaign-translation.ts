@@ -171,6 +171,7 @@ const objectiveSettings = {
   leads: { objective: "OUTCOME_LEADS", optimizationGoal: "OFFSITE_CONVERSIONS", callToAction: "SIGN_UP" },
   sales: { objective: "OUTCOME_SALES", optimizationGoal: "OFFSITE_CONVERSIONS", callToAction: "SHOP_NOW" },
 } as const;
+type ObjectiveSettings = (typeof objectiveSettings)[keyof typeof objectiveSettings];
 const ctaSchema = z.enum(metaCallToActions);
 const neutralCallToActions = { learn_more: "LEARN_MORE", shop_now: "SHOP_NOW", sign_up: "SIGN_UP", contact_us: "CONTACT_US",
   book_now: "BOOK_NOW", download: "DOWNLOAD", subscribe: "SUBSCRIBE", get_quote: "GET_QUOTE" } as const satisfies Record<AdCallToAction, z.infer<typeof ctaSchema>>;
@@ -195,10 +196,15 @@ async function objectiveOptions(required: CampaignTranslationInput, optional?: C
   if (!response.ok) return response;
   const pixels = pixelPageSchema.safeParse(response.value);
   if (!pixels.success) return failure({ code: "invalid_input", message: "Invalid Meta pixel list response" });
-  if (pixels.data.data.some(row => row.id === pixel.data)) {
-    return { ok: true, value: { ...settings, callToAction: cta.data, promotedObject: { pixel_id: pixel.data, custom_event_type: required.campaign.objective === "leads" ? "LEAD" : "PURCHASE" } } };
+  return pixelOutcome({ pixels: pixels.data, pixelId: pixel.data, settings, cta: cta.data, objective: required.campaign.objective });
+}
+
+function pixelOutcome(required: { pixels: z.infer<typeof pixelPageSchema>; pixelId: string; settings: ObjectiveSettings; cta: z.infer<typeof ctaSchema>; objective: MetaPausedPlan["campaign"]["objective"] }): Outcome<ObjectiveOptions> {
+  const { pixels, pixelId, settings, cta, objective } = required;
+  if (pixels.data.some(row => row.id === pixelId)) {
+    return { ok: true, value: { ...settings, callToAction: cta, promotedObject: { pixel_id: pixelId, custom_event_type: objective === "leads" ? "LEAD" : "PURCHASE" } } };
   }
-  return failure({ code: "conflict", message: pixels.data.paging?.next
+  return failure({ code: "conflict", message: pixels.paging?.next
     ? "Meta returned an incomplete pixel list. Check the selected pixel in Meta Business Settings."
     : "Assign the selected pixel to this ad account in Meta Business Settings" });
 }

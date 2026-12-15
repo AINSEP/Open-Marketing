@@ -47,7 +47,7 @@ export function createOmCommandBinding(required: Dependencies): OmTools['model']
             return { ...errorResult({ message }), structuredContent: { code, message } };
         }
         const owner = pages.owner(callContext);
-        const commands = [...found.value.map(toOmCommand), ...(pages.has(owner) ? [pages.command] : [])];
+        const commands = [...found.value.map(toOmCommand), ...(pages.has({ owner }) ? [pages.command] : [])];
         const key = JSON.stringify(commands);
         const entry = catalogs.get(key) ?? bind({ commands });
         catalogs.delete(key);

@@ -1,4 +1,7 @@
 import type { AdCallToAction } from '@open-marketing/contracts';
+import type { I18nContextValue } from '@jini-ai/ui';
+
+type ButtonText = I18nContextValue['t'];
 
 /** English source labels for the neutral call-to-action values; each ad-network plugin maps the value to its own button. */
 export const callToActionLabels = {
@@ -10,7 +13,7 @@ export function knownCallToAction({ value }: { value: string }): AdCallToAction 
   return Object.hasOwn(callToActionLabels, value) ? value as AdCallToAction : undefined;
 }
 
-export function callToActionOptions({ t }: { t(key: string): string }) {
+export function callToActionOptions({ t }: { t: ButtonText }) {
   return [{ value: '', label: t('No button') },
     ...Object.entries(callToActionLabels).map(([value, label]) => ({ value, label: t(label) }))];
 }

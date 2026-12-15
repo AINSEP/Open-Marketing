@@ -189,14 +189,14 @@ it('a follow-up run shows only its own surfaces, not the earlier reply\'s chart 
    yield { ok: true, value: { ...event({ sequence: 2, kind: 'ended', payload: {} }), runId: input.runId } };
   } };
  const session = createChatSession({ api, runtime: host.runtime, frontendSessionId: () => 'frontend', async navigate({ action }) { return { status: 'completed', actionId: action.actionId, target: action.target }; } });
- const replySlots = async (text: string) => {
+ const replySlots = async ({ text }: { text: string }) => {
   const done = Promise.withResolvers<import('@jini-ai/chat').AgentEvent[]>();
   await session.transport.startRun({ history: [{ id: text, role: 'user', content: text }], signal: new AbortController().signal }, { onEvent() {}, onError() {}, onDone: done.resolve });
   return (await done.promise).filter(value => value.kind === 'ext' && value.name === 'a2ui');
  };
  try {
-  expect(await replySlots('chart')).toEqual([{ kind: 'ext', name: 'a2ui', data: { id: 'run-1:chart' } }]);
-  expect(await replySlots('thanks')).toEqual([]);
+  expect(await replySlots({ text: 'chart' })).toEqual([{ kind: 'ext', name: 'a2ui', data: { id: 'run-1:chart' } }]);
+  expect(await replySlots({ text: 'thanks' })).toEqual([]);
   expect(session.getSnapshot().surfaces.map(item => item.surfaceId)).toEqual(['chart']);
  } finally { session.dispose(); }
 });

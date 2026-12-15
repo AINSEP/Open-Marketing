@@ -185,12 +185,19 @@ function checkInput(required: { input: CampaignDeploymentRequired }): Outcome<Ch
 function creationBody(required: { input: Checked; step: keyof References; references: References }): Record<string, unknown> {
   const { input, step, references } = required;
   if (step === "campaign") return { name: input.plan.campaign.name, objective: input.plan.campaign.objective, special_ad_categories: input.plan.campaign.specialAdCategories, is_adset_budget_sharing_enabled: false, status: "PAUSED" };
-  if (step === "creative" && "assetId" in input.plan.ad) return { name: input.plan.campaign.name + " creative", object_story_spec: { page_id: input.plan.ad.pageId, instagram_user_id: input.plan.ad.instagramUserId,
-    link_data: { call_to_action: { type: input.plan.ad.callToAction, value: { link: input.plan.ad.link } }, image_hash: references.image, link: input.plan.ad.link, message: input.plan.ad.message, ...(input.plan.ad.headline ? { name: input.plan.ad.headline } : {}), ...(input.plan.ad.description ? { description: input.plan.ad.description } : {}) } } };
+  if (step === "creative" && "assetId" in input.plan.ad) return creativeBody({ input, ad: input.plan.ad, references });
   if (step === "ad") return { name: input.plan.ad.name, adset_id: references.adset, creative: { creative_id: "creativeId" in input.plan.ad ? input.plan.ad.creativeId : references.creative }, status: "PAUSED" };
-  const command = input.plan.adset;
+  return adsetBody({ input, references });
+}
+function creativeBody(required: { input: Checked; ad: Extract<Checked["plan"]["ad"], { assetId: unknown }>; references: References }): Record<string, unknown> {
+  const { input, ad, references } = required;
+  return { name: input.plan.campaign.name + " creative", object_story_spec: { page_id: ad.pageId, instagram_user_id: ad.instagramUserId,
+    link_data: { call_to_action: { type: ad.callToAction, value: { link: ad.link } }, image_hash: references.image, link: ad.link, message: ad.message, ...(ad.headline ? { name: ad.headline } : {}), ...(ad.description ? { description: ad.description } : {}) } } };
+}
+function adsetBody(required: { input: Checked; references: References }): Record<string, unknown> {
+  const command = required.input.plan.adset;
   const { age_min, age_max, ...geo_locations } = command.targeting;
-  return { name: command.name, campaign_id: references.campaign, status: "PAUSED", bid_strategy: "LOWEST_COST_WITHOUT_CAP", billing_event: command.billingEvent, optimization_goal: command.optimizationGoal,
+  return { name: command.name, campaign_id: required.references.campaign, status: "PAUSED", bid_strategy: "LOWEST_COST_WITHOUT_CAP", billing_event: command.billingEvent, optimization_goal: command.optimizationGoal,
     ...(command.promotedObject ? { promoted_object: command.promotedObject } : {}), daily_budget: String(command.dailyBudgetMinor), start_time: new Date(command.schedule.start).toISOString(), end_time: new Date(command.schedule.end).toISOString(),
     targeting: { geo_locations, age_min, age_max, ...(command.targeting.zips ? {} : { targeting_automation: { advantage_audience: 0 } }) } };
 }
