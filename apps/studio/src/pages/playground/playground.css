@@ -1,21 +1,82 @@
+/* The page column fills the window; the board takes the height the heading leaves.
+   The shared column centres itself with `margin: auto`, and auto margins in a flex parent
+   shrink an item to its content, so the column states its full width here. */
+.workspace-main[data-agent-page="playground"] { display: flex; flex-direction: column }
+.workspace-main[data-agent-page="playground"] .canvas-content { display: flex; flex: 1; flex-direction: column; width: 100% }
+
 /* The canvas is the page itself: no outer frame, so cards keep one border. */
-.playground-canvas { min-width: 0 }
+.playground-canvas { display: flex; flex: 1; flex-direction: column; gap: var(--jini-space-3); min-width: 0 }
 
-.playground-empty-state {
-  display: none;
-  margin: 0;
-  color: var(--jini-text);
-  font-size: var(--jini-font-size-sm);
+.playground-toolbar { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: var(--jini-space-2) }
+
+.playground-board {
+  display: grid;
+  flex: 1;
+  grid-template-rows: minmax(0, 1fr);
+  min-width: 0;
+  /* No board of its own: cards sit on the page, lined up with the heading. */
+  padding: var(--jini-space-1) 0 var(--jini-space-5);
 }
 
-.playground-render-target:empty ~ .playground-empty-state {
-  display: block;
-}
+.playground-render-target, .playground-empty-state { grid-area: 1 / 1 }
 
 .playground-render-target {
   display: grid;
+  align-content: start;
+  gap: var(--jini-space-4);
+  min-width: 0;
+}
+
+.playground-empty-state {
+  display: none;
+  place-content: center;
+  justify-items: center;
+  gap: var(--jini-space-4);
+  margin: 0;
+  color: var(--jini-text);
+  font-size: var(--jini-font-size-sm);
+  text-align: center;
+}
+
+.playground-render-target:empty ~ .playground-empty-state { display: grid }
+
+/* TEMP card stopgap until Jini colours ContentCard's border (inbox 2026-12-15):
+   its `border` utility sets only a width, so the frame paints currentColor. */
+.playground-render-target [class~="border"] { border-color: var(--jini-border) }
+.playground-render-target [class~="bg-card"] { background: var(--jini-panel-bg) }
+
+/* Drawn cards and reports are white panels with a hairline frame and a soft lift, never grey. */
+.playground-render-target :is([class~="bg-card"], .om-report) { background: var(--jini-panel-bg); box-shadow: var(--jini-shadow-sm) }
+
+/* Two or more sibling text cards (Jini's shadcn.card) read as a set: auto-fit columns that stack
+   when narrow. Jini's chat renderer gives Row and Column no layout of their own, so the set sets it. */
+.playground-render-target :is(.a2ui-row, .a2ui-column):has(> [class~="bg-card"] + [class~="bg-card"]) {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 13rem), 1fr));
+  align-items: stretch;
   gap: var(--jini-space-4);
 }
+
+/* Anything else in that set (a heading, chart or table) keeps the whole row. */
+.playground-render-target :is(.a2ui-row, .a2ui-column):has(> [class~="bg-card"] + [class~="bg-card"]) > :not([class~="bg-card"]) {
+  grid-column: 1 / -1;
+}
+
+/* In a text card the title leads, the first line is the hero and the body recedes, without p-6 gulfs. */
+.playground-render-target [class~="bg-card"] > [class~="p-6"]:not([class~="pt-0"]) { padding: var(--jini-space-5) var(--jini-space-5) var(--jini-space-2) }
+.playground-render-target [class~="bg-card"] > [class~="pt-0"] { padding: 0 var(--jini-space-5) var(--jini-space-5); color: var(--jini-muted); font-size: var(--jini-font-size-sm) }
+.playground-render-target [class~="bg-card"] [class~="tracking-tight"] { font-size: var(--jini-font-size-lg); font-weight: var(--jini-font-weight-heading); line-height: var(--jini-line-tight) }
+.playground-render-target [class~="bg-card"] [class~="text-muted-foreground"] { color: var(--jini-text); font-size: var(--jini-font-size-base) }
+
+/* Inside a drawn card the heading leads, the body reads, and captions recede. */
+.playground-render-target :is(h1, h2, h3, h4, h5, h6) {
+  font-weight: var(--jini-font-weight-heading);
+  line-height: var(--jini-line-tight);
+  letter-spacing: var(--jini-tracking-heading);
+}
+.playground-render-target :is(h1, h2) { font-size: var(--jini-font-size-xl) }
+.playground-render-target :is(h3, h4, h5, h6) { font-size: var(--jini-font-size-lg) }
+.playground-render-target :is(small, caption, [class~="text-muted-foreground"], [class~="text-muted"]) { color: var(--jini-muted) }
 
 .playground-drawn-surface { position: relative; display: grid; min-width: 0 }
 
