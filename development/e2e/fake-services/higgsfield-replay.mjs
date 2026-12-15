@@ -19,7 +19,14 @@ export function rpcReply({ text }) {
 
 const promptOf = ({ args }) => String(args?.params?.prompt ?? '').trim();
 const keyOf = ({ prompt }) => createHash('sha256').update(prompt).digest('hex').slice(0, 16);
-const linkOf = ({ result }) => result?.content?.find(item => item?.type === 'resource_link' && String(item.uri).startsWith('https:'))?.uri;
+const https = value => typeof value === 'string' && value.startsWith('https:') ? value : undefined;
+/** The finished file: a resource link, or the live API's generation.results.rawUrl once the job completed. */
+const linkOf = ({ result }) => https(result?.content?.find(item => item?.type === 'resource_link')?.uri)
+  ?? (result?.structuredContent?.generation?.status === 'completed' ? https(result.structuredContent.generation.results?.rawUrl) : undefined);
+/** Price calls: the live sibling estimate tool, or the older in-tool get_cost flag. */
+const isQuote = ({ name, args }) => name === 'estimate_image_cost' || (name === 'generate_image' && Boolean(args?.params?.get_cost));
+/** Drop signatures from every other URL (thumbnails, previews) before a reply is saved. */
+const unsign = ({ text }) => text.replace(/(https:\/\/[^"?\s]+)\?[^"\s]*/g, '$1');
 const save = ({ dir, name, value }) => writeFileSync(join(dir, name), JSON.stringify(value, null, 2) + '\n', { mode: 0o600 });
 
 /** Wrap the real hosted MCP send: keep the catalog, quote, submit, every job_status reply and the image bytes.
@@ -42,7 +49,7 @@ async function capture({ dir, state, frame, reply, fetchImage, note }) {
   if (frame.method !== 'tools/call') return;
   const { name, arguments: args } = frame.params;
   if (name === 'models_explore') return save({ dir, name: 'models_explore.json', value: reply.result });
-  if (name === 'generate_image' && args?.params?.get_cost) return state.quotes.set(promptOf({ args }), reply.result);
+  if (isQuote({ name, args })) return state.quotes.set(promptOf({ args }), reply.result);
   if (name === 'generate_image') return startRecording({ dir, state, args, result: reply.result, note });
   const job = name === 'job_status' ? state.jobs.get(String(args?.jobId)) : undefined;
   if (job) await recordStatus({ job, result: reply.result, fetchImage, note });
@@ -70,7 +77,7 @@ async function recordStatus({ job, result, fetchImage, note }) {
   const bytes = Buffer.from(await response.arrayBuffer());
   const file = 'image.' + extensions[contentType];
   writeFileSync(join(job.folder, file), bytes, { mode: 0o600 });
-  job.statuses.push(JSON.parse(JSON.stringify(result).replaceAll(JSON.stringify(uri).slice(1, -1), imageToken)));
+  job.statuses.push(JSON.parse(unsign({ text: JSON.stringify(result).replaceAll(JSON.stringify(uri).slice(1, -1), imageToken) })));
   save({ dir: job.folder, name: 'statuses.json', value: job.statuses });
   save({ dir: job.folder, name: 'image.json', value: { file, contentType, bytes: bytes.length, sha256: createHash('sha256').update(bytes).digest('hex'),
     source: new URL(uri).origin + new URL(uri).pathname } });
@@ -127,7 +134,7 @@ function replayReply({ frame, tools, models, pick, state, fault }) {
   if (frame.method === 'tools/list') return tools;
   if (frame.method !== 'tools/call') throw fault({ message: 'Unexpected Higgsfield replay method' });
   const { name, arguments: args } = frame.params;
-  if (name === 'generate_image' && args?.params?.get_cost) return pick({ args }).quote ?? { content: [{ type: 'text', text: 'No recorded price' }], isError: true };
+  if (isQuote({ name, args })) return pick({ args }).quote ?? { content: [{ type: 'text', text: 'No recorded price' }], isError: true };
   if (name === 'generate_image') return submitReplay({ recording: pick({ args }), state });
   if (name === 'job_status' && state.active) return pollReplay({ state });
   if (name === 'models_explore') return models ?? { content: [{ type: 'text', text: 'Replay: the recorded image model is available.' }] };

@@ -440,7 +440,7 @@ async function discover(required: DiscoveryInput): Promise<RemoteTool[]> {
     await client.connect(transport, { signal, timeout: 15000 });
     const result = await client.listTools({}, { signal, timeout: 15000 });
     if (result.nextCursor) throw new RangeError('MCP catalog pagination cap');
-    return parseRemoteTools({ tools: result.tools });
+    return parseRemoteTools({ tools: result.tools, allow: await declaredTools(required) });
   } finally { await client.close(); required.binding.discovery.delete(client); }
 }
 
@@ -511,5 +511,17 @@ async function discoverHttp(required: Omit<DiscoveryInput, 'bindings'> & { effec
       return response;
     } },
     bearerToken: () => bearerToken({ ...required.dependencies, connection, context: required.context }, { signal: required.signal }) });
-  return parseRemoteTools({ tools });
+  return parseRemoteTools({ tools, allow: await declaredTools(required) });
+}
+
+/** A plugin server's declared tools (Jini `defaultTools.allow` plus host risk hints) bound discovery;
+ * an operator-added server declares none and keeps the plain cap. */
+async function declaredTools(required: { dependencies: Dependencies; context: CallContext; binding: Binding }): Promise<readonly string[] | undefined> {
+  const { pluginId, connectionId } = required.binding.connection;
+  if (!pluginId) return undefined;
+  const state = await required.dependencies.pluginState?.({ context: required.context, pluginId });
+  const declared = z.record(z.string(), z.object({ defaultTools: z.object({ allow: z.array(z.string()) }).optional(),
+    riskHints: z.record(z.string(), z.unknown()).optional() })).catch({}).parse(state?.metadata.servers ?? {})[connectionId.split(':').at(-1)!];
+  if (!declared?.defaultTools && !declared?.riskHints) return undefined;
+  return [...declared.defaultTools?.allow ?? [], ...Object.keys(declared.riskHints ?? {})];
 }

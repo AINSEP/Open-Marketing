@@ -10,10 +10,13 @@ const remoteTool = z.object({
 export type RemoteTool = z.infer<typeof remoteTool>;
 
 /** Each remote tool owns its schema limits. An unsupported descriptor cannot erase valid siblings.
- * @complexity At most 100 tools with 64 KiB and depth 16 per schema. Transport bounds the wire bytes.
+ * A plugin's declared tool set (`allow`) is applied before the cap, so a large hosted catalog keeps only the tools it grants.
+ * @complexity <=1000 listed, then at most 100 tools with 64 KiB and depth 16 per schema. Transport bounds the wire bytes.
  */
-export function parseRemoteTools({ tools }: { tools: unknown[] }): RemoteTool[] {
-  const entries = z.array(z.unknown()).max(100).parse(tools);
+export function parseRemoteTools({ tools, allow }: { tools: unknown[]; allow?: readonly string[] }): RemoteTool[] {
+  const listed = z.array(z.unknown()).max(1000).parse(tools);
+  const granted = allow ? listed.filter(entry => allow.includes(z.object({ name: z.string() }).safeParse(entry).data?.name ?? '')) : listed;
+  const entries = z.array(z.unknown()).max(100).parse(granted);
   const parsed = entries.flatMap(entry => {
     const result = remoteTool.safeParse(entry);
     return result.success ? [result.data] : [];

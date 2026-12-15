@@ -32,8 +32,9 @@ export function projectHostManifest(required: { manifest: Record<string, unknown
   const servers = Object.fromEntries(Object.entries(source.mcpServers).map(([id, server]) => [id, {
     authMode: server.authMode, unavailableTools: required.overlay.toolUnavailable, defaultTools: server.defaultTools,
     argumentConstraints: required.overlay.toolArgumentConstraints, generations: required.overlay.toolGenerations,
-    riskHints: Object.fromEntries(server.defaultTools.allow.map(tool => [tool,
-      required.overlay.toolEffects[tool] ?? (server.defaultTools.read.includes(tool) ? ['read'] : ['write'])])),
+    // Host overlay effects may also name helper tools outside the plugin's allow list (e.g. a read-only price quote).
+    riskHints: { ...required.overlay.toolEffects, ...Object.fromEntries(server.defaultTools.allow.map(tool => [tool,
+      required.overlay.toolEffects[tool] ?? (server.defaultTools.read.includes(tool) ? ['read'] : ['write'])])) },
   }]));
   return { ...required.manifest, extensions: { ...extensions, 'io.github.ainsep.openmarketing': {
     hostedMcp: true, admitted: required.overlay.admitted, capabilities: required.overlay.capabilities, servers,

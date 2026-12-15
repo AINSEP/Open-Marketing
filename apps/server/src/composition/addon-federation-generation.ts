@@ -108,10 +108,9 @@ async function priceReview(required: Binding & { context: CallContext; input: un
   const admitted = required.admit(required);
   if (!admitted.ok) return admitted;
   const { hint, host } = required;
-  const [object, flag] = hint.quote.flag;
   const args = admitted.value.arguments;
-  const priced = await required.call({ context: required.context, tool: required.toolName, operationId: admitted.value.operationId + ':quote', signal: required.signal,
-    arguments: { ...args, [object]: { ...z.record(z.string(), z.unknown()).catch({}).parse(args[object]), [flag]: true } } });
+  const priced = await required.call({ context: required.context, tool: hint.quote.tool ?? required.toolName, operationId: admitted.value.operationId + ':quote', signal: required.signal,
+    arguments: quoteArguments({ args, hint }) });
   const amount = priced.ok ? quotedAmount({ result: priced.value, hint }) : undefined;
   if (amount === undefined) return localFailure({ code: 'unavailable', message: 'The provider did not return a price. Nothing was generated or charged.' });
   const minorUnits = Math.ceil(amount * 10 ** hint.quote.unit.digits - 1e-9);
@@ -120,6 +119,24 @@ async function priceReview(required: Binding & { context: CallContext; input: un
   host.ledger.put({ context: required.context, entry: { operationId: admitted.value.operationId, minorUnits, review,
     expiresAt: host.clock.now({}) + hint.quote.ttlSeconds * 1000 } });
   return { ok: true, value: review };
+}
+
+/** The quote prices the same pinned request the submit sends; a flag variant adds the no-submit switch. */
+function quoteArguments(required: { args: Record<string, unknown>; hint: ToolGeneration }): Record<string, unknown> {
+  const pinned = pinArguments(required);
+  if (!required.hint.quote.flag) return pinned;
+  const [object, flag] = required.hint.quote.flag;
+  return { ...pinned, [object]: { ...asRecord(pinned[object]), [flag]: true } };
+}
+
+function pinArguments(required: { args: Record<string, unknown>; hint: ToolGeneration }): Record<string, unknown> {
+  let args = required.args;
+  for (const { path: [object, field], value } of required.hint.pinned) args = { ...args, [object]: { ...asRecord(args[object]), [field]: value } };
+  return args;
+}
+
+function asRecord(value: unknown): Record<string, unknown> {
+  return z.record(z.string(), z.unknown()).catch({}).parse(value);
 }
 
 function factValue(required: { args: unknown; fact: ToolGeneration['facts'][number] }): Review['reviewFacts'] {
@@ -161,7 +178,8 @@ type Run = Binding & { context: CallContext; input: CallInput; signal?: AbortSig
 /** Submit exactly once; an unclear submit is never retried here. */
 async function generate(required: Run): Promise<Outcome<unknown>> {
   const { input } = required;
-  const submitted = await required.call({ context: required.context, tool: required.toolName, operationId: input.operationId, arguments: input.arguments, signal: required.signal });
+  const submitted = await required.call({ context: required.context, tool: required.toolName, operationId: input.operationId,
+    arguments: pinArguments({ args: input.arguments, hint: required.hint }), signal: required.signal });
   const jobId = submitted.ok && submitted.value.status === 'succeeded' ? valueAt({ value: structured({ result: submitted.value }), path: required.hint.job.id }) : undefined;
   if (typeof jobId !== 'string' || !jobId) return localFailure({ code: 'unavailable',
     message: 'Generation submit outcome is unclear. Check the provider job list before asking again; do not resubmit.' });
@@ -189,12 +207,23 @@ type Step = { kind: 'wait'; ms: number } | { kind: 'done'; outcome: Outcome<stri
 function jobStep(required: { reply: Outcome<ExternalToolResult>; hint: ToolGeneration }): Step {
   if (!required.reply.ok) return { kind: 'wait', ms: 5000 };
   const result = required.reply.value;
-  const link = result.content.map(item => linkSchema.safeParse(item)).find(item => item.success)?.data;
-  if (link) return { kind: 'done', outcome: { ok: true, value: link.data.uri } };
   const status = valueAt({ value: structured({ result }), path: required.hint.job.status });
+  const file = finishedFile({ result, hint: required.hint, status });
+  if (file) return { kind: 'done', outcome: { ok: true, value: file } };
+  if (typeof status === 'string' && required.hint.job.done.includes(status))
+    return { kind: 'done', outcome: localFailure({ code: 'unavailable', message: 'The provider finished the job without a file link. No image was saved.' }) };
   if (result.status === 'failed' || (typeof status === 'string' && required.hint.job.failed.includes(status)))
     return { kind: 'done', outcome: localFailure({ code: 'unavailable', message: 'The provider reported that the generation failed. No image was saved.' }) };
   return { kind: 'wait', ms: pollAfter({ result, hint: required.hint }) * 1000 };
+}
+
+/** A resource_link wins; otherwise a done status must carry an https URL at the hinted path. */
+function finishedFile(required: { result: ExternalToolResult; hint: ToolGeneration; status: unknown }): string | undefined {
+  const link = required.result.content.map(item => linkSchema.safeParse(item)).find(item => item.success)?.data;
+  if (link) return link.data.uri;
+  const { url, done } = required.hint.job;
+  if (!url || typeof required.status !== 'string' || !done.includes(required.status)) return undefined;
+  return z.url({ protocol: /^https$/ }).safeParse(valueAt({ value: structured(required), path: url })).data;
 }
 
 const linkSchema = z.object({ type: z.literal('json'), data: z.object({ type: z.literal('resource_link'), uri: z.url({ protocol: /^https$/ }), name: z.string() }) });

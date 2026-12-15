@@ -1,5 +1,6 @@
 /** Server composition fixtures, separate from the HTTP-only CLI boundary. */
 import { expect, it, vi } from 'vitest';
+import { parseRemoteTools } from '../src/composition/addon-mcp-descriptors.js';
 import { execFile } from 'node:child_process';
 import * as fs from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -30,7 +31,7 @@ import type { StdioServerParameters } from '@modelcontextprotocol/sdk/client/std
 import { removeStateRoot } from './state-root.js';
 
 /** Use the shipped registry manifest and OM overlay with a synthetic OAuth inventory and bounded HTTP. */
-async function higgsfieldFixture(options: { generation?: boolean } = {}) {
+async function higgsfieldFixture(options: { generation?: boolean; extraTools?: number } = {}) {
   const f = federationFixture();
   const manifest = JSON.parse(await fs.readFile(new URL('../node_modules/@jini-ai/agent-plugins/higgsfield-media/plugin.json', import.meta.url), 'utf8'));
   const overlay = hostOverlaySchema.parse(JSON.parse(await fs.readFile(new URL('../../../content/agent-plugin-overlays/higgsfield-media.json', import.meta.url), 'utf8')));
@@ -38,10 +39,13 @@ async function higgsfieldFixture(options: { generation?: boolean } = {}) {
     server: { type: 'streamable-http' as const, url: 'https://fixture.invalid/mcp' } };
   const agent: CallContext = { ...f.context, principal: { kind: 'agent', agentInstanceId: 'fixture-agent', runId: 'fixture-run' }, runId: 'fixture-run', traceId: 'agent-trace' };
   const imageArgs = { type: 'object', required: ['params'], properties: { params: { type: 'object', required: ['prompt'],
-    properties: { prompt: { type: 'string' }, count: { type: 'integer' } }, additionalProperties: false } }, additionalProperties: false,
+    properties: { prompt: { type: 'string' }, count: { type: 'integer' }, use_unlim: { type: 'boolean' } }, additionalProperties: false } }, additionalProperties: false,
     allOf: [{ type: 'object', properties: { params: { type: 'object', properties: { prompt: { type: 'string', minLength: 1 } } } } }] };
   const definitions = [{ name: 'generate_image', inputSchema: imageArgs }, { name: 'generate_video', inputSchema: { type: 'object' } },
-    { name: 'job_status', inputSchema: { type: 'object', properties: { jobId: { type: 'string' } }, required: ['jobId'] } }];
+    { name: 'job_status', inputSchema: { type: 'object', properties: { jobId: { type: 'string' } }, required: ['jobId'] } },
+    { name: 'estimate_image_cost', inputSchema: imageArgs },
+    // The live hosted catalog lists hundreds of tools beyond the plugin's declared set.
+    ...Array.from({ length: options.extraTools ?? 0 }, (_, index) => ({ name: 'undeclared_' + index, inputSchema: { type: 'object' } }))];
   const uri = 'https://fixture-cdn.invalid/image.png?signature=fixture';
   const terminal = { content: [{ type: 'text', text: 'Job succeeded' }, { type: 'resource_link', name: 'Image', uri, mimeType: 'image/png' }] };
   const calls: { tool: string; arguments: unknown }[] = [];
@@ -138,32 +142,34 @@ it('only one hosted image can reach an exact card or dispatch', async () => {
 });
 
 it('a priced Higgsfield image shows one credit card, submits once, polls and saves to Media', async () => {
-  const f = await higgsfieldFixture({ generation: true });
-  const quotes = { 'cost': { credits: 1.25 } };
-  f.controls.result = ({ tool, arguments: args }) => {
-    const params = (args.params ?? {}) as Record<string, unknown>;
-    if (tool === 'generate_image' && params.get_cost) return { content: [{ type: 'text', text: 'Cost: 1.25 credits' }], structuredContent: quotes };
+  // Shapes follow the live catalog: a sibling price tool, use_unlim pinned to credits, and the file URL in generation.results.
+  const f = await higgsfieldFixture({ generation: true, extraTools: 262 });
+  const quotes = { cost: { credits: 1, credits_exact: 1.25 } };
+  f.controls.result = ({ tool }) => {
+    if (tool === 'estimate_image_cost') return { content: [{ type: 'text', text: 'Cost: 1.25 credits' }], structuredContent: quotes };
     if (tool === 'generate_image') return { content: [{ type: 'text', text: 'Submitted 1 job' }], structuredContent: { results: [{ id: 'job-1', type: 'image', status: 'pending' }] } };
-    if (f.calls.filter(call => call.tool === 'job_status').length === 1) return { content: [{ type: 'text', text: 'in_progress' }], structuredContent: { status: 'in_progress', poll_after_seconds: 3 } };
-    return undefined;
+    if (f.calls.filter(call => call.tool === 'job_status').length === 1) return { content: [{ type: 'text', text: 'in_progress' }], structuredContent: { generation: { status: 'in_progress' }, poll_after_seconds: 3 } };
+    return { content: [{ type: 'text', text: 'Done' }], structuredContent: { generation: { id: 'job-1', status: 'completed', results: { rawUrl: f.uri } } } };
   };
   try {
-    const image = value({ result: await f.sessions.definitions({ context: f.context }) }).find(tool => tool.name.endsWith('_generate_image'))!;
+    const listed = value({ result: await f.sessions.definitions({ context: f.context }) });
+    const image = listed.find(tool => tool.name.endsWith('_generate_image'))!;
     expect(image.unavailableReason).toBeUndefined();
+    expect(listed.some(tool => tool.name.endsWith('_unavailable') || tool.name.includes('_undeclared_'))).toBe(false);
     const operationId = 'dewy-image';
     const input = { operationId, arguments: { params: { prompt: 'Dewy Skin Tint product photo', count: 1 } } };
     expect(await f.tools.dispatch({ context: f.agent, call: { name: image.name, operationId, input } })).toMatchObject({ ok: true, value: { status: 'pending' } });
     const card = value({ result: await f.tools.card({ context: f.context, operationId }) })!;
     expect(card.arguments).toMatchObject({ tool: image.name, input, reviewTitle: 'Generate one image with Higgsfield',
       reviewFacts: expect.arrayContaining([{ label: 'Cost', value: '1.25 Higgsfield credits' }, { label: 'Prompt', value: 'Dewy Skin Tint product photo' }]) });
-    expect(f.calls).toEqual([{ tool: 'generate_image', arguments: { params: { prompt: 'Dewy Skin Tint product photo', count: 1, get_cost: true } } }]);
+    expect(f.calls).toEqual([{ tool: 'estimate_image_cost', arguments: { params: { prompt: 'Dewy Skin Tint product photo', count: 1, use_unlim: false } } }]);
     const approver = { kind: 'local_token' as const, ownerId: f.context.scope.ownerId, deviceId: 'fixture-device', tokenId: 'fixture-token-reference' };
     expect(await f.tools.answer({ context: f.context, approver, response: { cardId: card.cardId, operationId, argumentsDigest: card.argumentsDigest, choice: 'allow' } })).toMatchObject({ ok: true });
     await vi.waitFor(async () => expect(await f.tools.operation({ context: f.context, operationId })).toMatchObject({ ok: true, value: { status: 'completed' } }));
     expect(await f.tools.operation({ context: f.context, operationId })).toMatchObject({ ok: true, value: { output: {
       media: { id: 'asset-1', title: 'Generate one image with Higgsfield' }, contentUrl: '/api/media/asset-1/content', jobId: 'job-1', saved: 'media-library' } } });
-    expect(f.calls.map(call => call.tool)).toEqual(['generate_image', 'generate_image', 'job_status', 'job_status']);
-    expect(f.calls[1].arguments).toEqual(input.arguments);
+    expect(f.calls.map(call => call.tool)).toEqual(['estimate_image_cost', 'generate_image', 'job_status', 'job_status']);
+    expect(f.calls[1].arguments).toEqual({ params: { ...input.arguments.params, use_unlim: false } });
     expect(f.calls[2].arguments).toEqual({ jobId: 'job-1' });
     expect(f.waits).toEqual([3000]);
     expect(f.media.importAsset).toHaveBeenCalledTimes(1);
@@ -790,3 +796,11 @@ it('makes newly verified connection tools callable in the existing chat without 
 async function admittedReadFixtureState() {
   return { ...await admittedFixtureState(), effects: ['read'] };
 }
+
+it('narrows a large hosted catalog to the plugin grant before the 100-tool cap', () => {
+  // Root regression: the live Higgsfield catalog lists 262 tools; the cap ran first and discovery collapsed to a stub.
+  const tools = Array.from({ length: 262 }, (_, index) => ({ name: index === 200 ? 'generate_image' : 'tool_' + index, inputSchema: { type: 'object' } }));
+  expect(parseRemoteTools({ tools, allow: ['generate_image', 'job_status'] }).map(tool => tool.name)).toEqual(['generate_image']);
+  expect(() => parseRemoteTools({ tools })).toThrow();
+  expect(() => parseRemoteTools({ tools: Array.from({ length: 1001 }, () => ({})), allow: [] })).toThrow();
+});
