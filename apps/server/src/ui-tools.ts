@@ -183,7 +183,7 @@ async function replaceShownChart(required: { frontend: UiFrontendPort; context: 
     if (!chartSurface || !components) return undefined;
     const current = await chartSurface({ context: required.context, input: { action: 'read' } });
     const readback = current.ok ? chartReadbackSchema.safeParse(current.value) : undefined;
-    if (!readback?.success) return undefined;
+    if (!readback || !readback.success) return undefined;
     // The replacement receipt is the relayed browser acknowledgement plus the chart revision.
     return chartSurface({ context: required.context, input: { action: 'replace',
         surfaceId: readback.data.surfaceId, revision: readback.data.revision, components } });

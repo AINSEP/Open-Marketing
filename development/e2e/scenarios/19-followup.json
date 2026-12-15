@@ -13,7 +13,7 @@
   ],
   "steps": [
     {"do": "click", "target": {"role": "link", "name": "Playground"}},
-    {"do": "prompt", "text": "Chart weekly spend and clicks for the fixture campaign report.", "reply": "Here are the last four weeks."},
+    {"do": "prompt", "text": "Show weekly spend and clicks for the last four weeks with a breakdown table.", "reply": "Here are the last four weeks."},
     {"do": "prompt", "text": "Now show cost per click by week as a line chart instead.", "reply": "Here is cost per click by week."},
     {"do": "visible", "target": {"css": ":scope > .playground-drawn-surface:only-child .jini-chart-host", "within": ".playground-render-target"}},
     {"do": "visible", "target": {"text": "Cost per click by week", "within": ".playground-render-target"}},
