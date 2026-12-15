@@ -19,14 +19,14 @@ export function pickerId(required: { runtime: Runtime }): string {
 /** Explicit preview inventory only; connected mode always reads the server catalogue. */
 export const sampleRuntimes: readonly Runtime[] = [
   { id: 'sample-provider-a', name: 'Sample provider A', available: true, authStatus: 'ok', models: [
-    { id: 'sample-large', label: 'Sample Large', reasoning: [{ id: 'default', label: 'Default' }, { id: 'low', label: 'Low' }, { id: 'high', label: 'High' }, { id: 'max', label: 'Max' }] },
-    { id: 'sample-small', label: 'Sample Small', reasoning: [{ id: 'default', label: 'Default' }, { id: 'high', label: 'High' }] },
+    { id: 'sample-large', label: 'Sample Large', reasoning: [{ id: 'low', label: 'Low' }, { id: 'medium', label: 'Medium' }, { id: 'high', label: 'High' }] },
+    { id: 'sample-small', label: 'Sample Small', reasoning: [{ id: 'high', label: 'High' }] },
   ], reasoningOptions: [] },
   { id: 'sample-provider-b', name: 'Sample provider B', available: true, authStatus: 'ok', models: [
-    { id: 'sample-balanced', label: 'Sample Balanced', reasoning: [{ id: 'default', label: 'Default' }, { id: 'low', label: 'Low' }, { id: 'high', label: 'High' }, { id: 'xhigh', label: 'Extra high' }] },
+    { id: 'sample-balanced', label: 'Sample Balanced', reasoning: [{ id: 'low', label: 'Low' }, { id: 'high', label: 'High' }, { id: 'xhigh', label: 'Extra high' }] },
   ], reasoningOptions: [] },
   { id: 'sample-provider-c', name: 'Sample provider C', available: true, authStatus: 'ok', models: [
-    { id: 'sample-fast', label: 'Sample Fast', reasoning: [{ id: 'default', label: 'Default' }, { id: 'low', label: 'Low' }, { id: 'high', label: 'High' }] },
+    { id: 'sample-fast', label: 'Sample Fast', reasoning: [{ id: 'low', label: 'Low' }, { id: 'high', label: 'High' }] },
   ], reasoningOptions: [] },
 ];
 

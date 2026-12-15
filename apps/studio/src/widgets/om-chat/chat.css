@@ -131,11 +131,6 @@ body:has(.om-jini-chat) .jini-runtime-agent__status { flex:1 1 0; min-width:0; p
 .om-jini-chat .jini-chat-pane .jini-message-list { overflow-wrap:anywhere; }
 .om-jini-chat .jini-chat-pane .jini-message-content pre { overflow-x:visible; white-space:pre-wrap; overflow-wrap:anywhere; }
 .om-jini-chat .jini-chat-pane .jini-message-content pre code { white-space:inherit; }
-/* Let the inline table overflow Jini's measured wrapper instead of crushing its columns. */
-.om-jini-chat .jini-message-content .jini-md-table-wrap { max-width:100%; overflow-x:auto; }
-.om-jini-chat .jini-message-content .jini-md-table-wrap .jini-md-table { width:max-content; min-width:100%; table-layout:auto; }
-.om-jini-chat .jini-message-content .jini-md-table :is(th,td) { padding:var(--jini-space-1) var(--jini-space-2); }
-.om-jini-chat .jini-message-content .jini-md-table-wrap :is(th,td) { overflow-wrap:normal; word-break:normal; }
 /* The global button:hover rule outranks Jini's send colors and hid the icon; the global disabled opacity faded it. */
 .om-jini-chat .jini-chat-pane .jini-composer-send:hover:enabled {
   color:var(--jini-chat-panel); background:var(--jini-chat-text-strong); opacity:.85;
