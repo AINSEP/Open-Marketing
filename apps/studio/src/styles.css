@@ -922,10 +922,10 @@
 .local-access-token { display:grid; gap:var(--jini-space-2); max-width:36rem }
 
 /* Lead inbox: one compact row per lead (name, chips, stage, date). */
-.lead-row { display: grid; grid-template-columns: minmax(8rem, 1fr) minmax(8rem, 2fr) auto auto; gap: 0.5rem 1rem; align-items: center; padding: 0.4rem 0; border-bottom: 1px solid var(--border, rgba(127, 127, 127, 0.25)); list-style: none; }
+.lead-row { display: grid; grid-template-columns: minmax(8rem, 1fr) minmax(8rem, 2fr) auto auto; gap: 0.5rem 1rem; align-items: center; padding: 0.4rem 0; border-bottom: 1px solid var(--jini-border); list-style: none; }
 .lead-chips { display: flex; flex-wrap: wrap; gap: 0.25rem; }
 .lead-chip { display: inline-block; padding: 0.05rem 0.55rem; border-radius: 999px; background: color-mix(in srgb, currentColor 10%, transparent); font-size: 0.8rem; text-decoration: none; color: inherit; }
-.lead-chip-campaign { background: color-mix(in srgb, var(--accent, #4f46e5) 18%, transparent); }
+.lead-chip-campaign { background: color-mix(in srgb, var(--jini-accent) 18%, transparent); }
 .lead-stage { display: inline-flex; align-items: center; gap: 0.4rem; font-size: 0; }
 .lead-stage select { font-size: 0.85rem; }
 .lead-date { font-size: 0.8rem; opacity: 0.75; white-space: nowrap; }
