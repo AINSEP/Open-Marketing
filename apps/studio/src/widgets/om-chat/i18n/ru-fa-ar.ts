@@ -1,5 +1,6 @@
 export const copyRuFaAr = {
   "ru": {
+    "Only images saved in Media can be shown here.": "Здесь можно показывать только изображения, сохранённые в разделе «Медиа».",
     "Add-on install": "Установка дополнения",
     "Install requested": "Установка запрошена",
     "Installed {name}": "Установлено: {name}",
@@ -139,6 +140,7 @@ export const copyRuFaAr = {
     "{name} can't work right now: {reason}. Choose another AI to keep chatting.": "{name} сейчас не работает: {reason}. Выберите другой ИИ, чтобы продолжить чат."
   },
   "fa": {
+    "Only images saved in Media can be shown here.": "اینجا فقط تصاویری که در رسانه ذخیره شده‌اند نمایش داده می‌شوند.",
     "Add-on install": "نصب افزونه",
     "Install requested": "درخواست نصب ثبت شد",
     "Installed {name}": "{name} نصب شد",
@@ -278,6 +280,7 @@ export const copyRuFaAr = {
     "{name} can't work right now: {reason}. Choose another AI to keep chatting.": "{name} در حال حاضر کار نمی‌کند: {reason}. برای ادامه گفت‌وگو هوش مصنوعی دیگری انتخاب کنید."
   },
   "ar": {
+    "Only images saved in Media can be shown here.": "يمكن عرض الصور المحفوظة في الوسائط فقط هنا.",
     "Add-on install": "تثبيت إضافة",
     "Install requested": "طُلب التثبيت",
     "Installed {name}": "تم تثبيت {name}",

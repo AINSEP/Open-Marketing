@@ -1,5 +1,6 @@
 export const copyZhcnZhtwPtbr = {
   "zh-CN": {
+    "Only images saved in Media can be shown here.": "这里只能显示保存在媒体库中的图片。",
     "Add-on install": "安装扩展",
     "Install requested": "已请求安装",
     "Installed {name}": "已安装 {name}",
@@ -139,6 +140,7 @@ export const copyZhcnZhtwPtbr = {
     "{name} can't work right now: {reason}. Choose another AI to keep chatting.": "{name} 目前无法使用：{reason}。请选择其他 AI 以继续聊天。"
   },
   "zh-TW": {
+    "Only images saved in Media can be shown here.": "這裡只能顯示儲存在媒體庫中的圖片。",
     "Add-on install": "安裝擴充功能",
     "Install requested": "已要求安裝",
     "Installed {name}": "已安裝 {name}",
@@ -278,6 +280,7 @@ export const copyZhcnZhtwPtbr = {
     "{name} can't work right now: {reason}. Choose another AI to keep chatting.": "{name} 目前無法使用：{reason}。請選擇其他 AI 以繼續聊天。"
   },
   "pt-BR": {
+    "Only images saved in Media can be shown here.": "Aqui só podem ser exibidas imagens salvas em Mídia.",
     "Add-on install": "Instalação de complemento",
     "Install requested": "Instalação solicitada",
     "Installed {name}": "{name} instalado",

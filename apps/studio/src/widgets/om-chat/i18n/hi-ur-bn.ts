@@ -1,5 +1,6 @@
 export const copyHiUrBn = {
   "hi": {
+    "Only images saved in Media can be shown here.": "यहाँ केवल मीडिया में सहेजी गई छवियाँ ही दिखाई जा सकती हैं।",
     "Add-on install": "ऐड-ऑन इंस्टॉल करना",
     "Install requested": "इंस्टॉल करने का अनुरोध भेजा गया",
     "Installed {name}": "{name} इंस्टॉल हो गया",
@@ -139,6 +140,7 @@ export const copyHiUrBn = {
     "{name} can't work right now: {reason}. Choose another AI to keep chatting.": "{name} अभी काम नहीं कर सकता: {reason}। चैट जारी रखने के लिए कोई दूसरा AI चुनें।"
   },
   "ur": {
+    "Only images saved in Media can be shown here.": "یہاں صرف میڈیا میں محفوظ کی گئی تصاویر دکھائی جا سکتی ہیں۔",
     "Add-on install": "ایڈ آن کی تنصیب",
     "Install requested": "تنصیب کی درخواست بھیجی گئی",
     "Installed {name}": "{name} نصب ہو گیا",
@@ -278,6 +280,7 @@ export const copyHiUrBn = {
     "{name} can't work right now: {reason}. Choose another AI to keep chatting.": "{name} ابھی کام نہیں کر سکتا: {reason}۔ چیٹ جاری رکھنے کے لیے کوئی دوسرا AI منتخب کریں۔"
   },
   "bn": {
+    "Only images saved in Media can be shown here.": "এখানে শুধু মিডিয়াতে সংরক্ষিত ছবিই দেখানো যায়।",
     "Add-on install": "অ্যাড-অন ইনস্টল",
     "Install requested": "ইনস্টলের অনুরোধ পাঠানো হয়েছে",
     "Installed {name}": "{name} ইনস্টল হয়েছে",

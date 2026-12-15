@@ -1,5 +1,6 @@
 export const copyTrThIt = {
   "tr": {
+    "Only images saved in Media can be shown here.": "Burada yalnızca Medya'da kayıtlı görseller gösterilebilir.",
     "Add-on install": "Eklenti kurulumu",
     "Install requested": "Kurulum istendi",
     "Installed {name}": "{name} kuruldu",
@@ -139,6 +140,7 @@ export const copyTrThIt = {
     "{name} can't work right now: {reason}. Choose another AI to keep chatting.": "{name} şu anda çalışamıyor: {reason}. Sohbete devam etmek için başka bir yapay zeka seçin."
   },
   "th": {
+    "Only images saved in Media can be shown here.": "แสดงได้เฉพาะรูปภาพที่บันทึกไว้ในสื่อเท่านั้น",
     "Add-on install": "การติดตั้งส่วนเสริม",
     "Install requested": "ส่งคำขอติดตั้งแล้ว",
     "Installed {name}": "ติดตั้ง {name} แล้ว",
@@ -278,6 +280,7 @@ export const copyTrThIt = {
     "{name} can't work right now: {reason}. Choose another AI to keep chatting.": "{name} ใช้งานไม่ได้ในขณะนี้: {reason} เลือก AI อื่นเพื่อแชทต่อ"
   },
   "it": {
+    "Only images saved in Media can be shown here.": "Qui si possono mostrare solo le immagini salvate in Media.",
     "Add-on install": "Installazione componente aggiuntivo",
     "Install requested": "Installazione richiesta",
     "Installed {name}": "{name} installato",

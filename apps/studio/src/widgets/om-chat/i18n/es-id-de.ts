@@ -1,5 +1,6 @@
 export const copyEsIdDe = {
   "es": {
+    "Only images saved in Media can be shown here.": "Aquí solo se pueden mostrar imágenes guardadas en Medios.",
     "Add-on install": "Instalación de complemento",
     "Install requested": "Instalación solicitada",
     "Installed {name}": "Se instaló {name}",
@@ -139,6 +140,7 @@ export const copyEsIdDe = {
     "{name} can't work right now: {reason}. Choose another AI to keep chatting.": "{name} no puede funcionar ahora: {reason}. Elige otra IA para seguir chateando."
   },
   "id": {
+    "Only images saved in Media can be shown here.": "Hanya gambar yang disimpan di Media yang dapat ditampilkan di sini.",
     "Add-on install": "Pemasangan add-on",
     "Install requested": "Pemasangan diminta",
     "Installed {name}": "{name} telah dipasang",
@@ -278,6 +280,7 @@ export const copyEsIdDe = {
     "{name} can't work right now: {reason}. Choose another AI to keep chatting.": "{name} tidak bisa berfungsi saat ini: {reason}. Pilih AI lain untuk terus mengobrol."
   },
   "de": {
+    "Only images saved in Media can be shown here.": "Hier können nur Bilder angezeigt werden, die in Medien gespeichert sind.",
     "Add-on install": "Add-on-Installation",
     "Install requested": "Installation angefordert",
     "Installed {name}": "{name} installiert",

@@ -1,5 +1,6 @@
 export const copyHuFrUk = {
   "hu": {
+    "Only images saved in Media can be shown here.": "Itt csak a Médiában mentett képek jeleníthetők meg.",
     "Add-on install": "Bővítmény telepítése",
     "Install requested": "Telepítés kérve",
     "Installed {name}": "{name} telepítve",
@@ -139,6 +140,7 @@ export const copyHuFrUk = {
     "{name} can't work right now: {reason}. Choose another AI to keep chatting.": "A(z) {name} jelenleg nem működik: {reason}. Válassz másik MI-t a csevegés folytatásához."
   },
   "fr": {
+    "Only images saved in Media can be shown here.": "Seules les images enregistrées dans Médias peuvent être affichées ici.",
     "Add-on install": "Installation d’une extension",
     "Install requested": "Installation demandée",
     "Installed {name}": "{name} installé",
@@ -278,6 +280,7 @@ export const copyHuFrUk = {
     "{name} can't work right now: {reason}. Choose another AI to keep chatting.": "{name} ne fonctionne pas pour le moment : {reason}. Choisissez une autre IA pour continuer à discuter."
   },
   "uk": {
+    "Only images saved in Media can be shown here.": "Тут можна показувати лише зображення, збережені в розділі «Медіа».",
     "Add-on install": "Встановлення додатка",
     "Install requested": "Запит на встановлення надіслано",
     "Installed {name}": "Встановлено {name}",

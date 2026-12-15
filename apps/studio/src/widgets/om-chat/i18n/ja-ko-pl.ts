@@ -1,5 +1,6 @@
 export const copyJaKoPl = {
   "ja": {
+    "Only images saved in Media can be shown here.": "ここに表示できるのは、メディアに保存された画像のみです。",
     "Add-on install": "アドオンのインストール",
     "Install requested": "インストールをリクエストしました",
     "Installed {name}": "{name} をインストールしました",
@@ -139,6 +140,7 @@ export const copyJaKoPl = {
     "{name} can't work right now: {reason}. Choose another AI to keep chatting.": "{name} は現在使用できません: {reason}。チャットを続けるには別のAIを選んでください。"
   },
   "ko": {
+    "Only images saved in Media can be shown here.": "여기에는 미디어에 저장된 이미지만 표시할 수 있습니다.",
     "Add-on install": "추가 기능 설치",
     "Install requested": "설치 요청됨",
     "Installed {name}": "{name} 설치됨",
@@ -278,6 +280,7 @@ export const copyJaKoPl = {
     "{name} can't work right now: {reason}. Choose another AI to keep chatting.": "지금은 {name}을 사용할 수 없습니다: {reason}. 채팅을 계속하려면 다른 AI를 선택하세요."
   },
   "pl": {
+    "Only images saved in Media can be shown here.": "Tutaj można wyświetlać tylko obrazy zapisane w Mediach.",
     "Add-on install": "Instalacja dodatku",
     "Install requested": "Zlecono instalację",
     "Installed {name}": "Zainstalowano {name}",
