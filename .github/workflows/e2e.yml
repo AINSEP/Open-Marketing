@@ -34,6 +34,7 @@ jobs:
       - run: corepack enable
       - run: pnpm install --frozen-lockfile
       - run: pnpm --filter @open-marketing/server... --filter @open-marketing/studio... --filter @open-marketing/agent... --filter @open-marketing/desktop... build
+      - run: pnpm om:build-charts
       - run: pnpm om:build-plugins
       - name: Package build
         run: find apps features packages content -type d -name dist -not -path '*/node_modules/*' -prune -print0 | tar --null -czf e2e-dist.tgz -T -
