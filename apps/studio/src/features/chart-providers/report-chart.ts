@@ -41,7 +41,9 @@ function useReportFrame({ spec, providers, siteProvider, loading }: Inventory & 
         const element = ref.current!;
         element.setAttribute('aria-busy', 'true');
         if (loading) return;
-        const chart = mountChart({ element, spec, registry: providers }, { siteProvider, reporter });
+        // OM draws its own formatted totals row, so Jini's fallback must not also draw one.
+        const { totals: _totals, ...mounted } = spec as ChartSpec & { totals?: unknown };
+        const chart = mountChart({ element, spec: mounted as ChartSpec, registry: providers }, { siteProvider, reporter });
         let active = true;
         void chart.ready.then(() => {
             if (!active) return;

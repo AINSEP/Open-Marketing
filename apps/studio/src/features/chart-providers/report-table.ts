@@ -62,8 +62,6 @@ function presentColumn({ spec, column, table, index }: {
 }
 
 function totalsRow({ table, totals, label }: { table: HTMLTableElement; totals: Map<number, string>; label: string }) {
-    // Jini's fallback already renders a totals row when the spec carries `totals`; OM's formatted row replaces it.
-    table.tFoot?.remove();
     const footer = table.createTFoot().insertRow();
     const heading = table.ownerDocument.createElement('th');
     heading.scope = 'row';
