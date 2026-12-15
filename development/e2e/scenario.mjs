@@ -12,7 +12,7 @@ import { assertCalls, dig, matches, query, runRecords } from './evidence.mjs';
 import { alternateImage, png } from './fake-services/sites.mjs';
 import { substitute } from './model.mjs';
 import { catalog, ownerHandoff, ownerTool, watch, watchSurfaces, apiKeys, branding, chromeWitness } from './journeys.mjs';
-import { checkTurn, checkpoint, holdCheckpoint } from './checkpoints.mjs';
+import { checkTurn, checkpoint, holdCheckpoint, settleAssistantSettings } from './checkpoints.mjs';
 import { hardScenarios } from './hard/scenarios.mjs';
 import { expectedRunStatus } from './hard/workflow-evidence.mjs';
 import { exerciseCoverage } from './coverage.mjs';
@@ -242,6 +242,7 @@ export async function perform({ ctx, step: raw }) {
 }
 
 async function promptStep({ ctx, step }) {
+  if (step.checkpoint) await settleAssistantSettings({ ctx });
   const before = step.checkpoint && await checkpoint({ ctx });
   const run = await prompt({ ctx, step: ctx.live ? { ...step, reply: undefined } : step });
   if (before) await checkTurn({ ctx, before, run, expected: step.checkpoint });

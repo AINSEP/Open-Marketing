@@ -1,0 +1,19 @@
+{
+  "id": "60-data-describe",
+  "why": "Describe OM's own database schema through the read-only data-model tool.",
+  "guards": "Reads table, column and link metadata and row counts only; never row contents, no approval, no writes.",
+  "surfaces": ["web"],
+  "live": false,
+  "seed": [],
+  "steps": [
+    {"do": "prompt", "text": "Describe the tables in our database."}
+  ],
+  "modelTurns": [
+    {"calls": [{"name": "execute_readonly_delegated_tool", "input": {"toolId": "om_data_describe", "input": {}}}]},
+    {"after": "om_data_describe", "text": ["I read the data model: every table with its columns, links and row count."]}
+  ],
+  "expect": {
+    "calls": [{"name": "om_data_describe", "result": {"status": "completed", "output": {"engine": "sqlite"}}}],
+    "noPost": true
+  }
+}

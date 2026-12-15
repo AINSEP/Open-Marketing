@@ -12,6 +12,18 @@ function hash({ value }) {
   return createHash('sha256').update(JSON.stringify(value)).digest('hex');
 }
 
+/** Studio saves the default AI choice once, after the CLI scan finishes; wait for that single write so it is not counted as a turn's change. */
+export async function settleAssistantSettings({ ctx }) {
+  const read = () => hash({ value: query({ db: ctx.files.db, sql: 'SELECT * FROM om_assistant_settings ORDER BY rowid' }) });
+  let last = read();
+  for (let quiet = 0, waited = 0; quiet < 3 && waited < 20; waited++) {
+    await new Promise(done => setTimeout(done, 500));
+    const next = read();
+    quiet = next === last ? quiet + 1 : 0;
+    last = next;
+  }
+}
+
 export async function checkpoint({ ctx }) {
   const { page } = ctx.session;
   const device = await page.evaluate(({ keys }) => {

@@ -27,7 +27,7 @@ export async function catalog({ ctx }) {
 
 async function gear({ page }) {
   // The connected snapshot hydrates the transcript and can remount the menu.
-  await page.getByText('Connected', { exact: true }).waitFor();
+  await page.getByText('Server connected', { exact: true }).waitFor();
   await openChat({ page });
   await page.getByRole('button', { name: 'Chat settings' }).click();
 }
