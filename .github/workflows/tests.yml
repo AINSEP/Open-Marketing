@@ -176,6 +176,36 @@ jobs:
             !**/node_modules/**
           retention-days: 7
 
+  charts:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24.2.0
+      - run: corepack enable
+      - name: Rebuild chart provider bundles and integrity digests against the pinned Jini
+        run: pnpm om:build-charts
+      - name: Chart provider tests
+        run: |
+          status=0
+          for directory in content/plugins/charts-echarts content/plugins/charts-chartjs; do
+            echo "::group::$directory"
+            pnpm --dir "$directory" typecheck || status=1
+            pnpm --dir "$directory" test || status=1
+            echo "::endgroup::"
+          done
+          exit "$status"
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() }}
+        with:
+          name: chart-artifacts
+          path: |
+            content/plugins/charts-echarts/0.1.0
+            content/plugins/charts-chartjs/0.1.0
+          retention-days: 7
+
   coverage:
     needs: [unit, plugins]
     if: ${{ always() }}
