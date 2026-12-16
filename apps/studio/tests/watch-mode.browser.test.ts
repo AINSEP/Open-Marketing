@@ -29,14 +29,7 @@ async function browserJourney({ run }: { run(page: Page): Promise<void> }): Prom
 async function send({ page, text }: { page: Page; text: string }): Promise<void> {
   await page.getByRole('button', { name: 'Open assistant', exact: true }).click();
   await page.getByPlaceholder('Ask the assistant to do something…').fill(text);
-  const sendButton = page.getByRole('button', { name: 'Send', exact: true });
-  // Jini 0.7.20's nowrap footer can push Send past the dock edge; report the boxes, then submit with Enter so the journey still runs.
-  await sendButton.click({ timeout: 5000 }).catch(async () => {
-    const boxes = await page.evaluate(() => [...document.querySelectorAll('.jini-composer-footer, .jini-composer-footer > *, .jini-composer-footer-accessories > *, .admin-chat-dock, .jini-composer-send')]
-      .map(item => item.className + ' ' + JSON.stringify(item.getBoundingClientRect())));
-    console.warn('Send outside the dock', boxes.join('\n'));
-    await page.getByPlaceholder('Ask the assistant to do something…').press('Enter');
-  });
+  await page.getByRole('button', { name: 'Send', exact: true }).click();
   await page.waitForFunction(() => window.watchFixture.started());
 }
 

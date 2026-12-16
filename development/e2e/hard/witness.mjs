@@ -3,7 +3,7 @@ import { createHash } from 'node:crypto';
 import { writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { openChat } from '../chat.mjs';
-import { checkpoint, snapshotUserJobs } from '../checkpoints.mjs';
+import { checkpoint, settleAssistantSettings, snapshotUserJobs } from '../checkpoints.mjs';
 import { query, runRecords } from '../evidence.mjs';
 import { checkWorkflow } from './workflow-evidence.mjs';
 import { leadTable } from './limits.mjs';
@@ -25,6 +25,7 @@ function projection({ ctx, table }) {
 export async function hardWitness({ ctx, name }) {
   if (name === 'media-share-approval') return approveFixtureMediaShare({ ctx });
   if (ctx.scenario.id === '71-connection') return exerciseConnectionCard({ ctx, name });
+  if (name === 'before') await settleAssistantSettings({ ctx });
   const extra = Object.fromEntries(tables.map(table => [table, projection({ ctx, table })]));
   const mediaRows = query({ db: ctx.files.db, sql: "SELECT COUNT(*) AS count FROM server_media_record WHERE kind='media'" })[0].count;
   const state = { ...await checkpoint({ ctx }), ...extra, mediaRows };

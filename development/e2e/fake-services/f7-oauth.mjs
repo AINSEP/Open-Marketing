@@ -44,6 +44,9 @@ async function accounts({ request }) {
     return Response.json({ data: [{ id: 'act_123', account_id: '123', name: 'F7 Meta fixture', currency: 'USD', timezone_name: 'UTC', account_status: 1 }] });
   if (request.method === 'GET' && origin + pathname === 'https://api.linkedin.com/rest/adAccounts')
     return Response.json({ elements: [{ id: linkedin.externalId, name: 'F7 LinkedIn fixture', currency: 'USD', status: 'ACTIVE', test: true }] });
+  // The background metrics sync may poll LinkedIn reporting once the account connects; answer empty instead of tripping the outside-host guard.
+  if (request.method === 'GET' && origin + pathname === 'https://api.linkedin.com/rest/adAnalytics')
+    return Response.json({ elements: [] });
   if (request.method === 'GET' && origin + pathname === 'https://api.linkedin.com/rest/adAccounts/123')
     return Response.json({ id: linkedin.externalId, currency: 'USD' });
   if (request.method !== 'POST' || origin + pathname !== 'https://googleads.googleapis.com/v26/customers/1234567890/googleAds:search') return;

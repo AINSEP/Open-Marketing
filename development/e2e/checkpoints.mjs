@@ -12,13 +12,16 @@ function hash({ value }) {
   return createHash('sha256').update(JSON.stringify(value)).digest('hex');
 }
 
-/** Studio saves the default AI choice once, after the CLI scan finishes; wait for that single write so it is not counted as a turn's change. */
+/** Studio saves the default AI choice once, after the CLI scan finishes (it can take several seconds in CI); wait for that single write, then for quiet, so it is not counted as a turn's change. */
 export async function settleAssistantSettings({ ctx }) {
-  const read = () => hash({ value: query({ db: ctx.files.db, sql: 'SELECT * FROM om_assistant_settings ORDER BY rowid' }) });
-  let last = read();
-  for (let quiet = 0, waited = 0; quiet < 3 && waited < 20; waited++) {
+  const read = () => query({ db: ctx.files.db, sql: 'SELECT * FROM om_assistant_settings ORDER BY rowid' });
+  const deadline = Date.now() + 40000;
+  let last = hash({ value: read() });
+  for (let quiet = 0, written = read().length > 0; Date.now() < deadline && (quiet < 3 || !written);) {
     await new Promise(done => setTimeout(done, 500));
-    const next = read();
+    const rowsNow = read();
+    const next = hash({ value: rowsNow });
+    written = rowsNow.length > 0;
     quiet = next === last ? quiet + 1 : 0;
     last = next;
   }

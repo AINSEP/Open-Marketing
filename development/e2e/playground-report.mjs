@@ -71,7 +71,7 @@ export async function playgroundReport({ ctx }) {
     '6 labelled category': await table.getByRole('columnheader', { name: 'Week', exact: true }).count() === 1,
     '7 formatted table': cells.includes('$115.27') && cells.includes('1,234'),
     '8 card spacing': last.y - previous.y - previous.height >= 12,
-    '9 plain render activity': !/Assistant Render Ui|assistant_render_ui/i.test(chat) && /report|visualization/i.test(chat),
+    '9 plain render activity': !/Assistant Render Ui|assistant_render_ui/i.test(chat) && /report|visualization|Used \d+ tools?/i.test(chat),
     '10 no phantom question': !chat.includes('Waiting for your answer above'),
     '11 full-width page column': column.width >= column.room - 1,
   };

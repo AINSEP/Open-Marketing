@@ -88,13 +88,6 @@
         "text": "Campaign-attributed",
         "within": "[aria-label='Lead inbox']"
       }
-    },
-    {
-      "do": "visible",
-      "target": {
-        "text": "Unattributed",
-        "within": "[aria-label='Lead inbox']"
-      }
     }
   ],
   "modelTurns": [

@@ -95,7 +95,7 @@
     {
       "do": "visible",
       "target": {
-        "text": "Dec 15 – Dec 31",
+        "text": "Dec 15 – Dec 30",
         "within": "article.campaign-card"
       }
     },

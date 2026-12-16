@@ -183,3 +183,6 @@ body:has(.om-jini-chat) .jini-runtime-agent__status { flex:1 1 0; min-width:0; p
 .om-jini-chat .jini-composer-footer-trailing { min-width:0; flex:0 1 auto; }
 .om-jini-chat .jini-composer-footer .jini-composer-send { flex:none; }
 .om-jini-chat .jini-composer-footer .jini-runtime-trigger { min-width:0; max-width:100%; overflow:hidden; }
+/* The runtime picker sits beside Send inside the trailing group; let it shrink and clip so Send stays in the dock. */
+.om-jini-chat .jini-composer-footer-trailing .jini-runtime-picker { flex:0 1 auto; min-width:0; overflow:hidden; }
+.om-jini-chat .jini-composer-footer-trailing .jini-composer-send { flex:none; }
