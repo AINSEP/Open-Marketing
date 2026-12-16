@@ -56,7 +56,7 @@ const expectedEffects = {
     om_status: 'none', om_approvals_list: 'none', integrations_plugin_secret_status: 'none',
     om_browser_stop: 'local', om_browser_settings: 'local', om_browser_handoff: 'local',
     om_browser_tabs: 'local', om_runs_cancel: 'local', 'page.click': 'local',
-    om_message_send: 'external', integrations_disconnect: 'external',
+    om_message_send: 'external', integrations_disconnect: 'external', om_campaign_pause: 'external-stop',
 } as const;
 
 function effectFailures({ definitions }: { definitions: readonly OmToolDefinition[] }): string[] {
@@ -459,7 +459,7 @@ async function parityCatalog({ fixture: f }: { fixture: Awaited<ReturnType<typeo
     const localAccess = await bindLocalAccessSettings({ db: f.database.workspace, scope: f.owner.scope, ownerKey: 'fixture-local-owner-key',
         sealFile: { async read() { return undefined; }, async rotate() { throw new Error('Unexpected fixture seal rotation'); } } });
     const services = { ...f.services, tracking: { snippet: unavailable, readiness: unavailable }, reporting, mediaSharing, localAccess,
-        alerts: { list: unavailable, acknowledge: unavailable }, browser, campaignDeployment };
+        alerts: { list: unavailable, acknowledge: unavailable }, browser, campaignDeployment, campaignPause: unavailable };
     const providerSettings = { unit: { transaction: unavailable }, addons: { list: unavailable }, agentPluginState: unavailable } as never;
     const addons = catalogAddonFixture();
     const backends = bindAgentPluginBackends({ addons: addons.addons, mode: 'read_only', unit: f.database.unit,
