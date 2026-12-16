@@ -196,6 +196,10 @@ async function request<T>(required: {
  * @example createHttpStudioApi({ baseUrl: location.origin, fetch, runtime, observer });
  * @complexity O(1) construction; each snapshot/answer has one bounded request, no retries.
  */
+/** Read-only tools: an interrupted call is a timed-out read, never an unknown write. */
+const readOnlyTools = new Set(['om_measure_results', 'om_chart_providers_list', 'om_reports_list', 'om_reports_get', 'om_reports_export_csv',
+    'om_contacts_list', 'om_audience_segments_list', 'om_audience_segment_members']);
+
 export function createHttpStudioApi(required: Dependencies): StudioApiPort {
     const origin = baseOrigin(required);
     const toolOperations = required.toolOperations ?? createStudioToolOperations();
@@ -242,7 +246,7 @@ export function createHttpStudioApi(required: Dependencies): StudioApiPort {
             const call = parseBoundary({ schema: toolCallSchema, input: input.call });
             if (!call.ok) return call;
             const body = input.runId || input.frontendSessionId ? { call: call.value, runId: input.runId, frontendSessionId: input.frontendSessionId, watchToken: input.watchToken } : call.value;
-            const method = ['om_measure_results', 'om_chart_providers_list'].includes(call.value.name) ? 'READ_POST' : 'POST';
+            const method = readOnlyTools.has(call.value.name) ? 'READ_POST' : 'POST';
             return request({ dependencies: required, origin, path: '/api/tools/call', method, body, signal: input.signal, trace: input.trace,
                 parse: value => {
                     const result = parseBoundary({ schema: toolResultSchema, input: value.input });

@@ -33,6 +33,11 @@ export function reportRegistry(input: Inventory) {
     return new InteractiveUiRegistry({ entries: [...entries, ...others] });
 }
 
+/** One saved chart drawn outside chat with the same frame, provider choice and table fallback. */
+export function SavedReportChart(props: Inventory & { spec: ChartSpec }) {
+    return useReportFrame(props);
+}
+
 function useReportFrame({ spec, providers, siteProvider, loading }: Inventory & { spec: ChartSpec }) {
     const ref = useRef<HTMLDivElement>(null);
     const t = useT();

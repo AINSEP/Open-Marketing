@@ -14,6 +14,7 @@ export function LeadsPage(props: LeadsProps) {
   return <section className="settings-card" aria-label={t("Lead inbox")}>
     <h2>{t("Lead inbox")}</h2>
     <p>{t("First 50 enquiries. Attribution uses the last observed paid touch within 30 days.")}</p>
+    <p><a href="#/audience">{t("Open Audience to search, segment and tag")}</a></p>
     <form onSubmit={inbox.filterTag}>
       <label>{t('Filter by tag')} <input key={inbox.tag ?? ''} className="jini-input" name="tag" maxLength={64} defaultValue={inbox.tag} /></label>
       <button type="submit">{t('Filter')}</button>

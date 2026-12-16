@@ -1,0 +1,89 @@
+import { useI18n, useT } from '@jini-ai/ui';
+import { agentHandle, agentHandleSegment } from '@jini-ai/core/agent-handles';
+import { useAudience } from '../model/audience.hooks.js';
+import type { AudienceProps, AudienceRowView, Segment } from '../model/audience.hooks.js';
+
+type Audience = ReturnType<typeof useAudience>;
+
+/** Contacts and leads in one table. Contacts never show addresses: contacts keeps them write-only. */
+export function AudiencePage(props: AudienceProps) {
+  const t = useT();
+  const audience = useAudience(props);
+  const empty = !audience.busy && !audience.error && audience.rows.length === 0;
+  return <section className="settings-card audience-page" aria-label={t('Audience')}>
+    <form className="audience-filters" onSubmit={audience.search} role="search">
+      <label>{t('Search by name or source')} <input className="jini-input" name="query" maxLength={100} defaultValue={audience.filters.query} /></label>
+      <button type="submit">{t('Search')}</button>
+      <label>{t('Segment')} <select className="jini-input" value={audience.filters.segmentId} onChange={audience.chooseSegment} data-agent-element="audience-segment">
+        <option value="">{t('Everyone')}</option>{audience.segments.map(renderSegment)}
+      </select></label>
+    </form>
+    <Status audience={audience} />
+    {audience.actions && <SegmentActions actions={audience.actions} busy={audience.busy} />}
+    {empty && <p>{t('No people match.')}</p>}
+    <div className="measure-table-scroll" role="region" aria-label={t('People')} tabIndex={0}>
+      <table className="measure-table"><thead><tr>
+        <th scope="col">{t('Full name')}</th><th scope="col">{t('Source')}</th><th scope="col">{t('Stage')}</th><th scope="col">{t('Tags')}</th><th scope="col">{t('Added')}</th>
+      </tr></thead><tbody>{audience.rows.map(renderRow)}</tbody></table>
+    </div>
+    {audience.detail && <Detail detail={audience.detail} busy={audience.busy} />}
+  </section>;
+}
+
+function Status({ audience }: { audience: Audience }) {
+  const t = useT();
+  return <>
+    {audience.busy && <p role="status">{t('Loading audience…')}</p>}
+    {audience.error && <p role="alert">{t(audience.error)}</p>}
+    {audience.notice && <p role="status">{t('Sent to the ad platform: {accepted} accepted, {skipped} skipped.', { accepted: String(audience.notice.accepted), skipped: String(audience.notice.skipped) })}</p>}
+  </>;
+}
+
+/** React map ABIs; handlers come from the model. */
+const renderSegment = ((segment: Segment) => <option key={segment.segmentId} value={segment.segmentId}>{segment.name}</option>) satisfies Parameters<Segment[]['map']>[0];
+const renderRow = ((row: AudienceRowView) => <Row key={row.key} row={row} />) satisfies Parameters<AudienceRowView[]['map']>[0];
+const renderTag = ((item: NonNullable<Audience['detail']>['tags'][number]) => <TagItem key={item.tag} item={item} />) satisfies Parameters<NonNullable<Audience['detail']>['tags']['map']>[0];
+
+function Row({ row }: { row: AudienceRowView }) {
+  const { t, locale } = useI18n();
+  const added = row.added ? new Intl.DateTimeFormat(locale, { dateStyle: 'medium' }).format(row.added) : '';
+  const name = row.kind === 'contact' ? t('Contact without a lead') : row.name ?? t('Unnamed lead');
+  return <tr data-agent-selection="row" data-agent-selection-id={row.id}>
+    <th scope="row">{row.onSelect ? <button type="button" className="link-button" onClick={row.onSelect}
+      {...agentHandle({ handle: 'audience-row-' + agentHandleSegment({ value: row.id }) }, { label: name, role: 'button' })}>{name}</button> : name}</th>
+    <td>{row.source}</td><td>{row.stage ? t(row.stage) : ''}</td><td>{row.tags}</td><td>{added}</td>
+  </tr>;
+}
+
+function Detail({ detail, busy }: { detail: NonNullable<Audience['detail']>; busy: boolean }) {
+  const t = useT();
+  return <aside className="audience-detail" aria-label={t('Details')}>
+    <h3>{detail.name ?? t('Unnamed lead')}</h3>
+    {detail.source && <p>{t('Source')}: {detail.source}</p>}
+    <ul aria-label={t('Tags')}>{detail.tags.map(renderTag)}</ul>
+    <form onSubmit={detail.onAddTag}>
+      <label>{t('New tag')} <input className="jini-input" name="tag" maxLength={64} required /></label>
+      <button type="submit" disabled={busy}>{t('Add tag')}</button>
+    </form>
+  </aside>;
+}
+
+function TagItem({ item }: { item: NonNullable<Audience['detail']>['tags'][number] }) {
+  const t = useT();
+  return <li>{item.tag} <button type="button" onClick={item.onRemove} aria-label={t('Remove tag {tag}', { tag: item.tag })}>{t('Remove')}</button></li>;
+}
+
+function SegmentActions({ actions, busy }: { actions: NonNullable<Audience['actions']>; busy: boolean }) {
+  const t = useT();
+  return <div className="audience-segment">
+    <form onSubmit={actions.onSend} aria-label={t('Send segment to an ad platform')}>
+      <h3>{t('Send segment to an ad platform')}</h3>
+      <label>{t('Ad platform plugin ID')} <input className="jini-input" name="pluginId" maxLength={256} required /></label>
+      <label>{t('Connection ID')} <input className="jini-input" name="connectionId" maxLength={256} required /></label>
+      <label>{t('Account ID')} <input className="jini-input" name="accountId" maxLength={256} required /></label>
+      <label>{t('Custom audience ID')} <input className="jini-input" name="audienceId" maxLength={256} required /></label>
+      <button type="submit" disabled={busy}>{t('Send to audience')}</button>
+    </form>
+    <button type="button" disabled={busy} onClick={actions.onDelete}>{t('Delete segment')}</button>
+  </div>;
+}
