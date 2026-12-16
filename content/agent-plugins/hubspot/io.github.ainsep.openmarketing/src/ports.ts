@@ -8,7 +8,9 @@ export interface HubspotCredentialPort { access(required: { connectionId: string
 /** One validated CRM record. Properties are provider text; unknown keys are dropped at the boundary. */
 export interface HubspotRecord { readonly id: string; readonly properties: Readonly<Record<string, string | null>> }
 /** Validated provider observation only. `unknown` means the write may have landed: reconcile, never resend. */
-export interface HubspotResult { readonly operationId: string; readonly status: "succeeded"; readonly records: readonly HubspotRecord[]; readonly nextCursor: string | null }
+export interface HubspotResult { readonly operationId: string; readonly status: "succeeded"; readonly records: readonly HubspotRecord[]; readonly nextCursor: string | null;
+  /** Only account discovery fills these; the host reads them as the connection's portal. */
+  readonly accounts?: readonly { accountId: string }[]; readonly hasMore?: boolean }
 /** Server dispatch barrier. `approval: "card"` demands the exact approval card before `execute` runs.
  * Absent host binding stays unavailable; this plugin ships no production gateway.
  */

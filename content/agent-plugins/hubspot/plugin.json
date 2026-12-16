@@ -18,7 +18,7 @@
           "capabilityId": "crm.records-read.v1",
           "version": 1,
           "pluginId": "hubspot",
-          "schemaFingerprint": "607efba8570ca21a6f608770e3b88d42a5278b229885caf232d7211565a9e686",
+          "schemaFingerprint": "22e005e45f2abd49167a05d5752ca9ffe5335ee1eec66cc36f89b458df517180",
           "admitted": true,
           "effects": [
             "read"
@@ -28,7 +28,7 @@
           "capabilityId": "crm.records-write.v1",
           "version": 1,
           "pluginId": "hubspot",
-          "schemaFingerprint": "607efba8570ca21a6f608770e3b88d42a5278b229885caf232d7211565a9e686",
+          "schemaFingerprint": "22e005e45f2abd49167a05d5752ca9ffe5335ee1eec66cc36f89b458df517180",
           "admitted": true,
           "effects": [
             "write"
@@ -38,9 +38,20 @@
           "capabilityId": "crm.records-delete.v1",
           "version": 1,
           "pluginId": "hubspot",
-          "schemaFingerprint": "607efba8570ca21a6f608770e3b88d42a5278b229885caf232d7211565a9e686",
+          "schemaFingerprint": "22e005e45f2abd49167a05d5752ca9ffe5335ee1eec66cc36f89b458df517180",
           "admitted": true,
           "effects": [
+            "destructive"
+          ]
+        },
+        {
+          "capabilityId": "crm.records-bulk-write.v1",
+          "version": 1,
+          "pluginId": "hubspot",
+          "schemaFingerprint": "22e005e45f2abd49167a05d5752ca9ffe5335ee1eec66cc36f89b458df517180",
+          "admitted": true,
+          "effects": [
+            "write",
             "destructive"
           ]
         }
@@ -76,7 +87,8 @@
             "Contacts, deals and notes read/write scopes, chosen when the private app is created"
           ]
         }
-      ]
+      ],
+      "displayName": "HubSpot"
     }
   }
 }

@@ -15,6 +15,7 @@ import { z } from 'zod';
 import type { MailProviderModule } from '@jini-ai/platform/mail';
 import type { CallContext, CallOptions, Outcome, ToolCall, CampaignDeploymentRequired, PluginToolsFactory, PluginCapabilityDependencies, PluginConfiguration, PluginConnectionConfiguration, PluginCapabilitiesFactory, PluginCapability, HaltStopPermit } from '@open-marketing/contracts';
 import { boundedJsonSchema, campaignActivationName, capabilityCatalog, definePluginTools, pluginConfigurationSchema, pluginConnectionConfigurationSchema, campaignDeploymentReceiptSchema } from '@open-marketing/contracts';
+import { createHubspotFake } from '../../../development/e2e/fake-services/hubspot.mjs';
 import * as tikTokSource from '../../../content/agent-plugins/tiktok-ads/io.github.ainsep.openmarketing/src/index.js';
 import * as metaSource from '../../../content/agent-plugins/meta-ads/io.github.ainsep.openmarketing/src/index.js';
 import * as whatsAppSource from '../../../content/agent-plugins/whatsapp-business/io.github.ainsep.openmarketing/src/index.js';
@@ -2403,5 +2404,39 @@ it('preserves a deferred lane refusal when campaign translation rewrites it as a
         expect(translateCampaign).toHaveBeenCalledOnce();
         expect(f.calls).toEqual([]);
         expect(f.native.prepare('SELECT id FROM job').all()).toEqual([]);
+    } finally { f.close(); }
+});
+
+/** The direct HubSpot plugin through the real host guards, credential broker and ONE tool policy; HubSpot is the in-memory fake. */
+async function hubspotFixture() {
+    const f = await fixture({ admitted: true, only: 'hubspot' });
+    const root = fileURLToPath(new URL('../../../', import.meta.url));
+    const manifest = JSON.parse(readFileSync(join(root, 'content/agent-plugins/hubspot/plugin.json'), 'utf8')).extensions['io.github.ainsep.openmarketing'];
+    const entryUrl = pathToFileURL(join(root, 'content/agent-plugins/hubspot/io.github.ainsep.openmarketing/dist/index.mjs')).href;
+    f.states.set('hubspot', { enabled: true, bundled: true, admitted: true, revision: 'a'.repeat(64), entryUrl, metadata: manifest, capabilities: manifest.capabilities });
+    const fake = createHubspotFake({ token: 'fixture-token-for-hubspot' });
+    const binding = bindAgentPluginBackends({ ...f.ports, fetch: fake.fetch, async loadModule(input: { moduleUrl: string }) {
+        return input.moduleUrl.includes('/hubspot/') ? createRequire(import.meta.url)(fileURLToPath(input.moduleUrl.split('?')[0])) as object : f.ports.loadModule(input);
+    } });
+    const tools = value({ result: await binding.definitions({ context }) }).filter(tool => tool.name.startsWith('vendor_hubspot_'));
+    return { ...f, fake, tools, tool: ({ name }: { name: string }) => tools.find(tool => tool.name === 'vendor_hubspot_' + name)! };
+}
+
+it('hubspot tools reach the fake service with the brokered token and carry the approval policies', async () => {
+    const f = await hubspotFixture();
+    try {
+        expect(Object.fromEntries(f.tools.map(tool => [tool.name.replace('vendor_hubspot_', ''), tool.policy]))).toEqual({
+            accounts_discover: 'read', contacts_list: 'read', contacts_search: 'read', deals_list: 'read',
+            contact_create: 'write', contact_update: 'write', deal_update: 'write', note_log: 'write',
+            contacts_bulk_upsert: 'destructive', contact_delete: 'destructive' });
+        expect(f.tools.every(tool => tool.unavailableReason === undefined)).toBe(true);
+        const call = ({ name, args }: { name: string; args: Record<string, unknown> }) => f.tool({ name }).invoke({ context, input: { operationId: 'op-' + name, connectionId: 'connection', accountId: null, arguments: args } });
+        expect(await call({ name: 'accounts_discover', args: { kind: 'accounts_discover' } })).toEqual({ ok: true, value: { accounts: [{ accountId: '4242' }], hasMore: false } });
+        const listed = await call({ name: 'contacts_list', args: { kind: 'contacts_list', limit: 5 } });
+        expect(listed).toMatchObject({ ok: true, value: { status: 'succeeded', records: [{ properties: { email: 'ada@example.test' } }, { properties: { email: 'grace@example.test' } }] } });
+        expect(f.fake.state.calls.map(entry => [entry.method, entry.authorized])).toEqual([['GET', true], ['GET', true]]);
+        expect(JSON.stringify(listed)).not.toContain('fixture-token');
+        expect(await call({ name: 'contacts_list', args: { kind: 'contact_delete', contactId: '100' } })).toMatchObject({ ok: false });
+        expect(f.fake.state.contacts.size).toBe(2);
     } finally { f.close(); }
 });

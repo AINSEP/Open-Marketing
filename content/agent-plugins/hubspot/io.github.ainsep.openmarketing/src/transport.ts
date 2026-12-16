@@ -1,13 +1,15 @@
 import { z } from "zod";
 import { digestSchema, idSchema, scopeSchema } from "@open-marketing/contracts";
-import type { AppError, CallOptions, EffectEnvelope, Outcome } from "@open-marketing/contracts";
-import { encodeHubspotCommand, hubspotApproval, hubspotDigest, hubspotEffects, invocationSchema } from "./commands.js";
+import type { AppError, CallOptions, EffectEnvelope, Outcome, PluginCapabilityDependencies, PluginConfiguration, PluginToolsFactory } from "@open-marketing/contracts";
+import { encodeHubspotCommand, hubspotApproval, hubspotDigest, hubspotEffects, invocationSchema, parseTool } from "./commands.js";
+import type { HubspotCommand } from "./commands.js";
 import type { HubspotApproval, HubspotRequest } from "./commands.js";
 import type { HubspotAdapter, HubspotDependencies, HubspotInvocation, HubspotResult } from "./ports.js";
 
 const origin = "https://api.hubapi.com";
 const configurationSchema = z.strictObject({ scope: scopeSchema, connectionId: idSchema, pluginDigest: digestSchema, bindingId: idSchema });
 const tokenSchema = z.strictObject({ accessToken: z.string().min(1).max(4096).regex(/^[\x21-\x7e]+$/) });
+const portalSchema = z.object({ portalId: z.number().int().positive() });
 const recordSchema = z.object({ id: z.string().regex(/^\d{1,20}$/), properties: z.record(z.string(), z.string().nullable()).default({}) });
 const pagedSchema = z.object({ results: z.array(recordSchema).max(100), paging: z.object({ next: z.object({ after: z.string().regex(/^\d{1,20}$/) }) }).optional() });
 interface Prepared { input: HubspotInvocation; request: HubspotRequest; effect: EffectEnvelope; approval: HubspotApproval }
@@ -103,6 +105,7 @@ function decode(required: { prepared: Prepared; body: unknown }): Outcome<Hubspo
   const { prepared, body } = required;
   const operationId = prepared.input.operationId;
   if (body === undefined) return failure({ code: "protocol_mismatch" });
+  if (prepared.input.command.kind === "accounts_discover") return discovered({ operationId, body });
   if (prepared.input.command.kind === "contact_delete") return { ok: true, value: { operationId, status: "succeeded", records: [], nextCursor: null } };
   const many = pagedSchema.safeParse(body);
   if (many.success) return { ok: true, value: { operationId, status: "succeeded", records: many.data.results, nextCursor: many.data.paging?.next.after ?? null } };
@@ -115,4 +118,35 @@ function observe(required: { dependencies: HubspotDependencies; prepared: Prepar
   try { required.dependencies.observer.observe({ operation: "hubspot." + required.prepared.input.command.kind,
     outcome: required.result.ok ? required.result.value.status : required.result.error.code, correlationId: context.correlationId, traceId: context.traceId, runId: context.runId });
   } catch { /* Host audit remains authoritative. */ }
+}
+
+/** Host account-discovery shape: the portal ID is the account. */
+function discovered(required: { operationId: string; body: unknown }): Outcome<HubspotResult> {
+  const portal = portalSchema.safeParse(required.body);
+  if (!portal.success) return failure({ code: "protocol_mismatch" });
+  return { ok: true, value: { operationId: required.operationId, status: "succeeded", records: [], nextCursor: null, accounts: [{ accountId: String(portal.data.portalId) }], hasMore: false } };
+}
+/** Inert fixed tool ABI. The host owns approval cards (by declared effects), the guarded fetch and the
+ * credential broker; this gateway only runs the one reviewed request. @complexity O(b), one request, no retries.
+ * @example createTools({ configuration, credentials, fetch, clock, observer, wait }).invoke(call) */
+export function createTools(required: PluginCapabilityDependencies): ReturnType<PluginToolsFactory> {
+  return { async invoke(call, optional) {
+    try {
+      const parsed = parseTool({ name: call.name, input: call.input });
+      if (!parsed.ok) return parsed;
+      const configuration = hostConfigurationSchema.safeParse(required.configuration);
+      if (!configuration.success || configuration.data.connectionId !== call.connection.connectionId) return failure({ code: "forbidden" });
+      const adapter = createHubspotAdapter({ configuration: { scope: configuration.data.scope, connectionId: configuration.data.connectionId, pluginDigest: configuration.data.pluginDigest, bindingId: "host" },
+        gateway: { dispatch: input => input.execute() },
+        credentials: { access: (input, options) => required.credentials.access({ connectionId: input.connectionId, accountId: call.connection.accountId as PluginConfiguration["accountId"] }, options) },
+        fetch: required.fetch, observer: required.observer, now: () => required.clock.now({}), deadline: input => AbortSignal.timeout(input.timeoutMs) });
+      const result = await adapter.invoke({ context: call.context, operationId: call.operationId, command: parsed.value as HubspotCommand }, optional);
+      return result.ok ? { ok: true, value: publicResult({ result: result.value }) } : result;
+    } catch { return failure({ code: optional?.signal?.aborted ? "cancelled" : "unavailable" }); }
+  } };
+}
+const hostConfigurationSchema = z.looseObject({ scope: scopeSchema, connectionId: idSchema, pluginDigest: digestSchema });
+function publicResult(required: { result: HubspotResult }) {
+  const { accounts, hasMore, ...rest } = required.result;
+  return accounts ? { accounts, hasMore } : rest;
 }

@@ -52,6 +52,7 @@ function patchDeal({ state, match, body }) { return patch({ table: state.deals, 
 function remove({ state, match }) { return state.contacts.delete(match[1]) ? new Response(null, { status: 204 }) : json({ status: 404, body: failure }); }
 
 const routes = [
+  ['GET', /^\/account-info\/v3\/details$/, () => json({ status: 200, body: { portalId: 4242, timeZone: 'UTC' } })],
   ['GET', /^\/crm\/v3\/objects\/contacts$/, ({ state, url }) => listPage({ rows: state.contacts, url })],
   ['GET', /^\/crm\/v3\/objects\/deals$/, ({ state, url }) => listPage({ rows: state.deals, url })],
   ['POST', /^\/crm\/v3\/objects\/contacts\/search$/, search],
