@@ -1,0 +1,5 @@
+.list-filter { display:flex; flex-wrap:wrap; align-items:center; gap:var(--jini-space-3); margin-block-end:var(--jini-space-3) }
+.list-filter-search { flex:1 1 16rem; min-width:0 }
+.list-filter-status { display:flex; align-items:center; gap:var(--jini-space-2) }
+.list-filter-status .jini-input { width:auto; max-width:100% }
+.list-filter-empty { flex-basis:100%; margin:0; color:var(--jini-text-muted) }

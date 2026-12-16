@@ -5,6 +5,8 @@ import type { LaunchOutcomeRow } from "./WorkspaceCanvas.hooks.js";
 import type { ReactElement, ReactNode } from "react";
 import { allowanceEntries } from "./allowance.rules.js";
 import { ApprovalCard } from "../../../features/approve/index.js";
+import { filterList, ListFilter, statusOptions, useListFilter } from "../../../shared/ui/index.js";
+import type { FilterableItem, ListFilterOption } from "../../../shared/ui/index.js";
 import type { CampaignSafetyModel, DraftView, AllowanceView, CampaignLaunchReviewProps, GenerationAllowanceView } from "./WorkspaceCanvas.hooks.js";
 
 const draftStatuses = { paused: 'paused' };
@@ -15,10 +17,14 @@ const stopStatuses = { stopped: 'stopped', pending: 'pending', partial: 'partial
 /** Show server draft review, separate halt receipts, or allowance settings without mutations. */
 export function CampaignSafetyCanvas(props: { readonly model: CampaignSafetyModel; readonly target: "campaigns" | "settings"; readonly action?: ReactNode; readonly paidAction?: ReactNode }): ReactElement {
   const t = useT();
+  const filter = useListFilter();
+  const drafts = filterList({ items: props.model.drafts, query: filter.query, status: filter.status, fieldsOf: draftFields });
   return props.target === "settings" ? <AllowanceSettings model={props.model} actions={{ 'image-generation': props.action, 'paid-sending': props.paidAction }} /> : <>
     <div className="section-heading"><h2>{t("Saved campaigns and approvals")}</h2></div>
     <p className="muted domain-note">{t("A locally paused campaign stays here. A campaign paused at an ad platform has been sent but is still off. Turning ads on requires a separate approval.")}</p>
-    <div className="canvas-grid">{props.model.drafts.map(renderDraft)}</div>
+    <ListFilter controls={filter} options={draftOptions({ drafts: props.model.drafts, t })} element="campaigns-search"
+      empty={drafts.length === 0 && props.model.drafts.length > 0} />
+    <div className="canvas-grid">{drafts.map(renderDraft)}</div>
     {props.model.drafts.length === 0 && <p>{t("Your draft campaigns will appear here. Ask the assistant to prepare a draft.")}</p>}
     <section className="domain-section" aria-label={t("Account halt status")}><div className="section-heading"><h2>{t("Account halt status")}</h2></div>
       <p className="muted domain-note">{t("Ads may keep running on the ad platform until it confirms the pause.")}</p>
@@ -83,6 +89,21 @@ function renderReasons({ reasons }: { reasons: readonly string[] }): ReactElemen
   const items: ReactElement[] = [];
   for (const reason of reasons) items.push(<li key={reason}>{reason}</li>);
   return items;
+}
+/** The visible draft badge is the filter identity: status plus the server's review outcome. */
+function draftFields(input: { item: DraftView }): FilterableItem {
+  return { status: input.item.status + ':' + input.item.review, text: [input.item.title, ...input.item.reasons] };
+}
+function draftOptions(required: { drafts: readonly DraftView[]; t: ReturnType<typeof useT> }): readonly ListFilterOption[] {
+  const options: ListFilterOption[] = [];
+  const seen = new Set<string>();
+  for (const draft of required.drafts) {
+    const value = draftFields({ item: draft }).status;
+    if (seen.has(value)) continue;
+    seen.add(value);
+    options.push({ value, label: required.t('{status} · Review: {review}', { status: required.t(draft.status), review: required.t(draft.review) }) });
+  }
+  return options;
 }
 function renderDraft(item: DraftView): ReactElement { return <DraftCard key={item.id} item={item} />; }
 function renderHalt(item: CampaignSafetyModel["halts"][number]): ReactElement { return <HaltCard key={item.id} item={item} />; }

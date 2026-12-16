@@ -448,3 +448,49 @@ it('does not offer launch for an uncertain deployment with a saved operation ID'
   expect(screen.getByRole('heading', { name: 'Uncertain campaign' })).toBeTruthy();
   expect(screen.queryByRole('button', { name: 'Review launch' })).toBeNull();
 });
+
+it.each([
+  { target: 'creative', search: 'morning', kept: 'The morning ritual', hidden: 'Evening texture', status: 'failed', shown: 'Evening texture', removed: 'The morning ritual' },
+  { target: 'activity', search: 'halt', kept: 'Local halt recorded', hidden: 'Attribution restatement appended', status: 'unknown', shown: 'Generation outcome unresolved', removed: 'Local halt recorded' },
+] as const)('searches and filters $target evidence by status', async ({ target, search, kept, hidden, status, shown, removed }) => {
+  const host = await domainHost(); show({ host, target });
+  fireEvent.change(screen.getByRole('searchbox', { name: 'Search' }), { target: { value: search } });
+  expect(screen.getByRole('article', { name: kept })).toBeDefined();
+  expect(screen.queryByRole('article', { name: hidden })).toBeNull();
+  fireEvent.change(screen.getByRole('searchbox', { name: 'Search' }), { target: { value: '' } });
+  fireEvent.change(screen.getByRole('combobox', { name: 'Status' }), { target: { value: status } });
+  expect(screen.getByRole('article', { name: shown })).toBeDefined();
+  expect(screen.queryByRole('article', { name: removed })).toBeNull();
+  fireEvent.change(screen.getByRole('searchbox', { name: 'Search' }), { target: { value: 'no such evidence' } });
+  expect(screen.getByText('No matching results')).toBeDefined();
+});
+
+it('searches and filters saved campaign drafts by review status', async () => {
+  const host = await domainHost(); show({ host, target: 'campaigns' });
+  const search = screen.getByRole('searchbox', { name: 'Search' });
+  fireEvent.change(search, { target: { value: 'weekend' } });
+  expect(screen.getByRole('article', { name: 'Weekend ritual' })).toBeDefined();
+  expect(screen.queryByRole('article', { name: 'The ritual starts here' })).toBeNull();
+  fireEvent.change(search, { target: { value: '' } });
+  fireEvent.change(screen.getByRole('combobox', { name: 'Status' }), { target: { value: 'paused:blocked' } });
+  expect(screen.getByRole('article', { name: 'A moment of discovery' })).toBeDefined();
+  expect(screen.queryByRole('article', { name: 'Weekend ritual' })).toBeNull();
+  fireEvent.change(search, { target: { value: 'nothing saved' } });
+  expect(screen.getByText('No matching results')).toBeDefined();
+});
+
+it('searches and filters snapshot campaign rows by their own status', async () => {
+  const host = await domainHost();
+  const snapshot: StudioSnapshot = { ...host.snapshot, mode: 'connected', pages: undefined, cards: [], rows: { campaigns: [
+    { id: 'draft', title: 'Trail Mug draft', status: 'draft', detail: 'traffic' },
+    { id: 'serving', title: 'Trail Mug active', status: 'active', detail: 'traffic' },
+  ] } };
+  show({ host, target: 'campaigns', snapshot });
+  fireEvent.change(screen.getByRole('searchbox', { name: 'Search' }), { target: { value: 'active' } });
+  expect(screen.getByRole('heading', { name: 'Trail Mug active' })).toBeDefined();
+  expect(screen.queryByRole('heading', { name: 'Trail Mug draft' })).toBeNull();
+  fireEvent.change(screen.getByRole('searchbox', { name: 'Search' }), { target: { value: '' } });
+  fireEvent.change(screen.getByRole('combobox', { name: 'Status' }), { target: { value: 'draft' } });
+  expect(screen.getByRole('heading', { name: 'Trail Mug draft' })).toBeDefined();
+  expect(screen.queryByRole('heading', { name: 'Trail Mug active' })).toBeNull();
+});

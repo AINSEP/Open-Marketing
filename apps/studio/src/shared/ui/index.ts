@@ -8,3 +8,8 @@ export type { ModePreference, AdminThemeId, AppearanceHost } from "./appearance.
 export { sharedUiDictionaries } from './shared-ui-i18n.js';
 export { pageTabHandle } from './page-tab-handles.js';
 export { PluginLogo } from './PluginLogo.js';
+export { ListFilter } from './ListFilter.js';
+export { useListFilter } from './list-filter.hooks.js';
+export { filterList, listStatuses, statusOptions } from './list-filter.rules.js';
+export type { FilterableItem, ListFilterOption } from './list-filter.rules.js';
+export type { ListFilterControls, ListFilterLabels } from './list-filter.hooks.js';

@@ -1,6 +1,7 @@
 import { useT } from '@jini-ai/ui';
 import type { ReactElement } from "react";
-import { PluginLogo } from "../../../shared/ui/index.js";
+import { filterList, listStatuses, ListFilter, PluginLogo, statusOptions, useListFilter } from "../../../shared/ui/index.js";
+import type { FilterableItem } from "../../../shared/ui/index.js";
 import type { OperationsModel, ReportView } from "./WorkspaceCanvas.hooks.js";
 
 const grantStatuses = { active: 'active', revoked: 'revoked', unavailable: 'unavailable' };
@@ -11,6 +12,8 @@ const activityStatuses = { recorded: 'recorded', pending: 'pending', unknown: 'u
 /** Source-labelled evidence and sanitized capability status; recovery actions await j22. */
 export function OperationsCanvas(props: { readonly model: OperationsModel; readonly target: "measure" | "connections" | "plugins" | "activity" }): ReactElement {
   const t = useT();
+  const filter = useListFilter();
+  const activity = filterList({ items: props.model.activity, query: filter.query, status: filter.status, fieldsOf: activityFields });
   return <>
     {props.target === "measure" && <>
       <div className="section-heading"><h2>{t("Three views of evidence")}</h2></div>
@@ -33,7 +36,9 @@ export function OperationsCanvas(props: { readonly model: OperationsModel; reado
     </>}
     {props.target === "activity" && <>
       <p className="muted domain-note">{t("Follow operation, job and audit evidence together. Recorded approvals do not confirm execution.")}</p>
-      <div className="canvas-grid">{props.model.activity.map(renderActivity)}</div>
+      <ListFilter controls={filter} options={statusOptions({ statuses: listStatuses({ items: props.model.activity }), t })}
+        element="activity-search" empty={activity.length === 0 && props.model.activity.length > 0} />
+      <div className="canvas-grid">{activity.map(renderActivity)}</div>
       {props.model.activity.length === 0 && <p>{t("Your jobs and outcomes will appear here. Ask the assistant to get started.")}</p>}
     </>}
   </>;
@@ -69,6 +74,9 @@ function renderScopes({ scopes }: { scopes: readonly string[] }): ReactElement[]
   const items: ReactElement[] = [];
   for (const scope of scopes) items.push(<span className="domain-scope" key={scope}>{scope}</span>);
   return items;
+}
+function activityFields(input: { item: OperationsModel["activity"][number] }): FilterableItem {
+  return { status: input.item.status, text: [input.item.title, input.item.detail] };
 }
 function renderReport(item: ReportView): ReactElement { return <ReportCard key={item.id} item={item} />; }
 function renderConnection(item: OperationsModel["connections"][number]): ReactElement { return <ConnectionCard key={item.id} item={item} />; }

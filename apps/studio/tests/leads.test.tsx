@@ -84,3 +84,20 @@ it('sends a wire-safe email-only lead and refreshes the list', async () => {
   expect(call.name).toBe('om_leads_add');
   expect(call.input).toStrictEqual({ name: 'Taylor Moss', email: 'taylor@example.test', source: 'Manual referral', consent: 'unknown' });
 });
+
+it('searches the inbox and filters it by stage', async () => {
+  const won = { ...unattributed, leadId: 'lead-won', source: { kind: 'manual' as const, ref: 'desk-2' }, stage: 'won' as const };
+  const f = fixture({ items: [unattributed, won] });
+  render(<LeadsPage api={f.api} runtime={f.host.runtime} />);
+  await screen.findByLabelText('Stage for Form submission');
+  fireEvent.change(screen.getByRole('searchbox', { name: 'Search' }), { target: { value: 'form' } });
+  expect(screen.getByLabelText('Stage for Form submission')).toBeDefined();
+  expect(screen.queryByLabelText('Stage for Manual lead')).toBeNull();
+  fireEvent.change(screen.getByRole('searchbox', { name: 'Search' }), { target: { value: '' } });
+  fireEvent.change(screen.getByRole('combobox', { name: 'Status' }), { target: { value: 'won' } });
+  expect(screen.queryByLabelText('Stage for Form submission')).toBeNull();
+  expect(screen.getByLabelText('Stage for Manual lead')).toBeDefined();
+  fireEvent.change(screen.getByRole('searchbox', { name: 'Search' }), { target: { value: 'no such lead' } });
+  expect(screen.getByText('No matching results')).toBeDefined();
+  expect(screen.queryByText('No leads yet.')).toBeNull();
+});

@@ -1,5 +1,6 @@
 import { useT } from '@jini-ai/ui';
 import { agentHandle, agentHandleSegment } from '@jini-ai/core/agent-handles';
+import { ListFilter } from '../../../shared/ui/index.js';
 import { LeadEntryForm } from './LeadEntryForm.js';
 import { leadConsentCopy } from '../model/lead-entry.js';
 import { useLeads } from '../model/leads.hooks.js';
@@ -14,6 +15,7 @@ export function LeadsPage(props: LeadsProps) {
   return <section className="settings-card" aria-label={t("Lead inbox")}>
     <h2>{t("Lead inbox")}</h2>
     <p>{t("First 50 enquiries. Attribution uses the last observed paid touch within 30 days.")}</p>
+    <ListFilter controls={inbox.filter} options={inbox.stageOptions} element="leads-search" empty={inbox.rows.length === 0 && !inbox.empty} />
     <form onSubmit={inbox.filterTag}>
       <label>{t('Filter by tag')} <input key={inbox.tag ?? ''} className="jini-input" name="tag" maxLength={64} defaultValue={inbox.tag} /></label>
       <button type="submit">{t('Filter')}</button>
@@ -22,7 +24,7 @@ export function LeadsPage(props: LeadsProps) {
     {!inbox.scoped && <LeadEntryForm busy={inbox.busy} onSubmit={inbox.add} />}
     {inbox.busy && <p role="status">{t("Loading leads…")}</p>}
     {inbox.error && <p role="alert">{inbox.error}</p>}
-    {!inbox.busy && !inbox.error && inbox.rows.length === 0 && <p>{t("No leads yet.")}</p>}
+    {!inbox.busy && !inbox.error && inbox.empty && <p>{t("No leads yet.")}</p>}
     <ul aria-label={t("Leads")}>{inbox.rows.map(renderLead)}</ul>
   </section>;
 }

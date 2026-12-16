@@ -11,7 +11,8 @@ import { GenerationAllowanceLink } from "./GenerationLimit.js";
 import { BrandProfile } from "./BrandProfile.js";
 import { MediaSharing } from "./MediaSharing.js";
 import { useI18n, useT } from '@jini-ai/ui';
-import { PageTabs, PageTabIcon } from '../../../shared/ui/index.js';
+import { filterList, ListFilter, PageTabs, PageTabIcon, statusOptions, useListFilter } from '../../../shared/ui/index.js';
+import type { FilterableItem } from '../../../shared/ui/index.js';
 import { CampaignDetail } from './CampaignDetail.js';
 import { campaignDates, campaignHref, campaignsHref, dailyAmount, objectives } from './CampaignDetail.rules.js';
 import { hasPaidSending } from './allowance.rules.js';
@@ -66,8 +67,14 @@ function recordedLabel({ target, mode, hasRows }: { target: NavigationTarget; mo
 }
 
 function SnapshotRows(props: { readonly rows: readonly StudioRow[]; readonly label?: string; readonly campaign?: boolean }) {
+  const t = useT();
+  const filter = useListFilter();
+  const rows = filterList({ items: props.rows, query: filter.query, status: filter.status, fieldsOf: rowFields });
   return props.rows.length === 0 ? null : <>
-    {props.label && <div className="section-heading"><h2>{props.label}</h2></div>}<div className="canvas-grid">{renderRows(props)}</div>
+    {props.label && <div className="section-heading"><h2>{props.label}</h2></div>}
+    <ListFilter controls={filter} options={statusOptions({ statuses: rowStatuses({ rows: props.rows }), t })}
+      element={props.campaign ? 'campaign-rows-search' : 'activity-rows-search'} empty={rows.length === 0} />
+    <div className="canvas-grid">{renderRows({ rows, campaign: props.campaign })}</div>
   </>;
 }
 function CreativeSections({ props, canvas }: { readonly props: WorkspaceCanvasProps; readonly canvas: WorkspaceCanvasModel }) {
@@ -92,6 +99,20 @@ function DomainCanvas(props: { readonly model: WorkspaceCanvasModel; readonly ta
     case "activity": return props.model.operations ? <OperationsCanvas model={props.model.operations} target={props.target} /> : <p role="status">{t("Domain details unavailable")}</p>;
     default: { const exhaustive: never = props.target; throw new Error("Unsupported domain canvas: " + exhaustive); }
   }
+}
+function rowFields(input: { item: StudioRow }): FilterableItem {
+  return { status: input.item.status.toLowerCase(), text: [input.item.title, input.item.detail, input.item.objective] };
+}
+function rowStatuses(required: { rows: readonly StudioRow[] }): readonly string[] {
+  const seen = new Set<string>();
+  const statuses: string[] = [];
+  for (const row of required.rows) {
+    const status = rowFields({ item: row }).status;
+    if (!status || seen.has(status)) continue;
+    seen.add(status);
+    statuses.push(status);
+  }
+  return statuses;
 }
 function renderRows({ rows, campaign }: { rows: readonly StudioRow[]; campaign?: boolean }) {
   const cards: ReactElement[] = [];

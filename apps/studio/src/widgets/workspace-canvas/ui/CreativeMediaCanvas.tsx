@@ -2,6 +2,8 @@ import { InlineCopy } from './InlineCopy.js';
 import { useT } from '@jini-ai/ui';
 import type { ReactElement } from "react";
 import { ApprovalCard } from "../../../features/approve/index.js";
+import { filterList, listStatuses, ListFilter, statusOptions, useListFilter } from "../../../shared/ui/index.js";
+import type { FilterableItem } from "../../../shared/ui/index.js";
 import type { CreativeMediaModel, GenerationView, AssetView } from "./WorkspaceCanvas.hooks.js";
 
 const generationStatuses = { review: 'review', pending: 'pending', succeeded: 'succeeded', failed: 'failed', unknown: 'unknown' };
@@ -9,11 +11,15 @@ const generationStatuses = { review: 'review', pending: 'pending', succeeded: 's
  /** Inspect generation evidence or original/rendition relationships from the API snapshot. */
 export function CreativeMediaCanvas(props: { readonly model: CreativeMediaModel; readonly target: "creative" | "media-library" }): ReactElement {
   const t = useT();
+  const filter = useListFilter();
+  const generations = filterList({ items: props.model.generations, query: filter.query, status: filter.status, fieldsOf: generationFields });
   return <>
     {props.target === "creative" ? <>
       <div className="section-heading"><h2>{t("Generation review and outcomes")}</h2></div>
       <p className="muted domain-note">{t("Quote, estimate and actual charge are separate evidence. Submission and durable status recovery await server integration.")}</p>
-      <div className="canvas-grid">{props.model.generations.map(renderGeneration)}</div>
+      <ListFilter controls={filter} options={statusOptions({ statuses: listStatuses({ items: props.model.generations }), t })}
+        element="creative-search" empty={generations.length === 0 && props.model.generations.length > 0} />
+      <div className="canvas-grid">{generations.map(renderGeneration)}</div>
       {props.model.generations.length === 0 && <p>{t("Your generation requests and results will appear here. Ask the assistant to create an image.")}</p>}
     </> : <>
       <div className="section-heading"><h2>{t("Originals and renditions")}</h2></div>
@@ -43,5 +49,6 @@ function AssetCard(props: { readonly item: AssetView }): ReactElement {
   </div></article>;
 }
 // Array.map callback ABI; renderers only wrap declarative components.
+function generationFields(input: { item: GenerationView }): FilterableItem { return { status: input.item.status, text: [input.item.title, input.item.brief] }; }
 function renderGeneration(item: GenerationView): ReactElement { return <GenerationCard key={item.id} item={item} />; }
 function renderAsset(item: AssetView): ReactElement { return <AssetCard key={item.id} item={item} />; }

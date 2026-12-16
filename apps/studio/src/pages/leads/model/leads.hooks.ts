@@ -5,6 +5,8 @@ import { z } from 'zod';
 import { idSchema } from '@open-marketing/contracts';
 import type { StudioApiPort, StudioRuntime } from '../../../shared/api/index.js';
 import { leadDisplaySchema, leadStageRequestSchema } from '../../../shared/api/validation.js';
+import { filterList, useListFilter } from '../../../shared/ui/index.js';
+import type { FilterableItem, ListFilterOption } from '../../../shared/ui/index.js';
 import { tagLink, useInboxFilters } from './inbox-filters.js';
 import { readLeadEntry } from './lead-entry.js';
 import type { LeadDisplay } from '../../../shared/api/validation.js';
@@ -12,6 +14,23 @@ import type { LeadDisplay } from '../../../shared/api/validation.js';
 export type LeadsProps = { api: StudioApiPort; runtime: StudioRuntime };
 const taggedLead = leadDisplaySchema.extend({ tags: z.array(z.string().min(1).max(64)).max(32).optional() });
 const inboxSchema = z.strictObject({ items: z.array(taggedLead).max(50), cursor: idSchema.nullable() });
+type InboxLead = z.infer<typeof taggedLead>;
+const stageLabels: Readonly<Record<string, string>> = { new: 'New', qualified: 'Qualified', won: 'Won', disqualified: 'Disqualified', spam: 'Spam' };
+
+function leadFields(input: { item: InboxLead }): FilterableItem {
+  return { status: input.item.stage, text: [input.item.manual?.name ?? '', input.item.source.kind, ...(input.item.tags ?? [])] };
+}
+/** Filter choices mirror the five server stages that this page actually received. */
+function stageOptions(required: { items: readonly InboxLead[]; t: ReturnType<typeof useT> }): readonly ListFilterOption[] {
+  const seen = new Set<string>();
+  const options: ListFilterOption[] = [];
+  for (const lead of required.items) {
+    if (seen.has(lead.stage)) continue;
+    seen.add(lead.stage);
+    options.push({ value: lead.stage, label: required.t(stageLabels[lead.stage] ?? lead.stage) });
+  }
+  return options;
+}
 
 /** One first-page read; the existing HTTP adapter owns deadlines and bounded response reading.
  * Input/output schemas reject malformed tool data before it enters state. No polling or retries. */
@@ -31,6 +50,7 @@ export function useLeads(required: LeadsProps) {
   const t = useT();
   const { api, runtime } = required;
   const filters = useInboxFilters();
+  const filter = useListFilter();
   const [items, setItems] = useState<z.infer<typeof taggedLead>[]>([]);
   const [busy, setBusy] = useState(true);
   const [error, setError] = useState('');
@@ -97,8 +117,10 @@ export function useLeads(required: LeadsProps) {
     const tag = String(new FormData(event.currentTarget).get('tag') ?? '').trim();
     window.location.hash = tag ? tagLink({ tag }) : '#activity?tab=leads';
   }
-  const rows = items.map(lead => ({ lead, tagLinks: (lead.tags ?? []).map(tag => ({ tag, href: tagLink({ tag }) })), disabled: busy || lead.erased,
+  const visible = filterList({ items, query: filter.query, status: filter.status, fieldsOf: leadFields });
+  const rows = visible.map(lead => ({ lead, tagLinks: (lead.tags ?? []).map(tag => ({ tag, href: tagLink({ tag }) })), disabled: busy || lead.erased,
     onChange: (event: ChangeEvent<HTMLSelectElement>) => { void change({ lead, to: event.target.value }); } }));
-  return { rows, add, busy, filterTag, tag: filters.tag, scoped: !!(filters.leadId || filters.tag || filters.campaign), error: error && t(error) };
+  return { rows, add, busy, filter, filterTag, stageOptions: stageOptions({ items, t }), empty: items.length === 0,
+    tag: filters.tag, scoped: !!(filters.leadId || filters.tag || filters.campaign), error: error && t(error) };
 }
 export type LeadRowProps = ReturnType<typeof useLeads>['rows'][number];
