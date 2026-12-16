@@ -72,6 +72,8 @@ import { bindOrganicSchedules } from './organic-schedules.js';
 import { bindLeadImport } from './lead-import.js';
 import { bindForms, seedSandboxForm } from './forms.js';
 import { bindReporting } from './reporting.js';
+import { bindSavedReports } from './saved-reports.js';
+import { bindAudience } from './audience-segments.js';
 import { bindAlerts } from './alerts.js';
 import { bindIdentity, createVisitTokens, localKey, observedCampaignMembership } from './identity.js';
 import { bindTracking } from './tracking.js';
@@ -512,6 +514,10 @@ export async function bootServer(required: {
         services.handleBrowserRequest = resources.browser.handleRequest;
         const reporting = bindReporting({ database: measureDb, unit: database.unit, host: pluginBackends, clock: required.clock, ids: required.ids, observer: required.observer, schedule: required.io.schedule }, { leads: forms.leads, accounts: { bindings: catalogScope.accountBindings, host: pluginBackends } });
         services.reporting = reporting;
+        services.savedReports = bindSavedReports({ unit: database.unit, clock: required.clock, results: reporting.results });
+        // NEEDS: the ad-plugin host does not admit audience.member.add.v1 for host workflows yet; contacts also denies local sharing.
+        services.audience = bindAudience({ unit: database.unit, clock: required.clock, leads: forms.leads, contacts: identity.contacts,
+            upload: { async addMember() { return localFailure({ code: 'unavailable', message: 'Ad platform audience upload is not admitted in this edition' }); } } });
         const membership = observedCampaignMembership({ metrics: reporting.repo, accounts: services.accountBindings!, state: i => resources.addons?.agentPluginState(i) ?? Promise.resolve(null) });
         const halt = bindBootHalt({ ...required, unit: database.unit, services, audit, accountLocks, confirmations: resources.confirmations, pluginBackends });
         const campaignUnavailable = async () => localFailure<never>({ code: 'not_implemented', message: 'NEEDS: admitted plugin binding and scoped campaign metadata' });

@@ -28,6 +28,8 @@ import { auditDefinitions, alertDefinitions, jobDefinitions } from './activity.j
 import { readRunAttachmentToolName, runAttachmentDefinition, type ReadRunAttachmentFile } from './run-attachments.js';
 import { savedResultsDefinition, reportingDefinitions, savedResultsToolName } from './reporting.js';
 import { dataDescribeDefinitions } from './data-describe.js';
+import { savedReportDefinitions } from './reports.js';
+import { audienceDefinitions, contactListDefinitions } from './audience.js';
 
 /** Current enabled instruction sources are reloaded on discovery and again at dispatch.
  * Source callbacks only disclose instructions; executable tools keep their verified effects.
@@ -70,10 +72,13 @@ export async function buildOmToolDefinitions(required: { context: CallContext; n
         ...organicPostDefinitions(services),
         ...creativeDefinitions({ creative: services.creative }),
         ...contactDefinitions({ contacts: services.contacts }),
+        ...contactListDefinitions({ contacts: services.contacts }),
+        ...audienceDefinitions({ audience: services.audience }),
         ...formDefinitions({ forms: services.forms }),
         ...webEventDefinitions({ webEvents: services.webEvents }),
         ...trackingDefinitions({ tracking: services.tracking }),
         ...reportingDefinitions({ reporting: services.reporting }),
+        ...savedReportDefinitions({ savedReports: services.savedReports }),
         ...privacyDefinitions({ privacy: services.privacy }),
         ...measureDefinitions({ measure: services.measure }),
         ...campaignDefinitions({ campaignWorkflow: services.campaignWorkflow, addons: required.addons }),

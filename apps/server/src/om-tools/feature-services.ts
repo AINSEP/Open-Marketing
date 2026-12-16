@@ -21,6 +21,8 @@ import type { BrandRepoPort } from '@open-marketing/brand';
 import type { MediaLibrary, createMediaSharing } from '@open-marketing/media-library';
 import type { CreativeToolBinding, OmToolDefinition } from '../om-tool-types.js';
 import type { DataSchemaReader } from './data-describe.js';
+import type { SavedReports } from '../composition/saved-reports.js';
+import type { Audience } from '../composition/audience-segments.js';
 
 /** Composition supplies public feature services. The catalog lists tools for the supplied services. */
 export interface OmFeatureServices {
@@ -49,4 +51,6 @@ export interface OmFeatureServices {
     measurementGrants?: ReturnType<typeof bindMeasurementGrants>;
     browser?: BrowserToolBinding;
     dataSchema?: DataSchemaReader;
+    savedReports?: SavedReports;
+    audience?: Audience;
 }
