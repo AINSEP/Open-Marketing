@@ -136,7 +136,10 @@ export const copyTrThIt = {
     "No AI connected.": "Bağlı yapay zeka yok.",
     "Set up AI": "Yapay zekayı kur",
     "{name} can't work right now. Choose another AI to keep chatting.": "{name} şu anda çalışamıyor. Sohbete devam etmek için başka bir yapay zeka seçin.",
-    "{name} can't work right now: {reason}. Choose another AI to keep chatting.": "{name} şu anda çalışamıyor: {reason}. Sohbete devam etmek için başka bir yapay zeka seçin."
+    "{name} can't work right now: {reason}. Choose another AI to keep chatting.": "{name} şu anda çalışamıyor: {reason}. Sohbete devam etmek için başka bir yapay zeka seçin.",
+    "{name} finished without a reply.": "{name} yanıt vermeden bitti.",
+    "{name} stopped before finishing.": "{name} tamamlanmadan durdu.",
+    "Try again with another AI": "Başka bir yapay zekâ ile tekrar dene"
   },
   "th": {
     "Add-on install": "การติดตั้งส่วนเสริม",
@@ -275,7 +278,10 @@ export const copyTrThIt = {
     "No AI connected.": "ยังไม่ได้เชื่อมต่อ AI",
     "Set up AI": "ตั้งค่า AI",
     "{name} can't work right now. Choose another AI to keep chatting.": "{name} ใช้งานไม่ได้ในขณะนี้ เลือก AI อื่นเพื่อแชทต่อ",
-    "{name} can't work right now: {reason}. Choose another AI to keep chatting.": "{name} ใช้งานไม่ได้ในขณะนี้: {reason} เลือก AI อื่นเพื่อแชทต่อ"
+    "{name} can't work right now: {reason}. Choose another AI to keep chatting.": "{name} ใช้งานไม่ได้ในขณะนี้: {reason} เลือก AI อื่นเพื่อแชทต่อ",
+    "{name} finished without a reply.": "{name} จบโดยไม่มีการตอบกลับ",
+    "{name} stopped before finishing.": "{name} หยุดก่อนเสร็จสิ้น",
+    "Try again with another AI": "ลองอีกครั้งด้วย AI อื่น"
   },
   "it": {
     "Add-on install": "Installazione componente aggiuntivo",
@@ -414,6 +420,9 @@ export const copyTrThIt = {
     "No AI connected.": "Nessuna IA collegata.",
     "Set up AI": "Configura l'IA",
     "{name} can't work right now. Choose another AI to keep chatting.": "{name} non funziona al momento. Scegli un'altra IA per continuare a chattare.",
-    "{name} can't work right now: {reason}. Choose another AI to keep chatting.": "{name} non funziona al momento: {reason}. Scegli un'altra IA per continuare a chattare."
+    "{name} can't work right now: {reason}. Choose another AI to keep chatting.": "{name} non funziona al momento: {reason}. Scegli un'altra IA per continuare a chattare.",
+    "{name} finished without a reply.": "{name} è terminato senza risposta.",
+    "{name} stopped before finishing.": "{name} si è fermato prima di finire.",
+    "Try again with another AI": "Riprova con un'altra IA"
   }
 };

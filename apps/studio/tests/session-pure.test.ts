@@ -1,4 +1,5 @@
 import { expect, it, vi } from 'vitest';
+import type { AgentEvent } from '@jini-ai/chat';
 import {
   a2uiSurfacePayloadSchema, agentPluginsPayloadSchema, assistantSettingsStatusSchema, chatMessageSchema,
   cliFailureSchema, conversationSummarySchema, runEventSchema, type ChatMessage, type CliFailure, type RunEvent,
@@ -6,7 +7,7 @@ import {
 import {
   displayPayload, displayStatus, eventCursor, eventFailure, failureNotice, finishEvent, isActive,
   matchingFrontendReceipt, mergeMessage, newestConversation, pluginUsageEvent, prepareMessage, retainEvent,
-  runtimeSelectionSettings, safeFailureCode, tracingChanged, validReceipt, type ChatState,
+  runtimeSelectionSettings, safeFailureCode, settledTurnOutcome, tracingChanged, validReceipt, type ChatState,
 } from '../src/features/chat-run/model/session.js';
 import type { StudioPayload, StudioRun } from '../src/shared/api/index.js';
 import { sampleCards } from '../src/shared/api/sample-data.js';
@@ -193,6 +194,23 @@ it('continues observation on a nonterminal event without updating status', () =>
   const update = vi.fn();
   expect(finishEvent({ kind: 'delta', payload: event.payload, update })).toBe(true);
   expect(update).not.toHaveBeenCalled();
+});
+
+const textEvent = (text: string): AgentEvent => ({ kind: 'text', text });
+const toolEvent = (): AgentEvent => ({ kind: 'tool_use', id: 'tool', name: 'om_brand_get', input: {} });
+const extEvent = (name: string): AgentEvent => ({ kind: 'ext', name, data: { id: 'card' } });
+it.each([
+  { label: 'a reply', status: 'complete', events: [textEvent('Done.')], shown: false, outcome: undefined },
+  { label: 'no output', status: 'complete', events: [], shown: false, outcome: { kind: 'empty' } },
+  { label: 'whitespace only', status: 'complete', events: [textEvent('  ')], shown: false, outcome: { kind: 'empty' } },
+  { label: 'tool activity without a reply', status: 'complete', events: [toolEvent()], shown: false, outcome: { kind: 'empty' } },
+  { label: 'plugin bookkeeping only', status: 'complete', events: [extEvent('agent_plugins')], shown: false, outcome: { kind: 'empty' } },
+  { label: 'a rendered surface', status: 'complete', events: [extEvent('om.approval')], shown: false, outcome: undefined },
+  { label: 'a pending card or navigation', status: 'complete', events: [], shown: true, outcome: undefined },
+  { label: 'a runtime error', status: 'unavailable', events: [], shown: false, outcome: { kind: 'failed' } },
+  { label: 'a cancelled run', status: 'cancelled', events: [], shown: false, outcome: undefined },
+] as const)('settles $label as $outcome', ({ status, events, shown, outcome }) => {
+  expect(settledTurnOutcome({ status, events, shown })).toEqual(outcome);
 });
 
 it('trims safe outgoing text without changing its identity', () => {

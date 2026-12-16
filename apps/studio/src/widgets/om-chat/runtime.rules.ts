@@ -58,9 +58,44 @@ export function runtimeChoice(required: { selection: ChatPaneAgentSelection; run
   return { provider: runtime.id, model: model?.id ?? 'unavailable', ...(effort ? { effort } : {}) };
 }
 
+export interface ChatRecovery { readonly message: string; readonly retry?: () => void }
+
+/** Explain a turn that ended without usable output and offer a different AI that can resend it.
+ * @complexity O(r+m), bounded by the validated runtime catalogue. Pure; retry only invokes the caller's effect.
+ */
+export function chatRecovery(required: {
+  outcome?: { readonly kind: 'empty' | 'failed' }; runtimes: readonly Runtime[]; selection: ChatPaneAgentSelection; settings?: AssistantSettings;
+  lastPrompt?: string; busy: boolean; retry?: (choice: NonNullable<ReturnType<typeof runtimeChoice>>, text: string) => void; t?: RuntimeText;
+}): ChatRecovery | undefined {
+  const { outcome } = required;
+  if (!outcome) return undefined;
+  const t = required.t ?? english;
+  const current = required.runtimes.find(item => pickerId({ runtime: item }) === required.selection.agentId);
+  const name = current?.name ?? t('Assistant');
+  const message = outcome.kind === 'empty' ? t('{name} finished without a reply.', { name }) : t('{name} stopped before finishing.', { name });
+  const target = recoveryRuntime({ runtimes: required.runtimes, current, settings: required.settings });
+  const choice = target && runtimeChoice({ selection: pickerSelection({ settings: null, runtimes: [target] }), runtimes: [target] });
+  const text = required.lastPrompt;
+  const retry = !required.busy && choice && text && required.retry ? () => required.retry!(choice, text) : undefined;
+  return { message, ...(retry ? { retry } : {}) };
+}
+
+/** Prefer a different kind of AI so a runtime that just failed is not retried on itself. */
+export function recoveryRuntime(required: { runtimes: readonly Runtime[]; current?: Runtime; settings?: AssistantSettings }): Runtime | undefined {
+  const fullAccess = cliFullAccess({ settings: required.settings });
+  const eligible = required.runtimes.filter(item => runnable(item) && item.id !== required.current?.id
+    && (item.mode !== 'cli' || fullAccess || !item.fullAccessOnly));
+  return eligible.find(item => item.mode !== required.current?.mode) ?? eligible[0];
+}
+
+/** The owner may have switched every CLI capability off at once. */
+function cliFullAccess(required: { settings?: AssistantSettings }): boolean {
+  return required.settings?.fullCliAccess !== false && !Object.values(required.settings?.cliCapabilities ?? {}).includes(false);
+}
+
 /** Prefer a runnable local CLI, including full-access-only CLIs when the owner hasn't opted out. */
 export function localRuntimeTarget(required: { runtimes: readonly Runtime[]; settings?: AssistantSettings }): Runtime | undefined {
-  const fullAccess = required.settings?.fullCliAccess !== false && !Object.values(required.settings?.cliCapabilities ?? {}).includes(false);
+  const fullAccess = cliFullAccess({ settings: required.settings });
   const eligible = required.runtimes.filter(item => item.mode === 'cli' && (fullAccess || !item.fullAccessOnly));
   return eligible.find(runnable) ?? eligible[0];
 }

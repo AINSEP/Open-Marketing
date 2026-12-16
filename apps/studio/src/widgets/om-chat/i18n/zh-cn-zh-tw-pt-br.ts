@@ -136,7 +136,10 @@ export const copyZhcnZhtwPtbr = {
     "No AI connected.": "尚未连接 AI。",
     "Set up AI": "设置 AI",
     "{name} can't work right now. Choose another AI to keep chatting.": "{name} 目前无法使用。请选择其他 AI 以继续聊天。",
-    "{name} can't work right now: {reason}. Choose another AI to keep chatting.": "{name} 目前无法使用：{reason}。请选择其他 AI 以继续聊天。"
+    "{name} can't work right now: {reason}. Choose another AI to keep chatting.": "{name} 目前无法使用：{reason}。请选择其他 AI 以继续聊天。",
+    "{name} finished without a reply.": "{name} 已结束，但没有回复。",
+    "{name} stopped before finishing.": "{name} 在完成前停止了。",
+    "Try again with another AI": "换一个 AI 重试"
   },
   "zh-TW": {
     "Add-on install": "安裝擴充功能",
@@ -275,7 +278,10 @@ export const copyZhcnZhtwPtbr = {
     "No AI connected.": "尚未連線 AI。",
     "Set up AI": "設定 AI",
     "{name} can't work right now. Choose another AI to keep chatting.": "{name} 目前無法使用。請選擇其他 AI 以繼續聊天。",
-    "{name} can't work right now: {reason}. Choose another AI to keep chatting.": "{name} 目前無法使用：{reason}。請選擇其他 AI 以繼續聊天。"
+    "{name} can't work right now: {reason}. Choose another AI to keep chatting.": "{name} 目前無法使用：{reason}。請選擇其他 AI 以繼續聊天。",
+    "{name} finished without a reply.": "{name} 已結束，但沒有回覆。",
+    "{name} stopped before finishing.": "{name} 在完成前停止了。",
+    "Try again with another AI": "換一個 AI 重試"
   },
   "pt-BR": {
     "Add-on install": "Instalação de complemento",
@@ -414,6 +420,9 @@ export const copyZhcnZhtwPtbr = {
     "No AI connected.": "Nenhuma IA conectada.",
     "Set up AI": "Configurar IA",
     "{name} can't work right now. Choose another AI to keep chatting.": "{name} não está funcionando agora. Escolha outra IA para continuar conversando.",
-    "{name} can't work right now: {reason}. Choose another AI to keep chatting.": "{name} não está funcionando agora: {reason}. Escolha outra IA para continuar conversando."
+    "{name} can't work right now: {reason}. Choose another AI to keep chatting.": "{name} não está funcionando agora: {reason}. Escolha outra IA para continuar conversando.",
+    "{name} finished without a reply.": "{name} terminou sem responder.",
+    "{name} stopped before finishing.": "{name} parou antes de terminar.",
+    "Try again with another AI": "Tentar novamente com outra IA"
   }
 };

@@ -136,7 +136,10 @@ export const copyHuFrUk = {
     "No AI connected.": "Nincs csatlakoztatott MI.",
     "Set up AI": "MI beállítása",
     "{name} can't work right now. Choose another AI to keep chatting.": "A(z) {name} jelenleg nem működik. Válassz másik MI-t a csevegés folytatásához.",
-    "{name} can't work right now: {reason}. Choose another AI to keep chatting.": "A(z) {name} jelenleg nem működik: {reason}. Válassz másik MI-t a csevegés folytatásához."
+    "{name} can't work right now: {reason}. Choose another AI to keep chatting.": "A(z) {name} jelenleg nem működik: {reason}. Válassz másik MI-t a csevegés folytatásához.",
+    "{name} finished without a reply.": "{name} válasz nélkül fejezte be.",
+    "{name} stopped before finishing.": "{name} a befejezés előtt leállt.",
+    "Try again with another AI": "Újrapróbálás másik MI-vel"
   },
   "fr": {
     "Add-on install": "Installation d’une extension",
@@ -275,7 +278,10 @@ export const copyHuFrUk = {
     "No AI connected.": "Aucune IA connectée.",
     "Set up AI": "Configurer l'IA",
     "{name} can't work right now. Choose another AI to keep chatting.": "{name} ne fonctionne pas pour le moment. Choisissez une autre IA pour continuer à discuter.",
-    "{name} can't work right now: {reason}. Choose another AI to keep chatting.": "{name} ne fonctionne pas pour le moment : {reason}. Choisissez une autre IA pour continuer à discuter."
+    "{name} can't work right now: {reason}. Choose another AI to keep chatting.": "{name} ne fonctionne pas pour le moment : {reason}. Choisissez une autre IA pour continuer à discuter.",
+    "{name} finished without a reply.": "{name} s'est terminé sans réponse.",
+    "{name} stopped before finishing.": "{name} s'est arrêté avant la fin.",
+    "Try again with another AI": "Réessayer avec une autre IA"
   },
   "uk": {
     "Add-on install": "Встановлення додатка",
@@ -414,6 +420,9 @@ export const copyHuFrUk = {
     "No AI connected.": "ШІ не підключено.",
     "Set up AI": "Налаштувати ШІ",
     "{name} can't work right now. Choose another AI to keep chatting.": "{name} зараз не працює. Виберіть інший ШІ, щоб продовжити чат.",
-    "{name} can't work right now: {reason}. Choose another AI to keep chatting.": "{name} зараз не працює: {reason}. Виберіть інший ШІ, щоб продовжити чат."
+    "{name} can't work right now: {reason}. Choose another AI to keep chatting.": "{name} зараз не працює: {reason}. Виберіть інший ШІ, щоб продовжити чат.",
+    "{name} finished without a reply.": "{name} завершив роботу без відповіді.",
+    "{name} stopped before finishing.": "{name} зупинився, не завершивши.",
+    "Try again with another AI": "Повторити з іншим ШІ"
   }
 };

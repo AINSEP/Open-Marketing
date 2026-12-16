@@ -95,6 +95,8 @@ body:has(#om-chat) .jini-dock-settings-menu :is([aria-labelledby="dock-settings-
 .om-chat-status { padding:var(--jini-space-2) var(--jini-space-4); font-size:var(--jini-font-size-xs); color:var(--jini-muted); }
 .om-chat-status:empty { display:none; }
 .om-chat-status p { margin:0; }
+.om-chat-recovery { display:grid; gap:var(--jini-space-2); justify-items:start; margin-block:var(--jini-space-1); }
+.om-chat-recovery p { color:var(--jini-text); font-size:var(--jini-font-size-sm); }
 .om-chat-status .om-chat-refusal { border:var(--jini-border-width) solid var(--jini-danger); border-radius:var(--jini-radius); padding:var(--jini-space-2) var(--jini-space-3); color:var(--jini-danger); background:var(--jini-danger-bg); font-size:var(--jini-font-size-base); }
 .om-jini-chat .jini-assistant-empty-state { padding-inline:var(--jini-space-4); color:var(--jini-muted); }
 .om-approval-batch { display:grid; gap:var(--jini-space-2); }

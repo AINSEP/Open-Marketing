@@ -136,7 +136,10 @@ export const copyEsIdDe = {
     "No AI connected.": "No hay ninguna IA conectada.",
     "Set up AI": "Configurar IA",
     "{name} can't work right now. Choose another AI to keep chatting.": "{name} no puede funcionar ahora. Elige otra IA para seguir chateando.",
-    "{name} can't work right now: {reason}. Choose another AI to keep chatting.": "{name} no puede funcionar ahora: {reason}. Elige otra IA para seguir chateando."
+    "{name} can't work right now: {reason}. Choose another AI to keep chatting.": "{name} no puede funcionar ahora: {reason}. Elige otra IA para seguir chateando.",
+    "{name} finished without a reply.": "{name} terminó sin responder.",
+    "{name} stopped before finishing.": "{name} se detuvo antes de terminar.",
+    "Try again with another AI": "Reintentar con otra IA"
   },
   "id": {
     "Add-on install": "Pemasangan add-on",
@@ -275,7 +278,10 @@ export const copyEsIdDe = {
     "No AI connected.": "Belum ada AI yang terhubung.",
     "Set up AI": "Siapkan AI",
     "{name} can't work right now. Choose another AI to keep chatting.": "{name} tidak bisa berfungsi saat ini. Pilih AI lain untuk terus mengobrol.",
-    "{name} can't work right now: {reason}. Choose another AI to keep chatting.": "{name} tidak bisa berfungsi saat ini: {reason}. Pilih AI lain untuk terus mengobrol."
+    "{name} can't work right now: {reason}. Choose another AI to keep chatting.": "{name} tidak bisa berfungsi saat ini: {reason}. Pilih AI lain untuk terus mengobrol.",
+    "{name} finished without a reply.": "{name} selesai tanpa membalas.",
+    "{name} stopped before finishing.": "{name} berhenti sebelum selesai.",
+    "Try again with another AI": "Coba lagi dengan AI lain"
   },
   "de": {
     "Add-on install": "Add-on-Installation",
@@ -414,6 +420,9 @@ export const copyEsIdDe = {
     "No AI connected.": "Keine KI verbunden.",
     "Set up AI": "KI einrichten",
     "{name} can't work right now. Choose another AI to keep chatting.": "{name} funktioniert gerade nicht. Wähle eine andere KI, um weiterzuchatten.",
-    "{name} can't work right now: {reason}. Choose another AI to keep chatting.": "{name} funktioniert gerade nicht: {reason}. Wähle eine andere KI, um weiterzuchatten."
+    "{name} can't work right now: {reason}. Choose another AI to keep chatting.": "{name} funktioniert gerade nicht: {reason}. Wähle eine andere KI, um weiterzuchatten.",
+    "{name} finished without a reply.": "{name} hat ohne Antwort geendet.",
+    "{name} stopped before finishing.": "{name} wurde vor dem Abschluss beendet.",
+    "Try again with another AI": "Mit einer anderen KI erneut versuchen"
   }
 };
