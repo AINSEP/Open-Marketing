@@ -1,6 +1,6 @@
 import { useT } from '@jini-ai/ui';
 import { useEffect, useMemo, useRef, useState, type MouseEvent } from "react";
-import { campaignActivationName, postGuardName, postGuardSchema, type ApprovalResponse, type ConfirmationCard } from "@open-marketing/contracts";
+import { campaignActivationName, postGuardName, postGuardSchema, type ApprovalResponse, type ConfirmationCard, type Outcome, type ToolOperation } from "@open-marketing/contracts";
 import type { StudioApiPort } from "../../../shared/api/index.js";
 import type { StudioRuntime } from "../../../shared/api/index.js";
 import { approvalArgumentsText, approvalTitle, useApprovalText } from '../model/approval-text.js';
@@ -8,6 +8,7 @@ import { prepareApproval, readApprovalCard } from "../model/rules.js";
 
 export interface ApprovalCardProps { readonly card: ConfirmationCard; readonly api: StudioApiPort; readonly runtime: StudioRuntime; readonly sample: boolean; readonly humanOnly?: boolean; readonly allowLabel?: string; onDecision?(required: { recorded: boolean }): void }
 export interface ApprovalButton { readonly choice: ApprovalResponse["choice"]; readonly label: string; readonly onClick: (event?: MouseEvent<HTMLButtonElement>) => Promise<void> }
+type CardStatus = "pending" | "submitting" | "recorded" | "done" | "failed" | "expired";
 /** Keep deadline/submission effects out of markup; a synchronous ref prevents double-click writes. */
 export function useApprovalCard(required: ApprovalCardProps) {
   const t = useApprovalText();
@@ -18,12 +19,13 @@ export function useApprovalCard(required: ApprovalCardProps) {
   const allow = standardAllowLabel({ activation, share: Boolean(shareReview), custom: required.allowLabel, t, studioText });
   const labels = { allow, allow_chat: t("Allow for this chat"), always_allow: t("Always allow"), cancel: t("Cancel") };
   const parsed = useMemo(() => readApprovalCard({ input: required.card }), [required.card]);
-  const [status, setStatus] = useState("pending");
+  const [status, setStatus] = useState<CardStatus>("pending");
   const locked = useRef(false);
-  const submission = useRef<{ controller: AbortController; handle: unknown } | null>(null);
+  const submission = useRef<{ controller: AbortController; handle?: unknown } | null>(null);
   useEffect(() => () => {
     if (!submission.current) return;
-    submission.current.controller.abort(); required.runtime.timers.cancel({ handle: submission.current.handle });
+    submission.current.controller.abort();
+    if (submission.current.handle !== undefined) required.runtime.timers.cancel({ handle: submission.current.handle });
   }, [required.runtime]);
   const [now, setNow] = useState(required.runtime.clock.now({}));
   const exposure = useApprovalExposure({ ...required, parsed, now, locked });
@@ -32,6 +34,25 @@ export function useApprovalCard(required: ApprovalCardProps) {
     const handle = required.runtime.timers.schedule({ delayMs: Math.max(0, parsed.value.expiresAt - required.runtime.clock.now({})), callback: () => setNow(required.runtime.clock.now({})) });
     return () => required.runtime.timers.cancel({ handle });
   }, [parsed, required.runtime]);
+  /** A timed-out reply is not a decision: the durable operation record is the authority. Poll it
+   * until it is terminal or the card expires, so a slow but successful dispatch still reads done.
+   */
+  const reconcile = async (input: { operationId: string; expiresAt: number }): Promise<CardStatus> => {
+    const controller = required.runtime.abort();
+    submission.current = { controller };
+    try {
+      while (!controller.signal.aborted) {
+        const now = required.runtime.clock.now({});
+        if (now >= input.expiresAt) return "expired";
+        const read = await required.api.operation({ operationId: input.operationId, signal: controller.signal }).catch(() => undefined);
+        if (controller.signal.aborted) break;
+        const settled = settledStatus(read);
+        if (settled) return settled;
+        await required.runtime.timers.wait({ delayMs: Math.min(1000, Math.max(0, input.expiresAt - now)), signal: controller.signal });
+      }
+    } finally { submission.current = null; }
+    return "failed";
+  };
   const submit = async (input: { choice: ApprovalResponse["choice"] }): Promise<void> => {
     if (locked.current || !parsed.ok) return;
     const decidedAt = required.runtime.clock.now({});
@@ -40,15 +61,18 @@ export function useApprovalCard(required: ApprovalCardProps) {
     locked.current = true; setStatus("submitting");
     required.runtime.track?.({ name: 'approval.clicked' }, { properties: { cardId: parsed.value.cardId, operationId: parsed.value.operationId, choice: input.choice, durationMs: Math.max(0, decidedAt - (exposure.current?.at ?? decidedAt)) } });
     const controller = required.runtime.abort();
-    const handle = required.runtime.timers.schedule({ delayMs: 15000, callback: () => { controller.abort("timeout"); setStatus("failed"); } });
+    const deadline = Promise.withResolvers<"timeout">();
+    const handle = required.runtime.timers.schedule({ delayMs: 15000, callback: () => { controller.abort("timeout"); deadline.resolve("timeout"); } });
     submission.current = { controller, handle };
-    const result = await required.api.approve({ response: response.value, signal: controller.signal });
+    const request = required.api.approve({ response: response.value, signal: controller.signal }).catch(() => undefined);
+    const result = await Promise.race([request, deadline.promise]);
     required.runtime.timers.cancel({ handle });
+    if (result === "timeout") { setStatus(await reconcile({ operationId: parsed.value.operationId, expiresAt: parsed.value.expiresAt })); return; }
     submission.current = null;
     if (controller.signal.aborted) return;
-    setStatus(result.ok ? "recorded" : "failed");
-    required.onDecision?.({ recorded: result.ok });
-    // An unknown write outcome is reconciled through a fresh server card, never blindly retried.
+    setStatus(result?.ok ? "recorded" : "failed");
+    required.onDecision?.({ recorded: result?.ok === true });
+    // An unknown write outcome is read back from the server, never blindly retried.
   };
   const buttons: readonly ApprovalButton[] = parsed.ok ? [...new Set(parsed.value.allowedChoices)].map(choice => ({ choice, label: labels[choice], onClick: async event => { if (!humanOnly || event?.nativeEvent.isTrusted) await submit({ choice }); } })) : [];
   const reviewed = parsed.ok ? parsed.value : undefined;
@@ -62,11 +86,18 @@ export function useApprovalCard(required: ApprovalCardProps) {
     disabled: expired || status !== "pending", statusText: statusText({ status, expired, sample: required.sample, t }),
   };
 }
-function statusText(required: { status: string; expired: boolean; sample: boolean; t: ReturnType<typeof useApprovalText> }): string {
+/** A readable operation decides the card; pending keeps polling and an unreadable one is not a success. */
+function settledStatus(read: Outcome<ToolOperation> | undefined): CardStatus | undefined {
+  if (!read?.ok) return "failed";
+  if (read.value.status === "pending") return undefined;
+  return read.value.status === "completed" ? "done" : "failed";
+}
+function statusText(required: { status: CardStatus; expired: boolean; sample: boolean; t: ReturnType<typeof useApprovalText> }): string {
   const { t } = required;
   if (required.expired && required.status === "pending") return t('Expired · request a fresh server card');
   switch (required.status) {
     case "recorded": return required.sample ? t('Choice recorded in preview · no external call ran') : t('Choice recorded · awaiting the server action result');
+    case "done": return t('Choice recorded · the server action finished');
     case "submitting": return t('Sending your choice…');
     case "failed": return t('Choice could not be confirmed · refresh from the server before retrying');
     case "expired": return t('Expired · request a fresh server card');
