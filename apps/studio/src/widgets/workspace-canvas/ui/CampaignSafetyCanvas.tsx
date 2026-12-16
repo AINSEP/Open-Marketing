@@ -5,6 +5,9 @@ import type { LaunchOutcomeRow } from "./WorkspaceCanvas.hooks.js";
 import type { ReactElement, ReactNode } from "react";
 import { allowanceEntries } from "./allowance.rules.js";
 import { ApprovalCard } from "../../../features/approve/index.js";
+import { ListFilter } from "../../../shared/ui/ListFilter.js";
+import { useListFilter } from "../../../shared/ui/list-filter.hooks.js";
+import type { FilterableItem } from "../../../shared/ui/list-filter.rules.js";
 import type { CampaignSafetyModel, DraftView, AllowanceView, CampaignLaunchReviewProps, GenerationAllowanceView } from "./WorkspaceCanvas.hooks.js";
 
 const draftStatuses = { paused: 'paused' };
@@ -20,7 +23,7 @@ export function CampaignSafetyCanvas(props: { readonly model: CampaignSafetyMode
   return <>
     <div className="section-heading"><h2>{t("Saved campaigns and approvals")}</h2></div>
     <p className="muted domain-note">{t("A locally paused campaign stays here. A campaign paused at an ad platform has been sent but is still off. Turning ads on requires a separate approval.")}</p>
-    <div className="canvas-grid">{props.model.drafts.map(renderDraft)}</div>
+    <CampaignDrafts drafts={props.model.drafts} />
     {props.model.drafts.length === 0 && <p>{t("Your draft campaigns will appear here. Ask the assistant to prepare a draft.")}</p>}
     <section className="domain-section" aria-label={t("Account halt status")}><div className="section-heading"><h2>{t("Account halt status")}</h2></div>
       <p className="muted domain-note">{t("Ads may keep running on the ad platform until it confirms the pause.")}</p>
@@ -29,6 +32,15 @@ export function CampaignSafetyCanvas(props: { readonly model: CampaignSafetyMode
     </section>
     <AllowanceSettings model={props.model} actions={{}} />
   </>;
+}
+
+/** Saved drafts with a search and a review-status filter. */
+function CampaignDrafts({ drafts }: { readonly drafts: readonly DraftView[] }): ReactElement {
+  const { visible, filter } = useListFilter({ items: drafts, fieldsOf: draftFields, element: 'campaign-drafts-search' });
+  return <><ListFilter filter={filter} /><div className="canvas-grid">{visible.map(renderDraft)}</div></>;
+}
+function draftFields({ item }: { item: DraftView }): FilterableItem {
+  return { status: item.review, text: [item.title, ...item.reasons] };
 }
 
 /** Owner controls on the Campaign safety page; the host supplies the same bound services as the tools. */
