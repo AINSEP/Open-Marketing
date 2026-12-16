@@ -41,7 +41,7 @@ function LeadRow(props: LeadRowProps) {
   return <li className="lead-row" data-agent-selection="row" data-agent-selection-id={lead.leadId} {...agentHandle({ handle: 'lead-row-' + agentHandleSegment({ value: lead.leadId }) }, { label, role: 'region' })}>
     <strong className="lead-name">{label}</strong>
     <span className="lead-chips">
-      {lead.manual && <span className="lead-chip">{lead.manual.source}</span>}
+      {lead.manual && !lead.tags?.includes(lead.manual.source) && <span className="lead-chip">{lead.manual.source}</span>}
       {props.tagLinks.map(renderTag)}
       {lead.attribution.campaign && <span className="lead-chip lead-chip-campaign">{t('Campaign-attributed')}</span>}
       {consent && <span className="lead-chip">{consent}</span>}
