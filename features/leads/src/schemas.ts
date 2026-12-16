@@ -29,6 +29,8 @@ export const listSchema = z.strictObject({ context: callContextSchema, query: z.
   stage: leadStageSchema.optional(), page: inboxPageSchema, tag: leadTagSchema.optional(), leadId: opaqueId.optional(),
   source: manualLeadProfileSchema.shape.source.optional(), campaign: campaignKeySchema.optional(),
   createdAt: timeWindowSchema.optional(),
+  /** Case-insensitive text match on the manual name or Source. */
+  query: z.string().trim().min(1).max(100).optional(), subjectId: opaqueId.optional(),
 }) });
 export const changeTagSchema = z.strictObject({ context: callContextSchema, changeId: opaqueId, tag: leadTagSchema,
   leadIds: z.array(opaqueId).min(1).max(100).refine(ids => new Set(ids).size === ids.length), present: z.boolean() });

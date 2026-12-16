@@ -14,5 +14,13 @@ export function matchesInbox({ lead, query }: { lead: Lead; query: z.infer<typeo
   if (query.tag && !lead.tags?.includes(query.tag)) return false;
   if (query.leadId && lead.leadId !== query.leadId) return false;
   if (query.source && lead.manual?.source !== query.source) return false;
+  if (query.subjectId && lead.subjectId !== query.subjectId) return false;
+  if (query.query && !matchesText({ lead, text: query.query })) return false;
   return !query.createdAt || (lead.createdAt >= query.createdAt.start && lead.createdAt < query.createdAt.end);
+}
+
+/** SQLite lower() folds ASCII only, so both adapters fold ASCII only. */
+function matchesText({ lead, text }: { lead: Lead; text: string }): boolean {
+  const fold = (value: string) => value.replace(/[A-Z]/g, letter => letter.toLowerCase());
+  return fold((lead.manual?.name ?? "") + " " + (lead.manual?.source ?? "")).includes(fold(text));
 }

@@ -58,15 +58,16 @@ const campaignFilter = `lead.erased=0 AND lead.stage<>'spam' AND json_extract(at
 
 async function listLeads({ session, input }: { session: SqlSession; input: z.infer<typeof listSchema> }) {
   const { context, query } = input;
-  const { stage, page, tag, leadId, campaign, createdAt, source } = query;
+  const { stage, page, tag, leadId, campaign, createdAt, source, subjectId } = query;
   const result = await session.query({ text: `SELECT ${leadColumns},${tagsColumn} FROM lead
     WHERE owner_id=$1 AND workspace_id=$2 AND lead_id>$3 AND ($4 IS NULL OR stage=$4)
     AND ($5 IS NULL OR EXISTS(SELECT 1 FROM lead_tag_membership t WHERE ${membership} AND t.tag=$5))
     AND ($6 IS NULL OR lead_id=$6) AND ($7 IS NULL OR json_extract(manual_profile,'$.source')=$7)
     AND ($8 IS NULL OR (${campaignFilter})) AND ($11 IS NULL OR (created_at >= $11 AND created_at < $12))
+    AND ($14 IS NULL OR subject_id=$14) AND ($15 IS NULL OR instr(lower(coalesce(json_extract(manual_profile,'$.name'),'') || ' ' || coalesce(json_extract(manual_profile,'$.source'),'')), lower($15))>0)
     ORDER BY lead_id LIMIT $13`,
     values: [...scope(input), page.cursor ?? "", stage ?? null, tag ?? null, leadId ?? null, source ?? null,
-      campaign?.pluginId ?? null, campaign?.accountId ?? null, campaign?.vendorCampaignId ?? null, createdAt?.start ?? null, createdAt?.end ?? null, page.limit + 1] });
+      campaign?.pluginId ?? null, campaign?.accountId ?? null, campaign?.vendorCampaignId ?? null, createdAt?.start ?? null, createdAt?.end ?? null, page.limit + 1, subjectId ?? null, query.query ?? null] });
   const rows = result.rows.map(row => decodeLead({ context, row }));
   return { ok: true as const, value: { items: rows.slice(0, page.limit), cursor: rows.length > page.limit ? rows[page.limit - 1].leadId : null } };
 }

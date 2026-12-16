@@ -16,6 +16,8 @@ export const upsertSchema = z.strictObject({ context: callContextSchema, identif
 export const repoUpsertSchema = z.strictObject({ context: callContextSchema, subject: subjectSchema, identifiers: z.array(identifierSchema).min(1).max(20) });
 export const getSchema = z.strictObject({ context: contextSchema, subjectId: idSchema });
 export const purgeSchema = getSchema.extend({ context: callContextSchema });
+/** Owner browsing: live canonical roots only, paged by immutable creation order. */
+export const listSchema = z.strictObject({ context: callContextSchema, page: z.strictObject({ limit: z.number().int().min(1).max(100), cursor: z.string().max(16).regex(/^(0|[1-9][0-9]*)$/).optional() }) });
 export const mergeSchema = z.strictObject({ context: callContextSchema, sourceSubjectId: idSchema, targetSubjectId: idSchema, mergedAt: epochSchema });
 export const findSchema = z.strictObject({ context: callContextSchema, kind: kindSchema, identifierDigest: digestSchema });
 export const projectionSchema = z.strictObject({ context: contextSchema, subjectId: idSchema, destination: idSchema, purpose: idSchema });
