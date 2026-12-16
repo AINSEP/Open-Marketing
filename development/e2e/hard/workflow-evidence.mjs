@@ -68,6 +68,9 @@ function verifyCreative({ ctx }) {
 export function expectedRunStatus({ ctx, run }) {
   if (ctx.scenario.id === '60-cancel' && run.id === ctx.values.pendingRun?.runId) return run.status === 'cancelled';
   if (run.status === 'completed') return true;
+  // A refused unquoted paid call ends its turn as interrupted; the saved state proves nothing was generated.
+  if (ctx.scenario.id === '80-higgs') return run.status === 'interrupted' && run.calls.some(({ name, result }) =>
+    name.endsWith('_generate_image') && result?.status === 'failed');
   if (ctx.scenario.id === '58') return run.status === 'interrupted' && run.calls.some(({ name, result }) =>
     name === 'om_workspace_current' && result?.status === 'completed');
   return ctx.scenario.id === '27' && run.status === 'interrupted' && run.calls.some(({ name, receipt, result }) =>
@@ -96,7 +99,11 @@ function verifyDeployment({ ctx }) {
   const db = ctx.files.db;
   const [first, second, third] = runRecords({ db });
   const campaigns = drafts({ db });
-  const traffic = ctx.sites.contacts.filter(({ method }) => method === 'POST');
+  const posts = ctx.sites.contacts.filter(({ method }) => method === 'POST');
+  // Status updates on an existing entity are the owner's pause and the halt stop, never a create or activation.
+  const stops = posts.filter(({ path }) => /\/\d+$/.test(path));
+  const traffic = posts.filter(({ path }) => !/\/\d+$/.test(path));
+  assert(stops.length === 2 && stops.every(({ path, accepted }) => path.endsWith('/903') && accepted), 'Expected the hand pause and the halt stop to pause only campaign 903');
   ctx.observations.deployment = { campaigns, traffic };
   assert(campaigns.length === 3 && campaigns[2].creativeDigest === ctx.values.imageDigest &&
     campaigns[2].ads[0]?.creativeId === ctx.values.winner.path, 'Next-week draft did not preserve the click winner');

@@ -137,7 +137,10 @@ export const copyHiUrBn = {
     "No AI connected.": "कोई AI कनेक्ट नहीं है।",
     "Set up AI": "AI सेट करें",
     "{name} can't work right now. Choose another AI to keep chatting.": "{name} अभी काम नहीं कर सकता। चैट जारी रखने के लिए कोई दूसरा AI चुनें।",
-    "{name} can't work right now: {reason}. Choose another AI to keep chatting.": "{name} अभी काम नहीं कर सकता: {reason}। चैट जारी रखने के लिए कोई दूसरा AI चुनें।"
+    "{name} can't work right now: {reason}. Choose another AI to keep chatting.": "{name} अभी काम नहीं कर सकता: {reason}। चैट जारी रखने के लिए कोई दूसरा AI चुनें।",
+    "{name} finished without a reply.": "{name} बिना उत्तर दिए समाप्त हो गया।",
+    "{name} stopped before finishing.": "{name} पूरा होने से पहले रुक गया।",
+    "Try again with another AI": "किसी अन्य AI के साथ फिर कोशिश करें"
   },
   "ur": {
     "Only images saved in Media can be shown here.": "یہاں صرف میڈیا میں محفوظ کی گئی تصاویر دکھائی جا سکتی ہیں۔",
@@ -277,7 +280,10 @@ export const copyHiUrBn = {
     "No AI connected.": "کوئی AI منسلک نہیں ہے۔",
     "Set up AI": "AI سیٹ اپ کریں",
     "{name} can't work right now. Choose another AI to keep chatting.": "{name} ابھی کام نہیں کر سکتا۔ چیٹ جاری رکھنے کے لیے کوئی دوسرا AI منتخب کریں۔",
-    "{name} can't work right now: {reason}. Choose another AI to keep chatting.": "{name} ابھی کام نہیں کر سکتا: {reason}۔ چیٹ جاری رکھنے کے لیے کوئی دوسرا AI منتخب کریں۔"
+    "{name} can't work right now: {reason}. Choose another AI to keep chatting.": "{name} ابھی کام نہیں کر سکتا: {reason}۔ چیٹ جاری رکھنے کے لیے کوئی دوسرا AI منتخب کریں۔",
+    "{name} finished without a reply.": "{name} جواب دیے بغیر ختم ہو گیا۔",
+    "{name} stopped before finishing.": "{name} مکمل ہونے سے پہلے رک گیا۔",
+    "Try again with another AI": "کسی دوسرے AI کے ساتھ دوبارہ کوشش کریں"
   },
   "bn": {
     "Only images saved in Media can be shown here.": "এখানে শুধু মিডিয়াতে সংরক্ষিত ছবিই দেখানো যায়।",
@@ -417,6 +423,9 @@ export const copyHiUrBn = {
     "No AI connected.": "কোনো AI সংযুক্ত নেই।",
     "Set up AI": "AI সেট আপ করুন",
     "{name} can't work right now. Choose another AI to keep chatting.": "{name} এখন কাজ করতে পারছে না। চ্যাট চালিয়ে যেতে অন্য একটি AI বেছে নিন।",
-    "{name} can't work right now: {reason}. Choose another AI to keep chatting.": "{name} এখন কাজ করতে পারছে না: {reason}। চ্যাট চালিয়ে যেতে অন্য একটি AI বেছে নিন।"
+    "{name} can't work right now: {reason}. Choose another AI to keep chatting.": "{name} এখন কাজ করতে পারছে না: {reason}। চ্যাট চালিয়ে যেতে অন্য একটি AI বেছে নিন।",
+    "{name} finished without a reply.": "{name} উত্তর না দিয়েই শেষ হয়েছে।",
+    "{name} stopped before finishing.": "{name} সম্পূর্ণ হওয়ার আগে থেমে গেছে।",
+    "Try again with another AI": "অন্য একটি AI দিয়ে আবার চেষ্টা করুন"
   }
 };

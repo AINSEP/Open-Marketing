@@ -33,6 +33,38 @@ it("an event stream ending early does not masquerade as a completed response", a
   await session.send({ text: "a brief" }); expect(session.getSnapshot().status).toBe("unavailable");
   expect(session.getSnapshot().notice).toBe("Stream ended without a completion event. Outcomes are unconfirmed."); session.dispose();
 });
+it("records an empty completed turn so the dock can explain it", async () => {
+  const { session } = setup({ override: { async *events() { yield { ok: true, value: event({ sequence: 1, kind: "ended", payload: { type: "status", text: "done" } }) }; } } });
+  await session.send({ text: "a brief" });
+  expect(session.getSnapshot()).toMatchObject({ status: "complete", turnOutcome: { kind: "empty" } });
+  session.dispose();
+});
+it("does not flag a turn that delivered assistant text", async () => {
+  const { session } = setup(); await session.send({ text: "a brief" });
+  expect(session.getSnapshot().turnOutcome).toBeUndefined(); session.dispose();
+});
+it("records a runtime error as a failed turn", async () => {
+  const { session } = setup({ override: { async *events() { yield { ok: true, value: event({ sequence: 1, kind: "error", payload: { code: "unavailable", category: "cli_failed" } }) }; } } });
+  await session.send({ text: "a brief" });
+  expect(session.getSnapshot()).toMatchObject({ status: "unavailable", turnOutcome: { kind: "failed" } });
+  session.dispose();
+});
+it("clears the failed-turn recovery after the owner switches runtime", async () => {
+  const settings = { ready: true, status: "ready" as const, settings: { mode: "cli" as const, runtimeId: "first", provider: "first", model: "standard", connectionId: null },
+    runtimes: [
+      { id: "cli:first", runtimeId: "first", provider: "first", name: "First CLI", mode: "cli" as const, available: true, authStatus: "ok" as const, models: [{ id: "standard", label: "Standard", reasoning: [] }], reasoningOptions: [] },
+      { id: "second", name: "Second API", mode: "model" as const, available: true, authStatus: "ok" as const, models: [{ id: "remote", label: "Remote", reasoning: [] }], reasoningOptions: [] },
+    ] };
+  const { session } = setup({ override: {
+    async settings() { return { ok: true, value: settings }; },
+    async setSettings(input) { return { ok: true, value: { ...settings, settings: input.settings } }; },
+    async *events() { yield { ok: true, value: event({ sequence: 1, kind: "error", payload: { code: "unavailable", category: "cli_failed" } }) }; },
+  } });
+  await session.refresh(); await session.send({ text: "a brief" });
+  expect(session.getSnapshot().turnOutcome).toEqual({ kind: "failed" });
+  expect(await session.selectRuntime({ provider: "second", model: "remote" })).toBe(true);
+  expect(session.getSnapshot().turnOutcome).toBeUndefined(); session.dispose();
+});
 it("navigation failures are acknowledged as failures rather than requested-as-completed", async () => {
   const action = { kind: "navigate", actionId: "nav-1", target: "campaigns" };
   const { session, acknowledgements } = setup({ override: { async *events() { yield { ok: true, value: event({ sequence: 1, payload: { type: "navigation", action } }) }; yield { ok: true, value: event({ sequence: 2, kind: "ended", payload: { type: "status", text: "done" } }) }; } } });

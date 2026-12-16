@@ -64,7 +64,6 @@ async function overviewHost({ complete = false, assistant = ready, installation 
 
 it.each([
   ['Make an ad', 'Help me draft a new ad campaign.'],
-  ['Create an image or video', 'Help me make an image or video'],
   ['See how my ads are doing', 'Show me how my ads did'],
 ])('opens the editable assistant draft from %s without sending', async (label, prompt) => {
   const host = await overviewHost();
@@ -79,6 +78,18 @@ it.each([
     expect(draft.disabled).toBe(false);
     fireEvent.change(draft, { target: { value: 'My edited request' } });
     expect(draft.value).toBe('My edited request');
+    expect(host.api.start).not.toHaveBeenCalled();
+  } finally { host.dispose(); }
+});
+
+it('opens the New image form from Create an image or video instead of prefilling chat', async () => {
+  const host = await overviewHost();
+  try {
+    render(createElement(Shell, host.props));
+    const tiles = await screen.findByRole('region', { name: 'What do you want to do?' });
+    const tile = within(tiles).getByRole('link', { name: /^Create an image or video/ });
+    expect(tile.getAttribute('href')).toBe('#creative?tab=generations&new=image');
+    expect(within(tiles).queryByRole('button', { name: /^Create an image or video/ })).toBeNull();
     expect(host.api.start).not.toHaveBeenCalled();
   } finally { host.dispose(); }
 });

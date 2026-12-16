@@ -6,7 +6,7 @@ import { openChat } from './chat.mjs';
 import { coverage } from './coverage-list.mjs';
 import { captureStudioActions } from './tool-coverage/om-evidence.mjs';
 
-const aliases = { connections: '/addons/agent-plugins', '/addons/integrations': '/addons/agent-plugins' };
+const aliases = { connections: '/addons/agent-plugins', '/connect': '/addons/agent-plugins', '/addons/integrations': '/addons/agent-plugins', plugins: '/addons/plugins' };
 const locator = ({ scope, handle }) => scope.locator('[data-agent-element=' + JSON.stringify(handle) + ']');
 const exact = ({ scope, text }) => scope.getByText(text, { exact: true });
 
@@ -90,7 +90,6 @@ const routeChecks = {
     await openChat({ page });
   },
   campaigns: ({ scope }) => exact({ scope, text: 'No campaigns yet' }).waitFor(),
-  plugins: ({ scope }) => exact({ scope, text: 'Your available tools will appear here. Ask the assistant which plugins you need.' }).waitFor(),
   async browser({ scope }) {
     await scope.getByRole('heading', { name: 'Running', exact: true }).waitFor();
     await scope.getByRole('button', { name: 'Stop all browser actions', exact: true }).click();
@@ -120,7 +119,7 @@ const plannedNote = async ({ scope }) => {
   await scope.getByRole('note').filter({ hasText: /^Soon This page is not open yet\.$/ }).waitFor();
   assert.equal(await scope.locator('[data-planned-sketch]').count(), 1, 'Planned page lost its layout sketch');
 };
-for (const route of ['/connect', '/inbox', '/automations']) routeChecks[route] = plannedNote;
+for (const route of ['/inbox', '/automations']) routeChecks[route] = plannedNote;
 // Audience and Reports are open pages: their own list or empty state, never a planned sketch.
 routeChecks['/audience'] = async ({ scope }) => {
   await scope.getByRole('search').waitFor();

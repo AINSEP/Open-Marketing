@@ -22,7 +22,10 @@ async function cliBinary({ executable }) {
 }
 
 export async function stageCli({ isolated, runtime }) {
-  assert(!process.env.CI && !process.env.GITHUB_ACTIONS, 'Live CLI is local only');
+  // Local runs stay headed by default; cloud CI runs the same visible browser under Xvfb.
+  assert(!process.env.CI || process.env.DISPLAY, 'The CLI lane in CI needs a virtual display (xvfb-run)');
+  // OpenCode reads this key from the environment; it is never written to config, argv or evidence.
+  if (process.env.SUBQ_API_KEY) isolated.env.SUBQ_API_KEY = process.env.SUBQ_API_KEY;
   const selection = cliSelection({ runtime });
   const binary = await cliBinary(selection);
   const host = homedir();

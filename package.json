@@ -21,6 +21,7 @@
     "om:dev": "pnpm om:serve",
     "om:package": "node development/scripts/package-desktop.mjs",
     "om:build-plugins": "node development/scripts/build-agent-plugins.mjs",
+    "om:build-charts": "node development/scripts/build-chart-plugins.mjs",
     "dev": "node development/scripts/desktop.mjs --browser",
     "desktop": "node development/scripts/desktop.mjs",
     "desktop:dev": "node development/scripts/desktop.mjs --dev",

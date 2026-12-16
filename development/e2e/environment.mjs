@@ -8,6 +8,7 @@ import { tmpdir } from 'node:os';
 import { delimiter, join, resolve } from 'node:path';
 import { setTimeout as pause } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
+import { assertWithinClocks } from './budget.mjs';
 
 export const root = fileURLToPath(new URL('../../', import.meta.url));
 export const desktopPort = 43120;
@@ -56,6 +57,7 @@ export function loopback({ address, port }) {
 export async function until({ check, label, timeout = 15_000 }) {
   const end = performance.now() + timeout;
   while (performance.now() < end) {
+    assertWithinClocks();
     const result = await check();
     if (result) return result;
     await pause(100);

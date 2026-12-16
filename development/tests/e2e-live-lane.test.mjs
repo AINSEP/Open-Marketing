@@ -1,0 +1,46 @@
+import { expect, it } from 'vitest';
+import { assertTurnBudget, assertWithinClocks, caps, startClock, stopClock, summaryTable, turnCount } from '../e2e/budget.mjs';
+import { cliSelection } from '../e2e/cli-runtimes.mjs';
+import { assertOpencodeArgs } from '../e2e/opencode-lock.mjs';
+
+const { model } = cliSelection({ runtime: 'opencode' });
+
+it('caps one cloud AI scenario at 25 turns', () => {
+  const allowed = [{ calls: Array.from({ length: 24 }, () => ({})), text: 'done' }];
+  expect(turnCount({ runs: allowed })).toBe(25);
+  expect(assertTurnBudget({ runs: allowed })).toBe(25);
+  expect(() => assertTurnBudget({ runs: [...allowed, { calls: [{}], text: 'more' }] }))
+    .toThrow('Exceeded the 25 turn cap (27)');
+});
+
+it('fails waits at the started scenario deadline and ignores stopped clocks', () => {
+  const now = 1_000;
+  startClock({ name: 'scenario', minutes: caps.scenarioMinutes, now });
+  try {
+    expect(() => assertWithinClocks({ now: now + caps.scenarioMinutes * 60_000 - 1 })).not.toThrow();
+    expect(() => assertWithinClocks({ now: now + caps.scenarioMinutes * 60_000 })).toThrow('Exceeded the 15 minute scenario cap');
+  } finally { stopClock({ name: 'scenario' }); }
+  expect(() => assertWithinClocks({ now: Number.MAX_SAFE_INTEGER })).not.toThrow();
+});
+
+it('prints the job summary as case, result and first wrong step', () => {
+  expect(summaryTable({ rows: [
+    { name: '27 web', result: 'PASS', wrong: '' },
+    { name: '29 web', result: 'FAIL', wrong: 'step 2 (prompt): a | b\nc' },
+  ] })).toEqual([
+    '| Case | Result | First wrong step |',
+    '| --- | --- | --- |',
+    '| 27 web | PASS |  |',
+    '| 29 web | FAIL | step 2 (prompt): a \\| b c |',
+  ]);
+});
+
+it('locks OpenCode to the exact Savant model and no extra arguments', () => {
+  expect(() => assertOpencodeArgs({ argv: ['run', '--format', 'json', '-m', model] })).not.toThrow();
+  expect(() => assertOpencodeArgs({ argv: ['run', '--format', 'json', '--dangerously-skip-permissions',
+    '-s', 'session-1', '-m', model] })).not.toThrow();
+  expect(() => assertOpencodeArgs({ argv: ['run', '--format', 'json', '-m', 'subq/another-model'] }))
+    .toThrow('OpenCode did not request the exact model with no other arguments');
+  expect(() => assertOpencodeArgs({ argv: ['run', '--format', 'json', '-m', model, '--agent', 'build'] }))
+    .toThrow('OpenCode did not request the exact model with no other arguments');
+});

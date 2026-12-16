@@ -1,4 +1,4 @@
-import type { ClockPort } from '@open-marketing/contracts';
+import type { CallContext, CallOptions, ClockPort } from '@open-marketing/contracts';
 import type { BrowserToolBinding } from '../browser-tools.js';
 import type { PaidSendingAllowances } from '@open-marketing/safety';
 import type { bindAlerts } from '../composition/alerts.js';
@@ -9,6 +9,7 @@ import type { bindOrganicSchedules } from '../composition/organic-schedules.js';
 import type { LeadEntry } from './lead-entry.js';
 import type { LeadsService } from '@open-marketing/leads';
 import type { bindTracking } from '../composition/tracking.js';
+import type { pauseSentCampaign } from '../composition/campaign-pause.js';
 import type { bindMeasurementGrants } from '../composition/conversions.js';
 import type { WebEventService } from '@open-marketing/web-events';
 import type { PrivacyService } from '@open-marketing/privacy';
@@ -20,6 +21,7 @@ import type { AuditService } from '@open-marketing/audit';
 import type { BrandRepoPort } from '@open-marketing/brand';
 import type { MediaLibrary, createMediaSharing } from '@open-marketing/media-library';
 import type { CreativeToolBinding, OmToolDefinition } from '../om-tool-types.js';
+import type { CollectionsHost } from '../collections/types.js';
 import type { DataSchemaReader } from './data-describe.js';
 import type { SavedReports } from '../composition/saved-reports.js';
 import type { Audience } from '../composition/audience-segments.js';
@@ -43,6 +45,8 @@ export interface OmFeatureServices {
     reporting?: Pick<ReturnType<typeof bindReporting>, 'results' | 'enqueue'> & Partial<Pick<ReturnType<typeof bindReporting>, 'preflight' | 'defaultAccount'>>;
     campaignWorkflow?: CampaignService;
     campaignDeployment?: OmToolDefinition;
+    /** Pause a sent campaign at its ad platform (hand control and `om_campaign_pause`). */
+    campaignPause?(input: { context: CallContext; campaignId: string; operationId: string }, optional?: CallOptions): ReturnType<typeof pauseSentCampaign>;
     accountBindings?: AccountBindingLookupPort;
     audit?: AuditService;
     workspaces?: WorkspaceListing;
@@ -50,6 +54,7 @@ export interface OmFeatureServices {
     paidSending?: PaidSendingAllowances;
     measurementGrants?: ReturnType<typeof bindMeasurementGrants>;
     browser?: BrowserToolBinding;
+    collections?: CollectionsHost;
     dataSchema?: DataSchemaReader;
     savedReports?: SavedReports;
     audience?: Audience;

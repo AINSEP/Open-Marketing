@@ -22,6 +22,7 @@ jobs:
       - run: corepack enable
       - run: pnpm install --frozen-lockfile
       - run: pnpm --filter @open-marketing/server... --filter @open-marketing/studio... --filter @open-marketing/agent... --filter @open-marketing/desktop... build
+      - run: pnpm om:build-charts
       - run: pnpm om:build-plugins
       - name: Desktop folder preload is emitted
         run: test -f apps/desktop/dist/folder-preload.cjs

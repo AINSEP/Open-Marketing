@@ -1,0 +1,131 @@
+{
+  "version": 1,
+  "admitted": true,
+  "capabilities": [
+    {
+      "capabilityId": "crm.records-read.v1",
+      "version": 1,
+      "pluginId": "hubspot",
+      "schemaFingerprint": "22e005e45f2abd49167a05d5752ca9ffe5335ee1eec66cc36f89b458df517180",
+      "admitted": true,
+      "effects": [
+        "read"
+      ]
+    },
+    {
+      "capabilityId": "crm.records-write.v1",
+      "version": 1,
+      "pluginId": "hubspot",
+      "schemaFingerprint": "22e005e45f2abd49167a05d5752ca9ffe5335ee1eec66cc36f89b458df517180",
+      "admitted": true,
+      "effects": [
+        "write"
+      ]
+    },
+    {
+      "capabilityId": "crm.records-delete.v1",
+      "version": 1,
+      "pluginId": "hubspot",
+      "schemaFingerprint": "22e005e45f2abd49167a05d5752ca9ffe5335ee1eec66cc36f89b458df517180",
+      "admitted": true,
+      "effects": [
+        "destructive"
+      ]
+    },
+    {
+      "capabilityId": "crm.records-bulk-write.v1",
+      "version": 1,
+      "pluginId": "hubspot",
+      "schemaFingerprint": "22e005e45f2abd49167a05d5752ca9ffe5335ee1eec66cc36f89b458df517180",
+      "admitted": true,
+      "effects": [
+        "write",
+        "destructive"
+      ]
+    }
+  ],
+  "tools": [
+    {
+      "name": "accounts_discover",
+      "effects": [
+        "read"
+      ],
+      "approval": "none",
+      "capabilityId": "crm.records-read.v1"
+    },
+    {
+      "name": "contacts_list",
+      "effects": [
+        "read"
+      ],
+      "approval": "none",
+      "capabilityId": "crm.records-read.v1"
+    },
+    {
+      "name": "contacts_search",
+      "effects": [
+        "read"
+      ],
+      "approval": "none",
+      "capabilityId": "crm.records-read.v1"
+    },
+    {
+      "name": "deals_list",
+      "effects": [
+        "read"
+      ],
+      "approval": "none",
+      "capabilityId": "crm.records-read.v1"
+    },
+    {
+      "name": "contact_create",
+      "effects": [
+        "write"
+      ],
+      "approval": "none",
+      "capabilityId": "crm.records-write.v1"
+    },
+    {
+      "name": "contact_update",
+      "effects": [
+        "write"
+      ],
+      "approval": "none",
+      "capabilityId": "crm.records-write.v1"
+    },
+    {
+      "name": "deal_update",
+      "effects": [
+        "write"
+      ],
+      "approval": "none",
+      "capabilityId": "crm.records-write.v1"
+    },
+    {
+      "name": "note_log",
+      "effects": [
+        "write"
+      ],
+      "approval": "none",
+      "capabilityId": "crm.records-write.v1"
+    },
+    {
+      "name": "contacts_bulk_upsert",
+      "effects": [
+        "write",
+        "destructive"
+      ],
+      "approval": "card",
+      "capabilityId": "crm.records-bulk-write.v1"
+    },
+    {
+      "name": "contact_delete",
+      "effects": [
+        "destructive"
+      ],
+      "approval": "card",
+      "capabilityId": "crm.records-delete.v1"
+    }
+  ],
+  "fingerprintBasis": "SHA-256 of src/commands.ts; compatibility metadata, never plugin trust or an allowlist."
+}

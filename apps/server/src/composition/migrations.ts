@@ -40,7 +40,8 @@ export const migrationManifest = [
     { version: 35, feature: 'server', local: 10, path: 'apps/server/migrations/0010_organic_schedules.sql' },
     { version: 36, feature: 'leads', local: 3, path: 'features/leads/migrations/0003_lead_tags.sql' },
     { version: 37, feature: 'server', local: 11, path: 'apps/server/migrations/0011_email_drafts.sql' },
-    { version: 38, feature: 'server', local: 12, path: 'apps/server/migrations/0012_reports_audience.sql' },
+    { version: 38, feature: 'server', local: 12, path: 'apps/server/migrations/0012_collections.sql' },
+    { version: 39, feature: 'server', local: 13, path: 'apps/server/migrations/0013_reports_audience.sql' },
 ] as const;
 
 /** Load trusted scripts through injected filesystem access; validate the full batch before execution.

@@ -1,0 +1,94 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "hubspot",
+  "version": "0.1.0",
+  "license": "Apache-2.0",
+  "description": "Direct HubSpot CRM tools: contacts, deals and notes through a private-app token.",
+  "extensions": {
+    "io.github.ainsep.openmarketing": {
+      "credentialSetupUrl": "https://developers.hubspot.com/docs/api/private-apps",
+      "credentialAssets": {
+        "io.github.ainsep.openmarketing/assets/icon.svg": "b4e7ea3a39ef4e045e70a7f54e66e63218f5c1da85d521f23714d84c329a7c0a"
+      },
+      "version": 1,
+      "enabled": true,
+      "admitted": true,
+      "capabilities": [
+        {
+          "capabilityId": "crm.records-read.v1",
+          "version": 1,
+          "pluginId": "hubspot",
+          "schemaFingerprint": "22e005e45f2abd49167a05d5752ca9ffe5335ee1eec66cc36f89b458df517180",
+          "admitted": true,
+          "effects": [
+            "read"
+          ]
+        },
+        {
+          "capabilityId": "crm.records-write.v1",
+          "version": 1,
+          "pluginId": "hubspot",
+          "schemaFingerprint": "22e005e45f2abd49167a05d5752ca9ffe5335ee1eec66cc36f89b458df517180",
+          "admitted": true,
+          "effects": [
+            "write"
+          ]
+        },
+        {
+          "capabilityId": "crm.records-delete.v1",
+          "version": 1,
+          "pluginId": "hubspot",
+          "schemaFingerprint": "22e005e45f2abd49167a05d5752ca9ffe5335ee1eec66cc36f89b458df517180",
+          "admitted": true,
+          "effects": [
+            "destructive"
+          ]
+        },
+        {
+          "capabilityId": "crm.records-bulk-write.v1",
+          "version": 1,
+          "pluginId": "hubspot",
+          "schemaFingerprint": "22e005e45f2abd49167a05d5752ca9ffe5335ee1eec66cc36f89b458df517180",
+          "admitted": true,
+          "effects": [
+            "write",
+            "destructive"
+          ]
+        }
+      ],
+      "credentialCards": [
+        {
+          "target": "hubspot",
+          "title": "HubSpot",
+          "label": "Save private-app token",
+          "category": "CRM",
+          "intro": "Paste a HubSpot private-app access token so the assistant can read and update your contacts and deals and log notes. The assistant can create the token for you in your HubSpot account using the browser. Saving does not verify the token.",
+          "usedFor": [
+            "Read and search contacts and deals",
+            "Create and update contacts and deals, log notes",
+            "Bulk updates and deletes only after you approve the exact card"
+          ],
+          "helpUrl": "https://developers.hubspot.com/docs/api/private-apps",
+          "helpLabel": "Private app setup",
+          "baseUrl": "https://api.hubapi.com",
+          "probeUrl": "https://api.hubapi.com/crm/v3/objects/contacts?limit=1",
+          "saveKind": "api-key",
+          "saveTarget": "hubspot",
+          "icon": "io.github.ainsep.openmarketing/assets/icon.svg",
+          "keyHint": "In HubSpot: Settings, Integrations, Private Apps, Create. Paste above or run `om integrations connect --plugin hubspot --token-stdin`.",
+          "secretFields": [
+            {
+              "name": "token",
+              "label": "Private-app access token",
+              "required": true
+            }
+          ],
+          "permissions": [
+            "Contacts, deals and notes read/write scopes, chosen when the private app is created"
+          ]
+        }
+      ],
+      "displayName": "HubSpot"
+    }
+  }
+}

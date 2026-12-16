@@ -1940,6 +1940,22 @@ for (const backend of ['memory', 'sql'] as const) describe('durable tool operati
             await terminal.tools.dispose({});
         } finally { await f.close(); }
     });
+    it('ends an approved successful dispatch in a terminal, settled operation', async () => {
+        const f = durableFixture({ backend });
+        try {
+            const first = f.open();
+            value({ result: await first.tools.dispatch({ context: agent, call: f.call }) });
+            const card = value({ result: await first.tools.card({ context: owner, operationId: f.call.operationId }) })!;
+            value({ result: await first.tools.answer({ context: owner, approver: f.services.approver!, response: {
+                cardId: card.cardId, operationId: card.operationId, argumentsDigest: card.argumentsDigest, choice: 'allow' } }) });
+            expect(await first.tools.operation({ context: owner, operationId: f.call.operationId }))
+                .toMatchObject({ ok: true, value: { status: 'completed' } });
+            expect(value({ result: await first.store.loadOpen({ scope: owner.scope }) })).toEqual([
+                expect.objectContaining({ executing: false, state: expect.objectContaining({ status: 'completed' }) })]);
+            expect(f.effects).toEqual([{ value: 7 }]);
+            await first.tools.dispose({});
+        } finally { await f.close(); }
+    });
     for (const crash of ['no-card', 'answered', 'expired', 'dispatching'] as const) it('does not resend after ' + crash + ' restart', async () => {
         const f = durableFixture({ backend });
         try {

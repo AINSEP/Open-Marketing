@@ -8,7 +8,6 @@ const english = {
   'Help me draft a new ad campaign. Ask me what I want to promote and who I want to reach.': 'Help me draft a new ad campaign. Ask me what I want to promote and who I want to reach.',
   'Create an image or video': 'Create an image or video',
   'Make something for your next ad or post.': 'Make something for your next ad or post.',
-  'Help me make an image or video for my marketing. Ask me what I want to create.': 'Help me make an image or video for my marketing. Ask me what I want to create.',
   'See how my ads are doing': 'See how my ads are doing',
   'Check what you spent and what you got.': 'Check what you spent and what you got.',
   'Show me how my ads did over the last 7 days. Summarize what I spent and what results I got.': 'Show me how my ads did over the last 7 days. Summarize what I spent and what results I got.',

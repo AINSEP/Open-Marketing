@@ -12,13 +12,13 @@ import { testStudio } from './support/studio.js';
 afterEach(cleanup);
 
 const pages = [
-  { target: '/connect', label: 'Connections', group: 'SYSTEM', description: 'Link your ad accounts, social accounts, email and store.' },
   { target: '/inbox', label: 'Inbox', group: 'AUDIENCE', description: 'Comments, messages and replies in one place.' },
   { target: '/automations', label: 'Automations', group: 'AUTOMATE', description: 'Saved routines, like a report of last week’s numbers sent to you every Monday.' },
 ] as const;
 
-it('registers the three planned pages as navigation targets', () => {
-  expect(plannedNavigationTargetSchema.options).toEqual(pages.map(page => page.target));
+// `/connect` stays a navigation target but opens the Add-ons page that connects accounts (dead-ends.test.ts).
+it('registers the planned pages as navigation targets', () => {
+  expect(plannedNavigationTargetSchema.options).toEqual(['/connect', ...pages.map(page => page.target)]);
   for (const { target } of pages) expect(studioNavigationTargetSchema.parse(target)).toBe(target);
 });
 

@@ -57,6 +57,15 @@ it('describes tables, columns, links and row counts without returning rows', wit
     const narrowed = await definition.invoke({ context, input: { tables: ['z_campaigns'] } });
     expect(narrowed.ok && narrowed.value).toMatchObject({ tables: [{ name: 'z_campaigns', rowCount: 2 }] });
     expect(narrowed.ok && (narrowed.value as { tables: unknown[] }).tables).toHaveLength(1);
+
+    const withCollections = createSqliteDataSchemaReader({ reads: database.reads, collections: { async describe() {
+        return { ok: true, value: [{ key: 'influencers', label: 'Influencers', status: 'active', entries: 2,
+            fields: [{ name: 'name', kind: 'text', required: true, queryable: true }, { name: 'handle', kind: 'text' }] }] };
+    } } });
+    const described = await withCollections.describe({});
+    expect(described).toMatchObject({ ok: true, value: { engine: 'sqlite',
+        collections: [{ key: 'influencers', label: 'Influencers', status: 'active', entries: 2,
+            fields: [{ name: 'name', kind: 'text', required: true, queryable: true }, { name: 'handle', kind: 'text' }] }] } });
 } }));
 
 it('lists nothing when no reader is composed', () => {

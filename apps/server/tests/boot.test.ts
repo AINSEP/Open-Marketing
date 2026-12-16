@@ -154,7 +154,6 @@ it('boots on SQLite, serves built studio, publishes desktop readiness and shares
         expect(native.pragma('foreign_keys', { simple: true })).toBe(1);
         expect(native.pragma('busy_timeout', { simple: true })).toBe(5000);
         expect(migrationManifest.slice(-12)).toEqual([
-            { version: 27, feature: 'measure', local: 4, path: 'features/measure/migrations/0004_metrics_membership.sql' },
             { version: 28, feature: 'measure', local: 5, path: 'features/measure/migrations/0005_measurement_grants.sql' },
             { version: 29, feature: 'measure', local: 6, path: 'features/measure/migrations/0006_metrics_partition.sql' },
             { version: 30, feature: 'server', local: 7, path: 'apps/server/migrations/0007_workspace_account_identity.sql' },
@@ -165,7 +164,8 @@ it('boots on SQLite, serves built studio, publishes desktop readiness and shares
             { version: 35, feature: 'server', local: 10, path: 'apps/server/migrations/0010_organic_schedules.sql' },
             { version: 36, feature: 'leads', local: 3, path: 'features/leads/migrations/0003_lead_tags.sql' },
             { version: 37, feature: 'server', local: 11, path: 'apps/server/migrations/0011_email_drafts.sql' },
-            { version: 38, feature: 'server', local: 12, path: 'apps/server/migrations/0012_reports_audience.sql' },
+            { version: 38, feature: 'server', local: 12, path: 'apps/server/migrations/0012_collections.sql' },
+            { version: 39, feature: 'server', local: 13, path: 'apps/server/migrations/0013_reports_audience.sql' },
         ]);
         expect(native.prepare('SELECT version FROM om_schema_migrations ORDER BY version').all()).toEqual(migrationManifest.map(({ version }) => ({ version })));
         for (const table of ['contact_subject', 'web_event', 'privacy_request', 'lead', 'lead_stage_event', 'server_alert_notice', 'server_alert_ack', 'measure_metrics_partition', 'measure_metrics_reach', 'brand_revision', 'brand_current', 'server_media_share', 'server_organic_schedule', 'lead_tag_event', 'server_email_draft', 'server_saved_report', 'server_audience_segment']) {
