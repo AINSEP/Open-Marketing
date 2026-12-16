@@ -1,0 +1,12 @@
+import { chromium } from 'playwright-core';
+const browser = await chromium.launch({ executablePath: '/usr/bin/google-chrome', headless: true });
+const page = await browser.newPage();
+await page.setContent('<title>Focus fixture</title><button id="b">click</button>');
+console.log('initial', await page.evaluate(() => ({ focus: document.hasFocus(), visibility: document.visibilityState })));
+await page.click('#b');
+console.log('after click', await page.evaluate(() => ({ focus: document.hasFocus(), visibility: document.visibilityState })));
+const second = await browser.newPage();
+await second.setContent('<title>Second</title>');
+console.log('second page', await second.evaluate(() => ({ focus: document.hasFocus(), visibility: document.visibilityState })));
+console.log('first page after second', await page.evaluate(() => ({ focus: document.hasFocus(), visibility: document.visibilityState })));
+await browser.close();
