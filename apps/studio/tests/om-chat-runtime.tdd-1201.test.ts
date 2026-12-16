@@ -69,6 +69,19 @@ it('R02 automatically selects the first usable CLI in idle sandbox', async () =>
   expect(view.result.current.ready).toBe(true);
 });
 
+// Regression for OM-QA-O21: a settled daemon was still saved as the placeholder and the server refused it.
+it('resolves a settled CLI discovery before saving its placeholder choice', async () => {
+  const claude: Runtime = { ...codex, id: 'cli:claude', runtimeId: 'claude', provider: 'anthropic', available: false, discoveryPending: true, models: [] };
+  const host = await fixture({ settings: local, runtimes: [codex, claude] });
+  host.catalogue().runtimes = [{ ...claude, available: true, discoveryPending: false,
+    models: [{ id: 'claude-model', label: 'Claude model', reasoning: effort }] }];
+  let saved = false;
+  await act(async () => { saved = await host.session.selectRuntime({ provider: 'cli:claude', model: 'unavailable', effort: 'low' }); });
+  expect(saved).toBe(true);
+  expect(host.saved()).toEqual({ mode: 'cli', runtimeId: 'claude', provider: 'anthropic', model: 'claude-model', connectionId: null, effort: 'low' });
+  expect(host.session.getSnapshot().notice).toBe('Assistant selection saved.');
+});
+
 it.each([false, true])('loads the finished scan and saves the default through the settings tool (compact receipt: %s)', async compact => {
   const host = await fixture({ settings: sandbox, runtimes: [{ ...codex, available: false, discoveryPending: true }] });
   const fetch = vi.fn<typeof globalThis.fetch>(async (input, init) => {
