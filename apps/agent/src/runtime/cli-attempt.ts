@@ -28,7 +28,7 @@ function nativeEvent(required: { event: unknown; input: Input; evidence: Evidenc
  const data = z.object({ type: z.string() }).passthrough().safeParse(envelope.data.payload);
  if (!data.success) return failed(cliFailed);
  if (data.data.type === 'usage') return evidence.observeUsage({ payload: data.data });
- if (data.data.type === 'turn_end') return input.onTextBoundary();
+ if (isNativeStepBoundary(data.data)) return input.onTextBoundary();
  if (['tool_use', 'tool_result', 'a2ui', 'mcp-ui'].includes(data.data.type)) {
   input.onTextBoundary();
   return evidence.observeTool();
@@ -38,6 +38,11 @@ function nativeEvent(required: { event: unknown; input: Input; evidence: Evidenc
  if (!text.success) return failed(cliFailed);
  evidence.observeText({ text: text.data.delta });
  input.onText({ text: text.data.delta.replaceAll(required.bridgeToken, '[redacted]') });
+}
+
+/** Match Jini's normalized step markers, leaving in-step status and text chunks alone. */
+function isNativeStepBoundary({ type, label, code }: { type: string; label?: unknown; code?: unknown }): boolean {
+ return type === 'turn_end' || (type === 'status' && (code === 'step_start' || label === 'thinking' || label === 'running'));
 }
 
 function attemptControl(required: Attempt) {
