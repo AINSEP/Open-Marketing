@@ -8,7 +8,7 @@ import { userEvent } from "@testing-library/user-event";
 import { Shell } from "../src/app/shell/Shell.js";
 import { OMChatPane } from '../src/widgets/om-chat/OMChatPane.js';
 import { useOMChatPane } from "../src/widgets/om-chat/OMChatPane.hooks.js";
-import { useDockDraft } from '../src/widgets/om-chat/dock-draft.hooks.js';
+import { useConversationDraft, useDockDraft } from '../src/widgets/om-chat/dock-draft.hooks.js';
 import { testStudio, TestChatProviders } from "./support/studio.js";
 import { createHttpStudioApi } from '../src/shared/api/index.js';
 import { testRuntime } from './support/runtime.js';
@@ -287,6 +287,49 @@ it.each(['Keep my unsent draft', 'fixture' + 'A'.repeat(60)])('retains only safe
     expect(JSON.stringify(sessionStorage)).not.toContain(draft);
     expect(toggle).toHaveBeenCalledTimes(1);
   } finally { hook.unmount(); host.dispose(); }
+});
+
+function draftTab() {
+  const values = new Map<string, string>();
+  const storage: Pick<Storage, 'getItem' | 'setItem' | 'removeItem'> = {
+    getItem: key => values.get(key) ?? null,
+    setItem: (key, value) => { values.set(key, value); },
+    removeItem: key => { values.delete(key); },
+  };
+  return { storage, values };
+}
+
+it('keeps an unsent draft across a reload that reattaches before the chat ID is known', () => {
+  const { storage, values } = draftTab(), setDraft = vi.fn();
+  const useDraft = (props: { conversationId: string | null; draft: string }) =>
+    useConversationDraft({ storage, ...props, setDraft });
+  const before = renderHook(useDraft, { initialProps: { conversationId: null as string | null, draft: '' } });
+  before.rerender({ conversationId: null, draft: 'Unsent follow-up in the original chat' });
+  before.unmount();
+  setDraft.mockClear();
+  const after = renderHook(useDraft, { initialProps: { conversationId: null as string | null, draft: '' } });
+  expect(setDraft).toHaveBeenCalledExactlyOnceWith('Unsent follow-up in the original chat');
+  after.rerender({ conversationId: 'chat', draft: 'Unsent follow-up in the original chat' });
+  after.unmount();
+  setDraft.mockClear();
+  const reattached = renderHook(useDraft, { initialProps: { conversationId: 'chat' as string | null, draft: '' } });
+  expect(setDraft).toHaveBeenCalledExactlyOnceWith('Unsent follow-up in the original chat');
+  reattached.unmount();
+});
+
+it('keeps one safe conversation draft per chat and never stores token-shaped text', () => {
+  const { storage, values } = draftTab(), setDraft = vi.fn();
+  const useDraft = (props: { conversationId: string | null; draft: string }) =>
+    useConversationDraft({ storage, ...props, setDraft });
+  const hook = renderHook(useDraft, { initialProps: { conversationId: 'first' as string | null, draft: '' } });
+  hook.rerender({ conversationId: 'first', draft: 'Draft for first' });
+  hook.rerender({ conversationId: 'second', draft: '' });
+  hook.rerender({ conversationId: 'second', draft: 'Draft for second' });
+  hook.rerender({ conversationId: 'first', draft: '' });
+  expect(setDraft).toHaveBeenCalledExactlyOnceWith('Draft for first');
+  const secret = 'fixture' + 'A'.repeat(60);
+  hook.rerender({ conversationId: 'first', draft: secret });
+  expect([...values.values()].join('')).not.toContain(secret);
 });
 
 it('offers Connect an account in the + menu, not the composer row, regardless of add-ons and attachment availability', async () => {
