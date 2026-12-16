@@ -252,6 +252,35 @@ it('loads the chosen server conversation into Jini and uses server model choices
     expect(writes).toHaveLength(2); hook.unmount();
   } finally { host.dispose(); }
 });
+it('explains an empty turn and resends it on another runtime', async () => {
+  const host = testStudio(), writes: AssistantSettings[] = [], starts: string[] = [];
+  let settings: AssistantSettings = { mode: 'cli', provider: 'first', runtimeId: 'first', model: 'standard', connectionId: null };
+  const runtimes = [
+    { id: 'cli:first', runtimeId: 'first', provider: 'first', name: 'First CLI', mode: 'cli' as const, available: true, authStatus: 'ok' as const, models: [{ id: 'standard', label: 'Standard', reasoning: [] }], reasoningOptions: [] },
+    { id: 'second', name: 'Second API', mode: 'model' as const, available: true, authStatus: 'ok' as const, models: [{ id: 'remote', label: 'Remote', reasoning: [] }], reasoningOptions: [] },
+  ];
+  const status = () => ({ settings, runtimes, ready: true, status: 'ready' as const });
+  host.props.api.settings = async () => ({ ok: true, value: status() });
+  host.props.api.setSettings = async input => { settings = input.settings; writes.push(settings); return { ok: true, value: status() }; };
+  let runs = 0;
+  host.props.api.start = async input => { runs += 1; starts.push(input.message.text); return { ok: true, value: { runId: 'run-' + runs, status: 'pending', expiresAt: 61000, mode: 'cli' } }; };
+  host.props.api.events = async function* (input) {
+    if (input.runId === 'run-1') { yield { ok: true, value: { protocolVersion: 1, eventId: 'end-1', runId: 'run-1', sequence: 1, correlationId: 'c', traceId: 't', kind: 'ended', payload: { type: 'status', text: 'done' } } }; return; }
+    yield { ok: true, value: { protocolVersion: 1, eventId: 'delta-2', runId: 'run-2', sequence: 1, correlationId: 'c', traceId: 't', kind: 'delta', payload: { type: 'text_delta', text: 'Recovered reply.' } } };
+    yield { ok: true, value: { protocolVersion: 1, eventId: 'end-2', runId: 'run-2', sequence: 2, correlationId: 'c', traceId: 't', kind: 'ended', payload: { type: 'status', text: 'done' } } };
+  };
+  const view = renderHook(() => useOMChatPane({ ...host.props, sample: false, available: true, open: true, toggle() {} }), { wrapper: TestChatProviders });
+  try {
+    await act(async () => { await host.props.session.refresh(); });
+    await act(async () => { await host.props.session.send({ text: 'Please retry this' }); });
+    expect(view.result.current.runtime.recovery?.message).toBe('First CLI finished without a reply.');
+    expect(view.result.current.runtime.recovery?.retry).toBeDefined();
+    await act(async () => { view.result.current.runtime.recovery!.retry!(); });
+    await waitFor(() => expect(starts).toEqual(['Please retry this', 'Please retry this']));
+    expect(writes).toEqual([{ mode: 'model', provider: 'second', model: 'remote', connectionId: null }]);
+    await waitFor(() => expect(view.result.current.runtime.recovery).toBeUndefined());
+  } finally { view.unmount(); host.dispose(); }
+});
 it('owns renderer registrations per dock and unregisters them independently', () => {
   const first = testStudio(), second = testStudio();
   const one = renderHook(() => useOMChatPane({ ...first.props, sample: true, available: false, open: false, toggle() {} }), { wrapper: TestChatProviders });

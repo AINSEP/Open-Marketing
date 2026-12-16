@@ -1,0 +1,19 @@
+{
+  "id": "79",
+  "why": "An empty model turn explains itself in the dock, and the next turn clears the explanation.",
+  "guards": "The scripted model returns no assistant text; no tool call, vendor request or spend.",
+  "surfaces": ["web"],
+  "live": false,
+  "seed": [],
+  "steps": [
+    { "do": "prompt", "text": "Answer with nothing so the empty-turn recovery appears." },
+    { "do": "visible", "target": { "handle": "chat-turn-recovery" } },
+    { "do": "prompt", "text": "Now answer briefly.", "reply": "Fixture reply." },
+    { "do": "hidden", "target": { "handle": "chat-turn-recovery" } }
+  ],
+  "modelTurns": [{ "text": [] }, { "text": ["Fixture reply."] }],
+  "expect": {
+    "noPost": true,
+    "db": [{ "sql": "SELECT COUNT(*) AS runs FROM om_assistant_runs WHERE status='completed'", "rows": [{ "runs": 2 }] }]
+  }
+}

@@ -137,7 +137,10 @@ export const copyJaKoPl = {
     "No AI connected.": "AI が接続されていません。",
     "Set up AI": "AI を設定",
     "{name} can't work right now. Choose another AI to keep chatting.": "{name} は現在使用できません。チャットを続けるには別のAIを選んでください。",
-    "{name} can't work right now: {reason}. Choose another AI to keep chatting.": "{name} は現在使用できません: {reason}。チャットを続けるには別のAIを選んでください。"
+    "{name} can't work right now: {reason}. Choose another AI to keep chatting.": "{name} は現在使用できません: {reason}。チャットを続けるには別のAIを選んでください。",
+    "{name} finished without a reply.": "{name} は返信せずに終了しました。",
+    "{name} stopped before finishing.": "{name} は完了前に停止しました。",
+    "Try again with another AI": "別の AI で再試行"
   },
   "ko": {
     "Only images saved in Media can be shown here.": "여기에는 미디어에 저장된 이미지만 표시할 수 있습니다.",
@@ -277,7 +280,10 @@ export const copyJaKoPl = {
     "No AI connected.": "연결된 AI가 없습니다.",
     "Set up AI": "AI 설정",
     "{name} can't work right now. Choose another AI to keep chatting.": "지금은 {name}을 사용할 수 없습니다. 채팅을 계속하려면 다른 AI를 선택하세요.",
-    "{name} can't work right now: {reason}. Choose another AI to keep chatting.": "지금은 {name}을 사용할 수 없습니다: {reason}. 채팅을 계속하려면 다른 AI를 선택하세요."
+    "{name} can't work right now: {reason}. Choose another AI to keep chatting.": "지금은 {name}을 사용할 수 없습니다: {reason}. 채팅을 계속하려면 다른 AI를 선택하세요.",
+    "{name} finished without a reply.": "{name}이(가) 답변 없이 종료되었습니다.",
+    "{name} stopped before finishing.": "{name}이(가) 완료되기 전에 중지되었습니다.",
+    "Try again with another AI": "다른 AI로 다시 시도"
   },
   "pl": {
     "Only images saved in Media can be shown here.": "Tutaj można wyświetlać tylko obrazy zapisane w Mediach.",
@@ -417,6 +423,9 @@ export const copyJaKoPl = {
     "No AI connected.": "Brak połączonej AI.",
     "Set up AI": "Skonfiguruj AI",
     "{name} can't work right now. Choose another AI to keep chatting.": "{name} nie działa w tej chwili. Wybierz inną AI, aby kontynuować czat.",
-    "{name} can't work right now: {reason}. Choose another AI to keep chatting.": "{name} nie działa w tej chwili: {reason}. Wybierz inną AI, aby kontynuować czat."
+    "{name} can't work right now: {reason}. Choose another AI to keep chatting.": "{name} nie działa w tej chwili: {reason}. Wybierz inną AI, aby kontynuować czat.",
+    "{name} finished without a reply.": "{name} zakończył działanie bez odpowiedzi.",
+    "{name} stopped before finishing.": "{name} zatrzymał się przed ukończeniem.",
+    "Try again with another AI": "Spróbuj ponownie z inną AI"
   }
 };

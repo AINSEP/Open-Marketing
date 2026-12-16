@@ -10,7 +10,7 @@ import type { AssistantSettingsStatus, AssistantSettings, AssistantUsage, ChatAt
 import { useOMChatPane, savedMessages } from '../src/widgets/om-chat/OMChatPane.hooks.js';
 import { OMChatPane } from '../src/widgets/om-chat/OMChatPane.js';
 import { ChatApproval } from '../src/widgets/om-chat/ChatApproval.js';
-import { pickerAgents, pickerSelection, runtimeChoice, runtimeInventory, runtimeReadiness, sampleRuntimes } from '../src/widgets/om-chat/runtime.rules.js';
+import { chatRecovery, pickerAgents, pickerSelection, recoveryRuntime, runtimeChoice, runtimeInventory, runtimeReadiness, sampleRuntimes } from '../src/widgets/om-chat/runtime.rules.js';
 import { approvalSummary } from '../src/widgets/om-chat/approval-summary.rules.js';
 import { usageEvents } from '../src/features/chat-run/index.js';
 import { createHttpStudioApi, parseStudioEvent } from '../src/shared/api/index.js';
@@ -75,6 +75,22 @@ it('normalizes per-model effort without granting an unadvertised model or vendor
   config.runtimes = [{ ...sampleRuntimes[0], models: config.models, reasoningOptions: [] }];
   config.settings = { ...config.settings, model: 'server-model', effort: undefined };
   expect(pickerSelection({ settings: config, runtimes: runtimeInventory({ sample: false, settings: config }) })).toEqual({ agentId: 'om-runtime:sample-provider-a', model: 'server-model' });
+});
+
+it('explains a silent turn and retries it on a different runtime', () => {
+  const first = { ...sampleRuntimes[0], id: 'cli:first', runtimeId: 'first', mode: 'cli' as const, name: 'First CLI' };
+  const second = { ...sampleRuntimes[1], id: 'second', mode: 'model' as const, name: 'Second API' };
+  const selection = { agentId: 'first', model: 'sample-large' };
+  const retry = vi.fn();
+  expect(recoveryRuntime({ runtimes: [second, first], current: first })?.id).toBe('second');
+  expect(chatRecovery({ outcome: undefined, runtimes: [first, second], selection, lastPrompt: 'Retry me', busy: false, retry })).toBeUndefined();
+  const shown = chatRecovery({ outcome: { kind: 'empty' }, runtimes: [first, second], selection, lastPrompt: 'Retry me', busy: false, retry });
+  expect(shown?.message).toBe('First CLI finished without a reply.');
+  shown?.retry?.();
+  expect(retry).toHaveBeenCalledExactlyOnceWith({ choice: { provider: 'second', model: 'sample-balanced', effort: 'low' }, text: 'Retry me' });
+  expect(chatRecovery({ outcome: { kind: 'empty' }, runtimes: [first, second], selection, lastPrompt: 'Retry me', busy: true, retry })?.retry).toBeUndefined();
+  expect(chatRecovery({ outcome: { kind: 'failed' }, runtimes: [first], selection, lastPrompt: 'Retry me', busy: false, retry }))
+    .toEqual({ message: 'First CLI stopped before finishing.' });
 });
 
 it('does not treat an unsaved fallback or server preview mode as a ready vendor route', () => {
