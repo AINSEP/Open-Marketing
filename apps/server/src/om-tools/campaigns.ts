@@ -7,6 +7,8 @@ import { routes } from '../cli/http.js';
 import { localFailure } from '../composition/local-auth.js';
 import { campaignEditReceiptSchema, campaignRefSchema, duplicateCampaignSchema, saveCampaignLocallySchema, updateCampaignSchema, type CampaignService } from '@open-marketing/campaigns';
 import type { OmToolDefinition } from '../om-tool-types.js';
+import type { OmFeatureServices } from './feature-services.js';
+import type { CallContext } from '@open-marketing/contracts';
 import { serviceDefinition, scopedReadContext, workspaceItemReview } from './service-definition.js';
 
 export function campaignReadDefinitions({ services }: { services: OwnerServices }) {
@@ -82,4 +84,26 @@ function campaignEditDefinitions({ service }: { service: CampaignService }): OmT
             },
             invoke: ({ context, value, signal }) => service.deleteLocal({ context, ...value }, { signal }) }),
     ];
+}
+
+const pauseOutputSchema = z.strictObject({ campaignId: idSchema, status: z.enum(['paused', 'unknown']), remoteCampaigns: z.int().min(1).max(100) });
+
+/** Pause a sent campaign at its ad platform. It only reduces spend, so it can never start ads;
+ * a chat request still needs the owner's exact one-time answer, like `om_halt_account`.
+ * Resuming is the existing reviewed launch (`om_campaign_activate`), which keeps its spend card.
+ */
+export function campaignPauseDefinitions({ services, context }: { services: Pick<OmFeatureServices, 'campaignPause' | 'campaignWorkflow'>; context: CallContext }): OmToolDefinition[] {
+    const pause = services.campaignPause;
+    const workflow = services.campaignWorkflow;
+    if (!pause) return [];
+    const exactApproval = context.principal.kind === 'agent' ? true as const : undefined;
+    return [{ ...serviceDefinition({ name: 'om_campaign_pause', bindOperationId: true, policy: 'write', sideEffects: 'external-stop', outputSchema: pauseOutputSchema,
+        capability: 'Pause a campaign that was already sent to an ad platform. It only stops spending and never turns ads on; to turn it back on use om_campaign_activate, which asks for approval',
+        schema: z.strictObject({ campaignId: idSchema }),
+        async prepareReview({ context: reviewContext, value, signal }) {
+            const found = await workflow?.getLocal({ context: reviewContext, campaignId: value.campaignId }, { signal });
+            if (found && !found.ok) return found;
+            return workspaceItemReview({ title: 'Pause this campaign at the ad platform?', name: found?.value?.campaign.name ?? value.campaignId, kind: 'Campaign' });
+        },
+        invoke: ({ context: callContext, value, operationId, signal }) => pause({ context: callContext, campaignId: value.campaignId, operationId: operationId ?? '' }, { signal }) }), exactApproval }];
 }

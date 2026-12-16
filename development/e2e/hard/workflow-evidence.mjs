@@ -99,7 +99,11 @@ function verifyDeployment({ ctx }) {
   const db = ctx.files.db;
   const [first, second, third] = runRecords({ db });
   const campaigns = drafts({ db });
-  const traffic = ctx.sites.contacts.filter(({ method }) => method === 'POST');
+  const posts = ctx.sites.contacts.filter(({ method }) => method === 'POST');
+  // Status updates on an existing entity are the owner's pause and the halt stop, never a create or activation.
+  const stops = posts.filter(({ path }) => /\/\d+$/.test(path));
+  const traffic = posts.filter(({ path }) => !/\/\d+$/.test(path));
+  assert(stops.length === 2 && stops.every(({ path, accepted }) => path.endsWith('/903') && accepted), 'Expected the hand pause and the halt stop to pause only campaign 903');
   ctx.observations.deployment = { campaigns, traffic };
   assert(campaigns.length === 3 && campaigns[2].creativeDigest === ctx.values.imageDigest &&
     campaigns[2].ads[0]?.creativeId === ctx.values.winner.path, 'Next-week draft did not preserve the click winner');

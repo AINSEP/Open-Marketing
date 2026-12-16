@@ -2,7 +2,7 @@ import { useStudioTooltips } from './Tooltips.hooks.js';
 import { TooltipLayer, useT } from '@jini-ai/ui';
 import { OMChatPane } from "../../widgets/om-chat/index.js";
 import type { StudioApiPort } from "../../shared/api/index.js";
-import { WorkspaceCanvas, AlertsFeed, GenerationLimit, PaidSendingCard, PaidSendingLimit, Overview } from "../../widgets/workspace-canvas/index.js";
+import { WorkspaceCanvas, AlertsFeed, GenerationLimit, PaidSendingCard, PaidSendingLimit, PauseAllAds, Overview } from "../../widgets/workspace-canvas/index.js";
 import { PluginsPage, AgentPluginsPage, SkillsPage, InstalledAgentAddons } from "../../pages/addons/index.js";
 import { MarketplacePage, MarketplaceLink } from "../../pages/marketplace/index.js";
 import { AgentRuntimes } from "../../pages/ai-agents/index.js";
@@ -90,7 +90,12 @@ function WorkspacePage({ shell, host }: { shell: ReturnType<typeof useShell>; ho
   if (!shell.snapshot) return shell.error ? null : <p role="status">{t('Opening your workspace…')}</p>;
   if (shell.canvasTarget === 'workspaces') return <Overview snapshot={shell.snapshot} api={host.api} runtime={host.runtime} storage={host.appearance?.storage}
     settings={shell.session.settings} onPrompt={shell.openPrompt} />;
-  return <WorkspaceCanvas target={shell.canvasTarget} watch={host.watch} snapshot={shell.snapshot} cards={shell.session.cards} onOpenChat={shell.openChat} api={host.api} runtime={host.runtime} />;
+  const limits = shell.mode === 'connected' && host.api.tool;
+  const controls = shell.canvasTarget === 'campaigns' && limits ? {
+    allowanceAction: <GenerationLimit api={host.api} runtime={host.runtime} onSaved={shell.refreshSnapshot} />,
+    haltAction: <PauseAllAds api={host.api} runtime={host.runtime} onHalted={shell.refreshSnapshot} />,
+  } : {};
+  return <WorkspaceCanvas target={shell.canvasTarget} watch={host.watch} snapshot={shell.snapshot} cards={shell.session.cards} onOpenChat={shell.openChat} api={host.api} runtime={host.runtime} {...controls} />;
 }
 function AiAgents({ shell, host }: { shell: ReturnType<typeof useShell>; host: ShellProps }) {
   const t = useT();

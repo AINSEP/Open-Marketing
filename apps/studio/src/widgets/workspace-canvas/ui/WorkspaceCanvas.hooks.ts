@@ -17,6 +17,8 @@ export interface WorkspaceCanvasProps {
   readonly onOpenChat: () => void; readonly api: StudioApiPort; readonly runtime: StudioRuntime;
   /** Rendered inside the Generation allowance card (the Settings Allowance tab supplies its Change limit control). */
   readonly allowanceAction?: ReactNode;
+  /** The Pause all ads control on Campaign safety, bound to the same halt service as `om_halt_account`. */
+  readonly haltAction?: ReactNode;
   /** The Change sending limit control for the ledger's Paid-sending card, and the stand-alone Paid sending card used when there is no ledger. */
   readonly paidSendingAction?: ReactNode;
   readonly paidSendingCard?: ReactNode;

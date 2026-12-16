@@ -1,10 +1,10 @@
 import { formatMoney, useWorkspaceCanvas } from "./WorkspaceCanvas.hooks.js";
-import type { WorkspaceCanvasProps, WorkspaceCanvasModel, CampaignLaunchReviewProps } from "./WorkspaceCanvas.hooks.js";
+import type { WorkspaceCanvasProps, WorkspaceCanvasModel, CampaignLaunchReviewProps, CreativeMediaModel, OperationsModel } from "./WorkspaceCanvas.hooks.js";
 import type { StudioApiPort, StudioRow } from "../../../shared/api/index.js";
 import type { NavigationTarget } from "@open-marketing/contracts";
 import type { ReactElement, ReactNode } from "react";
 import { CreativeMediaCanvas } from "./CreativeMediaCanvas.js";
-import { CampaignSafetyCanvas, CampaignLaunchReview, CampaignStatus, GenerationAllowanceCard } from "./CampaignSafetyCanvas.js";
+import { CampaignSafetyActions, CampaignSafetyCanvas, CampaignLaunchReview, CampaignStatus, GenerationAllowanceCard } from "./CampaignSafetyCanvas.js";
 import { OperationsCanvas } from "./OperationsCanvas.js";
 import { CanvasEmptyState } from "./CanvasEmptyState.js";
 import { GenerationAllowanceLink } from "./GenerationLimit.js";
@@ -18,6 +18,9 @@ import { CampaignDetail } from './CampaignDetail.js';
 import { campaignDates, campaignHref, campaignsHref, dailyAmount, objectives } from './CampaignDetail.rules.js';
 import { useCampaignCardActions } from './campaign-card.hooks.js';
 import { studioAdminKit } from '../../../shared/ui/admin-kit.js';
+import { ListFilter } from '../../../shared/ui/ListFilter.js';
+import { useListFilter } from '../../../shared/ui/list-filter.hooks.js';
+import type { FilterableItem } from '../../../shared/ui/list-filter.rules.js';
 import { hasPaidSending } from './allowance.rules.js';
 import { useCampaignSelection } from './canvas-selection.hooks.js';
 
@@ -34,6 +37,7 @@ export function WorkspaceCanvas(props: WorkspaceCanvasProps): ReactElement {
     </article>}
     {props.target === "campaigns" && <div>{canvas.launches.map(renderLaunch)}</div>}
     {props.target === "activity" && props.snapshot.mode === "connected" && <JobControls api={props.api} runtime={props.runtime} />}
+    {props.target === "campaigns" && <CampaignSafetyActions halt={props.haltAction} allowance={props.allowanceAction} />}
     {props.target === "creative" && <CreativeSections props={props} canvas={canvas} />}
     {props.target === "media-library" && props.api.media
       ? <MediaSharing watch={props.watch} api={props.api as Parameters<typeof MediaSharing>[0]['api']} runtime={props.runtime} />
@@ -71,9 +75,16 @@ function recordedLabel({ target, mode, hasRows }: { target: NavigationTarget; mo
 }
 
 function SnapshotRows(props: { readonly rows: readonly StudioRow[]; readonly label?: string; readonly campaign?: boolean; readonly media?: StudioApiPort["media"] }) {
+  const { visible, filter } = useListFilter({ items: props.rows, fieldsOf: snapshotRowFields, element: props.campaign ? 'campaigns-search' : 'activity-search' });
   return props.rows.length === 0 ? null : <>
-    {props.label && <div className="section-heading"><h2>{props.label}</h2></div>}<div className="canvas-grid">{renderRows(props)}</div>
+    {props.label && <div className="section-heading"><h2>{props.label}</h2></div>}
+    <ListFilter filter={filter} />
+    <div className="canvas-grid">{renderRows({ ...props, rows: visible })}</div>
   </>;
+}
+/** A row is found by its visible copy and filtered by the status the server gave it. */
+function snapshotRowFields({ item }: { item: StudioRow }): FilterableItem {
+  return { status: item.status, text: [item.title, item.detail, item.headline, item.objective] };
 }
 function CreativeSections({ props, canvas }: { readonly props: WorkspaceCanvasProps; readonly canvas: WorkspaceCanvasModel }) {
   const t = useT();
@@ -89,15 +100,37 @@ function DomainCanvas(props: { readonly model: WorkspaceCanvasModel; readonly ta
   const t = useT();
   switch (props.target) {
     case "creative":
+    case "activity": return <FilteredCanvas model={props.model} target={props.target} />;
     case "media-library": return props.model.creative ? <CreativeMediaCanvas model={props.model.creative} target={props.target} /> : <p role="status">{t("Domain details unavailable")}</p>;
     case "campaigns":
     case "settings": return props.model.campaigns ? <CampaignSafetyCanvas model={props.model.campaigns} target={props.target} action={props.action} paidAction={props.paidAction} /> : <p role="status">{t("Domain details unavailable")}</p>;
     case "measure":
     case "connections":
-    case "plugins":
-    case "activity": return props.model.operations ? <OperationsCanvas model={props.model.operations} target={props.target} /> : <p role="status">{t("Domain details unavailable")}</p>;
+    case "plugins": return props.model.operations ? <OperationsCanvas model={props.model.operations} target={props.target} /> : <p role="status">{t("Domain details unavailable")}</p>;
     default: { const exhaustive: never = props.target; throw new Error("Unsupported domain canvas: " + exhaustive); }
   }
+}
+/** The two evidence lists that carry a search and status filter. */
+function FilteredCanvas({ model, target }: { readonly model: WorkspaceCanvasModel; readonly target: "creative" | "activity" }): ReactElement {
+  const t = useT();
+  if (target === "creative") return model.creative ? <CreativeGenerations model={model.creative} /> : <p role="status">{t("Domain details unavailable")}</p>;
+  return model.operations ? <ActivityEvidence model={model.operations} /> : <p role="status">{t("Domain details unavailable")}</p>;
+}
+/** Search and status filter over the generation list; the canvas renders only the matching rows. */
+function CreativeGenerations({ model }: { readonly model: CreativeMediaModel }) {
+  const { visible, filter } = useListFilter({ items: model.generations, fieldsOf: generationFields, element: 'creative-search' });
+  return <><ListFilter filter={filter} />{!filter.empty && <CreativeMediaCanvas model={{ ...model, generations: visible }} target="creative" />}</>;
+}
+function generationFields({ item }: { item: CreativeMediaModel['generations'][number] }): FilterableItem {
+  return { status: item.status, text: [item.title, item.brief] };
+}
+/** Search and status filter over the activity evidence. */
+function ActivityEvidence({ model }: { readonly model: OperationsModel }) {
+  const { visible, filter } = useListFilter({ items: model.activity, fieldsOf: activityFields, element: 'activity-search' });
+  return <><ListFilter filter={filter} />{!filter.empty && <OperationsCanvas model={{ ...model, activity: visible }} target="activity" />}</>;
+}
+function activityFields({ item }: { item: OperationsModel['activity'][number] }): FilterableItem {
+  return { status: item.status, text: [item.title, item.detail, item.operationId] };
 }
 function renderRows({ rows, campaign, media }: { rows: readonly StudioRow[]; campaign?: boolean; media?: StudioApiPort["media"] }) {
   const cards: ReactElement[] = [];
