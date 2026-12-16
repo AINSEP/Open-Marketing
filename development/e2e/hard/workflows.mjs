@@ -124,7 +124,9 @@ export const lostDeployment = {
   ],
   expect: { cards: 1, calls: [{ name: reconcileTool, result: { status: 'completed', output: {
     complete: false, outcomes: [{ result: { status: 'unknown', references: { campaign: '903', adset: '904' } } }],
-  } } }] },
+  } } }],
+  // The halt worker pauses the deployed remote campaign instead of only recording the local halt.
+  db: [{ sql: "SELECT state FROM job WHERE operation='agent-plugin.halt-stop'", rows: [{ state: 'succeeded' }] }] },
 };
 
 const tracking = 'om_tracking_readiness';

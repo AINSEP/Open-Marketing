@@ -19,10 +19,12 @@ import { createSqlFormsStorage } from '@open-marketing/forms';
 import { bindPrivacy } from '../src/composition/privacy.js';
 import { bindAgentPluginBackends, bindAgentPluginJobs, countAddonJobs } from '../src/composition/agent-plugin-backends.js';
 import { bindAgentPluginHaltJobs, createFormWorkers } from '../src/composition/workers.js';
+import { buildHaltTargets, verifyHaltTarget } from '../src/composition/halt-targets.js';
 import { bindServerDatabase, provisionWorkspace } from '../src/composition/database.js';
 import { migrationManifest } from '../src/composition/migrations.js';
 import * as linkedInSource from '../../../content/agent-plugins/linkedin-ads/io.github.ainsep.openmarketing/src/index.js';
 import * as tikTokSource from '../../../content/agent-plugins/tiktok-ads/io.github.ainsep.openmarketing/src/index.js';
+import * as metaSource from '../../../content/agent-plugins/meta-ads/io.github.ainsep.openmarketing/src/index.js';
 
 /** Captured approval evidence; each fixture owns its audit records. */
 function answerAudit() {
@@ -40,15 +42,20 @@ const observer = { observe() {} };
 function value<T>(required: { result: Outcome<T> }): T { if (!required.result.ok) throw new Error(required.result.error.message); return required.result.value; }
 
 /** Real declarations plus explicit admission for the typed backend paths under test. */
+function sourceFor({ pluginId }: { pluginId: string }): { readonly tools: readonly { readonly name: string; readonly effects: readonly string[] }[] } {
+    if (pluginId === 'tiktok-ads') return tikTokSource;
+    if (pluginId === 'meta-ads') return metaSource;
+    return linkedInSource;
+}
 function fixtureCapabilities(required: { pluginId: string; admitted: boolean }) {
-    const module = required.pluginId === 'tiktok-ads' ? tikTokSource : linkedInSource;
+    const module = sourceFor(required);
     const rows = module.tools.map(tool => ({ capabilityId: tool.name, effects: tool.effects }));
     return [...rows, { capabilityId: 'conversion.signup-trial.v1', effects: ['conversion'] },
-        { capabilityId: 'campaign.stop-only.v1', effects: ['halt_stop'] }].map(row => ({ ...row,
+        { capabilityId: 'campaign.stop-only.v1', effects: ['halt_stop'] }, { capabilityId: 'campaign.status.v1', effects: ['read'] }].map(row => ({ ...row,
         pluginId: required.pluginId, version: 1, schemaFingerprint: 'b'.repeat(64), admitted: required.admitted }));
 }
 
-async function fixture(required: { pluginId?: string; module?: object; clock?: ClockPort; onFetch?(): Promise<void> } = {}) {
+async function fixture(required: { pluginId?: string; module?: object; clock?: ClockPort; mode?: 'production' | 'paused_campaigns'; wait?: (input: { milliseconds: number }, options?: { signal?: AbortSignal }) => Promise<Outcome<void>>; onFetch?(): Promise<void> } = {}) {
     const fixtureClock = required.clock ?? clock;
     const selectedPlugin = required.pluginId ?? 'linkedin-ads';
     const native = new Database(':memory:');
@@ -75,15 +82,15 @@ async function fixture(required: { pluginId?: string; module?: object; clock?: C
     const calls: { url: string; options?: RequestInit }[] = [];
     const credentials: string[] = [];
     let admitted = true; let tokenCallback = async () => {}; let bindingCallback = async () => {};
-    const backend = bindAgentPluginBackends({ egressLane, projectRoot: '/fixture', clock: fixtureClock, observer, mode: 'production', accountLocks: locks, subjectLane,
+    const backend = bindAgentPluginBackends({ egressLane, projectRoot: '/fixture', clock: fixtureClock, observer, mode: required.mode ?? 'production', accountLocks: locks, subjectLane,
         addons: { async list() { return { ok: true, value: { items: [{ kind: 'agent-plugin', id: selectedPlugin, name: selectedPlugin, description: '', version: '1', enabled: true, revision: 'a'.repeat(64) }], cursor: null } }; } },
         jobs: bindAgentPluginJobs({ unit: database.unit, clock: fixtureClock, ids, observer }), safetyRepo: repo, unit: database.unit,
         policyForTransaction: ({ unit }) => identity.forTransaction({ unit }).policy,
         async moduleDigest() { return 'd'.repeat(64); },
         async loadModule() {
-            return required.module ?? (selectedPlugin === 'tiktok-ads' ? tikTokSource : linkedInSource);
+            return required.module ?? sourceFor({ pluginId: selectedPlugin });
         },
-        async wait() { return { ok: true, value: undefined }; },
+        async wait(input, options) { return required.wait ? required.wait(input, options) : { ok: true, value: undefined }; },
         async state({ pluginId }) { return pluginId === selectedPlugin ? { enabled: true, admitted, bundled: true, entryUrl: 'file:///fixture/' + pluginId + '/io.github.ainsep.openmarketing/dist/index.mjs', revision: 'a'.repeat(64), capabilities: fixtureCapabilities({ pluginId: selectedPlugin, admitted }), metadata: { conversionConfiguration: {
             accountId: '123', purpose: 'measurement', payloadSchema: 'om.conversion',
             conversionRules: { purchase: 'urn:lla:llaPartnerConversion:456' },
@@ -92,14 +99,26 @@ async function fixture(required: { pluginId?: string; module?: object; clock?: C
         integrations: { async access({ pluginId }) { credentials.push(pluginId); await tokenCallback(); return { ok: true, value: { accessToken: 'fixture-only-token' } }; } },
         fetch: async (url, options) => {
             expect(native.inTransaction).toBe(false); calls.push({ url: String(url), options }); await required.onFetch?.();
-            if (String(url) === 'https://api.linkedin.com/rest/adAccounts/123' && options?.method === 'GET') return new Response(JSON.stringify({ id: '123', currency: 'USD' }), { status: 200 });
-            return new Response(null, { status: 201 });
+            return vendorReply({ pluginId: selectedPlugin, url: String(url), options }) ?? new Response(null, { status: 201 });
         },
     });
     return { native, database, ids, locks, lockOrder, repo, backend, calls, credentials, subjectLane, identity, jobs, clock: fixtureClock, pluginId: selectedPlugin,
         onBinding(input: { callback(): Promise<void> }) { bindingCallback = input.callback; },
         unadmit() { admitted = false; }, onToken(input: { callback(): Promise<void> }) { tokenCallback = input.callback; }, close() { native.close(); } };
 }
+/** Vendor replies for the two backends exercised here; everything else is an empty acknowledgement. */
+function vendorReply({ pluginId, url, options }: { pluginId: string; url: string; options?: RequestInit }): Response | undefined {
+    if (url === 'https://api.linkedin.com/rest/adAccounts/123' && options?.method === 'GET') return new Response(JSON.stringify({ id: '123', currency: 'USD' }), { status: 200 });
+    if (pluginId !== 'meta-ads') return undefined;
+    const path = new URL(url).pathname;
+    if (path.endsWith('/act_123') && options?.method !== 'POST') return Response.json({ id: 'act_123', account_id: '123', currency: 'USD', timezone_name: 'UTC' });
+    if (path.endsWith('/act_123/campaigns')) return Response.json({ data: [{ id: '456', account_id: '123', effective_status: 'PAUSED' }] });
+    if (path.endsWith('/act_123/ads')) return Response.json({ data: [] });
+    if (path.endsWith('/456')) return options?.method === 'POST' ? Response.json({ success: true })
+        : Response.json({ id: '456', account_id: '123', configured_status: 'PAUSED', effective_status: 'PAUSED' });
+    return undefined;
+}
+
 function safety(required: { f: Awaited<ReturnType<typeof fixture>>; requests: HaltStopRequest[] }) {
     const { f } = required;
     return createSafetyService({ repo: f.repo, accountLocks: f.locks, clock, ids: f.ids, audit: createMemorySafetyAudit({}),
@@ -149,6 +168,38 @@ it('commits halt before enqueue, obtains a fresh worker permit, and never replay
     } finally { await workers.stop({}); f.close(); }
 });
 
+it('runs the halt worker and pauses a deployed remote campaign in paused campaign mode', async () => {
+    const f = await fixture({ pluginId: 'meta-ads', mode: 'paused_campaigns', wait: (_input, options) => new Promise(resolve => options?.signal?.addEventListener('abort', () => resolve({ ok: true, value: undefined }), { once: true })) });
+    const ports = {
+        async listConnections() { return { ok: true as const, value: [{ connectionId: 'connection', pluginId: 'meta-ads' }] }; },
+        definitions: (input: { context: CallContext }) => f.backend.definitions(input),
+        async deployedCampaigns() { return { ok: true as const, value: [{ connectionId: 'connection', campaignId: '456' }] }; },
+        readCampaigns: (input: { context: CallContext; pluginId: string; connection: { connectionId: string; accountId: string }; campaignIds: readonly string[] }) =>
+            f.backend.invokeCapability({ context: input.context, pluginId: input.pluginId, capabilityId: 'campaign.status.v1',
+                connection: input.connection, input: { vendorCampaignIds: [...input.campaignIds] } }),
+        ids: f.ids,
+    };
+    const service = createSafetyService({ repo: f.repo, accountLocks: f.locks, clock, ids: f.ids, audit: createMemorySafetyAudit({}),
+        confirmations: createMemoryConfirmationExchange({ ...answerAudit(), clock, ids: f.ids }), policy: createMemorySpendPolicy({}), platformLimits: createMemoryPlatformLimitEvidence({}),
+        effects: { ...createMemoryVerifiedEffectResolver({}), verifyHaltStop: input => verifyHaltTarget({ ...ports, request: input.request,
+            context: { scope: input.context.scope, principal: { kind: 'service', serviceId: input.context.serviceId },
+                correlationId: input.context.correlationId, traceId: input.context.traceId } }) } }, { haltServiceId: serviceContext.serviceId });
+    const halt = bindAgentPluginHaltJobs({ unit: f.database.unit, clock, ids: f.ids, observer, accountLocks: f.locks, safety: service,
+        targets: input => buildHaltTargets({ ...ports, ...input }), stop: input => f.backend.haltStop(input) });
+    const workers = createFormWorkers({ unit: f.database.unit, clock, ids: f.ids, observer, context, halt,
+        forms: { async accept() { throw new Error('Unexpected forms job'); } }, schedule() { throw new Error('Manual worker only'); } });
+    try {
+        expect(await halt.halt({ context, adAccountId: '123' })).toMatchObject({ ok: true, value: { remoteStatus: 'pending' } });
+        expect(f.native.prepare("SELECT operation,state FROM job WHERE operation='agent-plugin.halt-stop'").all())
+            .toEqual([{ operation: 'agent-plugin.halt-stop', state: 'pending' }]);
+        await workers.processOne();
+        const posted = f.calls.filter(call => call.options?.method === 'POST');
+        expect(posted.map(call => new URL(call.url).pathname)).toEqual(['/v26.0/456']);
+        expect(new URLSearchParams(String(posted[0]?.options?.body)).get('status')).toBe('PAUSED');
+        expect(f.native.prepare("SELECT state FROM job WHERE operation='agent-plugin.halt-stop'").get()).toEqual({ state: 'succeeded' });
+    } finally { await workers.stop({}); f.close(); }
+});
+
 it('does not enqueue mixed-invalid halt targets and keeps local halt when remote work is unavailable', async () => {
     const f = await fixture(); const requests: HaltStopRequest[] = [];
     const service = safety({ f, requests });
@@ -164,6 +215,31 @@ it('does not enqueue mixed-invalid halt targets and keeps local halt when remote
         expect(value({ result: await f.repo.snapshot({ context, accountId: '123' }) }).halted).toBe(true);
         expect(f.native.prepare('SELECT count(*) AS count FROM job').get()).toEqual({ count: 0 });
         expect(f.calls).toEqual([]);
+    } finally { f.close(); }
+});
+
+it('reads acknowledged remote campaign IDs from paused deployment evidence for the halted account', async () => {
+    const f = await fixture();
+    const child = { envelope: { operationId: 'deploy-child', connectionId: 'connection', accountId: '123', effects: ['write'], argumentsDigest: 'a'.repeat(64), moneyExposure: null, requiredLimit: null },
+        arguments: { tool: 'vendor_linkedin_ads_campaign_deploy_paused' }, pluginDigest: 'a'.repeat(64), schemaFingerprint: 'b'.repeat(64) };
+    const request = { ...child, envelope: { ...child.envelope, operationId: 'deployment-root', accountId: null }, arguments: { calls: [] }, pausedCampaignCalls: [child] };
+    const payload = { operationId: 'deployment-root', payload: { pluginId: 'om-campaigns', input: { operationId: 'deployment-root', arguments: { intent: 'deploy-paused', request } } } };
+    const tenantId = jobTenant({ context });
+    f.native.prepare(`INSERT INTO job (id, tenant_id, idempotency_key, request_digest, operation, payload, state, attempts, available_at, created_at)
+        VALUES (?,?,?,?,?,?,?,?,?,?)`).run('deployment-job', tenantId, 'agent-plugin:deployment-root', 'd'.repeat(64), 'agent-plugin.invoke', JSON.stringify(payload), 'succeeded', 1, 1000, 1000);
+    const attempt = ({ sequence, result }: { sequence: number; result: unknown }) => f.native.prepare(`INSERT INTO job_attempt (job_id, sequence, tenant_id, attempt, event_type, state, observed_at, evidence_id)
+        VALUES (?,?,?,?,?,?,?,?)`).run('deployment-job', sequence, tenantId, 1, 'campaign_result', 'succeeded', 1000,
+        JSON.stringify({ operationId: 'deploy-child', result }));
+    attempt({ sequence: 1, result: { status: 'acknowledged', state: 'paused', entityIds: ['903'], references: { campaign: '903', adset: '904' } } });
+    const jobs = bindAgentPluginJobs({ unit: f.database.unit, clock, ids: f.ids, observer });
+    try {
+        expect(value({ result: await jobs.campaignStopTargets({ context, accountId: '123' }) })).toEqual([{ connectionId: 'connection', campaignId: '903' }]);
+        expect(value({ result: await jobs.campaignStopTargets({ context, accountId: '456' }) })).toEqual([]);
+        attempt({ sequence: 2, result: { status: 'unknown', state: 'paused', entityIds: ['903'] } });
+        expect(value({ result: await jobs.campaignStopTargets({ context, accountId: '123' }) })).toEqual([]);
+        // A lost (unknown) deployment that reconciled a remote campaign reference may still serve: halt must pause it.
+        attempt({ sequence: 3, result: { status: 'unknown', state: 'paused', entityIds: [], references: { campaign: '903', adset: '904' } } });
+        expect(value({ result: await jobs.campaignStopTargets({ context, accountId: '123' }) })).toEqual([{ connectionId: 'connection', campaignId: '903' }]);
     } finally { f.close(); }
 });
 

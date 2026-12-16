@@ -4,7 +4,7 @@ import type { StudioApiPort, StudioRow } from "../../../shared/api/index.js";
 import type { NavigationTarget } from "@open-marketing/contracts";
 import type { ReactElement, ReactNode } from "react";
 import { CreativeMediaCanvas } from "./CreativeMediaCanvas.js";
-import { CampaignSafetyCanvas, CampaignLaunchReview, CampaignStatus, GenerationAllowanceCard } from "./CampaignSafetyCanvas.js";
+import { CampaignSafetyActions, CampaignSafetyCanvas, CampaignLaunchReview, CampaignStatus, GenerationAllowanceCard } from "./CampaignSafetyCanvas.js";
 import { OperationsCanvas } from "./OperationsCanvas.js";
 import { CanvasEmptyState } from "./CanvasEmptyState.js";
 import { GenerationAllowanceLink } from "./GenerationLimit.js";
@@ -31,6 +31,7 @@ export function WorkspaceCanvas(props: WorkspaceCanvasProps): ReactElement {
         : <div className="canvas-card-body"><a href={campaignsHref}>{t('Back to campaigns')}</a><p role="status">{t(campaign.loading ? 'Loading campaign…' : 'Campaign not available')}</p></div>}
     </article>}
     {props.target === "campaigns" && <div>{canvas.launches.map(renderLaunch)}</div>}
+    {props.target === "campaigns" && <CampaignSafetyActions halt={props.haltAction} allowance={props.allowanceAction} />}
     {props.target === "creative" && <CreativeSections props={props} canvas={canvas} />}
     {props.target === "media-library" && props.api.media
       ? <MediaSharing watch={props.watch} api={props.api as Parameters<typeof MediaSharing>[0]['api']} runtime={props.runtime} />

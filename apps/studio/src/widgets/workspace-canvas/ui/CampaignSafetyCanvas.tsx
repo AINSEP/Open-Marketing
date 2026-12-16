@@ -15,7 +15,9 @@ const stopStatuses = { stopped: 'stopped', pending: 'pending', partial: 'partial
 /** Show server draft review, separate halt receipts, or allowance settings without mutations. */
 export function CampaignSafetyCanvas(props: { readonly model: CampaignSafetyModel; readonly target: "campaigns" | "settings"; readonly action?: ReactNode; readonly paidAction?: ReactNode }): ReactElement {
   const t = useT();
-  return props.target === "settings" ? <AllowanceSettings model={props.model} actions={{ 'image-generation': props.action, 'paid-sending': props.paidAction }} /> : <>
+  const actions = { 'image-generation': props.action, 'paid-sending': props.paidAction };
+  if (props.target === "settings") return <AllowanceSettings model={props.model} actions={actions} />;
+  return <>
     <div className="section-heading"><h2>{t("Saved campaigns and approvals")}</h2></div>
     <p className="muted domain-note">{t("A locally paused campaign stays here. A campaign paused at an ad platform has been sent but is still off. Turning ads on requires a separate approval.")}</p>
     <div className="canvas-grid">{props.model.drafts.map(renderDraft)}</div>
@@ -25,7 +27,17 @@ export function CampaignSafetyCanvas(props: { readonly model: CampaignSafetyMode
       <div className="canvas-grid">{props.model.halts.map(renderHalt)}</div>
       {props.model.halts.length === 0 && <p>{t("No halt receipts supplied; remote serving is unconfirmed.")}</p>}
     </section>
+    <AllowanceSettings model={props.model} actions={{}} />
   </>;
+}
+
+/** Owner controls on the Campaign safety page; the host supplies the same bound services as the tools. */
+export function CampaignSafetyActions(props: { readonly halt?: ReactNode; readonly allowance?: ReactNode }): ReactElement | null {
+  const t = useT();
+  if (!props.halt && !props.allowance) return null;
+  return <section className="domain-section" aria-label={t("Account controls")}><div className="section-heading"><h2>{t("Account controls")}</h2></div>
+    <div className="integration-actions">{props.halt}{props.allowance}</div>
+  </section>;
 }
 function renderAllowance({ item, action }: { item: AllowanceView; action: ReactNode }): ReactElement {
   return <AllowanceCard key={item.id} item={item} action={action} />;
@@ -34,7 +46,7 @@ function AllowanceSettings(props: { readonly model: CampaignSafetyModel; readonl
   const t = useT();
   return <>
     <div className="section-heading"><h2>{t('Daily allowances')}</h2></div>
-    <p className="muted domain-note">{t('Amounts, usage, reservations and revisions are supplied by the API. Settings editing awaits server integration.')}</p>
+    <p className="muted domain-note">{t('Amounts, usage, reservations and revisions are supplied by the API.')}</p>
     {allowanceEntries({ items: props.model.allowances, actions: props.actions }).map(renderAllowance)}
     {props.model.allowances.length === 0 && <p>{t('Your daily allowances and usage will appear here. Ask the assistant to review your settings.')}</p>}
     <p className="domain-note">{t('Neither allowance grants ad-spend authority. Every ad-spend call requires its own exact approval.')}</p>
