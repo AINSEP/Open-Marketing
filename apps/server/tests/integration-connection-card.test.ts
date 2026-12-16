@@ -1,5 +1,6 @@
 /** Connection cards use fixture values only; no vendor calls or live credentials. */
 import { readFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
 import Database from 'better-sqlite3';
 import { expect, it, vi } from 'vitest';
 import { createSurfaceExchangeStore } from '@jini-ai/daemon/surface-exchanges';
@@ -13,6 +14,8 @@ import type { CredentialSqlPort } from '@open-marketing/credentials';
 import type { CallContext, CredentialCard, ObserverEvent } from '@open-marketing/contracts';
 import { createIntegrations } from '../src/integrations.js';
 import { createIntegrationConnectionCard, createTokenPaste, connectionCardForm } from '../src/integration-connection-card.js';
+import { parseCredentialCardManifest } from '../src/integration-credential-cards.js';
+import { hostOverlaySchema, projectHostManifest } from '../src/composition/agent-plugin-overlay.js';
 import { createFrontendSessions } from '../src/inbound/frontend.js';
 import { createOmTools } from '../src/om-tools.js';
 import { createMemoryToolOperationStore } from '../src/tool-operations.js';
@@ -25,7 +28,7 @@ const card: CredentialCard = { pluginId: 'fixture-plugin', target: 'fixture-toke
 const input = { pluginId: card.pluginId, target: card.target };
 const fakeToken = 'fixture-only-token-never-live';
 
-async function fixture(required: { attach?: boolean; saveKind?: CredentialCard['saveKind'] } = {}) {
+async function fixture(required: { attach?: boolean; saveKind?: CredentialCard['saveKind']; card?: CredentialCard } = {}) {
     let sequence = 0; let now = 1000;
     const timers = new Set<{ delayMs: number; callback(): void }>();
     const schedule = (timer: { delayMs: number; callback(): void }) => { timers.add(timer); return () => { timers.delete(timer); }; };
@@ -44,9 +47,9 @@ async function fixture(required: { attach?: boolean; saveKind?: CredentialCard['
     const events: ObserverEvent[] = [];
     const observer = { observe(event: ObserverEvent) { events.push(event); } };
     const service = createCredentialService({ repo, sealer, keyring, locks, audit, clock, oauth: createMemoryOAuthClient({}) });
-    const declared = required.saveKind === 'oauth-client' ? { ...card, saveKind: required.saveKind, fields: [{ name: 'clientId', label: 'Client ID', type: 'string' as const, required: true }], secretFields: [{ name: 'clientSecret', label: 'Client secret', required: true }] } : { ...card, saveKind: required.saveKind ?? card.saveKind };
-    if (required.saveKind === 'plugin-secret') declared.secretFields = [{ name: 'token', label: 'Token', required: true }, { name: 'extra', label: 'Extra secret', required: true }];
-    const readCredentialCards = async () => ({ ok: true as const, value: { pluginId: card.pluginId, credentialCards: [declared], credentialAssets: {} } });
+    const declared = required.card ?? (required.saveKind === 'oauth-client' ? { ...card, saveKind: required.saveKind, fields: [{ name: 'clientId', label: 'Client ID', type: 'string' as const, required: true }], secretFields: [{ name: 'clientSecret', label: 'Client secret', required: true }] } : { ...card, saveKind: required.saveKind ?? card.saveKind });
+    if (!required.card && required.saveKind === 'plugin-secret') declared.secretFields = [{ name: 'token', label: 'Token', required: true }, { name: 'extra', label: 'Extra secret', required: true }];
+    const readCredentialCards = async () => ({ ok: true as const, value: { pluginId: declared.pluginId, credentialCards: [declared], credentialAssets: {} } });
     const integrations = createIntegrations({ repo, sealer, locks, audit, service, db, observer, readCredentialCards, oauthProviders: new Map(), broker: createCredentialBroker({ repo, sealer, locks, audit }) });
     const enabled: unknown[] = [];
     const frontend = createFrontendSessions({ clock, ids, schedule, randomToken: () => 'fixture-binding', surfaceExchanges: store,
@@ -69,9 +72,9 @@ async function fixture(required: { attach?: boolean; saveKind?: CredentialCard['
         await next();
     }
     const answer = (params: Record<string, unknown>, context = owner) => frontend.handle({ context, request: { method: 'POST', path: '/api/frontend-sessions/mcp-ui/tool-calls', body: { toolName: definition.name, params } } });
-    async function start() {
+    async function start(request: { pluginId: string; target: string } = input) {
         const controller = new AbortController();
-        const result = await tools.dispatch({ context: agent, call: { name: definition.name, input, operationId: 'operation' }, signal: controller.signal });
+        const result = await tools.dispatch({ context: agent, call: { name: definition.name, input: request, operationId: 'operation' }, signal: controller.signal });
         controller.abort(); // Agent HTTP request ends; the human wait must survive.
         expect(result).toEqual({ ok: true, value: { status: 'pending', operationId: 'operation' } });
         expect(await tools.card({ context: owner, operationId: 'operation' })).toEqual({ ok: true, value: null });
@@ -87,6 +90,29 @@ function exchangeId(required: { frame: { resource: unknown } }): string {
     if (!match) throw new Error('Expected exchange id');
     return match[0];
 }
+/** The installed Workspace declaration read exactly as the server reads it: registry payload plus host overlay. */
+function workspaceCards(): CredentialCard[] {
+    const resolve = createRequire(import.meta.url).resolve;
+    const manifest = JSON.parse(readFileSync(resolve('@jini-ai/agent-plugins/google-workspace'), 'utf8'));
+    const overlay = hostOverlaySchema.parse(JSON.parse(readFileSync(new URL('../../../content/agent-plugins/google-workspace/host-overlay.json', import.meta.url), 'utf8')));
+    const parsed = parseCredentialCardManifest({ raw: JSON.stringify(projectHostManifest({ manifest, overlay })), pluginId: 'google-workspace' });
+    if (!parsed.ok) throw new Error('Workspace credential declarations did not parse');
+    return parsed.value.credentialCards;
+}
+it('saves the Workspace OAuth client card built from its real manifest', async () => {
+    const cards = workspaceCards();
+    expect(cards.map(({ saveKind }) => saveKind).sort()).toEqual(['oauth', 'oauth-client']);
+    const client = cards.find(({ saveKind }) => saveKind === 'oauth-client')!;
+    const f = await fixture({ card: client });
+    try {
+        const frame = await f.start({ pluginId: client.pluginId, target: client.target });
+        expect(frame.type).toBe('mcp-ui');
+        expect(JSON.stringify(frame)).toContain('Save and enable plugin');
+        expect((await f.answer({ __exchangeId: exchangeId({ frame }), clientId: 'fixture-client-id', clientSecret: fakeToken })).status).toBe(202);
+        await vi.waitFor(async () => expect(await f.tools.operation({ context: owner, operationId: 'operation' })).toMatchObject({ value: { status: 'completed', output: { status: 'saved, unverified', connectionId: 'oauth-client.google-workspace' } } }));
+        expect(f.enabled).toHaveLength(1);
+    } finally { await f.dispose(); }
+});
 it('saves sealed, enables the plugin, returns metadata only and keeps the request detached', async () => {
     const f = await fixture();
     try {
