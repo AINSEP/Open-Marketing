@@ -41,7 +41,7 @@ export function createSqlCollectionsHost(required: {
         tables: { contentTypes: contentTypesTable, revisions: contentTypeRevisionsTable }, declaredOwners: {} });
     // No cache is derived from entry rows, so the write-settled hook has nothing to invalidate.
     const entryRepo = new SqlEntryRepo({ kernel: required.kernel, tables: { entries: entriesTable, revisions: entryRevisionsTable },
-        json: entryJson(required.kernel.dialect), onWriteSettled: () => undefined });
+        json: entryJson({ dialect: required.kernel.dialect }), onWriteSettled: () => undefined });
     return createCollectionsHost({
         workspaceId: required.workspaceId,
         contentTypeRepo,
@@ -55,7 +55,7 @@ export function createSqlCollectionsHost(required: {
 }
 
 /** Jini's per-dialect JSON expressions, from the same kernel the repository runs on. */
-function entryJson(dialect: StorageKernel<Kysely<unknown>, unknown>['dialect']) {
+function entryJson({ dialect }: { dialect: StorageKernel<Kysely<unknown>, unknown>['dialect'] }) {
     return {
         scalarEquals: (input: { column: Expression<unknown>; path: readonly string[]; value: string | number | boolean }) =>
             jsonScalarEquals({ dialect, ...input }),

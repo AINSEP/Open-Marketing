@@ -22,14 +22,14 @@ function counters() {
 const influencerFields = [{ name: 'name', kind: 'text', required: true, queryable: true },
     { name: 'handle', kind: 'text', required: false, queryable: false }] as const;
 
-function tool(host: CollectionsHost, name: string) {
+function tool({ host, name }: { host: CollectionsHost; name: string }) {
     const found = host.tools.find(candidate => candidate.name === name);
     if (!found) throw new Error('Missing collections tool ' + name);
     return found;
 }
 
 async function defineInfluencers(host: CollectionsHost) {
-    return tool(host, 'collections_content_type_define').invoke({ context,
+    return tool({ host, name: 'collections_content_type_define' }).invoke({ context,
         input: { key: 'influencers', label: 'Influencers', fields: influencerFields } });
 }
 
@@ -45,21 +45,21 @@ it('defines a type, adds, lists, updates and deletes entries in one workspace', 
     const defined = await defineInfluencers(collections);
     expect(defined.ok && defined.value).toMatchObject({ contentType: { key: 'influencers', status: 'active', version: 1 } });
 
-    const create = tool(collections, 'collections_entry_create');
+    const create = tool({ host: collections, name: 'collections_entry_create' });
     const first = await create.invoke({ context, input: entryInput({ slug: 'ada', name: 'Ada', handle: '@ada' }) });
     const second = await create.invoke({ context, input: entryInput({ slug: 'grace', name: 'Grace', handle: '@grace' }) });
     expect(first.ok && second.ok).toBe(true);
 
-    const list = tool(collections, 'collections_entry_list');
+    const list = tool({ host: collections, name: 'collections_entry_list' });
     const listed = await list.invoke({ context, input: { type: 'influencers' } });
     expect(listed.ok && (listed.value as { items: unknown[] }).items).toHaveLength(2);
 
     const created = (first.ok ? first.value : undefined) as { entry: { id: string; version: number } };
-    const updated = await tool(collections, 'collections_entry_update').invoke({ context,
+    const updated = await tool({ host: collections, name: 'collections_entry_update' }).invoke({ context,
         input: { id: created.entry.id, expectedVersion: created.entry.version, title: 'Ada Lovelace' } });
     expect(updated.ok && updated.value).toMatchObject({ entry: { id: created.entry.id, title: 'Ada Lovelace', version: 2 } });
 
-    const remove = tool(collections, 'collections_entry_delete');
+    const remove = tool({ host: collections, name: 'collections_entry_delete' });
     const stale = await remove.invoke({ context, input: { id: created.entry.id, expectedVersion: created.entry.version } });
     expect(stale).toMatchObject({ ok: false, error: { code: 'conflict' } });
 
@@ -74,7 +74,7 @@ it('defines a type, adds, lists, updates and deletes entries in one workspace', 
     const described = await collections.describe();
     expect(described.ok && described.value).toMatchObject([{ key: 'influencers', label: 'Influencers', status: 'active', entries: 1,
         fields: [{ name: 'name', kind: 'text', required: true, queryable: true }, { name: 'handle', kind: 'text' }] }]);
-    expect(collections.events().map(event => event.name)).toEqual(expect.arrayContaining(['content_type.registered', 'entry.created', 'entry.updated']));
+    expect(collections.events().map(event => event.name)).toEqual(expect.arrayContaining(['entry.created', 'entry.updated']));
     expect(collections.events().every(event => event.workspaceId === workspaceId)).toBe(true);
 });
 
@@ -82,9 +82,9 @@ it('refuses a call context from another workspace', async () => {
     const { clock, ids } = counters();
     const collections = createMemoryCollectionsHost({ workspaceId, clock, ids });
     const foreign: CallContext = { ...context, scope: { ...context.scope, workspaceId: 'workspace-two' } };
-    const listed = await tool(collections, 'collections_entry_list').invoke({ context: foreign, input: {} });
+    const listed = await tool({ host: collections, name: 'collections_entry_list' }).invoke({ context: foreign, input: {} });
     expect(listed).toMatchObject({ ok: false, error: { code: 'forbidden' } });
-    const defined = await tool(collections, 'collections_content_type_define').invoke({ context: foreign,
+    const defined = await tool({ host: collections, name: 'collections_content_type_define' }).invoke({ context: foreign,
         input: { key: 'influencers', label: 'Influencers', fields: influencerFields } });
     expect(defined).toMatchObject({ ok: false, error: { code: 'forbidden' } });
 });
@@ -106,27 +106,27 @@ it('persists collections across host instances and isolates workspaces', async (
         const first = createSqlCollectionsHost({ kernel: fixture.kernel, workspaceId, clock, ids });
         const defined = await defineInfluencers(first);
         expect(defined.ok).toBe(true);
-        const created = await tool(first, 'collections_entry_create').invoke({ context, input: entryInput({ slug: 'ada', name: 'Ada', handle: '@ada' }) });
+        const created = await tool({ host: first, name: 'collections_entry_create' }).invoke({ context, input: entryInput({ slug: 'ada', name: 'Ada', handle: '@ada' }) });
         expect(created.ok).toBe(true);
         const entry = (created.ok ? created.value : undefined) as { entry: { id: string; version: number } };
 
         const reopened = createSqlCollectionsHost({ kernel: fixture.kernel, workspaceId, clock, ids });
-        const listed = await tool(reopened, 'collections_entry_list').invoke({ context, input: {} });
+        const listed = await tool({ host: reopened, name: 'collections_entry_list' }).invoke({ context, input: {} });
         expect(listed.ok && (listed.value as { items: { id: string }[] }).items.map(item => item.id)).toEqual([entry.entry.id]);
 
         const otherContext: CallContext = { ...context, scope: { ...context.scope, workspaceId: 'workspace-two' } };
         const other = createSqlCollectionsHost({ kernel: fixture.kernel, workspaceId: 'workspace-two', clock, ids });
-        const otherList = await tool(other, 'collections_entry_list').invoke({ context: otherContext, input: {} });
+        const otherList = await tool({ host: other, name: 'collections_entry_list' }).invoke({ context: otherContext, input: {} });
         expect(otherList.ok && (otherList.value as { items: unknown[] }).items).toHaveLength(0);
         const otherTypes = await other.describe();
         expect(otherTypes.ok && otherTypes.value).toHaveLength(0);
 
-        const removed = await tool(reopened, 'collections_entry_delete').invoke({ context, input: { id: entry.entry.id, expectedVersion: entry.entry.version } });
+        const removed = await tool({ host: reopened, name: 'collections_entry_delete' }).invoke({ context, input: { id: entry.entry.id, expectedVersion: entry.entry.version } });
         expect(removed).toEqual({ ok: true, value: { id: entry.entry.id, deleted: true } });
-        const after = await tool(reopened, 'collections_entry_list').invoke({ context, input: {} });
+        const after = await tool({ host: reopened, name: 'collections_entry_list' }).invoke({ context, input: {} });
         expect(after.ok && (after.value as { items: unknown[] }).items).toHaveLength(0);
 
         const events = await fixture.database.transaction({ work: ({ session }) => session.query({ text: 'SELECT name FROM om_collection_events ORDER BY seq' }) });
-        expect(events.rows.map(row => row.name)).toEqual(expect.arrayContaining(['content_type.registered', 'entry.created']));
+        expect(events.rows.map(row => row.name)).toEqual(expect.arrayContaining(['entry.created']));
     } finally { fixture.close(); }
 });

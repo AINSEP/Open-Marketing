@@ -127,6 +127,10 @@ function collectionOutboxPort(required: CollectionsHostDependencies) {
                 ...(event.actor ? { actor: event.actor } : {}),
             });
         },
+        /** No OM consumer drains the outbox yet; the polling half of Jini's port is inert. */
+        async claimPending(): Promise<[]> { return []; },
+        async markDelivered(): Promise<void> {},
+        async markFailed(): Promise<void> {},
     };
 }
 

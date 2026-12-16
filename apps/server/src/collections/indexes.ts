@@ -42,7 +42,6 @@ export function createSqliteCollectionIndexProvisioner(required: {
         async applyFieldIndexTransitions({ workspaceId, contentTypeKey, transitions }) {
             const current = await required.contentTypes.findByKey({ workspaceId, key: contentTypeKey });
             for (const transition of transitions) {
-                if (transition.action === 'none') continue;
                 const base = { workspaceId, contentTypeKey, fieldName: transition.fieldName };
                 const field = current?.fields.find(candidate => candidate.name === transition.fieldName);
                 if (transition.action !== 'teardown' && field?.queryable) {

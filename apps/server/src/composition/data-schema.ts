@@ -55,7 +55,7 @@ export function createSqliteDataSchemaReader(required: { reads: UnitOfWork; coll
             const model = await required.reads.transaction({ work: ({ session }) => readModel({ session, tables }) });
             if (!required.collections) return { ok: true, value: model };
             const collections = await required.collections.describe();
-            return collections.ok ? { ok: true, value: { ...model, collections: collections.value } } : collections;
+            return collections.ok ? { ok: true, value: { ...model, collections: [...collections.value] } } : { ok: false, error: collections.error };
         }
         catch { return localFailure({ message: 'The database schema could not be read' }); }
     } };

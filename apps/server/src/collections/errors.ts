@@ -11,22 +11,22 @@ import {
     EntryNotFoundError, EntrySlugConflictError, ForbiddenError as EntryForbidden, VersionConflictError as EntryVersionConflict,
 } from '@jini-ai/cms/entries';
 
-type Classification = { matches(error: unknown): boolean; code: AppError['code']; message: string };
+type Classification = { matches(required: { error: unknown }): boolean; code: AppError['code']; message: string };
 
 /** Fixed, value-free classifications for every foreign Collections failure. */
 const classifications: readonly Classification[] = [
-    { matches: error => error instanceof ToolInputError, code: 'invalid_input', message: 'The collection input is invalid' },
-    { matches: error => error instanceof ContentTypeForbidden || error instanceof EntryForbidden, code: 'forbidden', message: 'Collection changes are not allowed in this workspace' },
-    { matches: error => error instanceof ContentTypeVersionConflict || error instanceof EntryVersionConflict, code: 'conflict', message: 'The collection changed; read it again' },
-    { matches: error => error instanceof ContentTypeMissing || error instanceof EntryContentTypeMissing || error instanceof EntryNotFoundError,
+    { matches: ({ error }) => error instanceof ToolInputError, code: 'invalid_input', message: 'The collection input is invalid' },
+    { matches: ({ error }) => error instanceof ContentTypeForbidden || error instanceof EntryForbidden, code: 'forbidden', message: 'Collection changes are not allowed in this workspace' },
+    { matches: ({ error }) => error instanceof ContentTypeVersionConflict || error instanceof EntryVersionConflict, code: 'conflict', message: 'The collection changed; read it again' },
+    { matches: ({ error }) => error instanceof ContentTypeMissing || error instanceof EntryContentTypeMissing || error instanceof EntryNotFoundError,
         code: 'unavailable', message: 'Collection or entry not found in this workspace' },
-    { matches: error => error instanceof ContentTypeAlreadyExistsError || error instanceof EntrySlugConflictError,
+    { matches: ({ error }) => error instanceof ContentTypeAlreadyExistsError || error instanceof EntrySlugConflictError,
         code: 'conflict', message: 'That collection or entry already exists' },
-    { matches: error => error instanceof ContentTypeNotActiveError || error instanceof ContentTypeLifecycleError,
+    { matches: ({ error }) => error instanceof ContentTypeNotActiveError || error instanceof ContentTypeLifecycleError,
         code: 'conflict', message: 'The collection is not active' },
-    { matches: error => error instanceof EntryFieldValidationError || error instanceof ContentTypeInvalid,
+    { matches: ({ error }) => error instanceof EntryFieldValidationError || error instanceof ContentTypeInvalid,
         code: 'invalid_input', message: 'The collection input is invalid' },
-    { matches: error => error instanceof InvalidKeyGrammarError || error instanceof ReservedContentTypeKeyError
+    { matches: ({ error }) => error instanceof InvalidKeyGrammarError || error instanceof ReservedContentTypeKeyError
             || error instanceof InvalidFieldNameGrammarError || error instanceof InvalidFieldKindError
             || error instanceof InvalidFieldShapeError || error instanceof QueryableFieldCapExceededError
             || error instanceof StorageOnlyFieldNotQueryableError,
@@ -34,7 +34,7 @@ const classifications: readonly Classification[] = [
 ];
 
 export function collectionFailure<T>(required: { error: unknown }): Outcome<T> {
-    const found = classifications.find(classification => classification.matches(required.error));
+    const found = classifications.find(classification => classification.matches({ error: required.error }));
     return collectionDenied(found ?? { code: 'unavailable', message: 'The collection operation failed' });
 }
 
