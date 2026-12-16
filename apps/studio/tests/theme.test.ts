@@ -98,11 +98,19 @@ it("keeps raw colors in theme files only across all studio component stylesheets
 
 it("loads Jini variables before scoped Modernist tokens and imports locally bundled fonts once", () => {
   const styles = readFileSync(new URL("../src/styles.css", import.meta.url), "utf8");
-  expect(styles.match(/^@import .+;/m)?.[0]).toBe('@import "@jini-ai/ui/styles/variables.css";');
+  const imports = [...styles.matchAll(/^@import .+;$/gm)].map(([line]) => line);
+  expect(imports.slice(0, 2)).toEqual(['@import "./layers.css";', '@import "@jini-ai/ui/styles/variables.css";']);
   expect(styles).not.toContain('ui/styles/admin.css');
   const entry = readFileSync(new URL("../src/main.ts", import.meta.url), "utf8");
   expect(entry.match(/import "@fontsource-variable\/space-grotesk"/g)).toHaveLength(1);
   expect(entry.match(/import "@fontsource-variable\/dm-sans"/g)).toHaveLength(1);
+});
+
+it("declares the cascade layer order before any page or plugin stylesheet loads", () => {
+  const layers = readFileSync(new URL("../src/layers.css", import.meta.url), "utf8").trim();
+  expect(layers).toBe("@layer host-base, jini-plugin, host-match, overrides, custom;");
+  const entry = readFileSync(new URL("../src/main.ts", import.meta.url), "utf8");
+  expect(entry.match(/^import .+;$/m)?.[0]).toBe('import "./layers.css";');
 });
 
 it("uses only Jini tokens outside the one chart compatibility block", () => {

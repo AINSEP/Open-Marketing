@@ -13,6 +13,28 @@ const html = `<!doctype html><html style="--jini-radius-sm: 12px">
   <div class="x"><button>Plugin button</button></div>
   <button>Studio button</button></html>`;
 
+const layeredHtml = `<!doctype html><html>
+  <link rel="stylesheet" href="/src/layers.css">
+  <style>@layer overrides { .layer-probe { color: rgb(1, 2, 3) } }</style>
+  <style>@layer jini-plugin { .layer-probe { color: rgb(4, 5, 6) } }</style>
+  <p class="layer-probe">Probe</p></html>`;
+
+it.skipIf(!existsSync(binary))('keeps a page overrides layer above plugin CSS that loads after it', async () => {
+  const server = await createServer({
+    root, server: { host: '127.0.0.1', port: 0 }, configFile: false, optimizeDeps: { noDiscovery: true },
+  });
+  try {
+    await server.listen();
+    const browser = await chromium.launch({ executablePath: binary });
+    try {
+      const page = await browser.newPage();
+      await page.route('**/host-base-fixture', route => route.fulfill({ contentType: 'text/html', body: layeredHtml }));
+      await page.goto(server.resolvedUrls!.local[0] + 'host-base-fixture');
+      expect(await page.locator('.layer-probe').evaluate(element => getComputedStyle(element).color)).toBe('rgb(1, 2, 3)');
+    } finally { await browser.close(); }
+  } finally { await server.close(); }
+}, 30_000);
+
 it.skipIf(!existsSync(binary))('lets zero-specificity plugin CSS override the host button defaults', async () => {
   const server = await createServer({
     root, server: { host: '127.0.0.1', port: 0 }, configFile: false, optimizeDeps: { noDiscovery: true },
