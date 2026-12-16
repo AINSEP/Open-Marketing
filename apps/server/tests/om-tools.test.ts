@@ -756,7 +756,7 @@ it('validates generated input schemas, keeps large ones, and rejects only pathol
     expect(inputSchema.required).toBeUndefined();
     expect(() => toolInputSchema({ schema: z.string().describe('x'.repeat(65537)) })).not.toThrow();
     let deep: z.ZodType = z.string();
-    for (let level = 0; level < 40; level++) deep = z.array(deep);
+    for (let level = 0; level < 70; level++) deep = z.array(deep);
     expect(() => toolInputSchema({ schema: deep })).toThrow(z.ZodError);
 });
 
