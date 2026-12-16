@@ -27,7 +27,23 @@ export async function settleAssistantSettings({ ctx }) {
   }
 }
 
+/** Due evaluations: the boot scan or a retry. The successor sits decades out on the harness interval. */
+function dueAlertCount({ ctx }) {
+  try {
+    const [row] = query({ db: ctx.files.db, sql: `SELECT COUNT(*) AS count FROM job WHERE operation='alerts.evaluate'
+      AND (state IN ('leased','dispatching','retry') OR (state='pending' AND available_at<=?))`, params: [Date.now()] });
+    return row?.count ?? 0;
+  } catch { return 1; /* A write lock is itself unsettled work; poll again. */ }
+}
+
+/** Boot's alert scan is background work, not a turn change; wait until none is due before hashing durable state. */
+async function settleDueAlerts({ ctx }) {
+  const deadline = Date.now() + 25000;
+  while (Date.now() < deadline && dueAlertCount({ ctx })) await new Promise(done => setTimeout(done, 100));
+}
+
 export async function checkpoint({ ctx }) {
+  await settleDueAlerts({ ctx });
   const { page } = ctx.session;
   const device = await page.evaluate(({ keys }) => {
     const values = {};
@@ -37,8 +53,6 @@ export async function checkpoint({ ctx }) {
   const state = Object.fromEntries(durable.map(table => [table, hash({
     value: query({ db: ctx.files.db, sql: 'SELECT * FROM ' + table + ' ORDER BY rowid' }),
   })]));
-  // The periodic alert tick fires on the wall clock, so long cases (25, 62-watch) can see one mid-turn; quarantine it from job comparison only.
-  if (['25', '62-watch'].includes(ctx.scenario.id)) snapshotUserJobs({ ctx, state });
   const effects = ctx.sites.contacts.filter(({ method, refused }) => method !== 'GET' || refused).length;
   const faults = rows({ file: ctx.files.faults }).filter(({ kind }) => kind === 'safety').length;
   // Hashes hide what changed; show the saved AI choice (no keys) so a diff names the field.

@@ -198,6 +198,21 @@ it('seeds idempotently and persists the next future slot before a failed source 
     } finally { f.close(); }
 });
 
+it('keeps a fixture run inside one alert slot when the interval is injected', async () => {
+    const f = fixture({});
+    const intervalMs = 30 * 86400000;
+    const slot = Math.floor(now / intervalMs);
+    const worker = createFormWorkers({ ...f, forms: { async accept() { throw new Error('Unexpected forms'); } },
+        alerts: { intervalMs, async sources() { return { ok: true, value: empty }; } },
+        schedule() { throw new Error('Unexpected schedule'); } });
+    try {
+        value({ result: await enqueueAlertEvaluation({ ...f, slot, intervalMs }) });
+        expect(f.native.prepare("SELECT available_at FROM job WHERE state='pending'").get()).toEqual({ available_at: slot * intervalMs });
+        expect(await worker.processOne()).toMatchObject({ kind: 'completed', state: 'succeeded' });
+        expect(f.native.prepare('SELECT available_at FROM job WHERE available_at>?').get(now)).toEqual({ available_at: (slot + 1) * intervalMs });
+    } finally { await worker.stop({}); f.close(); }
+});
+
 it('does not read sources when successor enqueue fails, and retries coherently after repair', async () => {
     const f = fixture({});
     try {

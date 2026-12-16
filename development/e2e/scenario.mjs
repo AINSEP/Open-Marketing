@@ -11,7 +11,7 @@ import { until } from './environment.mjs';
 import { assertCalls, dig, matches, query, runRecords } from './evidence.mjs';
 import { alternateImage, png } from './fake-services/sites.mjs';
 import { substitute } from './model.mjs';
-import { catalog, ownerHandoff, ownerTool, watch, watchSurfaces, apiKeys, branding, chromeWitness } from './journeys.mjs';
+import { catalog, ownerHandoff, ownerTool, watch, watchSurfaces, apiKeys, branding, chromeReady, chromeWitness } from './journeys.mjs';
 import { checkTurn, checkpoint, holdCheckpoint, settleAssistantSettings } from './checkpoints.mjs';
 import { hardScenarios } from './hard/scenarios.mjs';
 import { expectedRunStatus } from './hard/workflow-evidence.mjs';
@@ -75,6 +75,7 @@ const action = z.discriminatedUnion('do', [
   z.object({ do: z.literal('desktopLifecycle') }),
   z.object({ do: z.literal('handoff'), path: z.enum(['/sign-in', '/captcha', '/reports?page=2']) }),
   z.object({ do: z.literal('chrome') }),
+  z.object({ do: z.literal('chromeReady') }),
   z.object({ do: z.literal('coverage') }),
   z.object({ do: z.literal('visualSweep'), dark: z.boolean() }),
   z.object({ do: z.literal('playgroundReport') }),
@@ -205,6 +206,7 @@ export async function perform({ ctx, step: raw }) {
     case 'desktopLifecycle': ctx.session = await desktopLifecycle({ session: ctx.session, launch: ctx.launch }); return;
     case 'handoff': return ownerHandoff({ ctx, path: step.path });
     case 'chrome': return chromeWitness({ ctx });
+    case 'chromeReady': return chromeReady({ ctx });
     case 'coverage': return exerciseCoverage({ ctx });
     case 'visualSweep': return visualSweep({ ctx, dark: step.dark });
     case 'playgroundReport': return playgroundReport({ ctx });

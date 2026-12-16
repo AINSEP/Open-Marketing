@@ -114,7 +114,9 @@ cases with a `hardFixture` stay in the local CLI lane.
 - After two observed flakes, a scripted case can carry a `quarantine` matching
   the specific failure. It still runs and collects evidence, and safety and
   unrelated failures remain blocking. Case 02 hit intermittent desktop Chrome
-  unavailability on runs 48024563861 and 48035802562 and passed on 48034019776.
+  unavailability on runs 48024563861 and 48035802562 and passed on 48034019776;
+  it now waits for Chrome readiness (`chromeReady`) before the Chrome turn and
+  carries no quarantine.
 - A `knownRed` must name a tracked bug. Remove it when the same scenario passes.
 
 ## Copying the cold-start timing check
