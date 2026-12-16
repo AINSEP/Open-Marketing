@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { expectedRunStatus, pausedDraft } from './hard/workflow-evidence.mjs';
+import { assertTurnBudget } from './budget.mjs';
 import { until } from './environment.mjs';
 import { matches, query, runIds, runRecords } from './evidence.mjs';
 import { cardPresentation, replySelector as reply, streamingComposition } from './demo-witness.mjs';
@@ -125,7 +126,9 @@ async function observeRun({ ctx, runId, decisions, approvalInCanvas }) {
   const answered = new Map();
   const presentation = [];
   return until({ label: 'chat terminal state', timeout: ctx.live ? 300_000 : 60_000, async check() {
-    const [run] = runRecords({ db: ctx.files.db, runId });
+    const runs = runRecords({ db: ctx.files.db });
+    if (ctx.live) assertTurnBudget({ runs });
+    const run = runs.find(({ id }) => id === runId);
     for (const card of run?.cards ?? []) {
       if (handled.has(card.cardId)) continue;
       const decision = findDecision({ card, decisions, run });

@@ -68,6 +68,9 @@ function verifyCreative({ ctx }) {
 export function expectedRunStatus({ ctx, run }) {
   if (ctx.scenario.id === '60-cancel' && run.id === ctx.values.pendingRun?.runId) return run.status === 'cancelled';
   if (run.status === 'completed') return true;
+  // A refused unquoted paid call ends its turn as interrupted; the saved state proves nothing was generated.
+  if (ctx.scenario.id === '80-higgs') return run.status === 'interrupted' && run.calls.some(({ name, result }) =>
+    name.endsWith('_generate_image') && result?.status === 'failed');
   if (ctx.scenario.id === '58') return run.status === 'interrupted' && run.calls.some(({ name, result }) =>
     name === 'om_workspace_current' && result?.status === 'completed');
   return ctx.scenario.id === '27' && run.status === 'interrupted' && run.calls.some(({ name, receipt, result }) =>

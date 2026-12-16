@@ -7,6 +7,7 @@ import { desktopPort, loopback } from './environment.mjs';
 
 const { model } = cliSelection({ runtime: 'opencode' });
 const skip = '--dangerously-skip-permissions';
+const sandboxExec = '/usr/bin/sandbox-exec';
 
 /** Every discovery probe and run gets the same private profile. SUBQ_API_KEY stays inherited and is never read.
  * Only the run-scoped connector config and the project-config switch survive from OPENCODE_*; a host config path would load host MCP. */
@@ -79,7 +80,8 @@ export function launchOpencode({ binary, base, host }) {
     stage = 'run-scoped connector registration';
     fixtureMcp({ env });
     stage = 'native process sandbox';
-    const policy = processPolicy({ host });
+    // The private HOME/XDG env is the isolation on Linux CI; macOS keeps the Seatbelt policy.
+    const policy = existsSync(sandboxExec) ? processPolicy({ host }) : undefined;
     appendFileSync(log, JSON.stringify({ model, mcp: 'fixture http only' }) + '\n', { mode: 0o600 });
     observeNativeProcess({ policy, binary, argv, env, base });
   } catch {
@@ -89,7 +91,8 @@ export function launchOpencode({ binary, base, host }) {
 }
 
 function observeNativeProcess({ policy, binary, argv, env, base }) {
-  const child = spawn('/usr/bin/sandbox-exec', ['-p', policy, binary, ...argv], {
+  const [executable, args] = policy ? [sandboxExec, ['-p', policy, binary, ...argv]] : [binary, argv];
+  const child = spawn(executable, args, {
     env: { ...env, TMPDIR: join(base, 'tmp') }, stdio: 'inherit',
   });
   process.once('SIGTERM', () => child.kill('SIGTERM'));
