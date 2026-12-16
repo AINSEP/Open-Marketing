@@ -100,6 +100,7 @@ import { handleMcpRequest, handleOmRequest, type RunGrantVerifierPort } from '..
 import { createNodeHttpListener, prepareStudioAssets, serveStudioAsset, type HttpEffects, type NodeHttpListener } from '../inbound/http.js';
 import { bindServerDatabase, provisionWorkspace } from './database.js';
 import { createSqliteDataSchemaReader } from './data-schema.js';
+import { createSqlCollectionsHost } from '../collections/sql.js';
 import { loadMigrations } from './migrations.js';
 import { runMigrations } from '../platform/jini-compat/db/src/index.js';
 import type { StudioAssetSource } from './studio-dev.js';
@@ -461,12 +462,14 @@ export async function bootServer(required: {
         federationGeneration = createFederationGenerationHost({ safetyRepo: services.safety, confirmations: resources.confirmations, clock: required.clock, ids: required.ids,
             audit: catalogAuditPort({ audit }), media: sharing.media, observer: required.observer });
         const catalogScope = bindCatalogScope({ database, safetyDb, clock: required.clock, ids: required.ids, observer: required.observer, timezone: config.value.timezone });
+        const collections = createSqlCollectionsHost({ kernel: database.kernel, workspaceId: context!.scope.workspaceId, clock: required.clock, ids: required.ids });
         Object.assign(services, catalogScope, {
+            collections,
             media: sharing.media, mediaLibrary: sharing.media, mediaSharing: sharing.sharing,
             creative: bindSandboxCreative({ unit: database.unit, media, safetyRepo: services.safety, confirmations: resources.confirmations,
                 clock: required.clock, ids: required.ids, observer: required.observer, audit, render: required.io.renderSandboxImage }),
             campaignWorkflow: bindSandboxCampaigns({ unit: database.unit, repo: services.campaigns, safety: services.safety, clock: required.clock, ids: required.ids, observer: required.observer, audit, media }),
-            audit, dataSchema: createSqliteDataSchemaReader({ reads: database.reads }), contacts: identity.contacts, forms: forms.forms, leads: forms.leads, webEvents: identity.webEvents, privacy: resources.privacy.privacy,
+            audit, dataSchema: createSqliteDataSchemaReader({ reads: database.reads, collections }), contacts: identity.contacts, forms: forms.forms, leads: forms.leads, webEvents: identity.webEvents, privacy: resources.privacy.privacy,
             measure: bindCatalogMeasure({ repo: measure, links: publicServices.links, reports: sandboxPlatformReports(required), clock: required.clock, observer: required.observer }),
         });
         // Migration 17 supplies these table types on the existing kernel; this assertion opens no second kernel.

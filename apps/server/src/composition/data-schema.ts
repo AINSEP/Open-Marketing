@@ -2,7 +2,7 @@
  * through the server's autocommit read lease; it never selects row contents. */
 import type { SqlSession, UnitOfWork } from '@open-marketing/contracts';
 import { z } from 'zod';
-import type { DataModel, DataModelTable, DataSchemaReader } from '../om-tools/data-describe.js';
+import type { CollectionSchemaReader, DataModel, DataModelTable, DataSchemaReader } from '../om-tools/data-describe.js';
 import { localFailure } from './local-auth.js';
 
 const tableRows = z.array(z.strictObject({ name: z.string() }));
@@ -45,12 +45,18 @@ function shapeTable(required: { table: RawTable; primaryKeys: ReadonlyMap<string
         links: table.links.map(link => ({ column: link.from, to: linkTarget({ link, primaryKeys }) })) };
 }
 
-/** Tables sorted by name; SQLite's own sqlite_* tables are left out.
+/** Tables sorted by name; SQLite's own sqlite_* tables are left out. Collections are read after
+ * the table transaction releases the SQLite lane, never inside it.
  * @complexity O(t) queries for t tables, each PRAGMA bounded by that table's columns/keys; count(*) is O(rows).
  */
-export function createSqliteDataSchemaReader(required: { reads: UnitOfWork }): DataSchemaReader {
+export function createSqliteDataSchemaReader(required: { reads: UnitOfWork; collections?: CollectionSchemaReader }): DataSchemaReader {
     return { async describe({ tables }) {
-        try { return { ok: true, value: await required.reads.transaction({ work: ({ session }) => readModel({ session, tables }) }) }; }
+        try {
+            const model = await required.reads.transaction({ work: ({ session }) => readModel({ session, tables }) });
+            if (!required.collections) return { ok: true, value: model };
+            const collections = await required.collections.describe();
+            return collections.ok ? { ok: true, value: { ...model, collections: collections.value } } : collections;
+        }
         catch { return localFailure({ message: 'The database schema could not be read' }); }
     } };
 }
