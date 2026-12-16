@@ -101,9 +101,9 @@ export function leadsRepoSuite(required: { name: string; create: () => { repo: L
       expect(value(await fixture.repo.history({ context, leadId: lead.leadId, page: { limit: 1, cursor: history.cursor! } })).items.map(event => event.to)).toEqual(["qualified"]);
     });
     it("searches manual name and source case-insensitively and filters by contact subject", async () => {
-      const manual = (name: string, source: string) => ({ name, source, consent: "unknown" as const });
-      await fixture.repo.capture(record({ lead: { leadId: "lead-a", lastEventId: "initial-a", subjectId: "subject-a", source: { kind: "manual", ref: "a" }, manual: manual("Ada Lovelace", "Spring Expo") } }));
-      await fixture.repo.capture(record({ lead: { leadId: "lead-b", lastEventId: "initial-b", subjectId: "subject-b", source: { kind: "manual", ref: "b" }, manual: manual("Grace Hopper", "Website") } }));
+      const manual = ({ name, source }: { name: string; source: string }) => ({ name, source, consent: "unknown" as const });
+      await fixture.repo.capture(record({ lead: { leadId: "lead-a", lastEventId: "initial-a", subjectId: "subject-a", source: { kind: "manual", ref: "a" }, manual: manual({ name: "Ada Lovelace", source: "Spring Expo" }) } }));
+      await fixture.repo.capture(record({ lead: { leadId: "lead-b", lastEventId: "initial-b", subjectId: "subject-b", source: { kind: "manual", ref: "b" }, manual: manual({ name: "Grace Hopper", source: "Website" }) } }));
       await fixture.repo.capture(record({ lead: { leadId: "lead-c", lastEventId: "initial-c", subjectId: "subject-a", source: { kind: "form", ref: "c" } } }));
       const ids = async (query: Record<string, unknown>) => value(await fixture.repo.list({ context, query: { page: { limit: 100 }, ...query } })).items.map(item => item.leadId);
       expect(await ids({ query: "ada" })).toEqual(["lead-a"]);
