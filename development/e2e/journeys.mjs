@@ -48,10 +48,13 @@ async function watchChoice({ page, name, select }) {
 export async function watchSurfaces({ page }) {
   const names = ['Auto', 'Prefer watch', 'Prefer background'];
   const dialog = await showSettings({ page });
-  for (const name of names) await dialog.getByRole('radio', { name, exact: true }).waitFor();
+  const dialogModes = dialog.getByRole('group', { name: 'Assistant work mode', exact: true });
+  for (const name of names) await dialogModes.getByRole('radio', { name, exact: true }).waitFor();
   await dialog.getByRole('button', { name: 'Close', exact: true }).click();
   await gear({ page });
-  for (const name of names) await page.getByRole('menuitemradio', { name, exact: true }).waitFor();
+  // Agent plugins also offers "Auto"; scope each check to the work-mode group.
+  const gearModes = page.getByRole('group', { name: 'Assistant work mode', exact: true });
+  for (const name of names) await gearModes.getByRole('menuitemradio', { name, exact: true }).waitFor();
 }
 
 export async function watch({ page }) {
