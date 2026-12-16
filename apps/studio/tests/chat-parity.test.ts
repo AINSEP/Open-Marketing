@@ -869,37 +869,40 @@ it('stages a ZIP as a file alongside four images and still rejects a fifth image
 
 it('shares ten document slots across picker, paste and drop and sends an attachment-only turn', async () => {
   const host = serverUsageFixture({ cancelled: false, usage: { kind: 'usage', costBasis: 'unavailable', complete: false } });
-  const user = userEvent.setup(), start = vi.spyOn(host.props.api, 'start');
+  // Radix menus open on pointerdown, so the two menu clicks stay real; everything else is fireEvent.
+  const user = userEvent.setup({ delay: null }), start = vi.spyOn(host.props.api, 'start');
   const upload = vi.fn(async (input: { file: File }) => ({ ok: true as const, value: attachmentReference(input) }));
   host.props.api.attachments = { upload };
   const files = ['pdf', 'csv', 'txt', 'md', 'markdown', 'json', 'csv', 'txt', 'md', 'json', 'pdf']
     .map((extension, index) => new File(['fixture bytes'], 'document-' + index + '.' + extension));
   const drop = (input: { files: File[] }) => fireEvent.drop(screen.getByTestId('chat-pane-file-drop-target'), { dataTransfer: fileTransfer(input) });
+  // fireEvent plus one act per intake flushes the upload promises; userEvent paced every event on real timers.
+  const add = async (input: { files: File[] }) => { await act(async () => { drop(input); }); };
   try {
     await host.props.session.refresh();
     render(createElement(OMChatPane, { ...host.props, sample: false, available: true, open: true, toggle() {} }), { wrapper: TestChatProviders });
     await user.click(await screen.findByRole('button', { name: 'Add context' }));
     await user.click(screen.getByRole('menuitem', { name: 'Attach files' }));
-    await user.upload(screen.getByTestId('composer-attachment-input'), files.slice(0, 4));
+    await act(async () => { fireEvent.change(screen.getByTestId('composer-attachment-input'), { target: { files: files.slice(0, 4) } }); });
     await screen.findByRole('button', { name: 'Remove document-3.md' });
 
-    drop({ files: [files[4], new File(['inert'], 'blocked.exe')] });
+    await add({ files: [files[4], new File(['inert'], 'blocked.exe')] });
     await screen.findByText(/Attach a PNG/);
     expect(upload).toHaveBeenCalledTimes(4);
     expect(screen.getAllByTestId('attachment-chip')).toHaveLength(4);
 
-    fireEvent.paste(screen.getByRole('textbox'), { clipboardData: fileTransfer({ files: files.slice(4, 7) }) });
+    await act(async () => { fireEvent.paste(screen.getByRole('textbox'), { clipboardData: fileTransfer({ files: files.slice(4, 7) }) }); });
     await screen.findByRole('button', { name: 'Remove document-6.csv' });
-    drop({ files: files.slice(7, 10) });
+    await add({ files: files.slice(7, 10) });
     await screen.findByRole('button', { name: 'Remove document-9.json' });
-    drop({ files: files.slice(10) });
+    await add({ files: files.slice(10) });
     await screen.findByText('Attach at most ten files.');
     expect(upload).toHaveBeenCalledTimes(10);
-    await user.click(screen.getByRole('button', { name: 'Remove document-0.pdf' }));
-    drop({ files: files.slice(10) });
+    fireEvent.click(screen.getByRole('button', { name: 'Remove document-0.pdf' }));
+    await add({ files: files.slice(10) });
     await screen.findByRole('button', { name: 'Remove document-10.pdf' });
     expect(screen.getAllByTestId('attachment-chip')).toHaveLength(10);
-    await user.click(screen.getByRole('button', { name: 'Send' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Send' }));
     await screen.findByText('Server reply');
     expect(start).toHaveBeenCalledWith(expect.objectContaining({
       message: expect.objectContaining({ text: expect.stringMatching(/review the attached file/i) }),

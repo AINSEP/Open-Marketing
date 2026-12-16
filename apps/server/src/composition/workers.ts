@@ -188,7 +188,7 @@ function registerWorkers(required: Parameters<typeof createFormWorkers>[0] & { r
                 // A broken/unavailable sender must never stop in-app alerts or the successor slot.
                 if (sender.ok && sender.value) email = { senderConnectionId: sender.value.connectionId };
             }
-            const result = await evaluateAlerts({ ...required, context: input.context, ...payload, sources: alerts.sources, email });
+            const result = await evaluateAlerts({ ...required, intervalMs: alerts.intervalMs, context: input.context, ...payload, sources: alerts.sources, email });
             return result.ok ? { kind: 'success' } : { kind: 'failure', classification: result.error.code === 'unavailable' ? 'transient' : 'permanent' };
         } }] : []),
         ...(halt ? [{ name: 'agent-plugin.halt-stop', async handle(input: Parameters<JobHandler['handle']>[0]): Promise<TransportResult> {
@@ -244,7 +244,7 @@ export function createFormWorkers(required: {
     unit: UnitOfWork; clock: ClockPort; ids: IdPort; observer: ObserverPort; context: CallContext;
     creative?: Pick<CreativeToolBinding, 'dispatchQueued' | 'service'>;
     halt?: Pick<ReturnType<typeof bindAgentPluginHaltJobs>, 'dispatch'>;
-    alerts?: Pick<Parameters<typeof evaluateAlerts>[0], 'sources'>;
+    alerts?: Pick<Parameters<typeof evaluateAlerts>[0], 'sources'> & { intervalMs?: number };
     alertEmail?: AlertEmailDependencies;
     reporting?: Pick<ReturnType<typeof bindReporting>, 'sync' | 'results'>;
     conversions?: {

@@ -23,8 +23,12 @@ export function bindAlerts(required: {
     accountBindings: AccountBindingListPort; db: CredentialSqlPort; reporting: Pick<ReturnType<typeof bindReporting>, 'repo' | 'enqueue'>;
     host: Pick<ReturnType<typeof bindAgentPluginBackends>, 'invokeCapability'> | undefined;
     schedule: HttpEffects['schedule']; observer: ObserverPort;
+    /** A harness may lengthen the recurrence; the product cadence stays the default. */
+    intervalMs?: number;
 }) {
+    const intervalMs = required.intervalMs ?? ALERT_EVALUATION_INTERVAL_MS;
     return {
+        intervalMs,
         /** First 100 pending cards; account gaps cannot suppress these approval notices. */
         async sources(input: { context: CallContext }, options?: CallOptions): Promise<Outcome<AlertEvidence>> {
             const pending = await required.confirmations.list({ context: input.context, query: { limit: 100 } }, options);
@@ -41,8 +45,8 @@ export function bindAlerts(required: {
         },
         /** Boot fails closed through its existing catch if the durable seed cannot be enqueued. */
         async seed(input: { context: CallContext }): Promise<void> {
-            const result = await enqueueAlertEvaluation({ ...input, unit: required.unit, clock: required.clock, ids: required.ids,
-                slot: Math.floor(required.clock.now({}) / ALERT_EVALUATION_INTERVAL_MS) });
+            const result = await enqueueAlertEvaluation({ ...input, unit: required.unit, clock: required.clock, ids: required.ids, intervalMs,
+                slot: Math.floor(required.clock.now({}) / intervalMs) });
             if (!result.ok) throw new Error('Alert evaluation seed failed: ' + result.error.code);
         },
         list: (input: { context: CallContext; query: PageQuery }) => listAlerts({ ...input, unit: required.unit }),

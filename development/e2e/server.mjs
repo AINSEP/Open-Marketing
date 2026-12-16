@@ -185,6 +185,12 @@ function fixtureClock({ config, clockFile }) {
   return () => campaignFixtureNow ?? (Date.now() + ((config.fixture === 'hard3-organic' || config.scenario === '35') && existsSync(clockFile) ? Number(readFileSync(clockFile, 'utf8')) : 0));
 }
 
+/** The alert tick recurs on the injected clock. Give a run one slot: with the interval equal to the
+ * boot instant, boot owns slot 1 and the successor is due decades later, so no tick lands mid-turn. */
+function alertIntervalMs({ now }) {
+  return Math.max(now, 1);
+}
+
 async function main() {
   const env = process.env;
   const files = paths({ state: env.OM_STATE_ROOT });
@@ -213,6 +219,7 @@ async function main() {
     process.stdout.write('OM_READY ' + JSON.stringify({ studioUrl }) + '\n');
   };
   const io = { ...createNodeBootIo({ projectRoot: root, studioRoot: join(root, 'apps/studio/dist'), ready }),
+    alertEvaluationIntervalMs: alertIntervalMs({ now: Date.now() }),
     calendar: await bundledCalendar({ projectRoot: root }),
     ...(config.fixture === 'hard3-creative' ? { renderSandboxImage: fixtureCreativeRenderer() } : {}) };
   if (['59', '76'].includes(config.scenario)) await writeFile(join(env.OM_STATE_ROOT, 'picker-codex'), '', { mode: 0o600 });

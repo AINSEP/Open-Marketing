@@ -10,6 +10,10 @@ import { appendAlerts } from './store.js';
 import { formRetryPolicy } from '../composition/forms.js';
 
 export const ALERT_EVALUATION_INTERVAL_MS = 15 * 60 * 1000;
+/** A harness may lengthen the recurrence; the slot schema below still bounds a shorter one. */
+function alertInterval(required: { intervalMs?: number }): number {
+    return required.intervalMs ?? ALERT_EVALUATION_INTERVAL_MS;
+}
 export const alertEvaluationPayloadSchema = z.strictObject({ slot: epochSchema.max(Math.floor(Number.MAX_SAFE_INTEGER / ALERT_EVALUATION_INTERVAL_MS) - 1) });
 const evaluationInput = z.strictObject({ context: callContextSchema, slot: alertEvaluationPayloadSchema.shape.slot, now: epochSchema });
 const sourceOutcome = z.discriminatedUnion('ok', [z.strictObject({ ok: z.literal(true), value: alertEvidenceSchema }),
@@ -97,16 +101,17 @@ export function alertEvaluationJob(required: { context: CallContext; slot: numbe
 }
 /** Enqueue the current slot at boot, or a future successor, without starting anything.
  * Returns a typed enqueue/validation failure; first enqueue retains its due time.
+ * intervalMs lets a harness keep a whole run inside one slot; the product cadence stays the default.
  * @example enqueueAlertEvaluation({ context, slot: Math.floor(now / 900000), unit, clock, ids })
  * @complexity One indexed outbox enqueue/transaction with bounded payload.
  */
-export async function enqueueAlertEvaluation(required: { context: CallContext; slot: number; unit: UnitOfWork; clock: ClockPort; ids: IdPort }): Promise<Outcome<void>> {
+export async function enqueueAlertEvaluation(required: { context: CallContext; slot: number; unit: UnitOfWork; clock: ClockPort; ids: IdPort; intervalMs?: number }): Promise<Outcome<void>> {
     const parsed = parseBoundary({ schema: evaluationInput, input: { context: required.context, slot: required.slot, now: required.clock.now({}) } });
     if (!parsed.ok) return parsed;
     const { context, slot } = parsed.value;
     try {
         const repo = createSqlJobRepo({ database: required.unit, clock: required.clock, ids: required.ids, retryPolicy: formRetryPolicy });
-        const result = await repo.enqueue({ context, job: alertEvaluationJob({ context, slot }), availableAt: slot * ALERT_EVALUATION_INTERVAL_MS });
+        const result = await repo.enqueue({ context, job: alertEvaluationJob({ context, slot }), availableAt: slot * alertInterval(required) });
         return result.ok ? { ok: true, value: undefined } : result;
     } catch { return alertFailure({ code: 'unavailable', message: 'Alert scheduling unavailable' }); }
 }
@@ -123,15 +128,16 @@ function observe(required: { context: CallContext; observer: ObserverPort; opera
  * @complexity One successor enqueue, one bounded source callback, <=300 notice inserts.
  */
 export async function evaluateAlerts(required: {
-    context: CallContext; slot: number; unit: UnitOfWork; clock: ClockPort; ids: IdPort; observer: ObserverPort;
+    context: CallContext; slot: number; unit: UnitOfWork; clock: ClockPort; ids: IdPort; observer: ObserverPort; intervalMs?: number;
     email?: { senderConnectionId: string };
     sources(input: { context: CallContext; limit: 100 }): Promise<Outcome<AlertEvidence>>;
 }): Promise<Outcome<void>> {
+    const intervalMs = alertInterval(required);
     const now = required.clock.now({});
     const parsed = parseBoundary({ schema: evaluationInput, input: { context: required.context, slot: required.slot, now } });
     if (!parsed.ok) return parsed;
-    if (required.slot > Math.floor(now / ALERT_EVALUATION_INTERVAL_MS)) return alertFailure({ code: 'invalid_input', message: 'Evaluation is not due' });
-    const scheduled = await enqueueAlertEvaluation({ ...required, slot: Math.floor(now / ALERT_EVALUATION_INTERVAL_MS) + 1 });
+    if (required.slot > Math.floor(now / intervalMs)) return alertFailure({ code: 'invalid_input', message: 'Evaluation is not due' });
+    const scheduled = await enqueueAlertEvaluation({ ...required, intervalMs, slot: Math.floor(now / intervalMs) + 1 });
     if (!scheduled.ok) return scheduled;
     let result: Outcome<void>;
     try {

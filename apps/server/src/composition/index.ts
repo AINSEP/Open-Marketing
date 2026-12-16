@@ -128,6 +128,8 @@ export interface ServerBootIo extends HttpEffects {
     readonly ready: (required: { studioUrl: string }) => void;
     /** Fixture-only catalog evidence. Never mounted as an HTTP or MCP endpoint. */
     readonly catalogEvidence?: (required: Awaited<ReturnType<typeof projectToolCatalog>>) => Promise<void>;
+    /** Fixture-only: lengthen the alert recurrence so a run cannot cross a slot boundary. */
+    readonly alertEvaluationIntervalMs?: number;
     readonly agentEffects?: AgentEffects;
     readonly addonEffects?: (required: { clock: ClockPort; ids: IdPort }) => AddonEffects;
     readonly addonYaml?: YamlReaderPort;
@@ -521,7 +523,8 @@ export async function bootServer(required: {
         Object.assign(services, { safety: { ...services.safety, halt: halt.halt } });
         const ownerSettings = bootOwnerSettings({ addons: resources.addons, unit: database.unit, timezone: config.value.timezone, ownerEmail: config.value.ownerEmail, pluginBackends });
         const alerts = bindAlerts({ unit: database.unit, clock: required.clock, ids: required.ids, confirmations: resources.confirmations, approver: services.approver!,
-            accountBindings: catalogScope.accountBindings, db: campaignDb, reporting, host: pluginBackends, schedule: required.io.schedule, observer: required.observer });
+            accountBindings: catalogScope.accountBindings, db: campaignDb, reporting, host: pluginBackends, schedule: required.io.schedule, observer: required.observer,
+            intervalMs: required.io.alertEvaluationIntervalMs });
         services.alerts = alerts;
         const organicSchedules = bindOrganicSchedules({ ...required, unit: database.unit, owner: context,
             definitions: input => pluginBackends?.definitions(input) ?? Promise.resolve({ ok: true as const, value: [] }),
