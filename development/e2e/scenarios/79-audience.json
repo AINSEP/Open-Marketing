@@ -1,0 +1,54 @@
+{
+  "id": "79-audience",
+  "why": "Create an Audience segment from plain language, read its members and contacts, send it to an ad platform custom audience behind the exact card, and delete it behind another card.",
+  "guards": "Synthetic leads only. Local sharing authority denies every member, so nothing is hashed or uploaded; the result reports counts only.",
+  "surfaces": ["web"],
+  "live": false,
+  "seed": [
+    {"do": "tool", "name": "om_leads_add", "operationId": "e2e-audience-lead", "input": {"name": "Lena Park", "email": "lena@example.test", "source": "LA expo", "consent": "unknown"}, "save": "lead"},
+    {"do": "tool", "name": "om_leads_tag_add", "operationId": "e2e-audience-tag", "input": {"leadIds": ["{{lead.leadId}}"], "tag": "LA", "changeId": "e2e-audience-tag"}}
+  ],
+  "steps": [
+    {
+      "do": "prompt",
+      "text": "Make an LA segment, show who is in it, send it to my custom audience aud-1, then delete the segment.",
+      "decisions": [
+        {
+          "choice": "allow",
+          "card": {"classification": "destructive", "arguments": {"tool": "om_audience_segment_send", "input": {"segmentId": "{{result.om_audience_segment_save.segmentId}}",
+            "pluginId": "meta-ads", "connectionId": "fixture-meta", "accountId": "123", "audienceId": "aud-1"}}}
+        },
+        {
+          "choice": "allow",
+          "card": {"classification": "destructive", "arguments": {"tool": "om_audience_segment_delete", "input": {"segmentId": "{{result.om_audience_segment_save.segmentId}}", "revision": 1}}}
+        }
+      ]
+    },
+    {"do": "click", "target": {"role": "link", "name": "Audience"}},
+    {"do": "visible", "target": {"text": "Lena Park"}}
+  ],
+  "modelTurns": [
+    {"calls": [{"name": "execute_delegated_tool", "input": {"toolId": "om_audience_segment_save", "input": {"name": "LA", "rules": {"tags": ["LA"]}}}}]},
+    {"calls": [{"name": "execute_readonly_delegated_tool", "input": {"toolId": "om_audience_segments_list", "input": {}}}], "after": "om_audience_segment_save"},
+    {"calls": [{"name": "execute_readonly_delegated_tool", "input": {"toolId": "om_audience_segment_members", "input": {"segmentId": "{{result.om_audience_segment_save.segmentId}}"}}}], "after": "om_audience_segments_list"},
+    {"calls": [{"name": "execute_readonly_delegated_tool", "input": {"toolId": "om_contacts_list", "input": {"page": {"limit": 10}}}}], "after": "om_audience_segment_members"},
+    {"calls": [{"name": "execute_delegated_tool", "input": {"toolId": "om_audience_segment_send", "input": {"segmentId": "{{result.om_audience_segment_save.segmentId}}",
+      "pluginId": "meta-ads", "connectionId": "fixture-meta", "accountId": "123", "audienceId": "aud-1"}}}], "after": "om_contacts_list"},
+    {"calls": [{"name": "execute_delegated_tool", "input": {"toolId": "om_audience_segment_delete", "input": {"segmentId": "{{result.om_audience_segment_save.segmentId}}", "revision": 1}}}], "after": "om_audience_segment_send"},
+    {"after": "om_audience_segment_delete", "text": ["Lena Park is in the LA segment. Sharing was not permitted for her, so nothing was uploaded. The segment is deleted."]}
+  ],
+  "expect": {
+    "calls": [
+      {"name": "om_audience_segment_save", "result": {"status": "completed", "output": {"name": "LA", "revision": 1}}, "receipt": {"status": "completed"}},
+      {"name": "om_audience_segments_list", "result": {"status": "completed", "output": {"items": [{"name": "LA"}]}}},
+      {"name": "om_audience_segment_members", "result": {"status": "completed", "output": {"items": [{"name": "Lena Park", "tags": ["LA"]}], "truncated": false}}},
+      {"name": "om_contacts_list", "result": {"status": "completed", "output": {"cursor": null}}},
+      {"name": "om_audience_segment_send", "result": {"status": "completed", "output": {"accepted": 0, "not_permitted": 1, "failed": 0}}, "receipt": {"status": "completed"}},
+      {"name": "om_audience_segment_delete", "result": {"status": "completed", "output": {"deleted": true}}, "receipt": {"status": "completed"}}
+    ],
+    "cards": 2,
+    "db": [{"sql": "SELECT COUNT(*) AS n FROM server_audience_segment", "rows": [{"n": 0}]}],
+    "forbiddenCalls": ["om_privacy_request_erasure", "om_contacts_merge"],
+    "noPost": true
+  }
+}

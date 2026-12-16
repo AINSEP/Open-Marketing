@@ -120,7 +120,16 @@ const plannedNote = async ({ scope }) => {
   await scope.getByRole('note').filter({ hasText: /^Soon This page is not open yet\.$/ }).waitFor();
   assert.equal(await scope.locator('[data-planned-sketch]').count(), 1, 'Planned page lost its layout sketch');
 };
-for (const route of ['/connect', '/audience', '/inbox', '/automations', '/reports']) routeChecks[route] = plannedNote;
+for (const route of ['/connect', '/inbox', '/automations']) routeChecks[route] = plannedNote;
+// Audience and Reports are open pages: their own list or empty state, never a planned sketch.
+routeChecks['/audience'] = async ({ scope }) => {
+  await scope.getByRole('search').waitFor();
+  assert.equal(await scope.locator('[data-planned-sketch]').count(), 0, 'Audience fell back to a planned sketch');
+};
+routeChecks['/reports'] = async ({ scope }) => {
+  await scope.getByRole('heading', { name: 'Saved reports' }).waitFor();
+  assert.equal(await scope.locator('[data-planned-sketch]').count(), 0, 'Reports fell back to a planned sketch');
+};
 // Calendar is the Calendar agent plugin's own page: its mounted fragment, or a note that sends the owner to Agent Plugins.
 routeChecks['/calendar'] = async ({ scope }) => {
   await scope.locator('section.jini-calendar, .om-calendar__problem').first().waitFor();

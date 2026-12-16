@@ -29,8 +29,8 @@ export const coverage = {
   '/marketplace/plugins': [['25'], { plugins: 'soon', 'agent-plugins': 'soon' }],
   '/connect': [['25'], {}],
   '/calendar': [['25'], {}],
-  '/audience': [['25'], {}],
+  '/audience': [['25', '79-audience'], {}],
   '/inbox': [['25'], {}],
   '/automations': [['25'], {}],
-  '/reports': [['25'], {}],
+  '/reports': [['25', '79-reports'], {}],
 };

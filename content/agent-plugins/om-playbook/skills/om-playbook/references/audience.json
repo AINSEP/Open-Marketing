@@ -1,8 +1,16 @@
 {
   "id": "audience",
   "title": "Audience",
-  "status": "not built yet",
-  "explanation": "Explain that the Audience page is not available. Offer connected contact tools for specific contact tasks, subject to consent and privacy rules.",
-  "tools": [],
-  "approval": "There are no actions on this page. Existing tools elsewhere retain their own server policy."
+  "status": "available",
+  "explanation": "Audience lists leads and contacts together. Contacts show metadata only; email and phone are never returned. Search leads with om_leads_list query (name or source text) or subjectId, list contacts with om_contacts_list, and add or remove tags with om_leads_tag_add and om_leads_tag_remove. Segments are saved lead rules the assistant can create from plain language with om_audience_segment_save: stage, tags (all must match), source, query and createdWithinDays. For example \"won in the last 30 days\" is { stage: \"won\", createdWithinDays: 30 } and \"LA 25-34\" is { tags: [\"LA\", \"25-34\"] } when those tags exist. Read members with om_audience_segment_members. om_audience_segment_send uploads a segment to an existing custom audience on a connected ad platform; only contacts whose consent allows sharing are hashed and sent, and the result reports counts, never addresses. Deleting a person is privacy erasure, not an Audience action.",
+  "tools": [
+    "om_contacts_list",
+    "om_leads_list",
+    "om_audience_segment_save",
+    "om_audience_segments_list",
+    "om_audience_segment_members",
+    "om_audience_segment_delete",
+    "om_audience_segment_send"
+  ],
+  "approval": "Saving a segment and editing tags are local. Sending a segment to an ad platform and deleting a segment each open an exact owner approval card."
 }
