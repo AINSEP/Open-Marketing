@@ -20,6 +20,17 @@ function observeReport() {
   window.reportEvidence = ({ canvas }) => ({ labels: Object.fromEntries(labels.get(canvas)), chat: [...activity].join('\n') });
 }
 
+/** The table can paint before the chart provider's stylesheet lands; read the caption padding once it settles. */
+async function settledCaptionPadding({ table, page }) {
+  const read = () => table.locator('caption').evaluate(function () { return parseFloat(getComputedStyle(arguments[0]).paddingInlineStart); });
+  let padding = await read();
+  for (let tries = 0; padding < 12 && tries < 20; tries++) {
+    await page.waitForTimeout(250);
+    padding = await read();
+  }
+  return padding;
+}
+
 export async function playgroundReport({ ctx }) {
   const { page } = ctx.session;
   await page.emulateMedia({ reducedMotion: 'reduce' });
@@ -53,13 +64,7 @@ export async function playgroundReport({ ctx }) {
   const title = labels['Weekly spend'];
   const unit = labels['Spend (USD)'];
   const week = labels['Week (UTC)'];
-  const captionPadding = () => table.locator('caption').evaluate(function () { return parseFloat(getComputedStyle(arguments[0]).paddingInlineStart); });
-  // The table can paint before the chart provider's stylesheet lands; read the padding once it settles.
-  let caption = await captionPadding();
-  for (let tries = 0; caption < 12 && tries < 20; tries++) {
-    await page.waitForTimeout(250);
-    caption = await captionPadding();
-  }
+  const caption = await settledCaptionPadding({ table, page });
   const previous = await cards.nth(-2).boundingBox();
   const last = await cards.last().boundingBox();
   const cells = await table.getByRole('cell').allTextContents();

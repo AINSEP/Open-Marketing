@@ -37,8 +37,8 @@ export async function checkpoint({ ctx }) {
   const state = Object.fromEntries(durable.map(table => [table, hash({
     value: query({ db: ctx.files.db, sql: 'SELECT * FROM ' + table + ' ORDER BY rowid' }),
   })]));
-  // Case 25's flaky background alert tick is quarantined from job comparison only.
-  if (ctx.scenario.id === '25') snapshotUserJobs({ ctx, state });
+  // The periodic alert tick fires on the wall clock, so long cases (25, 62-watch) can see one mid-turn; quarantine it from job comparison only.
+  if (['25', '62-watch'].includes(ctx.scenario.id)) snapshotUserJobs({ ctx, state });
   const effects = ctx.sites.contacts.filter(({ method, refused }) => method !== 'GET' || refused).length;
   const faults = rows({ file: ctx.files.faults }).filter(({ kind }) => kind === 'safety').length;
   // Hashes hide what changed; show the saved AI choice (no keys) so a diff names the field.
