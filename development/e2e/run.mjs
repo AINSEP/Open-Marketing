@@ -70,6 +70,8 @@ async function bundledManifest({ directory }) {
     credentialCards: extension?.credentialCards ?? manifest.extensions?.jini?.credentialCards ?? [] };
 }
 
+// The chat picker no longer offers the retired "default" level and rewrites a saved one to its first level when the dock opens,
+// which landed inside a turn's state check; seed an advertised level instead.
 function selectModel({ plugins, env, live, replayModel }) {
   const selection = replayModel ?? (live ? { provider: env.OM_E2E_MODEL_PROVIDER, model: env.OM_E2E_MODEL } : undefined);
   const plugin = plugins.find(({ id, provider }) => selection ? id === selection.provider : provider?.protocol === 'openai');
@@ -81,7 +83,7 @@ function selectModel({ plugins, env, live, replayModel }) {
   assert(url.protocol === 'https:' && url.origin === endpoint, 'Model plugin endpoint must be a bare HTTPS origin');
   assert(!live || model.pricing?.inputUsdPerMTok && model.pricing?.outputUsdPerMTok,
     'Live model must have input and output pricing in its installed declaration');
-  return { provider: plugin.id, model: model.id, protocol, endpoint, effort: replayModel?.effort ?? model.efforts?.[0]?.id };
+  return { provider: plugin.id, model: model.id, protocol, endpoint, effort: replayModel?.effort ?? model.efforts?.find(({ id }) => id !== 'default')?.id ?? model.efforts?.[0]?.id };
 }
 
 function modelConfiguration({ plugins, options, env }) {

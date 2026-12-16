@@ -53,7 +53,13 @@ export async function playgroundReport({ ctx }) {
   const title = labels['Weekly spend'];
   const unit = labels['Spend (USD)'];
   const week = labels['Week (UTC)'];
-  const caption = await table.locator('caption').evaluate(function () { return parseFloat(getComputedStyle(arguments[0]).paddingInlineStart); });
+  const captionPadding = () => table.locator('caption').evaluate(function () { return parseFloat(getComputedStyle(arguments[0]).paddingInlineStart); });
+  // The table can paint before the chart provider's stylesheet lands; read the padding once it settles.
+  let caption = await captionPadding();
+  for (let tries = 0; caption < 12 && tries < 20; tries++) {
+    await page.waitForTimeout(250);
+    caption = await captionPadding();
+  }
   const previous = await cards.nth(-2).boundingBox();
   const last = await cards.last().boundingBox();
   const cells = await table.getByRole('cell').allTextContents();
