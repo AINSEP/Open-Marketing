@@ -142,6 +142,8 @@ export function bindAgentPluginBackends(required: Dependencies) {
                 reconcile: (request: Parameters<ReturnType<typeof createConversionDispatcher>['reconcile']>[0], options?: CallOptions) => reconcileConversion({ dependencies: required, dispatcher: input, input: request }, options) };
         },
         haltStop: (input: { context: CallContext; pluginId: string; permit: HaltStopPermit }) => haltStop({ dependencies: required, ...input }),
+        /** Pause one remote campaign by hand after the owning exact `om_campaign_pause` card. */
+        pauseCampaign: (input: Omit<Parameters<typeof pauseCampaign>[0], 'dependencies'>, options?: CallOptions) => pauseCampaign({ dependencies: required, ...input }, options),
         /** Send through the selected installed module; reserve must recheck notification consent.
          * @example backends.mail({ context, pluginId, request: { connectionId, idempotencyKey, message, reserve } }); */
         mail: (input: MailInvocation) => mail({ dependencies: required, ...input }),
@@ -801,7 +803,7 @@ async function ingestWebhook(required: WebhookInvocation & { dependencies: Depen
  * Missing exports return not_implemented; malformed input/output returns a typed boundary failure.
  * @complexity One factory/capability call; O(n) output validation, reporting bounded to 5000 rows.
  */
-async function capabilityCall(required: Execution & { capabilityId: CallableCapabilityId | ActivationCapability | 'campaign.halt-stop.v1' | 'organic.publish.v1' }): Promise<Outcome<unknown>> {
+async function capabilityCall(required: Execution & { capabilityId: CallableCapabilityId | ActivationCapability | 'campaign.halt-stop.v1' | 'organic.publish.v1' | 'campaign.cut.v1' }): Promise<Outcome<unknown>> {
     const { capabilityId } = required;
     const parsed = parseBoundary<CapabilityInput<typeof capabilityId>>({ schema: capabilityCatalog[capabilityId].input, input: required.input.arguments });
     if (!parsed.ok) return parsed;
@@ -824,7 +826,7 @@ async function capabilityCall(required: Execution & { capabilityId: CallableCapa
 }
 
 /** Schema-valid data must also belong to the requested identity/window, not another account. */
-function capabilityOutputScope(required: { execution: Execution; capabilityId: CallableCapabilityId | ActivationCapability | 'campaign.halt-stop.v1' | 'organic.publish.v1'; output: unknown }): Outcome<unknown> {
+function capabilityOutputScope(required: { execution: Execution; capabilityId: CallableCapabilityId | ActivationCapability | 'campaign.halt-stop.v1' | 'organic.publish.v1' | 'campaign.cut.v1'; output: unknown }): Outcome<unknown> {
     const { execution } = required;
     if (required.capabilityId === 'report.metrics.v1') return reportingOutputScope(required);
     if (required.capabilityId === 'campaign.status.v1') {
@@ -1070,10 +1072,12 @@ const campaignJobPayloadSchema = z.object({ operationId: idSchema,
     payload: z.object({ pluginId: z.literal('om-campaigns'), input: z.object({ operationId: idSchema,
         arguments: z.object({ intent: z.literal('deploy-paused'), request: effectRequestSchema.passthrough() }) }) }) })
     .refine(job => job.operationId === job.payload.input.operationId && job.operationId === job.payload.input.arguments.request.envelope.operationId);
+/** Exactly one stop scope: the halted ad account or the saved campaign paused by hand. */
+const stopTargetKey = z.union([z.strictObject({ accountId: idSchema, campaignId: z.undefined() }), z.strictObject({ accountId: z.undefined(), campaignId: idSchema })]);
 const campaignPageKeysSchema = z.array(z.strictObject({ campaignId: idSchema, draftOperationId: idSchema })).max(100);
 export type CampaignDeploymentSummary = { campaignId: string; operationId: string; status: 'paused' | 'draft' | 'partial' | 'denied' | 'unknown'; references: string[] };
-/** One remote campaign that a paused deployment acknowledged, grouped by its vendor connection. */
-export type CampaignStopTarget = { readonly connectionId: string; readonly campaignId: string };
+/** One remote campaign a saved deployment names, with the vendor connection and ad account it lives in. */
+export type CampaignStopTarget = { readonly connectionId: string; readonly accountId: string; readonly campaignId: string };
 /** Select a receipt, never its Outcome wrapper or malformed later evidence.
  * @complexity O(n*b) time, O(n+b) space; <=128 entries of <=64 KiB each, no I/O. */
 export function latestDeploymentReceipt(required: { evidence: Record<string, unknown>[] }): z.infer<typeof campaignDeploymentReceiptSchema> | undefined {
@@ -1092,18 +1096,19 @@ function stopCampaignId({ receipt }: { receipt?: CampaignDeploymentReceipt }): s
     if (references.success) return references.data.campaign;
     return receipt.status === 'acknowledged' ? receipt.entityIds[0] : undefined;
 }
-/** One saved deployment contributes only acknowledged paused campaign IDs for the halted account. */
-async function jobStopTargets(required: { session: SqlSession; tenantId: string; jobId: string; payload: unknown; accountId: string }): Promise<Outcome<readonly CampaignStopTarget[]>> {
+/** One saved deployment contributes the remote campaign IDs its receipts name, optionally for one account. */
+async function jobStopTargets(required: { session: SqlSession; tenantId: string; jobId: string; payload: unknown; accountId?: string }): Promise<Outcome<readonly CampaignStopTarget[]>> {
     const payload = boundedJsonSchema.safeParse(required.payload);
     const job = payload.success ? campaignJobPayloadSchema.safeParse(payload.data) : undefined;
     if (!job?.success) return { ok: true, value: [] };
     const targets: CampaignStopTarget[] = [];
     for (const call of job.data.payload.input.arguments.request.pausedCampaignCalls ?? []) {
-        if (call.envelope.accountId !== required.accountId) continue;
+        const accountId = call.envelope.accountId;
+        if (!accountId || (required.accountId !== undefined && accountId !== required.accountId)) continue;
         const journal = await jobEvidence({ session: required.session, tenantId: required.tenantId, jobId: required.jobId });
         if (!journal.ok) return journal;
         const campaignId = stopCampaignId({ receipt: latestDeploymentReceipt({ evidence: journal.value.filter(item => item.operationId === call.envelope.operationId) }) });
-        if (campaignId) targets.push({ connectionId: call.envelope.connectionId, campaignId });
+        if (campaignId) targets.push({ connectionId: call.envelope.connectionId, accountId, campaignId });
     }
     return { ok: true, value: targets };
 }
@@ -1660,6 +1665,30 @@ async function haltStop(required: { dependencies: Dependencies; context: CallCon
         return await capabilityCall({ ...execution, capabilityId: 'campaign.halt-stop.v1' });
     } catch { return localFailure({ message: 'Stop result unknown; reconcile before retrying' }); }
 }
+/** Pause one remote campaign through the plugin's campaign.cut.v1 control. Only the spend-reducing
+ * "pause" action exists here; the owning OM tool shows the exact card first and every egress still
+ * rechecks the binding and halt. The plugin readback decides the outcome; an unknown cut is never retried.
+ * @complexity One state/module load and one plugin call (one write plus bounded reads).
+ */
+async function pauseCampaign(required: { dependencies: Dependencies; context: CallContext; pluginId: string;
+    connection: { connectionId: string; accountId: string }; entityId: string; operationId: string }, optional?: CallOptions): Promise<Outcome<unknown>> {
+    if (required.dependencies.mode === 'read_only') return localFailure({ code: 'forbidden', message: 'Local vendor account mode is read-only' });
+    try {
+        const loaded = await required.dependencies.state({ context: required.context, pluginId: required.pluginId });
+        if (!loaded?.admitted || !loaded.enabled || capabilityAdmission({ state: loaded, pluginId: required.pluginId, name: 'campaign.cut.v1' }))
+            return localFailure({ code: 'forbidden', message: 'This ad platform cannot pause campaigns here' });
+        const state = { ...loaded, packageRevision: loaded.revision, revision: await executableRevision({ ...required, state: loaded }) };
+        const moduleUrl = new URL(pluginModuleUrl({ state }));
+        moduleUrl.searchParams.set('revision', state.revision);
+        const module = { ...await required.dependencies.loadModule({ moduleUrl: moduleUrl.href }) };
+        const args = { operationId: required.operationId, entityId: required.entityId, action: 'pause' as const };
+        const execution: Execution = { dependencies: required.dependencies, context: required.context, pluginId: required.pluginId, state, module, signal: optional?.signal,
+            input: { operationId: required.operationId, ...required.connection, arguments: args },
+            contribution: { name: 'campaign.cut.v1', description: 'Typed campaign pause', effects: ['write'], inputSchema: {}, parse: () => ({ ok: true, value: args }) } };
+        if (!await bindingCurrent(execution)) return localFailure({ code: 'forbidden', message: 'Pause account binding unavailable' });
+        return await capabilityCall({ ...execution, capabilityId: 'campaign.cut.v1' });
+    } catch { return localFailure({ message: 'Pause result unknown; read the campaign status before trying again' }); }
+}
 /** Invoke the fixed tool factory with call-local dependencies and the reviewed input.
  * @complexity One factory/invocation; existing binding/egress fences own all external I/O.
  */
@@ -1793,12 +1822,13 @@ export function bindAgentPluginJobs(required: { unit: UnitOfWork; clock: ClockPo
             return { ok: true, value: summaries };
         } });
     }
-    /** Remote campaign IDs named by saved deployment receipts (acknowledged or lost) for one ad account.
-     * Reads only the existing immutable job journal: no vendor call, new table or authority.
+    /** Remote campaign IDs named by saved deployment receipts (acknowledged or lost) for one ad
+     * account (halt) or one saved campaign (hand pause). Reads only the existing immutable job
+     * journal: no vendor call, new table or authority.
      * @complexity <=100 deployment jobs and <=128 evidence entries each, sequential.
      */
-    async function campaignStopTargets(input: { context: CallContext; accountId: string }, optional?: CallOptions): Promise<Outcome<readonly CampaignStopTarget[]>> {
-        if (!idSchema.safeParse(input.accountId).success) return localFailure({ code: 'invalid_input', message: 'Invalid stop account' });
+    async function campaignStopTargets(input: { context: CallContext; accountId?: string; campaignId?: string }, optional?: CallOptions): Promise<Outcome<readonly CampaignStopTarget[]>> {
+        if (!stopTargetKey.safeParse({ accountId: input.accountId, campaignId: input.campaignId }).success) return localFailure({ code: 'invalid_input', message: 'Invalid stop account or campaign' });
         if (optional?.signal?.aborted) return localFailure({ code: 'cancelled', message: 'Stop target read cancelled' });
         const tenantId = jobTenant(input);
         return database.transaction({ work: async ({ session }) => {
@@ -1806,12 +1836,13 @@ export function bindAgentPluginJobs(required: { unit: UnitOfWork; clock: ClockPo
                 WHERE tenant_id=$1 AND operation='agent-plugin.invoke'
                     AND json_extract(payload, '$.payload.pluginId')='om-campaigns'
                     AND json_extract(payload, '$.payload.input.arguments.intent')='deploy-paused'
-                ORDER BY created_at DESC, id DESC LIMIT 100`, values: [tenantId] });
+                    AND ($2 IS NULL OR json_extract(payload, '$.payload.input.arguments.request.arguments.input.campaignId')=$2)
+                ORDER BY created_at DESC, id DESC LIMIT 100`, values: [tenantId, input.campaignId ?? null] });
             const targets = new Map<string, CampaignStopTarget>();
             for (const row of rows.rows) {
                 const found = await jobStopTargets({ session, tenantId, jobId: String(row.id), payload: JSON.parse(String(row.payload)), accountId: input.accountId });
                 if (!found.ok) return found;
-                for (const target of found.value) targets.set(target.connectionId + ':' + target.campaignId, target);
+                for (const target of found.value) targets.set(target.connectionId + ':' + target.accountId + ':' + target.campaignId, target);
             }
             return { ok: true, value: [...targets.values()] };
         } });

@@ -24,6 +24,7 @@ export function CampaignDetail({ row, api, runtime, refresh, startEditing }: Pro
     {row.detail && row.detail !== row.objective && <p>{row.detail}</p>}
     {missing && <p role="status"><Badge>{missing}</Badge></p>}
     {model.notice && <Notice tone="warning">{t(model.notice)}</Notice>}
+    {model.status && <p role="status">{t(model.status)}</p>}
     {model.editor ? <CampaignForm model={model} row={row} api={api} /> : <>
       <dl className="domain-facts">
         <div><dt>{t('Daily limit')}</dt><dd>{row.dailySpendCap ? t('{amount} per day', { amount: dailyAmount({ cap: row.dailySpendCap, locale }) }) : t('Not set')}</dd></div>
@@ -35,6 +36,8 @@ export function CampaignDetail({ row, api, runtime, refresh, startEditing }: Pro
       {adPreviews({ row, api })}
       {model.editable && <div className="integration-actions"><Button onPress={model.edit} disabled={model.busy}>{t('Edit campaign')}</Button>
         <Menu label={t('More actions')} items={model.actions} disabled={model.busy} /></div>}
+      {model.sent && <div className="integration-actions"><Button variant="secondary" onPress={model.pause} disabled={model.busy}>{t('Pause at ad platform')}</Button>
+        <Menu label={t('More actions')} items={model.sentActions} disabled={model.busy} /></div>}
     </>}
     {row.status === 'paused' && row.deploymentOperationId && <CampaignLaunchAction key={row.deploymentOperationId} api={api} runtime={runtime}
       campaignId={row.id} deploymentOperationId={row.deploymentOperationId} />}

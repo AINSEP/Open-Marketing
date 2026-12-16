@@ -51,7 +51,8 @@ function fixtureCapabilities(required: { pluginId: string; admitted: boolean }) 
     const module = sourceFor(required);
     const rows = module.tools.map(tool => ({ capabilityId: tool.name, effects: tool.effects }));
     return [...rows, { capabilityId: 'conversion.signup-trial.v1', effects: ['conversion'] },
-        { capabilityId: 'campaign.stop-only.v1', effects: ['halt_stop'] }, { capabilityId: 'campaign.status.v1', effects: ['read'] }].map(row => ({ ...row,
+        { capabilityId: 'campaign.stop-only.v1', effects: ['halt_stop'] }, { capabilityId: 'campaign.status.v1', effects: ['read'] },
+        { capabilityId: 'campaign.cut.v1', effects: ['write'] }].map(row => ({ ...row,
         pluginId: required.pluginId, version: 1, schemaFingerprint: 'b'.repeat(64), admitted: required.admitted }));
 }
 
@@ -200,6 +201,21 @@ it('runs the halt worker and pauses a deployed remote campaign in paused campaig
     } finally { await workers.stop({}); f.close(); }
 });
 
+it('pauses one sent campaign by hand through the plugin cut control, including in paused campaign mode', async () => {
+    const f = await fixture({ pluginId: 'meta-ads', mode: 'paused_campaigns' });
+    try {
+        const pause = { context, pluginId: 'meta-ads', connection: { connectionId: 'connection', accountId: '123' }, entityId: '456', operationId: 'pause-1' };
+        expect(await f.backend.pauseCampaign(pause)).toEqual({ ok: true, value: { status: 'observed', configured: 'paused' } });
+        const posted = f.calls.filter(call => call.options?.method === 'POST');
+        expect(posted.map(call => new URL(call.url).pathname)).toEqual(['/v26.0/456']);
+        expect(new URLSearchParams(String(posted[0]?.options?.body)).get('status')).toBe('PAUSED');
+        expect(await f.backend.pauseCampaign({ ...pause, connection: { connectionId: 'connection', accountId: '999' } })).toMatchObject({ ok: false, error: { code: 'forbidden' } });
+        f.unadmit();
+        expect(await f.backend.pauseCampaign(pause)).toMatchObject({ ok: false, error: { code: 'forbidden' } });
+        expect(f.calls.filter(call => call.options?.method === 'POST')).toHaveLength(1);
+    } finally { f.close(); }
+});
+
 it('does not enqueue mixed-invalid halt targets and keeps local halt when remote work is unavailable', async () => {
     const f = await fixture(); const requests: HaltStopRequest[] = [];
     const service = safety({ f, requests });
@@ -222,7 +238,7 @@ it('reads acknowledged remote campaign IDs from paused deployment evidence for t
     const f = await fixture();
     const child = { envelope: { operationId: 'deploy-child', connectionId: 'connection', accountId: '123', effects: ['write'], argumentsDigest: 'a'.repeat(64), moneyExposure: null, requiredLimit: null },
         arguments: { tool: 'vendor_linkedin_ads_campaign_deploy_paused' }, pluginDigest: 'a'.repeat(64), schemaFingerprint: 'b'.repeat(64) };
-    const request = { ...child, envelope: { ...child.envelope, operationId: 'deployment-root', accountId: null }, arguments: { calls: [] }, pausedCampaignCalls: [child] };
+    const request = { ...child, envelope: { ...child.envelope, operationId: 'deployment-root', accountId: null }, arguments: { calls: [], input: { campaignId: 'neutral-campaign-1' } }, pausedCampaignCalls: [child] };
     const payload = { operationId: 'deployment-root', payload: { pluginId: 'om-campaigns', input: { operationId: 'deployment-root', arguments: { intent: 'deploy-paused', request } } } };
     const tenantId = jobTenant({ context });
     f.native.prepare(`INSERT INTO job (id, tenant_id, idempotency_key, request_digest, operation, payload, state, attempts, available_at, created_at)
@@ -233,13 +249,17 @@ it('reads acknowledged remote campaign IDs from paused deployment evidence for t
     attempt({ sequence: 1, result: { status: 'acknowledged', state: 'paused', entityIds: ['903'], references: { campaign: '903', adset: '904' } } });
     const jobs = bindAgentPluginJobs({ unit: f.database.unit, clock, ids: f.ids, observer });
     try {
-        expect(value({ result: await jobs.campaignStopTargets({ context, accountId: '123' }) })).toEqual([{ connectionId: 'connection', campaignId: '903' }]);
+        expect(value({ result: await jobs.campaignStopTargets({ context, accountId: '123' }) })).toEqual([{ connectionId: 'connection', accountId: '123', campaignId: '903' }]);
         expect(value({ result: await jobs.campaignStopTargets({ context, accountId: '456' }) })).toEqual([]);
         attempt({ sequence: 2, result: { status: 'unknown', state: 'paused', entityIds: ['903'] } });
         expect(value({ result: await jobs.campaignStopTargets({ context, accountId: '123' }) })).toEqual([]);
         // A lost (unknown) deployment that reconciled a remote campaign reference may still serve: halt must pause it.
         attempt({ sequence: 3, result: { status: 'unknown', state: 'paused', entityIds: [], references: { campaign: '903', adset: '904' } } });
-        expect(value({ result: await jobs.campaignStopTargets({ context, accountId: '123' }) })).toEqual([{ connectionId: 'connection', campaignId: '903' }]);
+        expect(value({ result: await jobs.campaignStopTargets({ context, accountId: '123' }) })).toEqual([{ connectionId: 'connection', accountId: '123', campaignId: '903' }]);
+        // A hand pause reads the same evidence, scoped to the one saved campaign.
+        expect(value({ result: await jobs.campaignStopTargets({ context, campaignId: 'neutral-campaign-1' }) })).toEqual([{ connectionId: 'connection', accountId: '123', campaignId: '903' }]);
+        expect(value({ result: await jobs.campaignStopTargets({ context, campaignId: 'neutral-campaign-2' }) })).toEqual([]);
+        expect(await jobs.campaignStopTargets({ context, accountId: '123', campaignId: 'neutral-campaign-1' })).toMatchObject({ ok: false, error: { code: 'invalid_input' } });
     } finally { f.close(); }
 });
 

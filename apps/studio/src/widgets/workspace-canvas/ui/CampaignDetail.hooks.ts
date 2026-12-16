@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState, type ChangeEvent, type FormEvent } from 'react';
 import { useT } from '@jini-ai/ui';
+import { z } from 'zod';
 import { campaignEditReceiptSchema } from '@open-marketing/campaign-wire';
-import type { MediaItem } from '@open-marketing/contracts';
+import { idSchema, type MediaItem } from '@open-marketing/contracts';
 import { studioAdminKit } from '../../../shared/ui/admin-kit.js';
 import { useAddonOperation } from '../../../shared/api/addon-operation.hooks.js';
 import type { StudioApiPort, StudioRow, StudioRuntime } from '../../../shared/api/index.js';
@@ -13,18 +14,21 @@ type Editor = { row: StudioRow; original: EditFields; fields: EditFields };
 type AdField = 'creativeId' | 'destinationUrl' | 'headline' | 'primaryText' | 'description' | 'callToAction';
 const stale = 'This campaign changed while you were editing. Reload the latest version before saving.';
 const unknown = 'We couldn’t verify the change. Check status before trying again.';
+/** `om_campaign_pause` receipt: paused only when the ad platform's readback says so. */
+const pauseReceiptSchema = z.strictObject({ campaignId: idSchema, status: z.enum(['paused', 'unknown']), remoteCampaigns: z.int().min(1).max(100) });
 
 export function useCampaignDetail({ row, api, runtime, refresh, startEditing }: Props) {
   const t = useT();
   const [editor, setEditor] = useState<Editor | null>(null);
   const [notice, setNotice] = useState('');
+  const [status, setStatus] = useState('');
   const { isDirty } = studioAdminKit.hooks.useDirtyGuard({ current: editor?.fields, original: editor?.original ?? null }, { translate: t });
   const writes = studioAdminKit.hooks.useSerialWrites();
   const operation = useAddonOperation({ api, runtime });
   const images = useCampaignImages({ api, runtime, editing: editor !== null });
   const busy = operation.waiting;
 
-  function close() { setEditor(null); setNotice(''); }
+  function close() { setEditor(null); setNotice(''); setStatus(''); }
   const discard = useCampaignDiscard({ dirty: isDirty, close, busy, id: row.id });
 
   function edit() {
@@ -82,11 +86,22 @@ export function useCampaignDetail({ row, api, runtime, refresh, startEditing }: 
     if (!input) { setNotice('Check the name, dates, daily limit and links before saving.'); return; }
     void command({ name: 'om_campaign_update', input });
   }
+  /** Pause a sent campaign at its ad platform. It only stops spending; turning it back on is the reviewed launch. */
+  async function pause() {
+    if (busy) return;
+    setNotice(''); setStatus('');
+    const result = await writes.run({ task: () => operation.run({ name: 'om_campaign_pause', input: { campaignId: row.id }, target: row.id, schema: pauseReceiptSchema }) });
+    if (!result.ok) { setNotice(errorMessage({ code: result.error.code, message: result.error.message })); return; }
+    if (result.value.status === 'paused') setStatus('Paused at the ad platform.'); else setNotice(unknown);
+    refresh();
+  }
   function duplicate() { void command({ name: 'om_campaign_duplicate', input: { campaignId: row.id } }); }
   function remove() { void command({ name: 'om_campaign_delete', input: { campaignId: row.id, expectedRevision: row.revision } }); }
 
   const missing = row.missing?.length ? t('Missing: {items}', { items: row.missing.map(item => t(item)).join(', ') }) : '';
-  return { editor, images, isDirty, busy, notice, missing, editable, edit, change, objective, changeAd, dateChange, addAd, removeAd, save, discard,
+  const sent = !!row.deploymentOperationId && !!api.tool;
+  return { editor, images, isDirty, busy, notice, status, missing, editable, sent, edit, change, objective, changeAd, dateChange, addAd, removeAd, save, discard,
+    pause: () => { void pause(); }, sentActions: [{ id: 'duplicate', label: t('Duplicate'), onPress: duplicate }],
     objectiveOptions: Object.entries(objectives).map(([value, label]) => ({ value, label: t(label) })),
     actions: [{ id: 'duplicate', label: t('Duplicate'), onPress: duplicate }, { id: 'delete', label: t('Delete'), onPress: remove }],
   };

@@ -80,6 +80,7 @@ import { createSubjectLane } from './subject-lane.js';
 import { bindPrivacy } from './privacy.js';
 import { bindAgentPluginHaltJobs, createFormWorkers } from './workers.js';
 import { buildHaltTargets, verifyHaltTarget, type HaltTargetPorts } from './halt-targets.js';
+import { pauseSentCampaign } from './campaign-pause.js';
 import { listProcessUsage, sampleProcessPrivateMemory } from '@jini-ai/platform/process';
 import { createMemoryMonitor } from '../diagnostics-memory.js';
 import { createLocalAgent, createNodeAgentEffects, type AgentEffects } from './agent.js';
@@ -91,7 +92,7 @@ import { writeJsonFileAtomicAsync } from '@jini-ai/platform/fs';
 import type Database from 'better-sqlite3';
 import { bindCalendarTools, calendarPluginId, type CalendarPlugin } from './calendar.js';
 import { createCalendarPage, handleCalendarPageRequest, type CalendarPageReader } from '../inbound/calendar-page.js';
-import type { CallContext, ClockPort, IdPort, ObserverPort, Outcome, ServiceContext, UnitOfWork } from '@open-marketing/contracts';
+import type { CallContext, CallOptions, ClockPort, IdPort, ObserverPort, Outcome, ServiceContext, UnitOfWork } from '@open-marketing/contracts';
 import { z } from 'zod';
 import { createSqlCampaignRepo, type CampaignSqlPort } from '@open-marketing/campaigns';
 import { createMemoryAccountDispatchLock, createSqlConfirmationExchange, createSafetyService, createSqlSafetyRepo, type AccountDispatchLockPort, type ConfirmationExchangePort, type SafetySqlDatabase } from '@open-marketing/safety';
@@ -521,7 +522,7 @@ export async function bootServer(required: {
             prepare: (input, optional) => pluginBackends?.prepareCampaign(input, optional) ?? campaignUnavailable(),
             definitions: input => pluginBackends?.definitions(input) ?? campaignUnavailable(),
             execute: input => pluginBackends?.executeCampaign(input) ?? campaignUnavailable(), read: input => pluginBackends?.readCampaign(input) ?? campaignUnavailable() });
-        Object.assign(services, { safety: { ...services.safety, halt: halt.halt } });
+        Object.assign(services, { safety: { ...services.safety, halt: halt.halt }, campaignPause: halt.pause });
         const ownerSettings = bootOwnerSettings({ addons: resources.addons, unit: database.unit, timezone: config.value.timezone, ownerEmail: config.value.ownerEmail, pluginBackends });
         const alerts = bindAlerts({ unit: database.unit, clock: required.clock, ids: required.ids, confirmations: resources.confirmations, approver: services.approver!,
             accountBindings: catalogScope.accountBindings, db: campaignDb, reporting, host: pluginBackends, schedule: required.io.schedule, observer: required.observer,
@@ -877,9 +878,14 @@ function bindBootHalt(required: { services: OwnerServices; audit: Parameters<typ
                 ? verifyHaltTarget({ ...ports, context: haltCallContext({ context: input.context }), request: input.request })
                 : unavailable() },
         platformLimits: { get: unavailable } }, { observer: required.observer, haltServiceId: 'om-halt-worker', permitTtlMs: 120000 });
+    const jobs = bindAgentPluginJobs(required);
     return { ...bindAgentPluginHaltJobs({ ...required, safety,
         targets: input => required.pluginBackends ? buildHaltTargets({ ...ports, ...input }) : Promise.resolve({ ok: true, value: [] }),
-        stop: input => required.pluginBackends?.haltStop(input) ?? unavailable() }), safety };
+        stop: input => required.pluginBackends?.haltStop(input) ?? unavailable() }), safety,
+        // A hand pause reuses the same deployment evidence and connection list as the halt targets.
+        pause: (input: { context: CallContext; campaignId: string; operationId: string }, optional?: CallOptions) => pauseSentCampaign({ ...input,
+            listConnections: ports.listConnections, deployedCampaign: (read, options) => jobs.campaignStopTargets({ context: read.context, campaignId: read.campaignId }, options),
+            pause: (call, options) => required.pluginBackends?.pauseCampaign(call, options) ?? unavailable() }, optional) };
 }
 
 /** Bind existing services to the halt-target ports; no new store or vendor call is introduced. */

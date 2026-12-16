@@ -11,7 +11,7 @@ import type { OmFeatureServices } from './feature-services.js';
 import { localAccessDefinitions } from './local-access.js';
 import type { LocalAccessSettings } from '../composition/local-access-settings.js';
 import { ownerReadDefinitions, chartProviderDefinitions, currentWorkspaceDefinitions, workspaceSettingsDefinitions, accountBindingDefinitions, workspaceListDefinitions } from './workspace.js';
-import { campaignReadDefinitions, campaignDefinitions } from './campaigns.js';
+import { campaignPauseDefinitions, campaignReadDefinitions, campaignDefinitions } from './campaigns.js';
 import { safetyReadDefinitions, safetyDefinitions, paidSendingDefinitions } from './safety.js';
 import { assistantReadDefinitions, ownerSettingsDefinition, assistantDefinitions, runDefinitions } from './assistant.js';
 import { mailProviderDefinitions, conversionSettingsDefinitions, appendAddonDefinitions } from './addons.js';
@@ -77,6 +77,7 @@ export async function buildOmToolDefinitions(required: { context: CallContext; n
         ...privacyDefinitions({ privacy: services.privacy }),
         ...measureDefinitions({ measure: services.measure }),
         ...campaignDefinitions({ campaignWorkflow: services.campaignWorkflow, addons: required.addons }),
+        ...campaignPauseDefinitions(required),
         ...(services.campaignDeployment ? [services.campaignDeployment] : []),
         ...accountBindingDefinitions({ services }),
         ...auditDefinitions({ services }),
