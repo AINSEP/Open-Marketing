@@ -4,9 +4,10 @@ import { creativeDraft, lostDeployment, enquiries } from './workflows.mjs';
 import { analytics } from './two-site-metrics.mjs';
 import { demoChart } from './demo-chart.mjs';
 import { browserTrust } from './browser-trust.mjs';
+import { recentRegressions } from './regressions.mjs';
 
 
-export const hardScenarios = [analytics, demoChart, ...browserTrust, ...adsScenarios, creativeDraft, lostDeployment, enquiries, organicLimit, leadLimit, {
+export const hardScenarios = [analytics, demoChart, ...browserTrust, ...adsScenarios, creativeDraft, lostDeployment, enquiries, organicLimit, leadLimit, ...recentRegressions, {
   id: '25', why: 'Studio route and tab inventory has a rendered boundary for every entry.',
   guards: 'Catches new routes or tabs, broken deep links, and enabled Marketplace controls.',
   surfaces: ['web'], live: false, seed: [], steps: [{ do: 'coverage' }, {

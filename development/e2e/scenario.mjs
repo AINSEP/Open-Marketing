@@ -6,6 +6,7 @@ import { join } from 'node:path';
 import { z } from 'zod';
 import { studioNavigationTargetSchema } from '@open-marketing/contracts';
 import { prompt, writePromptValues } from './chat.mjs';
+import { assertWithinClocks } from './budget.mjs';
 import { desktopLifecycle } from './desktop.mjs';
 import { until } from './environment.mjs';
 import { assertCalls, dig, matches, query, runRecords } from './evidence.mjs';
@@ -171,6 +172,7 @@ async function uploadFixture({ fixture }) {
 }
 
 export async function perform({ ctx, step: raw }) {
+  assertWithinClocks();
   const step = substitute({ value: raw, lookup: ({ key }) => valueOf({ ctx, key }) });
   /** @type {import('playwright-core').Page} */
   const page = ctx.session.page;

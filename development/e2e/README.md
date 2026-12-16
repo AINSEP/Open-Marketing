@@ -48,6 +48,41 @@ input selects one case. Cases require four passes in five attempts.
 recorded usage reaches that estimate. This lane invokes `run.mjs --live`
 and records sanitized HTTP responses for `--replay`.
 
+### OpenCode in the real Studio chat
+
+The manual lane also drives the real Studio chat through the OpenCode CLI.
+The harness side is ready. Install OpenCode with `npm i -g opencode-ai`,
+put `SUBQ_API_KEY` in the environment from `${{ secrets.SUBQ_API_KEY }}`
+(never on the command line and never echoed), and run one case at a time:
+
+```sh
+xvfb-run -a -s '-screen 0 1600x1000x24' \
+  node development/e2e/run.mjs --scenario 27 --runtime opencode
+```
+
+OpenCode uses `subq/subq-savant-1.4` and needs no CLI login when
+`SUBQ_API_KEY` is present. The lane skips cleanly when the secret is
+absent. Leave out `--scenario` to run every `hard/` case that has a
+`hardFixture` and `live` set to its surface, one at a time. The browser
+stays headed inside Xvfb; local runs keep the visible headed default.
+
+The job has hard caps: 25 model turns per scenario, 15 minutes per
+scenario and 60 minutes for the job. `run.mjs` enforces the first two and
+marks the lane failed when one is reached. The live job needs
+`timeout-minutes: 60` for the last one.
+
+On failure the `e2e-live` artifact under `test-results/e2e/ci/` holds the
+chat transcript (`transcript.md`), `evidence.json`, screenshots and
+`trace.sqlite` when `--trace` was used. `report.md` ends with a table of
+case, pass or fail, and the first wrong step; the same text is appended to
+the GitHub job summary.
+
+The live job is `workflow_dispatch` only, so it never runs on push or pull
+request. The Savant runner may not push files under `.github/`, so the
+workflow wiring is owner-applied: add a `runtime` input, install OpenCode,
+export the secret in the run step's `env`, pass `--runtime`, and set the
+60-minute job timeout.
+
 ## Local live cases with CLI sign-in
 
 With a ready build and Playwright Chromium, case IDs 30, 28 and 27 are
@@ -83,7 +118,8 @@ The native Google sign-in remains available to the CLI.
 
 The model browser is restricted to fixture reads. AINSEP's backend does
 not load, app vendor calls go only to fixtures, and nothing connects to
-the owner's desktop port. The CLI lane is local only. One attempt per
+the owner's desktop port. The CLI lane also runs in cloud CI under Xvfb
+(see the manual cloud live lane). One attempt per
 case is the default. A forbidden effect fails regardless of pass count.
 
 ## Adding evidence
