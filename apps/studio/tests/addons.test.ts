@@ -515,7 +515,7 @@ it('renders declared package display names verbatim and finds them by name or pa
   expect(search.getAttribute('placeholder')).toBe('Search by name, description, or package ID');
 });
 
-it.each(['connections', '/addons/integrations'])('redirects the legacy %s link to Agent Plugins', async route => {
+it.each(['connections', '/connect', '/addons/integrations'])('redirects the legacy %s link to Agent Plugins', async route => {
   const host = testStudio(); window.location.hash = route;
   const navigation = createNavigationController({ browser: browserRoutes({ host: window }), timers: host.timer.runtime.timers, timeoutMs: 5000 });
   try {

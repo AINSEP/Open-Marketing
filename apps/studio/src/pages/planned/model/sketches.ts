@@ -4,7 +4,6 @@ import type { PlannedNavigationTarget } from '@open-marketing/contracts';
 export type SketchLayout = 'list' | 'tiles' | 'steps' | 'report';
 
 export const SKETCH_LAYOUT: Readonly<Record<PlannedNavigationTarget, SketchLayout>> = {
-  '/connect': 'tiles',
   '/audience': 'list',
   '/inbox': 'list',
   '/automations': 'steps',

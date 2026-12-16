@@ -12,14 +12,13 @@ import { testStudio } from './support/studio.js';
 afterEach(cleanup);
 
 const pages = [
-  { target: '/connect', label: 'Connections', group: 'SYSTEM', description: 'Link your ad accounts, social accounts, email and store.' },
   { target: '/audience', label: 'Audience', group: 'AUDIENCE', description: 'Your contacts, leads and customers.' },
   { target: '/inbox', label: 'Inbox', group: 'AUDIENCE', description: 'Comments, messages and replies in one place.' },
   { target: '/automations', label: 'Automations', group: 'AUTOMATE', description: 'Saved routines, like a report of last week’s numbers sent to you every Monday.' },
   { target: '/reports', label: 'Reports', group: 'INSIGHTS', description: 'Shareable summaries built from Measure.' },
 ] as const;
 
-it('registers the five planned pages as navigation targets', () => {
+it('registers the four planned pages as navigation targets', () => {
   expect(plannedNavigationTargetSchema.options).toEqual(pages.map(page => page.target));
   for (const { target } of pages) expect(studioNavigationTargetSchema.parse(target)).toBe(target);
 });

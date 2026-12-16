@@ -55,7 +55,7 @@ export function useShell(required: ShellProps) {
   const t = useT();
   const appearance = useAppearance(required.appearance ?? { root: null, storage: null });
   const originalTarget = usePortSnapshot(required.navigation);
-  const target = originalTarget === "connections" || originalTarget === "/addons/integrations" ? "/addons/agent-plugins" : originalTarget;
+  const target = addonDestination({ target: originalTarget });
   useEffect(() => {
     if (originalTarget !== target && required.doc?.defaultView) required.doc.defaultView.location.hash = target;
   }, [originalTarget, target, required.doc]);
@@ -97,6 +97,13 @@ export function useShell(required: ShellProps) {
   return { history, target, addonTarget, marketplaceTarget, plannedTarget, canvasTarget, snapshot, session, handoffOperationId, error: t(error), chatOpen, toggleChat, openChat, ...chatEntry, headingRef, sidebar, appearance, page: { ...page, label: t(page.label), description: t(page.description) }, connection: { ...connection, badge: t(connection.badge), sidebar: t(connection.sidebar) }, ...assistant, chatRoute,
     server: snapshot?.metrics.find(metric => metric.label === 'Server'), refreshSnapshot, allowanceTab, settingsReady };
 
+}
+
+/** Legacy Connections and Plugins canvases open the Add-ons pages that own the real controls. */
+function addonDestination({ target }: { target: StudioNavigationTarget }): StudioNavigationTarget {
+  if (target === "connections" || target === "/connect") return "/addons/integrations";
+  if (target === "/addons/integrations") return "/addons/agent-plugins";
+  return target === "plugins" ? "/addons/plugins" : target;
 }
 
 /** Every consumer reads the same session and catalog revision for this workspace. */
