@@ -19,7 +19,7 @@ const closers: (() => void)[] = [];
 afterEach(() => { for (const close of closers.splice(0)) close(); });
 
 function unit() {
-    const { native, close } = createSqliteFixture({ migrations: [readFileSync(new URL('../migrations/0012_reports_audience.sql', import.meta.url), 'utf8')] });
+    const { native, close } = createSqliteFixture({ migrations: [readFileSync(new URL('../migrations/0013_reports_audience.sql', import.meta.url), 'utf8')] });
     closers.push(close);
     return bindServerDatabase({ native, observer: { observe() {} }, context }).unit;
 }
