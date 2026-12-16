@@ -4,12 +4,15 @@ import { addonToolEffectsSchema, boundedJsonSchema } from '@open-marketing/contr
 import { toolGenerationsSchema } from './addon-generation-hint.js';
 
 const argumentKey = z.string().regex(/^[A-Za-z0-9_-]{1,64}$/);
+/** Host-owned form fields for one projected card; the card contract validates the result. */
+const cardFieldsSchema = z.strictObject({ fields: z.array(boundedJsonSchema).max(16).optional(), secretFields: z.array(boundedJsonSchema).max(16).optional() });
 export const toolArgumentConstraintsSchema = z.record(argumentKey, z.strictObject({
   path: z.tuple([argumentKey, argumentKey]), equals: z.number().int(),
 }));
 export const hostOverlaySchema = z.object({ hostedMcp: z.literal(true), admitted: z.boolean(), capabilities: z.array(z.unknown()).max(100),
   oauth: boundedJsonSchema, toolEffects: z.record(z.string(), addonToolEffectsSchema), cardDefaults: z.record(z.string(), boundedJsonSchema),
   cardUrls: z.record(argumentKey, z.strictObject({ baseUrl: z.url().max(2048).optional(), helpUrl: z.url().max(2048).optional() })).optional(),
+  cardFields: z.record(argumentKey, cardFieldsSchema).optional(),
   toolArgumentConstraints: toolArgumentConstraintsSchema.optional(),
   /** Generic priced-generation hints: no-submit price flag, job polling and media credit. */
   toolGenerations: toolGenerationsSchema.optional(),
@@ -45,12 +48,15 @@ export function projectHostManifest(required: { manifest: Record<string, unknown
 function projectCredentialCard({ card, overlay }: { card: Record<string, unknown>; overlay: HostOverlay }) {
   const target = typeof card.target === 'string' ? card.target : '';
   const projected: Record<string, unknown> = { ...card, ...overlay.cardDefaults, ...overlay.cardUrls?.[target] };
-  if (!overlay.oauthClientCard) return projected;
-  if (projected.target === overlay.oauthClientCard) {
+  if (overlay.oauthClientCard && projected.target === overlay.oauthClientCard) {
     delete projected.fields;
     delete projected.ownedApiLabel;
     projected.saveKind = 'oauth-client';
   }
+  // Registry fields describe the registry's own save flow; a host card may replace them.
+  const fields = overlay.cardFields?.[target];
+  if (fields?.fields) projected.fields = fields.fields;
+  if (fields?.secretFields) projected.secretFields = fields.secretFields;
   if (typeof projected.permissions === 'string') projected.permissions = [projected.permissions.slice(0, 120)];
   return projected;
 }

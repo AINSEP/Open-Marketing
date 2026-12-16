@@ -23,8 +23,8 @@ export { addonKindSchema, addonSummarySchema, addonListRequestSchema, addonListS
 export { chartProviderCursorSchema, chartProviderPageSchema } from './addons/index.js';
 export type { AddonKind, AddonSummary, AddonListRequest, AddonList, SetAddonEnabled, UninstallAddon, AddonUninstallReceipt, AddonUpload, InstallAddon, AddonToolSource, IntegrationSummary, IntegrationList, ConnectIntegrationToken, DisconnectIntegration, ChartProviderDescriptor, ChartProviderList } from "./addons/index.js";
 export { oauthClientStatusSchema, oauthStatusSchema, oauthChallengeSchema } from "./addons/index.js";
-export { pluginSecretQuerySchema, pluginSecretSetSchema, pluginSecretSaveSchema, pluginSecretStatusSchema, cardSchema, credentialCardSchema, credentialPluginStatusSchema, credentialSetupUrlSchema } from "./addons/index.js";
-export type { PluginSecretQuery, PluginSecretSet, PluginSecretSave, PluginSecretStatus, CredentialCard } from "./addons/index.js";
+export { pluginSecretQuerySchema, pluginSecretSetSchema, pluginSecretSaveSchema, pluginSecretStatusSchema, cardSchema, credentialCardSchema, credentialPluginStatusSchema, credentialSetupUrlSchema, credentialSaveKindSchema } from "./addons/index.js";
+export type { PluginSecretQuery, PluginSecretSet, PluginSecretSave, PluginSecretStatus, CredentialCard, CredentialSaveKind } from "./addons/index.js";
 export { pluginToolSchema, definePluginTools } from "./addons/index.js";
 export type { PluginTool, PluginToolInvocation, PluginToolsFactory } from "./addons/index.js";
 export { mailAdapterDescriptorSchema, mailManifestExtensionSchema, mailProviderSelectionSchema, mailProviderSettingsSchema } from "./addons/index.js";

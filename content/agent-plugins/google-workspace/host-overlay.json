@@ -13,6 +13,16 @@
       "baseUrl": "https://oauth2.googleapis.com"
     }
   },
+  "cardFields": {
+    "google-workspace-oauth-client": {
+      "fields": [
+        { "name": "clientId", "label": "Google client ID", "hint": "Copy the client ID for the same Google sign-in app as the client secret.", "required": true }
+      ],
+      "secretFields": [
+        { "name": "clientSecret", "label": "Google client secret", "required": true }
+      ]
+    }
+  },
   "oauthClientCard": "google-workspace-oauth-client",
   "toolUnavailable": {},
   "guidance": "Use the Google Workspace sign-in to make view links for files created by Open Marketing."

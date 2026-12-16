@@ -5,7 +5,7 @@ import type { SecretCardField, SecretCardForm } from '@jini-ai/ui/mcp-ui/secret-
 import { askThenReport } from '@jini-ai/daemon/surface-exchanges';
 import type { SurfaceExchangeStore } from '@jini-ai/core';
 import { idSchema, oneWordLineRuns, tokenPasteSchema, parseBoundary, wrappedWordRuns } from '@open-marketing/contracts';
-import type { CallContext, CredentialCard, Outcome, TokenPasteResult, IdPort } from '@open-marketing/contracts';
+import type { CallContext, CredentialCard, CredentialSaveKind, Outcome, TokenPasteResult, IdPort } from '@open-marketing/contracts';
 import type { PluginService } from '@open-marketing/plugins';
 import type { Integrations } from './integrations.js';
 import { credentialConnectionValues, credentialTokenPattern } from './integration-credential-cards.js';
@@ -63,8 +63,10 @@ async function savePluginSecret(required: Pick<Parameters<typeof saveConnection>
     return {};
 }
 
-/** Server-owned exact human card; dispatcher must detach this wait from the agent HTTP request. */
-const cardKinds: readonly string[] = ['api-key', 'app-credentials', 'oauth-client', 'plugin-secret'];
+/** Server-owned exact human card; dispatcher must detach this wait from the agent HTTP request.
+ * cardKinds are the members it can save; oauth sign-in is a browser flow, not a sealed form.
+ */
+const cardKinds: readonly CredentialSaveKind[] = ['api-key', 'app-credentials', 'oauth-client', 'plugin-secret'];
 export function createIntegrationConnectionCard(required: Dependencies): OmToolDefinition {
     return { name: 'integrations_request_connection', revision: 'connection-card-v2', policy: 'write', effects: ['write'],
         capability: 'Human-only sealed connection', humanInteraction: true,

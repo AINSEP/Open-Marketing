@@ -174,6 +174,11 @@ export const mailProviderSettingsSchema = mailProviderSelectionSchema.extend({ c
 })).max(1000) });
 export type MailProviderSelection = z.infer<typeof mailProviderSelectionSchema>;
 export type MailProviderSettings = z.infer<typeof mailProviderSettingsSchema>;
+/** Closed set of save kinds the host accepts. Every layer that switches on a card kind uses this
+ * union, so a registry kind is either mapped at the host overlay or rejected, never half-handled.
+ */
+export const credentialSaveKindSchema = z.enum(['oauth', 'oauth-client', 'api-key', 'app-credentials', 'plugin-secret']);
+export type CredentialSaveKind = z.infer<typeof credentialSaveKindSchema>;
 /** Declarative credential forms; declarations confer no authority or storage access.
  * Zod callbacks retain its foreign value/context ABI, matching the server's card validation.
  */
@@ -186,8 +191,7 @@ export const cardSchema = z.strictObject({
  tokenPattern: z.string().min(3).max(512).refine(value => {
   try { return value.startsWith("^") && value.endsWith("$") && Boolean(new RegExp(value)); } catch { return false; }
  }, "Invalid token pattern").optional(),
- saveKind: z.enum(['oauth', 'oauth-client', 'api-key',
-  'app-credentials', 'plugin-secret']),
+ saveKind: credentialSaveKindSchema,
  saveTarget: idSchema.optional(), permissions: z.array(z.string().min(1).max(120)).max(16).optional(), icon: assetPath.optional(),
 }).superRefine((card, ctx) => {
  if (card.tokenPattern && card.saveKind !== 'api-key') ctx.addIssue({ code: 'custom', message: 'Token pattern requires api-key' });
