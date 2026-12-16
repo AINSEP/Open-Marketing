@@ -50,12 +50,19 @@ export function useOperationReview(required: Pick<ShellProps, 'api' | 'runtime' 
   }, [card?.cardId, dialog.props.ref]);
   return { card, dialog, unconfirmedId, browser: card?.arguments.tool === 'om_browser_settings', stopping, stop };
 }
+/** Legacy Connections, Integrations and core Plugins links open the Add-ons pages that own the real controls. */
+const addonDestinations: Partial<Record<StudioNavigationTarget, StudioNavigationTarget>> = {
+  connections: "/addons/agent-plugins", "/connect": "/addons/agent-plugins", "/addons/integrations": "/addons/agent-plugins", plugins: "/addons/plugins",
+};
+function addonDestination({ target }: { target: StudioNavigationTarget }): StudioNavigationTarget {
+  return addonDestinations[target] ?? target;
+}
 /** App owns shared routing and boot data; widgets receive only downward ports and state. */
 export function useShell(required: ShellProps) {
   const t = useT();
   const appearance = useAppearance(required.appearance ?? { root: null, storage: null });
   const originalTarget = usePortSnapshot(required.navigation);
-  const target = originalTarget === "connections" || originalTarget === "/addons/integrations" ? "/addons/agent-plugins" : originalTarget;
+  const target = addonDestination({ target: originalTarget });
   useEffect(() => {
     if (originalTarget !== target && required.doc?.defaultView) required.doc.defaultView.location.hash = target;
   }, [originalTarget, target, required.doc]);

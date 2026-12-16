@@ -12,12 +12,10 @@ export function CreativeMediaCanvas(props: { readonly model: CreativeMediaModel;
   return <>
     {props.target === "creative" ? <>
       <div className="section-heading"><h2>{t("Generation review and outcomes")}</h2></div>
-      <p className="muted domain-note">{t("Quote, estimate and actual charge are separate evidence. Submission and durable status recovery await server integration.")}</p>
       <div className="canvas-grid">{props.model.generations.map(renderGeneration)}</div>
       {props.model.generations.length === 0 && <p>{t("Your generation requests and results will appear here. Ask the assistant to create an image.")}</p>}
     </> : <>
       <div className="section-heading"><h2>{t("Originals and renditions")}</h2></div>
-      <p className="muted domain-note">{t("Inspect provenance and duplicate-import evidence. Upload and crop editing await server integration.")}</p>
       <div className="canvas-grid">{props.model.assets.map(renderAsset)}</div>
       {props.model.assets.length === 0 && <p>{t("Your images and videos will appear here. Ask the assistant to create your first asset.")}</p>}
     </>}

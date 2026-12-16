@@ -476,7 +476,7 @@ it.each([
     const link = await within(group).findByRole('link', { name: label });
     expect(group.querySelectorAll('a')).toHaveLength(3);
     expect(screen.queryByRole('link', { name: 'Integrations' })).toBeNull();
-    expect(screen.queryByRole('link', { name: 'Connections' })).toBeNull();
+    expect(screen.getByRole('link', { name: 'Connections' }).getAttribute('href')).toBe('#/connect');
     expect(link.getAttribute('href')).toBe('#' + route);
     fireEvent.click(link);
     await waitFor(() => expect(navigation.getSnapshot()).toBe(route));
@@ -515,7 +515,7 @@ it('renders declared package display names verbatim and finds them by name or pa
   expect(search.getAttribute('placeholder')).toBe('Search by name, description, or package ID');
 });
 
-it.each(['connections', '/addons/integrations'])('redirects the legacy %s link to Agent Plugins', async route => {
+it.each(['connections', '/connect', '/addons/integrations'])('redirects the legacy %s link to Agent Plugins', async route => {
   const host = testStudio(); window.location.hash = route;
   const navigation = createNavigationController({ browser: browserRoutes({ host: window }), timers: host.timer.runtime.timers, timeoutMs: 5000 });
   try {
