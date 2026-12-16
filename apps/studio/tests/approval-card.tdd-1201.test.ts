@@ -203,7 +203,7 @@ it('keeps an unconfirmed card locked and accepts a deliberate decision on a fres
 
 it('aborts on the submission deadline and reads the operation instead of a late reply', async () => {
   const f = controlledApproval();
-  const operation = vi.fn<StudioApiPort['operation']>(async ({ operationId }) => {
+  const operation = vi.fn<NonNullable<StudioApiPort['operation']>>(async ({ operationId }) => {
     const value: ToolOperation = { status: 'completed', operationId, output: { saved: true } };
     return { ok: true, value };
   });
