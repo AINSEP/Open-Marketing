@@ -32,7 +32,9 @@ export function assertWithinClocks({ now = Date.now() } = {}) {
 
 /** One model turn per recorded tool call plus the run's final reply. */
 export function turnCount({ runs }) {
-  return runs.reduce((total, run) => total + run.calls.length + 1, 0);
+  let total = 0;
+  for (const run of runs) total += run.calls.length + 1;
+  return total;
 }
 
 export function assertTurnBudget({ runs, limit = caps.turns }) {
@@ -43,8 +45,17 @@ export function assertTurnBudget({ runs, limit = caps.turns }) {
 
 /** Markdown table: case, result, and the first wrong step of a failure. */
 export function summaryTable({ rows: entries }) {
-  const cell = value => String(value ?? '').replaceAll('|', '\\|').replaceAll('\n', ' ').trim();
-  const line = cells => '| ' + cells.map(cell).join(' | ') + ' |';
-  return [line(['Case', 'Result', 'First wrong step']), line(['---', '---', '---']),
-    ...entries.map(({ name, result, wrong }) => line([name, result, wrong]))];
+  const lines = [tableLine({ cells: ['Case', 'Result', 'First wrong step'] }), tableLine({ cells: ['---', '---', '---'] })];
+  for (const { name, result, wrong } of entries) lines.push(tableLine({ cells: [name, result, wrong] }));
+  return lines;
+}
+
+function tableCell({ value }) {
+  return String(value ?? '').replaceAll('|', '\\|').replaceAll('\n', ' ').trim();
+}
+
+function tableLine({ cells }) {
+  const parts = [];
+  for (const value of cells) parts.push(tableCell({ value }));
+  return '| ' + parts.join(' | ') + ' |';
 }

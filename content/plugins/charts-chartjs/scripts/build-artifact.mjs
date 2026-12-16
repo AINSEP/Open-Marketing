@@ -39,7 +39,8 @@ for (const file of Object.keys(result.metafile.inputs).sort()) {
   packages.set(entry.directory, entry.info);
 }
 const licenses = [];
-for (const [directory, info] of packages) {
+// Independent of whether the build dependencies are provisioned via symlinks.
+for (const [directory, info] of [...packages].sort((a, b) => a[1].name.localeCompare(b[1].name))) {
   const expected = metadata.dependencies[info.name] ?? metadata.devDependencies[info.name];
   if (expected && expected !== info.version) throw new Error('Bundled dependency differs from exact package pin: ' + info.name);
   const files = (await readdir(directory, { withFileTypes: true }))
@@ -47,13 +48,15 @@ for (const [directory, info] of packages) {
   if (files.length === 0) throw new Error('Bundled package has no license text: ' + info.name);
   licenses.push(info.name + ' ' + info.version + ' (' + info.license + ')');
   for (const file of files.sort((a, b) => a.name.localeCompare(b.name))) {
-    licenses.push(file.name + '\n' + await readFile(join(directory, file.name), 'utf8'));
+    licenses.push(file.name + '\n' + (await readFile(join(directory, file.name), 'utf8')).replaceAll('\r\n', '\n'));
   }
 }
 const separator = 'Bundled dependency licenses:\n';
 const previous = await readFile(join(artifact, 'NOTICE'), 'utf8');
-const provenance = previous.split(separator)[0].replace(/SOURCE ONLY:[\s\S]*/, 'Standalone bundle; all runtime dependencies are included.\n');
-await writeFile(join(artifact, 'NOTICE'), provenance.trimEnd() + '\n\n' + separator + licenses.join('\n\n') + '\n');
+const provenance = previous.split(separator)[0]
+  .replace(/Provider targets the published @jini-ai\/ui@[^ ]+/, 'Provider targets the published @jini-ai/ui@' + metadata.devDependencies['@jini-ai/ui'])
+  .replace(/SOURCE ONLY:[\s\S]*/, 'Standalone bundle; all runtime dependencies are included.\n');
+await writeFile(join(artifact, 'NOTICE'), provenance.trimEnd() + '\n\n' + separator + licenses.join('\n\n').trimEnd() + '\n');
 const paths = ['client/provider.js', 'client/styles.css', 'server/index.mjs', 'NOTICE'];
 const integrity = {};
 for (const path of paths) {
