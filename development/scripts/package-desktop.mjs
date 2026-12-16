@@ -7,6 +7,7 @@ import { pathToFileURL } from 'node:url';
 
 const manifest = ({ directory }) => JSON.parse(readFileSync(join(directory, 'package.json'), 'utf8'));
 const electronDistPath = 'node_modules/electron/dist';
+const supportedArchitectures = new Set(['x64', 'arm64']);
 const electronLicenses = [
  { from: 'LICENSE', to: 'licenses/LICENSE.electron.txt' },
  { from: 'LICENSES.chromium.html', to: 'licenses/LICENSES.chromium.html' },
@@ -87,14 +88,23 @@ export function stageTransitiveDependencies({ source, outDir }) {
  }
 }
 
+/** Official Node provenance for a macOS packaging host.
+ * @example nodeProvenance({ platform: 'darwin', arch: 'arm64' }); // 'v24.2.0 arm64'
+ * @complexity O(1) fixed host check.
+ */
+export function nodeProvenance({ platform, arch }) {
+ if (platform !== 'darwin' || !supportedArchitectures.has(arch)) throw new Error('Packaging requires a macOS host (x64 or arm64); other hosts are deferred.');
+ return `v24.2.0 ${arch}`;
+}
+
 /** Validate the supplied official Node directory; never substitute a system Node. */
 function validateNode({ nodeDirectory }) {
- if (process.platform !== 'darwin' || process.arch !== 'x64') throw new Error('This unsigned packaging configuration requires a darwin x64 host; arm64 signing is deferred.');
+ const expected = nodeProvenance({ platform: process.platform, arch: process.arch });
  requirePath({ path: join(nodeDirectory, 'LICENSE') });
  const executable = join(nodeDirectory, 'bin/node');
  accessSync(executable, constants.X_OK);
  const checked = spawnSync(executable, ['-p', "process.version+' '+process.arch"], { encoding: 'utf8', timeout: 10000 });
- if (checked.status !== 0 || checked.stdout.trim() !== 'v24.2.0 x64') throw new Error('Provide the checksum-verified official node-v24.2.0-darwin-x64 directory via --node-dir.');
+ if (checked.status !== 0 || checked.stdout.trim() !== expected) throw new Error(`Provide the checksum-verified official node-v24.2.0-darwin-${process.arch} directory via --node-dir.`);
 }
 
 /** Collect runtime inputs without loading server code or starting services. */
@@ -158,7 +168,7 @@ function stageRuntime({ repoRoot, staging, nodeDirectory, inputs }) {
  * @example desktopBuildOptions({ desktop: '/checkout/apps/desktop' });
  * @complexity O(1) time and space; fixed file mappings only.
  */
-export function desktopBuildOptions({ desktop }) {
+export function desktopBuildOptions({ desktop, arch = process.arch }) {
  return {
   projectDir: desktop, mac: [], publish: 'never',
   config: {
@@ -171,7 +181,8 @@ export function desktopBuildOptions({ desktop }) {
    asar: true,
    files: ['dist/**/*.{js,cjs}', 'package.json', { from: 'node_modules/zod', to: 'node_modules/zod', filter: ['**/*'] }],
    mac: {
-    target: ['dmg', 'dir'], identity: null, hardenedRuntime: false, notarize: false,
+    // Apple silicon requires at least an ad-hoc signature; Intel accepts unsigned.
+    target: ['dmg', 'dir'], identity: arch === 'arm64' ? '-' : null, hardenedRuntime: false, notarize: false,
     electronLanguages: ['en'], artifactName: 'Open-Marketing-${arch}.${ext}', icon: 'build/icon.icns',
    },
    dmg: { sign: false },

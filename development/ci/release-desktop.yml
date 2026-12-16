@@ -1,0 +1,63 @@
+# Ready-to-install desktop release workflow.
+#
+# This file lives outside .github/ on purpose: the Savant automation token
+# cannot push workflow files. An integrator whose token has the `workflows`
+# permission copies it to .github/workflows/release-desktop.yml unchanged.
+#
+# Unsigned/ad-hoc only for now. Developer ID signing would additionally need:
+# a "Developer ID Application" certificate (plus a "Developer ID Installer"
+# certificate for the DMG) and its password in CI secrets, hardened runtime
+# with the app's entitlements, notarization through notarytool using the team
+# ID and an app-specific password (or an App Store Connect API key), and
+# stapling the notarization ticket onto the DMG.
+name: release-desktop
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: release-desktop-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  dmg:
+    runs-on: macos-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24.2.0
+      - run: corepack enable
+      - run: pnpm install --frozen-lockfile
+      - name: Build the desktop snapshot
+        run: pnpm --filter @open-marketing/server... --filter @open-marketing/studio... --filter @open-marketing/agent... --filter @open-marketing/desktop... build
+      - run: pnpm om:build-plugins
+      - name: Provision Electron
+        run: pnpm --filter @open-marketing/desktop exec install-electron
+      - name: Select the official Node architecture
+        run: |
+          case "$(uname -m)" in
+            arm64) echo "OM_NODE_ARCH=arm64" >> "$GITHUB_ENV" ;;
+            x86_64) echo "OM_NODE_ARCH=x64" >> "$GITHUB_ENV" ;;
+            *) echo "Unsupported macOS architecture: $(uname -m)" >&2; exit 1 ;;
+          esac
+      - name: Provision the checksum-verified Node runtime
+        working-directory: ${{ runner.temp }}
+        run: |
+          curl -fsSLO "https://nodejs.org/dist/v24.2.0/node-v24.2.0-darwin-${OM_NODE_ARCH}.tar.gz"
+          curl -fsSLO https://nodejs.org/dist/v24.2.0/SHASUMS256.txt
+          shasum -a 256 -c <(grep " node-v24.2.0-darwin-${OM_NODE_ARCH}.tar.gz$" SHASUMS256.txt)
+          tar -xzf "node-v24.2.0-darwin-${OM_NODE_ARCH}.tar.gz"
+      - name: Package the DMG from the built dist
+        run: pnpm om:package -- --node-dir "$RUNNER_TEMP/node-v24.2.0-darwin-${OM_NODE_ARCH}"
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() }}
+        with:
+          name: desktop-dmg-${{ github.sha }}
+          path: apps/desktop/release/*.dmg
+          retention-days: 7
+      - name: Install and launch smoke test
+        run: |
+          dmg=$(find apps/desktop/release -maxdepth 1 -name '*.dmg' -print -quit)
+          test -n "$dmg"
+          node development/scripts/dmg-smoke.mjs --dmg "$dmg" --timeout 240000

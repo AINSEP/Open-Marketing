@@ -3,7 +3,7 @@ import { mkdtempSync, mkdirSync, writeFileSync, rmSync, renameSync, readFileSync
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createRequire } from 'node:module';
-import { desktopBuildOptions, stageTransitiveDependencies } from '../scripts/package-desktop.mjs';
+import { desktopBuildOptions, nodeProvenance, stageTransitiveDependencies } from '../scripts/package-desktop.mjs';
 
 it('disables builder dependency collection and explicitly includes staged shell dependencies', async () => {
  const { config, publish } = desktopBuildOptions({ desktop: '/fixture/apps/desktop' });
@@ -17,6 +17,18 @@ it('disables builder dependency collection and explicitly includes staged shell 
   { from: 'staging/om/apps/server/node_modules', to: 'om/apps/server/node_modules', filter: ['**/*'] },
   { from: 'staging/om/apps/agent/node_modules', to: 'om/apps/agent/node_modules', filter: ['**/*'] },
  ]));
+});
+
+it('uses ad-hoc signing on arm64 and leaves x64 unsigned', () => {
+ expect(desktopBuildOptions({ desktop: '/fixture/apps/desktop', arch: 'x64' }).config.mac.identity).toBeNull();
+ expect(desktopBuildOptions({ desktop: '/fixture/apps/desktop', arch: 'arm64' }).config.mac.identity).toBe('-');
+});
+
+it('accepts both macOS architectures for the official Node runtime', () => {
+ expect(nodeProvenance({ platform: 'darwin', arch: 'x64' })).toBe('v24.2.0 x64');
+ expect(nodeProvenance({ platform: 'darwin', arch: 'arm64' })).toBe('v24.2.0 arm64');
+ expect(() => nodeProvenance({ platform: 'linux', arch: 'x64' })).toThrow('macOS');
+ expect(() => nodeProvenance({ platform: 'darwin', arch: 'ia32' })).toThrow('macOS');
 });
 
 function fixturePackage({ directory, name, version = '1.0.0', dependencies = {}, code = 'module.exports = "fixture";' }) {
