@@ -1454,8 +1454,7 @@ it('parked Yandex retains owner status and deployment descriptors', async () => 
         expect(definitions.find(tool => tool.name === 'vendor_yandex_direct_campaign_status_v1')).toMatchObject({ effects: ['read'], unavailableReason: expect.any(String) });
         const deploy = definitions.find(tool => tool.name === 'vendor_yandex_direct_campaign_deploy_paused')!;
         expect(deploy).toMatchObject({ effects: ['write'], unavailableReason: expect.any(String),
-            inputSchema: { properties: { arguments: { properties: { plan: { $ref: '#/$defs/deploymentPlan' } } } },
-                $defs: { deploymentPlan: { properties: { campaign: expect.any(Object) } } } } });
+            inputSchema: { properties: { arguments: { properties: { plan: { properties: { campaign: expect.any(Object) } } } } } } });
         expect(deploy.parse({ input: { operationId: 'draft', connectionId: 'connection', accountId: '123', arguments: { plan: {} } } })).toMatchObject({ ok: false });
         expect(definitions.some(tool => tool.name === 'vendor_yandex_direct_report_metrics_v1')).toBe(false);
         expect(f.calls).toEqual([]);

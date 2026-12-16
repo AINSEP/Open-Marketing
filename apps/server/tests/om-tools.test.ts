@@ -750,11 +750,14 @@ it('keeps failed or invalid write results unknown and non-retryable', async () =
     }
 });
 
-it('validates generated input schemas and preserves their input defaults and constraints', () => {
+it('validates generated input schemas, keeps large ones, and rejects only pathological nesting', () => {
     const inputSchema = toolInputSchema({ schema: z.strictObject({ limit: z.number().int().min(1).max(100).default(25) }) });
     expect(inputSchema).toMatchObject({ type: 'object', properties: { limit: { type: 'integer', minimum: 1, maximum: 100, default: 25 } } });
     expect(inputSchema.required).toBeUndefined();
-    expect(() => toolInputSchema({ schema: z.string().describe('x'.repeat(65537)) })).toThrow(z.ZodError);
+    expect(() => toolInputSchema({ schema: z.string().describe('x'.repeat(65537)) })).not.toThrow();
+    let deep: z.ZodType = z.string();
+    for (let level = 0; level < 40; level++) deep = z.array(deep);
+    expect(() => toolInputSchema({ schema: deep })).toThrow(z.ZodError);
 });
 
 it('classifies unknown declarations as write and fails closed without financial or typed bindings', async () => {
