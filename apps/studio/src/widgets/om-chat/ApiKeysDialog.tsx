@@ -1,6 +1,6 @@
 import { Notice, RemixIcon, SettingsDialogShell, useT } from '@jini-ai/ui';
 import { Button } from '@jini-ai/ui-kit/react';
-import type { CredentialCard } from '@open-marketing/contracts';
+import type { AddonSummary, CredentialCard } from '@open-marketing/contracts';
 import { ApprovalCard } from '../../features/approve/index.js';
 import { usePluginOAuth } from '../../shared/api/plugin-oauth.hooks.js';
 import { OAuthHandoff, OAuthSetup } from '../../shared/integrations/OAuthSetup.js';
@@ -9,6 +9,7 @@ import { PluginLogo } from '../../shared/ui/index.js';
 import { cardFields, submitOAuthClient } from '../../shared/integrations/credential-form.js';
 import { useApiKeysDialog, useKeyForm } from './ApiKeysDialog.hooks.js';
 import type { KeysHost, UpdateKey } from './ApiKeysDialog.hooks.js';
+import { pluginDisplayName } from './api-keys.rules.js';
 import type { KeyCard, KeysRow } from './api-keys.rules.js';
 
 type RowProps = KeysHost & { row: KeysRow; update: UpdateKey };
@@ -23,10 +24,14 @@ export function ApiKeysDialog(props: KeysHost & { close(): void; leave(): void }
       chromeExtra={<button type="button" className="jini-tabbed-dialog-chrome-btn" onClick={props.close} aria-label={t('Close API keys')} data-jini-autofocus><RemixIcon name="close-line" size={18} /></button>}
       tabs={[{ id: 'api-keys', label: t('API keys'), panel: <div className="om-keys-content">
         {dialog.message && <p role="status">{t(dialog.message)}</p>}
-        <ul>{dialog.rows.map(renderRow.bind(null, { ...props, update: dialog.update }))}</ul>
+        <ul>{dialog.rows.map(renderRow.bind(null, { ...props, update: dialog.update }))}{dialog.pending.map(renderPendingRow)}</ul>
       </div> }]} />
     <footer><a href="#/addons/agent-plugins" onClick={props.leave}>{t('Open Plugins')}</a></footer>
   </dialog>;
+}
+
+function renderPendingRow(plugin: AddonSummary) {
+  return <li key={plugin.id} aria-busy="true"><h3>{pluginDisplayName({ plugin })}</h3><span className="om-keys-skeleton" aria-hidden="true" /></li>;
 }
 
 function renderRow(props: Omit<RowProps, 'row'>, row: KeysRow) {

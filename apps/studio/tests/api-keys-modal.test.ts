@@ -62,10 +62,41 @@ it('shows a ready API key card without waiting for other plugins', async () => {
     const began = performance.now();
     await dialog.findByRole('heading', { name: 'Ready account' });
     console.info('speed-1208 first key card %d ms while second status was blocked', Math.round(performance.now() - began));
-    expect(dialog.queryByRole('heading', { name: 'Later account' })).toBeNull();
+    const pending = dialog.getByRole('heading', { name: 'Later account' }).closest('li');
+    expect(pending?.getAttribute('aria-busy')).toBe('true');
+    expect(dialog.getAllByLabelText('Access key')).toHaveLength(1);
     await act(async () => slow.resolve());
-    expect(await dialog.findByRole('heading', { name: 'Later account' })).toBeTruthy();
+    await vi.waitFor(() => expect(dialog.getByRole('heading', { name: 'Later account' }).closest('li')?.hasAttribute('aria-busy')).toBe(false));
   } finally { slow.resolve(); host.dispose(); }
+});
+
+it('names catalog credentials on cold open before their status reads finish', async () => {
+  const host = testStudio();
+  stubNativeDialog();
+  const addons = host.props.api.addons!;
+  const pluginId = 'apple-search-ads';
+  const status = Promise.withResolvers<void>();
+  const api: StudioApiPort = { ...host.props.api, addons: { ...addons,
+    list: async () => ({ ok: true, value: { cursor: null, items: [plugin({ id: pluginId, name: pluginId })] } }),
+    async oauthStatus() {
+      await status.promise;
+      return { ok: true, value: { configured: false, connectionsCursor: null, connections: [],
+        credentialCards: [{ ...card({ id: pluginId, kind: 'api-key' }), title: 'Apple Ads' }] } };
+    },
+  } };
+  try {
+    render(createElement(OMChatPane, { ...host.props, api, sample: true, available: true, open: true, toggle: vi.fn() }));
+    openChatSettings();
+    fireEvent.click(screen.getByRole('button', { name: 'API keys' }));
+    const dialog = within(screen.getByRole('dialog', { name: 'API keys' }));
+    const named = await dialog.findByRole('heading', { level: 3 });
+    expect(named.textContent).not.toBe(pluginId);
+    expect(named.closest('li')?.getAttribute('aria-busy')).toBe('true');
+    expect(dialog.queryByLabelText('Access key')).toBeNull();
+    await act(async () => status.resolve());
+    await vi.waitFor(() => expect(dialog.getByRole('heading', { name: 'Apple Ads' }).closest('li')?.hasAttribute('aria-busy')).toBe(false));
+    expect(await dialog.findByLabelText('Access key')).toBeTruthy();
+  } finally { status.resolve(); host.dispose(); }
 });
 
 it('opens from chat, lists enabled credentials, validates and saves through tokenPaste, and never renders the secret', { timeout: 15_000 }, async () => {

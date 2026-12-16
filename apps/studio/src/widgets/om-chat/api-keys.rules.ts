@@ -25,15 +25,18 @@ async function readPages<T>(required: { read(cursor: { cursor?: string }): Promi
   throw new Error('Catalog limit reached.');
 }
 
-export async function readKeysCatalog(required: { addons: KeysApi; signal: AbortSignal }, options: { onRow(required: { row: KeysRow }): void }): Promise<boolean> {
+export async function readKeysCatalog(required: { addons: KeysApi; signal: AbortSignal }, options: { onCatalog(required: { plugins: AddonSummary[] }): void; onRow(required: { pluginId: string; row: KeysRow | null }): void }): Promise<boolean> {
   const { addons, signal } = required;
   const plugins = await readPages({ read: query => addons.list({ query: { ...query, kind: 'agent-plugin', limit: 100 }, signal }) });
   const installed = plugins.filter(plugin => plugin.enabled && plugin.hasCredentialCards !== false);
+  if (signal.aborted) return false;
+  // The catalog names are already known; per-plugin status reads may still be in flight.
+  options.onCatalog({ plugins: installed });
   let complete = true;
   for (let offset = 0; offset < installed.length && !signal.aborted; offset += 20) {
     const batch = await Promise.allSettled(installed.slice(offset, offset + 20).map(async plugin => {
       const row = await readKeysRow({ ...required, plugin });
-      if (row && !signal.aborted) options.onRow({ row });
+      if (!signal.aborted) options.onRow({ pluginId: plugin.id, row });
     }));
     complete &&= batch.every(result => result.status === 'fulfilled');
   }
@@ -55,15 +58,17 @@ async function readKeysRow(required: { addons: KeysApi; signal: AbortSignal; plu
     const matches = cardConnections({ card, cards: status.credentialCards, connections });
     return { card, saved: credentialSaved({ card, matches, configured: status.configured, secretSaved }), connections: matches };
   });
-  return cards.length ? { plugin: { ...plugin, name: credentialDisplayName({ plugin, cards }) }, status, cards, logo: findPluginLogo({ cards: declared, pluginId: plugin.id }) } : null;
+  return cards.length ? { plugin: { ...plugin, name: pluginDisplayName({ plugin, cardTitles: cards.map(({ card }) => card.title) }) }, status, cards, logo: findPluginLogo({ cards: declared, pluginId: plugin.id }) } : null;
 }
 
-/** Prefer the declared catalog name, then the plugin's credential copy. */
-function credentialDisplayName({ plugin, cards }: { plugin: AddonSummary; cards: KeyCard[] }): string {
-  if (plugin.name.trim() && plugin.name.trim() !== plugin.id) return plugin.name;
-  const title = cards.map(({ card }) => card.title.trim()).find(label => label && label !== plugin.id);
+/** Prefer the declared catalog name, then the plugin's credential copy; never show the raw manifest id. */
+export function pluginDisplayName({ plugin, cardTitles = [] }: { plugin: AddonSummary; cardTitles?: readonly string[] }): string {
+  const catalog = plugin.name.trim();
+  if (catalog && catalog !== plugin.id) return catalog;
+  const title = cardTitles.map(label => label.trim()).find(label => label && label !== plugin.id);
+  if (title) return title;
   const formatted = titleCaseFromPluginId({ pluginId: plugin.id.replaceAll('.', '-') });
-  return title ?? (formatted === plugin.id ? 'API keys' : formatted);
+  return formatted === plugin.id ? 'API keys' : formatted;
 }
 
 /** Reuse the scoped status page; only overflow needs the paginated inventory. */
