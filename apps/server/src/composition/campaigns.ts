@@ -139,6 +139,7 @@ function sandboxCampaignSafety(required: { safety: SafetyRepoPort }): CampaignSa
 function sandboxCampaignBackend(required: { repo: CampaignRepoPort; clock: ClockPort }): CampaignCapabilityPort {
     return { async createPaused(input) { return { ok: true, value: { campaignId: input.campaignId, desiredState: 'paused', observedState: 'paused' } }; },
         async launch() { return localFailure({ code: 'forbidden', message: 'Local fixture cannot launch' }); },
+        async pause() { return localFailure({ code: 'forbidden', message: 'Local fixture cannot pause a sent campaign' }); },
         async readState(input) {
             const record = await required.repo.get({ context: input.context, campaignId: input.campaignId });
             if (!record.ok) return record;

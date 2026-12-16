@@ -13,6 +13,7 @@ function createBackend(): CampaignBackendPort {
         case "create-paused": return provider.createPaused(input.payload as Parameters<typeof provider.createPaused>[0], options);
         case "launch": return provider.launch(input.payload as Parameters<typeof provider.launch>[0], options);
         case "read-state": return provider.readState(input.payload as Parameters<typeof provider.readState>[0], options);
+        case "cut": return provider.pause(input.payload as Parameters<typeof provider.pause>[0], options);
         default: { const exhaustive: never = input.operation; throw new Error(String(exhaustive)); }
       }
     },

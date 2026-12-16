@@ -260,6 +260,7 @@ const existing = {
     "Saved campaigns and approvals": "Campañas guardadas y aprobaciones",
     "A locally paused campaign stays here. A campaign paused at an ad platform has been sent but is still off. Turning ads on requires a separate approval.": "Una campaña en pausa local se queda aquí. Una campaña en pausa en una plataforma ya se ha enviado, pero sigue apagada. Activar los anuncios requiere otra aprobación.",
     "Paused · at ad platform": "En pausa · en la plataforma publicitaria",
+    "Pause campaign": "Pausar campaña",
     "Paused · saved here only": "En pausa · guardada solo aquí",
   },
   "id": {
@@ -523,6 +524,7 @@ const existing = {
     "Saved campaigns and approvals": "Kampanye tersimpan dan persetujuan",
     "A locally paused campaign stays here. A campaign paused at an ad platform has been sent but is still off. Turning ads on requires a separate approval.": "Kampanye yang dijeda secara lokal tetap di sini. Kampanye yang dijeda di platform iklan sudah dikirim tetapi masih nonaktif. Mengaktifkan iklan memerlukan persetujuan terpisah.",
     "Paused · at ad platform": "Dijeda · di platform iklan",
+    "Pause campaign": "Jeda kampanye",
     "Paused · saved here only": "Dijeda · hanya tersimpan di sini",
   },
   "de": {
@@ -786,6 +788,7 @@ const existing = {
     "Saved campaigns and approvals": "Gespeicherte Kampagnen und Genehmigungen",
     "A locally paused campaign stays here. A campaign paused at an ad platform has been sent but is still off. Turning ads on requires a separate approval.": "Eine lokal pausierte Kampagne bleibt hier. Eine auf einer Werbeplattform pausierte Kampagne wurde gesendet, ist aber weiterhin aus. Das Einschalten der Anzeigen erfordert eine separate Genehmigung.",
     "Paused · at ad platform": "Pausiert · auf der Werbeplattform",
+    "Pause campaign": "Kampagne pausieren",
     "Paused · saved here only": "Pausiert · nur hier gespeichert",
   },
   "zh-CN": {
@@ -1049,6 +1052,7 @@ const existing = {
     "Saved campaigns and approvals": "已保存的营销活动与审批",
     "A locally paused campaign stays here. A campaign paused at an ad platform has been sent but is still off. Turning ads on requires a separate approval.": "在本地暂停的营销活动会留在这里。在广告平台暂停的营销活动已发送，但尚未开启。开启广告需要另行批准。",
     "Paused · at ad platform": "已暂停 · 在广告平台",
+    "Pause campaign": "暂停广告系列",
     "Paused · saved here only": "已暂停 · 仅保存在此处",
   },
   "zh-TW": {
@@ -1312,6 +1316,7 @@ const existing = {
     "Saved campaigns and approvals": "已儲存的行銷活動與核准",
     "A locally paused campaign stays here. A campaign paused at an ad platform has been sent but is still off. Turning ads on requires a separate approval.": "在本機暫停的行銷活動會留在這裡。在廣告平台暫停的行銷活動已傳送，但仍未開啟。開啟廣告需要另行核准。",
     "Paused · at ad platform": "已暫停 · 在廣告平台",
+    "Pause campaign": "暫停廣告活動",
     "Paused · saved here only": "已暫停 · 僅儲存於此",
   },
   "pt-BR": {
@@ -1575,6 +1580,7 @@ const existing = {
     "Saved campaigns and approvals": "Campanhas salvas e aprovações",
     "A locally paused campaign stays here. A campaign paused at an ad platform has been sent but is still off. Turning ads on requires a separate approval.": "Uma campanha pausada localmente fica aqui. Uma campanha pausada na plataforma de anúncios já foi enviada, mas continua desligada. Ativar os anúncios exige uma aprovação separada.",
     "Paused · at ad platform": "Pausada · na plataforma de anúncios",
+    "Pause campaign": "Pausar campanha",
     "Paused · saved here only": "Pausada · salva apenas aqui",
   },
   "ru": {
@@ -1838,6 +1844,7 @@ const existing = {
     "Saved campaigns and approvals": "Сохранённые кампании и одобрения",
     "A locally paused campaign stays here. A campaign paused at an ad platform has been sent but is still off. Turning ads on requires a separate approval.": "Кампания, приостановленная локально, остаётся здесь. Приостановленная на рекламной платформе кампания уже отправлена, но всё ещё выключена. Включение объявлений требует отдельного одобрения.",
     "Paused · at ad platform": "На паузе · на рекламной платформе",
+    "Pause campaign": "Приостановить кампанию",
     "Paused · saved here only": "На паузе · сохранено только здесь",
   },
   "fa": {
@@ -2101,6 +2108,7 @@ const existing = {
     "Saved campaigns and approvals": "کمپین‌های ذخیره‌شده و تأییدها",
     "A locally paused campaign stays here. A campaign paused at an ad platform has been sent but is still off. Turning ads on requires a separate approval.": "کمپینی که به‌صورت محلی متوقف شده، اینجا می‌ماند. کمپین متوقف‌شده در پلتفرم تبلیغاتی ارسال شده اما هنوز خاموش است. روشن کردن تبلیغات به تأیید جداگانه نیاز دارد.",
     "Paused · at ad platform": "متوقف · در پلتفرم تبلیغاتی",
+    "Pause campaign": "توقف کمپین",
     "Paused · saved here only": "متوقف · فقط اینجا ذخیره شده",
   },
   "ar": {
@@ -2364,6 +2372,7 @@ const existing = {
     "Saved campaigns and approvals": "الحملات المحفوظة والموافقات",
     "A locally paused campaign stays here. A campaign paused at an ad platform has been sent but is still off. Turning ads on requires a separate approval.": "تبقى الحملة الموقوفة مؤقتاً محلياً هنا. الحملة الموقوفة مؤقتاً على منصة الإعلانات أُرسلت لكنها لا تزال متوقفة. يتطلب تشغيل الإعلانات موافقة منفصلة.",
     "Paused · at ad platform": "متوقفة مؤقتاً · على منصة الإعلانات",
+    "Pause campaign": "إيقاف الحملة مؤقتاً",
     "Paused · saved here only": "متوقفة مؤقتاً · محفوظة هنا فقط",
   },
   "ja": {
@@ -2627,6 +2636,7 @@ const existing = {
     "Saved campaigns and approvals": "保存済みのキャンペーンと承認",
     "A locally paused campaign stays here. A campaign paused at an ad platform has been sent but is still off. Turning ads on requires a separate approval.": "ローカルで一時停止したキャンペーンはここに残ります。広告プラットフォームで一時停止したキャンペーンは送信済みですが、広告はオフのままです。広告をオンにするには別途承認が必要です。",
     "Paused · at ad platform": "一時停止中 · 広告プラットフォーム上",
+    "Pause campaign": "キャンペーンを一時停止",
     "Paused · saved here only": "一時停止中 · ここにのみ保存",
   },
   "ko": {
@@ -2890,6 +2900,7 @@ const existing = {
     "Saved campaigns and approvals": "저장된 캠페인 및 승인",
     "A locally paused campaign stays here. A campaign paused at an ad platform has been sent but is still off. Turning ads on requires a separate approval.": "로컬에서 일시중지한 캠페인은 여기에 남습니다. 광고 플랫폼에서 일시중지한 캠페인은 전송되었지만 광고는 아직 꺼져 있습니다. 광고를 켜려면 별도 승인이 필요합니다.",
     "Paused · at ad platform": "일시중지 · 광고 플랫폼에 있음",
+    "Pause campaign": "캠페인 일시중지",
     "Paused · saved here only": "일시중지 · 여기에만 저장됨",
   },
   "pl": {
@@ -3153,6 +3164,7 @@ const existing = {
     "Saved campaigns and approvals": "Zapisane kampanie i zatwierdzenia",
     "A locally paused campaign stays here. A campaign paused at an ad platform has been sent but is still off. Turning ads on requires a separate approval.": "Lokalnie wstrzymana kampania pozostaje tutaj. Kampania wstrzymana na platformie reklamowej została wysłana, ale nadal jest wyłączona. Włączenie reklam wymaga osobnego zatwierdzenia.",
     "Paused · at ad platform": "Wstrzymana · na platformie reklamowej",
+    "Pause campaign": "Wstrzymaj kampanię",
     "Paused · saved here only": "Wstrzymana · zapisana tylko tutaj",
   },
   "hu": {
@@ -3416,6 +3428,7 @@ const existing = {
     "Saved campaigns and approvals": "Mentett kampányok és jóváhagyások",
     "A locally paused campaign stays here. A campaign paused at an ad platform has been sent but is still off. Turning ads on requires a separate approval.": "A helyben szüneteltetett kampány itt marad. A hirdetési platformon szüneteltetett kampányt elküldték, de még ki van kapcsolva. A hirdetések bekapcsolásához külön jóváhagyás szükséges.",
     "Paused · at ad platform": "Szünetel · a hirdetési platformon",
+    "Pause campaign": "Kampány szüneteltetése",
     "Paused · saved here only": "Szünetel · csak itt lett mentve",
   },
   "fr": {
@@ -3679,6 +3692,7 @@ const existing = {
     "Saved campaigns and approvals": "Campagnes enregistrées et approbations",
     "A locally paused campaign stays here. A campaign paused at an ad platform has been sent but is still off. Turning ads on requires a separate approval.": "Une campagne mise en pause localement reste ici. Une campagne mise en pause sur une plateforme publicitaire a été envoyée, mais reste désactivée. L’activation des annonces nécessite une approbation distincte.",
     "Paused · at ad platform": "En pause · sur la plateforme publicitaire",
+    "Pause campaign": "Mettre la campagne en pause",
     "Paused · saved here only": "En pause · enregistrée ici uniquement",
   },
   "uk": {
@@ -3942,6 +3956,7 @@ const existing = {
     "Saved campaigns and approvals": "Збережені кампанії та схвалення",
     "A locally paused campaign stays here. A campaign paused at an ad platform has been sent but is still off. Turning ads on requires a separate approval.": "Кампанія, призупинена локально, залишається тут. Призупинену на рекламній платформі кампанію надіслано, але вона досі вимкнена. Увімкнення оголошень потребує окремого схвалення.",
     "Paused · at ad platform": "Призупинено · на рекламній платформі",
+    "Pause campaign": "Призупинити кампанію",
     "Paused · saved here only": "Призупинено · збережено лише тут",
   },
   "tr": {
@@ -4205,6 +4220,7 @@ const existing = {
     "Saved campaigns and approvals": "Kaydedilen kampanyalar ve onaylar",
     "A locally paused campaign stays here. A campaign paused at an ad platform has been sent but is still off. Turning ads on requires a separate approval.": "Yerel olarak duraklatılan kampanya burada kalır. Reklam platformunda duraklatılan kampanya gönderilmiştir ancak hâlâ kapalıdır. Reklamları açmak ayrı onay gerektirir.",
     "Paused · at ad platform": "Duraklatıldı · reklam platformunda",
+    "Pause campaign": "Kampanyayı duraklat",
     "Paused · saved here only": "Duraklatıldı · yalnızca burada kayıtlı",
   },
   "th": {
@@ -4468,6 +4484,7 @@ const existing = {
     "Saved campaigns and approvals": "แคมเปญที่บันทึกไว้และการอนุมัติ",
     "A locally paused campaign stays here. A campaign paused at an ad platform has been sent but is still off. Turning ads on requires a separate approval.": "แคมเปญที่พักไว้ในเครื่องจะอยู่ที่นี่ แคมเปญที่พักไว้บนแพลตฟอร์มโฆษณาถูกส่งแล้ว แต่ยังปิดอยู่ การเปิดโฆษณาต้องได้รับอนุมัติแยกต่างหาก",
     "Paused · at ad platform": "พักไว้ · บนแพลตฟอร์มโฆษณา",
+    "Pause campaign": "หยุดแคมเปญชั่วคราว",
     "Paused · saved here only": "พักไว้ · บันทึกที่นี่เท่านั้น",
   },
   "it": {
@@ -4731,6 +4748,7 @@ const existing = {
     "Saved campaigns and approvals": "Campagne salvate e approvazioni",
     "A locally paused campaign stays here. A campaign paused at an ad platform has been sent but is still off. Turning ads on requires a separate approval.": "Una campagna in pausa in locale rimane qui. Una campagna in pausa su una piattaforma pubblicitaria è stata inviata, ma resta spenta. L’attivazione degli annunci richiede un’approvazione separata.",
     "Paused · at ad platform": "In pausa · sulla piattaforma pubblicitaria",
+    "Pause campaign": "Metti in pausa la campagna",
     "Paused · saved here only": "In pausa · salvata solo qui",
   },
   "hi": {
@@ -4994,6 +5012,7 @@ const existing = {
     "Saved campaigns and approvals": "सहेजे गए अभियान और मंज़ूरियाँ",
     "A locally paused campaign stays here. A campaign paused at an ad platform has been sent but is still off. Turning ads on requires a separate approval.": "स्थानीय रूप से रुका अभियान यहीं रहता है। विज्ञापन प्लेटफ़ॉर्म पर रुका अभियान भेजा जा चुका है, लेकिन अभी बंद है। विज्ञापन चालू करने के लिए अलग मंज़ूरी चाहिए।",
     "Paused · at ad platform": "रुका हुआ · विज्ञापन प्लेटफ़ॉर्म पर",
+    "Pause campaign": "अभियान रोकें",
     "Paused · saved here only": "रुका हुआ · केवल यहीं सहेजा गया",
   },
   "ur": {
@@ -5257,6 +5276,7 @@ const existing = {
     "Saved campaigns and approvals": "محفوظ مہمات اور منظوریاں",
     "A locally paused campaign stays here. A campaign paused at an ad platform has been sent but is still off. Turning ads on requires a separate approval.": "مقامی طور پر موقوف مہم یہیں رہتی ہے۔ اشتہاری پلیٹ فارم پر موقوف مہم بھیجی جا چکی ہے لیکن اب بھی بند ہے۔ اشتہارات چلانے کے لیے الگ منظوری درکار ہے۔",
     "Paused · at ad platform": "موقوف · اشتہاری پلیٹ فارم پر",
+    "Pause campaign": "مہم روکیں",
     "Paused · saved here only": "موقوف · صرف یہیں محفوظ",
   },
   "bn": {
@@ -5520,6 +5540,7 @@ const existing = {
     "Saved campaigns and approvals": "সংরক্ষিত ক্যাম্পেইন ও অনুমোদন",
     "A locally paused campaign stays here. A campaign paused at an ad platform has been sent but is still off. Turning ads on requires a separate approval.": "স্থানীয়ভাবে স্থগিত ক্যাম্পেইন এখানেই থাকে। বিজ্ঞাপন প্ল্যাটফর্মে স্থগিত ক্যাম্পেইন পাঠানো হয়েছে, তবে এখনও বন্ধ। বিজ্ঞাপন চালু করতে আলাদা অনুমোদন লাগে।",
     "Paused · at ad platform": "স্থগিত · বিজ্ঞাপন প্ল্যাটফর্মে",
+    "Pause campaign": "ক্যাম্পেইন বিরতি দিন",
     "Paused · saved here only": "স্থগিত · শুধু এখানে সংরক্ষিত",
   }
 } as const;

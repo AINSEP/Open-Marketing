@@ -23,11 +23,16 @@ const patch = z.strictObject({ ...localCampaignFields, dailySpendCap: localCampa
   .refine(value => Object.keys(value).length > 0, "Change at least one setting");
 export const updateCampaignSchema = campaignRefSchema.extend({ patch });
 export const campaignEditReceiptSchema = z.strictObject({ campaignId: idSchema, revision: campaignRevisionSchema, localState });
+export const pauseCampaignSchema = z.strictObject({ campaignId: idSchema, deploymentOperationId: idSchema });
+export const campaignPauseReceiptSchema = z.strictObject({ campaignId: idSchema, operationId: idSchema,
+  status: z.enum(["paused", "unknown"]), configured: z.enum(["active", "paused", "other"]) });
 
 export type CampaignRef = z.infer<typeof campaignRefSchema>;
 export type CampaignUpdate = z.infer<typeof updateCampaignSchema>;
 export type CampaignDuplicate = z.infer<typeof duplicateCampaignSchema>;
 export type CampaignEditReceipt = z.infer<typeof campaignEditReceiptSchema>;
+export type CampaignPause = z.infer<typeof pauseCampaignSchema>;
+export type CampaignPauseReceipt = z.infer<typeof campaignPauseReceiptSchema>;
 
 export const campaignSummarySchema = z.strictObject({
   id: idSchema, title: z.string().max(200), detail: z.string().max(1024), status: z.string().max(100),

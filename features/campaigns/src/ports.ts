@@ -1,6 +1,6 @@
 import type { SqlSession } from "@open-marketing/contracts";
 import type { Outcome, CallContext, CallOptions, Page, PageQuery } from "@open-marketing/contracts";
-import type { CampaignDraft, CampaignReceipt, LaunchProposal, ApprovedLaunchRequest, LaunchReceipt, ObservedCampaignState, CampaignReadback, CampaignRecord, CampaignIntent, CampaignJob } from "./types.js";
+import type { CampaignDraft, CampaignReceipt, LaunchProposal, ApprovedLaunchRequest, LaunchReceipt, ObservedCampaignState, CampaignReadback, CampaignRecord, CampaignIntent, CampaignJob, PauseReceipt } from "./types.js";
 import type { SaveLocalCampaign, NeutralCampaignRecord, LocalCampaignPlan } from "./neutral-launch.js";
 
 import type { CampaignRef } from "@open-marketing/campaign-wire";
@@ -27,6 +27,8 @@ export interface CampaignCapabilityPort {
   createPaused(required: { context: CallContext; draft: CampaignDraft; campaignId: string; permitId: string }, optional?: CallOptions): Promise<Outcome<CampaignReceipt>>;
   launch(required: { context: CallContext; request: ApprovedLaunchRequest; proposal: LaunchProposal; permitId: string }, optional?: CallOptions): Promise<Outcome<LaunchReceipt>>;
   readState(required: { context: CallContext; campaignId: string; connectionId: string; accountId: string; operationId: string }, optional?: CallOptions): Promise<Outcome<CampaignReadback>>;
+  /** Spend-reducing cut for one already-sent campaign; the provider readback decides the receipt. */
+  pause(required: { context: CallContext; campaignId: string; connectionId: string; accountId: string; deploymentOperationId: string; operationId: string }, optional?: CallOptions): Promise<Outcome<PauseReceipt>>;
 }
 /** Resolves current revisions in one bounded batch; missing/foreign IDs fail closed. */
 export interface CampaignAssetPort {

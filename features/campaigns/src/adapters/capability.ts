@@ -1,16 +1,18 @@
 import type { z } from "zod";
-import type { CallContext, CallOptions, Outcome, ObserverPort } from "@open-marketing/contracts";
+import { capabilityCatalog, type CallContext, type CallOptions, type Outcome, type ObserverPort } from "@open-marketing/contracts";
 import type { CampaignCapabilityPort } from "../ports.js";
-import { capabilityCreateSchema, capabilityLaunchSchema, capabilityReadSchema } from "../capability-schemas.js";
+import { capabilityCreateSchema, capabilityLaunchSchema, capabilityPauseSchema, capabilityReadSchema } from "../capability-schemas.js";
 import { checkCancelled } from "../repo-rules.js";
 import { exactMatch, fail, launchReceiptSchema, parseBoundary, readbackSchema, receiptSchema } from "../rules.js";
+
+const cutOutputSchema = capabilityCatalog["campaign.cut.v1"].output;
 
 /** Composition-owned federation binding: admits capabilities, enforces the timeout,
  * verifies account scope and permit at final dispatch, and preserves operation identity.
  * Vendor payload translation/configuration remain entirely in Agent Plugins.
  */
 export interface CampaignBackendPort {
-  invoke(required: { context: CallContext; operation: "create-paused" | "launch" | "read-state"; operationId: string; payload: unknown; timeoutMs: number }, optional?: CallOptions): Promise<Outcome<unknown>>;
+  invoke(required: { context: CallContext; operation: "create-paused" | "launch" | "read-state" | "cut"; operationId: string; payload: unknown; timeoutMs: number }, optional?: CallOptions): Promise<Outcome<unknown>>;
 }
 interface Dependencies { backend: CampaignBackendPort; observer?: ObserverPort; timeoutMs: number }
 /** Validated generic capability adapter. Bounded input/output and injected federation
@@ -47,9 +49,16 @@ export function createCampaignCapabilityAdapter(required: { backend: CampaignBac
       if (result.value.state.campaignId !== parsed.value.campaignId) return fail({ code: "conflict", message: "Provider readback mismatch" });
       return result;
     },
+    async pause(input, options) {
+      const parsed = parseBoundary({ schema: capabilityPauseSchema, input });
+      if (!parsed.ok) return parsed;
+      const result = await invoke({ dependencies, context: parsed.value.context, operation: "cut", operationId: parsed.value.operationId, payload: parsed.value, schema: cutOutputSchema }, options);
+      if (!result.ok) return result;
+      return { ok: true, value: { status: result.value.status, configured: result.value.configured } };
+    },
   };
 }
-async function invoke<T>(required: { dependencies: Dependencies; context: CallContext; operation: "create-paused" | "launch" | "read-state"; operationId: string; payload: unknown; schema: z.ZodType<T> }, optional?: CallOptions): Promise<Outcome<T>> {
+async function invoke<T>(required: { dependencies: Dependencies; context: CallContext; operation: "create-paused" | "launch" | "read-state" | "cut"; operationId: string; payload: unknown; schema: z.ZodType<T> }, optional?: CallOptions): Promise<Outcome<T>> {
   const cancelled = checkCancelled({ options: optional });
   if (!cancelled.ok) return cancelled;
   const { dependencies, context, operation, operationId, payload, schema } = required;

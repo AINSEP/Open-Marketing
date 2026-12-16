@@ -5,7 +5,7 @@ import type { CampaignCapabilityPort } from "./ports.js";
 import type { CampaignReadback } from "./types.js";
 import { checkCancelled } from "./repo-rules.js";
 import { digest, draftSchema, exactMatch, fail, parseBoundary, proposalSchema, readbackSchema, requestSchema, scopedKey, success } from "./rules.js";
-import { capabilityCreateSchema, capabilityLaunchSchema, capabilityReadSchema } from "./capability-schemas.js";
+import { capabilityCreateSchema, capabilityLaunchSchema, capabilityPauseSchema, capabilityReadSchema } from "./capability-schemas.js";
 interface PlatformRecord { connectionId: string; accountId: string; draftDigest: string; readback: CampaignReadback }
 /** Fixture controls model a provider completing partial/unknown writes asynchronously. */
 export interface MemoryCampaignCapability extends CampaignCapabilityPort {
@@ -16,7 +16,7 @@ export interface MemoryCampaignCapability extends CampaignCapabilityPort {
  * @example createMemoryCampaignCapability({ clock, creation: "partial", launch: "unknown" });
  * @complexity O(c) hierarchy, bounded by draft validation; O(1) scoped lookup.
  */
-export function createMemoryCampaignCapability(required: { clock?: ClockPort; creation?: "complete" | "partial"; launch?: "submitted" | "unknown"; maxEntries?: number }): MemoryCampaignCapability {
+export function createMemoryCampaignCapability(required: { clock?: ClockPort; creation?: "complete" | "partial"; launch?: "submitted" | "unknown"; pause?: "observed" | "unknown"; maxEntries?: number }): MemoryCampaignCapability {
   const records = new Map<string, PlatformRecord>();
   const launches = new Map<string, { digest: string; status: "submitted" | "unknown" }>();
   const maxEntries = required.maxEntries ?? 10000;
@@ -52,6 +52,22 @@ export function createMemoryCampaignCapability(required: { clock?: ClockPort; cr
       const record = records.get(scopedKey({ scope: context.scope, id: campaignId }));
       if (!record || record.connectionId !== connectionId || record.accountId !== accountId) return fail({ code: "forbidden", message: "Provider account/campaign mismatch" });
       return success({ value: structuredClone({ ...record.readback, state: { ...record.readback.state, observedAt: now() } }) });
+    },
+    async pause(input, options) {
+      const parsed = parseBoundary({ schema: capabilityPauseSchema, input });
+      if (!parsed.ok) return parsed;
+      const cancelled = checkCancelled({ options });
+      if (!cancelled.ok) return cancelled;
+      const { context, campaignId, connectionId, accountId, operationId } = parsed.value;
+      const key = scopedKey({ scope: context.scope, id: campaignId });
+      const record = records.get(key);
+      if (!record || record.connectionId !== connectionId || record.accountId !== accountId) return fail({ code: "forbidden", message: "Provider account/campaign mismatch" });
+      const configured = record.readback.state.state === "active" ? "active" as const : record.readback.state.state === "paused" ? "paused" as const : "other" as const;
+      if (required.pause === "unknown") return success({ value: { status: "unknown" as const, configured } });
+      const paused = { ...record.readback, operationId, state: { ...record.readback.state, state: "paused" as const, observedAt: now() },
+        hierarchy: record.readback.hierarchy.map(entity => ({ ...entity, state: "paused" as const })) };
+      records.set(key, { ...record, readback: paused });
+      return success({ value: { status: "observed" as const, configured: "paused" as const } });
     },
     setReadback(input) {
       const parsed = parseBoundary({ schema: z.strictObject({ context: callContextSchema, readback: readbackSchema }), input });

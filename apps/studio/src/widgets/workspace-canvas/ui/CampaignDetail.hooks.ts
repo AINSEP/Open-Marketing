@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type ChangeEvent, type FormEvent } from 'react';
 import { useT } from '@jini-ai/ui';
-import { campaignEditReceiptSchema } from '@open-marketing/campaign-wire';
+import { campaignEditReceiptSchema, campaignPauseReceiptSchema } from '@open-marketing/campaign-wire';
 import type { MediaItem } from '@open-marketing/contracts';
 import { studioAdminKit } from '../../../shared/ui/admin-kit.js';
 import { useAddonOperation } from '../../../shared/api/addon-operation.hooks.js';
@@ -70,9 +70,19 @@ export function useCampaignDetail({ row, api, runtime, refresh }: Props) {
   }
   function duplicate() { void command({ name: 'om_campaign_duplicate', input: { campaignId: row.id } }); }
   function remove() { void command({ name: 'om_campaign_delete', input: { campaignId: row.id, expectedRevision: row.revision } }); }
+  async function pauseCampaign() {
+    if (busy || !row.deploymentOperationId) return;
+    setNotice('');
+    const result = await writes.run({ task: () => operation.run({ name: 'om_campaign_pause',
+      input: { campaignId: row.id, deploymentOperationId: row.deploymentOperationId }, target: row.id, schema: campaignPauseReceiptSchema }) });
+    if (!result.ok) { setNotice(errorMessage({ code: result.error.code, message: result.error.message })); return; }
+    refresh();
+    if (result.value.status !== 'paused') setNotice(unknown);
+  }
+  const canPause = !!row.deploymentOperationId && row.status !== 'paused';
 
   const missing = row.missing?.length ? t('Missing: {items}', { items: row.missing.map(item => t(item)).join(', ') }) : '';
-  return { editor, images, isDirty, busy, notice, missing, edit, change, objective, changeAd, dateChange, addAd, removeAd, save, discard,
+  return { editor, images, isDirty, busy, notice, missing, canPause, pause: pauseCampaign, edit, change, objective, changeAd, dateChange, addAd, removeAd, save, discard,
     objectiveOptions: Object.entries(objectives).map(([value, label]) => ({ value, label: t(label) })),
     actions: [{ id: 'duplicate', label: t('Duplicate'), onPress: duplicate }, { id: 'delete', label: t('Delete'), onPress: remove }],
   };

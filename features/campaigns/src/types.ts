@@ -1,4 +1,4 @@
-import type { CampaignRef, CampaignUpdate, CampaignDuplicate, CampaignEditReceipt } from "@open-marketing/campaign-wire";
+import type { CampaignRef, CampaignUpdate, CampaignDuplicate, CampaignEditReceipt, CampaignPause, CampaignPauseReceipt } from "@open-marketing/campaign-wire";
 import type { Outcome, CallContext, CallOptions, Scope, Money, TimeWindow, EffectEnvelope } from "@open-marketing/contracts";
 import type { SaveLocalCampaign, NeutralCampaignRecord } from "./neutral-launch.js";
 
@@ -20,6 +20,8 @@ export type LaunchReceipt = { readonly operationId: string; readonly status: "pe
 export type ObservedCampaignState = { readonly campaignId: string; readonly state: "paused" | "active" | "unknown"; readonly observedAt: number; readonly providerReference: string };
 /** Adapter includes every campaign/ad-set/ad in the created hierarchy. */
 export type CampaignReadback = { readonly state: ObservedCampaignState; readonly hierarchy: readonly { readonly entityId: string; readonly state: "paused" | "active" | "unknown" }[]; readonly complete: boolean; readonly operationId: string | null };
+/** A cut is only "paused" when the provider readback shows the configured status. */
+export type PauseReceipt = { readonly status: "observed" | "unknown"; readonly configured: "active" | "paused" | "other" };
 /** Repository-owned scope and immutable draft survive service/worker restart. */
 export type CampaignRecord = { readonly scope: Scope; readonly draft: CampaignDraft; readonly receipt: CampaignReceipt; readonly observation: ObservedCampaignState | null };
 /** Domain intent commits in the same transaction as the single jobs outbox entry. */
@@ -34,6 +36,8 @@ export interface CampaignService {
   duplicateLocal(required: CampaignDuplicate & { context: CallContext; operationId: string }, optional?: CallOptions): Promise<Outcome<CampaignEditReceipt>>;
   deleteLocal(required: CampaignRef & { context: CallContext }, optional?: CallOptions): Promise<Outcome<CampaignEditReceipt>>;
   getLocal(required: { context: CallContext; campaignId: string }, optional?: CallOptions): Promise<Outcome<NeutralCampaignRecord | null>>;
+  /** Cut an already-sent campaign at its ad platform; never starts spend. */
+  pause(required: CampaignPause & { context: CallContext; operationId: string }, optional?: CallOptions): Promise<Outcome<CampaignPauseReceipt>>;
   createPaused(required: { context: CallContext; draft: CampaignDraft }, optional?: CallOptions): Promise<Outcome<CampaignReceipt>>;
   proposeLaunch(required: { context: CallContext; campaignId: string; flight: FlightProposal }, optional?: CallOptions): Promise<Outcome<LaunchProposal>>;
   launch(required: { context: CallContext; request: ApprovedLaunchRequest }, optional?: CallOptions): Promise<Outcome<LaunchReceipt>>;

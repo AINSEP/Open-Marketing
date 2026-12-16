@@ -19,6 +19,7 @@ export function CampaignDetail({ row, api, runtime, refresh }: Props) {
     <a href={campaignsHref}>{t('Back to campaigns')}</a>
     <h3>{row.title}</h3><CampaignStatus status={row.status} deployed={deployed} />
     {deployed && <p>{t('Sent to the ad platform. Duplicate it to make a changed copy.')}</p>}
+    {model.canPause && <div className="integration-actions"><Button onPress={model.pause} disabled={model.busy}>{t('Pause campaign')}</Button></div>}
     {row.localState === 'paused' && !deployed && <p>{t('Nothing was sent or spent.')}</p>}
     {row.detail && row.detail !== row.objective && <p>{row.detail}</p>}
     {missing && <p role="status"><Badge>{missing}</Badge></p>}

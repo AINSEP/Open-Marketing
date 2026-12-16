@@ -161,6 +161,15 @@ export function CampaignCapabilityPortSuite(required: { create: () => CampaignCa
       expect(read.hierarchy).toEqual([{ entityId: "campaign", state: "paused" }, { entityId: "campaign/ad-set", state: "paused" }, { entityId: "campaign/ad/creative-1", state: "paused" }]);
       expect(await port.readState({ context, campaignId: "campaign", connectionId: "connection", accountId: "foreign", operationId: "create-1" })).toMatchObject({ ok: false, error: { code: "forbidden" } });
     });
+    it("pauses one sent campaign and reports only the provider readback", async () => {
+      const port = required.create();
+      value({ outcome: await port.createPaused({ context, draft, campaignId: "campaign", permitId: "creation-permit" }) });
+      const input = { context, campaignId: "campaign", connectionId: "connection", accountId: "account", deploymentOperationId: "deploy-1", operationId: "pause-1" };
+      expect(value({ outcome: await port.pause(input) })).toEqual({ status: "observed", configured: "paused" });
+      expect(value({ outcome: await port.readState({ context, campaignId: "campaign", connectionId: "connection", accountId: "account", operationId: "pause-1" }) }).state.state).toBe("paused");
+      expect(await port.pause({ ...input, context: otherContext })).toMatchObject({ ok: false, error: { code: "forbidden" } });
+      expect(await port.pause({ ...input, accountId: "foreign" })).toMatchObject({ ok: false, error: { code: "forbidden" } });
+    });
     it("binds idempotency to the original create/launch arguments", async () => {
       const port = required.create();
       const input = { context, draft, campaignId: "campaign", permitId: "creation-permit" };

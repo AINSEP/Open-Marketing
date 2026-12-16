@@ -39,6 +39,7 @@ export const omInputExamples: Readonly<Record<string, CommandDefinition['example
     "om_campaign_deploy_paused": {"campaignId": "campaign_123"},
     "om_campaign_duplicate": {"campaignId": "campaign_123"},
     "om_campaign_get_local": {"campaignId": "campaign_123"},
+    "om_campaign_pause": {"campaignId": "campaign_123","deploymentOperationId": "operation_123"},
     "om_campaign_propose_launch": {"campaignId": "campaign_123","flight": {"window": {"start": 1911945600000,"end": 1912032000000},"expectedExposure": {"minorUnits": 500,"currency": "USD"},"timezone": "UTC"}},
     "om_campaign_reconcile": {"operationId": "operation_123"},
     "om_campaign_reconcile_deployment": {"operationId": "record_123"},

@@ -5,7 +5,7 @@ import { readAddonCatalog, type AddonToolDependencies } from '../addon-tools.js'
 import { readCampaign, readCampaigns, type OwnerServices } from '../inbound/owner.js';
 import { routes } from '../cli/http.js';
 import { localFailure } from '../composition/local-auth.js';
-import { campaignEditReceiptSchema, campaignRefSchema, duplicateCampaignSchema, saveCampaignLocallySchema, updateCampaignSchema, type CampaignService } from '@open-marketing/campaigns';
+import { campaignEditReceiptSchema, campaignPauseReceiptSchema, campaignRefSchema, duplicateCampaignSchema, pauseCampaignSchema, saveCampaignLocallySchema, updateCampaignSchema, type CampaignService } from '@open-marketing/campaigns';
 import type { OmToolDefinition } from '../om-tool-types.js';
 import { serviceDefinition, scopedReadContext, workspaceItemReview } from './service-definition.js';
 
@@ -67,7 +67,19 @@ export function campaignDefinitions(required: { campaignWorkflow?: CampaignServi
 function campaignEditDefinitions({ service }: { service: CampaignService }): OmToolDefinition[] {
     const outputSchema = campaignEditReceiptSchema;
     const sideEffects = 'local-record' as const;
+    const pause = serviceDefinition({ name: 'om_campaign_pause', bindOperationId: true,
+        capability: 'Pause a campaign that was already sent to the ad platform. This only reduces spending; it never turns ads on or starts a new budget. Read the campaign first for campaignId and its saved deployment operation ID',
+        schema: pauseCampaignSchema, policy: 'write', sideEffects: 'external-stop', outputSchema: campaignPauseReceiptSchema,
+        async prepareReview({ context, value, signal }) {
+            const found = await service.getLocal({ context, campaignId: value.campaignId }, { signal });
+            if (!found.ok) return found;
+            if (!found.value) return localFailure({ code: 'forbidden', message: 'Campaign unavailable in scope' });
+            return { ok: true, value: { reviewTitle: 'Pause this campaign at the ad platform?', reviewFacts: [
+                { label: 'Campaign', value: found.value.campaign.name }, { label: 'Account', value: 'Connected ad account' }] } };
+        },
+        invoke: ({ context, value, operationId, signal }) => service.pause({ context, ...value, operationId: operationId ?? '' }, { signal }) });
     return [
+        { ...pause, exactApproval: true },
         serviceDefinition({ name: 'om_campaign_update', capability: 'Change a saved Draft or Paused campaign that was not sent. Read the campaign first for campaignId and revision. Nothing is sent or spent',
             schema: updateCampaignSchema, policy: 'write', sideEffects, outputSchema,
             invoke: ({ context, value, signal }) => service.updateLocal({ context, ...value }, { signal }) }),

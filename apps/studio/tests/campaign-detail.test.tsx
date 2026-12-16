@@ -3,7 +3,7 @@ import { act, cleanup, fireEvent, render, renderHook } from '@testing-library/re
 import { userEvent } from '@testing-library/user-event';
 import { createElement } from 'react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import { campaignDetailSchema, campaignEditReceiptSchema } from '@open-marketing/campaign-wire';
+import { campaignDetailSchema, campaignEditReceiptSchema, campaignPauseReceiptSchema } from '@open-marketing/campaign-wire';
 import { mediaItemSchema } from '@open-marketing/contracts';
 import { createSampleStudioApi, type StudioApiPort } from '../src/shared/api/index.js';
 import { errorMessage, imageOptions, useCampaignDetail, useCampaignDiscard } from '../src/widgets/workspace-canvas/ui/CampaignDetail.hooks.js';
@@ -16,6 +16,8 @@ const campaign = campaignDetailSchema.parse({
   localState: 'draft', revision: 7, objective: 'traffic', missing: ['image', 'ad account'],
   ads: [{ creativeId: 'photo-one', destinationUrl: 'https://example.test/spring' }],
 });
+const { localState: _localState, ...sentCampaign } = campaign;
+const deployedCampaign = campaignDetailSchema.parse({ ...sentCampaign, status: 'active', deploymentOperationId: 'deploy-1' });
 const currentHash = '#campaigns?campaign=spring%20%26%20summer';
 const duplicateId = 'spring copy & review';
 const duplicateHash = '#campaigns?campaign=spring%20copy%20%26%20review';
@@ -36,7 +38,7 @@ function editReceipt({ id }: { id: string }) {
 
 const completeEdit: Tool = async ({ call }) => editReceipt({ id: call.name === 'om_campaign_duplicate' ? duplicateId : campaign.id });
 
-function fixture() {
+function fixture(row = campaign) {
   const { runtime } = testRuntime();
   const base = createSampleStudioApi({ runtime });
   const list = vi.fn<MediaList>().mockResolvedValue({ ok: true, value: { items: [], cursor: null } });
@@ -45,7 +47,7 @@ function fixture() {
     list, contentUrl: unexpectedMediaCall, saveDetails: unexpectedMediaCall, restore: unexpectedMediaCall, purge: unexpectedMediaCall,
   } };
   const refresh = vi.fn();
-  const props = { row: campaign, api, runtime, refresh };
+  const props = { row, api, runtime, refresh };
   const view = renderHook(useCampaignDetail, { initialProps: props, wrapper: TestStudioUi });
   return { ...view, props, list, tool, refresh };
 }
@@ -175,6 +177,31 @@ it.each([
   expect(f.result.current.editor).toBeNull();
   expect(f.refresh).toHaveBeenCalledTimes(1);
   expect(window.location.hash).toBe(destination);
+});
+
+it('pauses a deployed campaign through its saved deployment operation', async () => {
+  const f = fixture(deployedCampaign);
+  f.tool.mockResolvedValueOnce(completedTool({ output: campaignPauseReceiptSchema.parse({
+    campaignId: deployedCampaign.id, operationId: 'pause-1', status: 'paused', configured: 'paused',
+  }) }));
+  expect(f.result.current.canPause).toBe(true);
+  await act(flushAction.bind(null, { work: f.result.current.pause }));
+  expect(f.tool).toHaveBeenCalledTimes(1);
+  expect(f.tool.mock.calls[0][0].call).toStrictEqual({ name: 'om_campaign_pause', operationId: 'test-1',
+    input: { campaignId: deployedCampaign.id, deploymentOperationId: 'deploy-1' } });
+  expect(f.refresh).toHaveBeenCalledTimes(1);
+  expect(f.result.current.notice).toBe('');
+});
+
+it('keeps the unconfirmed pause notice and offers no pause once the campaign is paused', async () => {
+  const f = fixture(deployedCampaign);
+  f.tool.mockResolvedValueOnce(completedTool({ output: campaignPauseReceiptSchema.parse({
+    campaignId: deployedCampaign.id, operationId: 'pause-1', status: 'unknown', configured: 'active',
+  }) }));
+  await act(flushAction.bind(null, { work: f.result.current.pause }));
+  expect(f.result.current.notice).toBe('We couldn’t verify the change. Check status before trying again.');
+  f.rerender({ ...f.props, row: { ...deployedCampaign, status: 'paused' } });
+  expect(f.result.current.canPause).toBe(false);
 });
 
 it.each(['duplicate', 'delete'])('still refreshes after %s when navigation overtakes the write', async id => {
