@@ -32,14 +32,19 @@ export function createOperationLifecycle(required: {
         } catch { /* Storage implementations are isolated here; no effect follows failed persistence. */ }
         return false;
     }
-    /** An invocation can retry its terminal snapshot once. This never calls the tool again. */
+    /** An invocation can retry its terminal snapshot once. This never calls the tool again. A
+     * terminal record is stored settled, and a failed terminal save falls back to the unknown
+     * outcome so storage never keeps advertising an in-flight dispatch.
+     */
     async function persist(input: { operation: Operation }, optional?: { retryTerminal?: boolean }): Promise<boolean> {
         if (!required.store) return true;
-        const snapshot = { ...input, store: required.store };
+        const terminal = optional?.retryTerminal === true && input.operation.state.status !== 'pending';
+        const snapshot = { operation: terminal ? { ...input.operation, executing: false } : input.operation, store: required.store };
         if (await save(snapshot)) return true;
-        if (optional?.retryTerminal && input.operation.state.status !== 'pending' && await save(snapshot)) return true;
+        if (terminal && await save(snapshot)) return true;
         input.operation.state = unknownState({ operation: input.operation,
             error: { code: 'unavailable', message: 'Operation persistence failed; reconcile before retrying' } });
+        if (terminal) await save({ operation: { ...input.operation, executing: false }, store: required.store });
         return false;
     }
     /** Evict oldest terminal bodies only after their replay identity commits. Actual JSON bytes

@@ -1,9 +1,9 @@
 /** @vitest-environment jsdom */
 import { createElement } from 'react';
-import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { userEvent } from '@testing-library/user-event';
-import { afterEach, expect, it } from 'vitest';
-import type { ApprovalResponse, ConfirmationCard } from '@open-marketing/contracts';
+import { afterEach, expect, it, vi } from 'vitest';
+import type { ApprovalResponse, ConfirmationCard, ToolOperation } from '@open-marketing/contracts';
 import { ApprovalCard } from '../src/features/approve/index.js';
 import { createSampleStudioApi } from '../src/shared/api/index.js';
 import type { StudioApiPort } from '../src/shared/api/index.js';
@@ -201,9 +201,13 @@ it('keeps an unconfirmed card locked and accepts a deliberate decision on a fres
   expect(decisionStatus()).toBe('Choice recorded · awaiting the server action result');
 });
 
-it('aborts on the submission deadline and keeps the failure when success arrives late', async () => {
+it('aborts on the submission deadline and reads the operation instead of a late reply', async () => {
   const f = controlledApproval();
-  render(createElement(ApprovalCard, f.props));
+  const operation = vi.fn<StudioApiPort['operation']>(async ({ operationId }) => {
+    const value: ToolOperation = { status: 'completed', operationId, output: { saved: true } };
+    return { ok: true, value };
+  });
+  render(createElement(ApprovalCard, { ...f.props, api: { ...f.props.api, operation } }));
   fireEvent.click(choice({ name: 'Allow' }));
   const signal = await f.signal.promise;
   act(() => f.host.advance({ ms: 14999 }));
@@ -211,7 +215,18 @@ it('aborts on the submission deadline and keeps the failure when success arrives
   act(() => f.host.advance({ ms: 1 }));
   expect(signal.reason).toBe('timeout');
   await act(async () => f.approved.resolve(recorded));
-  expect(decisionStatus()).toBe('Choice could not be confirmed · refresh from the server before retrying');
+  await waitFor(() => expect(operation).toHaveBeenCalled());
+  await waitFor(() => expect(decisionStatus()).toBe('Choice recorded · the server action finished'));
+});
+it('keeps the failure when the timed-out operation cannot be read', async () => {
+  const f = controlledApproval();
+  render(createElement(ApprovalCard, f.props));
+  fireEvent.click(choice({ name: 'Allow' }));
+  const signal = await f.signal.promise;
+  act(() => f.host.advance({ ms: 15000 }));
+  expect(signal.reason).toBe('timeout');
+  await act(async () => f.approved.resolve(recorded));
+  await waitFor(() => expect(decisionStatus()).toBe('Choice could not be confirmed · refresh from the server before retrying'));
 });
 
 it('disables unanswered approval at the exact expiry without writing a decision', async () => {
