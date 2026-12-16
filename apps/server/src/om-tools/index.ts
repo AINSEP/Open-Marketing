@@ -28,6 +28,7 @@ import { auditDefinitions, alertDefinitions, jobDefinitions } from './activity.j
 import { readRunAttachmentToolName, runAttachmentDefinition, type ReadRunAttachmentFile } from './run-attachments.js';
 import { savedResultsDefinition, reportingDefinitions, savedResultsToolName } from './reporting.js';
 import { dataDescribeDefinitions } from './data-describe.js';
+import { collectionsDefinitions } from './collections.js';
 
 /** Current enabled instruction sources are reloaded on discovery and again at dispatch.
  * Source callbacks only disclose instructions; executable tools keep their verified effects.
@@ -86,6 +87,7 @@ export async function buildOmToolDefinitions(required: { context: CallContext; n
         ...paidSendingDefinitions({ services }),
         ...measurementGrantDefinitions({ grants: services.measurementGrants }),
         ...dataDescribeDefinitions({ reader: services.dataSchema }),
+        ...collectionsDefinitions({ collections: services.collections }),
         ...buildUiToolDefinitions({ runtime: services.ui?.runtime ?? null, frontend: services.ui?.frontend }),
     ];
     if (required.services.browser) definitions.push(...await browserToolDefinitions({ context: required.context, browser: required.services.browser }));
