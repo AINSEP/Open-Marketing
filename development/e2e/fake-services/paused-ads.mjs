@@ -14,9 +14,13 @@ export function pausedAds({ creativeDigest }) {
     read({ path }) {
       if (path === '/903/adsets') return { data: [...entities.values()].filter(row => row.campaign_id === '903') };
       if (path === '/904/ads') return { data: [...entities.values()].filter(row => row.adset_id === '904') };
+      if (path === '/act_123/campaigns') return { data: [...entities.values()].filter(row => row.id === '903') };
+      if (path === '/act_123/ads') return { data: [...entities.values()].filter(row => row.id === '905') };
       return entities.get(path.slice(1));
     },
     write({ path, body, image }) {
+      const entity = /^\/(\d+)$/.exec(path)?.[1];
+      if (authorized && entity) return updateStatus({ body, entity, entities });
       const collection = collections.exec(path)?.[1];
       if (!authorized || !collection) return { code: 405 };
       const id = names[collection];
@@ -32,6 +36,16 @@ export function pausedAds({ creativeDigest }) {
   };
 }
 
+
+/** A halt-stop update may only pause an existing entity; readback then observes the new status. */
+function updateStatus({ body, entity, entities }) {
+  const row = entities.get(entity);
+  if (!row) return { code: 404 };
+  const input = decode({ body });
+  if (input.status !== 'PAUSED') return { code: 422 };
+  entities.set(entity, { ...row, configured_status: 'PAUSED', effective_status: 'PAUSED' });
+  return { code: 200, value: { success: true } };
+}
 
 function writePausedEntity({ collection, body, id, entities }) {
   const input = decode({ body });

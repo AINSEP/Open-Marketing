@@ -1,0 +1,43 @@
+/** @vitest-environment jsdom */
+import { afterEach, expect, it } from 'vitest';
+import { createElement } from 'react';
+import { cleanup, screen } from '@testing-library/react';
+import { userEvent } from '@testing-library/user-event';
+import { renderWithStudioUi as render } from './support/render.js';
+import { testStudio } from './support/studio.js';
+import { PauseAllAds } from '../src/widgets/workspace-canvas/index.js';
+import type { StudioApiPort } from '../src/shared/api/index.js';
+
+afterEach(cleanup);
+
+function host({ tool }: { tool: NonNullable<StudioApiPort['tool']> }) {
+  const studio = testStudio();
+  return { api: { ...studio.props.api, tool }, runtime: studio.props.runtime, dispose: studio.dispose };
+}
+
+it('pauses ads through the same halt tool as the assistant', async () => {
+  const calls: unknown[] = [];
+  const f = host({ tool: async ({ call }) => { calls.push(call);
+    return { ok: true, value: { status: 'completed', output: { haltId: 'halt', adAccountId: '123', epoch: 1, remoteStatus: 'pending' } } };
+  } });
+  try {
+    render(createElement(PauseAllAds, { api: f.api, runtime: f.runtime }));
+    await userEvent.type(screen.getByRole('textbox', { name: 'Ad account ID' }), '123');
+    await userEvent.click(screen.getByRole('button', { name: 'Pause all ads' }));
+    expect(await screen.findByText('Local halt recorded. Remote ads are paused when the ad platform confirms.')).toBeDefined();
+    expect(calls).toEqual([expect.objectContaining({ name: 'om_halt_account', input: { accountId: '123' } })]);
+  } finally { f.dispose(); }
+});
+
+it('keeps the button disabled without a valid account and reports an unconfirmed halt', async () => {
+  const f = host({ tool: async () => ({ ok: false, error: { code: 'unavailable', message: 'Halt unavailable', retryable: false } }) });
+  try {
+    render(createElement(PauseAllAds, { api: f.api, runtime: f.runtime }));
+    const button = screen.getByRole('button', { name: 'Pause all ads' }) as HTMLButtonElement;
+    expect(button.disabled).toBe(true);
+    await userEvent.type(screen.getByRole('textbox', { name: 'Ad account ID' }), '123');
+    expect(button.disabled).toBe(false);
+    await userEvent.click(button);
+    expect(await screen.findByText('The halt could not be confirmed. Read the account status before trying again.')).toBeDefined();
+  } finally { f.dispose(); }
+});
