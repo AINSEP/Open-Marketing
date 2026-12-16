@@ -1,7 +1,7 @@
 import { RemixIcon, ViewerEmptyState, useT } from '@jini-ai/ui';
 import { FetchQueryProvider } from '@jini-ai/ui/fetch-query';
 import { Badge, Button, IconButton } from '@jini-ai/ui-kit/react';
-import { connectAction, mediaLibraryHref, useOverview } from './Overview.hooks.js';
+import { connectAction, imageAction, mediaLibraryHref, useOverview } from './Overview.hooks.js';
 import type { OverviewProps } from './Overview.hooks.js';
 import { attachVideoPoster } from './MediaLibrary.hooks.js';
 import { GenerationAllowanceLink } from './GenerationLimit.js';
@@ -19,7 +19,9 @@ function OverviewContent(props: OverviewProps) {
     <section aria-labelledby="overview-actions">
       <h2 id="overview-actions">{t('What do you want to do?')}</h2>
       <div className="overview-actions">
-        {view.actions.map(renderAction)}
+        {view.actions.slice(0, 1).map(renderAction)}
+        <a href={imageAction.href} className="overview-tile"><ActionCopy {...imageAction} /></a>
+        {view.actions.slice(1).map(renderAction)}
         <a href={connectAction.href} className="overview-tile"><ActionCopy {...connectAction} /></a>
       </div>
     </section>
@@ -40,7 +42,7 @@ function renderAction(action: Action) {
   return <Button key={action.label} variant="secondary" className="overview-tile" onPress={action.press}><ActionCopy {...action} /></Button>;
 }
 
-function ActionCopy({ label, hint, icon }: Pick<Action, 'label' | 'hint' | 'icon'> | typeof connectAction) {
+function ActionCopy({ label, hint, icon }: Pick<Action, 'label' | 'hint' | 'icon'> | typeof connectAction | typeof imageAction) {
   const t = useT();
   return <><span className="overview-tile-icon" aria-hidden="true"><RemixIcon name={icon} size={24} /></span><strong>{t(label)}</strong><span>{t(hint)}</span></>;
 }

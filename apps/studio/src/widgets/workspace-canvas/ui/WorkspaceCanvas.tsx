@@ -9,6 +9,8 @@ import { OperationsCanvas } from "./OperationsCanvas.js";
 import { CanvasEmptyState } from "./CanvasEmptyState.js";
 import { GenerationAllowanceLink } from "./GenerationLimit.js";
 import { BrandProfile } from "./BrandProfile.js";
+import { NewGeneration } from "./NewGeneration.js";
+import { JobControls } from "./JobControls.js";
 import { MediaSharing } from "./MediaSharing.js";
 import { useI18n, useT } from '@jini-ai/ui';
 import { PageTabs, PageTabIcon } from '../../../shared/ui/index.js';
@@ -31,6 +33,7 @@ export function WorkspaceCanvas(props: WorkspaceCanvasProps): ReactElement {
         : <div className="canvas-card-body"><a href={campaignsHref}>{t('Back to campaigns')}</a><p role="status">{t(campaign.loading ? 'Loading campaign…' : 'Campaign not available')}</p></div>}
     </article>}
     {props.target === "campaigns" && <div>{canvas.launches.map(renderLaunch)}</div>}
+    {props.target === "activity" && props.snapshot.mode === "connected" && <JobControls api={props.api} runtime={props.runtime} />}
     {props.target === "creative" && <CreativeSections props={props} canvas={canvas} />}
     {props.target === "media-library" && props.api.media
       ? <MediaSharing watch={props.watch} api={props.api as Parameters<typeof MediaSharing>[0]['api']} runtime={props.runtime} />
@@ -78,7 +81,8 @@ function CreativeSections({ props, canvas }: { readonly props: WorkspaceCanvasPr
     { id: 'brand-profile', label: t("Brand profile"), icon: <PageTabIcon path="M4 21V3h16v18 M8 7h8 M8 11h8 M8 15h4" />,
       content: <BrandProfile watch={props.watch} api={props.api} runtime={props.runtime} sample={props.snapshot.mode === 'sample'} onOpenChat={props.onOpenChat} /> },
     { id: 'generations', label: t("Generations"), icon: <PageTabIcon path="m12 3 2 7 7 2-7 2-2 7-2-7-7-2 7-2z" />,
-      content: canvas.emptyState ? <CanvasEmptyState model={canvas.emptyState} onOpenChat={props.onOpenChat} /> : <DomainCanvas model={canvas} target="creative" /> },
+      content: <><NewGeneration api={props.api} runtime={props.runtime} sample={props.snapshot.mode === 'sample'} />
+        {canvas.emptyState ? <CanvasEmptyState model={canvas.emptyState} onOpenChat={props.onOpenChat} /> : <DomainCanvas model={canvas} target="creative" />}</> },
   ]} />;
 }
 function DomainCanvas(props: { readonly model: WorkspaceCanvasModel; readonly target: Exclude<NavigationTarget, "workspaces">; readonly action?: ReactNode; readonly paidAction?: ReactNode }): ReactElement {

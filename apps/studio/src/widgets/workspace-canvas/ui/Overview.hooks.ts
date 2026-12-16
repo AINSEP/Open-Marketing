@@ -9,17 +9,18 @@ import type { WorkspaceCanvasProps } from './WorkspaceCanvas.hooks.js';
 import { formatMoney } from './WorkspaceCanvas.hooks.js';
 import { readBrandRevision } from './BrandProfile.hooks.js';
 import { readOverviewAddons, readOverviewMedia, readSavedConnections } from './overview-reads.js';
+import { newImageHref } from './NewGeneration.hooks.js';
 
 const accountSetup = '#/addons/agent-plugins?tab=installed';
 export const mediaLibraryHref = '#media-library?tab=library';
 const actions = [
   { icon: 'megaphone-line', label: 'Make an ad', hint: 'Start a campaign with help from AI.',
     prompt: 'Help me draft a new ad campaign. Ask me what I want to promote and who I want to reach.' },
-  { icon: 'image-line', label: 'Create an image or video', hint: 'Make something for your next ad or post.',
-    prompt: 'Help me make an image or video for my marketing. Ask me what I want to create.' },
   { icon: 'line-chart-line', label: 'See how my ads are doing', hint: 'Check what you spent and what you got.',
     prompt: 'Show me how my ads did over the last 7 days. Summarize what I spent and what results I got.' },
 ] as const;
+/** Opens the Creative -> Generations form directly instead of prefilling chat. */
+export const imageAction = { icon: 'image-line', label: 'Create an image or video', hint: 'Make something for your next ad or post.', href: newImageHref } as const;
 export const connectAction = { icon: 'plug-line', label: 'Connect an account', hint: 'Link an ad or social account.', href: accountSetup + '&account=all' } as const;
 const statusLabels = new Map([
   ['draft', 'Draft'], ['paused', 'Paused · not spending'], ['partial', 'Not finished: open to complete'],
