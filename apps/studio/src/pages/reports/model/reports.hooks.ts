@@ -21,7 +21,8 @@ const deletedSchema = z.object({ reportId: idSchema, deleted: z.literal(true) })
 const failed = 'Could not finish that report action.';
 
 type ToolInput = Parameters<NonNullable<StudioApiPort['tool']>>[0]['call']['input'];
-async function call<T>(required: ReportsProps & { name: string; input: ToolInput; schema: z.ZodType<T>; signal: AbortSignal }): Promise<T | null> {
+type ReportToolName = 'om_reports_list' | 'om_reports_get' | 'om_reports_export_csv';
+async function call<T>(required: ReportsProps & { name: ReportToolName; input: ToolInput; schema: z.ZodType<T>; signal: AbortSignal }): Promise<T | null> {
   const result = await required.api.tool?.({ call: { name: required.name, operationId: required.runtime.ids.next({}), input: required.input }, signal: required.signal }).catch(() => null);
   if (!result?.ok || result.value.status !== 'completed') return null;
   const parsed = required.schema.safeParse(result.value.output);
@@ -75,7 +76,7 @@ export function useReports(required: ReportsProps) {
     setBusy(false);
     if (page) setItems(page.items); else setError('Reports unavailable.');
   }
-  async function act<T>(input: { name: string; arguments: ToolInput; schema: z.ZodType<T> }): Promise<T | null> {
+  async function act<T>(input: { name: ReportToolName; arguments: ToolInput; schema: z.ZodType<T> }): Promise<T | null> {
     const controller = active.current;
     if (busy || !controller) return null;
     setBusy(true); setError('');
