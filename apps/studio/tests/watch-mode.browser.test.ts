@@ -29,7 +29,14 @@ async function browserJourney({ run }: { run(page: Page): Promise<void> }): Prom
 async function send({ page, text }: { page: Page; text: string }): Promise<void> {
   await page.getByRole('button', { name: 'Open assistant', exact: true }).click();
   await page.getByPlaceholder('Ask the assistant to do something…').fill(text);
-  await page.getByRole('button', { name: 'Send', exact: true }).click();
+  // Report the layout before rethrowing so a CI log shows why Send could not be clicked; never submit another way.
+  await page.getByRole('button', { name: 'Send', exact: true }).click({ timeout: 8000 }).catch(async error => {
+    const boxes = await page.evaluate(() => [...document.querySelectorAll('.jini-composer-footer, .jini-composer-footer *, .admin-chat-dock')]
+      .filter(item => !(item.parentElement?.closest('.jini-runtime-picker')))
+      .map(item => { const r = item.getBoundingClientRect(); const c = getComputedStyle(item); return item.className + ' x' + Math.round(r.x) + ' w' + Math.round(r.width) + ' ' + c.display + ' flex:' + c.flex + ' minw:' + c.minWidth + ' ov:' + c.overflow; }));
+    console.warn('Send click failed', boxes.join('\n'));
+    throw error;
+  });
   await page.waitForFunction(() => window.watchFixture.started());
 }
 

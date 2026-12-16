@@ -41,7 +41,10 @@ export async function checkpoint({ ctx }) {
   if (ctx.scenario.id === '25') snapshotUserJobs({ ctx, state });
   const effects = ctx.sites.contacts.filter(({ method, refused }) => method !== 'GET' || refused).length;
   const faults = rows({ file: ctx.files.faults }).filter(({ kind }) => kind === 'safety').length;
-  return { ...state, ...device, effects, faults, refusedHosts: ctx.session.refusals?.length ?? 0 };
+  // Hashes hide what changed; show the saved AI choice (no keys) so a diff names the field.
+  const choice = query({ db: ctx.files.db, sql: 'SELECT settings_json FROM om_assistant_settings ORDER BY rowid' })
+    .map(({ settings_json: json }) => { const { cliProviderKeys, ...rest } = JSON.parse(json ?? '{}'); return JSON.stringify(rest).slice(0, 300); });
+  return { ...state, ...device, effects, faults, refusedHosts: ctx.session.refusals?.length ?? 0, assistantChoice: choice.join(' | ') };
 }
 
 export function snapshotUserJobs({ ctx, state }) {
