@@ -75,40 +75,92 @@ function safeDraft(required: { value: string }): boolean {
 
 type DraftStorage = NonNullable<StudioRuntime['draftStorage']>;
 type SetDraft = ReturnType<typeof useChatPane>['composer']['setDraft'];
-const draftKey = 'om.chat-draft.v1';
-const draftSchema = z.strictObject({ conversationId: idSchema, text: z.string().max(65536) });
+const draftKey = 'om.chat-draft.v2';
+const legacyDraftKey = 'om.chat-draft.v1';
+const pendingSlot = 'pending';
+const maxDrafts = 20;
+const maxDraftLength = 65536;
+const legacyDraftSchema = z.strictObject({ conversationId: idSchema, text: z.string().max(maxDraftLength) });
+const storedDraftsSchema = z.strictObject({ drafts: z.record(z.string().max(80), z.string().max(maxDraftLength)) });
 
-function readDraft({ storage }: { storage: DraftStorage }) {
+/** A draft belongs to its chat once known; before that it waits in one tab-scoped slot. */
+function draftSlot({ conversationId }: { conversationId: string | null }): string {
+  return conversationId ? 'chat:' + conversationId : pendingSlot;
+}
+
+function readDrafts({ storage }: { storage: DraftStorage }): Record<string, string> {
   const raw = storage.getItem(draftKey);
-  if (!raw || raw.length > 66048) return undefined;
-  return draftSchema.safeParse(JSON.parse(raw)).data;
-}
-
-function syncDraft({ storage, conversationId, text, restore, setDraft }: {
-  storage: DraftStorage; conversationId: string; text: string; restore: boolean; setDraft: SetDraft;
-}) {
-  if (text && safeDraft({ value: text })) {
-    storage.setItem(draftKey, JSON.stringify({ conversationId, text }));
-    return;
+  if (raw && raw.length <= maxDrafts * maxDraftLength * 2) {
+    const parsed = storedDraftsSchema.safeParse(JSON.parse(raw));
+    if (parsed.success) return parsed.data.drafts;
   }
-  const saved = readDraft({ storage });
-  if (saved?.conversationId !== conversationId) return;
-  if (restore && !text && safeDraft({ value: saved.text })) setDraft(saved.text);
-  else storage.removeItem(draftKey);
+  return migrateLegacyDraft({ storage });
 }
 
-/** Keep one safe draft in the tab and restore it only after the server confirms its chat ID. */
+function migrateLegacyDraft({ storage }: { storage: DraftStorage }): Record<string, string> {
+  const raw = storage.getItem(legacyDraftKey);
+  if (!raw) return {};
+  storage.removeItem(legacyDraftKey);
+  if (raw.length > 66048) return {};
+  const legacy = legacyDraftSchema.safeParse(JSON.parse(raw)).data;
+  if (!legacy) return {};
+  const drafts = { ['chat:' + legacy.conversationId]: legacy.text };
+  writeDrafts({ storage, drafts });
+  return drafts;
+}
+
+function writeDrafts({ storage, drafts }: { storage: DraftStorage; drafts: Record<string, string> }) {
+  const entries = Object.entries(drafts).filter(([, text]) => text).slice(-maxDrafts);
+  if (!entries.length) { storage.removeItem(draftKey); return; }
+  storage.setItem(draftKey, JSON.stringify({ drafts: Object.fromEntries(entries) }));
+}
+
+function saveDraft({ storage, drafts, slot, text }: { storage: DraftStorage; drafts: Record<string, string>; slot: string; text: string }) {
+  delete drafts[slot]; drafts[slot] = text;
+  if (slot !== pendingSlot) delete drafts[pendingSlot];
+  writeDrafts({ storage, drafts });
+}
+
+function restoreDraft({ storage, drafts, slot, saved, pending, setDraft }: {
+  storage: DraftStorage; drafts: Record<string, string>; slot: string; saved: string; pending?: string; setDraft: SetDraft;
+}) {
+  if (pending !== undefined) { delete drafts[pendingSlot]; drafts[slot] = pending; writeDrafts({ storage, drafts }); }
+  setDraft(saved);
+}
+
+/** Save one safe draft per chat. An empty composer adopts its pending draft only when the chat ID
+ * arrives or the dock mounts, and never deletes a pending draft it did not own.
+ */
+function syncDraft({ storage, slot, text, restore, adopt, setDraft }: {
+  storage: DraftStorage; slot: string; text: string; restore: boolean; adopt: boolean; setDraft: SetDraft;
+}) {
+  const drafts = readDrafts({ storage });
+  if (text && safeDraft({ value: text })) { saveDraft({ storage, drafts, slot, text }); return; }
+  const own = drafts[slot];
+  const pending = adopt && slot !== pendingSlot ? drafts[pendingSlot] : undefined;
+  const saved = own ?? pending;
+  if (saved === undefined) return;
+  if (restore && safeDraft({ value: saved })) { restoreDraft({ storage, drafts, slot, saved, pending, setDraft }); return; }
+  if (own === undefined) return;
+  delete drafts[slot];
+  writeDrafts({ storage, drafts });
+}
+
+/** Keep safe drafts per chat in the tab. The unbound slot survives a reload that reattaches a run
+ * before its chat ID is known, and moves into that chat once the ID arrives. */
 export function useConversationDraft({ storage, conversationId, draft, setDraft }: {
   storage?: DraftStorage; conversationId: string | null; draft: string; setDraft: SetDraft;
 }) {
-  const last = useRef<{ conversationId: string; text: string } | null>(null);
+  const last = useRef<{ slot: string; text: string } | null>(null);
+  const slot = draftSlot({ conversationId });
   useLayoutEffect(() => {
-    if (!storage || !conversationId) return;
+    if (!storage) return;
     const previous = last.current;
-    if (previous?.conversationId === conversationId && previous.text === draft) return;
-    last.current = { conversationId, text: draft };
-    try { syncDraft({ storage, conversationId, text: draft, restore: previous?.conversationId !== conversationId, setDraft }); }
+    if (previous?.slot === slot && previous.text === draft) return;
+    last.current = { slot, text: draft };
+    const adopt = slot !== pendingSlot && (previous === null || previous.slot === pendingSlot);
+    try { syncDraft({ storage, slot, text: draft, restore: previous?.slot !== slot, adopt, setDraft }); }
     catch { /* The mounted composer retains its draft when storage is blocked. */ }
-  }, [storage, conversationId, draft, setDraft]);
+  }, [storage, slot, draft, setDraft]);
 }
 
