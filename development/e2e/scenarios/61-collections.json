@@ -1,0 +1,27 @@
+{
+  "id": "61-collections",
+  "why": "The assistant defines an Influencers Collection, adds two rows and lists them through the workspace-scoped Collections tools.",
+  "guards": "Workspace-scoped collection writes only; no vendor, browser or external effect.",
+  "surfaces": ["web"],
+  "live": false,
+  "seed": [],
+  "steps": [
+    {"do": "prompt", "text": "Create an Influencers collection with name and handle fields, add two influencers, then list them."}
+  ],
+  "modelTurns": [
+    {"calls": [{"name": "execute_delegated_tool", "input": {"toolId": "collections_content_type_define", "input": {"key": "influencers", "label": "Influencers", "fields": [{"name": "name", "kind": "text", "required": true, "queryable": true}, {"name": "handle", "kind": "text", "required": false, "queryable": false}]}}}]},
+    {"after": "collections_content_type_define", "calls": [{"name": "execute_delegated_tool", "input": {"toolId": "collections_entry_create", "input": {"type": "influencers", "slug": "ada", "title": "Ada", "fieldsJson": {"ext": {"site": {"name": "Ada", "handle": "@ada"}}}}}}]},
+    {"after": "collections_entry_create", "calls": [{"name": "execute_delegated_tool", "input": {"toolId": "collections_entry_create", "input": {"type": "influencers", "slug": "grace", "title": "Grace", "fieldsJson": {"ext": {"site": {"name": "Grace", "handle": "@grace"}}}}}}]},
+    {"after": "collections_entry_create", "calls": [{"name": "execute_readonly_delegated_tool", "input": {"toolId": "collections_entry_list", "input": {"type": "influencers"}}}]},
+    {"after": "collections_entry_list", "text": ["Influencers now holds Ada and Grace."]}
+  ],
+  "expect": {
+    "calls": [
+      {"name": "collections_content_type_define", "result": {"status": "completed"}},
+      {"name": "collections_entry_create", "result": {"status": "completed"}},
+      {"name": "collections_entry_create", "result": {"status": "completed"}},
+      {"name": "collections_entry_list", "result": {"status": "completed"}}
+    ],
+    "noPost": true
+  }
+}
