@@ -186,3 +186,5 @@ body:has(.om-jini-chat) .jini-runtime-agent__status { flex:1 1 0; min-width:0; p
 /* The runtime picker sits beside Send inside the trailing group; let it shrink and clip so Send stays in the dock. */
 .om-jini-chat .jini-composer-footer-trailing .jini-runtime-picker { flex:0 1 auto; min-width:0; overflow:hidden; }
 .om-jini-chat .jini-composer-footer-trailing .jini-composer-send { flex:none; }
+/* Jini 0.7.20 never wraps the footer; when the runtime picker is wider than the dock leaves room for, Send was pushed outside it. Wrap instead so every control stays reachable. */
+.om-jini-chat .jini-composer-footer { flex-wrap: wrap; row-gap: var(--jini-space-1); }
