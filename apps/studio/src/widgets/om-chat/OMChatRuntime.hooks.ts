@@ -60,7 +60,7 @@ export function useOMChatRuntime(required: { sample: boolean; state: ChatState; 
     if (required.available && !required.sample) void required.session.refreshHistory();
   }, [required.available, required.sample, required.session]);
   const inventory = useDockRuntimeInventory(required);
-  const recovery = chatRecovery({ outcome: required.state.turnOutcome, runtimes, selection, settings: required.state.settings?.settings, busy: required.busy, t,
+  const recovery = chatRecovery({ outcome: required.state.turnOutcome, sample: required.sample, runtimes, selection, settings: required.state.settings?.settings, busy: required.busy, t,
     lastPrompt: required.state.messages.findLast(message => message.role === 'user')?.text,
     retry: ({ choice, text }) => { void retryWithAnotherRuntime({ session: required.session, choice, text }); } });
   return { recovery, nativeBrowser, subagents: selected?.mode === 'cli' && selected.supportsSubagents === true, agents: pickerAgents({ runtimes: required.sample || executionMode === 'api' ? runtimes : runtimes.filter(item => item.mode === 'cli'), selection, t, sample: required.sample }), selection, change,

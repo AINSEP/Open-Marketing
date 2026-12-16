@@ -65,10 +65,11 @@ export interface ChatRecovery { readonly message: string; readonly retry?: () =>
  */
 export function chatRecovery(required: {
   outcome?: { readonly kind: 'empty' | 'failed' }; runtimes: readonly Runtime[]; selection: ChatPaneAgentSelection; settings?: AssistantSettings;
-  lastPrompt?: string; busy: boolean; retry?: (input: { choice: NonNullable<ReturnType<typeof runtimeChoice>>; text: string }) => void; t?: RuntimeText;
+  lastPrompt?: string; busy: boolean; sample?: boolean; retry?: (input: { choice: NonNullable<ReturnType<typeof runtimeChoice>>; text: string }) => void; t?: RuntimeText;
 }): ChatRecovery | undefined {
   const { outcome } = required;
-  if (!outcome) return undefined;
+  // Preview turns run no real AI, and preview picks never write server settings, so there is nothing to recover.
+  if (!outcome || required.sample) return undefined;
   const t = required.t ?? english;
   const current = required.runtimes.find(item => pickerId({ runtime: item }) === required.selection.agentId);
   const name = current?.name ?? t('Assistant');

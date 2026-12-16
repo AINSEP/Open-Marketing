@@ -89,6 +89,8 @@ it('explains a silent turn and retries it on a different runtime', () => {
   shown?.retry?.();
   expect(retry).toHaveBeenCalledExactlyOnceWith({ choice: { provider: 'second', model: 'sample-balanced', effort: 'low' }, text: 'Retry me' });
   expect(chatRecovery({ outcome: { kind: 'empty' }, runtimes: [first, second], selection, lastPrompt: 'Retry me', busy: true, retry })?.retry).toBeUndefined();
+  // The preview workspace has no runtime to blame or switch, and preview selection never writes server settings.
+  expect(chatRecovery({ outcome: { kind: 'empty' }, runtimes: [first, second], selection, lastPrompt: 'Retry me', busy: false, retry, sample: true })).toBeUndefined();
   expect(chatRecovery({ outcome: { kind: 'failed' }, runtimes: [first], selection, lastPrompt: 'Retry me', busy: false, retry }))
     .toEqual({ message: 'First CLI stopped before finishing.' });
 });
