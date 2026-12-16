@@ -1,6 +1,6 @@
 /** Electron executable entry; all Node/Electron effects enter the sole composition root here. */
 import { app, BrowserWindow, dialog, screen, session, shell } from "electron";
-import { spawn } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import { mkdir } from "node:fs/promises";
 import { createServer } from "node:net";
 import { performance } from "node:perf_hooks";
@@ -11,6 +11,7 @@ import { decideBeforeQuit } from "@jini-ai/desktop-host/shutdown";
 import type { Outcome } from "@open-marketing/contracts";
 import { composeDesktop, packagedEnv, type createDesktopApp } from "./composition/index.js";
 import { initialWindowBounds, type ElectronEffects } from "./electron-host.js";
+import { createSignalGroup } from "./process-group.js";
 
 // Keep the origin stable: localStorage preferences are scoped to session AND origin.
 const localServerPort = 43120;
@@ -70,7 +71,9 @@ function checkLocalPort(): Promise<Outcome<void>> {
 }
 
 /** Local CLIs find the owner's sign-in, and installed Chrome connects to the X11 session. */
-const hostLoginKeys = ["PATH", "HOME", "USER", "LANG", "LC_ALL", "LC_CTYPE", "CLAUDE_CONFIG_DIR", "CODEX_HOME", "XDG_CONFIG_HOME", "DISPLAY", "XAUTHORITY"] as const;
+const hostLoginKeys = ["PATH", "HOME", "USER", "LANG", "LC_ALL", "LC_CTYPE", "CLAUDE_CONFIG_DIR", "CODEX_HOME", "XDG_CONFIG_HOME", "DISPLAY", "XAUTHORITY",
+ // Windows: the runtime, networking and per-user paths need these; none carries a credential.
+ "SystemRoot", "USERPROFILE", "APPDATA", "LOCALAPPDATA", "TEMP", "TMP", "PATHEXT", "COMSPEC", "ProgramData", "ProgramFiles", "windir"] as const;
 const hostLoginEnvironment = () => Object.fromEntries(hostLoginKeys.flatMap(key => process.env[key] ? [[key, process.env[key]]] : []));
 
 /** Development builds may forward the one explicit paused-campaign flag; packaged apps never do. */
@@ -100,7 +103,7 @@ async function start(): Promise<void> {
  for (const signal of ["SIGTERM", "SIGINT", "SIGHUP"] as const) process.on(signal, requestQuit);
  if (quitting || finished) return;
  showSourceRunDockIcon();
- const env = app.isPackaged ? { ...process.env, ...packagedEnv({ resourcesPath: process.resourcesPath, home: app.getPath("home") }) } : process.env;
+ const env = app.isPackaged ? { ...process.env, ...packagedEnv({ resourcesPath: process.resourcesPath, home: app.getPath("home") }, { platform: process.platform }) } : process.env;
  const composed = composeDesktop({
   env,
   partition: "persist:om-desktop",
@@ -108,8 +111,12 @@ async function start(): Promise<void> {
   server: {
    platform: process.platform,
    spawn: required => spawn(required.nodeExecutable, serverDevLoader ? ["--import", serverDevLoader, required.serverEntry] : [required.serverEntry],
-    { env: { ...hostLoginEnvironment(), ...required.env, OM_PORT: String(localServerPort), ...studioDevServer(), ...localTraceEnvironment() }, shell: false, detached: true, stdio: ["ignore", "pipe", "pipe", "ipc"] }),
-   signalGroup: required => { process.kill(-required.pid, required.signal); },
+    { env: { ...hostLoginEnvironment(), ...required.env, OM_PORT: String(localServerPort), ...studioDevServer(), ...localTraceEnvironment() }, shell: false, detached: true, windowsHide: true, stdio: ["ignore", "pipe", "pipe", "ipc"] }),
+   signalGroup: createSignalGroup({
+    platform: process.platform,
+    kill: required => { process.kill(required.pid, required.signal); },
+    taskkill: required => spawnSync("taskkill", ["/pid", String(required.pid), "/T", "/F"], { windowsHide: true, timeout: 10_000 }).status,
+   }),
    schedule: required => { const timer = setTimeout(required.callback, required.delayMs); return () => clearTimeout(timer); },
    now: () => performance.now(),
   },

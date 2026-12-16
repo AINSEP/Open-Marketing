@@ -1,6 +1,56 @@
-# Local unsigned Mac package
+# Open Marketing desktop
 
-Build on an Intel Mac (x64), using Node 24.2.0/pnpm 10.24.0 and the installed
+## Cutting a release
+
+Installers are built and published by `.github/workflows/desktop-release.yml`.
+
+1. Set `version` in `apps/desktop/package.json` (for example `0.1.0`) and merge it to `main`.
+2. Push a tag of the same version: `git tag desktop-v0.1.0 && git push origin desktop-v0.1.0`.
+   The workflow refuses a tag that does not match the package version.
+3. Three jobs build in parallel, each installs its own installer and checks that the app launches
+   and its local server answers `/health`. If all three pass, the workflow creates (or updates) the
+   GitHub Release for the tag and marks it latest.
+
+To rehearse without publishing, run the workflow manually (Actions → desktop-release → Run workflow)
+with the tag and `publish` set to false; installers stay available as run artifacts for 7 days.
+
+| Platform | Release asset (fixed; the website links to these) |
+| --- | --- |
+| macOS Apple silicon | `Open-Marketing-mac-arm64.dmg` |
+| macOS Intel | `Open-Marketing-mac-x64.dmg` |
+| Windows x64 | `Open-Marketing-windows-x64.exe` |
+
+Links of the form `https://github.com/AINSEP/Open-Marketing/releases/latest/download/<asset>` always
+resolve to the newest release, so never rename an asset.
+
+### Signing
+
+Signing is optional. If all five repository secrets exist (`CSC_LINK`, `CSC_KEY_PASSWORD`,
+`APPLE_API_KEY_P8`, `APPLE_API_KEY_ID`, `APPLE_API_ISSUER`) the macOS builds are Developer ID
+signed and notarized by electron-builder; the P8 key is written to `$RUNNER_TEMP/AuthKey.p8` and
+passed as `APPLE_API_KEY`. Without them the macOS builds are unsigned and the release still publishes.
+Windows installers are unsigned for now.
+
+### What an unsigned Mac build means for users
+
+macOS Gatekeeper will not open an unsigned app by double-click the first time. Tell users to
+open the DMG, drag Open Marketing to Applications, then **right-click the app and choose Open**,
+and confirm **Open** in the dialog. macOS remembers the choice; later launches work normally.
+Windows shows a SmartScreen warning for the unsigned installer: **More info → Run anyway**.
+
+### Local packaging
+
+`corepack pnpm om:package -- --node-dir <dir>` builds the installer for the host platform and
+architecture (macOS arm64/x64, Windows x64) from an already built snapshot; add `--sign` for a
+signed build with the credentials in your environment. The electron-builder configuration is
+`apps/desktop/electron-builder.config.mjs`; the staging script is `development/scripts/package-desktop.mjs`.
+Run `node development/scripts/desktop-smoke.mjs --installer apps/desktop/release/<asset>` after packaging to install and launch it.
+
+---
+
+## Local unsigned Mac package (detail)
+
+Build on a Mac, using Node 24.2.0/pnpm 10.24.0 and the installed
 electron-builder 26.15.3 and Electron 43.8.13. Supply Node explicitly.
 Builder configuration lives in `development/scripts/package-desktop.mjs`: `npmRebuild: true`
 allows `beforeBuild: () => false` to disable installs and automatic dependency collection.

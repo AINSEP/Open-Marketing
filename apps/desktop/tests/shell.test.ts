@@ -129,6 +129,10 @@ it("composition rejects missing/relative local paths without constructing effect
  }
 });
 
+it("packaged Windows paths use the bundled node.exe", () => {
+ expect(packagedEnv({ resourcesPath: "/r", home: "/h" }, { platform: "win32" }).OM_NODE_EXECUTABLE).toMatch(/node[\\/]node\.exe$/);
+});
+
 it("packaged paths relocate under Resources and pass the inert desktop composition", () => {
  const unexpected = () => { throw new Error("composition must stay inert"); };
  const env = packagedEnv({ resourcesPath: "/Applications/Open Marketing.app/Contents/Resources", home: "/Users/owner" });

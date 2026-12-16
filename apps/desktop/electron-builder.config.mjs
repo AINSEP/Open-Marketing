@@ -1,0 +1,53 @@
+/** Committed electron-builder configuration for the Open Marketing desktop installers.
+ * Pure data; development/scripts/package-desktop.mjs stages the payload and calls the builder.
+ * Release asset names are fixed: the website links to them through /releases/latest/download/.
+ */
+export const electronDistPath = 'node_modules/electron/dist';
+export const electronLicenses = [
+ { from: 'LICENSE', to: 'licenses/LICENSE.electron.txt' },
+ { from: 'LICENSES.chromium.html', to: 'licenses/LICENSES.chromium.html' },
+];
+/** Fixed GitHub Release asset names, keyed by `<platform>-<arch>`. */
+export const releaseAssets = {
+ 'darwin-arm64': 'Open-Marketing-mac-arm64.dmg',
+ 'darwin-x64': 'Open-Marketing-mac-x64.dmg',
+ 'win32-x64': 'Open-Marketing-windows-x64.exe',
+};
+
+/** Builder configuration for one host platform and architecture; no I/O.
+ * npmRebuild must stay enabled so beforeBuild runs: app-builder-lib 26.15.3
+ * out/packager.js:454-469 marks node_modules externally handled, and
+ * out/platformPackager.js:366-368 then skips automatic dependency collection.
+ * sign: true enables Developer ID signing and notarization (credentials come from the
+ * environment); otherwise macOS is unsigned (arm64 ad-hoc, which Apple silicon requires).
+ * @example desktopBuilderConfig({ electronDist: '/checkout/apps/desktop/node_modules/electron/dist', platform: 'darwin', arch: 'arm64', sign: false });
+ * @complexity O(1) time and space; fixed file mappings only.
+ */
+export function desktopBuilderConfig({ electronDist, platform, arch, sign }) {
+ return {
+  appId: 'io.github.ainsep.openmarketing.desktop', productName: 'Open Marketing',
+  directories: { app: 'staging/app', output: 'release' },
+  electronVersion: '43.8.13', electronDist,
+  npmRebuild: true,
+  // Builder's context callback is intentionally ignored: staging owns every dependency.
+  beforeBuild: () => false,
+  asar: true,
+  files: ['dist/**/*.{js,cjs}', 'package.json', { from: 'node_modules/zod', to: 'node_modules/zod', filter: ['**/*'] }],
+  mac: {
+   target: ['dmg', 'dir'], hardenedRuntime: sign, notarize: sign,
+   ...(sign ? {} : { identity: arch === 'arm64' ? '-' : null }),
+   electronLanguages: ['en'], artifactName: 'Open-Marketing-mac-${arch}.${ext}', icon: 'build/icon.icns',
+  },
+  dmg: { sign: false },
+  win: { target: [{ target: 'nsis', arch: ['x64'] }], artifactName: 'Open-Marketing-windows-${arch}.${ext}', icon: 'build/icon.png' },
+  nsis: { oneClick: true, perMachine: false, runAfterFinish: false, deleteAppDataOnUninstall: false },
+  extraResources: [
+   { from: 'staging/om', to: 'om', filter: ['**/*', '!**/node_modules/**'] },
+   // Builder skips node_modules inside a parent resource; copy each root explicitly.
+   { from: 'staging/om/apps/server/node_modules', to: 'om/apps/server/node_modules', filter: ['**/*'] },
+   { from: 'staging/om/apps/agent/node_modules', to: 'om/apps/agent/node_modules', filter: ['**/*'] },
+   { from: 'staging/node', to: 'node' },
+   ...electronLicenses.map(({ from, to }) => ({ from: `${electronDistPath}/${from}`, to })),
+  ],
+ };
+}

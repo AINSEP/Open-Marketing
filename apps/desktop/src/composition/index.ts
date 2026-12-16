@@ -29,10 +29,10 @@ const configuration = z.discriminatedUnion("mode", [
  * @example packagedEnv({ resourcesPath: "/Applications/Open Marketing.app/Contents/Resources", home: "/Users/owner" });
  * @complexity O(1) path joins, bounded by input path lengths.
  */
-export function packagedEnv(required: { resourcesPath: string; home: string }): NodeJS.ProcessEnv {
+export function packagedEnv(required: { resourcesPath: string; home: string }, optional: { platform?: NodeJS.Platform } = {}): NodeJS.ProcessEnv {
  return {
   OM_MODE: "local-sandbox",
-  OM_NODE_EXECUTABLE: join(required.resourcesPath, "node/bin/node"),
+  OM_NODE_EXECUTABLE: join(required.resourcesPath, optional.platform === "win32" ? "node/node.exe" : "node/bin/node"),
   OM_SERVER_ENTRY: join(required.resourcesPath, "om/apps/server/dist/composition/serve.js"),
   OM_STATE_ROOT: join(required.home, ".open-marketing"),
  };
