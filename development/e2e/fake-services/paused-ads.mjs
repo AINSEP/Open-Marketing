@@ -11,12 +11,17 @@ export function pausedAds({ creativeDigest }) {
   let authorized = false;
   return {
     authorize() { authorized = true; },
-    read({ path }) {
+    read({ path, fields }) {
       if (path === '/903/adsets') return { data: [...entities.values()].filter(row => row.campaign_id === '903') };
       if (path === '/904/ads') return { data: [...entities.values()].filter(row => row.adset_id === '904') };
-      return entities.get(path.slice(1));
+      if (path === '/act_123/campaigns') return { data: [...entities.values()].filter(row => row.id === '903') };
+      // Account edges carry each ad's campaign, as the status read filters on campaign.id.
+      if (path === '/act_123/ads') return { data: [...entities.values()].filter(row => row.id === '905').map(row => ({ ...row, campaign_id: '903' })) };
+      return project({ row: entities.get(path.slice(1)), fields });
     },
     write({ path, body, image }) {
+      const entity = /^\/(\d+)$/.exec(path)?.[1];
+      if (authorized && entity) return updateStatus({ body, entity, entities });
       const collection = collections.exec(path)?.[1];
       if (!authorized || !collection) return { code: 405 };
       const id = names[collection];
@@ -32,6 +37,24 @@ export function pausedAds({ creativeDigest }) {
   };
 }
 
+
+/** Graph node reads return only the requested fields, like the real API. */
+function project({ row, fields }) {
+  if (!row || !fields) return row;
+  const projected = {};
+  for (const name of fields.split(',')) if (Object.hasOwn(row, name)) projected[name] = row[name];
+  return projected;
+}
+
+/** A halt-stop update may only pause an existing entity; readback then observes the new status. */
+function updateStatus({ body, entity, entities }) {
+  const row = entities.get(entity);
+  if (!row) return { code: 404 };
+  const input = decode({ body });
+  if (input.status !== 'PAUSED') return { code: 422 };
+  entities.set(entity, { ...row, configured_status: 'PAUSED', effective_status: 'PAUSED' });
+  return { code: 200, value: { success: true } };
+}
 
 function writePausedEntity({ collection, body, id, entities }) {
   const input = decode({ body });

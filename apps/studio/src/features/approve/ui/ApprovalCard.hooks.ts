@@ -5,6 +5,7 @@ import type { StudioApiPort } from "../../../shared/api/index.js";
 import type { StudioRuntime } from "../../../shared/api/index.js";
 import { approvalArgumentsText, approvalTitle, useApprovalText } from '../model/approval-text.js';
 import { prepareApproval, readApprovalCard } from "../model/rules.js";
+import { reconcileApproval, type CardStatus } from "../model/reconcile.js";
 
 export interface ApprovalCardProps { readonly card: ConfirmationCard; readonly api: StudioApiPort; readonly runtime: StudioRuntime; readonly sample: boolean; readonly humanOnly?: boolean; readonly allowLabel?: string; onDecision?(required: { recorded: boolean }): void }
 export interface ApprovalButton { readonly choice: ApprovalResponse["choice"]; readonly label: string; readonly onClick: (event?: MouseEvent<HTMLButtonElement>) => Promise<void> }
@@ -18,12 +19,13 @@ export function useApprovalCard(required: ApprovalCardProps) {
   const allow = standardAllowLabel({ activation, share: Boolean(shareReview), custom: required.allowLabel, t, studioText });
   const labels = { allow, allow_chat: t("Allow for this chat"), always_allow: t("Always allow"), cancel: t("Cancel") };
   const parsed = useMemo(() => readApprovalCard({ input: required.card }), [required.card]);
-  const [status, setStatus] = useState("pending");
+  const [status, setStatus] = useState<CardStatus>("pending");
   const locked = useRef(false);
-  const submission = useRef<{ controller: AbortController; handle: unknown } | null>(null);
+  const submission = useRef<{ controller: AbortController; handle?: unknown } | null>(null);
   useEffect(() => () => {
     if (!submission.current) return;
-    submission.current.controller.abort(); required.runtime.timers.cancel({ handle: submission.current.handle });
+    submission.current.controller.abort();
+    if (submission.current.handle !== undefined) required.runtime.timers.cancel({ handle: submission.current.handle });
   }, [required.runtime]);
   const [now, setNow] = useState(required.runtime.clock.now({}));
   const exposure = useApprovalExposure({ ...required, parsed, now, locked });
@@ -32,6 +34,12 @@ export function useApprovalCard(required: ApprovalCardProps) {
     const handle = required.runtime.timers.schedule({ delayMs: Math.max(0, parsed.value.expiresAt - required.runtime.clock.now({})), callback: () => setNow(required.runtime.clock.now({})) });
     return () => required.runtime.timers.cancel({ handle });
   }, [parsed, required.runtime]);
+  const reconcile = async (input: { operationId: string; expiresAt: number }): Promise<CardStatus> => {
+    const controller = required.runtime.abort();
+    submission.current = { controller };
+    try { return await reconcileApproval({ ...input, api: required.api, runtime: required.runtime, signal: controller.signal }); }
+    finally { submission.current = null; }
+  };
   const submit = async (input: { choice: ApprovalResponse["choice"] }): Promise<void> => {
     if (locked.current || !parsed.ok) return;
     const decidedAt = required.runtime.clock.now({});
@@ -40,15 +48,22 @@ export function useApprovalCard(required: ApprovalCardProps) {
     locked.current = true; setStatus("submitting");
     required.runtime.track?.({ name: 'approval.clicked' }, { properties: { cardId: parsed.value.cardId, operationId: parsed.value.operationId, choice: input.choice, durationMs: Math.max(0, decidedAt - (exposure.current?.at ?? decidedAt)) } });
     const controller = required.runtime.abort();
-    const handle = required.runtime.timers.schedule({ delayMs: 15000, callback: () => { controller.abort("timeout"); setStatus("failed"); } });
+    const deadline = Promise.withResolvers<"timeout">();
+    const handle = required.runtime.timers.schedule({ delayMs: 15000, callback: () => { controller.abort("timeout"); deadline.resolve("timeout"); } });
     submission.current = { controller, handle };
-    const result = await required.api.approve({ response: response.value, signal: controller.signal });
+    const request = required.api.approve({ response: response.value, signal: controller.signal }).catch(() => undefined);
+    const result = await Promise.race([request, deadline.promise]);
     required.runtime.timers.cancel({ handle });
+    if (result === "timeout") {
+      const settled = await reconcile({ operationId: parsed.value.operationId, expiresAt: parsed.value.expiresAt });
+      setStatus(settled); if (settled === "done") required.onDecision?.({ recorded: true });
+      return;
+    }
     submission.current = null;
     if (controller.signal.aborted) return;
-    setStatus(result.ok ? "recorded" : "failed");
-    required.onDecision?.({ recorded: result.ok });
-    // An unknown write outcome is reconciled through a fresh server card, never blindly retried.
+    setStatus(result?.ok ? "recorded" : "failed");
+    required.onDecision?.({ recorded: result?.ok === true });
+    // An unknown write outcome is read back from the server, never blindly retried.
   };
   const buttons: readonly ApprovalButton[] = parsed.ok ? [...new Set(parsed.value.allowedChoices)].map(choice => ({ choice, label: labels[choice], onClick: async event => { if (!humanOnly || event?.nativeEvent.isTrusted) await submit({ choice }); } })) : [];
   const reviewed = parsed.ok ? parsed.value : undefined;
@@ -62,11 +77,12 @@ export function useApprovalCard(required: ApprovalCardProps) {
     disabled: expired || status !== "pending", statusText: statusText({ status, expired, sample: required.sample, t }),
   };
 }
-function statusText(required: { status: string; expired: boolean; sample: boolean; t: ReturnType<typeof useApprovalText> }): string {
+function statusText(required: { status: CardStatus; expired: boolean; sample: boolean; t: ReturnType<typeof useApprovalText> }): string {
   const { t } = required;
   if (required.expired && required.status === "pending") return t('Expired · request a fresh server card');
   switch (required.status) {
     case "recorded": return required.sample ? t('Choice recorded in preview · no external call ran') : t('Choice recorded · awaiting the server action result');
+    case "done": return t('Choice recorded · the server action finished');
     case "submitting": return t('Sending your choice…');
     case "failed": return t('Choice could not be confirmed · refresh from the server before retrying');
     case "expired": return t('Expired · request a fresh server card');

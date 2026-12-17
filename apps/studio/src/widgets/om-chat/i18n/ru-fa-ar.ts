@@ -137,7 +137,10 @@ export const copyRuFaAr = {
     "No AI connected.": "ИИ не подключён.",
     "Set up AI": "Настроить ИИ",
     "{name} can't work right now. Choose another AI to keep chatting.": "{name} сейчас не работает. Выберите другой ИИ, чтобы продолжить чат.",
-    "{name} can't work right now: {reason}. Choose another AI to keep chatting.": "{name} сейчас не работает: {reason}. Выберите другой ИИ, чтобы продолжить чат."
+    "{name} can't work right now: {reason}. Choose another AI to keep chatting.": "{name} сейчас не работает: {reason}. Выберите другой ИИ, чтобы продолжить чат.",
+    "{name} finished without a reply.": "{name} завершил работу без ответа.",
+    "{name} stopped before finishing.": "{name} остановился, не завершив.",
+    "Try again with another AI": "Повторить с другим ИИ"
   },
   "fa": {
     "Only images saved in Media can be shown here.": "اینجا فقط تصاویری که در رسانه ذخیره شده‌اند نمایش داده می‌شوند.",
@@ -277,7 +280,10 @@ export const copyRuFaAr = {
     "No AI connected.": "هوش مصنوعی متصل نیست.",
     "Set up AI": "راه‌اندازی هوش مصنوعی",
     "{name} can't work right now. Choose another AI to keep chatting.": "{name} در حال حاضر کار نمی‌کند. برای ادامه گفت‌وگو هوش مصنوعی دیگری انتخاب کنید.",
-    "{name} can't work right now: {reason}. Choose another AI to keep chatting.": "{name} در حال حاضر کار نمی‌کند: {reason}. برای ادامه گفت‌وگو هوش مصنوعی دیگری انتخاب کنید."
+    "{name} can't work right now: {reason}. Choose another AI to keep chatting.": "{name} در حال حاضر کار نمی‌کند: {reason}. برای ادامه گفت‌وگو هوش مصنوعی دیگری انتخاب کنید.",
+    "{name} finished without a reply.": "{name} بدون پاسخ تمام شد.",
+    "{name} stopped before finishing.": "{name} پیش از پایان متوقف شد.",
+    "Try again with another AI": "با هوش مصنوعی دیگری دوباره امتحان کنید"
   },
   "ar": {
     "Only images saved in Media can be shown here.": "يمكن عرض الصور المحفوظة في الوسائط فقط هنا.",
@@ -417,6 +423,9 @@ export const copyRuFaAr = {
     "No AI connected.": "لا يوجد ذكاء اصطناعي متصل.",
     "Set up AI": "إعداد الذكاء الاصطناعي",
     "{name} can't work right now. Choose another AI to keep chatting.": "{name} لا يعمل حاليًا. اختر ذكاءً اصطناعيًا آخر لمتابعة المحادثة.",
-    "{name} can't work right now: {reason}. Choose another AI to keep chatting.": "{name} لا يعمل حاليًا: {reason}. اختر ذكاءً اصطناعيًا آخر لمتابعة المحادثة."
+    "{name} can't work right now: {reason}. Choose another AI to keep chatting.": "{name} لا يعمل حاليًا: {reason}. اختر ذكاءً اصطناعيًا آخر لمتابعة المحادثة.",
+    "{name} finished without a reply.": "انتهى {name} دون رد.",
+    "{name} stopped before finishing.": "توقف {name} قبل الإكمال.",
+    "Try again with another AI": "أعد المحاولة باستخدام ذكاء اصطناعي آخر"
   }
 };

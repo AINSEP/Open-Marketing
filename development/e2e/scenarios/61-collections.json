@@ -1,0 +1,499 @@
+{
+  "id": "61-collections",
+  "why": "The assistant defines an Influencers Collection, changes its fields, adds, edits, publishes, unpublishes, lists and deletes rows, then retires the Collection through every lifecycle step.",
+  "guards": "Workspace-scoped collection writes only; no vendor, browser or external effect.",
+  "surfaces": [
+    "web"
+  ],
+  "live": false,
+  "seed": [],
+  "steps": [
+    {
+      "do": "prompt",
+      "text": "Create an Influencers collection with name and handle fields, add a platform field, add Ada and Grace, rename Grace to Grace Hopper, publish and unpublish her, list the collection, delete Grace, then retire the collection.",
+      "reply": "Influencers held Ada and Grace; Grace is deleted and the retired collection is tombstoned.",
+      "decisions": [
+        {
+          "choice": "allow",
+          "card": {
+            "classification": "destructive",
+            "arguments": {
+              "tool": "collections_entry_delete",
+              "input": {
+                "expectedVersion": 4
+              }
+            }
+          }
+        }
+      ]
+    }
+  ],
+  "modelTurns": [
+    {
+      "calls": [
+        {
+          "name": "execute_delegated_tool",
+          "input": {
+            "toolId": "collections_content_type_define",
+            "input": {
+              "key": "influencers",
+              "label": "Influencers",
+              "fields": [
+                {
+                  "name": "name",
+                  "kind": "text",
+                  "required": true,
+                  "queryable": true
+                },
+                {
+                  "name": "handle",
+                  "kind": "text",
+                  "required": false,
+                  "queryable": false
+                }
+              ]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "calls": [
+        {
+          "name": "execute_readonly_delegated_tool",
+          "input": {
+            "toolId": "collections_content_type_list",
+            "input": {}
+          }
+        }
+      ],
+      "after": "collections_content_type_define"
+    },
+    {
+      "calls": [
+        {
+          "name": "execute_delegated_tool",
+          "input": {
+            "toolId": "collections_content_type_update_fields",
+            "input": {
+              "key": "influencers",
+              "fields": [
+                {
+                  "name": "name",
+                  "kind": "text",
+                  "required": true,
+                  "queryable": true
+                },
+                {
+                  "name": "handle",
+                  "kind": "text",
+                  "required": false,
+                  "queryable": false
+                },
+                {
+                  "name": "platform",
+                  "kind": "text",
+                  "required": false,
+                  "queryable": false
+                }
+              ],
+              "expectedVersion": "{{result.collections_content_type_define.contentType.version}}"
+            }
+          }
+        }
+      ],
+      "after": "collections_content_type_list"
+    },
+    {
+      "calls": [
+        {
+          "name": "execute_delegated_tool",
+          "input": {
+            "toolId": "collections_entry_create",
+            "input": {
+              "type": "influencers",
+              "slug": "ada",
+              "title": "Ada",
+              "fieldsJson": {
+                "ext": {
+                  "site": {
+                    "name": "Ada",
+                    "handle": "@ada"
+                  }
+                }
+              }
+            }
+          }
+        }
+      ],
+      "after": "collections_content_type_update_fields"
+    },
+    {
+      "calls": [
+        {
+          "name": "execute_delegated_tool",
+          "input": {
+            "toolId": "collections_entry_create",
+            "input": {
+              "type": "influencers",
+              "slug": "grace",
+              "title": "Grace",
+              "fieldsJson": {
+                "ext": {
+                  "site": {
+                    "name": "Grace",
+                    "handle": "@grace"
+                  }
+                }
+              }
+            }
+          }
+        }
+      ],
+      "after": "collections_entry_create"
+    },
+    {
+      "calls": [
+        {
+          "name": "execute_delegated_tool",
+          "input": {
+            "toolId": "collections_entry_update",
+            "input": {
+              "id": "{{result.collections_entry_create.entry.id}}",
+              "title": "Grace Hopper",
+              "expectedVersion": "{{result.collections_entry_create.entry.version}}"
+            }
+          }
+        }
+      ],
+      "after": "collections_entry_create"
+    },
+    {
+      "calls": [
+        {
+          "name": "execute_delegated_tool",
+          "input": {
+            "toolId": "collections_entry_publish",
+            "input": {
+              "id": "{{result.collections_entry_update.entry.id}}",
+              "expectedVersion": "{{result.collections_entry_update.entry.version}}"
+            }
+          }
+        }
+      ],
+      "after": "collections_entry_update"
+    },
+    {
+      "calls": [
+        {
+          "name": "execute_delegated_tool",
+          "input": {
+            "toolId": "collections_entry_unpublish",
+            "input": {
+              "id": "{{result.collections_entry_publish.entry.id}}",
+              "expectedVersion": "{{result.collections_entry_publish.entry.version}}"
+            }
+          }
+        }
+      ],
+      "after": "collections_entry_publish"
+    },
+    {
+      "calls": [
+        {
+          "name": "execute_readonly_delegated_tool",
+          "input": {
+            "toolId": "collections_entry_list",
+            "input": {
+              "type": "influencers"
+            }
+          }
+        }
+      ],
+      "after": "collections_entry_unpublish"
+    },
+    {
+      "calls": [
+        {
+          "name": "execute_delegated_tool",
+          "input": {
+            "toolId": "collections_entry_delete",
+            "input": {
+              "id": "{{result.collections_entry_unpublish.entry.id}}",
+              "expectedVersion": "{{result.collections_entry_unpublish.entry.version}}"
+            }
+          }
+        }
+      ],
+      "after": "collections_entry_list"
+    },
+    {
+      "calls": [
+        {
+          "name": "execute_delegated_tool",
+          "input": {
+            "toolId": "collections_content_type_deprecate",
+            "input": {
+              "key": "influencers",
+              "expectedVersion": "{{result.collections_content_type_update_fields.contentType.version}}"
+            }
+          }
+        }
+      ],
+      "after": "collections_entry_delete"
+    },
+    {
+      "calls": [
+        {
+          "name": "execute_delegated_tool",
+          "input": {
+            "toolId": "collections_content_type_reactivate",
+            "input": {
+              "key": "influencers",
+              "expectedVersion": "{{result.collections_content_type_deprecate.contentType.version}}"
+            }
+          }
+        }
+      ],
+      "after": "collections_content_type_deprecate"
+    },
+    {
+      "calls": [
+        {
+          "name": "execute_delegated_tool",
+          "input": {
+            "toolId": "collections_content_type_deprecate",
+            "input": {
+              "key": "influencers",
+              "expectedVersion": "{{result.collections_content_type_reactivate.contentType.version}}"
+            }
+          }
+        }
+      ],
+      "after": "collections_content_type_reactivate"
+    },
+    {
+      "calls": [
+        {
+          "name": "execute_delegated_tool",
+          "input": {
+            "toolId": "collections_content_type_tombstone",
+            "input": {
+              "key": "influencers",
+              "expectedVersion": "{{result.collections_content_type_deprecate.contentType.version}}"
+            }
+          }
+        }
+      ],
+      "after": "collections_content_type_deprecate"
+    },
+    {
+      "after": "collections_content_type_tombstone",
+      "text": [
+        "Influencers held Ada and Grace; Grace is deleted and the retired collection is tombstoned."
+      ]
+    }
+  ],
+  "expect": {
+    "calls": [
+      {
+        "name": "collections_content_type_define",
+        "result": {
+          "status": "completed",
+          "output": {
+            "contentType": {
+              "key": "influencers",
+              "label": "Influencers",
+              "status": "active",
+              "version": 1
+            }
+          }
+        }
+      },
+      {
+        "name": "collections_content_type_list",
+        "result": {
+          "status": "completed",
+          "output": {
+            "contentTypes": [
+              {
+                "key": "influencers",
+                "status": "active"
+              }
+            ]
+          }
+        }
+      },
+      {
+        "name": "collections_content_type_update_fields",
+        "result": {
+          "status": "completed",
+          "output": {
+            "contentType": {
+              "key": "influencers",
+              "version": 2,
+              "fields": [
+                {
+                  "name": "name"
+                },
+                {
+                  "name": "handle"
+                },
+                {
+                  "name": "platform"
+                }
+              ]
+            }
+          }
+        }
+      },
+      {
+        "name": "collections_entry_create",
+        "result": {
+          "status": "completed",
+          "output": {
+            "entry": {
+              "type": "influencers",
+              "slug": "ada",
+              "title": "Ada",
+              "version": 1
+            }
+          }
+        }
+      },
+      {
+        "name": "collections_entry_create",
+        "result": {
+          "status": "completed",
+          "output": {
+            "entry": {
+              "type": "influencers",
+              "slug": "grace",
+              "title": "Grace",
+              "version": 1
+            }
+          }
+        }
+      },
+      {
+        "name": "collections_entry_update",
+        "result": {
+          "status": "completed",
+          "output": {
+            "entry": {
+              "slug": "grace",
+              "title": "Grace Hopper",
+              "version": 2
+            }
+          }
+        }
+      },
+      {
+        "name": "collections_entry_publish",
+        "result": {
+          "status": "completed",
+          "output": {
+            "entry": {
+              "slug": "grace",
+              "status": "published",
+              "version": 3
+            }
+          }
+        }
+      },
+      {
+        "name": "collections_entry_unpublish",
+        "result": {
+          "status": "completed",
+          "output": {
+            "entry": {
+              "slug": "grace",
+              "version": 4
+            }
+          }
+        }
+      },
+      {
+        "name": "collections_entry_list",
+        "result": {
+          "status": "completed",
+          "output": {
+            "items": [
+              {
+                "slug": "ada",
+                "title": "Ada"
+              },
+              {
+                "slug": "grace",
+                "title": "Grace Hopper"
+              }
+            ]
+          }
+        }
+      },
+      {
+        "name": "collections_entry_delete",
+        "result": {
+          "status": "completed",
+          "output": {
+            "deleted": true
+          }
+        }
+      },
+      {
+        "name": "collections_content_type_deprecate",
+        "result": {
+          "status": "completed",
+          "output": {
+            "contentType": {
+              "key": "influencers",
+              "status": "deprecated",
+              "version": 3
+            }
+          }
+        }
+      },
+      {
+        "name": "collections_content_type_reactivate",
+        "result": {
+          "status": "completed",
+          "output": {
+            "contentType": {
+              "key": "influencers",
+              "status": "active",
+              "version": 4
+            }
+          }
+        }
+      },
+      {
+        "name": "collections_content_type_deprecate",
+        "result": {
+          "status": "completed",
+          "output": {
+            "contentType": {
+              "key": "influencers",
+              "status": "deprecated",
+              "version": 5
+            }
+          }
+        }
+      },
+      {
+        "name": "collections_content_type_tombstone",
+        "result": {
+          "status": "completed",
+          "output": {
+            "contentType": {
+              "key": "influencers",
+              "status": "tombstone",
+              "version": 6
+            }
+          }
+        }
+      }
+    ],
+    "cards": 1,
+    "noPost": true
+  }
+}

@@ -13,6 +13,19 @@ export function matchesInbox({ lead, query }: { lead: Lead; query: z.infer<typeo
   if (query.stage && lead.stage !== query.stage) return false;
   if (query.tag && !lead.tags?.includes(query.tag)) return false;
   if (query.leadId && lead.leadId !== query.leadId) return false;
+  return matchesPerson({ lead, query }) && (!query.createdAt || (lead.createdAt >= query.createdAt.start && lead.createdAt < query.createdAt.end));
+}
+/** Owner search: one contact's leads, and/or text in the manual name or Source. */
+function matchesPerson({ lead, query }: { lead: Lead; query: z.infer<typeof listSchema>["query"] }): boolean {
   if (query.source && lead.manual?.source !== query.source) return false;
-  return !query.createdAt || (lead.createdAt >= query.createdAt.start && lead.createdAt < query.createdAt.end);
+  if (query.subjectId && lead.subjectId !== query.subjectId) return false;
+  return !query.query || matchesText({ lead, text: query.query });
+}
+
+/** SQLite lower() folds ASCII only, so both adapters fold ASCII only. */
+function matchesText({ lead, text }: { lead: Lead; text: string }): boolean {
+  return asciiFold({ value: (lead.manual?.name ?? "") + " " + (lead.manual?.source ?? "") }).includes(asciiFold({ value: text }));
+}
+function asciiFold({ value }: { value: string }): string {
+  return value.replace(/[A-Z]/g, letter => letter.toLowerCase());
 }

@@ -11,7 +11,7 @@ import type { OmFeatureServices } from './feature-services.js';
 import { localAccessDefinitions } from './local-access.js';
 import type { LocalAccessSettings } from '../composition/local-access-settings.js';
 import { ownerReadDefinitions, chartProviderDefinitions, currentWorkspaceDefinitions, workspaceSettingsDefinitions, accountBindingDefinitions, workspaceListDefinitions } from './workspace.js';
-import { campaignReadDefinitions, campaignDefinitions } from './campaigns.js';
+import { campaignPauseDefinitions, campaignReadDefinitions, campaignDefinitions } from './campaigns.js';
 import { safetyReadDefinitions, safetyDefinitions, paidSendingDefinitions } from './safety.js';
 import { assistantReadDefinitions, ownerSettingsDefinition, assistantDefinitions, runDefinitions } from './assistant.js';
 import { mailProviderDefinitions, conversionSettingsDefinitions, appendAddonDefinitions } from './addons.js';
@@ -28,6 +28,9 @@ import { auditDefinitions, alertDefinitions, jobDefinitions } from './activity.j
 import { readRunAttachmentToolName, runAttachmentDefinition, type ReadRunAttachmentFile } from './run-attachments.js';
 import { savedResultsDefinition, reportingDefinitions, savedResultsToolName } from './reporting.js';
 import { dataDescribeDefinitions } from './data-describe.js';
+import { savedReportDefinitions } from './reports.js';
+import { audienceDefinitions, contactListDefinitions } from './audience.js';
+import { collectionsDefinitions } from './collections.js';
 
 /** Current enabled instruction sources are reloaded on discovery and again at dispatch.
  * Source callbacks only disclose instructions; executable tools keep their verified effects.
@@ -70,13 +73,17 @@ export async function buildOmToolDefinitions(required: { context: CallContext; n
         ...organicPostDefinitions(services),
         ...creativeDefinitions({ creative: services.creative }),
         ...contactDefinitions({ contacts: services.contacts }),
+        ...contactListDefinitions({ contacts: services.contacts }),
+        ...audienceDefinitions({ audience: services.audience }),
         ...formDefinitions({ forms: services.forms }),
         ...webEventDefinitions({ webEvents: services.webEvents }),
         ...trackingDefinitions({ tracking: services.tracking }),
         ...reportingDefinitions({ reporting: services.reporting }),
+        ...savedReportDefinitions({ savedReports: services.savedReports }),
         ...privacyDefinitions({ privacy: services.privacy }),
         ...measureDefinitions({ measure: services.measure }),
         ...campaignDefinitions({ campaignWorkflow: services.campaignWorkflow, addons: required.addons }),
+        ...campaignPauseDefinitions(required),
         ...(services.campaignDeployment ? [services.campaignDeployment] : []),
         ...accountBindingDefinitions({ services }),
         ...auditDefinitions({ services }),
@@ -86,6 +93,7 @@ export async function buildOmToolDefinitions(required: { context: CallContext; n
         ...paidSendingDefinitions({ services }),
         ...measurementGrantDefinitions({ grants: services.measurementGrants }),
         ...dataDescribeDefinitions({ reader: services.dataSchema }),
+        ...collectionsDefinitions({ collections: services.collections }),
         ...buildUiToolDefinitions({ runtime: services.ui?.runtime ?? null, frontend: services.ui?.frontend }),
     ];
     if (required.services.browser) definitions.push(...await browserToolDefinitions({ context: required.context, browser: required.services.browser }));

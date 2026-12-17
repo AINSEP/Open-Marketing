@@ -57,7 +57,7 @@ export async function startSites({ dates, fixture, tls }) {
   try {
     const primary = await listen({ site: fixture === 'analytics' ? 'Acme' : 'fixture', contacts, serve: browserTrust?.serve ?? (fixture === 'hard3-creative' ? ({ request, response, url }) => serveReceipt({ request, response, url }, { contacts }) : undefined), write: ads && (({ ...input }) => ads.write({ ...input, path: graphPath(input) })), read({ url }) {
       const path = url.pathname;
-      const remote = ads?.read({ path: graphPath({ url }) });
+      const remote = ads?.read({ path: graphPath({ url }), fields: url.searchParams.get('fields') });
       if (remote) return ['application/json', JSON.stringify(remote)];
       if (Object.hasOwn(walls, path) && url.searchParams.get('owner') === 'done') completed.add(path);
       return (fixture === 'analytics' && html({ value: acmeReports({ url, dates }) })) ||

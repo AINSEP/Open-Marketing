@@ -72,6 +72,8 @@ import { bindOrganicSchedules } from './organic-schedules.js';
 import { bindLeadImport } from './lead-import.js';
 import { bindForms, seedSandboxForm } from './forms.js';
 import { bindReporting } from './reporting.js';
+import { bindSavedReports } from './saved-reports.js';
+import { bindAudience } from './audience-segments.js';
 import { bindAlerts } from './alerts.js';
 import { bindIdentity, createVisitTokens, localKey, observedCampaignMembership } from './identity.js';
 import { bindTracking } from './tracking.js';
@@ -79,6 +81,8 @@ import { createSqlContactRepo } from '@open-marketing/contacts';
 import { createSubjectLane } from './subject-lane.js';
 import { bindPrivacy } from './privacy.js';
 import { bindAgentPluginHaltJobs, createFormWorkers } from './workers.js';
+import { buildHaltTargets, verifyHaltTarget, type HaltTargetPorts } from './halt-targets.js';
+import { pauseSentCampaign } from './campaign-pause.js';
 import { listProcessUsage, sampleProcessPrivateMemory } from '@jini-ai/platform/process';
 import { createMemoryMonitor } from '../diagnostics-memory.js';
 import { createLocalAgent, createNodeAgentEffects, type AgentEffects } from './agent.js';
@@ -90,7 +94,7 @@ import { writeJsonFileAtomicAsync } from '@jini-ai/platform/fs';
 import type Database from 'better-sqlite3';
 import { bindCalendarTools, calendarPluginId, type CalendarPlugin } from './calendar.js';
 import { createCalendarPage, handleCalendarPageRequest, type CalendarPageReader } from '../inbound/calendar-page.js';
-import type { CallContext, ClockPort, IdPort, ObserverPort, Outcome, UnitOfWork } from '@open-marketing/contracts';
+import type { CallContext, CallOptions, ClockPort, IdPort, ObserverPort, Outcome, ServiceContext, UnitOfWork } from '@open-marketing/contracts';
 import { z } from 'zod';
 import { createSqlCampaignRepo, type CampaignSqlPort } from '@open-marketing/campaigns';
 import { createMemoryAccountDispatchLock, createSqlConfirmationExchange, createSafetyService, createSqlSafetyRepo, type AccountDispatchLockPort, type ConfirmationExchangePort, type SafetySqlDatabase } from '@open-marketing/safety';
@@ -100,6 +104,7 @@ import { handleMcpRequest, handleOmRequest, type RunGrantVerifierPort } from '..
 import { createNodeHttpListener, prepareStudioAssets, serveStudioAsset, type HttpEffects, type NodeHttpListener } from '../inbound/http.js';
 import { bindServerDatabase, provisionWorkspace } from './database.js';
 import { createSqliteDataSchemaReader } from './data-schema.js';
+import { createSqlCollectionsHost } from '../collections/sql.js';
 import { loadMigrations } from './migrations.js';
 import { runMigrations } from '../platform/jini-compat/db/src/index.js';
 import type { StudioAssetSource } from './studio-dev.js';
@@ -461,12 +466,14 @@ export async function bootServer(required: {
         federationGeneration = createFederationGenerationHost({ safetyRepo: services.safety, confirmations: resources.confirmations, clock: required.clock, ids: required.ids,
             audit: catalogAuditPort({ audit }), media: sharing.media, observer: required.observer });
         const catalogScope = bindCatalogScope({ database, safetyDb, clock: required.clock, ids: required.ids, observer: required.observer, timezone: config.value.timezone });
+        const collections = createSqlCollectionsHost({ kernel: database.kernel, workspaceId: context!.scope.workspaceId, clock: required.clock, ids: required.ids });
         Object.assign(services, catalogScope, {
+            collections,
             media: sharing.media, mediaLibrary: sharing.media, mediaSharing: sharing.sharing,
             creative: bindSandboxCreative({ unit: database.unit, media, safetyRepo: services.safety, confirmations: resources.confirmations,
                 clock: required.clock, ids: required.ids, observer: required.observer, audit, render: required.io.renderSandboxImage }),
             campaignWorkflow: bindSandboxCampaigns({ unit: database.unit, repo: services.campaigns, safety: services.safety, clock: required.clock, ids: required.ids, observer: required.observer, audit, media }),
-            audit, dataSchema: createSqliteDataSchemaReader({ reads: database.reads }), contacts: identity.contacts, forms: forms.forms, leads: forms.leads, webEvents: identity.webEvents, privacy: resources.privacy.privacy,
+            audit, dataSchema: createSqliteDataSchemaReader({ reads: database.reads, collections }), contacts: identity.contacts, forms: forms.forms, leads: forms.leads, webEvents: identity.webEvents, privacy: resources.privacy.privacy,
             measure: bindCatalogMeasure({ repo: measure, links: publicServices.links, reports: sandboxPlatformReports(required), clock: required.clock, observer: required.observer }),
         });
         // Migration 17 supplies these table types on the existing kernel; this assertion opens no second kernel.
@@ -512,15 +519,19 @@ export async function bootServer(required: {
         services.handleBrowserRequest = resources.browser.handleRequest;
         const reporting = bindReporting({ database: measureDb, unit: database.unit, host: pluginBackends, clock: required.clock, ids: required.ids, observer: required.observer, schedule: required.io.schedule }, { leads: forms.leads, accounts: { bindings: catalogScope.accountBindings, host: pluginBackends } });
         services.reporting = reporting;
+        services.savedReports = bindSavedReports({ unit: database.unit, clock: required.clock, results: reporting.results });
+        // NEEDS: the ad-plugin host does not admit audience.member.add.v1 for host workflows yet; contacts also denies local sharing.
+        services.audience = bindAudience({ unit: database.unit, clock: required.clock, leads: forms.leads, contacts: identity.contacts,
+            upload: { async addMember() { return localFailure({ code: 'unavailable', message: 'Ad platform audience upload is not admitted in this edition' }); } } });
         const membership = observedCampaignMembership({ metrics: reporting.repo, accounts: services.accountBindings!, state: i => resources.addons?.agentPluginState(i) ?? Promise.resolve(null) });
-        const halt = bindBootHalt({ ...required, unit: database.unit, services, audit, accountLocks, confirmations: resources.confirmations, pluginBackends });
+        const halt = bindBootHalt({ ...required, unit: database.unit, services, audit, accountLocks, confirmations: resources.confirmations, integrations, pluginBackends });
         const campaignUnavailable = async () => localFailure<never>({ code: 'not_implemented', message: 'NEEDS: admitted plugin binding and scoped campaign metadata' });
         services.campaignDeployment = bindPausedCampaignDeployment({ ...required, unit: database.unit, repo: services.campaigns,
             inspect: (input, optional) => pluginBackends?.inspectCampaign(input, optional) ?? campaignUnavailable(),
             prepare: (input, optional) => pluginBackends?.prepareCampaign(input, optional) ?? campaignUnavailable(),
             definitions: input => pluginBackends?.definitions(input) ?? campaignUnavailable(),
             execute: input => pluginBackends?.executeCampaign(input) ?? campaignUnavailable(), read: input => pluginBackends?.readCampaign(input) ?? campaignUnavailable() });
-        Object.assign(services, { safety: { ...services.safety, halt: halt.halt } });
+        Object.assign(services, { safety: { ...services.safety, halt: halt.halt }, campaignPause: halt.pause });
         const ownerSettings = bootOwnerSettings({ addons: resources.addons, unit: database.unit, timezone: config.value.timezone, ownerEmail: config.value.ownerEmail, pluginBackends });
         const alerts = bindAlerts({ unit: database.unit, clock: required.clock, ids: required.ids, confirmations: resources.confirmations, approver: services.approver!,
             accountBindings: catalogScope.accountBindings, db: campaignDb, reporting, host: pluginBackends, schedule: required.io.schedule, observer: required.observer,
@@ -861,19 +872,62 @@ function bindBootPluginBackends(required: { io: ServerBootIo; addons: ReturnType
 }
 
 /** The local host commits halt through SafetyService under the same vendor-write barrier.
- * No verified remote entity inventory exists locally, so it queues no guessed stop targets. */
+ * Deployed campaign evidence names the exact remote campaigns; an installed stop capability
+ * pauses them, and the plugin read must confirm each entity before its permit. */
 function bindBootHalt(required: { services: OwnerServices; audit: Parameters<typeof catalogAuditPort>[0]['audit'];
     unit: UnitOfWork; clock: ClockPort; ids: IdPort; observer: ObserverPort; accountLocks: AccountDispatchLockPort;
-    confirmations: ConfirmationExchangePort; pluginBackends?: ReturnType<typeof bindAgentPluginBackends> }) {
+    confirmations: ConfirmationExchangePort; integrations: Integrations; pluginBackends?: ReturnType<typeof bindAgentPluginBackends> }) {
     const unavailable = async () => localFailure<never>({ code: 'forbidden', message: 'Verified vendor authority is unavailable in local mode' });
     const resolve = campaignEffectResolver({ definitions: input => required.pluginBackends?.definitions(input) ?? unavailable() });
+    const ports = haltTargetPorts(required);
     const safety = createSafetyService({ repo: required.services.safety, confirmations: required.confirmations,
         accountLocks: required.accountLocks, clock: required.clock, ids: required.ids, audit: catalogAuditPort(required),
-        policy: pausedCampaignPolicy, effects: { resolve, verifyGenerationQuote: unavailable, verifyHaltStop: unavailable },
+        policy: pausedCampaignPolicy, effects: { resolve, verifyGenerationQuote: unavailable,
+            verifyHaltStop: input => required.pluginBackends
+                ? verifyHaltTarget({ ...ports, context: haltCallContext({ context: input.context }), request: input.request })
+                : unavailable() },
         platformLimits: { get: unavailable } }, { observer: required.observer, haltServiceId: 'om-halt-worker', permitTtlMs: 120000 });
+    const jobs = bindAgentPluginJobs(required);
     return { ...bindAgentPluginHaltJobs({ ...required, safety,
-        targets: async () => ({ ok: true, value: [] }),
-        stop: input => required.pluginBackends?.haltStop(input) ?? unavailable() }), safety };
+        targets: input => required.pluginBackends ? buildHaltTargets({ ...ports, ...input }) : Promise.resolve({ ok: true, value: [] }),
+        stop: input => required.pluginBackends?.haltStop(input) ?? unavailable() }), safety,
+        // A hand pause reuses the same deployment evidence and connection list as the halt targets.
+        pause: (input: { context: CallContext; campaignId: string; operationId: string }, optional?: CallOptions) => pauseSentCampaign({ ...input,
+            listConnections: ports.listConnections, deployedCampaign: (read, options) => jobs.campaignStopTargets({ context: read.context, campaignId: read.campaignId }, options),
+            pause: (call, options) => required.pluginBackends?.pauseCampaign(call, options) ?? unavailable() }, optional) };
+}
+
+/** Bind existing services to the halt-target ports; no new store or vendor call is introduced. */
+function haltTargetPorts(required: { services: OwnerServices; unit: UnitOfWork; clock: ClockPort; ids: IdPort; observer: ObserverPort;
+    integrations: Integrations; pluginBackends?: ReturnType<typeof bindAgentPluginBackends> }): HaltTargetPorts {
+    const jobs = bindAgentPluginJobs(required);
+    const unavailable = async () => localFailure<never>({ code: 'forbidden', message: 'Verified vendor authority is unavailable in local mode' });
+    return {
+        async listConnections({ context }) {
+            const items: { connectionId: string; pluginId: string }[] = [];
+            let cursor: string | undefined;
+            for (let page = 0; page < 10; page++) {
+                const listed = await required.integrations.list({ context, query: { limit: 100, ...(cursor ? { cursor } : {}) } });
+                if (!listed.ok) return listed;
+                items.push(...listed.value.items.map(row => ({ connectionId: row.connectionId, pluginId: row.pluginId })));
+                if (!listed.value.cursor) return { ok: true, value: items };
+                cursor = listed.value.cursor;
+            }
+            return localFailure({ code: 'limit_exceeded', message: 'Connection list exceeds the stop bound' });
+        },
+        definitions: input => required.pluginBackends?.definitions(input) ?? Promise.resolve({ ok: true, value: [] }),
+        deployedCampaigns: input => jobs.campaignStopTargets(input),
+        readCampaigns: ({ context, pluginId, connection, campaignIds }) => required.pluginBackends?.invokeCapability({ context, pluginId,
+            capabilityId: 'campaign.status.v1', connection, input: { vendorCampaignIds: [...campaignIds] } })
+            ?? unavailable(),
+        ids: required.ids,
+    };
+}
+
+/** The worker authenticates as a service; target ports still receive ordinary trace propagation. */
+function haltCallContext({ context }: { context: ServiceContext }): CallContext {
+    return { scope: context.scope, principal: { kind: 'service', serviceId: context.serviceId },
+        correlationId: context.correlationId, traceId: context.traceId };
 }
 
 /** Hosts without native federation I/O fail explicitly; no fake session activation. */

@@ -1,8 +1,14 @@
 {
   "id": "reports",
   "title": "Reports",
-  "status": "not built yet",
-  "explanation": "Offer the live Measure page or verified rows in Playground. Do not claim a shareable report was saved.",
-  "tools": [],
-  "approval": "There are no actions on this page. Existing tools elsewhere retain their own server policy."
+  "status": "available",
+  "explanation": "Reports holds charts pinned from chat. After drawing a chart, call om_reports_save with a name and the same spec (kind, data, categoryKey, series). To keep it refreshing from ad data, add source { kind: \"campaign_results\", pluginId, connectionId, accountId, lastDays } and chart categoryKey \"campaign\" with series from spend, impressions, clicks, conversions and leads. Use om_reports_list to find saved reports, om_reports_get with refresh true to reload rows from saved campaign results, and om_reports_export_csv for a CSV. Refresh reads results already saved by Measure; run om_measure_refresh first when the owner wants newer platform numbers.",
+  "tools": [
+    "om_reports_save",
+    "om_reports_list",
+    "om_reports_get",
+    "om_reports_export_csv",
+    "om_reports_delete"
+  ],
+  "approval": "Saving, refreshing and exporting are local. Deleting a saved report opens an exact owner approval card each time."
 }

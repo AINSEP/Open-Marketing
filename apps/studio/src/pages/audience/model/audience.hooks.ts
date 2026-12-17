@@ -1,0 +1,149 @@
+/** Audience: contacts and leads in one list, with search, saved segments, a detail panel with tag
+ * editing, and sending a segment to an ad-platform custom audience (owner-approved on the server). */
+import { useEffect, useRef, useState } from 'react';
+import type { ChangeEvent, FormEvent } from 'react';
+import { z } from 'zod';
+import { idSchema } from '@open-marketing/contracts';
+import type { StudioApiPort, StudioRuntime } from '../../../shared/api/index.js';
+import { useAddonOperation } from '../../../shared/api/addon-operation.hooks.js';
+import { leadDisplaySchema } from '../../../shared/api/validation.js';
+
+export type AudienceProps = { api: StudioApiPort; runtime: StudioRuntime };
+const tags = z.array(z.string().min(1).max(64)).max(32);
+const leadSchema = leadDisplaySchema.extend({ subjectId: idSchema.nullable().optional(), tags: tags.optional() });
+const leadPage = z.object({ items: z.array(leadSchema).max(100), cursor: idSchema.nullable() });
+const contactPage = z.object({ items: z.array(z.object({ subjectId: idSchema, createdAt: z.number().int().nonnegative() })).max(100), cursor: z.string().nullable() });
+export const segmentSchema = z.object({ segmentId: idSchema, revision: z.number().int().positive(), name: z.string().min(1).max(120), rules: z.record(z.string(), z.unknown()) });
+const segmentPage = z.object({ items: z.array(segmentSchema).max(100), cursor: idSchema.nullable() });
+const membersSchema = z.object({ items: z.array(z.object({ leadId: idSchema })).max(500), truncated: z.boolean() });
+const tagReceipt = z.object({ changeId: idSchema, tag: z.string(), changed: z.number().int().nonnegative() });
+const sendReceipt = z.object({ accepted: z.number().int(), unknown: z.number().int(), not_permitted: z.number().int(), no_email: z.number().int(), failed: z.number().int() });
+const deletedSegment = z.object({ segmentId: idSchema, deleted: z.literal(true) });
+
+export type AudienceLead = z.infer<typeof leadSchema>;
+export type Segment = z.infer<typeof segmentSchema>;
+/** One row per person: a lead, or a contact that has no lead in the current view. */
+export type AudienceRow = { kind: 'lead'; id: string; lead: AudienceLead } | { kind: 'contact'; id: string; createdAt: number };
+type Snapshot = { leads: AudienceLead[]; contacts: z.infer<typeof contactPage>['items']; segments: Segment[] };
+type Filters = { query: string; segmentId: string };
+
+type ToolInput = Parameters<NonNullable<StudioApiPort['tool']>>[0]['call']['input'];
+type AudienceToolName = 'om_leads_list' | 'om_contacts_list' | 'om_audience_segments_list' | 'om_audience_segment_members' | 'om_leads_tag_add' | 'om_leads_tag_remove';
+async function call<T>(required: AudienceProps & { name: AudienceToolName; input: ToolInput; schema: z.ZodType<T>; signal: AbortSignal }): Promise<T | null> {
+  const result = await required.api.tool?.({ call: { name: required.name, operationId: required.runtime.ids.next({}), input: required.input }, signal: required.signal }).catch(() => null);
+  if (!result?.ok || result.value.status !== 'completed') return null;
+  const parsed = required.schema.safeParse(result.value.output);
+  return parsed.success ? parsed.data : null;
+}
+
+/** Leads (optionally searched), contacts and segments; a chosen segment narrows leads to its members. */
+async function readAudience(required: AudienceProps & { filters: Filters; signal: AbortSignal }): Promise<Snapshot | null> {
+  const query = { page: { limit: 100 }, ...(required.filters.query ? { query: required.filters.query } : {}) };
+  const [leads, contacts, segments, members] = await Promise.all([
+    call({ ...required, name: 'om_leads_list', input: { query }, schema: leadPage }),
+    call({ ...required, name: 'om_contacts_list', input: { page: { limit: 100 } }, schema: contactPage }),
+    call({ ...required, name: 'om_audience_segments_list', input: { limit: 100 }, schema: segmentPage }),
+    required.filters.segmentId ? call({ ...required, name: 'om_audience_segment_members', input: { segmentId: required.filters.segmentId, limit: 500 }, schema: membersSchema }) : null,
+  ]);
+  if (!leads || !contacts || !segments || (required.filters.segmentId && !members)) return null;
+  const inSegment = members ? new Set(members.items.map(item => item.leadId)) : null;
+  return { leads: leads.items.filter(lead => !lead.erased && (!inSegment || inSegment.has(lead.leadId))), contacts: contacts.items, segments: segments.items };
+}
+
+/** Contacts appear only in the unfiltered view, and only when none of the listed leads belongs to them. */
+export function audienceRows(required: { snapshot: Snapshot; filtered: boolean }): AudienceRow[] {
+  const rows: AudienceRow[] = required.snapshot.leads.map(lead => ({ kind: 'lead', id: lead.leadId, lead }));
+  if (required.filtered) return rows;
+  const linked = new Set(required.snapshot.leads.map(lead => lead.subjectId));
+  return [...rows, ...required.snapshot.contacts.filter(contact => !linked.has(contact.subjectId)).map(contact => ({ kind: 'contact' as const, id: contact.subjectId, createdAt: contact.createdAt }))];
+}
+
+function field({ form, name }: { form: HTMLFormElement; name: string }): string {
+  return String(new FormData(form).get(name) ?? '').trim();
+}
+const stageCopy = { new: 'New', qualified: 'Qualified', won: 'Won', disqualified: 'Disqualified', spam: 'Spam' } as const;
+
+/** Display rows with bound handlers; the page renders them without defining functions. */
+function rowView({ row, select }: { row: AudienceRow; select: (input: { id: string }) => void }) {
+  if (row.kind === 'contact') return { key: 'contact:' + row.id, id: row.id, kind: row.kind, name: null, source: '', stage: null, tags: '', added: row.createdAt, onSelect: undefined };
+  const { lead } = row;
+  return { key: 'lead:' + row.id, id: row.id, kind: row.kind, name: lead.manual?.name ?? null, source: lead.manual?.source ?? '', stage: stageCopy[lead.stage],
+    tags: (lead.tags ?? []).join(', '), added: lead.createdAt, onSelect: () => select({ id: row.id }) };
+}
+export type AudienceRowView = ReturnType<typeof rowView>;
+
+/** @example const audience = useAudience({ api, runtime }) */
+export function useAudience(required: AudienceProps) {
+  const { api, runtime } = required;
+  const [filters, setFilters] = useState<Filters>({ query: '', segmentId: '' });
+  const [snapshot, setSnapshot] = useState<Snapshot>({ leads: [], contacts: [], segments: [] });
+  const [selected, setSelected] = useState('');
+  const [busy, setBusy] = useState(true);
+  const [error, setError] = useState('');
+  const [notice, setNotice] = useState<{ accepted: number; skipped: number } | null>(null);
+  const active = useRef<AbortController | null>(null);
+  const operation = useAddonOperation({ api, runtime });
+  useEffect(() => {
+    const controller = runtime.abort();
+    active.current = controller;
+    void load({ signal: controller.signal });
+    return () => { controller.abort(); active.current = null; };
+  }, [api, runtime, filters.query, filters.segmentId]);
+
+  async function load(input: { signal: AbortSignal }) {
+    setBusy(true); setError('');
+    const next = await readAudience({ api, runtime, filters, signal: input.signal });
+    if (input.signal.aborted) return;
+    setBusy(false);
+    if (next) setSnapshot(next); else setError('Audience unavailable.');
+  }
+  async function changeTag(input: { lead: AudienceLead; tag: string; present: boolean }) {
+    const controller = active.current;
+    if (busy || !controller || !input.tag) return;
+    setBusy(true); setError('');
+    const receipt = await call({ api, runtime, name: input.present ? 'om_leads_tag_add' : 'om_leads_tag_remove', input: { leadIds: [input.lead.leadId], tag: input.tag, changeId: runtime.ids.next({}) },
+      schema: tagReceipt, signal: controller.signal });
+    if (controller.signal.aborted) return;
+    if (!receipt) { setBusy(false); setError('Could not change the tag.'); return; }
+    await load({ signal: controller.signal });
+  }
+  function addTag({ event, lead }: { event: FormEvent<HTMLFormElement>; lead: AudienceLead }) {
+    event.preventDefault();
+    const form = event.currentTarget;
+    void changeTag({ lead, tag: field({ form, name: 'tag' }), present: true }).then(() => form.reset());
+  }
+  function search(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const query = field({ form: event.currentTarget, name: 'query' });
+    setFilters(current => ({ ...current, query }));
+  }
+  function chooseSegment(event: ChangeEvent<HTMLSelectElement>) {
+    const segmentId = event.currentTarget.value;
+    setFilters(current => ({ ...current, segmentId }));
+  }
+  async function send({ event, segment }: { event: FormEvent<HTMLFormElement>; segment: Segment }) {
+    event.preventDefault();
+    const form = event.currentTarget;
+    const [pluginId, connectionId, accountId, audienceId] = ['pluginId', 'connectionId', 'accountId', 'audienceId'].map(name => field({ form, name }));
+    const input = { segmentId: segment.segmentId, pluginId, connectionId, accountId, audienceId };
+    setNotice(null); setError('');
+    const result = await operation.run({ name: 'om_audience_segment_send', input, schema: sendReceipt });
+    if (!result.ok) { setError('Could not send this segment.'); return; }
+    setNotice({ accepted: result.value.accepted, skipped: result.value.not_permitted + result.value.no_email + result.value.failed + result.value.unknown });
+  }
+  async function removeSegment({ segment }: { segment: Segment }) {
+    const result = await operation.run({ name: 'om_audience_segment_delete', input: { segmentId: segment.segmentId, revision: segment.revision }, schema: deletedSegment });
+    if (!result.ok) { setError('Could not delete this segment.'); return; }
+    setFilters(current => ({ ...current, segmentId: '' }));
+  }
+  const rows = audienceRows({ snapshot, filtered: Boolean(filters.query || filters.segmentId) });
+  const segment = snapshot.segments.find(item => item.segmentId === filters.segmentId) ?? null;
+  const chosen = rows.find(row => row.id === selected);
+  const lead = chosen?.kind === 'lead' ? chosen.lead : null;
+  const detail = lead && { name: lead.manual?.name ?? null, source: lead.manual?.source ?? null,
+    tags: (lead.tags ?? []).map(tag => ({ tag, onRemove: () => void changeTag({ lead, tag, present: false }) })),
+    onAddTag: (event: FormEvent<HTMLFormElement>) => addTag({ event, lead }) };
+  const actions = segment && { name: segment.name, onSend: (event: FormEvent<HTMLFormElement>) => void send({ event, segment }), onDelete: () => void removeSegment({ segment }) };
+  return { rows: rows.map(row => rowView({ row, select: ({ id }) => setSelected(id) })), segments: snapshot.segments, actions, detail, filters,
+    busy: busy || operation.waiting, error, notice, search, chooseSegment };
+}

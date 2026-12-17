@@ -3,6 +3,9 @@ import { agentHandle, agentHandleSegment } from '@jini-ai/core/agent-handles';
 import { LeadEntryForm } from './LeadEntryForm.js';
 import { leadConsentCopy } from '../model/lead-entry.js';
 import { useLeads } from '../model/leads.hooks.js';
+import { ListFilter } from '../../../shared/ui/ListFilter.js';
+import { useListFilter } from '../../../shared/ui/list-filter.hooks.js';
+import type { FilterableItem } from '../../../shared/ui/list-filter.rules.js';
 import type { LeadRowProps, LeadsProps } from '../model/leads.hooks.js';
 
 const sourceKinds = { form: "Form submission", call: "Phone enquiry", booking: "Booking enquiry", manual: "Manual lead" };
@@ -11,9 +14,12 @@ const sourceKinds = { form: "Form submission", call: "Phone enquiry", booking: "
 export function LeadsPage(props: LeadsProps) {
   const t = useT();
   const inbox = useLeads(props);
+  const { visible, filter } = useListFilter({ items: inbox.rows, fieldsOf: leadFields, labelOf: stageLabel, element: 'leads-search' });
   return <section className="settings-card" aria-label={t("Lead inbox")}>
     <h2>{t("Lead inbox")}</h2>
     <p>{t("First 50 enquiries. Attribution uses the last observed paid touch within 30 days.")}</p>
+    <p><a href="#/audience">{t("Open Audience to search, segment and tag")}</a></p>
+    <ListFilter filter={filter} />
     <form onSubmit={inbox.filterTag}>
       <label>{t('Filter by tag')} <input key={inbox.tag ?? ''} className="jini-input" name="tag" maxLength={64} defaultValue={inbox.tag} /></label>
       <button type="submit">{t('Filter')}</button>
@@ -23,9 +29,17 @@ export function LeadsPage(props: LeadsProps) {
     {inbox.busy && <p role="status">{t("Loading leads…")}</p>}
     {inbox.error && <p role="alert">{inbox.error}</p>}
     {!inbox.busy && !inbox.error && inbox.rows.length === 0 && <p>{t("No leads yet.")}</p>}
-    <ul aria-label={t("Leads")}>{inbox.rows.map(renderLead)}</ul>
+    <ul aria-label={t("Leads")}>{visible.map(renderLead)}</ul>
   </section>;
 }
+
+const stages: Readonly<Record<string, string>> = { new: "New", qualified: "Qualified", won: "Won", disqualified: "Disqualified", spam: "Spam" };
+/** A lead is found by its name, source, tags or source kind and filtered by its stage. */
+function leadFields({ item }: { item: LeadRowProps }): FilterableItem {
+  const { lead } = item;
+  return { status: lead.stage, text: [lead.manual?.name, lead.manual?.source, sourceKinds[lead.source.kind], ...(lead.tags ?? [])] };
+}
+function stageLabel({ status }: { status: string }): string { return stages[status] ?? status; }
 
 /** React map ABI; all event handlers are supplied by the model. */
 const renderLead = ((row: LeadRowProps) => <LeadRow key={row.lead.leadId} {...row} />) satisfies Parameters<LeadRowProps[]['map']>[0];
@@ -41,7 +55,7 @@ function LeadRow(props: LeadRowProps) {
   return <li className="lead-row" data-agent-selection="row" data-agent-selection-id={lead.leadId} {...agentHandle({ handle: 'lead-row-' + agentHandleSegment({ value: lead.leadId }) }, { label, role: 'region' })}>
     <strong className="lead-name">{label}</strong>
     <span className="lead-chips">
-      {lead.manual && <span className="lead-chip">{lead.manual.source}</span>}
+      {lead.manual && !lead.tags?.includes(lead.manual.source) && <span className="lead-chip">{lead.manual.source}</span>}
       {props.tagLinks.map(renderTag)}
       {lead.attribution.campaign && <span className="lead-chip lead-chip-campaign">{t('Campaign-attributed')}</span>}
       {consent && <span className="lead-chip">{consent}</span>}

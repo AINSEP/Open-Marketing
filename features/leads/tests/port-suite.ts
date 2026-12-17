@@ -100,6 +100,18 @@ export function leadsRepoSuite(required: { name: string; create: () => { repo: L
       expect(history.cursor).toBe("1");
       expect(value(await fixture.repo.history({ context, leadId: lead.leadId, page: { limit: 1, cursor: history.cursor! } })).items.map(event => event.to)).toEqual(["qualified"]);
     });
+    it("searches manual name and source case-insensitively and filters by contact subject", async () => {
+      const manual = ({ name, source }: { name: string; source: string }) => ({ name, source, consent: "unknown" as const });
+      await fixture.repo.capture(record({ lead: { leadId: "lead-a", lastEventId: "initial-a", subjectId: "subject-a", source: { kind: "manual", ref: "a" }, manual: manual({ name: "Ada Lovelace", source: "Spring Expo" }) } }));
+      await fixture.repo.capture(record({ lead: { leadId: "lead-b", lastEventId: "initial-b", subjectId: "subject-b", source: { kind: "manual", ref: "b" }, manual: manual({ name: "Grace Hopper", source: "Website" }) } }));
+      await fixture.repo.capture(record({ lead: { leadId: "lead-c", lastEventId: "initial-c", subjectId: "subject-a", source: { kind: "form", ref: "c" } } }));
+      const ids = async (query: Record<string, unknown>) => value(await fixture.repo.list({ context, query: { page: { limit: 100 }, ...query } })).items.map(item => item.leadId);
+      expect(await ids({ query: "ada" })).toEqual(["lead-a"]);
+      expect(await ids({ query: "EXPO" })).toEqual(["lead-a"]);
+      expect(await ids({ query: "nobody" })).toEqual([]);
+      expect(await ids({ subjectId: "subject-a" })).toEqual(["lead-a", "lead-c"]);
+      expect(await ids({ subjectId: "subject-a", query: "grace" })).toEqual([]);
+    });
     it("detaches erased subjects without altering evidence or allowing replay revival", async () => {
       const lead = value(await fixture.repo.capture(record()));
       await fixture.repo.capture(record({ context: otherWorkspace }));

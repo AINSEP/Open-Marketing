@@ -108,5 +108,19 @@ export async function saveEvidence({ directory, db, cli, observations, runs, con
   const jobs = db && existsSync(db) ? query({ db, sql: 'SELECT id, operation, state, idempotency_key FROM job ORDER BY rowid' }) : [];
   const evidence = { cli, jobs, observations, runs: runs.map(runSummary), contacts, faults, usage: spend, checkpoints, refusals };
   await writeFile(join(directory, 'evidence.json'), JSON.stringify(evidence, null, 2) + '\n');
+  await writeFile(join(directory, 'transcript.md'), transcript({ runs }));
   if (capture?.turns.length) await writeFile(join(directory, 'replay.json'), JSON.stringify(capture, null, 2) + '\n');
+}
+
+/** The saved chat text and tool outcomes, readable without opening evidence.json. */
+export function transcript({ runs }) {
+  const lines = ['# Assistant transcript', ''];
+  for (const run of runs) {
+    lines.push('## Run ' + run.id + ' (' + run.status + ')', '');
+    if (run.text) lines.push(String(run.text).trim(), '');
+    for (const call of run.calls) lines.push('- ' + call.name + ' → ' +
+      (call.result?.status ?? 'pending') + (call.receipt?.status ? ' (receipt ' + call.receipt.status + ')' : ''));
+    if (run.calls.length) lines.push('');
+  }
+  return lines.join('\n');
 }

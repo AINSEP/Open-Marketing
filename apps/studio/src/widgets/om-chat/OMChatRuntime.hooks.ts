@@ -3,7 +3,7 @@ import { useEffect, useState } from 'react';
 import { useStudioRuntimeInventory } from './runtime-inventory.hooks.js';
 import type { ChatPaneAgentSelection, ChatPaneProps } from '@jini-ai/chat/react/chat-pane';
 import type { ChatState, ChatSession } from '../../features/chat-run/index.js';
-import { defaultRuntimeTarget, localRuntimeTarget, pickerAgents, pickerSelection, runtimeChoice, runtimeInventory, runtimeReadiness, serverModelChoices } from './runtime.rules.js';
+import { chatRecovery, defaultRuntimeTarget, localRuntimeTarget, pickerAgents, pickerSelection, runtimeChoice, runtimeInventory, runtimeReadiness, serverModelChoices } from './runtime.rules.js';
 
 /** Controlled Jini selections; preview changes stay local, real changes use the session's server write.
  * @complexity O(r*m), bounded by the validated catalogue. No vendor/network effect in preview.
@@ -60,12 +60,21 @@ export function useOMChatRuntime(required: { sample: boolean; state: ChatState; 
     if (required.available && !required.sample) void required.session.refreshHistory();
   }, [required.available, required.sample, required.session]);
   const inventory = useDockRuntimeInventory(required);
-  return { nativeBrowser, subagents: selected?.mode === 'cli' && selected.supportsSubagents === true, agents: pickerAgents({ runtimes: required.sample || executionMode === 'api' ? runtimes : runtimes.filter(item => item.mode === 'cli'), selection, t, sample: required.sample }), selection, change,
+  const recovery = chatRecovery({ outcome: required.state.turnOutcome, sample: required.sample, runtimes, selection, settings: required.state.settings?.settings, busy: required.busy, t,
+    lastPrompt: required.state.messages.findLast(message => message.role === 'user')?.text,
+    retry: ({ choice, text }) => { void retryWithAnotherRuntime({ session: required.session, choice, text }); } });
+  return { recovery, nativeBrowser, subagents: selected?.mode === 'cli' && selected.supportsSubagents === true, agents: pickerAgents({ runtimes: required.sample || executionMode === 'api' ? runtimes : runtimes.filter(item => item.mode === 'cli'), selection, t, sample: required.sample }), selection, change,
     executionMode, changeMode, apiModeAvailable: choices.length > 0, byokChange,
     byokRuntime: { providerLabel: selected?.mode === 'cli' ? t('Server models') : selected?.name, model: byok?.id, models: choices,
       reasoning: { value: choice?.effort ?? required.state.settings?.settings.effort, options: effortOptions.map(option => ({ id: option.id, label: t(option.label) })) } },
     changeEffort, rescan: inventory.rescanAgents, scanning: inventory.scanningAgents, daemonOnline: required.available,
     ...runtimeReadiness({ sample: required.sample, status: required.state.settings, selected, choice, t }) };
+}
+
+/** Save the replacement first so the resend runs on the chosen AI, never the one that just failed. */
+async function retryWithAnotherRuntime(input: { session: ChatSession; choice: NonNullable<ReturnType<typeof runtimeChoice>>; text: string }): Promise<void> {
+  if (!(await input.session.selectRuntime(input.choice))) return;
+  await input.session.send({ text: input.text });
 }
 
 function usePreviewSelection({ runtimes, sampleSelection, onSampleSelection }: {

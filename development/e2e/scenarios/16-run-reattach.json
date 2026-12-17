@@ -20,11 +20,11 @@
     },
     {
       "do": "click",
-      "target": { "role": "link", "name": "Reports (Soon)" }
+      "target": { "role": "link", "name": "Inbox (Soon)" }
     },
     {
       "do": "visible",
-      "target": { "role": "heading", "name": "Reports" }
+      "target": { "role": "heading", "name": "Inbox" }
     },
     {
       "do": "prompt",

@@ -2,8 +2,8 @@ import { z } from "zod";
 import { epochSchema, idSchema, parseBoundary } from "@open-marketing/contracts";
 import type { CallContext, CallOptions, Outcome, ServiceContext, SqlSession, UnitOfWork } from "@open-marketing/contracts";
 import type { ContactRepoPort } from "./ports.js";
-import type { Identifier, Subject } from "./types.js";
-import { boundary, canonicalPair, failure, findSchema, getSchema, identifierSchema, mergeSchema, purgeSchema, stableKind, storedIdentifiersSchema, subjectSchema, timezoneSchema, validateWrite } from "./rules.js";
+import type { Identifier, Subject, SubjectPage } from "./types.js";
+import { boundary, canonicalPair, failure, findSchema, getSchema, identifierSchema, listSchema, mergeSchema, purgeSchema, stableKind, storedIdentifiersSchema, subjectSchema, timezoneSchema, validateWrite } from "./rules.js";
 
 type Context = CallContext | ServiceContext;
 type Loaded = { subject: Subject; erased: boolean };
@@ -56,6 +56,11 @@ export function createSqlContactRepo(required: { uow: UnitOfWork }): ContactRepo
       const parsed = parseBoundary({ schema: purgeSchema, input });
       if (!parsed.ok) return parsed;
       return sqlCall({ uow: required.uow, work: async ({ session }) => purge({ session, input: parsed.value }) }, options);
+    },
+    async list(input, options) {
+      const parsed = parseBoundary({ schema: listSchema, input });
+      if (!parsed.ok) return parsed;
+      return sqlCall({ uow: required.uow, work: async ({ session }) => list({ session, input: parsed.value }) }, options);
     },
   };
 }
@@ -223,4 +228,20 @@ async function purge(required: { session: SqlSession; input: Parameters<ContactR
   await session.query({ text: "UPDATE contact_identifier SET normalized_value=NULL WHERE owner_id=$1 AND workspace_id=$2 AND subject_id=$3", values });
   await session.query({ text: `${treeSql} UPDATE contact_subject SET timezone=NULL,erased=1 WHERE owner_id=$1 AND workspace_id=$2 AND subject_id IN (SELECT subject_id FROM members)`, values });
   return { ok: true, value: parsedCount.data };
+}
+
+/** Live canonical roots by creation order. <=101 rows, each hydrated with its bounded lineage. */
+async function list(required: { session: SqlSession; input: Parameters<ContactRepoPort["list"]>[0] }): Promise<Outcome<SubjectPage>> {
+  const { session, input } = required;
+  const result = await session.query({ text: "SELECT subject_id,created_at,creation_order,merged_into,timezone,erased FROM contact_subject WHERE owner_id=$1 AND workspace_id=$2 AND merged_into IS NULL AND erased=0 AND creation_order>$3 ORDER BY creation_order LIMIT $4",
+    values: [...scopeValues(input), Number(input.page.cursor ?? -1), input.page.limit + 1] });
+  const items: Subject[] = [];
+  for (const raw of result.rows.slice(0, input.page.limit)) {
+    const row = rowSchema.safeParse(raw);
+    if (!row.success) return failure({ code: "unavailable", message: "Invalid stored subject" });
+    const loaded = await hydrate({ session, context: input.context, row: row.data });
+    if (!loaded.ok) return loaded;
+    items.push(loaded.value.subject);
+  }
+  return { ok: true, value: { items, cursor: result.rows.length > input.page.limit ? String(items.at(-1)!.creationOrder) : null } };
 }

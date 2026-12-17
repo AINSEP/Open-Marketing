@@ -18,16 +18,14 @@ export function OperationsCanvas(props: { readonly model: OperationsModel; reado
       <div className="canvas-grid">{props.model.reports.map(renderReport)}</div>
       {props.model.reports.length === 0 && <p>{t("Your measurement reports will appear here. Connect an account in Integrations to begin.")}</p>}
       <section className="settings-card domain-section" aria-label={t("Measurement grant")}><h2>{t("Measurement grant")}</h2><p>{t('Status: {status}', { status: t(grantStatuses[props.model.measurementGrant.status]) })}</p>
-        <dl><div><dt>{t("Events")}</dt><dd>{renderScopes({ scopes: props.model.measurementGrant.events })}</dd></div><div><dt>{t("Destinations")}</dt><dd>{renderScopes({ scopes: props.model.measurementGrant.destinations })}</dd></div><div><dt>{t("Purpose")}</dt><dd>{renderScopes({ scopes: props.model.measurementGrant.purposes })}</dd></div></dl><p>{props.model.measurementGrant.detail}</p><p className="muted">{t("Grant editing awaits server integration.")}</p>
+        <dl><div><dt>{t("Events")}</dt><dd>{renderScopes({ scopes: props.model.measurementGrant.events })}</dd></div><div><dt>{t("Destinations")}</dt><dd>{renderScopes({ scopes: props.model.measurementGrant.destinations })}</dd></div><div><dt>{t("Purpose")}</dt><dd>{renderScopes({ scopes: props.model.measurementGrant.purposes })}</dd></div></dl><p>{props.model.measurementGrant.detail}</p>
       </section>
     </>}
     {props.target === "connections" && <>
-      <p className="muted domain-note">{t("Credentials stay on the server. Browser connection and reauthentication flows await server integration.")}</p>
       <div className="canvas-grid">{props.model.connections.map(renderConnection)}</div>
       {props.model.connections.length === 0 && <p>{t("Your connected accounts will appear here. Open Integrations to connect one.")}</p>}
     </>}
     {props.target === "plugins" && <>
-      <p className="muted domain-note">{t("Installation grants no spend authority. Install, update and revoke controls await server integration.")}</p>
       <div className="canvas-grid">{props.model.plugins.map(renderPlugin)}</div>
       {props.model.plugins.length === 0 && <p>{t("Your available plugins will appear here. Open Agent Plugins to manage them.")}</p>}
     </>}

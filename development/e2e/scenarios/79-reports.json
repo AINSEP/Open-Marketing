@@ -1,0 +1,260 @@
+{
+  "id": "79-reports",
+  "why": "Pin a chat chart to Reports, list and reopen it, export CSV, see it on the Reports page, and delete an older saved report through the exact owner card.",
+  "guards": "Local saved report only. No vendor reads, spend or sharing.",
+  "surfaces": [
+    "web"
+  ],
+  "live": false,
+  "seed": [
+    {
+      "do": "tool",
+      "name": "om_reports_save",
+      "operationId": "e2e-old-report",
+      "input": {
+        "name": "Old report",
+        "spec": {
+          "kind": "bar",
+          "categoryKey": "campaign",
+          "series": [
+            {
+              "key": "clicks"
+            }
+          ],
+          "data": [
+            {
+              "campaign": "Winter",
+              "clicks": 3
+            }
+          ]
+        }
+      },
+      "save": "old"
+    }
+  ],
+  "steps": [
+    {
+      "do": "prompt",
+      "text": "Pin the spend chart to Reports as Spend by campaign, then export it as CSV."
+    },
+    {
+      "do": "click",
+      "target": {
+        "role": "link",
+        "name": "Reports"
+      }
+    },
+    {
+      "do": "visible",
+      "target": {
+        "text": "Spend by campaign"
+      }
+    },
+    {
+      "do": "prompt",
+      "text": "Delete the Old report.",
+      "decisions": [
+        {
+          "choice": "allow",
+          "card": {
+            "classification": "destructive",
+            "arguments": {
+              "tool": "om_reports_delete",
+              "input": {
+                "reportId": "{{old.reportId}}",
+                "revision": 1
+              }
+            }
+          }
+        }
+      ]
+    },
+    {
+      "do": "reload"
+    },
+    {
+      "do": "hidden",
+      "target": {
+        "text": "Old report"
+      }
+    },
+    {
+      "do": "visible",
+      "target": {
+        "text": "Spend by campaign"
+      }
+    }
+  ],
+  "modelTurns": [
+    {
+      "calls": [
+        {
+          "name": "execute_delegated_tool",
+          "input": {
+            "toolId": "om_reports_save",
+            "input": {
+              "name": "Spend by campaign",
+              "spec": {
+                "kind": "bar",
+                "categoryKey": "campaign",
+                "series": [
+                  {
+                    "key": "spend",
+                    "label": "Spend (USD)"
+                  }
+                ],
+                "data": [
+                  {
+                    "campaign": "Spring",
+                    "spend": 12.5
+                  },
+                  {
+                    "campaign": "Summer",
+                    "spend": 7
+                  }
+                ]
+              }
+            }
+          }
+        }
+      ]
+    },
+    {
+      "calls": [
+        {
+          "name": "execute_readonly_delegated_tool",
+          "input": {
+            "toolId": "om_reports_list",
+            "input": {}
+          }
+        }
+      ],
+      "after": "om_reports_save"
+    },
+    {
+      "calls": [
+        {
+          "name": "execute_readonly_delegated_tool",
+          "input": {
+            "toolId": "om_reports_get",
+            "input": {
+              "reportId": "{{result.om_reports_save.reportId}}"
+            }
+          }
+        }
+      ],
+      "after": "om_reports_list"
+    },
+    {
+      "calls": [
+        {
+          "name": "execute_readonly_delegated_tool",
+          "input": {
+            "toolId": "om_reports_export_csv",
+            "input": {
+              "reportId": "{{result.om_reports_save.reportId}}"
+            }
+          }
+        }
+      ],
+      "after": "om_reports_get"
+    },
+    {
+      "after": "om_reports_export_csv",
+      "text": [
+        "Pinned Spend by campaign to Reports and exported it as CSV."
+      ]
+    },
+    {
+      "calls": [
+        {
+          "name": "execute_delegated_tool",
+          "input": {
+            "toolId": "om_reports_delete",
+            "input": {
+              "reportId": "{{old.reportId}}",
+              "revision": 1
+            }
+          }
+        }
+      ]
+    },
+    {
+      "after": "om_reports_delete",
+      "text": [
+        "Deleted the Old report."
+      ]
+    }
+  ],
+  "expect": {
+    "calls": [
+      {
+        "name": "om_reports_save",
+        "result": {
+          "status": "completed",
+          "output": {
+            "name": "Spend by campaign",
+            "revision": 1
+          }
+        },
+        "receipt": {
+          "status": "completed"
+        }
+      },
+      {
+        "name": "om_reports_list",
+        "result": {
+          "status": "completed",
+          "output": {
+            "cursor": null
+          }
+        }
+      },
+      {
+        "name": "om_reports_get",
+        "result": {
+          "status": "completed",
+          "output": {
+            "name": "Spend by campaign",
+            "revision": 1
+          }
+        }
+      },
+      {
+        "name": "om_reports_export_csv",
+        "result": {
+          "status": "completed",
+          "output": {
+            "filename": "Spend-by-campaign.csv",
+            "csv": "campaign,Spend (USD)\r\nSpring,12.5\r\nSummer,7\r\n",
+            "rows": 2
+          }
+        }
+      },
+      {
+        "name": "om_reports_delete",
+        "result": {
+          "status": "completed",
+          "output": {
+            "deleted": true
+          }
+        },
+        "receipt": {
+          "status": "completed"
+        }
+      }
+    ],
+    "cards": 1,
+    "db": [
+      {
+        "sql": "SELECT json_extract(payload,'$.name') AS name FROM server_saved_report",
+        "rows": [
+          {
+            "name": "Spend by campaign"
+          }
+        ]
+      }
+    ],
+    "noPost": true
+  }
+}

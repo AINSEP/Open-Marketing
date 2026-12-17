@@ -3,6 +3,7 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-li
 import { afterEach, expect, it, vi } from 'vitest';
 import { LeadsPage } from '../src/pages/leads/index.js';
 import type { StudioApiPort } from '../src/shared/api/index.js';
+import type { LeadDisplay } from '../src/shared/api/validation.js';
 import { fixture, unattributed } from './support/leads.js';
 import { screenDriver } from './support/page-driver.js';
 
@@ -29,6 +30,26 @@ it('labels form submissions without exposing references, plus attribution and al
   await page.driver.scrollTo({ handle: 'lead-row-lead-2' }); expect(page.scroll).toHaveBeenCalledWith(expect.objectContaining({ element: screen.getAllByRole('listitem')[1] }));
   await expect(page.driver.selectOption({ handle: 'lead-stage-lead-2', option: 'Won' })).rejects.toThrow('OM catalog'); expect(f.setLeadStage).not.toHaveBeenCalled();
   expect(f.tool).toHaveBeenCalledWith(expect.objectContaining({ call: expect.objectContaining({ name: 'om_leads_list', input: { query: { page: { limit: 50 } } } }) }));
+});
+
+// Regression (OM-3): a CSV import stores the same value as the manual source and as a tag, so the row showed it twice.
+it('shows an imported value once when the lead source is also its tag', async () => {
+  const imported: LeadDisplay & { tags: string[] } = { ...unattributed, leadId: 'lead-import', source: { kind: 'manual', ref: 'import-1' },
+    manual: { name: 'Sunrise contact', source: 'Sunrise Expo', consent: 'unknown' }, tags: ['Sunrise Expo'] };
+  const f = fixture({ items: [imported] });
+  const { container } = render(<LeadsPage api={f.api} runtime={f.host.runtime} />);
+  await screen.findByRole('link', { name: 'Sunrise Expo' });
+  const row = container.querySelector('[data-agent-selection-id="lead-import"]') as HTMLElement;
+  expect(row.textContent?.match(/Sunrise Expo/g)).toHaveLength(1);
+});
+
+it('keeps a source chip that is not also a tag', async () => {
+  const imported: LeadDisplay = { ...unattributed, leadId: 'lead-import', source: { kind: 'manual', ref: 'import-1' },
+    manual: { name: 'Sunrise contact', source: 'Web form', consent: 'unknown' } };
+  const f = fixture({ items: [imported] });
+  const { container } = render(<LeadsPage api={f.api} runtime={f.host.runtime} />);
+  await screen.findByLabelText('Stage for Sunrise contact');
+  expect(within(container.querySelector('[data-agent-selection-id="lead-import"]') as HTMLElement).getByText('Web form')).toBeTruthy();
 });
 
 it('changes a stage through the owner API with the displayed expected revision', async () => {

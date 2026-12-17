@@ -12,15 +12,13 @@ import { testStudio } from './support/studio.js';
 afterEach(cleanup);
 
 const pages = [
-  { target: '/connect', label: 'Connections', group: 'SYSTEM', description: 'Link your ad accounts, social accounts, email and store.' },
-  { target: '/audience', label: 'Audience', group: 'AUDIENCE', description: 'Your contacts, leads and customers.' },
   { target: '/inbox', label: 'Inbox', group: 'AUDIENCE', description: 'Comments, messages and replies in one place.' },
   { target: '/automations', label: 'Automations', group: 'AUTOMATE', description: 'Saved routines, like a report of last week’s numbers sent to you every Monday.' },
-  { target: '/reports', label: 'Reports', group: 'INSIGHTS', description: 'Shareable summaries built from Measure.' },
 ] as const;
 
-it('registers the five planned pages as navigation targets', () => {
-  expect(plannedNavigationTargetSchema.options).toEqual(pages.map(page => page.target));
+// `/connect` stays a navigation target but opens the Add-ons page that connects accounts (dead-ends.test.ts).
+it('registers the planned pages as navigation targets', () => {
+  expect(plannedNavigationTargetSchema.options).toEqual(['/connect', ...pages.map(page => page.target)]);
   for (const { target } of pages) expect(studioNavigationTargetSchema.parse(target)).toBe(target);
 });
 
@@ -48,4 +46,12 @@ it('opens every planned page with its sentence, a layout sketch and an inert Soo
       expect(main.querySelector('[data-planned-sketch] :is(button, a, input)')).toBeNull();
     }
   } finally { host.dispose(); }
+});
+
+it('opens Audience and Reports as real pages, not Soon sketches', () => {
+  for (const target of ['/audience', '/reports'] as const) {
+    expect(plannedNavigationTargetSchema.safeParse(target).success).toBe(false);
+    expect(studioNavigationTargetSchema.parse(target)).toBe(target);
+    expect(SOON_TARGETS.has(target)).toBe(false);
+  }
 });

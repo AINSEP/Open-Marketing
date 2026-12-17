@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { mkdir, readFile, readdir, copyFile, writeFile } from 'node:fs/promises';
+import { appendFile, mkdir, readFile, readdir, copyFile, writeFile } from 'node:fs/promises';
 import { randomUUID } from 'node:crypto';
 import { createRequire } from 'node:module';
 import { dirname, join, resolve } from 'node:path';
@@ -9,6 +9,7 @@ import { parseArgs } from 'node:util';
 import { z } from 'zod';
 import { chromium } from 'playwright-core';
 import { openDesktop } from './desktop.mjs';
+import { assertWithinClocks, caps, caseDiagnostic, laneClocks, startClock, stopClock, summaryTable } from './budget.mjs';
 import { infra, logTail, loopback, ownerSetupTimeoutMs, paths, root, scratch } from './environment.mjs';
 import { rows, runRecords, saveEvidence, usage } from './evidence.mjs';
 import { fixtureTls } from './fake-services/tls.mjs';
@@ -19,10 +20,12 @@ import { openWeb, restrictPages } from './web.mjs';
 import { verifyCoverageList } from './coverage.mjs';
 import { configureCli, stageCli, verifyCliLaunches } from './live-cli.mjs';
 import { cliSelection, runtimeName } from './cli-runtimes.mjs';
+import { parseShard, shardCases } from './shard.mjs';
 
 const directory = join(root, 'development/e2e');
 const surfaces = ['web', 'desktop'];
 const maxDefault = 15;
+const summaryRows = [];
 const replaySchema = z.object({ scenario: z.string(), surface: z.enum(['web', 'desktop']),
   model: z.object({ provider: z.string(), model: z.string(), effort: z.string().optional() }),
   turns: z.array(z.object({ digest: z.string().regex(/^[a-f0-9]{64}$/), stream: z.string().max(2_097_152) })).min(1).max(80) });
@@ -34,7 +37,7 @@ function readJson({ path }) {
 async function flags({ argv }) {
   const { values: { 'live-cli': legacyCli, runtime, ...values } } = parseArgs({ args: argv, options: { scenario: { type: 'string' },
     surface: { type: 'string' }, headed: { type: 'boolean' }, live: { type: 'boolean' }, 'live-cli': { type: 'boolean' },
-    attempts: { type: 'string' }, replay: { type: 'string' }, runtime: { type: 'string' }, trace: { type: 'string' } } });
+    attempts: { type: 'string' }, replay: { type: 'string' }, runtime: { type: 'string' }, trace: { type: 'string' }, shard: { type: 'string' } } });
   const selectedRuntime = runtime === undefined ? (legacyCli ? 'codex' : undefined) : runtimeName.parse(runtime);
   const liveCli = !!selectedRuntime;
   assert(!(values.live && liveCli), 'HTTP and CLI live lanes are mutually exclusive');
@@ -42,7 +45,9 @@ async function flags({ argv }) {
   assert(!liveCli || !values.surface || values.surface === 'web', 'Live CLI only runs in visible web Chromium');
   if (values.attempts) assert(liveCli && values.scenario && ['1', '5'].includes(values.attempts), 'Repeat only one selected live CLI case');
   const trace = z.string().trim().min(1).max(4096).transform(path => resolve(path)).optional().parse(values.trace);
-  if (!values.replay) return { ...values, trace, liveCli, runtime: selectedRuntime };
+  const shard = parseShard({ value: values.shard });
+  assert(!shard || !(values.live || liveCli || values.replay || values.scenario), 'Shard only a whole scripted lane');
+  if (!values.replay) return { ...values, trace, liveCli, runtime: selectedRuntime, shard };
   assert(!(values.live || liveCli), 'Replay and live are mutually exclusive');
   const replay = replaySchema.parse(await readJson({ path: values.replay }));
   assert(!values.scenario || values.scenario === replay.scenario, 'Replay targets a different scenario');
@@ -169,7 +174,9 @@ function cleanMessage({ error, config }) {
 
 /** @param {{ text: string, config: { key: string } }} required @returns {string} */
 function redact({ text, config }) {
-  return text.replaceAll(config.key, '[redacted]').replace(/\b[0-9a-f]{64}\b/gi, '[redacted]');
+  const secrets = [config.key, process.env.SUBQ_API_KEY].filter(value => typeof value === 'string' && value.length >= 8);
+  return secrets.reduce((clean, secret) => clean.replaceAll(secret, '[redacted]'), text)
+    .replace(/\b[0-9a-f]{64}\b/gi, '[redacted]');
 }
 
 async function exercise({ ctx }) {
@@ -243,7 +250,7 @@ function consumedCapture({ options, scenario, capture }) {
 }
 
 function hardFailure({ failure, live }) {
-  return !!failure?.infrastructure || !!(live && failure?.unwantedQuestion);
+  return !!failure?.infrastructure || !!failure?.cap || !!(live && failure?.unwantedQuestion);
 }
 
 function errorDetail({ failure, config, faults, consumed, unpriced }) {
@@ -313,8 +320,8 @@ async function keepServerLog({ isolated, config, destination }) {
 
 function matchesLane({ scenario, surface, options }) {
   if (!scenario.surfaces.includes(surface)) return false;
-  if (options.live) return !scenario.hardFixture && scenario.live === surface;
-  if (options.liveCli) return surface === 'web' && !!scenario.hardFixture && scenario.live === surface;
+  if (options.live) return !scenario.hardFixture && !scenario.cli && scenario.live === surface;
+  if (options.liveCli) return surface === 'web' && !!(scenario.hardFixture || scenario.cli) && scenario.live === surface;
   return true;
 }
 
@@ -362,18 +369,26 @@ async function run({ options, evidence, report }) {
     process.stdout.write(report.at(-1) + '\n');
     return;
   }
+  if (options.liveCli && process.env.CI && !process.env.SUBQ_API_KEY) {
+    report.push('CLI lane skipped because SUBQ_API_KEY is absent.');
+    process.stdout.write(report.at(-1) + '\n');
+    return;
+  }
   if (options.trace) await mkdir(dirname(options.trace), { recursive: true, mode: 0o700 });
   const plugins = await manifests();
   const config = modelConfiguration({ plugins, options, env: process.env });
   const scenarios = await loadScenarios({ directory: join(directory, 'scenarios') });
   await verifyCoverageList({ scenarios });
-  const selected = cases({ scenarios: scenarios.filter(({ id }) => !options.scenario || id === options.scenario), options });
+  const selected = shardCases({ pairs: cases({ scenarios: scenarios.filter(({ id }) => !options.scenario || id === options.scenario), options }), shard: options.shard });
   assert(selected.length, 'No scenario matches the requested lane and surface');
   report.push(modelLabel({ options, model: config.model }), '');
   let stopped = false;
   for (const pair of selected) {
-    if (stopped) report.push('- **' + pair.scenario.id + ' ' + pair.surface + '** — skipped after the live run stopped — ' + pair.scenario.why);
-    else stopped = await runPair({ pair, options, plugins, config, evidence, report });
+    if (stopped) {
+      const name = pair.scenario.id + ' ' + pair.surface;
+      report.push('- **' + name + '** — skipped after the live run stopped — ' + pair.scenario.why);
+      summaryRows.push({ name, result: 'SKIP', wrong: 'stopped after a prior failure or cap' });
+    } else stopped = await runPair({ pair, options, plugins, config, evidence, report });
   }
   if (options.live) report.push('', 'Recorded model estimate: $' + (config.priorMicros / 1_000_000).toFixed(6));
 }
@@ -391,18 +406,28 @@ function modelLabel({ options, model }) {
 // Attempts run first; node:test only reports the verdict, so report.md is complete when written.
 async function runPair({ pair, options, plugins, config, evidence, report }) {
   const { scenario, surface } = pair;
-  const results = await repetitions({ pair, options, plugins, config, evidence }).catch(error => [
-    { hard: true, pass: false, detail: 'Runner setup, cleanup or evidence collection failed: ' + String(error?.stack ?? error).split('\n').slice(0, 4).join(' | ') },
-  ]);
+  assertWithinClocks();
+  const timed = laneClocks({ options }).scenario;
+  let results;
+  try {
+    if (timed) startClock({ name: 'scenario', minutes: caps.scenarioMinutes });
+    results = await repetitions({ pair, options, plugins, config, evidence }).catch(error => [
+      { hard: true, pass: false, detail: 'Runner setup, cleanup or evidence collection failed: ' + String(error?.stack ?? error).split('\n').slice(0, 4).join(' | ') },
+    ]);
+  } finally {
+    if (timed) stopClock({ name: 'scenario' });
+  }
   if (options.trace) printIncidentCommands({ path: options.trace, results });
   const knownRed = matchesTrackedFailure({ scenario, results }) ? scenario.knownRed : undefined;
   const result = caseVerdict({ scenario, results, knownRed, options });
   const details = [...new Set(results.map(({ detail }) => detail).filter(Boolean))].join(' · ');
   const summary = result.label + ' (' + result.passes + '/' + results.length + ')';
+  summaryRows.push({ name: scenario.id + ' ' + surface, result: result.fail ? 'FAIL' : 'PASS',
+    wrong: result.fail ? (details.split(' · ')[0] ?? '') : '' });
   report.push('- **' + scenario.id + ' ' + surface + '** — ' + summary + ' — ' + scenario.why + (details ? ' — ' + details : '') + ' · [evidence](' + scenario.id + '-' + surface + '/)');
   if (result.fail) process.exitCode = 1;
   await test(scenario.id + ' ' + surface, context => {
-    context.diagnostic(summary);
+    context.diagnostic(caseDiagnostic({ summary, details, fail: result.fail }));
     assert(!result.fail, details || summary);
   });
   return result.stop;
@@ -428,9 +453,21 @@ const evidence = join(root, 'test-results/e2e', process.env.GITHUB_RUN_ID ? 'ci'
 await mkdir(evidence, { recursive: true, mode: 0o700 });
 const report = ['# Open Marketing E2E', '', 'Revision ' + (process.env.GITHUB_SHA ?? 'local checkout') + ' · ' + process.platform,
   'Chrome ' + (process.env.OM_E2E_CHROME_VERSION ?? 'version not recorded'), ''];
-try { await run({ options: await flags({ argv: process.argv.slice(2) }), evidence, report }); }
-catch (error) { report.push('Runner failed before completing the selected scenarios.'); throw error; }
+let options;
+try {
+  options = await flags({ argv: process.argv.slice(2) });
+  if (laneClocks({ options }).job) startClock({ name: 'job', minutes: caps.jobMinutes });
+  // A live lane always leaves a trace with its evidence; the upload step takes the directory.
+  if ((options.live || options.liveCli) && !options.trace) options.trace = join(evidence, 'trace.sqlite');
+  await run({ options, evidence, report });
+} catch (error) { report.push('Runner failed before completing the selected scenarios.'); throw error; }
 finally {
   report.push('', 'Manual check: Mac Dock icon, DMG icon and app-menu icon.');
-  await writeFile(join(evidence, 'report.md'), report.join('\n') + '\n');
+  if (summaryRows.length) report.push('', ...summaryTable({ rows: summaryRows }));
+  const text = report.join('\n') + '\n';
+  await writeFile(join(evidence, 'report.md'), text);
+  // The artifact upload takes the evidence directory, so keep the trace and the job summary with it.
+  if (options?.trace && resolve(options.trace) !== resolve(join(evidence, 'trace.sqlite')))
+    await copyFile(options.trace, join(evidence, 'trace.sqlite')).catch(() => undefined);
+  if (process.env.GITHUB_STEP_SUMMARY) await appendFile(process.env.GITHUB_STEP_SUMMARY, text).catch(() => undefined);
 }

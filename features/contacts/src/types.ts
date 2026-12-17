@@ -32,10 +32,14 @@ export interface DestinationIdentifiers {
   readonly identifiers: Readonly<Record<string, string>>;
   readonly identifierDigests: Readonly<Record<string, string>>;
 }
+/** One page of live canonical subjects. Raw identifiers never leave contacts through a list. */
+export interface SubjectPage { readonly items: readonly Subject[]; readonly cursor: string | null }
 /** Frozen caller API. Missing subjects, suppression or authority yield explicit failed Outcomes. */
 export interface ContactService {
   upsert(required: { context: CallContext; identifiers: readonly IdentifierInput[]; timezone?: string }, optional?: CallOptions): Promise<Outcome<Subject>>;
   resolve(required: { context: CallContext; identifier: IdentifierInput }, optional?: CallOptions): Promise<Outcome<Subject>>;
   merge(required: { context: CallContext; sourceSubjectId: string; targetSubjectId: string }, optional?: CallOptions): Promise<Outcome<Subject>>;
   identifiersFor(required: { context: CallContext | ServiceContext; subjectId: string; destination: string; purpose: string }, optional?: CallOptions): Promise<Outcome<DestinationIdentifiers>>;
+  /** Owner browsing of live canonical contacts, metadata only. */
+  list(required: { context: CallContext; page: { limit: number; cursor?: string } }, optional?: CallOptions): Promise<Outcome<SubjectPage>>;
 }

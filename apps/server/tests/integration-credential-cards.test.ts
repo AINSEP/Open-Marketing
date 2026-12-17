@@ -187,7 +187,7 @@ it('rejects corrupt, oversized and mismatched icon payloads', () => {
 });
 it.each(['google-ads', 'meta-ads', 'linkedin-ads', 'tiktok-ads',
     'amazon-ses', 'apple-search-ads', 'google-business-profile', 'kakao-ads', 'line-ads', 'microsoft-ads', 'naver-ads', 'pinterest-ads',
-    'reddit-ads', 'resend-email', 'snapchat-ads', 'twilio-sms', 'vk-ads', 'whatsapp-business', 'x-ads', 'yandex-direct',
+    'hubspot', 'reddit-ads', 'resend-email', 'snapchat-ads', 'twilio-sms', 'vk-ads', 'whatsapp-business', 'x-ads', 'yandex-direct',
 ])('%s ships valid identity-bound cards and all declared asset digests', async pluginId => {
     const root = new URL('../../../content/agent-plugins/' + pluginId + '/', import.meta.url);
     const raw = await fs.readFile(new URL('plugin.json', root), 'utf8');

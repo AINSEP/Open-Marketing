@@ -31,6 +31,19 @@ export function contactRepoSuite(required: { name: string; create: () => { repo:
       expect(await repo.purgeIdentifiers({ context, subjectId: "missing" })).toMatchObject({ ok: false });
       expect(await repo.merge({ context, sourceSubjectId: "missing", targetSubjectId: "other", mergedAt: 200 })).toMatchObject({ ok: false });
     });
+    it("lists live canonical roots in creation order, paged, without merged or erased subjects", async () => {
+      for (const [index, id] of ["one", "two", "three", "four"].entries()) await repo.upsert({ context, subject: subject({ id }), identifiers: [identifier({ subjectId: id, id, digest: String(index + 1).repeat(64) })] });
+      await repo.merge({ context, sourceSubjectId: "two", targetSubjectId: "one", mergedAt: 200 });
+      await repo.purgeIdentifiers({ context, subjectId: "three" });
+      const first = value({ outcome: await repo.list({ context, page: { limit: 1 } }) });
+      expect(first.items.map(item => item.subjectId)).toEqual(["one"]);
+      expect(first.items[0].lineage).toHaveLength(1);
+      expect(first.cursor).not.toBeNull();
+      const rest = value({ outcome: await repo.list({ context, page: { limit: 10, cursor: first.cursor! } }) });
+      expect(rest).toEqual({ items: [expect.objectContaining({ subjectId: "four" })], cursor: null });
+      expect(value({ outcome: await repo.list({ context: { ...context, scope: { ownerId: "owner", workspaceId: "other" } }, page: { limit: 10 } }) }).items).toEqual([]);
+      expect(await repo.list({ context, page: { limit: 0 } })).toMatchObject({ ok: false, error: { code: "invalid_input" } });
+    });
     it("isolates both owner and workspace, including digest collisions", async () => {
       await repo.upsert({ context, subject: subject({ id: "one" }), identifiers: [identifier({ subjectId: "one", id: "email" })] });
       for (const scope of [{ ownerId: "other", workspaceId: "workspace" }, { ownerId: "owner", workspaceId: "other" }]) {

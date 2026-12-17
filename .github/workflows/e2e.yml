@@ -9,9 +9,14 @@ on:
         description: Optional live scenario ID, for example 02
         type: string
       max_usd:
-        description: Stop live calls at this recorded usage estimate in USD
+        description: Stop live calls at this recorded usage estimate in USD (HTTP runtime only)
         type: number
         default: 15
+      runtime:
+        description: http runs the HTTP-provider cases; opencode drives the real Studio chat through the OpenCode CLI (SUBQ_API_KEY)
+        type: choice
+        options: [http, opencode]
+        default: http
 
 permissions:
   contents: read
@@ -34,6 +39,7 @@ jobs:
       - run: corepack enable
       - run: pnpm install --frozen-lockfile
       - run: pnpm --filter @open-marketing/server... --filter @open-marketing/studio... --filter @open-marketing/agent... --filter @open-marketing/desktop... build
+      - run: pnpm om:build-charts
       - run: pnpm om:build-plugins
       - name: Package build
         run: find apps features packages content -type d -name dist -not -path '*/node_modules/*' -prune -print0 | tar --null -czf e2e-dist.tgz -T -
@@ -44,11 +50,16 @@ jobs:
           retention-days: 1
           compression-level: 0
 
+  # Two round-robin slices of the scripted web lane; one series run outgrew the 60-minute timeout.
   web:
     if: github.event_name != 'workflow_dispatch'
     needs: build
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -63,17 +74,17 @@ jobs:
       - name: Install Chromium and system dependencies
         timeout-minutes: 8
         run: bash development/e2e/install-chromium.sh
-      - run: node development/e2e/run.mjs --surface web --trace trace.sqlite
+      - run: node development/e2e/run.mjs --surface web --shard ${{ matrix.shard }}/2 --trace trace.sqlite
       - uses: actions/upload-artifact@v4
         if: ${{ !cancelled() }}
         with:
-          name: e2e-web
+          name: e2e-web-${{ matrix.shard }}
           path: test-results/e2e/ci/
           retention-days: 7
       - uses: actions/upload-artifact@v4
         if: ${{ !cancelled() }}
         with:
-          name: e2e-web-trace
+          name: trace-web-${{ matrix.shard }}
           path: trace.sqlite
           if-no-files-found: ignore
           retention-days: 7
@@ -130,7 +141,7 @@ jobs:
           node-version: 24.2.0
       - uses: actions/download-artifact@v4
         with:
-          pattern: e2e-{web,desktop}
+          pattern: e2e-{web-1,web-2,desktop}
           path: tool-evidence
       - name: Compare catalog, behavior evidence, and prior exceptions
         env:
@@ -159,18 +170,22 @@ jobs:
     needs: build
     environment: e2e-live
     runs-on: ubuntu-latest
-    timeout-minutes: 180
+    # The OpenCode lane is hard-capped at 60 minutes; run.mjs also caps 25 turns and 15 minutes per scenario.
+    timeout-minutes: ${{ inputs.runtime == 'opencode' && 60 || 180 }}
     steps:
       - name: Check for the model key
         id: key
         env:
+          RUNTIME: ${{ inputs.runtime }}
           OM_E2E_MODEL_KEY: ${{ secrets.OM_E2E_MODEL_KEY }}
+          SUBQ_API_KEY: ${{ secrets.SUBQ_API_KEY }}
         run: |
-          if [[ -n "$OM_E2E_MODEL_KEY" ]]; then
+          if [[ "$RUNTIME" == opencode ]]; then name=SUBQ_API_KEY; key="$SUBQ_API_KEY"; else name=OM_E2E_MODEL_KEY; key="$OM_E2E_MODEL_KEY"; fi
+          if [[ -n "$key" ]]; then
             echo 'present=true' >> "$GITHUB_OUTPUT"
           else
             mkdir -p test-results/e2e/ci
-            echo 'Live lane skipped because OM_E2E_MODEL_KEY is absent.' | tee test-results/e2e/ci/report.md
+            echo "Live lane skipped because $name is absent." | tee test-results/e2e/ci/report.md >> "$GITHUB_STEP_SUMMARY"
           fi
       - uses: actions/checkout@v4
         if: steps.key.outputs.present == 'true'
@@ -201,8 +216,11 @@ jobs:
             pnpm exec playwright-core install --with-deps chrome
           fi
           echo "OM_E2E_CHROME_VERSION=$(/opt/google/chrome/chrome --version)" >> "$GITHUB_ENV"
+      - name: Install OpenCode
+        if: steps.key.outputs.present == 'true' && inputs.runtime == 'opencode'
+        run: npm i -g opencode-ai
       - name: Run live AI tasks
-        if: steps.key.outputs.present == 'true'
+        if: steps.key.outputs.present == 'true' && inputs.runtime != 'opencode'
         env:
           OM_E2E_MODEL_KEY: ${{ secrets.OM_E2E_MODEL_KEY }}
           OM_E2E_MODEL_PROVIDER: ${{ vars.OM_E2E_MODEL_PROVIDER }}
@@ -213,6 +231,18 @@ jobs:
           args=(--live)
           if [[ -n "$OM_E2E_SCENARIO" ]]; then args+=(--scenario "$OM_E2E_SCENARIO"); fi
           xvfb-run -a -s '-screen 0 1600x1000x24' node development/e2e/run.mjs "${args[@]}"
+      # The key reaches OpenCode only through this step's environment: no login, no argv, never echoed.
+      # Without a scenario, run.mjs runs every CLI-eligible hard/ case, one at a time, under one job clock.
+      - name: Run OpenCode in the Studio chat
+        if: steps.key.outputs.present == 'true' && inputs.runtime == 'opencode'
+        env:
+          SUBQ_API_KEY: ${{ secrets.SUBQ_API_KEY }}
+          OM_E2E_SCENARIO: ${{ inputs.scenario }}
+        run: |
+          args=(--runtime opencode)
+          if [[ -n "$OM_E2E_SCENARIO" ]]; then args+=(--scenario "$OM_E2E_SCENARIO"); fi
+          xvfb-run -a -s '-screen 0 1600x1000x24' node development/e2e/run.mjs "${args[@]}"
+      # transcript.md, evidence.json, screenshots and trace.sqlite sit in each case folder under the report.
       - uses: actions/upload-artifact@v4
         if: ${{ !cancelled() }}
         with:

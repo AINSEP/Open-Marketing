@@ -147,6 +147,17 @@ it("shows both daily defaults, server usage, timezone, reset and revision outcom
   await driver.scrollTo({ handle: 'allowance-image-generation' });
   expect(scroll).toHaveBeenCalledWith(expect.objectContaining({ element: screen.getByRole('region', { name: 'Generation allowance' }) }));
 });
+it('edits allowances and pauses ads on Campaign safety without deferring to server integration', async () => {
+  const host = await domainHost();
+  const button = ({ name }: { name: string }) => createElement('button', { type: 'button' }, name);
+  render(createElement(WorkspaceCanvas, { ...host, target: 'campaigns', snapshot: host.snapshot,
+    allowanceAction: button({ name: 'Change limit' }), haltAction: button({ name: 'Pause all ads' }) }));
+  const controls = within(screen.getByRole('region', { name: 'Account controls' }));
+  expect(controls.getByRole('button', { name: 'Change limit' })).toBeDefined();
+  expect(controls.getByRole('button', { name: 'Pause all ads' })).toBeDefined();
+  expect(within(screen.getByRole('region', { name: 'Image generation allowance' })).queryByRole('button', { name: 'Change limit' })).toBeNull();
+  expect(screen.queryByText(/awaits server integration/)).toBeNull();
+});
 it("keeps both limit actions inside the ledger's own allowance cards", async () => {
   const host = await domainHost();
   const button = ({ name }: { name: string }) => createElement('button', { type: 'button' }, name);

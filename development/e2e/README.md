@@ -9,7 +9,13 @@ model account or API key.
 node development/e2e/run.mjs --surface web
 node development/e2e/run.mjs --scenario 20 --surface desktop
 node development/e2e/run.mjs --replay /path/to/existing-replay.json
+node development/e2e/run.mjs --surface web --shard 1/2
 ```
+
+`--shard i/n` runs every n-th case of a whole scripted lane, starting at the
+i-th; CI runs the web lane as two slices in parallel. Scripted lanes run under
+no runner clock: the 15-minute scenario cap applies to both live lanes and the
+60-minute job cap to the OpenCode lane only.
 
 Each attempt uses a fresh home, profile and database. The runner deletes them
 after taking evidence. Reports and replay files are under ignored
@@ -48,6 +54,41 @@ input selects one case. Cases require four passes in five attempts.
 recorded usage reaches that estimate. This lane invokes `run.mjs --live`
 and records sanitized HTTP responses for `--replay`.
 
+### OpenCode in the real Studio chat
+
+The same manual workflow also drives the real Studio chat through the OpenCode
+CLI. Dispatch the e2e workflow with `runtime` set to `opencode` (the default,
+`http`, keeps the HTTP-provider lane above). The `scenario` input selects one
+case; leave it empty to run every `hard/` case marked for the live lane, one at
+a time. The job installs OpenCode with `npm i -g opencode-ai` and reads the
+`SUBQ_API_KEY` secret (`${{ secrets.SUBQ_API_KEY }}`) only through the run
+step's environment: it is never on a command line, never echoed, and OpenCode
+needs no login. The lane skips cleanly, with a note in the job summary, when
+the secret is absent. It never runs on push or pull request.
+
+The equivalent local command, headed by default (add `xvfb-run` to run it
+headless as CI does):
+
+```sh
+xvfb-run -a -s '-screen 0 1600x1000x24' \
+  node development/e2e/run.mjs --scenario 27 --runtime opencode
+```
+
+OpenCode uses `subq/subq-savant-1.4`. A case is eligible when it has a
+`hardFixture` or `cli: true` and `live: 'web'`. The cases check saved state
+(database projections, tool receipts, cards), not the model's words. The
+Higgsfield quote, account halt, campaign edit, chart edit and leads import
+cases (`80-higgs` to `84-leads`, in `hard/regressions.mjs`) also run as
+scripted cases in normal CI.
+
+Hard caps: 25 model turns per scenario and 15 minutes per scenario, enforced by
+`run.mjs` (a reached cap fails the case), and `timeout-minutes: 60` for the job.
+
+On failure the `e2e-live` artifact (`test-results/e2e/ci/`) holds, per case, the
+chat `transcript.md`, `evidence.json`, screenshots and the server log, plus
+`trace.sqlite` for the run. `report.md` ends with a table of case, pass or
+fail, and the first wrong step; the same text goes to the GitHub job summary.
+
 ## Local live cases with CLI sign-in
 
 With a ready build and Playwright Chromium, case IDs 30, 28 and 27 are
@@ -83,7 +124,8 @@ The native Google sign-in remains available to the CLI.
 
 The model browser is restricted to fixture reads. AINSEP's backend does
 not load, app vendor calls go only to fixtures, and nothing connects to
-the owner's desktop port. The CLI lane is local only. One attempt per
+the owner's desktop port. The CLI lane also runs in cloud CI under Xvfb
+(see the manual cloud live lane). One attempt per
 case is the default. A forbidden effect fails regardless of pass count.
 
 ## Adding evidence

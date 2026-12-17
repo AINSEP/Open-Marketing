@@ -7,4 +7,4 @@ export { createBrowserChartHost } from './browser.js';
 export type { StudioChartHost } from './browser.js';
 export { useStudioChartProviders } from './use-chart-providers.js';
 export { defaultSiteChartProvider, useChartProviderPreference } from './site-preference.js';
-export { reportRegistry } from './report-chart.js';
+export { reportRegistry, SavedReportChart } from './report-chart.js';

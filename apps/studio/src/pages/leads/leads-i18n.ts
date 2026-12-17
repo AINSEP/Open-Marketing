@@ -1,4 +1,5 @@
 import { leadEntryCopy } from './lead-entry-copy.js';
+import { audienceLinkCopy } from './audience-link-copy.js';
 
 const leadInboxCopy = {
   "es": {
@@ -512,6 +513,6 @@ export const leadsI18n = Object.fromEntries((Object.keys(leadInboxCopy) as Local
   [locale, orderedLeadCopy({ locale })]));
 
 function orderedLeadCopy({ locale }: { locale: Locale }) {
-  const copy: Record<string, string> = { ...leadInboxCopy[locale], ...leadEntryCopy({ locale }) };
+  const copy: Record<string, string> = { ...leadInboxCopy[locale], ...leadEntryCopy({ locale }), ...audienceLinkCopy[locale] };
   return Object.fromEntries(Object.keys(copy).sort().map(key => [key, copy[key]]));
 }

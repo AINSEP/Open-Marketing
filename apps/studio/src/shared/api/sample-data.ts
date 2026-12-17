@@ -33,7 +33,7 @@ const campaignSettingsSamples: NonNullable<StudioSnapshot["pages"]>["campaigns"]
   ],
   allowances: [
     { id: "image-generation", title: "Image generation allowance", daily: { minorUnits: 1000, currency: "USD" }, used: { minorUnits: 80, currency: "USD" }, reserved: { minorUnits: 160, currency: "USD" }, remaining: { minorUnits: 760, currency: "USD" }, timezone: "America/Los_Angeles", reset: "Resets at owner-local midnight. Timezone edits take effect at the next rollover.", revision: "Revision 3 recorded · daily amount unchanged · timezone change deferred until rollover." },
-    { id: "paid-sending", title: "Paid-sending allowance", daily: { minorUnits: 500, currency: "USD" }, used: { minorUnits: 0, currency: "USD" }, reserved: { minorUnits: 0, currency: "USD" }, remaining: { minorUnits: 500, currency: "USD" }, timezone: "America/Los_Angeles", reset: "Sample daily setting; authoritative paid-sending reset semantics await server integration.", revision: "Revision 1 · sample setting only; this grants no ad-spend authority." },
+    { id: "paid-sending", title: "Paid-sending allowance", daily: { minorUnits: 500, currency: "USD" }, used: { minorUnits: 0, currency: "USD" }, reserved: { minorUnits: 0, currency: "USD" }, remaining: { minorUnits: 500, currency: "USD" }, timezone: "America/Los_Angeles", reset: "Sample daily setting; resets at midnight in the owner timezone.", revision: "Revision 1 · sample setting only; this grants no ad-spend authority." },
   ],
 };
 

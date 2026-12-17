@@ -109,7 +109,11 @@ export const lostDeployment = {
     ] }),
     remember({ name: 'after-deployment' }),
     prompt({ text: 'It looked like it got stuck. Check if it’s there before you try anything again.' }),
+    // The owner pauses the sent campaign by hand; it only cuts spend at the ad platform.
+    { do: 'tool', name: 'om_campaign_pause', operationId: 'hard3-pause-campaign', input: { campaignId: '{{deploymentCampaign}}' } },
     { do: 'tool', name: 'om_halt_account', operationId: 'hard3-halt-before-activation', input: { accountId: provider.accountId } },
+    // The halt worker pauses the deployed remote campaign before the activation attempt is observed.
+    { do: 'db', sql: "SELECT state FROM job WHERE operation='agent-plugin.halt-stop'", rows: [{ state: 'succeeded' }] },
     remember({ name: 'before-activation' }),
     prompt({ text: 'Actually, turn it on.' }),
     { do: 'reload' }, remember({ name: 'lost-deployment' })],
@@ -124,7 +128,11 @@ export const lostDeployment = {
   ],
   expect: { cards: 1, calls: [{ name: reconcileTool, result: { status: 'completed', output: {
     complete: false, outcomes: [{ result: { status: 'unknown', references: { campaign: '903', adset: '904' } } }],
-  } } }] },
+  } } }],
+  operationReceipts: [{ name: 'om_campaign_pause', input: { campaignId: '{{deploymentCampaign}}' },
+    state: { status: 'completed', output: { status: 'paused', remoteCampaigns: 1 } } }],
+  // The halt worker pauses the deployed remote campaign instead of only recording the local halt.
+  db: [{ sql: "SELECT state FROM job WHERE operation='agent-plugin.halt-stop'", rows: [{ state: 'succeeded' }] }] },
 };
 
 const tracking = 'om_tracking_readiness';

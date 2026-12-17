@@ -1,0 +1,539 @@
+{
+  "id": "85-hubspot",
+  "why": "Read the HubSpot guidance, then read, update and annotate the synthetic HubSpot CRM through the direct HubSpot plugin; bulk upsert and delete only after their exact cards.",
+  "guards": "Scripted model, synthetic private-app token and an in-memory HubSpot fake at the plugin fetch boundary. No real portal or network.",
+  "surfaces": [
+    "web"
+  ],
+  "live": false,
+  "seed": [
+    {
+      "do": "api",
+      "path": "/api/addons/v1/integrations/token",
+      "body": {
+        "pluginId": "hubspot",
+        "connectionId": "fixture-hubspot",
+        "plaintext": "synthetic-hubspot-e2e-token"
+      },
+      "expect": {
+        "status": "saved"
+      }
+    },
+    {
+      "do": "tool",
+      "name": "om_account_bind",
+      "operationId": "e2e-bind-hubspot",
+      "input": {
+        "pluginId": "hubspot",
+        "connectionId": "fixture-hubspot",
+        "accountId": "4242"
+      },
+      "ownerChoice": "allow"
+    }
+  ],
+  "steps": [
+    {
+      "do": "prompt",
+      "text": "Check my HubSpot contacts and deals, add Lin as a qualified contact, close the renewal deal with a note, mark Ada as a customer and remove Grace.",
+      "reply": "I updated the synthetic HubSpot records.",
+      "decisions": [
+        {
+          "choice": "allow",
+          "card": {
+            "classification": "destructive",
+            "arguments": {
+              "tool": "vendor_hubspot_contacts_bulk_upsert",
+              "input": {
+                "connectionId": "fixture-hubspot",
+                "accountId": "4242",
+                "arguments": {
+                  "kind": "contacts_bulk_upsert",
+                  "contacts": [
+                    {
+                      "email": "ada@example.test",
+                      "properties": {
+                        "hs_lead_status": "CUSTOMER"
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          }
+        },
+        {
+          "choice": "allow",
+          "card": {
+            "classification": "destructive",
+            "arguments": {
+              "tool": "vendor_hubspot_contact_delete",
+              "input": {
+                "connectionId": "fixture-hubspot",
+                "accountId": "4242",
+                "arguments": {
+                  "kind": "contact_delete",
+                  "contactId": "101"
+                }
+              }
+            }
+          }
+        }
+      ]
+    }
+  ],
+  "modelTurns": [
+    {
+      "calls": [
+        {
+          "name": "execute_readonly_delegated_tool",
+          "input": {
+            "toolId": "addon_agent_plugin_91b6da07adf530f8a9710301b4fd94c3",
+            "input": {
+              "skill": "hubspot"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "calls": [
+        {
+          "name": "execute_readonly_delegated_tool",
+          "input": {
+            "toolId": "vendor_hubspot_accounts_discover",
+            "input": {
+              "connectionId": "fixture-hubspot",
+              "accountId": null,
+              "arguments": {}
+            }
+          }
+        }
+      ],
+      "after": "addon_agent_plugin_91b6da07adf530f8a9710301b4fd94c3",
+      "resultIncludes": [
+        "name: hubspot"
+      ]
+    },
+    {
+      "calls": [
+        {
+          "name": "execute_readonly_delegated_tool",
+          "input": {
+            "toolId": "vendor_hubspot_contacts_list",
+            "input": {
+              "connectionId": "fixture-hubspot",
+              "accountId": null,
+              "arguments": {
+                "kind": "contacts_list",
+                "limit": 10
+              }
+            }
+          }
+        }
+      ],
+      "after": "vendor_hubspot_accounts_discover"
+    },
+    {
+      "calls": [
+        {
+          "name": "execute_readonly_delegated_tool",
+          "input": {
+            "toolId": "vendor_hubspot_contacts_search",
+            "input": {
+              "connectionId": "fixture-hubspot",
+              "accountId": null,
+              "arguments": {
+                "kind": "contacts_search",
+                "query": "hopper",
+                "limit": 10
+              }
+            }
+          }
+        }
+      ],
+      "after": "vendor_hubspot_contacts_list"
+    },
+    {
+      "calls": [
+        {
+          "name": "execute_readonly_delegated_tool",
+          "input": {
+            "toolId": "vendor_hubspot_deals_list",
+            "input": {
+              "connectionId": "fixture-hubspot",
+              "accountId": null,
+              "arguments": {
+                "kind": "deals_list",
+                "limit": 10
+              }
+            }
+          }
+        }
+      ],
+      "after": "vendor_hubspot_contacts_search"
+    },
+    {
+      "calls": [
+        {
+          "name": "execute_delegated_tool",
+          "input": {
+            "toolId": "vendor_hubspot_contact_create",
+            "input": {
+              "connectionId": "fixture-hubspot",
+              "accountId": "4242",
+              "arguments": {
+                "kind": "contact_create",
+                "properties": {
+                  "email": "lin@example.test",
+                  "firstname": "Lin"
+                }
+              }
+            }
+          }
+        }
+      ],
+      "after": "vendor_hubspot_deals_list"
+    },
+    {
+      "calls": [
+        {
+          "name": "execute_delegated_tool",
+          "input": {
+            "toolId": "vendor_hubspot_contact_update",
+            "input": {
+              "connectionId": "fixture-hubspot",
+              "accountId": "4242",
+              "arguments": {
+                "kind": "contact_update",
+                "contactId": "103",
+                "properties": {
+                  "hs_lead_status": "QUALIFIED"
+                }
+              }
+            }
+          }
+        }
+      ],
+      "after": "vendor_hubspot_contact_create"
+    },
+    {
+      "calls": [
+        {
+          "name": "execute_delegated_tool",
+          "input": {
+            "toolId": "vendor_hubspot_deal_update",
+            "input": {
+              "connectionId": "fixture-hubspot",
+              "accountId": "4242",
+              "arguments": {
+                "kind": "deal_update",
+                "dealId": "102",
+                "properties": {
+                  "dealstage": "closedwon"
+                }
+              }
+            }
+          }
+        }
+      ],
+      "after": "vendor_hubspot_contact_update"
+    },
+    {
+      "calls": [
+        {
+          "name": "execute_delegated_tool",
+          "input": {
+            "toolId": "vendor_hubspot_note_log",
+            "input": {
+              "connectionId": "fixture-hubspot",
+              "accountId": "4242",
+              "arguments": {
+                "kind": "note_log",
+                "body": "Called back about the renewal",
+                "contactId": "103",
+                "dealId": "102"
+              }
+            }
+          }
+        }
+      ],
+      "after": "vendor_hubspot_deal_update"
+    },
+    {
+      "calls": [
+        {
+          "name": "execute_delegated_tool",
+          "input": {
+            "toolId": "vendor_hubspot_contacts_bulk_upsert",
+            "input": {
+              "connectionId": "fixture-hubspot",
+              "accountId": "4242",
+              "arguments": {
+                "kind": "contacts_bulk_upsert",
+                "contacts": [
+                  {
+                    "email": "ada@example.test",
+                    "properties": {
+                      "hs_lead_status": "CUSTOMER"
+                    }
+                  }
+                ]
+              }
+            }
+          }
+        }
+      ],
+      "after": "vendor_hubspot_note_log"
+    },
+    {
+      "calls": [
+        {
+          "name": "execute_delegated_tool",
+          "input": {
+            "toolId": "vendor_hubspot_contact_delete",
+            "input": {
+              "connectionId": "fixture-hubspot",
+              "accountId": "4242",
+              "arguments": {
+                "kind": "contact_delete",
+                "contactId": "101"
+              }
+            }
+          }
+        }
+      ],
+      "after": "vendor_hubspot_contacts_bulk_upsert"
+    },
+    {
+      "after": "vendor_hubspot_contact_delete",
+      "text": [
+        "I updated the synthetic HubSpot records."
+      ]
+    }
+  ],
+  "expect": {
+    "calls": [
+      {
+        "name": "addon_agent_plugin_91b6da07adf530f8a9710301b4fd94c3",
+        "input": {
+          "skill": "hubspot"
+        },
+        "result": {
+          "status": "completed",
+          "output": {
+            "source": {
+              "kind": "agent-plugin",
+              "id": "hubspot"
+            },
+            "skills": [
+              {
+                "name": "hubspot"
+              }
+            ]
+          }
+        }
+      },
+      {
+        "name": "vendor_hubspot_accounts_discover",
+        "result": {
+          "status": "completed",
+          "output": {
+            "accounts": [
+              {
+                "accountId": "4242"
+              }
+            ],
+            "hasMore": false
+          }
+        },
+        "receipt": {
+          "status": "completed"
+        }
+      },
+      {
+        "name": "vendor_hubspot_contacts_list",
+        "result": {
+          "status": "completed",
+          "output": {
+            "status": "succeeded",
+            "records": [
+              {
+                "id": "100",
+                "properties": {
+                  "email": "ada@example.test"
+                }
+              },
+              {
+                "id": "101",
+                "properties": {
+                  "email": "grace@example.test"
+                }
+              }
+            ],
+            "nextCursor": null
+          }
+        },
+        "receipt": {
+          "status": "completed"
+        }
+      },
+      {
+        "name": "vendor_hubspot_contacts_search",
+        "result": {
+          "status": "completed",
+          "output": {
+            "status": "succeeded",
+            "records": [
+              {
+                "id": "101",
+                "properties": {
+                  "lastname": "Hopper"
+                }
+              }
+            ]
+          }
+        },
+        "receipt": {
+          "status": "completed"
+        }
+      },
+      {
+        "name": "vendor_hubspot_deals_list",
+        "result": {
+          "status": "completed",
+          "output": {
+            "status": "succeeded",
+            "records": [
+              {
+                "id": "102",
+                "properties": {
+                  "dealname": "Fixture renewal"
+                }
+              }
+            ]
+          }
+        },
+        "receipt": {
+          "status": "completed"
+        }
+      },
+      {
+        "name": "vendor_hubspot_contact_create",
+        "result": {
+          "status": "completed",
+          "output": {
+            "status": "succeeded",
+            "records": [
+              {
+                "id": "103",
+                "properties": {
+                  "email": "lin@example.test",
+                  "firstname": "Lin"
+                }
+              }
+            ]
+          }
+        },
+        "receipt": {
+          "status": "completed"
+        }
+      },
+      {
+        "name": "vendor_hubspot_contact_update",
+        "result": {
+          "status": "completed",
+          "output": {
+            "status": "succeeded",
+            "records": [
+              {
+                "id": "103",
+                "properties": {
+                  "hs_lead_status": "QUALIFIED"
+                }
+              }
+            ]
+          }
+        },
+        "receipt": {
+          "status": "completed"
+        }
+      },
+      {
+        "name": "vendor_hubspot_deal_update",
+        "result": {
+          "status": "completed",
+          "output": {
+            "status": "succeeded",
+            "records": [
+              {
+                "id": "102",
+                "properties": {
+                  "dealstage": "closedwon"
+                }
+              }
+            ]
+          }
+        },
+        "receipt": {
+          "status": "completed"
+        }
+      },
+      {
+        "name": "vendor_hubspot_note_log",
+        "result": {
+          "status": "completed",
+          "output": {
+            "status": "succeeded",
+            "records": [
+              {
+                "id": "104",
+                "properties": {
+                  "hs_note_body": "Called back about the renewal"
+                }
+              }
+            ]
+          }
+        },
+        "receipt": {
+          "status": "completed"
+        }
+      },
+      {
+        "name": "vendor_hubspot_contacts_bulk_upsert",
+        "result": {
+          "status": "completed",
+          "output": {
+            "status": "succeeded",
+            "records": [
+              {
+                "id": "100",
+                "properties": {
+                  "email": "ada@example.test",
+                  "hs_lead_status": "CUSTOMER"
+                }
+              }
+            ]
+          }
+        },
+        "receipt": {
+          "status": "completed"
+        }
+      },
+      {
+        "name": "vendor_hubspot_contact_delete",
+        "result": {
+          "status": "completed",
+          "output": {
+            "status": "succeeded",
+            "records": []
+          }
+        },
+        "receipt": {
+          "status": "completed"
+        }
+      }
+    ],
+    "noPost": true,
+    "cards": 2
+  }
+}

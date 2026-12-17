@@ -4,7 +4,7 @@ import type { CallContext, CallOptions, ClockPort, IdPort, Outcome } from "@open
 import type { ContactRepoPort, ContactSuppressionPort } from "./ports.js";
 import type { ContactService, DestinationIdentifiers, Identifier, IdentifierInput, Subject } from "./types.js";
 import { identifierDigest } from "./normalize.js";
-import { boundary, checkedSubject, failure, inputSchema, normalizeInput, projectIdentifiers, projectionSchema, stableKind, storedIdentifiersSchema, upsertSchema } from "./rules.js";
+import { boundary, checkedSubject, failure, inputSchema, listSchema, normalizeInput, projectIdentifiers, projectionSchema, stableKind, storedIdentifiersSchema, upsertSchema } from "./rules.js";
 
 type Dependencies = {
   repo: ContactRepoPort; suppression: ContactSuppressionPort; clock: ClockPort; ids: IdPort;
@@ -34,6 +34,10 @@ export function createContactService(required: Dependencies): ContactService {
       return requireSubject({ outcome: checkedSubject({ outcome: result, context: parsed.value.context }) });
     } }, options); },
     async identifiersFor(input, options) { return run({ work: async () => identifiersFor({ dependencies, input, options }) }, options); },
+    async list(input, options) { return run({ work: async () => {
+      const parsed = parseBoundary({ schema: listSchema, input });
+      return parsed.ok ? dependencies.repo.list(parsed.value, options) : parsed;
+    } }, options); },
   };
 }
 

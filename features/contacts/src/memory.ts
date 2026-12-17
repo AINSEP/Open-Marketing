@@ -1,8 +1,8 @@
 import { parseBoundary } from "@open-marketing/contracts";
 import type { CallContext, Outcome, Scope, ServiceContext } from "@open-marketing/contracts";
 import type { ContactRepoPort } from "./ports.js";
-import type { Identifier, Subject } from "./types.js";
-import { boundary, canonicalPair, failure, findSchema, getSchema, mergeSchema, purgeSchema, scopeKey, stableKind, storedIdentifiersSchema, validateWrite } from "./rules.js";
+import type { Identifier, Subject, SubjectPage } from "./types.js";
+import { boundary, canonicalPair, failure, findSchema, getSchema, listSchema, mergeSchema, purgeSchema, scopeKey, stableKind, storedIdentifiersSchema, validateWrite } from "./rules.js";
 
 type StoredIdentifier = { scope: string; identifier: Identifier };
 type Store = { subjects: Map<string, Subject>; identifiers: Map<string, StoredIdentifier>; erased: Set<string>; order: number };
@@ -43,6 +43,7 @@ export function createMemoryContactRepo(_required: Record<string, never>): Conta
       return { ok: true, value: identifiers.data };
     } }, options); },
     async purgeIdentifiers(input, options) { return boundary({ work: async () => purge({ store, input }), }, options); },
+    async list(input, options) { return boundary({ work: async () => list({ store, input }) }, options); },
   };
 }
 
@@ -177,4 +178,17 @@ function markErased(required: { store: Store; input: Parameters<ContactRepoPort[
     store.subjects.set(subjectKey, retained);
     store.erased.add(subjectKey);
   }
+}
+
+/** Same contract as SQL: live roots in creation order, one extra row decides the cursor. */
+function list(required: { store: Store; input: Parameters<ContactRepoPort["list"]>[0] }): Outcome<SubjectPage> {
+  const parsed = parseBoundary({ schema: listSchema, input: required.input });
+  if (!parsed.ok) return parsed;
+  const { context, page } = parsed.value;
+  const after = Number(page.cursor ?? -1);
+  const live = [...required.store.subjects.values()].filter(subject => scopeKey({ scope: subject.scope }) === scopeKey({ scope: context.scope })
+    && !subject.mergedInto && subject.creationOrder > after && !required.store.erased.has(key({ scope: context.scope, id: subject.subjectId })))
+    .sort((left, right) => left.creationOrder - right.creationOrder);
+  const items = live.slice(0, page.limit).map(subject => structuredClone(subject));
+  return { ok: true, value: { items, cursor: live.length > page.limit ? String(items.at(-1)!.creationOrder) : null } };
 }

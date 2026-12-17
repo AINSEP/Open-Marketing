@@ -1,0 +1,10 @@
+{
+  "checkedAt": "2026-12-16",
+  "liveAccountVerified": false,
+  "sources": [
+    { "url": "https://developers.hubspot.com/docs/api/private-apps", "fact": "Private-app access token is sent as Authorization: Bearer; scopes are chosen when the private app is created." },
+    { "url": "https://developers.hubspot.com/docs/api/crm/contacts", "fact": "CRM v3 contacts: GET list with limit/after, POST create, PATCH update, DELETE archive, POST search, POST batch/upsert (max 100)." },
+    { "url": "https://developers.hubspot.com/docs/api/crm/deals", "fact": "CRM v3 deals: GET list with limit/after, PATCH update." },
+    { "url": "https://developers.hubspot.com/docs/api/crm/notes", "fact": "POST /crm/v3/objects/notes with hs_note_body, hs_timestamp and default associations (note to contact 202, note to deal 214)." }
+  ]
+}
