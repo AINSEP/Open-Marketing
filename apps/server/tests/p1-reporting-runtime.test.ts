@@ -437,8 +437,8 @@ it('exposes scoped results and replay-safe campaign refresh through the shared t
         expect(hits[0]?.description).toMatch(/attributed.*unattributed/i);
         // Regression 2026-12-17: SubQ searched "campaign spend ... report" six ways and never saw this tool.
         // Rank the assistant's command projection with Jini's weighted memory ranker (id 6, keywords 4, description 1).
-        const ranked = createMemoryCatalog(definitions.map(toOmCommand).map(command => ({ id: command.id, description: command.description,
-            keywords: [command.keywords ?? []].flat().join(' ') })));
+        const ranked = createMemoryCatalog(definitions.map(toOmCommand).map(command => ({ id: command.id, description: command.description ?? '',
+            keywords: ['keywords' in command ? command.keywords ?? [] : []].flat().join(' ') })));
         for (const query of ['campaign spend report', 'campaign performance metrics', 'roi']) {
             expect(ranked.search({ query }, { limit: 5 }).map(hit => hit.id)).toContain('om_measure_results');
         }
