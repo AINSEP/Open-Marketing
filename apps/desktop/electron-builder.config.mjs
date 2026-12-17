@@ -14,6 +14,9 @@ export const releaseAssets = {
  'win32-x64': 'Open-Marketing-windows-x64.exe',
 };
 
+/** The GitHub Releases feed the packaged app polls for updates. */
+export const updateFeed = { provider: 'github', owner: 'AINSEP', repo: 'Open-Marketing' };
+
 /** Builder configuration for one host platform and architecture; no I/O.
  * npmRebuild must stay enabled so beforeBuild runs: app-builder-lib 26.15.3
  * out/packager.js:454-469 marks node_modules externally handled, and
@@ -32,9 +35,13 @@ export function desktopBuilderConfig({ electronDist, platform, arch, sign }) {
   // Builder's context callback is intentionally ignored: staging owns every dependency.
   beforeBuild: () => false,
   asar: true,
-  files: ['dist/**/*.{js,cjs}', 'package.json', { from: 'node_modules/zod', to: 'node_modules/zod', filter: ['**/*'] }],
+  // The shell's runtime packages (zod, desktop-host, electron-updater and their closures) are staged into node_modules.
+  files: ['dist/**/*.{js,cjs}', 'package.json', { from: 'node_modules', to: 'node_modules', filter: ['**/*'] }],
+  // Where electron-updater looks for releases. The packager writes it into app-update.yml and, with the
+  // zip target below, latest-mac.yml / latest.yml plus .blockmap files; publish stays 'never' so nothing uploads from here.
+  publish: [{ ...updateFeed }],
   mac: {
-   target: ['dmg', 'dir'], hardenedRuntime: sign, notarize: sign,
+   target: ['dmg', 'zip', 'dir'], hardenedRuntime: sign, notarize: sign,
    ...(sign ? {} : { identity: arch === 'arm64' ? '-' : null }),
    electronLanguages: ['en'], artifactName: 'Open-Marketing-mac-${arch}.${ext}', icon: 'build/icon.icns',
   },

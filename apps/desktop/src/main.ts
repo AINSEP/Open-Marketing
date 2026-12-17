@@ -1,5 +1,5 @@
 /** Electron executable entry; all Node/Electron effects enter the sole composition root here. */
-import { app, BrowserWindow, dialog, screen, session, shell } from "electron";
+import { app, BrowserWindow, dialog, Menu, screen, session, shell } from "electron";
 import { spawn, spawnSync } from "node:child_process";
 import { mkdir } from "node:fs/promises";
 import { createServer } from "node:net";
@@ -7,11 +7,14 @@ import { performance } from "node:perf_hooks";
 import { fileURLToPath } from "node:url";
 import { claimSingleInstanceLock } from "@jini-ai/desktop-host";
 import { createElectronShellPort } from "@jini-ai/desktop-host/electron";
+import { presenceDirPath } from "@jini-ai/desktop-host/electron/updates";
 import { decideBeforeQuit } from "@jini-ai/desktop-host/shutdown";
 import type { Outcome } from "@open-marketing/contracts";
 import { composeDesktop, packagedEnv, type createDesktopApp } from "./composition/index.js";
 import { initialWindowBounds, type ElectronEffects } from "./electron-host.js";
 import { createSignalGroup } from "./process-group.js";
+import { buildMenuTemplate } from "./app-menu.js";
+import { createDesktopUpdates } from "./updates.js";
 
 // Keep the origin stable: localStorage preferences are scoped to session AND origin.
 const localServerPort = 43120;
@@ -20,6 +23,7 @@ let desktop: ReturnType<typeof createDesktopApp> | undefined;
 let quitting: Promise<void> | undefined;
 let finished = false;
 let primaryWindow: BrowserWindow | undefined;
+let updates: ReturnType<typeof createDesktopUpdates> | undefined;
 
 const pickFolder: NonNullable<ElectronEffects['pickFolder']> = ({ window }) => createElectronShellPort({
  shell: { openExternal: ({ url }) => shell.openExternal(url), openPath: ({ path }) => shell.openPath(path) },
@@ -95,6 +99,31 @@ function showSourceRunDockIcon(): void {
  if (process.platform === "darwin" && !app.isPackaged) app.dock?.setIcon(fileURLToPath(new URL("../build/icon.png", import.meta.url)));
 }
 
+/** Jini's updater bound to this app. Nothing runs until `updater.startInBackground()`; a dev, unsupported or disabled launch stops at its skip gate. */
+function createUpdates(): NonNullable<typeof updates> {
+ return createDesktopUpdates({ ports: {
+  isPackaged: app.isPackaged,
+  platform: process.platform,
+  env: process.env,
+  windowsStore: process.windowsStore,
+  currentVersion: () => app.getVersion(),
+  loadNativeUpdater: async () => (await import("electron-updater")).default.autoUpdater,
+  quitIdle: () => !quitting && !finished,
+  controllerDeps: () => ({
+   platform: process.platform,
+   pid: process.pid,
+   presenceDir: presenceDirPath({ userDataDir: app.getPath("userData"), directoryName: "update-presence" }),
+   now: () => Date.now(),
+   // Same shutdown path as any quit: before-quit drains the server, then the installer takes over.
+   quit: () => app.quit(),
+   log: ({ message }) => console.log(`[om-desktop] ${message}`),
+  }),
+  dialog,
+  windows: BrowserWindow,
+  log: ({ message }) => console.log(`[om-desktop] ${message}`),
+ } });
+}
+
 /** Resolve configured paths/environment after Electron readiness; no inherited server env. */
 async function start(): Promise<void> {
  await app.whenReady();
@@ -103,6 +132,8 @@ async function start(): Promise<void> {
  for (const signal of ["SIGTERM", "SIGINT", "SIGHUP"] as const) process.on(signal, requestQuit);
  if (quitting || finished) return;
  showSourceRunDockIcon();
+ updates = createUpdates();
+ Menu.setApplicationMenu(Menu.buildFromTemplate(buildMenuTemplate({ platform: process.platform, appName: app.name }, { checkForUpdates: () => { void updates?.checkNow(); } })));
  const env = app.isPackaged ? { ...process.env, ...packagedEnv({ resourcesPath: process.resourcesPath, home: app.getPath("home") }, { platform: process.platform }) } : process.env;
  const composed = composeDesktop({
   env,
@@ -146,7 +177,8 @@ async function start(): Promise<void> {
  if (quitting || finished) return;
  desktop = composed.value;
  const result = await desktop.start();
- if (!result.ok) { showError({ message: result.error.message }); requestQuit(); }
+ if (!result.ok) { showError({ message: result.error.message }); requestQuit(); return; }
+ updates.updater.startInBackground();
 }
 
 // Electron event wrappers retain the foreign event ABI; lifecycle logic stays above.
@@ -157,10 +189,16 @@ if (claimSingleInstanceLock({ app: {
 }, onSecondInstance: focusPrimaryWindow })) {
  app.on("before-quit", event => {
   const action = decideBeforeQuit({ phase: finished ? "drained" : quitting ? "draining" : "idle", nothingToDrain: desktop === undefined });
-  if (action === "proceed") { finished = true; return; }
+  if (action === "proceed") {
+   finished = true;
+   // After the drain: true holds this quit while a downloaded update installs.
+   if (updates?.updater.finalQuitHeldForUpdate()) event.preventDefault();
+   return;
+  }
   event.preventDefault();
   if (action === "drain") requestQuit();
  });
+ app.on("will-quit", () => updates?.updater.willQuit());
  app.on("window-all-closed", requestQuit);
  void start();
 }

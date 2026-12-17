@@ -13,7 +13,7 @@ it('disables builder dependency collection and explicitly includes staged shell 
  expect(await config.beforeBuild()).toBe(false);
  expect(config.directories.app).toBe('staging/app');
  expect(config.files).toContain('dist/**/*.{js,cjs}');
- expect(config.files).toContainEqual({ from: 'node_modules/zod', to: 'node_modules/zod', filter: ['**/*'] });
+ expect(config.files).toContainEqual({ from: 'node_modules', to: 'node_modules', filter: ['**/*'] });
  expect(config.extraResources).toEqual(expect.arrayContaining([
   { from: 'staging/om/apps/server/node_modules', to: 'om/apps/server/node_modules', filter: ['**/*'] },
   { from: 'staging/om/apps/agent/node_modules', to: 'om/apps/agent/node_modules', filter: ['**/*'] },
@@ -31,6 +31,20 @@ it('signs and notarizes only when asked, leaving identity to builder discovery',
  const { config } = mac({ arch: 'arm64', sign: true });
  expect(config.mac).toMatchObject({ hardenedRuntime: true, notarize: true });
  expect(config.mac).not.toHaveProperty('identity');
+});
+
+it('builds the zip Squirrel.Mac updates from, and points the packaged app at the GitHub release feed', () => {
+ const { config, publish } = mac({ arch: 'arm64' });
+ expect(config.mac.target).toEqual(expect.arrayContaining(['dmg', 'zip']));
+ expect(config.publish).toEqual([{ provider: 'github', owner: 'AINSEP', repo: 'Open-Marketing' }]);
+ expect(publish).toBe('never'); // the feed is written into app-update.yml; nothing uploads from the build
+});
+
+it('stages electron-updater and Jini desktop host into the shell, not electron or builder', async () => {
+ const { shellRuntimePackages } = await import('../scripts/package-desktop.mjs');
+ expect(shellRuntimePackages).toEqual(['zod', '@jini-ai/desktop-host', 'electron-updater']);
+ const manifest = JSON.parse(readFileSync(new URL('../../apps/desktop/package.json', import.meta.url), 'utf8'));
+ for (const name of shellRuntimePackages) expect(manifest.dependencies[name]).toBeTruthy();
 });
 
 it('selects the builder target and architecture per platform', () => {

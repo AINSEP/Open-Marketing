@@ -4,6 +4,15 @@
 # (arm64 ad-hoc signed, which Apple silicon requires) and Windows is always unsigned for now.
 # Secrets (all five enable macOS signing): CSC_LINK, CSC_KEY_PASSWORD, APPLE_API_KEY_P8,
 # APPLE_API_KEY_ID, APPLE_API_ISSUER.
+#
+# Auto-update (electron-updater, apps/desktop/src/updates.ts): besides the installers, each release carries
+# the payloads and manifests the app reads from the LATEST PUBLISHED release:
+#   mac: Open-Marketing-mac-<arch>.zip (+ .blockmap) and ONE latest-mac.yml. The two mac jobs each write a
+#        latest-mac.yml naming only their own zip, so each uploads it as latest-mac-<arch>.yml and the
+#        publish job merges both (development/scripts/merge-latest-mac.mjs). Without the merge the second
+#        job would overwrite the first and one architecture would be offered the other's binary.
+#   win: latest.yml and Open-Marketing-windows-x64.exe.blockmap.
+# macOS only installs updates from a signed build, so unsigned releases (no secrets) cannot update a mac app.
 name: desktop-release
 on:
   push:
@@ -38,10 +47,10 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { name: mac-arm64, os: macos-14, asset: Open-Marketing-mac-arm64.dmg, node: node-v24.2.0-darwin-arm64.tar.gz }
+          - { name: mac-arm64, os: macos-14, arch: arm64, asset: Open-Marketing-mac-arm64.dmg, node: node-v24.2.0-darwin-arm64.tar.gz }
           # macos-13 is retired; macos-15-intel is GitHub's remaining Intel macOS runner.
-          - { name: mac-x64, os: macos-15-intel, asset: Open-Marketing-mac-x64.dmg, node: node-v24.2.0-darwin-x64.tar.gz }
-          - { name: windows-x64, os: windows-latest, asset: Open-Marketing-windows-x64.exe, node: node-v24.2.0-win-x64.zip }
+          - { name: mac-x64, os: macos-15-intel, arch: x64, asset: Open-Marketing-mac-x64.dmg, node: node-v24.2.0-darwin-x64.tar.gz }
+          - { name: windows-x64, os: windows-latest, arch: x64, asset: Open-Marketing-windows-x64.exe, node: node-v24.2.0-win-x64.zip }
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -105,10 +114,31 @@ jobs:
         env:
           ASSET: ${{ matrix.asset }}
         run: node development/scripts/desktop-smoke.mjs --installer "apps/desktop/release/$ASSET" --timeout 240000
+      - name: Stage the installer and its update files
+        env:
+          ASSET: ${{ matrix.asset }}
+          ARCH: ${{ matrix.arch }}
+        working-directory: apps/desktop/release
+        run: |
+          mkdir upload
+          cp "$ASSET" upload/
+          if [ "$RUNNER_OS" = macOS ]; then
+            zip="Open-Marketing-mac-$ARCH.zip"
+            test -s "$zip" && test -s "$zip.blockmap" && test -s latest-mac.yml
+            grep -q "url: $zip" latest-mac.yml
+            # Per-arch name: the publish job merges both into the one latest-mac.yml.
+            cp "$zip" "$zip.blockmap" upload/
+            cp latest-mac.yml "upload/latest-mac-$ARCH.yml"
+          else
+            test -s latest.yml && test -s "$ASSET.blockmap"
+            grep -q "url: $ASSET" latest.yml
+            cp latest.yml "$ASSET.blockmap" upload/
+          fi
+          ls -l upload
       - uses: actions/upload-artifact@v4
         with:
           name: installer-${{ matrix.name }}
-          path: apps/desktop/release/${{ matrix.asset }}
+          path: apps/desktop/release/upload/*
           if-no-files-found: error
           retention-days: 7
           compression-level: 0
@@ -120,6 +150,15 @@ jobs:
     permissions:
       contents: write
     steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24.2.0
+      - run: corepack enable
+      # Only the merge script's dependencies (yaml at the root, Jini's devops via studio); no build, no scripts.
+      - run: pnpm install --frozen-lockfile --ignore-scripts --filter . --filter @open-marketing/studio
       - uses: actions/download-artifact@v4
         with:
           pattern: installer-*
@@ -132,6 +171,11 @@ jobs:
         run: |
           ls -l assets
           for name in Open-Marketing-mac-arm64.dmg Open-Marketing-mac-x64.dmg Open-Marketing-windows-x64.exe; do test -s "assets/$name"; done
+          node development/scripts/merge-latest-mac.mjs assets/latest-mac.yml assets/latest-mac-arm64.yml assets/latest-mac-x64.yml
+          rm assets/latest-mac-arm64.yml assets/latest-mac-x64.yml
+          grep -q "url: Open-Marketing-mac-arm64.zip" assets/latest-mac.yml
+          grep -q "url: Open-Marketing-mac-x64.zip" assets/latest-mac.yml
+          for name in Open-Marketing-mac-arm64.zip Open-Marketing-mac-arm64.zip.blockmap Open-Marketing-mac-x64.zip Open-Marketing-mac-x64.zip.blockmap latest-mac.yml latest.yml Open-Marketing-windows-x64.exe.blockmap; do test -s "assets/$name"; done
           if gh release view "$RELEASE_TAG" > /dev/null 2>&1; then
             gh release upload "$RELEASE_TAG" assets/* --clobber
             gh release edit "$RELEASE_TAG" --latest

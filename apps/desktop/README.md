@@ -38,6 +38,15 @@ open the DMG, drag Open Marketing to Applications, then **right-click the app an
 and confirm **Open** in the dialog. macOS remembers the choice; later launches work normally.
 Windows shows a SmartScreen warning for the unsigned installer: **More info → Run anyway**.
 
+### Automatic updates
+
+Packaged builds check GitHub Releases (AINSEP/Open-Marketing) at launch and every few hours, download in
+the background, ask to restart when an update is ready and otherwise install on quit. **Check for Updates…**
+is in the app menu (macOS) or Help menu (Windows). Dev launches, unsupported platforms and
+`OM_DESKTOP_DISABLE_UPDATER=1` run no updater. The lifecycle is Jini's (`@jini-ai/desktop-host`); the binding is
+`src/updates.ts`. macOS installs updates only from signed builds, so a release made without the signing secrets
+cannot update a Mac. Each release carries the update zips, blockmaps, `latest.yml` and one merged `latest-mac.yml`.
+
 ### Local packaging
 
 `corepack pnpm om:package -- --node-dir <dir>` builds the installer for the host platform and
@@ -56,7 +65,7 @@ Builder configuration lives in `development/scripts/package-desktop.mjs`: `npmRe
 allows `beforeBuild: () => false` to disable installs and automatic dependency collection.
 Staged Zod is explicitly mapped into the app; server/agent dependencies stay outside ASAR.
 Tovu uses electron-builder; only its dependency-closure walk informed this script.
-`@jini-ai/desktop-host` has no packaging helper and is unused by OM's desktop source.
+`@jini-ai/desktop-host` has no packaging helper; the staging script copies it and `electron-updater`, with their dependency closures, into the app's `node_modules`.
 
 The Coordinator must first supply one coherent build snapshot:
 `corepack pnpm --filter @open-marketing/server... --filter @open-marketing/studio... --filter @open-marketing/agent... --filter @open-marketing/desktop... build`

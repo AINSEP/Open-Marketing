@@ -114,7 +114,8 @@ export function nativeEffects({ platform = process.platform } = {}) {
   freePort,
   install: ({ installer, installDir, tempDir }) => installers[platform]({ installer, installDir, tempDir }),
   launch: ({ executable, home, debugPort }) => spawn(executable, [`--remote-debugging-port=${debugPort}`], {
-   env: { ...process.env, HOME: home, USERPROFILE: home }, stdio: ['ignore', 'inherit', 'inherit'],
+   // The smoke launch is the self-test: it must never reach the update feed.
+   env: { ...process.env, HOME: home, USERPROFILE: home, OM_DESKTOP_DISABLE_UPDATER: '1' }, stdio: ['ignore', 'inherit', 'inherit'],
   }),
   stopApp: ({ app }) => stopApp({ app, platform }),
   fetchHealth: async ({ url }) => {

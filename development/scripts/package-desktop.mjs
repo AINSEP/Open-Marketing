@@ -121,17 +121,22 @@ function runtimeInputs({ repoRoot }) {
  return { plugins, charts };
 }
 
+/** Runtime packages the Electron shell imports: staged with their closures into the app's node_modules. */
+export const shellRuntimePackages = ['zod', '@jini-ai/desktop-host', 'electron-updater'];
+
 /** Write the isolated Electron shell so builder never traverses desktop's pnpm links. */
 function stageShell({ desktop, staging }) {
  const target = join(staging, 'app');
  mkdirSync(target, { recursive: true });
- const { version, dependencies: { zod } } = manifest({ directory: desktop });
- writeFileSync(join(target, 'package.json'), JSON.stringify({ name: 'open-marketing-desktop', productName: 'Open Marketing', version, main: 'dist/main.js', type: 'module', dependencies: { zod } }, null, 2));
+ const { version, dependencies } = manifest({ directory: desktop });
+ const runtime = Object.fromEntries(shellRuntimePackages.map(name => [name, dependencies[name]]));
+ writeFileSync(join(target, 'package.json'), JSON.stringify({ name: 'open-marketing-desktop', productName: 'Open Marketing', version, main: 'dist/main.js', type: 'module', dependencies: runtime }, null, 2));
  for (const path of globSync('dist/**/*.{js,cjs}', { cwd: desktop })) {
   mkdirSync(dirname(join(target, path)), { recursive: true });
   cpSync(join(desktop, path), join(target, path));
  }
- copyPackage({ source: realpathSync(join(desktop, 'node_modules/zod')), target: join(target, 'node_modules/zod') });
+ // The staged manifest lists only runtime packages, so electron and builder tooling never ship.
+ stageTransitiveDependencies({ source: target, outDir: target });
 }
 
 /** Stage existing outputs only; no builds, installs, migrations or vendor calls. */

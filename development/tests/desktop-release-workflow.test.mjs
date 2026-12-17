@@ -58,3 +58,43 @@ it('publishes one release from the built installers, marked latest, with write a
 it('never pushes a tag or merges', () => {
  expect(JSON.stringify(workflow)).not.toMatch(/git push|git tag|gh pr merge/);
 });
+
+const stage = build.steps.find(({ name }) => name === 'Stage the installer and its update files');
+const mergeScript = 'development/scripts/merge-latest-mac.mjs';
+
+it('gives each mac job a per-architecture manifest name, so the second job cannot overwrite the first', () => {
+ expect(build.strategy.matrix.include.map(({ name, arch }) => `${name}:${arch}`)).toEqual(['mac-arm64:arm64', 'mac-x64:x64', 'windows-x64:x64']);
+ expect(stage.run).toContain('cp latest-mac.yml "upload/latest-mac-$ARCH.yml"');
+ expect(stage.run).not.toMatch(/cp latest-mac\.yml upload\/?\s*$/m);
+ expect(stage.run).toContain('grep -q "url: $zip" latest-mac.yml');
+});
+
+it('uploads, from every build job, the installer plus the update zips, blockmaps and manifests', () => {
+ expect(stage.run).toContain('cp "$ASSET" upload/');
+ expect(stage.run).toContain('cp "$zip" "$zip.blockmap" upload/');
+ expect(stage.run).toContain('cp latest.yml "$ASSET.blockmap" upload/');
+ const upload = build.steps.find(({ uses }) => uses?.startsWith('actions/upload-artifact'));
+ expect(upload.with.path).toBe('apps/desktop/release/upload/*');
+ expect(build.steps.indexOf(stage)).toBeLessThan(build.steps.indexOf(upload));
+});
+
+it('merges both mac manifests into one latest-mac.yml before publishing, and refuses to publish without every update asset', () => {
+ const release = runs(publish).join('\n');
+ expect(release).toContain(`node ${mergeScript} assets/latest-mac.yml assets/latest-mac-arm64.yml assets/latest-mac-x64.yml`);
+ expect(release.indexOf('merge-latest-mac.mjs')).toBeLessThan(release.indexOf('gh release create'));
+ expect(release).toContain('rm assets/latest-mac-arm64.yml assets/latest-mac-x64.yml');
+ expect(release).toContain('grep -q "url: Open-Marketing-mac-arm64.zip" assets/latest-mac.yml');
+ expect(release).toContain('grep -q "url: Open-Marketing-mac-x64.zip" assets/latest-mac.yml');
+ for (const name of ['Open-Marketing-mac-arm64.zip', 'Open-Marketing-mac-arm64.zip.blockmap', 'Open-Marketing-mac-x64.zip', 'Open-Marketing-mac-x64.zip.blockmap', 'latest-mac.yml', 'latest.yml', 'Open-Marketing-windows-x64.exe.blockmap']) {
+  expect(release).toContain(name);
+ }
+ // gh release upload/create take assets/*, so the merged manifest, zips and blockmaps ride along with the installers.
+ expect(release).toContain('gh release upload "$RELEASE_TAG" assets/*');
+ expect(release).toContain('gh release create "$RELEASE_TAG" assets/*');
+});
+
+it('installs only what the merge needs in the write-access job, without install scripts or stored credentials', () => {
+ const commands = runs(publish);
+ expect(commands).toContain('pnpm install --frozen-lockfile --ignore-scripts --filter . --filter @open-marketing/studio');
+ expect(publish.steps.find(({ uses }) => uses?.startsWith('actions/checkout')).with['persist-credentials']).toBe(false);
+});

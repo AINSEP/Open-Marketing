@@ -24,6 +24,7 @@
     "@jini-ai/desktop-host": "0.7.20",
     "@open-marketing/contracts": "workspace:*",
     "electron": "43.8.13",
+    "electron-updater": "6.8.11",
     "zod": "4.6.7"
   },
   "devDependencies": {
