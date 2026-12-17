@@ -1,7 +1,7 @@
 import { useEffect } from 'react';
 
-/** The chat composer's controls keep their own aria-labels. Chat history rows name themselves, and a bubble would hide the row above. */
-const noTooltipArea = ':is(.jini-chat-pane__controls,.jini-conv-list)';
+/** The chat composer's controls keep their own aria-labels. Chat history rows name themselves, and a bubble would hide the row above. The owner wants no bubble on the assistant button (12-17). */
+const noTooltipArea = ':is(.jini-chat-pane__controls,.jini-conv-list,.chat-fab)';
 /** The default above-the-icon bubble has no room in the chat header and lands on the neighbouring icons. */
 const opensBelow = '#om-chat .jini-chat-pane__title';
 
