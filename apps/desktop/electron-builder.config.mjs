@@ -42,12 +42,20 @@ export function desktopBuilderConfig({ electronDist, platform, arch, sign }) {
   publish: [{ ...updateFeed }],
   mac: {
    target: ['dmg', 'zip', 'dir'], hardenedRuntime: sign, notarize: sign,
+   // One file for the app and its helpers: the renderer/GPU helpers run V8 and need allow-jit in their own right.
+   entitlements: 'build/entitlements.mac.plist', entitlementsInherit: 'build/entitlements.mac.plist',
    ...(sign ? {} : { identity: arch === 'arm64' ? '-' : null }),
    electronLanguages: ['en'], artifactName: 'Open-Marketing-mac-${arch}.${ext}', icon: 'build/icon.icns',
   },
-  dmg: { sign: false },
+  // dmg-builder signs the image only when this is literally true; a signed build ships a signed DMG.
+  dmg: { sign },
   win: { target: [{ target: 'nsis', arch: ['x64'] }], artifactName: 'Open-Marketing-windows-${arch}.${ext}', icon: 'build/icon.png' },
-  nsis: { oneClick: true, perMachine: false, runAfterFinish: false, deleteAppDataOnUninstall: false },
+  nsis: {
+   oneClick: true, perMachine: false, runAfterFinish: false,
+   createDesktopShortcut: true, createStartMenuShortcut: true, shortcutName: 'Open Marketing',
+   // Uninstalling removes the app, never the user's data.
+   deleteAppDataOnUninstall: false,
+  },
   extraResources: [
    { from: 'staging/om', to: 'om', filter: ['**/*', '!**/node_modules/**'] },
    // Builder skips node_modules inside a parent resource; copy each root explicitly.

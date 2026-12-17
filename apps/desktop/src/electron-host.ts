@@ -5,6 +5,7 @@ import { isSameOrigin } from "@jini-ai/desktop-host/electron/navigation-policy";
 import { boundsOnScreen } from "@jini-ai/desktop-host/electron/usability";
 import type { Outcome } from "@open-marketing/contracts";
 import { bindFolderDialog, folderPreload } from './folder-dialog.js';
+import { routeLink } from "./links.js";
 import type { ElectronHostPort } from "./ports.js";
 
 /** Electron construction effects injected from the composition root. */
@@ -13,6 +14,10 @@ export interface ElectronEffects {
  createWindow(required: BrowserWindowConstructorOptions): BrowserWindow;
  pickFolder?(required: { window: BrowserWindow }): Promise<string | null>;
  screen: Pick<Screen, "getAllDisplays" | "getCursorScreenPoint" | "getDisplayNearestPoint">;
+ /** Hand an http(s) URL to the user's default browser (shell.openExternal). */
+ openExternal(required: { url: string }): void;
+ /** Called once per created window, before it loads: remember bounds, spelling menu, logging. */
+ onWindowCreated?(required: { window: BrowserWindow }): void;
 }
 
 const success: Outcome<void> = { ok: true, value: undefined };
@@ -102,12 +107,21 @@ function secureSession(required: { session: Session; origin: string; devServer?:
  });
 }
 
-/** Lock top-level/frame navigations and redirects, and deny every popup. */
-function secureWindow(required: { window: BrowserWindow; origin: string }): void {
+/** Lock navigations and redirects to the app origin; links to other http(s) sites open in the default browser.
+ * Popups (target=_blank, window.open) are always denied in-app: external ones are handed to the browser instead.
+ */
+function secureWindow(required: { window: BrowserWindow; origin: string; openExternal: ElectronEffects["openExternal"] }): void {
  const contents = required.window.webContents;
- contents.setWindowOpenHandler(() => ({ action: "deny" }));
+ const handOff = ({ url }: { url: string }) => { try { required.openExternal({ url }); } catch { /* a failed handoff must not break the window */ } };
+ contents.setWindowOpenHandler(details => {
+  if (routeLink({ url: details.url, origin: required.origin }) === "external") handOff({ url: details.url });
+  return { action: "deny" };
+ });
  const guard = (event: { url: string; preventDefault(): void }) => {
-  if (!sameOrigin({ url: event.url, origin: required.origin })) event.preventDefault();
+  const route = routeLink({ url: event.url, origin: required.origin });
+  if (route === "stay") return;
+  event.preventDefault();
+  if (route === "external") handOff({ url: event.url });
  };
  contents.on("will-navigate", guard);
  contents.on("will-redirect", guard);
@@ -123,6 +137,7 @@ function secureWindow(required: { window: BrowserWindow; origin: string }): void
 export function createElectronHost(required: ElectronEffects & { partition: string }, optional: { devServer?: string; localFolders?: boolean } = {}): ElectronHostPort {
  let window: BrowserWindow | undefined;
  let opening: Promise<Outcome<void>> | undefined;
+ let lastInput: Parameters<ElectronHostPort["open"]>[0] | undefined;
  let closed = false;
 
  async function openNow(input: Parameters<ElectronHostPort["open"]>[0]): Promise<Outcome<void>> {
@@ -139,7 +154,8 @@ export function createElectronHost(required: ElectronEffects & { partition: stri
     nodeIntegration: false, nodeIntegrationInWorker: false, nodeIntegrationInSubFrames: false,
     webviewTag: false, allowRunningInsecureContent: false, experimentalFeatures: false,
    } });
-   secureWindow({ window, origin });
+   secureWindow({ window, origin, openExternal: required.openExternal });
+   required.onWindowCreated?.({ window });
    if (pickFolder) bindFolderDialog({ window, origin, pickFolder });
    await window.loadURL(parsed.data);
    if (closed) return { ok: false, error: { code: "cancelled", message: "Studio opening was stopped", retryable: false } };
@@ -166,7 +182,16 @@ export function createElectronHost(required: ElectronEffects & { partition: stri
  return {
   open(input) {
    if (closed) return Promise.resolve({ ok: false, error: { code: "cancelled", message: "Desktop window is closed", retryable: false } });
+   lastInput = input;
    opening ??= openNow(input);
+   return opening;
+  },
+  /** A macOS dock click after the window was closed: build a fresh window against the same Studio URL. */
+  async reopen() {
+   if (closed || !lastInput) return { ok: false, error: { code: "cancelled", message: "Desktop window is closed", retryable: false } };
+   if (window && !window.isDestroyed()) { window.show(); window.focus(); return success; }
+   await opening;
+   opening = openNow(lastInput);
    return opening;
   },
   async close() {

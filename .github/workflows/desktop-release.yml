@@ -13,6 +13,11 @@
 #        job would overwrite the first and one architecture would be offered the other's binary.
 #   win: latest.yml and Open-Marketing-windows-x64.exe.blockmap.
 # macOS only installs updates from a signed build, so unsigned releases (no secrets) cannot update a mac app.
+#
+# Release safety: the release is created as a DRAFT. Every installer and update file is listed in SHA256SUMS.txt
+# (verified with shasum -a 256 -c). A signed build is also notarized (DMG included), stapled and checked with
+# spctl and stapler validate on the .app and the DMG before upload; the verify-mac job re-checks the uploaded
+# DMGs, and only then does the finalize job publish the draft as the latest release.
 name: desktop-release
 on:
   push:
@@ -109,6 +114,30 @@ jobs:
         env:
           ASSET: ${{ matrix.asset }}
         run: test -s "apps/desktop/release/$ASSET"
+      - name: Notarize and staple the DMG
+        if: runner.os == 'macOS' && env.OM_SIGN == '--sign'
+        env:
+          ASSET: ${{ matrix.asset }}
+        run: |
+          dmg="apps/desktop/release/$ASSET"
+          sub="$(xcrun notarytool submit "$dmg" --key "$APPLE_API_KEY" --key-id "$APPLE_API_KEY_ID" --issuer "$APPLE_API_ISSUER" --wait --output-format json)"
+          echo "$sub"
+          test "$(printf '%s' "$sub" | node -e "process.stdout.write(String(JSON.parse(require('fs').readFileSync(0,'utf8')).status))")" = Accepted
+          apps/desktop/scripts/stapler-retry.sh staple "$dmg"
+      - name: Verify macOS signature, notarization and Gatekeeper
+        if: runner.os == 'macOS' && env.OM_SIGN == '--sign'
+        env:
+          ASSET: ${{ matrix.asset }}
+        run: |
+          app="$(ls -d apps/desktop/release/mac*/"Open Marketing.app" | head -n 1)"
+          dmg="apps/desktop/release/$ASSET"
+          codesign --verify --deep --strict --verbose=2 "$app"
+          apps/desktop/scripts/stapler-retry.sh staple "$app"
+          xcrun stapler validate "$app"
+          spctl -a -vvv -t exec "$app"
+          codesign --verify --verbose=2 "$dmg"
+          xcrun stapler validate "$dmg"
+          spctl -a -vvv -t open --context context:primary-signature "$dmg"
       - name: Install and launch smoke test
         timeout-minutes: 10
         env:
@@ -134,7 +163,12 @@ jobs:
             grep -q "url: $ASSET" latest.yml
             cp latest.yml "$ASSET.blockmap" upload/
           fi
-          ls -l upload
+          # One checksum list per build job: the installer plus every update file it uploads (name only, sorted).
+          cd upload
+          if [ "$RUNNER_OS" = macOS ]; then sums() { shasum -a 256 "$@"; }; else sums() { sha256sum "$@"; }; fi
+          sums $(ls | sort) > "../checksums-${{ matrix.name }}.part"
+          mv "../checksums-${{ matrix.name }}.part" .
+          ls -l
       - uses: actions/upload-artifact@v4
         with:
           name: installer-${{ matrix.name }}
@@ -164,21 +198,73 @@ jobs:
           pattern: installer-*
           path: assets
           merge-multiple: true
-      - name: Create or update the GitHub Release
+      - name: Create or update the draft GitHub Release
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
         run: |
           ls -l assets
           for name in Open-Marketing-mac-arm64.dmg Open-Marketing-mac-x64.dmg Open-Marketing-windows-x64.exe; do test -s "assets/$name"; done
+          # What each build job uploaded must still be what arrived here.
+          (cd assets && for part in checksums-*.part; do shasum -a 256 -c "$part"; done && rm checksums-*.part)
           node development/scripts/merge-latest-mac.mjs assets/latest-mac.yml assets/latest-mac-arm64.yml assets/latest-mac-x64.yml
           rm assets/latest-mac-arm64.yml assets/latest-mac-x64.yml
           grep -q "url: Open-Marketing-mac-arm64.zip" assets/latest-mac.yml
           grep -q "url: Open-Marketing-mac-x64.zip" assets/latest-mac.yml
           for name in Open-Marketing-mac-arm64.zip Open-Marketing-mac-arm64.zip.blockmap Open-Marketing-mac-x64.zip Open-Marketing-mac-x64.zip.blockmap latest-mac.yml latest.yml Open-Marketing-windows-x64.exe.blockmap; do test -s "assets/$name"; done
-          if gh release view "$RELEASE_TAG" > /dev/null 2>&1; then
+          # SHA256SUMS.txt covers every installer and update file that is published, including the merged manifest.
+          (cd assets && shasum -a 256 $(ls | grep -v '^SHA256SUMS.txt$' | sort) > SHA256SUMS.txt && shasum -a 256 -c SHA256SUMS.txt)
+          if draft="$(gh release view "$RELEASE_TAG" --json isDraft -q .isDraft 2>/dev/null)"; then
+            test "$draft" = "true" || { echo "Release $RELEASE_TAG is already published; refusing to replace its assets" >&2; exit 1; }
             gh release upload "$RELEASE_TAG" assets/* --clobber
-            gh release edit "$RELEASE_TAG" --latest
           else
-            gh release create "$RELEASE_TAG" assets/* --target "$GITHUB_SHA" --title "Open Marketing desktop ${RELEASE_TAG#desktop-v}" --generate-notes --latest
+            gh release create "$RELEASE_TAG" assets/* --draft --target "$GITHUB_SHA" --title "Open Marketing desktop ${RELEASE_TAG#desktop-v}" --generate-notes
           fi
+  # Re-check the uploaded macOS installers on a Mac, as a user's Gatekeeper would. Draft releases are only
+  # visible with write access, hence contents: write; nothing here changes the release.
+  verify-mac:
+    needs: publish
+    runs-on: macos-14
+    timeout-minutes: 20
+    permissions:
+      contents: write
+    steps:
+      - name: Download the draft's assets
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: gh release download "$RELEASE_TAG" --dir dl
+      - name: Every published file matches SHA256SUMS.txt
+        working-directory: dl
+        run: |
+          shasum -a 256 -c SHA256SUMS.txt
+          for name in Open-Marketing-mac-arm64.dmg Open-Marketing-mac-x64.dmg Open-Marketing-windows-x64.exe; do grep -q " $name\$" SHA256SUMS.txt; done
+      - name: Gatekeeper accepts the downloaded DMGs
+        env:
+          CSC_LINK: ${{ secrets.CSC_LINK }}
+          CSC_KEY_PASSWORD: ${{ secrets.CSC_KEY_PASSWORD }}
+          APPLE_API_KEY_P8: ${{ secrets.APPLE_API_KEY_P8 }}
+          APPLE_API_KEY_ID: ${{ secrets.APPLE_API_KEY_ID }}
+          APPLE_API_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
+        run: |
+          if [ -n "$CSC_LINK" ] && [ -n "$CSC_KEY_PASSWORD" ] && [ -n "$APPLE_API_KEY_P8" ] && [ -n "$APPLE_API_KEY_ID" ] && [ -n "$APPLE_API_ISSUER" ]; then
+            for dmg in dl/Open-Marketing-mac-arm64.dmg dl/Open-Marketing-mac-x64.dmg; do
+              xcrun stapler validate "$dmg"
+              spctl -a -vvv -t open --context context:primary-signature "$dmg"
+            done
+          else
+            echo "Signing secrets are not all set: the macOS builds are unsigned, so there is nothing for Gatekeeper to verify."
+          fi
+  # Only here does the draft become the published, latest release that the updater and the website read.
+  finalize:
+    needs: [publish, verify-mac]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - name: Publish the draft as the latest release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: gh release edit "$RELEASE_TAG" --draft=false --latest

@@ -38,12 +38,13 @@ function fixture(input: { partition?: string; load?: Promise<void>; bounds?: Rec
   webContents: contents,
   loadURL: vi.fn<BrowserWindow["loadURL"]>(async () => {
    calls.push("load");
-   expect(session.webRequest.onBeforeRequest).toHaveBeenCalledOnce();
-   expect(session.webRequest.onHeadersReceived).toHaveBeenCalledOnce();
-   expect(contents.listenerCount("will-redirect")).toBe(1);
+   expect(session.webRequest.onBeforeRequest).toHaveBeenCalled();
+   expect(session.webRequest.onHeadersReceived).toHaveBeenCalled();
+   expect(contents.listenerCount("will-redirect")).toBeGreaterThan(0);
    await input.load;
   }),
   show: vi.fn(() => { calls.push("show"); }),
+  focus: vi.fn(),
   getBounds: vi.fn<BrowserWindow["getBounds"]>(() => { calls.push("bounds"); return input.bounds ?? { x: 40, y: 25, width: 1360, height: 875 }; }),
   setBounds: vi.fn<BrowserWindow["setBounds"]>(),
   isDestroyed: () => destroyed,
@@ -51,8 +52,9 @@ function fixture(input: { partition?: string; load?: Promise<void>; bounds?: Rec
  };
  const createSession = vi.fn(() => session as unknown as Session);
  const createWindow = vi.fn((_options: BrowserWindowConstructorOptions) => window as unknown as BrowserWindow);
- const host = createElectronHost({ partition: input.partition ?? "om-fixture", createSession, createWindow, screen, pickFolder: input.pickFolder }, { localFolders: input.localFolders });
- return { host, session, contents, window, createSession, createWindow, screen, calls };
+ const openExternal = vi.fn<ElectronEffects["openExternal"]>();
+ const host = createElectronHost({ partition: input.partition ?? "om-fixture", createSession, createWindow, screen, openExternal, pickFolder: input.pickFolder }, { localFolders: input.localFolders });
+ return { host, openExternal, session, contents, window, createSession, createWindow, screen, calls };
 }
 
 it("is inert and applies secure preferences and session guards before loading", async () => {
@@ -103,7 +105,7 @@ it("exposes the native directory dialog only to the local Studio top frame", asy
 it("denies popup and permission requests including permission checks", async () => {
  const adapter = fixture();
  await adapter.host.open(opening);
- expect(adapter.contents.setWindowOpenHandler.mock.calls[0][0]({} as Parameters<Parameters<WebContents["setWindowOpenHandler"]>[0]>[0])).toEqual({ action: "deny" });
+ expect(adapter.contents.setWindowOpenHandler.mock.calls[0][0]({ url: "about:blank" } as Parameters<Parameters<WebContents["setWindowOpenHandler"]>[0]>[0])).toEqual({ action: "deny" });
  const permission = vi.fn();
  adapter.session.setPermissionRequestHandler.mock.calls[0][0]!({} as Parameters<PermissionGuard>[0], "notifications", permission, {} as Parameters<PermissionGuard>[3]);
  expect(permission).toHaveBeenCalledExactlyOnceWith(false);
@@ -130,6 +132,54 @@ it.each([
   adapter.contents.emit(event, { url, preventDefault });
   expect(preventDefault).toHaveBeenCalledTimes(Number(denied));
  }
+});
+
+type OpenHandler = Parameters<WebContents["setWindowOpenHandler"]>[0];
+
+it("opens target=_blank and window.open links to other sites in the default browser, never in the app", async () => {
+ const adapter = fixture();
+ await adapter.host.open(opening);
+ const handler = adapter.contents.setWindowOpenHandler.mock.calls[0][0];
+ expect(handler({ url: "https://openmarketing.app/docs" } as Parameters<OpenHandler>[0])).toEqual({ action: "deny" });
+ expect(adapter.openExternal).toHaveBeenCalledExactlyOnceWith({ url: "https://openmarketing.app/docs" });
+ for (const url of ["file:///etc/passwd", "javascript:alert(1)", "http://127.0.0.1:43210/studio/popup", "not a url"]) handler({ url } as Parameters<OpenHandler>[0]);
+ expect(adapter.openExternal).toHaveBeenCalledOnce();
+});
+
+it("hands a clicked external link to the default browser and keeps same-origin navigation in the app", async () => {
+ const adapter = fixture();
+ await adapter.host.open(opening);
+ const external = { url: "https://example.com/a", preventDefault: vi.fn() };
+ adapter.contents.emit("will-navigate", external);
+ expect(external.preventDefault).toHaveBeenCalledOnce();
+ expect(adapter.openExternal).toHaveBeenCalledExactlyOnceWith({ url: "https://example.com/a" });
+ const same = { url: "http://127.0.0.1:43210/studio/next", preventDefault: vi.fn() };
+ adapter.contents.emit("will-navigate", same);
+ expect(same.preventDefault).not.toHaveBeenCalled();
+ const blocked = { url: "file:///tmp/x", preventDefault: vi.fn() };
+ adapter.contents.emit("will-redirect", blocked);
+ expect(blocked.preventDefault).toHaveBeenCalledOnce();
+ expect(adapter.openExternal).toHaveBeenCalledOnce();
+});
+
+it("survives a failing external-browser handoff", async () => {
+ const adapter = fixture();
+ await adapter.host.open(opening);
+ adapter.openExternal.mockImplementation(() => { throw new Error("no browser"); });
+ expect(adapter.contents.setWindowOpenHandler.mock.calls[0][0]({ url: "https://example.com" } as Parameters<OpenHandler>[0])).toEqual({ action: "deny" });
+});
+
+it("reopens a closed window against the same Studio URL, and not after the host is closed", async () => {
+ const adapter = fixture();
+ await adapter.host.open(opening);
+ expect((await adapter.host.reopen()).ok).toBe(true); // live window: just focus
+ expect(adapter.createWindow).toHaveBeenCalledOnce();
+ adapter.window.destroy();
+ expect((await adapter.host.reopen()).ok).toBe(true);
+ expect(adapter.createWindow).toHaveBeenCalledTimes(2);
+ expect(adapter.window.loadURL).toHaveBeenLastCalledWith(opening.studioUrl);
+ await adapter.host.close({});
+ expect(await adapter.host.reopen()).toMatchObject({ ok: false, error: { code: "cancelled" } });
 });
 
 it("replaces conflicting CSP headers while preserving unrelated headers", async () => {

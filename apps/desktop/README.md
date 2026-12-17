@@ -118,3 +118,13 @@ window. Minimal fix: retain U1 and verify the actual display geometry; no new bo
 NEEDS: Coordinator runs written fixtures, aggregate checks, packaging and acceptance.
 Developer ID signing, hardened runtime/entitlements, notarization, DMG signing and
 arm64/universal builds are deferred. arm64 needs ad-hoc `identity: "-"` or a real certificate.
+
+## Desktop polish
+
+- **Menu**: app menu on macOS (About, Settings…, Check for Updates…, Quit), Edit (undo/redo/cut/copy/paste/select all), View (reload, zoom; developer tools only when unpackaged), Window, Help (website, Open Logs Folder). `src/app-menu.ts`.
+- **Window**: size and position are remembered (`window-bounds.json` in the user data folder, through Jini's bounds store); a saved position on a disconnected display falls back to the centered default, and an off-screen window is still rescued.
+- **Links**: `target=_blank` and external http(s) links open in the default browser; same-origin navigation stays in the app (`src/links.ts`).
+- **Lifecycle**: on macOS closing the last window keeps the app running and the dock icon reopens it; on Windows and Linux closing quits (`src/lifecycle.ts`). SIGTERM/SIGINT/SIGHUP go through Jini's `routeQuitSignals`.
+- **Right-click** menu with copy/paste and spelling suggestions (Jini's `shell/spellcheck-menu`).
+- **Logs, local only**: `app.log` (rotating, 1 MB x 4) in Electron's logs folder, including `render-process-gone` and `child-process-gone`. Nothing is sent anywhere. A failed start shows a small window with Open log folder and Quit (`src/boot-failure.ts`).
+- **Release safety**: `build/entitlements.mac.plist` (hardened runtime), signed and notarized DMG, `SHA256SUMS.txt`, and a draft release that is published only after the macOS verify job passes (see `.github/workflows/desktop-release.yml`).

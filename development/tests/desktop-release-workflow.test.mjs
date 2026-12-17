@@ -43,15 +43,19 @@ it('signs only when all five secrets exist, and otherwise disables identity disc
  expect(select.run).not.toMatch(/^\s*echo "?\$/m);
 });
 
-it('publishes one release from the built installers, marked latest, with write access only there', () => {
+it('creates one DRAFT release from the built installers, with write access only in the jobs that need it', () => {
  expect(workflow.permissions).toEqual({ contents: 'read' });
+ expect(build.permissions).toBeUndefined();
  expect(publish.permissions).toEqual({ contents: 'write' });
  expect(publish.needs).toBe('build');
  const release = runs(publish).join('\n');
  expect(release).toContain('gh release create');
  expect(release).toContain('gh release upload');
  expect(release).toContain('--clobber');
- expect(release.match(/--latest/g)).toHaveLength(2);
+ expect(release).toMatch(/gh release create .* --draft /);
+ // Nothing in the job that uploads makes the release public or latest.
+ expect(release).not.toMatch(/--latest|--draft=false|--prerelease=false/);
+ expect(release).toMatch(/already published; refusing to replace/);
  for (const asset of Object.values(releaseAssets)) expect(release).toContain(asset);
 });
 
@@ -97,4 +101,70 @@ it('installs only what the merge needs in the write-access job, without install 
  const commands = runs(publish);
  expect(commands).toContain('pnpm install --frozen-lockfile --ignore-scripts --filter . --filter @open-marketing/studio');
  expect(publish.steps.find(({ uses }) => uses?.startsWith('actions/checkout')).with['persist-credentials']).toBe(false);
+});
+
+const verifyMac = workflow.jobs['verify-mac'];
+const finalize = workflow.jobs.finalize;
+
+it('signs the mac build with entitlements, a signed DMG and the hardened runtime, and stays unsigned-but-working without secrets', () => {
+ const select = build.steps.find(({ name }) => name === 'Select signing');
+ expect(select.run).toContain('CSC_IDENTITY_AUTO_DISCOVERY=false');
+ const signedOnly = build.steps.filter(({ run }) => run?.includes('stapler') || run?.includes('spctl') || run?.includes('notarytool'));
+ expect(signedOnly.length).toBeGreaterThanOrEqual(2);
+ for (const step of signedOnly) expect(step.if).toBe("runner.os == 'macOS' && env.OM_SIGN == '--sign'");
+});
+
+it('notarizes and staples the DMG with retry, then checks .app and DMG with spctl and stapler validate before the smoke test', () => {
+ const notarize = build.steps.find(({ name }) => name === 'Notarize and staple the DMG');
+ const verify = build.steps.find(({ name }) => name === 'Verify macOS signature, notarization and Gatekeeper');
+ expect(notarize.run).toContain('xcrun notarytool submit');
+ expect(notarize.run).toContain('= Accepted');
+ expect(notarize.run).toContain('apps/desktop/scripts/stapler-retry.sh staple "$dmg"');
+ for (const target of ['"$app"', '"$dmg"']) {
+  expect(verify.run).toContain(`xcrun stapler validate ${target}`);
+  expect(verify.run).toContain('spctl -a -vvv');
+ }
+ expect(verify.run).toContain('spctl -a -vvv -t exec "$app"');
+ expect(verify.run).toContain('spctl -a -vvv -t open --context context:primary-signature "$dmg"');
+ expect(verify.run).toContain('apps/desktop/scripts/stapler-retry.sh staple "$app"');
+ const smoke = build.steps.findIndex(({ run }) => run?.includes('desktop-smoke.mjs'));
+ expect(build.steps.indexOf(notarize)).toBeLessThan(build.steps.indexOf(verify));
+ expect(build.steps.indexOf(verify)).toBeLessThan(smoke);
+});
+
+it('ships a stapler retry script that retries both actions and fails when every try fails', () => {
+ const script = readFileSync(join(repo, 'apps/desktop/scripts/stapler-retry.sh'), 'utf8');
+ expect(script).toContain('xcrun stapler "$action" "$file"');
+ expect(script).toContain('for attempt in 1 2 3 4 5');
+ expect(script).toMatch(/exit 1\s*$/);
+});
+
+it('lists every installer and update file in SHA256SUMS.txt and verifies it with shasum -a 256 -c', () => {
+ expect(stage.run).toContain('sums $(ls | sort) > ');
+ const release = runs(publish).join('\n');
+ expect(release).toContain('shasum -a 256 -c "$part"');
+ expect(release).toContain('> SHA256SUMS.txt && shasum -a 256 -c SHA256SUMS.txt');
+ // The sums are written after the manifest merge so latest-mac.yml is covered, and before the upload.
+ expect(release.indexOf('merge-latest-mac.mjs')).toBeLessThan(release.indexOf('> SHA256SUMS.txt'));
+ expect(release.indexOf('> SHA256SUMS.txt')).toBeLessThan(release.indexOf('gh release create'));
+ const upload = build.steps.find(({ uses }) => uses?.startsWith('actions/upload-artifact'));
+ expect(upload.with.path).toBe('apps/desktop/release/upload/*'); // the per-job .part files ride along
+ expect(runs(verifyMac).join('\n')).toContain('shasum -a 256 -c SHA256SUMS.txt');
+});
+
+it('publishes the draft only after the mac verification passes, and only then', () => {
+ expect(verifyMac.needs).toBe('publish');
+ expect(verifyMac['runs-on']).toBe('macos-14');
+ expect(runs(verifyMac).join('\n')).toContain('gh release download "$RELEASE_TAG"');
+ expect(runs(verifyMac).join('\n')).toContain('xcrun stapler validate "$dmg"');
+ expect(runs(verifyMac).join('\n')).toContain('spctl -a -vvv -t open --context context:primary-signature "$dmg"');
+ expect(finalize.needs).toEqual(['publish', 'verify-mac']);
+ expect(runs(finalize)).toEqual(['gh release edit "$RELEASE_TAG" --draft=false --latest']);
+ const publishing = Object.entries(workflow.jobs).filter(([, job]) => runs(job).join('\n').includes('--draft=false')).map(([name]) => name);
+ expect(publishing).toEqual(['finalize']);
+});
+
+it('keeps the update files in the release alongside the installers', () => {
+ const release = runs(publish).join('\n');
+ for (const name of ['latest-mac.yml', 'latest.yml', 'Open-Marketing-mac-arm64.zip.blockmap', 'Open-Marketing-windows-x64.exe.blockmap']) expect(release).toContain(name);
 });
