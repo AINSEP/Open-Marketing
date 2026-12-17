@@ -206,10 +206,11 @@ it("SIGKILL without confirmed group termination is an explicit failure", async (
  expect(await stopping).toMatchObject({ ok: false, error: { message: "Owned OM process group did not terminate after SIGKILL" } });
 });
 
-it("Windows start is unavailable and has no process effects", async () => {
- const adapter = fake({ platform: "win32" });
- expect(await adapter.supervisor.start({ child: "server" })).toMatchObject({ ok: false, error: { code: "unavailable" } });
- expect(adapter.spawnEffect).not.toHaveBeenCalled();
+it("Windows supervises the owned server like any other platform", async () => {
+ const adapter = fake({ platform: "win32", autoReady: true });
+ expect((await adapter.supervisor.start({ child: "server" })).ok).toBe(true);
+ expect(adapter.spawnEffect).toHaveBeenCalledOnce();
+ expect(await adapter.supervisor.stop({ child: "server" })).toEqual(success);
 });
 
 it("spawn error and premature exit return safe typed failures", async () => {

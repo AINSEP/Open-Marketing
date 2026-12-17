@@ -3,7 +3,8 @@ import { mkdtempSync, mkdirSync, writeFileSync, rmSync, renameSync, readFileSync
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createRequire } from 'node:module';
-import { desktopBuildOptions, stageTransitiveDependencies } from '../scripts/package-desktop.mjs';
+import { releaseAssets } from '../../apps/desktop/electron-builder.config.mjs';
+import { desktopBuildOptions, nodeProvenance, stageTransitiveDependencies } from '../scripts/package-desktop.mjs';
 
 it('disables builder dependency collection and explicitly includes staged shell dependencies', async () => {
  const { config, publish } = desktopBuildOptions({ desktop: '/fixture/apps/desktop' });
@@ -12,11 +13,61 @@ it('disables builder dependency collection and explicitly includes staged shell 
  expect(await config.beforeBuild()).toBe(false);
  expect(config.directories.app).toBe('staging/app');
  expect(config.files).toContain('dist/**/*.{js,cjs}');
- expect(config.files).toContainEqual({ from: 'node_modules/zod', to: 'node_modules/zod', filter: ['**/*'] });
+ expect(config.files).toContainEqual({ from: 'node_modules', to: 'node_modules', filter: ['**/*'] });
  expect(config.extraResources).toEqual(expect.arrayContaining([
   { from: 'staging/om/apps/server/node_modules', to: 'om/apps/server/node_modules', filter: ['**/*'] },
   { from: 'staging/om/apps/agent/node_modules', to: 'om/apps/agent/node_modules', filter: ['**/*'] },
  ]));
+});
+
+const mac = ({ arch, sign = false }) => desktopBuildOptions({ desktop: '/fixture/apps/desktop', platform: 'darwin', arch, sign });
+
+it('uses ad-hoc signing on unsigned arm64 and leaves unsigned x64 unsigned', () => {
+ expect(mac({ arch: 'x64' }).config.mac).toMatchObject({ identity: null, notarize: false, hardenedRuntime: false });
+ expect(mac({ arch: 'arm64' }).config.mac.identity).toBe('-');
+});
+
+it('signs and notarizes only when asked, leaving identity to builder discovery', () => {
+ const { config } = mac({ arch: 'arm64', sign: true });
+ expect(config.mac).toMatchObject({ hardenedRuntime: true, notarize: true });
+ expect(config.mac).not.toHaveProperty('identity');
+});
+
+it('builds the zip Squirrel.Mac updates from, and points the packaged app at the GitHub release feed', () => {
+ const { config, publish } = mac({ arch: 'arm64' });
+ expect(config.mac.target).toEqual(expect.arrayContaining(['dmg', 'zip']));
+ expect(config.publish).toEqual([{ provider: 'github', owner: 'AINSEP', repo: 'Open-Marketing' }]);
+ expect(publish).toBe('never'); // the feed is written into app-update.yml; nothing uploads from the build
+});
+
+it('stages electron-updater and Jini desktop host into the shell, not electron or builder', async () => {
+ const { shellRuntimePackages } = await import('../scripts/package-desktop.mjs');
+ expect(shellRuntimePackages).toEqual(['zod', '@jini-ai/desktop-host', 'electron-updater']);
+ const manifest = JSON.parse(readFileSync(new URL('../../apps/desktop/package.json', import.meta.url), 'utf8'));
+ for (const name of shellRuntimePackages) expect(manifest.dependencies[name]).toBeTruthy();
+});
+
+it('selects the builder target and architecture per platform', () => {
+ expect(mac({ arch: 'arm64' })).toMatchObject({ mac: [], arm64: true, publish: 'never' });
+ expect(mac({ arch: 'x64' })).toMatchObject({ mac: [], x64: true });
+ const win = desktopBuildOptions({ desktop: '/fixture/apps/desktop', platform: 'win32', arch: 'x64' });
+ expect(win).toMatchObject({ win: ['nsis'], x64: true });
+ expect(win).not.toHaveProperty('mac');
+});
+
+it('names installers exactly as the website links them', () => {
+ const { config } = mac({ arch: 'x64' });
+ expect(config.mac.artifactName).toBe('Open-Marketing-mac-${arch}.${ext}');
+ expect(config.win.artifactName).toBe('Open-Marketing-windows-${arch}.${ext}');
+ expect(Object.values(releaseAssets).sort()).toEqual(['Open-Marketing-mac-arm64.dmg', 'Open-Marketing-mac-x64.dmg', 'Open-Marketing-windows-x64.exe']);
+});
+
+it('accepts the three release hosts for the official Node runtime', () => {
+ expect(nodeProvenance({ platform: 'darwin', arch: 'x64' })).toEqual({ expected: 'v24.2.0 x64', executable: 'bin/node', staged: 'bin/node' });
+ expect(nodeProvenance({ platform: 'darwin', arch: 'arm64' }).expected).toBe('v24.2.0 arm64');
+ expect(nodeProvenance({ platform: 'win32', arch: 'x64' })).toMatchObject({ executable: 'node.exe', staged: 'node.exe' });
+ expect(() => nodeProvenance({ platform: 'linux', arch: 'x64' })).toThrow('macOS');
+ expect(() => nodeProvenance({ platform: 'win32', arch: 'arm64' })).toThrow('Windows');
 });
 
 function fixturePackage({ directory, name, version = '1.0.0', dependencies = {}, code = 'module.exports = "fixture";' }) {

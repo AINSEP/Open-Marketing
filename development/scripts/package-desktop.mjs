@@ -4,13 +4,9 @@ import { basename, dirname, join, resolve } from 'node:path';
 import { createRequire } from 'node:module';
 import { parseArgs } from 'node:util';
 import { pathToFileURL } from 'node:url';
+import { desktopBuilderConfig, electronDistPath, electronLicenses, releaseAssets } from '../../apps/desktop/electron-builder.config.mjs';
 
 const manifest = ({ directory }) => JSON.parse(readFileSync(join(directory, 'package.json'), 'utf8'));
-const electronDistPath = 'node_modules/electron/dist';
-const electronLicenses = [
- { from: 'LICENSE', to: 'licenses/LICENSE.electron.txt' },
- { from: 'LICENSES.chromium.html', to: 'licenses/LICENSES.chromium.html' },
-];
 
 /** Assert build inputs before deleting staging; filesystem errors abort packaging. */
 function requirePath({ path }) {
@@ -87,14 +83,25 @@ export function stageTransitiveDependencies({ source, outDir }) {
  }
 }
 
+/** Node runtime layout and provenance for a supported packaging host.
+ * macOS ships bin/node from the darwin tarball; Windows ships node.exe from the win zip.
+ * @example nodeProvenance({ platform: 'darwin', arch: 'arm64' }); // { expected: 'v24.2.0 arm64', executable: 'bin/node', staged: 'bin/node' }
+ * @complexity O(1) fixed host check.
+ */
+export function nodeProvenance({ platform, arch }) {
+ if (!(`${platform}-${arch}` in releaseAssets)) throw new Error('Packaging supports macOS (x64, arm64) and Windows (x64) hosts only.');
+ const executable = platform === 'win32' ? 'node.exe' : 'bin/node';
+ return { expected: `v24.2.0 ${arch}`, executable, staged: executable };
+}
+
 /** Validate the supplied official Node directory; never substitute a system Node. */
 function validateNode({ nodeDirectory }) {
- if (process.platform !== 'darwin' || process.arch !== 'x64') throw new Error('This unsigned packaging configuration requires a darwin x64 host; arm64 signing is deferred.');
+ const { expected, executable } = nodeProvenance({ platform: process.platform, arch: process.arch });
  requirePath({ path: join(nodeDirectory, 'LICENSE') });
- const executable = join(nodeDirectory, 'bin/node');
- accessSync(executable, constants.X_OK);
- const checked = spawnSync(executable, ['-p', "process.version+' '+process.arch"], { encoding: 'utf8', timeout: 10000 });
- if (checked.status !== 0 || checked.stdout.trim() !== 'v24.2.0 x64') throw new Error('Provide the checksum-verified official node-v24.2.0-darwin-x64 directory via --node-dir.');
+ const binary = join(nodeDirectory, executable);
+ accessSync(binary, constants.X_OK);
+ const checked = spawnSync(binary, ['-p', "process.version+' '+process.arch"], { encoding: 'utf8', timeout: 10000 });
+ if (checked.status !== 0 || checked.stdout.trim() !== expected) throw new Error(`Provide the checksum-verified official Node v24.2.0 ${process.platform}-${process.arch} directory via --node-dir.`);
 }
 
 /** Collect runtime inputs without loading server code or starting services. */
@@ -114,21 +121,27 @@ function runtimeInputs({ repoRoot }) {
  return { plugins, charts };
 }
 
+/** Runtime packages the Electron shell imports: staged with their closures into the app's node_modules. */
+export const shellRuntimePackages = ['zod', '@jini-ai/desktop-host', 'electron-updater'];
+
 /** Write the isolated Electron shell so builder never traverses desktop's pnpm links. */
 function stageShell({ desktop, staging }) {
  const target = join(staging, 'app');
  mkdirSync(target, { recursive: true });
- const { version, dependencies: { zod } } = manifest({ directory: desktop });
- writeFileSync(join(target, 'package.json'), JSON.stringify({ name: 'open-marketing-desktop', productName: 'Open Marketing', version, main: 'dist/main.js', type: 'module', dependencies: { zod } }, null, 2));
+ const { version, dependencies } = manifest({ directory: desktop });
+ const runtime = Object.fromEntries(shellRuntimePackages.map(name => [name, dependencies[name]]));
+ writeFileSync(join(target, 'package.json'), JSON.stringify({ name: 'open-marketing-desktop', productName: 'Open Marketing', version, main: 'dist/main.js', type: 'module', dependencies: runtime }, null, 2));
  for (const path of globSync('dist/**/*.{js,cjs}', { cwd: desktop })) {
   mkdirSync(dirname(join(target, path)), { recursive: true });
   cpSync(join(desktop, path), join(target, path));
  }
- copyPackage({ source: realpathSync(join(desktop, 'node_modules/zod')), target: join(target, 'node_modules/zod') });
+ // The staged manifest lists only runtime packages, so electron and builder tooling never ship.
+ stageTransitiveDependencies({ source: target, outDir: target });
 }
 
 /** Stage existing outputs only; no builds, installs, migrations or vendor calls. */
 function stageRuntime({ repoRoot, staging, nodeDirectory, inputs }) {
+ const { staged } = nodeProvenance({ platform: process.platform, arch: process.arch });
  rmSync(staging, { recursive: true, force: true });
  stageShell({ desktop: join(repoRoot, 'apps/desktop'), staging });
  const om = join(staging, 'om');
@@ -146,51 +159,29 @@ function stageRuntime({ repoRoot, staging, nodeDirectory, inputs }) {
  for (const path of [...inputs.plugins, ...inputs.charts]) {
   cpSync(join(repoRoot, path), join(om, path), { recursive: true, dereference: true, filter: source => !['src', 'tests', 'node_modules'].includes(basename(source)) });
  }
- mkdirSync(join(staging, 'node/bin'), { recursive: true });
- cpSync(join(nodeDirectory, 'bin/node'), join(staging, 'node/bin/node'));
+ mkdirSync(dirname(join(staging, 'node', staged)), { recursive: true });
+ cpSync(join(nodeDirectory, staged), join(staging, 'node', staged));
  cpSync(join(nodeDirectory, 'LICENSE'), join(staging, 'node/LICENSE'));
 }
 
 /** Return builder API options for an absolute desktop directory; no I/O.
- * npmRebuild must stay enabled so beforeBuild runs: app-builder-lib 26.15.3
- * out/packager.js:454-469 marks node_modules externally handled, and
- * out/platformPackager.js:366-368 then skips automatic dependency collection.
- * @example desktopBuildOptions({ desktop: '/checkout/apps/desktop' });
- * @complexity O(1) time and space; fixed file mappings only.
+ * The configuration itself is committed in apps/desktop/electron-builder.config.mjs.
+ * @example desktopBuildOptions({ desktop: '/checkout/apps/desktop', platform: 'win32', arch: 'x64' });
+ * @complexity O(1) time and space.
  */
-export function desktopBuildOptions({ desktop }) {
+export function desktopBuildOptions({ desktop, platform = process.platform, arch = process.arch, sign = false }) {
+ const target = platform === 'win32' ? { win: ['nsis'] } : { mac: [] };
  return {
-  projectDir: desktop, mac: [], publish: 'never',
-  config: {
-   appId: 'io.github.ainsep.openmarketing.desktop', productName: 'Open Marketing',
-   directories: { app: 'staging/app', output: 'release' },
-   electronVersion: '43.8.13', electronDist: join(desktop, electronDistPath),
-   npmRebuild: true,
-   // Builder's context callback is intentionally ignored: staging owns every dependency.
-   beforeBuild: () => false,
-   asar: true,
-   files: ['dist/**/*.{js,cjs}', 'package.json', { from: 'node_modules/zod', to: 'node_modules/zod', filter: ['**/*'] }],
-   mac: {
-    target: ['dmg', 'dir'], identity: null, hardenedRuntime: false, notarize: false,
-    electronLanguages: ['en'], artifactName: 'Open-Marketing-${arch}.${ext}', icon: 'build/icon.icns',
-   },
-   dmg: { sign: false },
-   extraResources: [
-    { from: 'staging/om', to: 'om', filter: ['**/*', '!**/node_modules/**'] },
-    // Builder skips node_modules inside a parent resource; copy each root explicitly.
-    { from: 'staging/om/apps/server/node_modules', to: 'om/apps/server/node_modules', filter: ['**/*'] },
-    { from: 'staging/om/apps/agent/node_modules', to: 'om/apps/agent/node_modules', filter: ['**/*'] },
-    { from: 'staging/node', to: 'node' },
-    ...electronLicenses.map(({ from, to }) => ({ from: `${electronDistPath}/${from}`, to })),
-   ],
-  },
+  projectDir: desktop, ...target, [arch]: true, publish: 'never',
+  config: desktopBuilderConfig({ electronDist: join(desktop, electronDistPath), platform, arch, sign }),
  };
 }
 
 /** Fail before staging if the local Electron runtime or its license files need provisioning. */
 function validateElectronDist({ electronDist, electronVersion }) {
  const provision = `Provision Electron ${electronVersion} with corepack pnpm --filter @open-marketing/desktop exec install-electron. See apps/desktop/README.md.`;
- const requiredFiles = ['version', 'Electron.app/Contents/MacOS/Electron', ...electronLicenses.map(({ from }) => from)];
+ const binary = process.platform === 'win32' ? 'electron.exe' : 'Electron.app/Contents/MacOS/Electron';
+ const requiredFiles = ['version', binary, ...electronLicenses.map(({ from }) => from)];
  for (const file of requiredFiles) {
   const path = join(electronDist, file);
   if (!statSync(path, { throwIfNoEntry: false })?.isFile()) throw new Error(`Missing Electron file: ${path}. ${provision}`);
@@ -204,21 +195,20 @@ function validateElectronDist({ electronDist, electronVersion }) {
  */
 async function main({ args }) {
  if (args[0] === '--') args = args.slice(1);
- const { values } = parseArgs({ args, options: { 'node-dir': { type: 'string' } }, strict: true });
- if (!values['node-dir']) throw new Error('Usage: corepack pnpm om:package -- --node-dir <checksum-verified-node-v24.2.0-darwin-x64-directory>');
+ const { values } = parseArgs({ args, options: { 'node-dir': { type: 'string' }, sign: { type: 'boolean' } }, strict: true });
+ if (!values['node-dir']) throw new Error('Usage: corepack pnpm om:package -- --node-dir <checksum-verified-node-v24.2.0-directory> [--sign]');
  const nodeDirectory = resolve(values['node-dir']);
  validateNode({ nodeDirectory });
  const repoRoot = resolve(import.meta.dirname, '../..');
  const desktop = join(repoRoot, 'apps/desktop');
- const options = desktopBuildOptions({ desktop });
+ const options = desktopBuildOptions({ desktop, sign: values.sign === true });
  validateElectronDist(options.config);
  const inputs = runtimeInputs({ repoRoot });
  const staging = join(desktop, 'staging');
  stageRuntime({ repoRoot, staging, nodeDirectory, inputs });
  const { build } = createRequire(join(desktop, 'package.json'))('electron-builder');
  await build(options);
- console.log(join(desktop, 'release/mac/Open Marketing.app'));
- console.log(join(desktop, 'release/Open-Marketing-x64.dmg'));
+ console.log(join(desktop, 'release', releaseAssets[`${process.platform}-${process.arch}`]));
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {

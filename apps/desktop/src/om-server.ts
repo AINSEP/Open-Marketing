@@ -192,7 +192,7 @@ async function stopOwned(required: { owned: Owned; effects: ServerEffects; grace
 
 /** One local server per supervisor; repeated start/stop share work. No restart or agent API.
  * Paths are validated by composition. The child inherits only the four explicit sandbox vars.
- * @returns An inert supervisor; Windows start is unavailable.
+ * @returns An inert supervisor; Windows ends the owned process tree through the injected signalGroup.
  * @example supervisor.start({ child: "server" });
  * @complexity O(1) owned state plus bounded boot/shutdown stream/poll work.
  */
@@ -218,8 +218,7 @@ export function createServerSupervisor(required: ServerEffects & { nodeExecutabl
  }
 
  function start(): Promise<Outcome<ServerReady>> {
-  if (required.platform === "win32") return Promise.resolve(failure({ message: "Local desktop supervision is unavailable on Windows" }));
-  if (stopping) return Promise.resolve(failure({ code: "cancelled", message: "OM server is stopping" }));
+   if (stopping) return Promise.resolve(failure({ code: "cancelled", message: "OM server is stopping" }));
   starting ??= startNow();
   return starting;
  }
