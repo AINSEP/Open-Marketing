@@ -8,6 +8,14 @@
   background:var(--jini-panel-bg); box-shadow:var(--jini-panel-shadow);
 }
 .om-jini-chat.chat-panel[hidden] { display:none; }
+/* The Chat page is the assistant itself: the dock fills the workspace instead of sitting beside an empty page,
+   with the conversation centered at a readable width. Closing the dock shows the page again. */
+.shell[data-chat-open=true]:has(> main[data-agent-page="/chat"]) { --jini-dock-width:0px; }
+.shell[data-chat-open=true]:has(> main[data-agent-page="/chat"]) > main { display:none; }
+.shell[data-chat-open=true]:has(> main[data-agent-page="/chat"]) > .om-jini-chat.chat-panel { grid-column:2 / -1; border-inline-start:0; box-shadow:none; }
+.shell[data-chat-open=true]:has(> main[data-agent-page="/chat"]) .om-jini-chat :is(.jini-message-list,.jini-chat-pane__controls) {
+  padding-inline:max(var(--jini-space-4), calc((100% - 820px) / 2));
+}
 .chat-fab {
   position:fixed;
   right:var(--jini-space-5);
