@@ -1,6 +1,7 @@
 import { useCallback, useRef } from 'react';
 import type { RefCallback } from 'react';
 import { setPlaygroundRenderTarget } from '@jini-ai/admin/shell/lib/playground-render-target-bus';
+import { useT } from '@jini-ai/ui';
 
 /** The callback ref mirrors Tovu's attach/detach lifecycle. Only the dock draws into this node. */
 export function usePlaygroundCanvas(): { register: RefCallback<HTMLDivElement>; clear: () => void } {
@@ -16,4 +17,10 @@ export function usePlaygroundCanvas(): { register: RefCallback<HTMLDivElement>; 
     for (const dismiss of Array.from(node.querySelectorAll<HTMLButtonElement>('.playground-drawn-surface-dismiss'))) dismiss.click();
   }, []);
   return { register, clear };
+}
+
+/** The empty board's starter drafts a concrete request in the owner's language; the owner still presses Send. */
+export function usePlaygroundStarter({ onPrompt }: { onPrompt: (input: { text: string }) => void }): () => void {
+  const t = useT();
+  return useCallback(() => { onPrompt({ text: t('Draw a chart of my marketing results from the last 30 days.') }); }, [onPrompt, t]);
 }
