@@ -6,7 +6,7 @@
  * the install removed.
  */
 import { spawn, spawnSync } from 'node:child_process';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdtempSync, readdirSync, readFileSync, rmSync, statSync } from 'node:fs';
 import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { extname, join, resolve } from 'node:path';
@@ -136,6 +136,7 @@ export function nativeEffects({ platform = process.platform } = {}) {
   now: () => Date.now(),
   sleep: ({ ms }) => new Promise(resolveSleep => setTimeout(resolveSleep, ms)),
   remove: ({ path }) => rmSync(path, { recursive: true, force: true }),
+  dumpLogs: ({ home, app }) => dumpLogs({ home, app }),
  };
 }
 
@@ -155,12 +156,28 @@ export async function smokeInstaller({ options, effects }) {
   await retryUntil({ attempt: () => effects.fetchHealth({ url: healthUrl({ port: options.port }) }), timeoutMs: options.timeoutMs, now: effects.now, sleep: effects.sleep });
   const title = await retryUntil({ attempt: () => effects.fetchTitle({ debugPort, title: options.title, origin }), timeoutMs: options.timeoutMs, now: effects.now, sleep: effects.sleep });
   return { app: installed.app, title };
+ } catch (error) {
+  effects.dumpLogs?.({ home, app });
+  throw error;
  } finally {
   try { await effects.stopApp({ app }); }
   finally {
    for (const path of [installDir, home]) effects.remove({ path });
   }
  }
+}
+
+/** On failure, print the app's exit state and the tail of every .log file under the throwaway home. */
+function dumpLogs({ home, app }) {
+ console.error(`App exitCode=${app?.exitCode} signalCode=${app?.signalCode}`);
+ const walk = directory => {
+  for (const entry of readdirSync(directory, { withFileTypes: true })) {
+   const path = join(directory, entry.name);
+   if (entry.isDirectory()) walk(path);
+   else if (entry.name.endsWith('.log') && statSync(path).size > 0) console.error(`--- ${path}\n${readFileSync(path, 'utf8').slice(-4000)}`);
+  }
+ };
+ try { walk(home); } catch (error) { console.error(`Could not read logs: ${error.message}`); }
 }
 
 /** Reserve and release a loopback port for the debugger endpoint. */
