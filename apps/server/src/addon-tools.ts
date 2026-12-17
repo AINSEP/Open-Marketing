@@ -65,7 +65,7 @@ export const integrationOAuthTools = [
 export const integrationConnectHelp = { page: '/addons/integrations', cli: 'om integrations connect --token-stdin' } as const;
 
 export const addonGuidanceInput = z.strictObject({ skill: idSchema.optional(),
-    file: z.string().max(256).regex(/^references\/(?:[a-z0-9-]+\/)*[a-z0-9-]+\.json$/).optional() });
+    file: z.string().max(256).regex(/^references\/(?:[a-z0-9-]+\/)*[a-z0-9-]+\.(?:json|md)$/).optional() });
 
 const addonSkillMetadata = z.object({ name: idSchema, description: z.string().max(4096) });
 const sourceKinds = { skill: 'Standalone skill', plugin: 'Plugin', 'agent-plugin': 'Agent plugin' } as const;
@@ -169,7 +169,7 @@ export async function loadAddonToolSources(required: { context: CallContext; dep
                 return metadata.success ? [metadata.data] : [];
             });
             const description = [sourceKinds[addon.kind] + ': ' + addon.name + ' (' + addon.id + ')',
-                skills.length ? 'Pass the skill name in input.skill. For an agent plugin, pass input.file to read one references/<route>.json file. Skills: ' + skills.map(skill => skill.name).join(', ') : '',
+                skills.length ? 'Pass the skill name in input.skill. For an agent plugin, pass input.file to read one references/ file (.md or .json) that the instructions name. Skills: ' + skills.map(skill => skill.name).join(', ') : '',
                 ...skills.map(skill => skill.description), addon.description].filter(Boolean).join('\n').slice(0, 4096);
             const parsed = parseBoundary({ schema: addonToolSourceSchema, input: { id: sourceName({ addon }), name: sourceName({ addon }),
                 kind: addon.kind, addonId: addon.id, description,

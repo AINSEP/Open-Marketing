@@ -14,7 +14,7 @@ import { parseCredentialCardManifest } from '../src/integration-credential-cards
 import { bindServerAddons, createNodeAddonEffects } from '../src/composition/addons.js';
 import { bindServerDatabase } from '../src/composition/database.js';
 import { loadAddonModule, readAddonYaml } from '../src/composition/serve.js';
-import { addonManagementTools, addonToolSchemas, integrationConnectHelp, invokeAddonManagementTool, invokeAddonTool, loadAddonToolSources, readAddonCatalog } from '../src/addon-tools.js';
+import { addonManagementTools, addonToolSchemas, integrationConnectHelp, invokeAddonManagementTool, invokeAddonTool, loadAddonToolSources, readAddonCatalog, addonGuidanceInput } from '../src/addon-tools.js';
 import { listOmTools } from '../src/om-tools.js';
 import { createExternalMcpStore } from '../src/external-mcp.js';
 import type { ExternalMcpConnection } from '../src/external-mcp.js';
@@ -249,6 +249,13 @@ it('finds an enabled package by embedded skill metadata and refuses disabled or 
         expect(await invokeAddonTool({ context, dependencies, sourceId: source.id, revision: source.revision, input: { skill: 'fixture-skill' } })).toMatchObject({ ok: false, error: { code: 'conflict' } });
         expect(value({ result: await loadAddonToolSources({ context, dependencies }) })).toEqual([]);
     } finally { await f.dispose(); }
+});
+
+it('lets the model ask for the markdown references vendor skills point at, and nothing outside references/', () => {
+    for (const file of ['references/models-and-plan-gates.md', 'references/campaigns.json'])
+        expect(addonGuidanceInput.safeParse({ skill: 'higgsfield-media', file }).success).toBe(true);
+    for (const file of ['SKILL.md', 'references/../SKILL.md', 'references/run.js', '/references/a.md'])
+        expect(addonGuidanceInput.safeParse({ skill: 'higgsfield-media', file }).success).toBe(false);
 });
 
 it('offers the bundled playbook to a fresh agent run without enabling anything by hand', async () => {
