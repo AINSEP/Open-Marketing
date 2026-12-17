@@ -34,6 +34,12 @@ it('builds the desktop snapshot the way desktop-build.yml does, then packages an
  expect(smoke.run).toContain('--installer');
 });
 
+it('raises the macOS open-file limit before packaging, so signing does not hit EMFILE', () => {
+ const lines = build.steps.find(({ name }) => name === 'Package the installer').run.trim().split('\n');
+ expect(lines[0]).toContain('ulimit -n "$(sysctl -n kern.maxfilesperproc)"');
+ expect(lines.at(-1)).toContain('pnpm om:package -- --node-dir');
+});
+
 it('signs only when all five secrets exist, and otherwise disables identity discovery', () => {
  const select = build.steps.find(({ name }) => name === 'Select signing');
  expect(Object.keys(select.env).sort()).toEqual(['APPLE_API_ISSUER', 'APPLE_API_KEY_ID', 'APPLE_API_KEY_P8', 'CSC_KEY_PASSWORD', 'CSC_LINK']);

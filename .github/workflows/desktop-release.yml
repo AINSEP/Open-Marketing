@@ -111,7 +111,11 @@ jobs:
             echo "Signing secrets are not all set: building an unsigned macOS app."
           fi
       - name: Package the installer
-        run: pnpm om:package -- --node-dir "$OM_NODE_DIR" ${OM_SIGN:-}
+        # macOS runners allow 256 open files; @electron/osx-sign opens every file in the app at once while
+        # looking for binaries to sign (EMFILE). Raise the soft limit to the per-process maximum.
+        run: |
+          if [ "$RUNNER_OS" = macOS ]; then ulimit -n "$(sysctl -n kern.maxfilesperproc)"; ulimit -n; fi
+          pnpm om:package -- --node-dir "$OM_NODE_DIR" ${OM_SIGN:-}
       - name: Installer carries the fixed release name
         env:
           ASSET: ${{ matrix.asset }}
