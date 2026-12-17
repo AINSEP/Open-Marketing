@@ -9,6 +9,9 @@
 
 .playground-toolbar { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: var(--jini-space-2) }
 
+/* An empty board has nothing to clear: its empty-state starter is the one action until something is drawn. */
+.playground-canvas:has(.playground-render-target:empty) .playground-toolbar { display: none }
+
 .playground-board {
   display: grid;
   flex: 1;
