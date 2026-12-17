@@ -444,8 +444,7 @@ it('exposes scoped results and replay-safe campaign refresh through the shared t
         }
         // Regression 2026-12-17: SubQ searched for the account halt eleven ways and never saw it.
         for (const query of ['halt all ads on the ad account', 'pause or stop all ads', 'emergency stop campaign']) {
-            const found = value({ result: listOmTools({ definitions, clock: f.clock, query, limit: 5 }) }).items;
-            expect(found.map(hit => hit.name)).toContain('om_halt_account');
+            expect(ranked.search({ query }, { limit: 5 }).map(hit => hit.id)).toContain('om_halt_account');
         }
         const results = definitions.find(tool => tool.name === 'om_measure_results')!;
         const refresh = definitions.find(tool => tool.name === 'om_measure_refresh')!;
