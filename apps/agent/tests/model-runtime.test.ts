@@ -6,7 +6,7 @@ import { providerTurnAdapters } from '@jini-ai/agent-runtime/providers/tool-turn
 import type { ProviderTurnAdapters } from '@jini-ai/agent-runtime/providers/tool-turn';
 import type { Locale, Outcome, RunEvent, StartRunRequest } from '@open-marketing/contracts';
 import { modelBrokerMaxBytes, toolRequestedPayloadSchema, toolResultPayloadSchema } from '@open-marketing/contracts';
-import { createModelRuntime, type ModelClient } from '../src/runtime/model.js';
+import { createModelRuntime, todayPrompt, type ModelClient } from '../src/runtime/model.js';
 import { createOmModelClient } from '../src/om-client/index.js';
 
 const bearer = 'run-fixture-'.padEnd(64, 'x');
@@ -161,7 +161,7 @@ it.each([{ locale: 'es', instruction: '\n\nReply in español unless the operator
   try {
    value({ result: await f.runtime.startRun(run({})) });
    await vi.waitFor(() => expect(f.upstreamRequests).toHaveLength(2));
-   expect(JSON.parse(f.upstreamRequests[0].body).system).toBe('Use OM tools.' + instruction);
+   expect(JSON.parse(f.upstreamRequests[0].body).system).toBe('Use OM tools.\n\n' + todayPrompt({ now: 1000 }) + instruction);
   } finally { await f.dispose(); }
  });
 
@@ -602,4 +602,10 @@ it('does not attribute an instruction result that arrives after cancellation', a
         ]);
         expect(f.upstreamRequests).toHaveLength(1);
     } finally { release.resolve(); await f.dispose(); }
+});
+
+// Regression 2026-12-17: API-key models have no clock, so SubQ asked the calendar for the date and then read the wrong month.
+it('tells API models the local date', () => {
+ expect(todayPrompt({ now: Date.UTC(2026, 11, 17, 12), timeZone: 'America/Los_Angeles' })).toBe('Today is 2026-12-17 (America/Los_Angeles).');
+ expect(todayPrompt({ now: Date.UTC(2026, 11, 17, 23, 30), timeZone: 'Asia/Tokyo' })).toBe('Today is 2026-12-18 (Asia/Tokyo).');
 });
