@@ -2431,7 +2431,8 @@ it('hubspot tools reach the fake service with the brokered token and carry the a
             contacts_bulk_upsert: 'destructive', contact_delete: 'destructive' });
         expect(f.tools.every(tool => tool.unavailableReason === undefined)).toBe(true);
         const call = ({ name, args }: { name: string; args: Record<string, unknown> }) => f.tool({ name }).invoke({ context, input: { operationId: 'op-' + name, connectionId: 'connection', accountId: null, arguments: args } });
-        expect(await call({ name: 'accounts_discover', args: { kind: 'accounts_discover' } })).toEqual({ ok: true, value: { accounts: [{ accountId: '4242' }], hasMore: false } });
+        // om_account_bind calls discovery with { accountId }, as for every plugin; a command kind is not part of its input.
+        expect(await call({ name: 'accounts_discover', args: { accountId: '4242' } })).toEqual({ ok: true, value: { accounts: [{ accountId: '4242' }], hasMore: false } });
         const listed = await call({ name: 'contacts_list', args: { kind: 'contacts_list', limit: 5 } });
         expect(listed).toMatchObject({ ok: true, value: { status: 'succeeded', records: [{ properties: { email: 'ada@example.test' } }, { properties: { email: 'grace@example.test' } }] } });
         expect(f.fake.state.calls.map(entry => [entry.method, entry.authorized])).toEqual([['GET', true], ['GET', true]]);

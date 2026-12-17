@@ -1,14 +1,14 @@
 import { z } from "zod";
 import { digestSchema, idSchema, scopeSchema } from "@open-marketing/contracts";
 import type { AppError, CallOptions, EffectEnvelope, Outcome, PluginCapabilityDependencies, PluginConfiguration, PluginToolsFactory } from "@open-marketing/contracts";
-import { encodeHubspotCommand, hubspotApproval, hubspotDigest, hubspotEffects, invocationSchema, parseTool } from "./commands.js";
-import type { HubspotCommand } from "./commands.js";
+import { encodeHubspotCommand, hubspotApproval, hubspotDigest, hubspotEffects, invocationSchema, parseTool, toolCommand } from "./commands.js";
 import type { HubspotApproval, HubspotRequest } from "./commands.js";
 import type { HubspotAdapter, HubspotDependencies, HubspotInvocation, HubspotResult } from "./ports.js";
 
 const origin = "https://api.hubapi.com";
 const configurationSchema = z.strictObject({ scope: scopeSchema, connectionId: idSchema, pluginDigest: digestSchema, bindingId: idSchema });
-const tokenSchema = z.strictObject({ accessToken: z.string().min(1).max(4096).regex(/^[\x21-\x7e]+$/) });
+/** Only the token is read; the host envelope also carries hooks such as requireReconnect. */
+const tokenSchema = z.object({ accessToken: z.string().min(1).max(4096).regex(/^[\x21-\x7e]+$/) });
 const portalSchema = z.object({ portalId: z.number().int().positive() });
 const recordSchema = z.object({ id: z.string().regex(/^\d{1,20}$/), properties: z.record(z.string(), z.string().nullable()).default({}) });
 const pagedSchema = z.object({ results: z.array(recordSchema).max(100), paging: z.object({ next: z.object({ after: z.string().regex(/^\d{1,20}$/) }) }).optional() });
@@ -140,7 +140,7 @@ export function createTools(required: PluginCapabilityDependencies): ReturnType<
         gateway: { dispatch: input => input.execute() },
         credentials: { access: (input, options) => required.credentials.access({ connectionId: input.connectionId, accountId: call.connection.accountId as PluginConfiguration["accountId"] }, options) },
         fetch: required.fetch, observer: required.observer, now: () => required.clock.now({}), deadline: input => AbortSignal.timeout(input.timeoutMs) });
-      const result = await adapter.invoke({ context: call.context, operationId: call.operationId, command: parsed.value as HubspotCommand }, optional);
+      const result = await adapter.invoke({ context: call.context, operationId: call.operationId, command: toolCommand({ name: call.name, input: parsed.value }) }, optional);
       return result.ok ? { ok: true, value: publicResult({ result: result.value }) } : result;
     } catch { return failure({ code: optional?.signal?.aborted ? "cancelled" : "unavailable" }); }
   } };

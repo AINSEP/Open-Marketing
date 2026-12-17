@@ -59,12 +59,19 @@ export function hubspotCapabilityId(required: { kind: HubspotKind }): string {
   if (effects.includes("destructive")) return effects.includes("write") ? "crm.records-bulk-write.v1" : "crm.records-delete.v1";
   return effects.includes("write") ? "crm.records-write.v1" : "crm.records-read.v1";
 }
+/** Host account binding calls every plugin's accounts_discover with { accountId? }, never a command kind. */
+export const accountDiscoveryInputSchema = z.strictObject({ accountId: objectId.optional() });
 /** Standard host tool ABI. Reads need only a connection; writes need the bound portal account. */
 export const { tools, parseTool } = definePluginTools({ tools: commandSchema.options.map(schema => {
   const kind = schema.shape.kind.value;
   return { name: kind, description: toolDescriptions[kind]!, effects: [...effectsByKind[kind]], capabilityId: hubspotCapabilityId({ kind }),
-    ...(effectsByKind[kind].every(effect => effect === "read") ? { connectionOnly: true as const } : {}), inputSchema: schema };
+    ...(effectsByKind[kind].every(effect => effect === "read") ? { connectionOnly: true as const } : {}),
+    inputSchema: kind === "accounts_discover" ? accountDiscoveryInputSchema : schema };
 }) });
+/** The validated tool input as one command; discovery's input names no kind. @complexity O(1). */
+export function toolCommand(required: { name: string; input: unknown }): HubspotCommand {
+  return required.name === "accounts_discover" ? { kind: "accounts_discover" } : required.input as HubspotCommand;
+}
 
 const listProperties = "firstname,lastname,email,phone,company,lifecyclestage,hs_lead_status,dealname,amount,dealstage,closedate";
 const noteAssociation = { contactId: 202, dealId: 214 } as const;

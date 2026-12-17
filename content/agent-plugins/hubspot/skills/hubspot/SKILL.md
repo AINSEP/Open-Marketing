@@ -14,7 +14,7 @@ You can create that token yourself on the user's behalf by using the browser (th
 If sign-in, two-factor or a permissions page blocks you, stop and leave one clear next action for the user.
 
 ## Tools
-Every call passes `kind` equal to the tool name. Reads need only the connection (`accountId` null). Writes need the HubSpot portal bound as the account: call `accounts_discover` once, then bind the returned portal ID through the account binding tool, and pass it as `accountId`.
+Every call except `accounts_discover` passes `kind` equal to the tool name; `accounts_discover` takes no arguments. Reads need only the connection (`accountId` null). Writes need the HubSpot portal bound as the account: call `accounts_discover` once, then bind the returned portal ID through the account binding tool, and pass it as `accountId`.
 - `accounts_discover` reads the portal ID.
 - Reads (run directly): `contacts_list`, `contacts_search`, `deals_list`. Page with the returned cursor (`after`).
 - Single writes (normal write grant): `contact_create`, `contact_update`, `deal_update`, `note_log` (needs a contact id, a deal id or both).
