@@ -105,6 +105,18 @@ it('lists background jobs and cancels only work that has not started', async () 
   await waitFor(() => expect(screen.queryByRole('button', { name: 'Cancel job' })).toBeNull());
 });
 
+// Root: the row printed job.jobId, so connected Activity showed raw UUIDs that the e2e visual sweep (36/37) refuses.
+it('keeps the internal job ID out of the visible row', async () => {
+  const jobId = '5621dbeb-4378-4d86-83f0-bbb881ce7189';
+  const f = fixture({ replies: {
+    om_jobs_list: () => ({ cursor: null, items: [{ jobId, operationId: 'op-1', handler: 'alerts.evaluate', state: 'pending', attempts: 0, availableAt: 1, createdAt: 1 }] }),
+  } });
+  render(createElement(JobControls, { api: f.api, runtime: f.runtime }));
+  const row = (await screen.findByText('alerts.evaluate')).closest('li')!;
+  expect(row.getAttribute('data-agent-selection-id')).toBe(jobId);
+  expect(row.textContent).not.toContain(jobId);
+});
+
 it('explains a job that already started and retries a failed list on request', async () => {
   let reads = 0;
   const f = fixture({ replies: {

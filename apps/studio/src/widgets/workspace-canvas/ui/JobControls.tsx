@@ -22,8 +22,9 @@ export function JobControls(props: JobControlsProps): ReactElement {
 function JobRow(props: { readonly job: Row }): ReactElement {
   const t = useT();
   const { job } = props;
+  // The job ID stays a selection attribute: raw IDs are internal copy, not owner-facing text.
   return <li data-agent-selection="row" data-agent-selection-id={job.jobId}>
-    <strong>{job.handler}</strong> <span className="row-status">{t(job.state)}</span> <code>{job.jobId}</code>
+    <strong>{job.handler}</strong> <span className="row-status">{t(job.state)}</span>
     {job.cancel && <Button variant="secondary" onPress={job.cancel}>{t('Cancel job')}</Button>}
   </li>;
 }
