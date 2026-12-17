@@ -112,6 +112,10 @@ export async function saveEvidence({ directory, db, cli, observations, runs, con
   if (capture?.turns.length) await writeFile(join(directory, 'replay.json'), JSON.stringify(capture, null, 2) + '\n');
 }
 
+function brief({ value }) {
+  return value === undefined ? '-' : JSON.stringify(value).slice(0, 300);
+}
+
 /** The saved chat text and tool outcomes, readable without opening evidence.json. */
 export function transcript({ runs }) {
   const lines = ['# Assistant transcript', ''];
@@ -119,7 +123,9 @@ export function transcript({ runs }) {
     lines.push('## Run ' + run.id + ' (' + run.status + ')', '');
     if (run.text) lines.push(String(run.text).trim(), '');
     for (const call of run.calls) lines.push('- ' + call.name + ' → ' +
-      (call.result?.status ?? 'pending') + (call.receipt?.status ? ' (receipt ' + call.receipt.status + ')' : ''));
+      (call.result?.status ?? 'pending') + (call.receipt?.status ? ' (receipt ' + call.receipt.status + ')' : '') +
+      // Arguments and the head of the answer show what the model looked for and why it kept looking. Fixture data only.
+      ' · in ' + brief({ value: call.input }) + ' · out ' + brief({ value: call.result?.output ?? call.result?.error }));
     if (run.calls.length) lines.push('');
   }
   return lines.join('\n');

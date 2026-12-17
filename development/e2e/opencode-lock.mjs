@@ -16,6 +16,8 @@ function privateEnv({ base, host }) {
   const inherited = Object.fromEntries(Object.entries(process.env).filter(([key]) => !key.startsWith('OPENCODE_') || keptOpencodeEnv.has(key)));
   const env = {
     ...inherited,
+    // Jini's run executor does not set this (only its detection path does); see shared-lessons inbox 2026-12-17.
+    OPENCODE_DISABLE_PROJECT_CONFIG: 'true',
     HOME: join(base, 'home'),
     XDG_CONFIG_HOME: join(base, 'opencode-xdg/config'),
     XDG_DATA_HOME: join(base, 'opencode-xdg/data'),
@@ -84,8 +86,10 @@ export function launchOpencode({ binary, base, host }) {
     const policy = existsSync(sandboxExec) ? processPolicy({ host }) : undefined;
     appendFileSync(log, JSON.stringify({ model, mcp: 'fixture http only' }) + '\n', { mode: 0o600 });
     observeNativeProcess({ policy, binary, argv, env, base });
-  } catch {
-    appendFileSync(log, JSON.stringify({ refused: 'OpenCode could not verify ' + stage }) + '\n', { mode: 0o600 });
+  } catch (error) {
+    // Assertion messages are fixed text from this file; they never carry env values.
+    const reason = error?.code === 'ERR_ASSERTION' ? String(error.message).split('\n')[0] : error?.name;
+    appendFileSync(log, JSON.stringify({ refused: 'OpenCode could not verify ' + stage, reason }) + '\n', { mode: 0o600 });
     throw new Error('OpenCode launch refused by the fixture guard');
   }
 }
