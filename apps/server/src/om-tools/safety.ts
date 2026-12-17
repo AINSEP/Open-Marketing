@@ -36,13 +36,15 @@ export function safetyDefinitions({ services, context }: { services: OwnerServic
     // their existing behavior, and the safety service still checks the caller's identity.
     const exactApproval = context.principal.kind === 'agent' ? true as const : undefined;
     return [
-        serviceDefinition({ name: 'om_safety_status', capability: 'Safety status', schema: account, policy: 'read',
+        serviceDefinition({ name: 'om_safety_status', capability: 'Ad account safety status: whether all ads on this account are halted by the emergency stop, or allowed to run', schema: account, policy: 'read',
+            searchKeywords: ['halt', 'halted', 'stopped', 'paused', 'emergency stop', 'kill switch', 'ad account'],
             invoke: ({ context, value, signal }) => services.safety.snapshot({ context, ...value }, { signal }) }),
         serviceDefinition({ name: 'om_allowance_get', capability: 'Generation allowance settings', schema: empty, policy: 'read',
             invoke: ({ context, signal }) => services.safety.getGenerationAllowance({ context }, { signal }) }),
         { ...serviceDefinition({ name: 'om_allowance_set', capability: 'Owner-only generation allowance setting. In Studio chat, open Settings → Allowance and stage a revision-checked owner proposal with page.fill instead of applying a change', schema: generationAllowanceSettingsSchema, policy: 'write', ownerOnly: true,
             invoke: ({ context, value: settings, signal }) => services.safety.setGenerationAllowance({ context, settings }, { signal }) }), exactApproval },
-        { ...serviceDefinition({ name: 'om_halt_account', sideEffects: 'local', capability: 'Local account halt', schema: account, policy: 'write', ownerOnly: true, ownerRoute: 'halt',
+        { ...serviceDefinition({ name: 'om_halt_account', sideEffects: 'local', capability: 'Emergency stop: halt (pause) all ads on one ad account. Records a durable local halt first; the ad platform may still be pending, so do not report remote ads as stopped until it confirms', schema: account, policy: 'write', ownerOnly: true, ownerRoute: 'halt',
+            searchKeywords: ['halt', 'stop all ads', 'pause all ads', 'emergency stop', 'kill switch', 'stop spending', 'ad account'],
             invoke: ({ context, value, signal }) => services.safety.halt({ context, adAccountId: value.accountId }, { signal }) }), exactApproval },
     ];
 }
