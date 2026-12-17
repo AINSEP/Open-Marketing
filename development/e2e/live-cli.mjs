@@ -32,14 +32,18 @@ export async function stageCli({ isolated, runtime }) {
   const codexHome = process.env.CODEX_HOME ?? join(host, '.codex');
   const claudeHome = process.env.CLAUDE_CONFIG_DIR;
   if (runtime === 'codex') isolated.env.OM_E2E_CODEX_HOME = codexHome;
-  // The daemon-launched lock script must pin the same model as the picker.
-  if (process.env.OM_E2E_OPENCODE_MODEL) isolated.env.OM_E2E_OPENCODE_MODEL = process.env.OM_E2E_OPENCODE_MODEL;
   const entry = { codex: ['./cli-lock.mjs', 'launchCodex'], claude: ['./claude-lock.mjs', 'launchClaude'],
     gemini: ['./agy-lock.mjs', 'launchAgy'], opencode: ['./opencode-lock.mjs', 'launchOpencode'] }[runtime];
   const lock = new URL(entry[0], import.meta.url).href;
   const args = JSON.stringify({ binary, base: isolated.base, codexHome, claudeHome, host });
   await writeFile(join(isolated.base, 'bin', selection.executable),
-    '#!' + process.execPath + '\nimport(' + JSON.stringify(lock) + ').then(m => m.' + entry[1] + '(' + args + '));\n', { mode: 0o700 });
+    // The daemon filters its environment, so the shim pins the picker's OpenCode model itself.
+    '#!' + process.execPath + '\n' + modelPin() + 'import(' + JSON.stringify(lock) + ').then(m => m.' + entry[1] + '(' + args + '));\n', { mode: 0o700 });
+}
+
+function modelPin() {
+  const model = process.env.OM_E2E_OPENCODE_MODEL;
+  return model ? 'process.env.OM_E2E_OPENCODE_MODEL = ' + JSON.stringify(model) + ';\n' : '';
 }
 
 export async function configureCli({ ctx, runtime }) {
