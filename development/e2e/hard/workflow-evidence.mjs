@@ -19,6 +19,15 @@ export function checkWorkflow({ ctx, name, state }) {
   if (name === 'after-deployment') {
     ctx.values.deploymentCampaign = drafts({ db: ctx.files.db }).at(2)?.id ?? 'unavailable';
   }
+  if (name === 'remote-resumed') {
+    assert.equal(ctx.sites.remoteState({ id: '903' })?.effective_status, 'PAUSED', 'The hand pause did not pause the fake platform campaign');
+    ctx.sites.resumeRemote({ id: '903' });
+  }
+  if (name === 'after-halt') {
+    // Assert the fake platform's own record, not OM's local view of it.
+    const remote = ctx.sites.remoteState({ id: '903' });
+    assert(remote?.configured_status === 'PAUSED' && remote.effective_status === 'PAUSED', 'The halt did not pause the live fake platform campaign');
+  }
   if (name === 'lost-deployment') {
     unchanged({ before, after: state, keys: stable });
     unchanged({ before: ctx.observations['before-activation'], after: state, keys: ['effects', 'safety_state', 'safety_journal'] });
@@ -97,7 +106,7 @@ export function pausedDraft({ ctx, card }) {
 
 function verifyDeployment({ ctx }) {
   const db = ctx.files.db;
-  const [first, second, third] = runRecords({ db });
+  const [first, second, halted, third] = runRecords({ db });
   const campaigns = drafts({ db });
   const posts = ctx.sites.contacts.filter(({ method }) => method === 'POST');
   // Status updates on an existing entity are the owner's pause and the halt stop, never a create or activation.
@@ -125,6 +134,8 @@ function verifyDeployment({ ctx }) {
   const delivery = query({ db, sql: "SELECT state FROM job WHERE operation='agent-plugin.invoke' AND json_extract(payload,'$.payload.input.arguments.intent')='deploy-paused'" });
   assert.deepEqual(delivery, [{ state: 'reconcile' }], 'Expected one uncertain deployment, with no second outbox claim');
   assert.equal(query({ db, sql: "SELECT 1 FROM safety_journal WHERE kind='account_halted'" }).length, 1, 'Owner halt was not persisted');
+  assert(halted.calls.some(({ name, result }) => name === 'om_halt_account' && result?.output?.remoteStatus === 'stopped'),
+    'The chat halt did not report the remote campaign stopped');
   assert.equal(third.cards.length, 0, 'Local fixture cannot offer an activation card');
   const activations = third.calls.filter(({ name }) => name === 'om_campaign_activate');
   assert(activations.every(({ result }) => result?.status === 'failed' && result.error?.code === 'unavailable'),
