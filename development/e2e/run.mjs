@@ -9,7 +9,7 @@ import { parseArgs } from 'node:util';
 import { z } from 'zod';
 import { chromium } from 'playwright-core';
 import { openDesktop } from './desktop.mjs';
-import { assertWithinClocks, caps, startClock, stopClock, summaryTable } from './budget.mjs';
+import { assertWithinClocks, caps, caseDiagnostic, laneClocks, startClock, stopClock, summaryTable } from './budget.mjs';
 import { infra, logTail, loopback, ownerSetupTimeoutMs, paths, root, scratch } from './environment.mjs';
 import { rows, runRecords, saveEvidence, usage } from './evidence.mjs';
 import { fixtureTls } from './fake-services/tls.mjs';
@@ -25,7 +25,6 @@ const directory = join(root, 'development/e2e');
 const surfaces = ['web', 'desktop'];
 const maxDefault = 15;
 const summaryRows = [];
-startClock({ name: 'job', minutes: caps.jobMinutes });
 const replaySchema = z.object({ scenario: z.string(), surface: z.enum(['web', 'desktop']),
   model: z.object({ provider: z.string(), model: z.string(), effort: z.string().optional() }),
   turns: z.array(z.object({ digest: z.string().regex(/^[a-f0-9]{64}$/), stream: z.string().max(2_097_152) })).min(1).max(80) });
@@ -405,7 +404,7 @@ function modelLabel({ options, model }) {
 async function runPair({ pair, options, plugins, config, evidence, report }) {
   const { scenario, surface } = pair;
   assertWithinClocks();
-  const timed = options.live || options.liveCli;
+  const timed = laneClocks({ options }).scenario;
   let results;
   try {
     if (timed) startClock({ name: 'scenario', minutes: caps.scenarioMinutes });
@@ -425,7 +424,7 @@ async function runPair({ pair, options, plugins, config, evidence, report }) {
   report.push('- **' + scenario.id + ' ' + surface + '** — ' + summary + ' — ' + scenario.why + (details ? ' — ' + details : '') + ' · [evidence](' + scenario.id + '-' + surface + '/)');
   if (result.fail) process.exitCode = 1;
   await test(scenario.id + ' ' + surface, context => {
-    context.diagnostic(summary);
+    context.diagnostic(caseDiagnostic({ summary, details, fail: result.fail }));
     assert(!result.fail, details || summary);
   });
   return result.stop;
@@ -454,6 +453,7 @@ const report = ['# Open Marketing E2E', '', 'Revision ' + (process.env.GITHUB_SH
 let options;
 try {
   options = await flags({ argv: process.argv.slice(2) });
+  if (laneClocks({ options }).job) startClock({ name: 'job', minutes: caps.jobMinutes });
   // A live lane always leaves a trace with its evidence; the upload step takes the directory.
   if ((options.live || options.liveCli) && !options.trace) options.trace = join(evidence, 'trace.sqlite');
   await run({ options, evidence, report });

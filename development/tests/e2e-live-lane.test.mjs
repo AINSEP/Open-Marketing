@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { assertTurnBudget, assertWithinClocks, caps, startClock, stopClock, summaryTable, turnCount } from '../e2e/budget.mjs';
+import { assertTurnBudget, assertWithinClocks, caps, caseDiagnostic, laneClocks, startClock, stopClock, summaryTable, turnCount } from '../e2e/budget.mjs';
 import { cliSelection } from '../e2e/cli-runtimes.mjs';
 import { assertOpencodeArgs } from '../e2e/opencode-lock.mjs';
 
@@ -21,6 +21,19 @@ it('fails waits at the started scenario deadline and ignores stopped clocks', ()
     expect(() => assertWithinClocks({ now: now + caps.scenarioMinutes * 60_000 })).toThrow('Exceeded the 15 minute scenario cap');
   } finally { stopClock({ name: 'scenario' }); }
   expect(() => assertWithinClocks({ now: Number.MAX_SAFE_INTEGER })).not.toThrow();
+});
+
+// Root: run.mjs started the 60-minute job clock at import for every lane, so a scripted CI run past an hour failed every later case.
+it('applies the AI-lane clocks only to live lanes, never to scripted CI runs', () => {
+  expect(laneClocks({ options: {} })).toEqual({ job: false, scenario: false });
+  expect(laneClocks({ options: { live: true } })).toEqual({ job: false, scenario: true });
+  expect(laneClocks({ options: { liveCli: true } })).toEqual({ job: true, scenario: true });
+});
+
+// Root: node:test printed only "FAIL (0/1)" per case and the reasons after the last case, which a cancelled job never reaches.
+it('prints a failing case reason on its own line', () => {
+  expect(caseDiagnostic({ summary: 'FAIL (0/1)', details: 'step 1 (catalog): boom', fail: true })).toBe('FAIL (0/1) — step 1 (catalog): boom');
+  expect(caseDiagnostic({ summary: 'PASS (1/1)', details: '', fail: false })).toBe('PASS (1/1)');
 });
 
 it('prints the job summary as case, result and first wrong step', () => {

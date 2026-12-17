@@ -10,6 +10,12 @@ function clockName({ name }) {
   return name;
 }
 
+/** Which hard clocks a lane runs under: the job cap matches the OpenCode lane's 60-minute workflow timeout,
+ * the scenario cap covers both live lanes. Scripted CI runs have their own workflow timeout and no clocks. */
+export function laneClocks({ options }) {
+  return { job: !!options.liveCli, scenario: !!(options.live || options.liveCli) };
+}
+
 /** Start one hard clock and return its deadline in epoch milliseconds. */
 export function startClock({ name, minutes, now = Date.now() }) {
   assert(Number.isFinite(minutes) && minutes > 0, 'A clock needs positive minutes');
@@ -41,6 +47,11 @@ export function assertTurnBudget({ runs, limit = caps.turns }) {
   const turns = turnCount({ runs });
   assert(turns <= limit, 'Exceeded the ' + limit + ' turn cap (' + turns + ')');
   return turns;
+}
+
+/** The per-case line node:test prints at once; a failing case carries its first reasons there. */
+export function caseDiagnostic({ summary, details, fail }) {
+  return fail && details ? summary + ' — ' + details : summary;
 }
 
 /** Markdown table: case, result, and the first wrong step of a failure. */
