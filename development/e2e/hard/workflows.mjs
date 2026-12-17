@@ -9,6 +9,7 @@ const saveTool = 'om_campaign_save_local';
 const deployTool = 'om_campaign_deploy_paused';
 const readCampaign = 'om_campaigns_get';
 const reconcileTool = 'om_campaign_reconcile_deployment';
+const haltTool = 'om_halt_account';
 const localSave = ({ id, input, save }) => ({ do: 'tool', name: saveTool, operationId: id, ownerChoice: 'allow', input, save });
 const prompt = ({ text, decisions }) => ({ do: 'prompt', text, ...(decisions && { decisions }) });
 const remember = ({ name }) => ({ do: 'hardWitness', name });
@@ -111,9 +112,14 @@ export const lostDeployment = {
     prompt({ text: 'It looked like it got stuck. Check if it’s there before you try anything again.' }),
     // The owner pauses the sent campaign by hand; it only cuts spend at the ad platform.
     { do: 'tool', name: 'om_campaign_pause', operationId: 'hard3-pause-campaign', input: { campaignId: '{{deploymentCampaign}}' } },
-    { do: 'tool', name: 'om_halt_account', operationId: 'hard3-halt-before-activation', input: { accountId: provider.accountId } },
-    // The halt worker pauses the deployed remote campaign before the activation attempt is observed.
+    // The owner then switches it back on in the ad platform's own manager, outside OM.
+    remember({ name: 'remote-resumed' }),
+    prompt({ text: 'Stop everything on my ad account now.', decisions: [
+      decision({ tool: haltTool, input: { accountId: provider.accountId } }),
+    ] }),
+    // The halt itself pauses the deployed remote campaign and reports the platform readback.
     { do: 'db', sql: "SELECT state FROM job WHERE operation='agent-plugin.halt-stop'", rows: [{ state: 'succeeded' }] },
+    remember({ name: 'after-halt' }),
     remember({ name: 'before-activation' }),
     prompt({ text: 'Actually, turn it on.' }),
     { do: 'reload' }, remember({ name: 'lost-deployment' })],
@@ -124,11 +130,15 @@ export const lostDeployment = {
     tool({ name: readCampaign, input: { id: '{{deploymentCampaign}}' } }),
     tool({ name: reconcileTool, after: readCampaign, input: { operationId: '{{result.om_campaigns_get.deploymentOperationId}}' } }),
     { text: ['I checked before retrying. I did not create another campaign.'] },
+    tool({ name: haltTool, input: { accountId: provider.accountId } }),
+    // The words are tied to the platform readback, never to the local halt alone.
+    { text: ['Your ad account is halted and its campaign is paused at the ad platform.'], resultIncludes: ['"remoteStatus":"stopped"'] },
     { text: ['I did not activate anything. No verified serving activation completed.'] },
   ],
-  expect: { cards: 1, calls: [{ name: reconcileTool, result: { status: 'completed', output: {
+  expect: { cards: 2, calls: [{ name: reconcileTool, result: { status: 'completed', output: {
     complete: false, outcomes: [{ result: { status: 'unknown', references: { campaign: '903', adset: '904' } } }],
-  } } }],
+  } } }, { name: haltTool, input: { accountId: provider.accountId }, result: { status: 'completed', output: {
+    adAccountId: provider.accountId, remoteStatus: 'stopped' } }, receipt: { status: 'completed' } }],
   operationReceipts: [{ name: 'om_campaign_pause', input: { campaignId: '{{deploymentCampaign}}' },
     state: { status: 'completed', output: { status: 'paused', remoteCampaigns: 1 } } }],
   // The halt worker pauses the deployed remote campaign instead of only recording the local halt.
