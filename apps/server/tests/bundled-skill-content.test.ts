@@ -68,6 +68,19 @@ it.each(localPlugins)('ships %s enabled with its declared capabilities admitted'
   if (existsSync(new URL(path, bundledRoot))) expectAdmitted({ name, declaration: JSON.parse(read({ path })) });
 });
 
+/** Registry packages carry no OM namespace of their own; the host admits them only through an overlay or a trusted page.
+ * Root: composio was listed from the registry with neither, so it seeded enabled but unadmitted and had no Connect control (e2e 01/53). */
+function hostAdmission(required: { name: string }): boolean {
+  const overlays = [new URL('../../../content/agent-plugin-overlays/' + required.name + '.json', import.meta.url), new URL(required.name + '/host-overlay.json', bundledRoot)];
+  const overlay = overlays.find(path => existsSync(path));
+  if (overlay) return hostOverlaySchema.parse(JSON.parse(readFileSync(overlay, 'utf8'))).admitted;
+  return (JSON.parse(read({ path: required.name + '/package-source.json' })).pages ?? []).length > 0;
+}
+
+it.each(registryPlugins)('admits the registry package %s through a host overlay or trusted page', name => {
+  expect(hostAdmission({ name })).toBe(true);
+});
+
 it('guides Meta account selection through saved connection IDs', () => {
   const skill = read({ path: 'meta-ads/skills/meta-ads/SKILL.md' });
   expect(skill).not.toContain('Only one Meta token is saved at a time');
