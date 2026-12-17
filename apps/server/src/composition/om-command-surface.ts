@@ -79,10 +79,11 @@ function preserveUnavailableCode({ request, definitions, reply }: {
 /** Unavailable owner/integration bindings keep their authored diagnostic. Available commands use
  * Jini structural inputs and Jini's schema/example validation, not OM argument synthesis. */
 export function toOmCommand(definition: OmToolDefinition): SurfaceCommand {
-    const { name: id, revision, description, inputSchema, modelInputSchema, inputExample, sourcePackage, unavailableReason, bindOperationId } = definition;
+    const { name: id, revision, description, inputSchema, modelInputSchema, inputExample, sourcePackage, searchKeywords, unavailableReason, bindOperationId } = definition;
     const input = modelInput({ inputSchema: modelInputSchema ?? inputSchema, bindOperationId });
     const readOnly = definition.policy === 'read';
-    const keywords = sourcePackage ? [sourcePackage.id, sourcePackage.name] : undefined;
+    const words = [...(sourcePackage ? [sourcePackage.id, sourcePackage.name] : []), ...(searchKeywords ?? [])];
+    const keywords = words.length ? words : undefined;
     if (unavailableReason) return { id, description, inputSchema: input, readOnly, unavailableReason,
         metadata: keywords && { search: { keywords: keywords.join(' ') } } };
     const example = inputExample ?? (Object.hasOwn(omInputExamples, id) ? omInputExamples[id] : undefined);

@@ -15,8 +15,10 @@ type CatalogInput = { definitions: readonly OmToolDefinition[]; clock: ClockPort
 /** Build from the caller's current view, without a shared or stale authorization cache. */
 export function catalogSnapshot({ definitions, clock }: CatalogInput) {
     const byId = new Map(definitions.map(tool => [tool.name, tool]));
-    const keywords = Object.fromEntries(definitions.flatMap(({ name, sourcePackage }) => sourcePackage
-        ? [[name, `${sourcePackage.id} ${sourcePackage.name}`]] : []));
+    const keywords = Object.fromEntries(definitions.flatMap(({ name, sourcePackage, searchKeywords }) => {
+        const words = [...(sourcePackage ? [sourcePackage.id, sourcePackage.name] : []), ...(searchKeywords ?? [])];
+        return words.length ? [[name, words.join(' ')]] : [];
+    }));
     const enricher = createSearchEnricher({ marker: ' [[OM search]]', keywords, questions: {} });
     return buildToolCatalogQuery({
         source: { list: () => definitions.map(definition => {

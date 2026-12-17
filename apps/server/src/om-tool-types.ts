@@ -78,6 +78,8 @@ export interface OmToolDefinition extends ToolDescriptor {
     /** Discovery annotations only. The dispatcher retains the original schema and fingerprint. */
     readonly modelInputSchema?: ToolDescriptor['inputSchema'];
     readonly sourcePackage?: { readonly id: string; readonly name: string };
+    /** Extra words tool search should match; the description stays model-facing prose. */
+    readonly searchKeywords?: readonly string[];
     /** Host-owned text included in the exact card and its argument digest. */
     readonly review?: string;
     readonly exactApproval?: true;

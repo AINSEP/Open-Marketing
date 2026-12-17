@@ -13,6 +13,8 @@ import type { LeadsService } from '@open-marketing/leads';
 import { createMemoryCampaignRepo } from '@open-marketing/campaigns';
 import { createMemoryAccountDispatchLock, createMemoryConfirmationExchange, createMemorySafetyRepo } from '@open-marketing/safety';
 import { buildOmToolDefinitions, createOmTools, listOmTools } from '../src/om-tools.js';
+import { createMemoryCatalog } from '@jini-ai/core/tool-catalog-memory';
+import { toOmCommand } from '../src/composition/om-command-surface.js';
 import { bindServerDatabase } from '../src/composition/database.js';
 import { formRetryPolicy } from '../src/composition/forms.js';
 import { bindReporting, localDayStart, reportingJob } from '../src/composition/reporting.js';
@@ -433,6 +435,13 @@ it('exposes scoped results and replay-safe campaign refresh through the shared t
         const hits = value({ result: listOmTools({ definitions, clock: f.clock, query: 'campaign results attributed unattributed enquiries', limit: 1 }) }).items;
         expect(hits).toMatchObject([{ name: 'om_measure_results' }]);
         expect(hits[0]?.description).toMatch(/attributed.*unattributed/i);
+        // Regression 2026-12-17: SubQ searched "campaign spend ... report" six ways and never saw this tool.
+        // Rank the assistant's command projection with Jini's weighted memory ranker (id 6, keywords 4, description 1).
+        const ranked = createMemoryCatalog(definitions.map(toOmCommand).map(command => ({ id: command.id, description: command.description,
+            keywords: [command.keywords ?? []].flat().join(' ') })));
+        for (const query of ['campaign spend report', 'campaign performance metrics', 'roi']) {
+            expect(ranked.search({ query }, { limit: 5 }).map(hit => hit.id)).toContain('om_measure_results');
+        }
         const results = definitions.find(tool => tool.name === 'om_measure_results')!;
         const refresh = definitions.find(tool => tool.name === 'om_measure_refresh')!;
         expect(results.policy).toBe('read');
