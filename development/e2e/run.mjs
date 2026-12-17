@@ -20,6 +20,7 @@ import { openWeb, restrictPages } from './web.mjs';
 import { verifyCoverageList } from './coverage.mjs';
 import { configureCli, stageCli, verifyCliLaunches } from './live-cli.mjs';
 import { cliSelection, runtimeName } from './cli-runtimes.mjs';
+import { parseShard, shardCases } from './shard.mjs';
 
 const directory = join(root, 'development/e2e');
 const surfaces = ['web', 'desktop'];
@@ -36,7 +37,7 @@ function readJson({ path }) {
 async function flags({ argv }) {
   const { values: { 'live-cli': legacyCli, runtime, ...values } } = parseArgs({ args: argv, options: { scenario: { type: 'string' },
     surface: { type: 'string' }, headed: { type: 'boolean' }, live: { type: 'boolean' }, 'live-cli': { type: 'boolean' },
-    attempts: { type: 'string' }, replay: { type: 'string' }, runtime: { type: 'string' }, trace: { type: 'string' } } });
+    attempts: { type: 'string' }, replay: { type: 'string' }, runtime: { type: 'string' }, trace: { type: 'string' }, shard: { type: 'string' } } });
   const selectedRuntime = runtime === undefined ? (legacyCli ? 'codex' : undefined) : runtimeName.parse(runtime);
   const liveCli = !!selectedRuntime;
   assert(!(values.live && liveCli), 'HTTP and CLI live lanes are mutually exclusive');
@@ -44,7 +45,9 @@ async function flags({ argv }) {
   assert(!liveCli || !values.surface || values.surface === 'web', 'Live CLI only runs in visible web Chromium');
   if (values.attempts) assert(liveCli && values.scenario && ['1', '5'].includes(values.attempts), 'Repeat only one selected live CLI case');
   const trace = z.string().trim().min(1).max(4096).transform(path => resolve(path)).optional().parse(values.trace);
-  if (!values.replay) return { ...values, trace, liveCli, runtime: selectedRuntime };
+  const shard = parseShard({ value: values.shard });
+  assert(!shard || !(values.live || liveCli || values.replay || values.scenario), 'Shard only a whole scripted lane');
+  if (!values.replay) return { ...values, trace, liveCli, runtime: selectedRuntime, shard };
   assert(!(values.live || liveCli), 'Replay and live are mutually exclusive');
   const replay = replaySchema.parse(await readJson({ path: values.replay }));
   assert(!values.scenario || values.scenario === replay.scenario, 'Replay targets a different scenario');
@@ -376,7 +379,7 @@ async function run({ options, evidence, report }) {
   const config = modelConfiguration({ plugins, options, env: process.env });
   const scenarios = await loadScenarios({ directory: join(directory, 'scenarios') });
   await verifyCoverageList({ scenarios });
-  const selected = cases({ scenarios: scenarios.filter(({ id }) => !options.scenario || id === options.scenario), options });
+  const selected = shardCases({ pairs: cases({ scenarios: scenarios.filter(({ id }) => !options.scenario || id === options.scenario), options }), shard: options.shard });
   assert(selected.length, 'No scenario matches the requested lane and surface');
   report.push(modelLabel({ options, model: config.model }), '');
   let stopped = false;
