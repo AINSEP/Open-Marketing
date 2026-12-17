@@ -35,7 +35,7 @@
             "id": "subq-savant-1.4",
             "label": "SubQ Savant 1.4",
             "efforts": [
-              { "id": "default", "label": "Default", "request": {} }
+              { "id": "medium", "label": "Standard", "request": {} }
             ],
             "pricing": {
               "inputUsdPerMTok": "0.10", "outputUsdPerMTok": "0.50", "cachedInputUsdPerMTok": "0.01",

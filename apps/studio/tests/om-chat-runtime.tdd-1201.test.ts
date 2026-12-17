@@ -327,3 +327,16 @@ it('R22 keeps the current effort when API mode is selected again', async () => {
   await act(async () => { result.current.changeMode('api'); });
   expect(host.saved()).toEqual(settings);
 });
+
+// Regression 2026-12-17: Jini's picker echoed its normalized selection through onSelectionChange; OM saved the
+// unchanged choice, the re-render made Jini echo again, and the send waited behind a save every second.
+it('does not save a picker echo of the choice that is already saved', async () => {
+  const host = await fixture();
+  const save = vi.fn(host.api.setSettings);
+  host.api.setSettings = save;
+  const { result } = host.renderRuntime();
+  await act(async () => { result.current.change({ agentId: 'om-runtime:sample-provider-a', model: 'sample-large' }); });
+  await act(async () => { result.current.change({ agentId: 'om-runtime:sample-provider-a', model: 'sample-large', reasoning: 'low' }); });
+  expect(save).not.toHaveBeenCalled();
+  expect(host.saved()).toEqual(connected);
+});
