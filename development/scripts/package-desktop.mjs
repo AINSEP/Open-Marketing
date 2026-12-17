@@ -213,5 +213,6 @@ async function main({ args }) {
 
 if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
  try { await main({ args: process.argv.slice(2) }); }
- catch (error) { console.error(`Packaging failed: ${error.message}`); process.exitCode = 1; }
+ // process.exit, not exitCode: after a builder failure something still ended the run with status 0, so CI passed a failed package.
+ catch (error) { console.error(`Packaging failed: ${error.message}`); process.exit(1); }
 }

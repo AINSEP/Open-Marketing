@@ -48,14 +48,16 @@ jobs:
     name: ${{ matrix.name }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 60
+    # Runners are pinned: macos-14 is retired, and windows-latest ships Visual Studio 2026, which node-gyp 11
+    # cannot find, so better-sqlite3 failed to compile. windows-2022 carries Visual Studio 2022.
     strategy:
       fail-fast: false
       matrix:
         include:
-          - { name: mac-arm64, os: macos-14, arch: arm64, asset: Open-Marketing-mac-arm64.dmg, node: node-v24.2.0-darwin-arm64.tar.gz }
+          - { name: mac-arm64, os: macos-15, arch: arm64, asset: Open-Marketing-mac-arm64.dmg, node: node-v24.2.0-darwin-arm64.tar.gz }
           # macos-13 is retired; macos-15-intel is GitHub's remaining Intel macOS runner.
           - { name: mac-x64, os: macos-15-intel, arch: x64, asset: Open-Marketing-mac-x64.dmg, node: node-v24.2.0-darwin-x64.tar.gz }
-          - { name: windows-x64, os: windows-latest, arch: x64, asset: Open-Marketing-windows-x64.exe, node: node-v24.2.0-win-x64.zip }
+          - { name: windows-x64, os: windows-2022, arch: x64, asset: Open-Marketing-windows-x64.exe, node: node-v24.2.0-win-x64.zip }
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -224,7 +226,7 @@ jobs:
   # visible with write access, hence contents: write; nothing here changes the release.
   verify-mac:
     needs: publish
-    runs-on: macos-14
+    runs-on: macos-15
     timeout-minutes: 20
     permissions:
       contents: write
