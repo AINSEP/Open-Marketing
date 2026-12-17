@@ -32,6 +32,8 @@ export async function stageCli({ isolated, runtime }) {
   const codexHome = process.env.CODEX_HOME ?? join(host, '.codex');
   const claudeHome = process.env.CLAUDE_CONFIG_DIR;
   if (runtime === 'codex') isolated.env.OM_E2E_CODEX_HOME = codexHome;
+  // The daemon-launched lock script must pin the same model as the picker.
+  if (process.env.OM_E2E_OPENCODE_MODEL) isolated.env.OM_E2E_OPENCODE_MODEL = process.env.OM_E2E_OPENCODE_MODEL;
   const entry = { codex: ['./cli-lock.mjs', 'launchCodex'], claude: ['./claude-lock.mjs', 'launchClaude'],
     gemini: ['./agy-lock.mjs', 'launchAgy'], opencode: ['./opencode-lock.mjs', 'launchOpencode'] }[runtime];
   const lock = new URL(entry[0], import.meta.url).href;
