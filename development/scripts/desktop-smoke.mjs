@@ -18,6 +18,8 @@ const installerKinds = { '.dmg': 'darwin', '.exe': 'win32' };
 const defaultPort = 43120;
 const defaultTimeoutMs = 120_000;
 const retryIntervalMs = 1000;
+// A silent NSIS install of the full app took over two minutes on a Windows runner; the default 120s killed it.
+const installTimeoutMs = 600_000;
 
 /** CLI boundary: validate the installer path, health port, window title and deadline.
  * @example parseSmokeOptions({ args: ['--installer', 'Open-Marketing-mac-arm64.dmg'] });
@@ -99,7 +101,7 @@ const installers = {
  },
  // NSIS oneClick installers take /S for silent and /D=<dir> (last, unquoted) for the target directory.
  win32: ({ installer, installDir }) => {
-  runCommand({ command: installer, args: ['/S', `/D=${installDir}`] });
+  runCommand({ command: installer, args: ['/S', `/D=${installDir}`], timeoutMs: installTimeoutMs });
   return { app: installDir, executable: join(installDir, `${appName}.exe`) };
  },
 };
@@ -174,9 +176,9 @@ function freePort() {
 }
 
 /** Synchronous bounded command; optional cleanup steps keep their best-effort semantics. */
-function runCommand({ command, args, optional = false }) {
- const result = spawnSync(command, args, { encoding: 'utf8', timeout: 120_000 });
- if (result.status !== 0 && !optional) throw new Error(`${command} ${args.join(' ')} failed: ${(result.stderr || result.stdout || '').trim()}`);
+function runCommand({ command, args, optional = false, timeoutMs = 120_000 }) {
+ const result = spawnSync(command, args, { encoding: 'utf8', timeout: timeoutMs });
+ if (result.status !== 0 && !optional) throw new Error(`${command} ${args.join(' ')} failed (status ${result.status}, signal ${result.signal}, ${result.error?.code ?? 'no spawn error'}): ${(result.stderr || result.stdout || '').trim()}`);
  return result.stdout;
 }
 

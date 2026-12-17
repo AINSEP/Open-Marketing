@@ -112,9 +112,9 @@ jobs:
           fi
       - name: Package the installer
         # macOS runners allow 256 open files; @electron/osx-sign opens every file in the app at once while
-        # looking for binaries to sign (EMFILE). Raise the soft limit to the per-process maximum.
+        # looking for binaries to sign (EMFILE). Raise the kernel ceiling (10240 was still too few on arm64), then the soft limit to it.
         run: |
-          if [ "$RUNNER_OS" = macOS ]; then ulimit -n "$(sysctl -n kern.maxfilesperproc)"; ulimit -n; fi
+          if [ "$RUNNER_OS" = macOS ]; then sudo sysctl -w kern.maxfiles=1000000 kern.maxfilesperproc=500000 > /dev/null || true; ulimit -n "$(sysctl -n kern.maxfilesperproc)"; ulimit -n; fi
           pnpm om:package -- --node-dir "$OM_NODE_DIR" ${OM_SIGN:-}
       - name: Installer carries the fixed release name
         env:
