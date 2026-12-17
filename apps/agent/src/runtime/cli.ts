@@ -23,6 +23,8 @@ import type { CliProgress } from './cli-attempt.js';
 import { nativePrompt, nativeSessionKey } from './cli-session.js';
 import type { CliStdioRegistration } from './cli-stdio-registration.js';
 import { bridgeTransport, nativeBridgeBindings } from './cli-native-bridge.js';
+import { mergeDiscoveredRows, startCliDiscovery } from './cli-discovery.js';
+import type { CliDiscovery } from './cli-discovery.js';
 
 type CliInput = Parameters<CliTurnRunner['run']>[0];
 interface Dependencies {
@@ -37,6 +39,8 @@ interface Dependencies {
  createExecutor: typeof createAgentExecutor; executorRuntime: CreateAgentExecutorOptions['runtime']; agentRuntime: CreateAgentExecutorOptions['agentRuntime'];
  stdioRegistration?: CliStdioRegistration;
  prepareBridge(required: Pick<Parameters<typeof prepareCliBridge>[0], 'tools' | 'signal' | 'executeTool'>): Promise<CliBridge>;
+ /** Registry ids to probe, each on its own; defaults to every Jini definition. Tests narrow it. */
+ agentIds?: readonly string[];
 }
 type ProviderSelection = Readonly<Record<string, readonly string[]>>;
 type ProviderValues = Record<string, Record<string, string>>;
@@ -168,8 +172,9 @@ function launchFailure(required: { error: unknown }): { code: 'unavailable'; cat
  */
 export function createCliRuntime(required: Dependencies): CliTurnRunner & { inventory(required: { refresh?: boolean; providerEnv?: Record<string, string[]> }): Promise<Outcome<CliInventory>> } {
  const launches: CliLaunchAudit[] = [];
+ const agentIds = required.agentIds ?? AGENT_DEFS.map(def => def.id);
  let detected: DetectedAgent[] | undefined;
- let detecting: Promise<DetectedAgent[] | undefined> | undefined;
+ let detecting: CliDiscovery | undefined;
  let discoveryFailed = false;
  let forcing = false;
  let scanPrint = '';
@@ -180,18 +185,17 @@ export function createCliRuntime(required: Dependencies): CliTurnRunner & { inve
   const values = await resolveProviderEnv({ deps: input.deps, selection: input.selection });
   return { values, print: providerFingerprint({ selection: input.selection, values }), missing: missingProviderNames({ selection: input.selection, values }) };
  }
- function scan(input: { force?: boolean; prepared: Prepared }): Promise<DetectedAgent[] | undefined> {
+ function scan(input: { force?: boolean; prepared: Prepared }): CliDiscovery {
   const changed = input.prepared.print !== scanPrint;
   if (detecting && !changed && (!input.force || forcing)) return detecting;
   const force = changed ? true : input.force;
   // Jini queues its forced probes behind in-flight probes. Superseded snapshots must not win, but the
-  // rows this probe fetched still belong to its caller.
-  const pending = required.native.detectAgents({}, { force, ...configuredProbeEnv({ values: input.prepared.values }) }).then(value => {
+  // rows this probe fetched still belong to its caller. Each runtime settles on its own probe.
+  const pending = startCliDiscovery({ agentIds, detect: query => required.native.detectAgents(query, { force, ...configuredProbeEnv({ values: input.prepared.values }) }) });
+  pending.all.then(value => {
    if (detecting === pending) { detected = value; discoveryFailed = false; }
-   return value;
   }, () => {
    if (detecting === pending) { discoveryFailed = true; scanPrint = ''; }
-   return undefined;
   }).finally(() => {
    if (detecting !== pending) return;
    detecting = undefined;
@@ -203,21 +207,27 @@ export function createCliRuntime(required: Dependencies): CliTurnRunner & { inve
   return pending;
  }
  /** A superseded run probes privately: same env shape, no force, and no write to the shared discovery state. */
- async function ownProbe(input: { values: ProviderValues }): Promise<DetectedAgent[]> {
-  try { return await required.native.detectAgents({}, { ...configuredProbeEnv({ values: input.values }) }); }
+ async function ownProbe(input: { values: ProviderValues; runtimeId: string }): Promise<DetectedAgent[]> {
+  try { return await required.native.detectAgents({ agentIds: [input.runtimeId] }, { ...configuredProbeEnv({ values: input.values }) }); }
   catch { throw { code: 'unavailable', category: 'cli_failed' }; }
  }
- /** Rows a run may validate: only from a probe made with its own values, never another selection's snapshot. */
- async function ownRows(input: { seq: number; prepared: Prepared }): Promise<DetectedAgent[]> {
-  if (input.seq !== selectionSeq) return ownProbe({ values: input.prepared.values });
-  const rows = await scan({ prepared: input.prepared });
-  if (rows) return rows;
-  throw { code: 'unavailable', category: 'cli_failed' };
+ /** Rows a run may validate: only from a probe made with its own values, never another selection's snapshot.
+  * A run waits for its own runtime's probe only, never for slower CLIs it will not launch. */
+ async function ownRows(input: { seq: number; prepared: Prepared; runtimeId: string }): Promise<DetectedAgent[]> {
+  if (input.seq !== selectionSeq) return ownProbe({ values: input.prepared.values, runtimeId: input.runtimeId });
+  try { return await scan({ prepared: input.prepared }).one({ runtimeId: input.runtimeId }); }
+  catch { throw { code: 'unavailable', category: 'cli_failed' }; }
  }
+ function currentRows(): DetectedAgent[] {
+  const base = detected ?? AGENT_DEFS.filter(def => agentIds.includes(def.id)).map(def => ({ ...def, models: def.fallbackModels, modelsSource: 'fallback' as const, available: false, authStatus: 'unknown' as const }));
+  return detecting ? mergeDiscoveredRows({ base, fresh: detecting.rows() }) : base;
+ }
+ /** Pending is per runtime: a CLI whose own probe finished is ready while slower CLIs keep probing. */
  function snapshot(input: { missing?: Record<string, string[]>; rows?: DetectedAgent[] } = {}): Outcome<CliInventory> {
   if (!input.rows && discoveryFailed && !detecting) return { ok: false, error: { code: 'unavailable', message: 'Local CLI discovery unavailable', retryable: true } };
-  const rows = input.rows ?? detected ?? AGENT_DEFS.map(def => ({ ...def, models: def.fallbackModels, modelsSource: 'fallback' as const, available: false, authStatus: 'unknown' as const }));
-  const runtimes = rows.slice(0, 64).map(agent => ({ ...runtimeFacts({ ...required, detected: agent, missing: input.missing?.[agent.id] }), discoveryPending: detecting !== undefined }));
+  const rows = input.rows ?? currentRows();
+  const runtimes = rows.slice(0, 64).map(agent => ({ ...runtimeFacts({ ...required, detected: agent, missing: input.missing?.[agent.id] }),
+   discoveryPending: detecting !== undefined && !detecting.settled({ runtimeId: agent.id }) }));
   return { ok: true, value: cliInventorySchema.parse({ runtimes, launches }) };
  }
  async function inventory(input: { refresh?: boolean; providerEnv?: ProviderSelection }): Promise<Outcome<CliInventory>> {
@@ -237,7 +247,7 @@ export function createCliRuntime(required: Dependencies): CliTurnRunner & { inve
    const seq = selectionSeq;
    const deps = memoLogin({ deps: required });
    const prepared = await prepare({ selection, deps });
-   const found = snapshot({ rows: await ownRows({ seq, prepared }) });
+   const found = snapshot({ rows: await ownRows({ seq, prepared, runtimeId: input.context.settings.runtimeId ?? '' }) });
    if (!found.ok) throw { code: 'unavailable', category: 'cli_failed' };
    validateCliSelection({ input, inventory: found.value, native: required.native });
    if (input.signal.aborted) throw { code: 'unavailable', category: 'cancelled' };
