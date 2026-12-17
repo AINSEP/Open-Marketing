@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!--
+  Entitlements for the hardened-runtime (Developer ID) macOS build. `build/` is electron-builder's
+  buildResources directory, so this file ships nowhere. The same file serves the app and its helpers
+  (entitlementsInherit): the renderer, GPU and utility helpers run V8 in their own right.
+
+  Deliberately absent: com.apple.security.cs.disable-library-validation, the largest single weakening
+  available. Add it only together with an observed load failure that needs it.
+-->
+<plist version="1.0">
+  <dict>
+    <!-- V8 allocates MAP_JIT memory; the hardened runtime kills the process on first use without this. -->
+    <key>com.apple.security.cs.allow-jit</key>
+    <true/>
+    <!-- Electron's V8 and WebAssembly also map executable memory that is not MAP_JIT. -->
+    <key>com.apple.security.cs.allow-unsigned-executable-memory</key>
+    <true/>
+  </dict>
+</plist>

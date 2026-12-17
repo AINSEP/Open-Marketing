@@ -48,7 +48,7 @@ type AttachBrowser = (required: { channel: ServerChannel }) => { close(): void }
 
 export function createDesktopApp(required: { host: ElectronHostPort; studioUrl?: string; attachBrowser?: AttachBrowser } & (
  { mode?: "local-sandbox"; children: ChildSupervisorPort } | { mode: "remote"; children?: ChildSupervisorPort }
-)): { start(): Promise<Outcome<void>>; stop(): Promise<Outcome<void>> } {
+)): { start(): Promise<Outcome<void>>; stop(): Promise<Outcome<void>>; reopen(): Promise<Outcome<void>> } {
  let starting: Promise<Outcome<void>> | undefined;
  let stopping: Promise<Outcome<void>> | undefined;
  let stopped = false;
@@ -121,7 +121,7 @@ export function createDesktopApp(required: { host: ElectronHostPort; studioUrl?:
   return closed;
  }
 
- return { start, stop };
+ return { start, stop, reopen: () => stopped ? Promise.resolve(cancelled) : required.host.reopen() };
 }
 
 /** Remote connections require HTTPS and use the server's sign-in flow. */

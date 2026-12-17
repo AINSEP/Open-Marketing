@@ -1,6 +1,7 @@
 /** Electron executable entry; all Node/Electron effects enter the sole composition root here. */
 import { app, BrowserWindow, dialog, Menu, screen, session, shell } from "electron";
 import { spawn, spawnSync } from "node:child_process";
+import { appendFileSync, mkdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { mkdir } from "node:fs/promises";
 import { createServer } from "node:net";
 import { performance } from "node:perf_hooks";
@@ -8,13 +9,19 @@ import { fileURLToPath } from "node:url";
 import { claimSingleInstanceLock } from "@jini-ai/desktop-host";
 import { createElectronShellPort } from "@jini-ai/desktop-host/electron";
 import { presenceDirPath } from "@jini-ai/desktop-host/electron/updates";
-import { decideBeforeQuit } from "@jini-ai/desktop-host/shutdown";
+import { registerSpellCheckContextMenu } from "@jini-ai/desktop-host/shell/spellcheck-menu";
+import { decideBeforeQuit, routeQuitSignals } from "@jini-ai/desktop-host/shutdown";
 import type { Outcome } from "@open-marketing/contracts";
 import { composeDesktop, packagedEnv, type createDesktopApp } from "./composition/index.js";
 import { initialWindowBounds, type ElectronEffects } from "./electron-host.js";
 import { createSignalGroup } from "./process-group.js";
 import { buildMenuTemplate } from "./app-menu.js";
+import { spellCheckLabels } from "./spellcheck-labels.js";
 import { createDesktopUpdates } from "./updates.js";
+import { showBootFailure } from "./boot-failure.js";
+import { createDesktopLog } from "./desktop-log.js";
+import { activateAction, quitsWhenLastWindowCloses } from "./lifecycle.js";
+import { boundsKey, createBoundsStore, rememberWindowBounds, startupBounds } from "./window-bounds.js";
 
 // Keep the origin stable: localStorage preferences are scoped to session AND origin.
 const localServerPort = 43120;
@@ -32,8 +39,63 @@ const pickFolder: NonNullable<ElectronEffects['pickFolder']> = ({ window }) => c
  dialog: { showOpenDialog: (_required, options) => dialog.showOpenDialog(window, { ...options, properties: ['openDirectory'] }) },
 }).openFolderDialog({});
 
+/** Local-only log under the app's logs path; created on first use because getPath("logs") needs no ready event. */
+const log = createDesktopLog({
+ directory: app.getPath("logs"),
+ now: () => new Date(),
+ files: {
+  makeDirectory: ({ path }) => { mkdirSync(path, { recursive: true, mode: 0o700 }); },
+  append: ({ path, text }) => { appendFileSync(path, text, { mode: 0o600 }); },
+  size: ({ path }) => { try { return statSync(path).size; } catch { return 0; } },
+  rename: ({ from, to }) => { renameSync(from, to); },
+  remove: ({ path }) => { rmSync(path, { force: true }); },
+ },
+});
+
+const openLogFolder = () => { void shell.openPath(app.getPath("logs")); };
+
+/** Plain-language failure window with Open log folder and Quit; the message is logged first. */
 function showError(required: { message: string }): void {
- dialog.showErrorBox("Open Marketing desktop", required.message);
+ showBootFailure(required, {
+  log: ({ message }) => log.error({ message }),
+  openLogFolder,
+  quit: requestQuit,
+  createWindow: options => {
+   const window = new BrowserWindow({ ...options, show: false, resizable: false, minimizable: false, maximizable: false,
+    webPreferences: { sandbox: true, contextIsolation: true, nodeIntegration: false, webviewTag: false } });
+   return {
+    loadUrl: ({ url }) => window.loadURL(url),
+    onNavigate: ({ listener }) => { window.webContents.on("will-navigate", listener); },
+    onClosed: ({ listener }) => { window.on("closed", listener); },
+    show: () => window.show(),
+   };
+  },
+ });
+}
+
+const boundsStore = createBoundsStore({ files: {
+ read: ({ path }) => { try { return readFileSync(path, "utf8"); } catch { return undefined; } },
+ write: ({ path, text }) => { writeFileSync(path, text, { mode: 0o600 }); },
+} });
+
+/** Studio's own window: remembered bounds, spelling/copy/paste context menu and crash logging. */
+function onStudioWindowCreated({ window }: { window: BrowserWindow }): void {
+ const key = boundsKey({ userDataDir: app.getPath("userData") });
+ const tracked = {
+  getNormalBounds: () => window.getNormalBounds(),
+  isMinimized: () => window.isMinimized(),
+  onGeometryChange: ({ listener }: { listener: () => void }) => { window.on("resize", listener); window.on("move", listener); },
+  onClose: ({ listener }: { listener: () => void }) => { window.on("close", listener); },
+ };
+ rememberWindowBounds({ window: tracked, store: boundsStore, key, schedule: ({ callback, delayMs }) => { const timer = setTimeout(callback, delayMs); return () => clearTimeout(timer); } });
+ registerSpellCheckContextMenu({ labels: spellCheckLabels, webContents: window.webContents, menuBuilder: Menu });
+}
+
+function openSettings(): void {
+ if (!primaryWindow || primaryWindow.isDestroyed()) return;
+ focusPrimaryWindow();
+ // Studio routes by hash; this only changes the page the already-loaded Studio shows.
+ void primaryWindow.webContents.executeJavaScript('location.hash = "settings"', true).catch(() => {});
 }
 
 /** Native quit waits for bounded owned-child cleanup; cleanup errors are shown explicitly. */
@@ -124,16 +186,33 @@ function createUpdates(): NonNullable<typeof updates> {
  } });
 }
 
+/** Crashes of a renderer or any Electron child process are logged, never sent anywhere. */
+function logProcessCrashes(): void {
+ app.on("render-process-gone", (_event, contents, details) => {
+  log.error({ message: `render-process-gone reason=${details.reason} exitCode=${details.exitCode} url=${contents.getURL()}` });
+ });
+ app.on("child-process-gone", (_event, details) => {
+  log.error({ message: `child-process-gone type=${details.type} reason=${details.reason} exitCode=${details.exitCode} name=${details.name ?? ""}` });
+ });
+}
+
 /** Resolve configured paths/environment after Electron readiness; no inherited server env. */
 async function start(): Promise<void> {
  await app.whenReady();
  // Chromium installs its own SIGTERM/SIGINT/SIGHUP handlers during startup, replacing any set earlier; its
  // quit path left the process alive 15-45s after cleanup finished. Registering after ready puts Node's in place.
- for (const signal of ["SIGTERM", "SIGINT", "SIGHUP"] as const) process.on(signal, requestQuit);
+ // The graceful quit still runs desktop.stop() (process-group cleanup); the deadline is only the last resort.
+ routeQuitSignals({ processLike: { on: ({ signal, listener }) => { process.on(signal, listener); } }, quit: requestQuit, forceExit: () => app.exit(0), deadlineMs: 30_000 });
+ log.info({ message: `starting ${app.name} ${app.getVersion()} (${process.platform}-${process.arch}, packaged=${app.isPackaged})` });
  if (quitting || finished) return;
  showSourceRunDockIcon();
  updates = createUpdates();
- Menu.setApplicationMenu(Menu.buildFromTemplate(buildMenuTemplate({ platform: process.platform, appName: app.name }, { checkForUpdates: () => { void updates?.checkNow(); } })));
+ Menu.setApplicationMenu(Menu.buildFromTemplate(buildMenuTemplate({ platform: process.platform, appName: app.name, packaged: app.isPackaged }, { actions: {
+  openSettings,
+  checkForUpdates: () => { void updates?.checkNow(); },
+  openExternal: ({ url }) => { void shell.openExternal(url); },
+  openLogsFolder: openLogFolder,
+ } })));
  const env = app.isPackaged ? { ...process.env, ...packagedEnv({ resourcesPath: process.resourcesPath, home: app.getPath("home") }, { platform: process.platform }) } : process.env;
  const composed = composeDesktop({
   env,
@@ -155,10 +234,15 @@ async function start(): Promise<void> {
    pickFolder,
    screen,
    createSession: required => session.fromPartition(required.partition, { cache: false }),
+   openExternal: ({ url }) => { void shell.openExternal(url); },
+   onWindowCreated: onStudioWindowCreated,
    createWindow: required => {
-    const window = new BrowserWindow({ ...required, ...initialWindowBounds({ workArea: screen.getPrimaryDisplay().workArea }) });
+    const fallback = initialWindowBounds({ workArea: screen.getPrimaryDisplay().workArea });
+    const bounds = startupBounds({ store: boundsStore, key: boundsKey({ userDataDir: app.getPath("userData") }), displays: screen.getAllDisplays(), fallback });
+    const window = new BrowserWindow({ ...required, ...bounds });
     primaryWindow = window;
-    window.once("closed", requestQuit); // the Studio window owns the app: open browser windows never keep it alive
+    // The Studio window owns the app on Windows/Linux: closing it quits. On macOS the app stays for the dock.
+    window.once("closed", () => { if (quitsWhenLastWindowCloses({ platform: process.platform })) requestQuit(); });
     return window;
    },
   },
@@ -181,6 +265,13 @@ async function start(): Promise<void> {
  updates.updater.startInBackground();
 }
 
+/** macOS dock click: focus the window, or reopen it after the user closed it. */
+function onActivate(): void {
+ const action = activateAction({ platform: process.platform, hasWindow: !!primaryWindow && !primaryWindow.isDestroyed(), running: desktop !== undefined && !quitting && !finished });
+ if (action === "focus") focusPrimaryWindow();
+ else if (action === "reopen") void desktop?.reopen().then(result => { if (!result.ok) log.error({ message: `reopen failed: ${result.error.message}` }); });
+}
+
 // Electron event wrappers retain the foreign event ABI; lifecycle logic stays above.
 if (claimSingleInstanceLock({ app: {
  requestSingleInstanceLock: () => app.requestSingleInstanceLock(),
@@ -199,6 +290,8 @@ if (claimSingleInstanceLock({ app: {
   if (action === "drain") requestQuit();
  });
  app.on("will-quit", () => updates?.updater.willQuit());
- app.on("window-all-closed", requestQuit);
+ app.on("window-all-closed", () => { if (quitsWhenLastWindowCloses({ platform: process.platform })) requestQuit(); });
+ app.on("activate", onActivate);
+ logProcessCrashes();
  void start();
 }

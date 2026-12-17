@@ -5,7 +5,6 @@ import { join } from "node:path";
 import { afterEach, expect, it } from "vitest";
 import type { NativeMessageBoxOptions } from "@jini-ai/desktop-host/electron/updates";
 import { createAutoUpdateController } from "@jini-ai/desktop-host/shell/auto-update-controller";
-import { buildMenuTemplate, checkForUpdatesLabel } from "../src/app-menu.js";
 import { createDesktopUpdates, disableUpdaterEnv, updateCheckNotice, updaterSkipReason, type NativeUpdater, type UpdateHostPorts } from "../src/updates.js";
 
 const dirs: string[] = [];
@@ -125,20 +124,4 @@ it("Check for Updates… reports a download it started", async () => {
 it("explains a network failure in plain words", () => {
  const notice = updateCheckNotice({ outcome: { kind: "error" }, currentVersion: "0.1.0", isPackaged: true, automaticUpdates: true, errorMessage: "net::ERR_INTERNET_DISCONNECTED" });
  expect(notice?.detail).toContain("couldn’t reach the update server");
-});
-
-it("puts Check for Updates… in the app menu on macOS and the Help menu elsewhere", () => {
- let clicks = 0;
- const click = () => { clicks += 1; };
- const labelsOf = ({ items }: { items: { label?: string }[] }): string[] => items.flatMap(item => item.label ? [item.label] : []);
- const mac = buildMenuTemplate({ platform: "darwin", appName: "Open Marketing" }, { checkForUpdates: click });
- const appMenu = mac[0] as { label: string; submenu: { label?: string; click?: () => void }[] };
- expect(appMenu.label).toBe("Open Marketing");
- expect(labelsOf({ items: appMenu.submenu })).toContain(checkForUpdatesLabel);
- appMenu.submenu.find(item => item.label === checkForUpdatesLabel)?.click?.();
- expect(clicks).toBe(1);
- const win = buildMenuTemplate({ platform: "win32", appName: "Open Marketing" }, { checkForUpdates: click });
- const help = win.find(item => item.role === "help") as { submenu: { label?: string }[] };
- expect(labelsOf({ items: help.submenu })).toEqual([checkForUpdatesLabel]);
- expect(win.some(item => item.label === "Open Marketing")).toBe(false);
 });

@@ -105,3 +105,18 @@ it('throws with the dependent and missing production package', () => {
   expect(() => stageTransitiveDependencies({ source, outDir: join(root, 'staged') })).toThrow('Unresolved production dependency: server -> om-fixture-missing-production-dep');
  } finally { rmSync(root, { recursive: true, force: true }); }
 });
+
+it('gives the hardened-runtime build entitlements for V8 and signs the DMG only when signing', () => {
+ const plist = readFileSync(new URL('../../apps/desktop/build/entitlements.mac.plist', import.meta.url), 'utf8');
+ for (const key of ['com.apple.security.cs.allow-jit', 'com.apple.security.cs.allow-unsigned-executable-memory']) expect(plist).toMatch(new RegExp(`<key>${key}</key>\\s*<true/>`));
+ expect(plist).not.toMatch(/<key>com\.apple\.security\.cs\.disable-library-validation<\/key>\s*<true/);
+ const signed = mac({ arch: 'arm64', sign: true }).config;
+ expect(signed.mac).toMatchObject({ entitlements: 'build/entitlements.mac.plist', entitlementsInherit: 'build/entitlements.mac.plist' });
+ expect(signed.dmg.sign).toBe(true);
+ expect(mac({ arch: 'x64' }).config.dmg.sign).toBe(false);
+});
+
+it('installs Windows shortcuts named Open Marketing and keeps user data on uninstall', () => {
+ const { config } = desktopBuildOptions({ desktop: '/fixture/apps/desktop', platform: 'win32', arch: 'x64', sign: false });
+ expect(config.nsis).toMatchObject({ createDesktopShortcut: true, createStartMenuShortcut: true, shortcutName: 'Open Marketing', deleteAppDataOnUninstall: false });
+});
