@@ -93,6 +93,7 @@ import { createConsentFileRecords, createNodeConsentFiles } from '@jini-ai/cooki
 import { writeJsonFileAtomicAsync } from '@jini-ai/platform/fs';
 import type Database from 'better-sqlite3';
 import { bindCalendarTools, calendarPluginId, type CalendarPlugin } from './calendar.js';
+import { bindSpreadsheetTools, spreadsheetFileReader, spreadsheetsPluginId, type SpreadsheetsPlugin } from './spreadsheets.js';
 import { createCalendarPage, handleCalendarPageRequest, type CalendarPageReader } from '../inbound/calendar-page.js';
 import type { CallContext, CallOptions, ClockPort, IdPort, ObserverPort, Outcome, ServiceContext, UnitOfWork } from '@open-marketing/contracts';
 import { z } from 'zod';
@@ -150,6 +151,9 @@ export interface ServerBootIo extends HttpEffects {
      * serve.ts supplies it when the installed @jini-ai/agent-plugins ships the calendar. Trust is not
      * supplied here: tools and page both follow the add-on catalog's verdict for the bundled package. */
     readonly calendar?: { plugin: CalendarPlugin; page?: Omit<CalendarPageReader, 'findVerdict'> };
+    /** The bundled Spreadsheets agent plugin (Arquero, in memory). serve.ts supplies it when its bundle is built;
+     * tools follow the add-on catalog's trust verdict for the bundled package, like the Calendar. */
+    readonly spreadsheets?: SpreadsheetsPlugin;
     readonly oauth?: OAuthHttpPorts & { pluginExchangeGet?: OAuthHttpPorts['fetchFn'] };
     readonly loadCredentialMaster?: (required: { configuration: KeyringConfiguration; masterHex?: string }) => Promise<Outcome<Uint8Array>>;
     /** Development only (desktop:dev): serve Studio from Vite instead of studioRoot, behind the same owner auth. */
@@ -485,6 +489,8 @@ export async function bootServer(required: {
             ledger: createChatRunLedger({ kernel: chatKernel, isDaemonRunId: () => true }, { now: () => required.clock.now({}) }) });
         const manualLeads = bindManualLeads({ ...required, unit: database.unit, reads: database.reads, digestKey, tokens: visits.tokens, subjectLane });
         services.leadEntry = { ...manualLeads, ...bindLeadImport({ manual: manualLeads, read: media.readAttachment, canRead: persistence.hasLeadAttachment, resolveName: persistence.leadAttachmentIdByName }) };
+        const spreadsheets = bootSpreadsheets({ plugin: required.io.spreadsheets, addons: resources.addons,
+            readFile: spreadsheetFileReader({ read: media.readAttachment, canRead: persistence.hasLeadAttachment, resolveName: persistence.leadAttachmentIdByName }) });
         const interrupted = await persistence.initialize({ context });
         if (!interrupted.ok) throw new Error('Assistant recovery unavailable');
         services.conversations = conversations;
@@ -567,7 +573,7 @@ export async function bootServer(required: {
                 const value = [...base.value, bindAccountTool({ ...required, context: context!, repo: catalogScope.accountBindings, plugins: pluginBackends })];
                 if (resources.addons) value.push(createIntegrationConnectionCard({ ids: required.ids, integrations, addons: resources.addons.addons,
                     readCredentialCards: resources.addons.readCredentialCards, frontend: resources.frontend!, surfaceExchanges }));
-                const extra = await bootExtraDefinitions({ sources: [pluginBackends, resources.addons?.federation, calendar], input });
+                const extra = await bootExtraDefinitions({ sources: [pluginBackends, resources.addons?.federation, calendar, spreadsheets], input });
                 if (!extra.ok) return extra;
                 if (extra.value.some(tool => tool.name === savedResultsToolName))
                     return localFailure({ code: 'conflict', message: 'Tool catalog contains the reserved saved-results name' });
@@ -990,6 +996,16 @@ async function enableConnectedPlugin(required: { context: CallContext; pluginId:
 export function desktopPid({ env }: { env: Readonly<Record<string, string | undefined>> }): number | null {
     const pid = Number(env.OM_DESKTOP_PID);
     return Number.isInteger(pid) && pid > 0 ? pid : null;
+}
+
+/** Bind the spreadsheet tools when serve.ts supplies the built plugin. They appear only while the add-on catalog
+ * trusts the bundled Spreadsheets package (switched on, active, shipped digest).
+ * @complexity O(tools) once at boot; one trusted-package lookup per catalog request. */
+function bootSpreadsheets(required: { plugin: ServerBootIo['spreadsheets']; addons: BootResources['addons']; readFile: Parameters<typeof bindSpreadsheetTools>[0]['readFile'] }) {
+    const addons = required.addons;
+    if (!required.plugin || !addons) return undefined;
+    const tools = bindSpreadsheetTools({ plugin: required.plugin, readFile: required.readFile });
+    return { definitions: async (input: { context: CallContext }) => await addons.findTrustedPage({ context: input.context, pluginId: spreadsheetsPluginId }) ? { ok: true as const, value: tools } : { ok: true as const, value: [] } };
 }
 
 /** Bind the Jini Calendar when serve.ts supplies it: its tools join the catalog as an extra definition

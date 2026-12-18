@@ -51,6 +51,7 @@
     "@testing-library/react": "16.3.0",
     "@testing-library/user-event": "14.6.1",
     "jsdom": "27.2.0",
+    "arquero": "8.0.3",
     "oauth-1.0a": "2.2.6",
     "oxlint": "1.95.0",
     "playwright-core": "1.61.1",

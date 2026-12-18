@@ -1,0 +1,16 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "spreadsheets",
+  "version": "0.1.0",
+  "description": "Analyze an uploaded CSV or TSV table in chat: describe columns, filter, group, total, rank and compare. Runs in the server process with no external service.",
+  "license": "Apache-2.0",
+  "extensions": {
+    "io.github.ainsep.openmarketing": {
+      "displayName": "Spreadsheets",
+      "version": 1,
+      "enabled": true,
+      "admitted": true,
+      "capabilities": []
+    }
+  }
+}

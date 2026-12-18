@@ -1,0 +1,9 @@
+{
+  "name": "@open-marketing-plugin/spreadsheets", "version": "0.1.0", "private": true,
+  "type": "module", "sideEffects": false,
+  "exports": { ".": { "types": "./io.github.ainsep.openmarketing/src/index.ts", "import": "./io.github.ainsep.openmarketing/dist/index.mjs" } },
+  "scripts": {
+    "build": "esbuild io.github.ainsep.openmarketing/src/index.ts --bundle --platform=node --format=esm --target=node24 --outfile=io.github.ainsep.openmarketing/dist/index.mjs",
+    "test": "vitest run io.github.ainsep.openmarketing/tests"
+  }
+}

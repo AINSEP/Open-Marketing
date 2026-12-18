@@ -23,6 +23,7 @@ import { createHttpClient, createNodeGuardedHttpPorts, guardedFetch } from '@jin
 import { oauthCallbackPath } from '../integration-oauth-contracts.js';
 import { bootServer, type BootedServer, type ServerBootIo } from './index.js';
 import { loadBundledCalendar } from './calendar-package.js';
+import { loadBundledSpreadsheets } from './spreadsheets.js';
 import { processChannel } from './desktop-bridge.js';
 import { localFailure, localStateRoot, readLocalFile, type LocalFilesystem } from './local-auth.js';
 import { createStudioDevProxy, studioDevUrl } from './studio-dev.js';
@@ -32,6 +33,11 @@ export function bundledCalendar(required: { projectRoot: string }) {
     return loadBundledCalendar({ ...required, resolve: ({ specifier }) => require.resolve(specifier), load: loadPluginModule,
         exists: ({ path }) => fs.stat(path).then(() => true, (error: NodeJS.ErrnoException) => { if (error.code === 'ENOENT') return false; throw error; }),
         readJson: async ({ path }) => JSON.parse(Buffer.from(await readLocalFile({ fs, path, maxBytes: 65536 })).toString('utf8')) as unknown });
+}
+/** The bundled Spreadsheets plugin, once `pnpm --filter`-free `esbuild` has built its dist; undefined until then. */
+export function bundledSpreadsheets(required: { projectRoot: string }) {
+    return loadBundledSpreadsheets({ ...required, load: loadPluginModule,
+        exists: ({ path }) => fs.stat(path).then(() => true, (error: NodeJS.ErrnoException) => { if (error.code === 'ENOENT') return false; throw error; }) });
 }
 async function loadPluginModule({ moduleUrl }: { moduleUrl: string }): Promise<Record<string, unknown>> { return import(moduleUrl); }
 /** Load a verified snapshot URL's default export; import errors propagate and plugin cost is unbounded. */
@@ -176,7 +182,7 @@ async function main(): Promise<void> {
             process.stdout.write('OM_READY ' + JSON.stringify(value) + '\n');
         } }, { studioDevUrl: devUrl.value });
     const result = await bootServer({ env: { ...process.env, OM_STATE_ROOT: localStateRoot({ env: process.env, home: homedir() }),
-        OM_TIMEZONE: process.env.OM_TIMEZONE ?? Intl.DateTimeFormat().resolvedOptions().timeZone }, io: { ...io, calendar: await bundledCalendar({ projectRoot: io.projectRoot }) }, clock, ids, observer },
+        OM_TIMEZONE: process.env.OM_TIMEZONE ?? Intl.DateTimeFormat().resolvedOptions().timeZone }, io: { ...io, calendar: await bundledCalendar({ projectRoot: io.projectRoot }), spreadsheets: await bundledSpreadsheets({ projectRoot: io.projectRoot }) }, clock, ids, observer },
         { desktop: processChannel({ process }) });
     if (!result.ok) {
         process.off('SIGTERM', onSignal);
