@@ -203,3 +203,10 @@ body:has(.om-jini-chat) .jini-runtime-agent__status { flex:1 1 0; min-width:0; p
 .om-jini-chat .jini-composer-footer { flex-wrap: wrap; row-gap: var(--jini-space-1); }
 /* Jini keeps the accessories at min-content, so a long runtime label pushed Send out of the dock; let them shrink and truncate. */
 .om-jini-chat .jini-composer-footer-trailing .jini-composer-footer-accessories { min-width: 0; flex: 0 1 auto; overflow: hidden; }
+/* Answer rhythm: Jini's chat leaves paragraphs at margin 0 and tables at 2px, so headings, text and tables touch. */
+.om-jini-chat .jini-message-assistant .jini-message-content > * + * { margin-block-start: var(--jini-space-3); }
+.om-jini-chat .jini-message-assistant .jini-message-content > :is(h1,h2,h3,h4,p:has(> strong:only-child)):not(:first-child) { margin-block-start: var(--jini-space-5); }
+.om-jini-chat .jini-message-assistant .jini-message-content > .jini-md-table-block { margin-block: var(--jini-space-3); }
+/* Charts: each A2UI surface is its own ext-events block with no spacing; space them and use a white card. */
+.om-jini-chat .jini-message-ext-events + .jini-message-ext-events { margin-block-start: var(--jini-space-4); }
+.om-jini-chat .om-report { background: var(--jini-bg); }
