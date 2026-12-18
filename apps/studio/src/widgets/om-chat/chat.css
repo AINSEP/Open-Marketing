@@ -210,3 +210,6 @@ body:has(.om-jini-chat) .jini-runtime-agent__status { flex:1 1 0; min-width:0; p
 /* Charts: each A2UI surface is its own ext-events block with no spacing; space them and use a white card. */
 .om-jini-chat .jini-message-ext-events + .jini-message-ext-events { margin-block-start: var(--jini-space-4); }
 .om-jini-chat .om-report { background: var(--jini-bg); }
+/* Owner 12-17: white composer (input bar), matching the white chat pane. */
+.om-jini-chat .jini-chat-pane .jini-composer,
+.om-jini-chat .jini-chat-pane .jini-composer:focus-within { background: var(--jini-bg); }
