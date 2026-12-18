@@ -1,0 +1,49 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "subq",
+  "version": "0.1.0",
+  "description": "SubQ Savant model choice, pricing and API-key connection form (OpenAI-compatible API).",
+  "license": "Apache-2.0",
+  "extensions": {
+    "io.github.ainsep.openmarketing": {
+      "displayName": "SubQ",
+      "version": 1,
+      "provides": ["model"],
+      "enabled": true,
+      "admitted": true,
+      "capabilities": {},
+      "credentialCards": [{
+        "target": "subq",
+        "title": "Connect SubQ",
+        "label": "SubQ API key",
+        "category": "AI models",
+        "intro": "Connect your SubQ account to use SubQ Savant models.",
+        "usedFor": ["Assistant model requests"],
+        "helpUrl": "https://docs.subq.ai/",
+        "helpLabel": "SubQ API documentation",
+        "baseUrl": "https://api.subq.ai",
+        "secretFields": [{ "name": "token", "label": "API key", "required": true }],
+        "saveKind": "api-key",
+        "saveTarget": "subq"
+      }],
+      "modelProvider": {
+        "protocol": "openai",
+        "endpoint": "https://api.subq.ai",
+        "label": "SubQ",
+        "models": [
+          {
+            "id": "subq-savant-1.4",
+            "label": "SubQ Savant 1.4",
+            "efforts": [
+              { "id": "medium", "label": "Standard", "request": {} }
+            ],
+            "pricing": {
+              "inputUsdPerMTok": "0.10", "outputUsdPerMTok": "0.50", "cachedInputUsdPerMTok": "0.01",
+              "source": "https://docs.subq.ai/", "observedOn": "2026-12-17"
+            }
+          }
+        ]
+      }
+    }
+  }
+}

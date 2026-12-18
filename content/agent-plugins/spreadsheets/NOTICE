@@ -1,0 +1,4 @@
+Open Marketing spreadsheets plugin. Apache-2.0.
+The built bundle (io.github.ainsep.openmarketing/dist/index.mjs) includes Arquero 8.0.3
+(Copyright (c) 2015-2025 University of Washington Interactive Data Lab, BSD-3-Clause),
+@uwdata/flechette (BSD-3-Clause) and acorn (MIT).

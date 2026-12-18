@@ -26,7 +26,8 @@ function leadWindow({ value }: { value: CampaignResults }) {
     return start === null || end === null ? undefined : { start, end };
 }
 export function savedResultsDefinition(required: { reporting: NonNullable<OmFeatureServices['reporting']> }): OmToolDefinition {
-    return serviceDefinition({ name: savedResultsToolName, capability: 'Campaign Results for lead attribution and ad performance. Read attributed and unattributed verified lead counts for enquiries, plus saved clicks, impressions and spend. Campaign attribution is not individual ad evidence. Reading saved results does not import browser data, export, schedule or share a report', policy: 'read',
+    return serviceDefinition({ name: savedResultsToolName, capability: 'Campaign spend and performance report: saved clicks, impressions, spend and verified leads per campaign over a date range. Also Campaign Results for lead attribution: attributed and unattributed verified lead counts for enquiries. Campaign attribution is not individual ad evidence. Read-only: it leaves browser data, exports, schedules and sharing to other tools', policy: 'read',
+        searchKeywords: ['spend', 'report', 'performance', 'metrics', 'roi', 'results', 'insights', 'analytics'],
         schema: reportingQuerySchema, outputSchema: resultsOutput,
         async invoke({ context, value, signal }) {
             const result = await required.reporting.results({ context, query: value.query }, { signal });

@@ -32,6 +32,8 @@ export function useOMChatRuntime(required: { sample: boolean; state: ChatState; 
     const choice = runtimeChoice({ selection: next, runtimes });
     if (!choice) return;
     if (required.sample) { preview.change({ ...next, reasoning: choice.effort }); return; }
+    // Jini echoes its normalized pick back; saving an unchanged choice re-renders and the echo repeats forever.
+    if (sameChoice({ a: choice, b: runtimeChoice({ selection, runtimes }) })) return;
     void required.session.selectRuntime(choice);
   };
   const choice = runtimeChoice({ selection, runtimes });
@@ -72,6 +74,12 @@ export function useOMChatRuntime(required: { sample: boolean; state: ChatState; 
 }
 
 /** Save the replacement first so the resend runs on the chosen AI, never the one that just failed. */
+type Choice = ReturnType<typeof runtimeChoice>;
+/** Same provider, model and effort: a save would change nothing. */
+function sameChoice({ a, b }: { a: Choice; b: Choice }): boolean {
+  return !!a && !!b && a.provider === b.provider && a.model === b.model && a.effort === b.effort;
+}
+
 async function retryWithAnotherRuntime(input: { session: ChatSession; choice: NonNullable<ReturnType<typeof runtimeChoice>>; text: string }): Promise<void> {
   if (!(await input.session.selectRuntime(input.choice))) return;
   await input.session.send({ text: input.text });

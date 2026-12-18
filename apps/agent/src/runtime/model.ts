@@ -172,7 +172,7 @@ async function performModelTurn(required: Turn): Promise<void> {
     const messages = [...required.context.messages.slice(-39).map(message => ({ role: message.role, content: message.text })), current];
     const tools = state.tools.map(tool => ({ id: tool.name, description: tool.description, inputSchema: tool.inputSchema }));
     const language = replyLanguage(required.context);
-    const system = language ? [deps.client.system, language].filter(Boolean).join('\n\n') : deps.client.system;
+    const system = [deps.client.system, todayPrompt({ now: deps.clock.now({}) })].filter(Boolean).join('\n\n') + (language ? '\n\n' + language : '');
     if (required.documents?.length) {
         const budget = modelBrokerMaxBytes - 256 * 1024 - Buffer.byteLength(JSON.stringify({ messages, tools, system }));
         current.content += inlineDocuments({ documents: required.documents, budget });
@@ -183,6 +183,13 @@ async function performModelTurn(required: Turn): Promise<void> {
     }, { baseUrl: deps.client.brokerBaseUrl + '/' + encodeURIComponent(required.context.settings.provider), maxTokens: 4096, maxToolTurns: agentPluginUsageLimit, signal: state.signal });
     if (!active(required)) throw new Error('Model run interrupted');
     if (result.stopReason !== 'stop') throw new Error('Model turn interrupted');
+}
+
+/** API models have no clock of their own (CLI runtimes get the date from their harness), so date ranges need it here. */
+export function todayPrompt(required: { now: number; timeZone?: string }): string {
+    const timeZone = required.timeZone ?? Intl.DateTimeFormat().resolvedOptions().timeZone;
+    const day = new Intl.DateTimeFormat('en-CA', { timeZone, year: 'numeric', month: '2-digit', day: '2-digit' }).format(required.now);
+    return 'Today is ' + day + ' (' + timeZone + ').';
 }
 
 /** Studio identifiers are hints for finding a target through the catalog. */

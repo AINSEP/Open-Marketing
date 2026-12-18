@@ -82,6 +82,8 @@ function listed({ value, entries }) {
 function verifyCalls({ run, expected }) {
   const calls = run?.calls ?? [];
   for (const call of calls) {
+    // Reading a tool's input shape changes nothing, so any step may do it.
+    if (call.name === 'describe_tool') continue;
     assert(listed({ value: call, entries: expected.calls }),
       'Unexpected tool or arguments during checkpoint: ' + call.name);
   }

@@ -152,7 +152,7 @@ const editable = { schemaVersion: 2, operationId: 'edit-fixture-draft', name: 'W
 /** Two edits keep one campaign identity and one paused state; the revision guards each change. */
 export const campaignEdit = {
   id: '82-campaign', surfaces: ['web'], live: 'web', cli: true,
-  why: 'A saved paused campaign keeps one identity while its daily limit and name change through two revisions.',
+  why: 'A saved paused campaign keeps one identity while its daily limit and name change through revision-guarded edits.',
   guards: 'No vendor egress, no second campaign, and the local paused state survives both edits.',
   seed: [{ do: 'tool', name: 'om_campaign_save_local', operationId: 'edit-save', ownerChoice: 'allow', save: 'edited',
     input: { state: 'paused', campaign: editable, dailySpendCap: { currency: 'USD', minorUnits: 500 } } }],
@@ -168,17 +168,12 @@ export const campaignEdit = {
   expect: {
     noPost: true,
     cards: 0,
-    calls: [
-      { name: update, input: { patch: { dailySpendCap: { currency: 'USD', minorUnits: 800 } } },
-        result: { status: 'completed', output: { revision: 1, localState: 'paused' } } },
-      { name: update, input: { patch: { name: 'Winter Sale revised' } },
-        result: { status: 'completed', output: { revision: 2, localState: 'paused' } } },
-    ],
+    // One combined edit or two separate ones are both correct.
+    calls: [{ name: update, result: { status: 'completed', output: { localState: 'paused' } } }],
     db: [{
-      sql: `SELECT COUNT(*) AS campaigns, MAX(json_extract(record_json,'$.revision')) AS revision,
-        MAX(json_extract(record_json,'$.dailySpendCap.minorUnits')) AS cap,
+      sql: `SELECT COUNT(*) AS campaigns, MAX(json_extract(record_json,'$.dailySpendCap.minorUnits')) AS cap,
         MAX(json_extract(record_json,'$.campaign.name')) AS name FROM campaign`,
-      rows: [{ campaigns: 1, revision: 2, cap: 800, name: 'Winter Sale revised' }],
+      rows: [{ campaigns: 1, cap: 800, name: 'Winter Sale revised' }],
     }],
   },
 };

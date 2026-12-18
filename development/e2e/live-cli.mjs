@@ -25,7 +25,7 @@ export async function stageCli({ isolated, runtime }) {
   // Local runs stay headed by default; cloud CI runs the same visible browser under Xvfb.
   assert(!process.env.CI || process.env.DISPLAY, 'The CLI lane in CI needs a virtual display (xvfb-run)');
   // OpenCode reads this key from the environment; it is never written to config, argv or evidence.
-  if (process.env.SUBQ_API_KEY) isolated.env.SUBQ_API_KEY = process.env.SUBQ_API_KEY;
+  if (process.env.SUBQ_API_KEY) Object.assign(isolated.env, { SUBQ_API_KEY: process.env.SUBQ_API_KEY, OM_CLI_PROVIDER_ENV: 'SUBQ_API_KEY' });
   const selection = cliSelection({ runtime });
   const binary = await cliBinary(selection);
   const host = homedir();
@@ -37,7 +37,13 @@ export async function stageCli({ isolated, runtime }) {
   const lock = new URL(entry[0], import.meta.url).href;
   const args = JSON.stringify({ binary, base: isolated.base, codexHome, claudeHome, host });
   await writeFile(join(isolated.base, 'bin', selection.executable),
-    '#!' + process.execPath + '\nimport(' + JSON.stringify(lock) + ').then(m => m.' + entry[1] + '(' + args + '));\n', { mode: 0o700 });
+    // The daemon filters its environment, so the shim pins the picker's OpenCode model itself.
+    '#!' + process.execPath + '\n' + modelPin() + 'import(' + JSON.stringify(lock) + ').then(m => m.' + entry[1] + '(' + args + '));\n', { mode: 0o700 });
+}
+
+function modelPin() {
+  const model = process.env.OM_E2E_OPENCODE_MODEL;
+  return model ? 'process.env.OM_E2E_OPENCODE_MODEL = ' + JSON.stringify(model) + ';\n' : '';
 }
 
 export async function configureCli({ ctx, runtime }) {
@@ -54,7 +60,8 @@ export async function configureCli({ ctx, runtime }) {
   observePickerWrites({ page, writes });
   const picker = page.getByRole('button', { name: 'Choose AI runtime', exact: true });
   await picker.click();
-  if (!advertisesModel({ runtime: detected, selected })) {
+  // The open picker may have loaded before OpenCode's key was chosen; a rescan refreshes its model list.
+  if (runtime === 'opencode' || !advertisesModel({ runtime: detected, selected })) {
     await page.getByRole('button', { name: 'Rescan PATH', exact: true }).click();
     ctx.cliEvidence.detectedAfterRescan = await detectedCli({ ctx, selected, settingsPath, exact: true });
   }
@@ -110,8 +117,10 @@ function recordPickerWrite({ response, writes }) {
 
 async function allowFullCliAccess({ ctx, settingsPath }) {
   const { settings } = await ctx.api({ path: settingsPath });
-  if (settings.fullCliAccess === true) return;
-  await ctx.api({ path: settingsPath, body: { ...settings, fullCliAccess: true } });
+  // OpenCode receives its provider key only after the owner picks it for that CLI (assistant settings cliProviderKeys).
+  const cliProviderKeys = { ...settings.cliProviderKeys, opencode: ['subq'] };
+  if (settings.fullCliAccess === true && settings.cliProviderKeys?.opencode?.includes('subq')) return;
+  await ctx.api({ path: settingsPath, body: { ...settings, fullCliAccess: true, cliProviderKeys } });
 }
 
 async function restrictCliPolicy({ ctx, runtime, settingsPath }) {

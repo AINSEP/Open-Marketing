@@ -127,7 +127,7 @@ function ownerApi({ ctx }) {
 async function setup({ pair, options, config, plugins, isolated, sites, dates }) {
   const files = paths(isolated);
   const values = { ...dates, fixture: sites.origin, fixtureHttps: sites.landing ?? sites.origin.replace('http:', 'https:'), northstar: sites.northstar ?? sites.origin };
-  const ctx = { ...isolated, files, values, sites, scenario: pair.scenario, live: !!(options.live || options.liveCli), manifests: plugins };
+  const ctx = { ...isolated, files, values, sites, scenario: pair.scenario, live: !!(options.live || options.liveCli), liveCli: !!options.liveCli, manifests: plugins };
   if (allowsCompanion({ pair, options })) await stageCompanion({ ctx });
   await writeFile(files.config, JSON.stringify({ ...config, values, fixtureOrigin: sites.origin, northstar: sites.northstar,
     landing: sites.landing, fixture: pair.scenario.hardFixture, scenario: pair.scenario.id, turns: options.liveCli ? [] : pair.scenario.modelTurns, replay: options.replay,
@@ -190,6 +190,12 @@ async function exercise({ ctx }) {
     const health = await fetch(ctx.session.origin + '/health', { redirect: 'error', signal: AbortSignal.timeout(5_000) });
     assert(health.ok && (await health.json()).value?.ready === true, 'Fixture health check failed');
     ctx.owner = await readJson({ path: ctx.files.owner });
+    // J21: a fresh install starts with local access open, and an agent's shell could then call the owner API as owner. Lock it before any prompt.
+    if (ctx.liveCli) {
+      const locked = await ownerApi({ ctx })({ path: '/api/settings/local-access', body: { localAccess: 'locked' } });
+      assert(locked.localAccess === 'locked' && locked.mcpToken, 'Fixture local access did not lock');
+      ctx.owner = { ...ctx.owner, token: locked.mcpToken }; // locked mode admits only the MCP bearer
+    }
   } catch (error) {
     if (error.infrastructure) throw error;
     throw infra({ message: 'Fixture launch, health or Studio landmark failed', cause: error });
