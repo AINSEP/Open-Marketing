@@ -1,9 +1,12 @@
 import { CommandRefusal, createCommandSurface, errorResult, META_TOOLS, type CommandSurfaceHost, type ToolCatalogBinding } from '@jini-ai/mcp';
+import type { ToolMetadata } from '@jini-ai/core';
 import { createSearchEnricher } from '@jini-ai/core/tool-catalog-memory';
-import { buildToolCatalogQuery, createMemoryCatalogStoreFactory } from '@jini-ai/registry/tool-catalog-builder';
+import { buildToolCatalogQuery, createMemoryCatalogStoreFactory, mergeKeywordMaps, type ToolDescriptor } from '@jini-ai/registry/tool-catalog-builder';
 import { EMPTY_COMMAND_INPUT_SCHEMA } from '@jini-ai/core/tool-command-validation';
 import type { DelegatedOperationReceipt } from '@jini-ai/protocol';
 import { boundedJsonSchema, type CallContext, type Outcome } from '@open-marketing/contracts';
+import type { AddonGuideDefinition } from '../om-tools/addons.js';
+import { withPluginSearch, type PluginSearchMetadata } from './plugin-catalog-search.js';
 import { omInputExamples } from '../om-tools/input-examples.js';
 import type { OmToolDefinition, OmTools } from '../om-tool-types.js';
 import { createResultPages } from './om-result-pages.js';
@@ -27,28 +30,21 @@ export function bindOmCommandSurface(required: CommandSurfaceHost<Caller>) {
     });
 }
 
-// Search-only vocabulary for OM workflows. Jini keeps it out of the authored descriptions.
-const commandSearch = createSearchEnricher({
-    marker: ' [[OM search]] ',
-    keywords: {
-        om_leads_list: 'show saved leads lead inbox enquiries',
-        om_measure_results: 'how campaigns are doing campaign performance results metrics',
-        om_campaign_propose_launch: 'launch a campaign proposal flight dates expected spend',
-        om_reports_export_csv: 'export a report as CSV download comma-separated data',
-        assistant_render_ui: 'make a chart from spreadsheet rows visualize data',
-        om_browser_commit: 'post to social media publish to a website',
-    },
-    questions: {},
-});
+const commandSearch = createSearchEnricher({ marker: ' [[OM search]] ', keywords: {}, questions: {} });
+
+function catalogDescriptor(command: SurfaceCommand & PluginSearchMetadata): ToolDescriptor & PluginSearchMetadata {
+    if (!('input' in command)) return command;
+    return { id: command.id, description: command.description, inputSchema: command.input, readOnly: command.readOnly,
+        metadata: command.metadata as ToolMetadata | undefined, pluginId: command.pluginId,
+        pluginDiscovery: command.pluginDiscovery, pluginCapability: command.pluginCapability };
+}
 
 function rankedCommandCatalog({ commands }: Pick<CommandSurfaceHost<Caller>, 'commands'>): ToolCatalogBinding | undefined {
     // OM binds immutable caller snapshots. Jini owns revision recovery for other command sources.
     if (!Array.isArray(commands) || !commands.some((command: SurfaceCommand) => 'input' in command)) return undefined;
     const snapshot: readonly SurfaceCommand[] = commands;
     const query = buildToolCatalogQuery({
-        source: { list: () => snapshot.map(command => 'input' in command
-            ? { id: command.id, description: command.description, inputSchema: command.input, readOnly: command.readOnly }
-            : command) },
+        source: { list: () => withPluginSearch({ descriptors: snapshot.map(catalogDescriptor) }) },
         storeFactory: createMemoryCatalogStoreFactory({}),
         enricher: commandSearch,
         classifier: { classify: () => 'command' },
@@ -117,10 +113,22 @@ export function toOmCommand(definition: OmToolDefinition): SurfaceCommand {
     const { name: id, revision, description, inputSchema, modelInputSchema, inputExample, unavailableReason, bindOperationId } = definition;
     const input = modelInput({ inputSchema: modelInputSchema ?? inputSchema, bindOperationId });
     const readOnly = definition.policy === 'read';
-    if (unavailableReason) return { id, description, inputSchema: input, readOnly, unavailableReason };
+    const discovery = { metadata: commandMetadata(definition), pluginId: definition.sourcePackage?.id,
+        pluginDiscovery: (definition as AddonGuideDefinition).pluginDiscovery, pluginCapability: definition.typedCapability };
+    if (unavailableReason) return { id, description, inputSchema: input, readOnly, unavailableReason, ...discovery };
     const example = inputExample ?? (Object.hasOwn(omInputExamples, id) ? omInputExamples[id] : undefined);
-    return { id, description, input, readOnly, example, bindOperationId, revision,
+    return { id, description, input, readOnly, example, bindOperationId, revision, ...discovery,
         usageNotes: example || modelInputSchema ? 'Illustrative only. Replace sample identifiers, values and dates with verified workspace data.' : undefined };
+}
+
+function commandMetadata({ name, sourcePackage, search }: OmToolDefinition): ToolMetadata | undefined {
+    if (!search && !sourcePackage) return undefined;
+    const sourceWords = sourcePackage && `${sourcePackage.id} ${sourcePackage.name}`;
+    const keywords = mergeKeywordMaps({ maps: [
+        { [name]: search?.keywords.join(' ') },
+        { [name]: sourceWords },
+    ] })[name];
+    return { search: { keywords, queries: search?.queries } };
 }
 
 function modelInput({ inputSchema, bindOperationId }: Pick<OmToolDefinition, 'inputSchema' | 'bindOperationId'>) {

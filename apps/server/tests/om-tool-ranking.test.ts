@@ -12,6 +12,23 @@ import { createNodeBootIo } from '../src/composition/serve.js';
 
 import { readRunAttachmentToolName } from '../src/om-tools/run-attachments.js';
 
+import { withPluginSearch } from '../src/composition/plugin-catalog-search.js';
+
+it('applies manifest vocabulary only to registered commands owned by that plugin', () => {
+    const [guide, owned, other] = withPluginSearch({ descriptors: [
+        { id: 'guide', pluginId: 'calendar-test', description: 'Read calendar instructions.', pluginDiscovery: {
+            keywords: ['appointment book'], capabilities: ['calendar.read'],
+            toolKeywords: { get_event: 'find appointment', other: 'wrong package', unknown: 'missing command' },
+        } },
+        { id: 'vendor_calendar_test_get_event', pluginId: 'calendar-test', description: 'Look up an event.' },
+        { id: 'other', pluginId: 'other-package', description: 'Other plugin.' },
+    ] });
+    expect(guide?.description).toContain('Plugin discovery: appointment book | calendar.read');
+    expect(owned?.metadata?.search?.keywords).toBe('find appointment');
+    expect(owned?.description).toContain('Plugin discovery: find appointment | calendar.read');
+    expect(other?.metadata).toBeUndefined();
+});
+
 const queries = [
     ["Can you analyze my CSV?", readRunAttachmentToolName],
     ["What columns are in the spreadsheet I just uploaded?", readRunAttachmentToolName],
