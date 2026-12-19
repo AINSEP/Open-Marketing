@@ -299,6 +299,24 @@ it('reports the end of stderr with the exit code and redacts a run token split a
  } finally { await f.close(); }
 });
 
+it('keeps the end of long stderr and reports the signal that stopped the CLI', async () => {
+ const f = await cliFixture({ adapter: 'jini' });
+ try {
+  await f.runtime.startRun(f.request); await f.entered;
+  f.child.stderr.write('earlier output '.repeat(180) + 'Free usage limit reached');
+  f.child.stdout.end(); f.child.stderr.end();
+  f.child.signalCode = 'SIGTERM';
+  f.child.emit('exit', null, 'SIGTERM');
+  f.child.emit('close', null, 'SIGTERM');
+  await f.ended;
+  const event = f.publications.at(-1);
+  expect(event).toMatchObject({ kind: 'error', payload: { code: 'unavailable', category: 'cli_failed' } });
+  const detail = (event?.payload as { detail?: string }).detail;
+  expect(detail).toMatch(/^Signal SIGTERM\. .*Free usage limit reached$/u);
+  expect(detail).toHaveLength(500);
+ } finally { await f.close(); }
+});
+
 it.each(['ENOENT', 'EACCES'])('reports a child %s error with its redacted message', async code => {
  const f = await cliFixture({ adapter: 'jini' });
  try {

@@ -20,8 +20,13 @@ export function nativeErrorText({ error }: { error: unknown }): string | undefin
 
 export function redactCliDetail({ text, exactSecrets }: { text?: string; exactSecrets: readonly (string | undefined)[] }): string | undefined {
  if (!text) return;
- const plain = stripVTControlCharacters(text).replace(/[\u0000-\u001F\u007F]/gu, ' ');
- return redactSecrets({ input: plain }, { exactSecrets, policy: 'aggressive' }).trim() || undefined;
+ const plain = diagnosticText({ text });
+ const normalized = exactSecrets.map(secret => secret && diagnosticText({ text: secret }));
+ return redactSecrets({ input: plain }, { exactSecrets: normalized, policy: 'aggressive' }).trim() || undefined;
+}
+
+function diagnosticText({ text }: { text: string }): string {
+ return stripVTControlCharacters(text).replace(/\p{Cc}/gu, ' ');
 }
 
 /** Bound raw stderr in bytes across writes so credentials split between chunks can still be scrubbed. */
@@ -44,8 +49,16 @@ export function nativeProcessFailure({ exactSecrets }: { exactSecrets: readonly 
    // The first token may have been clipped mid-credential.
    const text = clipped ? raw.replace(/^\S+/u, '') : raw;
    const tail = redactCliDetail({ text, exactSecrets });
-   const parts = [exit && exit + '.', message, tail].filter(Boolean);
-   return parts.join(' ').slice(0, assistantFailureDetailMaxChars).replace(/[\uD800-\uDBFF]$/u, '').trim() || undefined;
+   const summary = [exit && exit + '.', message].filter(Boolean).join(' ');
+   return boundedDetail({ summary, tail });
   },
  };
+}
+
+/** Reserve room for the process status, then keep the newest stderr that fits. */
+function boundedDetail({ summary, tail }: { summary: string; tail?: string }): string | undefined {
+ const space = summary ? ' ' : '';
+ const room = assistantFailureDetailMaxChars - summary.length - space.length;
+ const suffix = room > 0 && tail ? space + tail.slice(-room).replace(/^[\uDC00-\uDFFF]/u, '') : '';
+ return (summary + suffix).slice(0, assistantFailureDetailMaxChars).replace(/[\uD800-\uDBFF]$/u, '').trim() || undefined;
 }
