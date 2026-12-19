@@ -33,7 +33,7 @@ it('shows a memory chip and opens a breakdown by App, Server and Agent with warn
   const { host, calls, props } = hostWith(snapshot);
   try {
     render(createElement(Shell, props));
-    await userEvent.setup().click(screen.getByRole('button', { name: 'Settings' }));
+    await userEvent.setup().click(screen.getByRole('button', { name: 'Workspace menu' }));
     const chip = await screen.findByRole('menuitem', { name: /Memory/ });
     expect(chip.textContent).toContain('~0.7 GB');
     await userEvent.setup().click(chip);
@@ -53,7 +53,7 @@ it('says unavailable, never zero, when the server cannot read memory', async () 
     total: { rssBytes: null, memoryMetric: 'rss', cpuPercent: null, memoryWarning: false, cpuWarning: false } });
   try {
     render(createElement(Shell, props));
-    await userEvent.setup().click(screen.getByRole('button', { name: 'Settings' }));
+    await userEvent.setup().click(screen.getByRole('button', { name: 'Workspace menu' }));
     const chip = await screen.findByRole('menuitem', { name: /Memory/ });
     expect(chip.textContent).toContain('unavailable');
     expect(chip.textContent).not.toContain('0 MB');
