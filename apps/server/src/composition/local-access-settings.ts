@@ -1,3 +1,4 @@
+// JINI gap: createLocalAccessModeStore has a synchronous checkpoint and cannot await OM's scoped SQL commit and private launch-seal rotation.
 import { createHmac, timingSafeEqual } from 'node:crypto';
 import { z } from 'zod';
 import type { LocalAccess, Outcome, Scope, SqlSession } from '@open-marketing/contracts';
