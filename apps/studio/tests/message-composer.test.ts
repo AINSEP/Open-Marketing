@@ -45,6 +45,15 @@ it('previews segments, sends once with the exact text and maximum, then renders 
   const approvalCard = vi.fn(async () => ({ ok: true as const, value: card! }));
   const api: StudioApiPort = { ...createSampleStudioApi({ runtime: host.runtime }), tool, approvalCard };
   render(createElement(MessageComposer, { api, runtime: host.runtime, connections: [connection] }));
+  const form = screen.getByRole('button', { name: 'Review and send' }).closest('form')!;
+  const controls = [form, ...form.querySelectorAll<HTMLElement>('[data-agent-element]')];
+  expect(controls.map(control => [control.dataset.agentElement, control.dataset.agentRole, control.dataset.agentLabel])).toEqual([
+    ['message-submit', undefined, undefined], ['message-change-phone', undefined, undefined],
+    ['message-lookup', undefined, undefined], ['message-change-connection', 'button', 'Connection'],
+    ['message-change-text', undefined, undefined], ['message-change-purpose', undefined, undefined],
+    ['message-change-intent', 'button', 'Intent'], ['message-change-max-cost', undefined, undefined],
+    ['message-review-send', undefined, undefined],
+  ]);
   fireEvent.change(screen.getByLabelText('Contact phone'), { target: { value: '+15555550100' } });
   fireEvent.click(screen.getByRole('button', { name: 'Find contact' }));
   await screen.findByText('OM contact subject-1');
@@ -56,6 +65,7 @@ it('previews segments, sends once with the exact text and maximum, then renders 
   fireEvent.change(screen.getByLabelText('Maximum cost (USD cents)'), { target: { value: '25' } });
   fireEvent.click(screen.getByRole('button', { name: 'Review and send' }));
   const review = await screen.findByRole('article', { name: 'Review tool call' });
+  expect(screen.getByRole('button', { name: 'Check send status' }).dataset.agentElement).toBe('message-check-status');
   const sends = tool.mock.calls.filter(([input]) => input.call.name === 'om_message_send');
   expect(sends).toHaveLength(1);
   const call = sends[0]![0].call;
