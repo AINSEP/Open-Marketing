@@ -32,7 +32,7 @@ it.each(['installed', 'missing', 'unavailable'] as const)('shows the companion a
   const { runtime } = testRuntime();
   const api: StudioApiPort = { ...createSampleStudioApi({ runtime }),
     browserState: async () => ({ ok: true, value: { settings: { backendPluginId: 'fixture-driver', sites: {}, stopped: false }, tabs: [] } }),
-    browserBackends: async () => ({ ok: true, value: { items: [{ pluginId: 'ainsep-browser', label: 'AINSEP', installation }] } }),
+    browserBackends: async () => ({ ok: true, value: { items: [{ pluginId: 'other-browser', label: 'Example Companion', installUrl: 'https://example.com/browser/install', installation }] } }),
     browserBackend: async () => ({ ok: true, value: { pluginId: 'fixture-driver', id: 'fixture_browser', label: 'Fixture', values: { companionPath: '/saved' },
       fields: [{ name: 'companionPath', label: 'Companion override', kind: 'string', hidden: true },
         { name: 'nodePath', label: 'Node path', kind: 'string' }, { name: 'browser', label: 'Your browser', kind: 'enum', values: ['chrome'] }] } }),
@@ -40,12 +40,12 @@ it.each(['installed', 'missing', 'unavailable'] as const)('shows the companion a
   };
   render(createElement(BrowserPage, { api, runtime }));
   if (installation === 'installed') {
-    expect(await screen.findByText('AINSEP is installed.')).toBeDefined();
-    expect(screen.queryByRole('link', { name: 'Install AINSEP' })).toBeNull();
+    expect(await screen.findByText('Example Companion is installed.')).toBeDefined();
+    expect(screen.queryByRole('link', { name: 'Install Example Companion' })).toBeNull();
   } else {
-    if (installation === 'unavailable') expect(await screen.findByText('Could not check whether AINSEP is installed.')).toBeDefined();
-    const link = await screen.findByRole('link', { name: 'Install AINSEP' });
-    expect(link.getAttribute('href')).toBe('https://github.com/AINSEP/ainsep-in-browsers#install-in-chrome');
+    if (installation === 'unavailable') expect(await screen.findByText('Could not check whether Example Companion is installed.')).toBeDefined();
+    const link = await screen.findByRole('link', { name: 'Install Example Companion' });
+    expect(link.getAttribute('href')).toBe('https://example.com/browser/install');
   }
   expect(screen.getByText('Let the assistant use sites you’re already signed in to in your browser.')).toBeDefined();
   expect(await screen.findByRole('combobox', { name: 'Your browser' })).toBeDefined();
@@ -54,6 +54,26 @@ it.each(['installed', 'missing', 'unavailable'] as const)('shows the companion a
   await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Save browser settings' })));
   expect(api.browserCommand).toHaveBeenCalledWith(expect.objectContaining({ command: { kind: 'backend',
     body: { backendPluginId: 'fixture-driver', values: { companionPath: '/saved' } } } }));
+});
+
+it('removes a saved posting account from its channel in Browser settings', async () => {
+  const { runtime } = testRuntime();
+  const origin = 'https://social.example';
+  let postingAccounts: Record<string, { handle: string; label: string }> = { [origin]: { handle: '@saved', label: 'Saved' } };
+  const tool = vi.fn<NonNullable<StudioApiPort['tool']>>(async () => {
+    postingAccounts = {};
+    return { ok: true, value: { status: 'completed', output: { saved: true } } };
+  });
+  const api: StudioApiPort = { ...createSampleStudioApi({ runtime }), tool,
+    browserState: async () => ({ ok: true, value: { settings: { backendPluginId: null, sites: {}, stopped: false }, tabs: [], postingAccounts } }),
+  };
+  render(createElement(BrowserPage, { api, runtime }));
+  expect(await screen.findByText(/@saved/)).toBeDefined();
+  fireEvent.click(screen.getByRole('button', { name: 'Remove posting account for https://social.example' }));
+  await waitFor(() => expect(screen.queryByText(/@saved/)).toBeNull());
+  expect(tool).toHaveBeenCalledWith(expect.objectContaining({ call: expect.objectContaining({
+    name: 'om_browser_posting_account_set', input: { origin, account: null },
+  }) }));
 });
 
 it('shows the effective backend while backend discovery is still pending', async () => {

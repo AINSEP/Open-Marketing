@@ -187,7 +187,8 @@ export function bindBrowser(required: { db: SqlSession; audit: Pick<AuditService
     const desktop = createDesktopBridge({ channel: required.desktop, artifactsDir: join(required.stateRoot, 'browser-artifacts') });
     const backends = createBackends({ load, db: required.db, stateRoot: required.stateRoot,
         openChannel: createStdioChannelOpener({ env: required.env }), openCdpRelay: desktop.open });
-    const service = createBrowserService({ backends: backends.port, settings, postingAccounts: createOwnerPostingAccounts({ db: required.db }), audit: auditPort(required), digest,
+    const postingAccounts = createOwnerPostingAccounts({ db: required.db });
+    const service = createBrowserService({ backends: backends.port, settings, postingAccounts, audit: auditPort(required), digest,
         files: filesPort({ media: required.media, ids: required.ids, uploadRoot: join(required.stateRoot, 'browser-uploads') }),
         // AINSEP's inventory already requires explicit owner sharing. Restored Chrome tabs carry no such grant.
         allowSharedTabs: ({ backendId }) => backendId === 'ainsep-browser',
@@ -239,9 +240,15 @@ export function bindBrowser(required: { db: SqlSession; audit: Pick<AuditService
         if (result.value.status !== 'completed') return localFailure({ code: 'conflict', message: 'Browser control is pending' });
         return ok({ value: input.name === 'om_browser_stop' ? undefined : result.value.output });
     }
+    async function ownerState(input: RouteInput): Promise<Outcome<unknown>> {
+        const state = await service.state(input, input.options);
+        if (!state.ok) return state;
+        const accounts = await postingAccounts.list(input);
+        return accounts.ok ? ok({ value: { ...state.value, postingAccounts: accounts.value } }) : accounts;
+    }
     type Handler = (input: RouteInput) => Promise<Outcome<unknown>>;
     const routes: Readonly<Record<string, Handler>> = {
-        [browserRoutes.state]: input => service.state(input, input.options),
+        [browserRoutes.state]: ownerState,
         [browserRoutes.stop]: input => dispatchControl({ ...input, name: 'om_browser_stop', args: {} }),
         [browserRoutes.resume]: input => dispatchControl({ ...input, name: 'om_browser_settings', args: { op: 'resume' } }),
         [browserRoutes.backends]: listBackends,
@@ -276,7 +283,7 @@ export function bindBrowser(required: { db: SqlSession; audit: Pick<AuditService
         desktop.dispose();
     }
     const downloads = bindDownloads(required);
-    const tools: BrowserToolBinding = { service, capabilities, downloads, listBackends, readBackend: backend, ...(plugins ? { chooseBackend: (input, options) =>
+    const tools: BrowserToolBinding = { service, capabilities, downloads, listBackends, setPostingAccount: postingAccounts.set, readBackend: backend, ...(plugins ? { chooseBackend: (input, options) =>
         chooseBackend({ context: input.context, request: { backendPluginId: input.backendPluginId, ...(input.values ? { values: input.values } : {}) } }, options) } : {}) };
     return { tools, handleRequest, dispose };
 }

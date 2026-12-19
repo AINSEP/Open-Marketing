@@ -1,11 +1,10 @@
 import { useT } from '@jini-ai/ui';
 import { Select } from '@jini-ai/ui/admin-widgets';
 import { FetchQueryProvider } from '@jini-ai/ui/fetch-query';
-import type { BrowserCompanionInstallation } from '@open-marketing/contracts';
-import { ainsepInstallation } from '../../../shared/ui/ainsep-onboarding.rules.js';
+import { browserCompanion, type BrowserCompanion } from '../../../shared/ui/browser-onboarding.rules.js';
 import { selectChange } from '../../../shared/ui/select-change.js';
 import { useBrowserPage } from '../model/browser.hooks.js';
-import type { BrowserFieldRow, BrowserPageModel, BrowserPageProps, BrowserSiteRow, BrowserTabRow } from '../model/browser.hooks.js';
+import type { BrowserFieldRow, BrowserPageModel, BrowserPageProps, BrowserPostingAccountRow, BrowserSiteRow, BrowserTabRow } from '../model/browser.hooks.js';
 import './browser.css';
 
 /** Owner controls for the assistant's browser: Stop all, take over, site rules and the backend choice. */
@@ -15,24 +14,26 @@ export function BrowserPage(props: BrowserPageProps) {
 
 function BrowserContent(props: BrowserPageProps) {
   const page = useBrowserPage(props);
+  const companion = browserCompanion({ inventory: page.backends });
   return <div className="om-browser">
     <StatusCard page={page} />
     {page.error && <p role="alert" className="error-notice">{page.error}</p>}
-    <AinsepCard installation={page.backends && ainsepInstallation({ inventory: page.backends })} />
+    {companion && <CompanionCard {...companion} />}
     {page.ready && <TabsCard page={page} />}
+    {page.postingAccounts.length > 0 && <PostingAccountsCard rows={page.postingAccounts} />}
     {page.ready && <SitesCard page={page} />}
     {page.ready && <BackendCard page={page} />}
   </div>;
 }
 
-function AinsepCard({ installation }: { installation?: BrowserCompanionInstallation }) {
+function CompanionCard({ label, installation, installUrl }: BrowserCompanion) {
   const t = useT();
-  return <section className="settings-card" aria-labelledby="browser-ainsep">
-    <h2 id="browser-ainsep">AINSEP</h2>
+  return <section className="settings-card" aria-labelledby="browser-companion">
+    <h2 id="browser-companion">{label}</h2>
     <p>{t('Let the assistant use sites you’re already signed in to in your browser.')}</p>
-    {installation === 'installed' && <p>{t('AINSEP is installed.')}</p>}
-    {installation === 'unavailable' && <p>{t('Could not check whether AINSEP is installed.')}</p>}
-    {installation && installation !== 'installed' && <a href="https://github.com/AINSEP/ainsep-in-browsers#install-in-chrome" target="_blank" rel="noreferrer">{t('Install AINSEP')}</a>}
+    {installation === 'installed' && <p>{t('{name} is installed.', { name: label })}</p>}
+    {installation === 'unavailable' && <p>{t('Could not check whether {name} is installed.', { name: label })}</p>}
+    {installUrl && installation !== 'installed' && <a href={installUrl} target="_blank" rel="noreferrer">{t('Install {name}', { name: label })}</a>}
   </section>;
 }
 
@@ -75,6 +76,26 @@ function TabRow(props: BrowserTabRow) {
     <span><strong>{site}</strong> <span className="om-browser-muted">{mine ? t("You are in control") : t("Assistant in control")}</span></span>
     <button type="button" ref={props.focusRef} data-agent-element={props.handle} onClick={props.onToggle}
       aria-label={mine ? t("Hand back {site}", { site }) : t("Take over {site}", { site })}>{mine ? t("Hand back") : t("Take over")}</button>
+  </li>;
+}
+
+function PostingAccountsCard({ rows }: { rows: BrowserPostingAccountRow[] }) {
+  const t = useT();
+  return <section className="settings-card" aria-labelledby="browser-posting-accounts">
+    <h2 id="browser-posting-accounts">{t('Saved posting accounts')}</h2>
+    <ul className="om-browser-list">{rows.map(renderPostingAccount)}</ul>
+  </section>;
+}
+
+function renderPostingAccount(row: BrowserPostingAccountRow) {
+  return <PostingAccountRow key={row.origin} {...row} />;
+}
+
+function PostingAccountRow({ origin, account, busy, onRemove }: BrowserPostingAccountRow) {
+  const t = useT();
+  return <li>
+    <span><strong>{origin}</strong> <span className="om-browser-muted">{account.handle}</span></span>
+    <button type="button" onClick={onRemove} disabled={busy} aria-label={t('Remove posting account for {site}', { site: origin })}>{t('Remove')}</button>
   </li>;
 }
 
