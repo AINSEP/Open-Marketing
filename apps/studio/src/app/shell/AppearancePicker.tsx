@@ -11,12 +11,7 @@ export function AppearancePicker(props: { appearance: Appearance }) {
     <span className="eyebrow">{t('DEVICE PREFERENCES')}</span>
     <fieldset style={{ display: "flex", flexWrap: "wrap", gap: 12, border: 0, padding: 0, minWidth: 0 }}>
       <legend>{t('Theme')}</legend>
-      <ThemeChoice appearance={props.appearance} theme={props.appearance.themes[0]} />
-      <ThemeChoice appearance={props.appearance} theme={props.appearance.themes[1]} />
-      <ThemeChoice appearance={props.appearance} theme={props.appearance.themes[2]} />
-      <ThemeChoice appearance={props.appearance} theme={props.appearance.themes[3]} />
-      <ThemeChoice appearance={props.appearance} theme={props.appearance.themes[4]} />
-      <ThemeChoice appearance={props.appearance} theme={props.appearance.themes[5]} />
+      {renderThemeChoices(props)}
     </fieldset>
     <div className="appearance-control"><label htmlFor="appearance-mode">{t('Appearance')}</label>
       <select className="jini-input" data-agent-element="appearance-mode" data-agent-role="field" data-agent-label={t('Appearance')} id="appearance-mode" value={props.appearance.preference} onChange={props.appearance.change}>
@@ -31,6 +26,12 @@ export function AppearancePicker(props: { appearance: Appearance }) {
       <AccentChoice appearance={props.appearance} choice={ACCENTS.violet} />
     </fieldset>
   </section>;
+}
+
+function renderThemeChoices({ appearance }: { appearance: Appearance }) {
+  const choices = [];
+  for (const theme of appearance.themes) choices.push(<ThemeChoice key={theme.id} appearance={appearance} theme={theme} />);
+  return choices;
 }
 
 /** Preview colours are registry samples, never style values from storage or user input. */

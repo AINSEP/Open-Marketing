@@ -1,0 +1,26 @@
+/* Studio roles shared by themes that supply a palette instead of a full material system. */
+:root:is([data-admin-theme="graphite"], [data-admin-theme="daybreak"]) {
+  --jini-default-app-bg: var(--jini-bg);
+  --jini-default-panel-bg: var(--jini-surface);
+  --jini-default-panel-border: var(--jini-border);
+  --jini-default-panel-shadow: none;
+  --jini-default-control-bg: var(--jini-bg);
+  --jini-default-control-border: var(--jini-border);
+  --jini-theme-border-width: 1px;
+  --jini-panel-shadow-inset: 0 0 transparent;
+  --jini-panel-text: var(--jini-text);
+  --jini-panel-muted: var(--jini-muted);
+  --jini-rail-text: var(--jini-text);
+  --jini-rail-muted: var(--jini-muted);
+  --jini-sidebar-rail-width: 60px;
+  --jini-nav-active-bg: var(--jini-accent-soft);
+  --jini-nav-active-text: var(--jini-accent-strong);
+  --jini-nav-active-indicator: var(--jini-accent-strong);
+  --jini-tab-bg: var(--jini-surface);
+  --jini-tab-active-bg: var(--jini-bg);
+  --jini-tab-active-text: var(--jini-text);
+  --jini-tab-radius: var(--jini-radius-sm);
+  --jini-radius-nav: var(--jini-radius-sm);
+  --jini-focus-width: 2px;
+  --jini-text-faint: var(--jini-muted);
+}
