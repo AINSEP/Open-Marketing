@@ -1,6 +1,6 @@
 /** Browser binding only: Jini owns execution, frontend attachment and invocation deduplication. */
 import { z } from 'zod';
-import { chatDisplayActionHandle, chatDisplaySchema, chatWatchPreferenceHandle, watchPreferenceSchema } from '@open-marketing/contracts';
+import { chatDisplayActionHandle, chatDisplaySchema, chatWatchPreferenceHandle, watchPreferenceSchema, type Outcome } from '@open-marketing/contracts';
 import { createDomPageDriver, createPageEffects, type DomPageDriverRequired, type PageEffectsRequired } from '@jini-ai/agentic/dom';
 import { isValidElementHandle, resolveHandleSelector } from '@jini-ai/core/agent-handles';
 import type { PageDriver, PageScrollInput } from '@jini-ai/agentic';
@@ -13,7 +13,10 @@ import { stageAllowanceOwnerHandoff } from '../../../shared/ui/allowance-owner-h
 
 type WatchPreference = z.infer<typeof watchPreferenceSchema>;
 
+type ThemePackAction = (required: { input: unknown }) => Outcome<unknown>;
+
 export type StudioPageDriver = PageDriver & {
+    themePackAction?(required: { input: unknown }, optional?: { signal?: AbortSignal }): unknown;
     stageAllowance?(input: { text: unknown }, options?: { signal?: AbortSignal }): ReturnType<typeof stageAllowanceOwnerHandoff>;
     findExactElement(input: { handle: string }): ReturnType<PageDriver['findElements']>;
 };
@@ -47,6 +50,7 @@ export function createStudioPageDriver(required: {
     currentRun(): { runId: string; expiresAt: number; frontendSessionId?: string } | null;
     localWriteHandles: ReadonlySet<string>;
     chatDisplay?: ChatDisplay;
+    themePackAction?: ThemePackAction;
     watchMode?(): {
         getSnapshot(): { preference: WatchPreference };
         preference(input: { value: WatchPreference }): void;
@@ -141,8 +145,17 @@ export function createStudioPageDriver(required: {
             throw new Error('Control is unavailable to the page driver');
         input.effect({ element });
     }
+    function themePackAction(input: { input: unknown }, options: { signal?: AbortSignal } = {}): unknown {
+        options.signal?.throwIfAborted();
+        admitted({ bound: true });
+        const result = required.themePackAction?.(input);
+        if (!result) throw new Error('Theme pack settings are unavailable.');
+        if (!result.ok) throw new Error(result.error.message);
+        return result.value;
+    }
     return { driver: {
         ...driver,
+        themePackAction: required.themePackAction ? themePackAction : undefined,
         stageAllowance({ text }, options) {
             const run = admitted({ bound: true });
             return stageAllowanceOwnerHandoff({ text, root: required.dom.root, active: () => {

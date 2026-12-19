@@ -1,5 +1,5 @@
 /* Studio roles shared by themes that supply a palette instead of a full material system. */
-:root:is([data-admin-theme="graphite"], [data-admin-theme="daybreak"]) {
+:root:is([data-admin-theme="graphite"], [data-admin-theme="daybreak"], [data-admin-theme^="pack-"]) {
   --jini-default-app-bg: var(--jini-bg);
   --jini-default-panel-bg: var(--jini-surface);
   --jini-default-panel-border: var(--jini-border);
@@ -23,4 +23,8 @@
   --jini-radius-nav: var(--jini-radius-sm);
   --jini-focus-width: 2px;
   --jini-text-faint: var(--jini-muted);
+}
+
+:root[data-admin-theme^="pack-"] {
+  --jini-space-panel: var(--jini-space-5);
 }
