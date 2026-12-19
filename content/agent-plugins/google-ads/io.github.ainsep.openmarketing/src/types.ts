@@ -81,6 +81,8 @@ export interface GooglePluginDependencies {
 export interface HttpRequest {
   url: string; headers: Record<string, string>; timeoutMs: number; maxBytes: number;
   context: CallContext; operationId: string;
+  /** When supplied, call once after transport admission and before the native fetch. */
+  admit?(required: Record<string, never>): Outcome<void>;
 }
 export interface HttpPort {
   post(required: HttpRequest & { body: string }): Promise<Outcome<{ status: number; body: unknown; requestId?: string }>>;

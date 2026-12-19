@@ -74,6 +74,14 @@ broker only promises token/expiry: carrying stored Google identity is an integra
 NEED. No settings fallback is accepted. Report currency/timezone come from a
 bounded Google customer query, including for empty reports.
 
+For requests with a developer token, OM's shared outbound lane reserves one
+operation per Search request and one per operation in an atomic mutate batch.
+The local budget defaults to 2,880 operations per UTC day. Set the plugin
+install setting `dailyOperationsLimit` to the budget for the token and use
+the same setting for each install sharing that token. The in-memory budget
+covers this server process. OM retains reservations for uncertain sends.
+Data Manager is outside this budget.
+
 Google's [conversion metrics are doubles](https://developers.google.com/google-ads/api/fields/v26/metrics).
 OM preserves source decimal text and uses contracts `decimalToMicros` to round
 conversions and conversion value half-even to millionths. Spend arrives in micros.
