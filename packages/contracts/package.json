@@ -18,6 +18,7 @@
     "test": "vitest run tests"
   },
   "dependencies": {
+    "@jini-ai/core": "0.7.23",
     "zod": "4.6.7"
   }
 }

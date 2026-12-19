@@ -1,7 +1,7 @@
 /** Bounded publication/submission rules; no persistence or authority decisions live here. */
 import { createHash } from "node:crypto";
 import { z } from "zod";
-import { callContextSchema, digestSchema, epochSchema, idSchema, scopeSchema } from "@open-marketing/contracts";
+import { callContextSchema, canonicalJson as canonicalPublicationJson, digestSchema, epochSchema, idSchema, scopeSchema } from "@open-marketing/contracts";
 import type { AppError, CallContext, CallOptions, Outcome } from "@open-marketing/contracts";
 import { validateFieldDescriptors, validateSubmissionPayload } from "@jini-ai/cms/forms";
 import type { FieldDescriptor, FormDefinitionRecord } from "@jini-ai/cms/forms";
@@ -98,6 +98,7 @@ export function parsePublication(required: { value: unknown; context: CallContex
 }
 
 /** Sorted-key JSON for the shallow scalar/choice envelope. Arrays retain their meaningful order. */
+// JINI gap: numeric enumeration and UTF-16 key ordering are part of stored submission digests.
 export function canonicalJson(required: { value: unknown }): string {
   return JSON.stringify(sortedValue(required));
 }
@@ -113,7 +114,7 @@ function sortedValue(required: { value: unknown }): unknown {
 
 /** Exact replay/collision comparison does not depend on object insertion order. */
 export function samePublication(required: { left: FormPublication; right: FormPublication }): boolean {
-  return canonicalJson({ value: required.left }) === canonicalJson({ value: required.right });
+  return canonicalPublicationJson({ value: required.left }) === canonicalPublicationJson({ value: required.right });
 }
 
 /** Strip transport metadata; only explicit method arguments may supply publication/visit identity. */
