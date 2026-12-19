@@ -1,5 +1,5 @@
 import { migrate, MigrationChecksumError, sourceChecksum, UnknownAppliedMigrationError, type LegacyLedgerMapping } from '@jini-ai/db/migrate';
-import { PgFoundationError, type PgClient, type PgEvent, type PgObserver, type PgPool, type TransactionOptions } from '@open-marketing/om-db';
+import { PgFoundationError, translateSqliteError, type PgClient, type PgEvent, type PgObserver, type PgPool, type TransactionOptions } from '@open-marketing/om-db';
 /** Trusted, transaction-compatible SQL only: no transaction control, concurrent indexes or external effects. */
 export interface Migration {
     version: number;
@@ -93,8 +93,9 @@ export async function runMigrations({ pool, migrations }: { pool: PgPool; migrat
         observeMigration({ observer, event: { operation: 'transaction', status: 'succeeded' } });
         return { appliedVersions: report.applied.map(id => legacyLedger.identities[id].version) };
     } catch (cause) {
-        destroy = cause instanceof PgFoundationError && ['commit_failed', 'rollback_failed'].includes(cause.code);
+        const error = translateSqliteError({ cause });
+        destroy = error instanceof PgFoundationError && ['commit_failed', 'rollback_failed'].includes(error.code);
         observeMigration({ observer, event: { operation: 'transaction', status: 'failed', errorClass: 'migration_failed' } });
-        throw new PgFoundationError({ code: 'transaction_failed', message: 'Migration transaction failed', options: { cause: migrationCause({ cause }) } });
+        throw new PgFoundationError({ code: 'transaction_failed', message: 'Migration transaction failed', options: { cause: migrationCause({ cause: error }) } });
     } finally { client.release({ destroy }); }
 }

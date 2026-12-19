@@ -1,5 +1,7 @@
 import type { SqlSession } from '@open-marketing/contracts';
 import type { KyselyKernel } from '@jini-ai/db/kernel';
+import { sqliteConnectionOf } from '@jini-ai/db/kernel/sqlite';
+import { translateSqliteError } from './sqlite-errors.js';
 import { PgFoundationError, type PgClient, type PgEvent, type PgObserver, type PgPool, type PgQueryable, type QueryResult } from './ports.js';
 /** SQLite's sync driver cannot enforce statement deadlines here: configure native busy_timeout
  * at composition and bound trusted SQL/body work.
@@ -141,7 +143,7 @@ class OutcomeRollback {
  */
 async function kernelTransaction<T>(required: { kernel: KyselyKernel<unknown>; queryable: PgQueryable & SqlSession; work: (tx: PgQueryable & SqlSession) => Promise<T> }): Promise<T> {
     let denial: OutcomeRollback | undefined;
-    const state: { failure?: unknown } = {};
+    const state = { started: false };
     try {
         return await required.kernel.transaction(async () => {
             const result = await kernelBody({ ...required, state });
@@ -153,21 +155,25 @@ async function kernelTransaction<T>(required: { kernel: KyselyKernel<unknown>; q
         });
     } catch (cause) {
         if (denial && cause === denial) return denial.value as T;
-        const primaryFailure = denial?.value ?? state.failure;
-        if (cause instanceof PgFoundationError && cause.code === 'rollback_failed' && primaryFailure !== undefined) {
-            throw new PgFoundationError({ code: 'rollback_failed', message: 'Transaction and kernel rollback failed', options: { cause: new AggregateError([primaryFailure, cause]) } });
+        const error = translateSqliteError({ cause, failedOutcome: denial?.value });
+        if (error instanceof PgFoundationError) throw error;
+        // JINI gap: Native BEGIN failures have no typed code; a handle still in a transaction must be evicted.
+        const connection = sqliteConnectionOf({ kernel: required.kernel });
+        if (!state.started && connection) {
+            throw new PgFoundationError(connection.inTransaction
+                ? { code: 'query_failed', message: 'SQLite execution failed', options: { cause } }
+                : { code: 'begin_failed', message: 'Transaction did not start', options: { cause } });
         }
-        if (cause instanceof PgFoundationError) throw cause;
         throw new PgFoundationError({ code: 'kernel_failed', message: 'Kernel transaction failed; reconcile before retry', options: { cause } });
     }
 }
 
 /** Preserve body failure separately from kernel cleanup failure; neither path retries work. */
-async function kernelBody<T>(required: { queryable: PgQueryable & SqlSession; work: (tx: PgQueryable & SqlSession) => Promise<T>; state: { failure?: unknown } }): Promise<T> {
+async function kernelBody<T>(required: { queryable: PgQueryable & SqlSession; work: (tx: PgQueryable & SqlSession) => Promise<T>; state: { started: boolean } }): Promise<T> {
+    required.state.started = true;
     try { return await required.work(required.queryable); }
     catch (cause) {
-        required.state.failure = cause;
-        throw new PgFoundationError({ code: 'transaction_failed', message: 'Transaction body failed; kernel rolls back', options: { cause } });
+        throw new PgFoundationError({ code: 'transaction_failed', message: 'Transaction body failed; kernel rolls back', options: { cause: translateSqliteError({ cause }) } });
     }
 }
 

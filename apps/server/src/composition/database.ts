@@ -1,10 +1,11 @@
 /** Concrete adapters over the ONE server-owned native handle and checked Jini kernel. */
 import type Database from 'better-sqlite3';
 import { sqliteKernel } from '@jini-ai/db/kernel/sqlite';
+import { createCheckedSqliteClient } from '@jini-ai/db/sqlite';
 import type { CallContext, ObserverPort, Scope, SqlSession, UnitOfWork } from '@open-marketing/contracts';
 import type { WorkspaceSqlDatabase } from '@open-marketing/workspaces';
 import { z } from 'zod';
-import { createCheckedSqliteClient, createSqlitePool, withTransaction, type PgObserver } from '@open-marketing/om-db';
+import { createSqlitePool, withTransaction, type PgObserver } from '@open-marketing/om-db';
 
 /** Bind inert transaction adapters; native lifetime stays with bootServer. Contending roots wait
  * for the om-db pool lease in FIFO order; there is no additional queue, lease manager or transaction control.
@@ -13,7 +14,8 @@ import { createCheckedSqliteClient, createSqlitePool, withTransaction, type PgOb
  * @complexity O(1) construction; operation cost is the supplied bounded SQL work.
  */
 export function bindServerDatabase(required: { native: Database.Database; observer: ObserverPort; context: CallContext }) {
-    const kernel = sqliteKernel({ source: createCheckedSqliteClient({ database: required.native }) });
+    const checked = createCheckedSqliteClient({ database: required.native });
+    const kernel = sqliteKernel({ source: checked });
     const pool = createSqlitePool({ database: required.native, kernel });
     const observe: PgObserver = event => required.observer.observe({ operation: `server.db.${event.operation}`, outcome: event.errorClass ? `${event.status}.${event.errorClass}` : event.status,
         correlationId: required.context.correlationId, traceId: required.context.traceId });
