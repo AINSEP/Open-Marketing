@@ -143,6 +143,20 @@ describe('native resume', () => {
   } finally { await f.close(); }
  });
 
+ it('keeps the first native error when a quiet resume and its fresh retry both fail', async () => {
+  const f = await cliFixture({ adapter: 'structural' });
+  try {
+   Object.assign(f.context, { cliSession: await priorSession() });
+   await f.runtime.startRun(f.request); await f.entered;
+   await f.emitNative({ event: 'error', data: { message: 'Saved thread unavailable' } });
+   await f.finish({ code: 1 });
+   await vi.waitFor(() => expect(f.prompts).toHaveLength(2));
+   await f.finish({ runId: f.request.runId + ':fresh', code: 2 }); await f.ended;
+   expect(f.publications.at(-1)).toMatchObject({ kind: 'error', payload: { code: 'unavailable', category: 'cli_failed',
+    detail: 'Saved thread unavailable' } });
+  } finally { await f.close(); }
+ });
+
  it('does not start fresh after the owner cancels a quiet resume', async () => {
   const f = await cliFixture({ adapter: 'structural' });
   try {

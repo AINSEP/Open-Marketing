@@ -4,7 +4,7 @@ import { z } from 'zod';
 import type { ChildProcess } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { basename, join } from 'node:path';
-import { cliHostEnvironmentSchema, cliInventorySchema, cliProviderEnvAllowed, cliProviderEnvValue, cliLaunchSchema, cliLaunchAuditSchema } from '@open-marketing/contracts';
+import { cliFailureSchema, cliHostEnvironmentSchema, cliInventorySchema, cliProviderEnvAllowed, cliProviderEnvValue, cliLaunchSchema, cliLaunchAuditSchema } from '@open-marketing/contracts';
 import type { AssistantSettings, CliHostEnvironment, CliLaunch, CliInventory, CliLaunchAudit, CliRuntime, CliSession, ObserverPort, Outcome } from '@open-marketing/contracts';
 import { AGENT_DEFS } from '@jini-ai/agent-runtime';
 import { concreteModelOptions } from '@jini-ai/agent-runtime/model-selection';
@@ -20,6 +20,7 @@ import { nativeBrowserGuidance, nativeBrowserOptions, supportsNativeBrowserExten
 import type { AttachmentFiles } from './cli-attachments.js';
 import { executeNativeAttempt } from './cli-attempt.js';
 import type { CliProgress } from './cli-attempt.js';
+import { nativeErrorText, nativeProcessFailure, redactCliDetail, type Failed } from './cli-failure.js';
 import { nativePrompt, nativeSessionKey } from './cli-session.js';
 import type { CliStdioRegistration } from './cli-stdio-registration.js';
 import { bridgeTransport, nativeBridgeBindings } from './cli-native-bridge.js';
@@ -159,12 +160,14 @@ export function safeCliArgv(required: { argv: readonly string[]; sessionRef?: st
  }).slice(0, 256);
 }
 /** Only declared policy categories cross the OM boundary; opaque native exceptions stay private. */
-function launchFailure(required: { error: unknown }): { code: 'unavailable'; category: 'unsupported_policy' | 'unsupported_model' | 'missing_executable' | 'cli_failed' } {
+function launchFailure(required: { error: unknown; exactSecrets: string[] }) {
  const code = z.object({ code: z.string() }).safeParse(required.error);
  const categories = { FILESYSTEM_POLICY_UNSUPPORTED: 'unsupported_policy', FILESYSTEM_POLICY_INVALID: 'unsupported_policy',
   NATIVE_TOOL_POLICY_UNSUPPORTED: 'unsupported_policy', AGENT_PERMISSION_MODE_INVALID: 'unsupported_policy',
   AGENT_MODEL_UNRESOLVED: 'unsupported_model', AGENT_BINARY_NOT_RESOLVED: 'missing_executable' } as const;
- return { code: 'unavailable', category: code.success ? categories[code.data.code as keyof typeof categories] ?? 'cli_failed' : 'cli_failed' };
+ return { code: 'unavailable', category: code.success ? categories[code.data.code as keyof typeof categories] ?? 'cli_failed' : 'cli_failed',
+  detail: code.data?.code === 'ENOENT' || code.data?.code === 'EACCES'
+   ? redactCliDetail({ text: nativeErrorText(required), exactSecrets: required.exactSecrets }) : undefined };
 }
 /** One instance owns detection and bounded, safe launch receipts. Construction performs no I/O.
  * @example const cli = createCliRuntime({ native, lifecycle, cwd, system, exitDeadline, attachmentFiles, createExecutor, executorRuntime, agentRuntime, prepareBridge });
@@ -263,7 +266,7 @@ function launchSelection(required: { launch: unknown; last: ProviderSelection })
 }
 type NativeTurn = { deps: Dependencies; input: CliInput; launches: CliLaunchAudit[]; providerValues: ProviderValues };
 type NativeAttempt = NativeTurn & { runId: string; cwd: string; launch: CliLaunch; browser: ReturnType<typeof nativeBrowserOptions>; sessionKey: string;
- attachments?: Awaited<ReturnType<typeof prepareCliAttachments>>; resume?: CliSession };
+ attachments?: Awaited<ReturnType<typeof prepareCliAttachments>>; resume?: CliSession; exactSecrets: string[] };
 
 function traceCli({ input, deps, outcome }: NativeTurn & { outcome: CliProgress }): void {
  const { correlationId, traceId } = input.run.context;
@@ -285,18 +288,30 @@ async function executeNative(required: NativeTurn): Promise<CliSession | undefin
   const prior = input.context.cliSession;
   const resume = def?.resumesSessionViaCli && prior?.sessionKey === sessionKey ? prior : undefined;
   const attempt = { ...required, attachments, cwd, launch, browser, sessionKey };
-  const runAttempt = async ({ runId, resume }: { runId: string; resume?: CliSession }) => executeNativeAttempt({
-   input, runId, resume, lifecycle: deps.lifecycle, prepareBridge: deps.prepareBridge,
-   trace: ({ outcome }) => traceCli({ ...required, outcome }),
-   async launch({ bridge, failed, signal }) {
-    const native = { ...attempt, runId, resume };
-    const executor = await nativeExecutor({ ...native, bridge, failed, signal });
-    return launchNative({ ...native, executor });
-   },
-  });
+  const runAttempt = async ({ runId, resume }: { runId: string; resume?: CliSession }) => {
+   const exactSecrets = [input.run.runBearer ?? '', ...Object.values(required.providerValues[launch.runtimeId] ?? {})].filter(Boolean);
+   const process = nativeProcessFailure({ exactSecrets });
+   const native = { ...attempt, runId, resume, exactSecrets };
+   return executeNativeAttempt({
+    input, runId, resume, exactSecrets, detail: process.detail, lifecycle: deps.lifecycle, prepareBridge: deps.prepareBridge,
+    trace: ({ outcome }) => traceCli({ ...required, outcome }),
+    async launch({ bridge, failed, signal }) {
+     exactSecrets.push(bridge.token);
+     const executor = await nativeExecutor({ ...native, bridge, failed, signal, process });
+     return launchNative({ ...native, executor });
+    },
+   });
+  };
   const first = await runAttempt({ runId: input.run.runId, resume });
-  const result = first.retry ? await runAttempt({ runId: input.run.runId + ':fresh' }) : first;
-  return result.retry ? undefined : result.session;
+  if (!first.retry) return first.session;
+  try {
+   const fresh = await runAttempt({ runId: input.run.runId + ':fresh' });
+   return fresh.retry ? undefined : fresh.session;
+  } catch (error) {
+   const failure = cliFailureSchema.safeParse(error);
+   if (!first.detail) throw error;
+   throw { code: 'unavailable', category: 'cli_failed', ...failure.data, detail: first.detail };
+  }
  } finally { await attachments?.close(); }
 }
 /** Reuse the existing private, read-only CLI working directory for both attachment types. */
@@ -321,7 +336,7 @@ async function prepareCliAttachments(required: { deps: Dependencies; input: CliI
  } catch (error) { await staged.close(); throw error; }
 }
 /** Same host registry, environment, launch resolver and capability cache as discovery. */
-async function nativeExecutor(required: NativeAttempt & { bridge: CliBridge; signal: AbortSignal; failed(required: { category: string }): void }): Promise<AgentExecutor> {
+async function nativeExecutor(required: NativeAttempt & { bridge: CliBridge; signal: AbortSignal; failed: Failed; process: ReturnType<typeof nativeProcessFailure> }): Promise<AgentExecutor> {
  const { deps, input, bridge, runId } = required;
  const def = deps.native.getAgentDef({ id: required.launch.runtimeId });
  const stdio = def?.externalMcpInjection === 'env-passthrough' ? deps.stdioRegistration : undefined;
@@ -356,15 +371,16 @@ async function nativeExecutor(required: NativeAttempt & { bridge: CliBridge; sig
      traceCli({ ...required, outcome: 'child_spawned' });
      required.launches.push(audit); if (required.launches.length > 32) required.launches.shift();
     });
-    child.once('exit', () => {
+    child.once('exit', (code, signal) => {
+     if (!required.signal.aborted) required.process.exited({ code, signal });
      traceCli({ ...required, outcome: 'child_exited' });
      waitForNativeTerminal(required);
     });
-    child.once('error', () => {
+    child.once('error', error => {
      traceCli({ ...required, outcome: 'child_error' });
-     required.failed({ category: 'cli_failed' });
+     required.failed({ category: 'cli_failed', detail: redactCliDetail({ text: nativeErrorText({ error }), exactSecrets: required.exactSecrets }) });
     });
-    boundNativeOutput({ child, failed: required.failed });
+    boundNativeOutput({ child, failed: required.failed, stderr: required.process.stderr });
     return child;
   },
  };
@@ -378,7 +394,7 @@ async function nativeExecutor(required: NativeAttempt & { bridge: CliBridge; sig
 /** Jini settles on pipe close. Once the process is gone, bound the drain even if an inherited
  * pipe stays open. The attempt signal also closes on normal terminal delivery and owner Stop.
  */
-function waitForNativeTerminal(required: { deps: Dependencies; signal: AbortSignal; failed(input: { category: string }): void }): void {
+function waitForNativeTerminal(required: { deps: Dependencies; signal: AbortSignal; failed: Failed }): void {
  if (required.signal.aborted) return;
  const deadline = required.deps.exitDeadline({ timeoutMs: 5000 });
  const timedOut = () => required.failed({ category: 'cli_failed' });
@@ -445,7 +461,7 @@ async function launchNative(required: NativeAttempt & { executor: AgentExecutor 
    cliParity: launch.cliParity, settingSources: launch.settingSources, ...browser,
    env: await nativeEnvironment({ deps, launch, providerValues: required.providerValues }),
   });
- } catch (error) { throw launchFailure({ error }); }
+ } catch (error) { throw launchFailure({ error, exactSecrets: required.exactSecrets }); }
  return { ...identity, sessionKey: required.sessionKey };
 }
 
@@ -453,15 +469,16 @@ async function launchNative(required: NativeAttempt & { executor: AgentExecutor 
  * Remove this guard when Jini publishes a configurable live-parser byte bound.
  * Native data callbacks keep their Node ABI. At the cap destroy both pipes and cancel the process tree.
  */
-function boundNativeOutput(required: { child: ChildProcess; failed(required: { category: string }): void }): void {
+function boundNativeOutput(required: { child: ChildProcess; failed: Failed; stderr: ReturnType<typeof nativeProcessFailure>['stderr'] }): void {
  let bytes = 0;
  const data: Parameters<NonNullable<ChildProcess['stdout']>['on']>[1] = (chunk: Buffer | string): void => {
   bytes += Buffer.byteLength(chunk);
   if (bytes <= 2097152) return;
   required.child.stdout?.destroy(); required.child.stderr?.destroy(); required.failed({ category: 'cli_failed' });
  };
- const cleanup = (): void => { required.child.stdout?.off('data', data); required.child.stderr?.off('data', data); };
- required.child.stdout?.on('data', data); required.child.stderr?.on('data', data); required.child.once('close', cleanup);
+ const stderr = (chunk: Buffer | string): void => { required.stderr({ chunk }); data(chunk); };
+ const cleanup = (): void => { required.child.stdout?.off('data', data); required.child.stderr?.off('data', stderr); };
+ required.child.stdout?.on('data', data); required.child.stderr?.on('data', stderr); required.child.once('close', cleanup);
 }
 
 /** Metadata describes Jini's argument carriers; reject dropped/clamped model or effort before spawn.

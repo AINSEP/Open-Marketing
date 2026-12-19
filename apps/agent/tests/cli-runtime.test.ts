@@ -97,14 +97,15 @@ for (const adapter of ['structural', 'jini'] as const) describe('CLI run contrac
    expect(f.factories()).toBe(0); expect(f.launches).toEqual([]);
   } finally { await f.close(); }
  });
- it('cancels a failed native attempt exactly once', async () => {
+ it('publishes the Jini error detail and cancels the failed native attempt exactly once', async () => {
   const f = await cliFixture({ adapter });
   const cancel = vi.spyOn(f.lifecycle, 'cancel');
   try {
    await f.runtime.startRun(f.request); await f.entered;
-   await f.emitNative({ event: 'error', data: { message: 'Synthetic native failure' } });
+   await f.emitNative({ event: 'error', data: { message: 'Free usage limit reached for ' + f.request.runBearer } });
    await f.ended;
-   expect(f.publications.at(-1)).toMatchObject({ kind: 'error', payload: { code: 'unavailable', category: 'cli_failed' } });
+   expect(f.publications.at(-1)).toMatchObject({ kind: 'error', payload: { code: 'unavailable', category: 'cli_failed',
+    detail: 'Free usage limit reached for [REDACTED:exact_secret]' } });
    expect(cancel).toHaveBeenCalledTimes(1);
   } finally { cancel.mockRestore(); await f.close(); }
  });
@@ -285,6 +286,30 @@ it('a run deadline cancels the actual Jini process adapter and reports timeout w
   expectStoppedProcessTree({ stopped: f.stopped });
  } finally { await f.close(); }
 });
+it('reports the end of stderr with the exit code and redacts a run token split across writes', async () => {
+ const f = await cliFixture({ adapter: 'jini' });
+ try {
+  await f.runtime.startRun(f.request); await f.entered;
+  f.child.stderr.write('earlier output\n' + ' '.repeat(3000));
+  f.child.stderr.write('Free usage limit reached for ' + f.request.runBearer!.slice(0, 16));
+  f.child.stderr.write(f.request.runBearer!.slice(16));
+  await f.finish({ code: 7 }); await f.ended;
+  expect(f.publications.at(-1)).toMatchObject({ kind: 'error', payload: { code: 'unavailable', category: 'cli_failed',
+   detail: 'Exit code 7. Free usage limit reached for [REDACTED:exact_secret]' } });
+ } finally { await f.close(); }
+});
+
+it.each(['ENOENT', 'EACCES'])('reports a child %s error with its redacted message', async code => {
+ const f = await cliFixture({ adapter: 'jini' });
+ try {
+  await f.runtime.startRun(f.request); await f.entered;
+  f.child.emit('error', Object.assign(new Error('Cannot start CLI for ' + f.request.runBearer), { code }));
+  await f.ended;
+  expect(f.publications.at(-1)).toMatchObject({ kind: 'error', payload: { code: 'unavailable', category: 'cli_failed',
+   detail: code + ': Cannot start CLI for [REDACTED:exact_secret]' } });
+ } finally { await f.close(); }
+});
+
 it('oversized unterminated native output is bounded and cannot produce a success event', async () => {
  const f = await cliFixture({ adapter: 'jini' });
  try {
