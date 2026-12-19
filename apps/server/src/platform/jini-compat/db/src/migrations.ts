@@ -1,4 +1,4 @@
-import { migrate, MigrationChecksumError, sourceChecksum, UnknownAppliedMigrationError, type LegacyLedgerMapping } from '@jini-ai/db/migrate';
+import { assertValidSteps, migrate, MigrationChecksumError, sourceChecksum, UnknownAppliedMigrationError, type LegacyLedgerMapping } from '@jini-ai/db/migrate';
 import { PgFoundationError, translateSqliteError, type PgClient, type PgEvent, type PgObserver, type PgPool, type TransactionOptions } from '@open-marketing/om-db';
 /** Trusted, transaction-compatible SQL only: no transaction control, concurrent indexes or external effects. */
 export interface Migration {
@@ -10,6 +10,8 @@ export interface Migration {
 export interface PreparedMigration extends Migration {
     checksum: string;
 }
+const preparedSnapshot = Symbol('prepared migrations');
+export type MigrationSnapshot = readonly Readonly<PreparedMigration>[] & { readonly [preparedSnapshot]: true };
 /** Validate and snapshot the whole batch before opening a connection. No partial-valid batches execute.
  * @example prepareMigrations({ migrations: [{ version: 1, name: 'spine', sql: 'CREATE TABLE ...' }] });
  * @throws PgFoundationError on duplicate, invalid or oversized inputs.
@@ -18,7 +20,7 @@ export interface PreparedMigration extends Migration {
  */
 export function prepareMigrations({ migrations }: {
     migrations: readonly Migration[];
-}): PreparedMigration[] {
+}): MigrationSnapshot {
     if (migrations.length > 1000)
         throw new PgFoundationError({ code: 'invalid_migration', message: 'At most 1000 migrations are supported' });
     const prepared = migrations.map(prepareMigration).sort((a, b) => a.version - b.version);
@@ -31,31 +33,31 @@ export function prepareMigrations({ migrations }: {
     const totalBytes = prepared.reduce((sum, migration) => sum + Buffer.byteLength(migration.sql), 0);
     if (totalBytes > 16 * 1024 * 1024)
         throw new PgFoundationError({ code: 'invalid_migration', message: 'Migration batch exceeds 16 MiB' });
-    return prepared;
+    return Object.freeze(Object.assign(prepared, { [preparedSnapshot]: true as const }));
 }
 /** Hash a validated migration without trusting caller-provided digests.
  * @complexity O(b) time/space for b <= 1 MiB SQL.
  */
-function prepareMigration(migration: Migration): PreparedMigration {
-    if (!Number.isSafeInteger(migration.version) || migration.version < 1) {
+function prepareMigration({ version, name, sql }: Migration): Readonly<PreparedMigration> {
+    if (!Number.isSafeInteger(version) || version < 1) {
         throw new PgFoundationError({ code: 'invalid_migration', message: 'Migration version must be a positive safe integer' });
     }
-    if (!/^[a-z][a-z0-9_-]{0,99}$/.test(migration.name)) {
+    if (!/^[a-z][a-z0-9_-]{0,99}$/.test(name)) {
         throw new PgFoundationError({ code: 'invalid_migration', message: 'Migration name must be a short lowercase identifier' });
     }
-    if (!migration.sql.trim() || Buffer.byteLength(migration.sql) > 1024 * 1024) {
+    if (!sql.trim() || Buffer.byteLength(sql) > 1024 * 1024) {
         throw new PgFoundationError({ code: 'invalid_migration', message: 'Migration SQL must contain 1 byte to 1 MiB' });
     }
-    return { ...migration, checksum: sourceChecksum({ text: migration.sql }) };
+    return Object.freeze({ version, name, sql, checksum: sourceChecksum({ text: sql }) });
 }
 function migrationId({ index, name }: { index: number; name: string }): string {
     return String(index + 1).padStart(4, '0') + '_' + name.replaceAll('-', '_');
 }
 
 /** Jini owns the legacy ledger. SQLite still executes the whole supplied script, including trigger bodies. */
-function migrationBatch({ migrations, client, observer }: { migrations: PreparedMigration[]; client: PgClient; observer?: PgObserver }) {
+function migrationBatch({ migrations, query, observer }: { migrations: MigrationSnapshot; query: PgClient['query']; observer?: PgObserver }) {
     const steps = migrations.map(({ sql, name, checksum }, index) => ({ id: migrationId({ index, name }), checksum, async up() {
-        await client.query({ text: sql, script: true });
+        await query({ text: sql, script: true });
         observeMigration({ observer, event: { operation: 'query', status: 'succeeded' } });
     } }));
     const legacyLedger: LegacyLedgerMapping = {
@@ -78,17 +80,20 @@ function migrationCause({ cause }: { cause: unknown }): unknown {
 
 /** Run one Jini-owned migration batch on the same leased kernel and persisted OM ledger. */
 export async function runMigrations({ pool, migrations }: { pool: PgPool; migrations: readonly Migration[] }, options: TransactionOptions = {}): Promise<{ appliedVersions: number[] }> {
-    const prepared = prepareMigrations({ migrations });
+    const prepared = preparedSnapshot in migrations ? migrations as MigrationSnapshot : prepareMigrations({ migrations });
     const { kernel } = pool;
     if (!kernel) throw new PgFoundationError({ code: 'kernel_required', message: 'SQLite composition must inject its owning Jini kernel' });
     const { observer, statementTimeoutMs = 30000, lockTimeoutMs = 5000 } = options;
     if (statementTimeoutMs !== 30000 || lockTimeoutMs !== 5000)
         throw new PgFoundationError({ code: 'unsupported_timeout', message: 'Configure SQLite native timeouts at composition; per-transaction overrides are unsupported' });
-    const client = await pool.connect();
+    // Step callbacks run only after migration admission and leasing the SQL connection.
+    let client: PgClient;
+    const { steps, legacyLedger } = migrationBatch({ migrations: prepared, query: input => client.query(input), observer });
+    assertValidSteps({ steps });
+    client = await pool.connect();
     let destroy = false;
     observeMigration({ observer, event: { operation: 'transaction', status: 'started' } });
     try {
-        const { steps, legacyLedger } = migrationBatch({ migrations: prepared, client, observer });
         const report = await migrate({ kernel, steps, ledgerTable: 'om_schema_migrations' }, { atomicity: 'batch', historyCheck: 'ordered-prefix', legacyLedger });
         observeMigration({ observer, event: { operation: 'transaction', status: 'succeeded' } });
         return { appliedVersions: report.applied.map(id => legacyLedger.identities[id].version) };
