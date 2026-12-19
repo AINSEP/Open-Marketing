@@ -16,7 +16,7 @@ import { fileURLToPath } from 'node:url';
 import { describe, expect, it, vi } from 'vitest';
 import { z } from 'zod';
 import { appErrorSchema, parseBoundary, toolDescriptorSchema, toolOperationSchema, toolResultSchema, watchCapability } from '@open-marketing/contracts';
-import type { AddonList, ApprovalResponse, CallContext, LocalAccess, Outcome, SurfaceAcknowledgement, ToolCall, ToolResult } from '@open-marketing/contracts';
+import type { AddonList, ApprovalResponse, CallContext, LocalAccess, ObserverEvent, ObserverPort, Outcome, SurfaceAcknowledgement, ToolCall, ToolResult } from '@open-marketing/contracts';
 import { createMemoryConfirmationExchange, createMemorySafetyRepo, createMemoryAccountDispatchLock, createMemoryPlatformLimitEvidence, createMemorySpendPolicy, createMemoryVerifiedEffectResolver, createMemorySafetyAudit, createSafetyService, digestArguments } from '@open-marketing/safety';
 import { createLeadsService, createMemoryLeadsRepo } from '@open-marketing/leads';
 import { createMemoryCampaignRepo } from '@open-marketing/campaigns';
@@ -58,9 +58,9 @@ function value<T>(required: { result: Outcome<T> }): T {
     if (!required.result.ok) throw new Error(required.result.error.message);
     return required.result.value;
 }
-function fixture(required: { watch?: Parameters<typeof createOmTools>[0]['watch'] }) {
+function fixture({ observer = { observe() {} }, watch }: { observer?: ObserverPort; watch?: Parameters<typeof createOmTools>[0]['watch'] }) {
     let now = 1000; let sequence = 0; let active = true; let revision = '1'; let enabled = true;
-    const clock = { now: () => now }; const ids = { next: () => 'id-' + ++sequence }; const observer = { observe() {} };
+    const clock = { now: () => now }; const ids = { next: () => 'id-' + ++sequence };
     const audit = answerAudit();
     let auditFailure = false;
     const confirmations = createMemoryConfirmationExchange({ clock, ids, async recordAnswer(input) {
@@ -74,7 +74,7 @@ function fixture(required: { watch?: Parameters<typeof createOmTools>[0]['watch'
         parse: input => parseBoundary({ schema, input: input.input }),
         async invoke(input) { effects.push(input.input); contexts.push(input.context); return { ok: true, value: { saved: (input.input as { value: number }).value } }; } };
     const services: OwnerServices & OmFeatureServices = { approver: { kind: 'local_token', ownerId: owner.scope.ownerId, deviceId: 'fixture-device', tokenId: 'fixture-token-reference' }, confirmations, safety: createMemorySafetyRepo({ clock, ids, ownerTimezone: 'UTC' }), campaigns: createMemoryCampaignRepo({}) };
-    const tools = createOmTools({ clock, observer, confirmations, watch: required.watch,
+    const tools = createOmTools({ clock, observer, confirmations, watch,
         authorize: input => (active || input.context.principal.kind === 'owner') && input.context.scope.workspaceId === owner.scope.workspaceId && input.context.scope.ownerId === owner.scope.ownerId
             ? { ok: true, value: undefined } : { ok: false, error: { code: 'expired', message: 'Fixture revoked', retryable: false } },
         async definitions() { return { ok: true, value: enabled ? [{ ...definition, revision }] : [] }; } });
@@ -697,6 +697,25 @@ it('denied cards and thrown outcomes cannot become completed or be blindly retri
     value({ result: await f.tools.dispatch({ context: agent, call: f.call }) }); await f.answer();
     expect(value({ result: await f.tools.operation({ context: agent, operationId: f.call.operationId }) }).status).toBe('unknown');
     expect((await f.tools.dispatch({ context: agent, call: f.call })).ok).toBe(false); expect(f.effects).toEqual(['entered']); await f.tools.dispose({});
+});
+
+it('observes a thrown tool error class with a redacted message and preserves the unknown outcome', async () => {
+    const events: ObserverEvent[] = [];
+    const f = fixture({ observer: { observe({ ...event }) { events.push(event); } } });
+    f.definition.invoke = async () => { throw new TypeError('Fixture provider response included a private token'); };
+    try {
+        value({ result: await f.tools.dispatch({ context: agent, call: f.call }) });
+        await f.answer();
+        expect(await f.tools.operation({ context: agent, operationId: f.call.operationId })).toEqual({
+            ok: true, value: { status: 'unknown', operationId: f.call.operationId,
+                error: { code: 'unavailable', message: 'Tool outcome unknown; reconcile before another attempt', retryable: false } },
+        });
+        expect(events.filter(({ operation }) => operation === 'om.tools.invoke')).toEqual([{
+            operation: 'om.tools.invoke', outcome: 'unavailable', correlationId: agent.correlationId,
+            traceId: agent.traceId, runId: agent.runId, operationId: f.call.operationId,
+            errorClass: 'TypeError', message: '[redacted]',
+        }]);
+    } finally { await f.tools.dispose({}); }
 });
 
 for (const interruption of ['cancel', 'revoked'] as const) it('retains an in-flight unknown write after ' + interruption + ' without replaying it', async () => {
@@ -1849,8 +1868,8 @@ async function readFrontendSseFrame(required: { reader: ReadableStreamDefaultRea
 }
 
 /** Restart seam uses the production SQLite transaction bridge and the same definition/effect capture. */
-function durableFixture(input: { backend: 'memory' | 'sql' }) {
-    const base = fixture({});
+function durableFixture({ backend, observer }: { backend: 'memory' | 'sql'; observer?: ObserverPort }) {
+    const base = fixture({ observer });
     const native = new Database(':memory:');
     for (const path of ['../../../features/safety/migrations/0002_confirmations.sql', '../migrations/0003_tool_operations.sql'])
         native.exec(readFileSync(new URL(path, import.meta.url), 'utf8'));
@@ -1860,14 +1879,13 @@ function durableFixture(input: { backend: 'memory' | 'sql' }) {
     const memoryCards = createMemoryConfirmationExchange({ ...base, ...answerAudit() });
     let agentActive = true;
     function open(input: { store?: ToolOperationStore; confirmations?: ConfirmationExchangePort } = {}) {
-        const store = input.store ?? (inputBackend === 'sql' ? createSqlToolOperationStore({ unit }) : memory);
-        const confirmations: ConfirmationExchangePort = input.confirmations ?? (inputBackend === 'sql' ? createSqlConfirmationExchange({ ...base, db, ...answerAudit() }) : memoryCards);
+        const store = input.store ?? (backend === 'sql' ? createSqlToolOperationStore({ unit }) : memory);
+        const confirmations: ConfirmationExchangePort = input.confirmations ?? (backend === 'sql' ? createSqlConfirmationExchange({ ...base, db, ...answerAudit() }) : memoryCards);
         const tools = createOmTools({ ...base, store, confirmations, definitions: async () => ({ ok: true, value: [base.definition] }),
             authorize: ({ context }) => context.principal.kind === 'owner' || agentActive
                 ? { ok: true, value: undefined } : { ok: false, error: { code: 'expired', message: 'Old agent run revoked', retryable: false } } });
         return { tools, confirmations, store };
     }
-    const inputBackend = input.backend;
     return { ...base, open, revokeAgent() { agentActive = false; }, async close() { await base.tools.dispose({}); native.close(); } };
 }
 
@@ -1913,6 +1931,33 @@ it('archives a failed dispatch marker under retention pressure without invoking 
         const replay = { context: owner, operationId: f.call.operationId };
         expect(await store.replay(replay)).toMatchObject({ ok: true, value: { state: { status: 'unknown' }, executing: false } });
         expect(await tools.operation(replay)).toMatchObject({ ok: true, value: { status: 'unknown' } });
+    } finally { await tools.dispose({}); await f.close(); }
+});
+
+it.each([
+    { failure: 'returns an error', errorClass: 'AppError', outcome: 'conflict' },
+    { failure: 'throws', errorClass: 'RangeError', outcome: 'unavailable' },
+])('observes a redacted dispatch-marker save failure when storage $failure and refuses egress', async ({ failure, errorClass, outcome }) => {
+    const events: ObserverEvent[] = [];
+    const f = durableFixture({ backend: 'memory', observer: { observe({ ...event }) { events.push(event); } } });
+    f.definition.effects = ['read']; f.definition.policy = 'read';
+    const { store } = f.open();
+    const { tools } = f.open({ store: { ...store, async save({ context, operation }) {
+        if (!operation.executing) return store.save({ context, operation });
+        const message = 'Fixture storage error included a private path';
+        if (failure === 'throws') throw new RangeError(message);
+        return { ok: false, error: { code: 'conflict', message, retryable: false } };
+    } } });
+    try {
+        expect(await tools.dispatch({ context: owner, call: f.call })).toEqual({ ok: false,
+            error: { code: 'unavailable', message: 'Operation persistence failed; reconcile before retrying', retryable: false },
+        });
+        expect(f.effects).toEqual([]);
+        expect(events.filter(({ operation }) => operation === 'om.tools.operation.save')).toEqual([{
+            operation: 'om.tools.operation.save', outcome, correlationId: owner.correlationId,
+            traceId: owner.traceId, runId: owner.runId, operationId: f.call.operationId,
+            errorClass, message: '[redacted]',
+        }]);
     } finally { await tools.dispose({}); await f.close(); }
 });
 
