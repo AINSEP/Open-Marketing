@@ -4,6 +4,8 @@ import type { Locale } from '@open-marketing/contracts';
 export const settingsDictionaries = {
   es: {
     "Local access": "Acceso local",
+    "Install theme pack": "Instalar paquete de tema",
+    "Remove {name}": "Quitar {name}",
     "Open: apps on this computer can use Open Marketing": "Abierto: las aplicaciones de este equipo pueden usar Open Marketing",
     "Locked: only this window and tools you give the token to": "Bloqueado: solo esta ventana y las herramientas a las que des el token",
     "Show tool token": "Mostrar token de herramientas",
@@ -66,6 +68,8 @@ export const settingsDictionaries = {
   },
   id: {
     "Local access": "Akses lokal",
+    "Install theme pack": "Instal paket tema",
+    "Remove {name}": "Hapus {name}",
     "Open: apps on this computer can use Open Marketing": "Terbuka: aplikasi di komputer ini dapat menggunakan Open Marketing",
     "Locked: only this window and tools you give the token to": "Terkunci: hanya jendela ini dan alat yang Anda beri token",
     "Show tool token": "Tampilkan token alat",
@@ -128,6 +132,8 @@ export const settingsDictionaries = {
   },
   de: {
     "Local access": "Lokaler Zugriff",
+    "Install theme pack": "Designpaket installieren",
+    "Remove {name}": "{name} entfernen",
     "Open: apps on this computer can use Open Marketing": "Offen: Apps auf diesem Computer können Open Marketing nutzen",
     "Locked: only this window and tools you give the token to": "Gesperrt: Nur dieses Fenster und Tools, denen du das Token gibst",
     "Show tool token": "Tool-Token anzeigen",
@@ -190,6 +196,8 @@ export const settingsDictionaries = {
   },
   "zh-CN": {
     "Local access": "本地访问",
+    "Install theme pack": "安装主题包",
+    "Remove {name}": "移除 {name}",
     "Open: apps on this computer can use Open Marketing": "开放：此电脑上的应用可以使用 Open Marketing",
     "Locked: only this window and tools you give the token to": "锁定：仅此窗口和你授予令牌的工具可以访问",
     "Show tool token": "显示工具令牌",
@@ -252,6 +260,8 @@ export const settingsDictionaries = {
   },
   "zh-TW": {
     "Local access": "本機存取",
+    "Install theme pack": "安裝主題套件",
+    "Remove {name}": "移除 {name}",
     "Open: apps on this computer can use Open Marketing": "開放：這部電腦上的應用程式可以使用 Open Marketing",
     "Locked: only this window and tools you give the token to": "鎖定：只有此視窗和你提供權杖的工具可以存取",
     "Show tool token": "顯示工具權杖",
@@ -314,6 +324,8 @@ export const settingsDictionaries = {
   },
   "pt-BR": {
     "Local access": "Acesso local",
+    "Install theme pack": "Instalar pacote de tema",
+    "Remove {name}": "Remover {name}",
     "Open: apps on this computer can use Open Marketing": "Aberto: os aplicativos neste computador podem usar o Open Marketing",
     "Locked: only this window and tools you give the token to": "Bloqueado: apenas esta janela e as ferramentas às quais você der o token",
     "Show tool token": "Mostrar token de ferramentas",
@@ -376,6 +388,8 @@ export const settingsDictionaries = {
   },
   ru: {
     "Local access": "Локальный доступ",
+    "Install theme pack": "Установить пакет темы",
+    "Remove {name}": "Удалить {name}",
     "Open: apps on this computer can use Open Marketing": "Открыт: приложения на этом компьютере могут использовать Open Marketing",
     "Locked: only this window and tools you give the token to": "Закрыт: доступ есть только у этого окна и инструментов, которым вы дадите токен",
     "Show tool token": "Показать токен для инструментов",
@@ -438,6 +452,8 @@ export const settingsDictionaries = {
   },
   fa: {
     "Local access": "دسترسی محلی",
+    "Install theme pack": "نصب بستهٔ پوسته",
+    "Remove {name}": "حذف {name}",
     "Open: apps on this computer can use Open Marketing": "باز: برنامه‌های این رایانه می‌توانند از Open Marketing استفاده کنند",
     "Locked: only this window and tools you give the token to": "قفل: فقط این پنجره و ابزارهایی که توکن را به آن‌ها می‌دهید دسترسی دارند",
     "Show tool token": "نمایش توکن ابزار",
@@ -500,6 +516,8 @@ export const settingsDictionaries = {
   },
   ar: {
     "Local access": "الوصول المحلي",
+    "Install theme pack": "تثبيت حزمة المظهر",
+    "Remove {name}": "إزالة {name}",
     "Open: apps on this computer can use Open Marketing": "مفتوح: يمكن للتطبيقات على هذا الكمبيوتر استخدام Open Marketing",
     "Locked: only this window and tools you give the token to": "مقفل: يقتصر الوصول على هذه النافذة والأدوات التي تمنحها الرمز",
     "Show tool token": "إظهار رمز الأدوات",
@@ -562,6 +580,8 @@ export const settingsDictionaries = {
   },
   ja: {
     "Local access": "ローカルアクセス",
+    "Install theme pack": "テーマパックをインストール",
+    "Remove {name}": "{name} を削除",
     "Open: apps on this computer can use Open Marketing": "オープン：このコンピューター上のアプリが Open Marketing を利用できます",
     "Locked: only this window and tools you give the token to": "ロック中：このウィンドウと、トークンを渡したツールだけが利用できます",
     "Show tool token": "ツールトークンを表示",
@@ -624,6 +644,8 @@ export const settingsDictionaries = {
   },
   ko: {
     "Local access": "로컬 액세스",
+    "Install theme pack": "테마 팩 설치",
+    "Remove {name}": "{name} 제거",
     "Open: apps on this computer can use Open Marketing": "열림: 이 컴퓨터의 앱이 Open Marketing을 사용할 수 있습니다",
     "Locked: only this window and tools you give the token to": "잠김: 이 창과 토큰을 제공한 도구만 사용할 수 있습니다",
     "Show tool token": "도구 토큰 표시",
@@ -686,6 +708,8 @@ export const settingsDictionaries = {
   },
   pl: {
     "Local access": "Dostęp lokalny",
+    "Install theme pack": "Zainstaluj pakiet motywu",
+    "Remove {name}": "Usuń {name}",
     "Open: apps on this computer can use Open Marketing": "Otwarty: aplikacje na tym komputerze mogą korzystać z Open Marketing",
     "Locked: only this window and tools you give the token to": "Zablokowany: dostęp mają tylko to okno i narzędzia, którym dasz token",
     "Show tool token": "Pokaż token narzędzi",
@@ -748,6 +772,8 @@ export const settingsDictionaries = {
   },
   hu: {
     "Local access": "Helyi hozzáférés",
+    "Install theme pack": "Témacsomag telepítése",
+    "Remove {name}": "{name} eltávolítása",
     "Open: apps on this computer can use Open Marketing": "Nyitott: a számítógép alkalmazásai használhatják az Open Marketinget",
     "Locked: only this window and tools you give the token to": "Zárolt: csak ez az ablak és azok az eszközök férnek hozzá, amelyeknek megadod a tokent",
     "Show tool token": "Eszköztoken megjelenítése",
@@ -810,6 +836,8 @@ export const settingsDictionaries = {
   },
   fr: {
     "Local access": "Accès local",
+    "Install theme pack": "Installer un pack de thème",
+    "Remove {name}": "Supprimer {name}",
     "Open: apps on this computer can use Open Marketing": "Ouvert : les applications de cet ordinateur peuvent utiliser Open Marketing",
     "Locked: only this window and tools you give the token to": "Verrouillé : seuls cette fenêtre et les outils auxquels vous donnez le jeton ont accès",
     "Show tool token": "Afficher le jeton d’accès des outils",
@@ -872,6 +900,8 @@ export const settingsDictionaries = {
   },
   uk: {
     "Local access": "Локальний доступ",
+    "Install theme pack": "Установити пакет теми",
+    "Remove {name}": "Видалити {name}",
     "Open: apps on this computer can use Open Marketing": "Відкрито: програми на цьому комп’ютері можуть користуватися Open Marketing",
     "Locked: only this window and tools you give the token to": "Заблоковано: доступ мають лише це вікно та інструменти, яким ви надасте токен",
     "Show tool token": "Показати токен для інструментів",
@@ -934,6 +964,8 @@ export const settingsDictionaries = {
   },
   tr: {
     "Local access": "Yerel erişim",
+    "Install theme pack": "Tema paketini yükle",
+    "Remove {name}": "{name} paketini kaldır",
     "Open: apps on this computer can use Open Marketing": "Açık: bu bilgisayardaki uygulamalar Open Marketing’i kullanabilir",
     "Locked: only this window and tools you give the token to": "Kilitli: yalnızca bu pencere ve erişim belirteci verdiğiniz araçlar kullanabilir",
     "Show tool token": "Araç belirtecini göster",
@@ -996,6 +1028,8 @@ export const settingsDictionaries = {
   },
   th: {
     "Local access": "การเข้าถึงในเครื่อง",
+    "Install theme pack": "ติดตั้งแพ็กธีม",
+    "Remove {name}": "นำ {name} ออก",
     "Open: apps on this computer can use Open Marketing": "เปิด: แอปในคอมพิวเตอร์เครื่องนี้ใช้ Open Marketing ได้",
     "Locked: only this window and tools you give the token to": "ล็อก: เข้าถึงได้เฉพาะหน้าต่างนี้และเครื่องมือที่คุณให้โทเค็น",
     "Show tool token": "แสดงโทเค็นเครื่องมือ",
@@ -1058,6 +1092,8 @@ export const settingsDictionaries = {
   },
   it: {
     "Local access": "Accesso locale",
+    "Install theme pack": "Installa pacchetto tema",
+    "Remove {name}": "Rimuovi {name}",
     "Open: apps on this computer can use Open Marketing": "Aperto: le app su questo computer possono usare Open Marketing",
     "Locked: only this window and tools you give the token to": "Bloccato: solo questa finestra e gli strumenti a cui dai il token possono accedere",
     "Show tool token": "Mostra il token per gli strumenti",
@@ -1120,6 +1156,8 @@ export const settingsDictionaries = {
   },
   hi: {
     "Local access": "स्थानीय पहुँच",
+    "Install theme pack": "थीम पैक इंस्टॉल करें",
+    "Remove {name}": "{name} हटाएँ",
     "Open: apps on this computer can use Open Marketing": "खुला: इस कंप्यूटर के ऐप Open Marketing का उपयोग कर सकते हैं",
     "Locked: only this window and tools you give the token to": "लॉक: केवल इस विंडो और उन टूल को पहुँच है जिन्हें आप टोकन देते हैं",
     "Show tool token": "टूल टोकन दिखाएँ",
@@ -1182,6 +1220,8 @@ export const settingsDictionaries = {
   },
   ur: {
     "Local access": "مقامی رسائی",
+    "Install theme pack": "تھیم پیک انسٹال کریں",
+    "Remove {name}": "{name} ہٹائیں",
     "Open: apps on this computer can use Open Marketing": "کھلی: اس کمپیوٹر کی ایپس Open Marketing استعمال کر سکتی ہیں",
     "Locked: only this window and tools you give the token to": "مقفل: صرف اس ونڈو اور ان ٹولز کو رسائی ہے جنہیں آپ ٹوکن دیتے ہیں",
     "Show tool token": "ٹول ٹوکن دکھائیں",
@@ -1244,6 +1284,8 @@ export const settingsDictionaries = {
   },
   bn: {
     "Local access": "স্থানীয় অ্যাক্সেস",
+    "Install theme pack": "থিম প্যাক ইনস্টল করুন",
+    "Remove {name}": "{name} সরান",
     "Open: apps on this computer can use Open Marketing": "খোলা: এই কম্পিউটারের অ্যাপগুলো Open Marketing ব্যবহার করতে পারে",
     "Locked: only this window and tools you give the token to": "লক করা: শুধু এই উইন্ডো এবং আপনি যে টুলগুলোকে টোকেন দেন সেগুলো অ্যাক্সেস পাবে",
     "Show tool token": "টুলের টোকেন দেখান",

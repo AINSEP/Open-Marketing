@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { mcpUiSurfaceFrameSchema, watchCapability, studioPageToolIds, a2uiSurfacePayloadSchema, boundedJsonSchema, idSchema } from '@open-marketing/contracts';
+import { mcpUiSurfaceFrameSchema, watchCapability, studioPageToolIds, themePackCapability, a2uiSurfacePayloadSchema, boundedJsonSchema, idSchema } from '@open-marketing/contracts';
 import { executePageCapability, pageCapabilitiesForDriver, type NavigationTools, type PageDriver } from '@jini-ai/agentic';
 import { createFrontendSessionBridge, type FrontendSessionBridge, type FrontendSessionBridgeArgs } from '@jini-ai/chat/react';
 import { retryWhileUnreachable } from '@jini-ai/ui/panel-kit';
@@ -58,6 +58,7 @@ export function bindPageActions(required: {
     } };
     const capabilityIds = [...pageCapabilitiesForDriver({ driver: required.driver }).map(({ id }) => id),
         ...(required.navigation?.capabilityIds ?? [])].filter(id => studioPageToolIds.includes(id));
+    if (required.driver.themePackAction) capabilityIds.push(themePackCapability);
     const transport = { ...required.transport, openStream: (input: { url: string }) => {
         // Jini uses repeated capability fields; OM's HTTP boundary accepts unique fields only.
         const url = new URL(input.url, 'http://om.invalid');
@@ -96,6 +97,7 @@ export function bindPageActions(required: {
             capabilityIds,
             async execute(input, options) {
                 if (!capabilityIds.includes(input.capabilityId)) throw new Error('Unsupported frontend capability');
+                if (input.capabilityId === themePackCapability) return required.driver.themePackAction?.({ input: input.input }, options);
                 const fill = input.capabilityId === 'page.fill' ? pageFillSchema.safeParse(input.input).data : undefined;
                 if (fill?.handle === allowanceOwnerHandoffHandle) {
                     if (!required.driver.stageAllowance) throw new Error('Allowance handoff unavailable');

@@ -2772,3 +2772,16 @@ it('local access lets the agent lock and requires an exact owner card to reopen'
     expect(await tools.answer({ ...answer, context: owner })).toMatchObject({ ok: true });
     await vi.waitFor(() => expect(localAccess).toBe('open'));
 });
+
+it('registers theme pack changes as owner-approved writes to the bound Studio frontend', async () => {
+    const f = await uiFixture();
+    try {
+        const name = 'om_appearance_theme_pack';
+        const tool = f.definitions.find(item => item.name === name);
+        expect(tool).toMatchObject({ policy: 'write', ownerOnly: true, delegatedOwnerApproval: true, sideEffects: 'local' });
+        const input = { action: 'remove', id: 'paper' };
+        await tool!.invoke({ context: agent, input });
+        expect(f.delivered).toContainEqual(expect.objectContaining({ context: agent, name, input }));
+        expect(tool!.parse({ input: { action: 'remove', id: 'paper', json: '{}' } })).toMatchObject({ ok: false });
+    } finally { await f.tools.dispose({}); }
+});

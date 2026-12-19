@@ -15,25 +15,42 @@ export function AppearancePicker(props: { appearance: Appearance }) {
       {renderThemeChoices(props)}
     </fieldset>
     <div className="appearance-control">
+      <label htmlFor="appearance-pack-file">{t('Install theme pack')}</label>
+      <input id="appearance-pack-file" type="file" accept=".json,application/json" onChange={props.appearance.uploadPack} />
+    </div>
+    {props.appearance.packError && <p role="alert">{t(props.appearance.packError)}</p>}
+    <div className="appearance-control">
       <Select className="jini-input" label={t('Appearance')} agentHandle="appearance-mode" attrs={{ id: 'appearance-mode' }}
         value={props.appearance.preference} onValueChange={props.appearance.change}
         options={[{ value: 'system', label: t('System') }, { value: 'light', label: t('Light') }, { value: 'dark', label: t('Dark') }]} />
     </div>
     <p className="muted">{t('System follows your device’s light or dark appearance.')}</p>
-    <fieldset style={{ display: "flex", flexWrap: "wrap", gap: 16, border: 0, padding: 0, minWidth: 0 }}>
+    {!props.appearance.activePack && <fieldset style={{ display: "flex", flexWrap: "wrap", gap: 16, border: 0, padding: 0, minWidth: 0 }}>
       <legend>{t('Accent')}</legend>
       <AccentChoice appearance={props.appearance} choice={ACCENTS.default} />
       <AccentChoice appearance={props.appearance} choice={ACCENTS.green} />
       <AccentChoice appearance={props.appearance} choice={ACCENTS.blue} />
       <AccentChoice appearance={props.appearance} choice={ACCENTS.violet} />
-    </fieldset>
+    </fieldset>}
   </section>;
 }
 
 function renderThemeChoices({ appearance }: { appearance: Appearance }) {
   const choices = [];
   for (const theme of appearance.themes) choices.push(<ThemeChoice key={theme.id} appearance={appearance} theme={theme} />);
+  for (const pack of appearance.installedPacks) choices.push(<PackChoice key={pack.id} appearance={appearance} pack={pack} />);
   return choices;
+}
+
+function PackChoice(props: { appearance: Appearance; pack: Appearance["installedPacks"][number] }) {
+  const t = useT();
+  return <div className="appearance-control">
+    <label><input type="radio" name="admin-theme" value={'pack-' + props.pack.id}
+      data-agent-element={'appearance-pack-' + props.pack.id} data-agent-role="field" data-agent-label={props.pack.name}
+      checked={props.appearance.activePack?.id === props.pack.id} onChange={props.appearance.selectPack.bind(null, { id: props.pack.id })} /> {props.pack.name}</label>
+    <span className="muted">{props.pack.author} · {props.pack.version}</span>
+    <button type="button" onClick={props.appearance.removePack.bind(null, { id: props.pack.id })}>{t('Remove {name}', { name: props.pack.name })}</button>
+  </div>;
 }
 
 /** Preview colours are registry samples, never style values from storage or user input. */
@@ -47,7 +64,7 @@ function ThemeChoice(props: { appearance: Appearance; theme: Appearance["themes"
         <span style={{ display: "block", width: 18, height: 18, borderRadius: "var(--jini-radius-pill)", background: ACCENTS[props.appearance.accents[props.theme.id] ?? "default"].swatch[props.appearance.scheme] ?? props.theme.preview[props.appearance.scheme].accent }} />
       </span>
     </span>
-    <span><input type="radio" name="admin-theme" value={props.theme.id} checked={props.appearance.theme === props.theme.id} onChange={props.appearance.changeTheme}
+    <span><input type="radio" name="admin-theme" value={props.theme.id} checked={!props.appearance.activePack && props.appearance.theme === props.theme.id} onChange={props.appearance.changeTheme}
       data-agent-element={"appearance-theme-" + props.theme.id} data-agent-role="field" data-agent-label={t('{name} theme', { name: label })} /> {label}</span>
   </label>;
 }
