@@ -1,9 +1,11 @@
+import { buildAuthorizationHeader, resolveRequestTarget } from "@jini-ai/integrations/credentialed-http";
 import { z } from "zod";
 import { digestSchema, idSchema, scopeSchema } from "@open-marketing/contracts";
 import type { AppError, CallOptions, EffectEnvelope, Outcome } from "@open-marketing/contracts";
 import { domainSchema, encodeResendCommand, invocationSchema, resendEmailDigest } from "./commands.js";
 import type { ResendEmailAdapter, ResendEmailDependencies, ResendEmailInvocation, ResendEmailRequest, ResendEmailResult } from "./ports.js";
 
+const origin = "https://api.resend.com";
 const configurationSchema = z.strictObject({ scope: scopeSchema, connectionId: idSchema, pluginDigest: digestSchema, bindingId: idSchema });
 const tokenSchema = z.strictObject({ accessToken: z.string().min(1).max(4096).regex(/^[\x21-\x7e]+$/) });
 const pageSchema = z.object({ data: z.array(domainSchema).max(100), has_more: z.boolean() });
@@ -46,7 +48,14 @@ async function dispatch(required: { dependencies: ResendEmailDependencies; prepa
   const { dependencies, prepared } = required;
   let sent = false;
   try {
-    const credential = await dependencies.credentials.access({ connectionId: dependencies.configuration.connectionId }, optional);
+    const { scope: { workspaceId }, connectionId: label } = dependencies.configuration;
+    const { url } = await resolveRequestTarget({
+      input: { workspaceId, label, url: origin + prepared.request.path },
+      resolver: { async describe(input) {
+        return input.workspaceId === workspaceId && input.label === label ? { baseUrl: origin, additionalHosts: [] } : null;
+      } },
+    });
+    const credential = await dependencies.credentials.access({ connectionId: label }, optional);
     if (!credential.ok) return failure({ code: credential.error.code });
     const token = tokenSchema.safeParse(credential.value);
     if (!token.success) return failure({ code: "unauthenticated" });
@@ -55,22 +64,23 @@ async function dispatch(required: { dependencies: ResendEmailDependencies; prepa
         if (sent) return failure({ code: "conflict" });
         if (optional?.signal?.aborted) return failure({ code: "cancelled" });
         sent = true;
-        return send({ dependencies, prepared, accessToken: token.data.accessToken }, optional);
+        return send({ dependencies, prepared, url: url.href, accessToken: token.data.accessToken }, optional);
       } }, optional);
   } catch { return failure({ code: "unavailable" }); }
 }
 /** Fixed HTTPS origin, redirect rejection and bounded stream under a 10s cancellation deadline.
  * Fetch is the platform callback ABI. No await between final checks and starting fetch. @complexity O(b).
  */
-async function send(required: { dependencies: ResendEmailDependencies; prepared: Prepared; accessToken: string }, optional?: CallOptions): Promise<Outcome<ResendEmailResult>> {
+// JINI gap: makeCredentialedRequest withholds successful bodies for short bearer tokens accepted by this broker contract.
+async function send(required: { dependencies: ResendEmailDependencies; prepared: Prepared; url: string; accessToken: string }, optional?: CallOptions): Promise<Outcome<ResendEmailResult>> {
   const { dependencies, prepared } = required;
   try {
     const deadline = dependencies.deadline({ timeoutMs: 10000 });
     const signal = optional?.signal ? AbortSignal.any([deadline, optional.signal]) : deadline;
     if (signal.aborted) return failure({ code: "unavailable" });
-    const response = await dependencies.fetch("https://api.resend.com" + prepared.request.path, {
+    const response = await dependencies.fetch(required.url, {
       method: prepared.request.method, redirect: "error", signal,
-      headers: { Authorization: "Bearer " + required.accessToken, "Content-Type": "application/json" },
+      headers: { Authorization: buildAuthorizationHeader({ connection: { token: required.accessToken }, schemes: [] }), "Content-Type": "application/json" },
     });
     if (response.status !== 200) {
       await response.body?.cancel();
