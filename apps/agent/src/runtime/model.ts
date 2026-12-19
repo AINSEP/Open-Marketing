@@ -239,16 +239,21 @@ function jsonTextBytes(required: { text: string }): number {
 /** Find the longest prefix that fits after JSON escaping, without a split surrogate pair. */
 function boundedDocumentText(required: { text: string; budget: number }): string {
  const { text, budget } = required;
- if (jsonTextBytes(required) <= budget) return text;
  let low = 0;
  let high = text.length;
+ let acceptedEnd = 0;
+ let remaining = budget;
  while (low < high) {
   const middle = Math.ceil((low + high) / 2);
-  const prefix = text.slice(0, middle).replace(/[\uD800-\uDBFF]$/u, '');
-  if (jsonTextBytes({ text: prefix }) <= budget) low = middle;
-  else high = middle - 1;
+  const end = (text.codePointAt(middle - 1) ?? 0) > 0xffff ? middle - 1 : middle;
+  // The accepted prefix was already charged. Only encode the new part of this candidate.
+  const bytes = jsonTextBytes({ text: text.slice(acceptedEnd, end) });
+  if (bytes > remaining) { high = middle - 1; continue; }
+  low = middle;
+  acceptedEnd = end;
+  remaining -= bytes;
  }
- return text.slice(0, low).replace(/[\uD800-\uDBFF]$/u, '');
+ return text.slice(0, acceptedEnd);
 }
 
 /** Opaque provider/transport exceptions never enter events. Cancellation wins over late success;
