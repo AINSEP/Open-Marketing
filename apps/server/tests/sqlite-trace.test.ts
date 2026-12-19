@@ -52,7 +52,9 @@ function scriptedUpstream(optional: { calls?: readonly ScriptCall[] } = {}): Mod
     };
 }
 
-async function fixture(optional: { calls?: readonly ScriptCall[]; pluginFetch?: typeof fetch } = {}) {
+type PluginFetchInput = { url: Parameters<typeof fetch>[0]; init: Parameters<typeof fetch>[1] };
+
+async function fixture(optional: { calls?: readonly ScriptCall[]; pluginFetch?: (input: PluginFetchInput) => Promise<Response> } = {}) {
     const directory = await fs.mkdtemp(join(tmpdir(), 'om-sqlite-trace-'));
     const studioRoot = join(directory, 'studio');
     const stateRoot = join(directory, 'state');
@@ -63,10 +65,13 @@ async function fixture(optional: { calls?: readonly ScriptCall[]; pluginFetch?: 
     const openSqlite = vi.fn(io.openSqlite);
     const observed: ObserverEvent[] = [];
     const refuse = async () => { throw new Error('External MCP is outside this fixture'); };
+    const pluginFetch = optional.pluginFetch ?? refuse;
+    // Adapt the platform fetch signature at the host port.
+    const fetchPlugin: typeof fetch = (url, init) => pluginFetch({ url, init });
     const boot = ({ path, mode = 'test' }: { path?: string; mode?: string }) => bootServer({
         env: { NODE_ENV: mode, OM_STATE_ROOT: stateRoot, OM_TRACE_PATH: path, OM_TRACE_SCENARIO: 'trace-test', OM_TRACE_COMMIT: 'fixture-commit' },
         io: { ...io, openSqlite, modelUpstream: scriptedUpstream(optional),
-            agentPlugins: { ...io.agentPlugins!, fetch: optional.pluginFetch ?? refuse },
+            agentPlugins: { ...io.agentPlugins!, fetch: fetchPlugin },
             addonFederation: { exchange: { send: refuse }, openStdio: refuse } },
         clock: { now: () => Date.now() }, ids: { next: () => randomUUID() }, observer: { observe: event => { observed.push(event); } },
     });
@@ -262,7 +267,7 @@ it('joins the completed chat turn, owner approval, tool invocations and plugin c
         { name: META_TOOLS.executeReadonly, toolId: 'vendor_meta_ads_instagram_accounts', input: {
             connectionId: 'fixture-plugin', accountId: null, arguments: {},
         } },
-    ], async pluginFetch(url, init) {
+    ], async pluginFetch({ url, init }) {
         requests.push(new URL(String(url)).pathname);
         expect(new Headers(init?.headers).get('authorization')).toBe('Bearer ' + pluginToken);
         return Response.json({ data: [{ id: '123', name: personal, instagram_business_account: { id: '456' } }], extra: rawVendor });
