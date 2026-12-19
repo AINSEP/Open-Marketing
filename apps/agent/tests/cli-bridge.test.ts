@@ -39,7 +39,7 @@ async function bridgeFixture(required: { adapter: 'structural' | 'http'; tools?:
   fetch: required.adapter === 'http' ? fetch : async () => new Response(null, { status: 405 }),
   executeTool: input => executeOmTool({ ...input, state: { request, signal: input.signal ?? controller.signal, tools },
    deps: { client, clock: { now: () => 1000 }, ids: { next: () => 'operation-' + ++id } },
-   isActive: () => !controller.signal.aborted && !input.signal?.aborted, emit: event => events.push(event), guidanceDelivered: plugin => delivered.push(plugin) }),
+   isActive: () => !controller.signal.aborted && !input.signal?.aborted, emit: event => events.push(event), pluginUsed: plugin => delivered.push(plugin) }),
  });
  async function rpc(input: { method: string; params: unknown }) {
   const response = await fetch(endpoint.url, { method: 'POST', headers: { authorization: 'Bearer ' + endpoint.token,
