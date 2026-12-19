@@ -163,7 +163,7 @@ it('reads only the declared companion status for owners without constructing the
     const f = await fixture({ only: pluginId });
     const descriptor = { id: 'fixture_browser', label: 'Fixture browser', export: 'createBrowserBackend',
         module: 'io.github.ainsep.openmarketing/dist/index.mjs', contract: 1, hostPorts: [], settings: { fields: [] },
-        companionProbe: 'readInstallation' };
+        companionProbe: 'readInstallation', installUrl: 'https://example.com/browser/install' };
     f.states.set(pluginId, { enabled: true, bundled: true, admitted: true, revision: 'a'.repeat(64),
         entryUrl: 'file:///installed/fixture-browser/' + descriptor.module, metadata: { browserDrivers: [descriptor] } });
     const create = vi.fn(() => { throw new Error('Inventory must not create a driver'); });
@@ -177,7 +177,7 @@ it('reads only the declared companion status for owners without constructing the
         expect(await backends.browserDrivers({ context: agent })).toEqual({ ok: true, value: { items: [item] } });
         expect(probe).not.toHaveBeenCalled();
         for (const installation of ['installed', 'missing', 'unavailable', 'unavailable']) {
-            expect(await backends.browserDrivers({ context })).toEqual({ ok: true, value: { items: [{ ...item, installation }] } });
+            expect(await backends.browserDrivers({ context })).toEqual({ ok: true, value: { items: [{ ...item, installation, installUrl: descriptor.installUrl }] } });
         }
         expect(probe).toHaveBeenCalledTimes(4);
         expect(create).not.toHaveBeenCalled();

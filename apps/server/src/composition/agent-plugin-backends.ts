@@ -580,7 +580,8 @@ async function browserDriverList(required: { dependencies: Dependencies; context
         if (!descriptor) return undefined;
         const installation = descriptor.companionProbe && required.context.principal.kind === 'owner'
             ? await readCompanionInstallation({ ...required, pluginId }) : undefined;
-        return { pluginId, label: descriptor.label, ...(installation && { installation }) };
+        return { pluginId, label: descriptor.label, ...(installation && { installation }),
+            ...(installation && descriptor.installUrl && { installUrl: descriptor.installUrl }) };
     } });
     return backends.ok ? { ok: true, value: { items: backends.value.filter(item => item !== undefined) } } : backends;
 }

@@ -4,7 +4,7 @@ import { useFetchQuery } from '@jini-ai/ui/fetch-query';
 import type { AssistantSettingsStatus } from '@open-marketing/contracts';
 import type { StudioRow } from '../../../shared/api/index.js';
 import { useBrowserBackends } from '../../../shared/api/browser-backends.hooks.js';
-import { ainsepInstallation } from '../../../shared/ui/ainsep-onboarding.rules.js';
+import { browserCompanion } from '../../../shared/ui/browser-onboarding.rules.js';
 import type { WorkspaceCanvasProps } from './WorkspaceCanvas.hooks.js';
 import { formatMoney } from './WorkspaceCanvas.hooks.js';
 import { readBrandRevision } from './BrandProfile.hooks.js';
@@ -48,12 +48,12 @@ function useChecklistDismissal({ storage, workspace }: Pick<OverviewProps, 'stor
   return { dismissed, dismiss };
 }
 
-function setupSteps({ ad, social, ai, companion, brand, media }: Record<'ad' | 'social' | 'ai' | 'companion' | 'brand' | 'media', boolean | undefined>) {
+function setupSteps({ ad, social, ai, companion, brand, media }: Record<'ad' | 'social' | 'ai' | 'brand' | 'media', boolean | undefined> & { companion?: string }) {
   return [
     { complete: ad, label: 'Connect an ad account', href: accountSetup + '&account=ad' },
     { complete: social, label: 'Connect a social account', href: accountSetup + '&account=social' },
     { complete: ai, label: 'Set up AI', hint: 'Sign in or add an API key.', href: '#workspaces?setup=ai' },
-    { complete: companion, label: 'Install AINSEP', hint: 'Let the assistant use sites you’re already signed in to in your browser.', href: '#browser' },
+    { complete: !companion, label: 'Install {name}', name: companion, hint: 'Let the assistant use sites you’re already signed in to in your browser.', href: '#browser' },
     { complete: brand, label: 'Add your brand details', href: '#creative?tab=brand-profile' },
     { complete: media, label: 'Upload your first media', href: mediaLibraryHref },
   ].filter(step => step.complete === false);
@@ -78,10 +78,11 @@ function useSetupReads({ api, runtime, snapshot, settings, dismissed }: Overview
     { enabled: showChecklist && !!tool, staleTime: 0 });
   const recentMedia = useFetchQuery({ key: ['overview', 'media'], fetch: () => readOverviewMedia({ api: media! }) }, { enabled: connected && !!media, staleTime: 0 });
   const browsers = useBrowserBackends({ api, enabled: showChecklist });
+  const companion = browserCompanion({ inventory: browsers });
   const accounts = connectedAccounts({ packages: packages.data, saved: connections.data });
   const steps = setupSteps({ ...accounts,
     ai: settings ? settings.ready && settings.settings.mode !== 'sandbox' : undefined,
-    companion: ainsepInstallation({ inventory: browsers }) !== 'missing',
+    companion: companion?.installation === 'missing' ? companion.label : undefined,
     brand: brand.status === 'success' ? Boolean(brand.data?.kit.business.name.trim()) : undefined,
     media: media?.upload ? recentMedia.data?.uploaded : undefined });
   return { steps: showChecklist ? steps : [], packages, recentMedia };
