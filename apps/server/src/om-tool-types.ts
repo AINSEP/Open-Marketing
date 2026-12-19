@@ -77,6 +77,7 @@ export interface OmToolDefinition extends ToolDescriptor {
     readonly inputExample?: CommandDefinition['example'];
     /** Discovery annotations only. The dispatcher retains the original schema and fingerprint. */
     readonly modelInputSchema?: ToolDescriptor['inputSchema'];
+    readonly search?: { keywords: readonly string[]; queries: readonly string[] };
     readonly sourcePackage?: { readonly id: string; readonly name: string };
     /** Host-owned text included in the exact card and its argument digest. */
     readonly review?: string;

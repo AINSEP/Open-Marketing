@@ -76,7 +76,7 @@ export function browserCredentialTool(dependencies: Dependencies): OmToolDefinit
     return {
         name: 'om_browser_capture_credential', policy: 'write', ownerOnly: true, sideEffects: 'local', effects: ['write'], revision: '1',
         capability: 'Sealed browser credential capture', inputSchema: toolInputSchema({ schema: inputSchema }),
-        description: 'Save a declared plugin credential from a visible element in the current tab, using an exact CSS selector or field label and the expected origin. For multi-field forms, include the remaining required fields in additionalFields. Pass selectors and labels only. The result is {saved, field}; saved is false if the elements could not be read safely. Supported by the default browser.',
+        description: 'Save a credential from the current browser tab into a connected plugin. Use an exact CSS selector or field label and the expected origin. For multi-field forms, include the remaining required fields in additionalFields. Pass selectors and labels only. The result is {saved, field}; saved is false if the elements could not be read safely. Supported by the default browser.',
         parse: ({ input }) => parseBoundary({ schema: inputSchema, input }),
         preflight: async ({ context, input, signal }) => {
             const parsed = parseBoundary({ schema: inputSchema, input });
@@ -94,5 +94,7 @@ export function browserCredentialTool(dependencies: Dependencies): OmToolDefinit
                 return localFailure({ message: 'Browser credential capture unavailable' });
             }
         },
+        search: { keywords: ['save login field', 'connect credential', 'visible browser field'],
+            queries: ['Can you save this browser field to the plugin connection?', 'Save the credential I have open in the browser.'] },
     };
 }

@@ -362,7 +362,10 @@ export function bindPausedCampaignDeployment(required: {
         if (current.value.campaign.schedule.window.end <= required.clock.now({})) return localFailure({ code: 'expired', message: 'Campaign schedule has ended' });
         return { ok: true, value: undefined };
     }
-    return { name, description: 'Use only when the user explicitly asks to send a saved campaign and its creative to the listed ad accounts. “Save it paused” means save locally, not send. This review cannot start ads or spend. Turning ads on requires separate exact approval.', capability: 'Send paused to ad platforms', effects: ['write'], policy: 'write', sideEffects: 'external', exactApproval: true, revision: '5',
+    return { name, description: 'Send a saved campaign and its creative to the ad accounts as paused. Use only when the user explicitly asks to send it. “Save it paused” means save it here. This review cannot start ads or spend. Turning ads on requires separate exact approval.', capability: 'Send paused to ad platforms',
+        search: { keywords: ['send paused campaign', 'upload ad draft to platform', 'deploy without spending'],
+            queries: ['Can you send this to my ad accounts but keep it paused?', 'Upload the saved campaign to the ad platform and leave the ads off.'] },
+        effects: ['write'], policy: 'write', sideEffects: 'external', exactApproval: true, revision: '5',
         review: 'Allow sends this campaign and its images to the listed ad accounts. It stays paused or in draft. No spend. Turning ads on requires separate approval.',
         prepareReview,
         inputSchema: toolInputSchema({ schema: deploymentInput }), parse: input => { const parsed = deploymentInput.safeParse(input.input); return parsed.success ? { ok: true, value: parsed.data } : localFailure({ code: 'invalid_input', message: 'Invalid neutral campaign key' }); }, async prepareEffect(input, optional) {

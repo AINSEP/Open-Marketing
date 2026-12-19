@@ -95,17 +95,25 @@ async function schedule(input: Scope & { value: z.infer<typeof reviewInput>; dep
 
 export function emailDraftDefinitions(deps: Deps) {
     return [
-        serviceDefinition({ name: 'om_email_draft_save', schema: saveInput, policy: 'write',
+        { ...serviceDefinition({ name: 'om_email_draft_save', schema: saveInput, policy: 'write',
             capability: 'Save or edit one local plain-text email draft. Saving never adds consent, a contact or delivery authority. Pass edit with draftId and revision when editing',
             invoke: input => deps.unit.transaction({ work: ({ session }) => save({ ...input, session, now: deps.clock.now({}) }) }) }),
-        serviceDefinition({ name: 'om_email_drafts_list', schema: pageQuerySchema.partial(), policy: 'read',
-            capability: 'List unsent workspace email drafts and manual reviews. This is not an inbox',
+            search: { keywords: ['keep unsent', 'save email copy', 'draft message'],
+                queries: ['Keep this email copy for later without sending it.', 'Can you save this as a draft email?'] } },
+        { ...serviceDefinition({ name: 'om_email_drafts_list', schema: pageQuerySchema.partial(), policy: 'read',
+            capability: 'Show unsent email drafts and scheduled reviews',
             invoke: input => deps.unit.transaction({ work: ({ session }) => list({ ...input, ...input.value, session, now: deps.clock.now({}) }) }) }),
-        serviceDefinition({ name: 'om_email_schedule_review', schema: reviewInput, policy: 'write',
-            capability: 'Schedule an unsent draft for manual review with an exact date and IANA time zone. Requires a configured mail provider. No email will be sent, even when due',
+            search: { keywords: ['where unsent emails', 'draft list'],
+                queries: ['Where are my unsent emails?', 'Show me the email drafts I\'ve saved.'] } },
+        { ...serviceDefinition({ name: 'om_email_schedule_review', schema: reviewInput, policy: 'write',
+            capability: 'Schedule a time to review an unsent email. Provide the date and IANA time zone and configure a mail provider. The review sends no email',
             invoke: input => schedule({ ...input, deps }) }),
-        serviceDefinition({ name: 'om_email_review_cancel', schema: key, policy: 'write',
+            search: { keywords: ['review reminder', 'unsent email', 'monday'],
+                queries: ['Set a reminder to review this email on Monday.', 'Can you put this draft up for review tomorrow?'] } },
+        { ...serviceDefinition({ name: 'om_email_review_cancel', schema: key, policy: 'write',
             capability: 'Cancel the scheduled review, keeping the unsent draft',
             invoke: input => deps.unit.transaction({ work: ({ session }) => changeReview({ ...input, session, key: input.value, now: deps.clock.now({}) }) }) }),
+            search: { keywords: ['cancel reminder', 'email review', 'keep draft'],
+                queries: ['Cancel the email review for Friday.', 'Can you remove that review without deleting the draft?'] } },
     ];
 }

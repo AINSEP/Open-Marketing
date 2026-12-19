@@ -44,15 +44,21 @@ const requestedImage = z.strictObject({ target, assetId: idSchema });
  * The exact owner card only acknowledges a local preview and cannot invoke a publisher. */
 export function organicImageDefinitions(deps: Deps): OmToolDefinition[] {
     return [
-        serviceDefinition({ name: imageDestinationName, schema: z.strictObject({}), policy: 'read',
+        { ...serviceDefinition({ name: imageDestinationName, schema: z.strictObject({}), policy: 'read',
             capability: 'Find the supported organic image review destination, or null. This destination supports review only, not publishing',
             invoke: input => readDestination({ ...input, deps }) }),
-        serviceDefinition({ name: 'om_posts_image_snapshot', schema: requestedImage, policy: 'read',
-            capability: 'Verify a scoped still image and its exact destination for review only',
+            search: { keywords: ['photo post review', 'where preview image'],
+                queries: ['Where can I review this photo post?', 'Which destination supports image review?'] } },
+        { ...serviceDefinition({ name: 'om_posts_image_snapshot', schema: requestedImage, policy: 'read',
+            capability: 'Check that a photo matches the requested review destination. Review only',
             invoke: input => readSnapshot({ ...input, ...input.value, deps }) }),
+            search: { keywords: ['check photo', 'still image', 'review destination'],
+                queries: ['Can you check whether this image is ready for review?', 'Does this photo match the intended review destination?'] } },
         { ...serviceDefinition({ name: imageReviewName, schema: snapshot, policy: 'write', ownerOnly: true,
             capability: 'Review the exact photo and caption. This fixture review does not publish',
             invoke: async () => ({ ok: true, value: { status: 'reviewed' } }) }),
+            search: { keywords: ['review photo caption', 'image approval'],
+                queries: ['Can I review this photo and caption together?', 'Show me exactly what the image post review contains.'] },
             exactApproval: true, review: 'Image review only. No post will be published, even if you mark it reviewed.' },
     ];
 }
