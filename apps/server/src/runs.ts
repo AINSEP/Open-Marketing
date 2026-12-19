@@ -1,3 +1,4 @@
+import type { AssistantEventReads } from './assistant-event-reads.js';
 import type { SqliteEventLogDatabase, SqliteEventLogWithReceipts } from './composition/assistant-event-log.js';
 /** Jini durable acceptance/transcripts plus OM-scoped event observation. No billed request is replayed. */
 import { createRunAcceptance } from '@jini-ai/chat/server/durable-runs';
@@ -36,7 +37,7 @@ export interface AssistantRuns {
  document?(required: { grant: RunGrantMetadata; assetId: string; signal?: AbortSignal }): Promise<Outcome<{ bytes: Uint8Array; contentType: string }>>;
  initialize(required: { context: CallContext }): Promise<Outcome<void>>;
 }
-interface Dependencies { eventLog: Pick<SqliteEventLogWithReceipts, 'appendWithResult'>; media: Pick<MediaLibrary, 'readImage'> & Partial<Pick<ChatMedia, 'readAttachment' | 'packageAttachment'>>; kernel: KyselyKernel<AssistantDatabase>; durable: DurableRunStore; ledger: ChatRunLedger; conversations: Conversations; clock: ClockPort; ids: IdPort; observer: ObserverPort }
+interface Dependencies { eventReads: AssistantEventReads; eventLog: Pick<SqliteEventLogWithReceipts, 'appendWithResult'>; media: Pick<MediaLibrary, 'readImage'> & Partial<Pick<ChatMedia, 'readAttachment' | 'packageAttachment'>>; kernel: KyselyKernel<AssistantDatabase>; durable: DurableRunStore; ledger: ChatRunLedger; conversations: Conversations; clock: ClockPort; ids: IdPort; observer: ObserverPort }
 type RunRow = AssistantDatabase['om_assistant_runs'];
 type EventInput = { deps: Dependencies; context: CallContext; event: RunEvent };
 
@@ -50,9 +51,7 @@ function finalStatus(required: { kind: RunEvent['kind'] }): RunRow['status'] {
 }
 /** Cursor pages stay <=128 events and <=192 KiB so the existing HTTP response cap remains honest. */
 async function page(required: { deps: Dependencies; row: RunRow; after: number }): ReturnType<OwnerRunPort['events']> {
- // JINI gap: replay has no bounded cursor page.
- const rows = await required.deps.kernel.run(db => db.selectFrom('jini_event_log_entries').select('data').where('run_id', '=', required.row.run_id)
-  .where('cursor', '>', required.after).orderBy('cursor').limit(128).execute());
+ const rows = await required.deps.eventReads.page({ runId: required.row.run_id, after: required.after });
  const events: RunEvent[] = []; let bytes = 0;
  for (const row of rows) {
   bytes += Buffer.byteLength(row.data);
@@ -70,7 +69,7 @@ async function page(required: { deps: Dependencies; row: RunRow; after: number }
 }
 
 /** No recovery engine is enabled: old authority is interrupted, saved work remains readable.
- * @example const runs = createAssistantRuns({ kernel, eventLog, durable, ledger, conversations, media, clock, ids, observer });
+ * @example const runs = createAssistantRuns({ kernel, eventLog, eventReads, durable, ledger, conversations, media, clock, ids, observer });
  * @complexity <=8,192 events/2 MiB per run; indexed reads and one locked transaction per accepted event.
  */
 export function createAssistantRuns(required: Dependencies): AssistantRuns & { readAttachmentFile: ReadRunAttachmentFile; hasRunZip(required: { context: CallContext; id: string; name: string }): Promise<boolean>; hasLeadAttachment(required: { context: CallContext; attachmentId: string }): Promise<boolean>; leadAttachmentIdByName(required: { context: CallContext; name: string }): Promise<string | undefined> } {
@@ -385,24 +384,16 @@ async function persistEvent(required: EventInput): Promise<Outcome<void>> {
  });
 }
 
-async function lastEventSequence(required: { deps: Dependencies; runId: string }): Promise<number> {
- // JINI gap: the log has no indexed last-cursor read.
- const last = await required.deps.kernel.run(db => db.selectFrom('jini_event_log_entries').select('cursor').where('run_id', '=', required.runId).orderBy('cursor', 'desc').limit(1).executeTakeFirst());
- return last?.cursor ?? 0;
-}
-
 /** Append and project under the same transaction and run lock. */
 async function appendEvent(required: EventInput & { row: RunRow }, optional?: { lastSequence: number }): Promise<Outcome<void>> {
  const { row } = required;
  const storedContext = callContextSchema.parse(JSON.parse(row.context_json));
  if (required.event.correlationId !== storedContext.correlationId || required.event.traceId !== storedContext.traceId) return localFailure({ code: 'invalid_input', message: 'Event tracing scope differs from accepted run' });
  const serialized = JSON.stringify(required.event);
- // JINI gap: identity lookup by either cursor or dedupe key must also work on closed runs without writing.
- const previous = await required.deps.kernel.run(db => db.selectFrom('jini_event_log_entries').select('data').where('run_id', '=', row.run_id)
-  .where(({ eb, or }) => or([eb('cursor', '=', required.event.sequence), eb('dedupe_key', '=', required.event.eventId)])).executeTakeFirst());
- if (previous) return previous.data === serialized ? { ok: true, value: undefined } : localFailure({ code: 'conflict', message: 'Conflicting run event identity' });
+ const previous = await required.deps.eventReads.byIdentity(required.event);
+ if (previous !== undefined) return previous === serialized ? { ok: true, value: undefined } : localFailure({ code: 'conflict', message: 'Conflicting run event identity' });
  if (row.status !== 'running') return localFailure({ code: 'expired', message: 'Run already terminal' });
- const last = optional?.lastSequence ?? await lastEventSequence({ deps: required.deps, runId: row.run_id });
+ const last = optional?.lastSequence ?? await required.deps.eventReads.lastSequence({ runId: row.run_id });
  if (required.event.sequence !== last + 1) return localFailure({ code: 'conflict', message: 'Event cursor gap' });
  const bytes = Buffer.byteLength(serialized); const status = finalStatus({ kind: required.event.kind });
  if (!eventFits({ sequence: required.event.sequence, status, retainedBytes: row.retained_bytes, eventBytes: bytes })) return localFailure({ code: 'limit_exceeded', message: 'Run retained event limit exceeded' });
@@ -452,7 +443,7 @@ async function interruptRun(required: { deps: Dependencies; context: CallContext
   await required.deps.kernel.lockKey('om-run:' + runId);
   const row = await ownedRun({ ...required, runId });
   if (row?.status !== 'running') return;
-  const lastSequence = await lastEventSequence({ deps: required.deps, runId });
+  const lastSequence = await required.deps.eventReads.lastSequence({ runId });
   const result = await appendEvent({ ...required, row, event: { protocolVersion: 1, eventId: required.deps.ids.next({}), runId,
    sequence: lastSequence + 1, correlationId: required.context.correlationId, traceId: required.context.traceId, kind: 'error', payload: { code: 'unavailable' } } }, { lastSequence });
   if (!result.ok) throw new Error('Interrupted run persistence failed');

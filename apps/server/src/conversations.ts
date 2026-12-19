@@ -1,5 +1,4 @@
 import { z } from 'zod';
-import { sql } from 'kysely';
 import type { KyselyKernel } from '@jini-ai/db/kernel';
 /** Owner-scoped Jini history; OM settings contain identifiers, never provider credentials. */
 import { deriveConversationTitle } from '@jini-ai/chat';
@@ -11,6 +10,7 @@ import type { Integrations } from './integrations.js';
 import { readModelProviders, readProvider, selectedModel } from './model-providers.js';
 import { readCliRuntimes, selectedCli, type CliInventoryReader, type CliCatalog } from './cli-runtimes.js';
 import { discoverAgentPlugins, type AgentPluginDiscovery } from './agent-plugin-discovery.js';
+import type { AssistantEventReads } from './assistant-event-reads.js';
 import { readUsage } from './model-usage.js';
 import { readOwnerLanguage } from './owner-language.js';
 import { localFailure } from './composition/local-auth.js';
@@ -35,7 +35,7 @@ export interface Conversations {
  runConfiguration(required: { context: CallContext }): Promise<Outcome<RunConfiguration>>;
  modelContext(required: { context: CallContext; conversationId: string; settings: AssistantSettings }, options?: { configuration: RunConfiguration }): Promise<Outcome<AssistantContext>>;
 }
-interface Dependencies { cliInventory?: CliInventoryReader; stores(required: { scope: ChatOwnerScope }): ConversationStore; db: CampaignSqlPort; kernel: Pick<KyselyKernel<unknown>, 'query' | 'transaction'>; ids: IdPort; observer: ObserverPort; integrations: Pick<Integrations, 'list'>; addons?: Parameters<typeof readModelProviders>[0]['addons'] }
+interface Dependencies { eventReads: Pick<AssistantEventReads, 'usageEvidence'>; cliInventory?: CliInventoryReader; stores(required: { scope: ChatOwnerScope }): ConversationStore; db: CampaignSqlPort; kernel: Pick<KyselyKernel<unknown>, 'query' | 'transaction'>; ids: IdPort; observer: ObserverPort; integrations: Pick<Integrations, 'list'>; addons?: Parameters<typeof readModelProviders>[0]['addons'] }
 const defaults: AssistantSettings = { mode: 'sandbox', model: 'sandbox', connectionId: null };
 function modelChoices(required: { declaration?: ModelProvider }) {
  return (required.declaration?.models ?? []).map(model => ({ id: model.id, label: model.label.slice(0, 80), reasoning: model.efforts.map(({ id, label }) => ({ id, label: label.slice(0, 80) })) }));
@@ -72,7 +72,7 @@ export async function conversationBoundary<T>(required: { context: CallContext; 
  return result;
 }
 /** Inert binding. Every store fixes workspace/owner once; Jini owns pagination and message identity.
- * @example const conversations = createConversations({ stores, db, kernel, ids, observer, integrations });
+ * @example const conversations = createConversations({ stores, db, kernel, eventReads, ids, observer, integrations });
  * @complexity Bounded pages (<=100), model context <=40 messages/128 KiB; no key reads.
  */
 export function createConversations(required: Dependencies): Conversations {
@@ -131,7 +131,7 @@ export function createConversations(required: Dependencies): Conversations {
    const found = await required.cliInventory?.({});
    return found?.ok ? { ok: true, value: found.value.launches } : localFailure({ message: 'CLI launch evidence unavailable.' });
   },
-  usage: input => boundary({ ...input, operation: 'assistant.usage.read', work: async () => ({ ok: true, value: await readUsage({ kernel: required.kernel, runId: input.runId, ...input.context.scope }) }) }),
+  usage: input => boundary({ ...input, operation: 'assistant.usage.read', work: async () => ({ ok: true, value: await readUsage({ eventReads: required.eventReads, runId: input.runId, ...input.context.scope }) }) }),
   create: input => boundary({ ...input, operation: 'assistant.conversations.create', work: async () => {
    const conversation = await store(input).create({ id: required.ids.next({}), title: 'New chat' });
    return { ok: true, value: summary({ conversation }) };
@@ -168,7 +168,7 @@ export function createConversations(required: Dependencies): Conversations {
    return parseBoundary({ schema: conversationSchema, input: { conversation: summary({ conversation }),
     messages: await Promise.all(page.items.map(async message => ({ id: message.id, role: message.role, text: message.content, attachments: message.attachments, createdAt: message.createdAt, startedAt: message.startedAt, endedAt: message.endedAt,
      runId: message.runId, runStatus: message.runStatus,
-     ...(message.role === 'assistant' && message.runId && message.events?.some(event => event.kind === 'usage') ? { usage: await readUsage({ kernel: required.kernel, runId: message.runId, ...input.context.scope }) } : {}) }))), cursor: page.nextCursor ?? null } });
+     ...(message.role === 'assistant' && message.runId && message.events?.some(event => event.kind === 'usage') ? { usage: await readUsage({ eventReads: required.eventReads, runId: message.runId, ...input.context.scope }) } : {}) }))), cursor: page.nextCursor ?? null } });
   } }),
   setSettings: input => boundary({ ...input, operation: 'assistant.settings.write', work: async () => {
    const parsed = parseBoundary({ schema: assistantSettingsSchema, input: input.settings });

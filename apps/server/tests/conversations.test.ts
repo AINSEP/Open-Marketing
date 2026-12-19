@@ -1,3 +1,4 @@
+import { bindAssistantEventReads } from '../src/assistant-event-reads.js';
 import { createKernelSqliteEventLog } from '../src/composition/assistant-event-log.js';
 import { META_TOOLS } from '@jini-ai/mcp';
 /** Written-only A2 persistence and real composed broker fixtures; no vendor traffic. */
@@ -132,13 +133,14 @@ async function fixture(required: { adapter?: 'memory' | 'sqlite'; integrations?:
  const sql: Parameters<typeof createConversations>[0]['db'] = { query: input => db.unit.transaction({ work: ({ session }) => session.query(input) }) };
  const kernel = db.kernel as unknown as KyselyKernel<AssistantDatabase>;
  const addons = required.addons === null ? undefined : required.addons ?? modelAddons({ providers: providerDeclarations });
- const conversations = createConversations({ addons, cliInventory: required.cliInventory, stores: required.adapter === 'memory' ? memoryStores({ now: () => 1000 }) : ({ scope }) => createSqliteChatStore({ kernel, scope, clock: { nowMs: () => 1000 } }),
+ const eventReads = bindAssistantEventReads({ kernel });
+ const conversations = createConversations({ eventReads, addons, cliInventory: required.cliInventory, stores: required.adapter === 'memory' ? memoryStores({ now: () => 1000 }) : ({ scope }) => createSqliteChatStore({ kernel, scope, clock: { nowMs: () => 1000 } }),
   db: sql, kernel, ids, observer,
   integrations: required.integrations ?? { async list() { return { ok: true, value: { items: [], cursor: null } }; } } });
  const eventLog = await createKernelSqliteEventLog({ kernel, clock: { nowMs: () => clock.now() } },
   { schemaSetup: 'host', maxEntriesPerRun: assistantEventLimit });
- const runs = createAssistantRuns({ kernel, eventLog, conversations, clock, ids, observer, media: { readImage: async () => ({ ok: false as const, error: { code: 'unavailable' as const, message: 'unused', retryable: false } }) }, durable: createDurableRunStore({ kernel, isDaemonRunId: () => true }), ledger: createChatRunLedger({ kernel, isDaemonRunId: () => true }) });
- return { conversations, runs, kernel, native, sql, addons, advance(required: { ms?: number } = {}) { now += required.ms ?? 8000; }, close() { native.close(); } };
+ const runs = createAssistantRuns({ kernel, eventLog, eventReads, conversations, clock, ids, observer, media: { readImage: async () => ({ ok: false as const, error: { code: 'unavailable' as const, message: 'unused', retryable: false } }) }, durable: createDurableRunStore({ kernel, isDaemonRunId: () => true }), ledger: createChatRunLedger({ kernel, isDaemonRunId: () => true }) });
+ return { conversations, runs, eventReads, kernel, native, sql, addons, advance(required: { ms?: number } = {}) { now += required.ms ?? 8000; }, close() { native.close(); } };
 }
 
 it('lists conversations saved before the Jini 0.7.4 schema upgrade', async () => {
@@ -415,22 +417,27 @@ it('freezes one provider connection at acceptance, persists usage, and excludes 
 
 it('rolls back a terminal event when usage storage fails and permits the same event after recovery', async () => {
  const f = await fixture({ integrations: { async list() { return { ok: true, value: { items: [{ pluginId: 'anthropic', connectionId: 'key', status: 'saved' }], cursor: null } }; } } });
- const query = f.kernel.query;
+ const usageEvidence = f.eventReads.usageEvidence;
  try {
   value({ result: await f.conversations.setSettings({ context, settings: { mode: 'model', model: 'claude-sonnet-5-5', connectionId: 'key' } }) });
   const receipt = await accepted({ f });
   const ended = event({ runId: receipt.runId, sequence: 1, kind: 'ended' });
-  f.kernel.query = async () => { throw new Error('Fixture usage read unavailable'); };
+  let sawUncommittedEvent: unknown;
+  f.eventReads.usageEvidence = async () => {
+   sawUncommittedEvent = f.native.prepare('SELECT cursor, event FROM jini_event_log_entries WHERE run_id=?').get(receipt.runId);
+   throw new Error('Fixture usage read unavailable');
+  };
   expect(await f.runs.record({ context, event: ended })).toMatchObject({ ok: false, error: { code: 'unavailable' } });
+  expect(sawUncommittedEvent).toEqual({ cursor: 1, event: 'ended' });
   expect(f.native.prepare('SELECT status,retained_bytes FROM om_assistant_runs WHERE run_id=?').get(receipt.runId))
    .toEqual({ status: 'running', retained_bytes: 0 });
   expect(f.native.prepare('SELECT cursor FROM jini_event_log_entries WHERE run_id=?').all(receipt.runId)).toEqual([]);
   expect(f.native.prepare('SELECT next_cursor FROM jini_event_log_runs WHERE run_id=?').all(receipt.runId)).toEqual([]);
-  f.kernel.query = query;
+  f.eventReads.usageEvidence = usageEvidence;
   value({ result: await f.runs.record({ context, event: ended }) });
   expect(value({ result: await f.runs.events({ context, runId: receipt.runId, after: 0 }) }))
    .toMatchObject({ status: 'completed', events: [ended], usage: { complete: false, costBasis: 'unavailable' } });
- } finally { f.kernel.query = query; f.close(); }
+ } finally { f.eventReads.usageEvidence = usageEvidence; f.close(); }
 });
 
 it('caps durable request intents at 25 and leaves interrupted outcomes unavailable', async () => {

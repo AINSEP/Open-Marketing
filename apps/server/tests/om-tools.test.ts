@@ -1,3 +1,4 @@
+import { bindAssistantEventReads } from '../src/assistant-event-reads.js';
 import { createKernelSqliteEventLog } from '../src/composition/assistant-event-log.js';
 import { assistantEventLimit } from '../src/run-limits.js';
 import { META_TOOLS, scriptedCall } from '@jini-ai/mcp';
@@ -282,11 +283,12 @@ async function at1Fixture(required: { cliInventory?: import('../src/cli-runtimes
     }
     const database = bindServerDatabase({ native, context: owner, observer: f.observer });
     const kernel = database.kernel as unknown as KyselyKernel<AssistantDatabase>;
-    const conversations = createConversations({ ...f, ...required, kernel: database.kernel, db: { query: input => database.unit.transaction({ work: ({ session }) => session.query(input) }) },
+    const eventReads = bindAssistantEventReads({ kernel });
+    const conversations = createConversations({ eventReads, ...f, ...required, kernel: database.kernel, db: { query: input => database.unit.transaction({ work: ({ session }) => session.query(input) }) },
         stores: ({ scope }) => createSqliteChatStore({ kernel, scope, clock: { nowMs: () => 1000 } }), integrations: addonFixture().integrations });
     const eventLog = await createKernelSqliteEventLog({ kernel, clock: { nowMs: f.clock.now } },
         { schemaSetup: 'host', maxEntriesPerRun: assistantEventLimit });
-    const persistence = createAssistantRuns({ ...f, kernel, eventLog, conversations, media: { readImage: async () => ({ ok: false as const, error: { code: 'unavailable' as const, message: 'unused', retryable: false } }) },
+    const persistence = createAssistantRuns({ ...f, kernel, eventLog, eventReads, conversations, media: { readImage: async () => ({ ok: false as const, error: { code: 'unavailable' as const, message: 'unused', retryable: false } }) },
         durable: createDurableRunStore({ kernel, isDaemonRunId: () => true }), ledger: createChatRunLedger({ kernel, isDaemonRunId: () => true }) });
     const dependencies = createMemoryJiniDependencies(f);
     const bytes = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aQx8AAAAASUVORK5CYII=', 'base64');
@@ -2384,7 +2386,7 @@ it('updates and restores media without a card, but requires an exact Trash card'
     } finally { await f.close(); }
 });
 
-async function answerAt1({ f, operationId, choice }: { f: ReturnType<typeof at1Fixture>; operationId: string; choice: 'allow' | 'cancel' }) {
+async function answerAt1({ f, operationId, choice }: { f: Awaited<ReturnType<typeof at1Fixture>>; operationId: string; choice: 'allow' | 'cancel' }) {
     const card = value({ result: await f.tools.card({ context: owner, operationId }) })!;
     return f.tools.answer({ context: owner, approver: f.services.approver!,
         response: { cardId: card.cardId, operationId, argumentsDigest: card.argumentsDigest, choice } });

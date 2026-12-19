@@ -1,3 +1,4 @@
+import { bindAssistantEventReads } from '../assistant-event-reads.js';
 import { createKernelSqliteEventLog } from './assistant-event-log.js';
 import { localAccessPath, localAccessStatusSchema } from '@open-marketing/contracts';
 import { projectToolCatalog } from './tool-catalog-evidence.js';
@@ -479,11 +480,12 @@ export async function bootServer(required: {
         });
         // The assistant migrations supply these table types on the existing kernel; this assertion opens no second kernel.
         const chatKernel = database.kernel as unknown as KyselyKernel<AssistantDatabase>;
-        const conversations = createConversations({ db: campaignDb, kernel: chatKernel, ids: required.ids, observer: required.observer, integrations, addons: resources.addons, cliInventory: input => agentCliInventory({ agent: resources.agent, refresh: input.refresh, providerEnv: input.providerEnv }),
+        const eventReads = bindAssistantEventReads({ kernel: chatKernel });
+        const conversations = createConversations({ eventReads, db: campaignDb, kernel: chatKernel, ids: required.ids, observer: required.observer, integrations, addons: resources.addons, cliInventory: input => agentCliInventory({ agent: resources.agent, refresh: input.refresh, providerEnv: input.providerEnv }),
             stores: ({ scope }) => createSqliteChatStore({ kernel: chatKernel, scope, clock: { nowMs: () => required.clock.now({}) } }) });
         const eventLog = await createKernelSqliteEventLog({ kernel: chatKernel, clock: { nowMs: () => required.clock.now({}) } },
             { schemaSetup: 'host', maxEntriesPerRun: assistantEventLimit });
-        const persistence = createAssistantRuns({ eventLog, kernel: chatKernel, conversations, media, clock: required.clock, ids: required.ids, observer: required.observer,
+        const persistence = createAssistantRuns({ eventReads, eventLog, kernel: chatKernel, conversations, media, clock: required.clock, ids: required.ids, observer: required.observer,
             durable: createDurableRunStore({ kernel: chatKernel, isDaemonRunId: () => true }),
             ledger: createChatRunLedger({ kernel: chatKernel, isDaemonRunId: () => true }, { now: () => required.clock.now({}) }) });
         const manualLeads = bindManualLeads({ ...required, unit: database.unit, reads: database.reads, digestKey, tokens: visits.tokens, subjectLane });
