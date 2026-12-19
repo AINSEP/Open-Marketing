@@ -1,8 +1,8 @@
 import { existsSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { chromium, type Page } from 'playwright-core';
-import { createServer } from 'vite';
-import { expect, it } from 'vitest';
+import { createServer, type ViteDevServer } from 'vite';
+import { afterAll, beforeAll, expect, it } from 'vitest';
 import type { watchFixture } from './support/watch-browser.js';
 
 declare global { interface Window { watchFixture: typeof watchFixture } }
@@ -11,19 +11,27 @@ const binary = process.env.OM_STUDIO_WATCH_BROWSER ?? chromium.executablePath();
 const root = fileURLToPath(new URL('..', import.meta.url));
 const html = '<!doctype html><div id="root"></div><script type="module" src="/tests/support/watch-browser.ts"></script>';
 
+// The server serves the same immutable fixture modules for every independent browser.
+let server: ViteDevServer;
+beforeAll(async () => {
+  server = await createServer({ root, server: { host: '127.0.0.1', port: 0 }, configFile: false });
+  await server.listen();
+  // Complete the fixture's cold dependency transform before timing interaction cases.
+  await browserJourney({ run: async page => {
+    await page.getByRole('button', { name: 'Open assistant', exact: true }).waitFor();
+  } });
+}, 60_000);
+afterAll(async () => { await server?.close(); });
+
 async function browserJourney({ run }: { run(page: Page): Promise<void> }): Promise<void> {
-  const server = await createServer({ root, server: { host: '127.0.0.1', port: 0 }, configFile: false });
+  const browser = await chromium.launch({ executablePath: binary });
   try {
-    await server.listen();
-    const browser = await chromium.launch({ executablePath: binary });
-    try {
-      const page = await browser.newPage();
-      await page.route('**/watch-fixture', route => route.fulfill({ contentType: 'text/html', body: html }));
-      await page.goto(server.resolvedUrls!.local[0] + 'watch-fixture');
-      await page.bringToFront();
-      await run(page);
-    } finally { await browser.close(); }
-  } finally { await server.close(); }
+    const page = await browser.newPage();
+    await page.route('**/watch-fixture', route => route.fulfill({ contentType: 'text/html', body: html }));
+    await page.goto(server.resolvedUrls!.local[0] + 'watch-fixture');
+    await page.bringToFront();
+    await run(page);
+  } finally { await browser.close(); }
 }
 
 async function send({ page, text }: { page: Page; text: string }): Promise<void> {
