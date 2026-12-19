@@ -7,6 +7,7 @@ type Entry = { lock: TurnLock; active: boolean; pending: Ticket[]; lastStart: nu
 /** Owned by one plugin invocation and shared across all its fetches. */
 export type EgressAttempt = { reachedWire: boolean; refused: boolean; cooldownUntil?: number; throttled?: boolean };
 type LaneCall<T> = { key: string; attempt?: EgressAttempt; effect: 'read' | 'write';
+    admit?(required: Record<string, never>): Outcome<void>;
     work(required: { markStarted(required: Record<string, never>): Outcome<void>; observeResponse(required: { response: Response }): void }): Promise<Outcome<T>> };
 
 function refusal(required: { code: AppError['code']; message: string }): { ok: false; error: AppError } {
@@ -119,15 +120,19 @@ export function createEgressLane(required: { clock: ClockPort; wait: PluginCapab
             if (!allowed.ok) return allowed;
             const result = await input.work({ markStarted() {
                 const allowed = cooldown(input);
-                if (allowed.ok) {
-                    entry.lastStart = required.clock.now({});
-                    if (input.attempt) input.attempt.reachedWire = true;
-                }
-                return allowed;
+                if (!allowed.ok) return allowed;
+                return startRequest(input);
             }, observeResponse });
             if (result.ok) observeResponse({ response: result.value });
             return result;
         } finally { entry.lock.release('exclusive'); }
+    }
+    function startRequest(input: LaneCall<unknown> & { entry: Entry }): Outcome<void> {
+        const admitted = input.admit?.({});
+        if (admitted && !admitted.ok) return admitted;
+        input.entry.lastStart = required.clock.now({});
+        if (input.attempt) input.attempt.reachedWire = true;
+        return { ok: true, value: undefined };
     }
     function startNext(input: { key: string; entry: Entry }) {
         const ticket = input.entry.pending.shift();

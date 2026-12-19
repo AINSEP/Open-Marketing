@@ -113,7 +113,7 @@ async function searchRows(required: Pick<NegativeCall, "transport" | "context" |
 function mutationReceipt(required: { response: Outcome<unknown>; input: NegativeInput; criterion: ReturnType<typeof criterionScope> }): Outcome<NegativeReceipt> {
   const { response, input, criterion } = required;
   if (!response.ok) {
-    if (["Google transport outcome is unknown", "Empty Google response", "Google response exceeds payload bound", "Invalid JSON or unavailable numeric precision"].includes(response.error.message)) return receipt({ input, status: "unknown" });
+    if (["Google transport outcome is unknown", "Google Ads mutate failed; reconciliation may be required", "Empty Google response", "Google response exceeds payload bound", "Invalid JSON or unavailable numeric precision"].includes(response.error.message)) return receipt({ input, status: "unknown" });
     return response;
   }
   const resultField = criterion.field + "Result";

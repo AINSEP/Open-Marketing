@@ -42,7 +42,7 @@ export function createCallTransport(required: { dependencies: PluginCapabilityDe
         ...(developerToken === undefined ? {} : { developerToken }), ...(loginCustomerId === undefined ? {} : { loginCustomerId }) } });
     } },
     pacing: { ...dependencies, dailyOperationsLimit: limit.value },
-    http: createHttpAdapter({ fetch: dependencies.fetch, observer: dependencies.observer, signal }),
+    http: createHttpAdapter({ fetch: dependencies.fetch, pacedFetch: dependencies.pace?.fetch, observer: dependencies.observer, signal }),
   });
   return success({ value: { binding, transport, configuration: configuration.value } });
 }
@@ -198,9 +198,10 @@ async function sendRequest(required: { binding: Pick<AccountBinding, "scope" | "
   if (!units.ok) return units;
   const body = JSON.stringify(required.input.body);
   if (Buffer.byteLength(body) > bounds.maxBytes) return failure({ code: "limit_exceeded", message: "Vendor request exceeds payload bound" });
-  const admitted = reserveDailyOperations({ pacing: required.pacing, developerToken: required.headers["developer-token"], units: units.value });
-  if (!admitted.ok) return admitted;
-  return required.http.post({ ...bounds, url, body });
+  const developerToken = required.headers["developer-token"];
+  const admit = developerToken && required.pacing?.pace?.reserveQuota
+    ? () => reserveDailyOperations({ pacing: required.pacing, developerToken, units: units.value }) : undefined;
+  return required.http.post({ ...bounds, url, body, admit });
 }
 function endpoint(required: { binding: Pick<AccountBinding, "scope" | "connectionId" | "customerId">; method: Exclude<VendorRequest["method"], "request_status"> }): string {
   switch (required.method) {
@@ -214,7 +215,9 @@ function endpoint(required: { binding: Pick<AccountBinding, "scope" | "connectio
  * are disabled. Both methods combine cancellation with 15s/1MiB ceilings and emit sanitized observations.
  * @complexity O(b), b<=1MiB time/space; one request, no polling.
  * @example createHttpAdapter({ fetch: hostFetch, observer }) */
-export function createHttpAdapter(required: { fetch: typeof fetch; observer: ObserverPort; signal?: AbortSignal }): HttpPort {
+type HttpDependencies = { fetch: typeof fetch; pacedFetch?: NonNullable<AdsPacing["pace"]>["fetch"]; observer: ObserverPort; signal?: AbortSignal };
+
+export function createHttpAdapter(required: HttpDependencies): HttpPort {
   return {
     post: input => httpRequest({ ...required, input }, { method: "POST" }),
     get: input => httpRequest({ ...required, input }, { method: "GET" }),
@@ -229,7 +232,7 @@ function permittedDestination(required: { url: string; method: "POST" | "GET" })
   return parse({ schema: id, input: url.searchParams.get("requestId") }).ok;
 }
 /** Catch fetch/JSON failures only at the real adapter edge, preserving typed errors. */
-async function httpRequest(required: { fetch: typeof fetch; observer: ObserverPort; signal?: AbortSignal; input: HttpRequest & { body?: string } }, optional: { method: "POST" | "GET" }): Promise<Outcome<{ status: number; body: unknown; requestId?: string }>> {
+async function httpRequest(required: HttpDependencies & { input: HttpRequest & { body?: string } }, optional: { method: "POST" | "GET" }): Promise<Outcome<{ status: number; body: unknown; requestId?: string }>> {
   const { input } = required;
   if (!permittedDestination({ url: input.url, method: optional.method })) return failure({ code: "forbidden", message: "HTTP destination is outside Google plugin scope" });
   const maxBytes = Math.min(input.maxBytes, 1048576);
@@ -238,16 +241,41 @@ async function httpRequest(required: { fetch: typeof fetch; observer: ObserverPo
   try {
     const timeout = AbortSignal.timeout(Math.min(input.timeoutMs, 15000));
     const signal = required.signal ? AbortSignal.any([required.signal, timeout]) : timeout;
-    const response = await required.fetch(input.url, { method: optional.method, headers: input.headers, body: input.body, redirect: "error", signal });
-    const body = await readBody({ response, maxBytes });
-    // HTTP 429 is sufficient quota evidence even when the Ads error body cannot be decoded.
-    if (!body.ok && response.status === 429 && input.url.startsWith("https://googleads.googleapis.com/")) outcome = success({ value: { status: 429, body: null } });
-    else if (!body.ok) outcome = body;
-    else outcome = success({ value: { status: response.status, body: body.value, ...requestId({ value: response.headers.get("request-id") }) } });
+    const reply = await fetchAdmitted({ ...required, url: input.url, admit: input.admit,
+      init: { method: optional.method, headers: input.headers, body: input.body, redirect: "error", signal } });
+    outcome = reply.ok ? await decodeReply({ response: reply.value, url: input.url, maxBytes }) : reply;
   } catch { outcome = failure({ code: "unavailable", message: "Google transport outcome is unknown" }); }
   observe({ observer: required.observer, input, outcome: outcome.ok ? "received" : outcome.error.code });
   return outcome;
 }
+async function fetchAdmitted(required: Pick<HttpDependencies, "fetch" | "pacedFetch"> & {
+  url: string; init: RequestInit & { signal: AbortSignal }; admit?: HttpRequest["admit"];
+}): Promise<Outcome<Response>> {
+  const { url, init, admit, pacedFetch } = required;
+  if (!admit || !pacedFetch) {
+    const admission = admit?.({});
+    if (admission && !admission.ok) return admission;
+    return success({ value: await required.fetch(url, init) });
+  }
+  let admission: Outcome<void> | undefined;
+  try {
+    return success({ value: await pacedFetch({ url, init, admit: () => (admission = admit({})),
+      classify: async ({ response }) => response }) });
+  } catch (error) {
+    if (admission && !admission.ok) return admission;
+    throw error;
+  }
+}
+
+async function decodeReply(required: { response: Response; url: string; maxBytes: number }): Promise<Outcome<{ status: number; body: unknown; requestId?: string }>> {
+  const { response, url, maxBytes } = required;
+  const body = await readBody({ response, maxBytes });
+  // HTTP 429 is sufficient quota evidence even when the Ads error body cannot be decoded.
+  if (!body.ok && response.status === 429 && url.startsWith("https://googleads.googleapis.com/")) return success({ value: { status: 429, body: null } });
+  if (!body.ok) return body;
+  return success({ value: { status: response.status, body: body.value, ...requestId({ value: response.headers.get("request-id") }) } });
+}
+
 async function readBody(required: { response: Response; maxBytes: number }): Promise<Outcome<unknown>> {
   if (!required.response.body) return failure({ code: "invalid_input", message: "Empty Google response" });
   const reader = required.response.body.getReader();

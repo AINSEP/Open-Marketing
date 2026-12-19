@@ -206,3 +206,28 @@ test('sends a valid mutate batch once and rejects oversized batches before fetch
   assert.equal(oversized.error.code, 'limit_exceeded');
   assert.deepEqual(bodies, [{ mutateOperations: operations, partialFailure: false }]);
 });
+
+test('charges a queued request against the day it reaches fetch', async () => {
+  const f = fixture({ status: 200, body: {} });
+  const midnight = Date.parse('2026-12-19T00:00:00Z');
+  let now = midnight - 1000;
+  const deadlines: number[] = [];
+  const created = createCallTransport({ dependencies: {
+    ...f.dependencies,
+    clock: { now: () => now },
+    credentials: { access: async () => success({ value: { accessToken: 'fixture', secrets: { developerToken: 'a'.repeat(22) } } }) },
+    pace: {
+      defer() {},
+      reserveQuota({ untilMs }) { deadlines.push(untilMs); return true; },
+      async fetch({ url, init, admit, classify }) {
+        now = midnight;
+        assert.ok(admit?.({}).ok);
+        return classify({ response: await f.dependencies.fetch(url, init) });
+      },
+    },
+  } });
+  assert.ok(created.ok);
+  assert.ok((await created.value.transport.request(request())).ok);
+  assert.deepEqual(deadlines, [Date.parse('2026-12-20T00:00:00Z')]);
+  assert.equal(f.calls.length, 1);
+});

@@ -167,6 +167,7 @@ export interface PluginCapabilityDependencies<C extends PluginConfiguration | Pl
     reserveQuota?(required: { key: string; units: number; limit: number; untilMs: number }): boolean;
     /** Hold one guarded request through bounded response decoding and pressure feedback. */
     fetch?<T>(required: { url: Parameters<typeof fetch>[0]; init: RequestInit & { signal: AbortSignal };
+      admit?(required: Record<string, never>): Outcome<void>;
       classify(required: { response: Response }): Promise<T> }): Promise<T>;
   };
   readonly configuration: C;
