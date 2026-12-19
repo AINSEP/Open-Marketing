@@ -10,6 +10,9 @@ import {
   runtimeSelectionSettings, safeFailureCode, settledTurnOutcome, tracingChanged, validReceipt, type ChatState,
 } from '../src/features/chat-run/model/session.js';
 import type { StudioPayload, StudioRun } from '../src/shared/api/index.js';
+import { parseStudioEvent } from '../src/shared/api/validation.js';
+import { localizeChatRunNotice } from '../src/features/chat-run/model/localized-transport.js';
+import { chatRunDictionaries } from '../src/features/chat-run/chat-run-i18n.js';
 import { sampleCards } from '../src/shared/api/sample-data.js';
 import { testRuntime } from './support/runtime.js';
 
@@ -287,4 +290,20 @@ it.each(cliFailureSchema.shape.category.options)('uses the safe CLI notice for %
 
 it('uses a generic interruption for an unrecognized failure and never echoes its message', () => {
   expect(failureNotice({ payload: { code: 'unavailable', category: 'unexpected', message: 'Raw CLI output' } })).toBe(interruption);
+});
+
+it.each([
+  { payload: { code: 'unavailable', category: 'cli_failed', detail: 'Free usage limit reached for [REDACTED:exact_secret]' }, sentence: notices.cli_failed },
+  { payload: { code: 'unavailable', detail: 'CSV too large (HTTP 413)' }, sentence: interruption },
+])('shows the error detail on its own line after the existing notice', ({ payload, sentence }) => {
+  const runEvent = { ...event, kind: 'error', payload };
+  const parsed = parseStudioEvent({ input: runEvent });
+  expect(parsed).toEqual({ ok: true, value: { event: runEvent, payload: { type: 'status', text: '' } } });
+  const patches: Partial<ChatState>[] = [];
+  expect(finishEvent({ kind: runEvent.kind, payload, update(patch) { patches.push(patch); } })).toBe(false);
+  const notice = sentence + '\nDetails: ' + payload.detail;
+  expect(patches).toEqual([{ status: 'unavailable', notice }]);
+  expect(localizeChatRunNotice({ message: notice, t: (key, vars) =>
+    (chatRunDictionaries.es[key] ?? key).replace('{detail}', () => String(vars?.detail ?? '')) }))
+    .toBe(sentence + '\nDetalles: ' + payload.detail);
 });
