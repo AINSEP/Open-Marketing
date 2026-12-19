@@ -1,3 +1,4 @@
+import { agentSubHandle } from '@jini-ai/core/agent-handles';
 import { addonNavigationTargetSchema, marketplaceNavigationTargetSchema, navigationTargetSchema, plannedNavigationTargetSchema } from "@open-marketing/contracts";
 import type { AddonNavigationTarget, MarketplaceNavigationTarget, NavigationTarget, PlannedNavigationTarget, StudioContribution, StudioNavigationTarget } from "@open-marketing/contracts";
 /**
@@ -178,7 +179,7 @@ export const WORKSPACE_CANVAS_HANDLE = 'workspace-canvas';
 export const SIDEBAR_RAIL_HANDLE = 'sidebar-rail-toggle';
 export const HISTORY_BACK_HANDLE = 'history-back';
 export const HISTORY_FORWARD_HANDLE = 'history-forward';
-export function navGroupToggleHandle({ id }: { id: string }): string { return id + '-toggle'; }
+export function navGroupToggleHandle({ id }: { id: string }): string { return agentSubHandle({ base: id, action: 'toggle' }); }
 export const navGroupToggleHandles = NAV_GROUPS.map(({ label }) => navGroupToggleHandle({ id: 'nav-' + label.toLowerCase() }));
 
 /** Pages that are not open yet: grayed in the sidebar with a Soon tag, still clickable. */

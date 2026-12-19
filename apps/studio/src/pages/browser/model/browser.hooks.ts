@@ -9,7 +9,6 @@ import { useBrowserBackends } from '../../../shared/api/browser-backends.hooks.j
 
 export type BrowserPageProps = { api: StudioApiPort; runtime: StudioRuntime; handoffOperationId?: string };
 type SiteMode = 'read' | 'block';
-type FieldEvent = ChangeEvent<HTMLInputElement | HTMLSelectElement>;
 
 /** Declared fields and saved values for one backend plugin; none picked means no form. */
 async function readForm(required: BrowserPageProps & { pluginId: string; signal: AbortSignal }): Promise<BrowserBackendForm | null> {
@@ -149,8 +148,11 @@ export function useBrowserPage(required: BrowserPageProps) {
   const tabs = (state?.tabs ?? []).map(tab => ({ tab, focusRef: tab.tabId === handoffTab && tab.controller === 'user' ? handbackRef : undefined, handle: handle({ prefix: 'browser-handoff', value: tab.tabId }), onToggle: () => { void command({ command: tab.controller === 'user' ? { kind: 'handback', tabId: tab.tabId } : { kind: 'handoff', body: { tabId: tab.tabId, op: 'take_over' } } }); } }));
   const sites = Object.entries(settings?.sites ?? {}).sort(([a], [b]) => a.localeCompare(b))
     .map(([origin, mode]) => ({ origin, mode, handle: handle({ prefix: 'browser-site-remove', value: origin }), onRemove: () => { void command({ command: { kind: 'sites', body: { url: origin, mode: 'allow' } } }); } }));
-  const fields = visibleFields({ form }).map((field: BrowserDriverSettingField) => ({ field, value: values[field.name] ?? '', handle: handle({ prefix: 'browser-field', value: field.name }),
-    onChange: (event: FieldEvent) => { const value = event.target.value; setValues(current => ({ ...current, [field.name]: value })); } }));
+  const fields = visibleFields({ form }).map((field: BrowserDriverSettingField) => {
+    const onValueChange = ({ value }: { value: string }) => setValues(current => ({ ...current, [field.name]: value }));
+    return { field, value: values[field.name] ?? '', handle: handle({ prefix: 'browser-field', value: field.name }),
+      onValueChange, onChange: (event: ChangeEvent<HTMLInputElement>) => onValueChange({ value: event.currentTarget.value }) };
+  });
   return {
     busy, error: error && t(error), ready, stopped: settings?.stopped ?? false, backend, backends, tabs, sites,
     onStop: () => { void command({ command: { kind: 'stop' } }); }, onResume: () => { void command({ command: { kind: 'resume' } }); },

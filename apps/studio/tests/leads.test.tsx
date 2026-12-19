@@ -56,6 +56,7 @@ it('changes a stage through the owner API with the displayed expected revision',
   const f = fixture();
   render(<LeadsPage api={f.api} runtime={f.host.runtime} />);
   const select = await screen.findByLabelText('Stage for Form submission') as HTMLSelectElement;
+  expect(select.labels?.[0]?.getAttribute('data-jini-part')).toBe('kit.field-label');
   fireEvent.change(select, { target: { value: 'qualified' } });
   await waitFor(expectQualified.bind(null, { select }));
   expect(f.setLeadStage).toHaveBeenCalledOnce();

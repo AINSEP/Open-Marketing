@@ -1,4 +1,5 @@
 /** Node wire effects under the existing federation protocol adapters; imports are inert. */
+import { readFetchResponseText, ResponseLimitExceededError } from '@jini-ai/platform/fetch-with-timeout';
 import type { StdioServerParameters } from '@modelcontextprotocol/sdk/client/stdio.js';
 import type { Transport } from '@modelcontextprotocol/sdk/shared/transport.js';
 import { JSONRPCMessageSchema } from '@modelcontextprotocol/sdk/types.js';
@@ -8,16 +9,24 @@ import type { AddonFederationEffects } from './addon-federation.js';
  * SDK owns stdio framing/buffer bounds; federation owns MCP validation, timeouts and fences.
  * @example createNodeFederationEffects({ fetch, stdio: input => new StdioClientTransport(input) });
  * @returns Lazy HTTP/stdio effects; factory never opens a socket/process.
- * @complexity HTTP <=256 KiB per response; stdio <=256 KiB per frame, no retained transcript.
+ * @complexity HTTP <=32 MiB per response; stdio <=32 MiB per frame, no retained transcript.
  */
 export function createNodeFederationEffects(required: { fetch: typeof fetch; stdio: (input: StdioServerParameters) => Transport }): AddonFederationEffects {
   return {
     exchange: { async send(input, options) {
       const response = await required.fetch(input.url, { method: input.method, headers: input.headers,
         body: options?.body, signal: options?.signal, redirect: 'error' });
-      return { status: response.status, contentType: response.headers.get('content-type') ?? '',
-        sessionId: response.headers.get('mcp-session-id') ?? undefined,
-        wwwAuthenticate: response.headers.get('www-authenticate') ?? undefined, text: await readResponse({ response }) };
+      try {
+        const { text } = await readFetchResponseText({
+          response, signal: options?.signal, maxResponseBytes, strictUtf8: true, result: 'details',
+        });
+        return { status: response.status, contentType: response.headers.get('content-type') ?? '',
+          sessionId: response.headers.get('mcp-session-id') ?? undefined,
+          wwwAuthenticate: response.headers.get('www-authenticate') ?? undefined, text };
+      } catch (error) {
+        if (error instanceof ResponseLimitExceededError) throw new RangeError('MCP response byte cap');
+        throw error;
+      }
     } },
     openStdio: input => openStdio({ ...input, stdio: required.stdio }),
   };
@@ -26,23 +35,6 @@ export function createNodeFederationEffects(required: { fetch: typeof fetch; std
 /** Not a catalog limit: a memory guard against a server that streams without end (the 1.5 MB Higgsfield
  * catalog is far below it). One value for HTTP bodies and stdio lines. */
 const maxResponseBytes = 32 * 1024 * 1024;
-
-/** Bound streamed HTTP bytes before decoding; close the body even on oversize/invalid UTF-8. */
-async function readResponse(required: { response: Response }): Promise<string> {
-  const reader = required.response.body?.getReader();
-  if (!reader) return '';
-  const decoder = new TextDecoder('utf-8', { fatal: true });
-  let size = 0; let text = '';
-  try {
-    while (true) {
-      const chunk = await reader.read();
-      if (chunk.done) return text + decoder.decode();
-      size += chunk.value.byteLength;
-      if (size > maxResponseBytes) throw new RangeError('MCP response byte cap');
-      text += decoder.decode(chunk.value, { stream: true });
-    }
-  } finally { await reader.cancel(); reader.releaseLock(); }
-}
 
 /** Adapt the installed SDK's async transport to Jini's narrow channel ABI. No shell or stderr log.
  * Abort closes the child; opaque SDK errors become fixed close reasons, never credential output.

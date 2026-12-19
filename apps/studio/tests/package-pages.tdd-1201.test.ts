@@ -110,6 +110,28 @@ it('P4 follows the package cursor and displays the terminal page', async () => {
   expect(screen.queryByRole('listitem', { name: addOn.name })).toBeNull();
 });
 
+it('keeps the 26th plugin when Studio becomes visible during and after paging', async () => {
+  const firstPage = Array.from({ length: 25 }, (_, index) => ({
+    ...addOn, id: 'plugin-' + index, name: 'Plugin ' + index,
+  }));
+  const last = { ...addOn, id: 'plugin-25', name: 'Plugin 26' };
+  const terminal = Promise.withResolvers<Awaited<ReturnType<List>>>();
+  const list = vi.fn<List>(async ({ query }) => query.cursor === 'page-two'
+    ? terminal.promise : { ok: true, value: { items: firstPage, cursor: 'page-two' } });
+  const visibility = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('visible');
+  try {
+    render(createElement(PluginsPage, fixture({ list })));
+    fireEvent.click(await screen.findByRole('button', { name: 'Next page' }));
+    await act(async () => { document.dispatchEvent(new Event('visibilitychange')); });
+    expect(list.mock.calls.map(([{ query }]) => query.cursor)).toEqual([undefined, 'page-two']);
+    await act(async () => terminal.resolve({ ok: true, value: { items: [last], cursor: null } }));
+    await act(async () => { document.dispatchEvent(new Event('visibilitychange')); });
+    expect(list.mock.calls.map(([{ query }]) => query.cursor)).toEqual([undefined, 'page-two', 'page-two']);
+    expect(screen.getByRole('listitem', { name: last.name })).toBeDefined();
+    expect(screen.queryByRole('button', { name: 'Next page' })).toBeNull();
+  } finally { visibility.mockRestore(); }
+});
+
 it('P5 announces a file read error and loads the actual text after closing and reopening', async () => {
   let available = false;
   const packageFiles: NonNullable<Addons['packageFiles']> = async ({ query }) => {

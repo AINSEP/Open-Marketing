@@ -6,6 +6,7 @@ import { executePageCapability } from '@jini-ai/agentic';
 import type { MediaItem, ToolCall } from '@open-marketing/contracts';
 import { MediaLibrary } from '../src/widgets/workspace-canvas/ui/MediaLibrary.js';
 import { MediaSharing } from '../src/widgets/workspace-canvas/ui/MediaSharing.js';
+import { MediaShareDialog } from '../src/widgets/workspace-canvas/ui/MediaShare.js';
 import type { MediaLibraryProps } from '../src/widgets/workspace-canvas/ui/MediaLibrary.hooks.js';
 import { createHttpStudioApi, createSampleStudioApi, type StudioApiPort } from '../src/shared/api/index.js';
 import { Shell } from '../src/app/shell/Shell.js';
@@ -124,6 +125,27 @@ it('opens Share from a gallery card and uses the current asset after lightbox na
     ['media_share_status', { mediaId: 'poster' }],
     ['media_share_status', { mediaId: 'clip' }],
   ]));
+});
+
+it('creates a share link through the selected connected destination', async () => {
+  const { props, tool } = host({ items: [] });
+  const url = 'https://fixture.test/share/poster';
+  const status = {
+    providers: [{ id: 'first', label: 'First Drive', connected: true, expiry: false },
+      { id: 'second', label: 'Second Drive', connected: true, expiry: false }], shares: [],
+  };
+  tool.mockImplementation(async ({ call }) => ({
+    ok: true, value: { status: 'completed', output: call.name === 'media_share' ? { provider: 'second', url } : status },
+  }));
+  render(createElement(MediaShareDialog, { ...props, item: { id: 'poster', title: 'Poster', active: true }, close() {} }));
+  const picker = await screen.findByRole<HTMLSelectElement>('combobox', { name: 'Share via' });
+  expect(picker.labels?.[0]?.getAttribute('data-jini-part')).toBe('kit.field-label');
+  expect(picker.value).toBe('first');
+  fireEvent.change(picker, { target: { value: 'second' } });
+  expect(picker.value).toBe('second');
+  fireEvent.click(screen.getByRole('button', { name: 'Create share link' }));
+  expect((await screen.findByRole('link', { name: url })).getAttribute('href')).toBe(url);
+  expect(tool.mock.calls[1]?.[0].call).toMatchObject({ name: 'media_share', input: { mediaId: 'poster', provider: 'second' } });
 });
 
 it('discovers and clicks only the published preview controls and captures the displayed asset at send', async () => {

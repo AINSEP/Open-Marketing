@@ -1,7 +1,7 @@
 import { it, expect } from 'vitest';
-import { mkdtempSync, mkdirSync, writeFileSync, rmSync, renameSync, readFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, mkdirSync, writeFileSync, rmSync, renameSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { isAbsolute, join } from 'node:path';
 import { createRequire } from 'node:module';
 import { releaseAssets } from '../../apps/desktop/electron-builder.config.mjs';
 import { desktopBuildOptions, nodeProvenance, stageTransitiveDependencies } from '../scripts/package-desktop.mjs';
@@ -111,7 +111,11 @@ it('gives the hardened-runtime build entitlements for V8 and signs the DMG only 
  for (const key of ['com.apple.security.cs.allow-jit', 'com.apple.security.cs.allow-unsigned-executable-memory']) expect(plist).toMatch(new RegExp(`<key>${key}</key>\\s*<true/>`));
  expect(plist).not.toMatch(/<key>com\.apple\.security\.cs\.disable-library-validation<\/key>\s*<true/);
  const signed = mac({ arch: 'arm64', sign: true }).config;
- expect(signed.mac).toMatchObject({ entitlements: 'build/entitlements.mac.plist', entitlementsInherit: 'build/entitlements.mac.plist' });
+ // codesign runs from the repo root, so a relative path failed there with "cannot read entitlement data".
+ expect(isAbsolute(signed.mac.entitlements)).toBe(true);
+ expect(signed.mac.entitlements.endsWith(join('apps', 'desktop', 'build', 'entitlements.mac.plist'))).toBe(true);
+ expect(existsSync(signed.mac.entitlements)).toBe(true);
+ expect(signed.mac.entitlementsInherit).toBe(signed.mac.entitlements);
  expect(signed.dmg.sign).toBe(true);
  expect(mac({ arch: 'x64' }).config.dmg.sign).toBe(false);
 });
