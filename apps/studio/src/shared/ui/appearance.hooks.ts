@@ -83,7 +83,7 @@ export function applyAppearance(required: AppearanceHost): { theme: AdminThemeId
 export function useAppearance(required: AppearanceHost): {
   preference: ModePreference; theme: AdminThemeId; scheme: AdminThemeScheme; accent: AdminAccentId;
   accents: Partial<Record<AdminThemeId, AdminAccentId>>; themes: typeof THEMES;
-  change: ChangeEventHandler<HTMLSelectElement>; changeTheme: ChangeEventHandler<HTMLInputElement | HTMLSelectElement>;
+  change(required: { value: string }): void; changeTheme: ChangeEventHandler<HTMLInputElement | HTMLSelectElement>;
   changeAccent: ChangeEventHandler<HTMLInputElement>;
 } {
   const [preference, setPreference] = useState(() => parsePreference({ value: readStored({ storage: required.storage, key: "om.appearance.v1" }) }));
@@ -104,9 +104,8 @@ export function useAppearance(required: AppearanceHost): {
     media.addEventListener?.("change", refresh);
     return () => media.removeEventListener?.("change", refresh);
   }, [root, matchMedia, preference]);
-  // Native React event ABI is narrowed here; storage never supplies unchecked CSS or attributes.
-  const change: ChangeEventHandler<HTMLSelectElement> = event => {
-    const next = parsePreference({ value: event.currentTarget.value });
+  const change = ({ value }: { value: string }): void => {
+    const next = parsePreference({ value });
     setPreference(next);
     saveStored({ storage: required.storage, key: "om.appearance.v1", value: next });
   };

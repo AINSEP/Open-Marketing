@@ -1,13 +1,16 @@
 /** @vitest-environment jsdom */
-import { act, cleanup, renderHook, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, renderHook, screen, waitFor } from '@testing-library/react';
+import { createElement } from 'react';
 import { assistantSettingsSchema } from '@open-marketing/contracts';
 import type { AssistantSettings, AssistantSettingsStatus, Outcome } from '@open-marketing/contracts';
 import { usePortSnapshot } from '../src/shared/ui/index.js';
 import { afterEach, expect, it, vi } from 'vitest';
 import { createHttpStudioApi } from '../src/shared/api/index.js';
 import { useOMChatRuntime } from '../src/widgets/om-chat/OMChatRuntime.hooks.js';
+import { OMChatPane } from '../src/widgets/om-chat/OMChatPane.js';
 import type { Runtime } from '../src/widgets/om-chat/runtime.rules.js';
 import { sampleRuntimes } from '../src/widgets/om-chat/runtime.rules.js';
+import { renderWithStudioUi as render } from './support/render.js';
 import { testStudio } from './support/studio.js';
 
 const effort = [{ id: 'low', label: 'Low' }, { id: 'high', label: 'High' }];
@@ -293,6 +296,65 @@ it('R18 rescans the server catalogue and exposes its updated local model', async
   await act(async () => { await result.current.rescan(); });
   expect(result.current.agents.find(agent => agent.id === 'codex')?.discoveryPending).toBe(true);
   await waitFor(() => expect(result.current.agents.find(agent => agent.id === 'codex')?.models).toEqual(models), { timeout: 3000 });
+});
+
+it('starts a rescan during a settings write and ignores its stale selection', async () => {
+  const host = await fixture();
+  const write = Promise.withResolvers<void>();
+  const scan = Promise.withResolvers<Outcome<AssistantSettingsStatus>>();
+  const oldStatus = host.catalogue();
+  host.api.setSettings = async ({ settings }) => { await write.promise; return host.commit(settings); };
+  const settings = vi.fn<NonNullable<typeof host.api.settings>>(({ refresh }) => {
+    expect(refresh).toBe(true);
+    return scan.promise;
+  });
+  host.api.settings = settings;
+  const save = host.session.selectRuntime({ provider: 'cli:codex', model: 'local-model', effort: 'low' });
+  const rescan = host.session.refreshRuntime({ rescan: true });
+  try {
+    expect(settings).toHaveBeenCalledWith(expect.objectContaining({ refresh: true }));
+    write.resolve();
+    expect(await save).toBe(true);
+    scan.resolve({ ok: true, value: oldStatus });
+    await rescan;
+    expect(host.session.getSnapshot().settings?.settings).toEqual(local);
+  } finally {
+    write.resolve();
+    scan.resolve({ ok: true, value: oldStatus });
+    await Promise.all([save, rescan]);
+  }
+});
+
+it('shows the scan error in the chat dock and clears it after retrying in the picker', async () => {
+  const host = await fixture({ settings: local });
+  let fail = true;
+  host.api.settings = async ({ refresh }) => refresh && fail ? unavailable : { ok: true, value: host.catalogue() };
+  render(createElement(OMChatPane, { ...host, sample: false, available: true, open: true, toggle() {} }));
+  fireEvent.click(await screen.findByRole('button', { name: 'Choose AI runtime' }));
+  fireEvent.click(await screen.findByRole('button', { name: 'Rescan PATH' }));
+  const notice = 'Could not check local AI tools. Rescan to try again.';
+  expect(await screen.findByText(notice)).toBeDefined();
+  fail = false;
+  const retry = screen.getByRole<HTMLButtonElement>('button', { name: 'Rescan PATH' });
+  expect(retry.disabled).toBe(false);
+  fireEvent.click(retry);
+  await waitFor(() => expect(screen.queryByText(notice)).toBeNull());
+  expect(host.saved()).toEqual(local);
+});
+
+it('drops an unresolved CLI choice superseded by a newer runtime choice', async () => {
+  const host = await fixture({ settings: local, runtimes: [codex, { ...offline, discoveryPending: true, models: [] }] });
+  const discovery = Promise.withResolvers<Outcome<AssistantSettingsStatus>>();
+  const write = vi.fn(host.api.setSettings!);
+  host.api.setSettings = write;
+  host.api.settings = () => discovery.promise;
+  const first = host.session.selectRuntime({ provider: 'cli:opencode', model: 'unavailable' });
+  const second = host.session.selectRuntime({ provider: 'cli:codex', model: 'local-model', effort: 'low' });
+  host.catalogue().runtimes = [codex, { ...offline, available: true, authStatus: 'ok' }];
+  discovery.resolve({ ok: true, value: host.catalogue() });
+  expect(await Promise.all([first, second])).toEqual([false, true]);
+  expect(write).toHaveBeenCalledTimes(1);
+  expect(host.saved()).toEqual(local);
 });
 
 // Regression: switching to local took the first restricted CLI even when it was unavailable.

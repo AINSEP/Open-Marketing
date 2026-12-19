@@ -10,7 +10,7 @@
     { "do": "click", "target": { "role": "link", "name": "Playground", "within": "#nav-system" } },
     { "do": "visible", "target": { "role": "heading", "name": "Playground" } },
     { "do": "visible", "target": { "css": "[data-agent-label='Message draft']" } },
-    { "do": "visible", "target": { "role": "button", "name": "Open the assistant" } },
+    { "do": "visible", "target": { "role": "button", "name": "Ask for a chart" } },
     { "do": "visible", "target": { "css": ".playground-render-target:empty ~ .playground-empty-state" } }
   ],
   "modelTurns": [],

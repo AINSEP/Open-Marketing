@@ -129,7 +129,7 @@ it("keeps local barriers distinct from pending, partial and unknown remote stops
     expect(receipt.getByText("Remote stop")).toBeDefined();
     expect(receipt.getByText(remote)).toBeDefined();
   }
-  expect(within(screen.getByRole("article", { name: "Launch account" })).getByText("Local dispatch is blocked. Remote pause requested; ads may still be serving.")).toBeDefined();
+  expect(within(screen.getByRole("article", { name: "Launch account" })).getByText("Open Marketing is blocking new ad actions. The ad platform has been asked to pause, and ads may still be running.")).toBeDefined();
 });
 it("shows both daily defaults, server usage, timezone, reset and revision outcomes", async () => {
   const host = await domainHost(); const view = show({ host, target: "settings" });
@@ -188,16 +188,17 @@ it("labels each truth model and displays gaps, restatement and unavailable CAC r
   expect(attribution.getByText("Restated October 13 at 10:00 after late verified signups.")).toBeDefined();
   const grant = within(screen.getByRole("region", { name: "Measurement grant" }));
   expect(grant.getByText("Verified signup")).toBeDefined(); expect(grant.getByText("Reporting account")).toBeDefined();
-  expect(grant.getByText("Consent is rechecked at dispatch. This grant cannot change campaigns, export arbitrary data or invoke arbitrary tools.")).toBeDefined();
+  expect(grant.getByText("We check visitor consent each time we send conversion data. This permission only covers the conversions and destinations listed here.")).toBeDefined();
 });
 it("shows useful reauthentication and lost plugin authority, with operation/job/audit correlation", async () => {
   const host = await domainHost(); show({ host, target: "connections" });
   expect(within(screen.getByRole("article", { name: "Creative account" })).getByText("Reauthenticate in the server browser flow, then refresh capability status.")).toBeDefined();
   cleanup(); show({ host, target: "plugins" });
   expect(within(screen.getByRole("article", { name: "Image capability" })).getByText("Updated digest invalidated prior authority; generation unavailable until review.")).toBeDefined();
-  expect(within(screen.getByRole("article", { name: "Sending capability" })).getByText("Authority removed; new dispatches denied.")).toBeDefined();
+  expect(within(screen.getByRole("article", { name: "Sending capability" })).getByText("Access was removed. This plugin can no longer send messages.")).toBeDefined();
   cleanup(); show({ host, target: "activity" });
   const activity = within(screen.getByRole("article", { name: "Local halt recorded" }));
+  expect(activity.getByText("Open Marketing is blocking new ad actions. Waiting for the ad platform to confirm the pause.")).toBeDefined();
   expect(activity.getByText("Operation: sample-halt-01")).toBeDefined();
   expect(activity.getByText("Job: job-halt-01")).toBeDefined(); expect(activity.getByText("Audit: audit-halt-01")).toBeDefined();
 });

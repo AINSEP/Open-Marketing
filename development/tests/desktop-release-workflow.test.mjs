@@ -18,7 +18,7 @@ it('runs on desktop-v tags and manual dispatch only', () => {
 
 it('builds the three installers on their own runners, with fixed asset names', () => {
  const { include } = build.strategy.matrix;
- expect(include.map(({ os }) => os)).toEqual(['macos-14', 'macos-15-intel', 'windows-latest']);
+ expect(include.map(({ os }) => os)).toEqual(['macos-15', 'macos-15-intel', 'windows-2022']);
  expect(include.map(({ asset }) => asset).sort()).toEqual(Object.values(releaseAssets).sort());
  expect(build.strategy['fail-fast']).toBe(false);
 });
@@ -32,6 +32,12 @@ it('builds the desktop snapshot the way desktop-build.yml does, then packages an
  const smoke = build.steps.find(({ run }) => run?.includes('desktop-smoke.mjs'));
  expect(smoke['timeout-minutes']).toBeLessThanOrEqual(10);
  expect(smoke.run).toContain('--installer');
+});
+
+it('raises the macOS open-file limit before packaging, so signing does not hit EMFILE', () => {
+ const lines = build.steps.find(({ name }) => name === 'Package the installer').run.trim().split('\n');
+ expect(lines[0]).toContain('ulimit -n "$(sysctl -n kern.maxfilesperproc)"');
+ expect(lines.at(-1)).toContain('pnpm om:package -- --node-dir');
 });
 
 it('signs only when all five secrets exist, and otherwise disables identity discovery', () => {
@@ -154,7 +160,7 @@ it('lists every installer and update file in SHA256SUMS.txt and verifies it with
 
 it('publishes the draft only after the mac verification passes, and only then', () => {
  expect(verifyMac.needs).toBe('publish');
- expect(verifyMac['runs-on']).toBe('macos-14');
+ expect(verifyMac['runs-on']).toBe('macos-15');
  expect(runs(verifyMac).join('\n')).toContain('gh release download "$RELEASE_TAG"');
  expect(runs(verifyMac).join('\n')).toContain('xcrun stapler validate "$dmg"');
  expect(runs(verifyMac).join('\n')).toContain('spctl -a -vvv -t open --context context:primary-signature "$dmg"');

@@ -69,6 +69,11 @@ it('offers Clear canvas and Ask the assistant above the board, clearing through 
   expect(hooks).toContain('.playground-drawn-surface-dismiss');
 });
 
+// OM-QA-V1: Clear canvas and Ask the assistant stood beside the empty-state starter, so a blank board showed three actions.
+it('hides the board toolbar while nothing is drawn, leaving the empty-state starter as the one action', () => {
+  expect(rule({ selector: '.playground-canvas:has(.playground-render-target:empty) .playground-toolbar' })).toMatch(/display:\s*none/);
+});
+
 it('shows the empty state inside the board only while nothing is drawn', () => {
   expect(rule({ selector: '.playground-render-target, .playground-empty-state' })).toMatch(/grid-area:\s*1\s*\/\s*1/);
   expect(rule({ selector: '.playground-render-target:empty ~ .playground-empty-state' })).toMatch(/display:\s*grid/);

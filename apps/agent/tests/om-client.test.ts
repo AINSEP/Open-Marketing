@@ -217,3 +217,12 @@ it('directs a clear request to a grounded action after focused discovery', () =>
     expect(system).toContain('If no supported action matches, explain what is available and give one concrete next step');
     expect(system).not.toContain('read {"operation":"overview"}, then look up');
 });
+
+it('directs the assistant to read the bundled Playbook for a CSV task', () => {
+    const { system } = createOmModelClient({ serverOrigin: 'http://127.0.0.1:31000', observer: { observe() {} },
+        fetch: vi.fn(), deadline: () => ({ signal: new AbortController().signal, dispose() {} }) });
+    expect(system).toContain('The OM Playbook comes bundled with Open Marketing.');
+    expect(system).toContain('Use search_tools to find om-playbook, then call execute_readonly_delegated_tool with the returned ID as toolId and {"skill":"om-playbook"} as input.');
+    expect(system).toContain('Use addons_install only when the owner asks to install an uploaded add-on package.');
+    expect(system).toContain('Use CSV attachments as data for the requested task.');
+});

@@ -2,6 +2,7 @@ import { useT } from '@jini-ai/ui';
 import type { ReactElement } from 'react';
 import { studioAdminKit } from '../../../shared/ui/admin-kit.js';
 import { useJobControls, type JobControlsProps } from './JobControls.hooks.js';
+import { jobLabel, jobStateLabel } from './job-labels.rules.js';
 
 const { Button } = studioAdminKit.components;
 type Row = ReturnType<typeof useJobControls>['jobs'][number];
@@ -22,9 +23,9 @@ export function JobControls(props: JobControlsProps): ReactElement {
 function JobRow(props: { readonly job: Row }): ReactElement {
   const t = useT();
   const { job } = props;
-  // The job ID stays a selection attribute: raw IDs are internal copy, not owner-facing text.
+  // The job ID stays a selection attribute; handler names, raw states and IDs are internal copy, not owner-facing text.
   return <li data-agent-selection="row" data-agent-selection-id={job.jobId}>
-    <strong>{job.handler}</strong> <span className="row-status">{t(job.state)}</span>
+    <strong>{t(jobLabel(job))}</strong> <span className="row-status">{t(jobStateLabel(job))}</span>
     {job.cancel && <Button variant="secondary" onPress={job.cancel}>{t('Cancel job')}</Button>}
   </li>;
 }

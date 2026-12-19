@@ -5,6 +5,7 @@ import { NAV_ICONS } from '../../shared/navigation/index.js';
 import { TopBarIcon } from './TopBarIcon.js';
 import { useMenu } from './TopBar.hooks.js';
 
+// JINI gap: Menu has a fixed trigger and button-only items, with no slot for the settings link and live memory monitor.
 /** The gear opens a short menu: the settings page and a quiet memory-use row. */
 export function SettingsMenu(props: { api: StudioApiPort; active: boolean }) {
   const t = useT();

@@ -6,7 +6,7 @@ import { organicReviewHandler, reviewJob, scheduleKey } from './organic-schedule
 import { z } from 'zod';
 import { epochSchema, haltStopRequestSchema, idSchema, parseBoundary } from '@open-marketing/contracts';
 import type { CallContext, ClockPort, HaltStopPermit, HaltStopRequest, IdPort, ObserverPort, Outcome, UnitOfWork } from '@open-marketing/contracts';
-import { appendJobEvidence, createJobHandlerRegistry, createJobService, createSqlJobRepo, failureCompletion, retryDelay, JobStoreError, type ClaimedJob, type Completion, type JobRepoPort, type JobHandler, type JobHandlerRegistry, type JobRequest, type ProcessResult, type TransportResult } from '@open-marketing/jobs';
+import { appendJobEvidence, createJobHandlerRegistry, createJobService, createSqlJobRepo, createSqlOutboxStore, enqueueInlineJob, failureCompletion, retryDelay, JobStoreError, type ClaimedJob, type Completion, type JobRepoPort, type JobHandler, type JobHandlerRegistry, type JobRequest, type ProcessResult, type TransportResult } from '@open-marketing/jobs';
 import { digestArguments } from '@open-marketing/safety';
 import { metricSyncRequestSchema } from '@open-marketing/measure';
 import type { AccountDispatchLockPort, HaltReceipt, SafetyService } from '@open-marketing/safety';
@@ -328,11 +328,13 @@ function stopJobDigest(required: { payload: z.infer<typeof stopPayloadSchema> })
     return result.value;
 }
 
-/** Commit local halt before asking the host for verified connected/admitted stop targets.
- * The local host supplies no targets while vendors are unadmitted; remoteStatus stays pending.
- * Queue DTOs contain only IDs/digests. Worker authorization runs inside the shared account barrier.
+/** Commit local halt, then pause every verified connected/admitted stop target before replying.
+ * Each stop is first recorded as a leased outbox job (crash-safe, never replayed), dispatched inline
+ * under the account barrier with a fresh permit, and settled from readback. The receipt's remoteStatus
+ * reports that outcome; with no bound backend or no deployed campaign it stays pending.
+ * Queue DTOs contain only IDs/digests.
  * @example const halt = bindAgentPluginHaltJobs({ ...ports, targets, stop });
- * @complexity <=5 vendor targets, <=100 entity IDs each; one existing outbox, no new scheduler.
+ * @complexity <=5 vendor targets, <=100 entity IDs each, sequential; one existing outbox, no new scheduler.
  */
 export function bindAgentPluginHaltJobs(required: {
     unit: UnitOfWork; clock: ClockPort; ids: IdPort; observer: ObserverPort; accountLocks: AccountDispatchLockPort;
@@ -340,42 +342,76 @@ export function bindAgentPluginHaltJobs(required: {
     targets(input: { context: CallContext; receipt: HaltReceipt }): Promise<Outcome<readonly z.infer<typeof stopPayloadSchema>[]>>;
     stop(input: { context: CallContext; pluginId: string; permit: HaltStopPermit }): Promise<Outcome<unknown>>;
 }) {
-    const repo = createSqlJobRepo({ database: required.unit, clock: required.clock, ids: required.ids, retryPolicy: formRetryPolicy });
+    async function dispatch(input: { context: CallContext; payload: z.infer<typeof stopPayloadSchema> }): Promise<Outcome<unknown>> {
+        const parsed = parseBoundary({ schema: stopPayloadSchema, input: input.payload });
+        if (!parsed.ok) return parsed;
+        const lock = await required.accountLocks.acquire({ purpose: 'dispatch', context: input.context, accountId: parsed.value.request.adAccountId });
+        if (!lock.ok) return lock;
+        try {
+            const context = { scope: input.context.scope, serviceId: 'om-halt-worker', correlationId: input.context.correlationId, traceId: input.context.traceId };
+            const permit = await required.safety.authorizeHaltStop({ context, request: parsed.value.request });
+            if (!permit.ok) return permit;
+            return await required.stop({ context: { ...input.context, principal: { kind: 'service', serviceId: context.serviceId } }, pluginId: parsed.value.pluginId, permit: permit.value });
+        } finally {
+            const released = await required.accountLocks.release({ lockId: lock.value.lockId });
+            if (!released.ok) throw new Error('Stop account barrier release failed');
+        }
+    }
     return {
         async halt(input: Parameters<SafetyService['haltAccount']>[0]): Promise<Outcome<HaltReceipt>> {
             const halted = await required.safety.haltAccount(input);
             if (!halted.ok) return halted;
-            const targets = await required.targets({ context: input.context, receipt: halted.value });
-            if (!targets.ok) return targets;
-            const parsed = parseBoundary({ schema: z.array(stopPayloadSchema).max(5), input: targets.value });
-            if (!parsed.ok) return parsed;
-            if (!parsed.value.every(payload => matchesHalt({ receipt: halted.value, request: payload.request })))
-                return localFailure({ code: 'forbidden', message: 'Stop target differs from committed halt' });
-            if (new Set(parsed.value.map(payload => payload.pluginId)).size !== parsed.value.length)
-                return localFailure({ code: 'invalid_input', message: 'Duplicate vendor stop target' });
-            for (const payload of parsed.value) {
-                const queued = await repo.enqueue({ context: input.context, job: { handler: 'agent-plugin.halt-stop', operationId: payload.request.operationId,
-                    idempotencyKey: 'halt-stop:' + payload.request.operationId, argumentsDigest: stopJobDigest({ payload }), payload } });
-                if (!queued.ok) return queued;
+            const planned = await plannedStops({ ...required, context: input.context, receipt: halted.value });
+            if (!planned.ok) return planned;
+            if (!planned.value.length) return halted;
+            const confirmed: boolean[] = [];
+            for (const payload of planned.value) {
+                const stopped = await stopNow({ ...required, dispatch, context: input.context, payload });
+                if (!stopped.ok) return stopped;
+                confirmed.push(stopped.value);
             }
-            return halted;
+            return { ok: true, value: { ...halted.value, remoteStatus: remoteStopStatus({ confirmed }) } };
         },
-        async dispatch(input: { context: CallContext; payload: z.infer<typeof stopPayloadSchema> }): Promise<Outcome<unknown>> {
-            const parsed = parseBoundary({ schema: stopPayloadSchema, input: input.payload });
-            if (!parsed.ok) return parsed;
-            const lock = await required.accountLocks.acquire({ purpose: 'dispatch', context: input.context, accountId: parsed.value.request.adAccountId });
-            if (!lock.ok) return lock;
-            try {
-                const context = { scope: input.context.scope, serviceId: 'om-halt-worker', correlationId: input.context.correlationId, traceId: input.context.traceId };
-                const permit = await required.safety.authorizeHaltStop({ context, request: parsed.value.request });
-                if (!permit.ok) return permit;
-                return await required.stop({ context: { ...input.context, principal: { kind: 'service', serviceId: context.serviceId } }, pluginId: parsed.value.pluginId, permit: permit.value });
-            } finally {
-                const released = await required.accountLocks.release({ lockId: lock.value.lockId });
-                if (!released.ok) throw new Error('Stop account barrier release failed');
-            }
-        },
+        dispatch,
     };
+}
+/** Validate host stop targets against the committed halt before any outbox write. */
+async function plannedStops(required: Pick<Parameters<typeof bindAgentPluginHaltJobs>[0], 'targets'> & { context: CallContext; receipt: HaltReceipt }): Promise<Outcome<readonly z.infer<typeof stopPayloadSchema>[]>> {
+    const targets = await required.targets({ context: required.context, receipt: required.receipt });
+    if (!targets.ok) return targets;
+    const parsed = parseBoundary({ schema: z.array(stopPayloadSchema).max(5), input: targets.value });
+    if (!parsed.ok) return parsed;
+    if (!parsed.value.every(payload => matchesHalt({ receipt: required.receipt, request: payload.request })))
+        return localFailure({ code: 'forbidden', message: 'Stop target differs from committed halt' });
+    if (new Set(parsed.value.map(payload => payload.pluginId)).size !== parsed.value.length)
+        return localFailure({ code: 'invalid_input', message: 'Duplicate vendor stop target' });
+    return parsed;
+}
+/** Record one stop as a leased job, dispatch it once inline and settle it from readback.
+ * An existing record is never dispatched again; an unconfirmed stop settles as reconcile.
+ * @returns true only when the plugin readback confirms the pause. */
+async function stopNow(required: { unit: UnitOfWork; clock: ClockPort; ids: IdPort; context: CallContext; payload: z.infer<typeof stopPayloadSchema>;
+    dispatch(input: { context: CallContext; payload: z.infer<typeof stopPayloadSchema> }): Promise<Outcome<unknown>> }): Promise<Outcome<boolean>> {
+    const { payload } = required;
+    const claim = await enqueueInlineJob({ database: required.unit, clock: required.clock, ids: required.ids, context: required.context, leaseMs: 120_000,
+        job: { handler: 'agent-plugin.halt-stop', operationId: payload.request.operationId, idempotencyKey: 'halt-stop:' + payload.request.operationId,
+            argumentsDigest: stopJobDigest({ payload }), payload } });
+    if (!claim.ok) return claim;
+    if (claim.value.kind !== 'inserted') return { ok: true, value: false };
+    const outbox = createSqlOutboxStore({ database: required.unit });
+    const { id, tenantId, leaseToken } = claim.value.job;
+    const fence = { id, tenantId, token: leaseToken!, now: required.clock.now({}) };
+    if (!await outbox.beginDispatch(fence)) return { ok: true, value: false };
+    const result = await required.dispatch({ context: required.context, payload }).catch(() => localFailure<never>({ message: 'Stop outcome unconfirmed' }));
+    const confirmed = stopCompletion({ result }).kind === 'success';
+    const settled = await outbox.complete({ ...fence, now: required.clock.now({}) }, { state: confirmed ? 'succeeded' : 'reconcile' });
+    return { ok: true, value: confirmed && settled };
+}
+/** Every target confirmed is stopped; some is partial; none confirmed is unknown, never stopped. */
+function remoteStopStatus(required: { confirmed: readonly boolean[] }): HaltReceipt['remoteStatus'] {
+    const count = required.confirmed.filter(Boolean).length;
+    if (count === required.confirmed.length) return 'stopped';
+    return count ? 'partial' : 'unknown';
 }
 function matchesHalt(required: { receipt: HaltReceipt; request: HaltStopRequest }): boolean {
     return required.request.haltId === required.receipt.haltId && required.request.haltEpoch === required.receipt.epoch && required.request.adAccountId === required.receipt.adAccountId;

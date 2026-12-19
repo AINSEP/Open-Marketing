@@ -1,10 +1,9 @@
 import { useRef, useState } from 'react';
-import type { ChangeEvent } from 'react';
 import { useT } from '@jini-ai/ui';
 import type { ChatPaneAgentSelection } from '@jini-ai/chat/react/chat-pane';
 import type { LocalCliAgentListProps } from '@jini-ai/ui';
 import type { ChatSession, ChatState } from '../../features/chat-run/index.js';
-import { pickerId, pickerSelection, runtimeChoice, runtimeInventory, runtimeReadiness, type Runtime, type useStudioRuntimeInventory } from '../../widgets/om-chat/index.js';
+import { pickerId, pickerSelection, runtimeChoice, runtimeInventory, runtimeReadiness, type useStudioRuntimeInventory } from '../../widgets/om-chat/index.js';
 import { canStartRuntime, cliCard } from './runtime.rules.js';
 
 export interface AgentRuntimeProps {
@@ -76,7 +75,7 @@ export function useAgentRuntimes(required: AgentRuntimeProps) {
   const select: LocalCliAgentListProps['onSelect'] = id => choose({ id });
   const changeModel: LocalCliAgentListProps['onModelChange'] = (id, model) => change({ agentId: id, model });
   const changeReasoning: LocalCliAgentListProps['onReasoningChange'] = (id, reasoning) => change({ ...current, agentId: id, reasoning });
-  const changeModelSelect = (event: ChangeEvent<HTMLSelectElement>): void => change({ agentId: current.agentId, model: event.currentTarget.value });
+  const changeModelSelect = ({ value }: { value: string }): void => change({ agentId: current.agentId, model: value });
   const rescan = required.available ? () => { void inventory.rescanAgents(); } : undefined;
   const cli = runtimes.filter(runtime => runtime.mode === 'cli');
   const cards = cli.filter(runtime => runtime.installed !== undefined).map(runtime => cliCard({ runtime, t, settings: state.settings?.settings }));

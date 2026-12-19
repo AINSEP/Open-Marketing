@@ -1,4 +1,5 @@
 import { useT } from '@jini-ai/ui';
+import { Select } from '@jini-ai/ui-kit/react';
 import { useNativeDialog } from '@jini-ai/ui-kit/react/native';
 import { ShareExpiryControls } from '@jini-ai/devops/react/site-share-expiry';
 import { useMediaShare, useShareRecord, shareExpiryChoices, shareExpiryCopy, type ShareDialogInput, type ShareRecord, recordedUrl } from './media-share.hooks.js';
@@ -16,9 +17,8 @@ export function MediaShareDialog(input: ShareDialogInput) {
         {state.error && <p role="alert">{t(state.error)}</p>}
         {state.status?.shares.map(renderRecord.bind(null, records))}
         {state.created && !recordedUrl({ status: state.status, url: state.created }) && <a href={state.created} target="_blank" rel="noreferrer">{state.created}</a>}
-        {input.item.active && choices.length > 1 && <label>{t('Share via')} <select value={destination?.id} onChange={state.choose} disabled={state.busy}>
-            {choices.map(renderProvider)}
-        </select></label>}
+        {input.item.active && choices.length > 1 && <Select label={t('Share via')} agentHandle={false} value={destination?.id ?? ''}
+            onValueChange={state.choose} disabled={state.busy} options={choices.map(providerOption)} />}
         {input.item.active && !state.provider && destination && <ShareConnection key={destination.id} {...input} provider={destination} onConnected={state.connectedAccount} />}
         {input.item.active && state.provider && !state.existing && <ShareCreate state={state} />}
         {emptyShare({ active: input.item.active, state }) && <p role="status">{t('Unavailable')}</p>}
@@ -41,7 +41,7 @@ function ShareCreate({ state }: { state: ReturnType<typeof useMediaShare> }) {
     </div>;
 }
 function NoExpiryAcknowledgement() { return null; }
-function renderProvider(provider: { id: string; label: string }) { return <option key={provider.id} value={provider.id}>{provider.label}</option>; }
+function providerOption({ id, label }: { id: string; label: string }) { return { value: id, label }; }
 type RecordProps = Parameters<typeof MediaShareRecord>[0];
 function renderRecord({ labels, ...input }: Omit<RecordProps, 'share' | 'label'> & { labels: ReadonlyMap<string, string> }, share: ShareRecord) {
     const label = labels.get(share.provider) ?? share.provider;

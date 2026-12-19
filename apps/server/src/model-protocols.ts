@@ -1,4 +1,4 @@
-/** Temporary native protocol seam until Jini publishes providerWire; provider identity/data live in plugins. */
+// JINI gap: providerWire cannot merge a plugin's declared effort fragment with validated request fields taking precedence.
 import { z } from 'zod';
 import type { AssistantSettings, ModelProtocol, ModelProvider, Outcome } from '@open-marketing/contracts';
 

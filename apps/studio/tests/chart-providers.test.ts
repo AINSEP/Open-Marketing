@@ -2,13 +2,14 @@
 /** Written-only D4 lifecycle fixtures; actual Jini mounts/table renderer, injected provider I/O. */
 import { afterEach, expect, it, vi } from 'vitest';
 import { createElement } from 'react';
-import { act, cleanup, render, renderHook, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, renderHook, screen, waitFor } from '@testing-library/react';
 import { InteractiveUiRegistry } from '@jini-ai/ui/interactive-ui';
 import { createChartInteractiveRegistry } from '@jini-ai/ui/charts/react';
 import type { ChartProviderRegistry } from '@jini-ai/ui/charts';
 import type { ChartMountOptions, ChartProvider, ChartSpec } from '@jini-ai/core/contracts/charts';
 import type { ChartProviderDescriptor, Outcome } from '@open-marketing/contracts';
-import { createBrowserChartHost, useStudioChartProviders, loadStudioChartProviders, mountChart } from '../src/features/chart-providers/index.js';
+import { createBrowserChartHost, useChartProviderPreference, useStudioChartProviders, loadStudioChartProviders, mountChart } from '../src/features/chart-providers/index.js';
+import { ChartProviderPicker } from '../src/app/shell/ChartProviderPicker.js';
 import type { StudioChartHost } from '../src/features/chart-providers/index.js';
 import { createHttpStudioApi } from '../src/shared/api/index.js';
 import { testRuntime } from './support/runtime.js';
@@ -19,6 +20,31 @@ const descriptor: ChartProviderDescriptor = { id: 'uploaded.example', pluginId: 
     stylesheet: '/api/addons/v1/chart-assets/' + 'b'.repeat(64) + '/styles.css' };
 const spec: ChartSpec = { kind: 'bar', categoryKey: 'name', series: [{ key: 'value' }], data: [{ name: '<fixture>', value: 12 }] };
 afterEach(cleanup);
+
+function DeviceChartPicker({ host, storage }: { host: StudioChartHost; storage: Pick<Storage, 'getItem' | 'setItem'> }) {
+    const preference = useChartProviderPreference({ storage });
+    return createElement(ChartProviderPicker, { charts: { host, revision: 1 }, preference });
+}
+
+it('selects an admitted chart renderer and saves the device preference', async () => {
+    const { runtime } = testRuntime();
+    const f = fixture();
+    const host: StudioChartHost = { runtime, async readInventory() { return { ok: true, value: { providers: [descriptor] } }; },
+        importModule: f.importModule, loadStylesheet: f.loadStylesheet };
+    const values = new Map<string, string>();
+    const storage: Pick<Storage, 'getItem' | 'setItem'> = {
+        getItem: name => values.get(name) ?? null,
+        setItem(name, value) { values.set(name, value); },
+    };
+    render(createElement(DeviceChartPicker, { host, storage }));
+    await screen.findByRole('option', { name: descriptor.id });
+    const picker = screen.getByRole<HTMLSelectElement>('combobox', { name: 'Chart renderer' });
+    expect(picker.labels?.[0]?.getAttribute('data-jini-part')).toBe('kit.field-label');
+    expect(picker.value).toBe('');
+    fireEvent.change(picker, { target: { value: descriptor.id } });
+    expect(picker.value).toBe(descriptor.id);
+    expect(values.get('om.chart-provider.v1')).toBe(descriptor.id);
+});
 
 function registry(required: { result: Outcome<ChartProviderRegistry> }): ChartProviderRegistry {
     if (!required.result.ok) throw new Error(required.result.error.code);

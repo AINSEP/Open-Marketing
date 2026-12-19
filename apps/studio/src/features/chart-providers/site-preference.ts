@@ -1,4 +1,4 @@
-import { useState, type ChangeEventHandler } from 'react';
+import { useState } from 'react';
 import { idSchema } from '@open-marketing/contracts';
 
 const storageKey = 'om.chart-provider.v1';
@@ -19,8 +19,8 @@ function readPreference({ storage }: { storage: PreferenceStorage }): string {
 /** Device preference follows Studio's existing injected Appearance storage. */
 export function useChartProviderPreference({ storage }: { storage: PreferenceStorage }) {
     const [provider, setProvider] = useState(() => readPreference({ storage }));
-    const change: ChangeEventHandler<HTMLSelectElement> = event => {
-        const next = providerId({ value: event.currentTarget.value });
+    const change = ({ value }: { value: string }): void => {
+        const next = providerId({ value });
         setProvider(next);
         try { storage?.setItem(storageKey, next); }
         catch { /* Keep the current session's selection if browser storage is unavailable. */ }

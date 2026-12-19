@@ -1,4 +1,4 @@
-import { useEffect, useState, type ChangeEvent } from 'react';
+import { useEffect, useState } from 'react';
 import { useT, useWiredCopyToClipboard } from '@jini-ai/ui';
 import type { ShareExpiryControls } from '@jini-ai/devops/react/site-share-expiry';
 import { mediaShareInputSchema, mediaShareLinkSchema, mediaShareStatusSchema } from '@open-marketing/contracts';
@@ -61,7 +61,7 @@ export function useMediaShare(input: ShareDialogInput) {
     }
     return { status, provider, destination, choices, labels, error, created, existing, busy: operation.waiting,
         connectedAccount: () => { void refresh(); },
-        choose(event: ChangeEvent<HTMLSelectElement>) { setSelected(event.currentTarget.value); changeDays(null); },
+        choose({ value }: { value: string }) { setSelected(value); changeDays(null); },
         useExpiry: () => ({ expiresInDays, change: ({ expiresInDays: days }: { expiresInDays: typeof expiresInDays }) => changeDays(days),
             acknowledge: () => undefined, setShowExpired: () => undefined }),
         create, revoke, refresh,
