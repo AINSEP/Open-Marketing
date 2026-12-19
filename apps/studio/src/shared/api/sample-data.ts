@@ -4,7 +4,7 @@ import type { StudioSnapshot } from "./types.js";
 /** Creative/media fixtures: costs are observations, including charge evidence on failure. */
 const creativeMediaSamples: NonNullable<StudioSnapshot["pages"]>["creative"] = {
   generations: [
-    { id: "generate-brief", title: "The morning ritual", brief: "Warm light, a quieter start. One square image.", status: "review", quote: { minorUnits: 80, currency: "USD" }, estimated: { minorUnits: 80, currency: "USD" }, actual: null, costEvidence: "Quote recorded; generation has not been dispatched.", allowanceClassification: "within_allowance", approvalCardId: "sample-generation" },
+    { id: "generate-brief", title: "The morning ritual", brief: "Warm light, a quieter start. One square image.", status: "review", quote: { minorUnits: 80, currency: "USD" }, estimated: { minorUnits: 80, currency: "USD" }, actual: null, costEvidence: "Quote recorded. Image generation has not started.", allowanceClassification: "within_allowance", approvalCardId: "sample-generation" },
     { id: "generate-over", title: "A complete launch collection", brief: "A set of images for the launch flight.", status: "review", quote: { minorUnits: 1200, currency: "USD" }, estimated: { minorUnits: 1200, currency: "USD" }, actual: null, costEvidence: "Server assessment: quote exceeds the daily allowance.", allowanceClassification: "over_allowance", approvalCardId: "sample-generation-over" },
     { id: "generate-quote-unknown", title: "A cinematic variation", brief: "Explore a landscape image; cost is not yet quoted.", status: "review", quote: null, estimated: null, actual: null, costEvidence: "No bounded quote available; an exact approval is required.", allowanceClassification: "unknown_cost", approvalCardId: "sample-generation-unknown" },
     { id: "generate-pending", title: "Small details, big difference", brief: "A material study for the square placement.", status: "pending", quote: { minorUnits: 80, currency: "USD" }, estimated: { minorUnits: 80, currency: "USD" }, actual: null, costEvidence: "Reservation retained while the server polls the operation.", allowanceClassification: "within_allowance", approvalCardId: null },
@@ -26,7 +26,7 @@ const campaignSettingsSamples: NonNullable<StudioSnapshot["pages"]>["campaigns"]
     { id: "weekend", title: "Weekend ritual", status: "paused", review: "unavailable", reasons: ["Account review is unavailable; request fresh server evidence."], approvalCardId: null },
   ],
   halts: [
-    { id: "halt-pending", account: "Launch account", localBarrier: "blocked", remoteStop: "pending", detail: "Local dispatch is blocked. Remote pause requested; ads may still be serving.", operationId: "sample-halt-01", auditId: "audit-halt-01" },
+    { id: "halt-pending", account: "Launch account", localBarrier: "blocked", remoteStop: "pending", detail: "Open Marketing is blocking new ad actions. The ad platform has been asked to pause, and ads may still be running.", operationId: "sample-halt-01", auditId: "audit-halt-01" },
     { id: "halt-partial", account: "Discovery account", localBarrier: "blocked", remoteStop: "partial", detail: "Two placements paused; one remote placement remains unconfirmed.", operationId: "sample-halt-02", auditId: "audit-halt-02" },
     { id: "halt-unknown", account: "Regional account", localBarrier: "blocked", remoteStop: "unknown", detail: "Transport ended without a stop receipt. Remote serving is unknown.", operationId: "sample-halt-03", auditId: "audit-halt-03" },
     { id: "halt-stopped", account: "Archive account", localBarrier: "blocked", remoteStop: "stopped", detail: "Remote pause confirmed by readback.", operationId: "sample-halt-04", auditId: "audit-halt-04" },
@@ -52,12 +52,12 @@ const operationsSamples: NonNullable<StudioSnapshot["pages"]>["operations"] = {
   plugins: [
     { id: "plugin-reporting", title: "Reporting capability", version: "1.0.0", status: "admitted", authority: "Read-only reporting admitted; conversion delivery uses a separate narrow grant.", recovery: "Inspect the server's verified capability summary before use." },
     { id: "plugin-creative", title: "Image capability", version: "1.1.0", status: "update_requires_review", authority: "Updated digest invalidated prior authority; generation unavailable until review.", recovery: "Review the update on the server, then reconnect the creative account." },
-    { id: "plugin-sending", title: "Sending capability", version: "1.0.0", status: "revoked", authority: "Authority removed; new dispatches denied.", recovery: "Review installation and admission on the server before restoring access." },
+    { id: "plugin-sending", title: "Sending capability", version: "1.0.0", status: "revoked", authority: "Access was removed. This plugin can no longer send messages.", recovery: "Review installation and admission on the server before restoring access." },
   ],
-  measurementGrant: { status: "active", events: ["Verified signup", "Verified trial"], destinations: ["Reporting account"], purposes: ["Acquisition measurement"], detail: "Consent is rechecked at dispatch. This grant cannot change campaigns, export arbitrary data or invoke arbitrary tools." },
+  measurementGrant: { status: "active", events: ["Verified signup", "Verified trial"], destinations: ["Reporting account"], purposes: ["Acquisition measurement"], detail: "We check visitor consent each time we send conversion data. This permission only covers the conversions and destinations listed here." },
   activity: [
-    { id: "activity-approval", title: "Launch approval requested", status: "pending", operationId: "sample-launch-01", jobId: null, auditId: "audit-launch-review", detail: "Exact card awaiting a choice; no launch dispatched." },
-    { id: "activity-halt", title: "Local halt recorded", status: "pending", operationId: "sample-halt-01", jobId: "job-halt-01", auditId: "audit-halt-01", detail: "Dispatch barrier closed; remote pause receipt pending." },
+    { id: "activity-approval", title: "Launch approval requested", status: "pending", operationId: "sample-launch-01", jobId: null, auditId: "audit-launch-review", detail: "Waiting for your decision. The campaign has not been sent to the ad platform." },
+    { id: "activity-halt", title: "Local halt recorded", status: "pending", operationId: "sample-halt-01", jobId: "job-halt-01", auditId: "audit-halt-01", detail: "Open Marketing is blocking new ad actions. Waiting for the ad platform to confirm the pause." },
     { id: "activity-generation", title: "Generation outcome unresolved", status: "unknown", operationId: "sample-generate-window", jobId: "job-generate-window", auditId: "audit-generate-window", detail: "Job awaiting reconciliation; unknown charge is not a free or successful result." },
     { id: "activity-report", title: "Attribution restatement appended", status: "recorded", operationId: "sample-report-02", jobId: "job-report-02", auditId: "audit-report-02", detail: "report-attribution restates report-attribution-v1; prior evidence retained." },
   ],
@@ -90,7 +90,7 @@ export function sampleSnapshot(required: { clock: ClockPort }): StudioSnapshot {
       measure: [{ id: "report", title: "No live measurement yet", detail: "Connect a reporting capability to see source-labelled results.", status: "Sample" }],
       connections: [{ id: "connection", title: "Account connection", detail: "Connect through the server when the runtime is available.", status: "Not connected" }],
       plugins: [{ id: "plugin", title: "Capability plugins", detail: "Installation, trust, and admission are managed by the server.", status: "Runtime pending" }],
-      activity: [{ id: "draft", title: "Campaign saved as a paused draft", detail: "Sample activity · no external dispatch", status: "Recorded" }, { id: "review", title: "Creative ready for review", detail: "Sample activity · review exact arguments in Assistant", status: "Pending" }],
+      activity: [{ id: "draft", title: "Campaign saved as a paused draft", detail: "Sample activity · no changes sent to the ad platform", status: "Recorded" }, { id: "review", title: "Creative ready for review", detail: "Sample activity · review exact arguments in Assistant", status: "Pending" }],
       settings: [{ id: "sandbox", title: "Local sandbox", detail: "Production account writes require the always-on server.", status: "Default" }],
     },
     messages: [{ id: "welcome", role: "assistant", text: "A good campaign starts with a clear idea. I can help shape a brief, organize creative, and review the next step. This is a sample conversation; the agent runtime is not connected." }],

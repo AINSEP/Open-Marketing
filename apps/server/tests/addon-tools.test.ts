@@ -16,6 +16,7 @@ import { bindServerDatabase } from '../src/composition/database.js';
 import { loadAddonModule, readAddonYaml } from '../src/composition/serve.js';
 import { addonManagementTools, addonToolSchemas, integrationConnectHelp, invokeAddonManagementTool, invokeAddonTool, loadAddonToolSources, readAddonCatalog } from '../src/addon-tools.js';
 import { listOmTools } from '../src/om-tools.js';
+import { appendAddonDefinitions } from '../src/om-tools/addons.js';
 import { createExternalMcpStore } from '../src/external-mcp.js';
 import type { ExternalMcpConnection } from '../src/external-mcp.js';
 import type { AddonToolDependencies } from '../src/addon-tools.js';
@@ -149,6 +150,7 @@ async function unfreeze(required: { path: string }): Promise<void> {
 it('exports the add-on management tools and supplies a secret-free connect pointer', () => {
     expect(addonManagementTools.map(tool => tool.name)).toEqual(['addons_list', 'addons_install', 'addons_package_files', 'integrations_plugin_secret_clear', 'integrations_oauth_client_clear', 'addons_set_enabled', 'addons_uninstall', 'integrations_list', 'integrations_disconnect']);
     expect(addonManagementTools.find(tool => tool.name === 'addons_uninstall')?.effects).toEqual(['destructive']);
+    expect(addonManagementTools.find(tool => tool.name === 'addons_install')?.description).toContain('To read an existing add-on’s instructions, search for it and use its read-only tool.');
     expect(integrationConnectHelp).toEqual({ page: '/addons/integrations', cli: 'om integrations connect --token-stdin' });
     expect(JSON.stringify(addonManagementTools)).not.toContain('plaintext');
 });
@@ -281,6 +283,25 @@ it('offers the bundled playbook to a fresh agent run without enabling anything b
             expect(instructions).toMatchObject({ instructions: expect.stringContaining(file) });
         }
     } finally { await binding.dispose(); await f.dispose(); }
+});
+
+it('attributes a Playbook guidance failure to the read and keeps package details out of chat', async () => {
+    const addon: AddonSummary = { id: 'om-playbook', kind: 'agent-plugin', name: 'How Open Marketing works',
+        description: 'Bundled guide', version: '1', revision: 'r1', enabled: true, builtIn: true };
+    const install = vi.fn<AddonToolDependencies['addons']['install']>();
+    const describe = vi.fn<AddonToolDependencies['addons']['describe']>(async ({ skill }) => skill
+        ? { ok: false, error: { code: 'unavailable', retryable: true, message: 'Fixture package reader detail' } }
+        : { ok: true, value: { skills: [{ name: 'om-playbook', description: 'Read the guide' }] } });
+    const addons = tools({ addons: { list: async () => ({ ok: true, value: { items: [addon], cursor: null } }),
+        install, setEnabled: vi.fn(), uninstall: vi.fn(), describe } });
+    const agent: CallContext = { ...context, runId: 'playbook-read', principal: { kind: 'agent', runId: 'playbook-read', agentInstanceId: 'agent' } };
+    const definitions = value({ result: await appendAddonDefinitions({ context: agent, addons, definitions: [] }) });
+    const guidance = definitions.find(definition => definition.sourcePackage?.id === addon.id);
+    expect(guidance?.policy).toBe('read');
+    expect(await guidance!.invoke({ context: agent, input: { skill: 'om-playbook' } })).toEqual({
+        ok: false, error: { code: 'unavailable', retryable: true, message: 'Could not read this add-on’s instructions. Check whether it is enabled in Add-ons.' },
+    });
+    expect(install).not.toHaveBeenCalled();
 });
 
 it('enabled package lookup matches installed name and ID', async () => {

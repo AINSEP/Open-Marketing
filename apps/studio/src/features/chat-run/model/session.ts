@@ -151,6 +151,7 @@ export function createChatSession(required: Dependencies): ChatSession {
   let settingsSave: Promise<boolean> | null = null;
   let runtimeSelectionAttempted = false;
   let settingsRevision = 0;
+  let providerSelectionRevision = 0;
   const lifetime = required.runtime.abort();
   const cancelling = new Map<string, AbortController>();
   let lastRun: ActiveRun | null = null;
@@ -427,11 +428,21 @@ export function createChatSession(required: Dependencies): ChatSession {
     await Promise.all([refreshHistory(), refreshRuntime(input)]);
   }
   async function refreshRuntime(input: { rescan?: boolean } = {}): Promise<AssistantSettingsStatus | null> {
-    if (settingsSave) await settingsSettled();
+    if (!input.rescan && settingsSave) await settingsSettled();
     if (disposed || !required.api.settings) return null;
     settingsController?.abort(); const controller = required.runtime.abort(); settingsController = controller;
-    const read = await readRuntimeSettings({ signal: controller.signal, refresh: input.rescan });
+    if (input.rescan) return readScannedRuntime({ signal: controller.signal });
+    const read = await readRuntimeSettings({ signal: controller.signal });
     return read ? state.settings : null;
+  }
+  /** Discovery can proceed during a save. Only an uncontested read may replace the saved selection. */
+  async function readScannedRuntime({ signal }: { signal: AbortSignal }): Promise<AssistantSettingsStatus | null> {
+    const revision = settingsRevision;
+    const saving = state.settingsPending;
+    const status = await fetchRuntimeSettings({ signal, refresh: true });
+    if (disposed || signal.aborted || !status) return null;
+    if (!saving && revision === settingsRevision) update({ settings: status });
+    return status;
   }
   async function refreshHistory(): Promise<void> {
     if (disposed) return;
@@ -491,7 +502,7 @@ export function createChatSession(required: Dependencies): ChatSession {
     const runtime = state.settings?.runtimes?.find(item => item.runtimeId === settings.runtimeId && item.provider === settings.provider);
     return runtime?.discoveryPending === true;
   }
-  async function readRuntimeSettings(input: { signal: AbortSignal; refresh?: boolean }): Promise<boolean> {
+  async function readRuntimeSettings(input: { signal: AbortSignal }): Promise<boolean> {
     if (state.settingsPending) return settingsSettled();
     const revision = settingsRevision;
     const status = await fetchRuntimeSettings(input);
@@ -506,18 +517,21 @@ export function createChatSession(required: Dependencies): ChatSession {
     return parsed && parsed.success ? parsed.data : null;
   }
   /** Resolve a picker placeholder against current discovery before submitting a concrete model. */
-  async function resolveDiscoveredRuntime({ selection }: { selection: ProviderSelection }): Promise<AssistantSettings | null> {
+  async function resolveDiscoveredRuntime({ selection, selectionRevision }: { selection: ProviderSelection; selectionRevision: number }): Promise<AssistantSettings | null> {
     const deadline = required.runtime.abort();
     const signal = AbortSignal.any([lifetime.signal, deadline.signal]);
     const timer = required.runtime.timers.schedule({ delayMs: 20000, callback: () => deadline.abort() });
     try {
-      while (!signal.aborted) {
+      while (!signal.aborted && selectionRevision === providerSelectionRevision) {
         const status = await fetchRuntimeSettings({ signal });
         const runtime = status?.runtimes?.find(item => item.id === selection.provider);
         if (!status || !runtime || signal.aborted) return null;
         if (!runtime.discoveryPending) return runtimeSettings({ status, ...discoveredSelection({ selection, runtime }) });
         await required.runtime.timers.wait({ delayMs: 1000, signal });
       }
+      return null;
+    } catch (error) {
+      if (!signal.aborted) throw error;
       return null;
     } finally { required.runtime.timers.cancel({ handle: timer }); }
   }
@@ -554,14 +568,15 @@ export function createChatSession(required: Dependencies): ChatSession {
     update({ settings: parsed.data, turnOutcome: undefined, notice: parsed.data.ready ? 'Assistant selection saved.' : 'Selected runtime is unavailable. Review its reason in the picker.' });
     return true;
   }
-  async function saveRuntimeSettings(input: { save: NonNullable<StudioApiPort['setSettings']>; selection: RuntimeSelection; after: Promise<boolean> | null; ifUnset?: boolean }): Promise<boolean> {
+  async function saveRuntimeSettings(input: { save: NonNullable<StudioApiPort['setSettings']>; selection: RuntimeSelection; after: Promise<boolean> | null; selectionRevision: number; ifUnset?: boolean }): Promise<boolean> {
     if (input.after && !await input.after && !input.selection.provider) return false;
     const previous = state.settings;
     if (disposed || !previous) return false;
     const { selection } = input;
     const needsDiscovery = selection.model === 'unavailable' && selection.provider !== undefined;
     const settings = needsDiscovery
-      ? await resolveDiscoveredRuntime({ selection }) : runtimeSelectionSettings({ status: previous, selection });
+      ? await resolveDiscoveredRuntime({ selection, selectionRevision: input.selectionRevision }) : runtimeSelectionSettings({ status: previous, selection });
+    if (needsDiscovery && input.selectionRevision !== providerSelectionRevision) return false;
     if (!settings) return runtimeSaveFailure({ previous });
     return persistRuntimeSelection({ ...input, previous, settings });
   }
@@ -884,7 +899,8 @@ export function createChatSession(required: Dependencies): ChatSession {
       if (disposed || isActive({ status: state.status }) || !required.api.setSettings || !state.settings) return false;
       if (ifUnset && (runtimeSelectionAttempted || state.settings.settings.mode !== 'sandbox')) return false;
       runtimeSelectionAttempted = true;
-      const pending = saveRuntimeSettings({ save: required.api.setSettings, selection: input, after: settingsSave, ifUnset });
+      if (input.provider !== undefined) providerSelectionRevision++;
+      const pending = saveRuntimeSettings({ save: required.api.setSettings, selection: input, after: settingsSave, selectionRevision: providerSelectionRevision, ifUnset });
       settingsSave = pending;
       try { return await pending; }
       finally {
