@@ -1,4 +1,5 @@
 import { useStudioTooltips } from './Tooltips.hooks.js';
+import { agentHandle } from '@jini-ai/core/agent-handles';
 import { TooltipLayer, useT } from '@jini-ai/ui';
 import { OMChatPane } from "../../widgets/om-chat/index.js";
 import type { StudioApiPort } from "../../shared/api/index.js";
@@ -43,7 +44,8 @@ export function Shell(props: ShellProps) {
     <TooltipLayer />
     <a className="skip-link" href="#workspace-canvas">{t('Skip to workspace canvas')}</a>
     <Sidebar shell={shell} api={props.api} />
-    <main id={WORKSPACE_CANVAS_HANDLE} data-agent-element={WORKSPACE_CANVAS_HANDLE} data-agent-role="region" className="workspace-main" tabIndex={-1} aria-label={t('Workspace canvas')} data-agent-page={shell.target}>
+    <main id={WORKSPACE_CANVAS_HANDLE} className="workspace-main" tabIndex={-1} aria-label={t('Workspace canvas')}
+      {...agentHandle({ handle: WORKSPACE_CANVAS_HANDLE }, { role: "region", page: shell.target })}>
       <TopBar history={shell.history} connection={shell.connection} settingsActive={shell.target === "settings"} api={props.api} toggleRef={toggleSlot.ref} />
       <div className="canvas-content"><header className="page-heading"><div>{shell.target !== 'workspaces' && <span className="eyebrow">{shell.sidebar.groupLabel}</span>}<h1 tabIndex={-1} ref={shell.headingRef}>{shell.page.label}</h1><p>{shell.page.description}</p></div></header>
         {shell.error && <p role="alert" className="error-notice">{shell.error}</p>}
@@ -131,14 +133,14 @@ function Sidebar(props: { shell: ReturnType<typeof useShell>; api: StudioApiPort
     <a className="brand" href="#workspaces" aria-label={t('{brand} dashboard', { brand: 'Open Marketing' })}><span className="brand-mark" aria-hidden="true"><BrandMark /></span><span className="brand-label">Open Marketing</span></a>
     <div className="nav-groups"><ul className="nav-links nav-top" data-dashboard-navigation>{props.shell.sidebar.primary.map(renderPrimaryLink)}</ul>{props.shell.sidebar.groups.map(renderNavGroup)}</div>
     <div className="sidebar-footer"><div className="connection" data-state={props.shell.connection.state}><span className="status-dot" aria-hidden="true" /><span>{props.shell.connection.sidebar}</span></div>
-      <button className="rail-toggle" type="button" onClick={props.shell.sidebar.toggleRail} aria-controls="studio-sidebar" aria-expanded={!props.shell.sidebar.rail} aria-label={props.shell.sidebar.toggleLabel} title={props.shell.sidebar.toggleLabel} data-agent-element={SIDEBAR_RAIL_HANDLE} data-agent-label={props.shell.sidebar.toggleLabel} data-agent-role="button"><NavIcon markup={NAV_ICONS.rail} /></button>
+      <button className="rail-toggle" type="button" onClick={props.shell.sidebar.toggleRail} aria-controls="studio-sidebar" aria-expanded={!props.shell.sidebar.rail} aria-label={props.shell.sidebar.toggleLabel} title={props.shell.sidebar.toggleLabel} {...agentHandle({ handle: SIDEBAR_RAIL_HANDLE }, { label: props.shell.sidebar.toggleLabel, role: "button" })}><NavIcon markup={NAV_ICONS.rail} /></button>
     </div>
   </div></nav>;
 }
 function renderPrimaryLink(link: NavLink) { return <li key={link.target}>{renderNavLink(link)}</li>; }
 function renderNavGroup(group: NavGroup) {
   return <section className="nav-group" key={group.id} aria-label={group.label}>
-    <button className="group-toggle" type="button" onClick={group.toggle} aria-expanded={group.open} aria-controls={group.id} data-agent-element={navGroupToggleHandle({ id: group.id })} data-agent-role="button"><span>{group.label}</span><NavIcon markup={NAV_ICONS.chevron} /></button>
+    <button className="group-toggle" type="button" onClick={group.toggle} aria-expanded={group.open} aria-controls={group.id} {...agentHandle({ handle: navGroupToggleHandle({ id: group.id }) }, { role: "button" })}><span>{group.label}</span><NavIcon markup={NAV_ICONS.chevron} /></button>
     <div id={group.id} className="nav-links" hidden={!group.open}>{group.links.map(renderNavLink)}</div>
   </section>;
 }

@@ -1,5 +1,6 @@
 /** Server composition fixtures, separate from the HTTP-only CLI boundary. */
 import { expect, it, vi } from 'vitest';
+import { ResponseLimitExceededError } from '@jini-ai/platform/fetch-with-timeout';
 import { parseRemoteTools } from '../src/composition/addon-mcp-descriptors.js';
 import { execFile } from 'node:child_process';
 import * as fs from 'node:fs/promises';
@@ -401,10 +402,20 @@ it('denies cross-scope, stale revision, revoked fence and malformed reload befor
 
 it('bounds native HTTP response bytes without redirects and never constructs a process for HTTP', async () => {
   const options: RequestInit[] = [];
+  const cancellations: unknown[] = [];
   // A memory guard only: a body that streams past 32 MiB stops; real catalogs are far below it.
-  const endless = () => { let sent = 0; return new ReadableStream<Uint8Array>({ pull(controller) { sent += 1; controller.enqueue(new Uint8Array(1048576).fill(120)); if (sent > 40) controller.close(); } }); };
-  const effects = createNodeFederationEffects({ fetch: async (_, init) => { options.push(init!); return new Response(endless()); }, stdio() { throw new Error('HTTP must not spawn'); } });
+  let sent = 0;
+  const stream = new ReadableStream<Uint8Array>({
+    pull(controller) {
+      controller.enqueue(new Uint8Array(1048576).fill(120));
+      if (++sent > 40) controller.close();
+    },
+    cancel(reason) { cancellations.push(reason); },
+  });
+  const effects = createNodeFederationEffects({ fetch: async (_, init) => { options.push(init!); return new Response(stream); }, stdio() { throw new Error('HTTP must not spawn'); } });
   await expect(effects.exchange.send({ url: 'https://fixture.invalid', method: 'POST', headers: {} }, { body: '{}' })).rejects.toThrow('MCP response byte cap');
+  expect(cancellations).toEqual([new ResponseLimitExceededError({ limitBytes: 32 * 1024 * 1024 })]);
+  expect(cancellations[0]).toBeInstanceOf(ResponseLimitExceededError);
   expect(options).toHaveLength(1); expect(options[0].redirect).toBe('error');
 });
 

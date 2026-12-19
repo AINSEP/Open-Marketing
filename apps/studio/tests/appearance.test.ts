@@ -52,11 +52,11 @@ it("subscribes only for System, responds to OS changes, and cleans up on choice 
   const view = renderHook(() => useAppearance({ root, storage, matchMedia: media.matchMedia }));
   expect(root.getAttribute("data-color-scheme")).toBe("dark"); expect(media.add.mock.calls.length - media.remove.mock.calls.length).toBe(1);
   act(() => media.change({ matches: false })); expect(root.getAttribute("data-color-scheme")).toBe("light");
-  act(() => view.result.current.change(change({ value: "dark" })));
+  act(() => view.result.current.change({ value: "dark" }));
   expect(view.result.current.preference).toBe("dark"); expect(media.add.mock.calls.length - media.remove.mock.calls.length).toBe(0);
   expect(storage.setItem).toHaveBeenLastCalledWith("om.appearance.v1", "dark");
   act(() => media.change({ matches: false })); expect(root.getAttribute("data-color-scheme")).toBe("dark");
-  act(() => view.result.current.change(change({ value: "system" }))); expect(media.add.mock.calls.length - media.remove.mock.calls.length).toBe(1);
+  act(() => view.result.current.change({ value: "system" })); expect(media.add.mock.calls.length - media.remove.mock.calls.length).toBe(1);
   expect(storage.setItem).toHaveBeenLastCalledWith("om.appearance.v1", "system");
   view.unmount(); expect(media.add.mock.calls.length - media.remove.mock.calls.length).toBe(0);
 });
@@ -65,9 +65,9 @@ it("keeps in-memory choices on failed writes and normalizes invalid scheme/theme
   const root = document.createElement("div");
   const storage = { getItem: () => null, setItem() { throw new Error("quota"); } };
   const { result } = renderHook(() => useAppearance({ root, storage }));
-  act(() => result.current.change(change({ value: "dark" })));
+  act(() => result.current.change({ value: "dark" }));
   expect(result.current.preference).toBe("dark"); expect(root.getAttribute("data-color-scheme")).toBe("dark");
-  act(() => result.current.change(change({ value: "invalid" })));
+  act(() => result.current.change({ value: "invalid" }));
   expect(result.current.preference).toBe("light"); expect(root.getAttribute("data-color-scheme")).toBe("light");
   act(() => result.current.changeTheme(change({ value: "quiet" })));
   expect(result.current.theme).toBe("modernist"); expect(root.getAttribute("data-admin-theme")).toBe("modernist");

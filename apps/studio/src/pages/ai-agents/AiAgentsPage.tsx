@@ -1,4 +1,5 @@
 import { AgentDiagnosticRow, LocalCliAgentList, useT } from '@jini-ai/ui';
+import { Select } from '@jini-ai/ui-kit/react';
 import type { AssistantSettings } from '@open-marketing/contracts';
 import { pickerId, type Runtime } from '../../widgets/om-chat/index.js';
 import { useAgentRuntimes, type AgentRuntimeProps } from './ai-agents.hooks.js';
@@ -74,12 +75,12 @@ function ModelRuntime({ runtime, page, sample }: { runtime: Runtime; page: Runti
     <span>{readinessLabel({ runtime, t })}</span>
     {!sample && <span>{modelCredentialLabel({ runtime, t })}</span>}
     {!sample && <a href={pluginSetupHref({ id: runtime.id })}>{runtime.authStatus === 'missing' ? t('Connect {name}', { name: runtime.name }) : t('Manage')}</a>}
-    {selected && options.length > 0 && <label>{t('Model')} <select value={page.model ?? ''} onChange={page.changeModelSelect}>{options}</select></label>}
+    {selected && options.length > 0 && <Select label={t('Model')} agentHandle={false} value={page.model ?? ''} onValueChange={page.changeModelSelect} options={options} />}
   </li>;
 }
 
 function modelOptions({ runtime, sample, t }: { runtime: Runtime; sample: boolean; t: ReturnType<typeof useT> }) {
   const options = [];
-  for (const model of runtime.models) options.push(<option key={model.id} value={model.id}>{sample ? t(model.label) : model.label}</option>);
+  for (const model of runtime.models) options.push({ value: model.id, label: sample ? t(model.label) : model.label });
   return options;
 }

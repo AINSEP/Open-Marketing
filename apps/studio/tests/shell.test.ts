@@ -45,13 +45,18 @@ it("left navigation changes the center canvas and labels every route as sample d
     await screen.findByText("Preview workspace. All content and approvals are samples; no external call or spend will run.");
     expect(screen.getByRole("heading", { name: "What do you want to do?", level: 2 })).toBeDefined();
     expect(screen.getByRole("navigation", { name: "Features" })).toBeDefined();
-    expect(screen.getByRole("main", { name: "Workspace canvas" })).toBeDefined();
+    const canvas = screen.getByRole("main", { name: "Workspace canvas" });
+    expect(canvas).toBeDefined();
+    expect([canvas.id, canvas.dataset.agentElement, canvas.dataset.agentRole, canvas.dataset.agentPage]).toEqual(["workspace-canvas", "workspace-canvas", "region", "workspaces"]);
+    const rail = screen.getByRole("button", { name: "Collapse sidebar" });
+    expect([rail.dataset.agentElement, rail.dataset.agentRole, rail.dataset.agentLabel]).toEqual(["sidebar-rail-toggle", "button", "Collapse sidebar"]);
     for (const label of ["Creative", "Media", "Campaigns", "Measure", "Agent Plugins", "Skills", "Plugins", "Activity", "Settings"]) expect(screen.getByRole("link", { name: label })).toBeDefined();
     expect(screen.getByRole("link", { name: "Connections" }).getAttribute("href")).toBe("#/connect");
     expect(screen.queryByRole("link", { name: "Integrations" })).toBeNull();
     await user.click(screen.getByRole("link", { name: "Campaigns" }));
     const heading = screen.getByRole("heading", { name: "Campaigns", level: 1 });
     expect(document.activeElement).toBe(heading);
+    expect(canvas.dataset.agentPage).toBe("campaigns");
     expect(screen.getByRole("link", { name: "Campaigns" }).getAttribute("aria-current")).toBe("page");
     expect(screen.getByText("The ritual starts here")).toBeDefined();
     expect(host.route()).toBe("campaigns");
@@ -100,6 +105,8 @@ it("renders the connected allowance and activity rows without optional page data
     const user = userEvent.setup(); render(createElement(Shell, { ...host.props, api }));
     await user.click(await screen.findByRole("link", { name: "Settings" }));
     expect(await screen.findByRole("heading", { name: "Generation allowance" })).toBeDefined();
+    const changeLimit = screen.getByRole("button", { name: "Change limit" });
+    expect(changeLimit.closest('[data-generation-allowance]')?.getAttribute('data-agent-private')).toBe('');
     expect(screen.getByText("$11.00/day")).toBeDefined();
     expect(screen.getByText("$9.00")).toBeDefined();
     expect(screen.getByText("UTC")).toBeDefined();
@@ -407,12 +414,17 @@ it('uses frontend page calls to switch mounted tabs and operate the sidebar', as
     expect(await call({ handle: 'sidebar-rail-toggle' })).toMatchObject({ ok: true }); expect(f.values.get('om.sidebar-rail.v1')).toBe('false');
     for (const group of ['create', 'audience', 'insights', 'automate', 'marketplace', 'add-ons', 'system']) {
       const toggle = `nav-${group}-toggle`; const links = f.container.querySelector<HTMLElement>(`#nav-${group}`)!;
+      expect(el({ handle: toggle }).dataset.agentRole).toBe('button');
       expect(await call({ handle: toggle })).toMatchObject({ ok: true }); expect(el({ handle: toggle }).getAttribute('aria-expanded')).toBe('false'); expect(links.hidden).toBe(true);
       expect(await call({ handle: toggle })).toMatchObject({ ok: true }); expect(links.hidden).toBe(false);
     }
     await go({ route: 'media-library?tab=library' });
-    for (const tab of ['trash', 'library']) {
+    for (const [tab, label] of [['trash', 'Trash'], ['library', 'Library']]) {
       const handle = `media-library-tab-${tab}`;
+      const button = el({ handle });
+      const panel = el({ handle: `media-library-panel-${tab}` });
+      expect([button.dataset.agentRole, button.dataset.agentLabel]).toEqual(['button', label]);
+      expect([panel.dataset.agentRole, panel.dataset.agentLabel, panel.getAttribute('aria-labelledby')]).toEqual(['region', label, button.id]);
       expect(await call({ handle })).toMatchObject({ ok: true });
       expect(el({ handle }).getAttribute('aria-selected')).toBe('true'); expect(window.location.hash).toBe(`#media-library?tab=${tab}`);
     }
@@ -477,8 +489,12 @@ it("executes every composed theme/accent page handle and renders its actual prev
         expectThemePreview({ container: f.container, theme, scheme: "light", accent: accent.id });
       }
     }
+    const scheme = screen.getByRole<HTMLSelectElement>('combobox', { name: 'Appearance' });
+    expect(scheme.labels?.[0]?.getAttribute('data-jini-part')).toBe('kit.field-label');
     const schemeAction = await f.invoke({ handle: "appearance-mode", option: "dark" });
     expect(await f.response({ invocationId: schemeAction })).toMatchObject({ ok: true });
+    expect(scheme.value).toBe('dark');
+    expect(f.values.get('om.appearance.v1')).toBe('dark');
     for (const theme of THEMES) expectThemePreview({ container: f.container, theme, scheme: "dark", accent: "violet" });
     const saved = [...f.values]; const writes = f.storage.setItem.mock.calls.length;
     f.now.mockReturnValue(301001); // Dispatch rechecks expiry even before the scheduled timer fires.

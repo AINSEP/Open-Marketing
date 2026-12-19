@@ -63,6 +63,7 @@ export function usePackages(required: PackagePageProps) {
   const [staged, setStaged] = useState<File[]>([]);
   const mounted = useRef(false);
   const readEpoch = useRef(0);
+  const pageCursor = useRef<string | undefined>(undefined);
   const reading = useRef(false);
   const lock = useRef(false);
   const reactivationPending = useRef(false);
@@ -74,19 +75,22 @@ export function usePackages(required: PackagePageProps) {
       const result = await readInstalledAddons({ api: required.api, kind: required.kind, cursor: input.cursor, signal: input.signal });
       if (!current()) return;
       if (!result.ok) { setError(result.error.message); return; }
+      pageCursor.current = input.cursor;
       setItems(previous => orderPackages({ items: result.value.items, previous: input.preserveOrder ? previous : [] })); setCursor(result.value.cursor);
     } catch { if (current()) setError('Add-ons could not be loaded.'); }
     finally { if (current()) { reading.current = false; setLoading(false); } }
   };
   useEffect(() => {
     mounted.current = true;
+    pageCursor.current = undefined;
     const controller = required.runtime.abort();
     setError(''); void load({ signal: controller.signal, preserveOrder: true });
     const reactivate = (): void => {
       if (document.visibilityState !== 'visible') return;
       if (lock.current) { reactivationPending.current = true; return; }
+      if (reading.current) return;
       setError('');
-      void load({ signal: controller.signal, preserveOrder: true });
+      void load({ cursor: pageCursor.current, signal: controller.signal, preserveOrder: true });
     };
     document.addEventListener('visibilitychange', reactivate);
     return () => {
@@ -105,7 +109,7 @@ export function usePackages(required: PackagePageProps) {
       reactivationPending.current = false; required.integrations?.refresh();
     } catch { if (mounted.current) setError('Response unavailable. Refresh before another submission.'); }
     finally {
-      if (mounted.current && reactivationPending.current) await load({ preserveOrder: true });
+      if (mounted.current && reactivationPending.current) await load({ cursor: pageCursor.current, preserveOrder: true });
       reactivationPending.current = false; lock.current = false;
       if (mounted.current) setBusy(false);
     }

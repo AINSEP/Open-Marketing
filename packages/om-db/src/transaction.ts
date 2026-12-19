@@ -1,5 +1,8 @@
 import type { SqlSession } from '@open-marketing/contracts';
 import type { KyselyKernel } from '@jini-ai/db/kernel';
+import { sqliteConnectionOf } from '@jini-ai/db/kernel/sqlite';
+import { withSqliteTransaction, type CheckedSqliteClient, type TransactionSession } from '@jini-ai/db/sqlite';
+import { translateSqliteError } from './sqlite-errors.js';
 import { PgFoundationError, type PgClient, type PgEvent, type PgObserver, type PgPool, type PgQueryable, type QueryResult } from './ports.js';
 /** SQLite's sync driver cannot enforce statement deadlines here: configure native busy_timeout
  * at composition and bound trusted SQL/body work.
@@ -42,7 +45,7 @@ function emit({ observer, event }: {
     catch { /* Telemetry is deliberately outside transaction correctness. */ }
 }
 /** Validate configuration before acquiring a lease; SQLite requires its owning kernel. */
-function transactionLimits(required: { pool: PgPool; statementTimeoutMs: number; lockTimeoutMs: number }): void {
+function transactionKernel(required: { pool: PgPool; statementTimeoutMs: number; lockTimeoutMs: number }): KyselyKernel<unknown> {
     const { pool, statementTimeoutMs, lockTimeoutMs } = required;
     if (statementTimeoutMs !== 30000 || lockTimeoutMs !== 5000) {
         throw new PgFoundationError({ code: 'unsupported_timeout', message: 'Configure SQLite native timeouts at composition; per-transaction overrides are unsupported' });
@@ -50,41 +53,45 @@ function transactionLimits(required: { pool: PgPool; statementTimeoutMs: number;
     if (!pool.kernel) {
         throw new PgFoundationError({ code: 'kernel_required', message: 'SQLite composition must inject its owning Jini kernel' });
     }
+    return pool.kernel;
 }
-/** Explicit external query edge; original driver errors stay in cause, not telemetry.
- * @complexity One query, O(1) wrapper space excluding results.
- */
-function instrumentClient({ client, observer, lifetime }: {
+/** Resolve the exact client registered by the kernel. */
+export function checkedConnection({ kernel }: { kernel: KyselyKernel<unknown> }): CheckedSqliteClient {
+    const client = sqliteConnectionOf({ kernel });
+    if (!client || !('checked' in client) || client.checked !== true) {
+        throw new PgFoundationError({ code: 'kernel_required', message: 'SQLite composition must inject its checked kernel' });
+    }
+    return client as CheckedSqliteClient;
+}
+
+/** Use Jini's join operation to guard both entry points of the OM SQL session. */
+function instrumentClient({ client, observer, session }: {
     client: PgClient;
     observer?: PgObserver;
-    lifetime: { active: boolean };
+    session: TransactionSession;
 }): PgQueryable & SqlSession {
-    return {
-        async query<Row extends Record<string, unknown>>({ text, values, script }: {
+    const queryable: PgQueryable & SqlSession = {
+        async query<Row extends Record<string, unknown>>(input: {
             text: string;
             values?: unknown[];
             script?: true;
         }): Promise<QueryResult<Row>> {
-            assertActive({ lifetime });
             try {
-                return await observed({ operation: 'query', observer: observer, work: () => client.query<Row>({ text: text, values: values, script }) });
-            }
-            catch (cause) {
-                if (cause instanceof PgFoundationError) throw cause;
+                return await session.transaction({ work: () => observed({ operation: 'query', observer, work: () => client.query<Row>(input) }) });
+            } catch (cause) {
+                const error = translateSqliteError({ cause });
+                if (error instanceof PgFoundationError) throw error;
                 throw new PgFoundationError({ code: 'query_failed', message: 'Database query failed', options: { cause } });
             }
         },
         async transaction({ work }) {
-            assertActive({ lifetime });
-            return work({ session: this });
+            try { return await session.transaction({ work: () => work({ session: queryable }) }); }
+            catch (cause) { throw translateSqliteError({ cause }); }
         },
     };
+    return queryable;
 }
-/** A retained session must never reach a later request. @complexity O(1). */
-function assertActive(required: { lifetime: { active: boolean } }): void {
-    if (!required.lifetime.active) throw new PgFoundationError({ code: 'connection_released', message: 'Transaction session has ended' });
-}
-/** Structural Outcome detection leaves non-Outcome return values unchanged. @complexity O(1). */
+/** Detect a rolled-back result for release error reporting. Jini controls the rollback. @complexity O(1). */
 function failedOutcome(required: { value: unknown }): boolean {
     return typeof required.value === 'object' && required.value !== null && 'ok' in required.value && required.value.ok === false;
 }
@@ -99,7 +106,8 @@ export async function withTransaction<T>({ pool, work }: {
     pool: PgPool;
     work: (tx: PgQueryable & SqlSession) => Promise<T>;
 }, { statementTimeoutMs = 30000, lockTimeoutMs = 5000, observer }: TransactionOptions = {}): Promise<T> {
-    transactionLimits({ pool, statementTimeoutMs, lockTimeoutMs });
+    const kernel = transactionKernel({ pool, statementTimeoutMs, lockTimeoutMs });
+    const checked = checkedConnection({ kernel });
     let client: PgClient;
     try {
         client = await observed({ operation: 'connect', observer: observer, work: () => pool.connect() });
@@ -107,12 +115,10 @@ export async function withTransaction<T>({ pool, work }: {
     catch (cause) {
         throw new PgFoundationError({ code: 'connect_failed', message: 'Database connection failed', options: { cause } });
     }
-    const lifetime = { active: true };
-    const queryable = instrumentClient({ client, observer, lifetime });
     let destroy = true;
     let primaryFailure: unknown;
     try {
-        const result = await observed({ operation: 'transaction', observer, work: () => kernelTransaction({ kernel: pool.kernel!, queryable, work }) });
+        const result = await observed({ operation: 'transaction', observer, work: () => rootTransaction({ kernel, checked, client, observer, work }) });
         if (failedOutcome({ value: result })) primaryFailure = result;
         destroy = false;
         return result;
@@ -124,51 +130,41 @@ export async function withTransaction<T>({ pool, work }: {
         throw cause;
     }
     finally {
-        lifetime.active = false;
         await releaseClient({ client, destroy, primaryFailure, observer });
     }
 }
 
-/** Private signal: a returned denial must reach the kernel's rollback path before being restored. */
-class OutcomeRollback {
-    readonly value: unknown;
-    constructor({ value }: { value: unknown }) { this.value = value; }
-}
-
-/** Delegate all SQLite control to the injected kernel. Only a successfully rolled-back denial returns.
- * Foreign kernel callbacks are positional by StorageKernel ABI. A failed cleanup keeps both causes.
- * @complexity O(q) body queries; O(1) wrapper space. Nested repository calls use the same kernel.
- */
-async function kernelTransaction<T>(required: { kernel: KyselyKernel<unknown>; queryable: PgQueryable & SqlSession; work: (tx: PgQueryable & SqlSession) => Promise<T> }): Promise<T> {
-    let denial: OutcomeRollback | undefined;
-    const state: { failure?: unknown } = {};
+/** Run the root while the pool holds the turn. The checked session owns expiry and Outcome rollback. */
+async function rootTransaction<T>(required: {
+    kernel: KyselyKernel<unknown>;
+    checked: CheckedSqliteClient;
+    client: PgClient;
+    observer?: PgObserver;
+    work: (tx: PgQueryable & SqlSession) => Promise<T>;
+}): Promise<T> {
+    const { checked, kernel, client, observer, work } = required;
+    let started = false;
     try {
-        return await required.kernel.transaction(async () => {
-            const result = await kernelBody({ ...required, state });
-            if (failedOutcome({ value: result })) {
-                denial = new OutcomeRollback({ value: result });
-                throw denial;
+        return await withSqliteTransaction({ client: checked, kernel, work: async ({ session }) => {
+            started = true;
+            try { return await work(instrumentClient({ client, observer, session })); }
+            catch (cause) {
+                throw new PgFoundationError({ code: 'transaction_failed', message: 'Transaction body failed; kernel rolls back', options: { cause: translateSqliteError({ cause }) } });
             }
-            return result;
-        });
+        } }, { rollbackOnFailedOutcome: true });
     } catch (cause) {
-        if (denial && cause === denial) return denial.value as T;
-        const primaryFailure = denial?.value ?? state.failure;
-        if (cause instanceof PgFoundationError && cause.code === 'rollback_failed' && primaryFailure !== undefined) {
-            throw new PgFoundationError({ code: 'rollback_failed', message: 'Transaction and kernel rollback failed', options: { cause: new AggregateError([primaryFailure, cause]) } });
-        }
-        if (cause instanceof PgFoundationError) throw cause;
-        throw new PgFoundationError({ code: 'kernel_failed', message: 'Kernel transaction failed; reconcile before retry', options: { cause } });
+        throw transactionError({ cause, started, inTransaction: checked.inTransaction });
     }
 }
 
-/** Preserve body failure separately from kernel cleanup failure; neither path retries work. */
-async function kernelBody<T>(required: { queryable: PgQueryable & SqlSession; work: (tx: PgQueryable & SqlSession) => Promise<T>; state: { failure?: unknown } }): Promise<T> {
-    try { return await required.work(required.queryable); }
-    catch (cause) {
-        required.state.failure = cause;
-        throw new PgFoundationError({ code: 'transaction_failed', message: 'Transaction body failed; kernel rolls back', options: { cause } });
-    }
+function transactionError({ cause, started, inTransaction }: { cause: unknown; started: boolean; inTransaction: boolean }): unknown {
+    const error = translateSqliteError({ cause });
+    if (error instanceof PgFoundationError) return error;
+    // JINI gap: Native BEGIN failures have no typed code; a handle still in a transaction must be evicted.
+    if (!started) return new PgFoundationError(inTransaction
+        ? { code: 'query_failed', message: 'SQLite execution failed', options: { cause } }
+        : { code: 'begin_failed', message: 'Transaction did not start', options: { cause } });
+    return new PgFoundationError({ code: 'kernel_failed', message: 'Kernel transaction failed; reconcile before retry', options: { cause } });
 }
 
 /** Preserve committed/failed outcome precedence even when connection release also fails. */

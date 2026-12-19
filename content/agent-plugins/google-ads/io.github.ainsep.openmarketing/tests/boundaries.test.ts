@@ -79,7 +79,7 @@ test("REST and HTTP agree on v26 search/mutate and retain Data Manager v1", asyn
   });
   const input = { context: fixtureContext, operationId: "v26-routing", body: {} };
   assert.ok((await transport.request({ ...input, method: "search" })).ok);
-  assert.ok((await transport.request({ ...input, method: "mutate" })).ok);
+  assert.ok((await transport.request({ ...input, method: "mutate", body: { mutateOperations: [{}] } })).ok);
   assert.ok((await transport.request({ ...input, method: "ingest", cloudProjectId: "fixture-project" })).ok);
   assert.ok((await transport.request({ ...input, method: "request_status", cloudProjectId: "fixture-project", body: { requestId: "receipt-1" } })).ok);
   assert.deepEqual(calls, [
@@ -123,7 +123,7 @@ test("optional developer token is call-time Google Ads configuration and never r
     http: { async post(input) { headers.push(input.headers); return success({ value: { status: 200, body: {} } }); }, async get() { return success({ value: { status: 200, body: {} } }); } },
   });
   const request = { body: {}, context: fixtureContext, operationId: "optional-config" };
-  assert.ok((await transport.request({ ...request, method: "mutate" })).ok);
+  assert.ok((await transport.request({ ...request, method: "mutate", body: { mutateOperations: [{}] } })).ok);
   assert.ok((await transport.request({ ...request, method: "ingest", cloudProjectId: "fixture-project" })).ok);
   assert.equal(headers[0]["developer-token"], "abcdefghijklmnopqrstuv"); assert.equal(headers[0]["login-customer-id"], "1111111111");
   assert.equal(headers[1]["developer-token"], undefined); assert.equal(headers[1]["login-customer-id"], undefined);

@@ -3,15 +3,16 @@
 name: tests
 on:
   push:
-    branches: [main, 'om/**']
+    branches: [main]
     paths-ignore: ['ADS-memory/**', 'AI-Dev-Shop/**', '**/*.md']
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
   workflow_dispatch:
 permissions:
   contents: read
 concurrency:
   group: ${{ github.workflow }}-${{ github.head_ref || github.ref_name }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 # Explicit bash runs with -eo pipefail, so `cmd | tee log` fails when cmd fails.
 # The default shell (bash -e) silently passed failing lint/boundaries/typecheck/gate-test steps.
 defaults:
@@ -19,6 +20,7 @@ defaults:
     shell: bash
 jobs:
   checks:
+    if: github.event.pull_request.draft != true
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -63,6 +65,7 @@ jobs:
           retention-days: 7
 
   unit:
+    if: github.event.pull_request.draft != true
     runs-on: ubuntu-latest
     timeout-minutes: 40
     strategy:
@@ -114,6 +117,7 @@ jobs:
           retention-days: 7
 
   plugins:
+    if: github.event.pull_request.draft != true
     runs-on: ubuntu-latest
     timeout-minutes: 40
     steps:
@@ -177,6 +181,7 @@ jobs:
           retention-days: 7
 
   charts:
+    if: github.event.pull_request.draft != true
     runs-on: ubuntu-latest
     timeout-minutes: 25
     steps:
@@ -208,7 +213,7 @@ jobs:
 
   coverage:
     needs: [unit, plugins]
-    if: ${{ always() }}
+    if: ${{ always() && github.event.pull_request.draft != true }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:

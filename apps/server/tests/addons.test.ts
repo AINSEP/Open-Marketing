@@ -479,15 +479,33 @@ it('serves metadata-only settings, Browser and inventory with 30 gated plugin pa
             }
             return readdir(...args);
         });
-        const addons = bindServerAddons({ ...f.dependencies, effects: { ...f.dependencies.effects, filesystem } });
+        const activationReads = vi.spyOn(filesystem, 'readFile');
+        const skillFilesystem = { ...f.dependencies.effects.skillFilesystem };
+        const declarationReads = vi.spyOn(skillFilesystem, 'readFile');
+        let catalogReads = 0;
+        const query: typeof f.db.query = input => {
+            if (input.text.includes('FROM addon_package')) catalogReads++;
+            return f.db.query(input);
+        };
+        const db = { query };
+        const reads = () => ({ catalog: catalogReads,
+            activations: activationReads.mock.calls.filter(([path]) => String(path).endsWith('/activations.json')).length,
+            declarations: declarationReads.mock.calls.filter(([input]) => input.path.endsWith('/plugin.json')).length });
+        const addons = bindServerAddons({ ...f.dependencies, db, effects: { ...f.dependencies.effects, filesystem, skillFilesystem } });
         const { kernel } = bindServerDatabase({ ...f.dependencies, native: f.native });
-        const conversations = createConversations({ addons, db: f.db, kernel, observer: f.dependencies.observer,
+        const conversations = createConversations({ addons, db, kernel, observer: f.dependencies.observer,
             ids: { next: () => 'unused' }, stores() { throw new Error('Settings do not need chat storage'); },
             integrations: { async list() { return { ok: true, value: { items: [], cursor: null } }; } } });
         const browser = fixtureBrowser({ fixture: f, addons });
         const services = { conversations, handleBrowserRequest: browser.handleRequest } as OwnerServices;
         const get = await timedOwner({ services, method: 'GET', path: '/api/assistant/settings' });
-        const post = await timedOwner({ services, method: 'POST', path: '/api/assistant/settings', body: { mode: 'model', model: 'fixture-model', provider: plugins[0], connectionId: null } });
+        expect(reads()).toEqual({ catalog: 1, activations: 1, declarations: 30 });
+        const settings = { mode: 'model', model: 'fixture-model', provider: plugins[0], connectionId: null, cliProviderKeys: { retired: ['fixture'] } };
+        const post = await timedOwner({ services, method: 'POST', path: '/api/assistant/settings', body: settings });
+        expect(reads()).toEqual({ catalog: 2, activations: 2, declarations: 60 });
+        const refused = await timedOwner({ services, method: 'POST', path: '/api/assistant/settings', body: { ...settings, model: 'invented' } });
+        expect(refused.response).toMatchObject({ status: 400 });
+        expect(reads()).toEqual({ catalog: 3, activations: 3, declarations: 90 });
         const browserList = await timedOwner({ services, method: 'GET', path: '/api/browser/backends' });
         const listedAt = performance.now();
         const addonList = value({ result: await addons.addons.list({ context, query: { limit: 100, kind: 'agent-plugin' } }) });
@@ -500,6 +518,10 @@ it('serves metadata-only settings, Browser and inventory with 30 gated plugin pa
         expect(addonList.items).toHaveLength(30);
         expect(Math.max(get.ms, post.ms, browserList.ms, listMs)).toBeLessThan(1000);
         expect(walks).toBe(0);
+        value({ result: await f.binding.addons.setEnabled({ context, request: { kind: 'agent-plugin', id: plugins[0], enabled: false } }) });
+        const disabled = await timedOwner({ services, method: 'GET', path: '/api/assistant/settings' });
+        expect(disabled.response).toMatchObject({ status: 200, body: { value: { status: 'unavailable',
+            runtimes: expect.not.arrayContaining([expect.objectContaining({ id: plugins[0] })]) } } });
     } finally { fullRead.resolve(); await f.dispose(); }
 });
 

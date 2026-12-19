@@ -23,7 +23,7 @@
   },
   "dependencies": {
     "@open-marketing/contracts": "workspace:*",
-    "@jini-ai/cms": "0.7.20",
+    "@jini-ai/cms": "0.7.24",
     "zod": "4.6.7",
     "@open-marketing/om-clock": "workspace:*"
   },
