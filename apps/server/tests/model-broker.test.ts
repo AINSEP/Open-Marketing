@@ -16,7 +16,7 @@ import { createNodeBootIo } from '../src/composition/serve.js';
 import { createConversations } from '../src/conversations.js';
 import { parseCredentialCardManifest } from '../src/integration-credential-cards.js';
 import { createNodeHttpListener } from '../src/inbound/http.js';
-import { handleModelRequest, type ModelCredentials, type ModelUpstream } from '../src/inbound/model.js';
+import { handleModelRequest, type ModelCredentials, type ModelTrace, type ModelUpstream } from '../src/inbound/model.js';
 import type { HttpResponse } from '../src/ports.js';
 import { captureUsage, emptyUsage } from '../src/model-protocols.js';
 import { appendUsage, requestEstimate } from '../src/model-usage.js';
@@ -72,6 +72,7 @@ async function fixture(required: { transport: 'memory' | 'http'; usage?: Paramet
         return new Response(stopped, { headers: { 'content-type': 'text/event-stream', 'set-cookie': 'secret=' + secret, 'x-vendor-key': secret } });
     });
     const observed: unknown[] = [];
+    const failures: Parameters<ModelTrace['failed']>[0][] = [];
     const clock = { now: () => now };
     const upstream: ModelUpstream = { send, deadline({ timeoutMs }) { deadlines.push(timeoutMs); return { signal: deadlineController.signal, dispose() { disposedDeadlines++; } }; } };
     async function handle(request: Parameters<typeof handleModelRequest>[0]['request']) {
@@ -80,6 +81,7 @@ async function fixture(required: { transport: 'memory' | 'http'; usage?: Paramet
             return { status: body.ok ? 200 : 400, body };
         }
         return handleModelRequest({ request, clock, upstream, usage: required.usage,
+            trace: () => ({ requesting() {}, usage() {}, failed(failure) { failures.push(failure); } }),
             observer: { observe(event) { observed.push(event); } },
             credentials: { resolveProviderKey: credentials }, grants: { async verify({ authorization }) {
                 if (authorization !== 'Bearer ' + token) return { ok: false, error: { code: 'forbidden', message: 'Fixture run token denied', retryable: false } };
@@ -96,7 +98,7 @@ async function fixture(required: { transport: 'memory' | 'http'; usage?: Paramet
         });
         return webResponse({ response: await handle({ method: input.method ?? 'POST', path: input.path ?? path, headers, body: input.body ?? message, signal: input.signal }) });
     }
-    return { request, handle, grant, credentials, send, upstreamRequests, observed, deadlines, deadlineController,
+    return { request, handle, grant, credentials, send, upstreamRequests, observed, failures, deadlines, deadlineController,
         advance(input: { now: number }) { now = input.now; },
         disposedDeadlines: () => disposedDeadlines,
         async dispose() { deadlineController.abort(); await listener.stop({}); } };
@@ -254,16 +256,67 @@ for (const transport of ['memory', 'http'] as const) describe('model broker / ' 
         } finally { await f.dispose(); }
     });
 
-    it.each([403, 429])('keeps provider %s opaque without marking the key or retrying', async status => {
+    it.each([403, 429, 500, 200])('reports redacted vendor text for HTTP %s without marking the key or retrying', async status => {
         const f = await fixture({ transport });
         const requireReconnect = vi.fn();
         f.credentials.mockResolvedValue({ ok: true, value: { ...credentialsFixture({ provider: 'anthropic', model: message.model }), requireReconnect } });
         try {
-            f.send.mockImplementation(async input => { f.upstreamRequests.push(input); return new Response(secret + token, { status }); });
+            f.send.mockImplementation(async input => { f.upstreamRequests.push(input); return new Response(JSON.stringify({ error: { message: 'CSV too large for ' + secret + ' and ' + token } }), { status }); });
             const response = await f.request({}); expect(response.status).toBe(502);
-            expect(await response.json()).toMatchObject({ ok: false, error: { code: 'unavailable', retryable: false } });
+            const evidence = { status, vendorMessage: 'CSV too large for [REDACTED:exact_secret] and [REDACTED:exact_secret]' };
+            expect(await response.json()).toMatchObject({ ok: false, error: { code: 'unavailable', retryable: false, ...evidence } });
+            expect(f.observed).toContainEqual(expect.objectContaining({ outcome: 'upstream_rejected', ...evidence }));
+            expect(f.failures).toEqual([{ error: evidence }]);
             expect(requireReconnect).not.toHaveBeenCalled();
             expect(f.send).toHaveBeenCalledTimes(1); expect(f.upstreamRequests[0].signal.aborted).toBe(true);
+        } finally { await f.dispose(); }
+    });
+
+    it('cancels a rejected body at 4 KiB and drops a credential cut at the limit', async () => {
+        const f = await fixture({ transport });
+        try {
+            let pulled = 0;
+            let cancelled = false;
+            f.send.mockImplementation(async () => new Response(new ReadableStream<Uint8Array>({
+                pull(controller) {
+                    pulled++;
+                    controller.enqueue(new TextEncoder().encode('CSV rejected' + ' '.repeat(4074) + secret));
+                },
+                cancel() { cancelled = true; },
+            }, { highWaterMark: 0 }), { status: 413 }));
+            const response = await f.request({});
+            expect(response.status).toBe(502);
+            expect(await response.json()).toMatchObject({ error: { status: 413, vendorMessage: 'CSV rejected' } });
+            expect(pulled).toBe(1);
+            expect(cancelled).toBe(true);
+        } finally { await f.dispose(); }
+    });
+
+    it('reports a vendor error event in a 200 stream as a failure', async () => {
+        const f = await fixture({ transport });
+        try {
+            f.send.mockImplementation(async () => new Response('event: error\ndata: ' + JSON.stringify({
+                type: 'error', error: { message: 'Usage limit reached for ' + secret },
+            }) + '\n\n' + stopped, { headers: { 'content-type': 'text/event-stream' } }));
+            await expect(f.request({}).then(response => response.text())).rejects.toThrow();
+            const evidence = { status: 200, vendorMessage: 'Usage limit reached for [REDACTED:exact_secret]' };
+            expect(f.observed).toContainEqual(expect.objectContaining({ outcome: 'upstream_rejected', ...evidence }));
+            expect(f.failures).toEqual([{ error: evidence }]);
+        } finally { await f.dispose(); }
+    });
+
+    it('reports a DNS failure separately from an interrupted request', async () => {
+        const f = await fixture({ transport });
+        try {
+            f.send.mockImplementation(async () => {
+                throw new TypeError('fetch failed', { cause: new Error('getaddrinfo ENOTFOUND vendor.invalid') });
+            });
+            const response = await f.request({});
+            expect(response.status).toBe(502);
+            const evidence = { vendorMessage: 'getaddrinfo ENOTFOUND vendor.invalid' };
+            expect(await response.json()).toMatchObject({ error: evidence });
+            expect(f.observed.map(event => (event as { outcome: string }).outcome)).toEqual(['transport_failed']);
+            expect(f.failures).toEqual([{ error: evidence }]);
         } finally { await f.dispose(); }
     });
 

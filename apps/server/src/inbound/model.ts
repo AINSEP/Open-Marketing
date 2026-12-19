@@ -12,6 +12,7 @@ import type { CampaignSqlPort } from '@open-marketing/campaigns';
 import { modelProtocols, modelRoute, providerRequest, captureUsage, emptyUsage, type RequestUsage } from '../model-protocols.js';
 import { selectedModel } from '../model-providers.js';
 import { appendUsage } from '../model-usage.js';
+import { transportFailure, vendorFailure, vendorFrameFailure, type ModelFailure } from './model-failure.js';
 
 /** Addons/composition owns sealed storage and the selected model. Keys never enter OM DTOs. */
 export interface ModelCredentials {
@@ -35,12 +36,12 @@ export interface ModelUpstream {
 export interface ModelTrace {
     requesting(required: { model: string; provider: string; apiKey: string }): void;
     usage(required: { usage: { inputTokens?: number; outputTokens?: number } }): void;
-    failed(required: { error: unknown }): void;
+    failed(required: { error: ModelFailure }): void;
 }
 
 interface BrokerInput {
     request: HttpRequest; grants: RunGrantVerifierPort; credentials: ModelCredentials;
-    upstream: ModelUpstream; clock: ClockPort; observer: ObserverPort; usage?: { db: CampaignSqlPort; ids: IdPort };
+    upstream: ModelUpstream; clock: ClockPort; observer: ObserverPort; exactSecrets?: readonly string[]; usage?: { db: CampaignSqlPort; ids: IdPort };
     trace?(required: { runId: string }): ModelTrace | undefined;
 }
 
@@ -52,9 +53,9 @@ function traceIdentifiers(required: { input: BrokerInput; grant: RunGrantMetadat
         traceId: trace.success ? trace.data : required.grant.grantId };
 }
 
-function rejected(required: { status: number; code: 'invalid_input' | 'forbidden' | 'unavailable' | 'limit_exceeded' | 'unauthenticated' }): HttpResponse {
+function rejected(required: { status: number; failure?: ModelFailure; code: 'invalid_input' | 'forbidden' | 'unavailable' | 'limit_exceeded' | 'unauthenticated' }): HttpResponse {
     const message = required.code === 'unauthenticated' ? 'Reconnect the selected model provider in Integrations.' : 'Model broker request unavailable';
-    return { status: required.status, body: { ok: false, error: { code: required.code, message, retryable: false } } };
+    return { status: required.status, body: { ok: false, error: { code: required.code, message, retryable: false, ...required.failure } } };
 }
 
 /** Authenticate native protocol headers as an OM bearer. Service/owner tokens must fail
@@ -87,12 +88,17 @@ async function modelBody(required: { request: HttpRequest; protocol: keyof typeo
     } catch { return { ok: false, error: { code: 'invalid_input', message: 'Invalid model request', retryable: false } }; }
 }
 
-/** Trace only validated identifiers; never upstream error text, prompts, headers or credentials. */
-function observe(required: { input: BrokerInput; grant: RunGrantMetadata; outcome: string }): void {
+/** Observers receive the same redacted diagnostic as the run. */
+function observe(required: { input: BrokerInput; grant: RunGrantMetadata; outcome: string; failure?: ModelFailure }): void {
     try {
         required.input.observer.observe({ operation: 'server.model.request', outcome: required.outcome, runId: required.grant.runId,
-            ...traceIdentifiers(required) });
+            ...traceIdentifiers(required), ...required.failure });
     } catch { /* Telemetry cannot authorize or repeat a billed request. */ }
+}
+
+function reportFailure(required: { input: BrokerInput; grant: RunGrantMetadata; modelTrace?: ModelTrace; outcome: string; failure: ModelFailure }): void {
+    required.modelTrace?.failed({ error: required.failure });
+    observe(required);
 }
 
 /** Translate native authentication headers to the same run token; never accept a vendor key. */
@@ -110,7 +116,7 @@ function selectionFailure(required: { error: AppError }): HttpResponse {
  * body/key access; authority is rechecked after key resolution and intent persistence,
  * immediately before egress.
  * @example await handleModelRequest({ request, grants, credentials, upstream, clock, observer });
- * @returns Bounded SSE bytes or an opaque typed error; composition must mount this route explicitly.
+ * @returns Bounded SSE bytes or a redacted typed error; composition must mount this route explicitly.
  * @complexity O(b) request parsing and O(s) streaming, <=256 KiB request and <=2 MiB response.
  */
 export async function handleModelRequest(required: BrokerInput): Promise<HttpResponse> {
@@ -167,56 +173,92 @@ async function openModelStream(required: { input: BrokerInput; grant: RunGrantMe
     }
     function interrupted() { void cancel(); }
     signal.addEventListener('abort', interrupted, { once: true });
+    const lifetime = { signal, deadline: deadline.signal, cancel, attach: ({ response }: { response: Response }) => reader = response.body?.getReader() };
     try {
         const selection = await modelSelection({ ...required, signal });
         if (!selection.ok) { await cancel(); return selectionFailure(selection); }
-        const { settings, apiKey, declaration, wire } = selection.value;
-        const provider = required.route.providerId;
-        const pricing = declaration.models.find(model => model.id === settings.model)?.pricing;
-        const trace = traceIdentifiers({ input, grant });
-        const requestId = input.usage?.ids.next({});
-        if (input.usage) await appendUsage({ db: input.usage.db, grant, requestId: requestId!, kind: 'intent', provider, model: settings.model, pricing, now: input.clock.now({}) });
-        const current = await verifyModelGrant({ input, authorization: required.authorization });
-        if (!current.ok || current.value.grantId !== grant.grantId || signal.aborted) {
-            await cancel(); return rejected({ status: 403, code: 'forbidden' });
-        }
-        modelTrace?.requesting({ model: settings.model, provider, apiKey });
+        return await dispatchModel({ ...required, selection: selection.value, modelTrace, lifetime });
+    } catch {
+        await cancel();
+        return rejected({ status: 503, code: 'unavailable' });
+    }
+}
+
+type StreamLifetime = { signal: AbortSignal; deadline: AbortSignal; cancel(): Promise<void>;
+    attach(required: { response: Response }): ReadableStreamDefaultReader<Uint8Array> | undefined };
+
+async function dispatchModel(required: { input: BrokerInput; grant: RunGrantMetadata; authorization: string; token: string;
+    route: NonNullable<ReturnType<typeof modelRoute>>; selection: ModelSelection; modelTrace?: ModelTrace; lifetime: StreamLifetime }): Promise<HttpResponse> {
+    const { input, grant, modelTrace, lifetime, selection } = required;
+    const { signal, cancel } = lifetime;
+    const { settings, apiKey, declaration, wire } = selection;
+    const provider = required.route.providerId;
+    const pricing = declaration.models.find(model => model.id === settings.model)?.pricing;
+    const trace = traceIdentifiers({ input, grant });
+    const requestId = input.usage?.ids.next({});
+    if (input.usage) await appendUsage({ db: input.usage.db, grant, requestId: requestId!, kind: 'intent', provider, model: settings.model, pricing, now: input.clock.now({}) });
+    const current = await verifyModelGrant({ input, authorization: required.authorization });
+    if (!current.ok || current.value.grantId !== grant.grantId || signal.aborted) {
+        await cancel(); return rejected({ status: 403, code: 'forbidden' });
+    }
+    const secrets = [apiKey, required.token, ...(input.exactSecrets ?? [])];
+    modelTrace?.requesting({ model: settings.model, provider, apiKey });
+    try {
         const response = await input.upstream.send({ ...wire,
             headers: { 'content-type': 'application/json', ...wire.headers, 'x-correlation-id': trace.correlationId, 'x-trace-id': trace.traceId, 'x-om-run-id': grant.runId },
             signal, redirect: 'error' });
-        reader = response.body?.getReader();
-        if (signal.aborted) { await reader?.cancel(); throw new Error('Model stream interrupted'); }
-        if (response.status === 401) {
-            observe({ input, grant, outcome: 'credential_rejected' });
-            await cancel();
-            await selection.value.requireReconnect?.({});
-            return rejected({ status: 401, code: 'unauthenticated' });
-        }
+        const reader = lifetime.attach({ response });
+        if (signal.aborted) { await reader?.cancel(); signal.throwIfAborted(); }
         if (!response.ok || !reader || response.headers.get('content-type')?.split(';')[0].trim() !== 'text/event-stream') {
-            observe({ input, grant, outcome: 'upstream_rejected' });
-            modelTrace?.failed({ error: new Error('Model upstream rejected the request (' + response.status + ')') });
-            await cancel(); return rejected({ status: 502, code: 'unavailable' });
+            return await rejectedUpstream({ ...required, response, reader, secrets });
         }
         observe({ input, grant, outcome: 'streaming' });
         return { status: 200, body: null, contentType: 'text/event-stream; charset=utf-8',
-            stream: { chunks: cleanStream({ reader, signal, input, grant, authorization: required.authorization, provider, protocol: declaration.protocol, pricing, model: settings.model, requestId, secrets: [apiKey, required.token], modelTrace }), cancel } };
+            stream: { chunks: cleanStream({ reader, signal, deadline: lifetime.deadline, status: response.status, input, grant, authorization: required.authorization, provider,
+                protocol: declaration.protocol, pricing, model: settings.model, requestId, secrets, modelTrace }), cancel } };
     } catch (error) {
-        modelTrace?.failed({ error });
-        observe({ input, grant, outcome: 'interrupted' });
-        await cancel(); return rejected({ status: 503, code: 'unavailable' });
+        const diagnostic = reportStreamInterruption({ ...required, deadline: lifetime.deadline, signal, error, secrets });
+        await cancel();
+        return rejected({ status: diagnostic ? 502 : 503, code: 'unavailable', failure: diagnostic });
     }
+}
+
+async function rejectedUpstream(required: Pick<Parameters<typeof dispatchModel>[0], 'input' | 'grant' | 'modelTrace' | 'selection' | 'lifetime'> & {
+    response: Response; reader?: ReadableStreamDefaultReader<Uint8Array>; secrets: readonly string[];
+}): Promise<HttpResponse> {
+    const { status } = required.response;
+    const failure = await vendorFailure({ status, reader: required.reader, exactSecrets: required.secrets });
+    required.lifetime.signal.throwIfAborted();
+    const unauthorized = status === 401;
+    reportFailure({ ...required, failure, outcome: unauthorized ? 'credential_rejected' : 'upstream_rejected' });
+    await required.lifetime.cancel();
+    if (!unauthorized) return rejected({ status: 502, code: 'unavailable', failure });
+    await required.selection.requireReconnect?.({});
+    return rejected({ status: 401, code: 'unauthenticated' });
+}
+
+function reportStreamInterruption(required: { input: BrokerInput; grant: RunGrantMetadata; modelTrace?: ModelTrace;
+    error: unknown; signal: AbortSignal; deadline: AbortSignal; secrets: readonly string[] }): ModelFailure | undefined {
+    if (required.signal.aborted && !required.deadline.aborted || required.input.request.signal?.aborted) {
+        observe({ ...required, outcome: 'interrupted' });
+        return;
+    }
+    const failure = transportFailure({ error: required.error, exactSecrets: required.secrets, timedOut: required.deadline.aborted });
+    reportFailure({ ...required, failure, outcome: 'transport_failed' });
+    return failure;
 }
 
 /** Redact complete SSE lines so secret fragments split across chunks cannot leak.
  * Invalid UTF-8, an oversized line/stream, interruption or revoked authority aborts the socket.
  * @complexity O(s) time, <=64 KiB pending line and <=2 MiB total incoming data. No replay.
  */
-async function* cleanStream(required: { reader: ReadableStreamDefaultReader<Uint8Array>; signal: AbortSignal; input: BrokerInput; grant: RunGrantMetadata; authorization: string; provider: string; protocol: ModelProtocol; pricing?: ModelProvider['models'][number]['pricing']; model: string; requestId?: string; secrets: readonly string[]; modelTrace?: ModelTrace }): AsyncIterable<Uint8Array> {
+async function* cleanStream(required: { reader: ReadableStreamDefaultReader<Uint8Array>; signal: AbortSignal; deadline: AbortSignal; status: number; input: BrokerInput; grant: RunGrantMetadata; authorization: string; provider: string; protocol: ModelProtocol; pricing?: ModelProvider['models'][number]['pricing']; model: string; requestId?: string; secrets: readonly string[]; modelTrace?: ModelTrace }): AsyncIterable<Uint8Array> {
     const usage = emptyUsage();
     const encoder = new TextEncoder();
     const pending: Uint8Array[] = [];
     try {
         for await (const frame of decodeSseFrames({ source: boundedSource(required) }, { maxBufferChars: 65536 })) {
+            checkVendorFrame({ ...required, event: frame.event, data: frame.data });
             captureUsage({ protocol: required.protocol, data: frame.data, usage });
             const text = [...(frame.event === null ? [] : ['event: ' + frame.event]), ...frame.dataLines.map(line => 'data: ' + line)].join('\n') + '\n\n';
             const bytes = encoder.encode(redact({ text, secrets: required.secrets }));
@@ -230,11 +272,21 @@ async function* cleanStream(required: { reader: ReadableStreamDefaultReader<Uint
         for (const bytes of pending) yield bytes;
         observe({ ...required, outcome: 'completed' });
     } catch (error) {
-        required.modelTrace?.failed({ error });
-        observe({ ...required, outcome: 'interrupted' });
+        if (!(error instanceof UpstreamStreamError)) reportStreamInterruption({ ...required, error });
         throw new Error('Model stream interrupted');
     }
 }
+class UpstreamStreamError extends Error {}
+
+function checkVendorFrame(required: Pick<Parameters<typeof cleanStream>[0], 'input' | 'grant' | 'modelTrace' | 'secrets' | 'status'> & {
+    event: string | null; data: string;
+}): void {
+    const failure = vendorFrameFailure({ ...required, exactSecrets: required.secrets });
+    if (!failure) return;
+    reportFailure({ ...required, outcome: 'upstream_rejected', failure });
+    throw new UpstreamStreamError();
+}
+
 function traceUsage({ modelTrace, usage }: { modelTrace?: ModelTrace; usage: RequestUsage }): void {
     modelTrace?.usage({ usage: { inputTokens: usage.input, outputTokens: usage.output } });
 }
