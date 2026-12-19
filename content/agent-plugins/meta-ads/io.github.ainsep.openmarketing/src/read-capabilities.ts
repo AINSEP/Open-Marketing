@@ -1,4 +1,3 @@
-import { createDeadlineSignal } from "@jini-ai/platform/fetch-with-timeout";
 import { metaCurrencyExponent } from "./reporting.js";
 import { z } from "zod";
 import { capabilityCatalog, metricBatchSchema } from "@open-marketing/contracts";
@@ -80,8 +79,9 @@ async function invokeRead<K extends keyof Reads>(required: { dependencies: Depen
     if (!context.ok) return context;
     const input = capabilityCatalog[id].input.safeParse(call.input);
     if (!input.success) return failure({ code: "invalid_input", message: "Invalid Meta read input" });
-    const { signal, dispose } = createDeadlineSignal({ waitMs: 30000 }, { signal: optional?.signal });
-    const result = await executeRead({ dependencies, read: boundedReader({ dependencies, context: context.value, id, input: input.data, signal }), input: input.data }).finally(dispose);
+    // JINI gap: the signal passed to host ports must stay linked to the caller after the read returns.
+    const signal = AbortSignal.any([AbortSignal.timeout(30000), ...(optional?.signal ? [optional.signal] : [])]);
+    const result = await executeRead({ dependencies, read: boundedReader({ dependencies, context: context.value, id, input: input.data, signal }), input: input.data });
     if (!result.ok) return result;
     const output = capabilityCatalog[id].output.safeParse(result.value);
     if (!output.success) return failure({ code: "invalid_input", message: "Invalid Meta read output" });

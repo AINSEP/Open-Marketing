@@ -37,7 +37,10 @@ export function createCallTransport(required: { dependencies: PluginCapabilityDe
         ...(developerToken === undefined ? {} : { developerToken }), ...(loginCustomerId === undefined ? {} : { loginCustomerId }) } });
     } },
     pacing: dependencies,
-    http: createHttpAdapter({ fetch: dependencies.fetch, observer: dependencies.observer, signal }),
+    http: createHttpAdapter({ observer: dependencies.observer, signal,
+      // JINI gap: disposing the HTTP deadline detaches its parent; keep the signal exposed to the host linked to the call.
+      fetch: (url, init) => dependencies.fetch(url, { ...init, signal: AbortSignal.any([init?.signal ?? signal, signal]) }),
+    }),
   });
   return success({ value: { binding, transport, configuration: configuration.value } });
 }
@@ -240,7 +243,7 @@ export async function readAccount(required: { dependencies: ReadDependencies; co
 export async function search(required: { dependencies: ReadDependencies; context: CallContext; query: string }, optional?: CallOptions): Promise<ReturnType<typeof metricSearchRows>> {
   if (optional?.signal?.aborted) return failure({ code: "cancelled", message: "Google read cancelled" });
   const result = await required.dependencies.transport.request({ method: "search", context: required.context, operationId: required.context.correlationId, body: { query: required.query } });
-  if (!result.ok) return result;
   if (optional?.signal?.aborted) return failure({ code: "cancelled", message: "Google read cancelled" });
+  if (!result.ok) return result;
   return metricSearchRows({ value: result.value });
 }

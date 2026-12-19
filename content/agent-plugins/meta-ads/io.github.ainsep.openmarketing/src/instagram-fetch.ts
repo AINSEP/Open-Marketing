@@ -1,5 +1,5 @@
 /** Plugin-owned Graph encoding. The host wraps this dispatch with admission, halt and outbox checks. */
-import { createDeadlineSignal, readFetchResponseText, ResponseLimitExceededError } from "@jini-ai/platform/fetch-with-timeout";
+import { readFetchResponseText, ResponseLimitExceededError } from "@jini-ai/platform/fetch-with-timeout";
 import { z } from 'zod';
 import { parseBoundary, pluginConfigurationSchema } from '@open-marketing/contracts';
 import type { PluginCapabilityDependencies, PluginConfiguration, PluginConnectionConfiguration, CallContext, CallOptions, Outcome } from '@open-marketing/contracts';
@@ -51,7 +51,8 @@ export interface MetaInstagramFetchCredentials {
  */
 export function createMetaInstagramFetchDispatch(required: { fetch: typeof fetch; credentials: MetaInstagramFetchCredentials; pacing?: GraphPacing }): MetaInstagramDispatch {
   return async (input, options) => {
-    const { signal, dispose } = createDeadlineSignal({ waitMs: Math.min(input.timeoutMs, 15000) }, { signal: options?.signal });
+    // JINI gap: the credential and fetch ports need native caller propagation after the dispatch returns.
+    const signal = AbortSignal.any([AbortSignal.timeout(Math.min(input.timeoutMs, 15000)), ...(options?.signal ? [options.signal] : [])]);
     const read = input.request.method === 'GET' && input.effect.effects.join() === 'read';
     const finish = read ? readOutcome : writeOutcome;
     try {
@@ -71,7 +72,6 @@ export function createMetaInstagramFetchDispatch(required: { fetch: typeof fetch
         init, credential: credential.data, pacing: required.pacing }, { read });
       return finish({ signal, ...decoded });
     } catch (error) { return finish({ signal, error }); }
-    finally { dispose(); }
   };
 }
 
