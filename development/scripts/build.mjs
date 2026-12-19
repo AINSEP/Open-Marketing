@@ -4,14 +4,15 @@ import { createHash } from 'node:crypto';
 import { dirname, resolve, relative } from 'node:path';
 import { workspacePackages, sourceFiles } from './workspace.mjs';
 import { sourceDigest } from './source-digest.mjs';
+import { spawnFailure, toolSpawnOptions } from './tool-spawn.mjs';
 /** Package-scoped compiler wrapper; receipts attest exactly the freshly generated output bytes. */
 const root = resolve(import.meta.dirname, '../..');
 const owner = workspacePackages({ root }).find(pkg => pkg.absolute === process.cwd());
 if (!owner) throw new Error('Build cwd is not an active workspace package');
 const command = owner.name === '@open-marketing/studio' ? 'vite' : 'tsc';
 const args = command === 'vite' ? ['build','--sourcemap','--emptyOutDir'] : ['-p','tsconfig.json','--listEmittedFiles'];
-const built = spawnSync(command, args, { encoding: 'utf8' });
-if (built.status !== 0) { console.error(built.stdout + built.stderr); process.exit(built.status ?? 1); }
+const built = spawnSync(command, args, { encoding: 'utf8', ...toolSpawnOptions() });
+if (built.status !== 0) { console.error(spawnFailure({ result: built })); process.exit(built.status ?? 1); }
 if (command === 'vite') console.log(built.stdout);
 const digest = sourceDigest({ root, owner });
 const emitted = new Set(built.stdout.split('\n').filter(line => line.startsWith('TSFILE: ')).map(line => relative(root,line.slice(8).trim()).replaceAll('\\','/')));
