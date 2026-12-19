@@ -145,3 +145,14 @@ it.each(['garbage', '-1', 'NaN', '9'.repeat(129)])('ignores malformed Retry-Afte
     const next = f.lane.run({ key: 'one', effect: 'read', async work() { return success; } });
     await drain(); await f.tick({ ms: 1000 }); expect(await next).toEqual(success);
 });
+
+it('shares weighted quota across callers, isolates keys, and expires the window', async () => {
+    const f = fixture();
+    const quota = { key: 'one', units: 2, limit: 3, untilMs: 1000 };
+    expect(f.lane.reserveQuota(quota)).toBe(true);
+    expect(f.lane.reserveQuota(quota)).toBe(false);
+    expect(f.lane.reserveQuota({ ...quota, key: 'two' })).toBe(true);
+    expect(f.lane.reserveQuota({ ...quota, units: 1 })).toBe(true);
+    await f.tick({ ms: 1000 });
+    expect(f.lane.reserveQuota({ ...quota, untilMs: 2000 })).toBe(true);
+});

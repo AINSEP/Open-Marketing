@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { z } from "zod";
 import type { CallContext, CallOptions, ClockPort, ObserverPort, Outcome, PluginCapabilityDependencies, ServiceContext } from "@open-marketing/contracts";
 import { callContextSchema, metricBatchSchema, parseBoundary, parseExactIntegerJson, pluginConfigurationSchema, serviceContextSchema } from "@open-marketing/contracts";
@@ -6,6 +7,10 @@ import { transportBindingSchema } from "./schemas.ts";
 import { metricSearchRows } from "./metrics.ts";
 import type { AccountBinding, CredentialPort, GoogleTransportPort, HttpPort, HttpRequest, VendorRequest } from "./types.ts";
 
+const dailyOperationsLimitSchema = z.number().int().positive().max(Number.MAX_SAFE_INTEGER).default(2880);
+const dayMs = 86400000;
+const dailyLimitMessage = "daily Google Ads limit reached, resumes at ";
+const maxMutateOperations = 10000;
 const dataManagerScope = "https://www.googleapis.com/auth/datamanager";
 const managerSchema = z.string().regex(/^[1-9][0-9]{9}$/).optional();
 const credentialSchema = z.object({
@@ -22,6 +27,8 @@ export function createCallTransport(required: { dependencies: PluginCapabilityDe
   if (!configuration.ok) return configuration;
   const manager = managerSchema.safeParse(configuration.value.settings.loginCustomerId);
   if (!manager.success) return failure<never>({ code: "invalid_input", message: "Invalid Google manager setting" });
+  const limit = parseBoundary({ schema: dailyOperationsLimitSchema, input: configuration.value.settings.dailyOperationsLimit });
+  if (!limit.ok) return limit;
   const { scope, connectionId, accountId } = configuration.value;
   const binding = { scope, connectionId, customerId: accountId };
   const signal = readSignal({ signal: optional?.signal });
@@ -34,7 +41,7 @@ export function createCallTransport(required: { dependencies: PluginCapabilityDe
       return parseBoundary({ schema: credentialSchema, input: { accessToken: credential.value.accessToken,
         ...(developerToken === undefined ? {} : { developerToken }), ...(loginCustomerId === undefined ? {} : { loginCustomerId }) } });
     } },
-    pacing: dependencies,
+    pacing: { ...dependencies, dailyOperationsLimit: limit.value },
     http: createHttpAdapter({ fetch: dependencies.fetch, observer: dependencies.observer, signal }),
   });
   return success({ value: { binding, transport, configuration: configuration.value } });
@@ -63,13 +70,45 @@ async function restRequest(required: { binding: Pick<AccountBinding, "scope" | "
   const headers = credentialHeaders({ credential: credential.value, manager });
   const response = await sendRequest({ ...required, binding: binding.value, headers });
   if (!response.ok) return response;
-  if (!manager && deferQuota({ response: response.value, pacing: required.pacing })) {
-    return { ok: false, error: { code: "limit_exceeded", retryable: true, message: "Google Ads asked OM to wait before another read" } };
-  }
-  if (response.value.status < 200 || response.value.status >= 300) return failure({ code: "unavailable", message: "Google request failed; reconciliation may be required" });
-  return success({ value: response.value.body });
+  return classifyReply({ response: response.value, method: required.input.method, manager, pacing: required.pacing });
 }
-type AdsPacing = Pick<PluginCapabilityDependencies, "clock" | "pace">;
+
+type AdsPacing = Pick<PluginCapabilityDependencies, "clock" | "pace"> & { dailyOperationsLimit?: number };
+
+function classifyReply(required: { response: { status: number; body: unknown }; method: VendorRequest["method"]; manager: boolean; pacing?: AdsPacing }): Outcome<unknown> {
+  const { response, method, manager, pacing } = required;
+  if (!manager && deferQuota({ response, pacing })) {
+    return { ok: false, error: { code: "limit_exceeded", retryable: method === "search",
+      message: method === "search" ? "Google Ads asked OM to wait before another read" : "Google Ads mutate failed; reconciliation may be required" } };
+  }
+  if (response.status < 200 || response.status >= 300) return failure({ code: "unavailable", message: "Google request failed; reconciliation may be required" });
+  return success({ value: response.body });
+}
+
+function reserveDailyOperations(required: { pacing?: AdsPacing; developerToken?: string; units: number }): Outcome<void> {
+  const { pacing, developerToken, units } = required;
+  if (!pacing?.pace?.reserveQuota || !developerToken) return success({ value: undefined });
+  const now = pacing.clock.now({});
+  const untilMs = (Math.floor(now / dayMs) + 1) * dayMs;
+  const key = createHash("sha256").update(developerToken).digest("hex");
+  if (pacing.pace.reserveQuota({ key, units, limit: pacing.dailyOperationsLimit ?? 2880, untilMs })) return success({ value: undefined });
+  return { ok: false, error: { code: "limit_exceeded", retryable: true, retryAfterSeconds: Math.ceil((untilMs - now) / 1000),
+    message: dailyLimitMessage + new Date(untilMs).toISOString() } };
+}
+
+/** Local admission refusal proves that this mutation did not reach Google. */
+export function dailyQuotaRefusal(required: { outcome: Outcome<unknown> }): required is { outcome: Extract<Outcome<never>, { ok: false }> } {
+  const { outcome } = required;
+  return !outcome.ok && outcome.error.code === "limit_exceeded" && outcome.error.message.startsWith(dailyLimitMessage);
+}
+
+function operationCount(required: { input: VendorRequest }): Outcome<number> {
+  if (required.input.method !== "mutate") return success({ value: 1 });
+  const { mutateOperations } = required.input.body;
+  if (!Array.isArray(mutateOperations) || mutateOperations.length === 0) return failure({ code: "invalid_input", message: "Google Ads mutate requires operations" });
+  if (mutateOperations.length > maxMutateOperations) return failure({ code: "limit_exceeded", message: "Google Ads mutate exceeds the operation limit per request" });
+  return success({ value: mutateOperations.length });
+}
 const defaultQuotaDelayMs = 60000;
 const maxQuotaDelayMs = 24 * 60 * 60000;
 const quotaEnvelope = z.object({ error: z.object({ status: z.string().optional(), details: z.unknown().optional() }) });
@@ -106,6 +145,16 @@ function deferQuota(required: { response: { status: number; body: unknown }; pac
   if (required.pacing?.pace) required.pacing.pace.defer({ untilMs: required.pacing.clock.now({}) + delayMs });
   return true;
 }
+/** Submit the reviewed operations as one atomic request, including temporary-ID dependencies.
+ * Ambiguous outcomes return to the caller's reconciliation path without splitting or resending.
+ */
+export function mutateBatch(required: Pick<VendorRequest, "context" | "operationId"> & {
+  transport: GoogleTransportPort; operations: Record<string, unknown>[];
+}, optional: { validateOnly?: boolean } = {}): Promise<Outcome<unknown>> {
+  return required.transport.request({ method: "mutate", context: required.context, operationId: required.operationId,
+    body: { mutateOperations: required.operations, partialFailure: false, ...optional } });
+}
+
 /** Google Ads compatibility headers never cross into Data Manager. O(1), no I/O. */
 function credentialHeaders(required: { credential: { accessToken: string; loginCustomerId?: string; developerToken?: string }; manager: boolean }): Record<string, string> {
   const { credential, manager } = required;
@@ -136,7 +185,7 @@ function checkCredential(required: { credential: unknown; input: VendorRequest; 
 /** Exactly one bounded POST or diagnostic GET. URL is never selected by tools.
  * POST googleAds:search is read-only by API contract, including reconciliation;
  * mutation uses the separate googleAds:mutate endpoint. */
-async function sendRequest(required: { binding: Pick<AccountBinding, "scope" | "connectionId" | "customerId">; http: HttpPort; input: VendorRequest; headers: Record<string, string> }): Promise<Outcome<{ status: number; body: unknown; requestId?: string }>> {
+async function sendRequest(required: { binding: Pick<AccountBinding, "scope" | "connectionId" | "customerId">; http: HttpPort; input: VendorRequest; headers: Record<string, string>; pacing?: AdsPacing }): Promise<Outcome<{ status: number; body: unknown; requestId?: string }>> {
   const bounds = { headers: required.headers, timeoutMs: 15000, maxBytes: 1048576, context: required.input.context, operationId: required.input.operationId };
   if (required.input.method === "request_status") {
     const receipt = parse<{ requestId: string }>({ schema: object({ properties: { requestId: id } }), input: required.input.body });
@@ -145,7 +194,13 @@ async function sendRequest(required: { binding: Pick<AccountBinding, "scope" | "
     return required.http.get({ ...bounds, url: "https://datamanager.googleapis.com/v1/requestStatus:retrieve?requestId=" + encodeURIComponent(receipt.value.requestId) });
   }
   const url = endpoint({ binding: required.binding, method: required.input.method });
-  return required.http.post({ ...bounds, url, body: JSON.stringify(required.input.body) });
+  const units = operationCount(required);
+  if (!units.ok) return units;
+  const body = JSON.stringify(required.input.body);
+  if (Buffer.byteLength(body) > bounds.maxBytes) return failure({ code: "limit_exceeded", message: "Vendor request exceeds payload bound" });
+  const admitted = reserveDailyOperations({ pacing: required.pacing, developerToken: required.headers["developer-token"], units: units.value });
+  if (!admitted.ok) return admitted;
+  return required.http.post({ ...bounds, url, body });
 }
 function endpoint(required: { binding: Pick<AccountBinding, "scope" | "connectionId" | "customerId">; method: Exclude<VendorRequest["method"], "request_status"> }): string {
   switch (required.method) {

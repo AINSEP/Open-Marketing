@@ -704,7 +704,8 @@ function pluginDependencies(required: Execution): Outcome<PluginCapabilityDepend
         return requireEgress({ allowed: false, message: result.error.message });
     }
     return { ok: true, value: { configuration: configuration.value, fetch: (url, init) => pacedRequest({ url, init }), credentials: credentials(required),
-        pace: { fetch: pacedRequest, defer: ({ untilMs }) => lane.defer({ key, untilMs, attempt: required.egress }) },
+        pace: { fetch: pacedRequest, defer: ({ untilMs }) => lane.defer({ key, untilMs, attempt: required.egress }),
+            reserveQuota: input => lane.reserveQuota({ ...input, key: JSON.stringify([required.pluginId, input.key]) }) },
         clock: required.dependencies.clock, observer: required.dependencies.observer, wait: required.dependencies.wait } };
 }
 

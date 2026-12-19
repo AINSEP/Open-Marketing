@@ -4,7 +4,7 @@ import { pluginConfigurationSchema } from '@open-marketing/contracts';
 import type { PluginCapabilityDependencies } from '@open-marketing/contracts';
 import type { VendorRequest } from '../src/types.ts';
 import { fixtureBinding, fixtureContext, fixtureTime } from '../src/fixture.ts';
-import { createCallTransport, createGoogleRestTransport } from '../src/transport.ts';
+import { createCallTransport, createGoogleRestTransport, mutateBatch } from '../src/transport.ts';
 import { success } from '../src/schema.ts';
 
 function fixture(required: { status: number; body: unknown }) {
@@ -21,7 +21,7 @@ function fixture(required: { status: number; body: unknown }) {
   return { dependencies, transport: created.value.transport, deferred, calls };
 }
 function request(required: { method?: VendorRequest['method'] } = {}): VendorRequest {
-  return { method: required.method ?? 'search', body: {}, context: fixtureContext, operationId: 'quota-fixture' };
+  return { method: required.method ?? 'search', body: required.method === 'mutate' ? { mutateOperations: [{}] } : {}, context: fixtureContext, operationId: 'quota-fixture' };
 }
 function exhausted(required: { delay?: unknown; kind?: 'quota' | 'retry' } = {}) {
   const details = required.kind === 'quota'
@@ -144,3 +144,65 @@ for (const body of ['', 'not-json']) {
     assert.deepEqual(f.deferred, [fixtureTime + 60000]);
   });
 }
+
+test('stops at the shared developer-token quota and resumes on the next day', async () => {
+  const f = fixture({ status: 200, body: {} });
+  const midnight = Date.parse('2026-12-19T00:00:00Z');
+  let now = midnight - 1000;
+  let used = 0;
+  let window = 0;
+  let token = 'a'.repeat(22);
+  const keys: string[] = [];
+  const dependencies: PluginCapabilityDependencies = {
+    ...f.dependencies,
+    clock: { now: () => now },
+    configuration: { ...f.dependencies.configuration, settings: { dailyOperationsLimit: 2 } },
+    credentials: { access: async () => success({ value: { accessToken: 'fixture', secrets: { developerToken: token } } }) },
+    pace: { defer() {}, reserveQuota({ key, units, limit, untilMs }) {
+      keys.push(key);
+      if (window !== untilMs) { window = untilMs; used = 0; }
+      if (used + units > limit) return false;
+      used += units;
+      return true;
+    } },
+  };
+  const first = createCallTransport({ dependencies });
+  const second = createCallTransport({ dependencies: {
+    ...dependencies, configuration: { ...dependencies.configuration, accountId: '2222222222' },
+  } });
+  assert.ok(first.ok && second.ok);
+  assert.ok((await first.value.transport.request({ ...request({ method: 'mutate' }), body: {
+    mutateOperations: [{ campaignOperation: {} }, { adGroupOperation: {} }], partialFailure: false,
+  } })).ok);
+  assert.deepEqual(await second.value.transport.request(request()), {
+    ok: false, error: { code: 'limit_exceeded', retryable: true, retryAfterSeconds: 1,
+      message: 'daily Google Ads limit reached, resumes at 2026-12-19T00:00:00.000Z' },
+  });
+  assert.equal(f.calls.length, 1);
+  assert.equal(keys[0], keys[1]);
+  assert.ok(!keys[0].includes(token));
+  now = midnight;
+  assert.ok((await second.value.transport.request(request())).ok);
+  token = 'b'.repeat(22);
+  assert.ok((await first.value.transport.request(request())).ok);
+  assert.notEqual(keys[2], keys[3]);
+});
+
+test('sends a valid mutate batch once and rejects oversized batches before fetch', async () => {
+  const f = fixture({ status: 200, body: {} });
+  const operations = [{ campaignOperation: {} }, { adGroupOperation: {} }];
+  const bodies: unknown[] = [];
+  const created = createCallTransport({ dependencies: { ...f.dependencies, fetch: async (_url, init) => {
+    bodies.push(JSON.parse(String(init?.body)));
+    throw new Error('Lost response');
+  } } });
+  assert.ok(created.ok);
+  const input = { transport: created.value.transport, context: fixtureContext, operationId: 'batch-fixture' };
+  const result = await mutateBatch({ ...input, operations });
+  assert.ok(!result.ok);
+  assert.equal(result.error.retryable, false);
+  const oversized = await mutateBatch({ ...input, operations: Array.from({ length: 10001 }, () => operations[0]) });
+  assert.ok(!oversized.ok);
+  assert.equal(oversized.error.code, 'limit_exceeded');
+  assert.deepEqual(bodies, [{ mutateOperations: operations, partialFailure: false }]);
+});

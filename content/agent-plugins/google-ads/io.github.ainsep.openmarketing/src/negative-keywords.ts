@@ -1,3 +1,4 @@
+import { mutateBatch } from "./transport.ts";
 import { z } from "zod";
 import { parseBoundary } from "@open-marketing/contracts";
 import type { CallContext, Outcome } from "@open-marketing/contracts";
@@ -40,10 +41,10 @@ export async function addNegativeKeyword(required: NegativeCall): Promise<Outcom
   const existing = await findNegative({ ...required, input: input.value, criterion });
   if (!existing.ok) return existing;
   if (existing.value !== null) return receipt({ input: input.value, status: "already_present", resourceName: existing.value });
-  const response = await required.transport.request({ method: "mutate", context: required.context, operationId: required.operationId,
-    body: { partialFailure: false, mutateOperations: [{ [criterion.field + "Operation"]: { create: {
+  const response = await mutateBatch({ transport: required.transport, context: required.context, operationId: required.operationId,
+    operations: [{ [criterion.field + "Operation"]: { create: {
       ...criterion.parent, negative: true, keyword: { text: input.value.text, matchType: "EXACT" },
-    } } }] } });
+    } } }] });
   return mutationReceipt({ response, input: input.value, criterion });
 }
 

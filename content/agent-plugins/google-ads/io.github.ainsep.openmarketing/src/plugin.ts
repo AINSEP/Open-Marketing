@@ -1,3 +1,4 @@
+import { dailyQuotaRefusal, mutateBatch } from "./transport.ts";
 import type { CallContext, EffectEnvelope, Outcome } from "@open-marketing/contracts";
 import { failure, parse, protect, success } from "./schema.ts";
 import { bindingSchema, contextSchema, toolSchemas } from "./schemas.ts";
@@ -158,8 +159,8 @@ function recordedReceipt(required: { existing: OperationRecord; digest: string }
  * return the accumulated unknown receipt and stop. One mutation plus bounded reads. */
 async function sendMutation(required: { dependencies: GooglePluginDependencies; context: CallContext; call: ToolCall; record: OperationRecord; prepared: Prepared }): Promise<Outcome<Receipt>> {
   const { dependencies, call, record, prepared } = required;
-  const response = await dependencies.transport.request({ method: "mutate", body: { mutateOperations: prepared.operations, partialFailure: false, validateOnly: false }, context: required.context, operationId: record.operationId });
-  if (!response.ok) return success({ value: record.receipt });
+  const response = await mutateBatch({ transport: dependencies.transport, operations: prepared.operations, context: required.context, operationId: record.operationId }, { validateOnly: false });
+  if (!response.ok) return dailyQuotaRefusal({ outcome: response }) ? response : success({ value: record.receipt });
   const value = asRecord({ value: response.value });
   const references = mutationReferences({ input: value.mutateOperationResponses, customerId: dependencies.binding.customerId });
   const receipt: Receipt = { ...record.receipt, references };
