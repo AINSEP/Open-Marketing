@@ -1,7 +1,7 @@
 import type { z } from 'zod';
 import { titleCaseFromPluginId } from '@jini-ai/agent-plugins/connect';
 import { connectIntegrationTokenSchema, pluginSecretSaveSchema } from '@open-marketing/contracts';
-import type { AddonSummary, CredentialCard, IntegrationSummary, Outcome, credentialPluginStatusSchema } from '@open-marketing/contracts';
+import type { AddonSummary, AppError, CredentialCard, IntegrationSummary, Outcome, credentialPluginStatusSchema } from '@open-marketing/contracts';
 import type { StudioApiPort, StudioRuntime } from '../../shared/api/index.js';
 import { connectionPlaintext } from '../../shared/integrations/credential-form.js';
 import { findPluginLogo } from '../../shared/ui/plugin-logo.rules.js';
@@ -11,6 +11,8 @@ export type KeysApi = NonNullable<StudioApiPort['addons']>;
 export type PluginStatus = z.infer<typeof credentialPluginStatusSchema>;
 export type KeyCard = { card: CredentialCard; saved: boolean | null; connections: IntegrationSummary[] };
 export type KeysRow = { plugin: AddonSummary; status: PluginStatus; cards: KeyCard[]; logo?: PluginLogoAsset };
+export type KeysRowFailure = { plugin: AddonSummary; code: AppError['code'] };
+export type KeysRowResult = { ok: true; row: KeysRow | null } | { ok: false; code: AppError['code'] };
 
 async function readPages<T>(required: { read(cursor: { cursor?: string }): Promise<Outcome<{ items: T[]; cursor: string | null }>> }): Promise<T[]> {
   const items: T[] = [];
@@ -25,29 +27,27 @@ async function readPages<T>(required: { read(cursor: { cursor?: string }): Promi
   throw new Error('Catalog limit reached.');
 }
 
-export async function readKeysCatalog(required: { addons: KeysApi; signal: AbortSignal }, options: { onCatalog(required: { plugins: AddonSummary[] }): void; onRow(required: { pluginId: string; row: KeysRow | null }): void }): Promise<boolean> {
+export async function readKeysCatalog(required: { addons: KeysApi; signal: AbortSignal }, options: { onCatalog(required: { plugins: AddonSummary[] }): void; onRow(required: { plugin: AddonSummary; result: KeysRowResult }): void }): Promise<void> {
   const { addons, signal } = required;
+  if (signal.aborted) return;
   const plugins = await readPages({ read: query => addons.list({ query: { ...query, kind: 'agent-plugin', limit: 100 }, signal }) });
   const installed = plugins.filter(plugin => plugin.enabled && plugin.hasCredentialCards !== false);
-  if (signal.aborted) return false;
+  if (signal.aborted) return;
   // The catalog names are already known; per-plugin status reads may still be in flight.
   options.onCatalog({ plugins: installed });
-  let complete = true;
   for (let offset = 0; offset < installed.length && !signal.aborted; offset += 20) {
-    const batch = await Promise.allSettled(installed.slice(offset, offset + 20).map(async plugin => {
-      const row = await readKeysRow({ ...required, plugin });
-      if (!signal.aborted) options.onRow({ pluginId: plugin.id, row });
+    await Promise.all(installed.slice(offset, offset + 20).map(async plugin => {
+      const result = await readKeysRow({ ...required, plugin }).catch((): KeysRowResult => ({ ok: false, code: 'unavailable' }));
+      if (!signal.aborted) options.onRow({ plugin, result });
     }));
-    complete &&= batch.every(result => result.status === 'fulfilled');
   }
-  return complete;
 }
 
-async function readKeysRow(required: { addons: KeysApi; signal: AbortSignal; plugin: AddonSummary }): Promise<KeysRow | null> {
+async function readKeysRow(required: { addons: KeysApi; signal: AbortSignal; plugin: AddonSummary }): Promise<KeysRowResult> {
   const { addons, signal, plugin } = required;
   const result = await addons.oauthStatus({ query: { pluginId: plugin.id }, signal });
-  if (!result.ok) throw new Error('Credential cards unavailable.');
-  if (!('credentialCards' in result.value) || !result.value.credentialCards.length) return null;
+  if (!result.ok) return { ok: false, code: result.error.code };
+  if (!('credentialCards' in result.value) || !result.value.credentialCards.length) return { ok: true, row: null };
   const status = result.value;
   const declared = status.credentialCards.filter(card => card.pluginId === plugin.id);
   const [connections, secretSaved] = await Promise.all([
@@ -58,7 +58,8 @@ async function readKeysRow(required: { addons: KeysApi; signal: AbortSignal; plu
     const matches = cardConnections({ card, cards: status.credentialCards, connections });
     return { card, saved: credentialSaved({ card, matches, configured: status.configured, secretSaved }), connections: matches };
   });
-  return cards.length ? { plugin: { ...plugin, name: pluginDisplayName({ plugin, cardTitles: cards.map(({ card }) => card.title) }) }, status, cards, logo: findPluginLogo({ cards: declared, pluginId: plugin.id }) } : null;
+  const row = cards.length ? { plugin: { ...plugin, name: pluginDisplayName({ plugin, cardTitles: cards.map(({ card }) => card.title) }) }, status, cards, logo: findPluginLogo({ cards: declared, pluginId: plugin.id }) } : null;
+  return { ok: true, row };
 }
 
 /** Prefer the declared catalog name, then the plugin's credential copy; never show the raw manifest id. */
