@@ -12,6 +12,7 @@ import type { EgressAttempt } from './egress-lane.js';
 import type { bindAgentPluginBackends } from './agent-plugin-backends.js';
 import { formRetryPolicy } from './forms.js';
 import { localFailure } from './local-auth.js';
+import { adResults, readAdPlan } from './ad-results.js';
 import { bindReportingAccount } from './reporting-account.js';
 import { enqueueWeeklyReport, weeklyReportSlot } from '../alerts/jobs.js';
 import { accountLocalDay } from '../alerts/rules.js';
@@ -100,11 +101,11 @@ export function bindReporting(required: {
         repo,
         defaultAccount: optional?.accounts && bindReportingAccount({ ...optional.accounts, ids: required.ids }),
         /** Interactive callers check the worker's eligibility before a card or outbox enqueue. */
-        preflight(input: { context: CallContext; query: CampaignResultsQuery }, options?: CallOptions): Promise<Outcome<void>> {
+        preflight(input: { context: CallContext; query: CampaignResultsQuery; grain?: 'campaign' | 'ad' }, options?: CallOptions): Promise<Outcome<void>> {
             if (!required.host) return Promise.resolve(localFailure({ code: 'unavailable', message: 'Reporting host unavailable' }));
             const { pluginId, connectionId, accountId, days } = input.query;
             return required.host.preflightCapability({ context: input.context, pluginId, capabilityId: 'report.metrics.v1',
-                connection: { connectionId, accountId }, input: { grain: 'campaign', days } }, options);
+                connection: { connectionId, accountId }, input: { grain: input.grain ?? 'campaign', days } }, options);
         },
         /** Join persisted vendor evidence with the bounded creation-date cohort.
          * @example reporting.results({ context, query }) */
@@ -113,6 +114,9 @@ export function bindReporting(required: {
                 cohort: (query, callOptions) => leadCohort({ query, leads: optional?.leads }, callOptions),
             } }, { ...options, observer: required.observer });
         },
+        adResults(input: Pick<Parameters<typeof adResults>[0], 'context' | 'query'>, options?: CallOptions) {
+            return adResults({ ...input, repo, lookup: (key, callOptions) => readAdPlan({ ...key, unit: required.unit }, callOptions) }, options);
+        },
         /** Validate before constructing durable identity; absent syncId coalesces one five-minute
          * refresh slot using the injected clock. Explicit scheduled sync IDs keep their replay/conflict rules. */
         async enqueue(input: { context: CallContext; request: Omit<MetricSyncRequest, 'syncId'> & { syncId?: string } }, options?: CallOptions): Promise<Outcome<JobReceipt>> {
@@ -120,7 +124,7 @@ export function bindReporting(required: {
             if (!parsed.ok) return parsed;
             const request = parsed.value.request;
             const syncId = request.syncId ?? createHash('sha256').update(JSON.stringify([request.pluginId,
-                request.connectionId, request.accountId, request.input.days.start, request.input.days.end,
+                request.connectionId, request.accountId, ...(request.input.grain === 'campaign' ? [] : [request.input.grain]), request.input.days.start, request.input.days.end,
                 Math.floor(required.clock.now({}) / 300000)])).digest('hex');
             return jobs.enqueue({ context: parsed.value.context, job: reportingJob({ context: parsed.value.context, request: { ...request, syncId } }) }, options);
         },
