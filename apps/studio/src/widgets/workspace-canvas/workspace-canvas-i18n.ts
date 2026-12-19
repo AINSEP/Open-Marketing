@@ -1,4 +1,5 @@
 import { handControlKeys, handControlMessages } from './hand-controls-copy.js';
+import { brandProfileI18n } from './brand-profile-i18n.js';
 const existing = {
   "es": {
     "Ads may keep running on the ad platform until it confirms the pause.": "Los anuncios pueden seguir activos en la plataforma publicitaria hasta que confirme la pausa.",
@@ -5553,5 +5554,6 @@ const campaignMessages = {
 
 export const workspaceCanvasI18n = Object.fromEntries(Object.entries(existing).map(([locale, messages]) =>
   [locale, { ...messages, ...Object.fromEntries(campaignKeys.map((key, index) => [key, campaignMessages[locale as keyof typeof existing][index]])),
-    ...Object.fromEntries(handControlKeys.map((key, index) => [key, handControlMessages[locale as keyof typeof existing][index]])) }],
+    ...Object.fromEntries(handControlKeys.map((key, index) => [key, handControlMessages[locale as keyof typeof existing][index]])),
+    ...brandProfileI18n[locale] }],
 ));
