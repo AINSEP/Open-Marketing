@@ -155,7 +155,11 @@ it('mounts New image on Creative -> Generations and Background jobs on connected
   if (!snapshot.ok) throw new Error('Fixture snapshot failed');
   window.location.hash = 'creative?tab=generations';
   const view = render(createElement(WorkspaceCanvas, { target: 'creative', snapshot: snapshot.value, api: f.api, runtime: f.runtime, onOpenChat: vi.fn() }));
-  expect(await screen.findByRole('region', { name: 'New image' })).toBeDefined();
+  const generation = await screen.findByRole('region', { name: 'New image' });
+  expect(generation).toBeDefined();
+  expect(generation.getAttribute('data-agent-element')).toBe('creative-new-image');
+  expect(generation.getAttribute('data-agent-private')).toBe('');
+  expect(screen.getByRole('textbox', { name: 'Describe the image' }).closest('[data-agent-private]')).toBe(generation);
   view.unmount();
   render(createElement(WorkspaceCanvas, { target: 'activity', snapshot: { ...snapshot.value, mode: 'connected' }, api: f.api, runtime: f.runtime, onOpenChat: vi.fn() }));
   expect(await screen.findByText('No background jobs right now.')).toBeDefined();
