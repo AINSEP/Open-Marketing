@@ -169,6 +169,20 @@ describe('checked SQLite decoding', () => {
 });
 
 describe('kernel ownership and cleanup', () => {
+    it('rejects a detached kernel write after the root session expires', async () => {
+        const fixture = sqliteHarness();
+        const gate = Promise.withResolvers<void>();
+        try {
+            const { detached } = await fixture.pool.transaction({ work: async ({ session }) => {
+                await session.query({ text: 'INSERT INTO items VALUES ($1)', values: ['kept'] });
+                return { detached: gate.promise.then(() => fixture.pool.kernel.execute(sql`INSERT INTO items VALUES (${'late'})`)) };
+            } });
+            const expired = expect(detached).rejects.toMatchObject({ code: 'session_expired' });
+            gate.resolve();
+            await expired;
+            expect(fixture.rows()).toEqual(['kept']);
+        } finally { fixture.close(); }
+    });
     it('fails closed when a SQLite pool omits its kernel', async () => {
         const pool: PgPool = { async connect() { throw new Error('must not connect'); } };
         await expect(withTransaction({ pool, work: async () => 1 })).rejects.toMatchObject({ code: 'kernel_required' });

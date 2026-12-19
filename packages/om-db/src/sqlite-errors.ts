@@ -11,7 +11,7 @@ const errors = {
 } satisfies Record<SqliteClientError['code'], { code: string; message: string }>;
 
 /** Translate checked-client failures at OM boundaries, retaining the original rollback and primary causes. */
-export function translateSqliteError({ cause, failedOutcome }: { cause: unknown; failedOutcome?: unknown }): unknown {
+export function translateSqliteError({ cause }: { cause: unknown }): unknown {
     if (cause instanceof SqliteClientError) {
         return new PgFoundationError({ ...errors[cause.code], options: { cause: cause.cause } });
     }
@@ -24,6 +24,6 @@ export function translateSqliteError({ cause, failedOutcome }: { cause: unknown;
     }
     const original = primary instanceof PgFoundationError && primary.code === 'transaction_failed' ? primary.cause : primary;
     return new PgFoundationError({ code: 'rollback_failed', message: 'Transaction and kernel rollback failed', options: {
-        cause: new AggregateError([failedOutcome ?? original, translateSqliteError({ cause: cleanup })]),
+        cause: new AggregateError([original, translateSqliteError({ cause: cleanup })]),
     } });
 }

@@ -1,7 +1,8 @@
 import type { UnitOfWork } from '@open-marketing/contracts';
 import type { SqliteClient } from '@jini-ai/core/contracts/storage';
-import { sqliteConnectionOf, type SqliteKernel } from '@jini-ai/db/kernel/sqlite';
-import { withTransaction } from './transaction.js';
+import { TurnLock } from '@jini-ai/db/kernel';
+import type { SqliteKernel } from '@jini-ai/db/kernel/sqlite';
+import { checkedConnection, withTransaction } from './transaction.js';
 import { translateSqliteError } from './sqlite-errors.js';
 import type Database from 'better-sqlite3';
 import { PgFoundationError, type PgClient, type PgPool, type QueryResult } from './ports.js';
@@ -60,25 +61,9 @@ async function query<Row extends Record<string, unknown>>(required: { client: Sq
  * @complexity O(1) factory/lease space; query costs are documented above.
  */
 export function createSqlitePool(required: { database: Database.Database; kernel: SqliteKernel<unknown> }): SqlitePool {
-    const checked = sqliteConnectionOf({ kernel: required.kernel });
-    if (!checked || !('checked' in checked) || checked.checked !== true) {
-        throw new PgFoundationError({ code: 'kernel_required', message: 'SQLite composition must inject its checked kernel' });
-    }
-    let leased = false;
+    const checked = checkedConnection({ kernel: required.kernel });
+    const turn = new TurnLock();
     let quarantined = false;
-    const waiting: (() => void)[] = [];
-    /** Hand the lease directly to the next FIFO waiter, or free it. @complexity O(1) amortized. */
-    const handOff = (): void => {
-        const next = waiting.shift();
-        if (next) next();
-        else leased = false;
-    };
-    /** Take the lease now or queue for it; nested roots inside the holder's transaction fail fast. */
-    const acquire = async (): Promise<void> => {
-        if (!leased) { leased = true; return; }
-        if (required.kernel.inTransaction()) throw new PgFoundationError({ code: 'connection_busy', message: 'SQLite handle already has a transaction; use its session or schedule work sequentially' });
-        await new Promise<void>(grant => { waiting.push(grant); });
-    };
     const pool: SqlitePool = {
         kernel: required.kernel,
         async transaction({ work }) {
@@ -86,9 +71,10 @@ export function createSqlitePool(required: { database: Database.Database; kernel
         },
         async connect(): Promise<PgClient> {
             if (!required.database.open || quarantined) throw new PgFoundationError({ code: 'connection_unavailable', message: 'SQLite handle is closed or quarantined' });
-            await acquire();
+            if (required.kernel.inTransaction()) throw new PgFoundationError({ code: 'connection_busy', message: 'SQLite handle already has a transaction; use its session or schedule work sequentially' });
+            await turn.acquire('exclusive');
             if (!required.database.open || quarantined || required.database.inTransaction) {
-                handOff();
+                turn.release('exclusive');
                 throw new PgFoundationError(required.database.inTransaction
                     ? { code: 'connection_busy', message: 'SQLite handle already has a foreign transaction; use its session or schedule work sequentially' }
                     : { code: 'connection_unavailable', message: 'SQLite handle is closed or quarantined' });
@@ -106,7 +92,7 @@ export function createSqlitePool(required: { database: Database.Database; kernel
                     if (released) return;
                     released = true;
                     quarantined = input.destroy === true;
-                    handOff();
+                    turn.release('exclusive');
                 },
             };
         },
