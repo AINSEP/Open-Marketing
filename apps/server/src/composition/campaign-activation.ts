@@ -7,8 +7,7 @@ import { createSafetyService, type AccountDispatchLockPort, type AdSpendCapView,
 import type { ActivationGuard, OmToolDefinition } from '../om-tool-types.js';
 import { checkedDigest } from '../om-tools/dispatch-operation.js';
 import { toolInputSchema } from '../om-tool-schema.js';
-import type { bindAgentPluginJobs } from './agent-plugin-backends.js';
-import type { ActivationReadback } from './campaign-activation-jobs.js';
+import type { ActivationReadback, bindCampaignActivationJobs } from './campaign-activation-jobs.js';
 import { localFailure } from './local-auth.js';
 
 const readId = 'campaign.activation-evidence.v1', writeId = 'campaign.activate-exact.v1';
@@ -30,8 +29,14 @@ export type ActivationBinding = { pluginDigest: string; schemaFingerprint: strin
 export type CampaignActivationHost = { mode: 'desktop' | 'self_hosted'; drafts: Pick<CampaignRepoPort, 'getNeutral'>; repo: SafetyRepoPort;
     audit: SafetyAuditPort; policy: SpendPolicyPort; ids: IdPort;
     billingProof(input: Scope & { pluginDigest: string }, options?: CallOptions): Promise<Outcome<string>> };
+type ActivationJobs = {
+    activation: ReturnType<typeof bindCampaignActivationJobs>;
+    dispatch(input: { context: CallContext; pluginId: string;
+        input: { operationId: string; connectionId: string; accountId: string | null; arguments: Record<string, z.infer<typeof boundedJsonSchema>> };
+        execute(): Promise<Outcome<unknown>> }): Promise<Outcome<unknown>>;
+};
 type Dependencies = { host: CampaignActivationHost; clock: ClockPort; observer: ObserverPort; confirmations: ConfirmationExchangePort;
-    accountLocks: AccountDispatchLockPort; jobs: Pick<ReturnType<typeof bindAgentPluginJobs>, 'activation' | 'dispatch'>;
+    accountLocks: AccountDispatchLockPort; jobs: ActivationJobs;
     open(input: Scope & { billingProof: string }, options?: CallOptions): Promise<Outcome<ActivationBinding>>;
     deployment(input: { context: CallContext; operationId: string }): Promise<Outcome<Parent>> };
 

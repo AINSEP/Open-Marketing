@@ -3,8 +3,7 @@ import { z } from 'zod';
 import { idSchema, type CallContext, type Outcome } from '@open-marketing/contracts';
 import type { JobRequest } from '@open-marketing/jobs';
 import type { Lead } from '@open-marketing/leads';
-import { newLeadCandidate } from './rules.js';
-import type { appendAlerts } from './store.js';
+import { newLeadCandidate, type AlertCandidate } from './rules.js';
 
 export const leadAlertPayloadSchema = z.strictObject({ leadId: idSchema });
 type LeadAlert = { context: CallContext; leadId: string };
@@ -19,7 +18,7 @@ export function leadAlertJob({ context, leadId }: LeadAlert): JobRequest {
 /** Publish via the notice store only. The worker has no recipient or sending port. */
 export async function publishLeadAlert(required: LeadAlert & {
     get(input: LeadAlert): Promise<Outcome<Pick<Lead, 'scope' | 'leadId' | 'source' | 'erased'> | null>>;
-    append(input: Pick<Parameters<typeof appendAlerts>[0], 'context' | 'candidates'>): ReturnType<typeof appendAlerts>;
+    append(input: { context: CallContext; candidates: readonly AlertCandidate[] }): Promise<Outcome<number>>;
 }): Promise<Outcome<void>> {
     const { context, leadId, get, append } = required;
     const lead = await get({ context, leadId });

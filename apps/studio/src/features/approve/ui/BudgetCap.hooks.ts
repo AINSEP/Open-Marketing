@@ -1,10 +1,12 @@
 import { useRef, useState, type ChangeEvent, type MouseEvent } from 'react';
-import { campaignActivationInputSchema, campaignActivationName, capabilityCatalog } from '@open-marketing/contracts';
+import { campaignActivationInputSchema, campaignActivationName, capabilityCatalog, type ConfirmationCard } from '@open-marketing/contracts';
+import type { StudioApiPort, StudioRuntime } from '../../../shared/api/index.js';
 import { prepareApproval } from '../model/rules.js';
-import type { ApprovalCardProps } from './ApprovalCard.hooks.js';
+
+type BudgetCapEditInput = { readonly card: ConfirmationCard; readonly api: StudioApiPort; readonly runtime: StudioRuntime; readonly sample: boolean };
 
 /** Edits retire the original card and request another through the shared tool review queue. */
-export function useBudgetCapEdit(required: ApprovalCardProps) {
+export function useBudgetCapEdit(required: BudgetCapEditInput) {
   const selection = campaignActivationInputSchema.safeParse(required.card.arguments.input).data;
   const budget = required.card.arguments.tool === campaignActivationName ? selection?.budgetIncrease : undefined;
   const cap = budget?.spendCap;
@@ -39,7 +41,7 @@ export function useBudgetCapEdit(required: ApprovalCardProps) {
     canRevise: edited && valid && status !== 'revising', disableApproval: edited || cancelled.current || status === 'revising' };
 }
 
-async function cancelBudgetReview(required: ApprovalCardProps): Promise<boolean> {
+async function cancelBudgetReview(required: BudgetCapEditInput): Promise<boolean> {
   const response = prepareApproval({ card: required.card, choice: 'cancel', now: required.runtime.clock.now({}) });
   if (!response.ok) return response.error.code === 'expired';
   return (await required.api.approve({ response: response.value })).ok;
