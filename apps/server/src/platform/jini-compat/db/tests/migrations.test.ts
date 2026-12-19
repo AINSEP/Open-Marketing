@@ -7,6 +7,20 @@ import { createCheckedSqliteClient, createSqlitePool } from '@open-marketing/om-
 import { prepareMigrations, runMigrations } from '../src/migrations.js';
 
 describe('trusted migration scripts and catalogue', () => {
+    it('validates, checksums, and executes the same captured SQL', async () => {
+        const database = new Database(':memory:');
+        const pool = createSqlitePool({ database, kernel: sqliteKernel({ source: createCheckedSqliteClient({ database }) }) });
+        const captured = 'CREATE TABLE captured (id TEXT)';
+        const readSql = vi.fn(() => 'CREATE TABLE drifted (id TEXT)').mockReturnValueOnce(captured);
+        const migrations = [{ version: 1, name: 'first', get sql() { return readSql(); } }];
+        try {
+            expect(await runMigrations({ pool, migrations })).toEqual({ appliedVersions: [1] });
+            const [{ checksum }] = prepareMigrations({ migrations: [{ version: 1, name: 'first', sql: captured }] });
+            expect(database.prepare('SELECT checksum FROM om_schema_migrations').all()).toEqual([{ checksum }]);
+            expect(database.prepare("SELECT name FROM sqlite_master WHERE name IN ('captured', 'drifted')").all()).toEqual([{ name: 'captured' }]);
+            expect(readSql).toHaveBeenCalledTimes(1);
+        } finally { database.close(); }
+    });
     it('runs commented multi-statement scripts and replays without duplicate writes', async () => {
         const database = new Database(':memory:');
         const pool = createSqlitePool({ database, kernel: sqliteKernel({ source: createCheckedSqliteClient({ database }) }) });

@@ -38,6 +38,7 @@
     "@jini-ai/plugins": "0.7.20",
     "@jini-ai/protocol": "0.7.20",
     "@jini-ai/registry": "0.7.12",
+    "@jini-ai/sidecar": "0.7.12",
     "@jini-ai/ui": "0.7.23",
     "@modelcontextprotocol/sdk": "1.32.1",
     "@open-marketing/audit": "workspace:*",
