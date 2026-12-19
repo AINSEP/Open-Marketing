@@ -415,3 +415,16 @@ it('blocks draft confirmation during watch and reconciles only a recorded watche
     expect(f.tool.mock.calls.map(([input]) => input.call.name)).toEqual(['om_brand_get', 'om_brand_confirmed', 'om_brand_get', 'om_brand_confirmed']);
   } finally { view.unmount(); w.dispose(); }
 });
+
+it('saves logo and colour changes with the existing brand draft revision and preserves other kit details', async () => {
+  const f = fixture();
+  render(createElement(BrandProfile, { ...f.props, editVisuals: true }));
+  const logo = await screen.findByRole<HTMLInputElement>('textbox', { name: 'Logo asset IDs' });
+  await waitFor(() => expect(logo.value).toBe('logo-one'));
+  fireEvent.change(logo, { target: { value: 'new-logo' } });
+  fireEvent.change(screen.getByRole('textbox', { name: 'Brand colours' }), { target: { value: '#123456 Primary' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Save draft' }));
+  await screen.findByRole('article', { name: 'Review tool call' });
+  expect(f.lastWrite()?.input).toEqual({ expectedRevision: 7,
+    kit: { ...kit, logoAssetIds: ['new-logo'], colours: [{ hex: '#123456', role: 'Primary' }] } });
+});

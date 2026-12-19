@@ -1,3 +1,4 @@
+import { Button, TextArea } from '@jini-ai/ui-kit/react';
 import { useI18n, useT } from '@jini-ai/ui';
 import { agentHandle } from '@jini-ai/core/agent-handles';
 import type { ReactElement } from 'react';
@@ -20,7 +21,7 @@ function BrandProfileEditor(props: BrandProfileProps): ReactElement {
   const brand = useBrandProfile(props);
   return <section className="canvas-card brand-profile" aria-label={t("Brand profile")}>
     <div className="canvas-card-body">
-      <div className="section-heading"><button type="button" onClick={brand.refresh} disabled={brand.busy || !!brand.watchedCard}>{t("Refresh")}</button></div>
+      <div className="section-heading"><Button onPress={brand.refresh} disabled={brand.busy || !!brand.watchedCard}>{t("Refresh")}</Button></div>
       <section aria-label={t("Latest brand revision")}><h3>{t("Latest revision")}</h3><p>{brand.latest ? t('Revision {revision} · {status} · {date}', { revision: numbers.format(brand.latest.revision), status: t(brand.latest.status === 'draft' ? 'draft' : 'confirmed'), date: new Intl.DateTimeFormat(locale, { year: 'numeric', month: 'numeric', day: 'numeric', hour: 'numeric', minute: 'numeric', second: 'numeric' }).format(brand.latest.at) }) : t('No revision loaded')}</p></section>
       <section aria-label={t("Confirmed brand revision")}><h3>{t("Confirmed revision")}</h3><p>{brand.confirmed ? t('Revision {revision} · {name}', { revision: numbers.format(brand.confirmed.revision), name: brand.confirmed.kit.business.name }) : t('No confirmed profile')}</p>
         {brand.confirmed && <details><summary>{t("Confirmed facts and guidance")}</summary><pre>{JSON.stringify(brand.confirmed.kit, null, 2)}</pre></details>}
@@ -31,6 +32,7 @@ function BrandProfileEditor(props: BrandProfileProps): ReactElement {
           <p className="muted">{t("Enter one fact or rule per line. The assistant uses the confirmed revision.")}</p>
           <label>{t("Business name")}<input required {...brand.businessName} {...agentHandle({ handle: 'brand-business-name' }, { role: 'field', label: t('Business name') })} /></label>
           {brand.fields.map(renderField)}
+          {props.editVisuals && <BrandVisualFields logos={brand.logos} colours={brand.colours} />}
           <fieldset {...agentHandle({ handle: 'brand-offers' }, { role: 'region', label: t('Offers / products and services') })}><legend>{t("Offers / products and services")}</legend>
             {brand.offers.map(renderOffer)}
             <button type="button" data-agent-element="brand-add-offer" data-agent-role="button" onClick={brand.addOffer} disabled={brand.offers.length >= 20}>{t("Add offer")}</button>
@@ -41,7 +43,7 @@ function BrandProfileEditor(props: BrandProfileProps): ReactElement {
         {brand.watchedCard && <ApprovalCard key={brand.watchedCard.cardId} card={brand.watchedCard} api={props.api} runtime={props.runtime}
         sample={false} humanOnly allowLabel={t('Save draft')} onDecision={brand.onWatchDecision} />}
       </form>
-      <details><summary>{t("Colours, fonts and asset references (read-only)")}</summary><pre>{brand.visualDetails}</pre></details>
+      {!props.editVisuals && <details><summary>{t("Colours, fonts and asset references (read-only)")}</summary><pre>{brand.visualDetails}</pre></details>}
       {brand.card && <ApprovalCard key={brand.card.cardId} card={brand.card} api={props.api} runtime={props.runtime} sample={false} humanOnly={brand.card.arguments.tool === 'om_brand_save_draft'} />}
       {brand.error && <p role="alert">{brand.error}</p>}
       <p role="status">{brand.notice}</p>
@@ -68,5 +70,16 @@ function BrandOffer({ offer }: { offer: BrandOfferProps }): ReactElement {
     <label>{t("Offer name")}<input required value={offer.name} onChange={offer.onNameChange} {...agentHandle({ handle: handle + '-name' }, { role: 'field', label: t('Offer name') })} /></label>
     <label>{t("Offer facts")}<textarea rows={3} value={offer.facts} onChange={offer.onFactsChange} {...agentHandle({ handle: handle + '-facts' }, { role: 'field', label: t('Offer facts') })} /></label>
     <button type="button" onClick={offer.remove} data-agent-element={handle + '-remove'} data-agent-role="button">{t('Remove offer {number}', { number })}</button>
+  </fieldset>;
+}
+
+function BrandVisualFields({ logos, colours }: Pick<ReturnType<typeof useBrandProfile>, 'logos' | 'colours'>) {
+  const t = useT();
+  return <fieldset>
+    <legend>{t('Logo and colours')}</legend>
+    <TextArea label={t('Logo asset IDs')} rows={2} {...logos} />
+    <p>{t('Open Media to find the ID of a logo you uploaded. Enter one ID per line.')} <a href="#media-library">{t('Open Media')}</a></p>
+    <TextArea label={t('Brand colours')} rows={3} placeholder="#123456 Primary" {...colours} />
+    <p>{t('Enter one colour per line. Start with its hex code, then say where to use it.')}</p>
   </fieldset>;
 }

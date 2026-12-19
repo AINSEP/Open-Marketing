@@ -3,14 +3,15 @@ import { createAiTraceRecorder, type AiTraceSink } from '@jini-ai/core/contracts
 import type { ObservabilityPort } from '@jini-ai/core/contracts/observability';
 import { endOnce, startOperation, type ErrorReporter } from '@jini-ai/core/errors/reporter';
 import { toolRequestedPayloadSchema, toolResultPayloadSchema } from '@open-marketing/contracts';
-import type { ClockPort, RunEvent } from '@open-marketing/contracts';
+import type { CallContext, ClockPort, RunEvent } from '@open-marketing/contracts';
 import type { ModelTrace } from '../inbound/model.js';
+import { runSpanAttributes } from './work-trace.js';
 
 const operation = 'server.assistant.run';
 const deltaPayload = z.object({ text: z.string() });
 
 interface TraceRun {
-    runId: string; conversationId: string; prompt: string; bearer: string;
+    runId: string; context: CallContext; conversationId: string; prompt: string; bearer: string;
 }
 interface Dependencies {
     sink: AiTraceSink; observability: ObservabilityPort; reporter: ErrorReporter; clock: ClockPort;
@@ -53,9 +54,11 @@ function runOutcome({ kind }: RunEvent) {
 
 /** Own one Jini recorder and one incident receipt per admitted run. */
 function startAssistantTrace(required: Dependencies & TraceRun) {
-    const tracker = startOperation({ observability: required.observability, name: operation });
-    const traceId = tracker.traceIds?.()?.traceId;
     const exactSecrets = [...required.exactSecrets, required.bearer];
+    const identity = runSpanAttributes(required.context);
+    const attributes = () => required.reporter.operationAttributes?.({ attributes: identity }, { exactSecrets });
+    const tracker = startOperation({ observability: required.observability, name: operation, attributes: attributes() }, { exactSecrets });
+    const traceId = tracker.traceIds?.()?.traceId;
     let recorder: ReturnType<typeof createAiTraceRecorder> | undefined;
     let modelError: unknown;
     let incidentId: string | undefined;
@@ -79,6 +82,11 @@ function startAssistantTrace(required: Dependencies & TraceRun) {
     };
     return {
         modelTrace,
+        attributes,
+        run<T>({ work }: { work: () => Promise<T> }): Promise<T> {
+            if (traceId !== undefined && required.observability.activeTraceIds?.()?.traceId === traceId) return work();
+            return tracker.run(work);
+        },
         incident({ kind }: RunEvent) {
             if (kind !== 'error') return;
             return incidentId ??= required.reporter.record({

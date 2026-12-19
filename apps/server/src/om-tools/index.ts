@@ -22,6 +22,7 @@ import { experimentDefinitions, measureDefinitions, measurementGrantDefinitions,
 import { brandDefinitions } from './brand.js';
 import { organicPostDefinitions } from './organic-posts.js';
 import { leadEntryDefinitions } from './lead-entry.js';
+import { formSettingsDefinitions } from './form-settings.js';
 import { leadDefinitions, contactDefinitions, formDefinitions, privacyDefinitions } from './contacts.js';
 import { creativeDefinitions } from './creative.js';
 import { auditDefinitions, alertDefinitions, jobDefinitions } from './activity.js';
@@ -76,6 +77,7 @@ export async function buildOmToolDefinitions(required: { context: CallContext; n
         ...contactListDefinitions({ contacts: services.contacts }),
         ...audienceDefinitions({ audience: services.audience }),
         ...formDefinitions({ forms: services.forms }),
+        ...formSettingsDefinitions(services),
         ...webEventDefinitions({ webEvents: services.webEvents }),
         ...trackingDefinitions({ tracking: services.tracking }),
         ...reportingDefinitions({ reporting: services.reporting }),
