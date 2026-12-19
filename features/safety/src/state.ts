@@ -1,5 +1,6 @@
 import type { CallContext, ClockPort, IdPort, Money, Outcome, GenerationAllowanceSettings, GenerationApprovalRequirement, GenerationCostQuote } from "@open-marketing/contracts";
 import type { DispatchPermit, FrozenDispatchRequest, HaltReceipt, GenerationReservation, GenerationSettlement, FrozenGenerationRequest, AdSpendCap, CutMandate } from "./types.js";
+import type { SafetyCalendarPort } from "./ports.js";
 import { failure, success, sameValue } from "./rules.js";
 export type ReservationRecord = { request: FrozenDispatchRequest; permit: DispatchPermit; amount: Money | null; window: { start: number; end: number } | null };
 export type GenerationRecord = { request: FrozenGenerationRequest; quote: GenerationCostQuote; reservation: GenerationReservation; latestObservation: string | null; actual: number | null };
@@ -17,7 +18,7 @@ export interface StateStore {
  read<T>(required: { context: CallContext; change: StateChange<T> }): Promise<Outcome<T>>;
  transact<T>(required: { context: CallContext; change: StateChange<T> }): Promise<Outcome<T>>;
 }
-export type RepositoryDependencies = { clock: ClockPort; ids: IdPort; ownerTimezone: string };
+export type RepositoryDependencies = { clock: ClockPort; ids: IdPort; ownerTimezone: string; calendar?: SafetyCalendarPort };
 /** Default is USD $10 in the explicitly injected owner's timezone. @complexity O(1). */
 export function initialState(required: { ownerTimezone: string }): SafetyState {
  return { revision: 0, halts: {}, reservations: {}, cutMandates: {}, adSpendCap: null, settings: { amount: { currency: "USD", minorUnits: 1000 }, dayTimezone: required.ownerTimezone, revision: 0 }, cycle: null, generations: {}, observations: {}, discrepancy: false, journal: [] };
@@ -30,17 +31,25 @@ export function appendJournal(required: { state: SafetyState; context: CallConte
  required.state.journal.push({ kind: required.kind, operationId: required.operationId, at: required.clock.now({}), correlationId: required.context.correlationId, traceId: required.context.traceId, runId: required.context.runId, value: structuredClone(required.value) });
 }
 /** Validate an IANA timezone through Intl, never the process default. @complexity O(1). */
-export function validTimezone(required: { timezone: string }): boolean {
+// JINI gap: standalone repositories have no server calendar binding and retain the Intl default.
+export function validTimezone(required: { timezone: string; calendar?: SafetyCalendarPort }): boolean {
+ if (required.calendar) return required.calendar.isValidTimezone({ timezone: required.timezone });
  try { new Intl.DateTimeFormat("en-CA", { timeZone: required.timezone }).format(0); return true; } catch { return false; }
 }
 /** Explicit local calendar day including timezone; DST does not use a fixed 24-hour day. @complexity O(1). */
-export function localDay(required: { now: number; timezone: string }): string {
+export function localDay(required: { now: number; timezone: string; calendar?: SafetyCalendarPort }): string {
+ const { now, timezone, calendar } = required;
+ if (calendar) {
+  const { year, month, day } = calendar.dayParts({ now, timezone });
+  return `${timezone}:${year}-${String(month).padStart(2, "0")}-${String(day).padStart(2, "0")}`;
+ }
  const parts = new Intl.DateTimeFormat("en-CA", { timeZone: required.timezone, year: "numeric", month: "2-digit", day: "2-digit" }).formatToParts(required.now);
  const values = Object.fromEntries(parts.map(part => [part.type, part.value]));
  return `${required.timezone}:${values.year}-${values.month}-${values.day}`;
 }
 /** Locate the next local calendar transition to the millisecond, including DST. @complexity O(log 48h), O(1) space. */
-export function nextRollover(required: { now: number; timezone: string }): number {
+export function nextRollover(required: { now: number; timezone: string; calendar?: SafetyCalendarPort }): number {
+ if (required.calendar) return required.calendar.nextDayStart({ now: required.now, timezone: required.timezone });
  const day = localDay(required);
  let low = required.now;
  let high = required.now + 48 * 60 * 60 * 1000;
@@ -52,10 +61,11 @@ export function nextRollover(required: { now: number; timezone: string }): numbe
  return high;
 }
 /** Timezone edits wait for the prior zone's rollover; unresolved reservations never expire here. @complexity O(log 48h), O(1). */
-export function activeCycle(required: { state: SafetyState; now: number }): NonNullable<SafetyState["cycle"]> {
+export function activeCycle(required: { state: SafetyState; now: number; calendar?: SafetyCalendarPort }): NonNullable<SafetyState["cycle"]> {
  if (required.state.cycle && required.now < required.state.cycle.end) return required.state.cycle;
  const timezone = required.state.settings.dayTimezone;
- const cycle = { day: localDay({ now: required.now, timezone }), timezone, end: nextRollover({ now: required.now, timezone }) };
+ const instant = { now: required.now, timezone, calendar: required.calendar };
+ const cycle = { day: localDay(instant), timezone, end: nextRollover(instant) };
  required.state.cycle = cycle;
  return cycle;
 }
@@ -88,7 +98,7 @@ function validQuoteBinding(required: { request: FrozenGenerationRequest; quote: 
  return estimate.minorUnits <= bound.minorUnits;
 }
 /** Assessment excludes a retry's own reservation but never excludes another operation. @complexity O(g), O(g) scan. */
-export function assessInState(required: { state: SafetyState; request: FrozenGenerationRequest; quote: GenerationCostQuote; now: number }): GenerationApprovalRequirement {
+export function assessInState(required: { state: SafetyState; request: FrozenGenerationRequest; quote: GenerationCostQuote; now: number; calendar?: SafetyCalendarPort }): GenerationApprovalRequirement {
  const cycle = activeCycle(required);
  const common = { quoteId: required.quote.quoteId, allowanceRevision: required.state.settings.revision, dispatchDay: cycle.day };
  if (!validQuoteBinding(required)) return { ...common, kind: "denied", reason: "invalid_quote_binding_or_bound" };

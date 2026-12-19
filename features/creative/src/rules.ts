@@ -88,6 +88,7 @@ function encodeScalar(required: { value: unknown; budget: JsonBudget }): string 
 /** Canonical JSON walk. Bounds precede recursion and hashing; rejects cycles, functions and exotic objects.
  * @complexity O(n log n), O(n) space, at most 8192 nodes, 16 levels and 64KiB text.
  */
+// JINI gap: generation approvals pin UTF-16 ordering, synchronous hashing and the existing traversal budget.
 function encodeJson(required: { value: unknown; depth: number; budget: JsonBudget }): string | null {
   required.budget.nodes += 1;
   if (required.depth > 16 || required.budget.nodes > 8192) return null;

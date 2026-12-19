@@ -1,8 +1,8 @@
-import { z } from "zod";
+import { buildAuthorizationHeader, resolveRequestTarget } from "@jini-ai/integrations/credentialed-http";
 import { epochSchema, parseBoundary } from "@open-marketing/contracts";
 import type { AppError, CallOptions, Outcome } from "@open-marketing/contracts";
 import { credentialSchema, configurationSchema, decodeTwilioRead, encodeTwilioRead, invocationSchema } from "./commands.js";
-import type { TwilioCommand, TwilioConfiguration, TwilioDependencies, TwilioInvocation, TwilioResult, TwilioSmsAdapter } from "./ports.js";
+import type { TwilioConfiguration, TwilioDependencies, TwilioInvocation, TwilioResult, TwilioSmsAdapter } from "./ports.js";
 import type { Credential } from "./commands.js";
 export type { Credential } from "./commands.js";
 
@@ -61,24 +61,37 @@ async function dispatch(required: { dependencies: TwilioDependencies; prepared: 
     if (parsed.value.accountSid !== c.accountId) return failure({ code: "forbidden" });
     const url = encodeTwilioRead({ credential: parsed.value, command: prepared.invocation.command });
     if (url === null) return failure({ code: "unavailable" });
+    const { url: target } = await resolveRequestTarget({
+      input: { workspaceId: c.scope.workspaceId, label: c.connectionId, url },
+      resolver: { async describe(input) {
+        return input.workspaceId === c.scope.workspaceId && input.label === c.connectionId
+          ? { baseUrl: "https://api.twilio.com", additionalHosts: ["https://messaging.twilio.com"] } : null;
+      } },
+    });
     if (optional?.signal?.aborted) return failure({ code: "cancelled" });
     const now = dependencies.clock.now({});
     if (!epochSchema.safeParse(now).success) return failure({ code: "invalid_input" });
     if (parsed.value.expiresAt !== undefined && now >= parsed.value.expiresAt) return failure({ code: "expired" });
-    return request({ dependencies, prepared: { ...prepared, url }, credential: parsed.value }, optional);
+    return request({ dependencies, prepared: { ...prepared, url: target.href }, credential: parsed.value }, optional);
   } catch { return failure({ code: "unavailable" }); }
 }
 
 /** Only Basic API-key auth, fixed HTTPS origins and no redirects. Never return provider errors.
  * @complexity O(b) time/space, b<=64KiB; one 15s fetch including stream consumption.
  */
+// JINI gap: makeCredentialedRequest cannot preserve both short Basic secrets and the read-specific body-limit outcome.
 async function request(required: { dependencies: TwilioDependencies; prepared: Prepared & { url: string }; credential: Credential }, optional?: CallOptions): Promise<Outcome<TwilioResult>> {
   const { dependencies, prepared, credential } = required;
   try {
     const deadline = dependencies.deadlineSignal({ timeoutMs: 15000 });
+    // JINI gap: this deadline port injects an AbortSignal, while createDeadlineSignal takes a cancellable wait.
     const signal = optional?.signal ? AbortSignal.any([deadline, optional.signal]) : deadline;
     signal.throwIfAborted();
-    const response = await dependencies.fetch(prepared.url, { method: "GET", redirect: "error", signal, headers: { Authorization: "Basic " + Buffer.from(credential.apiKeySid + ":" + credential.apiKeySecret).toString("base64"), Accept: "application/json" } });
+    const response = await dependencies.fetch(prepared.url, { method: "GET", redirect: "error", signal, headers: { Authorization: buildAuthorizationHeader({ connection: { username: credential.apiKeySid, token: credential.apiKeySecret }, schemes: [] }), Accept: "application/json" } });
+    if (signal.aborted) {
+      await response.body?.cancel();
+      signal.throwIfAborted();
+    }
     if (response.status !== 200) {
       await response.body?.cancel();
       signal.throwIfAborted();

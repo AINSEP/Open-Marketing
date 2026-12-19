@@ -1,4 +1,5 @@
 /** Plugin-owned Graph encoding. The host wraps this dispatch with admission, halt and outbox checks. */
+import { createDeadlineSignal, readFetchResponseText, ResponseLimitExceededError } from "@jini-ai/platform/fetch-with-timeout";
 import { z } from 'zod';
 import { parseBoundary, pluginConfigurationSchema } from '@open-marketing/contracts';
 import type { PluginCapabilityDependencies, PluginConfiguration, PluginConnectionConfiguration, CallContext, CallOptions, Outcome } from '@open-marketing/contracts';
@@ -50,13 +51,13 @@ export interface MetaInstagramFetchCredentials {
  */
 export function createMetaInstagramFetchDispatch(required: { fetch: typeof fetch; credentials: MetaInstagramFetchCredentials; pacing?: GraphPacing }): MetaInstagramDispatch {
   return async (input, options) => {
-    const signal = AbortSignal.any([AbortSignal.timeout(Math.min(input.timeoutMs, 15000)), ...(options?.signal ? [options.signal] : [])]);
+    const { signal, dispose } = createDeadlineSignal({ waitMs: Math.min(input.timeoutMs, 15000) }, { signal: options?.signal });
     const read = input.request.method === 'GET' && input.effect.effects.join() === 'read';
     const finish = read ? readOutcome : writeOutcome;
-    if (signal.aborted) return finish({ signal });
-    const request = encodeRequest({ input });
-    if (!request.ok) return request;
     try {
+      if (signal.aborted) return finish({ signal });
+      const request = encodeRequest({ input });
+      if (!request.ok) return request;
       const access = await required.credentials.access({ context: input.context, connectionId: input.connectionId, accountId: input.effect.accountId }, { signal });
       if (signal.aborted) return finish({ signal });
       if (!access.ok) return failure({ code: access.error.code, message: 'Instagram credential unavailable' });
@@ -70,6 +71,7 @@ export function createMetaInstagramFetchDispatch(required: { fetch: typeof fetch
         init, credential: credential.data, pacing: required.pacing }, { read });
       return finish({ signal, ...decoded });
     } catch (error) { return finish({ signal, error }); }
+    finally { dispose(); }
   };
 }
 
@@ -140,20 +142,16 @@ function isAdsReportingRequest(required: { input: Parameters<MetaInstagramDispat
 }
 
 /** Stream counting bounds allocation even without Content-Length. Parsing does not grant authority. */
-async function readResponse(required: { response: Response; limitMessage: string }): Promise<Outcome<unknown>> {
-  const reader = required.response.body?.getReader();
-  if (!reader) return failure({ code: 'invalid_input', message: 'Empty Instagram response' });
-  const chunks: Uint8Array[] = [];
-  let size = 0;
+async function readResponse(required: { response: Response; limitMessage: string; signal?: AbortSignal }): Promise<Outcome<unknown>> {
+  const { response, signal } = required;
+  if (!response.body) return failure({ code: 'invalid_input', message: 'Empty Instagram response' });
   try {
-    while (true) {
-      const chunk = await reader.read();
-      if (chunk.done) return { ok: true, value: JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(Buffer.concat(chunks))) as unknown };
-      size += chunk.value.byteLength;
-      if (size > 1048576) return failure({ code: 'limit_exceeded', message: required.limitMessage });
-      chunks.push(chunk.value);
-    }
-  } finally { await reader.cancel(); reader.releaseLock(); }
+    const { text } = await readFetchResponseText({ response, maxResponseBytes: 1048576, strictUtf8: true, result: 'details', signal });
+    return { ok: true, value: JSON.parse(text) as unknown };
+  } catch (error) {
+    if (error instanceof ResponseLimitExceededError) return failure({ code: 'limit_exceeded', message: required.limitMessage });
+    throw error;
+  }
 }
 
 // Header units and fields: https://developers.facebook.com/docs/graph-api/overview/rate-limiting/
@@ -210,20 +208,21 @@ export async function fetchGraphResponse(required: { fetch: typeof fetch; url: s
   init: RequestInit & { signal: AbortSignal }; credential: GraphCredential; pacing?: GraphPacing }, optional?: { read: boolean }) {
   const { url, init, credential, pacing } = required;
   const classify = async ({ response }: { response: Response }) => ({
-    response, result: await graphResponse({ response, token: credential.accessToken, requireReconnect: credential.requireReconnect, pacing }, optional),
+    response, result: await graphResponse({ response, signal: init.signal, token: credential.accessToken, requireReconnect: credential.requireReconnect, pacing }, optional),
   });
   if (pacing?.pace?.fetch) return pacing.pace.fetch({ url, init, classify });
   return classify({ response: await required.fetch(url, init) });
 }
 
 /** Read pressure on every reply before decoding; creates remain single attempts, even on throttling. */
-export async function graphResponse(required: { response: Response; token: string; requireReconnect?: GraphCredential["requireReconnect"]; pacing?: GraphPacing }, optional?: { read: boolean }): Promise<Outcome<unknown>> {
+export async function graphResponse(required: { response: Response; signal?: AbortSignal; token: string; requireReconnect?: GraphCredential["requireReconnect"]; pacing?: GraphPacing }, optional?: { read: boolean }): Promise<Outcome<unknown>> {
   const { response, token } = required;
   const pressure = graphPressure({ response });
   deferGraph({ pacing: required.pacing, delayMs: pressure.delayMs });
   const limitMessage = optional?.read ? 'Meta read response exceeds 1 MiB' : 'Instagram response exceeds 1 MiB';
-  const body = await readResponse({ response, limitMessage }).catch(() => failure<unknown>({ code: "invalid_input", message: "Invalid Meta response body" }));
+  const body = await readResponse({ response, limitMessage, signal: required.signal }).catch(() => failure<unknown>({ code: "invalid_input", message: "Invalid Meta response body" }));
   const error = z.object({ error: z.object({ code: z.number().optional(), error_subcode: z.number().optional(), message: z.string().optional(), error_user_title: z.string().optional(), error_user_msg: z.string().optional() }) }).safeParse(body.ok ? body.value : null);
+  required.signal?.throwIfAborted();
   const graphError = error.success ? error.data.error : undefined;
   const graphLimited = graphThrottle({ code: graphError?.code });
   if (graphLimited) deferGraph({ pacing: required.pacing, delayMs: Math.max(pressure.delayMs, pressure.regainMs || throttleDelayMs) });

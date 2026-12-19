@@ -58,6 +58,7 @@ function fsdViolation({ from, to }) {
 }
 function testingEntry({ target, specifier, from }) { return specifier === target.name + '/testing' && /(\/tests\/|\.test\.ts$)/.test(from); }
 /** Typed and runtime import edges have identical rules. @complexity Constant work per edge. */
+const daemonCalendarExports = new Set(['isValidTimezone', 'localDayStart', 'partsInTimezone', 'tzWallToUtcCandidates', 'tzWallToUtcGapTransition']);
 const edgeRules = [
  // Shared backend contract suites: test files (tests/ or *.test.ts) may also import a feature's `<name>/testing` entry.
  ['feature-public-name', ({ source, target, specifier, kind, from }) => target?.om?.kind === 'feature' && source?.name !== target.name && (kind === 'dynamic' || (specifier !== target.name && !testingEntry({ target, specifier, from })))],
@@ -75,7 +76,8 @@ const edgeRules = [
  ['sibling-source', ({ to }) => to.startsWith('../') || /(^|\/)(Tovu|Jini)(\/|$)/.test(to)],
  ['core-to-driver', ({ from, source, specifier }) => source?.om?.kind === 'feature' && !/\/(adapters|tests)\//.test(from) && /^(node:(fs|child_process|http|https|net|tls|process)|pg$|@electric-sql|@modelcontextprotocol\/sdk|react$|electron$)/.test(specifier)],
  ['vendor-outside-plugin', ({ from, specifier }) => !from.startsWith('content/agent-plugins/') && /^(google-ads-api|@googleads|facebook-nodejs-business-sdk|@higgsfield)/.test(specifier)],
- ['server-agent-runtime', ({ from, specifier }) => from.startsWith('apps/server/') && /^@jini-ai\/(agent-runtime|daemon)/.test(specifier) && specifier !== '@jini-ai/daemon/surface-exchanges'
+ ['server-agent-runtime', ({ from, specifier, names }) => from.startsWith('apps/server/') && /^@jini-ai\/(agent-runtime|daemon)/.test(specifier) && specifier !== '@jini-ai/daemon/surface-exchanges'
+   && !(specifier === '@jini-ai/daemon' && from === 'apps/server/src/composition/local-calendar.ts' && names.length > 0 && names.every(name => daemonCalendarExports.has(name)))
    // Only the server's host-timer and outbox adapter may use the daemon's inert scheduler port.
    && !(specifier === '@jini-ai/daemon/scheduler' && /^apps\/server\/src\/composition\/(serve|workers)\.ts$/.test(from))],
 ];

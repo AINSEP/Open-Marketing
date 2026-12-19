@@ -1,3 +1,4 @@
+import { createDeadlineSignal } from "@jini-ai/platform/fetch-with-timeout";
 import { createHash } from "node:crypto";
 import { z } from "zod";
 import type { CampaignDeploymentRequired, CallOptions, Outcome } from "@open-marketing/contracts";
@@ -32,10 +33,10 @@ export async function readReviewedAdImage(required: { assets: CampaignDeployment
  */
 export async function uploadAdImage(required: { job: CampaignDeploymentRequired; assetId: string; digest: string }, optional?: CallOptions): Promise<Outcome<string>> {
   const { job } = required;
-  const signal = AbortSignal.any([AbortSignal.timeout(60000), ...(optional?.signal ? [optional.signal] : [])]);
-  const image = await readReviewedAdImage({ assets: job.assets, assetId: required.assetId, digest: required.digest }, { signal });
-  if (!image.ok) return image;
+  const { signal, dispose } = createDeadlineSignal({ waitMs: 60000 }, { signal: optional?.signal });
   try {
+    const image = await readReviewedAdImage({ assets: job.assets, assetId: required.assetId, digest: required.digest }, { signal });
+    if (!image.ok) return image;
     const access = await job.dependencies.credentials.access({ connectionId: job.connectionId, accountId: job.accountId }, { signal });
     if (!access.ok) return access;
     const { bytes, name, type } = image.value;
@@ -49,4 +50,5 @@ export async function uploadAdImage(required: { job: CampaignDeploymentRequired;
     const parsed = parse({ schema: z.object({ images: z.record(z.string(), z.object({ hash: z.string().min(1).max(256) })).refine(value => Object.keys(value).length === 1) }), input: decoded.value });
     return parsed.ok ? { ok: true, value: Object.values(parsed.value.images)[0].hash } : parsed;
   } catch { return failure({ code: "unavailable", message: "Meta image outcome unknown" }); }
+  finally { dispose(); }
 }

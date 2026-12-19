@@ -14,25 +14,11 @@ import { formRetryPolicy } from './forms.js';
 import { localFailure } from './local-auth.js';
 import { bindReportingAccount } from './reporting-account.js';
 import { enqueueWeeklyReport, weeklyReportSlot } from '../alerts/jobs.js';
-import { accountLocalDay } from '../alerts/rules.js';
+import { reportingDayStart as localDayStart } from './local-calendar.js';
+
+export { reportingDayStart as localDayStart } from './local-calendar.js';
 
 const enqueueSchema = z.strictObject({ context: callContextSchema, request: metricSyncRequestSchema.extend({ syncId: metricSyncRequestSchema.shape.syncId.optional() }) });
-
-/** First instant whose account-local date is `day`, to the millisecond, including DST.
- * Bisects [day 00:00Z - 15h, + 13h], which spans every UTC offset; invalid timezones return null.
- * @example localDayStart({ day: '2026-03-09', timezone: 'America/Los_Angeles' }) // Date.parse('2026-03-09T07:00:00Z')
- * @complexity O(log 28h) Intl formats, O(1) space, no I/O.
- */
-export function localDayStart(required: { day: string; timezone: string }): number | null {
-    let low = Date.parse(required.day) - 15 * 3600000, high = Date.parse(required.day) + 13 * 3600000;
-    if (accountLocalDay({ timezone: required.timezone, now: low }) === null) return null;
-    while (high - low > 1) {
-        const middle = Math.floor((low + high) / 2);
-        if ((accountLocalDay({ timezone: required.timezone, now: middle }) ?? '') >= required.day) high = middle;
-        else low = middle;
-    }
-    return high;
-}
 
 /** Frozen attribution counted by creation time in the account's local days, through one leads-owned
  * SQL aggregate: spam excluded, erased/disqualified counted, workspace-wide unattributed bucket.

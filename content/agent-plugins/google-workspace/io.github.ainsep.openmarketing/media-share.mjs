@@ -18,27 +18,31 @@ export function oauth({ registryJson }) {
     extraAuthorizationParams: { ...connection.authorizationParams.public } };
 }
 
-export function createMediaShareProvider({ fetch, json }) {
-  const request = ({ url, accessToken, signal, trace, init }) => fetch(url, {
-    ...init, headers: { ...trace, authorization: 'Bearer ' + accessToken, ...init?.headers },
-    redirect: 'manual', signal: AbortSignal.any([AbortSignal.timeout(30_000), ...(signal ? [signal] : [])]),
-  });
+export function createMediaShareProvider({ fetch, json, createDeadlineSignal }) {
+  async function request({ url, accessToken, signal: parent, trace, init }, { consume }) {
+    const { signal, dispose } = createDeadlineSignal({ waitMs: 30_000 }, { signal: parent });
+    try {
+      const response = await fetch(url, {
+        ...init, headers: { ...trace, authorization: 'Bearer ' + accessToken, ...init?.headers },
+        redirect: 'manual', signal,
+      });
+      return await consume({ response, signal });
+    } finally { dispose(); }
+  }
 
   /** @param {ProviderCall & { filename: string, contentType: string, bytes: Uint8Array }} input */
   async function upload(input) {
-    const response = await request({ ...input, url: origin + '/upload/drive/v3/files?uploadType=resumable&fields=id',
+    const session = await request({ ...input, url: origin + '/upload/drive/v3/files?uploadType=resumable&fields=id',
       init: { method: 'POST', headers: { 'content-type': 'application/json', 'x-upload-content-type': input.contentType,
-        'x-upload-content-length': String(input.bytes.byteLength) }, body: JSON.stringify({ name: input.filename }) } });
-    const session = resumableSession({ response });
+        'x-upload-content-length': String(input.bytes.byteLength) }, body: JSON.stringify({ name: input.filename }) } }, { consume: resumableSession });
     const total = input.bytes.byteLength;
     let offset = 0;
     const maxChunks = Math.ceil(total / chunkBytes) + 4;
     for (let attempt = 0; attempt < maxChunks && offset < total; attempt++) {
       const end = Math.min(offset + chunkBytes, total);
-      const sent = await sendChunk({ ...input, request, session, offset, end, total, recover: attempt + 1 < maxChunks });
-      if (sent.ok) return fileId({ value: await json({ response: sent }) });
-      const next = nextOffset({ response: sent, total, offset, end });
-      offset = next;
+      const sent = await sendChunk({ ...input, request, json, session, offset, end, total, recover: attempt + 1 < maxChunks });
+      if (sent.id) return sent.id;
+      offset = sent.offset;
     }
     throw new Error('Drive upload did not finish');
   }
@@ -46,9 +50,8 @@ export function createMediaShareProvider({ fetch, json }) {
   /** @param {RemoteFile} input */
   async function publish(input) {
     const url = files + '/' + input.remoteRef + '/permissions?fields=id,type,role,allowFileDiscovery';
-    const response = await request({ ...input, url, init: { method: 'POST', headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ type: 'anyone', role: 'reader', allowFileDiscovery: false }) } });
-    const permission = await json({ response });
+    const permission = await request({ ...input, url, init: { method: 'POST', headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ type: 'anyone', role: 'reader', allowFileDiscovery: false }) } }, { consume: json });
     if (permission?.type !== 'anyone' || permission.role !== 'reader' || permission.allowFileDiscovery !== false)
       throw new Error('Drive did not confirm an unlisted viewer link');
     return { url: 'https://drive.google.com/file/d/' + input.remoteRef + '/view' };
@@ -57,9 +60,12 @@ export function createMediaShareProvider({ fetch, json }) {
   /** @param {RemoteFile} input */
   async function revoke(input) {
     const url = files + '/' + input.remoteRef + '/permissions';
-    const response = await request({ ...input, url: url + '?fields=permissions(id,type),nextPageToken' });
-    if (response.status === 404) return;
-    const page = await json({ response });
+    const page = await request({ ...input, url: url + '?fields=permissions(id,type),nextPageToken' }, { async consume({ response, signal }) {
+      if (response.status !== 404) return json({ response, signal });
+      await response.body?.cancel();
+      return null;
+    } });
+    if (page === null) return;
     if (page?.nextPageToken || !Array.isArray(page?.permissions) || page.permissions.length > 100) throw new Error('Drive permissions unavailable');
     for (const permission of page.permissions) {
       if (permission?.type !== 'anyone') continue;
@@ -70,7 +76,8 @@ export function createMediaShareProvider({ fetch, json }) {
   return { id, label, priority: 0, expiry: false, upload, publish, revoke };
 }
 
-function resumableSession({ response }) {
+async function resumableSession({ response }) {
+  await response.body?.cancel();
   const value = response.headers.get('location');
   const url = value && new URL(value);
   if (!response.ok || !url || url.origin !== origin || url.username || url.password ||
@@ -78,13 +85,29 @@ function resumableSession({ response }) {
   return url.href;
 }
 
-async function sendChunk({ request, session, accessToken, signal, trace, bytes, offset, end, total, recover }) {
+async function sendChunk({ request, json, session, accessToken, signal, trace, bytes, offset, end, total, recover }) {
   const call = { url: session, accessToken, signal, trace };
+  const consume = async ({ response, signal: deadline }) => {
+    if (response.ok) return { id: fileId({ value: await json({ response, signal: deadline }) }) };
+    await response.body?.cancel();
+    return { offset: nextOffset({ response, total, offset, end }) };
+  };
+  let fetched = false;
   const reply = await request({ ...call, init: { method: 'PUT', headers: { 'content-range': 'bytes ' + offset + '-' + (end - 1) + '/' + total },
-    body: bytes.subarray(offset, end) } }).catch(() => null);
-  if (reply && (reply.status < 500 || !recover)) return reply;
+    body: bytes.subarray(offset, end) } }, { async consume(input) {
+    if (input.response.status >= 500 && recover) {
+      await input.response.body?.cancel();
+      return null;
+    }
+    fetched = true;
+    return consume(input);
+  } }).catch(error => {
+    if (fetched) throw error;
+    return null;
+  });
+  if (reply) return reply;
   if (!recover || signal?.aborted) throw new Error('Drive upload interrupted');
-  return request({ ...call, init: { method: 'PUT', headers: { 'content-range': 'bytes */' + total } } });
+  return request({ ...call, init: { method: 'PUT', headers: { 'content-range': 'bytes */' + total } } }, { consume });
 }
 
 function nextOffset({ response, total, offset, end }) {

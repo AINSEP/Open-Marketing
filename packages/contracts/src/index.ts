@@ -1,3 +1,4 @@
+export { canonicalJson } from "@jini-ai/core/records";
 /** Pure OM protocol/value public API. */
 export { studioContributionsSchema, type StudioContribution } from './studio-contributions.js';
 export { memoryPath, memoryMetricSchema, memoryMetricsSchema, memoryProcessSchema, memoryGroupSchema, memorySnapshotSchema } from './diagnostics/index.js';
