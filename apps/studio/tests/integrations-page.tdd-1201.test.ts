@@ -86,6 +86,7 @@ it('I3 keeps unconnected mail providers unavailable and saves the plugin default
   const panel = await openAdvanced(user);
   const mail = within(panel.getByRole('region', { name: 'Mail provider' }));
   const picker = mail.getByRole<HTMLSelectElement>('combobox', { name: 'Mail provider' });
+  expect(picker.labels?.[0]?.getAttribute('data-jini-part')).toBe('kit.field-label');
   const page = screenDriver({ root: container, runtime: host.runtime });
   await page.driver.scrollTo({ handle: 'mail-provider' }); expect(page.scroll).toHaveBeenCalledWith(expect.objectContaining({ element: picker.closest('section') }));
   const disconnected = mail.getByRole<HTMLOptionElement>('option', { name: 'Sample mail relay (Unavailable)' });
