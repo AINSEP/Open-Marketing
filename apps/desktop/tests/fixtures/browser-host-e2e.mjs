@@ -18,7 +18,7 @@ function startHost() {
   createBrowserHost({
     createSession: ({ partition }) => session.fromPartition(partition),
     // Playwright's pointer actionability checks need animation frames even when Xvfb backgrounds an inactive window.
-    createWindow: options => new BrowserWindow({
+    createWindow: ({ ...options }) => new BrowserWindow({
       ...options, webPreferences: { ...options.webPreferences, backgroundThrottling: false },
     }),
     fromWebContents: ({ contents }) => BrowserWindow.fromWebContents(contents),
