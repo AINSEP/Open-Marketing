@@ -5982,7 +5982,7 @@ snapshots:
 
   '@jini-ai/sidecar@0.7.12':
     dependencies:
-      '@jini-ai/core': 0.7.23
+      '@jini-ai/core': 0.7.28
 
   '@jini-ai/ui@0.7.23(@mcp-ui/client@7.1.1(@cfworker/json-schema@4.1.6)(react-dom@19.2.0(react@19.2.0))(react@19.2.0))(@types/react-dom@19.2.3(@types/react@19.2.6))(@types/react@19.2.6)(react-dom@19.2.0(react@19.2.0))(react@19.2.0)':
     dependencies:
