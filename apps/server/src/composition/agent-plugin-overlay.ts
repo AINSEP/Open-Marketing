@@ -53,10 +53,13 @@ function projectCredentialCard({ card, overlay }: { card: Record<string, unknown
     delete projected.ownedApiLabel;
     projected.saveKind = 'oauth-client';
   }
-  // Registry fields describe the registry's own save flow; a host card may replace them.
-  const fields = overlay.cardFields?.[target];
-  if (fields?.fields) projected.fields = fields.fields;
-  if (fields?.secretFields) projected.secretFields = fields.secretFields;
+  replaceCardFields({ projected, fields: overlay.cardFields?.[target] });
   if (typeof projected.permissions === 'string') projected.permissions = [projected.permissions.slice(0, 120)];
   return projected;
+}
+
+/** Apply declared host fields to the fresh projection after any OAuth-client conversion. */
+function replaceCardFields({ projected, fields }: { projected: Record<string, unknown>; fields?: z.infer<typeof cardFieldsSchema> }): void {
+  if (fields?.fields) projected.fields = fields.fields;
+  if (fields?.secretFields) projected.secretFields = fields.secretFields;
 }
