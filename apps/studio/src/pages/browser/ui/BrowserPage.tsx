@@ -1,5 +1,7 @@
 import { useT } from '@jini-ai/ui';
 import { Select } from '@jini-ai/ui/admin-widgets';
+import { Select as KitSelect } from '@jini-ai/ui-kit/react';
+import { useId } from 'react';
 import { FetchQueryProvider } from '@jini-ai/ui/fetch-query';
 import { browserCompanion, type BrowserCompanion } from '../../../shared/ui/browser-onboarding.rules.js';
 import { selectChange } from '../../../shared/ui/select-change.js';
@@ -143,12 +145,18 @@ const renderField = ((row: BrowserFieldRow) => <FieldRow key={row.field.name} {.
 /** Plugin-declared fields: labels and hints are the plugin's own text. */
 function FieldRow(props: BrowserFieldRow) {
   const { field } = props;
+  const hintId = useId();
+  if (field.values) return <div className="om-browser-field">
+    <KitSelect className="jini-input" label={field.label} agentHandle={props.handle}
+      attrs={{ 'aria-describedby': field.hint ? hintId : undefined }}
+      value={props.value || field.default || ''} onValueChange={props.onValueChange}
+      required={field.required} options={field.values.map(fieldOption)} />
+    {field.hint && <small id={hintId} className="om-browser-muted">{field.hint}</small>}
+  </div>;
   return <label>{field.label}
-    {field.values
-      ? <select className="jini-input" data-agent-element={props.handle} value={props.value || field.default || ''} onChange={props.onChange} required={field.required}>{field.values.map(renderValue)}</select>
-      : <input data-agent-element={props.handle} value={props.value} placeholder={field.default} onChange={props.onChange} required={field.required} />}
+    <input data-agent-element={props.handle} value={props.value} placeholder={field.default} onChange={props.onChange} required={field.required} />
     {field.hint && <small className="om-browser-muted">{field.hint}</small>}
   </label>;
 }
 
-const renderValue = ((value: string) => <option key={value} value={value}>{value}</option>) satisfies Parameters<string[]['map']>[0];
+const fieldOption = ((value: string) => ({ value, label: value })) satisfies Parameters<string[]['map']>[0];

@@ -741,6 +741,33 @@ it('uploads fresh CMS PNGs through both published and provisional attachment rou
     } finally { await f.close(); }
 });
 
+it('refuses a damaged PDF at upload and keeps a readable PDF', async () => {
+    const f = await documentFixture();
+    try {
+        const damaged = await f.postFile({ filename: 'damaged.pdf', bytes: new TextEncoder().encode('%PDF-1.4\n1 0 obj garbage\n%%EOF\n'), batch: 'damaged' });
+        expect(damaged.status).toBe(400);
+        expect(await damaged.json()).toMatchObject({ ok: false, error: { code: 'invalid_input' } });
+        const readable = await f.postFile({ filename: 'invoice.pdf', bytes: new Uint8Array(readablePdf()), batch: 'readable' });
+        expect(readable.status).toBe(200);
+        expect(value<ChatAttachmentRef>({ result: await readable.json() })).toMatchObject({ name: 'invoice.pdf', kind: 'file' });
+    } finally { await f.close(); }
+});
+
+/** One page of embedded Helvetica text with a correct cross-reference table. */
+function readablePdf(): Buffer {
+    const stream = 'BT /F1 12 Tf 32 90 Td (Invoice total USD 175.00) Tj ET\n';
+    const objects = ['<< /Type /Catalog /Pages 2 0 R >>', '<< /Type /Pages /Kids [3 0 R] /Count 1 >>',
+        '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 560 128] /Resources << /Font << /F1 4 0 R >> >> /Contents 5 0 R >>',
+        '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>', '<< /Length ' + stream.length + ' >>\nstream\n' + stream + 'endstream'];
+    let body = '%PDF-1.4\n';
+    const offsets = ['0000000000 65535 f \n'];
+    for (const [index, object] of objects.entries()) {
+        offsets.push(String(body.length).padStart(10, '0') + ' 00000 n \n');
+        body += (index + 1) + ' 0 obj\n' + object + '\nendobj\n';
+    }
+    return Buffer.from(body + 'xref\n0 6\n' + offsets.join('') + 'trailer\n<< /Size 6 /Root 1 0 R >>\nstartxref\n' + body.length + '\n%%EOF\n');
+}
+
 it('rolls back only the failed selection and serializes cleanup versus canonical Send acceptance', async () => {
     const f = await documentFixture();
     const bytes = new TextEncoder().encode('shared-document-marker');

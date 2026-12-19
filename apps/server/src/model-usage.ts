@@ -1,4 +1,5 @@
 /** Server-owned request evidence. No agent-supplied number can establish a charge. */
+// JINI gap: The model broker emits request ledger rows; it has no OM conversation-prefix read model or pricing provenance fields.
 import { z } from 'zod';
 import { sql } from 'kysely';
 import type { KyselyKernel } from '@jini-ai/db/kernel';

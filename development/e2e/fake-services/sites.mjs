@@ -64,7 +64,7 @@ export async function startSites({ dates, fixture, tls }) {
         (fixture?.startsWith('hard3-') && html({ value: hardPage({ url }) })) ||
         payload({ path, dates, url, deployment: fixture === 'hard3-deployment', attribution: fixture === 'hard3-attribution', dual: fixture === 'dual', cleared: completed.has(path) });
     } });
-    return { origin: primary.origin, contacts, authorizePaused: () => ads?.authorize(), landing: landing?.origin, northstar: north?.origin,
+    return { origin: primary.origin, contacts, authorizePaused: () => ads?.authorize(), resumeRemote: ({ id }) => ads?.resume({ id }), remoteState: ({ id }) => ads?.state({ id }), landing: landing?.origin, northstar: north?.origin,
       connectPublicForm: form?.connect, authorizeFixtureSubmit: browserTrust?.authorize, completeNorthstarSignIn() { signedIn = true; },
       async close() { await Promise.all([primary.close(), north?.close(), landing?.close()]); } };
   } catch (error) {

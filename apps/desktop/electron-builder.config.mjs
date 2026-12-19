@@ -2,6 +2,10 @@
  * Pure data; development/scripts/package-desktop.mjs stages the payload and calls the builder.
  * Release asset names are fixed: the website links to them through /releases/latest/download/.
  */
+import { fileURLToPath } from 'node:url';
+
+/** Absolute, so codesign reads it whatever the packager's working directory is. */
+export const macEntitlements = fileURLToPath(new URL('./build/entitlements.mac.plist', import.meta.url));
 export const electronDistPath = 'node_modules/electron/dist';
 export const electronLicenses = [
  { from: 'LICENSE', to: 'licenses/LICENSE.electron.txt' },
@@ -43,7 +47,7 @@ export function desktopBuilderConfig({ electronDist, platform, arch, sign }) {
   mac: {
    target: ['dmg', 'zip', 'dir'], hardenedRuntime: sign, notarize: sign,
    // One file for the app and its helpers: the renderer/GPU helpers run V8 and need allow-jit in their own right.
-   entitlements: 'build/entitlements.mac.plist', entitlementsInherit: 'build/entitlements.mac.plist',
+   entitlements: macEntitlements, entitlementsInherit: macEntitlements,
    ...(sign ? {} : { identity: arch === 'arm64' ? '-' : null }),
    electronLanguages: ['en'], artifactName: 'Open-Marketing-mac-${arch}.${ext}', icon: 'build/icon.icns',
   },

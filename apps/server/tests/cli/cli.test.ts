@@ -1,5 +1,6 @@
 /** Fixture-only CLI contracts: no server, filesystem, credentials, or vendor effects. */
 import { describe, expect, it } from "vitest";
+import { ResponseLimitExceededError } from '@jini-ai/platform/fetch-with-timeout';
 import { chatDocumentMaxBytes, chatImageMaxBytes } from "@open-marketing/contracts";
 import type { ConfirmationCard } from "@open-marketing/contracts";
 import { runOmCli } from "../../src/cli/index.js";
@@ -464,14 +465,16 @@ describe("transport failures and configuration", () => {
     expect(f.deadlines[0].disposed).toBe(true);
   });
 
-  it("rejects oversized streamed HTTP data", async () => {
+  it("rejects oversized streamed HTTP data and cancels with the reader's byte-limit error", async () => {
+    const cancellations: unknown[] = [];
     const stream = new ReadableStream<Uint8Array>({ start(controller) {
       controller.enqueue(new Uint8Array(1048576));
       controller.enqueue(new Uint8Array(1));
-      controller.close();
-    } });
+    }, cancel(reason) { cancellations.push(reason); } });
     const f = fixture({ responses: [new Response(stream)] });
     expect(await runOmCli({ argv: ["status"], runtime: f.runtime })).toMatchObject({ ok: false, error: { code: "limit_exceeded" } });
+    expect(cancellations).toEqual([new ResponseLimitExceededError({ limitBytes: 1048576 })]);
+    expect(cancellations[0]).toBeInstanceOf(ResponseLimitExceededError);
     expect(f.deadlines[0].disposed).toBe(true);
   });
 

@@ -1,4 +1,5 @@
 /** Declaration-driven native model broker. Run tokens enter; only the server-held provider key leaves. */
+// JINI gap: createModelBroker has no upstream credential-rejection hook to mark the selected integration for reconnection.
 import { z } from 'zod';
 import { parseBoundary } from '@open-marketing/contracts';
 import type { AppError, ClockPort, ObserverPort, Outcome, RunGrantMetadata } from '@open-marketing/contracts';

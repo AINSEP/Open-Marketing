@@ -9,7 +9,6 @@ import { useBrowserBackends } from '../../../shared/api/browser-backends.hooks.j
 
 export type BrowserPageProps = { api: StudioApiPort; runtime: StudioRuntime; handoffOperationId?: string };
 type SiteMode = 'read' | 'block';
-type FieldEvent = ChangeEvent<HTMLInputElement | HTMLSelectElement>;
 
 /** Declared fields and saved values for one backend plugin; none picked means no form. */
 async function readForm(required: BrowserPageProps & { pluginId: string; signal: AbortSignal }): Promise<BrowserBackendForm | null> {
@@ -152,8 +151,11 @@ export function useBrowserPage(required: BrowserPageProps) {
     .map(([origin, mode]) => ({ origin, mode, handle: handle({ prefix: 'browser-site-remove', value: origin }), onRemove: () => { void command({ command: { kind: 'sites', body: { url: origin, mode: 'allow' } } }); } }));
   const postingAccounts = Object.entries(state?.postingAccounts ?? {}).sort(([a], [b]) => a.localeCompare(b))
     .map(([origin, account]) => ({ origin, account, busy, onRemove: () => { void command({ command: { kind: 'remove-posting-account', origin } }); } }));
-  const fields = visibleFields({ form }).map((field: BrowserDriverSettingField) => ({ field, value: values[field.name] ?? '', handle: handle({ prefix: 'browser-field', value: field.name }),
-    onChange: (event: FieldEvent) => { const value = event.target.value; setValues(current => ({ ...current, [field.name]: value })); } }));
+  const fields = visibleFields({ form }).map((field: BrowserDriverSettingField) => {
+    const onValueChange = ({ value }: { value: string }) => setValues(current => ({ ...current, [field.name]: value }));
+    return { field, value: values[field.name] ?? '', handle: handle({ prefix: 'browser-field', value: field.name }),
+      onValueChange, onChange: (event: ChangeEvent<HTMLInputElement>) => onValueChange({ value: event.currentTarget.value }) };
+  });
   return {
     busy, error: error && t(error), ready, stopped: settings?.stopped ?? false, backend, backends, tabs, sites, postingAccounts,
     onStop: () => { void command({ command: { kind: 'stop' } }); }, onResume: () => { void command({ command: { kind: 'resume' } }); },

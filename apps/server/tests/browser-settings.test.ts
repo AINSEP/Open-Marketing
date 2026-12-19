@@ -138,6 +138,20 @@ it('rejects non-owner browser ingress as forbidden browser.owner_only', async ()
     } finally { await browser.dispose(); }
 });
 
+it('cold start: the Browser page state answers without waiting for browser plugin discovery', async () => {
+    const db = ownerSettingsDb();
+    const unavailable = async () => ({ ok: false as const, error: { code: 'unavailable' as const, message: 'Fixture port', retryable: false } });
+    const never = new Promise<never>(() => {});
+    const browser = bindBrowser({ db, stateRoot: '/unused', env: {}, ids: { next: () => 'id' },
+        audit: { record: unavailable }, media: { uploadImage: unavailable, readImage: unavailable },
+        plugins: { browserDriver: () => never, browserDrivers: () => never } });
+    const context: CallContext = { scope: { ownerId: 'owner', workspaceId: 'workspace' }, principal: { kind: 'owner', ownerId: 'owner' }, correlationId: 'browser', traceId: 'browser' };
+    try {
+        expect(await browser.handleRequest({ context, request: { method: 'GET', path: '/api/browser/state' } }))
+            .toMatchObject({ status: 200, body: { ok: true, value: { settings: { stopped: false }, tabs: [] } } });
+    } finally { await browser.dispose(); }
+});
+
 it('translates legacy controls to exact dispatcher calls using the request signal and idempotency key', async () => {
     const db = ownerSettingsDb();
     const unavailable = async () => ({ ok: false as const, error: { code: 'unavailable' as const, message: 'Fixture port', retryable: false } });

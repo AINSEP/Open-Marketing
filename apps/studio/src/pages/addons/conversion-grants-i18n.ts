@@ -5,7 +5,7 @@ export const conversionGrantDictionaries = {
   es: {
     "Conversion sharing grants": "Permisos para compartir conversiones",
     "Conversion sharing": "Compartir conversiones",
-    "Authorize sharing conversion data for these definitions with the destination plugin. Visitor consent is also required for every dispatch.": "Autoriza el envío de datos de estas conversiones al plugin de destino. Cada envío también requiere el consentimiento del visitante.",
+    "Authorize sharing conversion data for these definitions with the destination plugin. Visitor consent is required each time data is sent.": "Autoriza el envío de datos de estas conversiones al plugin de destino. Cada envío también requiere el consentimiento del visitante.",
     "Ask the assistant to choose the connected account and conversion definitions for your review.": "Pide al asistente que elija la cuenta conectada y las definiciones de conversión para que las revises.",
     "Ask the assistant to set up conversion sharing": "Pedir al asistente que configure el uso compartido de conversiones",
     "Refresh grants": "Actualizar permisos",
@@ -34,7 +34,7 @@ export const conversionGrantDictionaries = {
   id: {
     "Conversion sharing grants": "Izin berbagi konversi",
     "Conversion sharing": "Berbagi konversi",
-    "Authorize sharing conversion data for these definitions with the destination plugin. Visitor consent is also required for every dispatch.": "Izinkan data konversi untuk definisi ini dibagikan ke plugin tujuan. Setiap pengiriman juga memerlukan persetujuan pengunjung.",
+    "Authorize sharing conversion data for these definitions with the destination plugin. Visitor consent is required each time data is sent.": "Izinkan data konversi untuk definisi ini dibagikan ke plugin tujuan. Setiap pengiriman juga memerlukan persetujuan pengunjung.",
     "Ask the assistant to choose the connected account and conversion definitions for your review.": "Minta asisten memilih akun terhubung dan definisi konversi agar dapat Anda tinjau.",
     "Ask the assistant to set up conversion sharing": "Minta asisten menyiapkan berbagi konversi",
     "Refresh grants": "Muat ulang izin",
@@ -63,7 +63,7 @@ export const conversionGrantDictionaries = {
   de: {
     "Conversion sharing grants": "Berechtigungen zur Conversion-Freigabe",
     "Conversion sharing": "Conversion-Freigabe",
-    "Authorize sharing conversion data for these definitions with the destination plugin. Visitor consent is also required for every dispatch.": "Erlaube die Weitergabe von Conversion-Daten für diese Definitionen an das Ziel-Plug-in. Für jede Übertragung ist auch die Einwilligung des Besuchers erforderlich.",
+    "Authorize sharing conversion data for these definitions with the destination plugin. Visitor consent is required each time data is sent.": "Erlaube die Weitergabe von Conversion-Daten für diese Definitionen an das Ziel-Plug-in. Für jede Übertragung ist auch die Einwilligung des Besuchers erforderlich.",
     "Ask the assistant to choose the connected account and conversion definitions for your review.": "Bitte den Assistenten, das verbundene Konto und die Conversion-Definitionen zur Prüfung auszuwählen.",
     "Ask the assistant to set up conversion sharing": "Assistenten um Einrichtung der Conversion-Freigabe bitten",
     "Refresh grants": "Berechtigungen aktualisieren",
@@ -92,7 +92,7 @@ export const conversionGrantDictionaries = {
   "zh-CN": {
     "Conversion sharing grants": "转化共享授权",
     "Conversion sharing": "转化共享",
-    "Authorize sharing conversion data for these definitions with the destination plugin. Visitor consent is also required for every dispatch.": "授权将这些定义的转化数据共享给目标插件。每次发送还必须征得访客同意。",
+    "Authorize sharing conversion data for these definitions with the destination plugin. Visitor consent is required each time data is sent.": "授权将这些定义的转化数据共享给目标插件。每次发送还必须征得访客同意。",
     "Ask the assistant to choose the connected account and conversion definitions for your review.": "请让助手选择已连接的账户和转化定义，供你审核。",
     "Ask the assistant to set up conversion sharing": "让助手设置转化共享",
     "Refresh grants": "刷新授权",
@@ -121,7 +121,7 @@ export const conversionGrantDictionaries = {
   "zh-TW": {
     "Conversion sharing grants": "轉換共用授權",
     "Conversion sharing": "轉換共用",
-    "Authorize sharing conversion data for these definitions with the destination plugin. Visitor consent is also required for every dispatch.": "授權將這些定義的轉換資料共用給目標外掛程式。每次傳送還必須取得訪客同意。",
+    "Authorize sharing conversion data for these definitions with the destination plugin. Visitor consent is required each time data is sent.": "授權將這些定義的轉換資料共用給目標外掛程式。每次傳送還必須取得訪客同意。",
     "Ask the assistant to choose the connected account and conversion definitions for your review.": "請助理選擇已連結的帳戶和轉換定義，供你審查。",
     "Ask the assistant to set up conversion sharing": "請助理設定轉換共用",
     "Refresh grants": "重新整理授權",
@@ -150,7 +150,7 @@ export const conversionGrantDictionaries = {
   "pt-BR": {
     "Conversion sharing grants": "Permissões de compartilhamento de conversões",
     "Conversion sharing": "Compartilhamento de conversões",
-    "Authorize sharing conversion data for these definitions with the destination plugin. Visitor consent is also required for every dispatch.": "Autorize o envio dos dados de conversão dessas definições ao plugin de destino. Cada envio também exige o consentimento do visitante.",
+    "Authorize sharing conversion data for these definitions with the destination plugin. Visitor consent is required each time data is sent.": "Autorize o envio dos dados de conversão dessas definições ao plugin de destino. Cada envio também exige o consentimento do visitante.",
     "Ask the assistant to choose the connected account and conversion definitions for your review.": "Peça ao assistente para escolher a conta conectada e as definições de conversão para você revisar.",
     "Ask the assistant to set up conversion sharing": "Pedir ao assistente para configurar o compartilhamento de conversões",
     "Refresh grants": "Atualizar permissões",
@@ -179,7 +179,7 @@ export const conversionGrantDictionaries = {
   ru: {
     "Conversion sharing grants": "Разрешения на передачу конверсий",
     "Conversion sharing": "Передача конверсий",
-    "Authorize sharing conversion data for these definitions with the destination plugin. Visitor consent is also required for every dispatch.": "Разрешите передачу данных конверсий по этим определениям в целевой плагин. Для каждой отправки также требуется согласие посетителя.",
+    "Authorize sharing conversion data for these definitions with the destination plugin. Visitor consent is required each time data is sent.": "Разрешите передачу данных конверсий по этим определениям в целевой плагин. Для каждой отправки также требуется согласие посетителя.",
     "Ask the assistant to choose the connected account and conversion definitions for your review.": "Попросите помощника выбрать подключённый аккаунт и определения конверсий для проверки.",
     "Ask the assistant to set up conversion sharing": "Попросить помощника настроить передачу конверсий",
     "Refresh grants": "Обновить разрешения",
@@ -208,7 +208,7 @@ export const conversionGrantDictionaries = {
   fa: {
     "Conversion sharing grants": "مجوزهای هم‌رسانی تبدیل‌ها",
     "Conversion sharing": "هم‌رسانی تبدیل‌ها",
-    "Authorize sharing conversion data for these definitions with the destination plugin. Visitor consent is also required for every dispatch.": "هم‌رسانی داده‌های تبدیل این تعریف‌ها با افزونهٔ مقصد را مجاز کنید. برای هر ارسال، رضایت بازدیدکننده نیز لازم است.",
+    "Authorize sharing conversion data for these definitions with the destination plugin. Visitor consent is required each time data is sent.": "هم‌رسانی داده‌های تبدیل این تعریف‌ها با افزونهٔ مقصد را مجاز کنید. برای هر ارسال، رضایت بازدیدکننده نیز لازم است.",
     "Ask the assistant to choose the connected account and conversion definitions for your review.": "از دستیار بخواهید حساب متصل و تعریف‌های تبدیل را برای بررسی شما انتخاب کند.",
     "Ask the assistant to set up conversion sharing": "درخواست راه‌اندازی هم‌رسانی تبدیل‌ها از دستیار",
     "Refresh grants": "تازه‌سازی مجوزها",
@@ -237,7 +237,7 @@ export const conversionGrantDictionaries = {
   ar: {
     "Conversion sharing grants": "أذونات مشاركة التحويلات",
     "Conversion sharing": "مشاركة التحويلات",
-    "Authorize sharing conversion data for these definitions with the destination plugin. Visitor consent is also required for every dispatch.": "اسمح بمشاركة بيانات التحويل لهذه التعريفات مع المكوّن الإضافي المستهدف. وتلزم موافقة الزائر لكل إرسال.",
+    "Authorize sharing conversion data for these definitions with the destination plugin. Visitor consent is required each time data is sent.": "اسمح بمشاركة بيانات التحويل لهذه التعريفات مع المكوّن الإضافي المستهدف. وتلزم موافقة الزائر لكل إرسال.",
     "Ask the assistant to choose the connected account and conversion definitions for your review.": "اطلب من المساعد اختيار الحساب المرتبط وتعريفات التحويل لتراجعها.",
     "Ask the assistant to set up conversion sharing": "اطلب من المساعد إعداد مشاركة التحويلات",
     "Refresh grants": "تحديث الأذونات",
@@ -266,7 +266,7 @@ export const conversionGrantDictionaries = {
   ja: {
     "Conversion sharing grants": "コンバージョン共有の許可",
     "Conversion sharing": "コンバージョン共有",
-    "Authorize sharing conversion data for these definitions with the destination plugin. Visitor consent is also required for every dispatch.": "これらの定義に対応するコンバージョンデータの送信先プラグインへの共有を許可します。送信ごとに訪問者の同意も必要です。",
+    "Authorize sharing conversion data for these definitions with the destination plugin. Visitor consent is required each time data is sent.": "これらの定義に対応するコンバージョンデータの送信先プラグインへの共有を許可します。送信ごとに訪問者の同意も必要です。",
     "Ask the assistant to choose the connected account and conversion definitions for your review.": "アシスタントに接続済みアカウントとコンバージョン定義を選んでもらい、内容を確認してください。",
     "Ask the assistant to set up conversion sharing": "アシスタントにコンバージョン共有の設定を頼む",
     "Refresh grants": "許可を更新",
@@ -295,7 +295,7 @@ export const conversionGrantDictionaries = {
   ko: {
     "Conversion sharing grants": "전환 공유 권한",
     "Conversion sharing": "전환 공유",
-    "Authorize sharing conversion data for these definitions with the destination plugin. Visitor consent is also required for every dispatch.": "이 정의의 전환 데이터를 대상 플러그인과 공유하도록 허용합니다. 전송할 때마다 방문자 동의도 필요합니다.",
+    "Authorize sharing conversion data for these definitions with the destination plugin. Visitor consent is required each time data is sent.": "이 정의의 전환 데이터를 대상 플러그인과 공유하도록 허용합니다. 전송할 때마다 방문자 동의도 필요합니다.",
     "Ask the assistant to choose the connected account and conversion definitions for your review.": "어시스턴트에게 검토할 연결 계정과 전환 정의를 선택해 달라고 요청하세요.",
     "Ask the assistant to set up conversion sharing": "어시스턴트에게 전환 공유 설정 요청",
     "Refresh grants": "권한 새로고침",
@@ -324,7 +324,7 @@ export const conversionGrantDictionaries = {
   pl: {
     "Conversion sharing grants": "Zgody na udostępnianie konwersji",
     "Conversion sharing": "Udostępnianie konwersji",
-    "Authorize sharing conversion data for these definitions with the destination plugin. Visitor consent is also required for every dispatch.": "Zezwól na udostępnianie danych konwersji dla tych definicji wtyczce docelowej. Każde wysłanie wymaga też zgody odwiedzającego.",
+    "Authorize sharing conversion data for these definitions with the destination plugin. Visitor consent is required each time data is sent.": "Zezwól na udostępnianie danych konwersji dla tych definicji wtyczce docelowej. Każde wysłanie wymaga też zgody odwiedzającego.",
     "Ask the assistant to choose the connected account and conversion definitions for your review.": "Poproś asystenta o wybranie połączonego konta i definicji konwersji do sprawdzenia.",
     "Ask the assistant to set up conversion sharing": "Poproś asystenta o skonfigurowanie udostępniania konwersji",
     "Refresh grants": "Odśwież zgody",
@@ -353,7 +353,7 @@ export const conversionGrantDictionaries = {
   hu: {
     "Conversion sharing grants": "Konverziómegosztási engedélyek",
     "Conversion sharing": "Konverziók megosztása",
-    "Authorize sharing conversion data for these definitions with the destination plugin. Visitor consent is also required for every dispatch.": "Engedélyezd az ezekhez a definíciókhoz tartozó konverziós adatok megosztását a célbővítménnyel. Minden küldéshez a látogató hozzájárulása is kell.",
+    "Authorize sharing conversion data for these definitions with the destination plugin. Visitor consent is required each time data is sent.": "Engedélyezd az ezekhez a definíciókhoz tartozó konverziós adatok megosztását a célbővítménnyel. Minden küldéshez a látogató hozzájárulása is kell.",
     "Ask the assistant to choose the connected account and conversion definitions for your review.": "Kérd meg az asszisztenst, hogy válassza ki a csatlakoztatott fiókot és a konverziódefiníciókat az ellenőrzéshez.",
     "Ask the assistant to set up conversion sharing": "Konverziómegosztás beállításának kérése az asszisztenstől",
     "Refresh grants": "Engedélyek frissítése",
@@ -382,7 +382,7 @@ export const conversionGrantDictionaries = {
   fr: {
     "Conversion sharing grants": "Autorisations de partage des conversions",
     "Conversion sharing": "Partage des conversions",
-    "Authorize sharing conversion data for these definitions with the destination plugin. Visitor consent is also required for every dispatch.": "Autorisez le partage des données de conversion de ces définitions avec l’extension de destination. Chaque envoi exige aussi le consentement du visiteur.",
+    "Authorize sharing conversion data for these definitions with the destination plugin. Visitor consent is required each time data is sent.": "Autorisez le partage des données de conversion de ces définitions avec l’extension de destination. Chaque envoi exige aussi le consentement du visiteur.",
     "Ask the assistant to choose the connected account and conversion definitions for your review.": "Demandez à l’assistant de choisir le compte connecté et les définitions de conversion à vérifier.",
     "Ask the assistant to set up conversion sharing": "Demander à l’assistant de configurer le partage des conversions",
     "Refresh grants": "Actualiser les autorisations",
@@ -411,7 +411,7 @@ export const conversionGrantDictionaries = {
   uk: {
     "Conversion sharing grants": "Дозволи на передавання конверсій",
     "Conversion sharing": "Передавання конверсій",
-    "Authorize sharing conversion data for these definitions with the destination plugin. Visitor consent is also required for every dispatch.": "Дозвольте передавати дані конверсій за цими визначеннями до цільового плагіна. Кожне надсилання також потребує згоди відвідувача.",
+    "Authorize sharing conversion data for these definitions with the destination plugin. Visitor consent is required each time data is sent.": "Дозвольте передавати дані конверсій за цими визначеннями до цільового плагіна. Кожне надсилання також потребує згоди відвідувача.",
     "Ask the assistant to choose the connected account and conversion definitions for your review.": "Попросіть помічника вибрати підключений обліковий запис і визначення конверсій для перевірки.",
     "Ask the assistant to set up conversion sharing": "Попросити помічника налаштувати передавання конверсій",
     "Refresh grants": "Оновити дозволи",
@@ -440,7 +440,7 @@ export const conversionGrantDictionaries = {
   tr: {
     "Conversion sharing grants": "Dönüşüm paylaşımı izinleri",
     "Conversion sharing": "Dönüşüm paylaşımı",
-    "Authorize sharing conversion data for these definitions with the destination plugin. Visitor consent is also required for every dispatch.": "Bu tanımlara ait dönüşüm verilerinin hedef eklentiyle paylaşılmasına izin verin. Her gönderimde ziyaretçinin rızası da gerekir.",
+    "Authorize sharing conversion data for these definitions with the destination plugin. Visitor consent is required each time data is sent.": "Bu tanımlara ait dönüşüm verilerinin hedef eklentiyle paylaşılmasına izin verin. Her gönderimde ziyaretçinin rızası da gerekir.",
     "Ask the assistant to choose the connected account and conversion definitions for your review.": "Asistandan incelemeniz için bağlı hesabı ve dönüşüm tanımlarını seçmesini isteyin.",
     "Ask the assistant to set up conversion sharing": "Asistandan dönüşüm paylaşımını ayarlamasını iste",
     "Refresh grants": "İzinleri yenile",
@@ -469,7 +469,7 @@ export const conversionGrantDictionaries = {
   th: {
     "Conversion sharing grants": "สิทธิ์แชร์คอนเวอร์ชัน",
     "Conversion sharing": "แชร์คอนเวอร์ชัน",
-    "Authorize sharing conversion data for these definitions with the destination plugin. Visitor consent is also required for every dispatch.": "อนุญาตให้แชร์ข้อมูลคอนเวอร์ชันของคำนิยามเหล่านี้กับปลั๊กอินปลายทาง การส่งแต่ละครั้งต้องได้รับความยินยอมจากผู้เข้าชมด้วย",
+    "Authorize sharing conversion data for these definitions with the destination plugin. Visitor consent is required each time data is sent.": "อนุญาตให้แชร์ข้อมูลคอนเวอร์ชันของคำนิยามเหล่านี้กับปลั๊กอินปลายทาง การส่งแต่ละครั้งต้องได้รับความยินยอมจากผู้เข้าชมด้วย",
     "Ask the assistant to choose the connected account and conversion definitions for your review.": "ขอให้ผู้ช่วยเลือกบัญชีที่เชื่อมต่อและคำนิยามคอนเวอร์ชันให้คุณตรวจสอบ",
     "Ask the assistant to set up conversion sharing": "ขอให้ผู้ช่วยตั้งค่าการแชร์คอนเวอร์ชัน",
     "Refresh grants": "รีเฟรชสิทธิ์",
@@ -498,7 +498,7 @@ export const conversionGrantDictionaries = {
   it: {
     "Conversion sharing grants": "Autorizzazioni alla condivisione delle conversioni",
     "Conversion sharing": "Condivisione delle conversioni",
-    "Authorize sharing conversion data for these definitions with the destination plugin. Visitor consent is also required for every dispatch.": "Autorizza la condivisione dei dati di conversione per queste definizioni con il plugin di destinazione. Ogni invio richiede anche il consenso del visitatore.",
+    "Authorize sharing conversion data for these definitions with the destination plugin. Visitor consent is required each time data is sent.": "Autorizza la condivisione dei dati di conversione per queste definizioni con il plugin di destinazione. Ogni invio richiede anche il consenso del visitatore.",
     "Ask the assistant to choose the connected account and conversion definitions for your review.": "Chiedi all’assistente di scegliere l’account collegato e le definizioni di conversione da rivedere.",
     "Ask the assistant to set up conversion sharing": "Chiedi all’assistente di configurare la condivisione delle conversioni",
     "Refresh grants": "Aggiorna autorizzazioni",
@@ -527,7 +527,7 @@ export const conversionGrantDictionaries = {
   hi: {
     "Conversion sharing grants": "कन्वर्ज़न शेयरिंग की अनुमतियाँ",
     "Conversion sharing": "कन्वर्ज़न शेयरिंग",
-    "Authorize sharing conversion data for these definitions with the destination plugin. Visitor consent is also required for every dispatch.": "इन परिभाषाओं का कन्वर्ज़न डेटा चुने गए प्लगइन से शेयर करने की अनुमति दें। हर बार भेजने के लिए विज़िटर की सहमति भी चाहिए।",
+    "Authorize sharing conversion data for these definitions with the destination plugin. Visitor consent is required each time data is sent.": "इन परिभाषाओं का कन्वर्ज़न डेटा चुने गए प्लगइन से शेयर करने की अनुमति दें। हर बार भेजने के लिए विज़िटर की सहमति भी चाहिए।",
     "Ask the assistant to choose the connected account and conversion definitions for your review.": "असिस्टेंट से जुड़ा हुआ खाता और कन्वर्ज़न की परिभाषाएँ चुनने को कहें ताकि आप उनकी समीक्षा कर सकें।",
     "Ask the assistant to set up conversion sharing": "असिस्टेंट से कन्वर्ज़न शेयरिंग सेट करने को कहें",
     "Refresh grants": "अनुमतियाँ रीफ़्रेश करें",
@@ -556,7 +556,7 @@ export const conversionGrantDictionaries = {
   ur: {
     "Conversion sharing grants": "کنورژن شیئرنگ کی اجازتیں",
     "Conversion sharing": "کنورژن شیئرنگ",
-    "Authorize sharing conversion data for these definitions with the destination plugin. Visitor consent is also required for every dispatch.": "ان تعریفوں کے کنورژن ڈیٹا کو مطلوبہ پلگ اِن کے ساتھ شیئر کرنے کی اجازت دیں۔ ہر ارسال کے لیے وزیٹر کی رضامندی بھی ضروری ہے۔",
+    "Authorize sharing conversion data for these definitions with the destination plugin. Visitor consent is required each time data is sent.": "ان تعریفوں کے کنورژن ڈیٹا کو مطلوبہ پلگ اِن کے ساتھ شیئر کرنے کی اجازت دیں۔ ہر ارسال کے لیے وزیٹر کی رضامندی بھی ضروری ہے۔",
     "Ask the assistant to choose the connected account and conversion definitions for your review.": "معاون سے کہیں کہ وہ آپ کے جائزے کے لیے منسلک اکاؤنٹ اور کنورژن کی تعریفیں منتخب کرے۔",
     "Ask the assistant to set up conversion sharing": "معاون سے کنورژن شیئرنگ ترتیب دینے کو کہیں",
     "Refresh grants": "اجازتیں تازہ کریں",
@@ -585,7 +585,7 @@ export const conversionGrantDictionaries = {
   bn: {
     "Conversion sharing grants": "কনভার্শন শেয়ারের অনুমতি",
     "Conversion sharing": "কনভার্শন শেয়ার",
-    "Authorize sharing conversion data for these definitions with the destination plugin. Visitor consent is also required for every dispatch.": "এই সংজ্ঞাগুলোর কনভার্শন ডেটা গন্তব্য প্লাগইনে শেয়ারের অনুমতি দিন। প্রতিবার পাঠাতে দর্শকের সম্মতিও লাগবে।",
+    "Authorize sharing conversion data for these definitions with the destination plugin. Visitor consent is required each time data is sent.": "এই সংজ্ঞাগুলোর কনভার্শন ডেটা গন্তব্য প্লাগইনে শেয়ারের অনুমতি দিন। প্রতিবার পাঠাতে দর্শকের সম্মতিও লাগবে।",
     "Ask the assistant to choose the connected account and conversion definitions for your review.": "আপনার পর্যালোচনার জন্য সহকারীকে সংযুক্ত অ্যাকাউন্ট ও কনভার্শনের সংজ্ঞা বেছে নিতে বলুন।",
     "Ask the assistant to set up conversion sharing": "সহকারীকে কনভার্শন শেয়ার সেট আপ করতে বলুন",
     "Refresh grants": "অনুমতি রিফ্রেশ করুন",

@@ -79,6 +79,7 @@ it('opens the assistant for conversion setup without submitting a grant or expos
 it('lists active, revoked and expired conversion-sharing grants beside bounded inputs', async () => {
   const f = fixture(); const { container } = render(createElement(ConversionGrants, f.props));
   await screen.findByText('existing · Active');
+  expect(screen.getByText('Authorize sharing conversion data for these definitions with the destination plugin. Visitor consent is required each time data is sent.')).toBeDefined();
   const { driver } = screenDriver({ root: container, runtime: f.props.runtime });
   expect((await driver.findElements({})).filter(item => item.handle.startsWith('conversion-grant-row-')).map(item => item.handle)).toEqual(['conversion-grant-row-existing', 'conversion-grant-row-revoked', 'conversion-grant-row-expired']);
   await expect(driver.click({ handle: 'conversion-grant-row-existing' })).rejects.toThrow('OM catalog'); expect(f.lastWrite()).toBeNull();

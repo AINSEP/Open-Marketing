@@ -604,8 +604,11 @@ it('chooses Browser rules and backends through listboxes and saves through the o
   const channel = await screen.findByRole<HTMLSelectElement>('combobox', { name: 'Channel' });
   expect(channel.required).toBe(true);
   expect(channel.classList.contains('jini-input')).toBe(true);
+  expect(channel.labels?.[0]?.getAttribute('data-jini-part')).toBe('kit.field-label');
+  expect(channel.value).toBe('stable');
+  fireEvent.change(channel, { target: { value: 'beta' } });
   fireEvent.click(screen.getByRole('button', { name: 'Save browser settings' }));
-  expect(browserCommand).toHaveBeenLastCalledWith(expect.objectContaining({ command: { kind: 'backend', body: { backendPluginId: 'fixture-backend', values: { channel: 'stable' } } } }));
+  expect(browserCommand).toHaveBeenLastCalledWith(expect.objectContaining({ command: { kind: 'backend', body: { backendPluginId: 'fixture-backend', values: { channel: 'beta' } } } }));
 });
 
 it('renders a retained surface again without acknowledging a finished run', async () => {

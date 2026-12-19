@@ -1,4 +1,5 @@
 import { useT } from '@jini-ai/ui';
+import { Select, type SelectOption } from '@jini-ai/ui-kit/react';
 import { useHashSelection } from '../../../shared/navigation/hash-selection.hooks.js';
 import { agentHandle, agentHandleSegment } from '@jini-ai/core/agent-handles';
 /** Owner-only manifest forms; private credentials go directly to the authenticated server API. */
@@ -39,11 +40,8 @@ function MailProviderCard({ mail }: { mail: ReturnType<typeof useMailProvider> }
   const t = useT();
   if (!mail.hasSavedSettings && !mail.settings?.candidates.length) return null;
   return <section className="settings-card" aria-label={t('Mail provider')} {...agentHandle({ handle: 'mail-provider' }, { label: t('Mail provider'), role: 'region' })}><h2>{t('Mail provider')}</h2>
-    <label>{t('Mail provider')}<select className="jini-input" value={mail.selected} onChange={mail.change} disabled={mail.busy || !mail.settings}>
-      <option value="">{t('None')}</option>
-      {mail.stale && <option value={mail.settings?.selected ?? ''} disabled>{t('{name} ({status})', { name: mail.settings?.selected ?? '', status: t('Unavailable') })}</option>}
-      {mail.settings?.candidates.map(renderMailCandidate)}
-    </select></label>
+    <Select className="jini-input" label={t('Mail provider')} agentHandle={false} value={mail.selected} onValueChange={mail.change}
+      options={mailProviderOptions({ mail, t })} disabled={mail.busy || !mail.settings} />
     <label>{t('From address')}<input type="email" maxLength={254} value={mail.alertFrom} onChange={mail.changeFrom} placeholder={t('Default from plugin')} aria-describedby="mail-from-hint" disabled={mail.busy || !mail.settings} /></label>
     <p id="mail-from-hint" className="muted">{t('Default from plugin when empty.')}</p>
     <button type="button" onClick={mail.resetFrom} disabled={mail.busy || !mail.settings}>{t('Use plugin default')}</button>
@@ -52,13 +50,18 @@ function MailProviderCard({ mail }: { mail: ReturnType<typeof useMailProvider> }
     {mail.status && <p role="status">{mail.status}</p>}
   </section>;
 }
-/** Native option rendering ABI; no provider-specific labels or connection policy. */
-function renderMailCandidate(row: NonNullable<ReturnType<typeof useMailProvider>['settings']>['candidates'][number]) {
-  return <MailCandidate key={row.pluginId} row={row} />;
-}
-function MailCandidate({ row }: { row: NonNullable<ReturnType<typeof useMailProvider>['settings']>['candidates'][number] }) {
-  const t = useT();
-  return <option value={row.pluginId} disabled={row.status !== 'connected'}>{t('{name} ({status})', { name: row.label, status: row.status === 'connected' ? t('Connected') : t('Unavailable') })}</option>;
+function mailProviderOptions({ mail, t }: { mail: ReturnType<typeof useMailProvider>; t: ReturnType<typeof useT> }): SelectOption[] {
+  const options: SelectOption[] = [{ value: '', label: t('None') }];
+  if (mail.stale) {
+    const value = mail.settings?.selected ?? '';
+    options.push({ value, label: t('{name} ({status})', { name: value, status: t('Unavailable') }), disabled: true });
+  }
+  for (const candidate of mail.settings?.candidates ?? []) {
+    const connected = candidate.status === 'connected';
+    options.push({ value: candidate.pluginId, disabled: !connected,
+      label: t('{name} ({status})', { name: candidate.label, status: connected ? t('Connected') : t('Unavailable') }) });
+  }
+  return options;
 }
 /** Narrow list-render ABI; no credential fields exist in the list contract. */
 function renderConnection(logo: PluginLogoAsset | undefined, row: ConnectionRowProps) { return <ConnectionRow key={row.connection.connectionId} {...row} logo={logo} />; }

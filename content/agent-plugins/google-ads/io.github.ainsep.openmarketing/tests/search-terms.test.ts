@@ -158,6 +158,7 @@ test("malformed ACKs and response/timeout failures after send stay unknown witho
     Response.json({ mutateOperationResponses: [good, good] }), Response.json({ mutateOperationResponses: [{ campaignCriterionResult: { resourceName: "customers/9999999999/campaignCriteria/201~401" } }] }),
     Response.json({ mutateOperationResponses: [{ adGroupCriterionResult: { resourceName: groupResource } }] }),
     new Response(""), new Response("invalid JSON"),
+    Response.json({ error: { status: "RESOURCE_EXHAUSTED" } }, { status: 200 }),
     () => { throw new DOMException("fixture-secret-must-not-escape", "TimeoutError"); },
     () => { throw new DOMException("fixture-secret-must-not-escape", "AbortError"); },
   ];

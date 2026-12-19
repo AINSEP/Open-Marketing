@@ -12,5 +12,8 @@
   border-radius: var(--jini-radius-md);
 }
 .ai-runtime-row [aria-pressed="true"] { border-color: var(--jini-accent-strong); }
+.ai-runtime-row > .jini-field { flex-direction: row; align-items: center; }
+.ai-runtime-row > .jini-field > .jini-field-label { font: inherit; color: inherit; }
+.ai-runtime-row > .jini-field > select { width: auto; }
 .ai-runtime-row a { margin-inline-start: auto; }
 .ai-agents-actions { display: flex; align-items: center; justify-content: flex-end; gap: .75rem; }

@@ -21,15 +21,17 @@ import { join } from 'node:path';
 import { createRequire } from 'node:module';
 import { z } from 'zod';
 import { addonPackageMaxBytes, addonFolderJsonMaxBytes, addonUploadSchema, chatAttachmentSchema, idSchema, digestSchema } from '@open-marketing/contracts';
-import { mimeForTransformFormat, preserveMediaCreator, MediaConflictError, MediaValidationError, withSha256Lock } from '@jini-ai/cms/media';
+import { mimeForTransformFormat, preserveMediaCreator, MediaConflictError, MediaValidationError, withSha256Lock, type DocumentTextExtractorPort } from '@jini-ai/cms/media';
 import { createCatalogMediaFiles } from './catalog-media-files.js';
+import { unreadablePdf } from './pdf-admission.js';
+import { createUnpdfDocumentTextExtractor } from '@jini-ai/cms/media/plugins/document-text/unpdf';
 import { createHttpClient, createNodeGuardedHttpPorts } from '@jini-ai/platform/http/guarded';
 import { canonicalMediaRecordSchema as mediaRecord, createMediaLibrary, createSqlMediaRepo, createJiniMediaAdapter,
     createJiniGuardedAssetImport, createJiniImageTransform, createImageInspectionAdapter, createJiniLibraryFiles } from '@open-marketing/media-library';
 import type { JiniMediaDependencies, JiniAssetImportDependencies, MediaLibrary } from '@open-marketing/media-library';
 import type { CampaignSqlPort } from '@open-marketing/campaigns';
 
-type MediaEffects = ReturnType<typeof createCatalogMediaFiles> & Pick<JiniMediaDependencies, 'blobStore' | 'imageTransformer' | 'createHash' | 'documentArchiveReader'>
+type MediaEffects = ReturnType<typeof createCatalogMediaFiles> & { pdfText: DocumentTextExtractorPort } & Pick<JiniMediaDependencies, 'blobStore' | 'imageTransformer' | 'createHash' | 'documentArchiveReader'>
     & Pick<JiniAssetImportDependencies, 'httpClient' | 'outboundGuard'>
     & Pick<Parameters<typeof createImageInspectionAdapter>[0], 'decode'>;
 
@@ -100,6 +102,12 @@ export function bindCatalogMedia(required: { db: CampaignSqlPort; context: CallC
         readPublishedAttachment: (input, options) => adapter.read({ ...input, includeDocuments: true }, options),
         async uploadAttachment(input, options) {
             if (!sameMediaScope({ expected: scope, context: input.context })) return localFailure({ code: 'forbidden', message: 'Media scope mismatch' });
+            const unreadable = input.kind === 'document' ? await unreadablePdf({ ...input, extractor: required.effects.pdfText }, options) : undefined;
+            if (unreadable) {
+                const batchId = input.batchId;
+                if (batchId) await withSha256Lock({ key: chatAttachmentLockKey({ scope }), criticalSection: () => rollbackChatRows({ ...required, batchId }) });
+                return { ok: false, error: unreadable };
+            }
             const attachmentDeps = { ...dependencies, ...catalogMediaRepos({ ...required, batchId: input.batchId }) };
             const importer = createJiniGuardedAssetImport({ ...required.effects, scope, dependencies: attachmentDeps, inspection }, observed);
             return withSha256Lock({ key: chatAttachmentLockKey({ scope }), criticalSection: async () => {
@@ -311,7 +319,7 @@ export function createCatalogMediaEffects(required: { stateRoot: string; clock: 
             connectTimeoutMs: 10000, maxResponseBytes: 10000000, maxDecompressedBytes: 10000000 } });
     const yauzl = createRequire(import.meta.url)('yauzl') as YauzlPort;
     const documentArchiveReader = createDocumentArchiveReader({ yauzl, createArchiveReader: createYauzlAgentPluginArchiveReader });
-    return { createHash, documentArchiveReader, ...createCatalogMediaFiles({ root: join(required.stateRoot, 'media') }), httpClient,
+    return { createHash, documentArchiveReader, pdfText: createUnpdfDocumentTextExtractor({}), ...createCatalogMediaFiles({ root: join(required.stateRoot, 'media') }), httpClient,
         outboundGuard: { send: ({ request }) => httpClient.send({ request }) }, decode: inspectCatalogImage,
         imageTransformer: { async transform({ bytes, params }) {
             const pipeline = catalogImagePipeline({ bytes, maxPixels: 40000000 });
