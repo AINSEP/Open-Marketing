@@ -11,7 +11,7 @@ import { fileURLToPath } from "node:url";
 import { beforeEach, describe, it } from "vitest";
 import { browserDriverSuite, driverSuiteHtml, DRIVER_SUITE_FRAME_HTML } from "@open-marketing/browser/testing";
 import { createBrowserBackend } from "../src/index.js";
-import type { CdpRelayEvent, CdpRelayPort, CdpRelayReply, OpenCdpRelay } from "../src/index.js";
+import type { CdpRelayCommand, CdpRelayEvent, CdpRelayPort, CdpRelayReply, OpenCdpRelay } from "../src/index.js";
 
 const electron = process.env.OM_INAPP_BROWSER_E2E;
 // The desktop owns the harness: it imports the built browser host (apps/desktop/dist/browser-host.js).
@@ -48,12 +48,34 @@ beforeEach(({ onTestFailed }) => {
 });
 
 /** Test-side copy of the server's relay over the fixture's stdout lines. */
-function stdioRelay(required: { child: ReturnType<typeof spawn> }): OpenCdpRelay {
+function stdioRelay(required: { child: ReturnType<typeof spawn> }) {
+  const { child } = required;
+  const stdin = child.stdin!;
+  const ready = Promise.withResolvers<void>();
+  const exited = new Promise<void>(resolve => { child.once("close", () => resolve()); });
   let nextId = 1;
+  let closed: Error | undefined;
   const pending = new Map<number, (reply: CdpRelayReply) => void>();
   const listeners = new Set<(event: CdpRelayEvent) => void>();
   const buffered: CdpRelayEvent[] = [];
-  createInterface({ input: required.child.stdout! }).on("line", line => {
+
+  function disconnect({ error }: { error: Error }): void {
+    if (closed) return;
+    closed = error;
+    ready.reject(error);
+    for (const callback of pending.values()) callback({ error });
+    pending.clear();
+    for (const listener of listeners) listener({ t: "closed", reason: error.message });
+    listeners.clear();
+    buffered.length = 0;
+  }
+
+  stdin.on("error", error => disconnect({ error }));
+  child.on("error", error => disconnect({ error }));
+  child.once("exit", (code, signal) => disconnect({ error: new Error("Electron exited: " + (signal ?? code)) }));
+  createInterface({ input: child.stdout! }).on("line", line => {
+    if (closed) return;
+    if (line === "OMB-READY") { ready.resolve(); return; }
     if (!line.startsWith("OMB ")) return;
     const message = JSON.parse(line.slice(4)) as { t: string; id?: number; method?: string; error?: string; result?: unknown };
     traced({ entry: { dir: "in", t: message.t, id: message.id, method: message.method, error: message.error !== undefined } });
@@ -62,23 +84,25 @@ function stdioRelay(required: { child: ReturnType<typeof spawn> }): OpenCdpRelay
     pending.delete(message.id!);
     callback?.(message.error ? { error: new Error(message.error) } : { result: message.result });
   });
-  const call: CdpRelayPort["call"] = input => {
+  function send(input: { command: CdpRelayCommand | { t: "connect" }; callback: (reply: CdpRelayReply) => void }): void {
+    if (closed) { input.callback({ error: closed }); return; }
     const id = nextId++;
     pending.set(id, input.callback);
     traced({ entry: { dir: "out", t: input.command.t, id, method: "method" in input.command ? input.command.method : undefined, error: false } });
-    required.child.stdin!.write("OMB " + JSON.stringify({ om: "browser", ...input.command, id }) + "\n");
-  };
-  return async () => {
-    const hello = await new Promise<CdpRelayPort["hello"]>((resolve, reject) => {
-      const id = nextId++;
-      pending.set(id, reply => reply.error ? reject(reply.error) : resolve(reply.result as CdpRelayPort["hello"]));
-      traced({ entry: { dir: "out", t: "connect", id, error: false } });
-      required.child.stdin!.write("OMB " + JSON.stringify({ om: "browser", t: "connect", id }) + "\n");
+    stdin.write("OMB " + JSON.stringify({ om: "browser", ...input.command, id }) + "\n", error => {
+      if (error) disconnect({ error });
     });
-    return { ok: true, value: { hello, artifactsDir: mkdtempSync(join(tmpdir(), "om-inapp-artifacts-")), call,
+  }
+
+  const openCdpRelay: OpenCdpRelay = async () => {
+    const reply = await new Promise<CdpRelayReply>(callback => send({ command: { t: "connect" }, callback }));
+    const error = closed ?? reply.error;
+    if (error) return { ok: false, error: { code: "unavailable", message: error.message, retryable: true } };
+    return { ok: true, value: { hello: reply.result as CdpRelayPort["hello"], artifactsDir: mkdtempSync(join(tmpdir(), "om-inapp-artifacts-")), call: send,
       on: input => { listeners.add(input.listener); for (const event of buffered.splice(0)) input.listener(event); return () => { listeners.delete(input.listener); }; },
       close: () => undefined } };
   };
+  return { ready: ready.promise, exited, openCdpRelay, disconnect };
 }
 
 async function start() {
@@ -88,9 +112,19 @@ async function start() {
   const scratch = mkdtempSync(join(tmpdir(), "om-inapp-e2e-"));
   const child = spawn(electron!, [hostHarness], { stdio: ["pipe", "pipe", "inherit"],
     env: { ...process.env, OM_E2E_USER_DATA: join(scratch, "user-data"), OM_E2E_DOWNLOADS: join(scratch, "downloads") } });
-  await new Promise<void>(resolve => { createInterface({ input: child.stdout! }).on("line", line => { if (line === "OMB-READY") resolve(); }); });
-  const driver = createBrowserBackend({ openCdpRelay: stdioRelay({ child }) });
-  const close = async () => { child.stdin!.end(); child.kill(); frame.server.close(); page.server.close(); };
+  const relay = stdioRelay({ child });
+  const close = async () => {
+    // Vitest can tear down a timed-out test while its body is still running.
+    relay.disconnect({ error: new Error("Electron fixture closed") });
+    child.stdin!.end();
+    child.kill();
+    frame.server.close();
+    page.server.close();
+    await relay.exited;
+  };
+  try { await relay.ready; }
+  catch (error) { await close(); throw error; }
+  const driver = createBrowserBackend({ openCdpRelay: relay.openCdpRelay });
   return { driver, url: page.origin + "/", frameUrl, close };
 }
 

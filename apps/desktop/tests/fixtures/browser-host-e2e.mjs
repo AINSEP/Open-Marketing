@@ -17,7 +17,10 @@ function startHost() {
   process.stdin.on("end", () => app.exit(0));
   createBrowserHost({
     createSession: ({ partition }) => session.fromPartition(partition),
-    createWindow: ({ ...options }) => new BrowserWindow(options),
+    // Playwright's pointer actionability checks need animation frames even when Xvfb backgrounds an inactive window.
+    createWindow: options => new BrowserWindow({
+      ...options, webPreferences: { ...options.webPreferences, backgroundThrottling: false },
+    }),
     fromWebContents: ({ contents }) => BrowserWindow.fromWebContents(contents),
     makeDirectory: async ({ path }) => { await mkdir(path, { recursive: true }); },
     chromeVersion: process.versions.chrome,
