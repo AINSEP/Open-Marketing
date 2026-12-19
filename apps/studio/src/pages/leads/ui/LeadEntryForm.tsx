@@ -3,6 +3,7 @@ import type { FormEventHandler } from 'react';
 import { leadConsentCopy } from '../model/lead-entry.js';
 
 /** Inline local entry stays on the existing inbox page. It does not grant permission to contact. */
+// JINI gap: Select cannot supply a native name and defaultValue for consent submission and form reset.
 export function LeadEntryForm({ busy, onSubmit }: { busy: boolean; onSubmit: FormEventHandler<HTMLFormElement> }) {
   const t = useT();
   return <form className="settings-card" onSubmit={onSubmit}>

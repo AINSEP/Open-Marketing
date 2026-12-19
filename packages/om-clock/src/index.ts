@@ -1,3 +1,4 @@
+// JINI gap: Clock exposes nowMs() and has no epoch validator or rewindable fake with OM's mutation guards.
 /** Supplies UTC epoch milliseconds; consumers must not infer elapsed monotonic time. */
 export interface Clock {
     now(required: Record<string, never>): number;

@@ -61,7 +61,7 @@ export function useMailProvider(required: IntegrationsPageProps) {
   };
   useEffect(() => { const active = required.runtime.abort(); controller.current = active; lock.current = false; void perform({ work: load }); return () => active.abort(); }, [required.api, required.runtime]);
   /** Native select ABI; values remain local until an explicit save. */
-  const change = (event: ChangeEvent<HTMLSelectElement>): void => { setSelected(event.currentTarget.value); };
+  const change = ({ value }: { value: string }): void => { setSelected(value); };
   /** Native email ABI; the shared API schema validates before any request. */
   const changeFrom = (event: ChangeEvent<HTMLInputElement>): void => { setAlertFrom(event.currentTarget.value); };
   /** Clearing is a draft edit; Save persists null to restore the plugin default. */

@@ -14,13 +14,14 @@ import { testRuntime } from './support/runtime.js';
 
 type Runtime = NonNullable<AssistantSettingsStatus['runtimes']>[number];
 const model = { id: 'fixture-model', label: 'Fixture model' };
+const alternateModel = { id: 'fixture-alternate', label: 'Fixture alternate' };
 const ready = { available: true, authStatus: 'ok', models: [model], reasoningOptions: [] } as const;
 const runtimes: Runtime[] = [
   { ...ready, models: [model], reasoningOptions: [], id: 'cli:codex', provider: 'fixture-cli', runtimeId: 'codex', name: 'Codex CLI', mode: 'cli', installed: true },
   { id: 'cli:claude', runtimeId: 'claude', name: 'Claude Code', mode: 'cli', installed: true, available: false, authStatus: 'missing', models: [], reasoningOptions: [] },
   { id: 'cli:gemini', runtimeId: 'gemini', name: 'Gemini (Antigravity)', mode: 'cli', available: false, authStatus: 'unknown', models: [], reasoningOptions: [] },
   { id: 'cli:opencode', runtimeId: 'opencode', name: 'OpenCode', mode: 'cli', installed: false, available: false, authStatus: 'unknown', models: [], reasoningOptions: [] },
-  { ...ready, models: [model], reasoningOptions: [], id: 'fixture-provider', name: 'Fixture provider', mode: 'model' },
+  { ...ready, models: [model, alternateModel], reasoningOptions: [], id: 'fixture-provider', name: 'Fixture provider', mode: 'model' },
   { ...ready, models: [model], reasoningOptions: [], id: 'cli:future', provider: 'future-plugin', runtimeId: 'future', name: 'Additional plugin CLI', mode: 'cli', installed: true, fullAccessOnly: true },
   { id: 'cli:pending', runtimeId: 'pending', name: 'Pending CLI', mode: 'cli', discoveryPending: true, available: false, authStatus: 'unknown', models: [], reasoningOptions: [] },
   { id: 'fixture-unknown', name: 'Unknown provider', mode: 'model', available: false, authStatus: 'unknown', models: [model], reasoningOptions: [] },
@@ -107,6 +108,19 @@ it.each(['Codex CLI', 'Fixture provider'])('starts a fresh focused draft for %s 
   await screen.findByRole('heading', { name: 'AI Agents', level: 1 });
   window.history.forward();
   await waitFor(() => expect(document.activeElement).toBe(within(chat).getByRole('textbox')));
+});
+
+it('keeps a changed model tentative until starting a chat with it', async () => {
+  const { session, setSettings } = mount();
+  const picker = await screen.findByRole<HTMLSelectElement>('combobox', { name: 'Model' });
+  expect(picker.labels?.[0]?.getAttribute('data-jini-part')).toBe('kit.field-label');
+  expect(picker.value).toBe(model.id);
+  fireEvent.change(picker, { target: { value: alternateModel.id } });
+  expect(picker.value).toBe(alternateModel.id);
+  expect(setSettings).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole('button', { name: 'Start chat' }));
+  await waitFor(() => expect(session.getSnapshot().settings?.settings.model).toBe(alternateModel.id));
+  expect(setSettings).toHaveBeenCalledOnce();
 });
 
 it('preserves the current draft when the settings write is rejected', async () => {

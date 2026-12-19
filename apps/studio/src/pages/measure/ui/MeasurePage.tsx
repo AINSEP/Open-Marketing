@@ -39,6 +39,7 @@ function AgentPluginsLink() {
   const t = useT();
   return <a href="#/addons/agent-plugins">{t("Open Agent Plugins")}</a>;
 }
+// JINI gap: NativeDataTable cannot render verified-lead links, the localized empty state, or the table caption and campaign row headers.
 function Results(props: { display: MeasureDisplay }) {
   const t = useT();
   return <div className="measure-subsection measure-stack">
