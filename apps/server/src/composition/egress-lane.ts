@@ -43,17 +43,20 @@ export function createEgressLane(required: { clock: ClockPort; wait: PluginCapab
     const entries = new Map<string, Entry>();
     const reports = new Set<string>();
     const quotas = new Map<string, { used: number; untilMs: number }>();
+    /** Drops expired quota windows when full; true when the key fits within 1024 retained keys. */
+    function quotaRoom(input: { key: string; now: number }): boolean {
+        if (quotas.size < 1024) return true;
+        for (const [key, quota] of quotas) {
+            if (quota.untilMs <= input.now) quotas.delete(key);
+        }
+        return quotas.has(input.key) || quotas.size < 1024;
+    }
     function reserveQuota(input: { key: string; units: number; limit: number; untilMs: number }): boolean {
         const now = required.clock.now({});
         const current = quotas.get(input.key);
         const used = current && current.untilMs > now ? current.used : 0;
         if (used + input.units > input.limit) return false;
-        if (quotas.size >= 1024) {
-            for (const [key, quota] of quotas) {
-                if (quota.untilMs <= now) quotas.delete(key);
-            }
-            if (!quotas.has(input.key) && quotas.size >= 1024) return false;
-        }
+        if (!quotaRoom({ key: input.key, now })) return false;
         quotas.set(input.key, { used: used + input.units, untilMs: input.untilMs });
         return true;
     }
