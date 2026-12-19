@@ -8,6 +8,7 @@ import { createSqlLeadsRepo } from '@open-marketing/leads';
 import type { bindIdentity } from './identity.js';
 import { localFailure } from './local-auth.js';
 import { formRetryPolicy } from './forms.js';
+import { bindErasurePhasePlan } from './privacy-plan.js';
 import type { createSubjectLane } from './subject-lane.js';
 
 type Identity = ReturnType<typeof bindIdentity>;
@@ -46,6 +47,7 @@ export function bindPrivacy(required: {
     subjectLane: ReturnType<typeof createSubjectLane>;
 }) {
     const participants = createErasureParticipantRegistry({});
+    const plan = bindErasurePhasePlan({ clock: required.clock });
     const leadsRepo = createSqlLeadsRepo({ unitOfWork: required.unit });
     const contacts: ErasureParticipantPort = { id: 'contacts', async run(input) {
         if (input.phase !== 'purgeLocal') return { ok: true, value: { complete: true, removedCount: 0 } };
@@ -74,7 +76,7 @@ export function bindPrivacy(required: {
     }
     /** Every processing block borrows one session; phase work keeps the existing inventory. */
     function service(binding: { unit: UnitOfWork }): PrivacyService {
-        return createPrivacyService({ repo: createSqlPrivacyRepo({ unitOfWork: binding.unit }), participants, clock: required.clock, ids: required.ids,
+        return createPrivacyService({ repo: createSqlPrivacyRepo({ unitOfWork: binding.unit }), participants, plan, clock: required.clock, ids: required.ids,
             block: { block: input => binding.unit.transaction({ work: async ({ session }) => {
                 const identity = required.identity.forTransaction({ unit: session });
                 const snapshot = await identity.policy.snapshot({ context: input.context, subjectId: input.subjectId });
