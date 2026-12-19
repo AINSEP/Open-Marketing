@@ -214,7 +214,8 @@ async function startAssistantRun(required: { deps: Dependencies } & Parameters<A
  if (!accepted.ok) return accepted;
  const dispatch = accepted.value;
  const receipt = await required.launch(dispatch);
- void nameAcceptedConversation({ ...required, conversationId: dispatch.conversationId }).catch(() => undefined);
+ void nameAcceptedConversation({ ...required, conversationId: dispatch.conversationId }).catch(() => required.deps.observer.observe({
+  operation: 'conversations.name', outcome: 'failed', correlationId: required.context.correlationId, traceId: required.context.traceId, runId: dispatch.runId }));
  if (!receipt.ok) await interruptRun({ deps: required.deps, context: required.context, runId: dispatch.runId });
  return receipt;
 }
