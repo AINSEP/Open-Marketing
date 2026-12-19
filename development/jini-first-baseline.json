@@ -1,0 +1,94 @@
+{
+ "//": "Plugin names already hard-coded in OM core on 2026-12-19. Counts may only go down. Each entry says what removes it. Never add an entry: load the plugin through Jini or ask Jini for the capability.",
+ "files": {
+  "apps/agent/src/om-client/index.ts": {
+   "ids": {
+    "om-playbook": 1
+   },
+   "reason": "om-playbook id: move to manifest-declared skill lookup"
+  },
+  "apps/server/src/composition/agent-plugin-backends.ts": {
+   "ids": {
+    "ainsep-browser": 1
+   },
+   "reason": "ainsep-browser: needs a Jini manifest capability flag (browser driver)"
+  },
+  "apps/server/src/composition/browser.ts": {
+   "ids": {
+    "ainsep-browser": 1
+   },
+   "reason": "ainsep-browser: needs a Jini manifest capability flag (browser driver)"
+  },
+  "apps/server/src/composition/calendar-package.ts": {
+   "ids": {
+    "calendar": 1,
+    "agent-plugins/<path>": 1
+   },
+   "reason": "Calendar hand-wiring: delete when Jini omplug ships (plugin pages + attachments)"
+  },
+  "apps/server/src/composition/calendar.ts": {
+   "ids": {
+    "calendar": 1
+   },
+   "reason": "Calendar hand-wiring: delete when Jini omplug ships"
+  },
+  "apps/server/src/composition/index.ts": {
+   "ids": {
+    "calendar": 1
+   },
+   "reason": "Calendar hand-wiring: delete when Jini omplug ships"
+  },
+  "apps/server/src/model-protocols.ts": {
+   "ids": {
+    "google": 2,
+    "openai": 2,
+    "anthropic": 1
+   },
+   "reason": "model provider ids: move to provider manifests"
+  },
+  "apps/server/src/site-guide-references.ts": {
+   "ids": {
+    "agent-plugins/<path>": 1
+   },
+   "reason": "reads om-playbook files by path: needs a Jini plugin-resource read API"
+  },
+  "apps/studio/src/shared/navigation/index.ts": {
+   "ids": {
+    "calendar": 1
+   },
+   "reason": "calendar route: comes from the plugin page route once omplug ships"
+  },
+  "apps/studio/src/shared/ui/ainsep-onboarding.rules.ts": {
+   "ids": {
+    "ainsep-browser": 1
+   },
+   "reason": "ainsep-browser onboarding: needs a manifest capability flag"
+  },
+  "apps/studio/src/widgets/om-chat/assistant-dock-state.hooks.ts": {
+   "ids": {
+    "openai": 1
+   },
+   "reason": "default model provider id: read from settings/manifests"
+  },
+  "features/browser/src/ports.ts": {
+   "ids": {
+    "browser-playwright": 1
+   },
+   "reason": "browser-playwright driver id: needs a manifest capability flag"
+  },
+  "features/browser/src/schemas.ts": {
+   "ids": {
+    "browser-playwright": 1
+   },
+   "reason": "browser-playwright driver id: needs a manifest capability flag"
+  },
+  "packages/contracts/src/api/index.ts": {
+   "ids": {
+    "anthropic": 1,
+    "openai": 1,
+    "google": 1
+   },
+   "reason": "model provider ids in contracts: move to provider manifests"
+  }
+ }
+}

@@ -1,0 +1,112 @@
+// Jini-first guard (owner 2026-12-19). Two CI checks, no dependencies so it runs before install:
+// 1. Core code (apps, features, packages) must not name a plugin or read a plugin's files by path. Plugins arrive through jini.plugin.json
+//    manifests and the Jini lifecycle loader; per-plugin ids in core mean someone hand-wired a plugin.
+//    Existing hits are listed in development/jini-first-baseline.json and may only shrink.
+// 2. A pull request body must carry a "Jini check:" line saying what Jini already offers for the change.
+import { readFileSync, readdirSync, statSync, existsSync } from 'node:fs';
+import { join, relative } from 'node:path';
+
+const coreRoots = ['apps', 'features', 'packages'];
+const skipDirs = new Set(['node_modules', 'dist', 'build', 'coverage', 'tests', '__tests__', 'fixtures', '.vite']);
+const sourceFile = /\.(ts|tsx|mts|cts|js|mjs|jsx)$/;
+const testFile = /\.(test|spec)\.[a-z]+$/;
+
+/** Plugin ids OM ships (content/agent-plugins/<id>) plus any id declared in a jini.plugin.json there. */
+export function pluginIds({ root }) {
+  const dir = join(root, 'content/agent-plugins');
+  if (!existsSync(dir)) return [];
+  const ids = new Set();
+  for (const name of readdirSync(dir)) {
+    if (!statSync(join(dir, name)).isDirectory()) continue;
+    ids.add(name);
+    const manifest = join(dir, name, 'jini.plugin.json');
+    if (existsSync(manifest)) {
+      try { const id = JSON.parse(readFileSync(manifest, 'utf8')).id; if (typeof id === 'string') ids.add(id); } catch { /* a bad manifest is the plugin checks' job */ }
+    }
+  }
+  return [...ids].sort();
+}
+
+function walk({ dir, out }) {
+  for (const name of readdirSync(dir)) {
+    if (skipDirs.has(name) || name.startsWith('.')) continue;
+    const path = join(dir, name);
+    const stat = statSync(path);
+    if (stat.isDirectory()) walk({ dir: path, out });
+    else if (sourceFile.test(name) && !testFile.test(name) && !name.endsWith('.d.ts')) out.push(path);
+  }
+}
+
+function escapeRegExp(text) { return text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'); }
+
+/** Count quoted plugin-id literals per file, e.g. 'calendar' or "ainsep-browser". */
+export function pluginIdHits({ source, ids }) {
+  if (!ids.length) return {};
+  const pattern = new RegExp(`(['"\`])(${ids.map(escapeRegExp).join('|')})\\1`, 'g');
+  const hits = {};
+  for (const match of source.matchAll(pattern)) hits[match[2]] = (hits[match[2]] ?? 0) + 1;
+  // Reading a plugin's files by repo path bypasses its manifest. Importing @jini-ai/agent-plugins/<x> is the right way and is not counted.
+  const paths = source.match(/['"`](?![^'"`\n]*@jini-ai\/)[^'"`\n]*agent-plugins\/[a-z0-9-]+/g)?.length ?? 0;
+  if (paths) hits['agent-plugins/<path>'] = paths;
+  return hits;
+}
+
+export function scanCore({ root }) {
+  const ids = pluginIds({ root });
+  const files = [];
+  for (const top of coreRoots) {
+    const base = join(root, top);
+    if (!existsSync(base)) continue;
+    for (const pkg of readdirSync(base)) {
+      const src = join(base, pkg, 'src');
+      if (existsSync(src)) walk({ dir: src, out: files });
+    }
+  }
+  const found = {};
+  for (const file of files) {
+    const hits = pluginIdHits({ source: readFileSync(file, 'utf8'), ids });
+    if (Object.keys(hits).length) found[relative(root, file)] = hits;
+  }
+  return found;
+}
+
+/** New or grown hits fail; shrunk hits fail too, so the baseline is trimmed in the same PR. */
+export function compareBaseline({ found, baseline }) {
+  const errors = [];
+  for (const [file, hits] of Object.entries(found)) {
+    for (const [id, count] of Object.entries(hits)) {
+      const allowed = baseline[file]?.ids?.[id] ?? 0;
+      if (count > allowed) errors.push(`${file}: names plugin '${id}' ${count}x (baseline ${allowed}). Core must not name plugins: declare it in the plugin's jini.plugin.json and load it through Jini, or ask Jini for the missing capability.`);
+    }
+  }
+  for (const [file, entry] of Object.entries(baseline)) {
+    for (const [id, allowed] of Object.entries(entry.ids ?? {})) {
+      const count = found[file]?.[id] ?? 0;
+      if (count < allowed) errors.push(`${file}: '${id}' is down to ${count} (baseline ${allowed}). Lower development/jini-first-baseline.json in this PR.`);
+    }
+  }
+  return errors;
+}
+
+/** Bots and the release flow are exempt; everyone else states what Jini already has. */
+export function prBodyErrors({ body, author }) {
+  if (body === undefined) return [];
+  if (/\[bot\]$/.test(author ?? '')) return [];
+  const line = /^\s*[-*]?\s*\**Jini check:?\**:?\s*(.+)$/im.exec(body ?? '');
+  if (!line || line[1].trim().length < 12) return ['PR body needs a "Jini check:" line naming what Jini (CAPABILITIES.md, @jini-ai/* exports, agent-plugins) already offers for this change and why OM code is still needed. See .github/pull_request_template.md.'];
+  return [];
+}
+
+export function checkJiniFirst({ root = process.cwd(), body = process.env.OM_PR_NUMBER ? (process.env.OM_PR_BODY ?? '') : undefined, author = process.env.OM_PR_AUTHOR } = {}) {
+  const baselinePath = join(root, 'development/jini-first-baseline.json');
+  const baseline = existsSync(baselinePath) ? JSON.parse(readFileSync(baselinePath, 'utf8')).files : {};
+  return [...compareBaseline({ found: scanCore({ root }), baseline }), ...prBodyErrors({ body, author })];
+}
+
+if (import.meta.url === `file://${process.argv[1]}`) {
+  if (process.argv.includes('--print')) { console.log(JSON.stringify(scanCore({ root: process.cwd() }), null, 1)); process.exit(0); }
+  const errors = checkJiniFirst();
+  for (const error of errors) console.error(`jini-first: ${error}`);
+  if (errors.length) process.exit(1);
+  console.log('jini-first: ok');
+}
