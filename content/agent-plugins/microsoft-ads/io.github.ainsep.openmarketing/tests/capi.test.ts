@@ -78,3 +78,35 @@ it("retains unknown after egress/receipt loss and never issues an uncertain rese
   expect(await backend.deliver(conversionInput())).toMatchObject({ ok: true, value: { status: "unknown" } });
   expect(f.credentials).toEqual(["connection"]);
 });
+
+it("releases the conversion deadline after decoding the receipt", async () => {
+  const f = conversionFixture();
+  const caller = new AbortController();
+  const signals: (AbortSignal | null | undefined)[] = [];
+  const response = Response.json({ PartialErrors: [] });
+  const backend = createConversionDelivery({ ...f.conversionDependencies, fetch: async (_url, init) => {
+    signals.push(init?.signal);
+    return response;
+  } });
+  expect(await backend.deliver(conversionInput(), { signal: caller.signal })).toEqual({ ok: true, value: { status: "delivered" } });
+  expect(response.bodyUsed).toBe(true);
+  caller.abort();
+  expect(signals.map(signal => signal?.aborted)).toEqual([false]);
+});
+
+it("cancels a stalled conversion body and retains the uncertain delivery", async () => {
+  const f = conversionFixture();
+  const caller = new AbortController();
+  let cancelled = false;
+  const body = new ReadableStream({
+    pull(stream) {
+      stream.enqueue(Buffer.from('{"PartialErrors":[]}'));
+      caller.abort();
+    },
+    cancel() { cancelled = true; },
+  }, { highWaterMark: 0 });
+  const backend = createConversionDelivery({ ...f.conversionDependencies, fetch: async () => new Response(body) });
+  expect(await backend.deliver(conversionInput(), { signal: caller.signal })).toEqual({ ok: true, value: { status: "unknown" } });
+  expect(cancelled).toBe(true);
+  expect(body.locked).toBe(false);
+});

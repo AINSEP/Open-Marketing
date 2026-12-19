@@ -27,6 +27,7 @@ export function createMicrosoftAdsAdapter(required: MicrosoftAdsDependencies): M
     const checked = prepare({ dependencies, input }, options);
     if (!checked.ok) return checked;
     const deadlineSignal = dependencies.timeoutSignal({ milliseconds: 60000 });
+    // JINI gap: this deadline port injects an AbortSignal, while createDeadlineSignal takes a cancellable wait.
     const signal = options?.signal ? AbortSignal.any([options.signal, deadlineSignal]) : deadlineSignal;
     const execution = { dependencies, input: checked.value, signal };
     let result: Outcome<unknown>;
@@ -138,7 +139,7 @@ async function readResponse(required: { response: Response; signal: AbortSignal 
       default: return failure({ code: "unavailable" });
     }
   }
-  const result = await readJson({ response });
+  const result = await readJson({ response, signal });
   if (signal.aborted && result.ok) return { ...failure({ code: "expired" }), receivedBody: result.value };
   if (signal.aborted) return failure({ code: "expired" });
   return result;
@@ -159,22 +160,35 @@ async function resolveCredentials(required: { dependencies: MicrosoftAdsIoDepend
 /** Bound streamed bytes irrespective of Content-Length, shared by JSON and ZIP downloads.
  * @complexity O(b) time/space, b<=maxBytes; cancels the reader on overflow.
  */
-export async function readBounded(required: { response: Response; maxBytes: number }): Promise<Outcome<Uint8Array>> {
+export async function readBounded(required: { response: Response; maxBytes: number; signal?: AbortSignal }): Promise<Outcome<Uint8Array>> {
   const reader = required.response.body?.getReader();
   if (!reader) return failure({ code: "protocol_mismatch" });
+  // A response already returned at the deadline can still supply late receipt evidence.
+  const signal = required.signal?.aborted ? undefined : required.signal;
+  const cancel = () => { void reader.cancel().catch(() => undefined); };
+  signal?.addEventListener("abort", cancel, { once: true });
+  try {
+    return await collectBody({ reader, maxBytes: required.maxBytes, signal });
+  } finally {
+    signal?.removeEventListener("abort", cancel);
+    reader.releaseLock();
+  }
+}
+async function collectBody(required: { reader: ReadableStreamDefaultReader<Uint8Array>; maxBytes: number; signal?: AbortSignal }): Promise<Outcome<Uint8Array>> {
+  const { reader, maxBytes, signal } = required;
   const chunks: Uint8Array[] = [];
   let size = 0;
   while (true) {
     const part = await reader.read();
-    if (part.done) break;
+    if (signal?.aborted) return failure({ code: "expired" });
+    if (part.done) return { ok: true, value: Buffer.concat(chunks) };
     size += part.value.byteLength;
-    if (size > required.maxBytes) { await reader.cancel(); return failure({ code: "limit_exceeded" }); }
+    if (size > maxBytes) { await reader.cancel(); return failure({ code: "limit_exceeded" }); }
     chunks.push(part.value);
   }
-  return { ok: true, value: Buffer.concat(chunks) };
 }
 /** Parse bounded JSON without exposing provider bodies in errors. @complexity O(b<=1MiB). */
-async function readJson(required: { response: Response }): Promise<Outcome<unknown>> {
+async function readJson(required: { response: Response; signal?: AbortSignal }): Promise<Outcome<unknown>> {
   const bytes = await readBounded({ ...required, maxBytes: 1048576 });
   if (!bytes.ok) return bytes;
   try { return { ok: true, value: JSON.parse(Buffer.from(bytes.value).toString("utf8")) as unknown }; } catch { return failure({ code: "protocol_mismatch" }); }
