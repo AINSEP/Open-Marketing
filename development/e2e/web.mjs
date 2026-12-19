@@ -65,7 +65,9 @@ export async function openWeb({ env, base, log, headed = false, deferBootstrap =
 }
 
 function startServer({ env, log }) {
-  return ownedChild({ executable: env.OM_NODE_EXECUTABLE, args: [env.OM_SERVER_ENTRY], cwd: root, env, stdout: 'pipe', log });
+  // Resolve Playwright's installed browser before the server inherits an empty scratch cache.
+  const serverEnv = { ...env, OM_E2E_CHROMIUM: env.OM_E2E_CHROMIUM ?? chromium.executablePath() };
+  return ownedChild({ executable: env.OM_NODE_EXECUTABLE, args: [env.OM_SERVER_ENTRY], cwd: root, env: serverEnv, stdout: 'pipe', log });
 }
 
 export async function openBatchWeb({ isolated }, { headed = false } = {}) {

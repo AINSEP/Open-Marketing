@@ -110,8 +110,7 @@ function guardBrowserModules({ io, config, fault }) {
     return { ...module,
       /** @param {Record<string, unknown>} required @param {Record<string, unknown>} [optional] */
       createBrowserBackend(required, optional) {
-        const launch = locked || process.env.OM_E2E_BROWSER_WS
-          ? { launch: ({ ...args }) => fixtureBrowser({ ...args, config, fault }) } : optional;
+        const launch = locked ? { launch: ({ ...args }) => fixtureBrowser({ ...args, config, fault }) } : optional;
         return browserGuard({ driver: module.createBrowserBackend(required, launch), config, fault });
     } };
   };
@@ -155,7 +154,10 @@ async function batchBrowserContext({ endpoint, settings }) {
   const browser = await chromium.connect(endpoint, { timeout: 20_000 });
   try {
     const context = await browser.newContext(settings);
-    context.once('close', () => void browser.close().catch(() => undefined));
+    const closeContext = context.close.bind(context);
+    let closing;
+    // A connected Browser owns this connection. Disconnect after the context close reply arrives.
+    context.close = options => closing ??= closeContext(options).finally(() => browser.close());
     return context;
   } catch (error) {
     await browser.close();
