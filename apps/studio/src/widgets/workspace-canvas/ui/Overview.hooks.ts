@@ -78,14 +78,20 @@ function useSetupReads({ api, runtime, snapshot, settings, dismissed }: Overview
     { enabled: showChecklist && !!tool, staleTime: 0 });
   const recentMedia = useFetchQuery({ key: ['overview', 'media'], fetch: () => readOverviewMedia({ api: media! }) }, { enabled: connected && !!media, staleTime: 0 });
   const browsers = useBrowserBackends({ api, enabled: showChecklist });
-  const companion = browserCompanion({ inventory: browsers });
+  const companion = missingCompanion({ inventory: browsers });
   const accounts = connectedAccounts({ packages: packages.data, saved: connections.data });
   const steps = setupSteps({ ...accounts,
     ai: settings ? settings.ready && settings.settings.mode !== 'sandbox' : undefined,
-    companion: companion?.installation === 'missing' ? companion.label : undefined,
+    companion,
     brand: brand.status === 'success' ? Boolean(brand.data?.kit.business.name.trim()) : undefined,
     media: media?.upload ? recentMedia.data?.uploaded : undefined });
   return { steps: showChecklist ? steps : [], packages, recentMedia };
+}
+
+/** The companion's name while it still needs installing, so the checklist can say what to install. */
+function missingCompanion({ inventory }: Parameters<typeof browserCompanion>[0]): string | undefined {
+  const companion = browserCompanion({ inventory });
+  return companion?.installation === 'missing' ? companion.label : undefined;
 }
 
 function connectedAccounts({ packages, saved }: {
