@@ -661,13 +661,24 @@ export function createChatSession(required: Dependencies): ChatSession {
   async function findAcceptedStart(input: { messageId: string; conversationId?: string; signal: AbortSignal }): Promise<StudioRun | undefined> {
     const match = { prefix: 'om-chat-send-' + input.messageId + ':', signal: input.signal };
     if (input.conversationId) return acceptedInHistory({ ...match, conversationId: input.conversationId });
-    const list = await required.api.conversations?.({ signal: input.signal });
-    const rows = list?.ok && conversationListSchema.safeParse(list.value);
-    if (!rows || !rows.success) return;
-    // A sidebar refresh can see the committed chat before the start receipt arrives.
-    const recent = rows.data.items.slice(0, 5);
-    const receipts = await Promise.all(recent.map(row => acceptedInHistory({ ...match, conversationId: row.conversationId })));
-    return receipts.find(receipt => receipt !== undefined);
+    let cursor: string | undefined;
+    for (let page = 0; page < 5 && !input.signal.aborted; page++) {
+      const list = await required.api.conversations?.({ signal: input.signal, cursor });
+      const rows = list?.ok && conversationListSchema.safeParse(list.value);
+      if (!rows || !rows.success) return;
+      const receipt = await findAcceptedInChats({ ...match, chats: rows.data.items });
+      if (receipt || !rows.data.cursor) return receipt;
+      cursor = rows.data.cursor;
+    }
+  }
+  async function findAcceptedInChats(input: { prefix: string; signal: AbortSignal; chats: ConversationSummary[] }): Promise<StudioRun | undefined> {
+    for (let offset = 0; offset < input.chats.length && !input.signal.aborted; offset += 5) {
+      const batch = input.chats.slice(offset, offset + 5);
+      const receipts = await Promise.all(batch.map(({ conversationId }) =>
+        acceptedInHistory({ ...input, conversationId }).catch(() => undefined)));
+      const receipt = receipts.find(value => value !== undefined);
+      if (receipt) return receipt;
+    }
   }
   async function acceptedInHistory(input: { conversationId: string; prefix: string; signal: AbortSignal }): Promise<StudioRun | undefined> {
     let cursor: string | undefined;

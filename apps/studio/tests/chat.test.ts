@@ -214,6 +214,56 @@ it.each(lostReceiptOutcomes)(
   },
 );
 
+it('keeps a timed-out turn visible and reattaches the original run beyond the first history page', async () => {
+  const host = testStudio();
+  const user = userEvent.setup();
+  const chat = { conversationId: 'saved', title: 'Recovered chat', createdAt: 1000, updatedAt: 1000 };
+  const otherChats = Array.from({ length: 25 }, (_, index) => ({ ...chat, conversationId: 'other-' + index }));
+  const history = Promise.withResolvers<void>();
+  const draft = 'Review this campaign.';
+  const posts: (string | null)[] = [];
+  const api = createHttpStudioApi({ baseUrl: 'https://fixture.test', runtime: host.props.runtime, observer: { observe() {} },
+    async fetch(input, init) {
+      const { pathname, searchParams } = new URL(String(input));
+      switch (pathname) {
+        case '/api/runs':
+          posts.push(new Headers(init?.headers).get('x-correlation-id'));
+          return lostRunReceipt({ outcome: 'timeout', signal: init?.signal, onAbort() {} });
+        case '/api/conversations':
+          return Response.json({ ok: true, value: searchParams.get('cursor') === 'next-page'
+            ? { items: [chat], cursor: null } : { items: otherChats, cursor: 'next-page' } });
+        case '/api/conversations/saved':
+          await history.promise;
+          return Response.json({ ok: true, value: { conversation: chat, cursor: null,
+            messages: [{ id: posts[0] + ':original-run', role: 'user', text: draft }] } });
+        case '/api/runs/original-run/events':
+          return Response.json({ ok: true, value: { runId: 'original-run', status: 'completed', events: [
+            { protocolVersion: 1, eventId: 'reply', runId: 'original-run', sequence: 1, correlationId: 'reply', traceId: 'reply', kind: 'delta', payload: { text: 'Reply from the recovered run.' } },
+            { protocolVersion: 1, eventId: 'end', runId: 'original-run', sequence: 2, correlationId: 'reply', traceId: 'reply', kind: 'ended', payload: {} },
+          ] } });
+        default:
+          return Response.json({ ok: true, value: { conversation: otherChats.find(row => '/api/conversations/' + row.conversationId === pathname), cursor: null,
+            messages: [{ id: 'om-chat-send-other:other-run', role: 'user', text: draft }] } });
+      }
+    },
+  });
+  Object.assign(host.props.api, { start: api.start, conversations: api.conversations, conversation: api.conversation, events: api.events });
+  try {
+    render(createElement(OMChatPane, { ...host.props, sample: true, available: true, open: true, toggle() {} }), { wrapper: TestChatProviders });
+    await user.type(screen.getByRole('textbox'), draft);
+    await user.click(screen.getByRole('button', { name: 'Send' }));
+    await waitFor(() => expect(posts).toHaveLength(1));
+    await act(async () => { host.timer.advance({ ms: 15000 }); });
+    expect(await screen.findByText(/Still starting/)).toBeDefined();
+    expect(screen.getByText(draft, { selector: '.jini-message-content' })).toBeDefined();
+    expect(screen.queryByText(/Hello! Ask me/)).toBeNull();
+    history.resolve();
+    expect(await screen.findByText('Reply from the recovered run.')).toBeDefined();
+    expect(host.props.session.getSnapshot().conversationId).toBe('saved');
+    expect(posts).toEqual([expect.stringMatching(/^om-chat-send-test-\d+$/)]);
+  } finally { history.resolve(); host.dispose(); }
+});
+
 it('loads the chosen server conversation into Jini and uses server model choices with the existing settings write', async () => {
   const host = testStudio(), writes: unknown[] = [];
   let settings: AssistantSettings = { mode: 'sandbox', provider: 'acme-models', model: 'fixture-model', connectionId: 'connection' };
