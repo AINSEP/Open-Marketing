@@ -140,6 +140,7 @@ function maximumPrice(required: { prices: z.infer<typeof pricingSchema> }): Outc
 /** Bounded read-only evidence requests never authorize a Messages POST; all failures are pre-send. */
 async function readPricing(required: { dependencies: TwilioMessageDependencies; credential: Credential; url: string }, optional?: CallOptions): Promise<Outcome<unknown>> {
   const deadline = required.dependencies.deadlineSignal({ timeoutMs: 10000 });
+  // JINI gap: this deadline port injects an AbortSignal, while createDeadlineSignal takes a cancellable wait.
   const signal = optional?.signal ? AbortSignal.any([deadline, optional.signal]) : deadline;
   signal.throwIfAborted();
   const response = await required.dependencies.fetch(required.url, { method: "GET", redirect: "error", signal,

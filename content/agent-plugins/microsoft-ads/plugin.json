@@ -34,7 +34,7 @@
       {"capabilityId": "report.account-spend.v1", "version": 1, "pluginId": "microsoft-ads", "schemaFingerprint": "3ed0ddc2685af26fe5087bbd870042e9560b7f02bda9efa56cc986bbf6a5cca9", "admitted": true, "effects": ["read"]},
       {"capabilityId": "report.metrics.v1", "version": 1, "pluginId": "microsoft-ads", "schemaFingerprint": "3ed0ddc2685af26fe5087bbd870042e9560b7f02bda9efa56cc986bbf6a5cca9", "admitted": true, "effects": ["read"]},
       {"capabilityId": "campaign.create-paused.v1", "version": 1, "pluginId": "microsoft-ads", "schemaFingerprint": "ffb393f0127cdb6bd459fde81c366806f9894f9945258bda217566a2e1707fc1", "admitted": true, "effects": ["write"]},
-      {"capabilityId": "conversion.deliver.v1", "version": 1, "pluginId": "microsoft-ads", "schemaFingerprint": "814c9e8550de9e59d2069bcca77ff6393d0114205528fa916a705e5d23bfb6a0", "admitted": true, "effects": ["conversion"]}
+      {"capabilityId": "conversion.deliver.v1", "version": 1, "pluginId": "microsoft-ads", "schemaFingerprint": "362c017a9503950c6150cc391e606bcc153db1c8460a153491e791ebee06ad91", "admitted": true, "effects": ["conversion"]}
     ]
   } }
 }

@@ -49,6 +49,12 @@ describe('boundary conformance', () => {
    expect(edgeViolations({ from, to: 'node_modules/' + specifier, specifier, packages })).toContain('server-agent-runtime');
   }
  });
+ it('allows only named timezone helpers through server calendar composition', () => {
+  const edge = { from: 'apps/server/src/composition/local-calendar.ts', to: 'node_modules/@jini-ai/daemon', specifier: '@jini-ai/daemon', packages };
+  expect(edgeViolations({ ...edge, names: ['partsInTimezone', 'localDayStart'] })).toEqual([]);
+  expect(edgeViolations({ ...edge, names: ['*'] })).toContain('server-agent-runtime');
+  expect(edgeViolations({ ...edge, names: ['partsInTimezone', 'createRoutineService'] })).toContain('server-agent-runtime');
+ });
  it('relocation changes one glob and leaves consumer spelling/graph unchanged', async () => {
   const root = mkdtempSync(join(tmpdir(),'om-relocate-'));
   try {

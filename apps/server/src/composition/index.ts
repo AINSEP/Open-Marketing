@@ -1,5 +1,6 @@
 import { bindAssistantEventReads } from '../assistant-event-reads.js';
 import { createKernelSqliteEventLog } from './assistant-event-log.js';
+import { safetyCalendar } from './local-calendar.js';
 import { localAccessPath, localAccessStatusSchema } from '@open-marketing/contracts';
 import { projectToolCatalog } from './tool-catalog-evidence.js';
 import { readSqlAddonChoices } from './bundled-addon-choices.js';
@@ -436,7 +437,7 @@ export async function bootServer(required: {
                 listUsage: () => listProcessUsage({}), samplePrivateMemory: input => sampleProcessPrivateMemory({ pids: input.pids, platform: process.platform }) } }),
             campaigns: createSqlCampaignRepo({ db: campaignDb }, { observer: required.observer }),
             campaignDeployments: bindAgentPluginJobs({ ...required, unit: database.unit }).campaignDeployments,
-            safety: createSqlSafetyRepo({ db: safetyDb, clock: required.clock, ids: required.ids, ownerTimezone: config.value.timezone, observer: required.observer }),
+            safety: createSqlSafetyRepo({ db: safetyDb, clock: required.clock, ids: required.ids, ownerTimezone: config.value.timezone, calendar: safetyCalendar, observer: required.observer }),
             confirmations: resources.confirmations, integrations, approver: localApprover({ credentials: credentials.value }),
         };
         const sharePlugins = await required.io.mediaSharePlugins?.({ env: required.env });
