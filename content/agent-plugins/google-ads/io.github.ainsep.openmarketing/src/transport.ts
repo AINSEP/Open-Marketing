@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { createDeadlineSignal, readFetchResponseText, ResponseLimitExceededError } from "@jini-ai/platform/fetch-with-timeout";
 import type { CallContext, CallOptions, ClockPort, ObserverPort, Outcome, PluginCapabilityDependencies, ServiceContext } from "@open-marketing/contracts";
 import { callContextSchema, metricBatchSchema, parseBoundary, parseExactIntegerJson, pluginConfigurationSchema, serviceContextSchema } from "@open-marketing/contracts";
 import { failure, parse, success, id, numericId, object, text } from "./schema.ts";
@@ -24,7 +25,8 @@ export function createCallTransport(required: { dependencies: PluginCapabilityDe
   if (!manager.success) return failure<never>({ code: "invalid_input", message: "Invalid Google manager setting" });
   const { scope, connectionId, accountId } = configuration.value;
   const binding = { scope, connectionId, customerId: accountId };
-  const signal = readSignal({ signal: optional?.signal });
+  // JINI gap: this factory returns a reusable transport without an invocation-end disposal hook.
+  const signal = AbortSignal.any([AbortSignal.timeout(30000), ...(optional?.signal ? [optional.signal] : [])]);
   const transport = createGoogleRestTransport({ binding,
     credentials: { access: async () => {
       const credential = await dependencies.credentials.access({ connectionId, accountId }, { ...optional, signal });
@@ -38,10 +40,6 @@ export function createCallTransport(required: { dependencies: PluginCapabilityDe
     http: createHttpAdapter({ fetch: dependencies.fetch, observer: dependencies.observer, signal }),
   });
   return success({ value: { binding, transport, configuration: configuration.value } });
-}
-/** Caller cancellation can only shorten the shared 30s call deadline. O(1), no I/O. */
-export function readSignal({ signal }: { signal?: AbortSignal }): AbortSignal {
-  return AbortSignal.any([AbortSignal.timeout(30000), ...(signal ? [signal] : [])]);
 }
 /** OAuth credentials remain in the server/plugin path. Fixed Search and Data Manager
  * endpoints, per-advertiser credential lookup, no retries or legacy upload.
@@ -180,32 +178,29 @@ async function httpRequest(required: { fetch: typeof fetch; observer: ObserverPo
   const maxBytes = Math.min(input.maxBytes, 1048576);
   if (Buffer.byteLength(input.body ?? "") > maxBytes) return failure({ code: "limit_exceeded", message: "Vendor request exceeds payload bound" });
   let outcome: Outcome<{ status: number; body: unknown; requestId?: string }>;
+  const { signal, dispose } = createDeadlineSignal({ waitMs: Math.min(input.timeoutMs, 15000) }, { signal: required.signal });
   try {
-    const timeout = AbortSignal.timeout(Math.min(input.timeoutMs, 15000));
-    const signal = required.signal ? AbortSignal.any([required.signal, timeout]) : timeout;
     const response = await required.fetch(input.url, { method: optional.method, headers: input.headers, body: input.body, redirect: "error", signal });
-    const body = await readBody({ response, maxBytes });
+    const body = await readBody({ response, maxBytes, signal });
     // HTTP 429 is sufficient quota evidence even when the Ads error body cannot be decoded.
     if (!body.ok && response.status === 429 && input.url.startsWith("https://googleads.googleapis.com/")) outcome = success({ value: { status: 429, body: null } });
     else if (!body.ok) outcome = body;
     else outcome = success({ value: { status: response.status, body: body.value, ...requestId({ value: response.headers.get("request-id") }) } });
   } catch { outcome = failure({ code: "unavailable", message: "Google transport outcome is unknown" }); }
+  finally { dispose(); }
   observe({ observer: required.observer, input, outcome: outcome.ok ? "received" : outcome.error.code });
   return outcome;
 }
-async function readBody(required: { response: Response; maxBytes: number }): Promise<Outcome<unknown>> {
-  if (!required.response.body) return failure({ code: "invalid_input", message: "Empty Google response" });
-  const reader = required.response.body.getReader();
-  const chunks: Uint8Array[] = [];
-  let size = 0;
-  while (true) {
-    const chunk = await reader.read();
-    if (chunk.done) break;
-    size += chunk.value.byteLength;
-    if (size > required.maxBytes) { await reader.cancel(); return failure({ code: "limit_exceeded", message: "Google response exceeds payload bound" }); }
-    chunks.push(chunk.value);
+async function readBody(required: { response: Response; maxBytes: number; signal: AbortSignal }): Promise<Outcome<unknown>> {
+  const { response, maxBytes, signal } = required;
+  if (!response.body) return failure({ code: "invalid_input", message: "Empty Google response" });
+  try {
+    const { text } = await readFetchResponseText({ response, maxResponseBytes: maxBytes, signal, result: "details" });
+    return parseExactIntegerJson({ text }, { numericTextKeys: ["conversions", "conversionsValue"] });
+  } catch (error) {
+    if (error instanceof ResponseLimitExceededError) return failure({ code: "limit_exceeded", message: "Google response exceeds payload bound" });
+    throw error;
   }
-  return parseExactIntegerJson({ text: Buffer.concat(chunks).toString("utf8") }, { numericTextKeys: ["conversions", "conversionsValue"] });
 }
 function requestId(required: { value: string | null }): { requestId?: string } {
   const parsed = parse<string>({ schema: id, input: required.value });

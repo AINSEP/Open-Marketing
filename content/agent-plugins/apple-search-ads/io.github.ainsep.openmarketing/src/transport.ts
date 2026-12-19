@@ -1,3 +1,4 @@
+import { createDeadlineSignal } from "@jini-ai/platform/fetch-with-timeout";
 import { z } from "zod";
 import { appErrorSchema, callContextSchema, epochSchema, idSchema, scopeSchema } from "@open-marketing/contracts";
 import type { CallContext, CallOptions, ClockPort, ObserverPort, Outcome } from "@open-marketing/contracts";
@@ -122,7 +123,7 @@ function checkTime(required: { dependencies: AppleSearchAdsDependencies; expires
  */
 export async function send(required: { dependencies: AppleSearchAdsDependencies; request: AppleRequest; token: string; accountId: string | null }, optional?: CallOptions): Promise<Outcome<unknown>> {
   if (Buffer.byteLength(required.request.body ?? "") > 65536) return failure({ code: "limit_exceeded" });
-  const signal = AbortSignal.any([AbortSignal.timeout(15000), ...(optional?.signal ? [optional.signal] : [])]);
+  const { signal, dispose } = createDeadlineSignal({ waitMs: 15000 }, { signal: optional?.signal });
   try {
     const headers: Record<string, string> = { Authorization: "Bearer " + required.token, "Content-Type": "application/json" };
     if (required.accountId !== null) headers["X-AP-Context"] = "adAccountId=" + required.accountId;
@@ -132,6 +133,7 @@ export async function send(required: { dependencies: AppleSearchAdsDependencies;
     if (signal.aborted) return failure({ code: optional?.signal?.aborted ? "cancelled" : "unavailable" });
     return body;
   } catch { return failure({ code: optional?.signal?.aborted ? "cancelled" : "unavailable" }); }
+  finally { dispose(); }
 }
 
 /** No provider messages or token echoes escape, including on throttling/redirects. @complexity O(1). */

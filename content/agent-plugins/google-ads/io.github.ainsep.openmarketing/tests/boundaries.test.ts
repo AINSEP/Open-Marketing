@@ -144,3 +144,20 @@ test("inline canonical declarations have no orphaned binding files; tracked back
   }
   for (const name of ["search.v1", "reporting.v1", "stop.v1", "conversions.v1"]) await readFile(new URL(`../bindings/${name}.json`, import.meta.url));
 });
+
+test("keeps the HTTP deadline through response decoding and detaches after the body", async () => {
+  const caller = new AbortController();
+  const response = Response.json({ results: [] });
+  const signals: (AbortSignal | null | undefined)[] = [];
+  const http = createHttpAdapter({ signal: caller.signal, observer: { observe() {} }, fetch: async (_url, init) => {
+    signals.push(init?.signal);
+    return response;
+  } });
+  const result = await http.post({ url: "https://googleads.googleapis.com/v26/customers/1234567890/googleAds:search",
+    headers: {}, body: "{}", timeoutMs: 1000, maxBytes: 100, context: fixtureContext, operationId: "finished-body" });
+  assert.deepEqual(result, { ok: true, value: { status: 200, body: { results: [] } } });
+  assert.equal(response.bodyUsed, true);
+  assert.equal(response.body?.locked, false);
+  caller.abort();
+  assert.deepEqual(signals.map(signal => signal?.aborted), [false]);
+});

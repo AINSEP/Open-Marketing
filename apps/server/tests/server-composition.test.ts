@@ -9,6 +9,7 @@ import { assistantContextSchema, callContextSchema, modelProviderSchema, runGran
 import { bindModelCredentials, bootOwnerSettings, bootServer, desktopPid, ownerContext, parseBootEnvironment,
     type ServerBootIo } from '../src/composition/index.js';
 import { readLocalOwner } from '../src/composition/local-auth.js';
+import { loadMediaSharePlugins } from '../src/composition/media-sharing.js';
 import { createNodeBootIo } from '../src/composition/serve.js';
 import { removeStateRoot } from './state-root.js';
 
@@ -185,4 +186,27 @@ it('injects same-origin Studio configuration for buffer and string assets and re
     } finally {
         await removeStateRoot({ path: directory });
     }
+});
+
+it('uses a host-owned deadline when a packaged sharing module runs outside the workspace', async () => {
+    const projectRoot = await fs.mkdtemp(join(tmpdir(), 'om-sharing-'));
+    try {
+        const directory = join(projectRoot, 'content/agent-plugins/dropbox/io.github.ainsep.openmarketing');
+        await fs.mkdir(directory, { recursive: true });
+        const providerModule = new URL('../../../content/agent-plugins/dropbox/io.github.ainsep.openmarketing/media-share.mjs', import.meta.url);
+        await fs.copyFile(providerModule, join(directory, 'media-share.mjs'));
+        const caller = new AbortController();
+        const signals: (AbortSignal | null | undefined)[] = [];
+        const providers = await loadMediaSharePlugins({ projectRoot, env: {}, entries: ({ path }) => fs.readdir(path),
+            read: ({ path }) => fs.readFile(path, 'utf8'), load: ({ moduleUrl }) => import(moduleUrl), registryJson() { throw new Error('Unexpected registry read'); },
+            async fetch(_url, init) {
+                signals.push(init?.signal);
+                return Response.json({ url: 'https://www.dropbox.com/s/fixture', link_permissions: { effective_audience: { '.tag': 'public' },
+                    link_access_level: { '.tag': 'viewer' }, require_password: false } });
+            } });
+        const link = await providers.providers[0]!.publish({ remoteRef: 'id:fixture', accessToken: 'fixture', trace: {}, signal: caller.signal });
+        expect(link).toEqual({ url: 'https://www.dropbox.com/s/fixture' });
+        caller.abort();
+        expect(signals.map(signal => signal?.aborted)).toEqual([false]);
+    } finally { await fs.rm(projectRoot, { recursive: true, force: true }); }
 });

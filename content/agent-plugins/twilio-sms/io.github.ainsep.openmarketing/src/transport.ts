@@ -84,6 +84,7 @@ async function request(required: { dependencies: TwilioDependencies; prepared: P
   const { dependencies, prepared, credential } = required;
   try {
     const deadline = dependencies.deadlineSignal({ timeoutMs: 15000 });
+    // JINI gap: this deadline port injects an AbortSignal, while createDeadlineSignal takes a cancellable wait.
     const signal = optional?.signal ? AbortSignal.any([deadline, optional.signal]) : deadline;
     signal.throwIfAborted();
     const response = await dependencies.fetch(prepared.url, { method: "GET", redirect: "error", signal, headers: { Authorization: buildAuthorizationHeader({ connection: { username: credential.apiKeySid, token: credential.apiKeySecret }, schemes: [] }), Accept: "application/json" } });

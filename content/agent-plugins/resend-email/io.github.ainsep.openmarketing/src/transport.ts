@@ -76,6 +76,7 @@ async function send(required: { dependencies: ResendEmailDependencies; prepared:
   const { dependencies, prepared } = required;
   try {
     const deadline = dependencies.deadline({ timeoutMs: 10000 });
+    // JINI gap: this deadline port injects an AbortSignal, while createDeadlineSignal takes a cancellable wait.
     const signal = optional?.signal ? AbortSignal.any([deadline, optional.signal]) : deadline;
     if (signal.aborted) return failure({ code: "unavailable" });
     const response = await dependencies.fetch(required.url, {

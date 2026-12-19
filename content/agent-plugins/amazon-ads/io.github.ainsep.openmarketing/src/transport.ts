@@ -129,6 +129,7 @@ function beforeEgress(required: { dependencies: AmazonDependencies; credential: 
 /** Combine the host deadline and caller cancellation through body consumption. @complexity O(1). */
 function signal(required: { dependencies: AmazonDependencies }, optional?: CallOptions): AbortSignal {
   const deadline = required.dependencies.createDeadlineSignal({ timeoutMs: 15000 });
+  // JINI gap: this deadline port injects an AbortSignal, while createDeadlineSignal takes a cancellable wait.
   return optional?.signal ? AbortSignal.any([deadline, optional.signal]) : deadline;
 }
 /** Only documented 200 responses accepted; 207 item-level outcomes fail closed. @complexity O(1). */
