@@ -59,6 +59,8 @@ export const omInputExamples: Readonly<Record<string, CommandDefinition['example
     "om_data_describe": {},
     "om_email_review_cancel": {"draftId": "example-draft","revision": 1},
     "om_email_schedule_review": {"draftId": "example-draft","revision": 1,"scheduledAt": 1911945600000,"timeZone": "UTC"},
+    "om_forms_get": {"slug": "sample-enquiries"},
+    "om_forms_edit": {"slug": "sample-enquiries", "expectedPublicationId": "publication_123", "fields": [{"id": "email", "label": "Work email", "required": true}]},
     "om_forms_preview": {"slug": "sample-enquiries"},
     "om_forms_publish": {"publication": {"publicationId": "form_publication_123","formDefinitionId": "sample-enquiries","slug": "sample-enquiries","version": 1,"fields": [{"id": "email","label": "Email","type": "email","required": true}],"consent": [],"publishedAt": 1790000000000}},
     "om_forms_submissions": {"publicationId": "form_publication_123","page": {"limit": 10}},

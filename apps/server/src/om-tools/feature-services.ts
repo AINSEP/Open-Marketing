@@ -4,6 +4,7 @@ import type { PaidSendingAllowances } from '@open-marketing/safety';
 import type { bindAlerts } from '../composition/alerts.js';
 import type { bindReporting } from '../composition/reporting.js';
 import type { ContactService } from '@open-marketing/contacts';
+import type { FormSettings } from './form-settings.js';
 import type { FormsService } from '@open-marketing/forms';
 import type { bindOrganicSchedules } from '../composition/organic-schedules.js';
 import type { LeadEntry } from './lead-entry.js';
@@ -35,6 +36,7 @@ export interface OmFeatureServices {
     creative?: CreativeToolBinding;
     contacts?: ContactService;
     forms?: FormsService;
+    formSettings?: FormSettings;
     leads?: LeadsService;
     leadEntry?: LeadEntry;
     organicSchedules?: ReturnType<typeof bindOrganicSchedules>;

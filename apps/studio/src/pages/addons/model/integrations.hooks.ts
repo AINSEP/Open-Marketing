@@ -1,6 +1,6 @@
 /** Secure owner form state. Tokens never enter snapshots, messages, or local storage. */
 import { useEffect, useRef, useState } from 'react';
-import type { ChangeEvent, FormEvent, MouseEvent } from 'react';
+import type { FormEvent, MouseEvent } from 'react';
 import { withRefreshHint } from '../../../shared/api/write-error.js';
 import { useAddonOperation } from '../../../shared/api/addon-operation.hooks.js';
 import { setConversionSettingsSchema, conversionSettingsStatusSchema, connectIntegrationTokenSchema, pluginSecretSaveSchema, pluginSecretStatusSchema,
@@ -61,16 +61,24 @@ export function useMailProvider(required: IntegrationsPageProps) {
   };
   useEffect(() => { const active = required.runtime.abort(); controller.current = active; lock.current = false; void perform({ work: load }); return () => active.abort(); }, [required.api, required.runtime]);
   /** Native select ABI; values remain local until an explicit save. */
-  const change = (event: ChangeEvent<HTMLSelectElement>): void => { setSelected(event.currentTarget.value); };
+  const change = ({ value }: { value: string }): void => { setSelected(value); };
   /** Native email ABI; the shared API schema validates before any request. */
-  const changeFrom = (event: ChangeEvent<HTMLInputElement>): void => { setAlertFrom(event.currentTarget.value); };
+  const changeFrom = ({ value }: { value: string }): void => { setAlertFrom(value); };
   /** Clearing is a draft edit; Save persists null to restore the plugin default. */
   const resetFrom = (): void => { setAlertFrom(''); };
   const save = (): void => { void perform({ work: saveSelection }); };
   const refresh = (): void => { void perform({ work: load }); };
   return { operation, settings, selected, alertFrom, status: t(status), busy, canSave, change, changeFrom, resetFrom, save, refresh,
     hasSavedSettings: !!(settings?.selected || settings?.alertFrom),
-    stale: settings?.selected && !settings.candidates.some(row => row.pluginId === settings.selected) };
+    options: mailOptions({ settings, t }) };
+}
+function mailOptions({ settings, t }: { settings: MailProviderSettings | null; t: ReturnType<typeof useT> }) {
+  if (!settings) return [];
+  const options = settings.candidates.map(row => ({ value: row.pluginId, disabled: row.status !== 'connected',
+    label: t('{name} ({status})', { name: row.label, status: t(row.status === 'connected' ? 'Connected' : 'Unavailable') }) }));
+  if (settings.selected && !options.some(option => option.value === settings.selected))
+    options.unshift({ value: settings.selected, disabled: true, label: t('{name} ({status})', { name: settings.selected, status: t('Unavailable') }) });
+  return options;
 }
 /** A failed connections read keeps an explicit error beside the empty list. */
 function messagingView(required: { outcome: Outcome<MessageConnection[]> }): { items: MessageConnection[]; error: string | null } {
