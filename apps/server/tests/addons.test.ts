@@ -1242,7 +1242,11 @@ it('seeds a declared registry package unchanged and retains activation on restar
         }
         const described = value({ result: await binding.addons.describe({ context, kind: 'agent-plugin', id: row.id, revision: row.revision, skill: 'higgsfield-media' }) });
         expect(described.instructions).toContain('OM host guidance:');
-        expect(f.sessionEvents).toContain('reload:agent-plugin:higgsfield-media:higgsfield');
+        const connections = value({ result: await binding.externalMcp.list({ context, pluginId: row.id }) });
+        expect(connections.map(connection => connection.connectionId)).toEqual(['agent-plugin:higgsfield-media:higgsfield']);
+        expect(f.sessionEvents.filter(event => event.startsWith('reload:agent-plugin:higgsfield-media:'))).toEqual([
+            'reload:agent-plugin:higgsfield-media:higgsfield',
+        ]);
         value({ result: await binding.dispose() });
         binding = bindServerAddons(dependencies);
         value({ result: await binding.start() });

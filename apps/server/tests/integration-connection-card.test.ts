@@ -150,6 +150,24 @@ it('refuses a different owner and agent answers, then allows the owner to cancel
         expect(f.enabled).toEqual([]);
     } finally { await f.dispose(); }
 });
+it('binds a card callback to the MCP UI channel independently of the store default', async () => {
+    const schedule = () => () => {};
+    const clock = { now: () => 1000 };
+    let sequence = 0;
+    const ids = { next: () => 'channel-fixture-' + ++sequence };
+    const store = createSurfaceExchangeStore({ scheduler: { schedule }, clock: { nowMs: clock.now }, idGenerator: { newId: ids.next }, defaultChannel: 'a2ui' });
+    const frontend = createFrontendSessions({ clock, ids, schedule, surfaceExchanges: store, randomToken: () => 'fixture-binding',
+        authorize: () => ({ ok: true, value: undefined }), async disconnected() {} });
+    const binding = { toolId: 'fixture-tool', principalId: owner.scope.ownerId };
+    const otherChannel = store.open({ binding, async emit() {} });
+    const mcpUi = store.open({ binding: { ...binding, channel: 'mcp-ui' }, async emit() {} });
+    const answer = ({ id }: { id: string }) => frontend.handle({ context: owner, request: { method: 'POST',
+        path: '/api/frontend-sessions/mcp-ui/tool-calls', body: { toolName: binding.toolId, params: { __exchangeId: id } } } });
+    try {
+        expect(await answer(otherChannel)).toEqual({ status: 403, body: { error: 'Card is unavailable for this owner and tool' } });
+        expect(await answer(mcpUi)).toEqual({ status: 202, body: { delivered: true } });
+    } finally { otherChannel.close({}); mcpUi.close({}); await frontend.dispose({}); }
+});
 it.each(['expiry', 'abort'] as const)('settles on %s without saving', async reason => {
     const f = await fixture();
     try {

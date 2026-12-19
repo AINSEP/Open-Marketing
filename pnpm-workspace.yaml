@@ -20,3 +20,4 @@ overrides:
   'exceljs>unzipper': 0.12.5
   'exceljs>uuid': 11.1.1
   'node-gyp>tar': 8.0.2
+  '@mcp-ui/client>zod': '^4'
