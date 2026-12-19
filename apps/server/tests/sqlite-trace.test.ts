@@ -188,7 +188,7 @@ const traceIdentity = { 'om.correlation_id': 'fixture-correlation', 'om.trace_id
 const personal = 'unconsented.person@example.test';
 const secret = 'sealed-fixture-key';
 const rawVendor = 'raw-vendor-payload-canary';
-const pluginToken = 'fixture-plugin-token';
+const pluginToken = 'EAA' + 'FakeMetaToken'.repeat(5);
 const form = { publicationId: 'trace-publication', formDefinitionId: 'trace-form', slug: 'trace-form',
     version: 1, fields: [{ id: 'contact', label: personal, type: 'email', required: true }], consent: [], publishedAt: 1000 };
 const accounts = [{ pageId: '123', pageName: personal, igUserId: '456' }];
@@ -200,8 +200,8 @@ async function traceRunClient({ studioUrl, stateRoot }: { studioUrl: string; sta
         'x-correlation-id': traceIdentity['om.correlation_id'], 'x-trace-id': traceIdentity['om.trace_id'] };
     async function post({ path, body }: { path: string; body: unknown }) {
         const response = await fetch(origin + path, { method: 'POST', headers, body: JSON.stringify(body) });
-        expect(response.status).toBe(200);
         const receipt = await response.json();
+        expect(response.status, path + ' ' + JSON.stringify(receipt.error)).toBe(200);
         expect(receipt.ok).toBe(true);
         return receipt.value;
     }
