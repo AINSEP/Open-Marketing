@@ -24,6 +24,14 @@ export const THEMES = [
     light: { bg: "#f1f1f1", panel: "#ffffff", text: "#0a0a0a", accent: "#0a0a0a" },
     dark: { bg: "#0a0a0a", panel: "#141414", text: "#fafafa", accent: "#f5f5f5" },
   } },
+  { id: "graphite", label: "Graphite", preview: {
+    light: { bg: "#f5f5f6", panel: "#ffffff", text: "#202023", accent: "#6544bd" },
+    dark: { bg: "#171719", panel: "#1f1f22", text: "#efeff1", accent: "#bda8ff" },
+  } },
+  { id: "daybreak", label: "Daybreak", preview: {
+    light: { bg: "#f5f7fa", panel: "#ffffff", text: "#19222d", accent: "#005bb9" },
+    dark: { bg: "#14191f", panel: "#1e252e", text: "#f1f5fa", accent: "#81b9ff" },
+  } },
   { id: "om-ink", label: "OM Ink", preview: {
     light: { bg: "#ffffff", panel: "#ffffff", text: "#000000", accent: "#000000" },
     dark: { bg: "#000000", panel: "#101010", text: "#ffffff", accent: "#ffffff" },

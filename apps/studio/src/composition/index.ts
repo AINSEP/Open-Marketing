@@ -19,6 +19,7 @@ import { SIDEBAR_RAIL_HANDLE, HISTORY_BACK_HANDLE, HISTORY_FORWARD_HANDLE, navGr
 import type { Locale, ObserverPort } from '@open-marketing/contracts';
 import { applyAppearance, pageTabWriteHandles } from "../shared/ui/index.js";
 import type { AppearanceHost } from "../shared/ui/index.js";
+import { createThemePacks } from "../themes/packs.js";
 import { THEMES, ACCENTS } from "../themes/registry.js";
 import { createChatDisplay, type ChatDisplay } from '../shared/ui/chat-display.js';
 import { AdminKitProvider } from '@jini-ai/admin/react/kit';
@@ -44,7 +45,9 @@ export function createStudioApp(required: StudioAppDependencies) {
   return {
     start() {
       if (stopCurrent) return;
-      if (required.appearance) applyAppearance(required.appearance);
+      const packs = required.appearance && createThemePacks(required.appearance);
+      const appearance = required.appearance && { ...required.appearance, packs };
+      if (appearance) applyAppearance(appearance);
       const doc = required.doc ?? required.frontend?.root.ownerDocument;
       let mounted = true;
       let addonRevision = 0;
@@ -70,7 +73,7 @@ export function createStudioApp(required: StudioAppDependencies) {
         frontendSessionId: () => bridge?.sessionId(), frontendBindToken: () => bridge?.bindToken(), reattachFrontend, watchTurn: input => watch?.turn({ ...input, attached: !!bridge?.sessionId() }) });
       const destinations = required.frontend ? studioPageDestinations({ api, navigation, runtime, root: required.frontend.root, currentRun: session.currentRun,
         readScreen: () => watch?.screen(), visibleItems: () => watch?.visibleItems() ?? [] }) : undefined;
-      const page = required.frontend && destinations ? studioPageBinding({ frontend: required.frontend, runtime, currentRun: session.currentRun, chatDisplay, watchMode: () => watch,
+      const page = required.frontend && destinations ? studioPageBinding({ frontend: required.frontend, runtime, currentRun: session.currentRun, chatDisplay, watchMode: () => watch, themePackAction: packs?.dispatch,
         pages: destinations.pages }) : undefined;
       if (page && required.frontend) watch = createWatchMode({ root: required.frontend.root, runtime, page,
         currentRun: session.currentRun, bindToken: () => bridge?.bindToken(), storage: required.appearance?.storage ?? undefined });
@@ -98,7 +101,7 @@ export function createStudioApp(required: StudioAppDependencies) {
       let language: { initialLocale: Locale; languageUnavailable: boolean } | undefined;
       function paint() {
         if (!language || !mounted) return;
-        const shell = createElement(StudioI18n, { api, navigation, session, runtime, appearance: required.appearance, doc, watch, chatDisplay, ...language, online, reconnectVersion, addonRevision,
+        const shell = createElement(StudioI18n, { api, navigation, session, runtime, appearance, doc, watch, chatDisplay, ...language, online, reconnectVersion, addonRevision,
           charts: required.charts ? { host: required.charts, revision: addonRevision } : undefined, calendar: required.calendar });
         const content = createElement(KitProvider, { overlayContainer: doc?.body,
           children: createElement(UiKitProvider, { kit: studioUiKit,
@@ -112,7 +115,7 @@ export function createStudioApp(required: StudioAppDependencies) {
         } catch { language = { initialLocale: 'en', languageUnavailable: true }; }
         paint();
       }
-      stopCurrent = () => { mounted = false; controller.abort(); toolOperations.dispose(); bridge?.close(); unsubscribeWatch(); watch?.dispose(); page?.dispose(); required.root.unmount(); session.dispose(); navigation.dispose(); };
+      stopCurrent = () => { mounted = false; controller.abort(); toolOperations.dispose(); bridge?.close(); unsubscribeWatch(); watch?.dispose(); page?.dispose(); required.root.unmount(); packs?.clearPaint(); session.dispose(); navigation.dispose(); };
       void loadLanguage();
     },
     stop() { stopCurrent?.(); stopCurrent = null; },
@@ -124,13 +127,14 @@ export function createStudioApp(required: StudioAppDependencies) {
  */
 function studioPageBinding(required: { frontend: NonNullable<StudioAppDependencies['frontend']>; runtime: StudioRuntime; chatDisplay: ChatDisplay;
   watchMode: NonNullable<Parameters<typeof createStudioPageDriver>[0]['watchMode']>;
+  themePackAction?: Parameters<typeof createStudioPageDriver>[0]['themePackAction'];
   pages: Parameters<typeof createStudioPageDriver>[0]['dom']['pages'];
   currentRun: Parameters<typeof createStudioPageDriver>[0]['currentRun'] }): ReturnType<typeof createStudioPageDriver> {
   const frontend = required.frontend;
   return createStudioPageDriver({ dom: { root: frontend.root, pages: required.pages },
     browser: { reducedMotion: frontend.reducedMotion, scroll: frontend.scroll, timers: required.runtime.timers,
       highlightClass: 'agent-highlight', fadeAnimationName: 'agent-highlight-fade', cleanupFallbackMs: 3000 },
-    runtime: required.runtime, currentRun: required.currentRun, chatDisplay: required.chatDisplay, watchMode: required.watchMode, localWriteHandles: new Set(['appearance-mode', SIDEBAR_RAIL_HANDLE, HISTORY_BACK_HANDLE, HISTORY_FORWARD_HANDLE,
+    runtime: required.runtime, currentRun: required.currentRun, chatDisplay: required.chatDisplay, themePackAction: required.themePackAction, watchMode: required.watchMode, localWriteHandles: new Set(['appearance-mode', SIDEBAR_RAIL_HANDLE, HISTORY_BACK_HANDLE, HISTORY_FORWARD_HANDLE,
       ...navGroupToggleHandles, ...pageTabWriteHandles, 'email-provider-setup',
       ...THEMES.map(theme => 'appearance-theme-' + theme.id), ...Object.keys(ACCENTS).map(accent => 'appearance-accent-' + accent)]) });
 }

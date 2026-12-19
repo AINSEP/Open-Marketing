@@ -102,3 +102,5 @@ export { localAccessPath, localAccessStatusSchema, localAccessLockSchema, localA
 
 export { conversationDispositionSchema, conversationMoveSchema } from './api/index.js';
 export type { ConversationDisposition, ConversationMove } from './api/index.js';
+
+export { themePackActionSchema, themePackCapability, themePackIdSchema, themePackJsonLimit } from './api/theme-packs.js';

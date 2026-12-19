@@ -1,12 +1,13 @@
 {
   "id": "appearance",
   "title": "Appearance",
-  "explanation": "Open Appearance. Read the live mode field and choose Light, Dark or System. Use the live theme and accent controls for this device.",
+  "explanation": "Open Appearance. Read the live mode field and choose Light, Dark or System. Use the live theme and accent controls for this device. To install or remove a theme pack, use om_appearance_theme_pack in a bound Studio session. The appearance-pack- handles identify installed pack IDs.",
   "tools": [
     "page.navigate",
     "page.find_elements",
     "page.select_option",
-    "page.click"
+    "page.click",
+    "om_appearance_theme_pack"
   ],
-  "approval": "Device-local presentation changes do not require a card."
+  "approval": "Mode, theme and accent selections apply directly. Theme pack installation and removal in chat require owner approval."
 }
