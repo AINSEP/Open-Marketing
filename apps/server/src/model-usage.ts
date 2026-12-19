@@ -54,7 +54,7 @@ export async function readUsage(required: { kernel: Pick<KyselyKernel<unknown>, 
  COUNT(json_extract(u.evidence_json,'$.costUsdMicros')) AS priced, SUM(u.input_tokens) AS input_tokens, SUM(u.output_tokens) AS output_tokens,
  CAST(SUM(CAST(json_extract(u.evidence_json,'$.costUsdMicros') AS INTEGER)) AS TEXT) AS cost,
  m.position AS transcript_position, m.ended_at-COALESCE(m.started_at,m.created_at) AS duration,
- (SELECT e.event_json FROM om_assistant_events e WHERE e.run_id=r.run_id AND json_extract(e.event_json,'$.kind') IN ('ended','cancelled','error') ORDER BY e.sequence DESC LIMIT 1) AS terminal
+ (SELECT e.data FROM jini_event_log_entries e WHERE e.run_id=r.run_id AND e.event IN ('ended','cancelled','error') ORDER BY e.cursor DESC LIMIT 1) AS terminal
  FROM om_assistant_runs r LEFT JOIN ai_chat_messages m ON m.id=r.message_id
  LEFT JOIN om_model_usage u ON u.run_id=r.run_id AND u.owner_id=r.owner_id AND u.workspace_id=r.workspace_id
  WHERE r.owner_id=${required.ownerId} AND r.workspace_id=${required.workspaceId}

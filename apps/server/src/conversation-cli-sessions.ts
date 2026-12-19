@@ -20,14 +20,14 @@ export function conversationCliSessions(required: { conversations: Pick<Conversa
   const [reply, question, current] = page?.messages ?? [];
   if (reply?.id !== previous.id || question?.role !== 'user' || current?.id !== input.messageId) return;
   const { ownerId, workspaceId } = context.scope;
-  const [row] = await required.kernel.query(sql<{ event_json: string }>`SELECT e.event_json
+  const [row] = await required.kernel.query(sql<{ event_json: string }>`SELECT e.data AS event_json
    FROM ai_chat_messages m JOIN om_assistant_runs r ON r.run_id = m.run_id AND r.message_id = m.id
-   JOIN om_assistant_events e ON e.run_id = r.run_id
+   JOIN jini_event_log_entries e ON e.run_id = r.run_id
    WHERE m.id = ${previous.id} AND m.run_status = 'succeeded' AND r.conversation_id = ${conversationId}
      AND r.owner_id = ${ownerId} AND r.workspace_id = ${workspaceId} AND r.status = 'completed'
      AND json_extract(r.settings_json, '$.settings.runtimeId') = ${frozen.settings.runtimeId}
      AND json_extract(r.settings_json, '$.settings.model') = ${frozen.settings.model}
-   ORDER BY e.sequence DESC LIMIT 1`);
+   ORDER BY e.cursor DESC LIMIT 1`);
   if (!row) return;
   return cliTerminalReceipt.safeParse(JSON.parse(row.event_json)).data?.payload.cliSession;
  } };
