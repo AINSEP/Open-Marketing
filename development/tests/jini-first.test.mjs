@@ -8,6 +8,14 @@ describe('jini-first guard', () => {
     expect(pluginIdHits({ source: "read('content/agent-plugins/om-playbook/x.md')", ids })).toEqual({ 'agent-plugins/<path>': 1 });
     expect(pluginIdHits({ source: "import x from '@jini-ai/agent-plugins/calendar';", ids })).toEqual({});
   });
+  it('flags libraries and patterns Jini already wraps', () => {
+    const keys = source => Object.keys(pluginIdHits({ source, ids: [] }));
+    expect(keys("import Papa from 'papaparse';")[0]).toMatch(/file-processor/);
+    expect(keys('setInterval(run, 1000);')[0]).toMatch(/scheduler/);
+    expect(keys("fetch('https://hooks.slack.com/services/x')")[0]).toMatch(/webhooks/);
+    expect(keys('const r = new webkitSpeechRecognition();')[0]).toMatch(/voice/);
+    expect(keys("import { createFileReader } from '@jini-ai/file-processor';")).toEqual([]);
+  });
   it('fails a new plugin name in core', () => {
     expect(compareBaseline({ found: { 'apps/server/src/a.ts': { calendar: 1 } }, baseline: {} })[0]).toMatch(/names plugin 'calendar'/);
   });

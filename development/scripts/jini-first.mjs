@@ -1,5 +1,6 @@
 // Jini-first guard (owner 2026-12-19). Two CI checks, no dependencies so it runs before install:
-// 1. Core code (apps, features, packages) must not name a plugin or read a plugin's files by path. Plugins arrive through jini.plugin.json
+// 1. Core code (apps, features, packages) must not name a plugin, read a plugin's files by path, or use a
+//    library/pattern Jini already wraps (CSV/XLSX parsers, timers/cron, vendor endpoints, speech capture). Plugins arrive through jini.plugin.json
 //    manifests and the Jini lifecycle loader; per-plugin ids in core mean someone hand-wired a plugin.
 //    Existing hits are listed in development/jini-first-baseline.json and may only shrink.
 // 2. A pull request body must carry a "Jini check:" line saying what Jini already offers for the change.
@@ -37,6 +38,16 @@ function walk({ dir, out }) {
   }
 }
 
+// Libraries and patterns Jini already wraps. Using them directly in core means rebuilding a Jini capability.
+// Key: what to use instead. Extend this list as Jini ships capabilities.
+const fromModule = name => new RegExp(`(?:from\\s*|import\\(\\s*|require\\(\\s*)['"\`](?:${name})(?:/[^'"\`]*)?['"\`]`, 'g');
+const wrappedRules = [
+  ['use @jini-ai/file-processor (CSV/XLSX/PDF/DOCX reading)', fromModule('papaparse|csv-parse|csv-parser|xlsx|exceljs|mammoth|unpdf|pdf-parse')],
+  ['use the Jini scheduler plugin / @jini-ai/daemon/scheduler (timers, cron)', /\bsetInterval\s*\(|(?:from\s*|import\(\s*|require\(\s*)['"`](?:node-cron|cron|croner|node-schedule|cron-parser)['"`]/g],
+  ['use a plugin or @jini-ai/integrations/webhooks (vendor endpoints in core)', /['"`][^'"`\n]*(?:hooks\.slack\.com|slack\.com\/api|discord(?:app)?\.com\/api\/webhooks|api\.hubapi\.com|graph\.facebook\.com|api\.twilio\.com|api\.resend\.com)[^'"`\n]*['"`]|(?:from\s*|import\(\s*|require\(\s*)['"`]@slack\//g],
+  ['use @jini-ai/voice (speech capture)', /\bnew\s+(?:webkitSpeechRecognition|SpeechRecognition|MediaRecorder)\s*\(/g],
+];
+
 function escapeRegExp(text) { return text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'); }
 
 /** Count quoted plugin-id literals per file, e.g. 'calendar' or "ainsep-browser". */
@@ -48,6 +59,10 @@ export function pluginIdHits({ source, ids }) {
   // Reading a plugin's files by repo path bypasses its manifest. Importing @jini-ai/agent-plugins/<x> is the right way and is not counted.
   const paths = source.match(/['"`](?![^'"`\n]*@jini-ai\/)[^'"`\n]*agent-plugins\/[a-z0-9-]+/g)?.length ?? 0;
   if (paths) hits['agent-plugins/<path>'] = paths;
+  for (const [rule, regex] of wrappedRules) {
+    const count = source.match(regex)?.length ?? 0;
+    if (count) hits[rule] = count;
+  }
   return hits;
 }
 
@@ -76,7 +91,7 @@ export function compareBaseline({ found, baseline }) {
   for (const [file, hits] of Object.entries(found)) {
     for (const [id, count] of Object.entries(hits)) {
       const allowed = baseline[file]?.ids?.[id] ?? 0;
-      if (count > allowed) errors.push(`${file}: names plugin '${id}' ${count}x (baseline ${allowed}). Core must not name plugins: declare it in the plugin's jini.plugin.json and load it through Jini, or ask Jini for the missing capability.`);
+      if (count > allowed) errors.push(id.startsWith('use ') ? `${file}: ${count}x where Jini already has it (baseline ${allowed}): ${id}. Use Jini, or file a Jini ask in Jini/ADS-memory/shared-lessons/inbox.md.` : `${file}: names plugin '${id}' ${count}x (baseline ${allowed}). Core must not name plugins: declare it in the plugin's jini.plugin.json and load it through Jini, or ask Jini for the missing capability.`);
     }
   }
   for (const [file, entry] of Object.entries(baseline)) {

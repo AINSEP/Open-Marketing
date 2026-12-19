@@ -89,6 +89,12 @@
     "google": 1
    },
    "reason": "model provider ids in contracts: move to provider manifests"
+  },
+  "apps/server/src/composition/lead-import.ts": {
+   "ids": {
+    "use @jini-ai/file-processor (CSV/XLSX/PDF/DOCX reading)": 1
+   },
+   "reason": "papaparse keeps raw email/phone cells: file-processor redacts PII and has no raw mode; drop after the Jini raw-CSV ask ships"
   }
  }
 }
