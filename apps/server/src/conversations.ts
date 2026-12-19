@@ -78,26 +78,29 @@ export async function conversationBoundary<T>(required: { context: CallContext; 
 export function createConversations(required: Dependencies): Conversations {
  const store = (input: { context: CallContext; disposition?: ConversationDisposition }): ConversationStore => required.stores({ scope: conversationScope(input) });
  const boundary = <T>(input: { context: CallContext; operation: string; work(): Promise<Outcome<T>> }) => conversationBoundary({ ...input, observer: required.observer });
- function settings(input: { context: CallContext; refresh?: boolean }, options?: { choices: ReturnType<typeof readChoices> }): Promise<Outcome<AssistantSettingsStatus>> {
+ function settings(input: { context: CallContext; refresh?: boolean }, options: { choices?: ReturnType<typeof readChoices>; discovery?: AgentPluginDiscovery } = {}): Promise<Outcome<AssistantSettingsStatus>> {
   return boundary({ ...input, operation: 'assistant.settings.read', work: async () => {
    const stored = await readStoredSettings({ ...input, db: required.db });
    if (!stored.ok) return stored;
-   const choices = await (options?.choices ?? readChoices({ ...input, settings: stored.value.settings }));
+   const choices = await (options.choices ?? readChoices({ ...input, settings: stored.value.settings }, options));
    return readiness({ settings: stored.value.settings, ...choices });
   } });
  }
- function readChoices(input: { context: CallContext; refresh?: boolean; settings?: AssistantSettings }) {
-  const discovery = discoverAgentPlugins({ context: input.context, readers: required.addons }, { metadataOnly: true });
+ function settingsDiscovery(input: { context: CallContext }): AgentPluginDiscovery {
+  return discoverAgentPlugins({ context: input.context, readers: required.addons }, { metadataOnly: true });
+ }
+ function readChoices(input: { context: CallContext; refresh?: boolean; settings?: AssistantSettings }, options: { discovery?: AgentPluginDiscovery } = {}) {
+  const discovery = options.discovery ?? settingsDiscovery(input);
   return assistantChoices({ ...input, discovery, integrations: required.integrations, cliInventory: required.cliInventory });
  }
   /** Best effort: a failed restore never masks the save outcome or the original write error. */
-  async function restoreAgentSelection(input: { context: CallContext }, options?: { fallback?: AssistantSettings }): Promise<void> {
+  async function restoreAgentSelection(input: { context: CallContext; discovery: AgentPluginDiscovery; fallback: AssistantSettings }): Promise<void> {
    const fresh = await readStoredSettings({ context: input.context, db: required.db }).catch(() => null);
-   const restored = fresh?.ok ? fresh.value.settings : options?.fallback;
-   if (restored) await readChoices({ context: input.context, settings: restored }).catch(() => undefined);
+   const settings = fresh?.ok ? fresh.value.settings : input.fallback;
+   await readCliRuntimes({ ...input, settings, inventory: required.cliInventory }).catch(() => undefined);
   }
   /** Persist the merged settings row; a failed write puts the agent back on the stored selection. */
-  async function writeSettings(input: { context: CallContext; settings: AssistantSettings; stored?: Record<string, string[] | null>; patch?: Record<string, string[] | null>; ifUnset?: boolean; fallback: AssistantSettings }): Promise<void> {
+  async function writeSettings(input: { context: CallContext; discovery: AgentPluginDiscovery; settings: AssistantSettings; stored?: Record<string, string[] | null>; patch?: Record<string, string[] | null>; ifUnset?: boolean; fallback: AssistantSettings }): Promise<void> {
    // Runtime switches and older clients omit permission preferences. Merge explicit changes atomically.
    const onConflict = input.ifUnset ? 'DO NOTHING' : `DO UPDATE SET settings_json=json_patch(excluded.settings_json,json_object(
     'fullCliAccess',json(coalesce(excluded.settings_json -> '$.fullCliAccess',om_assistant_settings.settings_json -> '$.fullCliAccess','null')),
@@ -108,19 +111,19 @@ export function createConversations(required: Dependencies): Conversations {
     await required.db.query({ text: 'INSERT INTO om_assistant_settings(owner_id,workspace_id,settings_json) VALUES ($1,$2,$3) ON CONFLICT(owner_id,workspace_id) ' + onConflict,
      values: [input.context.scope.ownerId, input.context.scope.workspaceId, JSON.stringify({ ...input.settings, cliProviderKeys: input.stored }), ...(input.ifUnset ? [] : [JSON.stringify(input.patch ?? {})])] });
    } catch (error) {
-    await restoreAgentSelection({ context: input.context }, { fallback: input.fallback });
+    await restoreAgentSelection(input);
     throw error;
    }
   }
   /** Validate against the selection this save leaves stored; a failed save puts the agent back on the stored one. */
-  async function selectionForSave(input: { context: CallContext; settings: AssistantSettings; stored: { exists: boolean; settings: AssistantSettings }; ifUnset?: boolean }): Promise<{ choices: ReturnType<typeof readChoices>; selection: Outcome<unknown> }> {
+  async function selectionForSave(input: { context: CallContext; discovery: AgentPluginDiscovery; settings: AssistantSettings; stored: { exists: boolean; settings: AssistantSettings }; ifUnset?: boolean }): Promise<{ choices: ReturnType<typeof readChoices>; selection: Outcome<unknown> }> {
    const keepsStored = input.ifUnset === true && input.stored.exists;
    const cliProviderKeys = keepsStored ? input.stored.settings.cliProviderKeys : mergedProviderKeys({ stored: input.stored.settings.cliProviderKeys, next: input.settings.cliProviderKeys });
    const validating = { ...input.settings, cliProviderKeys };
-   const choices = readChoices({ context: input.context, settings: validating });
+   const choices = readChoices({ context: input.context, settings: validating }, { discovery: input.discovery });
    const selection = validateSelection({ settings: validating, ...await choices });
    if (selection.ok) return { choices, selection };
-   await restoreAgentSelection({ context: input.context }, { fallback: input.stored.settings });
+   await restoreAgentSelection({ context: input.context, discovery: input.discovery, fallback: input.stored.settings });
    return { choices, selection };
   }
  return { store, settings,
@@ -174,14 +177,15 @@ export function createConversations(required: Dependencies): Conversations {
     return localFailure({ code: 'forbidden', message: 'Only the owner can change CLI permissions.' });
    const current = await readStoredSettings({ context: input.context, db: required.db });
    if (!current.ok) return current;
-   const { choices, selection } = await selectionForSave({ context: input.context, settings: parsed.value, stored: current.value, ifUnset: input.ifUnset });
+   const discovery = settingsDiscovery(input);
+   const { choices, selection } = await selectionForSave({ context: input.context, discovery, settings: parsed.value, stored: current.value, ifUnset: input.ifUnset });
    if (!selection.ok) return selection;
    // Nulls (explicit clears) live only in the patch ($4); the stored row never contains them.
    const patch = prunedProviderKeys({ settings: parsed.value, cli: (await choices).cli });
    const stored = patch && Object.fromEntries(Object.entries(patch).filter(([, providers]) => providers !== null));
-   await writeSettings({ context: input.context, settings: parsed.value, stored, patch, ifUnset: input.ifUnset, fallback: current.value.settings });
+   await writeSettings({ context: input.context, discovery, settings: parsed.value, stored, patch, ifUnset: input.ifUnset, fallback: current.value.settings });
    // A changed provider-key selection must reach the agent now, so re-read with the merged stored settings.
-   return settings(input, parsed.value.cliProviderKeys ? undefined : { choices });
+   return settings(input, parsed.value.cliProviderKeys ? { discovery } : { choices });
   } }),
   runConfiguration: input => boundary({ ...input, operation: 'assistant.run.configuration', work: () => runConfiguration({ ...input, deps: required }) }),
   modelContext: (input, options) => boundary({ ...input, operation: 'assistant.context', work: async () => {

@@ -213,12 +213,16 @@ async function startAssistantRun(required: { deps: Dependencies } & Parameters<A
  const accepted = required.attachments?.length ? await withSha256Lock({ key: chatAttachmentLockKey(required.context), criticalSection: accept }) : await accept();
  if (!accepted.ok) return accepted;
  const dispatch = accepted.value;
- const owned = required.deps.conversations.store({ context: required.context });
- const conversation = await owned.get({ id: prepared.value.conversationId });
- if (conversation) await nameConversation({ store: owned, conversation, prompt: required.prompt });
  const receipt = await required.launch(dispatch);
+ void nameAcceptedConversation({ ...required, conversationId: dispatch.conversationId }).catch(() => undefined);
  if (!receipt.ok) await interruptRun({ deps: required.deps, context: required.context, runId: dispatch.runId });
  return receipt;
+}
+
+async function nameAcceptedConversation(required: { deps: Dependencies; context: CallContext; conversationId: string; prompt: string }): Promise<void> {
+ const store = required.deps.conversations.store({ context: required.context });
+ const conversation = await store.get({ id: required.conversationId });
+ if (conversation) await nameConversation({ store, conversation, prompt: required.prompt });
 }
 
 /** Validate canonical files sequentially before accepting any reference from this turn. */

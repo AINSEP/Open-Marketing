@@ -221,6 +221,28 @@ async function accepted(required: { f: Awaited<ReturnType<typeof fixture>> }) {
  } }) });
  return receipt;
 }
+
+it('returns a pollable run receipt while generated title storage is pending', async () => {
+ const f = await fixture({});
+ const title = Promise.withResolvers<null>();
+ const store = f.conversations.store;
+ const rename = vi.fn(() => title.promise);
+ vi.spyOn(f.conversations, 'store').mockImplementation(input => ({ ...store(input), rename }));
+ const launch = vi.fn(async (input: { runId: string; conversationId: string }) => ({ ok: true as const, value: { ...input, status: 'pending' as const } }));
+ const runs: NonNullable<OwnerServices['runs']> = { start: (input, options) => f.runs.start({ ...input, ...options, launch }),
+  events: f.runs.events, cancel: async () => { throw new Error('Fixture does not cancel'); } };
+ const services = { runs } as OwnerServices;
+ const started = handleOwnerRequest({ context, services, request: { method: 'POST', path: '/api/runs', body: { prompt: 'Fixture title' } } });
+ try {
+  await vi.waitFor(() => expect(launch).toHaveBeenCalledOnce());
+  const [{ runId, conversationId }] = launch.mock.calls[0];
+  expect(await started).toMatchObject({ status: 200, body: { value: { runId, conversationId, status: 'pending' } } });
+  await vi.waitFor(() => expect(rename).toHaveBeenCalledOnce());
+  const events = await handleOwnerRequest({ context, services, request: { method: 'GET', path: '/api/runs/' + runId + '/events' } });
+  expect(events).toMatchObject({ status: 200, body: { value: { runId, status: 'running' } } });
+ } finally { title.resolve(null); await started; f.close(); }
+});
+
 function event(required: { runId: string; sequence: number; kind: RunEvent['kind']; text?: string }): RunEvent {
  return { protocolVersion: 1, eventId: 'event-' + required.sequence, runId: required.runId, sequence: required.sequence, correlationId: context.correlationId, traceId: context.traceId, kind: required.kind,
   payload: required.kind === 'delta' ? { text: required.text ?? 'partial' } : {} };
