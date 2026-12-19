@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { z } from "zod";
 import { createDeadlineSignal, readFetchResponseText, ResponseLimitExceededError } from "@jini-ai/platform/fetch-with-timeout";
 import type { CallContext, CallOptions, ClockPort, ObserverPort, Outcome, PluginCapabilityDependencies, ServiceContext } from "@open-marketing/contracts";
@@ -7,6 +8,10 @@ import { transportBindingSchema } from "./schemas.ts";
 import { metricSearchRows } from "./metrics.ts";
 import type { AccountBinding, CredentialPort, GoogleTransportPort, HttpPort, HttpRequest, VendorRequest } from "./types.ts";
 
+const dailyOperationsLimitSchema = z.number().int().positive().max(Number.MAX_SAFE_INTEGER).default(2880);
+const dayMs = 86400000;
+const dailyLimitMessage = "daily Google Ads limit reached, resumes at ";
+const maxMutateOperations = 10000;
 const dataManagerScope = "https://www.googleapis.com/auth/datamanager";
 const managerSchema = z.string().regex(/^[1-9][0-9]{9}$/).optional();
 const credentialSchema = z.object({
@@ -23,6 +28,8 @@ export function createCallTransport(required: { dependencies: PluginCapabilityDe
   if (!configuration.ok) return configuration;
   const manager = managerSchema.safeParse(configuration.value.settings.loginCustomerId);
   if (!manager.success) return failure<never>({ code: "invalid_input", message: "Invalid Google manager setting" });
+  const limit = parseBoundary({ schema: dailyOperationsLimitSchema, input: configuration.value.settings.dailyOperationsLimit });
+  if (!limit.ok) return limit;
   const { scope, connectionId, accountId } = configuration.value;
   const binding = { scope, connectionId, customerId: accountId };
   // JINI gap: this factory returns a reusable transport without an invocation-end disposal hook.
@@ -36,11 +43,9 @@ export function createCallTransport(required: { dependencies: PluginCapabilityDe
       return parseBoundary({ schema: credentialSchema, input: { accessToken: credential.value.accessToken,
         ...(developerToken === undefined ? {} : { developerToken }), ...(loginCustomerId === undefined ? {} : { loginCustomerId }) } });
     } },
-    pacing: dependencies,
-    http: createHttpAdapter({ observer: dependencies.observer, signal,
-      // JINI gap: disposing the HTTP deadline detaches its parent; keep the signal exposed to the host linked to the call.
-      fetch: (url, init) => dependencies.fetch(url, { ...init, signal: AbortSignal.any([init?.signal ?? signal, signal]) }),
-    }),
+    pacing: { ...dependencies, dailyOperationsLimit: limit.value },
+    http: createHttpAdapter({ fetch: dependencies.fetch, pacedFetch: dependencies.pace?.fetch,
+      observer: dependencies.observer, signal, retainCallerSignal: true }),
   });
   return success({ value: { binding, transport, configuration: configuration.value } });
 }
@@ -64,13 +69,45 @@ async function restRequest(required: { binding: Pick<AccountBinding, "scope" | "
   const headers = credentialHeaders({ credential: credential.value, manager });
   const response = await sendRequest({ ...required, binding: binding.value, headers });
   if (!response.ok) return response;
-  if (!manager && deferQuota({ response: response.value, pacing: required.pacing })) {
-    return { ok: false, error: { code: "limit_exceeded", retryable: true, message: "Google Ads asked OM to wait before another read" } };
-  }
-  if (response.value.status < 200 || response.value.status >= 300) return failure({ code: "unavailable", message: "Google request failed; reconciliation may be required" });
-  return success({ value: response.value.body });
+  return classifyReply({ response: response.value, method: required.input.method, manager, pacing: required.pacing });
 }
-type AdsPacing = Pick<PluginCapabilityDependencies, "clock" | "pace">;
+
+type AdsPacing = Pick<PluginCapabilityDependencies, "clock" | "pace"> & { dailyOperationsLimit?: number };
+
+function classifyReply(required: { response: { status: number; body: unknown }; method: VendorRequest["method"]; manager: boolean; pacing?: AdsPacing }): Outcome<unknown> {
+  const { response, method, manager, pacing } = required;
+  if (!manager && deferQuota({ response, pacing })) {
+    return { ok: false, error: { code: "limit_exceeded", retryable: method === "search",
+      message: method === "search" ? "Google Ads asked OM to wait before another read" : "Google Ads mutate failed; reconciliation may be required" } };
+  }
+  if (response.status < 200 || response.status >= 300) return failure({ code: "unavailable", message: "Google request failed; reconciliation may be required" });
+  return success({ value: response.body });
+}
+
+function reserveDailyOperations(required: { pacing?: AdsPacing; developerToken?: string; units: number }): Outcome<void> {
+  const { pacing, developerToken, units } = required;
+  if (!pacing?.pace?.reserveQuota || !developerToken) return success({ value: undefined });
+  const now = pacing.clock.now({});
+  const untilMs = (Math.floor(now / dayMs) + 1) * dayMs;
+  const key = createHash("sha256").update(developerToken).digest("hex");
+  if (pacing.pace.reserveQuota({ key, units, limit: pacing.dailyOperationsLimit ?? 2880, untilMs })) return success({ value: undefined });
+  return { ok: false, error: { code: "limit_exceeded", retryable: true, retryAfterSeconds: Math.ceil((untilMs - now) / 1000),
+    message: dailyLimitMessage + new Date(untilMs).toISOString() } };
+}
+
+/** Local admission refusal proves that this mutation did not reach Google. */
+export function dailyQuotaRefusal(required: { outcome: Outcome<unknown> }): required is { outcome: Extract<Outcome<never>, { ok: false }> } {
+  const { outcome } = required;
+  return !outcome.ok && outcome.error.code === "limit_exceeded" && outcome.error.message.startsWith(dailyLimitMessage);
+}
+
+function operationCount(required: { input: VendorRequest }): Outcome<number> {
+  if (required.input.method !== "mutate") return success({ value: 1 });
+  const { mutateOperations } = required.input.body;
+  if (!Array.isArray(mutateOperations) || mutateOperations.length === 0) return failure({ code: "invalid_input", message: "Google Ads mutate requires operations" });
+  if (mutateOperations.length > maxMutateOperations) return failure({ code: "limit_exceeded", message: "Google Ads mutate exceeds the operation limit per request" });
+  return success({ value: mutateOperations.length });
+}
 const defaultQuotaDelayMs = 60000;
 const maxQuotaDelayMs = 24 * 60 * 60000;
 const quotaEnvelope = z.object({ error: z.object({ status: z.string().optional(), details: z.unknown().optional() }) });
@@ -107,6 +144,16 @@ function deferQuota(required: { response: { status: number; body: unknown }; pac
   if (required.pacing?.pace) required.pacing.pace.defer({ untilMs: required.pacing.clock.now({}) + delayMs });
   return true;
 }
+/** Submit the reviewed operations as one atomic request, including temporary-ID dependencies.
+ * Ambiguous outcomes return to the caller's reconciliation path without splitting or resending.
+ */
+export function mutateBatch(required: Pick<VendorRequest, "context" | "operationId"> & {
+  transport: GoogleTransportPort; operations: Record<string, unknown>[];
+}, optional: { validateOnly?: boolean } = {}): Promise<Outcome<unknown>> {
+  return required.transport.request({ method: "mutate", context: required.context, operationId: required.operationId,
+    body: { mutateOperations: required.operations, partialFailure: false, ...optional } });
+}
+
 /** Google Ads compatibility headers never cross into Data Manager. O(1), no I/O. */
 function credentialHeaders(required: { credential: { accessToken: string; loginCustomerId?: string; developerToken?: string }; manager: boolean }): Record<string, string> {
   const { credential, manager } = required;
@@ -137,7 +184,7 @@ function checkCredential(required: { credential: unknown; input: VendorRequest; 
 /** Exactly one bounded POST or diagnostic GET. URL is never selected by tools.
  * POST googleAds:search is read-only by API contract, including reconciliation;
  * mutation uses the separate googleAds:mutate endpoint. */
-async function sendRequest(required: { binding: Pick<AccountBinding, "scope" | "connectionId" | "customerId">; http: HttpPort; input: VendorRequest; headers: Record<string, string> }): Promise<Outcome<{ status: number; body: unknown; requestId?: string }>> {
+async function sendRequest(required: { binding: Pick<AccountBinding, "scope" | "connectionId" | "customerId">; http: HttpPort; input: VendorRequest; headers: Record<string, string>; pacing?: AdsPacing }): Promise<Outcome<{ status: number; body: unknown; requestId?: string }>> {
   const bounds = { headers: required.headers, timeoutMs: 15000, maxBytes: 1048576, context: required.input.context, operationId: required.input.operationId };
   if (required.input.method === "request_status") {
     const receipt = parse<{ requestId: string }>({ schema: object({ properties: { requestId: id } }), input: required.input.body });
@@ -146,7 +193,14 @@ async function sendRequest(required: { binding: Pick<AccountBinding, "scope" | "
     return required.http.get({ ...bounds, url: "https://datamanager.googleapis.com/v1/requestStatus:retrieve?requestId=" + encodeURIComponent(receipt.value.requestId) });
   }
   const url = endpoint({ binding: required.binding, method: required.input.method });
-  return required.http.post({ ...bounds, url, body: JSON.stringify(required.input.body) });
+  const units = operationCount(required);
+  if (!units.ok) return units;
+  const body = JSON.stringify(required.input.body);
+  if (Buffer.byteLength(body) > bounds.maxBytes) return failure({ code: "limit_exceeded", message: "Vendor request exceeds payload bound" });
+  const developerToken = required.headers["developer-token"];
+  const admit = developerToken && required.pacing?.pace?.reserveQuota
+    ? () => reserveDailyOperations({ pacing: required.pacing, developerToken, units: units.value }) : undefined;
+  return required.http.post({ ...bounds, url, body, admit });
 }
 function endpoint(required: { binding: Pick<AccountBinding, "scope" | "connectionId" | "customerId">; method: Exclude<VendorRequest["method"], "request_status"> }): string {
   switch (required.method) {
@@ -160,7 +214,11 @@ function endpoint(required: { binding: Pick<AccountBinding, "scope" | "connectio
  * are disabled. Both methods combine cancellation with 15s/1MiB ceilings and emit sanitized observations.
  * @complexity O(b), b<=1MiB time/space; one request, no polling.
  * @example createHttpAdapter({ fetch: hostFetch, observer }) */
-export function createHttpAdapter(required: { fetch: typeof fetch; observer: ObserverPort; signal?: AbortSignal }): HttpPort {
+type HttpDependencies = { fetch: typeof fetch; pacedFetch?: NonNullable<AdsPacing["pace"]>["fetch"];
+  observer: ObserverPort; signal?: AbortSignal; retainCallerSignal?: boolean };
+type HttpReply = { status: number; body: unknown; requestId?: string };
+
+export function createHttpAdapter(required: HttpDependencies): HttpPort {
   return {
     post: input => httpRequest({ ...required, input }, { method: "POST" }),
     get: input => httpRequest({ ...required, input }, { method: "GET" }),
@@ -175,25 +233,51 @@ function permittedDestination(required: { url: string; method: "POST" | "GET" })
   return parse({ schema: id, input: url.searchParams.get("requestId") }).ok;
 }
 /** Catch fetch/JSON failures only at the real adapter edge, preserving typed errors. */
-async function httpRequest(required: { fetch: typeof fetch; observer: ObserverPort; signal?: AbortSignal; input: HttpRequest & { body?: string } }, optional: { method: "POST" | "GET" }): Promise<Outcome<{ status: number; body: unknown; requestId?: string }>> {
+async function httpRequest(required: HttpDependencies & { input: HttpRequest & { body?: string } }, optional: { method: "POST" | "GET" }): Promise<Outcome<HttpReply>> {
   const { input } = required;
   if (!permittedDestination({ url: input.url, method: optional.method })) return failure({ code: "forbidden", message: "HTTP destination is outside Google plugin scope" });
   const maxBytes = Math.min(input.maxBytes, 1048576);
   if (Buffer.byteLength(input.body ?? "") > maxBytes) return failure({ code: "limit_exceeded", message: "Vendor request exceeds payload bound" });
-  let outcome: Outcome<{ status: number; body: unknown; requestId?: string }>;
-  const { signal, dispose } = createDeadlineSignal({ waitMs: Math.min(input.timeoutMs, 15000) }, { signal: required.signal });
+  let outcome: Outcome<HttpReply>;
+  const deadline = createDeadlineSignal({ waitMs: Math.min(input.timeoutMs, 15000) }, { signal: required.signal });
+  // JINI gap: disposing the HTTP deadline detaches its parent. The canonical host keeps observing caller cancellation.
+  const signal = required.retainCallerSignal && required.signal ? AbortSignal.any([deadline.signal, required.signal]) : deadline.signal;
   try {
-    const response = await required.fetch(input.url, { method: optional.method, headers: input.headers, body: input.body, redirect: "error", signal });
-    const body = await readBody({ response, maxBytes, signal });
-    // HTTP 429 is sufficient quota evidence even when the Ads error body cannot be decoded.
-    if (!body.ok && response.status === 429 && input.url.startsWith("https://googleads.googleapis.com/")) outcome = success({ value: { status: 429, body: null } });
-    else if (!body.ok) outcome = body;
-    else outcome = success({ value: { status: response.status, body: body.value, ...requestId({ value: response.headers.get("request-id") }) } });
+    outcome = await fetchAdmitted({ ...required, url: input.url, admit: input.admit, maxBytes,
+      init: { method: optional.method, headers: input.headers, body: input.body, redirect: "error", signal } });
   } catch { outcome = failure({ code: "unavailable", message: "Google transport outcome is unknown" }); }
-  finally { dispose(); }
+  finally { deadline.dispose(); }
   observe({ observer: required.observer, input, outcome: outcome.ok ? "received" : outcome.error.code });
   return outcome;
 }
+async function fetchAdmitted(required: Pick<HttpDependencies, "fetch" | "pacedFetch"> & {
+  url: string; init: RequestInit & { signal: AbortSignal }; admit?: HttpRequest["admit"]; maxBytes: number;
+}): Promise<Outcome<HttpReply>> {
+  const { url, init, admit, pacedFetch, maxBytes } = required;
+  const classify = ({ response }: { response: Response }) => decodeReply({ response, url, maxBytes, signal: init.signal });
+  if (!admit || !pacedFetch) {
+    const admission = admit?.({});
+    if (admission && !admission.ok) return admission;
+    return classify({ response: await required.fetch(url, init) });
+  }
+  let admission: Outcome<void> | undefined;
+  try {
+    return await pacedFetch({ url, init, admit: () => (admission = admit({})), classify });
+  } catch (error) {
+    if (admission && !admission.ok) return admission;
+    throw error;
+  }
+}
+
+async function decodeReply(required: { response: Response; url: string; maxBytes: number; signal: AbortSignal }): Promise<Outcome<HttpReply>> {
+  const { response, url, maxBytes, signal } = required;
+  const body = await readBody({ response, maxBytes, signal });
+  // HTTP 429 is sufficient quota evidence even when the Ads error body cannot be decoded.
+  if (!body.ok && response.status === 429 && url.startsWith("https://googleads.googleapis.com/")) return success({ value: { status: 429, body: null } });
+  if (!body.ok) return body;
+  return success({ value: { status: response.status, body: body.value, ...requestId({ value: response.headers.get("request-id") }) } });
+}
+
 async function readBody(required: { response: Response; maxBytes: number; signal: AbortSignal }): Promise<Outcome<unknown>> {
   const { response, maxBytes, signal } = required;
   if (!response.body) return failure({ code: "invalid_input", message: "Empty Google response" });

@@ -7,7 +7,7 @@ import { asRecord } from "./readback.ts";
 import { digest, operationIdentity } from "./rules.ts";
 import { failure, protect, success } from "./schema.ts";
 import { campaignDeploymentPlanSchema, planSchema, toolInputSchemas } from "./schemas.ts";
-import { createCallTransport, readAccount, readContext } from "./transport.ts";
+import { mutateBatch, createCallTransport, readAccount, readContext } from "./transport.ts";
 import { searchTermsInputSchema, searchTermsReport } from "./search-terms.ts";
 import type { AccountBinding, GoogleTransportPort, OperationJournalPort, OperationRecord, Receipt, SearchPlan, ToolName } from "./types.ts";
 
@@ -146,7 +146,7 @@ export async function validateCampaignDeployment(required: { dependencies: Plugi
   const prepared = await prepareCreation({ dependencies: { binding, transport, clock: required.dependencies.clock },
     context: serviceContext, call: { name: "create_paused", arguments: { operationId, plan } } });
   if (!prepared.ok) return prepared;
-  const response = await transport.request({ method: "mutate", body: { mutateOperations: prepared.value.operations, partialFailure: false, validateOnly: true }, context: serviceContext, operationId });
+  const response = await mutateBatch({ transport, operations: prepared.value.operations, context: serviceContext, operationId }, { validateOnly: true });
   if (!response.ok) return response;
   const result = parseBoundary({ schema: z.record(z.string(), z.unknown()), input: response.value });
   if (!result.ok) return result;

@@ -1,4 +1,5 @@
 /** Read-only directory structure derived from the bounded server file listing. */
+// JINI gap: FileTree only initially expands selected ancestors and has no option to show all package files on open.
 export interface PackageFileNode { path: string; name: string; folder: boolean; children: PackageFileNode[] }
 /** O(sum of squared path depths) time and O(total path segments) nodes, within the inspection limit. */
 export function packageTree(required: { paths: readonly string[] }): PackageFileNode[] {

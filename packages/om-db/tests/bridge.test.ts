@@ -1,9 +1,10 @@
 import { sqliteKernel } from '@jini-ai/db/kernel/sqlite';
+import { createCheckedSqliteClient, SqliteClientError } from '@jini-ai/db/sqlite';
 import Database from 'better-sqlite3';
 import type { SqlSession, UnitOfWork } from '@open-marketing/contracts';
 import { sql } from 'kysely';
 import { describe, expect, it, vi } from 'vitest';
-import { createCheckedSqliteClient, createSqlitePool } from '../src/sqlite.js';
+import { createSqlitePool } from '../src/sqlite.js';
 import { withTransaction } from '../src/transaction.js';
 import { PgFoundationError, type PgPool } from '../src/ports.js';
 
@@ -135,6 +136,15 @@ transactionSuite({ name: 'memory', create: memoryHarness });
 transactionSuite({ name: 'SQLite', create: sqliteHarness });
 
 describe('checked SQLite decoding', () => {
+    it('rolls back an OM write when its generated rowid is outside the safe range', async () => {
+        const fixture = sqliteHarness();
+        try {
+            await expect(fixture.pool.transaction({ work: ({ session }) => session.query({
+                text: 'INSERT INTO items (rowid, value) VALUES ($1, $2)', values: [9007199254740992n, 'discarded'],
+            }) })).rejects.toMatchObject({ code: 'transaction_failed', cause: { code: 'unsafe_integer' } });
+            expect(fixture.rows()).toEqual([]);
+        } finally { fixture.close(); }
+    });
     it('decodes safe integer endpoints and preserves non-integer cells', async () => {
         const database = new Database(':memory:');
         const pool = createSqlitePool({ database, kernel: sqliteKernel({ source: createCheckedSqliteClient({ database }) }) });
@@ -159,6 +169,20 @@ describe('checked SQLite decoding', () => {
 });
 
 describe('kernel ownership and cleanup', () => {
+    it('rejects a detached kernel write after the root session expires', async () => {
+        const fixture = sqliteHarness();
+        const gate = Promise.withResolvers<void>();
+        try {
+            const { detached } = await fixture.pool.transaction({ work: async ({ session }) => {
+                await session.query({ text: 'INSERT INTO items VALUES ($1)', values: ['kept'] });
+                return { detached: gate.promise.then(() => fixture.pool.kernel.execute(sql`INSERT INTO items VALUES (${'late'})`)) };
+            } });
+            const expired = expect(detached).rejects.toMatchObject({ code: 'session_expired' });
+            gate.resolve();
+            await expired;
+            expect(fixture.rows()).toEqual(['kept']);
+        } finally { fixture.close(); }
+    });
     it('fails closed when a SQLite pool omits its kernel', async () => {
         const pool: PgPool = { async connect() { throw new Error('must not connect'); } };
         await expect(withTransaction({ pool, work: async () => 1 })).rejects.toMatchObject({ code: 'kernel_required' });
@@ -186,9 +210,9 @@ describe('kernel ownership and cleanup', () => {
         const kernel = sqliteKernel({ source: client });
         try {
             expect(await kernel.query(sql`SELECT ${BigInt(Number.MAX_SAFE_INTEGER)} AS maximum, 42 AS count`)).toEqual([{ maximum: Number.MAX_SAFE_INTEGER, count: 42 }]);
-            await expect(kernel.query(sql`SELECT ${9007199254740992n} AS overflow`)).rejects.toMatchObject({ code: 'unsafe_integer' });
+            await expect(kernel.query(sql`SELECT ${9007199254740992n} AS overflow`)).rejects.toMatchObject({ name: SqliteClientError.name, code: 'unsafe_integer' });
             expect([...client.prepare('SELECT 42 AS count').iterate()]).toEqual([{ count: 42 }]);
-            expect(() => [...client.prepare('SELECT 9007199254740992 AS overflow').iterate()]).toThrow(expect.objectContaining({ code: 'unsafe_integer' }));
+            expect(() => [...client.prepare('SELECT 9007199254740992 AS overflow').iterate()]).toThrow(expect.objectContaining({ name: 'SqliteClientError', code: 'unsafe_integer' }));
             client.exec('CREATE TABLE items (value TEXT)');
             expect(client.prepare('INSERT INTO items VALUES (?)').run('kept')).toEqual({ changes: 1, lastInsertRowid: 1 });
             client.close();
@@ -275,7 +299,9 @@ describe('kernel ownership and cleanup', () => {
         const database = new Database(':memory:');
         database.exec('CREATE TABLE items (value TEXT)');
         const nativeExec = database.exec.bind(database);
-        const pool = createSqlitePool({ database, kernel: sqliteKernel({ source: createCheckedSqliteClient({ database }) }) });
+        const checked = createCheckedSqliteClient({ database });
+        const pool = createSqlitePool({ database, kernel: sqliteKernel({ source: checked }) });
+        const statement = checked.prepare('SELECT value FROM items');
         const spy = vi.spyOn(database, 'exec').mockImplementation(source => {
             nativeExec(source);
             if (source === 'COMMIT') throw new Error('connection lost after commit');
@@ -290,6 +316,7 @@ describe('kernel ownership and cleanup', () => {
             } })).rejects.toMatchObject({ code: 'commit_failed' });
             expect(bodies).toBe(1);
             expect(database.prepare('SELECT value FROM items').all()).toEqual([{ value: 'committed' }]);
+            expect(() => statement.all()).toThrow(expect.objectContaining({ code: 'quarantined' }));
             await expect(pool.connect()).rejects.toMatchObject({ code: 'connection_unavailable' });
         } finally { spy.mockRestore(); database.close(); }
     });

@@ -1,6 +1,6 @@
 import { useT } from '@jini-ai/ui';
 import { useEffect, useRef, useState } from 'react';
-import type { ChangeEvent, FormEvent } from 'react';
+import type { FormEvent } from 'react';
 import { z } from 'zod';
 import { idSchema } from '@open-marketing/contracts';
 import type { StudioApiPort, StudioRuntime } from '../../../shared/api/index.js';
@@ -98,7 +98,7 @@ export function useLeads(required: LeadsProps) {
     window.location.hash = tag ? tagLink({ tag }) : '#activity?tab=leads';
   }
   const rows = items.map(lead => ({ lead, tagLinks: (lead.tags ?? []).map(tag => ({ tag, href: tagLink({ tag }) })), disabled: busy || lead.erased,
-    onChange: (event: ChangeEvent<HTMLSelectElement>) => { void change({ lead, to: event.target.value }); } }));
+    onChange: ({ value }: { value: string }) => { void change({ lead, to: value }); } }));
   return { rows, add, busy, filterTag, tag: filters.tag, scoped: !!(filters.leadId || filters.tag || filters.campaign), error: error && t(error) };
 }
 export type LeadRowProps = ReturnType<typeof useLeads>['rows'][number];

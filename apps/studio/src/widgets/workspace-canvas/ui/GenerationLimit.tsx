@@ -1,3 +1,4 @@
+import { secretControlAttrs } from '@jini-ai/core/agent-handles';
 import { useT } from '@jini-ai/ui';
 import { Button, TextField } from '@jini-ai/ui-kit/react';
 import { useGenerationLimit, type GenerationLimitProps } from './GenerationLimit.hooks.js';
@@ -29,7 +30,7 @@ export function PaidSendingCard(props: Omit<GenerationLimitProps, 'kind'>) {
 function LimitControl(props: { limit: Limit; label: string; field: string; generation?: boolean }) {
   const t = useT();
   const { limit } = props;
-  return <div className="allowance-action" ref={limit.control} data-generation-allowance={props.generation ? '' : undefined} data-agent-private="">
+  return <div className="allowance-action" ref={limit.control} {...secretControlAttrs({ attrs: { 'data-generation-allowance': props.generation ? '' : undefined } })}>
     {limit.editing ? <form onSubmit={limit.submit}>
       <TextField label={t(props.field)} value={limit.draft} onValueChange={limit.change} disabled={limit.pending} />
       <div className="section-heading">

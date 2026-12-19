@@ -6,6 +6,8 @@ import { redactAddonOutcome } from './addon-errors.js';
 import { readMailProviderSummary, putMailProviderSettings, type ProviderReaders } from '../alerts/provider-settings.js';
 import { serviceDefinition } from './service-definition.js';
 
+const guidanceUnavailable = 'Could not read this add-on’s instructions. Check whether it is enabled in Add-ons.';
+
 export async function appendAddonDefinitions(required: { context: CallContext; addons: AddonToolDependencies; definitions: OmToolDefinition[] }): Promise<Outcome<readonly OmToolDefinition[]>> {
     const { definitions } = required;
     const unavailableSources = new Set<string>();
@@ -20,9 +22,11 @@ export async function appendAddonDefinitions(required: { context: CallContext; a
     definitions.push(...addonDefinitions({ dependencies: required.addons }));
     for (const source of loaded.value) definitions.push({ ...source, capability: 'Installed ' + source.kind + ': ' + source.addonId,
         policy: 'read',
-        unavailableReason: unavailableSources.has(source.kind + ':' + source.addonId) ? 'Installed add-on unavailable; check its package metadata'
+        unavailableReason: unavailableSources.has(source.kind + ':' + source.addonId) ? guidanceUnavailable
             : undefined, parse: input => parseBoundary({ schema: addonGuidanceInput, input: input.input }),
-        invoke: async input => redactAddonOutcome({ outcome: await invokeAddonTool({ ...input, sourceId: source.id, revision: source.revision, dependencies: required.addons! }, { signal: input.signal }) }) });
+        invoke: async input => redactAddonOutcome({
+            outcome: await invokeAddonTool({ ...input, sourceId: source.id, revision: source.revision, dependencies: required.addons }, { signal: input.signal }),
+        }, { message: guidanceUnavailable }) });
     return { ok: true, value: definitions };
 }
 

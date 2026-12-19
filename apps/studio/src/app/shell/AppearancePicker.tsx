@@ -1,4 +1,5 @@
 import { useT } from '@jini-ai/ui';
+import { Select } from '@jini-ai/ui-kit/react';
 import type { useAppearance } from "../../shared/ui/index.js";
 import { ACCENTS } from "../../themes/registry.js";
 
@@ -18,10 +19,11 @@ export function AppearancePicker(props: { appearance: Appearance }) {
       <ThemeChoice appearance={props.appearance} theme={props.appearance.themes[4]} />
       <ThemeChoice appearance={props.appearance} theme={props.appearance.themes[5]} />
     </fieldset>
-    <div className="appearance-control"><label htmlFor="appearance-mode">{t('Appearance')}</label>
-      <select className="jini-input" data-agent-element="appearance-mode" data-agent-role="field" data-agent-label={t('Appearance')} id="appearance-mode" value={props.appearance.preference} onChange={props.appearance.change}>
-        <option value="system">{t('System')}</option><option value="light">{t('Light')}</option><option value="dark">{t('Dark')}</option>
-      </select></div>
+    <div className="appearance-control">
+      <Select className="jini-input" label={t('Appearance')} agentHandle="appearance-mode" attrs={{ id: 'appearance-mode' }}
+        value={props.appearance.preference} onValueChange={props.appearance.change}
+        options={[{ value: 'system', label: t('System') }, { value: 'light', label: t('Light') }, { value: 'dark', label: t('Dark') }]} />
+    </div>
     <p className="muted">{t('System follows your device’s light or dark appearance.')}</p>
     <fieldset style={{ display: "flex", flexWrap: "wrap", gap: 16, border: 0, padding: 0, minWidth: 0 }}>
       <legend>{t('Accent')}</legend>
