@@ -686,13 +686,16 @@ function pluginDependencies(required: Execution): Outcome<PluginCapabilityDepend
     const lane = required.dependencies.egressLane;
     const effect = toolPolicy({ effects: required.contribution.effects }) === 'read' ? 'read' : 'write';
     // Fetch is a foreign ABI. Preserve typed admission refusals even when a plugin catches the throw.
-    async function pacedRequest<T>(input: { url: Parameters<typeof fetch>[0]; init?: RequestInit; classify(input: { response: Response }): Promise<T> }): Promise<T>;
+    async function pacedRequest<T>(input: { url: Parameters<typeof fetch>[0]; init?: RequestInit; admit?(required: Record<string, never>): Outcome<void>; classify(input: { response: Response }): Promise<T> }): Promise<T>;
     async function pacedRequest(input: { url: Parameters<typeof fetch>[0]; init?: RequestInit }): Promise<Response>;
-    async function pacedRequest<T>(input: { url: Parameters<typeof fetch>[0]; init?: RequestInit; classify?(input: { response: Response }): Promise<T> }): Promise<Response | T> {
+    async function pacedRequest<T>(input: { url: Parameters<typeof fetch>[0]; init?: RequestInit; admit?(required: Record<string, never>): Outcome<void>; classify?(input: { response: Response }): Promise<T> }): Promise<Response | T> {
         const { url, init: options, classify } = input;
         const signals = [required.signal, options?.signal].filter((signal): signal is AbortSignal => Boolean(signal));
         const signal = AbortSignal.any(signals);
-        const result = await lane.run<Response | T>({ key, effect, attempt: required.egress, async work({ markStarted, observeResponse }) {
+        let admission: Outcome<void> | undefined;
+        const admit = input.admit;
+        const result = await lane.run<Response | T>({ key, effect, attempt: required.egress,
+          ...(admit ? { admit: () => (admission = admit({})) } : {}), async work({ markStarted, observeResponse }) {
             const wire = { ...required, url, options, signal, markStarted };
             const reply = await (required.activation ? guardedActivationFetch(wire) : guardedFetch(wire));
             if (!reply.ok || !classify) return reply;
@@ -700,11 +703,12 @@ function pluginDependencies(required: Execution): Outcome<PluginCapabilityDepend
             return { ok: true, value: await classify({ response: reply.value }) };
         } }, { signal });
         if (result.ok) return result.value;
-        required.egressFailure = result;
+        if (result !== admission) required.egressFailure = result;
         return requireEgress({ allowed: false, message: result.error.message });
     }
     return { ok: true, value: { configuration: configuration.value, fetch: (url, init) => pacedRequest({ url, init }), credentials: credentials(required),
-        pace: { fetch: pacedRequest, defer: ({ untilMs }) => lane.defer({ key, untilMs, attempt: required.egress }) },
+        pace: { fetch: pacedRequest, defer: ({ untilMs }) => lane.defer({ key, untilMs, attempt: required.egress }),
+            reserveQuota: input => lane.reserveQuota({ ...input, key: JSON.stringify([required.pluginId, input.key]) }) },
         clock: required.dependencies.clock, observer: required.dependencies.observer, wait: required.dependencies.wait } };
 }
 

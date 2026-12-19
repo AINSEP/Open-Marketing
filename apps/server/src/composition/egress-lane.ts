@@ -7,6 +7,7 @@ type Entry = { lock: TurnLock; active: boolean; pending: Ticket[]; lastStart: nu
 /** Owned by one plugin invocation and shared across all its fetches. */
 export type EgressAttempt = { reachedWire: boolean; refused: boolean; cooldownUntil?: number; throttled?: boolean };
 type LaneCall<T> = { key: string; attempt?: EgressAttempt; effect: 'read' | 'write';
+    admit?(required: Record<string, never>): Outcome<void>;
     work(required: { markStarted(required: Record<string, never>): Outcome<void>; observeResponse(required: { response: Response }): void }): Promise<Outcome<T>> };
 
 function refusal(required: { code: AppError['code']; message: string }): { ok: false; error: AppError } {
@@ -41,6 +42,24 @@ function retryUntil(required: { response: unknown; now: number }): number | unde
 export function createEgressLane(required: { clock: ClockPort; wait: PluginCapabilityDependencies['wait'] }) {
     const entries = new Map<string, Entry>();
     const reports = new Set<string>();
+    const quotas = new Map<string, { used: number; untilMs: number }>();
+    /** Drops expired quota windows when full; true when the key fits within 1024 retained keys. */
+    function quotaRoom(input: { key: string; now: number }): boolean {
+        if (quotas.size < 1024) return true;
+        for (const [key, quota] of quotas) {
+            if (quota.untilMs <= input.now) quotas.delete(key);
+        }
+        return quotas.has(input.key) || quotas.size < 1024;
+    }
+    function reserveQuota(input: { key: string; units: number; limit: number; untilMs: number }): boolean {
+        const now = required.clock.now({});
+        const current = quotas.get(input.key);
+        const used = current && current.untilMs > now ? current.used : 0;
+        if (used + input.units > input.limit) return false;
+        if (!quotaRoom({ key: input.key, now })) return false;
+        quotas.set(input.key, { used: used + input.units, untilMs: input.untilMs });
+        return true;
+    }
     function prune() {
         const now = required.clock.now({});
         for (const [key, entry] of entries) {
@@ -104,15 +123,19 @@ export function createEgressLane(required: { clock: ClockPort; wait: PluginCapab
             if (!allowed.ok) return allowed;
             const result = await input.work({ markStarted() {
                 const allowed = cooldown(input);
-                if (allowed.ok) {
-                    entry.lastStart = required.clock.now({});
-                    if (input.attempt) input.attempt.reachedWire = true;
-                }
-                return allowed;
+                if (!allowed.ok) return allowed;
+                return startRequest(input);
             }, observeResponse });
             if (result.ok) observeResponse({ response: result.value });
             return result;
         } finally { entry.lock.release('exclusive'); }
+    }
+    function startRequest(input: LaneCall<unknown> & { entry: Entry }): Outcome<void> {
+        const admitted = input.admit?.({});
+        if (admitted && !admitted.ok) return admitted;
+        input.entry.lastStart = required.clock.now({});
+        if (input.attempt) input.attempt.reachedWire = true;
+        return { ok: true, value: undefined };
     }
     function startNext(input: { key: string; entry: Entry }) {
         const ticket = input.entry.pending.shift();
@@ -121,6 +144,7 @@ export function createEgressLane(required: { clock: ClockPort; wait: PluginCapab
         void ticket.start();
     }
     return {
+        reserveQuota,
         /** A multi-request report owns one slot through completion while each fetch stays paced. */
         async runReport<T>(input: { key: string; attempt?: EgressAttempt; work(): Promise<Outcome<T>> }): Promise<Outcome<T>> {
             if (reports.has(input.key) || reports.size >= 1024) {
