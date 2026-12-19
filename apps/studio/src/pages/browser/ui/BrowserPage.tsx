@@ -26,14 +26,15 @@ function BrowserContent(props: BrowserPageProps) {
   </div>;
 }
 
-function CompanionCard({ label, installation, installUrl }: BrowserCompanion) {
+function CompanionCard({ label, installation, installUrl, companionName }: BrowserCompanion) {
   const t = useT();
+  const name = companionName ?? label;
   return <section className="settings-card" aria-labelledby="browser-companion">
     <h2 id="browser-companion">{label}</h2>
     <p>{t('Let the assistant use sites you’re already signed in to in your browser.')}</p>
-    {installation === 'installed' && <p>{t('{name} is installed.', { name: label })}</p>}
-    {installation === 'unavailable' && <p>{t('Could not check whether {name} is installed.', { name: label })}</p>}
-    {installUrl && installation !== 'installed' && <a href={installUrl} target="_blank" rel="noreferrer">{t('Install {name}', { name: label })}</a>}
+    {installation === 'installed' && <p>{t('{name} is installed.', { name })}</p>}
+    {installation === 'unavailable' && <p>{t('Could not check whether {name} is installed.', { name })}</p>}
+    {installUrl && installation !== 'installed' && <a href={installUrl} target="_blank" rel="noreferrer">{t('Install {name}', { name })}</a>}
   </section>;
 }
 
