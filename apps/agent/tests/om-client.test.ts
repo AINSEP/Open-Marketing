@@ -90,6 +90,7 @@ it.each([
     expect(fetch).toHaveBeenCalledTimes(1);
 });
 
+// The exact 140 MB case still decodes and parses the whole payload through the real response reader.
 const contextCap = chatMaxImages * 4 * Math.ceil(chatImageMaxBytes / 3) + 256 * 1024;
 it.each([
     { name: 'large image context', byteLength: 200000, accepted: true },
@@ -98,7 +99,9 @@ it.each([
 ])('permits larger responses only for context / $name', async scenario => {
     const image = { mimeType: 'image/png', data: 'AAAA'.repeat(35000) };
     const envelope = { ok: true, value: { settings: { mode: 'model', provider: 'fixture-models', model: 'fixture', connectionId: 'connection' }, messages: [], images: [image] } };
-    const bytes = new TextEncoder().encode(JSON.stringify(envelope).padEnd(scenario.byteLength, ' '));
+    // Pad the wire bytes directly instead of encoding a second, cap-sized string.
+    const bytes = new Uint8Array(scenario.byteLength).fill(0x20);
+    bytes.set(new TextEncoder().encode(JSON.stringify(envelope)));
     const observed: unknown[] = [];
     const client = createOmModelClient({ serverOrigin: 'http://127.0.0.1:31000', observer: { observe(event) { observed.push(event); } },
         deadline: () => ({ signal: new AbortController().signal, dispose() {} }),
@@ -106,7 +109,7 @@ it.each([
     const result = await client.load({ run, signal: new AbortController().signal });
     expect(result).toMatchObject(scenario.accepted ? envelope : { ok: false, error: { code: 'unavailable' } });
     expect(JSON.stringify(observed)).not.toContain(image.data);
-});
+}, 15_000);
 
 it.each([
     { length: 3, status: 200, accepted: true },
