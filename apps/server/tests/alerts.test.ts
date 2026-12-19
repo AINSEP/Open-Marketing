@@ -1,5 +1,5 @@
 /** Written-only rule evidence; no vendor, real clock, or credentials. */
-import { describe, expect, it, vi } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import { alertCandidates, dailyPacingEvidence, lifetimePacingEvidence, type AlertEvidence, type PacingEvidence } from '../src/alerts/index.js';
 import type { Outcome } from '@open-marketing/contracts';
 import { leadAlertJob, publishLeadAlert } from '../src/alerts/new-lead.js';
@@ -273,15 +273,29 @@ it('projects one in-app reply draft from a scoped ingested lead', async () => {
     const context = { scope: { ownerId: 'owner', workspaceId: 'workspace' },
         principal: { kind: 'service' as const, serviceId: 'worker' }, correlationId: 'trace', traceId: 'trace' };
     const source = { kind: 'form' as const, ref: 'submission' };
-    const get = vi.fn(async () => ({ ok: true as const, value: { leadId: 'lead', scope: context.scope, source, erased: false,
-        manual: { name: 'Private name', source: 'Private source' } } }));
-    const append = vi.fn(async () => ({ ok: true as const, value: 1 }));
-    const written = await publishLeadAlert({ context, leadId: 'lead', get, append });
+    type LeadAlertPorts = Pick<Parameters<typeof publishLeadAlert>[0], 'get' | 'append'>;
+    const reads: Parameters<LeadAlertPorts['get']>[0][] = [];
+    const writes: Parameters<LeadAlertPorts['append']>[0][] = [];
+    const ports: LeadAlertPorts = {
+        async get(input) {
+            reads.push(input);
+            const lead = { leadId: 'lead', scope: context.scope, source, erased: false,
+                manual: { name: 'Private name', source: 'Private source' } };
+            return { ok: true, value: lead };
+        },
+        async append(input) {
+            writes.push(input);
+            return { ok: true, value: 1 };
+        },
+    };
+    const written = await publishLeadAlert({ context, leadId: 'lead', ...ports });
     expect(written.ok).toBe(true);
-    expect(get).toHaveBeenCalledWith({ context, leadId: 'lead' });
-    expect(append).toHaveBeenCalledExactlyOnceWith({ context, candidates: [expect.objectContaining({
-        kind: 'new_lead', leadId: 'lead', source, replyDraft: expect.stringContaining('Thanks for reaching out'),
-    })] });
-    expect(JSON.stringify(append.mock.calls)).not.toContain('Private');
+    expect(reads).toEqual([{ context, leadId: 'lead' }]);
+    expect(writes).toEqual([{ context, candidates: [{
+        kind: 'new_lead', leadId: 'lead', source,
+        dedupKey: 'dd59b51343d8c0c71545e62e0e4fd0bb01cf35f171261d85779e48def11a9484',
+        replyDraft: 'Hi, thanks for reaching out! How can we help? Reply with a little more about what you’re looking for, and we’ll be happy to help.',
+    }] }]);
+    expect(JSON.stringify(writes)).not.toContain('Private');
     expect(leadAlertJob({ context, leadId: 'lead' })).toMatchObject({ handler: 'alerts.new_lead', payload: { leadId: 'lead' } });
 });
