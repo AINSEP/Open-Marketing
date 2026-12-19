@@ -1,6 +1,6 @@
-import { stripVTControlCharacters } from 'node:util';
-import { redactSecrets, redactValue } from '@jini-ai/core/redaction';
+import { redactValue } from '@jini-ai/core/redaction';
 import { z } from 'zod';
+import { redactFailureText } from '../failure-detail.js';
 
 export type ModelFailure = { status?: number; vendorMessage: string };
 
@@ -14,17 +14,6 @@ function parseMessage({ text }: { text: string }) {
 
 function messageText({ error, message }: z.infer<typeof messageSchema>): string | undefined {
  return (typeof error === 'string' ? error : error?.message) ?? message;
-}
-
-export function safeModelMessage({ text, exactSecrets }: { text: string; exactSecrets: readonly string[] }): string {
- const plain = diagnosticText({ text });
- const escaped = exactSecrets.flatMap(secret => [diagnosticText({ text: secret }), JSON.stringify(secret).slice(1, -1)]);
- return redactSecrets({ input: plain }, { exactSecrets: [...exactSecrets, ...escaped], policy: 'aggressive' })
-  .trim().slice(0, 4096).replace(/[\uD800-\uDBFF]$/u, '');
-}
-
-function diagnosticText({ text }: { text: string }): string {
- return stripVTControlCharacters(text).replace(/\p{Cc}/gu, ' ');
 }
 
 function fallbackText({ text, exactSecrets }: { text: string; exactSecrets: readonly string[] }): string {
@@ -54,7 +43,7 @@ export async function vendorFailure({ status, reader, exactSecrets }: {
   const text = await readFailureBody({ reader });
   const parsed = parseMessage({ text });
   const message = (parsed && messageText(parsed)) ?? fallbackText({ text, exactSecrets });
-  return { status, vendorMessage: safeModelMessage({ text: message, exactSecrets }) || 'The model provider did not return an event stream.' };
+  return { status, vendorMessage: redactFailureText({ text: message, exactSecrets, maxChars: 4096 }) || 'The model provider did not return an event stream.' };
  } catch (error) {
   return { ...transportFailure({ error, exactSecrets, timedOut: false }), status };
  }
@@ -64,7 +53,7 @@ export function vendorFrameFailure({ event, data, status, exactSecrets }: { even
  const parsed = parseMessage({ text: data });
  if (event !== 'error' && parsed?.type !== 'error' && !parsed?.error) return;
  const text = (parsed && messageText(parsed)) ?? fallbackText({ text: data, exactSecrets });
- return { status, vendorMessage: safeModelMessage({ text, exactSecrets }) || 'The model provider reported a stream error.' };
+ return { status, vendorMessage: redactFailureText({ text, exactSecrets, maxChars: 4096 }) || 'The model provider reported a stream error.' };
 }
 
 const transportErrorSchema = z.object({ message: z.string().optional(), code: z.string().optional() });
@@ -73,5 +62,5 @@ export function transportFailure({ error, exactSecrets, timedOut }: { error: unk
  const cause = transportErrorSchema.safeParse(error instanceof Error ? error.cause : undefined).data;
  const outer = transportErrorSchema.safeParse(error).data;
  const text = cause?.message || cause?.code || outer?.message || outer?.code || 'The connection to the model provider failed.';
- return { vendorMessage: safeModelMessage({ text, exactSecrets }) };
+ return { vendorMessage: redactFailureText({ text, exactSecrets, maxChars: 4096 }) };
 }

@@ -11,7 +11,8 @@ const screen = { page: 'media-library', tab: 'library' } as const;
 type Fixture = Awaited<ReturnType<typeof cliFixture>>;
 
 function receipt(required: { fixture: Fixture }) {
- return cliSessionSchema.parse((required.fixture.publications.at(-1)?.payload as { cliSession?: unknown }).cliSession);
+ const payload = required.fixture.publications.at(-1)?.payload as { cliSession?: unknown } | undefined;
+ return cliSessionSchema.parse(payload?.cliSession);
 }
 
 async function priorSession(required: { runtimeId?: string; cumulativeCostUsd?: number } = {}) {

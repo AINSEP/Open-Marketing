@@ -135,7 +135,7 @@ function settleNativeAttempt(required: Pick<Attempt, 'input' | 'resume'> & Retur
   return { retry: true, detail: required.detail({ message: required.failure?.detail }) };
  const { usage, cumulativeCostUsdMicros } = nativeUsage({ snapshot, sessionRef, resume });
  if (usage) required.input.onUsage(usage);
- if (!succeeded) throw required.failure ? { code: 'unavailable', ...required.failure } : cliFailed;
+ if (!succeeded) throw { ...cliFailed, ...required.failure };
  const session = sessionRef ? { sessionRef, sessionKey, systemDigest, screenDigest,
   ...(cumulativeCostUsdMicros === undefined ? {} : { cumulativeCostUsdMicros }) } : undefined;
  return { retry: false, session };

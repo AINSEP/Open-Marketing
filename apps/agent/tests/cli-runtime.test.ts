@@ -5,6 +5,7 @@ import { stageCliImages } from '../src/runtime/cli-attachments.js';
 import { readFileSync } from 'node:fs';
 import { describe, expect, it, vi } from 'vitest';
 import { createNativeAgentRuntime } from '@jini-ai/agent-runtime';
+import { cliFailureSchema } from '@open-marketing/contracts';
 import { cliFixture, cliRequest, locked } from './support/cli.js';
 import { safeCliArgv, frozenCliArgv, frozenCliMismatch } from '../src/runtime/cli.js';
 import { handleControl } from '../src/inbound/control.js';
@@ -311,7 +312,7 @@ it('keeps the end of long stderr and reports the signal that stopped the CLI', a
   await f.ended;
   const event = f.publications.at(-1);
   expect(event).toMatchObject({ kind: 'error', payload: { code: 'unavailable', category: 'cli_failed' } });
-  const detail = (event?.payload as { detail?: string }).detail;
+  const { detail } = cliFailureSchema.parse(event?.payload);
   expect(detail).toMatch(/^Signal SIGTERM\. .*Free usage limit reached$/u);
   expect(detail).toHaveLength(500);
  } finally { await f.close(); }

@@ -19,6 +19,7 @@ import { createPluginContributionCapture, createPluginContributionRegistry, crea
 import type { PluginProviderLease } from '@jini-ai/plugins/host';
 import type { ClockPort } from '@open-marketing/contracts';
 import { localFailure } from './local-auth.js';
+import { serverFailureSecrets } from '../failure-detail.js';
 import { createAssistantTrace, type AssistantTraceHost } from './assistant-trace.js';
 
 const tag = z.string().trim().min(1).max(256);
@@ -37,15 +38,6 @@ export function traceConfiguration({ env, appDb }: { env: Readonly<Record<string
     if (sameDatabaseFile({ path, appDb }))
         return localFailure<never>({ code: 'invalid_input', message: 'OM_TRACE_PATH must be separate from the application database' });
     return { ok: true as const, value: { path, scenario: parsed.data.OM_TRACE_SCENARIO, commit: parsed.data.OM_TRACE_COMMIT } };
-}
-
-/** Boot credentials and secret-valued environment bindings are already known to this host. */
-function traceSecrets({ env, ownerToken, sessionTokens }: {
-    env: Readonly<Record<string, string | undefined>>; ownerToken: string; sessionTokens: readonly string[];
-}): string[] {
-    const secrets = Object.entries(env).flatMap(([name, value]) =>
-        value && /(?:^|_)(?:KEY|TOKEN|SECRET|PASSWORD)(?:_|$)/i.test(name) ? [value] : []);
-    return [...new Set([ownerToken, ...sessionTokens, ...secrets])];
 }
 
 function canonicalPath({ path }: { path: string }): string {
@@ -155,7 +147,7 @@ export async function bindSqliteTrace(required: {
     env: Readonly<Record<string, string | undefined>>; ownerToken: string; sessionTokens: readonly string[];
 }): Promise<SqliteTrace | undefined> {
     if (!required.config) return;
-    const exactSecrets = traceSecrets(required);
+    const exactSecrets = serverFailureSecrets(required);
     if (!required.loadModule) throw new Error('SQLite tracing needs the server plugin loader');
     const { registry, version } = await sqliteTraceContributions({ loadModule: required.loadModule });
     const logger = createConsoleLogger({ prefix: '[sqlite trace]' });
