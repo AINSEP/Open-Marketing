@@ -5,6 +5,7 @@ import type { StudioApiPort } from "../../../shared/api/index.js";
 import type { StudioRuntime } from "../../../shared/api/index.js";
 import { approvalArgumentsText, approvalTitle, useApprovalText } from '../model/approval-text.js';
 import { prepareApproval, readApprovalCard } from "../model/rules.js";
+import { useBudgetCapEdit } from "./BudgetCap.hooks.js";
 import { reconcileApproval, type CardStatus } from "../model/reconcile.js";
 
 export interface ApprovalCardProps { readonly card: ConfirmationCard; readonly api: StudioApiPort; readonly runtime: StudioRuntime; readonly sample: boolean; readonly humanOnly?: boolean; readonly allowLabel?: string; onDecision?(required: { recorded: boolean }): void }
@@ -14,9 +15,10 @@ export function useApprovalCard(required: ApprovalCardProps) {
   const t = useApprovalText();
   const studioText = useT();
   const activation = required.card.arguments.tool === campaignActivationName;
+  const capEdit = useBudgetCapEdit(required);
   const shareReview = mediaShareReview({ card: required.card });
   const humanOnly = required.humanOnly || activation || Boolean(shareReview);
-  const allow = standardAllowLabel({ activation, share: Boolean(shareReview), custom: required.allowLabel, t, studioText });
+  const allow = standardAllowLabel({ activation: activation && !capEdit.cap, share: Boolean(shareReview), custom: required.allowLabel, t, studioText });
   const labels = { allow, allow_chat: t("Allow for this chat"), always_allow: t("Always allow"), cancel: t("Cancel") };
   const parsed = useMemo(() => readApprovalCard({ input: required.card }), [required.card]);
   const [status, setStatus] = useState<CardStatus>("pending");
@@ -70,11 +72,11 @@ export function useApprovalCard(required: ApprovalCardProps) {
   const draft = reviewed?.arguments.tool === postGuardName ? postGuardSchema.safeParse(reviewed.arguments.input).data : undefined;
   const expired = parsed.ok && now >= parsed.value.expiresAt;
   return {
-    valid: parsed.ok, buttons, draft, reviewTitle: reviewed?.reviewTitle, reviewFacts: reviewed?.reviewFacts, plain: Boolean(shareReview),
+    valid: parsed.ok, buttons, capEdit, draft, reviewTitle: reviewed?.reviewTitle, reviewFacts: reviewed?.reviewFacts, plain: Boolean(shareReview),
     title: resolvedTitle({ parsed, shareReview, t }),
     classification: t(parsed.ok ? parsed.value.classification : "unavailable"), argumentsText: approvalArgumentsText({ card: parsed.ok ? parsed.value : undefined, t }),
     operationId: parsed.ok ? parsed.value.operationId : "", digest: parsed.ok ? parsed.value.argumentsDigest : "",
-    disabled: expired || status !== "pending", statusText: statusText({ status, expired, sample: required.sample, t }),
+    disabled: expired || status !== "pending" || capEdit.disableApproval, statusText: statusText({ status, expired, sample: required.sample, t }),
   };
 }
 function statusText(required: { status: CardStatus; expired: boolean; sample: boolean; t: ReturnType<typeof useApprovalText> }): string {

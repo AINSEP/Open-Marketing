@@ -1570,7 +1570,10 @@ async function guardedActivationFetch(input: Parameters<typeof guardedFetch>[0])
     if (!options || !activation?.guard || !authorization || !dispatchPermit)
         return localFailure({ code: 'forbidden', message: 'Activation mutation requires an exact permit and handoff' });
     const decode = exported<(input: { url: typeof url; init: RequestInit }) => unknown>({ module: input.module, name: 'decodeActivationMutation' });
-    const action = z.strictObject({ action: z.literal('activate'), entityId: idSchema }).safeParse(decode({ url, init: options }));
+    const action = z.discriminatedUnion('action', [
+        z.strictObject({ action: z.literal('activate'), entityId: idSchema }),
+        z.strictObject({ action: z.literal('raise_daily_budget'), entityId: idSchema, dailyBudgetMinor: z.int().positive() }),
+    ]).safeParse(decode({ url, init: options }));
     if (!action.success || !await bindingCurrent(input) || signal?.aborted)
         return localFailure({ code: 'forbidden', message: 'Activation mutation differs from the reviewed action' });
     return activation.guard({ ...action.data, operationId: authorization.envelope.operationId, send: () => guardedFetch(input) });
