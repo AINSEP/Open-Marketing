@@ -2,27 +2,30 @@ import { useEffect, useRef, useState } from 'react';
 import type { FocusEvent, FormEvent, KeyboardEvent } from 'react';
 import { MIN_PLAUSIBLE_API_KEY_LENGTH } from '@jini-ai/ui';
 import { useNativeDialog } from '@jini-ai/ui-kit/react/native';
-import type { AddonSummary, CredentialCard } from '@open-marketing/contracts';
+import type { AddonSummary } from '@open-marketing/contracts';
 import type { StudioApiPort, StudioRuntime } from '../../shared/api/index.js';
 import { cardFields, readCardForm } from '../../shared/integrations/credential-form.js';
 import { compareRows, readKeysCatalog, refreshKeyStatus, saveKey } from './api-keys.rules.js';
-import type { KeyCard, KeysApi, KeysRow } from './api-keys.rules.js';
+import type { KeyCard, KeysApi, KeysRow, KeysRowFailure, KeysRowResult } from './api-keys.rules.js';
 
 export type UpdateKey = (row: KeyCard) => void;
 export type KeysHost = { api: StudioApiPort; runtime: StudioRuntime };
-type Catalog = { rows: KeysRow[]; pending: AddonSummary[]; message: string };
+type Catalog = { rows: KeysRow[]; failures: KeysRowFailure[]; pending: AddonSummary[]; message: string };
 const loadFailure = 'API keys could not be loaded.';
-const loadingCatalog: Catalog = { rows: [], pending: [], message: 'Loading API keys…' };
+const loadingCatalog: Catalog = { rows: [], failures: [], pending: [], message: 'Loading API keys…' };
 
 /** Catalog metadata renders first; each status read then settles its row in place. */
-function catalogAfterRow(current: Catalog, { pluginId, row }: { pluginId: string; row: KeysRow | null }): Catalog {
-  return { ...current,
-    rows: row ? [...current.rows, row].sort(compareRows) : current.rows,
-    pending: current.pending.filter(plugin => plugin.id !== pluginId),
-    message: row ? '' : current.message };
+function catalogAfterRow(current: Catalog, { plugin, result }: { plugin: AddonSummary; result: KeysRowResult }): Catalog {
+  const pending = current.pending.filter(item => item.id !== plugin.id);
+  if (!result.ok) return { ...current, pending, failures: [...current.failures, { plugin, code: result.code }], message: '' };
+  if (!result.row) return { ...current, pending };
+  return { ...current, pending, rows: [...current.rows, result.row].sort(compareRows), message: '' };
 }
+
 function finishedCatalog(current: Catalog, { complete }: { complete: boolean }): Catalog {
-  return { ...current, pending: [], message: complete ? (current.rows.length ? '' : 'No enabled plugins need credentials.') : loadFailure };
+  const hasRows = current.rows.length > 0 || current.failures.length > 0;
+  const message = complete ? (hasRows ? '' : 'No enabled plugins need credentials.') : loadFailure;
+  return { ...current, pending: [], message };
 }
 
 export function useApiKeysDialog(required: KeysHost & { close(): void }) {
@@ -41,10 +44,10 @@ export function useApiKeysDialog(required: KeysHost & { close(): void }) {
       onCatalog({ plugins }) {
         setCatalog(current => ({ ...current, pending: plugins }));
       },
-      onRow({ pluginId, row }) {
-        setCatalog(current => catalogAfterRow(current, { pluginId, row }));
+      onRow(row) {
+        setCatalog(current => catalogAfterRow(current, row));
       },
-    }).then(complete => finish({ complete }), () => finish({ complete: false }));
+    }).then(() => finish({ complete: true }), () => finish({ complete: false }));
     return () => active.abort();
   }, [required.api, required.runtime]);
   const keyDown = (event: KeyboardEvent<HTMLDialogElement>): void => {
