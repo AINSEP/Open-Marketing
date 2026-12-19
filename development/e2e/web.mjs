@@ -1,9 +1,13 @@
+import assert from 'node:assert/strict';
+import { randomBytes } from 'node:crypto';
 import { join } from 'node:path';
 import { createInterface } from 'node:readline';
 import { performance } from 'node:perf_hooks';
 import { recordStartup } from './startup-timing.mjs';
 import { chromium } from 'playwright-core';
 import { infra, logTail, loopback, ownedChild, root } from './environment.mjs';
+
+const viewport = { width: 1440, height: 900 };
 
 function studioReady({ child, exited, log }) {
   const output = createInterface({ input: child.stdout });
@@ -38,10 +42,10 @@ export async function openWeb({ env, base, log, headed = false, deferBootstrap =
   try {
     // Have the isolated browser ready before the server issues its short-lived one-use sign-in.
     context = await chromium.launchPersistentContext(join(base, 'chromium'), { env, timeout: 30_000,
-      headless: !headed, slowMo: headed ? 500 : 0,
-      viewport: { width: 1440, height: 900 }, serviceWorkers: 'block' });
+      headless: !headed, slowMo: headed ? 500 : 0, executablePath: env.OM_E2E_CHROMIUM,
+      viewport, serviceWorkers: 'block' });
     const since = performance.now();
-    owned = ownedChild({ executable: env.OM_NODE_EXECUTABLE, args: [env.OM_SERVER_ENTRY], cwd: root, env, stdout: 'pipe', log });
+    owned = startServer({ env, log });
     const url = await studioReady({ ...owned, log });
     const serverMs = performance.now() - since;
     const page = context.pages()[0];
@@ -58,6 +62,86 @@ export async function openWeb({ env, base, log, headed = false, deferBootstrap =
     try { await context?.close(); } finally { await owned?.stop(); }
     throw error.infrastructure ? error : infra({ message: 'Web launch or Studio bootstrap failed', cause: error });
   }
+}
+
+function startServer({ env, log }) {
+  return ownedChild({ executable: env.OM_NODE_EXECUTABLE, args: [env.OM_SERVER_ENTRY], cwd: root, env, stdout: 'pipe', log });
+}
+
+export async function openBatchWeb({ isolated }, { headed = false } = {}) {
+  const { env, log } = isolated;
+  const chromiumServer = await chromium.launchServer({ host: '127.0.0.1', env,
+    wsPath: '/' + randomBytes(32).toString('hex'),
+    executablePath: env.OM_E2E_CHROMIUM, headless: !headed, timeout: 30_000 });
+  try {
+    const browser = await chromium.connect(chromiumServer.wsEndpoint(), { slowMo: headed ? 500 : 0, timeout: 30_000 });
+    const context = await browser.newContext({ viewport, serviceWorkers: 'block' });
+    const page = await context.newPage();
+    const browserVersion = browser.version();
+    env.OM_E2E_BROWSER_WS = chromiumServer.wsEndpoint();
+    const server = caseServer({ env, log });
+    return {
+      async open() {
+        const url = await server.start();
+        const refusals = await restrictPages({ context, origin: url.origin });
+        await navigateBootstrap({ page, url });
+        return { page, browser, origin: url.origin, bootstrap: url.href, refusals, headed, browserVersion, close: server.stop };
+      },
+      async reset() {
+        await server.stop();
+        const origin = server.origin();
+        if (origin) await resetPage({ context, page, origin });
+      },
+      stop: server.stop,
+      async close() {
+        try { await server.stop(); } finally { await chromiumServer.close(); }
+      },
+    };
+  } catch (error) {
+    await chromiumServer.close();
+    throw error;
+  }
+}
+
+function caseServer({ env, log }) {
+  let owned, origin, shutdownError;
+  return {
+    origin: () => origin,
+    async start() {
+      assert(!owned && !shutdownError, 'The previous fixture server did not stop cleanly');
+      owned = startServer({ env, log });
+      const url = await studioReady({ ...owned, log });
+      loopback({ address: url.href, port: Number(env.OM_PORT) });
+      origin = url.origin;
+      env.OM_PORT = url.port;
+      return url;
+    },
+    async stop() {
+      if (shutdownError) throw shutdownError;
+      if (!owned) return;
+      const stopped = await owned.stop();
+      owned = undefined;
+      if (stopped.code === 0) return;
+      shutdownError = infra({ message: 'Fixture server did not exit cleanly' });
+      throw shutdownError;
+    },
+  };
+}
+
+async function resetPage({ context, page, origin }) {
+  assert(origin && new URL(page.url()).origin === origin, 'Studio page left the batch origin');
+  await Promise.all(context.pages().filter(tab => tab !== page).map(tab => tab.close()));
+  await page.evaluate(() => sessionStorage.clear());
+  await page.goto('about:blank', { timeout: 10_000 });
+  await page.unrouteAll({ behavior: 'wait' });
+  await context.unrouteAll({ behavior: 'wait' });
+  const cdp = await context.newCDPSession(page);
+  try {
+    await cdp.send('Storage.clearDataForOrigin', { origin, storageTypes: 'all' });
+    await cdp.send('Network.clearBrowserCache');
+  } finally { await cdp.detach(); }
+  await context.clearCookies();
+  await page.setViewportSize(viewport);
 }
 
 async function navigateBootstrap({ page, url, timeStartup }) {

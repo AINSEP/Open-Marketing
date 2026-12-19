@@ -53,10 +53,13 @@ async function advertisedForm({ ctx }) {
 
 async function submit({ ctx, person, campaign, url = ctx.session.origin + '/f/' + formSlug }) {
   const headed = ctx.session.headed === true;
-  const browser = await chromium.launch({ env: ctx.env, headless: !headed, slowMo: headed ? 500 : 0 });
+  const ownBrowser = ctx.session.browser ? undefined : await chromium.launch({ env: ctx.env,
+    executablePath: ctx.env.OM_E2E_CHROMIUM, headless: !headed, slowMo: headed ? 500 : 0 });
+  const browser = ctx.session.browser ?? ownBrowser;
   const origin = new URL(url).origin;
-  const context = await browser.newContext({ serviceWorkers: 'block', ignoreHTTPSErrors: origin === ctx.sites.landing });
+  let context;
   try {
+    context = await browser.newContext({ serviceWorkers: 'block', ignoreHTTPSErrors: origin === ctx.sites.landing });
     await context.route('**/*', route => new URL(route.request().url()).origin === origin ? route.continue() : route.abort());
     const page = await context.newPage();
     const advertised = await page.goto(url);
@@ -72,7 +75,9 @@ async function submit({ ctx, person, campaign, url = ctx.session.origin + '/f/' 
       const repeated = await context.request.post(url, { data: body, headers: { origin, 'content-type': 'application/x-www-form-urlencoded' } });
       assert.equal(repeated.status(), 202, 'Exact form replay did not return the original receipt');
     }
-  } finally { await browser.close(); }
+  } finally {
+    try { await context?.close(); } finally { await ownBrowser?.close(); }
+  }
 }
 
 async function consentVisitor({ page, campaign }) {
