@@ -55,6 +55,7 @@ async function submit({ ctx, person, campaign, url = ctx.session.origin + '/f/' 
   const headed = ctx.session.headed === true;
   const ownBrowser = ctx.session.browser ? undefined : await chromium.launch({ env: ctx.env,
     executablePath: ctx.env.OM_E2E_CHROMIUM, headless: !headed, slowMo: headed ? 500 : 0 });
+  /** @type {import('playwright-core').Browser} */
   const browser = ctx.session.browser ?? ownBrowser;
   const origin = new URL(url).origin;
   let context;

@@ -130,6 +130,7 @@ function caseServer({ env, log }) {
   };
 }
 
+/** @param {{ context: import('playwright-core').BrowserContext, page: import('playwright-core').Page, origin: string }} required */
 async function resetPage({ context, page, origin }) {
   assert(origin && new URL(page.url()).origin === origin, 'Studio page left the batch origin');
   await Promise.all(context.pages().filter(tab => tab !== page).map(tab => tab.close()));

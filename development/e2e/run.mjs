@@ -72,7 +72,8 @@ function namedCases({ values }, { liveCli = false } = {}) {
     '--cases supplies its own selection, attempt count and per-case trace');
   assert(!values.live && !liveCli && (!values.surface || values.surface === 'web'),
     '--cases currently supports scripted web sessions only');
-  const ids = values.cases.split(',').map(id => id.trim());
+  const ids = [];
+  for (const id of values.cases.split(',')) ids.push(id.trim());
   assert(ids.length === count && new Set(ids).size === count && ids.every(Boolean), 'Expected ' + count + ' distinct case IDs');
   return ids;
 }
@@ -427,13 +428,15 @@ function verdict({ results, knownRed, options }) {
 
 function selectBatch({ scenarios, ids }) {
   const isolatedSteps = new Set(['startupTiming', 'loginRecovery', 'desktopLifecycle', 'restart']);
-  return ids.map(id => {
-    const scenario = scenarios.find(entry => entry.id === id);
+  const selected = [];
+  for (const id of ids) {
+    const scenario = scenarios.find(({ id: scenarioId }) => scenarioId === id);
     assert(scenario, 'Unknown batch case: ' + id);
     assert(scenario.surfaces.includes('web') && ![...scenario.seed, ...scenario.steps].some(step => isolatedSteps.has(step.do)),
       'Batch case requires an isolated launch: ' + id);
-    return { scenario, surface: 'web' };
-  });
+    selected.push({ scenario, surface: 'web' });
+  }
+  return selected;
 }
 
 async function createBatch({ options }) {
@@ -471,10 +474,9 @@ async function resetBatch({ isolated, web }) {
   await rotateState(isolated);
 }
 
-async function runBatchCase(required) {
-  const { batch, config, options, destination } = required;
+async function runBatchCase({ batch, pair, options, plugins, config, destination }) {
   const shared = batch.current;
-  const first = { ...required, options: { ...options, trace: join(destination, 'trace.sqlite') } };
+  const first = { batch, pair, options: { ...options, trace: join(destination, 'trace.sqlite') }, plugins, config, destination };
   if (!shared) return batchAttempt(first);
   const resetFailure = await resetBatch(shared).catch(error => error);
   const result = resetFailure ? undefined : await batchAttempt(first);
@@ -482,7 +484,7 @@ async function runBatchCase(required) {
   const reason = resetFailure ? cleanMessage({ error: resetFailure, config }) : result.detail;
   const cleanup = await closeBatch({ batch }).catch(error => cleanMessage({ error, config }));
   const next = join(dirname(destination), 'reset-relaunch');
-  const recovered = await batchAttempt({ ...required, destination: next, options: { ...options, trace: join(next, 'trace.sqlite') } });
+  const recovered = await batchAttempt({ ...first, destination: next, options: { ...options, trace: join(next, 'trace.sqlite') } });
   return { ...recovered, reset: [reason, cleanup].filter(Boolean).join(' · ') };
 }
 
@@ -566,7 +568,7 @@ async function reportPair({ pair, options, report, results }, { evidence } = {})
   const knownRed = matchesTrackedFailure({ scenario, results }) ? scenario.knownRed : undefined;
   const result = caseVerdict({ scenario, results, knownRed, options });
   const details = [...new Set(results.map(({ detail }) => detail).filter(Boolean))].join(' · ');
-  const reset = results.find(attemptResult => attemptResult.reset !== undefined)?.reset;
+  const reset = results.find(({ reset }) => reset !== undefined)?.reset;
   const summary = result.label + ' (' + result.passes + '/' + results.length + ')' + (reset === undefined ? '' : ' · reset-relaunch');
   summaryRows.push({ name: scenario.id + ' ' + surface, result: result.fail ? 'FAIL' : 'PASS',
     wrong: result.fail ? (details.split(' · ')[0] ?? '') : '' });
