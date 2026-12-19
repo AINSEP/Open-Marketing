@@ -39,7 +39,6 @@ it.skipIf(!existsSync(binary))('keeps the rail toggle pinned to the viewport whi
       expect(before).not.toBeNull();
       expect(before!.y).toBeGreaterThanOrEqual(0);
       expect(before!.y + before!.height).toBeLessThanOrEqual(300);
-      await page.addStyleTag({ content: '.sidebar .nav-groups { overflow: clip }' });
       const lastLink = groups.getByRole('link').last();
       const lastLinkIsVisible = () => lastLink.evaluate(link => {
         const bounds = link.getBoundingClientRect();
