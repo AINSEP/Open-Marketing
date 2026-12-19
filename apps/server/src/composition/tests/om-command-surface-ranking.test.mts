@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { META_TOOLS } from '@jini-ai/mcp';
-import { campaignActivationName, type CallContext } from '@open-marketing/contracts';
+import type { CallContext } from '@open-marketing/contracts';
 import { expect, it } from 'vitest';
 import { bootServer } from '../index.js';
 import { bindOmCommandSurface, type SurfaceCommand } from '../om-command-surface.js';
@@ -13,7 +13,7 @@ import { createNodeBootIo } from '../serve.js';
 const queries = [
     ['show my saved leads', 'om_leads_list'],
     ['how are my campaigns doing', 'om_measure_results'],
-    ['launch a campaign', campaignActivationName],
+    ['launch a campaign', 'om_campaign_propose_launch'],
     ['export a report as CSV', 'om_reports_export_csv'],
     ['make a chart from this spreadsheet', 'assistant_render_ui'],
     ['post to instagram', 'om_browser_commit'],
@@ -36,6 +36,7 @@ it('ranks the intended built-in commands in the top three of the boot catalog', 
         if (!running.ok) throw new Error(running.error.message);
         expect(commands.some(({ id }) => id.startsWith('vendor_'))).toBe(true);
         const visible = new Set(commands.map(({ id }) => id));
+        expect([...visible]).toEqual(expect.arrayContaining(queries.map(([, id]) => id)));
         const callContext: CallContext = {
             scope: { ownerId: 'owner', workspaceId: 'workspace' },
             principal: { kind: 'owner', ownerId: 'owner' },
