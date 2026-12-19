@@ -8,6 +8,7 @@ import { fileURLToPath } from 'node:url';
 import Database from 'better-sqlite3';
 import { expect, it, vi } from 'vitest';
 import { META_TOOLS } from '@jini-ai/mcp';
+import { approvalPayloadSchema, toolResultPayloadSchema } from '@open-marketing/contracts';
 import type { ObserverEvent, Outcome, RunEvent } from '@open-marketing/contracts';
 import { bootServer } from '../src/composition/index.js';
 import { readLocalOwner } from '../src/composition/local-auth.js';
@@ -20,7 +21,9 @@ function value<T>({ result }: { result: Outcome<T> }): T {
     return result.value;
 }
 
-function scriptedUpstream(): ModelUpstream {
+type ScriptCall = { name: string; toolId: string; input: unknown };
+
+function scriptedUpstream(optional: { calls?: readonly ScriptCall[] } = {}): ModelUpstream {
     let attempts = 0;
     return {
         deadline: () => ({ signal: AbortSignal.timeout(5000), dispose() {} }),
@@ -31,21 +34,25 @@ function scriptedUpstream(): ModelUpstream {
                 choices: [{ index: 0, delta, finish_reason: finish }],
             });
             const headers = { 'content-type': 'text/event-stream' };
-            if (index > 0) {
+            const calls = optional.calls ?? [{ name: META_TOOLS.executeReadonly, toolId: 'om_workspace_current', input: {} }];
+            const requested = calls[index];
+            if (!requested && !optional.calls) {
                 // A syntactically valid partial stream ends before its terminal frame.
                 return new Response('data: ' + frame({ delta: { content: 'Partial fixture answer' } }) + '\n\n', { headers });
             }
-            const tool = { index: 0, id: 'call-fixture', type: 'function', function: {
-                name: META_TOOLS.executeReadonly, arguments: JSON.stringify({ toolId: 'om_workspace_current', input: {} }),
-            } };
-            const frames = [frame({ delta: { role: 'assistant' } }), frame({ delta: { tool_calls: [tool] } }),
-                frame({ delta: {}, finish: 'tool_calls' }), JSON.stringify({ choices: [], usage: { prompt_tokens: 10, completion_tokens: 1 } }), '[DONE]'];
+            const turn = requested
+                ? { delta: { tool_calls: [{ index: 0, id: 'call-fixture-' + index, type: 'function', function: {
+                    name: requested.name, arguments: JSON.stringify({ toolId: requested.toolId, input: requested.input }),
+                } }] }, finish: 'tool_calls' }
+                : { delta: { content: 'The form was published and the accounts were read.' }, finish: 'stop' };
+            const frames = [frame({ delta: { role: 'assistant' } }), frame({ delta: turn.delta }),
+                frame({ delta: {}, finish: turn.finish }), JSON.stringify({ choices: [], usage: { prompt_tokens: 10, completion_tokens: 1 } }), '[DONE]'];
             return new Response(frames.map(data => 'data: ' + data + '\n\n').join(''), { headers });
         },
     };
 }
 
-async function fixture() {
+async function fixture(optional: { calls?: readonly ScriptCall[]; pluginFetch?: typeof fetch } = {}) {
     const directory = await fs.mkdtemp(join(tmpdir(), 'om-sqlite-trace-'));
     const studioRoot = join(directory, 'studio');
     const stateRoot = join(directory, 'state');
@@ -58,7 +65,8 @@ async function fixture() {
     const refuse = async () => { throw new Error('External MCP is outside this fixture'); };
     const boot = ({ path, mode = 'test' }: { path?: string; mode?: string }) => bootServer({
         env: { NODE_ENV: mode, OM_STATE_ROOT: stateRoot, OM_TRACE_PATH: path, OM_TRACE_SCENARIO: 'trace-test', OM_TRACE_COMMIT: 'fixture-commit' },
-        io: { ...io, openSqlite, modelUpstream: scriptedUpstream(),
+        io: { ...io, openSqlite, modelUpstream: scriptedUpstream(optional),
+            agentPlugins: { ...io.agentPlugins!, fetch: optional.pluginFetch ?? refuse },
             addonFederation: { exchange: { send: refuse }, openStdio: refuse } },
         clock: { now: () => Date.now() }, ids: { next: () => randomUUID() }, observer: { observe: event => { observed.push(event); } },
     });
@@ -170,3 +178,105 @@ it('ignores the trace destination in production', async () => {
         await removeStateRoot({ path: f.directory });
     }
 });
+
+const traceIdentity = { 'om.correlation_id': 'fixture-correlation', 'om.trace_id': 'fixture-trace' };
+const personal = 'unconsented.person@example.test';
+const secret = 'sealed-fixture-key';
+const rawVendor = 'raw-vendor-payload-canary';
+const pluginToken = 'fixture-plugin-token';
+const form = { publicationId: 'trace-publication', formDefinitionId: 'trace-form', slug: 'trace-form',
+    version: 1, fields: [{ id: 'contact', label: personal, type: 'email', required: true }], consent: [], publishedAt: 1000 };
+const accounts = [{ pageId: '123', pageName: personal, igUserId: '456' }];
+
+async function traceRunClient({ studioUrl, stateRoot }: { studioUrl: string; stateRoot: string }) {
+    const owner = value({ result: await readLocalOwner({ fs, stateRoot }) });
+    const origin = new URL(studioUrl).origin;
+    const headers = { authorization: 'Bearer ' + owner.token, 'content-type': 'application/json',
+        'x-correlation-id': traceIdentity['om.correlation_id'], 'x-trace-id': traceIdentity['om.trace_id'] };
+    async function post({ path, body }: { path: string; body: unknown }) {
+        const response = await fetch(origin + path, { method: 'POST', headers, body: JSON.stringify(body) });
+        expect(response.status).toBe(200);
+        const receipt = await response.json();
+        expect(receipt.ok).toBe(true);
+        return receipt.value;
+    }
+    async function events({ runId }: { runId: string }) {
+        const response = await fetch(origin + '/api/runs/' + runId + '/events?after=0', { headers });
+        expect(response.status).toBe(200);
+        const receipt = await response.json() as { ok: true; value: { status: string; events: RunEvent[] } };
+        expect(receipt.ok).toBe(true);
+        return receipt.value;
+    }
+    return { post, events, ownerToken: owner.token };
+}
+
+function findRunCard({ events }: { events: RunEvent[] }) {
+    return events.map(event => approvalPayloadSchema.safeParse(event.payload).data).find(payload => payload?.type === 'confirmation')?.card;
+}
+
+async function runApprovedPluginTurn({ studioUrl, stateRoot }: { studioUrl: string; stateRoot: string }) {
+    const { post, events, ownerToken } = await traceRunClient({ studioUrl, stateRoot });
+    const connect = '/api/addons/v1/integrations/token';
+    await post({ path: connect, body: { pluginId: 'openai', connectionId: 'fixture-key', plaintext: secret } });
+    await post({ path: connect, body: { pluginId: 'meta-ads', connectionId: 'fixture-plugin', plaintext: pluginToken } });
+    await post({ path: '/api/assistant/settings', body: { mode: 'model', model: 'gpt-5.2', connectionId: 'fixture-key' } });
+    const { runId } = await post({ path: '/api/runs', body: { prompt: 'Publish the form for ' + personal + ' with ' + secret } });
+    await expect.poll(async () => findRunCard(await events({ runId }))?.arguments.tool, { timeout: 25_000 }).toBe('om_forms_publish');
+    const approval = findRunCard(await events({ runId }))!;
+    await post({ path: '/api/safety/approvals/' + approval.cardId + '/answer', body: { cardId: approval.cardId,
+        operationId: approval.operationId, argumentsDigest: approval.argumentsDigest, choice: 'allow' } });
+    await expect.poll(async () => (await events({ runId })).status, { timeout: 25_000 }).toBe('completed');
+    const completed = (await events({ runId })).events.flatMap(({ payload }) => {
+        const parsed = toolResultPayloadSchema.safeParse(payload);
+        return parsed.success && parsed.data.result.status === 'completed' ? [parsed.data.result.output] : [];
+    });
+    expect(completed).toEqual([expect.objectContaining(form), { accounts, hasMore: false }]);
+    return { runId: String(runId), ownerToken };
+}
+
+type SpanRow = { name: string; trace_id: string; span_id: string; parent_span_id: string | null; outcome: string; attributes: string };
+
+function assertCorrelatedSpans({ path, runId, ownerToken }: { path: string; runId: string; ownerToken: string }) {
+    const db = new Database(path, { readonly: true, fileMustExist: true });
+    try {
+        const rows = db.prepare('SELECT name, trace_id, span_id, parent_span_id, outcome, attributes FROM spans ORDER BY rowid').all() as SpanRow[];
+        const run = db.prepare('SELECT trace_id FROM runs WHERE run_id=?').get(runId) as { trace_id: string };
+        const spans = rows.filter(row => row.trace_id === run.trace_id && !row.name.startsWith('server.http.'));
+        expect(spans.map(row => [row.name, row.outcome])).toEqual([
+            ['server.assistant.run', 'succeeded'], ['server.tool.approval', 'completed'], ['server.tool.call', 'completed'],
+            ['server.tool.call', 'completed'], ['server.plugin.call', 'completed'],
+        ]);
+        expect(spans.map(row => JSON.parse(row.attributes))).toEqual(spans.map(() => ({ ...traceIdentity, 'om.run_id': runId })));
+        const ingress = rows.find(row => row.span_id === spans[0].parent_span_id);
+        expect(ingress).toMatchObject({ name: 'server.http.owner', trace_id: run.trace_id });
+        expect(spans.map(row => row.parent_span_id)).toEqual([ingress?.span_id, spans[0].span_id, spans[0].span_id, spans[0].span_id, spans[3].span_id]);
+        const attributes = JSON.stringify(rows.map(row => JSON.parse(row.attributes)));
+        for (const value of [personal, secret, rawVendor, pluginToken, ownerToken]) expect(attributes).not.toContain(value);
+    } finally { db.close(); }
+}
+
+it('joins the completed chat turn, owner approval, tool invocations and plugin call without recording private span attributes', async () => {
+    const requests: string[] = [];
+    const f = await fixture({ calls: [
+        { name: META_TOOLS.execute, toolId: 'om_forms_publish', input: { publication: form } },
+        { name: META_TOOLS.executeReadonly, toolId: 'vendor_meta_ads_instagram_accounts', input: {
+            connectionId: 'fixture-plugin', accountId: null, arguments: {},
+        } },
+    ], async pluginFetch(url, init) {
+        requests.push(new URL(String(url)).pathname);
+        expect(new Headers(init?.headers).get('authorization')).toBe('Bearer ' + pluginToken);
+        return Response.json({ data: [{ id: '123', name: personal, instagram_business_account: { id: '456' } }], extra: rawVendor });
+    } });
+    const path = join(f.directory, 'trace.sqlite');
+    const boot = await f.boot({ path });
+    try {
+        const server = value({ result: boot });
+        const result = await runApprovedPluginTurn({ studioUrl: server.studioUrl, stateRoot: f.stateRoot });
+        expect(requests).toEqual(['/v25.0/me/accounts']);
+        expect(await server.stop({})).toEqual({ ok: true, value: undefined });
+        assertCorrelatedSpans({ path, ...result });
+    } finally {
+        if (boot.ok) await boot.value.stop({});
+        await removeStateRoot({ path: f.directory });
+    }
+}, 65000);

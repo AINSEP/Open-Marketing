@@ -2,10 +2,12 @@ import type { ApproverRef, ApprovalResponse, CallContext, ClockPort, Outcome, To
 import { mayAnswer, type ConfirmationExchangePort } from '@open-marketing/safety';
 import { localFailure } from '../composition/local-auth.js';
 import type { StoredToolOperation as Operation, OmToolDefinition } from '../om-tool-types.js';
+import type { WorkTrace } from '../composition/work-trace.js';
 import { fingerprint, unknownState } from './dispatch-operation.js';
 
 export function createToolApproval(required: {
     clock: ClockPort;
+    trace?: WorkTrace;
     confirmations: ConfirmationExchangePort;
     operations: Pick<ReadonlyMap<string, Operation>, 'values'>;
     admitted(input: { context: CallContext; signal?: AbortSignal }): Outcome<void>;
@@ -87,7 +89,7 @@ export function createToolApproval(required: {
             await interrupt({ operation, status: 'interrupted' });
             return localFailure({ code: 'conflict', message: 'Tool changed or was removed. Request fresh approval.' });
         }
-        const confirmed = await required.confirmations.confirm({ context: input.context, response: input.response, approver: input.approver });
+        const confirmed = await confirm(input);
         if (!confirmed.ok) return confirmed;
         if (input.response.choice === 'cancel') return interrupt({ operation, status: 'cancelled' });
         const verified = await required.confirmations.verify({ context: operation.context,
@@ -100,6 +102,10 @@ export function createToolApproval(required: {
         if (definition.prepareReview) required.launch({ work: () => invoke(dispatch) });
         else await invoke(dispatch);
         return { ok: true, value: undefined };
+    }
+    function confirm(input: { context: CallContext; response: ApprovalResponse; approver: ApproverRef; operation: Operation }) {
+        const run = () => required.confirmations.confirm({ context: input.context, response: input.response, approver: input.approver });
+        return required.trace ? required.trace({ name: 'server.tool.approval', context: input.operation.context, run }) : run();
     }
     return { useRetainedGrant, present, answer };
 }

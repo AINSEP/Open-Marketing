@@ -4,6 +4,7 @@ import { activationOutcomeUnknown } from '../composition/campaign-activation-job
 import { zeroHandoffCampaignHalt } from '../composition/agent-plugin-backends.js';
 import { toolPolicy, type ActivationGuard, type StoredToolOperation as Operation, type OmToolDefinition } from '../om-tool-types.js';
 import { checkedDigest, financialToolInput, unknownState } from './dispatch-operation.js';
+import type { WorkTrace } from '../composition/work-trace.js';
 import { fitsToolOutput } from '../om-tool-schema.js';
 
 // Reserve 1 KiB for ToolResult/Outcome fields and MCP's escaped text wrapper (128 KiB wire cap).
@@ -19,6 +20,7 @@ const mediaIngressRefusals = new Set([
 ]);
 
 export function createToolInvocation(required: {
+    trace?: WorkTrace;
     admitted(input: { context: CallContext; signal?: AbortSignal }): Outcome<void>;
     beginDispatch(input: { operation: Operation; signal?: AbortSignal }): Promise<boolean>;
     interrupt(input: { operation: Operation; status: 'interrupted' | 'cancelled' }): Promise<Outcome<void>>;
@@ -49,7 +51,8 @@ export function createToolInvocation(required: {
             const context = { ...input.context, runId: operation.context.runId,
                 correlationId: operation.context.correlationId, traceId: operation.context.traceId };
             if (input.definition.preflight && !await checkPreflight({ ...input, context })) return;
-            const result = await invokeDefinition({ ...input, context });
+            const run = () => invokeDefinition({ ...input, context });
+            const result = await (required.trace ? required.trace({ context, name: 'server.tool.call', run }) : run());
             settleInvocation({ ...input, result, activationRefusal: !!input.definition.activationDispatch && result !== activationOutcomeUnknown });
         } catch {
             settleInvocation({ ...input, result: localFailure({ code: 'unavailable', message: 'Tool outcome unknown; reconcile before another attempt' }) });
