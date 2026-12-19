@@ -1901,7 +1901,7 @@ export async function countAddonJobs(required: { unit: UnitOfWork; observer: Obs
 
 /** Parse every relevant intent before interpreting identity; an unresolved reference denies. */
 function jobUsesAddon(required: { kind: AddonKind; id: string; operation: string; raw: unknown }): Outcome<boolean> {
-    if (required.operation === 'forms.accept' || required.operation === 'alerts.evaluate' || required.operation === 'alerts.email' || required.operation === 'alerts.weekly_report') return { ok: true, value: false };
+    if (['forms.accept', 'alerts.evaluate', 'alerts.email', 'alerts.weekly_report', 'alerts.new_lead'].includes(required.operation)) return { ok: true, value: false };
     const raw = z.string().max(65536).parse(required.raw);
     const job = z.object({ handler: idSchema, payload: z.record(z.string(), boundedJsonSchema) }).parse(JSON.parse(raw));
     if (job.handler !== required.operation) throw new Error('Job handler mismatch');
