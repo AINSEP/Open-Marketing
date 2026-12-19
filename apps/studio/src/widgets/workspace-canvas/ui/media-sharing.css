@@ -1,4 +1,7 @@
 .media-share-dialog { width:min(calc(100% - var(--jini-space-6)), 30rem); padding:var(--jini-space-5); color:var(--jini-text); background:var(--jini-surface); border:var(--jini-border-width) solid var(--jini-panel-border); border-radius:var(--jini-radius-lg) }
+.media-share-dialog > .jini-field { flex-direction:row; align-items:center }
+.media-share-dialog > .jini-field > .jini-field-label { font:inherit; color:inherit }
+.media-share-dialog > .jini-field > select { width:auto }
 .media-share-record { display:grid; gap:var(--jini-space-2); margin-block:var(--jini-space-3); overflow-wrap:anywhere }
 .media-share-actions { display:flex; gap:var(--jini-space-2); flex-wrap:wrap; align-items:center; margin-block:var(--jini-space-3) }
 .media-share-expiry label { display:none }

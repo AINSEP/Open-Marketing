@@ -1,4 +1,5 @@
 import { useI18n, useT } from '@jini-ai/ui';
+import { Select } from '@jini-ai/ui-kit/react';
 import { agentHandle, agentHandleSegment } from '@jini-ai/core/agent-handles';
 import { LeadEntryForm } from './LeadEntryForm.js';
 import { leadConsentCopy } from '../model/lead-entry.js';
@@ -60,12 +61,12 @@ function LeadRow(props: LeadRowProps) {
       {lead.attribution.campaign && <span className="lead-chip lead-chip-campaign">{t('Campaign-attributed')}</span>}
       {consent && <span className="lead-chip">{consent}</span>}
     </span>
-    <label className="lead-stage">{t('Stage for {reference}', { reference: label })}
-      <select className="jini-input" data-agent-element={"lead-stage-" + lead.leadId} value={lead.stage} onChange={props.onChange} disabled={props.disabled}>
-        <option value="new">{t("New")}</option><option value="qualified">{t("Qualified")}</option><option value="won">{t("Won")}</option>
-        <option value="disqualified">{t("Disqualified")}</option><option value="spam">{t("Spam")}</option>
-      </select>
-    </label>
+    <span className="lead-stage">
+      <Select className="jini-input" label={t('Stage for {reference}', { reference: label })} agentHandle={"lead-stage-" + lead.leadId}
+        value={lead.stage} onValueChange={props.onChange} disabled={props.disabled}
+        options={[{ value: 'new', label: t('New') }, { value: 'qualified', label: t('Qualified') }, { value: 'won', label: t('Won') },
+          { value: 'disqualified', label: t('Disqualified') }, { value: 'spam', label: t('Spam') }]} />
+    </span>
     {added && <time className="lead-date" dateTime={new Date(lead.createdAt!).toISOString()}>{added}</time>}
   </li>;
 }

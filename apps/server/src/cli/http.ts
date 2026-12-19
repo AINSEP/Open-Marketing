@@ -1,4 +1,5 @@
 import { addonPackageFilesSchema, conversionSettingsStatusSchema, mailProviderSelectionSchema, mailProviderSettingsSchema, pluginSecretStatusSchema, oauthClientStatusSchema, addonListSchema, addonSummarySchema, addonUninstallReceiptSchema, chartProviderListSchema, integrationListSchema, integrationSummarySchema } from '@open-marketing/contracts';
+import { readFetchResponseText, ResponseLimitExceededError } from '@jini-ai/platform/fetch-with-timeout';
 /** Owner HTTP mapping shared by the server and CLI. */
 import { z } from "zod";
 import { oauthStartResultSchema, oauthStatusSchema } from '../integration-oauth-contracts.js';
@@ -142,28 +143,15 @@ interface HttpRequest<T> {
   readonly signal?: AbortSignal;
 }
 
-/** Read the response incrementally, enforcing the byte cap before accumulating each chunk.
- * The request deadline remains live through body consumption and schema parsing.
- * @complexity O(n) time/space for n response bytes, at most 1 MiB.
- */
-async function readResponse(required: { response: Response }): Promise<Outcome<unknown>> {
-  const reader = required.response.body?.getReader();
-  if (!reader) return failure({ code: "protocol_mismatch", message: "Missing HTTP response body" });
-  const decoder = new TextDecoder("utf-8", { fatal: true });
-  let bytes = 0;
-  let text = "";
+/** Keep the CLI's typed JSON and size failures at the owner HTTP boundary. */
+async function readJsonResponse({ response, signal }: { response: Response; signal: AbortSignal }): Promise<Outcome<unknown>> {
+  if (!response.body) return failure({ code: "protocol_mismatch", message: "Missing HTTP response body" });
   try {
-    while (true) {
-      const chunk = await reader.read();
-      if (chunk.done) break;
-      bytes += chunk.value.byteLength;
-      if (bytes > 1048576) return failure({ code: "limit_exceeded", message: "HTTP response exceeds 1 MiB" });
-      text += decoder.decode(chunk.value, { stream: true });
-    }
-    return parseJson({ text: text + decoder.decode() });
-  } finally {
-    await reader.cancel();
-    reader.releaseLock();
+    const { text } = await readFetchResponseText({ response, signal, maxResponseBytes: 1048576, strictUtf8: true, result: 'details' });
+    return parseJson({ text });
+  } catch (error) {
+    if (error instanceof ResponseLimitExceededError) return failure({ code: "limit_exceeded", message: "HTTP response exceeds 1 MiB" });
+    throw error;
   }
 }
 
@@ -186,12 +174,12 @@ function validateResponse<T>(required: { input: unknown; schema: z.ZodType<T>; s
 }
 
 /** Reject redirects and validate a bounded response before acknowledging any operation. */
-async function receiveResponse<T>(required: { response: Response; schema: z.ZodType<T> }): Promise<Outcome<Outcome<T>>> {
+async function receiveResponse<T>(required: { response: Response; schema: z.ZodType<T>; signal: AbortSignal }): Promise<Outcome<Outcome<T>>> {
   if (required.response.status >= 300 && required.response.status < 400) {
     await required.response.body?.cancel();
     return failure({ code: "protocol_mismatch", message: "HTTP redirects are not permitted" });
   }
-  const input = await readResponse({ response: required.response });
+  const input = await readJsonResponse(required);
   if (!input.ok) return input;
   return validateResponse({ input: input.value, schema: required.schema, successful: required.response.ok });
 }
@@ -234,11 +222,12 @@ export async function requestOm<T>(required: HttpRequest<T>): Promise<Outcome<T>
   try {
     const url = new URL(route.path.replace(":id", encodeURIComponent(required.id ?? "")), session.baseUrl);
     if (required.query) url.search = queryString({ query: required.query });
+    const signal = required.signal ? AbortSignal.any([deadline.signal, required.signal]) : deadline.signal;
     const response = await session.runtime.fetch(url, {
-      method: route.method, headers: requestHeaders(required), redirect: "error", signal: required.signal ? AbortSignal.any([deadline.signal, required.signal]) : deadline.signal,
+      method: route.method, headers: requestHeaders(required), redirect: "error", signal,
       body: required.rawBody ? Uint8Array.from(required.rawBody) : (required.body === undefined ? undefined : JSON.stringify(required.body)),
     });
-    const parsed = await receiveResponse({ response, schema: route.schema });
+    const parsed = await receiveResponse({ response, schema: route.schema, signal });
     if (!parsed.ok) return transportFailure({ method: route.method, ...parsed.error });
     if (parsed.value.ok && required.onContentLanguage) {
       const locale = localeSchema.safeParse(response.headers.get('content-language')).data ?? 'en';

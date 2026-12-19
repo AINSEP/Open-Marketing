@@ -1,4 +1,5 @@
 import { useT } from '@jini-ai/ui';
+import { Select } from '@jini-ai/ui-kit/react';
 import { useStudioChartProviders } from '../../features/chart-providers/index.js';
 import type { ChartProviderRegistry, StudioChartHost, useChartProviderPreference } from '../../features/chart-providers/index.js';
 
@@ -11,15 +12,13 @@ export function ChartProviderPicker({ charts, preference }: { charts: Charts; pr
   const choices = providers.list();
   const selected = providers.resolveById({ id: preference.provider })?.id ?? '';
   return <div className="settings-card appearance-control">
-    <label htmlFor="appearance-chart-provider">{t('Chart renderer')}</label>
-    <select className="jini-input" id="appearance-chart-provider" value={selected} onChange={preference.change} disabled={loading || Boolean(error)}>
-      <option value="">{t('Default')}</option>
-      {choices.map(providerChoice)}
-    </select>
+    <Select className="jini-input" label={t('Chart renderer')} agentHandle={false} attrs={{ id: 'appearance-chart-provider' }}
+      value={selected} onValueChange={preference.change} disabled={loading || Boolean(error)}
+      options={[{ value: '', label: t('Default') }, ...choices.map(providerChoice)]} />
   </div>;
 }
 
 const providerLabels = new Map([['plugin.echarts', 'Apache ECharts'], ['plugin.recharts', 'Recharts'], ['plugin.chartjs', 'Chart.js']]);
 function providerChoice({ id }: ReturnType<ChartProviderRegistry['list']>[number]) {
-  return <option key={id} value={id}>{providerLabels.get(id) ?? id}</option>;
+  return { value: id, label: providerLabels.get(id) ?? id };
 }

@@ -477,8 +477,12 @@ it("executes every composed theme/accent page handle and renders its actual prev
         expectThemePreview({ container: f.container, theme, scheme: "light", accent: accent.id });
       }
     }
+    const scheme = screen.getByRole<HTMLSelectElement>('combobox', { name: 'Appearance' });
+    expect(scheme.labels?.[0]?.getAttribute('data-jini-part')).toBe('kit.field-label');
     const schemeAction = await f.invoke({ handle: "appearance-mode", option: "dark" });
     expect(await f.response({ invocationId: schemeAction })).toMatchObject({ ok: true });
+    expect(scheme.value).toBe('dark');
+    expect(f.values.get('om.appearance.v1')).toBe('dark');
     for (const theme of THEMES) expectThemePreview({ container: f.container, theme, scheme: "dark", accent: "violet" });
     const saved = [...f.values]; const writes = f.storage.setItem.mock.calls.length;
     f.now.mockReturnValue(301001); // Dispatch rechecks expiry even before the scheduled timer fires.
