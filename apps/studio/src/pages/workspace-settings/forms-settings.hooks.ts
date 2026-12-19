@@ -14,7 +14,7 @@ type Field = z.infer<typeof formField>;
 type Publication = z.infer<typeof formPublication>;
 type FormItem = z.infer<typeof formsList>[number];
 
-async function read<T>(input: Read & { name: string; slug?: string; schema: z.ZodType<T> }) {
+async function read<T>(input: Read & ({ name: 'om_forms_list'; slug?: never } | { name: 'om_forms_get'; slug: string }) & { schema: z.ZodType<T> }) {
   const result = await input.api.tool?.({ call: { name: input.name, operationId: input.runtime.ids.next({}),
     input: input.slug ? { slug: input.slug } : {} }, signal: input.signal });
   if (!result?.ok || result.value.status !== 'completed') throw new Error('Form read unavailable');
