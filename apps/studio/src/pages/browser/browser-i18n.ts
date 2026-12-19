@@ -3,6 +3,8 @@ import type { Locale } from '@open-marketing/contracts';
 /** Browser page and its sidebar route. English source text is the lookup key and the English fallback. */
 export const browserI18n = {
   "es": {
+    "Saved posting accounts": "Cuentas de publicación guardadas",
+    "Remove posting account for {site}": "Quitar la cuenta de publicación de {site}",
     "{name} is installed.": "{name} está instalado.",
     "Add rule": "Añadir regla",
     "Assistant in control": "El asistente tiene el control",
@@ -46,6 +48,8 @@ export const browserI18n = {
     "You are in control": "Tú tienes el control"
   },
   "id": {
+    "Saved posting accounts": "Akun publikasi tersimpan",
+    "Remove posting account for {site}": "Hapus akun publikasi untuk {site}",
     "{name} is installed.": "{name} sudah terpasang.",
     "Add rule": "Tambah aturan",
     "Assistant in control": "Asisten yang mengendalikan",
@@ -89,6 +93,8 @@ export const browserI18n = {
     "You are in control": "Anda yang mengendalikan"
   },
   "de": {
+    "Saved posting accounts": "Gespeicherte Konten zum Veröffentlichen",
+    "Remove posting account for {site}": "Konto zum Veröffentlichen für {site} entfernen",
     "{name} is installed.": "{name} ist installiert.",
     "Add rule": "Regel hinzufügen",
     "Assistant in control": "Der Assistent hat die Kontrolle",
@@ -132,6 +138,8 @@ export const browserI18n = {
     "You are in control": "Du hast die Kontrolle"
   },
   "zh-CN": {
+    "Saved posting accounts": "已保存的发布账号",
+    "Remove posting account for {site}": "移除 {site} 的发布账号",
     "{name} is installed.": "已安装 {name}。",
     "Add rule": "添加规则",
     "Assistant in control": "由助手控制",
@@ -175,6 +183,8 @@ export const browserI18n = {
     "You are in control": "由你控制"
   },
   "zh-TW": {
+    "Saved posting accounts": "已儲存的發布帳號",
+    "Remove posting account for {site}": "移除 {site} 的發布帳號",
     "{name} is installed.": "已安裝 {name}。",
     "Add rule": "新增規則",
     "Assistant in control": "由助理控制",
@@ -218,6 +228,8 @@ export const browserI18n = {
     "You are in control": "由你控制"
   },
   "pt-BR": {
+    "Saved posting accounts": "Contas de publicação salvas",
+    "Remove posting account for {site}": "Remover conta de publicação de {site}",
     "{name} is installed.": "O {name} está instalado.",
     "Add rule": "Adicionar regra",
     "Assistant in control": "Assistente no controle",
@@ -261,6 +273,8 @@ export const browserI18n = {
     "You are in control": "Você está no controle"
   },
   "ru": {
+    "Saved posting accounts": "Сохранённые аккаунты для публикаций",
+    "Remove posting account for {site}": "Удалить аккаунт для публикаций на {site}",
     "{name} is installed.": "{name} установлен.",
     "Add rule": "Добавить правило",
     "Assistant in control": "Управляет помощник",
@@ -304,6 +318,8 @@ export const browserI18n = {
     "You are in control": "Управляете вы"
   },
   "fa": {
+    "Saved posting accounts": "حساب‌های ذخیره‌شده برای انتشار",
+    "Remove posting account for {site}": "حذف حساب انتشار برای {site}",
     "{name} is installed.": "{name} نصب شده است.",
     "Add rule": "افزودن قانون",
     "Assistant in control": "کنترل دست دستیار است",
@@ -347,6 +363,8 @@ export const browserI18n = {
     "You are in control": "کنترل دست شماست"
   },
   "ar": {
+    "Saved posting accounts": "حسابات النشر المحفوظة",
+    "Remove posting account for {site}": "إزالة حساب النشر الخاص بـ {site}",
     "{name} is installed.": "تم تثبيت {name}.",
     "Add rule": "إضافة قاعدة",
     "Assistant in control": "المساعد هو المتحكّم",
@@ -390,6 +408,8 @@ export const browserI18n = {
     "You are in control": "أنت المتحكّم"
   },
   "ja": {
+    "Saved posting accounts": "保存済みの投稿アカウント",
+    "Remove posting account for {site}": "{site} の投稿アカウントを削除",
     "{name} is installed.": "{name} はインストール済みです。",
     "Add rule": "ルールを追加",
     "Assistant in control": "アシスタントが操作中",
@@ -433,6 +453,8 @@ export const browserI18n = {
     "You are in control": "あなたが操作中"
   },
   "ko": {
+    "Saved posting accounts": "저장된 게시 계정",
+    "Remove posting account for {site}": "{site}의 게시 계정 삭제",
     "{name} is installed.": "{name}이 설치되어 있습니다.",
     "Add rule": "규칙 추가",
     "Assistant in control": "어시스턴트가 제어 중",
@@ -476,6 +498,8 @@ export const browserI18n = {
     "You are in control": "내가 제어 중"
   },
   "pl": {
+    "Saved posting accounts": "Zapisane konta do publikowania",
+    "Remove posting account for {site}": "Usuń konto do publikowania w {site}",
     "{name} is installed.": "{name} jest zainstalowany.",
     "Add rule": "Dodaj regułę",
     "Assistant in control": "Kontrolę ma asystent",
@@ -519,6 +543,8 @@ export const browserI18n = {
     "You are in control": "Ty masz kontrolę"
   },
   "hu": {
+    "Saved posting accounts": "Mentett közzétételi fiókok",
+    "Remove posting account for {site}": "A(z) {site} közzétételi fiókjának eltávolítása",
     "{name} is installed.": "Az {name} telepítve van.",
     "Add rule": "Szabály hozzáadása",
     "Assistant in control": "Az asszisztens irányít",
@@ -562,6 +588,8 @@ export const browserI18n = {
     "You are in control": "Te irányítasz"
   },
   "fr": {
+    "Saved posting accounts": "Comptes de publication enregistrés",
+    "Remove posting account for {site}": "Supprimer le compte de publication pour {site}",
     "{name} is installed.": "{name} est installé.",
     "Add rule": "Ajouter une règle",
     "Assistant in control": "L’assistant a la main",
@@ -605,6 +633,8 @@ export const browserI18n = {
     "You are in control": "Vous avez la main"
   },
   "uk": {
+    "Saved posting accounts": "Збережені облікові записи для публікацій",
+    "Remove posting account for {site}": "Видалити обліковий запис для публікацій на {site}",
     "{name} is installed.": "{name} встановлено.",
     "Add rule": "Додати правило",
     "Assistant in control": "Керує помічник",
@@ -648,6 +678,8 @@ export const browserI18n = {
     "You are in control": "Керуєте ви"
   },
   "tr": {
+    "Saved posting accounts": "Kayıtlı yayın hesapları",
+    "Remove posting account for {site}": "{site} için yayın hesabını kaldır",
     "{name} is installed.": "{name} yüklü.",
     "Add rule": "Kural ekle",
     "Assistant in control": "Kontrol asistanda",
@@ -691,6 +723,8 @@ export const browserI18n = {
     "You are in control": "Kontrol sizde"
   },
   "th": {
+    "Saved posting accounts": "บัญชีสำหรับโพสต์ที่บันทึกไว้",
+    "Remove posting account for {site}": "ลบบัญชีสำหรับโพสต์ของ {site}",
     "{name} is installed.": "ติดตั้ง {name} แล้ว",
     "Add rule": "เพิ่มกฎ",
     "Assistant in control": "ผู้ช่วยเป็นผู้ควบคุม",
@@ -734,6 +768,8 @@ export const browserI18n = {
     "You are in control": "คุณเป็นผู้ควบคุม"
   },
   "it": {
+    "Saved posting accounts": "Account di pubblicazione salvati",
+    "Remove posting account for {site}": "Rimuovi l’account di pubblicazione per {site}",
     "{name} is installed.": "{name} è installato.",
     "Add rule": "Aggiungi regola",
     "Assistant in control": "Il controllo è dell’assistente",
@@ -777,6 +813,8 @@ export const browserI18n = {
     "You are in control": "Il controllo è tuo"
   },
   "hi": {
+    "Saved posting accounts": "पोस्ट करने के लिए सहेजे गए खाते",
+    "Remove posting account for {site}": "{site} के लिए पोस्ट करने वाला खाता हटाएँ",
     "{name} is installed.": "{name} इंस्टॉल है।",
     "Add rule": "नियम जोड़ें",
     "Assistant in control": "नियंत्रण सहायक के पास है",
@@ -820,6 +858,8 @@ export const browserI18n = {
     "You are in control": "नियंत्रण आपके पास है"
   },
   "ur": {
+    "Saved posting accounts": "پوسٹ کرنے کے لیے محفوظ اکاؤنٹس",
+    "Remove posting account for {site}": "{site} کے لیے پوسٹ کرنے والا اکاؤنٹ ہٹائیں",
     "{name} is installed.": "{name} انسٹال ہے۔",
     "Add rule": "اصول شامل کریں",
     "Assistant in control": "کنٹرول اسسٹنٹ کے پاس ہے",
@@ -863,6 +903,8 @@ export const browserI18n = {
     "You are in control": "کنٹرول آپ کے پاس ہے"
   },
   "bn": {
+    "Saved posting accounts": "পোস্ট করার জন্য সংরক্ষিত অ্যাকাউন্ট",
+    "Remove posting account for {site}": "{site}-এর পোস্ট করার অ্যাকাউন্ট সরান",
     "{name} is installed.": "{name} ইনস্টল করা আছে।",
     "Add rule": "নিয়ম যোগ করুন",
     "Assistant in control": "নিয়ন্ত্রণ সহকারীর হাতে",

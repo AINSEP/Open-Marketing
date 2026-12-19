@@ -56,6 +56,26 @@ it.each(['installed', 'missing', 'unavailable'] as const)('shows the companion a
     body: { backendPluginId: 'fixture-driver', values: { companionPath: '/saved' } } } }));
 });
 
+it('removes a saved posting account from its channel in Browser settings', async () => {
+  const { runtime } = testRuntime();
+  const origin = 'https://social.example';
+  let postingAccounts: Record<string, { handle: string; label: string }> = { [origin]: { handle: '@saved', label: 'Saved' } };
+  const tool = vi.fn<NonNullable<StudioApiPort['tool']>>(async () => {
+    postingAccounts = {};
+    return { ok: true, value: { status: 'completed', output: { saved: true } } };
+  });
+  const api: StudioApiPort = { ...createSampleStudioApi({ runtime }), tool,
+    browserState: async () => ({ ok: true, value: { settings: { backendPluginId: null, sites: {}, stopped: false }, tabs: [], postingAccounts } }),
+  };
+  render(createElement(BrowserPage, { api, runtime }));
+  expect(await screen.findByText(/@saved/)).toBeDefined();
+  fireEvent.click(screen.getByRole('button', { name: 'Remove posting account for https://social.example' }));
+  await waitFor(() => expect(screen.queryByText(/@saved/)).toBeNull());
+  expect(tool).toHaveBeenCalledWith(expect.objectContaining({ call: expect.objectContaining({
+    name: 'om_browser_posting_account_set', input: { origin, account: null },
+  }) }));
+});
+
 it('shows the effective backend while backend discovery is still pending', async () => {
   const { runtime } = testRuntime();
   const sample = createSampleStudioApi({ runtime });

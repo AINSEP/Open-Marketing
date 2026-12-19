@@ -4,7 +4,7 @@ import { FetchQueryProvider } from '@jini-ai/ui/fetch-query';
 import { browserCompanion, type BrowserCompanion } from '../../../shared/ui/browser-onboarding.rules.js';
 import { selectChange } from '../../../shared/ui/select-change.js';
 import { useBrowserPage } from '../model/browser.hooks.js';
-import type { BrowserFieldRow, BrowserPageModel, BrowserPageProps, BrowserSiteRow, BrowserTabRow } from '../model/browser.hooks.js';
+import type { BrowserFieldRow, BrowserPageModel, BrowserPageProps, BrowserPostingAccountRow, BrowserSiteRow, BrowserTabRow } from '../model/browser.hooks.js';
 import './browser.css';
 
 /** Owner controls for the assistant's browser: Stop all, take over, site rules and the backend choice. */
@@ -20,6 +20,7 @@ function BrowserContent(props: BrowserPageProps) {
     {page.error && <p role="alert" className="error-notice">{page.error}</p>}
     {companion && <CompanionCard {...companion} />}
     {page.ready && <TabsCard page={page} />}
+    {page.postingAccounts.length > 0 && <PostingAccountsCard rows={page.postingAccounts} />}
     {page.ready && <SitesCard page={page} />}
     {page.ready && <BackendCard page={page} />}
   </div>;
@@ -75,6 +76,26 @@ function TabRow(props: BrowserTabRow) {
     <span><strong>{site}</strong> <span className="om-browser-muted">{mine ? t("You are in control") : t("Assistant in control")}</span></span>
     <button type="button" ref={props.focusRef} data-agent-element={props.handle} onClick={props.onToggle}
       aria-label={mine ? t("Hand back {site}", { site }) : t("Take over {site}", { site })}>{mine ? t("Hand back") : t("Take over")}</button>
+  </li>;
+}
+
+function PostingAccountsCard({ rows }: { rows: BrowserPostingAccountRow[] }) {
+  const t = useT();
+  return <section className="settings-card" aria-labelledby="browser-posting-accounts">
+    <h2 id="browser-posting-accounts">{t('Saved posting accounts')}</h2>
+    <ul className="om-browser-list">{rows.map(renderPostingAccount)}</ul>
+  </section>;
+}
+
+function renderPostingAccount(row: BrowserPostingAccountRow) {
+  return <PostingAccountRow key={row.origin} {...row} />;
+}
+
+function PostingAccountRow({ origin, account, busy, onRemove }: BrowserPostingAccountRow) {
+  const t = useT();
+  return <li>
+    <span><strong>{origin}</strong> <span className="om-browser-muted">{account.handle}</span></span>
+    <button type="button" onClick={onRemove} disabled={busy} aria-label={t('Remove posting account for {site}', { site: origin })}>{t('Remove')}</button>
   </li>;
 }
 
