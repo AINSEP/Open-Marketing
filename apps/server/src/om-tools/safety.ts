@@ -27,7 +27,9 @@ export function safetyReadDefinitions({ services }: { services: OwnerServices })
 }
 
 /** Repository-owned safety operations are available in the existing boot. Halt records local
- * authority first and reports remote pending; it never fabricates an unbound backend stop.
+ * authority first, then the composed halt pauses each bound backend's deployed campaigns and
+ * reports the readback (stopped, partial or unknown). With no bound backend or deployed campaign
+ * it reports remote pending; it never fabricates an unbound backend stop.
  */
 export function safetyDefinitions({ services, context }: { services: OwnerServices; context: CallContext }) {
     const empty = z.strictObject({});
@@ -42,7 +44,7 @@ export function safetyDefinitions({ services, context }: { services: OwnerServic
             invoke: ({ context, signal }) => services.safety.getGenerationAllowance({ context }, { signal }) }),
         { ...serviceDefinition({ name: 'om_allowance_set', capability: 'Owner-only generation allowance setting. In Studio chat, open Settings → Allowance and stage a revision-checked owner proposal with page.fill instead of applying a change', schema: generationAllowanceSettingsSchema, policy: 'write', ownerOnly: true,
             invoke: ({ context, value: settings, signal }) => services.safety.setGenerationAllowance({ context, settings }, { signal }) }), exactApproval },
-        { ...serviceDefinition({ name: 'om_halt_account', sideEffects: 'local', capability: 'Local account halt', schema: account, policy: 'write', ownerOnly: true, ownerRoute: 'halt',
+        { ...serviceDefinition({ name: 'om_halt_account', sideEffects: 'local', capability: 'Account halt: blocks local dispatch, then pauses deployed campaigns on bound ad accounts; remoteStatus reports the readback', schema: account, policy: 'write', ownerOnly: true, ownerRoute: 'halt',
             invoke: ({ context, value, signal }) => services.safety.halt({ context, adAccountId: value.accountId }, { signal }) }), exactApproval },
     ];
 }

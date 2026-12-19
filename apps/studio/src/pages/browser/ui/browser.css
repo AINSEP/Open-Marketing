@@ -15,3 +15,4 @@
 .om-browser-row { display: flex; flex-wrap: wrap; align-items: end; gap: var(--jini-space-3, 12px); margin-top: var(--jini-space-3, 12px) }
 .om-browser-form { display: grid; gap: var(--jini-space-3, 12px); max-width: 480px; margin-top: var(--jini-space-3, 12px) }
 .om-browser-row label, .om-browser-form label { display: grid; gap: var(--jini-space-1, 4px) }
+.om-browser-field { display: grid; gap: var(--jini-space-1, 4px) }

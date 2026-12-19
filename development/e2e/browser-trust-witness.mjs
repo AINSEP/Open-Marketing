@@ -25,11 +25,14 @@ async function releaseHandedTab({ ctx }) {
   } });
   const assistant = page.getByLabel('Assistant', { exact: true });
   // The model's durable handback poll also has a deadline. Leave it time to see the owner complete the tab.
-  const titled = await assistant.getByRole('link', { name: 'Fixture sign in', exact: true }).waitFor({ timeout: 5_000 })
+  const link = assistant.getByRole('link', { name: 'Fixture sign in', exact: true });
+  const titled = await link.waitFor({ timeout: 5_000 })
     .then(() => true, ({ name }) => {
       assert.equal(name, 'TimeoutError', 'Unexpected titled-link locator failure');
       return false;
     });
+  // The titled link must lead to the handed-over tab in Browser, not just name it.
+  if (titled) assert.match(await link.getAttribute('href') ?? '', /^#browser\?handoff=./, 'Titled link does not open the handed-over tab');
   await ownerHandoff({ ctx, path: '/sign-in' });
   return titled;
 }

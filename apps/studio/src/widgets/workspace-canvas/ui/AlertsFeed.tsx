@@ -39,6 +39,7 @@ function AlertCard({ row }: { row: AlertRowProps }): ReactElement {
 }
 
 /** Existing feed notice detail; all formatting and callbacks stay in the hook module. */
+// JINI gap: NativeDataTable has no table accessible-name or campaign row-header props.
 function WeeklyReport(props: { report: NonNullable<AlertRowProps['weekly']> }): ReactElement {
   const { t, locale } = useI18n();
   return <div>

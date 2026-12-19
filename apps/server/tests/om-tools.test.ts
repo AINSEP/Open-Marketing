@@ -1235,7 +1235,7 @@ it('keeps the catalog and healthy add-on usable when another package description
         expect(healthy.policy).toBe('read');
         expect(value({ result: await healthy.invoke({ context: owner, input: {} }) })).toMatchObject({ instructions: 'Fixture contribution' });
         const unavailable = definitions.find(tool => tool.name.startsWith('addon_agent_plugin_'))!;
-        expect(unavailable.unavailableReason).toContain('unavailable');
+        expect(unavailable.unavailableReason).toContain('Could not read this add-on’s instructions');
         const tools = createOmTools({ definitions: async () => ({ ok: true, value: definitions }), confirmations: createMemoryConfirmationExchange({ ...answerAudit(), clock: f.clock, ids: f.ids }),
             clock: f.clock, observer: f.observer, authorize: () => ({ ok: true, value: undefined }) });
         try {

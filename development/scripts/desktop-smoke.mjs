@@ -6,7 +6,7 @@
  * the install removed.
  */
 import { spawn, spawnSync } from 'node:child_process';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdtempSync, readdirSync, readFileSync, rmSync, statSync } from 'node:fs';
 import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { extname, join, resolve } from 'node:path';
@@ -18,6 +18,8 @@ const installerKinds = { '.dmg': 'darwin', '.exe': 'win32' };
 const defaultPort = 43120;
 const defaultTimeoutMs = 120_000;
 const retryIntervalMs = 1000;
+// A silent NSIS install of the full app took over two minutes on a Windows runner; the default 120s killed it.
+const installTimeoutMs = 600_000;
 
 /** CLI boundary: validate the installer path, health port, window title and deadline.
  * @example parseSmokeOptions({ args: ['--installer', 'Open-Marketing-mac-arm64.dmg'] });
@@ -99,7 +101,7 @@ const installers = {
  },
  // NSIS oneClick installers take /S for silent and /D=<dir> (last, unquoted) for the target directory.
  win32: ({ installer, installDir }) => {
-  runCommand({ command: installer, args: ['/S', `/D=${installDir}`] });
+  runCommand({ command: installer, args: ['/S', `/D=${installDir}`], timeoutMs: installTimeoutMs });
   return { app: installDir, executable: join(installDir, `${appName}.exe`) };
  },
 };
@@ -113,9 +115,9 @@ export function nativeEffects({ platform = process.platform } = {}) {
   tempDir: ({ prefix }) => mkdtempSync(join(tmpdir(), prefix)),
   freePort,
   install: ({ installer, installDir, tempDir }) => installers[platform]({ installer, installDir, tempDir }),
-  launch: ({ executable, home, debugPort }) => spawn(executable, [`--remote-debugging-port=${debugPort}`], {
+  launch: ({ executable, home, debugPort }) => spawn(executable, [`--remote-debugging-port=${debugPort}`, `--user-data-dir=${join(home, 'user-data')}`], {
    // The smoke launch is the self-test: it must never reach the update feed.
-   env: { ...process.env, HOME: home, USERPROFILE: home, OM_DESKTOP_DISABLE_UPDATER: '1' }, stdio: ['ignore', 'inherit', 'inherit'],
+   env: { ...process.env, HOME: home, USERPROFILE: home, APPDATA: join(home, 'AppData', 'Roaming'), LOCALAPPDATA: join(home, 'AppData', 'Local'), OM_DESKTOP_DISABLE_UPDATER: '1' }, stdio: ['ignore', 'inherit', 'inherit'],
   }),
   stopApp: ({ app }) => stopApp({ app, platform }),
   fetchHealth: async ({ url }) => {
@@ -134,6 +136,7 @@ export function nativeEffects({ platform = process.platform } = {}) {
   now: () => Date.now(),
   sleep: ({ ms }) => new Promise(resolveSleep => setTimeout(resolveSleep, ms)),
   remove: ({ path }) => rmSync(path, { recursive: true, force: true }),
+  dumpLogs: ({ home, app }) => dumpLogs({ home, app }),
  };
 }
 
@@ -153,12 +156,28 @@ export async function smokeInstaller({ options, effects }) {
   await retryUntil({ attempt: () => effects.fetchHealth({ url: healthUrl({ port: options.port }) }), timeoutMs: options.timeoutMs, now: effects.now, sleep: effects.sleep });
   const title = await retryUntil({ attempt: () => effects.fetchTitle({ debugPort, title: options.title, origin }), timeoutMs: options.timeoutMs, now: effects.now, sleep: effects.sleep });
   return { app: installed.app, title };
+ } catch (error) {
+  effects.dumpLogs?.({ home, app });
+  throw error;
  } finally {
   try { await effects.stopApp({ app }); }
   finally {
    for (const path of [installDir, home]) effects.remove({ path });
   }
  }
+}
+
+/** On failure, print the app's exit state and the tail of every .log file under the throwaway home. */
+function dumpLogs({ home, app }) {
+ console.error(`App exitCode=${app?.exitCode} signalCode=${app?.signalCode}`);
+ const walk = ({ directory }) => {
+  for (const entry of readdirSync(directory, { withFileTypes: true })) {
+   const path = join(directory, entry.name);
+   if (entry.isDirectory()) walk({ directory: path });
+   else if (entry.name.endsWith('.log') && statSync(path).size > 0) console.error(`--- ${path}\n${readFileSync(path, 'utf8').slice(-4000)}`);
+  }
+ };
+ try { walk({ directory: home }); } catch (error) { console.error(`Could not read logs: ${error.message}`); }
 }
 
 /** Reserve and release a loopback port for the debugger endpoint. */
@@ -174,9 +193,9 @@ function freePort() {
 }
 
 /** Synchronous bounded command; optional cleanup steps keep their best-effort semantics. */
-function runCommand({ command, args, optional = false }) {
- const result = spawnSync(command, args, { encoding: 'utf8', timeout: 120_000 });
- if (result.status !== 0 && !optional) throw new Error(`${command} ${args.join(' ')} failed: ${(result.stderr || result.stdout || '').trim()}`);
+function runCommand({ command, args, optional = false, timeoutMs = 120_000 }) {
+ const result = spawnSync(command, args, { encoding: 'utf8', timeout: timeoutMs });
+ if (result.status !== 0 && !optional) throw new Error(`${command} ${args.join(' ')} failed (status ${result.status}, signal ${result.signal}, ${result.error?.code ?? 'no spawn error'}): ${(result.stderr || result.stdout || '').trim()}`);
  return result.stdout;
 }
 

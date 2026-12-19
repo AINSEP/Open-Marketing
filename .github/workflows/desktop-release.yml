@@ -48,14 +48,16 @@ jobs:
     name: ${{ matrix.name }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 60
+    # Runners are pinned: macos-14 is retired, and windows-latest ships Visual Studio 2026, which node-gyp 11
+    # cannot find, so better-sqlite3 failed to compile. windows-2022 carries Visual Studio 2022.
     strategy:
       fail-fast: false
       matrix:
         include:
-          - { name: mac-arm64, os: macos-14, arch: arm64, asset: Open-Marketing-mac-arm64.dmg, node: node-v24.2.0-darwin-arm64.tar.gz }
+          - { name: mac-arm64, os: macos-15, arch: arm64, asset: Open-Marketing-mac-arm64.dmg, node: node-v24.2.0-darwin-arm64.tar.gz }
           # macos-13 is retired; macos-15-intel is GitHub's remaining Intel macOS runner.
           - { name: mac-x64, os: macos-15-intel, arch: x64, asset: Open-Marketing-mac-x64.dmg, node: node-v24.2.0-darwin-x64.tar.gz }
-          - { name: windows-x64, os: windows-latest, arch: x64, asset: Open-Marketing-windows-x64.exe, node: node-v24.2.0-win-x64.zip }
+          - { name: windows-x64, os: windows-2022, arch: x64, asset: Open-Marketing-windows-x64.exe, node: node-v24.2.0-win-x64.zip }
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -109,7 +111,11 @@ jobs:
             echo "Signing secrets are not all set: building an unsigned macOS app."
           fi
       - name: Package the installer
-        run: pnpm om:package -- --node-dir "$OM_NODE_DIR" ${OM_SIGN:-}
+        # macOS runners allow 256 open files; @electron/osx-sign opens every file in the app at once while
+        # looking for binaries to sign (EMFILE). Raise the kernel ceiling (10240 was still too few on arm64), then the soft limit to it.
+        run: |
+          if [ "$RUNNER_OS" = macOS ]; then sudo sysctl -w kern.maxfiles=1000000 kern.maxfilesperproc=500000 > /dev/null || true; ulimit -n "$(sysctl -n kern.maxfilesperproc)"; ulimit -n; fi
+          pnpm om:package -- --node-dir "$OM_NODE_DIR" ${OM_SIGN:-}
       - name: Installer carries the fixed release name
         env:
           ASSET: ${{ matrix.asset }}
@@ -224,7 +230,7 @@ jobs:
   # visible with write access, hence contents: write; nothing here changes the release.
   verify-mac:
     needs: publish
-    runs-on: macos-14
+    runs-on: macos-15
     timeout-minutes: 20
     permissions:
       contents: write

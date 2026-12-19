@@ -1,5 +1,5 @@
 import { PgFoundationError } from '@open-marketing/om-db';
-import { prepareMigrations, type Migration } from '../platform/jini-compat/db/src/migrations.js';
+import { prepareMigrations, type Migration, type MigrationSnapshot } from '../platform/jini-compat/db/src/migrations.js';
 
 /** Global schema order. Append new identities; never renumber or insert historical spine SQL. */
 export const migrationManifest = [
@@ -49,7 +49,7 @@ export const migrationManifest = [
  * @example const migrations = await loadMigrations({ readSql });
  * @complexity O(n log n + b) time/space for n manifest entries and b SQL bytes, bounded by prepareMigrations.
  */
-export async function loadMigrations(required: { readSql: (required: { path: string }) => Promise<string> }): Promise<Migration[]> {
+export async function loadMigrations(required: { readSql: (required: { path: string }) => Promise<string> }): Promise<MigrationSnapshot> {
     const identities = migrationManifest.map(entry => `${entry.feature}-${entry.local}`);
     if (new Set(identities).size !== identities.length) {
         throw new PgFoundationError({ code: 'duplicate_migration', message: 'Feature migration identities must be unique' });

@@ -163,8 +163,12 @@ export interface PluginCapabilityDependencies<C extends PluginConfiguration | Pl
   /** Call-local outbound pressure feedback; admission and scheduling remain host-owned. */
   readonly pace?: {
     defer(required: { untilMs: number }): void;
+    /** Atomically reserve weighted operations for a shared key through the deadline.
+     * Keys are opaque, contain no credentials, and may span account bindings. */
+    reserveQuota?(required: { key: string; units: number; limit: number; untilMs: number }): boolean;
     /** Hold one guarded request through bounded response decoding and pressure feedback. */
     fetch?<T>(required: { url: Parameters<typeof fetch>[0]; init: RequestInit & { signal: AbortSignal };
+      admit?(required: Record<string, never>): Outcome<void>;
       classify(required: { response: Response }): Promise<T> }): Promise<T>;
   };
   readonly configuration: C;

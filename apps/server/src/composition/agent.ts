@@ -5,6 +5,7 @@ import { createHmac } from 'node:crypto';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { createKeyedSerializer } from '@jini-ai/sidecar/supervisor';
 import { z } from 'zod';
 import type { CallContext, ClockPort, IdPort, ObserverPort, Outcome, RunEvent, RunGrantMetadata, StartRunRequest } from '@open-marketing/contracts';
 import { createAgentControlClient } from '../agent-client/index.js';
@@ -26,7 +27,7 @@ type AgentControl = ReturnType<typeof createAgentControlClient>;
 type RunTrace = Pick<CallContext, 'correlationId' | 'traceId'>;
 interface LocalRun {
     context: CallContext; grant: RunGrantMetadata; status: RunStatus; events: RunEvent[]; mode: 'sandbox' | 'model' | 'cli';
-    bytes: number; writes: Promise<void>; controlReady: boolean; cancelOnStart?: RunTrace;
+    bytes: number; controlReady: boolean; cancelOnStart?: RunTrace;
     trace?: ReturnType<AssistantTraceHost['start']>;
 }
 interface AgentChild { origin: string; pid: number; stop(required: Record<string, never>): Promise<Outcome<void>> }
@@ -226,15 +227,6 @@ function commitEvent(required: { run: LocalRun; event: RunEvent }): void {
     if (run.status !== 'running') run.grant.revoked = true;
 }
 
-/** Per-run observation writes serialize across callbacks, polling and terminal evidence.
- * Revocation itself is immediate; an already accepted observation may finish before cancellation.
- */
-function queueRun<T>(required: { run: LocalRun; work(): Promise<T> }): Promise<T> {
-    const result = required.run.writes.then(required.work);
-    required.run.writes = result.then(() => undefined, () => undefined);
-    return result;
-}
-
 /** Finished projections can be dropped because persisted history remains server-readable. */
 function releaseFinishedRun(required: { runs: Map<string, LocalRun>; tokens: Map<string, LocalRun> }): Outcome<void> {
     if (required.runs.size < 32) return { ok: true, value: undefined };
@@ -259,6 +251,7 @@ export function createLocalAgent(required: {
 }) {
     const runs = new Map<string, LocalRun>();
     const tokens = new Map<string, LocalRun>();
+    const writes = createKeyedSerializer({});
     const instanceId = required.ids.next({});
     const controlToken = required.randomToken({});
     const grantKey = required.randomToken({});
@@ -270,7 +263,7 @@ export function createLocalAgent(required: {
     /** Revocation is immediate. Persist before a slow frontend or tool cleanup can hide interruption. */
     async function terminate(input: { run: LocalRun; status: 'cancelled' | 'interrupted' }): Promise<Outcome<void>> {
         input.run.grant.revoked = true;
-        return queueRun({ run: input.run, work: async () => {
+        return writes.run({ key: input.run.grant.runId, fn: async () => {
             if (input.run.status !== 'running') return { ok: true, value: undefined };
             const event: RunEvent = { protocolVersion: 1, eventId: required.ids.next({}), runId: input.run.grant.runId,
                 correlationId: input.run.context.correlationId, traceId: input.run.context.traceId,
@@ -319,7 +312,7 @@ export function createLocalAgent(required: {
     async function record(input: { grant: RunGrantMetadata; event: RunEvent }): Promise<Outcome<{ recorded: true }>> {
         const run = runs.get(input.grant.runId);
         if (!run || run.grant.grantId !== input.grant.grantId) return failure({ code: 'forbidden', message: 'Run grant mismatch' });
-        return queueRun({ run, work: async () => recordEvent({ run, event: input.event }) });
+        return writes.run({ key: input.grant.runId, fn: () => recordEvent({ run, event: input.event }) });
     }
     async function recordEvent(input: { run: LocalRun; event: RunEvent }): Promise<Outcome<{ recorded: true }>> {
         const { run, event } = input;
@@ -409,7 +402,7 @@ export function createLocalAgent(required: {
         if (bound && !bound.ok) return required.persistence
             ? failure({ code: 'unavailable', message: 'Studio disconnected after the turn was saved.' }) : bound;
         const bearer = createHmac('sha256', grantKey).update(grant.grantId).digest('hex');
-        const run: LocalRun = { context, grant, status: 'running', events: [], mode: input.mode, bytes: 0, writes: Promise.resolve(), controlReady: false,
+        const run: LocalRun = { context, grant, status: 'running', events: [], mode: input.mode, bytes: 0, controlReady: false,
             trace: required.trace?.start({ runId: input.runId, conversationId: input.conversationId, prompt: input.prompt, bearer }) };
         runs.set(input.runId, run); tokens.set('Bearer ' + bearer, run);
         const request: StartRunRequest = { protocolVersion: 1, context, agentInstanceId: instanceId,

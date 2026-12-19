@@ -68,12 +68,13 @@ function eventFor(required: { run: StartRunRequest; kind: RunEvent['kind']; sequ
         correlationId: run.context.correlationId, traceId: run.context.traceId, kind, payload: text === undefined ? {} : { text } });
 }
 
-function modelRuns() {
+function modelRuns(options: { beforeRecord?: (input: { event: RunEvent }) => Promise<void> } = {}) {
     const saved = new Map<string, RunEvent[]>();
     let runSequence = 0;
     const persistence: AssistantRuns = {
         start: ({ launch }) => launch({ runId: 'run-' + ++runSequence, conversationId: 'chat', mode: 'model', expiresAt: 10000 }),
         async record({ event }) {
+            await options.beforeRecord?.({ event });
             const events = saved.get(event.runId) ?? [];
             events.push(event);
             saved.set(event.runId, events);
@@ -95,7 +96,7 @@ function modelRuns() {
 type Control = ReturnType<typeof createAgentControlClient>;
 const success = { ok: true, value: undefined } as const;
 
-function supervisorFixture() {
+function supervisorFixture(options: Parameters<typeof modelRuns>[0] = {}) {
     const child = childFixture({ pid: 42 });
     const spawnChild = vi.mocked(spawn);
     spawnChild.mockImplementationOnce(() => {
@@ -114,7 +115,7 @@ function supervisorFixture() {
     const effects = createNodeAgentEffects({ projectRoot: tmpdir(), stateRoot: tmpdir(), ids });
     const { deadlines, deadline } = deadlineFixture();
     vi.spyOn(effects.runtime.deadline, 'create').mockImplementation(deadline.create);
-    const { persistence, saved } = modelRuns();
+    const { persistence, saved } = modelRuns(options);
     const batches = new Map<string, RunEvent[]>();
     const start = vi.fn<Control['start']>(async input => ({ ok: true, value: { runId: input.runId, status: 'requested' } }));
     const events = vi.fn<Control['events']>(async function* ({ runId }) {
@@ -215,6 +216,12 @@ async function stopSupervisor(required: { fixture: ReturnType<typeof supervisorF
     expect(f.child.listenerCount('exit')).toBe(0);
 }
 
+async function exitSupervisor({ fixture }: { fixture: ReturnType<typeof supervisorFixture> }) {
+    Object.assign(fixture.child, { signalCode: 'SIGKILL' });
+    fixture.child.emit('exit', null, 'SIGKILL');
+    await fixture.agent.stop({});
+}
+
 it('supervises readiness, scoped run polling and cancellation, terminal event capacity, and one shared reap', async () => {
     const f = supervisorFixture();
     expect(await f.agent.owner.start({ context, prompt: 'Fixture prompt' })).toStrictEqual({
@@ -251,11 +258,77 @@ it('supervises readiness, scoped run polling and cancellation, terminal event ca
         await verifyReservedEventSlot({ fixture: f, run: await startRun({ fixture: f, index: 2 }) });
         await stopSupervisor({ fixture: f });
         expect(f.spawnChild.mock.calls).toHaveLength(1);
-    } finally {
-        Object.assign(f.child, { signalCode: 'SIGKILL' });
-        f.child.emit('exit', null, 'SIGKILL');
-        await f.agent.stop({});
-    }
+    } finally { await exitSupervisor({ fixture: f }); }
+});
+
+it('keeps callback order after a rejected write while another run can persist independently', async () => {
+    const entered = Promise.withResolvers<void>();
+    const gate = Promise.withResolvers<void>();
+    const writeFailure = new Error('Persistence refused the write');
+    let blocked = false;
+    const f = supervisorFixture({ async beforeRecord({ event }) {
+        if (event.runId !== 'run-1' || blocked) return;
+        blocked = true;
+        entered.resolve();
+        await gate.promise;
+    } });
+    const accepted = { ok: true, value: { recorded: true } };
+    try {
+        expect(await f.agent.start({ serverUrl: 'http://127.0.0.1:32000' })).toStrictEqual(success);
+        const run = await startRun({ fixture: f, index: 0 });
+        const other = await startRun({ fixture: f, index: 1 });
+        const started = eventFor({ run, kind: 'started', sequence: 1 });
+        const delta = eventFor({ run, kind: 'delta', sequence: 2, text: 'second callback' });
+        const otherStarted = eventFor({ run: other, kind: 'started', sequence: 1 });
+        const first = f.agent.callbacks.record({ grant: run.grant, event: started });
+        const rejected = expect(first).rejects.toBe(writeFailure);
+        await entered.promise;
+
+        const retry = f.agent.callbacks.record({ grant: run.grant, event: started });
+        const next = f.agent.callbacks.record({ grant: run.grant, event: delta });
+        expect(await f.agent.callbacks.record({ grant: other.grant, event: otherStarted })).toStrictEqual(accepted);
+        expect(f.saved.get(other.runId)).toStrictEqual([otherStarted]);
+        expect(f.saved.has(run.runId)).toBe(false);
+
+        gate.reject(writeFailure);
+        await rejected;
+        expect(await Promise.all([retry, next])).toStrictEqual([accepted, accepted]);
+        expect(f.saved.get(run.runId)).toStrictEqual([started, delta]);
+    } finally { gate.resolve(); await exitSupervisor({ fixture: f }); }
+});
+
+it('revokes the grant immediately and persists cancellation after an accepted callback', async () => {
+    const entered = Promise.withResolvers<void>();
+    const gate = Promise.withResolvers<void>();
+    const f = supervisorFixture({ async beforeRecord({ event }) {
+        if (event.kind !== 'started') return;
+        entered.resolve();
+        await gate.promise;
+    } });
+    try {
+        expect(await f.agent.start({ serverUrl: 'http://127.0.0.1:32000' })).toStrictEqual(success);
+        const run = await startRun({ fixture: f, index: 0 });
+        const started = eventFor({ run, kind: 'started', sequence: 1 });
+        const delta = eventFor({ run, kind: 'delta', sequence: 2, text: 'queued before cancellation' });
+        const first = f.agent.callbacks.record({ grant: run.grant, event: started });
+        await entered.promise;
+        const queued = f.agent.callbacks.record({ grant: run.grant, event: delta });
+        const cancellation = f.agent.owner.cancel({ context, runId: run.runId });
+        expect(await f.agent.grants.verify({ authorization: 'Bearer ' + run.runBearer })).toStrictEqual({ ok: true, value: { ...run.grant, revoked: true } });
+        expect(await f.agent.callbacks.context({ grant: run.grant })).toStrictEqual({
+            ok: false, error: { code: 'expired', message: 'Run authority unavailable', retryable: false },
+        });
+        expect(f.cancel).not.toHaveBeenCalled();
+        expect(f.saved.has(run.runId)).toBe(false);
+
+        gate.resolve();
+        expect(await first).toStrictEqual({ ok: true, value: { recorded: true } });
+        expect(await queued).toStrictEqual({ ok: false, error: { code: 'expired', message: 'Run no longer accepts events', retryable: false } });
+        expect(await cancellation).toStrictEqual({ ok: true, value: { runId: run.runId, status: 'cancelled' } });
+        expect(f.saved.get(run.runId)).toStrictEqual([started, { ...started, eventId: 'fixture-3', sequence: 2, kind: 'cancelled' }]);
+        expect(f.cancel).toHaveBeenCalledExactlyOnceWith({ request: { protocolVersion: 1, runId: run.runId, reason: 'owner' },
+            correlationId: context.correlationId, traceId: context.traceId });
+    } finally { gate.resolve(); await exitSupervisor({ fixture: f }); }
 });
 
 it('projects only the selected provider credentials, trimmed and without blanks, from the host environment', () => {

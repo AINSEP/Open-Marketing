@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { access, readdir, readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { z } from 'zod';
-import { studioNavigationTargetSchema } from '@open-marketing/contracts';
+import { chatDocumentMaxBytes, studioNavigationTargetSchema } from '@open-marketing/contracts';
 import { prompt, writePromptValues } from './chat.mjs';
 import { assertWithinClocks } from './budget.mjs';
 import { desktopLifecycle } from './desktop.mjs';
@@ -64,7 +64,7 @@ const action = z.discriminatedUnion('do', [
   z.object({ do: z.literal('restart') }),
   z.object({ do: z.literal('value'), target: selector, value: text }),
   z.object({ do: z.literal('deviceValue'), key: z.enum(['om.chat-display.v1', 'om.appearance.v1']), value: text }),
-  z.object({ do: z.literal('upload'), target: selector, name: text, fixture: z.enum(['e2e-video.mp4', 'alternate-image', 'invalid-pdf', 'receipt-pdf']).optional() }),
+  z.object({ do: z.literal('upload'), target: selector, name: text, fixture: z.enum(['e2e-video.mp4', 'alternate-image', 'invalid-pdf', 'damaged-pdf', 'oversized-pdf', 'receipt-pdf']).optional() }),
   z.object({ do: z.literal('fixtureUpload'), save: text, name: text.optional(), alternate: z.boolean().optional() }),
   z.object({ do: z.literal('api'), path: text, body: z.json().optional(), expect: z.json().optional(), save: text.optional() }),
   z.object({ do: z.literal('backgroundPrompt'), text, save: text }),
@@ -167,6 +167,8 @@ async function uploadFixture({ fixture }) {
   switch (fixture) {
     case 'e2e-video.mp4': return { mimeType: 'video/mp4', buffer: await readFile(new URL('./fixtures/e2e-video.mp4', import.meta.url)) };
     case 'invalid-pdf': return { mimeType: 'application/pdf', buffer: Buffer.from('This file is missing a PDF header.') };
+    case 'damaged-pdf': return { mimeType: 'application/pdf', buffer: Buffer.from('%PDF-1.4\n1 0 obj garbage\n%%EOF\n') };
+    case 'oversized-pdf': return { mimeType: 'application/pdf', buffer: Buffer.concat([receiptPdf(), Buffer.alloc(chatDocumentMaxBytes, 0x0a)]) };
     case 'receipt-pdf': return { mimeType: 'application/pdf', buffer: receiptPdf() };
     default: return { mimeType: 'image/png', buffer: fixture === 'alternate-image' ? alternateImage : png };
   }
