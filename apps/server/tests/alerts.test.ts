@@ -1,7 +1,8 @@
 /** Written-only rule evidence; no vendor, real clock, or credentials. */
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { alertCandidates, dailyPacingEvidence, lifetimePacingEvidence, type AlertEvidence, type PacingEvidence } from '../src/alerts/index.js';
 import type { Outcome } from '@open-marketing/contracts';
+import { leadAlertJob, publishLeadAlert } from '../src/alerts/new-lead.js';
 import type { MetricDay } from '@open-marketing/measure';
 
 const now = Date.parse('2026-10-03T12:00:00Z');
@@ -266,4 +267,21 @@ describe('W22 lifetime pacing projection', () => {
         expect(evidence?.lifetime?.micros).toBe(String(3n * 9007199254740993n));
         expect(evidence?.budget).toMatchObject({ elapsedMicros: String(BigInt('9'.repeat(25)) * 5n / 8n) });
     });
+});
+
+it('projects one in-app reply draft from a scoped ingested lead', async () => {
+    const context = { scope: { ownerId: 'owner', workspaceId: 'workspace' },
+        principal: { kind: 'service' as const, serviceId: 'worker' }, correlationId: 'trace', traceId: 'trace' };
+    const source = { kind: 'form' as const, ref: 'submission' };
+    const get = vi.fn(async () => ({ ok: true as const, value: { leadId: 'lead', scope: context.scope, source, erased: false,
+        manual: { name: 'Private name', source: 'Private source' } } }));
+    const append = vi.fn(async () => ({ ok: true as const, value: 1 }));
+    const written = await publishLeadAlert({ context, leadId: 'lead', get, append });
+    expect(written.ok).toBe(true);
+    expect(get).toHaveBeenCalledWith({ context, leadId: 'lead' });
+    expect(append).toHaveBeenCalledExactlyOnceWith({ context, candidates: [expect.objectContaining({
+        kind: 'new_lead', leadId: 'lead', source, replyDraft: expect.stringContaining('Thanks for reaching out'),
+    })] });
+    expect(JSON.stringify(append.mock.calls)).not.toContain('Private');
+    expect(leadAlertJob({ context, leadId: 'lead' })).toMatchObject({ handler: 'alerts.new_lead', payload: { leadId: 'lead' } });
 });

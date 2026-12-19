@@ -8,6 +8,8 @@ import { epochSchema, haltStopRequestSchema, idSchema, parseBoundary } from '@op
 import type { CallContext, ClockPort, HaltStopPermit, HaltStopRequest, IdPort, ObserverPort, Outcome, UnitOfWork } from '@open-marketing/contracts';
 import { appendJobEvidence, createJobHandlerRegistry, createJobService, createSqlJobRepo, failureCompletion, retryDelay, JobStoreError, type ClaimedJob, type Completion, type JobRepoPort, type JobHandler, type JobHandlerRegistry, type JobRequest, type ProcessResult, type TransportResult } from '@open-marketing/jobs';
 import { digestArguments } from '@open-marketing/safety';
+import { createSqlLeadsRepo } from '@open-marketing/leads';
+import { leadAlertJob, leadAlertPayloadSchema, publishLeadAlert } from '../alerts/new-lead.js';
 import { metricSyncRequestSchema } from '@open-marketing/measure';
 import type { AccountDispatchLockPort, HaltReceipt, SafetyService } from '@open-marketing/safety';
 import { formJobDigest, formRetryPolicy, type bindForms } from './forms.js';
@@ -17,7 +19,7 @@ import { reportingJob, type bindReporting } from './reporting.js';
 import type { EgressAttempt } from './egress-lane.js';
 import type { bindAgentPluginBackends } from './agent-plugin-backends.js';
 import { alertEvaluationJob, alertEvaluationPayloadSchema, evaluateAlerts, alertEmailJob, alertEmailPayloadSchema, dispatchAlertEmail,
-    resolveAlertSender, weeklyReportJob, weeklyReportPayloadSchema, generateWeeklyReport, type AlertEmailDependencies } from '../alerts/index.js';
+    appendAlerts, resolveAlertSender, weeklyReportJob, weeklyReportPayloadSchema, generateWeeklyReport, type AlertEmailDependencies } from '../alerts/index.js';
 
 const payloadSchema = z.strictObject({ publicationId: idSchema, submissionId: idSchema });
 const formJobSchema = z.strictObject({ handler: z.literal('forms.accept'), operationId: idSchema, idempotencyKey: idSchema,
@@ -39,8 +41,9 @@ const conversionJobSchema = z.strictObject({ handler: z.literal('measure.convers
     argumentsDigest: z.string().regex(/^[a-f0-9]{64}$/), payload: conversionPayloadSchema });
 const weeklyJobSchema = z.strictObject({ handler: z.literal('alerts.weekly_report'), operationId: idSchema, idempotencyKey: idSchema,
     argumentsDigest: z.string().regex(/^[a-f0-9]{64}$/), payload: weeklyReportPayloadSchema });
+const leadAlertJobSchema = formJobSchema.extend({ handler: z.literal('alerts.new_lead'), payload: leadAlertPayloadSchema });
 const organicJobSchema = formJobSchema.extend({ handler: z.literal(organicReviewHandler), payload: scheduleKey });
-const jobSchema = z.discriminatedUnion('handler', [formJobSchema, creativeJobSchema, stopJobSchema, alertJobSchema, emailJobSchema, reportingJobSchema, conversionJobSchema, weeklyJobSchema, organicJobSchema]);
+const jobSchema = z.discriminatedUnion('handler', [formJobSchema, creativeJobSchema, stopJobSchema, alertJobSchema, emailJobSchema, reportingJobSchema, conversionJobSchema, weeklyJobSchema, organicJobSchema, leadAlertJobSchema]);
 type ConversionDispatch = ReturnType<ReturnType<typeof bindAgentPluginBackends>['conversions']>['dispatch'];
 /** Jobs validates the durable envelope; this binding owns handler payloads, IDs and local scope. */
 function decode(required: { job: JobRequest; context: CallContext; expectedContext: CallContext }) {
@@ -57,6 +60,7 @@ function checkJobIdentity(required: { job: z.infer<typeof jobSchema>; context: C
         case 'measure.conversion': return;
         case organicReviewHandler: return checkJobIdentityMatch({ job, expected: reviewJob({ key: job.payload }) });
         case 'measure.sync_metrics': return checkJobIdentityMatch({ job, expected: reportingJob({ context: required.context, request: job.payload }) });
+        case 'alerts.new_lead': return checkJobIdentityMatch({ job, expected: leadAlertJob({ context: required.context, ...job.payload }) });
         case 'alerts.weekly_report': return checkJobIdentityMatch({ job, expected: weeklyReportJob({ context: required.context, ...job.payload }) });
         case 'alerts.email': {
             const expected = alertEmailJob({ context: required.context, payload: job.payload });
@@ -143,9 +147,9 @@ function reportingCompletion(required: { result: Outcome<unknown> | null; egress
         ? { ...completion, availableAt: Math.max(completion.availableAt, until) } : completion;
 }
 
-/** Register at most nine inert handlers in order; throw before polling if registration fails.
+/** Register at most ten inert handlers in order; throw before polling if registration fails.
  * Unbound email fails permanently without quota reservation; each handler retains its retry policy.
- * @complexity O(1) time and space: at most nine entries, no I/O until dispatch. */
+ * @complexity O(1) time and space: at most ten entries, no I/O until dispatch. */
 function registerWorkers(required: Parameters<typeof createFormWorkers>[0] & { registry: JobHandlerRegistry; outbox: JobRepoPort['outbox'] }): void {
     const { alerts, halt, creative, reporting, organicSchedules } = required;
     const entries: (Pick<JobHandler, 'handle' | 'handleClaim'> & { name: string })[] = [
@@ -169,6 +173,13 @@ function registerWorkers(required: Parameters<typeof createFormWorkers>[0] & { r
             observe({ ...required, context: input.context, outcome: result.ok ? 'weekly_report_stored' : result.error.code });
             return result.ok ? { kind: 'success' } : { kind: 'failure', classification: result.error.code === 'unavailable' ? 'transient' : 'permanent' };
         } }] : []),
+        { name: 'alerts.new_lead', async handle(input): Promise<TransportResult> {
+            const payload = leadAlertPayloadSchema.parse(input.job.payload);
+            const leads = createSqlLeadsRepo({ unitOfWork: required.unit });
+            const result = await publishLeadAlert({ context: input.context, ...payload, get: leads.get,
+                append: notice => appendAlerts({ ...required, ...notice }) });
+            return result.ok ? { kind: 'success' } : { kind: 'failure', classification: result.error.retryable ? 'transient' : 'permanent' };
+        } },
         { name: 'alerts.email', async handle(input): Promise<TransportResult> {
             try {
                 const result = await dispatchAlertEmail({ ...required, context: input.context, payload: alertEmailPayloadSchema.parse(input.job.payload) });
@@ -304,6 +315,7 @@ export function createFormWorkers(required: {
 function workerEnabled(required: { handler: z.infer<typeof jobSchema>['handler']; creative: boolean; halt: boolean; alerts: boolean; reporting: boolean; conversions: boolean; organic: boolean }): boolean {
     switch (required.handler) {
         case 'forms.accept': return true;
+        case 'alerts.new_lead':
         case 'alerts.email': return true;
         case 'creative.generate': return required.creative;
         case 'agent-plugin.halt-stop': return required.halt;

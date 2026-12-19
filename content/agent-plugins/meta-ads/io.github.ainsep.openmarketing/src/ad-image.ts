@@ -13,17 +13,19 @@ function imageFile(required: { bytes: Uint8Array }): { name: string; type: strin
 }
 
 /** Read up to 8 MiB and verify the reviewed digest and image signature. O(b) time. */
-export async function readReviewedAdImage(required: { assets: CampaignDeploymentRequired["assets"]; assetId: string; digest: string }, optional?: CallOptions): Promise<Outcome<{ bytes: Uint8Array; name: string; type: string }>> {
+export async function readReviewedAdImage(required: { assets: CampaignDeploymentRequired["assets"]; assetId: string; digest?: string }, optional?: CallOptions): Promise<Outcome<{ bytes: Uint8Array; name: string; type: string; digest: string }>> {
   if (!required.assets) return failure({ code: "unavailable", message: "Image reader unavailable" });
   const maxBytes = 8 * 1024 * 1024;
   try {
     const image = await required.assets.readImage({ assetId: required.assetId, maxBytes }, optional);
     if (!image.ok) return image;
     const { bytes } = image.value;
-    if (bytes.byteLength > maxBytes || createHash("sha256").update(bytes).digest("hex") !== required.digest) return failure({ code: "conflict", message: "Reviewed image digest differs" });
+    if (bytes.byteLength > maxBytes) return failure({ code: "conflict", message: "Reviewed image exceeds size limit" });
+    const digest = createHash("sha256").update(bytes).digest("hex");
+    if (required.digest !== undefined && digest !== required.digest) return failure({ code: "conflict", message: "Reviewed image digest differs" });
     const file = imageFile({ bytes });
     if (!file) return failure({ code: "invalid_input", message: "Meta ad images must be JPEG or PNG" });
-    return { ok: true, value: { bytes, ...file } };
+    return { ok: true, value: { bytes, digest, ...file } };
   } catch { return failure({ code: "unavailable", message: "Meta image outcome unknown" }); }
 }
 
