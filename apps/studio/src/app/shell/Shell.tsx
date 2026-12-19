@@ -49,7 +49,7 @@ export function Shell(props: ShellProps) {
         {review.unconfirmedId && <p role="status">{t('We couldn’t confirm the last action. Check its status before trying again.')}</p>}
         {shell.target === "appearance" && <AppearancePicker appearance={shell.appearance} />}
         {shell.target === "browser" && <BrowserPage api={props.api} runtime={props.runtime} handoffOperationId={shell.handoffOperationId} />}
-        {shell.target === "playground" && <Playground onOpenAssistant={shell.focusAssistant} />}
+        {shell.target === "playground" && <Playground onOpenAssistant={shell.focusAssistant} onPrompt={shell.openPrompt} />}
         {shell.target === "settings" && <LocalAccessSettings api={props.api} runtime={props.runtime} />}
         {shell.target === "settings" && props.charts && <ChartProviderPicker charts={props.charts} preference={chartPreference} />}
         {shell.target === "settings" && shell.settingsReady && <ShellSettings shell={shell} host={props} />}

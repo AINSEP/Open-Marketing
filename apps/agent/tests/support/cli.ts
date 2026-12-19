@@ -44,7 +44,7 @@ export async function cliFixture(required: { adapter: 'structural' | 'jini'; run
  messages?: AssistantContext['messages']; prepareBridge?: CliDependencies['prepareBridge']; deferCloseOnStop?: boolean;
  observer?: CliDependencies['observer']; exitDeadline?: ModelClient['deadline'];
  loginEnvironment?: CliDependencies['loginEnvironment']; providerEnvSource?: CliDependencies['providerEnvSource'];
- stdio?(input: { home: string; ports: AgentExecutorRuntimePorts }): Promise<StdioFixture> }) {
+ stdio?(input: { home: string; ports: AgentExecutorRuntimePorts }): Promise<StdioFixture>; agentIds?: readonly string[] }) {
  const directory = await mkdtemp(join(tmpdir(), 'om-cli-offline-'));
  const root = join(directory, 'run'); const home = required.home ?? join(directory, 'home');
  const store = required.store ?? join(directory, 'profile state', 'codex-state');
@@ -104,7 +104,7 @@ export async function cliFixture(required: { adapter: 'structural' | 'jini'; run
   freshness: 'offline-fallback' as const, fetchedAt: '2026-11-04T00:00:00Z', expiresAt: '2026-11-05T00:00:00Z', coverage: 'configured' as const, launchFingerprint: 'offline' , diagnostics: [] };
  const bindings = createAgentRuntimeBindings({ runtime: native });
  const launchEnvs: (NodeJS.ProcessEnv | undefined)[] = [];
- const cli = createCliRuntime({ native, lifecycle, observer: required.observer, loginEnvironment: required.loginEnvironment, providerEnvSource: required.providerEnvSource,
+ const cli = createCliRuntime({ native, lifecycle, agentIds: required.agentIds ?? [runtimeId], observer: required.observer, loginEnvironment: required.loginEnvironment, providerEnvSource: required.providerEnvSource,
   exitDeadline: required.exitDeadline ?? (() => ({ signal: AbortSignal.timeout(5000), dispose() {} })),
   attachmentFiles: { mkdir, mkdtemp, writeFile, rm }, cwd: required.cwd ?? root, system: 'Use OM tools.', executorRuntime,
   stdioRegistration: stdio?.registration,

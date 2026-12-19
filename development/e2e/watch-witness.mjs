@@ -4,6 +4,7 @@ import { query } from './evidence.mjs';
 import { showSettings } from './journeys.mjs';
 
 const highlighted = '[data-agent-element^="brand-voice-"].agent-highlight';
+const voiceUse = 'textarea[data-agent-element="brand-voice-use"]';
 const revisions = 'SELECT revision, json_extract(record_json, \'$.kit.voice.use[0]\') AS firstLine FROM brand_revision ORDER BY revision';
 
 export async function compareWatch({ ctx }) {
@@ -34,7 +35,11 @@ async function runWatched({ ctx, page }) {
 async function checkStage({ ctx, page, existing }) {
   await page.locator(highlighted).first().waitFor();
   await page.locator('#om-chat').getByText(/^Working on screen/).waitFor();
+  // Read the visible field first, then the durable store: a staged value seen before an unchanged
+  // revision proves the owner saw the new voice on screen before anything was persisted.
+  const staged = await page.locator(voiceUse).inputValue();
   assert.deepEqual(query({ db: ctx.files.db, sql: revisions }), existing, 'The brand draft was saved before visible staging');
+  assert.equal(staged, 'Short sentences', 'Watch highlighted the brand form without staging the new voice');
 }
 
 async function runBackground({ ctx, page }) {

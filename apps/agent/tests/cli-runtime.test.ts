@@ -39,11 +39,11 @@ for (const adapter of ['structural', 'jini'] as const) describe('CLI run contrac
   const f = await cliFixture({ adapter }); const detect = vi.spyOn(f.native, 'detectAgents');
   try {
    await f.runtime.startRun(f.request); await f.entered;
-   expect(detect).toHaveBeenCalledWith({}, { force: undefined });
+   expect(detect).toHaveBeenCalledWith({ agentIds: ['codex'] }, { force: undefined });
    await f.emitText({ text: 'Cached discovery reply' }); await f.finish();
    await vi.waitFor(() => expect(f.publications.at(-1)?.kind).toBe('ended'));
    await f.cli.inventory({ refresh: true });
-   expect(detect).toHaveBeenLastCalledWith({}, { force: true });
+   expect(detect).toHaveBeenLastCalledWith({ agentIds: ['codex'] }, { force: true });
   } finally { detect.mockRestore(); await f.close(); }
  });
  it('keeps a paragraph break across a native step without a visible tool', async () => {
@@ -324,11 +324,33 @@ it('honors Rescan requested during a passive cold discovery', async () => {
   await f.cli.inventory({});
   await f.cli.inventory({ refresh: true });
   first.resolve([]);
-  await vi.waitFor(() => expect(detect).toHaveBeenCalledWith({}, { force: true }));
+  await vi.waitFor(() => expect(detect).toHaveBeenCalledWith({ agentIds: ['codex'] }, { force: true }));
   expect(await f.cli.inventory({})).toMatchObject({ ok: true, value: { runtimes: expect.arrayContaining([expect.objectContaining({ discoveryPending: true })]) } });
   forced.resolve([f.detection]);
   await vi.waitFor(async () => expect(await f.cli.inventory({})).toMatchObject({ ok: true, value: { runtimes: [expect.objectContaining({ discoveryPending: false, installed: true })] } }));
  } finally { first.resolve([]); forced.resolve([f.detection]); await f.close(); }
+});
+
+it('cold start: the selected CLI is ready and runs while a slower CLI is still probing', async () => {
+ const f = await cliFixture({ adapter: 'structural', agentIds: ['codex', 'claude'] });
+ const slow = Promise.withResolvers<void>();
+ const claude = { ...f.native.getAgentDef({ id: 'claude' })!, models: [], modelsSource: 'fallback' as const, available: true, authStatus: 'ok' as const };
+ const row = async ({ id }: { id: string }) => { if (id !== 'claude') return f.detection; await slow.promise; return claude; };
+ // Like Jini: one call settles only when every probe it selected settles; no ids selects every CLI.
+ f.native.detectAgents = (async (query?: { agentIds?: readonly string[] }) => Promise.all((query?.agentIds ?? ['codex', 'claude']).map(id => row({ id })))) as typeof f.native.detectAgents;
+ const pending = async () => {
+  const { runtimes } = ((await f.cli.inventory({})) as { value: { runtimes: { runtimeId: string; discoveryPending: boolean }[] } }).value;
+  const of = ({ id }: { id: string }) => runtimes.find(item => item.runtimeId === id)?.discoveryPending;
+  return { codex: of({ id: 'codex' }), claude: of({ id: 'claude' }) };
+ };
+ try {
+  expect(await pending()).toEqual({ codex: true, claude: true });
+  await vi.waitFor(async () => expect(await pending()).toEqual({ codex: false, claude: true }));
+  await f.runtime.startRun(f.request); await f.entered;
+  expect(f.factories()).toBe(1);
+  slow.resolve();
+  await vi.waitFor(async () => expect(await pending()).toEqual({ codex: false, claude: false }));
+ } finally { slow.resolve(); await f.close(); }
 });
 
 it('retains the registry Default effort alongside a model’s advertised reasoning levels', async () => {
@@ -577,7 +599,7 @@ describe('owner-selected provider keys', () => {
   const f = await fixture(); const detect = vi.fn<typeof f.native.detectAgents>(async () => [f.detection]); f.native.detectAgents = detect;
   try {
    const inventory = await f.cli.inventory({ providerEnv: subq });
-   expect(detect).toHaveBeenCalledWith({}, { force: true, configuredEnvByAgent: { opencode: { SUBQ_API_KEY: fake } } });
+   expect(detect).toHaveBeenCalledWith({ agentIds: ['opencode'] }, { force: true, configuredEnvByAgent: { opencode: { SUBQ_API_KEY: fake } } });
    expect(JSON.stringify(detect.mock.calls)).not.toMatch(/fake-other-111|fake-openai-222|codex|claude/);
    expect(JSON.stringify(inventory)).not.toContain(fake);
   } finally { await f.close(); }
@@ -588,7 +610,7 @@ describe('owner-selected provider keys', () => {
   try {
    await f.cli.inventory({}); await f.cli.inventory({ providerEnv: {} });
    expect(login).not.toHaveBeenCalled();
-   expect(detect).toHaveBeenCalledTimes(1); expect(detect).toHaveBeenCalledWith({}, { force: undefined });
+   expect(detect).toHaveBeenCalledTimes(1); expect(detect).toHaveBeenCalledWith({ agentIds: ['opencode'] }, { force: undefined });
   } finally { await f.close(); }
  });
  it('forces a probe carrying the key when the selection changes and keeps the last selection when the caller sends none', async () => {
@@ -597,11 +619,11 @@ describe('owner-selected provider keys', () => {
    await f.cli.inventory({ providerEnv: {} });
    await vi.waitFor(async () => expect(await f.cli.inventory({})).toMatchObject({ ok: true, value: { runtimes: [expect.objectContaining({ discoveryPending: false })] } }));
    await f.cli.inventory({ providerEnv: subq });
-   expect(detect).toHaveBeenLastCalledWith({}, { force: true, configuredEnvByAgent: { opencode: { SUBQ_API_KEY: fake } } });
+   expect(detect).toHaveBeenLastCalledWith({ agentIds: ['opencode'] }, { force: true, configuredEnvByAgent: { opencode: { SUBQ_API_KEY: fake } } });
    await vi.waitFor(async () => expect(await f.cli.inventory({})).toMatchObject({ ok: true, value: { runtimes: [expect.objectContaining({ discoveryPending: false })] } }));
    expect(detect).toHaveBeenCalledTimes(2);
    await f.cli.inventory({ providerEnv: {} });
-   expect(detect).toHaveBeenCalledTimes(3); expect(detect).toHaveBeenLastCalledWith({}, { force: true });
+   expect(detect).toHaveBeenCalledTimes(3); expect(detect).toHaveBeenLastCalledWith({ agentIds: ['opencode'] }, { force: true });
   } finally { await f.close(); }
  });
  it('a rotated key value is a new scan identity; an unchanged selection coalesces', async () => {
@@ -612,7 +634,7 @@ describe('owner-selected provider keys', () => {
    await vi.waitFor(async () => expect(await f.cli.inventory({})).toMatchObject({ value: { runtimes: [expect.objectContaining({ discoveryPending: false })] } }));
    expect(detect).toHaveBeenCalledTimes(1);
    current = 'fake-subq-key-rotated'; await f.cli.inventory({});
-   expect(detect).toHaveBeenCalledTimes(2); expect(detect).toHaveBeenLastCalledWith({}, { force: true, configuredEnvByAgent: { opencode: { SUBQ_API_KEY: 'fake-subq-key-rotated' } } });
+   expect(detect).toHaveBeenCalledTimes(2); expect(detect).toHaveBeenLastCalledWith({ agentIds: ['opencode'] }, { force: true, configuredEnvByAgent: { opencode: { SUBQ_API_KEY: 'fake-subq-key-rotated' } } });
   } finally { await f.close(); }
  });
  it('a stale in-flight scan started with another selection cannot win', async () => {
@@ -632,7 +654,7 @@ describe('owner-selected provider keys', () => {
   const detect = vi.fn<typeof f.native.detectAgents>(async () => [f.detection]); f.native.detectAgents = detect;
   try {
    await f.cli.inventory({ providerEnv: { opencode: ['SUBQ_API_KEY', 'ALPHA_API_KEY', 'BETA_API_KEY', 'NUL_API_KEY', 'OPENAI_API_KEY'] } });
-   expect(detect).toHaveBeenCalledWith({}, { force: true });
+   expect(detect).toHaveBeenCalledWith({ agentIds: ['opencode'] }, { force: true });
    await vi.waitFor(async () => expect(await f.cli.inventory({})).toMatchObject({ ok: true, value: { runtimes: [{ missingProviderEnv: ['SUBQ_API_KEY', 'ALPHA_API_KEY', 'BETA_API_KEY', 'NUL_API_KEY'] }] } }));
   } finally { await f.close(); }
  });
@@ -652,7 +674,7 @@ describe('owner-selected provider keys', () => {
   try {
    await f.cli.inventory({ providerEnv: { opencode: ['SUBQ_API_KEY', 'openai_api_key', 'OPENAI_API_KEY'] } });
    expect(source).toHaveBeenCalledWith({ names: ['SUBQ_API_KEY'] });
-   expect(detect).toHaveBeenCalledWith({}, { force: true, configuredEnvByAgent: { opencode: { SUBQ_API_KEY: fake } } });
+   expect(detect).toHaveBeenCalledWith({ agentIds: ['opencode'] }, { force: true, configuredEnvByAgent: { opencode: { SUBQ_API_KEY: fake } } });
   } finally { await f.close(); }
   const covered = vi.fn(() => ({})); const g = await fixture({ providerEnvSource: covered });
   try { await g.cli.inventory({ providerEnv: subq }); expect(covered).not.toHaveBeenCalled(); } finally { await g.close(); }
@@ -705,7 +727,7 @@ describe('owner-selected provider keys', () => {
    await f.cli.inventory({ providerEnv: { opencode: ['SUBQ_API_KEY'], codex: ['SUBQ_API_KEY'] } });
    await vi.waitFor(async () => expect(await f.cli.inventory({})).toMatchObject({ value: { runtimes: [expect.objectContaining({ discoveryPending: false })] } }));
    await f.runtime.startRun(f.request); await f.entered;
-   expect(detect).toHaveBeenLastCalledWith({}, { force: undefined, configuredEnvByAgent: { opencode: { SUBQ_API_KEY: fake }, codex: { SUBQ_API_KEY: fake } } });
+   expect(detect).toHaveBeenLastCalledWith({ agentIds: ['opencode'] }, { force: undefined, configuredEnvByAgent: { opencode: { SUBQ_API_KEY: fake }, codex: { SUBQ_API_KEY: fake } } });
   } finally { await f.close(); }
  });
  it('a slow key-bearing prepare that finishes after a later empty selection never reaches discovery', async () => {
@@ -743,7 +765,7 @@ describe('owner-selected provider keys', () => {
    await failed.promise.catch(() => {});
    await f.cli.inventory({});
    expect(detect).toHaveBeenCalledTimes(2);
-   expect(detect).toHaveBeenLastCalledWith({}, { force: true, configuredEnvByAgent: { opencode: { SUBQ_API_KEY: fake } } });
+   expect(detect).toHaveBeenLastCalledWith({ agentIds: ['opencode'] }, { force: true, configuredEnvByAgent: { opencode: { SUBQ_API_KEY: fake } } });
   } finally { failed.resolve([]); await f.close(); }
  });
  it('a superseded slow launch prepare probes once with its own values and keeps the later selection', async () => {
@@ -759,7 +781,7 @@ describe('owner-selected provider keys', () => {
    await f.cli.inventory({ providerEnv: { codex: ['SUBQ_API_KEY'] } });
    gate.resolve({ SUBQ_API_KEY: fake, PATH: '/offline' });
    await f.entered;
-   expect(detect).toHaveBeenCalledWith({}, { configuredEnvByAgent: { codex: { SUBQ_API_KEY: fake } } });
+   expect(detect).toHaveBeenCalledWith({ agentIds: ['codex'] }, { configuredEnvByAgent: { codex: { SUBQ_API_KEY: fake } } });
    expect(detect.mock.calls.filter(([, options]) => options?.force === undefined)).toHaveLength(1);
    const probes = detect.mock.calls.length;
    await f.cli.inventory({});
@@ -794,7 +816,7 @@ describe('owner-selected provider keys', () => {
   try {
    await f.cli.inventory({ providerEnv: { ghost: ['SUBQ_API_KEY'], opencode: ['SUBQ_API_KEY'] } });
    await vi.waitFor(() => expect(detect).toHaveBeenCalled());
-   expect(detect).toHaveBeenLastCalledWith({}, expect.objectContaining({ configuredEnvByAgent: { opencode: { SUBQ_API_KEY: fake } } }));
+   expect(detect).toHaveBeenLastCalledWith({ agentIds: ['opencode'] }, expect.objectContaining({ configuredEnvByAgent: { opencode: { SUBQ_API_KEY: fake } } }));
    expect(JSON.stringify(detect.mock.calls)).not.toContain('ghost');
   } finally { await f.close(); }
  });

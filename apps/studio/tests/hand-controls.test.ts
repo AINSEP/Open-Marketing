@@ -97,7 +97,7 @@ it('lists background jobs and cancels only work that has not started', async () 
   } });
   const user = userEvent.setup();
   render(createElement(JobControls, { api: f.api, runtime: f.runtime }));
-  await screen.findByText('creative.generate');
+  await screen.findByText('Image generation');
   expect(screen.getAllByRole('button', { name: 'Cancel job' })).toHaveLength(1);
   await user.click(screen.getByRole('button', { name: 'Cancel job' }));
   await screen.findByText('Job cancelled.');
@@ -112,9 +112,25 @@ it('keeps the internal job ID out of the visible row', async () => {
     om_jobs_list: () => ({ cursor: null, items: [{ jobId, operationId: 'op-1', handler: 'alerts.evaluate', state: 'pending', attempts: 0, availableAt: 1, createdAt: 1 }] }),
   } });
   render(createElement(JobControls, { api: f.api, runtime: f.runtime }));
-  const row = (await screen.findByText('alerts.evaluate')).closest('li')!;
+  const row = (await screen.findByText('Alert check')).closest('li')!;
   expect(row.getAttribute('data-agent-selection-id')).toBe(jobId);
   expect(row.textContent).not.toContain(jobId);
+});
+
+// Root: rows printed the server handler ("alerts.evaluate") and the raw state ("dispatching"), internal
+// dispatch wording on every fresh workspace's Activity that the e2e sweep (36/37) did not recognise.
+it('names each job and its state in owner words, never the handler or raw state', async () => {
+  const f = fixture({ replies: {
+    om_jobs_list: () => ({ cursor: null, items: [
+      { jobId: 'job-1', operationId: 'op-1', handler: 'alerts.evaluate', state: 'pending', attempts: 0, availableAt: 1, createdAt: 1 },
+      { jobId: 'job-2', operationId: 'op-2', handler: 'media.share.publish', state: 'dispatching', attempts: 1, availableAt: 1, createdAt: 1 },
+      { jobId: 'job-3', operationId: 'op-3', handler: 'audience.sync', state: 'reconcile', attempts: 1, availableAt: 1, createdAt: 1 }] }),
+  } });
+  render(createElement(JobControls, { api: f.api, runtime: f.runtime }));
+  await screen.findByText('Alert check');
+  const rows = screen.getAllByRole('listitem').map(row => row.textContent);
+  expect(rows).toStrictEqual(['Alert check Waiting to startCancel job', 'Media sharing In progress', 'Background task Confirming the outcome']);
+  expect(rows.join(' ')).not.toMatch(/alerts\.|media\.share|audience\.|dispatch|reconcile|pending/);
 });
 
 it('explains a job that already started and retries a failed list on request', async () => {

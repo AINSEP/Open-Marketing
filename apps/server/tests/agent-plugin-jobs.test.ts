@@ -20,6 +20,8 @@ import { bindPrivacy } from '../src/composition/privacy.js';
 import { bindAgentPluginBackends, bindAgentPluginJobs, countAddonJobs } from '../src/composition/agent-plugin-backends.js';
 import { bindAgentPluginHaltJobs, createFormWorkers } from '../src/composition/workers.js';
 import { buildHaltTargets, verifyHaltTarget } from '../src/composition/halt-targets.js';
+import { safetyDefinitions } from '../src/om-tools/safety.js';
+import type { OwnerServices } from '../src/inbound/owner.js';
 import { bindServerDatabase, provisionWorkspace } from '../src/composition/database.js';
 import { migrationManifest } from '../src/composition/migrations.js';
 import * as linkedInSource from '../../../content/agent-plugins/linkedin-ads/io.github.ainsep.openmarketing/src/index.js';
@@ -130,7 +132,7 @@ function safety(required: { f: Awaited<ReturnType<typeof fixture>>; requests: Ha
         } } }, { haltServiceId: serviceContext.serviceId });
 }
 
-it('commits halt before enqueue, obtains a fresh worker permit, and never replays an uncertain stop', async () => {
+it('commits halt before the stop job, obtains a fresh permit, and never replays an uncertain stop', async () => {
     const f = await fixture({ pluginId: 'tiktok-ads' }); const requests: HaltStopRequest[] = []; const order: string[] = [];
     const service = safety({ f, requests });
     const definitions = value({ result: await f.backend.definitions({ context }) });
@@ -151,10 +153,8 @@ it('commits halt before enqueue, obtains a fresh worker permit, and never replay
     const workers = createFormWorkers({ unit: f.database.unit, clock, ids: f.ids, observer, context, halt,
         forms: { async accept() { throw new Error('Unexpected forms job'); } }, schedule() { throw new Error('Manual worker only'); } });
     try {
-        expect(await halt.halt({ context, adAccountId: '123' })).toMatchObject({ ok: true, value: { remoteStatus: 'pending' } });
-        expect(order).toEqual(['local-halt']); expect(f.calls).toEqual([]);
-        expect(f.native.prepare("SELECT operation,state FROM job").all()).toEqual([{ operation: 'agent-plugin.halt-stop', state: 'pending' }]);
-        await workers.processOne();
+        // The stop runs inside the halt once its durable job is leased; a lost acknowledgement is unknown, never stopped.
+        expect(await halt.halt({ context, adAccountId: '123' })).toMatchObject({ ok: true, value: { remoteStatus: 'unknown' } });
         expect(order).toEqual(['local-halt', 'remote-stop']);
         expect(f.calls).toHaveLength(1);
         expect(JSON.parse(String(f.calls[0].options?.body))).toEqual({ advertiser_id: '123', campaign_ids: ['456'], operation_status: 'DISABLE' });
@@ -169,7 +169,8 @@ it('commits halt before enqueue, obtains a fresh worker permit, and never replay
     } finally { await workers.stop({}); f.close(); }
 });
 
-it('runs the halt worker and pauses a deployed remote campaign in paused campaign mode', async () => {
+/** One Meta backend with one deployed campaign, wired through the real halt targets and safety service. */
+async function metaHalt() {
     const f = await fixture({ pluginId: 'meta-ads', mode: 'paused_campaigns', wait: (_input, options) => new Promise(resolve => options?.signal?.addEventListener('abort', () => resolve({ ok: true, value: undefined }), { once: true })) });
     const ports = {
         async listConnections() { return { ok: true as const, value: [{ connectionId: 'connection', pluginId: 'meta-ads' }] }; },
@@ -189,15 +190,31 @@ it('runs the halt worker and pauses a deployed remote campaign in paused campaig
         targets: input => buildHaltTargets({ ...ports, ...input }), stop: input => f.backend.haltStop(input) });
     const workers = createFormWorkers({ unit: f.database.unit, clock, ids: f.ids, observer, context, halt,
         forms: { async accept() { throw new Error('Unexpected forms job'); } }, schedule() { throw new Error('Manual worker only'); } });
+    return { f, halt, workers };
+}
+
+it('pauses a deployed remote campaign during the halt and reports it stopped, in paused campaign mode', async () => {
+    const { f, halt, workers } = await metaHalt();
     try {
-        expect(await halt.halt({ context, adAccountId: '123' })).toMatchObject({ ok: true, value: { remoteStatus: 'pending' } });
-        expect(f.native.prepare("SELECT operation,state FROM job WHERE operation='agent-plugin.halt-stop'").all())
-            .toEqual([{ operation: 'agent-plugin.halt-stop', state: 'pending' }]);
-        await workers.processOne();
+        // Regression: the halt replied "pending" while the pause waited for a later worker tick.
+        expect(await halt.halt({ context, adAccountId: '123' })).toMatchObject({ ok: true, value: { remoteStatus: 'stopped' } });
         const posted = f.calls.filter(call => call.options?.method === 'POST');
         expect(posted.map(call => new URL(call.url).pathname)).toEqual(['/v26.0/456']);
         expect(new URLSearchParams(String(posted[0]?.options?.body)).get('status')).toBe('PAUSED');
         expect(f.native.prepare("SELECT state FROM job WHERE operation='agent-plugin.halt-stop'").get()).toEqual({ state: 'succeeded' });
+        await workers.processOne();
+        expect(f.calls.filter(call => call.options?.method === 'POST')).toHaveLength(1);
+    } finally { await workers.stop({}); f.close(); }
+});
+
+it('om_halt_account tells chat the bound remote campaigns are paused, not pending', async () => {
+    const { f, halt, workers } = await metaHalt();
+    const services = { safety: { halt: halt.halt } } as unknown as OwnerServices;
+    const tool = safetyDefinitions({ services, context }).find(definition => definition.name === 'om_halt_account')!;
+    try {
+        const result = await tool.invoke({ context, operationId: 'halt-tool', input: { accountId: '123' } });
+        expect(result).toMatchObject({ ok: true, value: { adAccountId: '123', remoteStatus: 'stopped' } });
+        expect(f.calls.filter(call => call.options?.method === 'POST').map(call => new URLSearchParams(String(call.options?.body)).get('status'))).toEqual(['PAUSED']);
     } finally { await workers.stop({}); f.close(); }
 });
 

@@ -3,8 +3,11 @@ export function inspectDom({ dark }) {
   const problems = new Set();
   const viewport = document.documentElement;
   const bounds = { width: viewport.clientWidth, height: viewport.clientHeight };
-  const jargon = /\b(?:MCP|BYOK|dispatch|runtime)\b|Cost unknown/i;
-  const rawId = /\b(?:[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}|[a-f0-9]{40,64}|io\.github\.ainsep\.[\w.-]+)\b/i;
+  // Dispatch wording includes its inflections ("dispatching" is a raw job state).
+  const jargon = /\b(?:MCP|BYOK|dispatch\w*|runtime|idempotency)\b|Cost unknown/i;
+  // Internal identifiers: UUIDs, digests, the extension namespace, server job handlers
+  // ("alerts.evaluate") and OM tool names ("om_jobs_list").
+  const rawId = /\b(?:[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}|[a-f0-9]{40,64}|io\.github\.ainsep\.[\w.-]+|(?:alerts|forms|creative|campaign|media|measure|organic|agent-plugin|jobs)\.[a-z][\w.-]*|om_[a-z0-9_]+)\b/i;
   const allow = 'details, [data-e2e-fixture], [data-planned-sketch]';
   const root = document.querySelector('main[data-agent-page]');
   if (!root) return ['Studio route has no main region'];

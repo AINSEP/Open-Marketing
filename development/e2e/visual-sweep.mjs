@@ -11,20 +11,39 @@ const settling = /^(?:Loading|Checking)(?: (?:your |the )?.+)?(?:…|\.{3})?$/i;
 // scenario 25 deliberately have no action. A missing action is a finding.
 const emptyStates = [
   { text: 'No campaigns yet', action: 'Change limit', role: 'link', next: '[data-tab-id="allowance"][aria-selected=true]' },
-  { text: 'Ask the assistant to draw a chart or table. It will appear here.', action: 'Open the assistant',
-    role: 'button', next: '[data-agent-label="Message draft"]' },
+  // The empty Playground offers exactly one starter, and it drafts a chart request.
+  { text: 'Ask the assistant to draw a chart or table. It will appear here.', action: 'Ask for a chart',
+    role: 'button', next: '[data-agent-label="Message draft"]', drafted: /chart/i, only: '.playground-canvas' },
   { text: 'No skills installed', action: 'Add a skill', role: 'button', next: '[data-tab-id="add"][aria-selected=true]' },
   { text: 'No alerts', action: 'Refresh alerts', role: 'button', next: '[data-tab-id="alerts"][aria-selected=true]' },
 ];
 
 async function emptyAction({ page, scope }) {
-  for (const { text, action, role, next } of emptyStates) {
-    if (!await scope.getByText(text, { exact: true }).isVisible()) continue;
-    const trigger = page.getByRole(role, { name: action, exact: true });
-    if (!await trigger.count()) return 'Empty state has no ' + action + ' action';
-    await trigger.click();
-    await page.locator(next).waitFor();
+  for (const state of emptyStates) {
+    if (!await scope.getByText(state.text, { exact: true }).isVisible()) continue;
+    const problem = await useEmptyState({ page, state });
+    if (problem) return problem;
   }
+}
+
+async function useEmptyState({ page, state: { action, role, next, drafted, only } }) {
+  const trigger = page.getByRole(role, { name: action, exact: true });
+  if (!await trigger.count()) return 'Empty state has no ' + action + ' action';
+  const actions = only ? await page.locator(only).getByRole('button').filter({ visible: true }).count() : 1;
+  if (actions !== 1) return 'Empty state offers ' + actions + ' actions instead of one ' + action;
+  await trigger.click();
+  await page.locator(next).waitFor();
+  if (drafted && !drafted.test(await draftText({ page, next }))) return action + ' did not draft its request';
+}
+
+/** The composer may be a textarea or a contenteditable; give the prefill a moment to land. */
+async function draftText({ page, next }) {
+  const read = ({ selector }) => {
+    const element = document.querySelector(selector);
+    return (element?.value ?? element?.textContent ?? '').trim();
+  };
+  await page.waitForFunction(read, { selector: next }, { timeout: 5_000 }).catch(() => undefined);
+  return page.evaluate(read, { selector: next });
 }
 
 async function inspectScreen({ page, scope, dark }) {

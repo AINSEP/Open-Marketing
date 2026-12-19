@@ -11,6 +11,14 @@ export function pausedAds({ creativeDigest }) {
   let authorized = false;
   return {
     authorize() { authorized = true; },
+    /** The owner switches a deployed entity on in the ad platform's own manager, outside OM. */
+    resume({ id }) {
+      const row = entities.get(id);
+      if (!row) throw new Error('Fixture entity ' + id + ' was never deployed');
+      entities.set(id, { ...row, configured_status: 'ACTIVE', effective_status: 'ACTIVE' });
+    },
+    /** The fake platform's own record of an entity, for assertions on remote state. */
+    state({ id }) { return entities.get(id) && { ...entities.get(id) }; },
     read({ path, fields }) {
       if (path === '/903/adsets') return { data: [...entities.values()].filter(row => row.campaign_id === '903') };
       if (path === '/904/ads') return { data: [...entities.values()].filter(row => row.adset_id === '904') };
