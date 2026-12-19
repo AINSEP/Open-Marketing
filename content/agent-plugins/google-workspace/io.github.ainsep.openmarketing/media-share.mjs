@@ -7,6 +7,10 @@ const safeId = /^[a-zA-Z0-9_-]{1,192}$/;
 
 /** @typedef {{ accessToken: string, signal?: AbortSignal, trace: Record<string, string> }} ProviderCall */
 /** @typedef {ProviderCall & { remoteRef: string }} RemoteFile */
+/** @typedef {{ response: Response, signal: AbortSignal }} DriveReply */
+/** @typedef {ProviderCall & { url: string, init?: RequestInit }} DriveCall */
+/** @template T
+ * @typedef {(input: DriveCall, options: { consume(input: DriveReply): Promise<T> }) => Promise<T>} DriveRequest */
 
 /** Map Jini's published connection and its least-privilege base scope into OM's OAuth host. */
 export function oauth({ registryJson }) {
@@ -19,6 +23,10 @@ export function oauth({ registryJson }) {
 }
 
 export function createMediaShareProvider({ fetch, json, createDeadlineSignal }) {
+  /** @template T
+   * @param {DriveCall} input
+   * @param {{ consume(input: DriveReply): Promise<T> }} options
+   */
   async function request({ url, accessToken, signal: parent, trace, init }, { consume }) {
     const { signal, dispose } = createDeadlineSignal({ waitMs: 30_000 }, { signal: parent });
     try {
@@ -69,8 +77,7 @@ export function createMediaShareProvider({ fetch, json, createDeadlineSignal }) 
     if (page?.nextPageToken || !Array.isArray(page?.permissions) || page.permissions.length > 100) throw new Error('Drive permissions unavailable');
     for (const permission of page.permissions) {
       if (permission?.type !== 'anyone') continue;
-      const removed = await request({ ...input, url: url + '/' + fileId({ value: permission }), init: { method: 'DELETE' } });
-      if (!removed.ok && removed.status !== 404) throw new Error('Drive did not confirm revocation');
+      await request({ ...input, url: url + '/' + fileId({ value: permission }), init: { method: 'DELETE' } }, { consume: confirmRemoval });
     }
   }
   return { id, label, priority: 0, expiry: false, upload, publish, revoke };
@@ -85,8 +92,14 @@ async function resumableSession({ response }) {
   return url.href;
 }
 
+/** @param {ProviderCall & {
+ * request: DriveRequest<{ id: string } | { offset: number } | null>,
+ * json: (input: DriveReply) => Promise<unknown>,
+ * session: string, bytes: Uint8Array, offset: number, end: number, total: number, recover: boolean
+ * }} input */
 async function sendChunk({ request, json, session, accessToken, signal, trace, bytes, offset, end, total, recover }) {
   const call = { url: session, accessToken, signal, trace };
+  /** @param {DriveReply} input */
   const consume = async ({ response, signal: deadline }) => {
     if (response.ok) return { id: fileId({ value: await json({ response, signal: deadline }) }) };
     await response.body?.cancel();
@@ -108,6 +121,12 @@ async function sendChunk({ request, json, session, accessToken, signal, trace, b
   if (reply) return reply;
   if (!recover || signal?.aborted) throw new Error('Drive upload interrupted');
   return request({ ...call, init: { method: 'PUT', headers: { 'content-range': 'bytes */' + total } } }, { consume });
+}
+
+/** @param {DriveReply} input */
+async function confirmRemoval({ response }) {
+  await response.body?.cancel();
+  if (!response.ok && response.status !== 404) throw new Error('Drive did not confirm revocation');
 }
 
 function nextOffset({ response, total, offset, end }) {

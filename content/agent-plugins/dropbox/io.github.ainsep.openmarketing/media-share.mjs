@@ -7,8 +7,9 @@ const chunkBytes = 8 * 1024 * 1024;
 /** @typedef {{ accessToken: string, signal?: AbortSignal, trace: Record<string, string> }} ProviderCall */
 /** @typedef {ProviderCall & { operationId: string, filename: string, bytes: Uint8Array }} Upload */
 /** @typedef {ProviderCall & { remoteRef: string }} RemoteFile */
+/** @typedef {ProviderCall & { route: string, metadata: object, bytes?: Uint8Array }} DropboxCall */
 /** @template T
- * @typedef {(input: ProviderCall & { route: string, metadata: object, bytes?: Uint8Array }, options: { consume(input: { response: Response, signal: AbortSignal }): Promise<T> }) => Promise<T>} DropboxRequest */
+ * @typedef {(input: DropboxCall, options: { consume(input: { response: Response, signal: AbortSignal }): Promise<T> }) => Promise<T>} DropboxRequest */
 
 export function createMediaShareProvider({ fetch, json, createDeadlineSignal }) {
   async function request({ accessToken, signal: parent, trace, route, metadata, bytes }, { consume }) {
@@ -23,6 +24,7 @@ export function createMediaShareProvider({ fetch, json, createDeadlineSignal }) 
     } finally { dispose(); }
   }
 
+  /** @param {DropboxCall} input */
   const read = input => request(input, { consume: json });
 
   /** @param {Upload} input */
