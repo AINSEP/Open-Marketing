@@ -19,27 +19,27 @@
     "test": "vitest run tests"
   },
   "dependencies": {
-    "@jini-ai/agent-plugins": "0.7.24",
+    "@jini-ai/agent-plugins": "0.7.31",
     "@jini-ai/agentic": "0.7.30",
-    "@jini-ai/chat": "0.7.30",
+    "@jini-ai/chat": "0.7.31",
     "@jini-ai/cookie-consent": "0.7.20",
-    "@jini-ai/cms": "0.7.24",
-    "@jini-ai/core": "0.7.29",
-    "@jini-ai/db": "0.7.30",
-    "@jini-ai/desktop-host": "0.7.30",
-    "@jini-ai/diagnostics": "0.7.29",
-    "@jini-ai/file-processor": "0.7.30",
-    "@jini-ai/http-kit": "0.7.29",
+    "@jini-ai/cms": "0.7.31",
+    "@jini-ai/core": "0.7.31",
+    "@jini-ai/db": "0.7.31",
+    "@jini-ai/desktop-host": "0.7.31",
+    "@jini-ai/diagnostics": "0.7.31",
+    "@jini-ai/file-processor": "0.7.31",
+    "@jini-ai/http-kit": "0.7.31",
     "@jini-ai/infra": "0.7.12",
-    "@jini-ai/mcp": "0.7.30",
+    "@jini-ai/mcp": "0.7.31",
     "@jini-ai/node-adapters": "0.7.12",
-    "@jini-ai/oauth": "0.7.30",
-    "@jini-ai/platform": "0.7.29",
+    "@jini-ai/oauth": "0.7.31",
+    "@jini-ai/platform": "0.7.31",
     "@jini-ai/plugins": "0.7.30",
-    "@jini-ai/protocol": "0.7.30",
+    "@jini-ai/protocol": "0.7.31",
     "@jini-ai/registry": "0.7.30",
-    "@jini-ai/sidecar": "0.7.30",
-    "@jini-ai/ui": "0.7.30",
+    "@jini-ai/sidecar": "0.7.31",
+    "@jini-ai/ui": "0.7.31",
     "@modelcontextprotocol/sdk": "1.32.1",
     "@open-marketing/audit": "workspace:*",
     "@open-marketing/brand": "workspace:*",
@@ -75,10 +75,10 @@
     "yaml": "2.8.4",
     "yauzl": "3.4.0",
     "zod": "4.6.7",
-    "@jini-ai/daemon": "0.7.30"
+    "@jini-ai/daemon": "0.7.31"
   },
   "devDependencies": {
-    "@jini-ai/provider-plugins": "0.7.29"
+    "@jini-ai/provider-plugins": "0.7.31"
   },
   "bin": {
     "om": "./dist/composition/cli.js"

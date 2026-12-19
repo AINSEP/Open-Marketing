@@ -1,4 +1,4 @@
-import { Badge, Button, ConfirmDialog, Dialog, IconButton, Menu, Notice, Select, Spinner, Switch, Tabs, TextArea, TextField, useConfirmController } from '@jini-ai/ui-kit/react';
+import { Badge, Button, ConfirmDialog, Dialog, IconButton as KitIconButton, Menu, Notice, Select, Spinner, Switch, Tabs, TextArea, TextField, useConfirmController } from '@jini-ai/ui-kit/react';
 import { useNativeDialog } from '@jini-ai/ui-kit/react/native';
 import { SecretInput, useAgentHandle, useMediaProvidersTab, sortProvidersByConfigured, isEntryPresent, isMarkerOnlyEntry, maskedKeyLabel,
   isProviderBaseUrlInvalid, invalidBaseUrlProviderIds, Icon, useT, SETTINGS_DIALOG_DICTIONARIES, DEFAULT_NOTIFICATIONS_PREFERENCES,
@@ -30,10 +30,15 @@ import { adminSurfaceFrameAttributes, readAdminSurfaceTheme, adminSurfaceThemeMe
   openAdminSurfaceLink, readAdminSurfaceResize, validateAdminSurfaceMessage } from '@jini-ai/agent-plugins/admin-surfaces';
 import { isProviderSettingRequired } from '@jini-ai/plugins/host';
 import type { AdminKit, KitConversationListProps } from '@jini-ai/admin/react/kit';
-import { createElement } from 'react';
+import { createElement, type ComponentProps } from 'react';
 
 function useAdminLocale() {
   return useI18n().locale;
+}
+
+/** Adapt UI Kit's React click callback to the AdminKit action port. */
+function IconButton({ onPress, ...props }: ComponentProps<AdminKit['components']['IconButton']>) {
+  return createElement(KitIconButton, { ...props, onPress: onPress && (() => onPress({})) });
 }
 
 /** The AdminKit switcher forwards optional host hooks as an opaque object. */
