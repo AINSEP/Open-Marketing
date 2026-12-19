@@ -12,7 +12,7 @@ onlyBuiltDependencies:
 
 overrides:
   # Keep Vitest's Vite resolution in step with Studio.
-  'vitest>vite': 7.3.7
+  'vitest>vite': 7.3.8
   # No compatible parent update reaches these fixed versions.
   '@electron/universal>minimatch': 11.0.12
   'app-builder-lib>minimatch': 11.0.12
