@@ -234,8 +234,10 @@ describe('Plugins', () => {
       const credentialCards = result.value.credentialCards.map(card => ({ ...card, actionSupported: false }));
       return { ok: true, value: { ...result.value, credentialCards } };
     };
-    render(createElement(AgentPluginsPage, { api: { ...api, addons: { ...addons, oauthStatus } }, runtime }));
-    fireEvent.click(await screen.findByRole('button', { name: 'Connect Sample key service' }));
+    await act(async () => {
+      render(createElement(AgentPluginsPage, { api: { ...api, addons: { ...addons, oauthStatus } }, runtime }));
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Connect Sample key service' }));
 
     const card = within(await screen.findByRole('article', { name: 'Token connection' }));
     expect(card.getByText('Setup unavailable on this server.')).toBeTruthy();
