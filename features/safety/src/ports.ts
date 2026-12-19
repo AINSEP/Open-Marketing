@@ -1,5 +1,11 @@
 import type { ApproverContext, ApproverRef, Outcome, CallContext, CallOptions, ConfirmationCard, ApprovalResponse, EffectEnvelope, GenerationAllowanceSettings, GenerationCostQuote, GenerationApprovalRequirement, HaltStopRequest, ServiceContext, Page, PageQuery, Money } from "@open-marketing/contracts";
 import type { EffectRequest, FrozenDispatchRequest, DispatchPermit, HaltReceipt, FrozenGenerationRequest, PlatformLimitEvidence, ActivationLimitEvidence, SafetySnapshot, DispatchAdmission, GenerationReservation, GenerationSettlement, AdSpendCap, AdSpendCapSettings, AdSpendCapView, CutMandate } from "./types.js";
+/** The host binds timezone validation and owner-local reservation boundaries. */
+export interface SafetyCalendarPort {
+ isValidTimezone(required: { timezone: string }): boolean;
+ dayParts(required: { now: number; timezone: string }): { year: number; month: number; day: number };
+ nextDayStart(required: { now: number; timezone: string }): number;
+}
 /** Durable atomic financial state. All mutations and their accounting journal commit together. */
 export interface SafetyRepoPort {
  /** Read-only balance includes all unresolved reservations, even from prior days. No authority granted. */
