@@ -39,7 +39,18 @@ it.skipIf(!existsSync(binary))('keeps the rail toggle pinned to the viewport whi
       expect(before).not.toBeNull();
       expect(before!.y).toBeGreaterThanOrEqual(0);
       expect(before!.y + before!.height).toBeLessThanOrEqual(300);
-      await groups.evaluate(element => { element.scrollTop = element.scrollHeight; });
+      await page.addStyleTag({ content: '.sidebar .nav-groups { overflow: clip }' });
+      const lastLink = groups.getByRole('link').last();
+      const lastLinkIsVisible = () => lastLink.evaluate(link => {
+        const bounds = link.getBoundingClientRect();
+        const viewport = link.closest('.nav-groups')!.getBoundingClientRect();
+        return bounds.top >= viewport.top && bounds.bottom <= viewport.bottom;
+      });
+      expect(await lastLinkIsVisible()).toBe(false);
+      await groups.hover();
+      await page.mouse.wheel(0, await groups.evaluate(element => element.scrollHeight));
+      await expect.poll(() => groups.evaluate(element => element.scrollTop)).toBeGreaterThan(0);
+      await expect.poll(lastLinkIsVisible).toBe(true);
       const after = await toggle.boundingBox();
       expect(after!.y).toBeCloseTo(before!.y, 0);
       expect(await page.locator('.sidebar-inner').evaluate(element => getComputedStyle(element).overflowY)).toBe('hidden');
