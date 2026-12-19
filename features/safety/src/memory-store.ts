@@ -1,10 +1,11 @@
+import type { SafetyCalendarPort } from "./ports.js";
 import type { Outcome } from "@open-marketing/contracts";
 import type { SafetyState, StateStore } from "./state.js";
 import { initialState, validTimezone } from "./state.js";
 import { failure, scopeKey } from "./rules.js";
 /** Isolated double for durable aggregate transactions. Rolls back failed decisions and serializes scope writes. @complexity O(s) clone; bounded s <=10,000 journal records. */
-export function createMemoryStateStore(required: { ownerTimezone: string }): StateStore {
- if (!validTimezone({ timezone: required.ownerTimezone })) throw new Error("Owner timezone is required");
+export function createMemoryStateStore(required: { ownerTimezone: string; calendar?: SafetyCalendarPort }): StateStore {
+ if (!validTimezone({ timezone: required.ownerTimezone, calendar: required.calendar })) throw new Error("Owner timezone is required");
  const states = new Map<string, SafetyState>();
  const tails = new Map<string, Promise<void>>();
  return {
