@@ -170,14 +170,14 @@ export async function smokeInstaller({ options, effects }) {
 /** On failure, print the app's exit state and the tail of every .log file under the throwaway home. */
 function dumpLogs({ home, app }) {
  console.error(`App exitCode=${app?.exitCode} signalCode=${app?.signalCode}`);
- const walk = directory => {
+ const walk = ({ directory }) => {
   for (const entry of readdirSync(directory, { withFileTypes: true })) {
    const path = join(directory, entry.name);
-   if (entry.isDirectory()) walk(path);
+   if (entry.isDirectory()) walk({ directory: path });
    else if (entry.name.endsWith('.log') && statSync(path).size > 0) console.error(`--- ${path}\n${readFileSync(path, 'utf8').slice(-4000)}`);
   }
  };
- try { walk(home); } catch (error) { console.error(`Could not read logs: ${error.message}`); }
+ try { walk({ directory: home }); } catch (error) { console.error(`Could not read logs: ${error.message}`); }
 }
 
 /** Reserve and release a loopback port for the debugger endpoint. */
