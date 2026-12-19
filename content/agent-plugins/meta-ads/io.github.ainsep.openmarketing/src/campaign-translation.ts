@@ -1,5 +1,5 @@
 import { z } from "zod";
-import type { AdCallToAction, CallContext, CallOptions, CampaignDeploymentRequired, NeutralCampaignLaunch, Outcome, PluginCapabilityDependencies } from "@open-marketing/contracts";
+import type { AdCallToAction, AppError, CallContext, CallOptions, CampaignDeploymentRequired, NeutralCampaignLaunch, Outcome, PluginCapabilityDependencies } from "@open-marketing/contracts";
 import { digestSchema, idSchema } from "@open-marketing/contracts";
 import { readReviewedAdImage } from "./ad-image.js";
 import { vendorIdSchema } from "./commands.js";
@@ -62,8 +62,8 @@ export async function translateCampaign(required: CampaignTranslationInput, opti
   const metadata = await campaignMetadata(required, optional);
   if (!metadata.ok) return metadata;
   const resolved = metadata.value;
-  if (target.accountId !== resolved.accountId || target.dailyBudget.currency !== resolved.currency || campaign.schedule.timezone !== resolved.timezone) return failure({ code: "conflict", message: "Meta account, currency or timezone differs" });
-  if (campaign.ads[0].creativeId !== resolved.creativeId || campaign.creativeDigest !== resolved.creativeDigest) return failure({ code: "conflict", message: "Meta creative differs from intent" });
+  const binding = validateResolvedBinding({ campaign, target, resolved });
+  if (!binding.ok) return binding;
   const ads = campaign.ads.map((ad, index) => translatedAd({ input: required, ad, index, resolved, callToAction: objective.value.callToAction }));
   const geography = await translateGeography(required, optional);
   if (!geography.ok) return geography;
@@ -90,6 +90,16 @@ function unsupportedIntent(required: CampaignTranslationInput): boolean {
 }
 
 type ResolvedMetadata = z.infer<typeof resolvedSchema> & { pageId?: string; instagramUserId?: string; imageDigests?: string[] };
+
+function validateResolvedBinding({ campaign, target, resolved }: Pick<CampaignTranslationInput, "campaign" | "target"> & { resolved: ResolvedMetadata }): Outcome<void> {
+  if (target.accountId !== resolved.accountId || target.dailyBudget.currency !== resolved.currency || campaign.schedule.timezone !== resolved.timezone) {
+    return failure({ code: "conflict", message: "Meta account, currency or timezone differs" });
+  }
+  if (campaign.ads[0].creativeId !== resolved.creativeId || campaign.creativeDigest !== resolved.creativeDigest) {
+    return failure({ code: "conflict", message: "Meta creative differs from intent" });
+  }
+  return { ok: true, value: undefined };
+}
 
 /** Existing-creative fixtures keep their codec; live image plans freeze each identity, digest and CTA. */
 function translatedAd(required: { input: CampaignTranslationInput; ad: NeutralCampaignLaunch["ads"][number]; index: number; resolved: ResolvedMetadata; callToAction: z.infer<typeof ctaSchema> }) {
@@ -249,12 +259,16 @@ async function reviewImages({ campaign, assets }: Pick<CampaignTranslationInput,
   const hashes: string[] = [];
   for (const { creativeId: assetId } of ads) {
     const image = await readReviewedAdImage({ assets, assetId, digest: ads.length === 1 ? creativeDigest : undefined }, { signal });
-    if (!image.ok) return failure({ code: image.error.code, message: image.error.code === "invalid_input"
-      ? "Select or re-upload the campaign image as JPEG or PNG" : "Select or re-upload the campaign image" });
+    if (!image.ok) return imageReviewFailure({ code: image.error.code });
     hashes.push(image.value.digest);
   }
   if ((hashes.length === 1 ? hashes[0] : digest({ value: hashes })) !== creativeDigest) return failure({ code: "conflict", message: "Meta creative differs from intent" });
   return { ok: true, value: hashes };
+}
+
+function imageReviewFailure({ code }: Pick<AppError, "code">): Outcome<never> {
+  return failure({ code, message: code === "invalid_input"
+    ? "Select or re-upload the campaign image as JPEG or PNG" : "Select or re-upload the campaign image" });
 }
 
 /** Select exactly one Page and bind its linked Instagram identity; discard raw Page metadata. */
