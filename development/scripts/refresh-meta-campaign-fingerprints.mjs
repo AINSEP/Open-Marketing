@@ -23,11 +23,11 @@ function refreshManifest({ path, indent }) {
   const manifest = JSON.parse(text);
   const { capabilities } = manifest.extensions?.[namespace] ?? manifest;
   for (const id of fingerprints.keys()) {
-    if (capabilities.filter(capability => capability.capabilityId === id).length !== 1) {
+    if (capabilities.filter(({ capabilityId }) => capabilityId === id).length !== 1) {
       throw new Error(`${path} must declare exactly one ${id}`);
     }
   }
-  const next = capabilities.map(capability => {
+  const next = capabilities.map(({ ...capability }) => {
     const schemaFingerprint = fingerprints.get(capability.capabilityId);
     return schemaFingerprint ? { ...capability, schemaFingerprint } : capability;
   });
