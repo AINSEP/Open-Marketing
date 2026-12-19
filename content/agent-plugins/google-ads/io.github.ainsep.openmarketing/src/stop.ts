@@ -1,3 +1,4 @@
+import { dailyQuotaRefusal, mutateBatch } from "./transport.ts";
 import type { CallContext, EffectEnvelope, HaltStopRequest, Outcome } from "@open-marketing/contracts";
 import { array, epoch, failure, id, numericId, object, parse, protect, success } from "./schema.ts";
 import { bindingSchema, contextSchema } from "./schemas.ts";
@@ -49,8 +50,8 @@ export function stopScopeMatches(required: { binding: Pick<AccountBinding, "scop
 export async function transmitStop(required: { transport: GoogleTransportPort; context: CallContext; request: HaltStopRequest }): Promise<Outcome<{ status: "stopped" | "unknown" }>> {
   const { request, context, transport } = required;
   const operations = request.entityIds.map(entityId => ({ campaignOperation: { update: { resourceName: `customers/${request.adAccountId}/campaigns/${entityId}`, status: "PAUSED" }, updateMask: "status" } }));
-  const response = await transport.request({ method: "mutate", body: { mutateOperations: operations, partialFailure: false, validateOnly: false }, context, operationId: request.operationId });
-  if (!response.ok) return success({ value: { status: "unknown" } });
+  const response = await mutateBatch({ transport, operations, context, operationId: request.operationId }, { validateOnly: false });
+  if (!response.ok) return dailyQuotaRefusal({ outcome: response }) ? response : success({ value: { status: "unknown" } });
   const result = await transport.request({ method: "search", body: { query: "SELECT campaign.id, campaign.status FROM campaign WHERE campaign.id IN (" + request.entityIds.join(",") + ")" }, context, operationId: request.operationId });
   if (!result.ok) return success({ value: { status: "unknown" } });
   const rows = searchRows({ value: result.value });
