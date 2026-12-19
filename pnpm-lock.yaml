@@ -1593,6 +1593,9 @@ packages:
       react:
         optional: true
 
+  '@jini-ai/core@0.7.23':
+    resolution: {integrity: sha512-hnDi+iHRTeXW8NpptYEXi44nA2fnkGCcJZJ8Eh8gwmJQWXeqP0emubmfVSVwHfoKU8tpfyYQsktbip3BsEpiSQ==}
+
   '@jini-ai/core@0.7.28':
     resolution: {integrity: sha512-j1ufYStYL8EfVNy7tyLIHkIOaPeVmtF1YNkEFkI+EYpz7GOhb8Vqnw/4+ZZD87Aomr5dhwiQzg1kPOh2Jzxfqw==}
 
@@ -5812,6 +5815,8 @@ snapshots:
     optionalDependencies:
       kysely: 0.29.6
       react: 19.2.0
+
+  '@jini-ai/core@0.7.23': {}
 
   '@jini-ai/core@0.7.28': {}
 
