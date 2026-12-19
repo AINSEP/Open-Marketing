@@ -79,7 +79,7 @@ test("REST and HTTP agree on v26 search/mutate and retain Data Manager v1", asyn
   });
   const input = { context: fixtureContext, operationId: "v26-routing", body: {} };
   assert.ok((await transport.request({ ...input, method: "search" })).ok);
-  assert.ok((await transport.request({ ...input, method: "mutate" })).ok);
+  assert.ok((await transport.request({ ...input, method: "mutate", body: { mutateOperations: [{}] } })).ok);
   assert.ok((await transport.request({ ...input, method: "ingest", cloudProjectId: "fixture-project" })).ok);
   assert.ok((await transport.request({ ...input, method: "request_status", cloudProjectId: "fixture-project", body: { requestId: "receipt-1" } })).ok);
   assert.deepEqual(calls, [
@@ -123,7 +123,7 @@ test("optional developer token is call-time Google Ads configuration and never r
     http: { async post(input) { headers.push(input.headers); return success({ value: { status: 200, body: {} } }); }, async get() { return success({ value: { status: 200, body: {} } }); } },
   });
   const request = { body: {}, context: fixtureContext, operationId: "optional-config" };
-  assert.ok((await transport.request({ ...request, method: "mutate" })).ok);
+  assert.ok((await transport.request({ ...request, method: "mutate", body: { mutateOperations: [{}] } })).ok);
   assert.ok((await transport.request({ ...request, method: "ingest", cloudProjectId: "fixture-project" })).ok);
   assert.equal(headers[0]["developer-token"], "abcdefghijklmnopqrstuv"); assert.equal(headers[0]["login-customer-id"], "1111111111");
   assert.equal(headers[1]["developer-token"], undefined); assert.equal(headers[1]["login-customer-id"], undefined);
@@ -143,4 +143,54 @@ test("inline canonical declarations have no orphaned binding files; tracked back
     await assert.rejects(readFile(new URL(`../bindings/${name}.json`, import.meta.url)), { code: "ENOENT" });
   }
   for (const name of ["search.v1", "reporting.v1", "stop.v1", "conversions.v1"]) await readFile(new URL(`../bindings/${name}.json`, import.meta.url));
+});
+
+test("keeps the HTTP deadline through response decoding and detaches after the body", async () => {
+  const caller = new AbortController();
+  const response = Response.json({ results: [] });
+  const signals: (AbortSignal | null | undefined)[] = [];
+  const http = createHttpAdapter({ signal: caller.signal, observer: { observe() {} }, fetch: async (_url, init) => {
+    signals.push(init?.signal);
+    return response;
+  } });
+  const result = await http.post({ url: "https://googleads.googleapis.com/v26/customers/1234567890/googleAds:search",
+    headers: {}, body: "{}", timeoutMs: 1000, maxBytes: 100, context: fixtureContext, operationId: "finished-body" });
+  assert.deepEqual(result, { ok: true, value: { status: 200, body: { results: [] } } });
+  assert.equal(response.bodyUsed, true);
+  assert.equal(response.body?.locked, false);
+  caller.abort();
+  assert.deepEqual(signals.map(signal => signal?.aborted), [false]);
+});
+
+test("holds paced admission through body consumption and cancels a stalled read", async () => {
+  const caller = new AbortController();
+  const reading = Promise.withResolvers<void>();
+  const steps: string[] = [];
+  const cancellations: unknown[] = [];
+  const body = new ReadableStream({
+    pull() { steps.push("read"); reading.resolve(); },
+    cancel(reason) { cancellations.push(reason); },
+  }, { highWaterMark: 0 });
+  const http = createHttpAdapter({
+    signal: caller.signal, observer: { observe() {} },
+    fetch: async () => assert.fail("The admitted request must use paced fetch"),
+    async pacedFetch({ init, admit, classify }) {
+      steps.push("paced");
+      assert.deepEqual(admit?.({}), { ok: true, value: undefined });
+      assert.equal(init.signal.aborted, false);
+      try { return await classify({ response: new Response(body) }); }
+      finally { steps.push("released"); }
+    },
+  });
+  const pending = http.post({ url: "https://googleads.googleapis.com/v26/customers/1234567890/googleAds:search",
+    headers: {}, body: "{}", timeoutMs: 1000, maxBytes: 100, context: fixtureContext, operationId: "paced-body",
+    admit() { steps.push("admitted"); return success({ value: undefined }); } });
+  await reading.promise;
+  assert.deepEqual(steps, ["paced", "admitted", "read"]);
+  const reason = new Error("cancelled while reading");
+  caller.abort(reason);
+  assert.deepEqual(await pending, { ok: false, error: { code: "unavailable", message: "Google transport outcome is unknown", retryable: false } });
+  assert.deepEqual(cancellations, [reason]);
+  assert.deepEqual(steps, ["paced", "admitted", "read", "released"]);
+  assert.equal(body.locked, false);
 });

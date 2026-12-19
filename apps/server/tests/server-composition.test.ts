@@ -186,3 +186,60 @@ it('injects same-origin Studio configuration for buffer and string assets and re
         await removeStateRoot({ path: directory });
     }
 });
+
+it('uses a host-owned deadline when a packaged sharing module runs outside the workspace', async () => {
+    const caller = new AbortController();
+    const signals: (AbortSignal | null | undefined)[] = [];
+    await withPackagedSharing({ plugin: 'dropbox', async fetch(_url, init) {
+        signals.push(init?.signal);
+        return Response.json({ url: 'https://www.dropbox.com/s/fixture', link_permissions: { effective_audience: { '.tag': 'public' },
+            link_access_level: { '.tag': 'viewer' }, require_password: false } });
+    } }, { async run({ provider }) {
+        const link = await provider.publish({ remoteRef: 'id:fixture', accessToken: 'fixture', trace: {}, signal: caller.signal });
+        expect(link).toEqual({ url: 'https://www.dropbox.com/s/fixture' });
+        caller.abort();
+        expect(signals.map(signal => signal?.aborted)).toEqual([false]);
+    } });
+});
+
+it('revokes only the public Drive permission and releases the completed request signal', async () => {
+    const caller = new AbortController();
+    const calls: { url: string; method: string | undefined }[] = [];
+    const signals: (AbortSignal | null | undefined)[] = [];
+    const responses = [
+        Response.json({ permissions: [{ id: 'public', type: 'anyone' }, { id: 'owner', type: 'user' }] }),
+        new Response(null, { status: 204 }),
+    ];
+    await withPackagedSharing({ plugin: 'google-workspace', async fetch(url, init) {
+        calls.push({ url: String(url), method: init?.method });
+        signals.push(init?.signal);
+        return responses[calls.length - 1]!;
+    } }, { async run({ provider }) {
+        await provider.revoke({ remoteRef: 'file123', accessToken: 'fixture', trace: {}, signal: caller.signal });
+        expect(calls).toEqual([
+            { url: 'https://www.googleapis.com/drive/v3/files/file123/permissions?fields=permissions(id,type),nextPageToken', method: undefined },
+            { url: 'https://www.googleapis.com/drive/v3/files/file123/permissions/public', method: 'DELETE' },
+        ]);
+        caller.abort();
+        expect(signals.map(signal => signal?.aborted)).toEqual([false, false]);
+    } });
+});
+
+type PackagedShareProvider = Awaited<ReturnType<NonNullable<ServerBootIo['mediaSharePlugins']>>>['providers'][number];
+
+async function withPackagedSharing({ plugin, fetch }: { plugin: string; fetch: typeof globalThis.fetch },
+    { run }: { run(input: { provider: PackagedShareProvider }): Promise<void> }) {
+    const projectRoot = await fs.mkdtemp(join(tmpdir(), 'om-sharing-'));
+    try {
+        const packagePath = `content/agent-plugins/${plugin}/io.github.ainsep.openmarketing`;
+        const directory = join(projectRoot, packagePath);
+        await fs.mkdir(directory, { recursive: true });
+        for (const file of ['media-share.mjs', 'oauth-client-env.json']) {
+            await fs.copyFile(new URL(`../../../${packagePath}/${file}`, import.meta.url), join(directory, file));
+        }
+        const io = createNodeBootIo({ projectRoot, studioRoot: projectRoot, ready() {} }, { mediaShareFetch: fetch });
+        const { providers } = await io.mediaSharePlugins!({ env: {} });
+        expect(providers.map(provider => provider.id)).toEqual([plugin]);
+        await run({ provider: providers[0]! });
+    } finally { await fs.rm(projectRoot, { recursive: true, force: true }); }
+}
