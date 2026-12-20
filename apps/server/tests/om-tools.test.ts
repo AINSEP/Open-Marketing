@@ -1470,11 +1470,17 @@ function answerAudit() {
     } };
 }
 
-it('reports a chart render failure when Studio acknowledges only a fallback table', () => {
+it('reports a chart fallback as a failure while allowing an explicitly requested table', () => {
     const value = { status: 'rendered', surfaceId: 'chart', runId: 'run', invocationId: 'invoke', frontendSessionId: 'studio', placement: 'chat' };
-    expect(confirmChartRender({ result: { ok: true, value: { ...value, charts: [{ renderer: 'table fallback' }] } } }))
+    const components = [{ component: 'chart.spec', spec: { kind: 'bar' } }];
+    const fallback = { renderer: 'table fallback' };
+    const echarts = { renderer: 'plugin.echarts' };
+    expect(confirmChartRender({ components, result: { ok: true, value: { ...value, charts: [fallback] } } }))
         .toMatchObject({ ok: false, error: { code: 'unavailable', message: 'The chart could not be rendered. Studio displays its data as a table fallback.' } });
-    expect(confirmChartRender({ result: { ok: true, value: { ...value, charts: [{ renderer: 'plugin.echarts' }] } } })).toMatchObject({ ok: true });
+    expect(confirmChartRender({ components, result: { ok: true, value: { ...value, charts: [echarts] } } })).toMatchObject({ ok: true });
+    const withTable = [...components, { component: 'chart.spec', spec: { kind: 'table' } }];
+    expect(confirmChartRender({ components: withTable, result: { ok: true, value: { ...value, charts: [echarts, fallback] } } })).toMatchObject({ ok: true });
+    expect(confirmChartRender({ components: withTable, result: { ok: true, value: { ...value, charts: [fallback, fallback] } } })).toMatchObject({ ok: false });
 });
 
 const uiComponents: ToolCall['input'][] = [{ id: 'root', component: 'Column', children: ['text'] }, { id: 'text', component: 'Text', text: 'Fixture' }];

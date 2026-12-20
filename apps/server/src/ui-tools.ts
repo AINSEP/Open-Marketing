@@ -146,10 +146,10 @@ export function buildUiToolDefinitions(required: { runtime: { clock: ClockPort; 
                 const messages = prepareUiSurface({ ...required.runtime, input: parsed.value, surfaceId });
                 if (!messages.ok) return messages;
                 const { target, components } = parsed.value;
-                if (target) return confirmChartRender({ result: await replaceTargetChart({ frontend: required.frontend, context: input.context }, { target, components }) });
+                if (target) return confirmChartRender({ result: await replaceTargetChart({ frontend: required.frontend, context: input.context }, { target, components }), components });
                 const result = await required.frontend.render({ ...input, surfaceId, messages: messages.value });
                 if (!result.ok) return result;
-                return confirmChartRender({ result: checkedSurfaceAcknowledgement({ input: result.value, surfaceId, runId: input.context.runId }) });
+                return confirmChartRender({ result: checkedSurfaceAcknowledgement({ input: result.value, surfaceId, runId: input.context.runId }), components });
             } }),
         definition({ name: chartSurfaceToolName, description: 'Read the latest chart in this live conversation and its last acknowledged placement, or pass {action:"read", surfaceId} for one chart. To remove one note without changing the chart, first pass {action:"read"}. Then pass {action:"remove_note", surfaceId, revision, componentId} using that readback, choosing only the text note requested by the user. To undo the last edit, read the current revision and, when canUndo is true, pass {action:"undo", surfaceId, revision}. Check placement, revision and renderer in the replacement receipt. To change the chart itself (follow-ups such as "show it as a line chart" or "group by channel"), pass {action:"replace", surfaceId, revision, components} with the full new flat component array; it updates the same card instead of adding another. This tool edits live charts only.', schema: chartSurfaceInputSchema, policy: 'write', frontend: true,
             invoke: async input => required.frontend?.chartSurface?.({ ...input, input: chartSurfaceInputSchema.parse(input.input) })
@@ -200,7 +200,9 @@ async function replaceTargetChart(required: { frontend: UiFrontendPort; context:
     return chartSurface({ context: required.context, input: { action: 'replace', surfaceId: render.target, revision: readback.data.revision, components } });
 }
 
-export function confirmChartRender<T>({ result }: { result: Outcome<T> }): Outcome<T> {
+const tableChart = z.object({ component: z.literal('chart.spec'), spec: z.object({ kind: z.literal('table') }) });
+
+export function confirmChartRender<T>({ result, components }: { result: Outcome<T>; components: readonly unknown[] }): Outcome<T> {
     if (!result.ok) return result;
     const value = result.value;
     const receipt = surfaceAcknowledgementSchema.safeParse(
@@ -208,7 +210,10 @@ export function confirmChartRender<T>({ result }: { result: Outcome<T> }): Outco
             ? (({ revision: _revision, ...acknowledgement }) => acknowledgement)(value)
             : value,
     );
-    if (receipt.success && receipt.data.status === 'rendered' && receipt.data.charts?.some(chart => chart.renderer === 'table fallback'))
+    if (!receipt.success || receipt.data.status !== 'rendered') return result;
+    const tables = components.filter(component => tableChart.safeParse(component).success).length;
+    const fallbacks = receipt.data.charts?.filter(chart => chart.renderer === 'table fallback').length ?? 0;
+    if (fallbacks > tables)
         return localFailure({ code: 'unavailable', message: 'The chart could not be rendered. Studio displays its data as a table fallback.' });
     return result;
 }
