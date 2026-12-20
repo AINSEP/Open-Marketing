@@ -24,8 +24,8 @@ type Attempt = { media?: MediaRecord; blob?: AssetBlobRecord };
 export async function uploadCanonical(required: Upload, optional?: { observer?: ObserverPort }): Promise<Outcome<Asset>> {
   const attempt: Attempt = {};
   const deps = { ...required.deps, mediaRepo: trackedMediaRepo({ ...required, attempt }), blobRepo: trackedBlobRepo({ ...required, attempt }), blobStore: createOnlyStore(required, optional) };
-  // The installed CMS accepts .md. Its saved originalFilename still needs to preserve .markdown.
-  const filename = required.kind === 'document' ? required.filename.replace(/\.markdown$/i, '.md') : required.filename;
+  // Use CMS-supported text extensions for validation and preserve the original attachment name.
+  const filename = required.kind === 'document' ? required.filename.replace(/\.markdown$/i, '.md').replace(/\.tsv$/i, '.txt') : required.filename;
   const contentType = required.contentType ?? documentContentType({ filename });
   try {
     const input = { workspaceId: required.context.scope.workspaceId, contentType, filename, alt: required.alt,

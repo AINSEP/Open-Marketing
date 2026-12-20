@@ -1084,6 +1084,18 @@ it('reschedules and cancels organic work, and the one due post waits for its exa
     } finally { await f.close(); }
 });
 
+it('stores a TSV attachment with its original filename and bytes', async () => {
+    const f = await fixture();
+    try {
+        const bytes = Buffer.from('name\tsource\nPat\tReferral\n');
+        const staged = value({ result: await f.services.media!.uploadAttachment!({ context: f.owner, bytes, filename: 'contacts.tsv',
+            kind: 'document', contentTypes: ['image/png'] }) });
+        expect(staged.record.originalFilename).toBe('contacts.tsv');
+        const read = value({ result: await f.services.media!.readImage({ context: f.owner, assetId: staged.record.id, maxBytes: bytes.length }) });
+        expect(Buffer.from(read.bytes)).toEqual(bytes);
+    } finally { await f.close(); }
+});
+
 it('imports a verified XLSX worksheet and erases the local profile with its contact', async () => {
     const f = await fixture();
     try {
