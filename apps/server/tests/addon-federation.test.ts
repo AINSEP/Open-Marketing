@@ -611,9 +611,10 @@ it('isolates unreachable MCP discovery and retries on demand past the former att
   const f = federationFixture(); let failures = 0; let sequence = 0; let cooldown = new AbortController();
   const timeout = AbortSignal.timeout;
   const deadline = vi.spyOn(AbortSignal, 'timeout').mockImplementation(ms => ms <= 8000 ? cooldown.signal : timeout(ms));
-  const broken = { ...f.connection, connectionId: 'broken-mcp', pluginId: null, credentialConnectionId: undefined,
+  const broken = { ...f.connection, connectionId: 'broken-mcp', pluginId: 'broken-plugin', credentialConnectionId: undefined,
     server: { type: 'streamable-http' as const, url: 'https://unreachable.fixture.invalid/mcp' } };
-  const sessions = bindAddonFederationSessions({ context: f.context, pluginState: admittedFixtureState, observer: { observe() {} },
+  const observe = vi.fn();
+  const sessions = bindAddonFederationSessions({ context: f.context, pluginState: admittedFixtureState, observer: { observe },
     effects: { ...f.effects, exchange: { async send(input, options) {
       if (input.url.includes('unreachable.')) { failures++; throw new Error('Fixture connection timed out'); }
       return f.effects.exchange.send(input, options);
@@ -627,6 +628,9 @@ it('isolates unreachable MCP discovery and retries on demand past the former att
   try {
     const definitions = value({ result: await sessions.definitions({ context: f.context }) });
     expect(definitions.filter(tool => tool.unavailableReason)).toHaveLength(1);
+    expect(sessions.hasCatalogFailure({ pluginId: 'broken-plugin' })).toBe(true);
+    expect(sessions.hasCatalogFailure({ pluginId: 'fixture-plugin' })).toBe(false);
+    expect(observe).toHaveBeenCalledWith(expect.objectContaining({ operation: 'tool.catalog.mcp-discovery', outcome: 'unavailable' }));
     expect(failures).toBe(1);
     const healthy = definitions.find(tool => !tool.unavailableReason)!;
     const call = { name: healthy.name, operationId: 'healthy-operation', input: { operationId: 'healthy-operation', arguments: { query: 'fixture' } } };

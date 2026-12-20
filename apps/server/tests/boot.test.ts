@@ -624,7 +624,7 @@ it.each(['allow', 'cancel'] as const)('requires one exact paused deployment card
     } finally { await f.close(); }
 });
 
-it.each(['google-ads', 'meta-ads'])('authenticates %s management and enforces admission on the exact OAuth callback', async pluginId => {
+it.each(['google-ads', 'meta-ads'])('authenticates %s management and enforces enabled state on the exact OAuth callback', async pluginId => {
     const f = await createFixture({});
     try {
         const scopes = oauthMetadataSchema.parse(JSON.parse(await fs.readFile(join(f.io.projectRoot,
@@ -643,7 +643,7 @@ it.each(['google-ads', 'meta-ads'])('authenticates %s management and enforces ad
         const origin = new URL(result.value.studioUrl).origin;
         const { authorization } = await lockLocalAccess({ origin });
         const headers = { authorization, 'content-type': 'application/json', 'idempotency-key': 'oauth-start' };
-        // Custom exchanges execute only from an owner-enabled, admitted plugin.
+        // Custom exchanges require an enabled plugin with its installed backend.
         if (pluginId === 'meta-ads') expect((await fetch(origin + '/api/addons/v1/set-enabled', {
             method: 'POST', headers, body: JSON.stringify({ kind: 'agent-plugin', id: pluginId, enabled: true }),
         })).status).toBe(200);

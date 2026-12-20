@@ -31,7 +31,7 @@ type Dependencies = { context: CallContext; effects: AddonFederationEffects; int
   /** Late-bound host for priced generation; absent keeps generation tools unavailable. */
   generation?(): FederationGenerationHost | undefined };
 type VerifyOAuth = (required: Parameters<Integrations['access']>[0], optional?: CallOptions) => Promise<Outcome<OAuthVerification>>;
-type Sessions = ExternalMcpSessions & { invalidateCatalog(input: { pluginId: string }): void; transport: McpTransportPort; verifyOAuth: VerifyOAuth;
+type Sessions = ExternalMcpSessions & { hasCatalogFailure(input: { pluginId: string }): boolean; invalidateCatalog(input: { pluginId: string }): void; transport: McpTransportPort; verifyOAuth: VerifyOAuth;
   definitions(required: { context: CallContext }): Promise<Outcome<readonly OmToolDefinition[]>> };
 
 /** Own <=100 scoped bindings and dispose active sessions on disable, reload and uninstall.
@@ -55,6 +55,9 @@ export function bindAddonFederationSessions(required: Dependencies): Sessions {
   };
   const sessions: Sessions = {
     close,
+    hasCatalogFailure({ pluginId }) {
+      return [...bindings.values()].some(binding => binding.connection.pluginId === pluginId && binding.failures > 0);
+    },
     invalidateCatalog({ pluginId }) {
       for (const binding of bindings.values()) {
         if (binding.connection.pluginId !== pluginId) continue;
@@ -188,7 +191,17 @@ function guardedEffects(required: { dependencies: Dependencies; binding: Binding
     if (!await currentBinding(required) || !required.isCurrent()) throw new Error('MCP source unavailable');
   }
   return { exchange: { async send(input, options) { await check(); options?.signal?.throwIfAborted(); return required.dependencies.effects.exchange.send(input, options); } },
-    async openStdio(input) { await check(); input.signal?.throwIfAborted(); return required.dependencies.effects.openStdio(input); } };
+    async openStdio(input) {
+      await check();
+      input.signal?.throwIfAborted();
+      if (required.binding.connection.pluginId && unresolvedStdioEntry({ server: input.server }))
+        throw new Error('MCP stdio entry is missing from the installed plugin');
+      return required.dependencies.effects.openStdio(input);
+    } };
+}
+
+function unresolvedStdioEntry({ server }: { server: Parameters<AddonFederationEffects['openStdio']>[0]['server'] }): boolean {
+  return [server.command, ...server.args ?? []].some(value => value.startsWith('./') || value.startsWith('${PLUGIN_ROOT}/'));
 }
 
 /** Bounded descriptors join the same catalog. Only current enabled bindings are discovered.
@@ -220,8 +233,12 @@ async function bindingDefinitions(required: Parameters<typeof federationDefiniti
 async function discoverDefinitions(required: Parameters<typeof bindingDefinitions>[0]): Promise<OmToolDefinition[]> {
   try {
     const tools = await discover(required);
-    return await discoveredDefinitions({ ...required, tools });
+    const definitions = await discoveredDefinitions({ ...required, tools });
+    required.binding.failures = 0;
+    return definitions;
   } catch {
+    const { correlationId, traceId } = required.context;
+    required.dependencies.observer.observe({ operation: 'tool.catalog.mcp-discovery', outcome: 'unavailable', correlationId, traceId });
     const { binding } = required;
     binding.retryAfter = AbortSignal.timeout(1000 * 2 ** binding.failures);
     binding.failures = Math.min(binding.failures + 1, 5);

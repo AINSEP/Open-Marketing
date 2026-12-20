@@ -966,7 +966,7 @@ function bindBootAddons(required: { io: ServerBootIo; context: CallContext; db: 
     binding = bindServerAddons({ ...required, projectRoot: required.io.projectRoot,
         readChoices: readSqlAddonChoices(required),
         effects: required.io.addonEffects({ clock: required.clock, ids: required.ids }), yamlReader: required.io.addonYaml,
-        sessions: federation ?? unavailableAddonSessions(),
+        sessions: federation ?? unavailableAddonSessions(), hasFederationCatalogFailure: federation?.hasCatalogFailure,
         audit: { async record(input) {
             const digest = digestArguments({ arguments: { operation: input.operation, pluginId: input.pluginId } });
             if (!digest.ok) return digest;

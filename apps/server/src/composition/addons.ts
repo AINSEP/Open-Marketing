@@ -86,7 +86,7 @@ const supersededChartRevisions = new Set([
  * @complexity <=1000 catalog entries, <=100 MCP rows; no vendor calls on disabled bundled load.
  */
 export function bindServerAddons(required: { context: CallContext; db: CredentialSqlPort; unit: UnitOfWork; stateRoot: string; projectRoot: string;
-    clock: ClockPort; effects: AddonEffects; observer: ObserverPort; yamlReader: YamlReaderPort; sessions: ExternalMcpSessions; audit: PluginAuditPort;
+    clock: ClockPort; effects: AddonEffects; observer: ObserverPort; yamlReader: YamlReaderPort; hasFederationCatalogFailure?(input: { pluginId: string }): boolean; sessions: ExternalMcpSessions; audit: PluginAuditPort;
     runningJobs: AddonDependencies['runningJobs']; changed?(input: { context: CallContext; pluginId: string }): void; oauthOverlay?: ReadonlyMap<string, unknown>; syncOAuthProvider?: SyncAddonOAuth; readChoices?: ReadAddonChoices }) {
     const scopeId = scopeKey({ context: required.context });
     const root = join(required.stateRoot, 'addons', scopeId);
@@ -320,7 +320,7 @@ export function bindServerAddons(required: { context: CallContext; db: Credentia
                 if (row.kind !== 'agent-plugin') return summary;
                 const display = await agentCatalogDisplay({ pluginId: row.id, catalog: row }).catch(() => undefined);
                 return { ...summary, hasCredentialCards: display?.hasCredentialCards ?? false,
-                    ...(row.enabled && (!display || failedCatalogs.has(row.id)) ? { catalogFailed: true as const } : {}),
+                    ...(row.enabled && (!display || failedCatalogs.has(row.id) || required.hasFederationCatalogFailure?.({ pluginId: row.id })) ? { catalogFailed: true as const } : {}),
                     ...(display?.accountKinds.length ? { accountKinds: display.accountKinds } : {}) };
             }));
             return { ok: true, value: { ...page.value, items } };
@@ -532,11 +532,10 @@ export function bindServerAddons(required: { context: CallContext; db: Credentia
         const server = connection.server;
         if (server.type !== 'stdio') return connection;
         const resolve = async ({ value }: { value: string }): Promise<string> => {
-            const prefix = '${PLUGIN_ROOT}/';
+            const prefix = value.startsWith('./') ? './' : '${PLUGIN_ROOT}/';
             if (!value.startsWith(prefix)) return value;
             const entry = value.slice(prefix.length);
-            if (!plugin.files.includes(entry)) throw new Error('Stdio entry is missing from the installed plugin');
-            return lifecycle.assertContainedOnDisk({ packageRoot: plugin.packageRoot, entryPath: entry });
+            return plugin.files.includes(entry) ? lifecycle.assertContainedOnDisk({ packageRoot: plugin.packageRoot, entryPath: entry }) : value;
         };
         const command = await resolve({ value: server.command });
         const args = server.args && await Promise.all(server.args.map(value => resolve({ value })));
