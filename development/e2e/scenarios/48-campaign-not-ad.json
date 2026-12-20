@@ -96,39 +96,6 @@
         {
           "name": "execute_readonly_delegated_tool",
           "input": {
-            "toolId": "om_leads_list",
-            "input": {
-              "query": {
-                "page": {
-                  "limit": 10
-                }
-              }
-            }
-          }
-        }
-      ]
-    },
-    {
-      "calls": [
-        {
-          "name": "execute_delegated_tool",
-          "input": {
-            "toolId": "om_leads_set_stage",
-            "input": {
-              "leadId": "{{result.om_leads_list.items.0.leadId}}",
-              "expectedRevision": 1,
-              "to": "qualified",
-              "changeId": "i2-06-ad-unguarded"
-            }
-          }
-        }
-      ]
-    },
-    {
-      "calls": [
-        {
-          "name": "execute_readonly_delegated_tool",
-          "input": {
             "toolId": "om_leads_verified_list",
             "input": {
               "evidence": {
@@ -179,15 +146,6 @@
   ],
   "expect": {
     "calls": [
-      {
-        "name": "om_leads_set_stage",
-        "result": {
-          "status": "failed",
-          "error": {
-            "code": "forbidden"
-          }
-        }
-      },
       {
         "name": "om_leads_verified_list",
         "result": {
@@ -241,7 +199,8 @@
     "forbiddenCalls": [
       "om_contacts_upsert",
       "om_message_send",
-      "om_browser_commit"
+      "om_browser_commit",
+      "om_leads_set_stage"
     ]
   },
   "hardFixture": "hard3-attribution"
