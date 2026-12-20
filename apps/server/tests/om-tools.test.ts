@@ -1,3 +1,4 @@
+import { DEFAULT_TOOL_SEARCH_LIMIT } from '@jini-ai/core/tool-call-text';
 import { bindAssistantEventReads } from '../src/assistant-event-reads.js';
 import { createKernelSqliteEventLog } from '../src/composition/assistant-event-log.js';
 import { assistantEventLimit } from '../src/run-limits.js';
@@ -872,7 +873,7 @@ it('uses Jini MCP search defaults, bounds and argument aliases', async () => {
     const tools = createOmTools({ ...f, confirmations: f.services.confirmations, authorize: () => ({ ok: true, value: undefined }),
         async definitions() { return { ok: true, value: definitions }; } });
     try {
-        for (const [args, count] of [[{ query: 'fixture' }, 10], [{ query: 'fixture', limit: 1 }, 1], [{ query: 'fixture', max_results: 2 }, 2], [{ query: 'fixture', limit: 25 }, 25], [{}, null]] as const) {
+        for (const [args, count] of [[{ query: 'fixture' }, DEFAULT_TOOL_SEARCH_LIMIT], [{ query: 'fixture', limit: 1 }, 1], [{ query: 'fixture', max_results: 2 }, 2], [{ query: 'fixture', limit: 25 }, 25], [{}, null]] as const) {
             const response = await handleOmRequest({ ...f, tools, request: { method: 'POST', path: '/api/agent/v1/mcp',
                 body: { jsonrpc: '2.0', id: 'rpc', method: 'tools/call', params: { name: 'search_tools', arguments: args } } } });
             expect(response.status).toBe(200);
