@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { campaignMissingItemSchema } from "../launch/index.js";
 import { appErrorSchema, callContextSchema, digestSchema, epochSchema, idSchema, scopeSchema } from "../values/index.js";
 import { boundedJsonSchema, confirmationCardSchema, excludedAgentPluginIdsSchema, studioScreenSchema, toolCallSchema, toolResultSchema } from "../api/index.js";
 export const runGrantMetadataSchema = z.strictObject({ grantId: idSchema, agentInstanceId: idSchema, scope: scopeSchema, conversationId: idSchema, runId: idSchema, capabilities: z.array(idSchema).max(100), expiresAt: epochSchema, revoked: z.boolean(), protocolVersion: z.literal(1), authenticationEpoch: epochSchema });
@@ -53,10 +54,20 @@ export const studioToolFailureText = {
  chartFallback: 'The chart could not be rendered. Studio displays its data as a table fallback.',
 } as const;
 
-export const studioToolFailureReasonSchema = z.union([
+const studioToolFailureReasonSchema = z.union([
  z.literal(studioToolFailureText.chartFallback),
  z.templateLiteral(['Invalid ', z.enum(['query', 'query.tab']), studioToolFailureText.query]),
  z.templateLiteral(['Invalid components[', z.string().regex(/^[0-9]{1,2}$/), studioToolFailureText.component]),
+]);
+
+const missingCampaignFields = z.union([
+ z.literal(''),
+ z.templateLiteral([', ', campaignMissingItemSchema]),
+ z.templateLiteral([', ', campaignMissingItemSchema, ', ', campaignMissingItemSchema]),
+]);
+export const toolFailureDetailSchema = z.union([
+ studioToolFailureReasonSchema,
+ z.templateLiteral(['Missing: ', campaignMissingItemSchema, missingCampaignFields]),
 ]);
 
 export const toolResultPayloadSchema = z.strictObject({
@@ -64,7 +75,7 @@ export const toolResultPayloadSchema = z.strictObject({
  operationId: idSchema,
  result: z.union([toolResultSchema, z.strictObject({
   status: z.literal("failed"),
-  error: z.strictObject({ code: appErrorSchema.shape.code, message: z.union([studioToolFailureReasonSchema, z.literal([
+  error: z.strictObject({ code: appErrorSchema.shape.code, message: z.union([toolFailureDetailSchema, z.literal([
    ...Object.values(toolFailureReasons), "OM tool call failed.", "The tool arguments need correction.",
    "The tool request is not in the expected format.", "Open Marketing could not record the tool result.",
    "Plugin guidance is excluded in this conversation.",
