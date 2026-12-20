@@ -78,6 +78,7 @@ async function dispatch(required: { dependencies: PinterestDependencies; prepare
 /** Fixed origin, no redirects, bounded body under the same 15s deadline. @complexity O(b), b<=1MiB. */
 async function send(required: { dependencies: PinterestDependencies; prepared: Prepared; accessToken: string }, options?: CallOptions): Promise<Outcome<PinterestResult>> {
   const deadline = required.dependencies.deadline({ timeoutMs: 15000 });
+  // JINI gap: this deadline port injects an AbortSignal, while createDeadlineSignal takes a cancellable wait.
   const signal = options?.signal ? AbortSignal.any([deadline, options.signal]) : deadline;
   try {
     const response = await required.dependencies.fetch(required.prepared.request.url, { method: "GET", redirect: "error", signal, headers: { Authorization: "Bearer " + required.accessToken, Accept: "application/json" } });

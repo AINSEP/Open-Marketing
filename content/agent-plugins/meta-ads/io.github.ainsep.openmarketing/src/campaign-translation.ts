@@ -1,3 +1,4 @@
+import { createDeadlineSignal } from "@jini-ai/platform/fetch-with-timeout";
 import { z } from "zod";
 import type { AdCallToAction, CallContext, CallOptions, CampaignDeploymentRequired, NeutralCampaignLaunch, Outcome, PluginCapabilityDependencies } from "@open-marketing/contracts";
 import { digestSchema, idSchema } from "@open-marketing/contracts";
@@ -135,23 +136,25 @@ const postalSearchSchema = z.object({ data: z.array(z.object({
  */
 async function resolvePostalKeys(required: { dispatch: MetaInstagramDispatch; context: CallContext; connectionId: string; accountId: string; codes: readonly string[]; country: string }, optional?: CallOptions): Promise<Outcome<NonNullable<MetaPausedPlan["adset"]["targeting"]["zips"]>>> {
   const { context, connectionId, accountId, country } = required;
-  const signal = AbortSignal.any([AbortSignal.timeout(30000), ...(optional?.signal ? [optional.signal] : [])]);
-  const zips: NonNullable<MetaPausedPlan["adset"]["targeting"]["zips"]> = [];
-  for (const q of required.codes) {
-    const response = await required.dispatch({ context, connectionId, operationId: context.correlationId,
-      effect: { operationId: context.correlationId, connectionId, accountId, effects: ["read"], argumentsDigest: digest({ value: { q, country } }), moneyExposure: null, requiredLimit: null },
-      request: { method: "GET", endpoint: `https://graph.facebook.com/${adsGraphVersion}/search`,
-        parameters: { type: "adgeolocation", location_types: '["zip"]', q, country_code: country, limit: "100" } }, timeoutMs: 15000,
-    }, { signal });
-    if (!response.ok) return response;
-    const result = postalSearchSchema.safeParse(response.value);
-    if (!result.success) return failure({ code: "invalid_input", message: "Invalid Meta targeting search response" });
-    const matches = result.data.data.filter(row => row.type === "zip" && row.country_code === country && row.name.trim().toUpperCase() === q.toUpperCase());
-    if (matches.length === 0) return failure({ code: "invalid_input", message: "Meta postal code not found" });
-    if (matches.length !== 1) return failure({ code: "invalid_input", message: "Meta postal code ambiguous" });
-    zips.push({ key: matches[0].key });
-  }
-  return { ok: true, value: zips };
+  const { signal, dispose } = createDeadlineSignal({ waitMs: 30000 }, { signal: optional?.signal });
+  try {
+    const zips: NonNullable<MetaPausedPlan["adset"]["targeting"]["zips"]> = [];
+    for (const q of required.codes) {
+      const response = await required.dispatch({ context, connectionId, operationId: context.correlationId,
+        effect: { operationId: context.correlationId, connectionId, accountId, effects: ["read"], argumentsDigest: digest({ value: { q, country } }), moneyExposure: null, requiredLimit: null },
+        request: { method: "GET", endpoint: `https://graph.facebook.com/${adsGraphVersion}/search`,
+          parameters: { type: "adgeolocation", location_types: '["zip"]', q, country_code: country, limit: "100" } }, timeoutMs: 15000,
+      }, { signal });
+      if (!response.ok) return response;
+      const result = postalSearchSchema.safeParse(response.value);
+      if (!result.success) return failure({ code: "invalid_input", message: "Invalid Meta targeting search response" });
+      const matches = result.data.data.filter(row => row.type === "zip" && row.country_code === country && row.name.trim().toUpperCase() === q.toUpperCase());
+      if (matches.length === 0) return failure({ code: "invalid_input", message: "Meta postal code not found" });
+      if (matches.length !== 1) return failure({ code: "invalid_input", message: "Meta postal code ambiguous" });
+      zips.push({ key: matches[0].key });
+    }
+    return { ok: true, value: zips };
+  } finally { dispose(); }
 }
 
 /** One scoped reader shared by account/Page setup and objective-specific pixel ownership. */
@@ -225,8 +228,8 @@ async function campaignMetadata(required: CampaignTranslationInput, optional?: C
   const page = await livePage({ read: read.value, pageId: required.target.options?.pageId, instagramUserId: required.target.options?.instagramUserId });
   if (!page.ok) return page;
   const { creativeDigest, ads } = required.campaign;
-  const signal = AbortSignal.any([AbortSignal.timeout(60000), ...(optional?.signal ? [optional.signal] : [])]);
-  const image = await readReviewedAdImage({ assets: required.assets, assetId: ads[0].creativeId, digest: creativeDigest }, { signal });
+  const { signal, dispose } = createDeadlineSignal({ waitMs: 60000 }, { signal: optional?.signal });
+  const image = await readReviewedAdImage({ assets: required.assets, assetId: ads[0].creativeId, digest: creativeDigest }, { signal }).finally(dispose);
   if (image.ok) return { ok: true, value: { accountId: facts.value.account_id, currency: facts.value.currency, currencyExponent: 2, timezone: facts.value.timezone_name,
     creativeId: ads[0].creativeId, creativeDigest, vendorCreativeId: "1", ageMin: 18, ageMax: 65, specialAdCategories: [], ...page.value } };
   return failure({ code: image.error.code, message: image.error.code === "invalid_input"

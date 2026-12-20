@@ -281,6 +281,7 @@ async function prepareFeedback(required: { args: FeedbackArgs; rawBody: Uint8Arr
     const now = z.number().int().nonnegative().max(8640000000000000).parse(args.clock.now({}));
     if (trustedCertificate({ args, envelope, now })) return { ok: true, value: undefined };
     const deadline = args.deadlineSignal({ timeoutMs: 10000 });
+    // JINI gap: this deadline port injects an AbortSignal, while createDeadlineSignal takes a cancellable wait.
     const signal = optional?.signal ? AbortSignal.any([deadline, optional.signal]) : deadline;
     signal.throwIfAborted();
     fetching = true;
