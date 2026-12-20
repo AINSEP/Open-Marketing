@@ -9,6 +9,7 @@ import { createSqlWebEventRepo, createWebEventService, landingPropertiesSchema, 
 import type { ConversionIdentifiersPort, AttributionTouchPort, MetricsRepoPort } from '@open-marketing/measure';
 import type { AccountBindingLookupPort } from '@open-marketing/workspaces';
 import type { AgentPluginState } from '../addons.js';
+import { audienceShareability } from '@open-marketing/safety';
 import { localFailure } from './local-auth.js';
 import type { createSubjectLane } from './subject-lane.js';
 
@@ -73,7 +74,13 @@ export function bindIdentity(required: { unit: UnitOfWork; clock: ClockPort; ids
     } };
     const contacts = createContactService({ repo: contactsRepo, clock: required.clock, ids: required.ids,
         digest: { activeKeyVersion: 'local-v1', keys: { 'local-v1': required.digestKey } },
-        suppression: { async assess() { return { ok: true, value: { allowed: false } }; } } });
+        suppression: { async assess(input, options) {
+            if (input.purpose !== 'custom_audience') return { ok: true, value: { allowed: false } };
+            const snapshot = await policy.snapshot({ context: 'principal' in input.context ? input.context : { ...input.context, principal: { kind: 'service', serviceId: input.context.serviceId } }, subjectId: input.subjectId }, options);
+            if (!snapshot.ok) return snapshot;
+            return { ok: true, value: audienceShareability({ subject: snapshot.value, destination: { id: input.destination, intent: 'audience' },
+                purpose: input.purpose, now: required.clock.now({}) }) };
+        } } });
     const webRepo = createSqlWebEventRepo({ pool: required.unit, clock: required.clock });
     const webEvents = createWebEventService({ repo: webRepo, clock: required.clock, ids: required.ids, tokens: required.tokens,
         observedCampaigns: optional?.observedCampaigns ?? { async observed() { return { ok: true, value: [] }; } },

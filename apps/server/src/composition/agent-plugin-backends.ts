@@ -99,6 +99,15 @@ export function bindAgentPluginBackends(required: Dependencies) {
             // The shared execution path validates the catalog output before returning success.
             return result as Outcome<CapabilityOutput<K>>;
         },
+        async addAudienceMember(input: { context: CallContext; pluginId: string; connection: { connectionId: string; accountId: string }; input: CapabilityInput<AudienceCapability> }, options?: CallOptions): Promise<Outcome<CapabilityOutput<AudienceCapability>>> {
+            const capabilityId: AudienceCapability = 'audience.member.add.v1';
+            const definitions = await pluginDefinitions({ dependencies: required, context: input.context, pluginId: input.pluginId, privateCapability: capabilityId });
+            const tool = definitions.find(row => row.typedCapability === capabilityId && !row.unavailableReason);
+            if (!tool) return localFailure({ code: 'unavailable', message: 'Audience upload capability unavailable' });
+            const operationId = hash({ value: [input.context.correlationId, input.pluginId, input.connection, input.input] });
+            const result = await tool.invoke({ context: input.context, input: { ...input.connection, operationId, arguments: input.input }, signal: options?.signal });
+            return result.ok ? parseBoundary({ schema: capabilityCatalog[capabilityId].output, input: result.value }) : result;
+        },
         /** Check the worker's read eligibility without accessing credentials or invoking the plugin. */
         async preflightCapability(input: Omit<CapabilityInvocation, 'dependencies' | 'egress'>, options?: CallOptions): Promise<Outcome<void>> {
             const resolved = await readCapability({ ...input, dependencies: required }, options);
@@ -405,7 +414,7 @@ async function campaignPluginId(required: { dependencies: Dependencies; context:
 /** Canonical envelopes share the installed package identity; legacy declarations stay non-executable.
  * @complexity O(n) time/space, <=100 rows. No factory or I/O runs during declaration parsing.
  */
-function capabilityContributions(required: { module: Namespace; state: AgentPluginState; pluginId: string; pluginDigest: string }): Contribution[] {
+function capabilityContributions(required: { module: Namespace; state: AgentPluginState; pluginId: string; pluginDigest: string; privateCapability?: AudienceCapability }): Contribution[] {
     const rows = z.array(z.union([idSchema, z.record(z.string(), z.unknown())])).max(100).parse(required.state.capabilities ?? []);
     const seen = new Set<string>();
     const capabilities = rows.flatMap(row => {
@@ -414,7 +423,7 @@ function capabilityContributions(required: { module: Namespace; state: AgentPlug
         if (!id.success) return [];
         // Metrics remain callable by workers; public definitions omit them from the assistant catalog.
         const catalog = capabilityCatalog[id.data];
-        if (!assistantCapability({ capabilityId: id.data, effects: catalog.requiredEffects })) return [];
+        if (id.data !== required.privateCapability && !assistantCapability({ capabilityId: id.data, effects: catalog.requiredEffects })) return [];
         const envelope = capabilityEnvelopeSchema.parse({ ...row, pluginDigest: row.pluginDigest === undefined ? required.pluginDigest : row.pluginDigest });
         if (envelope.pluginId !== required.pluginId || envelope.pluginDigest !== required.pluginDigest) throw new Error('Capability package mismatch');
         if (seen.has(id.data)) throw new Error('Duplicate capability');
@@ -440,6 +449,7 @@ export function assistantCapability(required: { capabilityId: string; effects: r
     return required.effects.length === 1 && required.effects[0] === 'read' || assistantWriteCapabilities.has(required.capabilityId);
 }
 
+type AudienceCapability = 'audience.member.add.v1';
 type CapabilityInvocation = { dependencies: Dependencies; context: CallContext; pluginId: string; capabilityId: CallableCapabilityId;
     connection: { connectionId: string; accountId: string }; input: unknown; egress?: EgressAttempt };
 /** Only pure reads can bypass cards. Tool calls use definition/invoke with the same catalog parser. */
@@ -486,7 +496,7 @@ async function executeCapability(required: Execution): Promise<Outcome<unknown>>
             controller.abort(expired);
             return failure();
         });
-        return await Promise.race([capabilityCall({ ...required, signal, capabilityId: required.contribution.capability!.capabilityId as CallableCapabilityId | ActivationCapability | 'campaign.halt-stop.v1' | 'organic.publish.v1' }), cancelled, deadline]);
+        return await Promise.race([capabilityCall({ ...required, signal, capabilityId: required.contribution.capability!.capabilityId as CallableCapabilityId | ActivationCapability | 'campaign.halt-stop.v1' | 'organic.publish.v1' | AudienceCapability }), cancelled, deadline]);
     }
     finally { signal.removeEventListener('abort', onAbort); timer.abort(); controller.abort(); }
 }
@@ -815,7 +825,7 @@ async function ingestWebhook(required: WebhookInvocation & { dependencies: Depen
  * Missing exports return not_implemented; malformed input/output returns a typed boundary failure.
  * @complexity One factory/capability call; O(n) output validation, reporting bounded to 5000 rows.
  */
-async function capabilityCall(required: Execution & { capabilityId: CallableCapabilityId | ActivationCapability | 'campaign.halt-stop.v1' | 'organic.publish.v1' | 'campaign.cut.v1' }): Promise<Outcome<unknown>> {
+async function capabilityCall(required: Execution & { capabilityId: CallableCapabilityId | ActivationCapability | 'campaign.halt-stop.v1' | 'organic.publish.v1' | 'campaign.cut.v1' | AudienceCapability }): Promise<Outcome<unknown>> {
     const { capabilityId } = required;
     const parsed = parseBoundary<CapabilityInput<typeof capabilityId>>({ schema: capabilityCatalog[capabilityId].input, input: required.input.arguments });
     if (!parsed.ok) return parsed;
@@ -838,7 +848,7 @@ async function capabilityCall(required: Execution & { capabilityId: CallableCapa
 }
 
 /** Schema-valid data must also belong to the requested identity/window, not another account. */
-function capabilityOutputScope(required: { execution: Execution; capabilityId: CallableCapabilityId | ActivationCapability | 'campaign.halt-stop.v1' | 'organic.publish.v1' | 'campaign.cut.v1'; output: unknown }): Outcome<unknown> {
+function capabilityOutputScope(required: { execution: Execution; capabilityId: CallableCapabilityId | ActivationCapability | 'campaign.halt-stop.v1' | 'organic.publish.v1' | 'campaign.cut.v1' | AudienceCapability; output: unknown }): Outcome<unknown> {
     const { execution } = required;
     if (required.capabilityId === 'report.metrics.v1') return reportingOutputScope(required);
     if (required.capabilityId === 'campaign.status.v1') {
@@ -1357,7 +1367,7 @@ async function conversionCurrent(required: { authority: ConversionAuthority; inp
 /** Isolate installed metadata, module evaluation and descriptor validation per plugin.
  * @complexity One module load and <=100 descriptors; failures expose no paths or raw errors.
  */
-async function pluginDefinitions(required: { dependencies: Dependencies; context: CallContext; pluginId: string; egress?: EgressAttempt }, options?: { discovery: AgentPluginDiscovery }): Promise<OmToolDefinition[]> {
+async function pluginDefinitions(required: { dependencies: Dependencies; context: CallContext; pluginId: string; egress?: EgressAttempt; privateCapability?: AudienceCapability }, options?: { discovery: AgentPluginDiscovery }): Promise<OmToolDefinition[]> {
     const { dependencies, context, pluginId } = required;
     try {
         const loaded = await (options ? options.discovery.state({ pluginId }) : dependencies.state({ context, pluginId }));
@@ -1366,7 +1376,7 @@ async function pluginDefinitions(required: { dependencies: Dependencies; context
         const moduleUrl = new URL(pluginModuleUrl({ state }));
         moduleUrl.searchParams.set('revision', state.revision);
         const module = z.record(z.string(), z.unknown()).parse({ ...await dependencies.loadModule({ moduleUrl: moduleUrl.href }) });
-        return [...capabilityContributions({ module, state, pluginId, pluginDigest: loaded.revision }), ...contributions({ module }), ...deploymentContribution({ module })].map(contribution => definition({ dependencies, context, pluginId, state, module, contribution, egress: required.egress }));
+        return [...capabilityContributions({ module, state, pluginId, pluginDigest: loaded.revision, privateCapability: required.privateCapability }), ...contributions({ module }), ...deploymentContribution({ module })].map(contribution => definition({ dependencies, context, pluginId, state, module, contribution, egress: required.egress }));
     } catch {
         const message = 'Agent-plugin unavailable; check installed metadata and runtime bundle';
         return [{ name: 'vendor_' + pluginId.replaceAll('-', '_') + '_unavailable', description: pluginId + ': ' + message,

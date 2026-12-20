@@ -6,6 +6,7 @@ import { z } from 'zod';
 import { idSchema, type CallContext, type CallOptions, type ClockPort, type Outcome, type SqlSession, type UnitOfWork } from '@open-marketing/contracts';
 import { leadStageSchema, leadTagSchema, type Lead, type LeadsService } from '@open-marketing/leads';
 import type { ContactService } from '@open-marketing/contacts';
+import type { createSubjectLane } from './subject-lane.js';
 import { localFailure } from './local-auth.js';
 
 export const segmentRulesSchema = z.strictObject({
@@ -28,7 +29,7 @@ export interface AudienceUploadPort {
     addMember(required: { context: CallContext; pluginId: string; connection: { connectionId: string; accountId: string }; input: { audienceId: string; emailSha256: string } },
         optional?: CallOptions): Promise<Outcome<{ status: 'accepted' | 'unknown' }>>;
 }
-export type AudienceDeps = { unit: UnitOfWork; clock: ClockPort; leads: Pick<LeadsService, 'list'>; contacts?: Pick<ContactService, 'identifiersFor'>; upload?: AudienceUploadPort };
+export type AudienceDeps = { unit: UnitOfWork; clock: ClockPort; leads: Pick<LeadsService, 'list'>; contacts?: Pick<ContactService, 'identifiersFor'>; upload?: AudienceUploadPort; subjectLane?: ReturnType<typeof createSubjectLane> };
 type Scope = { context: CallContext };
 type Query = Scope & { session: SqlSession };
 
@@ -134,7 +135,12 @@ async function send(input: Scope & { deps: AudienceDeps; value: z.infer<typeof s
     const evaluated = await members({ ...input, value: { segmentId: input.value.segmentId, limit: 500 } });
     if (!evaluated.ok) return evaluated;
     const counts: Record<SendOutcome, number> = { accepted: 0, unknown: 0, not_permitted: 0, no_email: 0, failed: 0 };
-    for (const subjectId of new Set(evaluated.value.items.map(item => item.subjectId))) counts[await sendOne({ ...input, subjectId })]++;
+    for (const subjectId of new Set(evaluated.value.items.map(item => item.subjectId))) {
+        if (input.signal?.aborted) break;
+        const outcome = input.deps.subjectLane ? await input.deps.subjectLane.run({ context: input.context, subjectIds: [subjectId],
+            work: async () => ({ ok: true as const, value: await sendOne({ ...input, subjectId }) }) }, { signal: input.signal }) : undefined;
+        counts[outcome ? outcome.ok ? outcome.value : 'failed' : await sendOne({ ...input, subjectId })]++;
+    }
     return { ok: true as const, value: { segmentId: input.value.segmentId, audienceId: input.value.audienceId, pluginId: input.value.pluginId, ...counts, truncated: evaluated.value.truncated } };
 }
 
