@@ -1,7 +1,7 @@
 {
   "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
   "name": "whatsapp-business", "version": "0.1.0",
-  "description": "WhatsApp account discovery, gated template delivery and signed reply, STOP and status webhooks.",
+  "description": "Read the WhatsApp Business guide for account setup and template messaging.\nUse when: identifying the approved-template workflow or deciding which sender details to inspect.\nDon't use when: you need the workspace's currently connected messaging channels — use om_message_connections instead.\nArguments: Choose the exact WhatsApp skill listed in discovery.\nReturns: A source record and guidance about WhatsApp configuration and messaging.\nSide effects: None; read-only.\nFails when: The WhatsApp guidance is no longer available at the discovered revision (conflict).",
   "license": "Apache-2.0",
   "extensions": {
     "io.github.ainsep.openmarketing": {

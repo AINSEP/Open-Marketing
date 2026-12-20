@@ -2,7 +2,7 @@
   "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
   "name": "seo",
   "version": "0.1.0",
-  "description": "Optional SEO reviews and content planning from supplied evidence. Skills only; enabled by default.",
+  "description": "Read the bundled search optimization playbook.\nUse when: reviewing search visibility or planning content from supplied evidence.\nDon't use when: you need the workspace's saved reports — use om_reports_list instead.\nArguments: Select the guide listed for the package. A reference path needs a skill selection.\nReturns: The package identity and guidance text, including instructions for the requested skill.\nSide effects: None; read-only.\nFails when: A requested reference has no selected SEO skill (invalid_input).",
   "license": "MIT",
   "extensions": {
     "io.github.ainsep.openmarketing": {

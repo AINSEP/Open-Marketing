@@ -3,43 +3,43 @@ import { array, bool, currency, date, epoch, id, micros, numericId, object, stat
 import type { Schema } from "./schema.ts";
 import type { ToolName } from "./tool-name.ts";
 
-const headlines = z.array(z.string().min(1).max(30)).min(3).max(15);
-const descriptions = z.array(z.string().min(1).max(90)).min(2).max(4);
-const finalUrl = z.string().min(8).max(2048).regex(/^https:\/\//);
+const headlines = z.array(z.string().min(1).max(30)).min(3).max(15).describe("Headlines for a responsive search ad.");
+const descriptions = z.array(z.string().min(1).max(90)).min(2).max(4).describe("Description lines for a responsive search ad.");
+const finalUrl = z.string().min(8).max(2048).regex(/^https:\/\//).describe("HTTPS landing page for the search ad.");
 
 /** Immutable exact Search plan; root RSA plus up to two additional ads. Singletons omit additionalAds. */
 export const campaignDeploymentPlanSchema = z.strictObject({
-  name: z.string().min(1).max(256), currency: z.string().max(3).regex(/^[A-Z]{3}$/),
-  averageDailyBudgetMicros: z.string().min(1).max(18).regex(/^[1-9][0-9]*$/),
-  objective: z.enum(["leads", "sales"]).optional(),
-  conversionGoalDigest: z.string().length(64).regex(/^[a-f0-9]{64}$/).optional(),
-  cpcBidMicros: z.string().min(1).max(18).regex(/^[1-9][0-9]*$/).optional(),
-  startsAt: z.int().min(0).max(4102444800000), endsAt: z.int().min(0).max(4102444800000),
-  geoTargetIds: z.array(z.string().min(1).max(19).regex(/^[1-9][0-9]*$/)).min(0).max(200),
+  name: z.string().min(1).max(256).describe("Campaign name shown in Google Ads."), currency: z.string().max(3).regex(/^[A-Z]{3}$/).describe("Currency of the selected Google Ads customer."),
+  averageDailyBudgetMicros: z.string().min(1).max(18).regex(/^[1-9][0-9]*$/).describe("Average daily budget in account-currency micros."),
+  objective: z.enum(["leads", "sales"]).optional().describe("Optional conversion optimization objective."),
+  conversionGoalDigest: z.string().length(64).regex(/^[a-f0-9]{64}$/).optional().describe("Digest of the verified Google conversion goal evidence."),
+  cpcBidMicros: z.string().min(1).max(18).regex(/^[1-9][0-9]*$/).optional().describe("Optional CPC bid in account-currency micros."),
+  startsAt: z.int().min(0).max(4102444800000).describe("Start time in epoch milliseconds."), endsAt: z.int().min(0).max(4102444800000).describe("End time in epoch milliseconds."),
+  geoTargetIds: z.array(z.string().min(1).max(19).regex(/^[1-9][0-9]*$/)).min(0).max(200).describe("Geo target IDs verified for Google Ads."),
   proximity: z.strictObject({
-    latitudeMicroDegrees: z.int().min(-90000000).max(90000000),
-    longitudeMicroDegrees: z.int().min(-180000000).max(180000000),
-    radiusKm: z.number().positive().max(20040),
-  }).optional(),
-  keywords: z.array(z.strictObject({ text: z.string().min(1).max(80), matchType: z.enum(["EXACT", "PHRASE"]) })).min(1).max(50),
+    latitudeMicroDegrees: z.int().min(-90000000).max(90000000).describe("Centre latitude in millionths of a degree."),
+    longitudeMicroDegrees: z.int().min(-180000000).max(180000000).describe("Centre longitude in millionths of a degree."),
+    radiusKm: z.number().positive().max(20040).describe("Target radius in kilometres."),
+  }).optional().describe("Optional radius around a location."),
+  keywords: z.array(z.strictObject({ text: z.string().min(1).max(80).describe("Search keyword text."), matchType: z.enum(["EXACT", "PHRASE"]).describe("How the search term must match.") })).min(1).max(50).describe("Keywords for this Search plan."),
   headlines, descriptions, finalUrl,
-  additionalAds: z.array(z.strictObject({ headlines, descriptions, finalUrl })).min(1).max(2).optional(),
-  euPoliticalAdvertising: z.enum(["CONTAINS_EU_POLITICAL_ADVERTISING", "DOES_NOT_CONTAIN_EU_POLITICAL_ADVERTISING"]),
+  additionalAds: z.array(z.strictObject({ headlines, descriptions, finalUrl })).min(1).max(2).optional().describe("Other responsive search ads in the campaign."),
+  euPoliticalAdvertising: z.enum(["CONTAINS_EU_POLITICAL_ADVERTISING", "DOES_NOT_CONTAIN_EU_POLITICAL_ADVERTISING"]).describe("Required declaration about EU political advertising."),
 });
 /** Input JSON projection uses only the existing local matcher's validation keywords.
  * $schema is an annotation; no unions, formats, refs or executable refinements.
  */
 export const planSchema = z.toJSONSchema(campaignDeploymentPlanSchema, { io: "input" }) as Schema;
-const campaignInput = z.strictObject({ campaignId: z.string().min(1).max(19).regex(/^[1-9][0-9]*$/) });
+const campaignInput = z.strictObject({ campaignId: z.string().min(1).max(19).regex(/^[1-9][0-9]*$/).describe("Google Search campaign ID in the connected customer account.") });
 const reportDate = z.string().max(10).regex(/^[0-9]{4}-[0-9]{2}-[0-9]{2}$/);
 /** Closed fixed-ABI inputs; the host supplies operationId outside model input.
  * Conversion upload and halt permits remain backend-only. */
 export const toolInputSchemas = {
   list_accounts: z.strictObject({}), read_campaign: campaignInput, read_budget: campaignInput,
-  report: z.strictObject({ startDate: reportDate, endDate: reportDate }),
-  create_paused: z.strictObject({ plan: campaignDeploymentPlanSchema }),
+  report: z.strictObject({ startDate: reportDate.describe("First account-local report date."), endDate: reportDate.describe("Last requested account-local report date.") }),
+  create_paused: z.strictObject({ plan: campaignDeploymentPlanSchema.describe("Complete reviewed plan for the paused Search campaign.") }),
   activate: campaignInput,
-  set_budget: campaignInput.extend({ averageDailyBudgetMicros: z.string().min(1).max(18).regex(/^[1-9][0-9]*$/) }),
+  set_budget: campaignInput.extend({ averageDailyBudgetMicros: z.string().min(1).max(18).regex(/^[1-9][0-9]*$/).describe("Average daily budget in account-currency micros.") }),
   pause: campaignInput, reconcile: z.strictObject({}),
 } satisfies Record<ToolName, z.ZodObject>;
 /** Legacy invocation keeps operationId in arguments until vendor-neutral A3. */

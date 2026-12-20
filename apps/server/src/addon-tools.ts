@@ -21,7 +21,7 @@ export type AddonToolDependencies = { addons: Addons; integrations: Pick<Integra
     } | undefined>;
     hasRunZip?(input: { context: CallContext; id: string; name: string }): Promise<boolean>;
     observer: ObserverPort };
-const clearInput = z.strictObject({ pluginId: idSchema });
+const clearInput = z.strictObject({ pluginId: idSchema.describe('Installed plugin whose saved configuration will be cleared.') });
 /** Shared input schemas for management descriptors and the server catalog parser. */
 export const addonToolSchemas = {
     addons_list: addonListRequestSchema,
@@ -42,30 +42,120 @@ export type AddonManagementToolName = keyof typeof addonToolSchemas;
 
 /** The dispatcher authorizes these reads and mutations. Install accepts inline data or a scoped upload reference. */
 export const addonManagementTools = [
-    { name: 'addons_list', description: 'List uploaded and bundled add-ons and their activation state.', effects: ['read'] },
-    { name: 'addons_install', description: 'Install an uploaded add-on folder or ZIP package. For an attached ZIP package use upload.kind attachmentRef with ref.id and ref.name. New add-ons are enabled on install. To read an existing add-on’s instructions, search for it and use its read-only tool.', effects: ['write'] },
-    { name: 'addons_package_files', description: 'List visible package file metadata, or read one exact relative path. Continue with nextOffset as offset; truncated means the package scan reached its limits.', effects: ['read'] },
-    { name: 'integrations_plugin_secret_clear', description: 'Clear the installed plugin’s saved secret configuration with exact owner approval.', effects: ['destructive'] },
-    { name: 'integrations_oauth_client_clear', description: 'Clear the installed plugin’s saved OAuth client configuration with exact owner approval.', effects: ['destructive'] },
-    { name: 'addons_set_enabled', description: 'Enable or disable an installed add-on.', effects: ['write'] },
-    { name: 'addons_uninstall', description: 'Disable an add-on, close its sessions and remove its installed bytes.', effects: ['destructive'] },
-    { name: 'integrations_list', description: 'List saved integrations without tokens or server configuration.', effects: ['read'] },
-    { name: 'integrations_disconnect', description: 'Disconnect a saved integration.', effects: ['destructive'] },
+    { name: 'addons_list', description: `List installed add-ons and whether each one is enabled.
+Use when: You want to find an installed skill or plugin or check its activation state.
+Don't use when: You want to inspect the files inside one package — use addons_package_files instead.
+Arguments: Filter by package kind when known. Pass cursor from the previous page for more results.
+Returns: A page of add-on summaries in items. Use each id and kind with package management commands.
+Side effects: None; read-only.
+Fails when: The list query is invalid (invalid_input) or the add-on inventory service is unavailable (unavailable).`, effects: ['read'] },
+    { name: 'addons_install', description: `Install an add-on from a folder upload or ZIP package.
+Use when: You have a package ready to add to the workspace.
+Don't use when: The package is already installed and just needs activating — use addons_set_enabled instead. To read an existing add-on’s instructions, search for it and use its read-only tool.
+Arguments: For a ZIP attached to this turn, use upload.kind attachmentRef and pass its exact ref.id and ref.name.
+Returns: An installed add-on summary with id, kind and enabled state. Use those identifiers to inspect it.
+Side effects: Installs and enables a new package. It does not connect it to a vendor account.
+Fails when: The attachment expired (expired), the package is invalid (invalid_input), or installation cannot be completed (unavailable).`, effects: ['write'] },
+    { name: 'addons_package_files', description: `List files in an installed add-on or read a specific package file.
+Use when: You want to inspect the package's visible contents or read a known relative path.
+Don't use when: You need to find which add-ons are installed — use addons_list instead.
+Arguments: Use kind and id from addons_list. Continue with offset from nextOffset for a file listing.
+Returns: A file page or the selected file content. Check truncated to identify a scan limit.
+Side effects: None; read-only.
+Fails when: The package file query is invalid (invalid_input) or the package inspection service is not available (unavailable).`, effects: ['read'] },
+    { name: 'integrations_plugin_secret_clear', description: `Clear an installed plugin's saved secret configuration.
+Use when: The owner wants to remove secret settings for a particular plugin.
+Don't use when: You only need to check whether a secret exists — use integrations_plugin_secret_status instead.
+Arguments: Use the installed plugin ID and obtain exact owner approval. Never include a secret value.
+Returns: A status object with configured indicating whether secrets are configured.
+Side effects: Clears the plugin secret configuration. It does not uninstall the plugin or display the secret.
+Fails when: The owner or declared secret fields are missing (forbidden), or secret configuration handling is unavailable (unavailable).`, effects: ['destructive'] },
+    { name: 'integrations_oauth_client_clear', description: `Clear the saved OAuth app configuration for an installed plugin.
+Use when: You want to remove the stored OAuth app ID and credentials before setting up a new app.
+Don't use when: You want to remove a saved account connection — use integrations_disconnect instead.
+Arguments: Use pluginId from the installed add-on. The owner must approve the exact clear action.
+Returns: A secret-free app status object indicating whether the client remains configured.
+Side effects: Clears the plugin's local OAuth client configuration. It does not uninstall the plugin.
+Fails when: The plugin has no permitted OAuth client form or owner authority (forbidden), or OAuth configuration is unavailable (unavailable).`,
+        search: { keywords: ['clear OAuth client', 'remove app ID', 'reset OAuth app', 'client credentials'],
+            queries: ['Forget the existing OAuth app configuration for this plugin.', 'Clear my saved client settings so I can replace them.'] }, effects: ['destructive'] },
+    { name: 'addons_set_enabled', description: `Turn one installed add-on on or off.
+Use when: You want to disable a plugin temporarily or reactivate it without reinstalling.
+Don't use when: You want to remove its installed files — use addons_uninstall instead.
+Arguments: Take kind and id from addons_list. Pass enabled false to turn it off.
+Returns: The updated add-on summary. Read enabled to confirm its activation state.
+Side effects: Updates the package's activation state. Its installed files are retained.
+Fails when: The requested kind or ID is invalid (invalid_input) or lifecycle management cannot update the package (unavailable).`,
+        search: { keywords: ['disable extension', 'turn off plugin', 'enable add-on', 'activation toggle'],
+            queries: ['Switch this add-on off temporarily.', 'Enable the plugin I already installed.'] }, effects: ['write'] },
+    { name: 'addons_uninstall', description: `Remove an installed add-on and close its sessions.
+Use when: You want to take an extension or skill out of this installation completely.
+Don't use when: You only want to turn the package off for now — use addons_set_enabled instead.
+Arguments: Identify the add-on with kind and id from addons_list and review the removal.
+Returns: A removal receipt with kind, id and removed set to true.
+Side effects: Disables the add-on, closes its sessions and removes installed bytes. It does not revoke access at the provider's web site.
+Fails when: The removal input is invalid (invalid_input) or package removal fails (unavailable).`,
+        search: { keywords: ['uninstall plugin', 'remove add-on', 'delete extension', 'remove package'],
+            queries: ['Take this installed add-on out of the workspace.', 'Delete the installed plugin files.'] }, effects: ['destructive'] },
+    { name: 'integrations_list', description: `List saved provider connections without secret values.
+Use when: You want to find a connection ID or see which account integrations are saved or disconnected.
+Don't use when: You need to check an ongoing browser sign-in — use integrations_oauth_status instead.
+Arguments: Reuse cursor from the prior page if there are more entries.
+Returns: A page of connection summaries in items. Use connectionId in scoped integration commands.
+Side effects: None; read-only.
+Fails when: The integration page input is invalid (invalid_input) or the connection store cannot be read (unavailable).`, effects: ['read'] },
+    { name: 'integrations_disconnect', description: `Disconnect a saved provider integration from the workspace.
+Use when: You want the workspace to stop using credentials associated with one connection.
+Don't use when: You want to clear the provider's OAuth application configuration — use integrations_oauth_client_clear instead.
+Arguments: Use the exact connectionId from integrations_list. Do not supply an account ID or secret.
+Returns: A secret-free integration summary with a disconnected status.
+Side effects: Revokes the saved connection locally. The installed plugin and provider account are retained.
+Fails when: The connection is protected (forbidden) or revocation cannot be verified in the receipt (protocol_mismatch).`,
+        search: { keywords: ['disconnect account', 'remove connection', 'unlink integration'],
+            queries: ['Disconnect the provider from this workspace.', 'Remove the saved account connection.'] }, effects: ['destructive'] },
 ].map(definition => ({ ...definition, inputSchema: z.toJSONSchema(addonToolSchemas[definition.name as AddonManagementToolName], { io: 'input' }) }));
 
 /** Integration tools expose sign-in progress and secret configuration status, never codes or values. */
 export const integrationOAuthTools = [
-    { name: 'agent_plugin_connect', description: 'Prepare owner browser sign-in or check a saved connection. waiting-for-sign-in gives the owner a secure browser link. saved_unverified or catalog_verified still needs a separately authorized scoped read to verify account access. Never request an API key.', effects: ['write'] },
-    { name: 'integrations_plugin_secret_status', description: "Check whether an installed plugin's declared secrets are configured. Never returns values. Enter secrets in owner settings or CLI stdin, never chat.", effects: ['read'] },
-    { name: 'integrations_oauth_start', description: 'Start browser sign-in for an installed plugin with a registered OAuth app. Returns a URL and transaction ID; unavailable apps need server configuration. Never request codes in chat.', effects: ['write'] },
-    { name: 'integrations_oauth_status', description: 'Before starting, look up pluginId for typed preflight status, exact callback URL, setup cards and secret-free connection summaries. Use transactionId to check an existing sign-in. A saved credential still needs a separately authorized scoped vendor read. Never request app secrets or codes in chat.', effects: ['read'] },
+    { name: 'agent_plugin_connect', description: `Prepare browser sign-in or check a saved agent plugin connection.
+Use when: You want to connect an installed plugin and check if it already has a usable saved connection.
+Don't use when: You only want to inspect the status of an existing sign-in — use integrations_oauth_status instead.
+Arguments: Use the plugin ID from the installed add-on list. The owner completes sign-in in the browser.
+Returns: A saved connection verification status or waiting-for-sign-in with a browser URL. A later scoped vendor read needs separate authorization.
+Side effects: May enable the plugin with a saved connection or create a browser sign-in challenge. It does not return an API key.
+Fails when: Several saved connections match the plugin (conflict) or a sign-in service is unavailable (unavailable).`, effects: ['write'] },
+    { name: 'integrations_plugin_secret_status', description: `Check whether a plugin's required secret settings are configured.
+Use when: You are diagnosing a connection problem and want to confirm that its local secret settings exist.
+Don't use when: You need to remove those settings — use integrations_plugin_secret_clear instead.
+Arguments: Use the installed plugin ID. Enter secrets in owner settings or CLI stdin.
+Returns: A configured boolean. It never displays secret values.
+Side effects: None; read-only.
+Fails when: The secret status service is unavailable (unavailable) or the supplied plugin identifier is invalid (invalid_input).`, effects: ['read'] },
+    { name: 'integrations_oauth_start', description: `Start a secure browser sign-in for an installed integration.
+Use when: The owner needs to authorize an account connection with a configured OAuth provider.
+Don't use when: You already have a sign-in transaction to check — use integrations_oauth_status instead.
+Arguments: Use the installed plugin ID. Give the owner the generated browser URL. Never collect sign-in codes in chat.
+Returns: An OAuth challenge containing a browser URL and transactionId. Use transactionId to check progress.
+Side effects: Starts a sign-in transaction. The connection is saved only after the owner completes the callback.
+Fails when: The OAuth app or callback is unavailable (unavailable), or the request is out of owner scope (forbidden).`,
+        search: { keywords: ['start OAuth', 'browser login', 'authorize integration', 'provider sign-in'],
+            queries: ['Open the browser authorization page for this provider.', 'Begin connecting this installed integration.'] }, effects: ['write'] },
+    { name: 'integrations_oauth_status', description: `Check provider setup or the progress of an OAuth sign-in.
+Use when: You want to see whether the owner finished authorizing an integration or check its exact callback setup.
+Don't use when: You need to begin a new browser sign-in — use integrations_oauth_start instead.
+Arguments: Pass transactionId from the started sign-in, or pluginId from installed add-ons to check setup before starting.
+Returns: A secret-free transaction status or plug-in setup summary. Read status before treating a credential as saved.
+Side effects: None; read-only.
+Fails when: The setup or status service is unavailable (unavailable), or the lookup arguments are malformed (invalid_input).`,
+        search: { keywords: ['OAuth progress', 'callback status', 'sign-in completed', 'integration setup'],
+            queries: ['Check whether the account authorization went through.', 'Show the callback setup for this plugin.'] }, effects: ['read'] },
 ].map(definition => ({ ...definition, inputSchema: z.toJSONSchema(addonToolSchemas[definition.name as AddonManagementToolName], { io: 'input' }) }));
 
 /** Connection help is a pointer, deliberately excluded from the callable management tools. */
 export const integrationConnectHelp = { page: '/addons/integrations', cli: 'om integrations connect --token-stdin' } as const;
 
-export const addonGuidanceInput = z.strictObject({ skill: idSchema.optional(),
-    file: z.string().max(256).regex(/^references\/(?:[a-z0-9-]+\/)*[a-z0-9-]+\.json$/).optional() });
+export const addonGuidanceInput = z.strictObject({ skill: idSchema.optional().describe('Exact skill name listed on the package’s guidance tool.'),
+    file: z.string().max(256).regex(/^references\/(?:[a-z0-9-]+\/)*[a-z0-9-]+\.json$/).optional().describe('Relative reference file to read for the selected agent plugin skill.') });
 
 const addonSkillMetadata = z.object({ name: idSchema, description: z.string().max(4096) });
 const sourceKinds = { skill: 'Standalone skill', plugin: 'Plugin', 'agent-plugin': 'Agent plugin' } as const;

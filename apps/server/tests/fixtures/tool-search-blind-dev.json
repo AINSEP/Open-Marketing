@@ -1,0 +1,1035 @@
+[
+ {
+  "q": "can you log into my shopify admin for me, i'll type the password myself",
+  "expect": [
+   "om_browser_handoff"
+  ],
+  "kind": "single",
+  "holdout": false
+ },
+ {
+  "q": "save the password the browser just used for my ad account so i don't have to retype it",
+  "expect": [
+   "om_browser_capture_credential"
+  ],
+  "kind": "single",
+  "holdout": false
+ },
+ {
+  "q": "click the 'Next' button on that page",
+  "expect": [
+   "om_browser_act"
+  ],
+  "kind": "single",
+  "holdout": false
+ },
+ {
+  "q": "ok post it now - press the final Publish button on facebook",
+  "expect": [
+   "om_browser_commit"
+  ],
+  "kind": "single",
+  "holdout": false
+ },
+ {
+  "q": "what's on the page i have open right now? read me the text",
+  "expect": [
+   "om_browser_look"
+  ],
+  "kind": "single",
+  "holdout": false
+ },
+ {
+  "q": "which browser does the assistant use, can i change it",
+  "expect": [
+   "om_browser_settings"
+  ],
+  "kind": "single",
+  "holdout": false
+ },
+ {
+  "q": "stop the browser thing, it's going crazy",
+  "expect": [
+   "om_browser_stop"
+  ],
+  "kind": "single",
+  "holdout": false
+ },
+ {
+  "q": "link my instagram business acct to the connection i made yesterday",
+  "expect": [
+   "om_account_bind"
+  ],
+  "kind": "single",
+  "holdout": false
+ },
+ {
+  "q": "did the paused campaign actually make it to the ad platform? check it",
+  "expect": [
+   "om_campaign_reconcile_deployment"
+  ],
+  "kind": "single",
+  "holdout": false
+ },
+ {
+  "q": "which messaging apps are hooked up for sending texts?",
+  "expect": [
+   "om_message_connections"
+  ],
+  "kind": "single",
+  "holdout": false
+ },
+ {
+  "q": "show me how that sms will look before it goes to customers",
+  "expect": [
+   "om_message_preview"
+  ],
+  "kind": "single",
+  "holdout": false
+ },
+ {
+  "q": "save this email as a draft, not ready yet",
+  "expect": [
+   "om_email_draft_save"
+  ],
+  "kind": "single",
+  "holdout": false
+ },
+ {
+  "q": "scrap the review on my newsletter, i want to rewrite it",
+  "expect": [
+   "om_email_review_cancel"
+  ],
+  "kind": "single",
+  "holdout": false
+ },
+ {
+  "q": "is my email setup ready to send campaigns? domain stuff etc",
+  "expect": [
+   "om_email_readiness"
+  ],
+  "kind": "single",
+  "holdout": false
+ },
+ {
+  "q": "snapshot the image of the instagram post so i can look at how its going to look",
+  "expect": [
+   "om_posts_image_snapshot"
+  ],
+  "kind": "single",
+  "holdout": false
+ },
+ {
+  "q": "mark that budget warning as seen",
+  "expect": [
+   "om_alerts_acknowledge"
+  ],
+  "kind": "single",
+  "holdout": false
+ },
+ {
+  "q": "stop that background job that's been running forever",
+  "expect": [
+   "om_jobs_cancel"
+  ],
+  "kind": "single",
+  "holdout": false
+ },
+ {
+  "q": "how is job 42 doing",
+  "expect": [
+   "om_jobs_get"
+  ],
+  "kind": "single",
+  "holdout": false
+ },
+ {
+  "q": "list everything running in the background",
+  "expect": [
+   "om_jobs_list"
+  ],
+  "kind": "single",
+  "holdout": false
+ },
+ {
+  "q": "set up my google ads conversion id for tracking sales",
+  "expect": [
+   "integrations_conversion_settings_set"
+  ],
+  "kind": "single",
+  "holdout": false
+ },
+ {
+  "q": "what conversion settings do i have saved for the meta pixel?",
+  "expect": [
+   "integrations_conversion_settings_get"
+  ],
+  "kind": "single",
+  "holdout": false
+ },
+ {
+  "q": "which service sends my emails right now?",
+  "expect": [
+   "om_mail_provider_get"
+  ],
+  "kind": "single",
+  "holdout": false
+ },
+ {
+  "q": "switch my email sending to resend",
+  "expect": [
+   "om_mail_provider_set"
+  ],
+  "kind": "single",
+  "holdout": false
+ },
+ {
+  "q": "what has the AI helper been launching on the command line lately",
+  "expect": [
+   "om_assistant_cli_launches"
+  ],
+  "kind": "single",
+  "holdout": false
+ },
+ {
+  "q": "which AI model is the chat using?",
+  "expect": [
+   "om_assistant_settings_get"
+  ],
+  "kind": "single",
+  "holdout": false
+ },
+ {
+  "q": "use the cheaper model for chat from now on",
+  "expect": [
+   "om_assistant_settings_set"
+  ],
+  "kind": "single",
+  "holdout": false
+ },
+ {
+  "q": "jump back into the conversation about the logo",
+  "expect": [
+   "om_conversations_open"
+  ],
+  "kind": "single",
+  "holdout": false
+ },
+ {
+  "q": "what does my brand voice look like in the saved profile",
+  "expect": [
+   "om_brand_get"
+  ],
+  "kind": "single",
+  "holdout": false
+ },
+ {
+  "q": "ok the brand profile looks right, lock it in",
+  "expect": [
+   "om_brand_confirm"
+  ],
+  "kind": "single",
+  "holdout": false
+ },
+ {
+  "q": "have i approved my brand yet?",
+  "expect": [
+   "om_brand_confirmed"
+  ],
+  "kind": "single",
+  "holdout": false
+ },
+ {
+  "q": "set up a new facebook campaign for the summer sale but keep it off until i say go",
+  "expect": [
+   "om_campaign_create_paused"
+  ],
+  "kind": "single",
+  "holdout": false
+ },
+ {
+  "q": "make a copy of my best campaign so i can tweak it",
+  "expect": [
+   "om_campaign_duplicate"
+  ],
+  "kind": "single",
+  "holdout": false
+ },
+ {
+  "q": "get this campaign ready for launch review with dates june 1-30",
+  "expect": [
+   "om_campaign_propose_launch"
+  ],
+  "kind": "single",
+  "holdout": false
+ },
+ {
+  "q": "the campaign deploy looks stuck, sync it with whats live",
+  "expect": [
+   "om_campaign_reconcile"
+  ],
+  "kind": "single",
+  "holdout": false
+ },
+ {
+  "q": "save my campaign plan locally, no publishing",
+  "expect": [
+   "om_campaign_save_local"
+  ],
+  "kind": "single",
+  "holdout": false
+ },
+ {
+  "q": "change the budget and name on my draft campaign",
+  "expect": [
+   "om_campaign_update"
+  ],
+  "kind": "single",
+  "holdout": false
+ },
+ {
+  "q": "do we already know jane@bakery.com?",
+  "expect": [
+   "om_contacts_resolve"
+  ],
+  "kind": "single",
+  "holdout": false
+ },
+ {
+  "q": "add a new customer record with email and phone",
+  "expect": [
+   "om_contacts_upsert"
+  ],
+  "kind": "single",
+  "holdout": false
+ },
+ {
+  "q": "what's happened with this lead over time - notes, stage changes",
+  "expect": [
+   "om_leads_history"
+  ],
+  "kind": "single",
+  "holdout": false
+ },
+ {
+  "q": "show me my leads",
+  "expect": [
+   "om_leads_list"
+  ],
+  "kind": "single",
+  "holdout": false
+ },
+ {
+  "q": "move this lead to 'won'",
+  "expect": [
+   "om_leads_set_stage"
+  ],
+  "kind": "single",
+  "holdout": false
+ },
+ {
+  "q": "a customer wants all their data deleted (gdpr)",
+  "expect": [
+   "om_privacy_request_erasure"
+  ],
+  "kind": "single",
+  "holdout": false
+ },
+ {
+  "q": "did the deletion request go through yet?",
+  "expect": [
+   "om_privacy_status"
+  ],
+  "kind": "single",
+  "holdout": false
+ },
+ {
+  "q": "stop the image generation, taking too long",
+  "expect": [
+   "om_creative_cancel"
+  ],
+  "kind": "single",
+  "holdout": false
+ },
+ {
+  "q": "is my picture done generating?",
+  "expect": [
+   "om_creative_status"
+  ],
+  "kind": "single",
+  "holdout": false
+ },
+ {
+  "q": "turn off the tiktok plugin for now",
+  "expect": [
+   "addons_set_enabled"
+  ],
+  "kind": "single",
+  "holdout": false
+ },
+ {
+  "q": "remove that extension completely",
+  "expect": [
+   "addons_uninstall"
+  ],
+  "kind": "single",
+  "holdout": false
+ },
+ {
+  "q": "disconnect my x ads account",
+  "expect": [
+   "integrations_disconnect"
+  ],
+  "kind": "single",
+  "holdout": false
+ },
+ {
+  "q": "clear the oauth app id i saved for linkedin",
+  "expect": [
+   "integrations_oauth_client_clear"
+  ],
+  "kind": "single",
+  "holdout": false
+ },
+ {
+  "q": "start the sign in flow for pinterest",
+  "expect": [
+   "integrations_oauth_start"
+  ],
+  "kind": "single",
+  "holdout": false
+ },
+ {
+  "q": "did my reddit sign-in finish?",
+  "expect": [
+   "integrations_oauth_status"
+  ],
+  "kind": "single",
+  "holdout": false
+ },
+ {
+  "q": "which browser engine do i use for the playwright plugin?",
+  "expect": [
+   "om_browser_backend_get"
+  ],
+  "kind": "single",
+  "holdout": false
+ },
+ {
+  "q": "let the assistant open a folder of my images from disk",
+  "expect": [
+   "om_browser_file_import"
+  ],
+  "kind": "single",
+  "holdout": false
+ },
+ {
+  "q": "create the google search campaign on the platform but paused",
+  "expect": [
+   "om_campaign_deploy_paused"
+  ],
+  "kind": "single",
+  "holdout": false
+ },
+ {
+  "q": "what were my results last month?",
+  "expect": [
+   "om_measure_results"
+  ],
+  "kind": "single",
+  "holdout": false
+ },
+ {
+  "q": "check my instagram post draft with the picture before scheduling",
+  "expect": [
+   "om_posts_image_review"
+  ],
+  "kind": "single",
+  "holdout": false
+ },
+ {
+  "q": "cancel the assistant's current task",
+  "expect": [
+   "om_runs_cancel"
+  ],
+  "kind": "single",
+  "holdout": false
+ },
+ {
+  "q": "add one lead by hand: Tom, tom@gmail.com",
+  "expect": [
+   "om_leads_add"
+  ],
+  "kind": "single",
+  "holdout": false
+ },
+ {
+  "q": "bring in the csv i uploaded of contacts",
+  "expect": [
+   "om_leads_import"
+  ],
+  "kind": "single",
+  "holdout": false
+ },
+ {
+  "q": "ok the preview looks good, finish importing those leads",
+  "expect": [
+   "om_leads_import_commit"
+  ],
+  "kind": "single",
+  "holdout": false
+ },
+ {
+  "q": "let me see how the csv import would look first",
+  "expect": [
+   "om_leads_import_preview"
+  ],
+  "kind": "single",
+  "holdout": false
+ },
+ {
+  "q": "mark this lead as truly qualified, i have the proof",
+  "expect": [
+   "om_leads_qualify_verified"
+  ],
+  "kind": "single",
+  "holdout": false
+ },
+ {
+  "q": "show only leads with verified evidence",
+  "expect": [
+   "om_leads_verified_list"
+  ],
+  "kind": "single",
+  "holdout": false
+ },
+ {
+  "q": "oops undo that tagging",
+  "expect": [
+   "om_leads_tag_undo"
+  ],
+  "kind": "single",
+  "holdout": false
+ },
+ {
+  "q": "make me a tracked link for my landing page with utm for the spring campaign",
+  "expect": [
+   "om_measure_create_link"
+  ],
+  "kind": "single",
+  "holdout": false
+ },
+ {
+  "q": "are my ads getting tired? ctr is dropping",
+  "expect": [
+   "om_measure_creative_fatigue"
+  ],
+  "kind": "single",
+  "holdout": false
+ },
+ {
+  "q": "how many people do i need to test to see a 10% lift",
+  "expect": [
+   "om_measure_experiment_sample_size"
+  ],
+  "kind": "single",
+  "holdout": false
+ },
+ {
+  "q": "let the tool read my ad account numbers for conversion reporting",
+  "expect": [
+   "om_measure_grant"
+  ],
+  "kind": "single",
+  "holdout": false
+ },
+ {
+  "q": "what's my cost to get a customer this quarter",
+  "expect": [
+   "om_measure_report_cac"
+  ],
+  "kind": "single",
+  "holdout": false
+ },
+ {
+  "q": "will my site tracking work properly on this landing page?",
+  "expect": [
+   "om_tracking_readiness"
+  ],
+  "kind": "single",
+  "holdout": false
+ },
+ {
+  "q": "tie this site visitor to the contact who just signed up",
+  "expect": [
+   "om_web_events_bind_visitor"
+  ],
+  "kind": "single",
+  "holdout": false
+ },
+ {
+  "q": "permanently clear the deleted pictures bin",
+  "expect": [
+   "om_media_empty_trash"
+  ],
+  "kind": "single",
+  "holdout": false
+ },
+ {
+  "q": "get me a public link to share this photo",
+  "expect": [
+   "media_share"
+  ],
+  "kind": "single",
+  "holdout": false
+ },
+ {
+  "q": "stop sharing that image link",
+  "expect": [
+   "media_share_revoke"
+  ],
+  "kind": "single",
+  "holdout": false
+ },
+ {
+  "q": "grab this image from a website url and save it to my library",
+  "expect": [
+   "media_import_from_url"
+  ],
+  "kind": "single",
+  "holdout": false
+ },
+ {
+  "q": "crop the product photo to a square",
+  "expect": [
+   "om_media_crop"
+  ],
+  "kind": "single",
+  "holdout": false
+ },
+ {
+  "q": "upload my logo file to the media library",
+  "expect": [
+   "om_media_import"
+  ],
+  "kind": "single",
+  "holdout": false
+ },
+ {
+  "q": "delete that picture forever",
+  "expect": [
+   "om_media_purge"
+  ],
+  "kind": "single",
+  "holdout": false
+ },
+ {
+  "q": "move this video to the trash",
+  "expect": [
+   "om_media_trash"
+  ],
+  "kind": "single",
+  "holdout": false
+ },
+ {
+  "q": "rename the photo and add alt text",
+  "expect": [
+   "om_media_update_details"
+  ],
+  "kind": "single",
+  "holdout": false
+ },
+ {
+  "q": "don't publish that instagram post, cancel",
+  "expect": [
+   "om_posts_cancel"
+  ],
+  "kind": "single",
+  "holdout": false
+ },
+ {
+  "q": "push the friday post to saturday noon",
+  "expect": [
+   "om_posts_reschedule"
+  ],
+  "kind": "single",
+  "holdout": false
+ },
+ {
+  "q": "schedule my facebook post for tuesday 10am",
+  "expect": [
+   "om_posts_schedule"
+  ],
+  "kind": "single",
+  "holdout": false
+ },
+ {
+  "q": "update my numbers from the ad platform",
+  "expect": [
+   "om_measure_refresh"
+  ],
+  "kind": "single",
+  "holdout": false
+ },
+ {
+  "q": "how much am i allowed to spend per day",
+  "expect": [
+   "om_allowance_get"
+  ],
+  "kind": "single",
+  "holdout": false
+ },
+ {
+  "q": "raise my daily spend cap to $200",
+  "expect": [
+   "om_allowance_set"
+  ],
+  "kind": "single",
+  "holdout": false
+ },
+ {
+  "q": "show me the spending limit panel",
+  "expect": [
+   "om_allowance_view"
+  ],
+  "kind": "single",
+  "holdout": false
+ },
+ {
+  "q": "what's that approval request about?",
+  "expect": [
+   "om_approvals_get"
+  ],
+  "kind": "single",
+  "holdout": false
+ },
+ {
+  "q": "anything waiting for my ok?",
+  "expect": [
+   "om_approvals_list"
+  ],
+  "kind": "single",
+  "holdout": false
+ },
+ {
+  "q": "emergency, freeze everything on my ad account",
+  "expect": [
+   "om_halt_account"
+  ],
+  "kind": "single",
+  "holdout": false
+ },
+ {
+  "q": "is my ad account safe/running normally?",
+  "expect": [
+   "om_safety_status"
+  ],
+  "kind": "single",
+  "holdout": false
+ },
+ {
+  "q": "which account id is bound to this meta page?",
+  "expect": [
+   "om_account_binding_get"
+  ],
+  "kind": "single",
+  "holdout": false
+ },
+ {
+  "q": "what chart styles can i use",
+  "expect": [
+   "om_chart_providers_list"
+  ],
+  "kind": "single",
+  "holdout": false
+ },
+ {
+  "q": "show developer event log",
+  "expect": [
+   "om_dev_events_list"
+  ],
+  "kind": "single",
+  "holdout": false
+ },
+ {
+  "q": "how much memory is the app using",
+  "expect": [
+   "om_diagnostics_memory_get"
+  ],
+  "kind": "single",
+  "holdout": false
+ },
+ {
+  "q": "give me a snapshot of the whole studio screen",
+  "expect": [
+   "om_studio_snapshot"
+  ],
+  "kind": "single",
+  "holdout": false
+ },
+ {
+  "q": "what language is the app set to",
+  "expect": [
+   "om_workspace_language_get"
+  ],
+  "kind": "single",
+  "holdout": false
+ },
+ {
+  "q": "pause my google ad that's wasting money",
+  "expect": [
+   "google-ads:pause"
+  ],
+  "kind": "single",
+  "holdout": false
+ },
+ {
+  "q": "lift google ad budget to 80 a day",
+  "expect": [
+   "google-ads:set_budget"
+  ],
+  "kind": "single",
+  "holdout": false
+ },
+ {
+  "q": "post this photo to instagram",
+  "expect": [
+   "meta-ads:instagram_publish_post"
+  ],
+  "kind": "single",
+  "holdout": false
+ },
+ {
+  "q": "how did my instagram reel do, reach and likes",
+  "expect": [
+   "meta-ads:instagram_media_insights"
+  ],
+  "kind": "single",
+  "holdout": false
+ },
+ {
+  "q": "did the instagram post go out?",
+  "expect": [
+   "meta-ads:instagram_post_status"
+  ],
+  "kind": "single",
+  "holdout": false
+ },
+ {
+  "q": "make a linkedin campaign but leave it off",
+  "expect": [
+   "linkedin-ads:create_campaign_paused"
+  ],
+  "kind": "single",
+  "holdout": false
+ },
+ {
+  "q": "hook a conversion rule to my linkedin campaign",
+  "expect": [
+   "linkedin-ads:associate_conversion_rule"
+  ],
+  "kind": "single",
+  "holdout": false
+ },
+ {
+  "q": "what chats have i had",
+  "expect": [
+   "om_conversations_list"
+  ],
+  "wrong": "om_conversations_get",
+  "kind": "sibling",
+  "holdout": false
+ },
+ {
+  "q": "show my email drafts",
+  "expect": [
+   "om_email_drafts_list"
+  ],
+  "wrong": "om_email_draft_save",
+  "kind": "sibling",
+  "holdout": false
+ },
+ {
+  "q": "show the text message before sending",
+  "expect": [
+   "om_message_preview"
+  ],
+  "wrong": "om_message_send",
+  "kind": "sibling",
+  "holdout": false
+ },
+ {
+  "q": "go ahead and send the text",
+  "expect": [
+   "om_message_send"
+  ],
+  "wrong": "om_message_preview",
+  "kind": "sibling",
+  "holdout": false
+ },
+ {
+  "q": "put the campaign on the platform paused",
+  "expect": [
+   "om_campaign_deploy_paused"
+  ],
+  "wrong": "om_campaign_save_local",
+  "kind": "sibling",
+  "holdout": false
+ },
+ {
+  "q": "just save my campaign changes on my computer",
+  "expect": [
+   "om_campaign_save_local"
+  ],
+  "wrong": "om_campaign_deploy_paused",
+  "kind": "sibling",
+  "holdout": false
+ },
+ {
+  "q": "details on campaign 3",
+  "expect": [
+   "om_campaigns_get"
+  ],
+  "wrong": "om_campaigns_list",
+  "kind": "sibling",
+  "holdout": false
+ },
+ {
+  "q": "add one person to my leads",
+  "expect": [
+   "om_leads_add"
+  ],
+  "wrong": "om_leads_import",
+  "kind": "sibling",
+  "holdout": false
+ },
+ {
+  "q": "load my spreadsheet of people into the leads",
+  "expect": [
+   "om_leads_import"
+  ],
+  "wrong": "om_leads_add",
+  "kind": "sibling",
+  "holdout": false
+ },
+ {
+  "q": "yes import them",
+  "expect": [
+   "om_leads_import_commit"
+  ],
+  "wrong": "om_leads_import_preview",
+  "kind": "sibling",
+  "holdout": false
+ },
+ {
+  "q": "put the photo in the bin",
+  "expect": [
+   "om_media_trash"
+  ],
+  "wrong": "om_media_purge",
+  "kind": "sibling",
+  "holdout": false
+ },
+ {
+  "q": "how much can i spend per day on ads",
+  "expect": [
+   "om_allowance_get"
+  ],
+  "wrong": "om_allowance_set",
+  "kind": "sibling",
+  "holdout": false
+ },
+ {
+  "q": "change my text daily cap",
+  "expect": [
+   "om_paid_sending_allowance_set"
+  ],
+  "wrong": "om_paid_sending_allowance_get",
+  "kind": "sibling",
+  "holdout": false
+ },
+ {
+  "q": "run the schedule for friday post at 3",
+  "expect": [
+   "om_posts_schedule"
+  ],
+  "wrong": "om_posts_reschedule",
+  "kind": "sibling",
+  "holdout": false
+ },
+ {
+  "q": "which approvals are pending",
+  "expect": [
+   "om_approvals_list"
+  ],
+  "wrong": "om_approvals_get",
+  "kind": "sibling",
+  "holdout": false
+ },
+ {
+  "q": "pull the latest numbers from the ad platform",
+  "expect": [
+   "om_measure_refresh"
+  ],
+  "wrong": "om_measure_results",
+  "kind": "sibling",
+  "holdout": false
+ },
+ {
+  "q": "show last month results",
+  "expect": [
+   "om_measure_results"
+  ],
+  "wrong": "om_measure_refresh",
+  "kind": "sibling",
+  "holdout": false
+ },
+ {
+  "q": "hire a freelance designer for me",
+  "expect": [],
+  "kind": "none",
+  "holdout": false
+ },
+ {
+  "q": "call my supplier and negotiate the price",
+  "expect": [],
+  "kind": "none",
+  "holdout": false
+ },
+ {
+  "q": "build me a full ecommerce website from scratch",
+  "expect": [],
+  "kind": "none",
+  "holdout": false
+ },
+ {
+  "q": "reply to my customer's instagram dm",
+  "expect": [],
+  "kind": "none",
+  "holdout": false
+ },
+ {
+  "q": "do my bookkeeping and invoices",
+  "expect": [],
+  "kind": "none",
+  "holdout": false
+ },
+ {
+  "q": "run a paid ad on billboard downtown",
+  "expect": [],
+  "kind": "none",
+  "holdout": false
+ },
+ {
+  "q": "what's a good restaurant for the team lunch",
+  "expect": [],
+  "kind": "none",
+  "holdout": false
+ },
+ {
+  "q": "create a podcast episode",
+  "expect": [],
+  "kind": "none",
+  "holdout": false
+ }
+]

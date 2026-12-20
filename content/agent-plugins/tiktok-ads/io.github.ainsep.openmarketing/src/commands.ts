@@ -44,16 +44,76 @@ export type TikTokPath = "advertiser/info/" | "campaign/get/" | "adgroup/get/" |
 export type TikTokEncoded = { method: "GET"; path: TikTokPath; parameters: Readonly<Record<string, string>> } | { method: "POST"; path: TikTokPath; body: Readonly<Record<string, unknown>> };
 /** Fixed descriptors and parser share the original Zod variants; no registration or I/O. */
 export const { tools, parseTool } = definePluginTools({ tools: [
-  { name: "tiktok_ads.get_advertiser", capabilityId: "tiktok_ads.get_advertiser.v1", inputSchema: variants["get-advertiser"], effects: ["read"], description: "Read the configured advertiser; not OAuth account enumeration." },
-  { name: "tiktok_ads.get_campaigns", inputSchema: variants["get-campaigns"], effects: ["read"], description: "Read one advertiser's campaigns, at most 100 per page." },
-  { name: "tiktok_ads.get_adgroups", inputSchema: variants["get-adgroups"], effects: ["read"], description: "Read one advertiser's ad groups, at most 100 per page." },
-  { name: "tiktok_ads.get_ads", inputSchema: variants["get-ads"], effects: ["read"], description: "Read one advertiser's ads, at most 100 per page." },
-  { name: "tiktok_ads.report", inputSchema: variants.report, effects: ["read"], description: "Read account spend for at most 31 inclusive account-local dates; partial pages are not totals." },
-  { name: "tiktok_ads.create_campaign_paused", inputSchema: variants["create-campaign-paused"], effects: ["write"], description: "Create one disabled website traffic campaign and read its status; never activate it." },
-  { name: "tiktok_ads.create_adgroup_paused", inputSchema: variants["create-adgroup-paused"], effects: ["write"], description: "Create one disabled TikTok website traffic group with a daily budget and read its status." },
-  { name: "tiktok_ads.create_ad_paused", inputSchema: variants["create-ad-paused"], effects: ["write"], description: "Create one disabled single-video ad with an existing identity/video and read its status." },
-  { name: "tiktok_ads.activate_entity", inputSchema: variants["activate-entity"], effects: ["ad_spend"], description: "Enable one entity; requires the server's exact spend card for every call." },
-  { name: "tiktok_ads.pause_entity", inputSchema: variants["pause-entity"], effects: ["write"], description: "Disable one existing campaign, ad group or ad through the normal write policy." },
+  { name: "tiktok_ads.get_advertiser", capabilityId: "tiktok_ads.get_advertiser.v1", inputSchema: variants["get-advertiser"], effects: ["read"], description: `Read the advertiser details for the configured TikTok Ads account.
+Use when: you need the bound advertising account's identity, currency or time zone.
+Don't use when: you need the account's saved campaigns — use vendor_tiktok_ads_tiktok_ads_get_campaigns instead.
+Arguments: Select the saved connection and its bound advertiser. The command uses that advertiser ID.
+Returns: A receipt with the advertiser details under data.data.list. Use currency and timezone for campaign inputs.
+Side effects: None; read-only.
+Fails when: TikTok rejects the saved credentials (unauthenticated) or the advertiser response fails validation (protocol_mismatch).` },
+  { name: "tiktok_ads.get_campaigns", inputSchema: variants["get-campaigns"], effects: ["read"], description: `List campaigns for the connected TikTok advertiser.
+Use when: you want to find campaign IDs or inspect their operational status.
+Don't use when: you need the ad groups inside campaigns — use vendor_tiktok_ads_tiktok_ads_get_adgroups instead.
+Arguments: Omit campaignIds to list campaigns or supply IDs from a previous list or creation receipt. Start at page 1.
+Returns: Read data.data.list for campaign_id and operation_status, and data.data.page_info for the next page.
+Side effects: None; read-only.
+Fails when: The campaign query is rejected (invalid_input), or TikTok rate-limits the request (limit_exceeded).` },
+  { name: "tiktok_ads.get_adgroups", inputSchema: variants["get-adgroups"], effects: ["read"], description: `List ad groups for the connected TikTok advertiser.
+Use when: you need group IDs, parent campaign IDs or the operational status of ad groups.
+Don't use when: you need the individual ads — use vendor_tiktok_ads_tiktok_ads_get_ads instead.
+Arguments: Omit adgroupIds for the advertiser list or use group IDs from an earlier result.
+Returns: Read data.data.list for adgroup_id and campaign_id. Continue with data.data.page_info.
+Side effects: None; read-only.
+Fails when: TikTok refuses the request with the saved key (unauthenticated), or the returned group page fails validation (protocol_mismatch).` },
+  { name: "tiktok_ads.get_ads", inputSchema: variants["get-ads"], effects: ["read"], description: `List individual ads for the connected TikTok advertiser.
+Use when: you want to look up an ad, its parent group or its reported operation status.
+Don't use when: you need ad group details — use vendor_tiktok_ads_tiktok_ads_get_adgroups instead.
+Arguments: Use adIds to narrow the result, or omit the filter for the advertiser list.
+Returns: Read data.data.list for ad_id, adgroup_id and operation_status. Use data.data.page_info to continue.
+Side effects: None; read-only.
+Fails when: The ad query is invalid (invalid_input), or an incomplete or invalid response cannot be decoded (protocol_mismatch).` },
+  { name: "tiktok_ads.report", inputSchema: variants.report, effects: ["read"], description: `Read account-level spend reported by TikTok Ads.
+Use when: you need the advertiser's spend over up to 31 consecutive account-local dates.
+Don't use when: you need the currency or time zone before reading spend — use vendor_tiktok_ads_tiktok_ads_get_advertiser instead.
+Arguments: Start and end dates are inclusive in the advertiser's local time zone. Check page information before treating the number as a total.
+Returns: A receipt with data.data.list and data.data.page_info. The row contains metrics.spend for the bound advertiser.
+Side effects: None; read-only.
+Fails when: The date span is invalid (invalid_input), TikTok rate-limits the report (limit_exceeded), or the report response is incomplete or malformed (protocol_mismatch).` },
+  { name: "tiktok_ads.create_campaign_paused", inputSchema: variants["create-campaign-paused"], effects: ["write"], description: `Create a disabled traffic campaign in TikTok Ads and check its status.
+Use when: you want a new website traffic campaign held off pending further setup and approval.
+Don't use when: you want to add a group to an existing campaign — use vendor_tiktok_ads_tiktok_ads_create_adgroup_paused instead.
+Arguments: Use the saved advertiser connection and provide its daily budget in account currency units.
+Returns: A receipt with entityIds, status and observedState. Use the new ID when adding the ad group. Check for unknown before retrying.
+Side effects: Sends a campaign creation with disabled status followed by a status read. It does not enable the campaign.
+Fails when: The creation arguments or binding are invalid (invalid_input), or the bound account does not match (forbidden).` },
+  { name: "tiktok_ads.create_adgroup_paused", inputSchema: variants["create-adgroup-paused"], effects: ["write"], description: `Create a disabled website traffic ad group under a TikTok campaign.
+Use when: you have a campaign ID and need an ad group held off while setting up its ads.
+Don't use when: you need to create the parent campaign first — use vendor_tiktok_ads_tiktok_ads_create_campaign_paused instead.
+Arguments: Get campaignId from list or create. Supply daily budget in account currency and schedule timestamps for that account.
+Returns: A receipt with entityIds, status and observedState. Use the new group ID to create ads after checking the readback.
+Side effects: Creates a disabled TikTok ad group and reads back its operational state. Its parent campaign is left as configured.
+Fails when: The budget, schedule or binding fails validation (invalid_input), or the operation is cancelled before dispatch (cancelled).` },
+  { name: "tiktok_ads.create_ad_paused", inputSchema: variants["create-ad-paused"], effects: ["write"], description: `Create a disabled single-image or single-video TikTok ad.
+Use when: you have an existing group, identity and media and want to stage the ad for review.
+Don't use when: you need to create the parent ad group — use vendor_tiktok_ads_tiktok_ads_create_adgroup_paused instead.
+Arguments: Use the group ID from its list or receipt. Supply the platform media and identity IDs, and an HTTPS destination.
+Returns: A receipt with entityIds, status and observedState. Use the ad ID and readback for later review.
+Side effects: Creates one disabled ad and checks its operational state. The ad is left disabled.
+Fails when: The ad violates media or destination rules (invalid_input), or the advertiser binding is refused (forbidden).` },
+  { name: "tiktok_ads.activate_entity", inputSchema: variants["activate-entity"], effects: ["ad_spend"], description: `Enable one existing TikTok campaign, ad group or ad after exact spend approval.
+Use when: the owner wants to turn on the particular entity reviewed for spending.
+Don't use when: you want to turn an entity off — use vendor_tiktok_ads_tiktok_ads_pause_entity instead.
+Arguments: Get the entity ID and level from its list. Activation needs the existing exposure and limit evidence for the approval card.
+Returns: A receipt with observedState and status. Unknown requires a status check before retrying.
+Side effects: Sends an enable request and checks the resulting operational state. This may allow paid delivery.
+Fails when: The exact exposure or limit evidence is missing (invalid_input), or dispatch authority has been withdrawn (forbidden).` },
+  { name: "tiktok_ads.pause_entity", inputSchema: variants["pause-entity"], effects: ["write"], description: `Disable one active TikTok campaign, ad group or ad.
+Use when: you want a specific TikTok entity to stop being enabled.
+Don't use when: you want to turn on an existing entity — use vendor_tiktok_ads_tiktok_ads_activate_entity instead.
+Arguments: Get the entity ID and level from the matching TikTok list for this advertiser.
+Returns: A receipt with observedState and status. Check for disabled or verify an unknown outcome before retrying.
+Side effects: Sends a disable request and reads the operational state. It does not delete the entity.
+Fails when: The chosen entity arguments fail validation (invalid_input), or the bound account is outside scope (forbidden).` },
 ] });
 /** Output-mode schema bytes preserve existing capability fingerprints. */
 export const tiktokSchemaFingerprints = Object.fromEntries(Object.entries(variants).map(([kind, schema]) => [kind, createHash("sha256").update(JSON.stringify(z.toJSONSchema(schema))).digest("hex")])) as Record<keyof typeof variants, string>;

@@ -244,7 +244,13 @@ async function discoverDefinitions(required: Parameters<typeof bindingDefinition
     binding.failures = Math.min(binding.failures + 1, 5);
     const message = 'MCP discovery unavailable; retry discovery shortly';
     return [{ name: 'mcp_' + sha({ value: required.binding.connection.connectionId }).slice(0, 16) + '_unavailable',
-      description: message, capability: 'External MCP ' + required.binding.connection.connectionId, effects: ['write'], policy: 'write',
+      description: `Report that the external MCP server's commands could not be discovered.
+Use when: A catalog entry indicates that this connection needs another discovery attempt.
+Don't use when: You need to check the connected integration inventory — use integrations_list instead.
+Arguments: This diagnostic entry takes no input.
+Returns: An unavailable error. Search again after the discovery cooldown to look for callable commands.
+Side effects: None. This entry never contacts the remote server.
+Fails when: Remote command discovery for the connection has failed (unavailable).`, capability: 'External MCP ' + required.binding.connection.connectionId, effects: ['write'], policy: 'write',
       revision: required.binding.connection.revision, inputSchema: { type: 'object' }, unavailableReason: message,
       parse: () => ({ ok: false, error: { code: 'unavailable', message, retryable: false } }),
       invoke: async () => ({ ok: false, error: { code: 'unavailable', message, retryable: false } }) }];
@@ -304,11 +310,16 @@ function mcpDefinition(required: McpInput): OmToolDefinition {
     // Keep the advertised root so its local JSON Schema references continue to resolve.
     argumentSchema = { ...argumentSchema, allOf: [...z.array(z.json()).parse(argumentSchema.allOf ?? []), rule] };
   }
-  (inputSchema.properties as Record<string, unknown>).arguments = argumentSchema;
+  (inputSchema.properties as Record<string, unknown>).arguments = {
+    description: 'Arguments accepted by the discovered MCP tool.', ...argumentSchema,
+  };
   const validate = new AjvJsonSchemaValidator().getValidator(argumentSchema);
   const policy = toolPolicy({ effects });
   const host = policy === 'generation' && !required.unavailable && required.generation && required.dependencies.jobs ? required.dependencies.generation?.() : undefined;
-  const description = required.packageLabel ? `Package ${required.packageLabel}. Tool ${tool.name}. ${tool.description ?? ''}`.trim() : tool.description || tool.name;
+  const advertisedDescription = tool.description?.trim();
+  const description = required.packageLabel && !advertisedDescription?.includes('\nUse when:')
+    ? `Package ${required.packageLabel}. Tool ${tool.name}. ${advertisedDescription ?? ''}`.trim()
+    : advertisedDescription || tool.name;
   const definition: OmToolDefinition = { name, description, sourcePackage: required.sourcePackage, inputSchema: toolDescriptorSchema.shape.inputSchema.parse(inputSchema), effects, policy, bindOperationId: true,
     capability: 'External MCP ' + tool.name, revision: binding.connection.revision + ':' + sha({ value: constraint ? { ...tool, inputSchema: argumentSchema } : tool })
       + (host ? ':' + sha({ value: required.generation }).slice(0, 16) : ''),

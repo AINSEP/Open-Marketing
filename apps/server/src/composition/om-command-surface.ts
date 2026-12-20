@@ -30,7 +30,8 @@ export function bindOmCommandSurface(required: CommandSurfaceHost<Caller>) {
 // The browser publish command has no tool-local search annotations.
 const commandSearch = createSearchEnricher({
     marker: ' [[OM search]] ',
-    keywords: { om_browser_commit: 'post to instagram post to social media publish to a website' },
+    keywords: { om_browser_commit: 'post to instagram post to social media publish to a website',
+        assistant_render_ui: 'make chart from spreadsheet data plot rows table visualization' },
     questions: {},
 });
 

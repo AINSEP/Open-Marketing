@@ -2,7 +2,7 @@
   "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
   "name": "anthropic",
   "version": "0.1.0",
-  "description": "Claude model choices, effort settings, pricing and API-key connection form.",
+  "description": "Read the Claude connection and model guidance supplied by this package.\nUse when: looking up the Claude integration's role before configuring an assistant.\nDon't use when: You need a workspace result immediately — use om_assistant_settings_get instead.\nArguments: Start without arguments to inspect the package guidance record.\nReturns: The package identity and any guidance exposed by this installation.\nSide effects: None; read-only.\nFails when: The Claude package revision changed since discovery (conflict).",
   "license": "Apache-2.0",
   "extensions": {
     "io.github.ainsep.openmarketing": {

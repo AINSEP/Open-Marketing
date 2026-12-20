@@ -36,7 +36,7 @@ it('opens every planned page with its sentence, a layout sketch and an inert Soo
     const user = userEvent.setup();
     render(createElement(Shell, host.props));
     for (const { target, label, description } of pages) {
-      await user.click(await screen.findByRole('link', { name: label + ' (Soon)' }));
+      await user.click(await screen.findByRole('link', { name: label }));
       expect(await screen.findByRole('heading', { level: 1, name: label })).toBeDefined();
       expect(window.location.hash).toBe('#' + target);
       const main = screen.getByRole('main', { name: 'Workspace canvas' });

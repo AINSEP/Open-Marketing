@@ -61,3 +61,8 @@ it('R7 keeps the remaining capability sentences separate when removing rollout t
   expect(addonDescription({ description: 'Read reports. Wiring pending on host. Keep consent enabled.' }))
     .toBe('Read reports. Keep consent enabled.');
 });
+
+it('shows only the summary of a templated tool description on an add-on card', () => {
+  expect(addonDescription({ description: 'Read the LINE Ads guide.\nUse when: setting up LINE Ads.\nReturns: Guide text.\nFails when: om_campaigns_list is unavailable.' }))
+    .toBe('Read the LINE Ads guide.');
+});

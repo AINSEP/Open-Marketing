@@ -9,7 +9,7 @@ import type { AccountBinding, GoogleTransportPort } from "./types.ts";
 const numericId = z.string().min(1).max(19).regex(/^[1-9][0-9]*$/);
 const daysSchema = metricBatchSchema.shape.days.refine(days => days.start < days.end && Date.parse(days.end) - Date.parse(days.start) <= 31 * 86400000);
 /** Campaign-required, half-open account-local dates, at most 31 days. */
-export const searchTermsInputSchema = z.strictObject({ campaignId: numericId, days: daysSchema });
+export const searchTermsInputSchema = z.strictObject({ campaignId: numericId.describe("Exact Google Search campaign ID."), days: daysSchema.describe("Half-open account-local date range, up to 31 days.") });
 const rowSchema = z.strictObject({
   campaignId: numericId, adGroupId: numericId, searchTerm: z.string().min(1).max(4096),
   status: z.enum(["ADDED", "ADDED_EXCLUDED", "EXCLUDED", "NONE", "UNKNOWN", "UNSPECIFIED"]),

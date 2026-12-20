@@ -9,14 +9,14 @@ import { toolInputSchema } from './om-tool-schema.js';
 import type { OmToolDefinition } from './om-tool-types.js';
 
 const locator = z.union([
-    z.strictObject({ selector: z.string().trim().min(1).max(512).refine(value => !value.includes('>>')) }),
-    z.strictObject({ label: z.string().trim().min(1).max(256) }),
+    z.strictObject({ selector: z.string().trim().min(1).max(512).refine(value => !value.includes('>>')).describe('Exact CSS selector for the credential field.') }),
+    z.strictObject({ label: z.string().trim().min(1).max(256).describe('Exact visible label of the field.') }),
 ]);
-const fieldSchema = z.strictObject({ field: idSchema, element: locator });
+const fieldSchema = z.strictObject({ field: idSchema.describe('Declared field name in the plugin credential form.'), element: locator.describe('Selector or field label identifying the element.') });
 const inputSchema = fieldSchema.extend({
-    pluginId: idSchema, tabId: browserTabIdSchema,
-    origin: z.url({ protocol: /^https?$/ }).max(512).refine(value => URL.canParse(value) && new URL(value).origin === value),
-    additionalFields: z.array(fieldSchema).max(15).optional(),
+    pluginId: idSchema.describe('Installed plugin whose credential form will receive the values.'), tabId: browserTabIdSchema,
+    origin: z.url({ protocol: /^https?$/ }).max(512).refine(value => URL.canParse(value) && new URL(value).origin === value).describe('Exact expected HTTP or HTTPS origin of the open tab.'),
+    additionalFields: z.array(fieldSchema).max(15).optional().describe('Other required entries in the same plugin credential form.'),
 });
 type Input = z.infer<typeof inputSchema>;
 type Dependencies = { service: Pick<BrowserService, 'captureCredential' | 'checkCredentialCapture'>; custody: Parameters<typeof saveConnection>[0]['dependencies'];
@@ -76,7 +76,13 @@ export function browserCredentialTool(dependencies: Dependencies): OmToolDefinit
     return {
         name: 'om_browser_capture_credential', policy: 'write', ownerOnly: true, sideEffects: 'local', effects: ['write'], revision: '1',
         capability: 'Sealed browser credential capture', inputSchema: toolInputSchema({ schema: inputSchema }),
-        description: 'Save a credential from the current browser tab into a connected plugin. Use an exact CSS selector or field label and the expected origin. For multi-field forms, include the remaining required fields in additionalFields. Pass selectors and labels only. The result is {saved, field}; saved is false if the elements could not be read safely. Supported by the default browser.',
+        description: `Save a credential from a browser tab directly into a plugin connection.
+Use when: The owner has authorized saving fields that are available on the expected site, and you have its installed credential form.
+Don't use when: The owner still needs to enter a password or code — use om_browser_handoff instead.
+Arguments: Identify fields by selector or label without supplying credential values. Match the installed form and use additionalFields for all remaining required fields.
+Returns: An object with saved and field. Verify the connection separately if the save cannot be confirmed.
+Side effects: Saves the field values through sealed connection storage. It never returns credential values to the caller.
+Fails when: The form fields are missing or ambiguous (invalid_input), the tab or site is forbidden (forbidden), or the credential cannot be saved (unavailable).`,
         parse: ({ input }) => parseBoundary({ schema: inputSchema, input }),
         preflight: async ({ context, input, signal }) => {
             const parsed = parseBoundary({ schema: inputSchema, input });
@@ -94,7 +100,7 @@ export function browserCredentialTool(dependencies: Dependencies): OmToolDefinit
                 return localFailure({ message: 'Browser credential capture unavailable' });
             }
         },
-        search: { keywords: ['save login field', 'connect credential', 'visible browser field'],
+        search: { keywords: ['save login field', 'sealed credential', 'visible browser field', 'plugin connection'],
             queries: ['Can you save this browser field to the plugin connection?', 'Save the credential I have open in the browser.'] },
     };
 }

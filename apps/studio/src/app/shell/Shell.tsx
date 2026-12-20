@@ -130,10 +130,10 @@ function AiAgents({ shell, host }: { shell: ReturnType<typeof useShell>; host: S
 /** Local shell chrome follows Tovu's grouped sidebar without taking over OM routing. */
 function Sidebar(props: { shell: ReturnType<typeof useShell>; api: StudioApiPort }) {
   const t = useT();
-  return <nav id="studio-sidebar" className="sidebar" aria-label={t('Features')}><div className="sidebar-inner">
+  return <nav id="studio-sidebar" className="sidebar" aria-label={t('Features')} data-connection-state={props.shell.connection.state}><div className="sidebar-inner">
     <a className="brand" href="#workspaces" aria-label={t('{brand} dashboard', { brand: 'Open Marketing' })}><span className="brand-mark" aria-hidden="true"><BrandMark /></span><span className="brand-label">Open Marketing</span></a>
     <div className="nav-groups"><ul className="nav-links nav-top" data-dashboard-navigation>{props.shell.sidebar.primary.map(renderPrimaryLink)}</ul>{props.shell.sidebar.groups.map(renderNavGroup)}</div>
-    <div className="sidebar-footer"><div className="connection" data-state={props.shell.connection.state}><span className="status-dot" aria-hidden="true" /><span>{props.shell.connection.sidebar}</span></div>
+    <div className="sidebar-footer">{props.shell.connection.state !== "connected" && <div className="connection" data-state={props.shell.connection.state}><span className="status-dot" aria-hidden="true" /><span>{props.shell.connection.sidebar}</span></div>}
       <button className="rail-toggle" type="button" onClick={props.shell.sidebar.toggleRail} aria-controls="studio-sidebar" aria-expanded={!props.shell.sidebar.rail} aria-label={props.shell.sidebar.toggleLabel} title={props.shell.sidebar.toggleLabel} {...agentHandle({ handle: SIDEBAR_RAIL_HANDLE }, { label: props.shell.sidebar.toggleLabel, role: "button" })}><NavIcon markup={NAV_ICONS.rail} /></button>
     </div>
   </div></nav>;
@@ -147,8 +147,8 @@ function renderNavGroup(group: NavGroup) {
 }
 /** The title labels collapsed sidebar icons. */
 function renderNavLink(link: NavLink) {
-  return <a key={link.target} className="nav-link" href={"#" + link.target} aria-label={link.soon ? link.label + " (" + link.soon + ")" : link.label} title={link.title} aria-current={link.active ? "page" : undefined} data-soon={link.soon ? "true" : undefined} onClick={link.onClick} data-action="navigate" data-target={link.target}>
-    <NavIcon markup={link.icon} /><span className="nav-label">{link.label}</span>{link.soon && <span className="nav-soon">{link.soon}</span>}
+  return <a key={link.target} className="nav-link" href={"#" + link.target} aria-label={link.label} title={link.title} aria-current={link.active ? "page" : undefined} data-soon={link.soon ? "true" : undefined} onClick={link.onClick} data-action="navigate" data-target={link.target}>
+    <NavIcon markup={link.icon} /><span className="nav-label">{link.label}</span>{link.soon && <span className="nav-soon" aria-hidden="true">{link.soon}</span>}
   </a>;
 }
 /** Markup comes exclusively from the checked-in Lucide constants, never external input. */

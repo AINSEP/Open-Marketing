@@ -2,7 +2,7 @@
   "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
   "name": "tiktok-ads",
   "version": "0.1.0",
-  "description": "TikTok advertiser reads, disabled creation/status readback, exact activation, reporting and typed server Events delivery.",
+  "description": "Read the TikTok Ads guide to account inspection and campaign review.\nUse when: choosing how to inspect an advertiser, stage disabled ads or review an activation.\nDon't use when: you need to advance an existing paused deployment with a workspace plan — use om_campaign_deploy_paused instead.\nArguments: Select the tiktok-ads skill for the advertising workflow.\nReturns: The package identity and instructions for TikTok reads and campaign controls.\nSide effects: None; read-only.\nFails when: The selected TikTok Ads package has been disabled or updated (conflict).",
   "license": "Apache-2.0",
   "extensions": {
     "io.github.ainsep.openmarketing": {

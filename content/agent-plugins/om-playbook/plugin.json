@@ -2,7 +2,7 @@
   "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
   "name": "om-playbook",
   "version": "0.2.0",
-  "description": "How Open Marketing works: page references, tools, approvals and plugin authoring skills. Enabled by default.",
+  "description": "Read Open Marketing’s playbook for pages, approvals, campaign planning and plugin authoring.\nUse when: You need the route guide, approval workflow, or a planning or analysis skill before choosing an action.\nDon't use when: You need to inspect the live Studio state — use om_studio_snapshot instead.\nArguments: Use an exact skill name from the list above. With a skill selected, file can name a references/*.json page reference within that skill.\nReturns: The source package identity and its guidance. Use instructions to plan the next step.\nSide effects: None; read-only.\nFails when: The playbook is disabled or its selected revision is stale (conflict), or a reference is requested without a skill name (invalid_input).",
   "license": "Apache-2.0",
   "extensions": {
     "io.github.ainsep.openmarketing": {

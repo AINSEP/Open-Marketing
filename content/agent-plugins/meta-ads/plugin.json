@@ -2,10 +2,19 @@
   "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
   "name": "meta-ads",
   "version": "0.1.0",
-  "description": "Meta paused deployment, live campaign controls, status and account discovery.",
+  "description": "Read the Meta Ads guide for campaign setup, account checks and status.\nUse when: choosing a Meta ad setup or readback procedure before making a request.\nDon't use when: You need a workspace result immediately — use om_campaign_reconcile_deployment instead.\nArguments: Use the listed Meta Ads skill for its workflow instructions.\nReturns: The selected Meta Ads guidance and the source package identity.\nSide effects: None; read-only.\nFails when: The Meta Ads guide is no longer available at the selected revision (conflict).",
   "license": "Apache-2.0",
   "extensions": {
     "io.github.ainsep.openmarketing": {
+      "toolKeywords": {
+        "setup_check": "meta setup check, paused ad readiness, creative permissions, facebook page binding",
+        "accounts_discover": "find meta ad accounts, advertising account inventory, accessible facebook accounts",
+        "token_access": "meta connection permissions, saved token scopes, access diagnostics",
+        "instagram_accounts": "find professional profiles, linked instagram account, connected facebook page",
+        "instagram_publish_post": "publish instagram carousel, share reel, upload feed media, organic instagram posting",
+        "instagram_post_status": "check container processing, instagram quota, publishing progress, feed upload status",
+        "instagram_media_insights": "instagram reach, reel statistics, engagement metrics, media interactions"
+      },
       "toolInputSchemas": {
         "campaign.status.v1": {"examples": [{"vendorCampaignIds": ["201"]}]},
         "campaign_deploy_paused": {"examples": [{"plan": {"campaign": {"kind": "create-campaign", "name": "Example campaign", "objective": "OUTCOME_TRAFFIC", "specialAdCategories": []}, "adset": {"kind": "create-adset", "name": "Example group", "campaignId": {"from": "campaign"}, "targeting": {"age_min": 18, "age_max": 65}, "billingEvent": "IMPRESSIONS", "optimizationGoal": "LINK_CLICKS", "dailyBudgetMinor": 1000, "schedule": {"start": 1911945600000, "end": 1912032000000}}, "ad": {"kind": "create-ad", "name": "Example ad", "adsetId": {"from": "adset"}, "creativeId": "123", "destinationUrl": "https://example.test"}}}]},

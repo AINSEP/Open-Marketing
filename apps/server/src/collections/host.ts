@@ -86,8 +86,14 @@ function entryDeleteTool(required: CollectionsHostDependencies): CollectionTool 
     const schema = collectionEntryDeleteInputSchema;
     return {
         name: 'collections_entry_delete',
-        description: 'Permanently deletes one Collection entry and its revision history after exact owner approval. '
-            + 'Read it first with collections_entry_list for its current version.',
+        description: `Permanently remove one Collection entry and its saved revision history.
+Use when: You want a specific record deleted after the owner approves its exact title.
+Don't use when: You only want to withdraw a published entry from display — use collections_entry_unpublish instead.
+Arguments: Read the entry ID and current version with collections_entry_list.
+Returns: An object with the deleted entry id and deleted set to true.
+Side effects: Removes the reviewed entry and its revision history. Other entries and the Collection definition are retained.
+Fails when: The entry is missing (unavailable) `
+            + `or its version changed after the read (conflict).`,
         inputSchema: z.toJSONSchema(schema, { io: 'input' }),
         effects: 'destructive',
         async review({ context, input }) {
