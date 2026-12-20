@@ -243,7 +243,7 @@ it('accepts the subq provider key declaration and rejects unsafe, duplicate or o
  expect(declare({ providerKeys: [subqKey, { provider: 'other', env: 'SUBQ_API_KEY' }] }).success).toBe(false);
  expect(declare({ providerKeys: Array.from({ length: 16 }, (_, index) => ({ provider: 'p' + index, env: 'K' + index + '_API_KEY' })) }).success).toBe(true);
  expect(declare({ providerKeys: Array.from({ length: 17 }, (_, index) => ({ provider: 'p' + index, env: 'K' + index + '_API_KEY' })) }).success).toBe(false);
- expect(declare({ providerKeys: [{ ...subqKey, value: 'fake-subq-key-000' }] }).success).toBe(false);
+ expect(declare({ providerKeys: [{ ...subqKey, value: 'fake-subq-key-000' }] }).data?.providerKeys).toEqual([subqKey]);
 });
 it('shares one credential-name predicate and a bounded value check', () => {
  expect(cliProviderEnvAllowed({ name: 'SUBQ_API_KEY' })).toBe(true);

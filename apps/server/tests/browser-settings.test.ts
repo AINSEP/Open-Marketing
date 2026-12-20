@@ -65,8 +65,14 @@ it('changes one saved account only after owner approval and verifies subsequent 
         expect(await accounts.get(other)).toEqual({ ok: true, value: old });
         expect(await browser.handleRequest({ context, request: { method: 'GET', path: '/api/browser/state' } }))
             .toMatchObject({ body: { ok: true, value: { postingAccounts: { [origin]: replacement } } } });
-        expect(await tools.dispatch({ context, call: { ...change, operationId: 'remove', input: { origin, account: null } } }))
-            .toMatchObject({ ok: true, value: { status: 'completed' } });
+        const operationId = 'remove';
+        expect(await tools.dispatch({ context, call: { ...change, operationId, input: { origin, account: null } } }))
+            .toMatchObject({ ok: true, value: { status: 'pending' } });
+        expect(await accounts.get({ context, origin })).toEqual({ ok: true, value: replacement });
+        const removal = await tools.card({ context, operationId });
+        if (!removal.ok || !removal.value) throw new Error('Missing account removal approval');
+        expect(await tools.answer({ context, approver, response: { operationId, cardId: removal.value.cardId,
+            argumentsDigest: removal.value.argumentsDigest, choice: 'allow' } })).toMatchObject({ ok: true });
         expect(await accounts.get({ context, origin })).toEqual({ ok: true, value: null });
         expect(await accounts.get(other)).toEqual({ ok: true, value: old });
     } finally {
