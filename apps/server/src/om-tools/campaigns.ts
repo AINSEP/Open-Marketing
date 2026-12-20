@@ -107,7 +107,7 @@ Returns: A launch proposal with operations and exact arguments. Use the proposal
 Side effects: Saves proposal evidence. A proposal alone never starts ads or dispatches spend.
 Fails when: The flight already ended (expired) or paused creation or creative evidence changed (conflict)`, policy: 'write', schema: z.strictObject({ campaignId: idSchema.describe('ID of the verified paused sandbox campaign.'), flight: z.strictObject({ window: timeWindowSchema.describe('Planned start and end instants.'), expectedExposure: moneySchema.describe('Expected monetary exposure for the full flight.'), timezone: idSchema.describe('Time zone used for the planned schedule.') }).describe('Flight dates and exposure to review.') }),
             invoke: ({ context, value, signal }) => service.proposeLaunch({ context, ...value }, { signal }) }),
-            search: { keywords: ['launch a campaign, proposal, flight dates, expected spend', 'go live', 'start ads'],
+            search: { keywords: ['campaign launch', 'launch a campaign', 'prepare launch', 'launch proposal', 'flight dates', 'expected spend', 'go live'],
                 queries: ['Get this campaign ready to go live next Friday.', 'Can we launch the new ads next week?'] } },
         { ...serviceDefinition({ name: 'om_campaign_reconcile', capability: `Check how a sandbox campaign operation ended and save its readback.
 Use when: An earlier sandbox creation or launch returned an uncertain outcome or needs confirmation.
