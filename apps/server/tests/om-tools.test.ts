@@ -787,13 +787,15 @@ it('validates generated input schemas, keeps large ones, and rejects only pathol
     expect(() => toolInputSchema({ schema: deep })).toThrow(z.ZodError);
 });
 
-it('classifies unknown declarations as write and fails closed without financial or typed bindings', async () => {
+it('uses exact spend approval without financial bindings and retains typed consent and halt dispatch', async () => {
     expect(toolPolicy({ effects: [] })).toBe('write'); expect(toolPolicy({ effects: ['read', 'unknown'] })).toBe('write');
     expect(toolPolicy({ effects: ['unknown', 'ad_spend'] })).toBe('spend');
     expect(toolPolicy({ effects: ['read', 'destructive'] })).toBe('destructive');
     for (const effect of ['ad_spend', 'generation', 'conversion', 'halt_stop'] as const) {
         const f = fixture({}); f.definition.effects = [effect];
-        expect(await f.tools.dispatch({ context: agent, call: f.call })).toMatchObject({ ok: false, error: { code: effect === 'conversion' || effect === 'halt_stop' ? 'forbidden' : 'not_implemented' } });
+        const result = await f.tools.dispatch({ context: agent, call: f.call });
+        if (effect === 'conversion' || effect === 'halt_stop') expect(result).toMatchObject({ ok: false, error: { code: 'forbidden' } });
+        else expect(result).toMatchObject({ ok: true, value: { status: 'pending', cardId: expect.any(String) } });
         expect(f.effects).toEqual([]); await f.tools.dispose({});
     }
 });

@@ -103,7 +103,7 @@ it('only one hosted image can reach an exact card or dispatch', async () => {
       response: { cardId: card.cardId, operationId, argumentsDigest: card.argumentsDigest, choice: 'allow' } });
   };
   try {
-    expect(await f.tools.dispatch({ context: f.context, call })).toMatchObject({ ok: true, value: { status: 'pending' } });
+    expect(await f.tools.dispatch({ context: f.context, call: { ...call, operationId: 'generic-image', input: { ...call.input, operationId: 'generic-image' } } })).toMatchObject({ ok: true, value: { status: 'pending' } });
     expect(await image.invoke({ context: f.context, input: call.input })).toMatchObject({ ok: false });
 
     // Exercise exact review independently of the real financial gate using a fixture-only publish policy.
@@ -253,7 +253,7 @@ it('hosted reads report safe failures and deferred video stays unavailable', asy
     const diagnostic = { name: video.name, description: expect.stringContaining(video.unavailableReason!) };
     const imageDiagnostic = { name: image.name, description: expect.not.stringContaining('Unavailable —') };
     expect(await f.tools.list({ context: f.agent, query: 'generate_video', limit: 5 })).toMatchObject({
-      ok: true, value: { items: [diagnostic, imageDiagnostic], cursor: null },
+      ok: true, value: { items: [imageDiagnostic, diagnostic], cursor: null },
     });
     expect(await f.tools.describe({ context: f.agent, name: video.name })).toMatchObject({ ok: true, value: diagnostic });
     expect(await f.tools.dispatch({ context: f.context, call: { name: video.name, operationId: 'video', input: { operationId: 'video', arguments: {} } } }))
@@ -657,7 +657,7 @@ it.each([{ effects: ['read'], policy: 'read' }, { effects: ['ad_spend'], policy:
   await sessions.reload({ context: f.context, connection: f.connection });
   const definition = value({ result: await sessions.definitions({ context: f.context }) })[0];
   expect(definition.policy).toBe(policy);
-  expect(!!definition.unavailableReason).toBe(policy === 'spend');
+  expect(definition.unavailableReason).toBeUndefined();
   await sessions.close({ context: f.context, connectionId: f.connection.connectionId });
 });
 
