@@ -122,6 +122,7 @@ async function requestWire(required: { dependencies: Pick<NaverDependencies, "fe
   // Closed command fields bound generated URLs below 1KiB, well within the 64KiB request cap.
   const signature = createHmac("sha256", credential.secretKey).update(`${now}.GET.${wire.path}`).digest("base64");
   const deadline = dependencies.createDeadline?.({ timeoutMs: 15000 });
+  // JINI gap: this deadline port injects an AbortSignal, while createDeadlineSignal takes a cancellable wait.
   const signal = deadline && optional?.signal ? AbortSignal.any([deadline, optional.signal]) : deadline ?? optional?.signal;
   try {
     const response = await dependencies.fetch(url, { method: "GET", redirect: "error", signal, headers: { "X-Timestamp": String(now), "X-API-KEY": credential.apiKey, "X-Customer": required.accountId, "X-Signature": signature } });

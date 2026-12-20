@@ -146,6 +146,7 @@ async function authenticatedGet(required: { input: Checked; path: string }, opti
   if (!epochSchema.safeParse(now).success) return failure({ code: "invalid_input" });
   const signature = createHmac("sha256", credential.data.secretKey).update(`${now}.GET.${path}`).digest("base64");
   const deadline = dependencies.createDeadline({ timeoutMs: 15000 });
+  // JINI gap: this deadline port injects an AbortSignal, while createDeadlineSignal takes a cancellable wait.
   const signal = optional?.signal ? AbortSignal.any([deadline, optional.signal]) : deadline;
   const response = await dependencies.fetch("https://api.searchad.naver.com" + path, { method: "GET", redirect: "error", signal,
     headers: { "X-Timestamp": String(now), "X-API-KEY": credential.data.apiKey, "X-Customer": configuration.accountId, "X-Signature": signature } });

@@ -13,6 +13,7 @@ import type { AddonFederationEffects } from './addon-federation.js';
  */
 export function createNodeFederationEffects(required: { fetch: typeof fetch; stdio: (input: StdioServerParameters) => Transport }): AddonFederationEffects {
   return {
+    // JINI gap: createFetchMcpHttpExchange does not pass the request signal to its body reader, so it cannot cancel a stalled response stream independently of fetch.
     exchange: { async send(input, options) {
       const response = await required.fetch(input.url, { method: input.method, headers: input.headers,
         body: options?.body, signal: options?.signal, redirect: 'error' });

@@ -182,3 +182,39 @@ it("preserves an uncertain SMS outcome after the POST deadline and does not rese
   expect(await submit()).toEqual(unknown);
   expect(setup.ledger.get(intent.deliveryId)?.outcome).toEqual(unknown);
 });
+
+it("sends Basic auth only to the bound endpoint and drops a redirect carrying the credential", async () => {
+  const payload = Buffer.from(credential.apiKeySid + ":" + credential.apiKeySecret).toString("base64");
+  const setup = fixture({ response: () => new Response(payload, {
+    status: 302, headers: { Location: "https://redirect.example.test/" },
+  }) });
+  expect(await setup.adapter.invoke(invocation)).toEqual({ ok: false, error: {
+    code: "unavailable", message: "Twilio read unavailable", retryable: false,
+  } });
+  expect(setup.fetch).toHaveBeenCalledTimes(1);
+  const [url, init] = setup.fetch.mock.calls[0]!;
+  expect(String(url)).toBe("https://api.twilio.com/2010-04-01/Accounts/" + binding.accountId + ".json");
+  expect(init?.redirect).toBe("error");
+  expect(new Headers(init?.headers).get("authorization")).toBe("Basic " + payload);
+  expect(JSON.stringify(setup.events)).not.toContain(payload);
+});
+
+it("attributes caller cancellation during a read even when fetch returns a response", async () => {
+  const setup = fixture();
+  const controller = new AbortController();
+  let cancelled = false;
+  const body = new ReadableStream({
+    start(stream) { stream.enqueue(Buffer.from(JSON.stringify({ ...accountBody, auth_token: credential.apiKeySecret }))); },
+    cancel() { cancelled = true; },
+  });
+  setup.fetch.mockImplementationOnce(async () => {
+    controller.abort(new DOMException("Operator cancelled", "AbortError"));
+    return new Response(body);
+  });
+  expect(await setup.adapter.invoke(invocation, { signal: controller.signal })).toEqual({ ok: false, error: {
+    code: "cancelled", message: "Twilio read cancelled", retryable: false,
+  } });
+  expect(setup.fetch.mock.calls[0]?.[1]?.signal?.reason).toBe(controller.signal.reason);
+  expect(cancelled).toBe(true);
+  expect(JSON.stringify(setup.events)).not.toContain(credential.apiKeySecret);
+});

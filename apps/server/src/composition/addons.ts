@@ -525,13 +525,20 @@ export function bindServerAddons(required: { context: CallContext; db: Credentia
         return parseAgentCapabilities({ bytes: await credentialFile({ plugin: input.plugin, path: capabilityPath, maxBytes: 65536 }) });
     }
 
+    /** A hosted MCP overlay does not admit a plugin's local process transports. */
+    async function hostAgentRoster(input: Parameters<typeof parseAgentPluginRoster>[0]): Promise<ExternalMcpConnection[]> {
+        const connections = parseAgentPluginRoster(input);
+        const overlay = await hostOverlay({ pluginId: input.pluginId });
+        return overlay?.hostedMcp ? connections.filter(connection => connection.server.type !== 'stdio') : connections;
+    }
+
     async function installedRoster(input: { plugin: InstalledAgentPlugin }): Promise<ExternalMcpConnection[]> {
         const { plugin } = input;
         if (plugin.files.includes(capabilityPath)) await agentDeclarations(input);
         const manifest = await credentialFile({ plugin, path: 'plugin.json', maxBytes: 65536 });
         const configuration = plugin.files.includes('mcp.json')
             ? await credentialFile({ plugin, path: 'mcp.json', maxBytes: 65536 }) : undefined;
-        return parseAgentPluginRoster({ pluginId: plugin.pluginId, revision: plugin.archiveDigest,
+        return hostAgentRoster({ pluginId: plugin.pluginId, revision: plugin.archiveDigest,
             pluginManifest: JSON.parse(Buffer.from(manifest).toString('utf8')), configuration });
     }
 
@@ -631,7 +638,7 @@ export function bindServerAddons(required: { context: CallContext; db: Credentia
                 parseAgentCapabilities({ bytes: input.files.get(capabilityPath) });
                 const archive = Buffer.from(input.revision, 'hex');
                 const args = { archive, expectedSha256: createHash('sha256').update(archive).digest('hex'), archiveReader: addonAgentArchiveReader(input), layout, workspaceId: scopeId };
-                const connections = parseAgentPluginRoster({ pluginId: fields.data.name, revision: args.expectedSha256,
+                const connections = await hostAgentRoster({ pluginId: fields.data.name, revision: args.expectedSha256,
                     configuration: input.files.get('mcp.json'), pluginManifest: manifest });
                 // Preview owns Jini's full format/identity validation, including bounded staging cleanup.
                 const preview = await lifecycle.installAgentPlugin(args, { previewOnly: true }).catch(error => refuseAgentInstall({ error }));

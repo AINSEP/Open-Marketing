@@ -79,8 +79,9 @@ async function invokeRead<K extends keyof Reads>(required: { dependencies: Depen
     if (!context.ok) return context;
     const input = capabilityCatalog[id].input.safeParse(call.input);
     if (!input.success) return failure({ code: "invalid_input", message: "Invalid Meta read input" });
-    const read = boundedReader({ dependencies, context: context.value, id, input: input.data }, optional);
-    const result = await executeRead({ dependencies, read, input: input.data });
+    // JINI gap: the signal passed to host ports must stay linked to the caller after the read returns.
+    const signal = AbortSignal.any([AbortSignal.timeout(30000), ...(optional?.signal ? [optional.signal] : [])]);
+    const result = await executeRead({ dependencies, read: boundedReader({ dependencies, context: context.value, id, input: input.data, signal }), input: input.data });
     if (!result.ok) return result;
     const output = capabilityCatalog[id].output.safeParse(result.value);
     if (!output.success) return failure({ code: "invalid_input", message: "Invalid Meta read output" });
@@ -96,9 +97,8 @@ function executeRead(required: { dependencies: Dependencies; read: ReadCall; inp
  * The dispatch/fetch supplied by the host owns egress audit and trace instrumentation.
  * At most 27 responses of <=1 MiB each bound aggregate bytes to 27 MiB.
  */
-function boundedReader(required: { dependencies: Dependencies; context: CallContext; id: keyof Reads; input: unknown }, optional?: CallOptions): ReadCall {
-  const { dependencies, context } = required;
-  const signal = AbortSignal.any([AbortSignal.timeout(30000), ...(optional?.signal ? [optional.signal] : [])]);
+function boundedReader(required: { dependencies: Dependencies; context: CallContext; id: keyof Reads; input: unknown; signal: AbortSignal }): ReadCall {
+  const { dependencies, context, signal } = required;
   const argumentsDigest = digest({ value: { capabilityId: required.id, input: required.input } });
   let requests = 0;
   return async input => {

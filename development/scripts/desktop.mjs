@@ -10,7 +10,7 @@ import { dirname, join } from 'node:path';
 
 const root = process.cwd();
 const stampFile = join(root, '.tmp/desktop-build-stamp');
-const paths = ['apps', 'features', 'packages', 'content', 'development/scripts/build.mjs', 'development/scripts/build-agent-plugins.mjs', 'package.json', 'pnpm-lock.yaml', '.pnpmfile.cjs'];
+const paths = ['apps', 'features', 'packages', 'content', 'development/scripts/build.mjs', 'development/scripts/build-agent-plugins.mjs', 'package.json', 'pnpm-lock.yaml'];
 const packages = ['server', 'studio', 'agent', 'desktop'].flatMap(name => ['--filter', `@open-marketing/${name}...`]);
 
 const git = ({ args }) => spawnSync('git', args, { cwd: root, encoding: 'utf8', maxBuffer: 1 << 28 }).stdout;
