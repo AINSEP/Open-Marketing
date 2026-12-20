@@ -15,7 +15,7 @@
   min-width: 0;
   border: 1px solid var(--jini-border);
   border-radius: var(--om-chart-radius);
-  background: var(--jini-bg, #fff); /* owner 12-20: white charts, not gray */
+  background: var(--jini-bg); /* owner 12-20: white charts, not gray */
   overflow: hidden;
 }
 .om-report [data-chart-renderer]:not(:empty) { padding: var(--om-chart-padding) }

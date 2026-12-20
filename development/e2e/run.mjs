@@ -82,12 +82,15 @@ function validateLaneFlags({ values, liveCli }) {
 
 function namedCases({ values }, { liveCli = false } = {}) {
   if (values.batch === undefined && values.cases === undefined) return undefined;
-  const count = Number(z.string().regex(/^(?:1[5-9]|2\d|30)$/).parse(values.batch ?? '20'));
+  // Live CLI batches cover the whole live lane, which is smaller than 15 cases.
+  const sizes = liveCli ? /^(?:[2-9]|[12]\d|30)$/ : /^(?:1[5-9]|2\d|30)$/;
+  const count = Number(z.string().regex(sizes).parse(values.batch ?? '20'));
   assert(values.cases, '--batch requires --cases with comma-separated scenario IDs');
   assert(!values.scenario && !values.replay && !values.shard && !values.attempts && !values.trace,
     '--cases supplies its own selection, attempt count and per-case trace');
-  assert(!values.live && !liveCli && (!values.surface || values.surface === 'web'),
-    '--cases currently supports scripted web sessions only');
+  // One visible browser and one CLI staging serve every live CLI case; only app state resets between cases.
+  assert(!values.live && (!values.surface || values.surface === 'web'),
+    '--cases supports scripted and live CLI web sessions only');
   const ids = [];
   for (const id of values.cases.split(',')) ids.push(id.trim());
   assert(ids.length === count && new Set(ids).size === count && ids.every(Boolean), 'Expected ' + count + ' distinct case IDs');
@@ -468,7 +471,7 @@ function selectBatch({ scenarios, ids }) {
 async function createBatch({ options }) {
   const isolated = await attemptScratch({ options });
   try {
-    return { isolated, web: await openBatchWeb({ isolated }, { headed: options.headed }) };
+    return { isolated, web: await openBatchWeb({ isolated }, { headed: options.headed || options.liveCli }) };
   } catch (error) {
     await isolated.remove();
     throw error;
