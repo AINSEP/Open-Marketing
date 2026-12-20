@@ -1,6 +1,6 @@
 /** Shared OM tool and approval continuation for provider turns and native CLI MCP calls. */
 import { z } from 'zod';
-import { boundedJsonSchema, idSchema, agentPluginUsageItemSchema, addonSummarySchema, confirmationCardSchema, operationPollSchema, parseBoundary, postGuardName, toolFailureReasons, toolDisplayNameSchema, toolCallSchema, toolOperationSchema, toolResultSchema } from '@open-marketing/contracts';
+import { boundedJsonSchema, idSchema, agentPluginUsageItemSchema, addonSummarySchema, confirmationCardSchema, operationPollSchema, parseBoundary, postGuardName, studioToolInputRepairSchema, toolFailureReasons, toolDisplayNameSchema, toolCallSchema, toolOperationSchema, toolResultSchema } from '@open-marketing/contracts';
 import type { AgentPluginUsageItem, AppError, ClockPort, ConfirmationCard, IdPort, RunEvent, StartRunRequest, ToolCall, ToolDescriptor, ToolOperation, ToolResult, ToolResultPayload } from '@open-marketing/contracts';
 import type { ProviderToolCall, ProviderToolResult } from '@jini-ai/agent-runtime/providers/tool-turn';
 import { META_TOOLS } from '@jini-ai/mcp';
@@ -25,7 +25,8 @@ export async function executeOmTool(required: ToolExecution & { call: ProviderTo
     const result = await required.deps.client.executeTool({ run: required.state.request, call: call.value, signal: required.state.signal });
     if (!required.isActive({})) throw new Error('Model tool unavailable');
     if (!result.ok) {
-        return publishToolFailure({ emit: required.emit, operationId: target.operationId, status: 'failed', code: result.error.code, failureStage: result.failureStage });
+        const reason = studioToolInputRepairSchema.safeParse(result.error.message).data;
+        return publishToolFailure({ emit: required.emit, operationId: target.operationId, status: 'failed', code: result.error.code, failureStage: result.failureStage, reason });
     }
     const parsed = parseBoundary({ schema: toolResultSchema, input: result.value });
     if (!parsed.ok) throw new Error('Model tool result unavailable');
@@ -78,7 +79,7 @@ function deliverResult(required: ToolExecution & { call: ProviderToolCall; targe
     return { content };
 }
 /** Use the same public code and reason in the run transcript and the model tool reply. */
-function publishToolFailure(required: Pick<ToolExecution, 'emit'> & { operationId: string; status: 'failed' | 'unknown'; code: AppError['code']; failureStage?: ModelToolReply['failureStage']; reason?: 'Plugin guidance is excluded in this conversation.' }): ProviderToolResult & { isError: true } {
+function publishToolFailure(required: Pick<ToolExecution, 'emit'> & { operationId: string; status: 'failed' | 'unknown'; code: AppError['code']; failureStage?: ModelToolReply['failureStage']; reason?: z.infer<typeof studioToolInputRepairSchema> | 'Plugin guidance is excluded in this conversation.' }): ProviderToolResult & { isError: true } {
     const { code, status, operationId } = required;
     const result: ToolResultPayload['result'] = status === 'unknown'
         ? { status, error: { code, message: 'OM could not verify the outcome. Reconcile before retrying.' } }
