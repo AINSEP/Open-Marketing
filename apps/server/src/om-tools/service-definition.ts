@@ -12,7 +12,7 @@ export function serviceDefinition<T>(required: { name: string; capability: strin
     bindOperationId?: true; ownerRoute?: keyof typeof routes; ownerOnly?: true; delegatedOwnerApproval?: true; preservePrincipal?: true; outputSchema?: z.ZodType; sideEffects?: OmToolDefinition['sideEffects']; effects?: OmToolDefinition['effects'];
     prepareReview?(input: { context: CallContext; value: T; signal?: AbortSignal }): ReturnType<NonNullable<OmToolDefinition['prepareReview']>>;
     invoke(input: { context: CallContext; value: T; operationId?: string; signal?: AbortSignal }): Promise<Outcome<unknown>> }): OmToolDefinition {
-    return { name: required.name, capability: required.capability, description: required.capability + '. Returns the scoped service result. Invalid inputs or missing authority fail explicitly.',
+    return { name: required.name, capability: required.capability, description: required.capability + '',
         effects: required.effects ?? [required.policy], policy: required.policy, revision: '1', ownerRoute: required.ownerRoute, bindOperationId: required.bindOperationId,
         ownerOnly: required.ownerOnly ?? required.delegatedOwnerApproval, delegatedOwnerApproval: required.delegatedOwnerApproval, sideEffects: required.sideEffects,
         inputSchema: toolInputSchema({ schema: required.schema }), parse: input => parseBoundary({ schema: required.schema, input: input.input }),
