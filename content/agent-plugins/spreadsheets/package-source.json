@@ -1,1 +1,1 @@
-{ "registryPackage": "@jini-ai/agent-plugins/spreadsheets", "pages": ["ui"] }
+{ "registryPackage": "@jini-ai/agent-plugins/spreadsheets", "pages": ["ui"], "stdioEntry": "runtime/server.cjs" }

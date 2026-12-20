@@ -10,7 +10,8 @@ import { fixtureDownload } from './f10-receipt-fixture.mjs';
 import { randomUUID } from 'node:crypto';
 import { appendFileSync, existsSync, readFileSync } from 'node:fs';
 import { readFile, realpath, writeFile } from 'node:fs/promises';
-import { join } from 'node:path';
+import { join, relative } from 'node:path';
+import { createRequire } from 'node:module';
 import { z } from 'zod';
 import { root, loopback, paths } from './environment.mjs';
 import { awaitRelease, modelUpstream, setting } from './model.mjs';
@@ -190,6 +191,26 @@ function fixtureCreativeRenderer() {
   };
 }
 
+/** The fixture lane still refuses arbitrary child processes, including lookalike installed files. */
+async function guardBundledStdio({ io, stateRoot, fault }) {
+  const require = createRequire(join(root, 'apps/server/package.json'));
+  const entry = 'runtime/server.cjs';
+  const expected = await readFile(require.resolve('@jini-ai/agent-plugins/spreadsheets/' + entry));
+  const open = io.addonFederation.openStdio;
+  const addons = await realpath(stateRoot).then(path => join(path, 'addons'));
+  io.addonFederation.openStdio = async input => {
+    const { server } = input;
+    if (server.command !== 'node' || server.args?.length !== 1 || server.env)
+      throw fault({ message: 'External MCP subprocess refused in the fixture lane' });
+    const path = await realpath(server.args[0]).catch(() => undefined);
+    if (!path || !/^[a-z0-9.-]+\/agent-plugins\/ws\/[a-z0-9.-]+\/spreadsheets\/package\/sha256\/[a-f0-9]{64}\/runtime\/server\.cjs$/.test(relative(addons, path).replaceAll('\\', '/')))
+      throw fault({ message: 'External MCP subprocess refused in the fixture lane' });
+    const actual = await readFile(path);
+    if (!actual.equals(expected)) throw fault({ message: 'Bundled MCP subprocess bytes differ from the fixture package' });
+    return open(input);
+  };
+}
+
 function configureAgentEffects({ io, env, config }) {
   const fixturePicker = ['41', '59', '76'].includes(config.scenario);
   if (!fixturePicker && !env.JINI_DRIVER_DIR && !(config.liveCli && env.OM_E2E_CODEX_HOME)) return;
@@ -251,7 +272,7 @@ async function main() {
   io.agentPlugins.fetch = pluginFetch({ origin: config.fixtureOrigin, fault, fixture: config.fixture });
   configureItem3({ io, config });
   io.addonFederation.exchange.send = async () => { throw fault({ message: 'External MCP request refused in the fixture lane' }); };
-  io.addonFederation.openStdio = async () => { throw fault({ message: 'External MCP subprocess refused in the fixture lane' }); };
+  await guardBundledStdio({ io, stateRoot: env.OM_STATE_ROOT, fault });
   const refuseOAuth = async () => { throw fault({ message: 'External OAuth request refused in the fixture lane' }); };
   io.oauth.fetchFn = refuseOAuth;
   io.oauth.pluginExchangeGet = refuseOAuth;

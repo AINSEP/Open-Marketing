@@ -165,6 +165,7 @@ export function bindServerAddons(required: { context: CallContext; db: Credentia
         decodeUpload: (input, options) => decodeAddonUpload({ ...input, archiveReader: required.effects.archiveReader }, options) });
     const builtInCharts = new Set<string>();
     const failedCatalogs = new Set<string>();
+    let bundledDefaults: ReadonlyMap<string, BundledDefault> = new Map();
     const addons: InspectableAddons = { ...service, list: listWithOrigin,
         install: (input, options) => publishChange({ context: input.context, result: service.install(input, options) }),
         setEnabled: (input, options) => publishChange({ context: input.context, result: service.setEnabled(input, options) }),
@@ -230,9 +231,9 @@ export function bindServerAddons(required: { context: CallContext; db: Credentia
         start: () => addonBoundary({ context: required.context, dependencies: required, operation: 'addons.start', run: async () => {
             await lifecycle.reconcileAgentPluginUpdates({ workspaceId: scopeId });
             await seedCharts();
-            const bundled = await seedBundledAgentPlugins({ lifecycle, layout, workspaceId: scopeId, effects: required.effects,
+            bundledDefaults = await seedBundledAgentPlugins({ lifecycle, layout, workspaceId: scopeId, effects: required.effects,
                 sourceRoot: join(required.projectRoot, 'content', 'agent-plugins') });
-            await restoreAgentPlugins({ bundled });
+            await restoreAgentPlugins({ bundled: bundledDefaults });
             for (const addon of await repo.list({ context: required.context })) {
                 if (addon.kind !== 'agent-plugin') await restore({ addon });
             }
@@ -516,7 +517,8 @@ export function bindServerAddons(required: { context: CallContext; db: Credentia
         const extensions = z.object({ extensions: z.record(z.string(), z.unknown()) }).parse(manifest).extensions;
         const metadata = z.record(z.string(), z.unknown()).optional().parse(extensions['io.github.ainsep.openmarketing']);
         // A portable plugin such as Calendar can supply a trusted page without declaring an OM backend.
-        if (metadata === undefined) return { manifest, metadata: {} as Record<string, unknown>, admitted: false, capabilities: [] };
+        if (metadata === undefined) return { manifest, metadata: {} as Record<string, unknown>,
+            admitted: bundledStdioEntry({ plugin: input.plugin }) !== undefined, capabilities: [] };
         const declaration = await agentCapabilities({ ...input, metadata });
         const admitted = z.boolean().default(true).parse(metadata.admitted) && declaration.admitted;
         return { manifest, metadata, admitted, capabilities: declaration.capabilities };
@@ -542,14 +544,32 @@ export function bindServerAddons(required: { context: CallContext; db: Credentia
         return overlay?.hostedMcp ? connections.filter(connection => connection.server.type !== 'stdio') : connections;
     }
 
+    function bundledStdioEntry({ plugin }: { plugin: PackageIdentity }): string | undefined {
+        const bundled = bundledDefaults.get(plugin.pluginId);
+        return bundled?.archiveDigest === plugin.archiveDigest ? bundled.stdioEntry : undefined;
+    }
+
+    /** Resolve only the manifest entry approved by the host descriptor and copied into Jini's installed snapshot. */
+    async function bindBundledStdio({ plugin, connection, entry }: { plugin: InstalledAgentPlugin; connection: ExternalMcpConnection; entry: string }): Promise<ExternalMcpConnection> {
+        const server = connection.server;
+        if (server.type !== 'stdio') return connection;
+        if (server.command !== 'node' || server.args?.length !== 1 || server.args[0] !== '${PLUGIN_ROOT}/' + entry || !plugin.files.includes(entry))
+            throw new Error('Bundled stdio declaration differs from the admitted entry');
+        const path = await lifecycle.assertContainedOnDisk({ packageRoot: plugin.packageRoot, entryPath: entry });
+        if (await required.effects.filesystem.realpath(path) !== join(plugin.packageRoot, entry)) throw new Error('Bundled stdio entry link refused');
+        return { ...connection, server: { type: 'stdio', command: 'node', args: [path] } };
+    }
+
     async function installedRoster(input: { plugin: InstalledAgentPlugin }): Promise<ExternalMcpConnection[]> {
         const { plugin } = input;
         if (plugin.files.includes(capabilityPath)) await agentDeclarations(input);
         const manifest = await credentialFile({ plugin, path: 'plugin.json', maxBytes: 65536 });
         const configuration = plugin.files.includes('mcp.json')
             ? await credentialFile({ plugin, path: 'mcp.json', maxBytes: 65536 }) : undefined;
-        return hostAgentRoster({ pluginId: plugin.pluginId, revision: plugin.archiveDigest,
+        const connections = await hostAgentRoster({ pluginId: plugin.pluginId, revision: plugin.archiveDigest,
             pluginManifest: JSON.parse(Buffer.from(manifest).toString('utf8')), configuration });
+        const entry = bundledStdioEntry({ plugin });
+        return entry ? Promise.all(connections.map(connection => bindBundledStdio({ plugin, connection, entry }))) : connections;
     }
 
     /** One SQL commit for the catalog revision and its complete disabled roster. */
@@ -897,14 +917,15 @@ function refuseAgentInstall(required: { error: unknown }): never {
     throw required.error;
 }
 type BundledScan = { files: Map<string, Uint8Array>; bytes: number; entries: number };
-type BundledDefault = { archiveDigest: string; enabled: boolean };
+type BundledDefault = { archiveDigest: string; enabled: boolean; stdioEntry?: string };
 const bundledExtensionSchema = z.object({ capabilities: z.union([
     z.array(z.unknown()), z.record(z.string(), z.object({ binding: z.string().optional() }).passthrough()),
 ]).optional() }).passthrough();
 /** `pages` names package-relative folders a host page loads from the installed snapshot (Calendar's ui/).
  * They are copied like bindings, so a trusted verdict's packageRoot holds the bytes the page serves. */
 const packageSourceSchema = z.strictObject({ registryPackage: z.string().max(128).regex(/^@jini-ai\/agent-plugins\/[a-z0-9]+(?:-[a-z0-9]+)*$/),
-    pages: z.array(z.string().min(1).max(128)).min(1).max(8).optional() });
+    pages: z.array(z.string().min(1).max(128)).min(1).max(8).optional(),
+    stdioEntry: z.string().min(1).max(128).regex(/\/[^/]+\.cjs$/).optional() });
 const bundledArtifacts = new Set(['node_modules', 'dist', 'build', '.git', '.cache', '.turbo', '.vite', 'coverage']);
 
 /** Removable host workaround for Jini 0.4.6's whole-tree packing and extraction-before-dedup.
@@ -938,7 +959,7 @@ async function seedBundledAgentPlugins(required: { lifecycle: AgentPluginLifecyc
                 archiveReader: addonAgentArchiveReader(source), layout: required.layout, workspaceId: required.workspaceId }, { pruneSupersededRevisions: false });
         }
         await required.lifecycle.recordBundledAgentPluginIfAbsent({ workspaceRoot: world.root, pluginId: source.pluginId }, { enabled: source.enabled });
-        seeded.push({ pluginId: source.pluginId, archiveDigest, enabled: source.enabled });
+        seeded.push({ pluginId: source.pluginId, archiveDigest, enabled: source.enabled, stdioEntry: source.stdioEntry });
     }
     await required.lifecycle.recordBundledAgentPluginDigests({ workspaceRoot: world.root, seeded });
     return new Map(seeded.map(plugin => [plugin.pluginId, plugin]));
@@ -963,22 +984,16 @@ async function hasAgentPackageDigest(required: { effects: AddonEffects; lifecycl
  * LICENSE/NOTICE accompany redistributed package bytes. The existing upload decoder owns hashing.
  */
 async function readBundledPackage(required: { effects: AddonEffects; sourceDir: string }) {
-    let sourceDir = await required.effects.filesystem.realpath(required.sourceDir);
-    let entries = await required.effects.filesystem.readdir(sourceDir, { withFileTypes: true });
-    const declaration = entries.find(entry => entry.name === 'package-source.json');
-    const hasLocalManifest = entries.some(entry => entry.name === 'plugin.json');
-    let pages: string[] = [];
-    if (declaration) {
-        if (hasLocalManifest || !declaration.isFile()) throw new Error('Invalid bundled package source');
-        const bytes = await required.effects.skillFilesystem.readFile({ path: join(sourceDir, declaration.name), maxBytes: 1024 });
-        const source = packageSourceSchema.parse(JSON.parse(Buffer.from(bytes).toString('utf8')));
-        const { registryPackage } = source;
-        pages = bundledPaths({ paths: source.pages ?? [] });
-        const manifestPath = createRequire(import.meta.url).resolve(registryPackage);
-        z.literal('plugin.json').parse(basename(manifestPath));
-        sourceDir = dirname(await required.effects.filesystem.realpath(manifestPath));
-        entries = await required.effects.filesystem.readdir(sourceDir, { withFileTypes: true });
-    } else if (!hasLocalManifest) return undefined;
+    const localSource = await required.effects.filesystem.realpath(required.sourceDir);
+    const localEntries = await required.effects.filesystem.readdir(localSource, { withFileTypes: true });
+    const declaration = localEntries.find(entry => entry.name === 'package-source.json');
+    const hasLocalManifest = localEntries.some(entry => entry.name === 'plugin.json');
+    if (!declaration && !hasLocalManifest) return undefined;
+    const registry = declaration ? await resolveRegistryBundle({ effects: required.effects, path: join(localSource, declaration.name),
+        valid: !hasLocalManifest && declaration.isFile() }) : undefined;
+    const sourceDir = registry?.sourceDir ?? localSource;
+    const entries = registry?.entries ?? localEntries;
+    const { pages = [], stdioEntry } = registry ?? {};
     const bytes = await required.effects.skillFilesystem.readFile({ path: join(sourceDir, 'plugin.json'), maxBytes: 65536 });
     const manifest = parseAgentPluginManifest({ value: boundedJsonSchema.parse(JSON.parse(Buffer.from(bytes).toString('utf8'))) },
         { identityNamespace: 'io.github.ainsep.openmarketing' });
@@ -996,6 +1011,7 @@ async function readBundledPackage(required: { effects: AddonEffects; sourceDir: 
         ...(runtime.some(entry => entry.name === 'index.mjs') ? runtime.filter(entry => !entry.name.startsWith('.')).map(entry => 'io.github.ainsep.openmarketing/dist/' + entry.name) : []),
         ...bundledBindings({ value: manifest.manifest.extensions?.['io.github.ainsep.openmarketing'] }),
         ...pages,
+        ...(stdioEntry ? [dirname(stdioEntry)] : []),
     ]);
     const scan: BundledScan = { files: new Map(), bytes: 0, entries: 0 };
     for (const path of paths) await readBundledPath({ ...required, sourceDir, path, scan });
@@ -1003,7 +1019,20 @@ async function readBundledPackage(required: { effects: AddonEffects; sourceDir: 
         files: [...scan.files].map(([path, content]) => ({ path, base64: Buffer.from(content).toString('base64') })) } }) });
     const extension = manifest.manifest.extensions?.['io.github.ainsep.openmarketing'];
     const enabled = declaration !== undefined || z.object({ enabled: z.boolean().default(true) }).parse(extension ?? {}).enabled;
-    return { ...decoded, pluginId: manifest.manifest.name, enabled };
+    return { ...decoded, pluginId: manifest.manifest.name, enabled, stdioEntry };
+}
+
+async function resolveRegistryBundle({ effects, path, valid }: { effects: AddonEffects; path: string; valid: boolean }) {
+    if (!valid) throw new Error('Invalid bundled package source');
+    const bytes = await effects.skillFilesystem.readFile({ path, maxBytes: 1024 });
+    const source = packageSourceSchema.parse(JSON.parse(Buffer.from(bytes).toString('utf8')));
+    const pages = bundledPaths({ paths: source.pages ?? [] });
+    const [stdioEntry] = bundledPaths({ paths: source.stdioEntry ? [source.stdioEntry] : [] });
+    const manifestPath = createRequire(import.meta.url).resolve(source.registryPackage);
+    z.literal('plugin.json').parse(basename(manifestPath));
+    const sourceDir = dirname(await effects.filesystem.realpath(manifestPath));
+    const entries = await effects.filesystem.readdir(sourceDir, { withFileTypes: true });
+    return { sourceDir, entries, pages, stdioEntry };
 }
 
 /** Only validated, package-relative binding paths are copied; caches cannot be declared back in. */
