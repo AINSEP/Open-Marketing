@@ -1,4 +1,3 @@
-import { readFileSync } from 'node:fs';
 import { expect, it } from 'vitest';
 import { withToolDescriptionCatalog } from './tool-description-catalog.js';
 
@@ -40,10 +39,6 @@ function undescribedProperties({ schema, path }: { schema: Schema; path: string 
 }
 
 const requiredSections = ['Use when:', 'Returns:', 'Fails when:'];
-// The staged rollout tracks exact command IDs. Remove an ID when its owner fixes its metadata.
-const deferredCommandIds = JSON.parse(readFileSync(
-    new URL('./fixtures/tool-description-deferred.json', import.meta.url), 'utf8',
-)) as string[];
 
 it('lints descriptions and argument documentation in the registered catalog', async () => {
     await withToolDescriptionCatalog({ check(commands) {
@@ -72,9 +67,6 @@ it('lints descriptions and argument documentation in the registered catalog', as
             for (const id of ids) addError({ id, message: 'Repeated description suffix: ' + suffix });
         }
         console.info('Tool description lint: %d/%d', commands.length - errors.size, commands.length);
-        const deferred = new Set(deferredCommandIds);
-        const unexpected = [...errors].filter(([id]) => !deferred.has(id));
-        const resolved = deferredCommandIds.filter(id => !errors.has(id));
-        expect({ unexpected: Object.fromEntries(unexpected), resolved }).toEqual({ unexpected: {}, resolved: [] });
+        expect(Object.fromEntries(errors)).toEqual({});
     } });
 }, 120000);
