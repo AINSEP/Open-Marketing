@@ -87,9 +87,14 @@ function parseTable({ content, sheet = 0 }: { content: FileContent; sheet?: numb
     const header = table.header.map(cell => cell.trim().toLowerCase());
     if (!header.includes('name') || !header.includes('source') || (!header.includes('email') && !header.includes('phone'))) return invalidFile();
     if (!table.rows.length || new Set(header).size !== header.length) return invalidFile();
-    const next = table.nextCursor ? { sheet, cursor: table.nextCursor }
-        : content.kind === 'workbook' && sheet + 1 < (content.totalSheets ?? content.sheets.length) ? { sheet: sheet + 1, cursor: '0' } : undefined;
+    const next = nextTablePage({ content, sheet, cursor: table.nextCursor });
     return { ok: true, value: { table, header, ...(next ? { next } : {}) } };
+}
+
+function nextTablePage({ content, sheet, cursor }: { content: FileContent; sheet: number; cursor?: string }) {
+    if (cursor) return { sheet, cursor };
+    if (content.kind === 'workbook' && sheet + 1 < (content.totalSheets ?? content.sheets.length)) return { sheet: sheet + 1, cursor: '0' };
+    return undefined;
 }
 
 function rowInput(input: { header: readonly string[]; row: readonly string[] }) {

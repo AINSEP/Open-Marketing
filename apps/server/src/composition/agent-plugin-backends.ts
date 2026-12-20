@@ -1630,16 +1630,21 @@ function credentials(required: Execution) {
     } };
 }
 
+function financialApprovalMissing({ policy, permit, reviewed, safety }: Pick<Invocation, 'permit' | 'reviewed'> & {
+    policy: OmToolDefinition['policy']; safety: Dependencies['safety'];
+}): boolean {
+    return (policy === 'spend' || policy === 'generation') && !permit && (!!safety || !reviewed);
+}
+
 /** One existing outbox claim surrounds the complete tool workflow (including plugin subcalls).
  * The dispatcher already owns financial withDispatch; gateways never nest that lock or show a card.
  */
 async function invoke(required: Omit<Execution, 'input' | 'signal'> & { invocation: Invocation }): Promise<Outcome<unknown>> {
     const parsed = parseSelection({ contribution: required.contribution, input: required.invocation.input });
     if (!parsed.ok) return parsed;
-    const read = toolPolicy({ effects: required.contribution.effects }) === 'read';
     const policy = toolPolicy({ effects: required.contribution.effects });
-    if ((policy === 'spend' || policy === 'generation') && !required.invocation.permit
-        && (required.dependencies.safety || !required.invocation.reviewed))
+    const read = policy === 'read';
+    if (financialApprovalMissing({ ...required.invocation, policy, safety: required.dependencies.safety }))
         return localFailure({ code: 'forbidden', message: 'Spend approval is required' });
     const egress = required.egress ?? (read ? { reachedWire: false, refused: false } : undefined);
     const execution: Execution = { ...required, egress, context: required.invocation.context, input: parsed.value, signal: required.invocation.signal, authorization: required.invocation.authorization, dispatchPermit: required.invocation.permit };

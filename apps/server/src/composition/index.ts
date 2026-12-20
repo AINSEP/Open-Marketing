@@ -359,6 +359,13 @@ function scopedOwnerAuthority(required: { context: CallContext; expected: CallCo
     return { ok: true, value: undefined };
 }
 
+/** A missing or invalid budget grants no test spending. An unset switch grants no test approvals. */
+function readTestSpendBudget({ env }: { env: Readonly<Record<string, string | undefined>> }): number | undefined {
+    if (env.OM_TEST_SELF_APPROVAL !== '1') return undefined;
+    const budget = Number(env.OM_TEST_SPEND_BUDGET_USD_CENTS ?? '0');
+    return Number.isSafeInteger(budget) && budget >= 0 ? budget : 0;
+}
+
 /** Boot one explicitly owned local database: validate config, provision owner, prepare assets,
  * migrate on one checked kernel, persist workspace, bind HTTP, then publish discovery/readiness.
  * Every failed step closes acquired resources. The forms worker and fixed sandbox child start here.
@@ -409,11 +416,10 @@ export async function bootServer(required: {
             openSqlite: required.io.openSqlite, loadModule: required.io.loadPluginModule, projectRoot: required.io.projectRoot, clock: required.clock, env: required.env });
         phase = 'HTTP listener';
         const safetyDb: SafetySqlDatabase = database.unit;
-        const testSelfApproval = required.env.OM_TEST_SELF_APPROVAL === '1';
-        const configuredBudget = Number(required.env.OM_TEST_SPEND_BUDGET_USD_CENTS ?? '0');
-        const testSpendBudget = testSelfApproval && Number.isSafeInteger(configuredBudget) && configuredBudget >= 0 ? configuredBudget : 0;
+        const testSpendBudget = readTestSpendBudget(required);
+        const testSelfApproval = testSpendBudget !== undefined;
         resources.confirmations = createSqlConfirmationExchange({ db: safetyDb, clock: required.clock, ids: required.ids,
-            testSpendBudget: testSelfApproval ? testSpendBudget : undefined,
+            testSpendBudget,
             recordAnswer: async ({ session, context, answer }) => {
                 const audit = bindCatalogAudit({ ...required, unit: session });
                 const recorded = await audit.record({ context, entry: { kind: 'approval', operationId: answer.response.operationId,
