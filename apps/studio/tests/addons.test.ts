@@ -908,6 +908,18 @@ it('keeps tooltips out of the chat input area and keeps the accessible name', as
   } finally { area.remove(); view.unmount(); }
 });
 
+it('drops the bubble when a collapsed-sidebar link loses its tooltip on expand', async () => {
+  function Tooltips() { useStudioTooltips(); return createElement(TooltipLayer); }
+  const view = render(createElement(Tooltips));
+  const link = document.createElement('a'); link.className = 'nav-link'; link.setAttribute('aria-label', 'Calendar'); link.dataset.tooltip = 'Calendar';
+  document.body.append(link);
+  try {
+    await waitFor(() => expect(link.classList.contains('jini-tooltip')).toBe(true));
+    link.removeAttribute('data-tooltip');
+    await waitFor(() => expect(link.classList.contains('jini-tooltip')).toBe(false));
+  } finally { link.remove(); view.unmount(); }
+});
+
 it('closes a titled tooltip when the pointer leaves and shows it again on the next hover', async () => {
   function Tooltips() { useStudioTooltips(); return createElement(TooltipLayer); }
   const view = render(createElement(Tooltips));
