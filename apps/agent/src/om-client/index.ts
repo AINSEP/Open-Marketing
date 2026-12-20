@@ -3,7 +3,7 @@ import { addonZipExtension } from '@open-marketing/contracts';
 import { z } from 'zod';
 import { readFetchResponseText } from '@jini-ai/platform/fetch-with-timeout';
 import { readDelegatedOperationReceipt } from '@jini-ai/protocol';
-import { agentPluginUsageItemSchema, assistantContextSchema, appErrorSchema, boundedJsonSchema, chatDocumentMaxBytes, chatImageMaxBytes, chatMaxImages, confirmationCardSchema, idSchema, parseBoundary, toolDescriptorSchema, toolOperationSchema, toolResultSchema } from "@open-marketing/contracts";
+import { agentPluginUsageItemSchema, assistantContextSchema, appErrorSchema, boundedJsonSchema, chatDocumentMaxBytes, chatImageMaxBytes, chatMaxImages, confirmationCardSchema, fileToolOutputMaxBytes, idSchema, parseBoundary, toolDescriptorSchema, toolOperationSchema, toolResultSchema } from "@open-marketing/contracts";
 import type { AppError, Outcome, ObserverPort, StartRunRequest, ToolCall, ToolResult } from "@open-marketing/contracts";
 import type { ModelToolReply, RunDocument } from '../ports.js';
 /** All tool traffic uses fixed OM routes and the same bounded callback adapter. */
@@ -23,7 +23,7 @@ const rpcToolsSchema = z.object({ jsonrpc: z.literal('2.0'), id: idSchema,
  result: z.object({ tools: z.array(z.object({ name: idSchema, description: z.string().max(4096),
   inputSchema: boundedJsonSchema.pipe(z.record(z.string(), z.json())), annotations: z.object({ readOnlyHint: z.boolean().optional() }).optional() })).max(100) }) });
 const rpcCallSchema = z.object({ jsonrpc: z.literal('2.0'), id: idSchema,
- result: z.object({ content: z.array(z.object({ type: z.literal('text'), text: z.string().max(131072) })).min(1).max(8),
+ result: z.object({ content: z.array(z.object({ type: z.literal('text'), text: z.string().max(fileToolOutputMaxBytes) })).min(1).max(8),
   isError: z.boolean().optional(), structuredContent: boundedJsonSchema.optional(),
   _meta: z.object({ 'io.github.ainsep.openmarketing/toolPlugin': agentPluginUsageItemSchema.optional().catch(undefined) }).optional() }) });
 
