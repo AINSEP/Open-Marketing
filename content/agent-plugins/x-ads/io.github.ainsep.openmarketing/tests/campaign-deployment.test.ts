@@ -98,7 +98,7 @@ describe("fixed traffic translation and paused deployment", () => {
     expect(await deployCampaignPaused({ ...f, context: { ...f.context, scope: { ...f.context.scope, ownerId: "foreign" } } })).toMatchObject({ ok: false, error: { code: "forbidden" } });
     expect(await deployCampaignPaused(f, { signal: AbortSignal.abort() })).toMatchObject({ ok: false, error: { code: "cancelled" } });
     expect(f.credentialCalls).toEqual([]); expect(f.journal).toEqual([]);
-    f.dependencies.credentials.access = async () => { f.setAdmission({ admitted: false }); return { ok: true, value: { accessToken: JSON.stringify(pasted) } }; };
+    f.dependencies.credentials.access = async () => { f.dependencies.configuration.accountId = "foreign"; return { ok: true, value: { accessToken: JSON.stringify(pasted) } }; };
     expect(await deployCampaignPaused(f)).toMatchObject({ ok: true, value: { status: "unknown" } }); expect(f.calls).toEqual([]);
   });
   it("reconciles complete references with GETs only and rejects account echoes", async () => {
