@@ -173,8 +173,7 @@ async function probeOAuthBinding(required: DiscoveryInput & { signal: AbortSigna
   return { ok: true, value: undefined };
 }
 
-/** Plugin sources require explicit manifest admission even for handshake/tools/list. External MCP
- * connections have no plugin admission flag; their enabled state is their lifecycle authority.
+/** Check the enabled connection and the current installed revision before using an MCP source.
  */
 async function currentBinding(required: { dependencies: Dependencies; binding: Binding; context: CallContext }): Promise<boolean> {
   if (!required.binding.connection.enabled) return false;

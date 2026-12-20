@@ -160,11 +160,11 @@ Fails when: The history request, lead identity or page cursor is invalid (invali
                 queries: ['When did that lead become qualified?', 'Can I see the history for this prospect?'] } },
         { ...serviceDefinition({ name: 'om_leads_set_stage', capability: `Move an existing lead to a different stage.
 Use when: You are updating sales progress, such as recording contact, a win or a loss.
-Don't use when: You want an assistant to qualify a lead using verified attribution — use om_leads_qualify_verified instead.
-Arguments: Read the lead's revision first. The owner can qualify without campaign verification. Use a stable changeId for the event.
+Don't use when: You want to qualify a lead using verified attribution — use om_leads_qualify_verified instead.
+Arguments: Read the lead's revision first. Manual qualification is available without verified attribution. Use a stable changeId for the event.
 Returns: The updated lead with stage and revision. Use the revision to make another change.
 Side effects: Records a stage event and updates the saved stage. It does not alter the lead's verified attribution.
-Fails when: Qualification requires owner authority (forbidden), the lead is missing (unavailable), or its revision changed (conflict)`, policy: 'write', sideEffects: 'local', ownerRoute: 'setLeadStage',
+Fails when: The lead is missing (unavailable) or its revision changed (conflict)`, policy: 'write', sideEffects: 'local', ownerRoute: 'setLeadStage',
             schema: manualStage, invoke: ({ context, value, signal }) => leads.setStage({ context, ...value }, { signal }) }),
             search: { keywords: ['change sales stage', 'mark lead', 'move prospect'],
                 queries: ['Can you move this lead to contacted?', 'Mark this prospect as lost.'] } },

@@ -1,4 +1,4 @@
-/** Host-owned state, admission, guarded transport and sealing for plugin-owned OAuth exchanges. */
+/** Host-owned state, guarded transport and sealing for plugin-owned OAuth exchanges. */
 import { beginAuthorizationCode, registerOAuthClientDynamically, fetchAuthorizationServerMetadata, OAuthError } from '@jini-ai/oauth';
 import type { OAuthHttpPorts, OAuthRandomBytes, PendingAuthorizationStore } from '@jini-ai/oauth';
 import { readCredentialAccess, readCredentialOAuthClient } from '@open-marketing/credentials';
@@ -133,7 +133,7 @@ async function loadExchange(required: { dependencies: VendorDependencies; contex
     return { ok: true, value: exchange };
 }
 
-/** An admitted current entry is required even for uploaded plugins; origin never grants authority. */
+/** Require the current enabled entry and its pinned identity even for uploaded plugins. */
 function isEnabledBackend(required: { state: AgentPluginState | null | undefined }): required is { state: AgentPluginState & { entryUrl: string } } {
     return required.state?.enabled === true && !!required.state.entryUrl;
 }

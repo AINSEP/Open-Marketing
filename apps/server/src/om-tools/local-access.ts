@@ -17,7 +17,13 @@ Fails when: The request includes unexpected input for the local access lookup (i
         schema: z.strictObject({}), outputSchema: localAccessStatusSchema,
         async invoke() { return { ok: true, value: { localAccess: settings.mode() } }; } }), {
         name: localAccessSetTool, capability: 'Change Local access',
-        description: 'Lock or open access to local apps. Returns the local access state.',
+        description: `Lock or open access to local apps.
+Use when: You want to change the assistant's access to local apps on this computer.
+Don't use when: You only want to see the current setting — use settings.local_access.get.
+Arguments: Choose locked or open.
+Returns: An object with localAccess confirming the saved setting.
+Side effects: Updates the local access preference.
+Fails when: The setting is invalid (invalid_input).`,
         policy: 'write', sideEffects: 'local-preference', effects: ['write'], revision: '2',
         inputSchema: toolInputSchema({ schema: localAccessStatusSchema }),
         parse: ({ input }) => parseBoundary({ schema: localAccessStatusSchema, input }),
