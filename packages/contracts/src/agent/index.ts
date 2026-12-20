@@ -54,7 +54,7 @@ export const studioToolInputRepair = {
 
 export const studioToolInputRepairSchema = z.union([
  z.templateLiteral(['Invalid ', z.enum(['query', 'query.tab']), studioToolInputRepair.query]),
- z.templateLiteral(['Invalid components[', z.int().min(0).max(99), studioToolInputRepair.component]),
+ z.templateLiteral(['Invalid components[', z.string().regex(/^[0-9]{1,2}$/), studioToolInputRepair.component]),
 ]);
 
 export const toolResultPayloadSchema = z.strictObject({
