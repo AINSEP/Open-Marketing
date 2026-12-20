@@ -62,6 +62,19 @@ async function fixture(optional: { calls?: readonly ScriptCall[]; pluginFetch?: 
     await fs.writeFile(join(studioRoot, 'index.html'), '<head><title>Trace fixture</title></head>');
     const projectRoot = fileURLToPath(new URL('../../../', import.meta.url));
     const io = createNodeBootIo({ projectRoot, studioRoot, ready() {} });
+    // Exercise the real loader with the scripted model provider and the backend called by this trace.
+    const bundledRoot = join(projectRoot, 'content', 'agent-plugins');
+    const addonEffects = (input: Parameters<NonNullable<typeof io.addonEffects>>[0]) => {
+        const effects = io.addonEffects!(input);
+        const filesystem = { ...effects.filesystem };
+        const readdir = filesystem.readdir;
+        vi.spyOn(filesystem, 'readdir').mockImplementation(async (...args) => {
+            const entries = await readdir(...args);
+            if (args[0] !== bundledRoot) return entries;
+            return entries.filter(entry => ['openai', 'meta-ads'].includes(String(entry.name)));
+        });
+        return { ...effects, filesystem };
+    };
     const openSqlite = vi.fn(io.openSqlite);
     const observed: ObserverEvent[] = [];
     const refuse = async () => { throw new Error('External MCP is outside this fixture'); };
@@ -70,7 +83,7 @@ async function fixture(optional: { calls?: readonly ScriptCall[]; pluginFetch?: 
     const fetchPlugin: typeof fetch = (url, init) => pluginFetch({ url, init });
     const boot = ({ path, mode = 'test' }: { path?: string; mode?: string }) => bootServer({
         env: { NODE_ENV: mode, OM_STATE_ROOT: stateRoot, OM_TRACE_PATH: path, OM_TRACE_SCENARIO: 'trace-test', OM_TRACE_COMMIT: 'fixture-commit' },
-        io: { ...io, openSqlite, modelUpstream: scriptedUpstream(optional),
+        io: { ...io, addonEffects: optional.calls ? addonEffects : io.addonEffects, openSqlite, modelUpstream: scriptedUpstream(optional),
             agentPlugins: { ...io.agentPlugins!, fetch: fetchPlugin },
             addonFederation: { exchange: { send: refuse }, openStdio: refuse } },
         clock: { now: () => Date.now() }, ids: { next: () => randomUUID() }, observer: { observe: event => { observed.push(event); } },
