@@ -531,15 +531,15 @@ export function bindServerAddons(required: { context: CallContext; db: Credentia
     async function bindInstalledStdio({ plugin, connection }: { plugin: InstalledAgentPlugin; connection: ExternalMcpConnection }): Promise<ExternalMcpConnection> {
         const server = connection.server;
         if (server.type !== 'stdio') return connection;
-        const resolve = async (value: string): Promise<string> => {
+        const resolve = async ({ value }: { value: string }): Promise<string> => {
             const prefix = '${PLUGIN_ROOT}/';
             if (!value.startsWith(prefix)) return value;
             const entry = value.slice(prefix.length);
             if (!plugin.files.includes(entry)) throw new Error('Stdio entry is missing from the installed plugin');
             return lifecycle.assertContainedOnDisk({ packageRoot: plugin.packageRoot, entryPath: entry });
         };
-        const command = await resolve(server.command);
-        const args = server.args && await Promise.all(server.args.map(resolve));
+        const command = await resolve({ value: server.command });
+        const args = server.args && await Promise.all(server.args.map(value => resolve({ value })));
         return { ...connection, server: { ...server, command, args } };
     }
 

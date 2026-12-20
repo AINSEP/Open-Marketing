@@ -307,12 +307,13 @@ function federationFixture(required: { unannotated?: boolean; extraTools?: unkno
   const calls: { method: string; headers: Readonly<Record<string, string>> }[] = [];
   let outcome: 'succeeded' | 'failed' | 'unknown' = 'succeeded';
   const accesses: unknown[] = [];
+  const annotations = required.unannotated ? undefined : { readOnlyHint: true };
   const effects: AddonFederationEffects = { async openStdio() { throw new Error('Not used by HTTP fixture'); }, exchange: { async send(input, options) {
     const message = options?.body ? JSON.parse(options.body) : {};
     calls.push({ method: message.method ?? input.method, headers: input.headers });
     if (message.method === 'tools/call' && outcome === 'unknown') throw new Error('Fixture connection lost after handoff');
     const result = message.method === 'initialize' ? { protocolVersion: '2025-03-26', capabilities: { tools: {} }, serverInfo: { name: 'fixture', version: '1' } }
-      : message.method === 'tools/list' ? { tools: [...(required.extraTools ?? []), { name: 'echo', description: 'Fixture echo', inputSchema: schema, ...(required.unannotated ? {} : { annotations: { readOnlyHint: true } }) }] }
+      : message.method === 'tools/list' ? { tools: [...(required.extraTools ?? []), { name: 'echo', description: 'Fixture echo', inputSchema: schema, annotations }] }
       : { content: [{ type: 'text', text: 'fixture-result' }], isError: outcome === 'failed' };
     return { status: message.id === undefined ? 202 : 200, contentType: 'application/json', text: message.id === undefined ? '' : JSON.stringify({ jsonrpc: '2.0', id: message.id, result }) };
   } } };
