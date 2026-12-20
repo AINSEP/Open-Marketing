@@ -130,7 +130,7 @@ function AiAgents({ shell, host }: { shell: ReturnType<typeof useShell>; host: S
 /** Local shell chrome follows Tovu's grouped sidebar without taking over OM routing. */
 function Sidebar(props: { shell: ReturnType<typeof useShell>; api: StudioApiPort }) {
   const t = useT();
-  return <nav id="studio-sidebar" className="sidebar" aria-label={t('Features')}><div className="sidebar-inner">
+  return <nav id="studio-sidebar" className="sidebar" aria-label={t('Features')} data-connection-state={props.shell.connection.state}><div className="sidebar-inner">
     <a className="brand" href="#workspaces" aria-label={t('{brand} dashboard', { brand: 'Open Marketing' })}><span className="brand-mark" aria-hidden="true"><BrandMark /></span><span className="brand-label">Open Marketing</span></a>
     <div className="nav-groups"><ul className="nav-links nav-top" data-dashboard-navigation>{props.shell.sidebar.primary.map(renderPrimaryLink)}</ul>{props.shell.sidebar.groups.map(renderNavGroup)}</div>
     <div className="sidebar-footer">{props.shell.connection.state !== "connected" && <div className="connection" data-state={props.shell.connection.state}><span className="status-dot" aria-hidden="true" /><span>{props.shell.connection.sidebar}</span></div>}

@@ -28,7 +28,7 @@ export async function catalog({ ctx }) {
 async function gear({ page }) {
   // The connected snapshot hydrates the transcript and can remount the menu.
   // The sidebar label is hidden when the rail is collapsed (narrow viewports), so wait for the state, not the visible text.
-  await page.locator('.connection[data-state="connected"]').waitFor({ state: 'attached' });
+  await page.locator('#studio-sidebar[data-connection-state="connected"]').waitFor({ state: 'attached' });
   await openChat({ page });
   await page.getByRole('button', { name: 'Chat settings' }).click();
 }

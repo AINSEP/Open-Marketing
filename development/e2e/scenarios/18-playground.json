@@ -7,7 +7,7 @@
   "seed": [],
   "steps": [
     { "do": "visible", "target": { "role": "link", "name": "Dashboard" } },
-    { "do": "click", "target": { "role": "link", "name": "Playground", "within": "#nav-system" } },
+    { "do": "click", "target": { "role": "link", "name": "Playground", "within": ".nav-top" } },
     { "do": "visible", "target": { "role": "heading", "name": "Playground" } },
     { "do": "visible", "target": { "css": "[data-agent-label='Message draft']" } },
     { "do": "visible", "target": { "role": "button", "name": "Ask for a chart" } },
