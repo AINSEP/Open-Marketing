@@ -13,8 +13,8 @@ type Hit = { id: string; score: number };
 type Text = { id: string; value: string; words: string[]; joinedKeywords?: boolean };
 type Result = { question: Question; rank: number; wrongRank: number; topScore?: number };
 
-// Measured against origin/main at 6a80dce99, the merge of the vocabulary PR.
-const mainRates = { singleTop3: 56 / 97, sibling: 11 / 17 };
+// Measured against origin/main at 19e447775 with the same Jini 0.7.33 search engine.
+const mainRates = { singleTop3: 69 / 97, sibling: 12 / 17 };
 
 const questions = JSON.parse(readFileSync(new URL('./fixtures/tool-search-blind-dev.json', import.meta.url), 'utf8')) as Question[];
 const tokens = (value: string) => value.normalize('NFKC').toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? [];
