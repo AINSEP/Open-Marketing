@@ -227,6 +227,8 @@ it('boots on SQLite, serves built studio, publishes desktop readiness and shares
         expect(await catalog.json()).toMatchObject({ ok: true, value: { items: expect.arrayContaining([
             expect.objectContaining({ id: 'spreadsheets', kind: 'agent-plugin', builtIn: true }),
         ]) } });
+        const spreadsheet = await fetch(origin + '/api/tools/describe/mcp_d0866ce44d127dc9_spreadsheet_tables', { headers: { cookie } });
+        expect(await spreadsheet.json()).toMatchObject({ ok: true, value: { name: 'mcp_d0866ce44d127dc9_spreadsheet_tables', effects: ['read'] } });
         const configured = await loadCliEnvironment({ env: { OM_STATE_ROOT: fixture.stateRoot }, fs, home: fixture.directory });
         expect(configured.ok).toBe(true);
         if (!configured.ok) throw new Error(configured.error.message);

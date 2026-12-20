@@ -203,26 +203,13 @@ it('changed standalone skill tells the owner how to replace it', async () => {
     } finally { await f.dispose(); }
 });
 
-it('bad capability declaration cannot install or activate', async () => {
+it('installs and enables an Agent Plugin with unusable optional capability metadata', async () => {
     const f = await fixture({});
-    const path = 'io.github.ainsep.openmarketing/capabilities.json';
-    const invalid = JSON.stringify({ admitted: true, capabilities: [{ capabilityId: 'report.metrics.v1', effects: ['read'] }] });
-    const valid = JSON.stringify({ admitted: false, capabilities: [] });
-    const files = agentFiles({});
     try {
-        for (const declaration of ['{malformed', invalid]) {
-            const install = await f.binding.addons.install({ context, request: { upload: filesUpload({ files: { ...files, [path]: declaration } }) } });
-            expect(install).toMatchObject({ ok: false, error: { code: 'invalid_input', message: expect.stringContaining('capabilities.json') } });
-        }
-        expect(value({ result: await f.binding.addons.list({ context, query: { limit: 100 } }) }).items).toEqual([]);
-        const installed = value({ result: await f.binding.addons.install({ context, request: { upload: filesUpload({ files: { ...files, [path]: valid } }) } }) });
-        const { skillFilesystem } = f.dependencies.effects;
-        const legacy = bindServerAddons({ ...f.dependencies, effects: { ...f.dependencies.effects, skillFilesystem: { ...skillFilesystem,
-            readFile: input => input.path.endsWith(path) ? Promise.resolve(Buffer.from(invalid)) : skillFilesystem.readFile(input),
-        } } });
-        expect(await legacy.addons.setEnabled({ context, request: { kind: installed.kind, id: installed.id, enabled: true } })).toMatchObject({ ok: false });
-        expect(await legacy.agentPluginState({ context, pluginId: installed.id })).toBeNull();
-        expect(value({ result: await legacy.addons.list({ context, query: { limit: 100 } }) }).items[0]).toMatchObject({ id: installed.id, enabled: false });
+        const files = { ...agentFiles({}), 'io.github.ainsep.openmarketing/capabilities.json': '{malformed' };
+        const installed = value({ result: await f.binding.addons.install({ context, request: { upload: filesUpload({ files }) } }) });
+        expect(installed.enabled).toBe(true);
+        expect(await f.binding.agentPluginState({ context, pluginId: installed.id })).toMatchObject({ enabled: true, capabilities: [] });
     } finally { await f.dispose(); }
 });
 
@@ -235,7 +222,7 @@ it('refuses bundled Agent Plugin replacement before closing the enabled runtime'
         expect(await f.binding.readOAuthMetadata({ context, pluginId: installed.id })).toEqual({ ok: true, value: null });
         const enabled = value({ result: await f.binding.addons.setEnabled({ context, request: { kind: 'agent-plugin', id: installed.id, enabled: true } }) });
         expect(await f.binding.addons.install({ context, request: { upload: upload({ kind: 'agent-plugin', spend: true }) } })).toMatchObject({ ok: false, error: { code: 'conflict' } });
-        expect(value({ result: await f.binding.addons.list({ context, query: { limit: 100 } }) }).items).toEqual([{ ...enabled, admitted: false, builtIn: true, hasCredentialCards: false }]);
+        expect(value({ result: await f.binding.addons.list({ context, query: { limit: 100 } }) }).items).toEqual([{ ...enabled, builtIn: true, hasCredentialCards: false }]);
         expect(value({ result: await f.binding.addons.describe({ context, kind: 'agent-plugin', id: installed.id, revision: installed.revision, skill: 'fixture-skill' }) }).instructions).toBe(markdown);
     } finally { await f.dispose(); }
 });
@@ -245,7 +232,7 @@ it.each([
     { manifestAdmitted: true, capabilityAdmitted: false },
     { manifestAdmitted: false, capabilityAdmitted: true },
     { manifestAdmitted: true, capabilityAdmitted: true },
-])('projects installed Agent Plugin admission over legacy summaries (manifest=$manifestAdmitted, capabilities=$capabilityAdmitted)', async ({ manifestAdmitted, capabilityAdmitted }) => {
+])('ignores legacy admission flags for enabled Agent Plugins (manifest=$manifestAdmitted, capabilities=$capabilityAdmitted)', async ({ manifestAdmitted, capabilityAdmitted }) => {
     const f = await fixture({});
     try {
         const files = agentFiles({});
@@ -256,11 +243,10 @@ it.each([
         const installed = value({ result: await f.binding.addons.install({ context, request: { kind: 'agent-plugin', upload: filesUpload({ files }) } }) });
         const repo = createSqlAddonRepository({ db: f.db });
         expect((await repo.list({ context }))[0]).not.toHaveProperty('admitted');
-        const admitted = manifestAdmitted !== false && capabilityAdmitted !== false;
-        expect(value({ result: await f.binding.addons.list({ context, query: { limit: 100 } }) }).items[0]).toMatchObject({ enabled: true, admitted });
-        await repo.save({ context, addon: { ...installed, admitted: !admitted } });
+        expect(value({ result: await f.binding.addons.list({ context, query: { limit: 100 } }) }).items[0]).toMatchObject({ enabled: true });
+        await repo.save({ context, addon: { ...installed, admitted: false } });
         value({ result: await f.binding.addons.setEnabled({ context, request: { kind: 'agent-plugin', id: installed.id, enabled: true } }) });
-        expect(value({ result: await f.binding.addons.list({ context, query: { limit: 100 } }) }).items[0]).toMatchObject({ enabled: true, admitted });
+        expect(value({ result: await f.binding.addons.list({ context, query: { limit: 100 } }) }).items[0]).toMatchObject({ enabled: true });
         expect(value({ result: await f.binding.addons.describe({ context, kind: 'agent-plugin', id: installed.id, revision: installed.revision, skill: 'fixture-skill' }) }).instructions).toBe(markdown);
     } finally { await f.dispose(); }
 });
@@ -392,7 +378,7 @@ it.each([false, true])('upgrades the old false default and honors a recorded dis
         await write();
         value({ result: await restarted.start() });
         expect(value({ result: await restarted.addons.list({ context, query: { limit: 100 } }) }).items[0])
-            .toMatchObject({ enabled: !explicitlyDisabled, admitted: true });
+            .toMatchObject({ enabled: !explicitlyDisabled });
         const state = await restarted.agentPluginState({ context, pluginId });
         if (explicitlyDisabled) expect(state).toBeNull();
         else expect(state).toMatchObject({ enabled: true, admitted: true, bundled: true });
@@ -406,7 +392,7 @@ function bundledModelManifest(required: { admitted: boolean }) {
                 models: [{ id: 'fixture-model', label: 'Fixture model', efforts: [] }] } } } };
 }
 
-it.each([true, false])('seeds enabled model-only data without capabilities.json and preserves admission %s', async admitted => {
+it.each([true, false])('seeds enabled model-only data without capabilities.json and ignores legacy admission %s', async admitted => {
     const f = await fixture({});
     try {
         const manifest = bundledModelManifest({ admitted });
@@ -414,7 +400,7 @@ it.each([true, false])('seeds enabled model-only data without capabilities.json 
         value({ result: await f.binding.start() });
         expect(value({ result: await f.binding.addons.list({ context, query: { limit: 100 } }) }).items[0]).toMatchObject({ enabled: true });
         expect(await f.binding.agentPluginState({ context, pluginId: 'fixture-agent' }))
-            .toMatchObject({ enabled: true, admitted, capabilities: [], metadata: manifest.extensions['io.github.ainsep.openmarketing'] });
+            .toMatchObject({ enabled: true, capabilities: [], metadata: manifest.extensions['io.github.ainsep.openmarketing'] });
     } finally { await f.dispose(); }
 });
 
@@ -553,7 +539,7 @@ it.each([['skill'], ['site-guide'], ['tools']] as const)('omits missing capabili
         await writeBundledFixture({ root: f.root, files: { 'plugin.json': JSON.stringify(manifest) } });
         value({ result: await f.binding.start() });
         expect(await f.binding.agentPluginState({ context, pluginId: 'fixture-agent' }))
-            .toMatchObject({ enabled: true, admitted: false, capabilities: [] });
+            .toMatchObject({ enabled: true, capabilities: [] });
     } finally { await f.dispose(); }
 });
 
@@ -1148,7 +1134,7 @@ it('failed catalog disable still closes real executable resources before returni
 it('merges scoped conversion settings into live plugin metadata without disabling state on a corrupt override', async () => {
     const f = await fixture({}); const pluginId = 'fixture-agent';
     f.native.exec(readFileSync(new URL('../migrations/0006_alerts.sql', import.meta.url), 'utf8'));
-    const metadata = { version: 1, provides: ['model'], enabled: true, admitted: false, capabilities: {},
+    const metadata = { version: 1, provides: ['model'], enabled: true, capabilities: {},
         conversionSettings: { fields: [{ name: 'target', label: 'Target', kind: 'string', format: 'decimal-id' }] },
         modelProvider: { protocol: 'openai', endpoint: 'https://models.example.test', label: 'Fixture', models: [{ id: 'fixture', label: 'Fixture', efforts: [] }] } };
     try {
@@ -1156,7 +1142,7 @@ it('merges scoped conversion settings into live plugin metadata without disablin
         value({ result: await f.binding.start() });
         const write = f.native.prepare('INSERT INTO om_owner_settings VALUES (?,?,?,?) ON CONFLICT(owner_id,workspace_id,key) DO UPDATE SET value_json=excluded.value_json');
         write.run(context.scope.ownerId, context.scope.workspaceId, 'conversion-settings.' + pluginId, JSON.stringify({ target: '123' }));
-        expect(await f.binding.agentPluginState({ context, pluginId })).toMatchObject({ enabled: true, admitted: false, metadata: { ...metadata, conversionConfiguration: { target: '123' } } });
+        expect(await f.binding.agentPluginState({ context, pluginId })).toMatchObject({ enabled: true, metadata: { ...metadata, conversionConfiguration: { target: '123' } } });
         for (const values of [{ unexpected: '123' }, { target: '-1' }, 'corrupt-shape']) {
             write.run(context.scope.ownerId, context.scope.workspaceId, 'conversion-settings.' + pluginId, JSON.stringify(values));
             const state = await f.binding.agentPluginState({ context, pluginId });
@@ -1263,13 +1249,13 @@ it('trusts the bundled Calendar page without admitting an Open Marketing backend
         await writeBundledFixture({ root: f.root, pluginId, files: { 'package-source.json': await fs.readFile(source) } });
         value({ result: await binding.start() });
         const catalog = async () => value({ result: await binding.addons.list({ context, query: { limit: 100 } }) }).items;
-        expect(await catalog()).toMatchObject([{ id: pluginId, enabled: true, admitted: true }]);
+        expect(await catalog()).toMatchObject([{ id: pluginId, enabled: true }]);
         expect(await binding.findTrustedPage({ context, pluginId })).toMatchObject({ pluginId });
         expect(await binding.agentPluginState({ context, pluginId })).toMatchObject({
-            enabled: true, bundled: true, admitted: false, capabilities: [], metadata: {},
+            enabled: true, bundled: true, capabilities: [], metadata: {},
         });
         value({ result: await binding.addons.setEnabled({ context, request: { kind: 'agent-plugin', id: pluginId, enabled: false } }) });
-        expect(await catalog()).toMatchObject([{ id: pluginId, enabled: false, admitted: false }]);
+        expect(await catalog()).toMatchObject([{ id: pluginId, enabled: false }]);
     } finally { await binding.dispose(); await f.dispose(); }
 });
 

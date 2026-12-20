@@ -372,7 +372,7 @@ async function contextProtocol(required: { context: CallContext; settings: Assis
  if (settings.mode !== 'model') return { ok: true, value: undefined };
  if (!settings.provider || !addons) return localFailure({ message: 'Model provider unavailable' });
  const state = await addons.agentPluginState({ context: required.context, pluginId: settings.provider });
- if (!state?.enabled || !state.admitted) return localFailure({ message: 'Model provider unavailable' });
+ if (!state?.enabled) return localFailure({ message: 'Model provider unavailable' });
  const declaration = modelProviderSchema.safeParse(state.metadata.modelProvider);
  if (!declaration.success) return localFailure({ message: 'Model declaration unavailable' });
  const selection = selectedModel({ settings, providers: [{ id: settings.provider, declaration: declaration.data }] });

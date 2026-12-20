@@ -31,6 +31,9 @@
       "write",
       "generation"
     ],
+    "job_status": [
+      "read"
+    ],
     "estimate_image_cost": [
       "read"
     ]

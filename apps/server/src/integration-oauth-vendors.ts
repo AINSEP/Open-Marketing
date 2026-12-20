@@ -120,7 +120,7 @@ async function exchangePlugin(required: { dependencies: VendorDependencies; inpu
 async function loadExchange(required: { dependencies: VendorDependencies; context: CallContext; pluginId: string; signal: AbortSignal }): Promise<Outcome<Exchange>> {
     const { dependencies } = required;
     const current = { state: await dependencies.agentPluginState?.({ context: required.context, pluginId: required.pluginId }) };
-    if (!isAdmitted(current)) return denied({ code: 'forbidden' });
+    if (!isEnabledBackend(current)) return denied({ code: 'forbidden' });
     const state = current.state;
     if (!dependencies.loadModule || !dependencies.moduleDigest) return denied({ code: 'unavailable' });
     const pin = { revision: state.revision, entryUrl: state.entryUrl, digest: digestSchema.parse(await dependencies.moduleDigest({ moduleUrl: state.entryUrl })) };
@@ -134,8 +134,8 @@ async function loadExchange(required: { dependencies: VendorDependencies; contex
 }
 
 /** An admitted current entry is required even for uploaded plugins; origin never grants authority. */
-function isAdmitted(required: { state: AgentPluginState | null | undefined }): required is { state: AgentPluginState & { entryUrl: string } } {
-    return required.state?.enabled === true && required.state.admitted && !!required.state.entryUrl;
+function isEnabledBackend(required: { state: AgentPluginState | null | undefined }): required is { state: AgentPluginState & { entryUrl: string } } {
+    return required.state?.enabled === true && !!required.state.entryUrl;
 }
 
 /** Recheck lifecycle and executable identity immediately before each dispatch, without caching authority.
@@ -143,7 +143,7 @@ function isAdmitted(required: { state: AgentPluginState | null | undefined }): r
  */
 async function assertCurrent(required: { dependencies: VendorDependencies; context: CallContext; pluginId: string; pin: PinnedModule }): Promise<void> {
     const current = { state: await required.dependencies.agentPluginState?.({ context: required.context, pluginId: required.pluginId }) };
-    if (!isAdmitted(current)) throw admissionError({});
+    if (!isEnabledBackend(current)) throw admissionError({});
     if (current.state.revision !== required.pin.revision || current.state.entryUrl !== required.pin.entryUrl) throw admissionError({});
     const digest = await required.dependencies.moduleDigest?.({ moduleUrl: current.state.entryUrl });
     if (digest !== required.pin.digest) throw admissionError({});

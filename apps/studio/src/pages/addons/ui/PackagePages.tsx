@@ -121,8 +121,6 @@ function PackageDetail(props: Pick<PackageRowProps, 'addon' | 'connectionBadge'>
   return <button type="button" className="package-detail package-expand" onClick={props.expand} aria-expanded={props.expanded} data-agent-element={'addons-details-' + props.addon.id}>
     <span className="package-name">{props.addon.name} <small>{props.addon.version}</small>{props.connectionBadge}</span>
     <span className="package-description">{props.description}</span>
-    {props.addon.kind === 'agent-plugin' && !props.addon.catalogFailed && <span className="package-description">{props.addon.admitted === undefined
-      ? t('Vendor tool admission unknown') : props.addon.admitted ? t('Vendor tools admitted') : t('Vendor tools unavailable')}</span>}
   </button>;
 }
 function PackageGlyph({ addon, connectionLogo }: Pick<PackageRowProps, 'addon' | 'connectionLogo'>) {

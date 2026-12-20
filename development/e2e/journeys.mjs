@@ -21,8 +21,8 @@ export async function catalog({ ctx }) {
     await toggle.waitFor();
     assert.equal(await toggle.getAttribute('aria-checked'), 'true', id + ' is not enabled in Studio');
   }
-  const off = packages.items.filter(({ enabled, admitted }) => !enabled || admitted !== true).map(({ id }) => id);
-  assert.equal(off.length, 0, 'Bundled packages are disabled or unadmitted (' + off.join(', ') + ')');
+  const off = packages.items.filter(({ enabled }) => !enabled).map(({ id }) => id);
+  assert.equal(off.length, 0, 'Bundled packages are disabled (' + off.join(', ') + ')');
 }
 
 async function gear({ page }) {

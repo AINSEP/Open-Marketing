@@ -260,16 +260,15 @@ it('refuses provider success without a guarded send or quota reservation', async
     } finally { f.close(); }
 });
 
-it.each(['unadmitted', 'disabled', 'stale revision after credentials', 'stale bundle after credentials', 'withdrawn admission after credentials', 'stale revision after reserve', 'withdrawn consent', 'existing reservation'])(
+it.each(['disabled', 'stale revision after credentials', 'stale bundle after credentials', 'disabled after credentials', 'stale revision after reserve', 'withdrawn consent', 'existing reservation'])(
     'refuses mail before native egress with no unknown flag: %s', async scenario => {
         const f = await mailBackendFixture();
         try {
             switch (scenario) {
-                case 'unadmitted': f.state.admitted = false; break;
                 case 'disabled': f.state.enabled = false; break;
                 case 'stale revision after credentials': f.setBeforeCredential({ async callback() { f.state.revision = 'b'.repeat(64); } }); break;
                 case 'stale bundle after credentials': f.setBeforeCredential({ async callback() { f.changeBundle(); } }); break;
-                case 'withdrawn admission after credentials': f.setBeforeCredential({ async callback() { f.state.admitted = false; } }); break;
+                case 'disabled after credentials': f.setBeforeCredential({ async callback() { f.state.enabled = false; } }); break;
                 case 'stale revision after reserve': f.request.request.reserve = async () => { f.state.revision = 'b'.repeat(64); return { ok: true, value: 'reserved' }; }; break;
                 case 'withdrawn consent': f.request.request.reserve = async () => ({ ok: false, error: { code: 'forbidden', message: 'fixture-token-for-fixture-mail', retryable: false } }); break;
                 case 'existing reservation': f.request.request.reserve = async () => ({ ok: true, value: 'existing' }); break;
@@ -388,11 +387,11 @@ const readArguments: Record<string, Record<string, ToolCall['input']>> = {
     'tiktok-ads': { kind: 'get-advertiser' }, 'meta-ads': {},
 };
 const readNames: Record<string, string> = { 'google-ads': 'vendor_google_ads_list_accounts', 'linkedin-ads': 'vendor_linkedin_ads_list_accounts', 'tiktok-ads': 'vendor_tiktok_ads_tiktok_ads_get_advertiser', 'meta-ads': 'vendor_meta_ads_instagram_accounts' };
-it('fences LinkedIn admission before its adapter can resolve credentials or claim a mutation', async () => {
+it('fences disabled LinkedIn before its adapter can resolve credentials or claim a mutation', async () => {
     const f = await fixture({ admitted: true, only: 'linkedin-ads' });
     try {
         const definition = value({ result: await f.binding.definitions({ context }) }).find(tool => tool.name === 'vendor_linkedin_ads_pause')!;
-        f.states.get('linkedin-ads')!.admitted = false;
+        f.states.get('linkedin-ads')!.enabled = false;
         expect(await definition.invoke({ context, input: { operationId: 'unadmitted-pause', connectionId: 'connection', accountId: '123', arguments: { kind: 'pause', campaignId: '456' } } })).toMatchObject({ ok: false });
         expect(f.accesses).toEqual([]); expect(f.calls).toEqual([]);
         expect(f.native.prepare("SELECT id FROM job WHERE operation='agent-plugin.invoke'").all()).toEqual([]);
@@ -420,7 +419,7 @@ function selection(required: { pluginId: string; operationId?: string }) {
         arguments: readArguments[required.pluginId] };
 }
 
-it('exposes vendor-owned schemas/policies but unadmitted plugins make zero credential and fetch calls', async () => {
+it('exposes vendor schemas and policies regardless of the legacy admission field', async () => {
     const f = await fixture({ admitted: false });
     try {
         const definitions = value({ result: await f.binding.definitions({ context }) });
@@ -430,8 +429,7 @@ it('exposes vendor-owned schemas/policies but unadmitted plugins make zero crede
         expect(toolPolicy({ effects: ['read', 'future-effect'] })).toBe('write');
         for (const pluginId of pluginIds) {
             const tool = definitions.find(tool => tool.name === readNames[pluginId])!;
-            expect(tool.unavailableReason).toContain('unadmitted');
-            expect(await tool.invoke({ context, input: selection({ pluginId }) })).toMatchObject({ ok: false });
+            expect(tool.unavailableReason).toBeUndefined();
         }
         expect(f.calls).toEqual([]); expect(f.accesses).toEqual([]);
     } finally { f.close(); }
@@ -455,7 +453,7 @@ it('resolves only the invoking plugin token freshly with a server-created servic
 });
 
 it('denies disable/revision changes while credentials are pending, before fetch', async () => {
-    for (const change of ['disable', 'revision', 'admission'] as const) {
+    for (const change of ['disable', 'revision'] as const) {
         const f = await fixture({ admitted: true, only: 'linkedin-ads' });
         try {
             const tool = value({ result: await f.binding.definitions({ context }) }).find(tool => tool.name === readNames['linkedin-ads'])!;
@@ -463,7 +461,6 @@ it('denies disable/revision changes while credentials are pending, before fetch'
                 const state = f.states.get('linkedin-ads')!;
                 if (change === 'disable') state.enabled = false;
                 if (change === 'revision') f.states.set('linkedin-ads', { ...state, revision: 'b'.repeat(64) });
-                if (change === 'admission') state.admitted = false;
             } });
             expect(await tool.invoke({ context, input: selection({ pluginId: 'linkedin-ads' }) })).toMatchObject({ ok: false });
             expect(f.calls).toEqual([]);
@@ -1131,11 +1128,11 @@ it('keeps Meta success and LinkedIn partial references after failure/restart wit
         expect(f.native.prepare('SELECT id FROM job').all()).toHaveLength(1);
     } finally { await f.closeAll(); }
 });
-it.each(['admission', 'binding', 'halt', 'revision', 'cancel'] as const)('denies deployment egress when %s changes during credential resolution', async change => {
+it.each(['disable', 'binding', 'halt', 'revision', 'cancel'] as const)('denies deployment egress when %s changes during credential resolution', async change => {
     const f = await deploymentFixture();
     try {
         f.setBeforeCredential({ async callback() {
-            if (change === 'admission') f.states.get('meta-ads')!.admitted = false;
+            if (change === 'disable') f.states.get('meta-ads')!.enabled = false;
             if (change === 'binding') f.ports.accounts.find = async () => ({ ok: true, value: null });
             if (change === 'halt') f.halt();
             if (change === 'revision') f.changeBundle();
@@ -1190,7 +1187,7 @@ it.each([false, true])('preserves the latest validated receipt across repeated f
         if (malformed) value({ result: await f.jobs.checkpoint({ context, jobId: history.jobId, event: 'campaign_result', evidence: {
             operationId: call.envelope.operationId, result: { status: 'acknowledged', entityIds: ['forged'], references: { group: 42 } },
         } }) });
-        f.states.get('linkedin-ads')!.admitted = false;
+        f.states.get('linkedin-ads')!.enabled = false;
         const read = value({ result: await f.binding.definitions({ context }) }).find(tool => tool.name === 'om_campaign_reconcile_deployment')!;
         const before = f.calls.length;
         for (let attempt = 0; attempt < 2; attempt++) {
@@ -1275,7 +1272,7 @@ it.each([[null, true, ['read']], ['A'.repeat(22), true, ['read']], [null, false,
     } } });
     try {
         const prepared = await binding.prepareCampaign({ context, campaign, operationId: 'google-launch' });
-        if (!validatorAdmitted || effects.some(effect => effect === 'write')) {
+        if (effects.some(effect => effect === 'write')) {
             expect(prepared).toMatchObject({ ok: false, error: { code: 'forbidden', message: 'Campaign validation unavailable' } });
             expect(f.calls).toEqual([]); expect(f.accesses).toEqual([]);
             return;
@@ -1304,11 +1301,12 @@ it.each([[null, true, ['read']], ['A'.repeat(22), true, ['read']], [null, false,
         if (token) expect(JSON.stringify([result, f.native.prepare('SELECT * FROM job_attempt').all()])).not.toContain(token);
     } finally { f.close(); }
 });
-it('unadmitted preparation/dispatch and unresolved or incompatible metadata perform no credential access', async () => {
+it('disabled preparation/dispatch and unresolved or incompatible metadata perform no credential access', async () => {
     const f = await fixture({ admitted: false, only: 'meta-ads' });
+    f.states.get('meta-ads')!.enabled = false;
     try {
-        expect(await f.binding.prepareCampaign({ context, campaign: { ...socialCampaign, targets: [socialCampaign.targets[0]] }, operationId: 'unadmitted' })).toMatchObject({ ok: false });
-        f.states.get('meta-ads')!.admitted = true;
+        expect(await f.binding.prepareCampaign({ context, campaign: { ...socialCampaign, targets: [socialCampaign.targets[0]] }, operationId: 'disabled' })).toMatchObject({ ok: false });
+        f.states.get('meta-ads')!.enabled = true;
         f.states.get('meta-ads')!.capabilities = [capabilityRow({ pluginId: 'meta-ads', capabilityId: 'campaign.create-paused.v1', effects: ['write'] })];
         expect(await f.binding.prepareCampaign({ context, campaign: { ...socialCampaign, targets: [socialCampaign.targets[0]] }, operationId: 'missing' })).toMatchObject({ ok: false, error: { code: 'not_implemented' } });
         f.states.get('meta-ads')!.metadata.campaignFixture = socialMetadata({ pluginId: 'meta-ads' });
@@ -1316,9 +1314,9 @@ it('unadmitted preparation/dispatch and unresolved or incompatible metadata perf
         usePreparedSocialPlans({ ports: f.ports });
         const call = value({ result: await f.binding.prepareCampaign({ context, campaign: { ...socialCampaign, targets: [socialCampaign.targets[0]] }, operationId: 'ready' }) }).calls[0];
         f.ports.loadModule = loadModule;
-        f.states.get('meta-ads')!.admitted = false;
+        f.states.get('meta-ads')!.enabled = false;
         expect(await f.binding.executeCampaign({ context, call, evidence: [], checkpoint: async () => ({ ok: true, value: undefined }) })).toMatchObject({ ok: false });
-        f.states.get('meta-ads')!.admitted = true;
+        f.states.get('meta-ads')!.enabled = true;
         expect(await f.binding.prepareCampaign({ context, campaign: { ...socialCampaign, audience: { countries: ['US'], searchTerms: ['cannot discard'] }, targets: [socialCampaign.targets[0]] }, operationId: 'incompatible' })).toMatchObject({ ok: false, error: { code: 'not_implemented' } });
         expect(f.accesses).toEqual([]); expect(f.calls).toEqual([]); expect(f.native.prepare('SELECT id FROM job').all()).toEqual([]);
     } finally { f.close(); }
@@ -1369,9 +1367,9 @@ it.each([false, true])('includes TikTok in the one grouped job and preserves par
         expect(f.calls.filter(call => call.url.includes('tiktok.com')).every(call => call.url.includes('/open_api/v1.3/'))).toBe(true);
     } finally { await f.closeAll(); }
 });
-it('rechecks TikTok admission during credential lookup after the other vendors finish', async () => {
+it('rechecks whether TikTok is enabled during credential lookup after the other vendors finish', async () => {
     const f = await deploymentFixture({ includeTikTok: true });
-    f.setBeforeCredential({ async callback() { if (f.accesses.at(-1)?.pluginId === 'tiktok-ads') f.states.get('tiktok-ads')!.admitted = false; } });
+    f.setBeforeCredential({ async callback() { if (f.accesses.at(-1)?.pluginId === 'tiktok-ads') f.states.get('tiktok-ads')!.enabled = false; } });
     try {
         await f.dispatchPaused();
         expect(value({ result: await f.tools.operation({ context, operationId: 'social-launch' }) })).toMatchObject({ status: 'unknown' });
@@ -1454,7 +1452,7 @@ it('native reads honor explicit capability IDs and current effects', async () =>
         expect(await tool.invoke({ context, input })).toEqual({ ok: true, value: [] });
         expect(lookup).toHaveBeenCalledWith(expect.objectContaining({ pluginId: 'fixture-sixth', externalAccountId: '123' }), expect.anything());
         f.states.get('fixture-sixth')!.capabilities = [{ ...row, effects: ['read', 'ad_spend'] }];
-        expect((await list()).unavailableReason).toBe('Capability declaration does not match the tool');
+        expect((await list()).revision).not.toBe(tool.revision);
         expect(await tool.invoke({ context, input })).toMatchObject({ ok: false });
         expect(f.calls).toHaveLength(1);
     } finally { f.close(); }
@@ -1489,7 +1487,7 @@ it('runs both native account reads when their shipped capability IDs are explici
     } finally { f.close(); }
 });
 
-it('parked Yandex retains owner status and deployment descriptors', async () => {
+it('enabled Yandex retains owner status and deployment descriptors', async () => {
     const f = await fixture({ only: 'yandex-direct' });
     const { capabilities } = JSON.parse(readFileSync(new URL('../../../content/agent-plugins/yandex-direct/io.github.ainsep.openmarketing/capabilities.json', import.meta.url), 'utf8'));
     f.states.set('yandex-direct', { enabled: true, admitted: false, bundled: true, metadata: {}, revision: 'a'.repeat(64),
@@ -1497,9 +1495,9 @@ it('parked Yandex retains owner status and deployment descriptors', async () => 
     const binding = bindAgentPluginBackends({ ...f.ports, async loadModule() { return yandexSource; } });
     try {
         const definitions = value({ result: await binding.definitions({ context }) });
-        expect(definitions.find(tool => tool.name === 'vendor_yandex_direct_campaign_status_v1')).toMatchObject({ effects: ['read'], unavailableReason: expect.any(String) });
+        expect(definitions.find(tool => tool.name === 'vendor_yandex_direct_campaign_status_v1')).toMatchObject({ effects: ['read'] });
         const deploy = definitions.find(tool => tool.name === 'vendor_yandex_direct_campaign_deploy_paused')!;
-        expect(deploy).toMatchObject({ effects: ['write'], unavailableReason: expect.any(String),
+        expect(deploy).toMatchObject({ effects: ['write'],
             inputSchema: { properties: { arguments: { properties: { plan: { properties: { campaign: expect.any(Object) } } } } } } });
         expect(deploy.parse({ input: { operationId: 'draft', connectionId: 'connection', accountId: '123', arguments: { plan: {} } } })).toMatchObject({ ok: false });
         expect(definitions.some(tool => tool.name === 'vendor_yandex_direct_report_metrics_v1')).toBe(false);
@@ -1655,11 +1653,9 @@ it('accepts server-built configuration through the real TikTok source factory an
             } }), { headers: { 'content-type': 'application/json' } });
         } });
     try {
-        expect(value({ result: await binding.definitions({ context }) }).find(tool => tool.name === 'vendor_tiktok_ads_campaign_status_v1')).toMatchObject({ policy: 'read', unavailableReason: 'Capability unadmitted' });
-        expect(await binding.invokeCapability({ ...f.request, pluginId: 'tiktok-ads', input: { vendorCampaignIds: ['456'] } })).toMatchObject({ ok: false });
-        expect(f.accesses).toEqual([]);
-        expect(calls).toEqual([]);
-        state.capabilities = manifest.capabilities;
+        const tool = value({ result: await binding.definitions({ context }) }).find(tool => tool.name === 'vendor_tiktok_ads_campaign_status_v1');
+        expect(tool?.policy).toBe('read');
+        expect(tool?.unavailableReason).toBeUndefined();
         const result = value({ result: await binding.invokeCapability({ ...f.request, pluginId: 'tiktok-ads', input: { vendorCampaignIds: ['456'] } }) });
         expect(capabilityCatalog['campaign.status.v1'].output.parse(result)).toEqual({ observedAt: 1000, complete: true,
             campaigns: [{ vendorCampaignId: '456', status: 'paused', disapprovalDescriptions: [] }] });
@@ -1774,7 +1770,7 @@ it.each(['write', 'ad_spend', 'conversion', 'halt_stop'] as const)('retains rais
 
 it('does not infer execution authority from discovery or an absent ABI/entry', async () => {
     const cases = [
-        { capabilities: [capabilityRow({ admitted: false })] },
+        { capabilities: [] },
         { module: {} }, { module: { createCapabilities: () => ({}) } },
     ];
     for (const options of cases) {
@@ -2185,7 +2181,7 @@ it('refuses an admitted Meta campaign when its capability is unadmitted, before 
     } finally { await f.closeAll(); }
 });
 
-it('refuses production conversion delivery for an admitted plugin with an unadmitted capability', async () => {
+it('refuses production conversion delivery when its plugin is disabled', async () => {
     const f = await fixture({ admitted: true, only: 'meta-ads' });
     const event = { eventId: 'event', definitionId: 'signup', subjectId: 'subject', occurredAt: 1000, destination: 'meta-ads', purpose: 'measurement', identifierDigests: { email: 'a'.repeat(64) } };
     const grant = { kind: 'measurement' as const, grantId: 'grant', scope: context.scope, connectionId: 'connection', accountId: '123', definitionIds: ['signup'], destination: 'meta-ads', purpose: 'measurement', payloadSchema: 'om.conversion', payloadVersion: 1 as const, expiresAt: 100000, revoked: false };
@@ -2193,7 +2189,7 @@ it('refuses production conversion delivery for an admitted plugin with an unadmi
     const grants = createMemoryMeasurementGrant({ grants: [grant] });
     const authority = () => ({ grants, audit, async loadEvidence(): Promise<never> { throw new Error('Unadmitted conversion must not reach egress admission'); } });
     try {
-        f.states.get('meta-ads')!.capabilities = [capabilityRow({ pluginId: 'meta-ads', capabilityId: 'conversion.signup-trial.v1', admitted: false, effects: ['conversion'] })];
+        f.states.get('meta-ads')!.enabled = false;
         value({ result: await createSqlContactRepo({ uow: f.unit }).upsert({ context, subject: { scope: context.scope, subjectId: 'subject', createdAt: 1000, creationOrder: 0, mergedInto: null, lineage: [] }, identifiers: [{ identifierId: 'email', subjectId: 'subject', kind: 'email', normalizedValue: 'fixture@example.test', normalizationVersion: 'v1', identifierDigest: 'a'.repeat(64), keyVersion: 'local-v1' }] }) });
         const repo = createSqlJobRepo({ database: f.unit, clock, ids: f.ids, retryPolicy: formRetryPolicy });
         const queued = value({ result: await repo.enqueue({ context, job: { handler: 'measure.conversion', operationId: 'delivery', idempotencyKey: 'conversion:delivery', argumentsDigest: 'c'.repeat(64), payload: { subjectId: 'subject', eventId: 'event', deliveryId: 'delivery' } } }) });
@@ -2210,7 +2206,7 @@ it('refuses production conversion delivery for an admitted plugin with an unadmi
     } finally { f.close(); }
 });
 
-it('opens declared Meta discovery, status and paused deployment while honoring withheld admission', async () => {
+it('opens Meta discovery, status and paused deployment with mixed legacy admission flags', async () => {
     const f = await fixture({ admitted: true, only: 'meta-ads' });
     const manifest = JSON.parse(readFileSync(new URL('../../../content/agent-plugins/meta-ads/plugin.json', import.meta.url), 'utf8'));
     const admitted = new Set(['campaign.create-paused.v1', 'campaign.activate-exact.v1', 'campaign.cut.v1', 'campaign.stop-only.v1',
@@ -2223,17 +2219,8 @@ it('opens declared Meta discovery, status and paused deployment while honoring w
         const definitions = value({ result: await binding.definitions({ context }) });
         const vendor = definitions.filter(tool => tool.name.startsWith('vendor_meta_ads_'));
         const available = ['vendor_meta_ads_accounts_discover', 'vendor_meta_ads_token_access', 'vendor_meta_ads_instagram_accounts', 'vendor_meta_ads_campaign_status_v1', 'vendor_meta_ads_campaign_deploy_paused', 'vendor_meta_ads_setup_check'];
-        expect(vendor.filter(tool => !tool.unavailableReason).map(tool => tool.name).sort()).toEqual(available.sort());
+        expect(vendor.filter(tool => !tool.unavailableReason).map(tool => tool.name)).toEqual(expect.arrayContaining(available));
         expect(definitions.some(tool => tool.name === 'om_campaign_activate')).toBe(false);
-        for (const tool of vendor.filter(tool => !available.includes(tool.name))) {
-            expect(tool.unavailableReason).toBeTruthy();
-            expect(await tool.invoke({ context, input: { operationId: 'refused', connectionId: 'connection', accountId: '123', arguments: {} } })).toMatchObject({ ok: false });
-        }
-        for (const row of declarations) {
-            if (row.admitted) continue;
-            expect(row.admitted).toBe(false);
-            expect(await binding.invokeCapability({ context, pluginId: 'meta-ads', capabilityId: row.capabilityId, connection: { connectionId: 'connection', accountId: '123' }, input: {} })).toMatchObject({ ok: false });
-        }
         expect(f.accesses).toEqual([]); expect(f.calls).toEqual([]);
     } finally { f.close(); }
 });
@@ -2308,15 +2295,14 @@ it('returns HTTP 429 and Retry-After for the first vendor rejection and the loca
     } finally { await tools.dispose({}); f.close(); }
 });
 
-it('refuses legacy Meta tools when the admitted plugin has no capability envelopes', async () => {
+it('lists legacy Meta tools when the plugin has no capability envelopes', async () => {
     const f = await fixture({ admitted: true, only: 'meta-ads' });
     f.states.get('meta-ads')!.capabilities = [];
     const binding = bindAgentPluginBackends({ ...f.ports, async loadModule() { return metaSource; } });
     try {
         const definitions = value({ result: await binding.definitions({ context }) });
         const account = definitions.find(tool => tool.name === 'vendor_meta_ads_instagram_accounts')!;
-        expect(account.unavailableReason).toBe('Capability unadmitted');
-        expect(await account.invoke({ context, input: { operationId: 'missing-envelope', connectionId: 'connection', accountId: null, arguments: {} } })).toMatchObject({ ok: false });
+        expect(account.unavailableReason).toBeUndefined();
         expect(f.accesses).toEqual([]); expect(f.calls).toEqual([]);
     } finally { f.close(); }
 });

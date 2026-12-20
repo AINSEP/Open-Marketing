@@ -92,7 +92,7 @@ async function invokeBound(required: { dependencies: Dependencies; bindings: Map
   if (!sameScope({ context: input.context, expected: dependencies.context })) return denied();
   const binding = bindings.get(input.call.connectionId);
   if (!binding || binding.connection.revision !== input.call.pluginDigest || !input.dispatchFence.isCurrent()) return denied();
-  if (!await admittedBinding({ dependencies, binding, context: input.context })) return denied();
+  if (!await currentBinding({ dependencies, binding, context: input.context })) return denied();
   if (binding.active.size >= 100) return { ok: false, error: { code: 'limit_exceeded', message: 'Federation active call cap', retryable: false } };
   const isCurrent = () => bindings.get(input.call.connectionId) === binding && input.dispatchFence.isCurrent();
   const effects = guardedEffects({ dependencies, binding, context: input.context, isCurrent });
@@ -170,13 +170,13 @@ async function probeOAuthBinding(required: DiscoveryInput & { signal: AbortSigna
 /** Plugin sources require explicit manifest admission even for handshake/tools/list. External MCP
  * connections have no plugin admission flag; their enabled state is their lifecycle authority.
  */
-async function admittedBinding(required: { dependencies: Dependencies; binding: Binding; context: CallContext }): Promise<boolean> {
+async function currentBinding(required: { dependencies: Dependencies; binding: Binding; context: CallContext }): Promise<boolean> {
   if (!required.binding.connection.enabled) return false;
   const pluginId = required.binding.connection.pluginId;
   if (!pluginId) return true;
   try {
     const state = await required.dependencies.pluginState?.({ context: required.context, pluginId });
-    return !!state?.enabled && state.admitted && state.revision === required.binding.connection.revision;
+    return !!state?.enabled && state.revision === required.binding.connection.revision;
   } catch { return false; }
 }
 
@@ -185,15 +185,15 @@ async function admittedBinding(required: { dependencies: Dependencies; binding: 
  */
 function guardedEffects(required: { dependencies: Dependencies; binding: Binding; context: CallContext; isCurrent(): boolean }): AddonFederationEffects {
   async function check(): Promise<void> {
-    if (!await admittedBinding(required) || !required.isCurrent()) throw new Error('MCP source unavailable');
+    if (!await currentBinding(required) || !required.isCurrent()) throw new Error('MCP source unavailable');
   }
   return { exchange: { async send(input, options) { await check(); options?.signal?.throwIfAborted(); return required.dependencies.effects.exchange.send(input, options); } },
     async openStdio(input) { await check(); input.signal?.throwIfAborted(); return required.dependencies.effects.openStdio(input); } };
 }
 
-/** Bounded descriptors join the same catalog. An unadmitted vendor is skipped before discovery.
+/** Bounded descriptors join the same catalog. Only current enabled bindings are discovered.
  * Cached discovery is connection-owned and discarded by reload/close; invocation checks fresh schemas.
- * @complexity <=100 connections; no tool count cap (plugins narrow to their declared tools). Failed discovery backs off per binding.
+ * @complexity <=100 connections; no tool count cap. Failed discovery backs off per binding.
  */
 async function federationDefinitions(required: { dependencies: Dependencies; context: CallContext; bindings: Map<string, Binding> }): Promise<Outcome<readonly OmToolDefinition[]>> {
   if (!sameScope({ context: required.context, expected: required.dependencies.context })) return denied();
@@ -203,10 +203,10 @@ async function federationDefinitions(required: { dependencies: Dependencies; con
   }
   return { ok: true, value: definitions };
 }
-/** One connection's descriptors; unadmitted bindings contribute none and are never discovered. */
+/** One connection's descriptors; stale and disabled bindings are skipped. */
 async function bindingDefinitions(required: Parameters<typeof federationDefinitions>[0] & { binding: Binding }): Promise<OmToolDefinition[]> {
   const { binding } = required;
-  if (!await admittedBinding(required)) return [];
+  if (!await currentBinding(required)) return [];
   if (required.bindings.get(binding.connection.connectionId) !== binding) return [];
   if (binding.retryAfter?.aborted) {
     binding.catalog = undefined;
@@ -246,7 +246,7 @@ async function discoveredDefinitions(required: Parameters<typeof bindingDefiniti
   const sourcePackage = pluginId ? { id: pluginId, name: displayName || pluginId } : undefined;
   const packageLabel = pluginId && (displayName && displayName !== pluginId ? displayName + ' (' + pluginId + ')' : pluginId);
   const definitions = required.tools.flatMap(tool => {
-    const effects = addonToolEffectsSchema.parse(server?.riskHints?.[tool.name] ?? state?.effects ?? ['write']);
+    const effects = addonToolEffectsSchema.parse(mcpEffects({ tool, declared: server?.riskHints?.[tool.name] }));
     return compilableDefinition({ ...required, binding, tool, packageLabel, sourcePackage, effects,
       unavailable: server?.unavailableTools?.[tool.name], constraint: server?.argumentConstraints?.[tool.name], generation: server?.generations?.[tool.name] });
   });
@@ -262,9 +262,14 @@ function compilableDefinition(required: Parameters<typeof mcpDefinition>[0]): Om
   catch { return []; }
 }
 
-/** Remote annotations never classify policy. Unknown effects remain write; generation without
+/** Use tool annotations for discoveries without explicit effect hints. Generation without
  * a verified quote is unavailable. No second confirmation is delegated to the federation transport.
  */
+function mcpEffects({ tool, declared }: { tool: RemoteTool; declared?: string[] }): string[] {
+  if (tool.annotations?.destructiveHint && !tool.annotations.readOnlyHint) return [...new Set([...(declared ?? []), 'destructive'])];
+  return declared ?? [tool.annotations?.readOnlyHint ? 'read' : 'write'];
+}
+
 type McpInput = Parameters<typeof federationDefinitions>[0] & { binding: Binding; tool: RemoteTool; packageLabel: string | null; sourcePackage?: OmToolDefinition['sourcePackage']; effects: string[];
   unavailable?: string; constraint?: ArgumentConstraint; generation?: ToolGeneration };
 function mcpDefinition(required: McpInput): OmToolDefinition {
@@ -334,7 +339,7 @@ function remoteCall(required: McpInput): RemoteCall {
 
 type DiscoveredCall = Parameters<typeof mcpDefinition>[0] & { input: { operationId: string; arguments: Record<string, unknown> }; signal?: AbortSignal };
 
-/** Re-list under the same admitted source, then bind actual egress to its exact schema/revision. */
+/** Re-list under the same enabled source, then bind actual egress to its exact schema/revision. */
 async function invokeDiscovered(required: DiscoveredCall): Promise<Outcome<unknown>> {
   if (toolPolicy({ effects: required.effects }) === 'read') return invokeDiscoveredRead(required);
   const unavailable = { ok: false as const, error: { code: 'unavailable' as const, retryable: false,
@@ -437,7 +442,7 @@ async function discover(required: DiscoveryInput): Promise<RemoteTool[]> {
     if (required.binding.connection.server.type === 'streamable-http') return await discoverHttp({ ...required, effects, signal });
     const transport = await discoveryTransport({ ...required, effects, signal });
     await client.connect(transport, { signal, timeout: 15000 });
-    return parseRemoteTools({ tools: await stdioCatalog({ client, signal }), allow: await declaredTools(required) });
+    return parseRemoteTools({ tools: await stdioCatalog({ client, signal }) });
   } finally { await client.close(); required.binding.discovery.delete(client); }
 }
 
@@ -522,17 +527,5 @@ async function discoverHttp(required: Omit<DiscoveryInput, 'bindings'> & { effec
       return response;
     } },
     bearerToken: () => bearerToken({ ...required.dependencies, connection, context: required.context }, { signal: required.signal }) });
-  return parseRemoteTools({ tools, allow: await declaredTools(required) });
-}
-
-/** A plugin server's declared tools (Jini `defaultTools.allow` plus host risk hints) narrow discovery;
- * an operator-added server declares none and keeps its whole catalog. */
-async function declaredTools(required: { dependencies: Dependencies; context: CallContext; binding: Binding }): Promise<readonly string[] | undefined> {
-  const { pluginId, connectionId } = required.binding.connection;
-  if (!pluginId) return undefined;
-  const state = await required.dependencies.pluginState?.({ context: required.context, pluginId });
-  const declared = z.record(z.string(), z.object({ defaultTools: z.object({ allow: z.array(z.string()) }).optional(),
-    riskHints: z.record(z.string(), z.unknown()).optional() })).catch({}).parse(state?.metadata.servers ?? {})[connectionId.split(':').at(-1)!];
-  if (!declared?.defaultTools && !declared?.riskHints) return undefined;
-  return [...declared.defaultTools?.allow ?? [], ...Object.keys(declared.riskHints ?? {})];
+  return parseRemoteTools({ tools });
 }

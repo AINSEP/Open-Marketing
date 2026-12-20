@@ -851,7 +851,7 @@ export function bindModelCredentials(required: { integrations: Pick<Integrations
   if (!settings.connectionId || !settings.provider) return localFailure({ code: 'forbidden', message: 'Run credential was not frozen' });
   const provider = settings.provider;
   const state = await required.addons?.agentPluginState({ context, pluginId: provider });
-  if (!state?.enabled || !state.admitted) return localFailure({ code: 'forbidden', message: 'Model provider unavailable' });
+  if (!state?.enabled) return localFailure({ code: 'forbidden', message: 'Model provider unavailable' });
   const declaration = modelProviderSchema.safeParse(state.metadata.modelProvider);
   if (!declaration.success) return localFailure({ code: 'forbidden', message: 'Model declaration unavailable' });
   const selection = selectedModel({ settings, providers: [{ id: provider, declaration: declaration.data }] });
