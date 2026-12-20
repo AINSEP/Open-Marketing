@@ -208,8 +208,7 @@ export function createOmTools(required: Dependencies): OmTools {
             const result = await catalog(input);
             if (!result.ok) return result;
             const names = input.names;
-            const showUnavailable = input.context.principal.kind !== 'agent' || Boolean(input.query?.trim());
-            const definitions = result.value.filter(tool => (showUnavailable || !tool.unavailableReason) && (!names || names.includes(tool.name)));
+            const definitions = result.value.filter(tool => !names || names.includes(tool.name));
             return listOmTools({ ...input, definitions, clock: required.clock });
         } }),
         model: createOmCommandBinding({ catalog, admitted, dispatch: input =>
