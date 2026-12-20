@@ -164,6 +164,7 @@ export function bindServerAddons(required: { context: CallContext; db: Credentia
     const service = createPluginService({ repo: scopedRepo, packages, ids: { next: () => required.effects.ids.newId() }, observer: required.observer, audit: required.audit, runningJobs: required.runningJobs,
         decodeUpload: (input, options) => decodeAddonUpload({ ...input, archiveReader: required.effects.archiveReader }, options) });
     const builtInCharts = new Set<string>();
+    const failedCatalogs = new Set<string>();
     const addons: InspectableAddons = { ...service, list: listWithOrigin,
         install: (input, options) => publishChange({ context: input.context, result: service.install(input, options) }),
         setEnabled: (input, options) => publishChange({ context: input.context, result: service.setEnabled(input, options) }),
@@ -175,6 +176,7 @@ export function bindServerAddons(required: { context: CallContext; db: Credentia
         return completed;
     }
     return { addons, packageDirectory, externalMcp, registry, charts, discoverAgentPlugins, readCredentialCards,
+        markCatalogFailed({ pluginId }: { pluginId: string }) { failedCatalogs.add(pluginId); },
         /** Optional installed OAuth metadata, including disabled packages; bounded to 16 KiB. */
         readOAuthMetadata: (input: { context: CallContext; pluginId: string }): Promise<Outcome<string | null>> => addonBoundary({ ...input, dependencies: required, operation: 'addons.oauth-metadata', run: async () => {
             assertScope(input);
@@ -319,6 +321,7 @@ export function bindServerAddons(required: { context: CallContext; db: Credentia
                 if (row.kind !== 'agent-plugin') return summary;
                 const display = await agentCatalogDisplay({ pluginId: row.id, catalog: row }).catch(() => undefined);
                 return { ...summary, admitted: display?.admitted ?? false, hasCredentialCards: display?.hasCredentialCards ?? false,
+                    ...(row.enabled && (!display || failedCatalogs.has(row.id)) ? { catalogFailed: true } : {}),
                     ...(display?.accountKinds.length ? { accountKinds: display.accountKinds } : {}) };
             }));
             return { ok: true, value: { ...page.value, items } };
