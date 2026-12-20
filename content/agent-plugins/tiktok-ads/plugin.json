@@ -6,6 +6,18 @@
   "license": "Apache-2.0",
   "extensions": {
     "io.github.ainsep.openmarketing": {
+      "toolKeywords": {
+        "tiktok_ads.get_advertiser": "configured advertiser, tiktok account details, ad account currency, advertiser timezone",
+        "tiktok_ads.get_campaigns": "tiktok campaigns, campaign inventory, campaign status, advertiser campaigns",
+        "tiktok_ads.get_adgroups": "tiktok ad groups, adgroup inventory, group status, campaign groups",
+        "tiktok_ads.get_ads": "tiktok ads list, ad inventory, creative status, find ad id",
+        "tiktok_ads.report": "tiktok spend report, advertiser costs, account spend dates, tiktok reporting",
+        "tiktok_ads.create_campaign_paused": "tiktok disabled campaign, create paused traffic campaign, stage tiktok campaign",
+        "tiktok_ads.create_adgroup_paused": "tiktok disabled ad group, add adgroup, stage tiktok group, website traffic group",
+        "tiktok_ads.create_ad_paused": "tiktok disabled ad, stage image ad, paused video ad, tiktok creative creation",
+        "tiktok_ads.activate_entity": "enable tiktok ads, start tiktok campaign, activate tiktok group, tiktok spend approval",
+        "tiktok_ads.pause_entity": "pause tiktok ads, disable tiktok campaign, stop tiktok delivery, suspend adgroup"
+      },
       "toolInputSchemas": {
         "campaign.status.v1": {"examples": [{"vendorCampaignIds": ["11"]}]},
         "campaign_deploy_paused": {"examples": [{"plan": {"campaign": {"kind": "create-campaign-paused", "name": "Example campaign", "budget": 50}, "adgroup": {"kind": "create-adgroup-paused", "name": "Example ad group", "campaignId": {"from": "campaign"}, "budget": 50, "locationIds": ["123"], "scheduleStart": "2030-08-03 00:00:00", "scheduleEnd": "2030-08-04 00:00:00"}, "ad": {"kind": "create-ad-paused", "name": "Example ad", "adgroupId": {"from": "adgroup"}, "text": "Example product", "identityId": "example-identity", "landingPageUrl": "https://example.test/landing", "imageIds": ["example-image"], "adFormat": "SINGLE_IMAGE", "identityType": "CUSTOMIZED_USER"}}}]},
