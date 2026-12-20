@@ -1,7 +1,7 @@
 {
   "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
   "name": "ainsep-browser", "version": "0.1.0", "license": "Apache-2.0",
-  "description": "Use only when the owner explicitly requests AINSEP or their everyday browser profile. Open Marketing finds the installed companion. The owner shares tabs and approves page actions in the AINSEP sidebar.",
+  "description": "Read the AINSEP browser guide for shared tabs and owner handoffs.\nUse when: the owner explicitly requests AINSEP or their regular signed-in browser profile.\nDon't use when: you need the set of installed browser drivers — use om_browser_backends_list instead.\nArguments: Use the ainsep-browser skill to read the tab sharing and sidebar workflow.\nReturns: The source identity and instructions for AINSEP browser availability, sharing and handoffs.\nSide effects: None; read-only.\nFails when: A handoff guide is requested using an outdated AINSEP package revision (conflict).",
   "extensions": {
     "io.github.ainsep.openmarketing": {
       "version": 1, "enabled": true, "admitted": true,
