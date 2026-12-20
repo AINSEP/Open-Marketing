@@ -11,8 +11,8 @@
   },
   "dependencies": { "echarts": "6.1.0" },
   "devDependencies": {
-    "@jini-ai/core": "0.7.33",
-    "@jini-ai/ui": "0.7.33",
+    "@jini-ai/core": "0.7.34",
+    "@jini-ai/ui": "0.7.34",
     "@types/node": "24.10.1",
     "zod": "3.25.76",
     "esbuild": "0.28.1",

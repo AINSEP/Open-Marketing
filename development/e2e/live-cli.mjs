@@ -52,7 +52,7 @@ export async function configureCli({ ctx, runtime }) {
   const writes = [];
   ctx.cliEvidence = { headed: ctx.session.headed, version: ctx.session.browserVersion, detected, writes };
   observePickerWrites({ page, writes });
-  const picker = page.getByRole('button', { name: 'Choose an assistant', exact: true });
+  const picker = page.getByRole('button', { name: 'Choose agent', exact: true });
   await picker.click();
   if (!advertisesModel({ runtime: detected, selected })) {
     await page.getByRole('button', { name: 'Rescan PATH', exact: true }).click();
@@ -61,7 +61,7 @@ export async function configureCli({ ctx, runtime }) {
   const runtimeOption = page.getByRole('radio', { name: selected.label });
   if (await runtimeOption.getAttribute('aria-checked', { timeout: 8_000 }) !== 'true')
     await runtimeOption.click({ timeout: 8_000 });
-  if (await page.getByRole('dialog', { name: 'Choose an assistant' }).isVisible()) await picker.click();
+  if (await page.getByRole('dialog', { name: 'Choose agent' }).isVisible()) await picker.click();
   await pickMenu({ page, label: 'Model', choice: selected.model });
   const settings = await savedPicker({ ctx, selected, settingsPath });
   if ((settings.effort ?? 'default') !== selected.effort) {

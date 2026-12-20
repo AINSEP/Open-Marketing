@@ -610,7 +610,7 @@ export function createChatSession(required: Dependencies): ChatSession {
   }
   function startMessage(input: { text: string; watchText?: string; displayId?: string; attachments?: ChatAttachmentRef[]; signal?: AbortSignal }): Promise<ActiveRun | null> | null {
     if (sendBlocked(input)) return null;
-    const text = input.text || (input.attachments?.length ? 'Please review the attached files.' : '');
+    const { text } = input;
     const message = prepareMessage({ text: redactChatText({ text }).text, id: required.runtime.ids.next({}) });
     if (!message.ok) { secureFailure({ message: message.error.message }); return null; }
     display?.release(); keepDeliveredSlots(); mcpDocuments.clear(); displayEvents = []; lastRun = null;

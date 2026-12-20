@@ -139,7 +139,7 @@ it('renders real model and effort drop-ups in sample mode and never writes previ
     const user = userEvent.setup();
     render(createElement(OMChatPane, { ...host.props, sample: true, available: true, open: true, toggle() {} }), { wrapper: TestChatProviders });
     expect(screen.queryByRole('button', { name: 'Agents' })).toBeNull();
-    expect(screen.getByRole('button', { name: 'Choose an assistant' })).toBeDefined();
+    expect(screen.getByRole('button', { name: 'Choose agent' })).toBeDefined();
     expect(screen.getByRole('button', { name: 'Chat history' })).toBeDefined();
     expect(screen.queryByRole('combobox')).toBeNull();
     await user.click(screen.getByRole('button', { name: 'Reasoning: Low' }));
@@ -176,7 +176,7 @@ it('uses the runtime picker for server effort and closes its menu before the doc
     await host.props.session.refresh();
     const user = userEvent.setup();
     render(createElement(OMChatPane, { ...host.props, sample: false, available: true, open: true, toggle() { closes++; } }), { wrapper: TestChatProviders });
-    const runtime = screen.getByRole('button', { name: 'Choose an assistant' });
+    const runtime = screen.getByRole('button', { name: 'Choose agent' });
     const reasoning = screen.getByRole('button', { name: 'Reasoning: Low' });
     expect(runtime.nextElementSibling).toBe(reasoning);
     expect(screen.queryByRole('combobox', { name: 'Server model reasoning' })).toBeNull();
@@ -685,7 +685,7 @@ it('shows honest unavailable reasons in the published picker and the exact Antig
  try {
   await host.props.session.refresh(); const user = userEvent.setup();
   render(createElement(OMChatPane, { ...host.props, sample: false, available: true, open: true, toggle() {} }), { wrapper: TestChatProviders });
-  await user.click(screen.getByRole('button', { name: 'Choose an assistant' }));
+  await user.click(screen.getByRole('button', { name: 'Choose agent' }));
   expect(screen.getByRole('radio', { name: /OpenCode/ }).textContent).toMatch(/sign-in required/i);
   expect(pickerAgents({ runtimes: config.runtimes!, selection: { agentId: 'opencode' } }).find(row => row.id === 'opencode'))
     .toMatchObject({ authStatus: 'missing', diagnostic: 'Required native-tool OFF policy is unsupported.' });
@@ -885,7 +885,7 @@ it('stages a ZIP as a file alongside four images and still rejects a fifth image
   } finally { host.dispose(); }
 });
 
-it('shares ten document slots across picker, paste and drop and sends an attachment-only turn', async () => {
+it('shares ten document slots across picker, paste and drop and waits for a message before sending', async () => {
   const host = serverUsageFixture({ cancelled: false, usage: { kind: 'usage', costBasis: 'unavailable', complete: false } });
   // Radix menus open on pointerdown, so the two menu clicks stay real; everything else is fireEvent.
   const user = userEvent.setup({ delay: null }), start = vi.spyOn(host.props.api, 'start');
@@ -920,10 +920,16 @@ it('shares ten document slots across picker, paste and drop and sends an attachm
     await add({ files: files.slice(10) });
     await screen.findByRole('button', { name: 'Remove document-10.pdf' });
     expect(screen.getAllByTestId('attachment-chip')).toHaveLength(10);
-    fireEvent.click(screen.getByRole('button', { name: 'Send' }));
+    const send = screen.getByRole<HTMLButtonElement>('button', { name: 'Send' });
+    expect(send.disabled).toBe(true);
+    expect(start).not.toHaveBeenCalled();
+    const text = 'Summarize these documents.';
+    fireEvent.change(screen.getByRole('textbox'), { target: { value: text } });
+    expect(send.disabled).toBe(false);
+    fireEvent.click(send);
     await screen.findByText('Server reply');
     expect(start).toHaveBeenCalledWith(expect.objectContaining({
-      message: expect.objectContaining({ text: expect.stringMatching(/review the attached file/i) }),
+      message: expect.objectContaining({ text }),
       attachments: files.slice(1).map(file => attachmentReference({ file })),
     }));
   } finally { host.completion.resolve(); host.dispose(); }
