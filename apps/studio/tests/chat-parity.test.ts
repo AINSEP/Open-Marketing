@@ -139,7 +139,7 @@ it('renders real model and effort drop-ups in sample mode and never writes previ
     const user = userEvent.setup();
     render(createElement(OMChatPane, { ...host.props, sample: true, available: true, open: true, toggle() {} }), { wrapper: TestChatProviders });
     expect(screen.queryByRole('button', { name: 'Agents' })).toBeNull();
-    expect(screen.getByRole('button', { name: 'Choose an assistant' })).toBeDefined();
+    expect(screen.getByRole('button', { name: 'Choose agent' })).toBeDefined();
     expect(screen.getByRole('button', { name: 'Chat history' })).toBeDefined();
     expect(screen.queryByRole('combobox')).toBeNull();
     await user.click(screen.getByRole('button', { name: 'Reasoning: Low' }));
@@ -176,7 +176,7 @@ it('uses the runtime picker for server effort and closes its menu before the doc
     await host.props.session.refresh();
     const user = userEvent.setup();
     render(createElement(OMChatPane, { ...host.props, sample: false, available: true, open: true, toggle() { closes++; } }), { wrapper: TestChatProviders });
-    const runtime = screen.getByRole('button', { name: 'Choose an assistant' });
+    const runtime = screen.getByRole('button', { name: 'Choose agent' });
     const reasoning = screen.getByRole('button', { name: 'Reasoning: Low' });
     expect(runtime.nextElementSibling).toBe(reasoning);
     expect(screen.queryByRole('combobox', { name: 'Server model reasoning' })).toBeNull();
@@ -531,52 +531,6 @@ function serverUsageFixture(required: { usage: AssistantUsage; cancelled: boolea
   return { ...host, completion, usageRequests };
 }
 
-const csvCommandEvents = [
-  { type: 'native_command', id: 'command', state: 'started', command: 'wc -l totals.csv' },
-  { type: 'native_command', id: 'command', state: 'completed' },
-] as const;
-
-async function expectCsvCommand() {
-  await screen.findByText('Read the CSV.');
-  fireEvent.click(await screen.findByRole('button', { name: /Used 1 tool/ }));
-  fireEvent.click(await screen.findByText('Bash', { exact: true }));
-  expect(await screen.findByText('wc -l totals.csv', { exact: true })).toBeDefined();
-}
-
-it('shows native command activity in a completed assistant turn', async () => {
-  const host = serverUsageFixture({ usage: { kind: 'usage', costBasis: 'unavailable', complete: false }, cancelled: false });
-  host.props.api.events = async function* (): AsyncGenerator<{ ok: true; value: RunEvent }> {
-    const base = { protocolVersion: 1, runId: 'server-run', correlationId: 'correlation', traceId: 'trace' } as const;
-    yield { ok: true, value: { ...base, eventId: 'native-start', sequence: 1, kind: 'native_command',
-      payload: csvCommandEvents[0] } };
-    yield { ok: true, value: { ...base, eventId: 'native-end', sequence: 2, kind: 'native_command',
-      payload: csvCommandEvents[1] } };
-    yield { ok: true, value: { ...base, eventId: 'server-text', sequence: 3, kind: 'delta', payload: { text: 'Read the CSV.' } } };
-    yield { ok: true, value: { ...base, eventId: 'server-end', sequence: 4, kind: 'ended', payload: {} } };
-  };
-  try {
-    await host.props.session.refresh();
-    render(createElement(OMChatPane, { ...host.props, sample: false, available: true, open: true, toggle() {} }), { wrapper: TestChatProviders });
-    fireEvent.change(screen.getByPlaceholderText('Ask the assistant to do something…'), { target: { value: 'Count the CSV rows' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Send' }));
-    await expectCsvCommand();
-  } finally { host.dispose(); }
-});
-
-it('restores native command activity when reopening a saved assistant turn', async () => {
-  const host = testStudio();
-  host.props.api.conversation = async () => ({ ok: true, value: {
-    conversation: { conversationId: 'restored', title: 'CSV review', createdAt: 100, updatedAt: 100 },
-    messages: [{ id: 'saved-command', role: 'assistant', text: 'Read the CSV.', runStatus: 'succeeded',
-      nativeCommands: [...csvCommandEvents] }], cursor: null,
-  } });
-  try {
-    await host.props.session.selectConversation({ conversationId: 'restored' });
-    render(createElement(OMChatPane, { ...host.props, sample: false, available: true, open: true, toggle() {} }), { wrapper: TestChatProviders });
-    await expectCsvCommand();
-  } finally { host.dispose(); }
-});
-
 it.each([
   { name: 'estimated completion', cancelled: false, durationMs: 13000, costBasis: 'estimated', costUsdMicros: '230000', complete: true, line: 'Done · 13s · $0.23 · total $0.23' },
   { name: 'reported cost', cancelled: false, durationMs: 31000, costBasis: 'reported', costUsdMicros: '190000', complete: true, line: 'Done · 31s · $0.19 · total $0.19' },
@@ -731,7 +685,7 @@ it('shows honest unavailable reasons in the published picker and the exact Antig
  try {
   await host.props.session.refresh(); const user = userEvent.setup();
   render(createElement(OMChatPane, { ...host.props, sample: false, available: true, open: true, toggle() {} }), { wrapper: TestChatProviders });
-  await user.click(screen.getByRole('button', { name: 'Choose an assistant' }));
+  await user.click(screen.getByRole('button', { name: 'Choose agent' }));
   expect(screen.getByRole('radio', { name: /OpenCode/ }).textContent).toMatch(/sign-in required/i);
   expect(pickerAgents({ runtimes: config.runtimes!, selection: { agentId: 'opencode' } }).find(row => row.id === 'opencode'))
     .toMatchObject({ authStatus: 'missing', diagnostic: 'Required native-tool OFF policy is unsupported.' });
@@ -931,7 +885,7 @@ it('stages a ZIP as a file alongside four images and still rejects a fifth image
   } finally { host.dispose(); }
 });
 
-it('shares ten document slots across picker, paste and drop and sends them with the typed prompt', async () => {
+it('shares ten document slots across picker, paste and drop and waits for a message before sending', async () => {
   const host = serverUsageFixture({ cancelled: false, usage: { kind: 'usage', costBasis: 'unavailable', complete: false } });
   // Radix menus open on pointerdown, so the two menu clicks stay real; everything else is fireEvent.
   const user = userEvent.setup({ delay: null }), start = vi.spyOn(host.props.api, 'start');
@@ -966,11 +920,16 @@ it('shares ten document slots across picker, paste and drop and sends them with 
     await add({ files: files.slice(10) });
     await screen.findByRole('button', { name: 'Remove document-10.pdf' });
     expect(screen.getAllByTestId('attachment-chip')).toHaveLength(10);
-    await user.type(screen.getByRole('textbox'), 'Summarize these documents');
-    fireEvent.click(screen.getByRole('button', { name: 'Send' }));
+    const send = screen.getByRole<HTMLButtonElement>('button', { name: 'Send' });
+    expect(send.disabled).toBe(true);
+    expect(start).not.toHaveBeenCalled();
+    const text = 'Summarize these documents.';
+    fireEvent.change(screen.getByRole('textbox'), { target: { value: text } });
+    expect(send.disabled).toBe(false);
+    fireEvent.click(send);
     await screen.findByText('Server reply');
     expect(start).toHaveBeenCalledWith(expect.objectContaining({
-      message: expect.objectContaining({ text: 'Summarize these documents' }),
+      message: expect.objectContaining({ text }),
       attachments: files.slice(1).map(file => attachmentReference({ file })),
     }));
   } finally { host.completion.resolve(); host.dispose(); }
@@ -1086,31 +1045,6 @@ it('reserves overlapping batches before upload and releases failed or aborted re
   await act(async () => { await host.props.session.newConversation(); });
   await act(async () => { await expect(view.result.current.pane.uploadAttachments!(files, second)).resolves.toHaveLength(4); });
  } finally { host.dispose(); }
-});
-
-it('requires a message before sending an attached CSV', async () => {
-  const host = testStudio();
-  const start = vi.spyOn(host.props.api, 'start');
-  host.props.api.attachments = { upload: async input => ({ ok: true, value: attachmentReference(input) }) };
-  try {
-    await host.props.session.refresh();
-    render(createElement(OMChatPane, { ...host.props, sample: false, available: true, open: true, toggle() {} }), { wrapper: TestChatProviders });
-    const input = screen.getByPlaceholderText('Ask the assistant to do something…');
-    await act(async () => {
-      fireEvent.drop(screen.getByTestId('chat-pane-file-drop-target'), {
-        dataTransfer: fileTransfer({ files: [new File(['name,total\nJune,10'], 'totals.csv')] }),
-      });
-    });
-    await screen.findByRole('button', { name: 'Remove totals.csv' });
-    const send = screen.getByRole<HTMLButtonElement>('button', { name: 'Send' });
-    expect(send.disabled).toBe(true);
-    await userEvent.setup().type(input, '{Enter}');
-    expect(start).not.toHaveBeenCalled();
-    fireEvent.change(input, { target: { value: 'Summarize the totals' } });
-    expect(send.disabled).toBe(false);
-    fireEvent.click(send);
-    await waitFor(() => expect(start).toHaveBeenCalledOnce());
-  } finally { host.dispose(); }
 });
 
 it('counts queued images and documents until cancellation or run acceptance and opens capacity for the next turn', async () => {

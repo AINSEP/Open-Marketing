@@ -14,9 +14,15 @@ export function mediaDefinitions(required: { media?: MediaLibrary }) {
     if (!media) return [];
     return [
         ...mediaCatalogDefinitions({ media }),
-        serviceDefinition({ name: 'media_import_from_url', bindOperationId: true, capability: 'Import an image CDN URL with rights provenance and optional editorial details. The host assigns the assistant operation ID. Never invent rights. Returns media.id after guarded import', policy: 'write',
-            schema: z.strictObject({ url: assetImportRequestSchema.shape.sourceUrl, allowLocal: z.boolean().optional(), operationId: idSchema, provenance: assetImportRequestSchema.shape.provenance.partial({ operationId: true }),
-                filename: z.string().max(256).optional(), alt: z.string().max(2000).optional(), caption: z.string().max(2000).optional(), credit: z.string().max(2000).optional() }),
+        serviceDefinition({ name: 'media_import_from_url', bindOperationId: true, capability: `Save an image from a direct URL to the workspace Media library.
+Use when: You have a direct image URL and documented rights and want to save a library copy with optional title and credit.
+Don't use when: You already imported the file and just need to change its metadata — use om_media_update_details instead.
+Arguments: Provide real provenance and rights evidence. Let the host assign the operation ID for assistant imports.
+Returns: An object containing media and asset. Use media.id to refer to the saved item.
+Side effects: Imports the file and stores its provenance and any supplied editorial details. It does not publish the image.
+Fails when: The URL or provenance is invalid (invalid_input), or imported media is outside the workspace (forbidden)`, policy: 'write',
+            schema: z.strictObject({ url: assetImportRequestSchema.shape.sourceUrl, allowLocal: z.boolean().optional(), operationId: idSchema.describe('Stable identifier bound by the host for assistant imports.'), provenance: assetImportRequestSchema.shape.provenance.partial({ operationId: true }).describe('Documented source and rights for importing and using this image.'),
+                filename: z.string().max(256).optional().describe('Optional title for the imported image.'), alt: z.string().max(2000).optional().describe('Optional accessibility description.'), caption: z.string().max(2000).optional().describe('Optional display caption.'), credit: z.string().max(2000).optional().describe('Optional attribution text.') }),
             invoke: async ({ context, value, signal }) => {
                 const provenance = { ...value.provenance, operationId: context.principal.kind === 'agent'
                     ? value.operationId : value.provenance.operationId ?? value.operationId };
@@ -27,15 +33,33 @@ export function mediaDefinitions(required: { media?: MediaLibrary }) {
                 const updated = await media.updateDetails({ context, assetId: imported.value.record.id, details }, { signal });
                 return updated.ok ? { ok: true, value: { media: { ...updated.value.record, sha256: updated.value.blob.sha256 }, asset: updated.value } } : updated;
             } }),
-        { ...serviceDefinition({ name: 'om_media_import', capability: 'Add a file to your media library. Provide usage rights and the expected digest', policy: 'write', schema: z.strictObject({ request: assetImportRequestSchema }),
+        { ...serviceDefinition({ name: 'om_media_import', capability: `Import an image with recorded usage rights into the Media library.
+Use when: You have a direct source URL, a stable operation ID and optionally a known file digest.
+Don't use when: You want to add title, alt text or credit as part of the URL import — use media_import_from_url instead.
+Arguments: Supply usage rights evidence and the same operation ID in the request and provenance. Provide expectedDigest if you know it.
+Returns: The imported asset. Use record.id to reference it and blob.sha256 to identify its content.
+Side effects: Stores or reuses the local image and records provenance. It does not create public access.
+Fails when: The provenance or request is invalid (invalid_input) or the downloaded asset fails the expected digest check (conflict)`, policy: 'write', schema: z.strictObject({ request: assetImportRequestSchema.describe('Image source and rights evidence for the import.') }),
             invoke: ({ context, value, signal }) => media.importAsset({ context, ...value }, { signal }) }),
-            search: { keywords: ['upload photo', 'import video', 'media file'],
+            search: { keywords: ['import image', 'save image from URL', 'media file', 'photo rights'],
                 queries: ['Can you put this photo in the Library?', 'Add this media file to my workspace.'] } },
-        { ...serviceDefinition({ name: 'om_media_crop', capability: 'Crop an image for a placement while keeping the original', policy: 'write', schema: z.strictObject({ request: placementCropRequestSchema }),
+        { ...serviceDefinition({ name: 'om_media_crop', capability: `Create a placement crop while preserving the original image.
+Use when: You want a crop for a supported placement, such as a square social image.
+Don't use when: You only want to change the item's title or alt text — use om_media_update_details instead.
+Arguments: Use the source asset ID from om_media_list and specify the registered placement and preset version.
+Returns: A crop record with cropId and rendition linked to the original assetId.
+Side effects: Stores a separate image rendition. The original stays intact.
+Fails when: The item is not a supported image (invalid_input), the source is inaccessible (forbidden), or the rendition does not match the request (conflict)`, policy: 'write', schema: z.strictObject({ request: placementCropRequestSchema.describe('Source asset and the exact placement crop preset.') }),
             invoke: ({ context, value, signal }) => media.createCrop({ context, ...value }, { signal }) }),
             search: { keywords: ['resize image', 'framing', 'placement crop'],
                 queries: ['Can you crop this image for the ad placement?', 'Can you reframe it and keep my original?'] } },
-        { ...serviceDefinition({ name: 'om_media_record_provenance', capability: 'Record where a media file came from', policy: 'write', schema: z.strictObject({ link: provenanceLinkSchema }),
+        { ...serviceDefinition({ name: 'om_media_record_provenance', capability: `Record an asset's source and usage rights in the workspace.
+Use when: You want to attach evidence about where a media item came from or what uses are permitted.
+Don't use when: You need to import an image and record its rights together — use om_media_import instead.
+Arguments: Use the original operation ID and known rights information. Include assetId when linking the evidence to a saved item.
+Returns: A recorded receipt with operationId. Use that ID to correlate the attribution record.
+Side effects: Appends provenance evidence. It does not change the asset bytes or publish the file.
+Fails when: Evidence is invalid (invalid_input) or attempts to overwrite an existing differing record (conflict)`, policy: 'write', schema: z.strictObject({ link: provenanceLinkSchema.describe('Provenance and optional associated asset ID.') }),
             invoke: async ({ context, value, signal }) => {
                 const result = await media.recordProvenance({ context, ...value }, { signal });
                 return result.ok ? { ok: true, value: { recorded: true, operationId: value.link.provenance.operationId } } : result;
@@ -54,30 +78,60 @@ const mediaCatalogItemSchema = z.strictObject({
 const mediaCatalogPageSchema = z.strictObject({ items: mediaCatalogItemSchema.array().max(25), cursor: idSchema.nullable() });
 
 function mediaCatalogDefinitions({ media }: { media: MediaLibrary }): OmToolDefinition[] {
-    const assetId = z.strictObject({ assetId: idSchema });
-    const page = pageQuerySchema.extend({ limit: z.number().int().min(1).max(25).optional(),
-        status: z.enum(['active', 'trash']).optional(), folder: mediaFolderNameSchema.optional(), query: z.string().trim().max(200).optional() });
+    const assetId = z.strictObject({ assetId: idSchema.describe('Media asset ID from the workspace library or Trash.') });
+    const page = pageQuerySchema.extend({ limit: z.number().int().min(1).max(25).optional().describe('Maximum items per page. Defaults to 25.'),
+        status: z.enum(['active', 'trash']).optional().describe('Which library view to search. Defaults to active.'), folder: mediaFolderNameSchema.optional().describe('Filter results by folder name.'), query: z.string().trim().max(200).optional().describe('Text to match against saved media names.') });
     return [
-        { ...serviceDefinition({ name: 'om_media_list', capability: 'Find images, videos and filed PDF documents in Library or Trash. Filter by folder or search by name. Continue with the same filters and cursor', policy: 'read',
+        { ...serviceDefinition({ name: 'om_media_list', capability: `Find images, videos and filed documents in Media or Trash.
+Use when: You want to locate a library asset by folder or name or need its ID and digest.
+Don't use when: You want to add an image from the web — use media_import_from_url instead.
+Arguments: Active library is the default. Use status trash for deleted items. Continue with the same filters and returned cursor.
+Returns: An items page with record and blob for every result. Use record.id for operations on the asset.
+Side effects: None; read-only.
+Fails when: The library page filters are invalid (invalid_input) or the read is cancelled (cancelled)`, policy: 'read',
             schema: page, outputSchema: mediaCatalogPageSchema, invoke: async ({ context, value: { limit = 25, status, ...query }, signal }) =>
                 compactMediaPage({ result: await media.list({ context, query: { ...query, limit, status: status === 'trash' ? 'trashed' : 'active' } }, { signal }) }) }),
             search: { keywords: ['find PDF', 'filed library', 'photos', 'videos', 'media search'],
                 queries: ['Find the PDF I filed in the library.', 'Where\'s the photo I uploaded to the Library?'] } },
-        { ...serviceDefinition({ name: 'om_media_update_details', capability: 'Save the title, alt text, caption and credit', policy: 'write',
-            schema: assetId.extend({ details: mediaDetailsSchema }), outputSchema: mediaItemSchema,
+        { ...serviceDefinition({ name: 'om_media_update_details', capability: `Change the saved title, alt text, caption and credit of one media item.
+Use when: You want to rename an image or revise its descriptive text and attribution credit.
+Don't use when: You need to change framing for an ad placement — use om_media_crop instead.
+Arguments: Use assetId from om_media_list and provide the full set of editorial fields.
+Returns: The updated media item with its ID and new details.
+Side effects: Updates editorial metadata. Original file bytes stay intact.
+Fails when: The item ID or editorial text fails validation (invalid_input), or the caller is out of scope (forbidden)`, policy: 'write',
+            schema: assetId.extend({ details: mediaDetailsSchema.describe('New editorial details for the asset.') }), outputSchema: mediaItemSchema,
             invoke: async ({ context, value, signal }) => mediaReceipt({ result: await media.updateDetails({ context, ...value }, { signal }) }) }),
             search: { keywords: ['change caption', 'photo credit', 'alt text', 'rename image'],
                 queries: ['Change the caption and credit on my photo.', 'Can you add alt text to this image?'] } },
-        { ...serviceDefinition({ name: 'om_media_trash', capability: 'Move a media asset to Trash', policy: 'destructive', schema: assetId, outputSchema: mediaItemSchema,
+        { ...serviceDefinition({ name: 'om_media_trash', capability: `Move one media item from the active library to Trash.
+Use when: You want to remove a file from the library while keeping it restorable.
+Don't use when: You want to delete an item already in Trash permanently — use om_media_purge instead.
+Arguments: Pass the assetId from om_media_list and review the exact item name.
+Returns: The updated media item. Check status to confirm the move.
+Side effects: Moves the asset to Trash. It does not permanently erase its bytes.
+Fails when: The asset ID is malformed (invalid_input) or the reviewed item cannot be found in the library (forbidden)`, policy: 'destructive', schema: assetId, outputSchema: mediaItemSchema,
             prepareReview: input => mediaRemovalReview({ ...input, media, title: 'Move this media to Trash?' }),
             invoke: async ({ context, value, signal }) => mediaReceipt({ result: await media.trash({ context, ...value }, { signal }) }) }),
             search: { keywords: ['remove library file', 'move to trash', 'delete photo'],
                 queries: ['Can you move this photo to Trash?', 'Take this file out of my Library.'] } },
-        { ...serviceDefinition({ name: 'om_media_restore', capability: 'Bring an item back from Trash to your Library', policy: 'write', schema: assetId, outputSchema: mediaItemSchema,
+        { ...serviceDefinition({ name: 'om_media_restore', capability: `Restore a trashed media item to the active library.
+Use when: You want to recover a picture, video or document that was moved to Trash.
+Don't use when: You need to see what's in Trash before choosing an item — use om_media_list instead.
+Arguments: Find the assetId by listing media with status trash.
+Returns: The restored media item with its record ID and status.
+Side effects: Moves the file back to the active library. It does not make the item public.
+Fails when: The restore targets an invalid ID (invalid_input) or the item cannot be restored in this workspace (forbidden)`, policy: 'write', schema: assetId, outputSchema: mediaItemSchema,
             invoke: async ({ context, value, signal }) => mediaReceipt({ result: await media.restore({ context, ...value }, { signal }) }) }),
             search: { keywords: ['restore photo', 'recover file', 'undo delete'],
                 queries: ['Get that photo back out of the trash.', 'Can you recover the deleted video?'] } },
-        { ...serviceDefinition({ name: 'om_media_purge', capability: 'Delete a trashed media asset forever', policy: 'destructive', schema: assetId,
+        { ...serviceDefinition({ name: 'om_media_purge', capability: `Permanently delete one media item from Trash.
+Use when: You want to erase one specific trashed file after exact review.
+Don't use when: You want to clear all reviewed Trash items together — use om_media_empty_trash instead.
+Arguments: Get assetId from om_media_list with status trash. Revoke active public shares first.
+Returns: An object with purged set to true on success.
+Side effects: Permanently removes the reviewed item. Other Library and Trash records are retained.
+Fails when: The item has an active share or cannot be deleted in its current state (conflict), or the ID is invalid (invalid_input)`, policy: 'destructive', schema: assetId,
             outputSchema: z.strictObject({ purged: z.literal(true) }),
             prepareReview: input => mediaRemovalReview({ ...input, media, title: 'Delete this media permanently?' }),
             invoke: async ({ context, value, signal }) => {

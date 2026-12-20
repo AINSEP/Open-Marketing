@@ -328,7 +328,7 @@ it('package controls call the same install/enable/disable/uninstall API', async 
   confirm.mockRestore();
 });
 
-it('enabled Agent Plugin shows its connection action with legacy admission metadata', async () => {
+it('shows enabled and connect controls for an enabled Agent Plugin with legacy metadata', async () => {
   const host = testRuntime(); const sample = createSampleStudioApi({ runtime: host.runtime });
   const row = { id: 'sample-key-service', kind: 'agent-plugin' as const, name: 'Sample key service', description: 'Fixture', version: '1.0.0', revision: '1', enabled: true, admitted: false };
   const api: StudioApiPort = { ...sample, addons: { ...sample.addons!, async list() { return { ok: true, value: { items: [row], cursor: null } }; } } };
@@ -336,6 +336,7 @@ it('enabled Agent Plugin shows its connection action with legacy admission metad
   const service = within(await screen.findByRole('listitem', { name: row.name }));
   expect(service.getByRole('switch', { name: 'Enable ' + row.name, checked: true })).toBeDefined();
   expect(service.getByText('Enabled')).toBeDefined();
+  expect(service.queryByText('Vendor tools unavailable')).toBeNull();
   expect(await service.findByRole('button', { name: 'Connect ' + row.name })).toBeDefined();
 });
 
@@ -473,7 +474,7 @@ it.each([
     const view = render(createElement(Shell, { ...host.props, navigation }));
     const group = screen.getByRole('region', { name: 'ADD-ONS' });
     const link = await within(group).findByRole('link', { name: label });
-    expect(group.querySelectorAll('a')).toHaveLength(3);
+    expect(group.querySelectorAll('a')).toHaveLength(4);
     expect(screen.queryByRole('link', { name: 'Integrations' })).toBeNull();
     expect(screen.getByRole('link', { name: 'Connections' }).getAttribute('href')).toBe('#/connect');
     expect(link.getAttribute('href')).toBe('#' + route);

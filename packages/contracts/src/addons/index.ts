@@ -12,13 +12,13 @@ export type AddonKind = z.infer<typeof addonKindSchema>;
 /** Activation is operator-owned. Installation alone never implies enabled. */
 export const addonSummarySchema = z.strictObject({ id: idSchema, kind: addonKindSchema, name: z.string().min(1).max(200), description: z.string().max(4096), version: idSchema, enabled: z.boolean(), revision: idSchema, builtIn: z.boolean().optional(), admitted: z.boolean().optional(), catalogFailed: z.literal(true).optional(), hasCredentialCards: z.boolean().optional(), accountKinds: z.enum(['ad', 'social']).array().max(2).optional() });
 export type AddonSummary = z.infer<typeof addonSummarySchema>;
-export const addonListRequestSchema = pageQuerySchema.extend({ kind: addonKindSchema.optional() });
+export const addonListRequestSchema = pageQuerySchema.extend({ kind: addonKindSchema.optional().describe('Filter to one add-on package kind.') });
 export type AddonListRequest = z.infer<typeof addonListRequestSchema>;
 export const addonListSchema = z.strictObject({ items: z.array(addonSummarySchema).max(100), cursor: idSchema.nullable() });
 export type AddonList = z.infer<typeof addonListSchema>;
-export const setAddonEnabledSchema = z.strictObject({ kind: addonKindSchema, id: idSchema, enabled: z.boolean() });
+export const setAddonEnabledSchema = z.strictObject({ kind: addonKindSchema.describe("Package kind from the add-on list."), id: idSchema.describe("Installed add-on ID."), enabled: z.boolean().describe("True activates the add-on. False disables it.") });
 export type SetAddonEnabled = z.infer<typeof setAddonEnabledSchema>;
-export const uninstallAddonSchema = z.strictObject({ kind: addonKindSchema, id: idSchema });
+export const uninstallAddonSchema = z.strictObject({ kind: addonKindSchema.describe("Package kind of the installed add-on."), id: idSchema.describe("ID of the installed package to remove.") });
 export type UninstallAddon = z.infer<typeof uninstallAddonSchema>;
 export const addonUninstallReceiptSchema = z.strictObject({ kind: addonKindSchema, id: idSchema, removed: z.literal(true) });
 export type AddonUninstallReceipt = z.infer<typeof addonUninstallReceiptSchema>;
@@ -43,19 +43,19 @@ function decodedBytes(required: { base64: string }): number {
  * @example addonUploadSchema.safeParse({ kind: "files", files: [{ path: "SKILL.md", base64: "YQ==" }] })
  */
 export const addonUploadSchema = z.discriminatedUnion("kind", [
- z.strictObject({ kind: z.literal("zip"), base64: uploadBytes.min(1) }),
- z.strictObject({ kind: z.literal("files"), files: z.array(z.strictObject({ path: relativePathSchema, base64: uploadBytes })).min(1).max(4096) }),
+ z.strictObject({ kind: z.literal("zip").describe("Provide a ZIP package as bytes."), base64: uploadBytes.min(1).describe("Base64-encoded bytes of the ZIP package.") }),
+ z.strictObject({ kind: z.literal("files").describe("Provide the files of a package folder."), files: z.array(z.strictObject({ path: relativePathSchema.describe("Path relative to the package folder."), base64: uploadBytes.describe("Base64-encoded contents of this file.") })).min(1).max(4096).describe("Files making up the package folder.") }),
 ]).refine(upload => {
  if (upload.kind === "zip") return decodedBytes({ base64: upload.base64 }) <= addonPackageMaxBytes;
  return upload.files.reduce((total, file) => total + decodedBytes({ base64: file.base64 }), 0) <= addonPackageMaxBytes;
 }, "Upload exceeds 32 MiB decoded");
 export type AddonUpload = z.infer<typeof addonUploadSchema>;
-export const installAddonSchema = z.strictObject({ kind: addonKindSchema.optional(), upload: addonUploadSchema });
+export const installAddonSchema = z.strictObject({ kind: addonKindSchema.optional().describe("Package kind if supplied explicitly."), upload: addonUploadSchema });
 export type InstallAddon = z.infer<typeof installAddonSchema>;
-export const addonAttachmentRefSchema = z.strictObject({ id: idSchema, name: addonAttachmentNameSchema });
+export const addonAttachmentRefSchema = z.strictObject({ id: idSchema.describe("Package attachment ID from the current turn."), name: addonAttachmentNameSchema.describe("Exact attached filename.") });
 export const installAddonToolSchema = installAddonSchema.extend({ upload: z.union([
- addonUploadSchema, z.strictObject({ kind: z.literal('attachmentRef'), ref: addonAttachmentRefSchema }),
-]) });
+ addonUploadSchema, z.strictObject({ kind: z.literal('attachmentRef').describe('Use the ZIP attached to the current turn.'), ref: addonAttachmentRefSchema.describe('Exact attachment reference.') }),
+]).describe('Package supplied as ZIP bytes, folder files or a turn attachment.') });
 
 /** Preserve known effects, including ad_spend, and map unknown/missing/empty effects to write.
  * Zod union order matters: a mixed [ad_spend, future_effect] must retain financial authority.
@@ -113,7 +113,7 @@ export type IntegrationList = z.infer<typeof integrationListSchema>;
 /** Owner HTTP or CLI stdin only. Never use this schema as a chat tool's input. */
 export const connectIntegrationTokenSchema = z.strictObject({ connectionId: idSchema, pluginId: idSchema, plaintext: z.string().min(1).max(65536), replace: z.boolean().optional() });
 export type ConnectIntegrationToken = z.infer<typeof connectIntegrationTokenSchema>;
-export const disconnectIntegrationSchema = z.strictObject({ connectionId: idSchema });
+export const disconnectIntegrationSchema = z.strictObject({ connectionId: idSchema.describe("Saved connection ID from the integrations list.") });
 export type DisconnectIntegration = z.infer<typeof disconnectIntegrationSchema>;
 
 const text = z.string().trim().min(1).max(512);
@@ -173,10 +173,10 @@ export type MailManifestExtension = z.infer<typeof mailManifestExtensionSchema>;
 
 /** Owner mail selection and readiness; null explicitly clears a selection. */
 export const mailProviderSelectionSchema = z.strictObject({
- selected: idSchema.nullable(),
+ selected: idSchema.nullable().describe("Connected mail plugin ID, or null to clear the selection."),
  /** Owner-set From address, syntax-checked only (not verified).
   * Null clears to the manifest alertFrom default; omitted = unchanged. */
- alertFrom: z.email().max(254).nullable().optional(),
+ alertFrom: z.email().max(254).nullable().optional().describe("Optional From address override. Null clears it and omission keeps it unchanged."),
 });
 export const mailProviderSettingsSchema = mailProviderSelectionSchema.extend({ candidates: z.array(z.strictObject({
     pluginId: idSchema, label: z.string().min(1).max(200), status: z.enum(['connected', 'not_connected']),
@@ -224,7 +224,7 @@ export const credentialPluginStatusSchema = z.strictObject({
 });
 
 /** Owner ingress only: the host binds secret access to the executing plugin, never tool input. */
-export const pluginSecretQuerySchema = z.strictObject({ pluginId: idSchema });
+export const pluginSecretQuerySchema = z.strictObject({ pluginId: idSchema.describe("Installed plugin ID to check for saved secret settings.") });
 export type PluginSecretQuery = z.infer<typeof pluginSecretQuerySchema>;
 /** Named declared fields; null removes the plugin's sealed record. */
 export const pluginSecretSetSchema = pluginSecretQuerySchema.extend({ values: z.record(name, z.string().min(1).max(8192)).nullable() });
@@ -241,7 +241,7 @@ export const conversionSettingsDeclarationSchema = z.strictObject({ fields: z.ar
 export type ConversionSettingsDeclaration = z.infer<typeof conversionSettingsDeclarationSchema>;
 export const conversionSettingsValuesSchema = z.record(name, z.union([z.string().min(1).max(128), z.record(idSchema, z.string().min(1).max(128))]));
 export type ConversionSettingsValues = z.infer<typeof conversionSettingsValuesSchema>;
-export const setConversionSettingsSchema = z.strictObject({ pluginId: idSchema, values: conversionSettingsValuesSchema });
+export const setConversionSettingsSchema = z.strictObject({ pluginId: idSchema.describe("Installed plugin ID owning the conversion settings."), values: conversionSettingsValuesSchema.describe("Non-secret values matching the plugin’s declared conversion fields.") });
 export type SetConversionSettings = z.infer<typeof setConversionSettingsSchema>;
 export const conversionSettingsStatusSchema = z.strictObject({ pluginId: idSchema, declaration: conversionSettingsDeclarationSchema.nullable(), values: conversionSettingsValuesSchema.nullable() });
 export type ConversionSettingsStatus = z.infer<typeof conversionSettingsStatusSchema>;
@@ -256,7 +256,7 @@ export const chartProviderDescriptorSchema = z.strictObject({ id: idSchema, plug
 export type ChartProviderDescriptor = z.infer<typeof chartProviderDescriptorSchema>;
 export const chartProviderListSchema = z.strictObject({ providers: z.array(chartProviderDescriptorSchema).max(100) });
 export type ChartProviderList = z.infer<typeof chartProviderListSchema>;
-export const chartProviderCursorSchema = z.strictObject({ revision: digestSchema, offset: z.number().int().min(1).max(99) });
+export const chartProviderCursorSchema = z.strictObject({ revision: digestSchema.describe("Provider inventory revision from the previous page."), offset: z.number().int().min(1).max(99).describe("Continuation offset from the previous page.") });
 export const chartProviderPageSchema = chartProviderListSchema.extend({ revision: digestSchema, nextCursor: chartProviderCursorSchema.nullable() });
 
 /** Agent Plugins declare CLI membership and data-only launch settings; Jini owns native flags. */
@@ -304,4 +304,4 @@ export const addonPackageFilesSchema = z.strictObject({
   secretFile: z.string().min(1).max(4096).nullable().optional(),
 });
 export type AddonPackageFiles = z.infer<typeof addonPackageFilesSchema>;
-export const addonPackageFilesQuerySchema = z.strictObject({ kind: addonKindSchema, id: idSchema.regex(/^[A-Za-z0-9][A-Za-z0-9_.-]*$/).refine(value => !value.includes('..')) });
+export const addonPackageFilesQuerySchema = z.strictObject({ kind: addonKindSchema.describe('Kind of installed package to inspect.'), id: idSchema.regex(/^[A-Za-z0-9][A-Za-z0-9_.-]*$/).refine(value => !value.includes('..')).describe('Installed package ID from addons_list.') });

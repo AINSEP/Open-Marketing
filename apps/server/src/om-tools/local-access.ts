@@ -7,7 +7,13 @@ import { serviceDefinition } from './service-definition.js';
 
 export function localAccessDefinitions({ settings }: { settings?: LocalAccessSettings }): OmToolDefinition[] {
     if (!settings) return [];
-    return [serviceDefinition({ name: localAccessGetTool, capability: 'Read the Local access setting', policy: 'read',
+    return [serviceDefinition({ name: localAccessGetTool, capability: `Read whether access to local apps is locked or open.
+Use when: You need to know the current local access setting before asking the owner to change it.
+Don't use when: You already know the setting and want to change it — use settings.local_access.set instead.
+Arguments: This tool reads the current local device setting.
+Returns: An object with localAccess set to locked or open.
+Side effects: None; read-only.
+Fails when: The request includes unexpected input for the local access lookup (invalid_input)`, policy: 'read',
         schema: z.strictObject({}), outputSchema: localAccessStatusSchema,
         async invoke() { return { ok: true, value: { localAccess: settings.mode() } }; } }), {
         name: localAccessSetTool, capability: 'Change Local access',

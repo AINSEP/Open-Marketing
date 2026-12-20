@@ -10,20 +10,20 @@ import { reportCsv } from './report-csv.js';
 
 /** Columns a refresh can fill from saved campaign results. Spend is in account currency major units. */
 export const refreshableReportKeys = ['spend', 'impressions', 'clicks', 'conversions', 'leads'] as const;
-const reportKey = z.strictObject({ reportId: idSchema, revision: z.number().int().positive().max(Number.MAX_SAFE_INTEGER - 1) });
+const reportKey = z.strictObject({ reportId: idSchema.describe('Saved report ID from the Reports list.'), revision: z.number().int().positive().max(Number.MAX_SAFE_INTEGER - 1).describe('Current revision of the report.') });
 const chartValue: z.ZodType = z.lazy(() => z.union([z.string().max(500), z.number(), z.boolean(), z.null(), z.array(chartValue).max(50), z.record(z.string().max(100), chartValue)]));
 /** Bounded input shape; Jini's chartSpecSchema then admits it exactly as chat does. */
 export const reportSpecSchema = z.object({
-    kind: z.string().min(1).max(40), data: z.array(z.record(z.string().max(100), chartValue)).max(500),
-    categoryKey: z.string().max(100).optional(), series: z.array(z.strictObject({ key: z.string().max(100), label: z.string().max(200).optional(), color: z.string().max(50).optional() })).min(1).max(12),
-    title: z.string().max(200).optional(), description: z.string().max(1000).optional(),
+    kind: z.string().min(1).max(40).describe('Chart type in the saved chart spec.'), data: z.array(z.record(z.string().max(100), chartValue)).max(500).describe('Exact rows of chart data.'),
+    categoryKey: z.string().max(100).optional().describe('Key for the row category labels.'), series: z.array(z.strictObject({ key: z.string().max(100).describe('Data key for the series.'), label: z.string().max(200).optional().describe('Displayed series label.'), color: z.string().max(50).optional().describe('Optional series colour.') })).min(1).max(12).describe('Chart series in display order.'),
+    title: z.string().max(200).optional().describe('Optional heading inside the chart.'), description: z.string().max(1000).optional().describe('Optional caption for the chart.'),
 }).loose();
 /** A rolling window over one connected ad account. One row per campaign, keyed `campaign`. */
-export const reportSourceSchema = z.strictObject({ kind: z.literal('campaign_results'), pluginId: idSchema, connectionId: idSchema, accountId: idSchema,
-    lastDays: z.number().int().min(1).max(31) });
-const saveInput = z.strictObject({ name: z.string().trim().min(1).max(120).regex(/^[^\r\n]+$/), spec: reportSpecSchema,
-    source: reportSourceSchema.optional(), edit: reportKey.optional() });
-const getInput = z.strictObject({ reportId: idSchema, refresh: z.boolean().optional() });
+export const reportSourceSchema = z.strictObject({ kind: z.literal('campaign_results').describe('Refresh from stored campaign results.'), pluginId: idSchema.describe('Plugin providing the recorded metrics.'), connectionId: idSchema.describe('Saved reporting connection ID.'), accountId: idSchema.describe('Bound reporting account ID.'),
+    lastDays: z.number().int().min(1).max(31).describe('Number of completed calendar days to include on refresh.') });
+const saveInput = z.strictObject({ name: z.string().trim().min(1).max(120).regex(/^[^\r\n]+$/).describe('Name shown in the Reports list.'), spec: reportSpecSchema.describe('Chart specification from the chat.'),
+    source: reportSourceSchema.optional().describe('Optional saved campaign data source for refresh.'), edit: reportKey.optional().describe('Existing report and revision to replace.') });
+const getInput = z.strictObject({ reportId: idSchema.describe('Saved report to load.'), refresh: z.boolean().optional().describe('Reload and save the rows from the report’s configured data source.') });
 const stored = z.strictObject({ name: saveInput.shape.name, spec: z.record(z.string(), z.unknown()), source: reportSourceSchema.optional(), refreshedAt: z.number().int().nonnegative().optional() });
 const row = z.strictObject({ reportId: idSchema, revision: reportKey.shape.revision, payload: z.string().max(60_000), updatedAt: z.number().int().nonnegative() });
 

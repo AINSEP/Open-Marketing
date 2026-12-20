@@ -5,10 +5,10 @@ import type { CallContext, CallOptions, ClockPort, ObserverPort, Outcome, Servic
 import { metricBatchSchema, metricDaysSchema, metricGrainSchema, metricValuesSchema } from "../metrics/index.js";
 export const effectCategorySchema = z.enum(["read", "write", "destructive", "ad_spend", "generation", "halt_stop", "conversion", "post", "publish", "send"]);
 export type EffectCategory = z.infer<typeof effectCategorySchema>;
-export const moneyExposureSchema = z.strictObject({ amount: moneySchema, window: timeWindowSchema, dailyCeiling: moneySchema.optional() })
+export const moneyExposureSchema = z.strictObject({ amount: moneySchema.describe("Total exposure for the reviewed window."), window: timeWindowSchema.describe("Time window covered by the exposure."), dailyCeiling: moneySchema.optional().describe("Maximum exposure on any one day, when supplied.") })
   .refine(value => !value.dailyCeiling || (value.dailyCeiling.minorUnits > 0 && value.dailyCeiling.currency === value.amount.currency));
 export type MoneyExposure = z.infer<typeof moneyExposureSchema>;
-export const dailyLimitRequirementSchema = z.strictObject({ amount: moneySchema, timezone: idSchema, semantics: z.enum(["hard_limit", "average_budget", "maximum_billed"]), evidenceId: idSchema });
+export const dailyLimitRequirementSchema = z.strictObject({ amount: moneySchema.describe("Required daily limit amount."), timezone: idSchema.describe("Provider account time zone for this limit."), semantics: z.enum(["hard_limit", "average_budget", "maximum_billed"]).describe("How the provider interprets or enforces this limit."), evidenceId: idSchema.describe("Verified evidence identifier for this limit.") });
 export type DailyLimitRequirement = z.infer<typeof dailyLimitRequirementSchema>;
 export const effectEnvelopeSchema = z.strictObject({ operationId: idSchema, connectionId: idSchema, accountId: idSchema.nullable(), effects: z.array(effectCategorySchema).min(1).max(10), argumentsDigest: digestSchema, moneyExposure: moneyExposureSchema.nullable(), requiredLimit: dailyLimitRequirementSchema.nullable() });
 export type EffectEnvelope = z.infer<typeof effectEnvelopeSchema>;
@@ -16,9 +16,9 @@ export const capabilityEnvelopeSchema = z.object({ capabilityId: idSchema, versi
 export type CapabilityEnvelope = z.infer<typeof capabilityEnvelopeSchema>;
 export const generationCostQuoteSchema = z.strictObject({ quoteId: idSchema, pluginId: idSchema, pluginDigest: digestSchema, modelConfigurationDigest: digestSchema, argumentsDigest: digestSchema, estimated: moneySchema.nullable(), upperBound: moneySchema.nullable(), pricingEvidenceId: idSchema, expiresAt: epochSchema, status: z.enum(["known", "unknown", "expired"]) });
 export type GenerationCostQuote = z.infer<typeof generationCostQuoteSchema>;
-export const generationAllowanceSettingsSchema = z.strictObject({ amount: moneySchema, dayTimezone: idSchema, revision: epochSchema });
+export const generationAllowanceSettingsSchema = z.strictObject({ amount: moneySchema.describe("Daily creative generation allowance in USD."), dayTimezone: idSchema.describe("Time zone for the daily generation allowance."), revision: epochSchema.describe("Current revision from the generation allowance settings.") });
 export type GenerationAllowanceSettings = z.infer<typeof generationAllowanceSettingsSchema>;
-export const paidSendingAllowanceSchema = z.strictObject({ dailyLimit: moneySchema, timezone: z.string().min(1).max(100), revision: epochSchema });
+export const paidSendingAllowanceSchema = z.strictObject({ dailyLimit: moneySchema.describe("Daily paid sending allowance in USD."), timezone: z.string().min(1).max(100).describe("Time zone used for the daily message allowance."), revision: epochSchema.describe("Current revision from the paid sending settings.") });
 export type PaidSendingAllowance = z.infer<typeof paidSendingAllowanceSchema>;
 export const DEFAULT_GENERATION_ALLOWANCE: GenerationAllowanceSettings = Object.freeze({ amount: Object.freeze({ minorUnits: 1000, currency: "USD" }), dayTimezone: "UTC", revision: 0 });
 export const generationApprovalRequirementSchema = z.strictObject({ kind: z.enum(["normal_write", "exact_spend", "denied"]), reason: idSchema, quoteId: idSchema, allowanceRevision: epochSchema, dispatchDay: idSchema });
@@ -27,7 +27,7 @@ export type GenerationApprovalRequirement = z.infer<typeof generationApprovalReq
 export const haltStopRequestSchema = z.strictObject({ operationId: idSchema, scope: scopeSchema, connectionId: idSchema, adAccountId: idSchema, entityIds: z.array(idSchema).min(1).max(100), action: z.enum(["pause", "stop"]), haltId: idSchema, haltEpoch: epochSchema, pluginDigest: digestSchema, bindingId: idSchema, argumentsDigest: digestSchema });
 export type HaltStopRequest = z.infer<typeof haltStopRequestSchema>;
 export interface HaltStopPermit { readonly kind: "halt-stop"; readonly request: HaltStopRequest; readonly expiresAt: number }
-export const measurementGrantSchema = z.strictObject({ kind: z.literal("measurement"), grantId: idSchema, scope: scopeSchema, connectionId: idSchema, accountId: idSchema, definitionIds: z.array(idSchema).min(1).max(16), destination: idSchema, purpose: idSchema, payloadSchema: idSchema, payloadVersion: z.literal(1), expiresAt: epochSchema, revoked: z.boolean() });
+export const measurementGrantSchema = z.strictObject({ kind: z.literal("measurement"), grantId: idSchema.describe('Stable identifier for this permission.'), scope: scopeSchema, connectionId: idSchema.describe('Connection allowed to receive conversion events.'), accountId: idSchema.describe('Account bound to this permission.'), definitionIds: z.array(idSchema).min(1).max(16).describe('Specific allowed conversion definitions.'), destination: idSchema.describe('Destination named by the consent and grant.'), purpose: idSchema.describe('Approved purpose for conversion sharing.'), payloadSchema: idSchema, payloadVersion: z.literal(1), expiresAt: epochSchema.describe('Permission expiry in Unix epoch milliseconds.'), revoked: z.boolean() });
 export type MeasurementGrant = z.infer<typeof measurementGrantSchema>;
 
 export const reportMetricsInputSchema = z.strictObject({ grain: metricGrainSchema, days: metricDaysSchema });
@@ -124,7 +124,7 @@ export const capabilityCatalog = Object.freeze({
     output: z.strictObject({ evidenceId: digestSchema, amount: moneySchema, semantics: z.literal("hard_limit"), observedAt: epochSchema, window: timeWindowSchema }) }),
   "brand.extract.v1": Object.freeze({ requiredEffects: Object.freeze(["read", "generation"] as const), input: null, output: null }),
   "organic.publish.v1": Object.freeze({ requiredEffects: Object.freeze(["publish"] as const),
-    input: z.strictObject({ text: z.string().max(10000).refine(v => v.trim().length > 0), languageCode: z.string().regex(/^[A-Za-z]{2,3}(-[A-Za-z0-9]{2,8})*$/).optional() }),
+    input: z.strictObject({ text: z.string().max(10000).refine(v => v.trim().length > 0).describe('Exact text of the organic post.'), languageCode: z.string().regex(/^[A-Za-z]{2,3}(-[A-Za-z0-9]{2,8})*$/).optional().describe('Optional language tag for the post.') }),
     output: z.strictObject({ status: z.enum(["published", "processing", "rejected", "unknown"]), postId: idSchema.optional(), url: z.url({ protocol: /^https$/ }).max(2048).optional() }) }),
   "audience.member.add.v1": Object.freeze({ requiredEffects: Object.freeze(["write"] as const),
     input: z.strictObject({ audienceId: idSchema, emailSha256: z.string().regex(/^[a-f0-9]{64}$/) }),

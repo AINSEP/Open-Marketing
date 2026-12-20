@@ -97,11 +97,18 @@ function fixtureHost(required: { fixture: Awaited<ReturnType<typeof packageFixtu
     return { host, charts, activations, registry, addon };
 }
 
-it('admits rebuilt uploads through OM while Jini rejects their browser source, and cleans up on disable', async () => {
+it('accepts Jini-verified uploaded chart assets and cleans up rebuilt versions on disable', async () => {
     const f = await packageFixture();
     try {
         expect(await admitBrowserProviderAssets({ record: f.record, manifest: f.manifest, pluginRoot: f.pluginRoot, approvals: [f.approval] }))
-            .toEqual({ admitted: false, reason: 'BROWSER_PROVIDER_FORBIDDEN' });
+            .toMatchObject({ admitted: true, providers: [{
+                pluginId: f.manifest.id,
+                declaration: f.manifest.browserProviders![0],
+                assets: [
+                    { path: 'client/provider.js', digest: f.manifest.integrity['client/provider.js'] },
+                    { path: 'client/styles.css', digest: f.manifest.integrity['client/styles.css'] },
+                ],
+            }] });
         const imports = vi.fn<ExecutablePluginHostDependencies['importVerified']>(async () => ({ definition: { setup() {} } }));
         const { host, charts, activations, registry, addon } = fixtureHost({ fixture: f, imports });
         expect(charts.list({})).toEqual({ providers: [] });

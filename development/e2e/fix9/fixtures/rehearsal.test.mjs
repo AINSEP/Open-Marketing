@@ -170,7 +170,7 @@ test('05G-shaped silence after four completed calls offers recovery and then sho
 test('picker 41 variant reports a failed probe, then Rescan saves the exact installed model', { timeout: 180_000 }, async t => {
   const f = await startFixture({ t, probe: true });
   await f.page.getByText('Could not check local AI tools. Rescan to try again.', { exact: true }).waitFor();
-  const choose = f.page.getByRole('button', { name: 'Choose an assistant', exact: true });
+  const choose = f.page.getByRole('button', { name: 'Choose agent', exact: true });
   await choose.click();
   await f.page.getByRole('button', { name: 'Rescan PATH', exact: true }).click();
   await until({ label: 'saved exact picker model', check: async () => {

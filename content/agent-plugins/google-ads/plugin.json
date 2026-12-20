@@ -2,10 +2,21 @@
   "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
   "name": "google-ads",
   "version": "0.1.0",
-  "description": "Google Search planning, reporting, campaign tools and review guidance through Open Marketing.",
+  "description": "Read the Google Search campaign and reporting guide.\nUse when: choosing how to review a Google Ads campaign, a report or a Search plan.\nDon't use when: You need a workspace result immediately — use om_campaigns_get instead.\nArguments: Choose the Google Ads skill listed for the package.\nReturns: Instructions for selecting an account, reporting or working on a Google Search campaign.\nSide effects: None; read-only.\nFails when: The Google Ads guide was discovered at an outdated revision (conflict).",
   "license": "Apache-2.0",
   "extensions": {
     "io.github.ainsep.openmarketing": {
+      "toolKeywords": {
+        "report": "google search performance metrics, reporting dates, search ad statistics, impressions",
+        "pause": "suspend search campaign, disable ads, halt google spend, campaign pause",
+        "set_budget": "google campaign budget, edit daily spending, budget micros, change cost limit",
+        "read_budget": "view google budget, campaign spend setting, configured budget, inspect budget",
+        "read_campaign": "inspect search campaign, google campaign details, ads configuration",
+        "create_paused": "draft google search ads, stage campaign offline, build disabled campaign",
+        "activate": "enable google search campaign, resume ads, launch search campaign",
+        "search_terms_report": "search terms, actual customer searches, search query spend, keyword discovery",
+        "add_negative_keyword": "block search phrase, exclude query, negative keyword, unwanted traffic"
+      },
       "toolInputSchemas": {
         "activate": {"examples": [{"campaignId": "123"}]},
         "add_negative_keyword": {"examples": [{"target": {"scope": "campaign", "campaignId": "201"}, "text": "Example keyword"}]},

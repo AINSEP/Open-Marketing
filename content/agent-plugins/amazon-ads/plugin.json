@@ -2,7 +2,7 @@
   "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
   "name": "amazon-ads",
   "version": "0.1.0",
-  "description": "Amazon Ads profiles, SP/SB campaign reads and bounded reports.",
+  "description": "Read the Amazon Ads profile, campaign and reporting guide.\nUse when: planning sponsored ads or checking how to request an SP or SB report.\nDon't use when: You need a workspace result immediately — use om_measure_results instead.\nArguments: A profile selection or report request needs the Amazon Ads skill.\nReturns: The profile, campaign and report guidance under instructions.\nSide effects: None; read-only.\nFails when: An old Amazon Ads guide was selected after a package update (conflict).",
   "license": "Apache-2.0",
   "extensions": {
     "io.github.ainsep.openmarketing": {

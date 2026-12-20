@@ -2,7 +2,7 @@
   "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
   "name": "google-business-profile",
   "version": "0.1.0",
-  "description": "Scoped location and daily performance reads, plus owner-approved text Updates.",
+  "description": "Read the location and performance guide for Google Business Profile.\nUse when: preparing to look up location IDs, inspect performance or review a text Update.\nDon't use when: You need a workspace result immediately — use integrations_list instead.\nArguments: Choose the Business Profile skill if detailed instructions are needed.\nReturns: The source identity and guidance for location, performance and update workflows.\nSide effects: None; read-only.\nFails when: A Business Profile reference without an accompanying skill is invalid (invalid_input).",
   "license": "Apache-2.0",
   "extensions": {
     "io.github.ainsep.openmarketing": {

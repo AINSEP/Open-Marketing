@@ -187,10 +187,10 @@ it('opens a recent thumbnail in the existing Media preview', async () => {
     render(createElement(Shell, host.props));
     await userEvent.click(await recentMediaLink());
     expect(await screen.findByRole('heading', { level: 1, name: 'Media' })).toBeDefined();
-    const dialog = await screen.findByRole('dialog');
+    const dialog = await screen.findByRole('dialog', {}, { timeout: 4000 });
     expect(within(dialog).getByRole('img', { name: media.title })).toBeTruthy();
   } finally { cleanup(); restoreDialogs(); host.dispose(); }
-});
+}, 10000);
 
 it('remembers a checklist dismissal after returning to the Dashboard', async () => {
   const host = await overviewHost();

@@ -9,7 +9,7 @@ import { DOCUMENT_CONTENT_TYPES, decodeDocumentUtf8, DOCUMENT_EXTRACTION_LIMITS,
 import { createUnpdfDocumentTextExtractor } from '@jini-ai/cms/media/plugins/document-text/unpdf';
 import { sql } from 'kysely';
 import type { MediaLibrary } from '@open-marketing/media-library';
-import { nativeCommandPayloadSchema, addonZipExtension, chatDocumentMaxBytes, chatAttachmentSchema, chatAttachmentsSchema, chatImageMaxBytes, chatMaxAttachmentBytes, chatMaxImages, modelBrokerMaxBytes, assistantContextSchema, callContextSchema, idSchema, parseBoundary, runEventSchema } from '@open-marketing/contracts';
+import { addonZipExtension, chatDocumentMaxBytes, chatAttachmentSchema, chatAttachmentsSchema, chatImageMaxBytes, chatMaxAttachmentBytes, chatMaxImages, modelBrokerMaxBytes, assistantContextSchema, callContextSchema, idSchema, parseBoundary, runEventSchema } from '@open-marketing/contracts';
 import type { ChatAttachmentRef, AssistantContext, CallContext, CallOptions, ClockPort, IdPort, ObserverPort, Outcome, RunEvent, RunGrantMetadata } from '@open-marketing/contracts';
 import type { Conversations } from './conversations.js';
 import { conversationBoundary, nameConversation } from './conversations.js';
@@ -462,8 +462,7 @@ async function projectMessage(required: { deps: Dependencies; context: CallConte
  const usage = await runUsage(required);
  if (!usage.ok) throw new Error('Model usage storage unavailable');
  const durationMs = Math.max(0, required.deps.clock.now({}) - (saved.message.startedAt ?? saved.message.createdAt ?? required.deps.clock.now({})));
- const events = [...(saved.message.events ?? []).filter(event => event.kind !== 'usage'),
-  ...nativeCommandHistory({ event: required.event }), ...(usage.value ? [{ ...usage.value, durationMs }] : [])];
+ const events = [...(saved.message.events ?? []).filter(event => event.kind !== 'usage'), ...(usage.value ? [{ ...usage.value, durationMs }] : [])];
  const ref = { conversationId: required.row.conversation_id, messageId: required.row.message_id, runId: required.row.run_id };
  if (required.status !== 'running') {
   await required.deps.ledger.settle({ ...ref, content, events, status: required.status === 'completed' ? 'succeeded' : required.status === 'cancelled' ? 'canceled' : 'failed', endedAt: required.deps.clock.now({}) });
@@ -472,11 +471,6 @@ async function projectMessage(required: { deps: Dependencies; context: CallConte
  await required.deps.ledger.unlessSettled({ run: ref, write: async () => {
   await store.appendMessage({ conversationId: ref.conversationId, message: { ...saved.message, content, events, runStatus: 'running' } });
  } });
-}
-function nativeCommandHistory({ event }: { event: RunEvent }) {
- if (event.kind !== 'native_command') return [];
- const data = nativeCommandPayloadSchema.parse(event.payload);
- return [{ kind: 'ext' as const, name: data.type, data }];
 }
 /** Only delta events extend the saved assistant text; other payloads contribute nothing. */
 function deltaText(required: { event: RunEvent }): string {

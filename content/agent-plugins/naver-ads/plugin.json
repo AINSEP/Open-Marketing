@@ -2,7 +2,7 @@
   "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
   "name": "naver-ads",
   "version": "0.1.0",
-  "description": "Read-only Naver Search Ads accounts, campaigns, stats and saved paused-reference verification; launches unavailable.",
+  "description": "Read the Naver Search Ads account, campaign and performance guide.\nUse when: checking what can be read from Naver or how to verify a saved paused reference.\nDon't use when: You need a workspace result immediately — use om_campaigns_list instead.\nArguments: Select the Naver Ads skill for the read workflow.\nReturns: Instructions for Naver account, campaign and stats inspection.\nSide effects: None; read-only.\nFails when: The Naver package is disabled or was replaced after its guide was discovered (conflict).",
   "license": "Apache-2.0",
   "extensions": {"io.github.ainsep.openmarketing": {
     "toolInputSchemas": {

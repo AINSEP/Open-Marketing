@@ -22,7 +22,8 @@ it('mounts the connected Studio shell with the assistant closed', async () => {
   } };
   try {
     render(createElement(Shell, { ...host.props, api }));
-    expect(await screen.findByText('Server connected')).toBeDefined();
+    expect(await screen.findByRole('navigation', { name: 'Features' })).toBeDefined();
+    expect(screen.queryByText('Server connected')).toBeNull();
     expect(screen.getByRole('navigation', { name: 'Features' })).toBeDefined();
     expect(screen.queryByRole('complementary', { name: 'Assistant' })).toBeNull();
     expect(screen.queryByPlaceholderText('Ask the assistant to do something…')).toBeNull();
@@ -53,7 +54,7 @@ it('closing the dock preserves the Jini draft; New chat resets it', async () => 
     await screen.findByRole('heading', { name: 'What do you want to do?', level: 2 });
     fireEvent.click(screen.getByRole('button', { name: 'Open assistant' }));
     const dock = within(screen.getByRole('complementary', { name: 'Assistant' }));
-    fireEvent.click(dock.getByRole('button', { name: 'Choose an assistant' }));
+    fireEvent.click(dock.getByRole('button', { name: 'Choose agent' }));
     fireEvent.click(screen.getByRole('radio', { name: /Sample provider A/ }));
     await dock.findByRole('button', { name: 'Model: Sample Large' });
     const composer = dock.getByPlaceholderText<HTMLTextAreaElement>('Ask the assistant to do something…');

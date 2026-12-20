@@ -1,6 +1,6 @@
 {
   "id": "62-fifth",
-  "why": "The assistant reads installed instructions from Calendar, Google Workspace and Yandex Direct.",
+  "why": "The assistant reads installed instructions from Calendar, Google Workspace, Yandex Direct and Spreadsheets.",
   "guards": "Each call must return its own installed source and skill text to the scripted model. No vendor handlers are called.",
   "surfaces": [
     "web"
@@ -22,6 +22,11 @@
       "do": "prompt",
       "text": "Read the installed guidance for yandex-direct. Do not connect or change any account.",
       "reply": "I read the installed yandex-direct guidance."
+    },
+    {
+      "do": "prompt",
+      "text": "Read the installed Spreadsheets guidance and find its table inventory tool without opening a file.",
+      "reply": "I read the installed Spreadsheets guidance."
     }
   ],
   "modelTurns": [
@@ -72,6 +77,22 @@
       "text": ["I read the installed yandex-direct guidance."],
       "after": "addon_agent_plugin_9c9cbce8ea14c711055bf795187124ca",
       "resultIncludes": ["name: yandex-direct"]
+    },
+    {
+      "calls": [{
+        "name": "execute_readonly_delegated_tool",
+        "input": { "toolId": "addon_agent_plugin_eb2bfd49b36e1ae41253c74bd57dabe4", "input": { "skill": "spreadsheets" } }
+      }]
+    },
+    {
+      "after": "addon_agent_plugin_eb2bfd49b36e1ae41253c74bd57dabe4",
+      "resultIncludes": ["name: spreadsheets", "spreadsheet_describe", "jiniAttachmentId"],
+      "calls": [{"name": "search_tools", "input": {"query": "spreadsheet_tables", "limit": 3}}]
+    },
+    {
+      "after": "search_tools",
+      "resultIncludes": ["mcp_d0866ce44d127dc9_spreadsheet_tables"],
+      "text": ["I read the installed Spreadsheets guidance."]
     }
   ],
   "expect": {
@@ -81,7 +102,7 @@
         "input": {"skill": "calendar"},
         "result": {
           "status": "completed",
-          "output": {"source": {"id": "calendar", "kind": "agent-plugin"}, "skills": [{"name": "calendar"}]}
+          "output": {"source": {"id": "calendar", "kind": "agent-plugin"}, "skills": [{"name": "calendar"}, {"name": "find-a-meeting-time"}, {"name": "plan-my-day"}]}
         },
         "receipt": {"status": "completed"}
       },
@@ -105,9 +126,18 @@
           "status": "completed",
           "output": {"source": {"kind": "agent-plugin", "id": "yandex-direct"}, "skills": [{"name": "yandex-direct"}]}
         }
+      },
+      {
+        "name": "addon_agent_plugin_eb2bfd49b36e1ae41253c74bd57dabe4",
+        "input": { "skill": "spreadsheets" },
+        "result": {
+          "status": "completed",
+          "output": { "source": { "kind": "agent-plugin", "id": "spreadsheets" }, "skills": [{ "name": "spreadsheets" }] }
+        },
+        "receipt": { "status": "completed" }
       }
     ],
-    "guidance": ["calendar", "google-workspace", "yandex-direct"],
+    "guidance": ["calendar", "google-workspace", "yandex-direct", "spreadsheets"],
     "companion": false
   }
 }

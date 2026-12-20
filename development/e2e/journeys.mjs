@@ -21,14 +21,14 @@ export async function catalog({ ctx }) {
     await toggle.waitFor();
     assert.equal(await toggle.getAttribute('aria-checked'), 'true', id + ' is not enabled in Studio');
   }
-  const off = packages.items.filter(({ enabled, admitted }) => !enabled || admitted !== true).map(({ id }) => id);
-  assert.equal(off.length, 0, 'Bundled packages are disabled or unadmitted (' + off.join(', ') + ')');
+  const off = packages.items.filter(({ enabled }) => !enabled).map(({ id }) => id);
+  assert.equal(off.length, 0, 'Bundled packages are disabled (' + off.join(', ') + ')');
 }
 
 async function gear({ page }) {
   // The connected snapshot hydrates the transcript and can remount the menu.
   // The sidebar label is hidden when the rail is collapsed (narrow viewports), so wait for the state, not the visible text.
-  await page.locator('.connection[data-state="connected"]').waitFor({ state: 'attached' });
+  await page.locator('#studio-sidebar[data-connection-state="connected"]').waitFor({ state: 'attached' });
   await openChat({ page });
   await page.getByRole('button', { name: 'Chat settings' }).click();
 }

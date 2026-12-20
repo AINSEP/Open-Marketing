@@ -8,22 +8,40 @@ import { publicationSchema, type FormsService } from '@open-marketing/forms';
 import type { PrivacyService } from '@open-marketing/privacy';
 import { stageSchema as leadStageInputSchema, getSchema as leadGetInputSchema, listSchema as leadListInputSchema, historySchema as leadHistoryInputSchema, type LeadsService } from '@open-marketing/leads';
 
-const identifierInput = z.strictObject({ kind: z.enum(['email', 'phone', 'external_customer_id', 'fbclid', 'fbc', 'fbp', 'gclid', 'gbraid', 'wbraid']), raw: z.string().min(1).max(2048) });
+const identifierInput = z.strictObject({ kind: z.enum(['email', 'phone', 'external_customer_id', 'fbclid', 'fbc', 'fbp', 'gclid', 'gbraid', 'wbraid']).describe('The kind of identifier supplied in raw.'), raw: z.string().min(1).max(2048).describe('The original email, phone number, external ID or click identifier.') });
 
 /** Bind contacts without reimplementing canonicalization, merge lineage or erasure suppression. */
 export function contactDefinitions(required: { contacts?: ContactService }) {
     const service = required.contacts;
     if (!service) return [];
     return [
-        { ...serviceDefinition({ name: 'om_contacts_resolve', capability: 'Find a contact by an identifier such as email or phone', policy: 'read', schema: z.strictObject({ identifier: identifierInput }),
+        { ...serviceDefinition({ name: 'om_contacts_resolve', capability: `Find a saved contact by email, phone number or external customer ID.
+Use when: You have a known identifier and need to check whether it belongs to an existing contact.
+Don't use when: You want to save the identifier on a contact — use om_contacts_upsert instead.
+Arguments: Supply the real identifier and its kind. Click identifiers cannot resolve a contact on their own.
+Returns: The resolved contact record. Use subjectId in follow-up calls.
+Side effects: None; read-only.
+Fails when: The identifier is invalid or click-only (invalid_input), or the contact cannot be found (unavailable)`, policy: 'read', schema: z.strictObject({ identifier: identifierInput.describe('Stable email, phone number or external customer ID to look up.') }),
             invoke: async ({ context, value, signal }) => contactOutput({ outcome: await service.resolve({ context, ...value }, { signal }) }) }),
             search: { keywords: ['find person', 'lookup email', 'phone number'],
                 queries: ['Do we already have a contact for this email?', 'Who has this phone number?'] } },
-        { ...serviceDefinition({ name: 'om_contacts_upsert', capability: 'Save a contact or update their existing details', policy: 'write', schema: z.strictObject({ identifiers: identifierInput.array().min(1).max(20), timezone: z.string().min(1).max(100).optional() }),
+        { ...serviceDefinition({ name: 'om_contacts_upsert', capability: `Save a new contact or add identifiers to an existing contact.
+Use when: You have an email, phone number or external customer ID and want to save the person's details.
+Don't use when: You have two existing records to combine — use om_contacts_merge instead.
+Arguments: Include at least one stable identifier such as email. Omit timezone to retain the saved value.
+Returns: A contact record with subjectId for later lookup, merge or privacy requests.
+Side effects: Creates or updates a contact and saves its identifiers. Separate contacts are never merged by this call.
+Fails when: Stable identity is missing (invalid_input) or the supplied identifiers resolve to different contacts (conflict)`, policy: 'write', schema: z.strictObject({ identifiers: identifierInput.array().min(1).max(20).describe('Identifiers for one person, including at least one stable identifier.'), timezone: z.string().min(1).max(100).optional().describe('Saved time zone for the contact. Omit to retain the current value.') }),
             invoke: async ({ context, value, signal }) => contactOutput({ outcome: await service.upsert({ context, ...value }, { signal }) }) }),
             search: { keywords: ['add person', 'update contact', 'timezone'],
                 queries: ['Can you save this person\'s phone and email?', 'Change the time zone on this contact.'] } },
-        { ...serviceDefinition({ name: 'om_contacts_merge', capability: 'Combine duplicate contact records. Preserves contact identifiers and merge history', policy: 'write', schema: z.strictObject({ sourceSubjectId: idSchema, targetSubjectId: idSchema }),
+        { ...serviceDefinition({ name: 'om_contacts_merge', capability: `Combine two duplicate contact records into one.
+Use when: You have verified that two saved contacts represent the same person and picked the record to keep.
+Don't use when: You are still finding the contact IDs — use om_contacts_resolve instead.
+Arguments: Get both subject IDs with om_contacts_resolve. Pass the record to keep as targetSubjectId.
+Returns: The contact that survives the merge. Use its subjectId on later calls.
+Side effects: Consolidates identifiers and records merge history. The kept record remains available.
+Fails when: An input ID is malformed (invalid_input) or a required contact cannot be found (unavailable)`, policy: 'write', schema: z.strictObject({ sourceSubjectId: idSchema.describe('Subject ID of the duplicate record.'), targetSubjectId: idSchema.describe('Subject ID of the record to keep.') }),
             invoke: async ({ context, value, signal }) => contactOutput({ outcome: await service.merge({ context, ...value }, { signal }) }) }),
             search: { keywords: ['merge people', 'duplicates', 'same person'],
                 queries: ['Can you merge these two contacts?', 'Those profiles are the same person. Can you combine them?'] } },
@@ -43,15 +61,33 @@ export function formDefinitions(required: { forms?: FormsService }) {
     const service = required.forms;
     if (!service) return [];
     return [
-        { ...serviceDefinition({ name: 'om_forms_publish', capability: 'Publish a form people can fill out', policy: 'write', effects: ['publish'], schema: z.strictObject({ publication: publicationSchema.omit({ scope: true }) }),
+        { ...serviceDefinition({ name: 'om_forms_publish', capability: `Publish a versioned form that visitors can fill out.
+Use when: You have finalized a form's field definitions and consent wording and want to make that version available.
+Don't use when: You only want to see an already published form — use om_forms_preview instead.
+Arguments: Supply the exact publication and form IDs, a slug, version and approved consent wording. The workspace is bound by the server.
+Returns: The saved publication with publicationId, slug, version and fields. Use slug to load the hosted form.
+Side effects: Stores the public form definition and publication. It does not submit answers or consent for anyone.
+Fails when: The definition identity conflicts (conflict) or its fields or consent wording are invalid (invalid_input)`, policy: 'write', effects: ['publish'], schema: z.strictObject({ publication: publicationSchema.omit({ scope: true }).describe('Complete versioned publication with fields and consent wording.') }),
             invoke: ({ context, value, signal }) => service.publish({ context, publication: { ...value.publication, scope: context.scope } }, { signal }) }),
             search: { keywords: ['go live', 'public lead form', 'publish'],
                 queries: ['Can you put my signup form live?', 'Publish the new enquiry form.'] } },
-        { ...serviceDefinition({ name: 'om_forms_preview', capability: 'Show a preview of a published form', policy: 'read', schema: z.strictObject({ slug: idSchema }),
+        { ...serviceDefinition({ name: 'om_forms_preview', capability: `Render a preview of an existing hosted form.
+Use when: You want to inspect the layout of a published signup or enquiry form.
+Don't use when: The form has not been published and you are ready to make it available — use om_forms_publish instead.
+Arguments: Use the live form slug from the publication result or om_tracking_readiness.
+Returns: An object with html and publicationId. Read html to inspect the rendered form.
+Side effects: None; read-only.
+Fails when: The requested form cannot be found (unavailable) or its loaded publication has a different slug (conflict)`, policy: 'read', schema: z.strictObject({ slug: idSchema.describe('Slug of the already published hosted form.') }),
             invoke: ({ context, value, signal }) => service.renderHostedForm({ context, ...value }, { signal }) }),
             search: { keywords: ['check signup form', 'preview', 'what it looks like'],
                 queries: ['What does the published signup form look like?', 'Can I preview that form?'] } },
-        { ...serviceDefinition({ name: 'om_forms_submissions', capability: 'Show responses people sent through a form', policy: 'read', schema: z.strictObject({ publicationId: idSchema, page: pageQuerySchema }),
+        { ...serviceDefinition({ name: 'om_forms_submissions', capability: `Read the recorded responses for one form publication.
+Use when: You want to see which answers were submitted to an existing hosted form.
+Don't use when: You only want to inspect the form layout — use om_forms_preview instead.
+Arguments: Pass publicationId returned by the form lookup and the previous cursor for later pages.
+Returns: A response page with items containing submission IDs, answers and submission time. Continue with cursor even if an intermediate page is empty.
+Side effects: None; read-only.
+Fails when: The publication is missing or the response page exceeds its bound (unavailable), or the stored publication ID differs (conflict)`, policy: 'read', schema: z.strictObject({ publicationId: idSchema.describe('Exact form publication whose responses you want.'), page: pageQuerySchema.describe('Pagination for the form responses.') }),
             invoke: ({ context, value, signal }) => service.listSubmissions({ context, ...value }, { signal }) }),
             search: { keywords: ['form entries', 'answers', 'submissions'],
                 queries: ['Who filled in my form?', 'Show me the responses to the signup form.'] } },
@@ -63,11 +99,23 @@ export function privacyDefinitions(required: { privacy?: PrivacyService }) {
     const service = required.privacy;
     if (!service) return [];
     return [
-        { ...serviceDefinition({ name: 'om_privacy_request_erasure', capability: 'Request deletion of a contact’s personal data', policy: 'destructive', schema: z.strictObject({ subjectId: idSchema }),
+        { ...serviceDefinition({ name: 'om_privacy_request_erasure', capability: `Request erasure of a contact's personal data and block further processing.
+Use when: A verified contact has asked for their data to be removed.
+Don't use when: An erasure request is already recorded and you only need an update — use om_privacy_status instead.
+Arguments: Resolve the contact with om_contacts_resolve and use its subjectId.
+Returns: An erasure request with requestId, phase and status. Use requestId to follow progress.
+Side effects: Blocks processing and records a pending request. Erasure runs separately through the privacy service.
+Fails when: The subject identifier is invalid (invalid_input) or erasure participants or storage are unavailable (unavailable)`, policy: 'destructive', schema: z.strictObject({ subjectId: idSchema.describe('Contact subject ID returned by contact lookup.') }),
             invoke: ({ context, value, signal }) => service.requestErasure({ context, ...value }, { signal }) }),
             search: { keywords: ['forget me', 'erase data', 'privacy deletion'],
                 queries: ['Can you request removal of this person\'s data?', 'A contact asked to be forgotten. Can you start that?'] } },
-        { ...serviceDefinition({ name: 'om_privacy_status', capability: 'Check the progress of a privacy deletion request', policy: 'read', schema: z.strictObject({ requestId: idSchema }),
+        { ...serviceDefinition({ name: 'om_privacy_status', capability: `Check the recorded progress of a contact data erasure request.
+Use when: You have a privacy request ID and need its phase, completion status or participant progress.
+Don't use when: You need to start a new erasure — use om_privacy_request_erasure instead.
+Arguments: Use the requestId returned when erasure was requested.
+Returns: The saved erasure record. Use status and phase to tell whether processing has finished.
+Side effects: None; read-only.
+Fails when: The request ID is malformed (invalid_input) or no matching erasure request can be loaded (unavailable)`, policy: 'read', schema: z.strictObject({ requestId: idSchema.describe('Request ID returned when starting an erasure.') }),
             invoke: ({ context, value, signal }) => service.status({ context, ...value }, { signal }) }),
             search: { keywords: ['erasure progress', 'deletion status', 'privacy'],
                 queries: ['Has that data deletion gone through?', 'Where is my erasure request up to?'] } },
@@ -80,19 +128,43 @@ export function leadDefinitions(required: { leads?: LeadsService }) {
     const leads = required.leads;
     if (!leads) return [];
     return [
-        { ...serviceDefinition({ name: 'om_leads_list', capability: 'Show saved leads in your inbox. Filter by tag, manual Source, stage or lead ID. Tags are separate from Source. For attribution use om_leads_verified_list', policy: 'read', schema: leadListInputSchema.omit({ context: true }),
+        { ...serviceDefinition({ name: 'om_leads_list', capability: `List leads in the workspace inbox.
+Use when: You want to browse saved enquiries or filter by tag, source, stage, lead ID or name.
+Don't use when: You need verified campaign attribution — use om_leads_verified_list instead.
+Arguments: Tag and manual Source are separate filters. Carry the returned cursor into the next page request.
+Returns: A page of lead records in items. Use leadId and revision to work with a specific lead.
+Side effects: None; read-only.
+Fails when: Lead filters or pagination arguments fail validation (invalid_input)`, policy: 'read', schema: leadListInputSchema.omit({ context: true }),
             invoke: ({ context, value, signal }) => leads.list({ context, ...value }, { signal }) }),
             search: { keywords: ['show saved leads lead inbox enquiries', 'prospects', 'tagged leads', 'spring fair'],
                 queries: ['Where are my saved enquiries?', 'Show me everyone tagged spring fair.'] } },
-        { ...serviceDefinition({ name: 'om_leads_get', capability: 'Show the details for one lead', policy: 'read', schema: leadGetInputSchema.omit({ context: true }),
+        { ...serviceDefinition({ name: 'om_leads_get', capability: `Read the details and current stage of one lead.
+Use when: You know the lead ID and need its record before making an update.
+Don't use when: You need the sequence of stage changes — use om_leads_history instead.
+Arguments: Use leadId from om_leads_list or a lead creation result.
+Returns: A single lead record or null. Use revision to make a later change against the same version.
+Side effects: None; read-only.
+Fails when: The lead ID is malformed (invalid_input) or the lead store cannot serve the lookup (unavailable)`, policy: 'read', schema: leadGetInputSchema.omit({ context: true }),
             invoke: ({ context, value, signal }) => leads.get({ context, ...value }, { signal }) }),
             search: { keywords: ['prospect details', 'enquiry', 'lead record'],
                 queries: ['Can you look up this lead?', 'Show me the details of that enquiry.'] } },
-        { ...serviceDefinition({ name: 'om_leads_history', capability: 'Show how a lead’s stage changed over time', policy: 'read', schema: leadHistoryInputSchema.omit({ context: true }),
+        { ...serviceDefinition({ name: 'om_leads_history', capability: `Show how one lead moved through its stages over time.
+Use when: You want to see the recorded stages, actors and revisions for one lead.
+Don't use when: You only need its current details — use om_leads_get instead.
+Arguments: Use leadId from the lead inbox and copy the history cursor unchanged to continue.
+Returns: A page of stage events. Read the from and to fields to understand each transition.
+Side effects: None; read-only.
+Fails when: The history request, lead identity or page cursor is invalid (invalid_input)`, policy: 'read', schema: leadHistoryInputSchema.omit({ context: true }),
             invoke: ({ context, value, signal }) => leads.history({ context, ...value }, { signal }) }),
             search: { keywords: ['lead timeline', 'stage history', 'qualified when'],
                 queries: ['When did that lead become qualified?', 'Can I see the history for this prospect?'] } },
-        { ...serviceDefinition({ name: 'om_leads_set_stage', capability: 'Move a lead to a different stage. For qualification based on a campaign or ad, use om_leads_qualify_verified', policy: 'write', sideEffects: 'local', ownerRoute: 'setLeadStage',
+        { ...serviceDefinition({ name: 'om_leads_set_stage', capability: `Move an existing lead to a different stage.
+Use when: You are updating sales progress, such as recording contact, a win or a loss.
+Don't use when: You want an assistant to qualify a lead using verified attribution — use om_leads_qualify_verified instead.
+Arguments: Read the lead's revision first. The owner can qualify without campaign verification. Use a stable changeId for the event.
+Returns: The updated lead with stage and revision. Use the revision to make another change.
+Side effects: Records a stage event and updates the saved stage. It does not alter the lead's verified attribution.
+Fails when: Qualification requires owner authority (forbidden), the lead is missing (unavailable), or its revision changed (conflict)`, policy: 'write', sideEffects: 'local', ownerRoute: 'setLeadStage',
             schema: manualStage, invoke: ({ context, value, signal }) => leads.setStage({ context, ...value }, { signal }) }),
             search: { keywords: ['change sales stage', 'mark lead', 'move prospect'],
                 queries: ['Can you move this lead to contacted?', 'Mark this prospect as lost.'] } },

@@ -35,17 +35,17 @@ function privateIpv6(required: { host: string }): boolean {
   return host === "::" || host === "::1" || /^(fc|fd|fe[89ab]|fec)/.test(host);
 }
 
-const mediaUrlSchema = z.string().max(2048).refine(value => publicMediaUrl({ value }), { message: localMediaMessage });
+const mediaUrlSchema = z.string().max(2048).refine(value => publicMediaUrl({ value }), { message: localMediaMessage }).describe("Publicly reachable HTTPS source that Instagram can fetch.");
 const captionSchema = z.string().max(4400).refine(value => Array.from(value).length <= 2200)
   .refine(value => (value.match(/#[\p{L}\p{N}_]+/gu) ?? []).length <= 30)
   .refine(value => (value.match(/@[\p{L}\p{N}_.]+/gu) ?? []).length <= 20);
-const postBase = { igUserId: vendorIdSchema, caption: captionSchema };
+const postBase = { igUserId: vendorIdSchema.describe("Instagram professional account ID from account discovery."), caption: captionSchema.describe("Exact caption to publish with the media.") };
 /** Closed inputs reject scheduling and incompatible media fields rather than publishing immediately. */
 export const metaInstagramPostSchema = z.discriminatedUnion("kind", [
-  z.strictObject({ kind: z.literal("image"), ...postBase, imageUrl: mediaUrlSchema }),
-  z.strictObject({ kind: z.literal("carousel"), ...postBase, items: z.array(z.union([z.strictObject({ imageUrl: mediaUrlSchema }), z.strictObject({ videoUrl: mediaUrlSchema })])).min(2).max(10) }),
-  z.strictObject({ kind: z.literal("reel"), ...postBase, videoUrl: mediaUrlSchema }),
-  z.strictObject({ kind: z.literal("resume"), ...postBase, containerId: vendorIdSchema }),
+  z.strictObject({ kind: z.literal("image").describe("Publish one still image."), ...postBase, imageUrl: mediaUrlSchema }),
+  z.strictObject({ kind: z.literal("carousel").describe("Publish multiple items in their supplied order."), ...postBase, items: z.array(z.union([z.strictObject({ imageUrl: mediaUrlSchema }), z.strictObject({ videoUrl: mediaUrlSchema })])).min(2).max(10).describe("Media items in carousel display order.") }),
+  z.strictObject({ kind: z.literal("reel").describe("Publish one video as a Reel."), ...postBase, videoUrl: mediaUrlSchema }),
+  z.strictObject({ kind: z.literal("resume").describe("Continue with an existing, verified media container."), ...postBase, containerId: vendorIdSchema.describe("Existing container ID returned by this publishing workflow.") }),
 ]);
 export type MetaInstagramPost = z.infer<typeof metaInstagramPostSchema>;
 export type MetaInstagramPublishResult = { status: "published"; mediaId?: string } | { status: "processing"; containerId: string } | { status: "unknown"; containerId?: string };

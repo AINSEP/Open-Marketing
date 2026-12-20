@@ -3,8 +3,8 @@ import { idSchema } from "../values/index.js";
 import type { AppError, CallOptions, Outcome } from "../values/index.js";
 
 /** Opaque per-snapshot ref; the backend maps it to its native ref. Any action or navigation makes it stale. */
-export const browserRefSchema = z.string().regex(/^[A-Za-z0-9:_.-]{1,64}$/);
-export const browserTabIdSchema = z.string().regex(/^[A-Za-z0-9:_-]{1,64}$/);
+export const browserRefSchema = z.string().regex(/^[A-Za-z0-9:_.-]{1,64}$/).describe("Fresh element reference from the current page snapshot.");
+export const browserTabIdSchema = z.string().regex(/^[A-Za-z0-9:_-]{1,64}$/).describe("Browser tab ID from the managed tab list.");
 const webUrl = z.url({ protocol: /^https?$/ }).max(2048);
 const tabId = browserTabIdSchema; const ref = browserRefSchema;
 
@@ -28,34 +28,34 @@ export type BrowserTab = z.infer<typeof browserTabSchema>;
 
 /** Tabs + navigation (read policy: crons may navigate to read). */
 export const browserTabsRequestSchema = z.discriminatedUnion("op", [
-  z.strictObject({ op: z.literal("list") }),
-  z.strictObject({ op: z.literal("open"), url: webUrl.optional(), profile: idSchema.optional() }),
-  z.strictObject({ op: z.literal("switch"), tabId }),
-  z.strictObject({ op: z.literal("close"), tabId }),
-  z.strictObject({ op: z.literal("release"), tabId }),
-  z.strictObject({ op: z.literal("navigate"), tabId, url: webUrl }),
-  z.strictObject({ op: z.literal("history"), tabId, direction: z.enum(["back", "forward", "reload"]) }),
+  z.strictObject({ op: z.literal("list").describe("List managed tabs.") }),
+  z.strictObject({ op: z.literal("open").describe("Open a new tab."), url: webUrl.optional().describe("Page to open. Omit for a blank tab."), profile: idSchema.optional().describe("Optional browser profile for the tab.") }),
+  z.strictObject({ op: z.literal("switch").describe("Make a tab active."), tabId }),
+  z.strictObject({ op: z.literal("close").describe("Close the selected tab."), tabId }),
+  z.strictObject({ op: z.literal("release").describe("Release the selected tab."), tabId }),
+  z.strictObject({ op: z.literal("navigate").describe("Go to a URL in this tab."), tabId, url: webUrl.describe("HTTP or HTTPS address to navigate to.") }),
+  z.strictObject({ op: z.literal("history").describe("Move through tab history or reload."), tabId, direction: z.enum(["back", "forward", "reload"]).describe("History action to perform.") }),
 ]);
 export type BrowserTabsRequest = z.infer<typeof browserTabsRequestSchema>;
 export type BrowserTabsResult = { readonly tabs: readonly BrowserTab[] };
 
 /** Shared by wait, verify and act.expect (sent → confirmed). */
 export const browserConditionSchema = z.discriminatedUnion("kind", [
-  z.strictObject({ kind: z.enum(["text_present", "text_absent"]), text: z.string().min(1).max(160) }),
-  z.strictObject({ kind: z.literal("element"), ref, state: z.enum(["visible", "hidden", "enabled", "disabled", "checked", "unchecked"]) }),
-  z.strictObject({ kind: z.literal("value"), ref, value: z.string().max(2048) }),
-  z.strictObject({ kind: z.literal("url_contains"), text: z.string().min(1).max(512) }),
+  z.strictObject({ kind: z.enum(["text_present", "text_absent"]).describe("Check whether page text is present or absent."), text: z.string().min(1).max(160).describe("Page text to check.") }),
+  z.strictObject({ kind: z.literal("element").describe("Check element state."), ref, state: z.enum(["visible", "hidden", "enabled", "disabled", "checked", "unchecked"]).describe("Expected element state.") }),
+  z.strictObject({ kind: z.literal("value").describe("Check the current element value."), ref, value: z.string().max(2048).describe("Expected element value.") }),
+  z.strictObject({ kind: z.literal("url_contains").describe("Check the current tab URL."), text: z.string().min(1).max(512).describe("Text expected in the tab URL.") }),
 ]);
 export type BrowserCondition = z.infer<typeof browserConditionSchema>;
 
 export const browserLookRequestSchema = z.discriminatedUnion("op", [
-  z.strictObject({ op: z.literal("snapshot"), tabId, includeText: z.boolean().default(false) }),
-  z.strictObject({ op: z.literal("find"), tabId, query: z.string().min(1).max(160), role: z.string().max(40).optional() }),
-  z.strictObject({ op: z.literal("element"), tabId, ref }),
-  z.strictObject({ op: z.literal("screenshot"), tabId, ref: ref.optional(), fullPage: z.boolean().default(false), mask: z.array(ref).max(64).default([]) }),
-  z.strictObject({ op: z.literal("wait"), tabId, until: browserConditionSchema, timeoutMs: z.number().int().min(50).max(15000) }),
-  z.strictObject({ op: z.literal("verify"), tabId, condition: browserConditionSchema }),
-  z.strictObject({ op: z.literal("scroll"), tabId, ref: ref.optional(), direction: z.enum(["up", "down", "left", "right"]), pixels: z.number().int().min(1).max(4000) }),
+  z.strictObject({ op: z.literal("snapshot").describe("Read an outline and optionally page text."), tabId, includeText: z.boolean().default(false).describe("Include available page text in the snapshot.") }),
+  z.strictObject({ op: z.literal("find").describe("Find matching visible elements."), tabId, query: z.string().min(1).max(160).describe("Visible text or accessible name to find."), role: z.string().max(40).optional().describe("Filter matches by accessibility role.") }),
+  z.strictObject({ op: z.literal("element").describe("Read one element by reference."), tabId, ref }),
+  z.strictObject({ op: z.literal("screenshot").describe("Capture the page with selected elements masked."), tabId, ref: ref.optional().describe("Fresh element reference, if the operation targets one element."), fullPage: z.boolean().default(false).describe("Capture the full page rather than the visible viewport."), mask: z.array(ref).max(64).default([]).describe("Extra elements to mask, selected by fresh reference.") }),
+  z.strictObject({ op: z.literal("wait").describe("Wait for the specified condition."), tabId, until: browserConditionSchema.describe("Condition that must become true."), timeoutMs: z.number().int().min(50).max(15000).describe("Maximum wait in milliseconds.") }),
+  z.strictObject({ op: z.literal("verify").describe("Check the specified condition immediately."), tabId, condition: browserConditionSchema.describe("Condition to check now.") }),
+  z.strictObject({ op: z.literal("scroll").describe("Move the page viewport."), tabId, ref: ref.optional().describe("Fresh element reference, if the operation targets one element."), direction: z.enum(["up", "down", "left", "right"]).describe("Direction to scroll."), pixels: z.number().int().min(1).max(4000).describe("Distance to scroll in pixels.") }),
 ]);
 export type BrowserLookRequest = z.infer<typeof browserLookRequestSchema>;
 
@@ -81,40 +81,40 @@ export type BrowserLookResult =
 
 /** Page interactions. Optional kinds are offered only when declared. */
 export const browserActionSchema = z.discriminatedUnion("kind", [
-  z.strictObject({ kind: z.literal("click"), ref, button: z.enum(["left", "right", "double"]).default("left") }),
-  z.strictObject({ kind: z.literal("type"), ref, text: z.string().max(4096) }),           // never presses Enter
-  z.strictObject({ kind: z.literal("select"), ref, label: z.string().min(1).max(160) }),
-  z.strictObject({ kind: z.literal("check"), ref, checked: z.boolean() }),
-  z.strictObject({ kind: z.literal("press"), ref: ref.optional(), key: z.string().regex(/^[A-Za-z0-9+]{1,24}$/) }),
-  z.strictObject({ kind: z.literal("hover"), ref }),
-  z.strictObject({ kind: z.literal("fill_form"), fields: z.array(z.strictObject({ ref, text: z.string().max(4096).optional(),
-    label: z.string().max(160).optional(), checked: z.boolean().optional() })).min(1).max(6) }),
-  z.strictObject({ kind: z.literal("dialog"), action: z.enum(["accept", "dismiss"]), text: z.string().max(500).optional() }),
-  z.strictObject({ kind: z.literal("upload"), ref, files: z.array(z.union([z.strictObject({ mediaId: idSchema }), z.strictObject({ stagedId: idSchema })])).min(1).max(4) }),
-  z.strictObject({ kind: z.literal("download"), ref: ref.optional(), url: webUrl.optional(), pdf: z.boolean().default(false) }),
-  z.strictObject({ kind: z.literal("click_at"), x: z.number().int().min(0).max(32767), y: z.number().int().min(0).max(32767), screenshotId: idSchema.optional() }),
-  z.strictObject({ kind: z.literal("drag"), ref, targetRef: ref }),
-  z.strictObject({ kind: z.literal("resize"), width: z.number().int().min(320).max(3840), height: z.number().int().min(320).max(2160) }),
-  z.strictObject({ kind: z.literal("script"), source: z.string().min(1).max(8192) }),
+  z.strictObject({ kind: z.literal("click").describe("Click the referenced control."), ref, button: z.enum(["left", "right", "double"]).default("left").describe("Click variant. Defaults to a left click.") }),
+  z.strictObject({ kind: z.literal("type").describe("Type into the referenced field."), ref, text: z.string().max(4096).describe("Text to type without pressing Enter.") }),           // never presses Enter
+  z.strictObject({ kind: z.literal("select").describe("Choose a labeled option."), ref, label: z.string().min(1).max(160).describe("Visible label of the option to choose.") }),
+  z.strictObject({ kind: z.literal("check").describe("Set a checkbox."), ref, checked: z.boolean().describe("Desired checked state.") }),
+  z.strictObject({ kind: z.literal("press").describe("Press a key or chord."), ref: ref.optional().describe("Element reference when targeting a specific control."), key: z.string().regex(/^[A-Za-z0-9+]{1,24}$/).describe("Keyboard key or chord to press.") }),
+  z.strictObject({ kind: z.literal("hover").describe("Hover over one element."), ref }),
+  z.strictObject({ kind: z.literal("fill_form").describe("Fill the listed fields."), fields: z.array(z.strictObject({ ref, text: z.string().max(4096).optional().describe("Text to enter in this field."),
+    label: z.string().max(160).optional().describe("Option label for a select field."), checked: z.boolean().optional().describe("Desired state for a checkbox field.") })).min(1).max(6).describe("Fields and values to fill, using current references.") }),
+  z.strictObject({ kind: z.literal("dialog").describe("Respond to an open browser dialog."), action: z.enum(["accept", "dismiss"]).describe("How to respond to the open dialog."), text: z.string().max(500).optional().describe("Optional response for a text prompt.") }),
+  z.strictObject({ kind: z.literal("upload").describe("Use selected files in an upload control."), ref, files: z.array(z.union([z.strictObject({ mediaId: idSchema.describe("ID of a file from the Media library.") }), z.strictObject({ stagedId: idSchema.describe("ID of a file staged in the browser.") })])).min(1).max(4).describe("Files to supply to the upload control.") }),
+  z.strictObject({ kind: z.literal("download").describe("Download a file or capture a PDF."), ref: ref.optional().describe("Element reference when targeting a specific control."), url: webUrl.optional().describe("Source HTTP or HTTPS URL for the download."), pdf: z.boolean().default(false).describe("Capture a PDF when the backend supports it.") }),
+  z.strictObject({ kind: z.literal("click_at").describe("Click a screenshot-relative position."), x: z.number().int().min(0).max(32767).describe("Horizontal position in pixels."), y: z.number().int().min(0).max(32767).describe("Vertical position in pixels."), screenshotId: idSchema.optional().describe("Identifier of the screenshot used for the click.") }),
+  z.strictObject({ kind: z.literal("drag").describe("Drag the source element to a target."), ref, targetRef: ref.describe("Current reference of the drag destination.") }),
+  z.strictObject({ kind: z.literal("resize").describe("Resize the browser viewport."), width: z.number().int().min(320).max(3840).describe("Viewport width in pixels."), height: z.number().int().min(320).max(2160).describe("Viewport height in pixels.") }),
+  z.strictObject({ kind: z.literal("script").describe("Run a script on a backend that declares scripting."), source: z.string().min(1).max(8192).describe("Script source proposed for approval and execution.") }),
 ]);
 export type BrowserAction = z.infer<typeof browserActionSchema>;
 
-export const postingAccountSchema = z.strictObject({ handle: z.string().trim().min(1).max(160), label: z.string().trim().min(1).max(160) });
+export const postingAccountSchema = z.strictObject({ handle: z.string().trim().min(1).max(160).describe("Exact account handle to compare on the site."), label: z.string().trim().min(1).max(160).describe("Account display label.") });
 export type PostingAccount = z.infer<typeof postingAccountSchema>;
-const postingContentSchema = z.strictObject({ destination: z.string().min(1).max(1024), content: z.string().max(16384),
-  media: z.array(z.string().min(1).max(255)).max(20) });
+const postingContentSchema = z.strictObject({ destination: z.string().min(1).max(1024).describe("Exact recipient or place the content would go."), content: z.string().max(16384).describe("Exact text that will be posted or sent."),
+  media: z.array(z.string().min(1).max(255)).max(20).describe("Exact names of media included in this action.") });
 export const postGuardName = "om_post_guard";
-export const postGuardSchema = postingContentSchema.extend({ origin: webUrl.refine(value => URL.canParse(value) && new URL(value).origin === value, "Use the site origin without a path"),
-  observedAccount: postingAccountSchema.nullable(), recheck: z.boolean().optional() });
+export const postGuardSchema = postingContentSchema.extend({ origin: webUrl.refine(value => URL.canParse(value) && new URL(value).origin === value, "Use the site origin without a path").describe("Exact site origin of the browser account."),
+  observedAccount: postingAccountSchema.nullable().describe("Currently observed account, or null if it cannot be confirmed."), recheck: z.boolean().optional().describe("Verify account and draft again using the recorded approval.") });
 export type PostGuardRequest = z.infer<typeof postGuardSchema>;
 
 /** The exact review path for post, send and delete, including commit-like dialog confirms.
  * label must equal the target's accessible name, or the open dialog's message for a dialog action (preflight). */
 export const browserCommitSchema = z.strictObject({ tabId,
   action: z.discriminatedUnion("kind", [browserActionSchema.options[0], browserActionSchema.options[4], browserActionSchema.options[7], browserActionSchema.options[13]]),
-  kind: z.enum(["post", "send", "publish", "spend", "submit", "delete", "script", "credential"]), label: z.string().min(1).max(160), summary: z.string().min(1).max(500),
-  posting: postingContentSchema.extend({ accountRef: ref }).optional(),
-  expect: browserConditionSchema.optional() });
+  kind: z.enum(["post", "send", "publish", "spend", "submit", "delete", "script", "credential"]).describe("Final action category to review."), label: z.string().min(1).max(160).describe("Exact current button name or dialog message."), summary: z.string().min(1).max(500).describe("Plain-language summary of what the action will do."),
+  posting: postingContentSchema.extend({ accountRef: ref.describe("Current reference identifying the signed-in account.") }).optional().describe("Exact posting details for the owner to review."),
+  expect: browserConditionSchema.optional().describe("Optional condition to confirm after the committed action.") });
 export type BrowserCommit = z.infer<typeof browserCommitSchema>;
 
 /** sent = input dispatched; confirmed = an expected condition held afterwards; unknown = never retry blindly. */
@@ -128,10 +128,10 @@ export const browserActReceiptSchema = z.strictObject({
 export type BrowserActReceipt = z.infer<typeof browserActReceiptSchema>;
 
 export const browserHandoffRequestSchema = z.discriminatedUnion("op", [
-  z.strictObject({ op: z.literal("request"), tabId, reason: z.enum(["sign_in", "code", "payment", "captcha", "consent", "manual"]),
-    instructions: z.string().max(240).optional() }),
-  z.strictObject({ op: z.literal("status"), tabId }),
-  z.strictObject({ op: z.literal("resume"), tabId }),   // direct owner or fresh exact owner approval
+  z.strictObject({ op: z.literal("request").describe("Hand this tab to the owner."), tabId, reason: z.enum(["sign_in", "code", "payment", "captcha", "consent", "manual"]).describe("Reason the owner needs to take over."),
+    instructions: z.string().max(240).optional().describe("One short instruction the owner should complete.") }),
+  z.strictObject({ op: z.literal("status").describe("Read who currently controls the tab."), tabId }),
+  z.strictObject({ op: z.literal("resume").describe("Return control to the assistant as owner."), tabId }),   // direct owner or fresh exact owner approval
 ]);
 export type BrowserHandoffRequest = z.infer<typeof browserHandoffRequestSchema>;
 export const browserHandoffStateSchema = z.strictObject({ tabId, state: z.enum(["agent", "waiting_for_user", "resumed"]),

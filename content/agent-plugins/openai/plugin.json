@@ -2,7 +2,7 @@
   "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
   "name": "openai",
   "version": "0.1.0",
-  "description": "OpenAI model choices, effort settings, pricing and API-key connection form.",
+  "description": "Read the OpenAI model and integration guidance supplied by the package.\nUse when: inspecting package information before setting up an OpenAI connection.\nDon't use when: You need a workspace result immediately — use om_assistant_settings_get instead.\nArguments: Call with no arguments to inspect the package guidance record.\nReturns: The source record and any guidance available from the installed OpenAI package.\nSide effects: None; read-only.\nFails when: The OpenAI guide is unavailable at the discovered package revision (conflict).",
   "license": "Apache-2.0",
   "extensions": {
     "io.github.ainsep.openmarketing": {

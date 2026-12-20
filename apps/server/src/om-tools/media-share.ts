@@ -8,7 +8,13 @@ import { serviceDefinition } from './service-definition.js';
 export function mediaShareDefinitions({ sharing }: { sharing?: ReturnType<typeof createMediaSharing> }): OmToolDefinition[] {
     if (!sharing) return [];
     const create = serviceDefinition({ name: 'media_share', schema: mediaShareInputSchema, policy: 'write',
-        capability: 'Create a public view link for a media item. Uses a connected provider unless one is specified. Expiry is in days',
+        capability: `Create a public viewing link for one saved media item.
+Use when: You want anyone with the link to be able to view a specific library file.
+Don't use when: You only need a link that already exists — use media_share_status instead.
+Arguments: Use mediaId from the Media list. Pick a connected provider if needed and express supported expiry in days.
+Returns: A link with url, provider and optional expiresAt. Share url with the intended viewers.
+Side effects: After exact approval it uploads a copy to the provider and grants link access. It does not change the local file bytes.
+Fails when: The provider or expiry is unsupported (invalid_input), sharing already exists (conflict), or the reviewed file or authority changed (forbidden)`,
         invoke: async () => localFailure({ code: 'forbidden', message: 'Exact share approval required' }) });
     return [{
         ...create, revision: '2', effects: ['publish'], exactApproval: true,
@@ -30,10 +36,22 @@ export function mediaShareDefinitions({ sharing }: { sharing?: ReturnType<typeof
                 reviewedDigest: reviewed.envelope.argumentsDigest, signal });
         },
     }, serviceDefinition({ name: 'media_share_status', schema: mediaShareInputSchema.pick({ mediaId: true }), policy: 'read',
-        capability: 'Find connected sharing providers and links recorded on a media item', outputSchema: mediaShareStatusSchema,
+        capability: `List public links and available sharing providers for a saved file.
+Use when: You want to copy an existing link, see whether it expires or check what providers can share the file.
+Don't use when: You want to stop a public link working — use media_share_revoke instead.
+Arguments: Use the exact library item ID as mediaId.
+Returns: providers and shares lists. Use a share's provider for revocation or url to copy the current link.
+Side effects: None; read-only.
+Fails when: The media identifier fails validation (invalid_input) or sharing status cannot be read (unavailable)`, outputSchema: mediaShareStatusSchema,
         invoke: ({ context, value, signal }) => sharing.status({ context, ...value, signal }) }),
     serviceDefinition({ name: 'media_share_revoke', schema: mediaShareRevokeSchema, policy: 'destructive', sideEffects: 'external-stop',
-        capability: 'Remove the public access permission for a media file and provider without deleting the file',
+        capability: `Revoke a saved file's public link for one sharing provider.
+Use when: You are the owner and want anyone with the public URL to lose access.
+Don't use when: You still need to identify its provider — use media_share_status instead.
+Arguments: Use mediaId and the provider ID from the saved share status.
+Returns: An object with revoked set to true. Use media_share_status to confirm which links remain.
+Side effects: Removes the public access and its recorded link. It does not delete the media file.
+Fails when: A scoped owner or catalog operation is required (forbidden), or the provider is unavailable (unavailable)`,
         outputSchema: z.strictObject({ revoked: z.literal(true) }), invoke: ({ context, value, operationId, signal }) => operationId
             ? sharing.revoke({ context, ...value, operationId, signal })
             : Promise.resolve(localFailure({ code: 'forbidden', message: 'Stop sharing requires a catalog operation' })) })];

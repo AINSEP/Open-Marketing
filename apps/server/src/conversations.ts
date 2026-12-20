@@ -3,7 +3,7 @@ import type { KyselyKernel } from '@jini-ai/db/kernel';
 /** Owner-scoped Jini history; OM settings contain identifiers, never provider credentials. */
 import { deriveConversationTitle } from '@jini-ai/chat';
 import type { ChatHistoryStore, ChatStore, ChatOwnerScope, ChatConversation } from '@jini-ai/chat/store';
-import { nativeCommandPayloadSchema, assistantContextSchema, assistantSettingsSchema, conversationListSchema, conversationSchema, modelProviderSchema, parseBoundary } from '@open-marketing/contracts';
+import { assistantContextSchema, assistantSettingsSchema, conversationListSchema, conversationSchema, modelProviderSchema, parseBoundary } from '@open-marketing/contracts';
 import type { AssistantUsage, AssistantContext, AssistantSettings, AssistantSettingsStatus, CallContext, Conversation, ConversationList, ConversationSummary, ConversationDisposition, ConversationMove, IdPort, IntegrationSummary, ModelProtocol, ModelProvider, ObserverPort, Outcome, PageQuery } from '@open-marketing/contracts';
 import type { CampaignSqlPort } from '@open-marketing/campaigns';
 import type { Integrations } from './integrations.js';
@@ -17,16 +17,6 @@ import { localFailure } from './composition/local-auth.js';
 import { conversationScope, conversationTransitions, moveStoredConversation } from './conversation-disposition.js';
 
 type ConversationStore = ChatHistoryStore & Pick<ChatStore, 'pageConversations' | 'pageMessages'>;
-type StoredChatMessage = Awaited<ReturnType<ChatStore['pageMessages']>>['items'][number];
-
-function nativeCommandHistory({ message }: { message: StoredChatMessage }) {
- const commands = (message.events ?? []).flatMap(event => {
-  if (event.kind !== 'ext' || event.name !== 'native_command') return [];
-  const parsed = nativeCommandPayloadSchema.safeParse(event.data);
-  return parsed.success ? [parsed.data] : [];
- }).slice(0, 200);
- return commands.length ? { nativeCommands: commands } : {};
-}
 type RunConfiguration = Pick<AssistantContext, 'settings' | 'protocol' | 'cliLaunch'>;
 
 /** Scoped history and assistant preferences shared by the owner routes and tool catalog. */
@@ -178,7 +168,6 @@ export function createConversations(required: Dependencies): Conversations {
    return parseBoundary({ schema: conversationSchema, input: { conversation: summary({ conversation }),
     messages: await Promise.all(page.items.map(async message => ({ id: message.id, role: message.role, text: message.content, attachments: message.attachments, createdAt: message.createdAt, startedAt: message.startedAt, endedAt: message.endedAt,
      runId: message.runId, runStatus: message.runStatus,
-     ...nativeCommandHistory({ message }),
      ...(message.role === 'assistant' && message.runId && message.events?.some(event => event.kind === 'usage') ? { usage: await readUsage({ eventReads: required.eventReads, runId: message.runId, ...input.context.scope }) } : {}) }))), cursor: page.nextCursor ?? null } });
   } }),
   setSettings: input => boundary({ ...input, operation: 'assistant.settings.write', work: async () => {
@@ -372,7 +361,7 @@ async function contextProtocol(required: { context: CallContext; settings: Assis
  if (settings.mode !== 'model') return { ok: true, value: undefined };
  if (!settings.provider || !addons) return localFailure({ message: 'Model provider unavailable' });
  const state = await addons.agentPluginState({ context: required.context, pluginId: settings.provider });
- if (!state?.enabled || !state.admitted) return localFailure({ message: 'Model provider unavailable' });
+ if (!state?.enabled) return localFailure({ message: 'Model provider unavailable' });
  const declaration = modelProviderSchema.safeParse(state.metadata.modelProvider);
  if (!declaration.success) return localFailure({ message: 'Model declaration unavailable' });
  const selection = selectedModel({ settings, providers: [{ id: settings.provider, declaration: declaration.data }] });

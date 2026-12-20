@@ -26,9 +26,6 @@ let approvals = 0;
 const writes: unknown[] = [];
 const events = ({ input }: { input: unknown }) => channel.dispatchEvent(new MessageEvent('message', { data: JSON.stringify(input) }));
 const api: StudioApiPort = { ...sample,
-  attachments: { async upload({ file }) {
-    return { ok: true, value: { path: file.name, kind: 'file', name: file.name, size: file.size } };
-  } },
   async snapshot() {
     const base = await sample.snapshot({});
     return base.ok ? { ok: true, value: { ...base.value, cards: [], mode: 'connected' } } : base;

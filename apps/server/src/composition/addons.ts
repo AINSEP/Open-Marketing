@@ -41,7 +41,6 @@ import { memoizePluginStates, type AgentPluginDiscovery } from '../agent-plugin-
 import { credentialAssetMatches, credentialIcon, maxCredentialAssetBytes, parseCredentialCardManifest } from '../integration-credential-cards.js';
 import type { CredentialCardReader } from '../integration-credential-cards.js';
 import { hostOverlaySchema, projectHostManifest } from './agent-plugin-overlay.js';
-import { calendarPluginId } from './calendar.js';
 import { addonOperatorPrefix, legacyDisabledAddons, type ReadAddonChoices } from './bundled-addon-choices.js';
 
 /** Native effects are created ONLY here; tests inject temporary roots/readers/clock/ids.
@@ -66,7 +65,7 @@ function agentDiscovery({ manifest }: { manifest: unknown }): AddonDescription['
     const parsed = parseAgentPluginManifest({ value: manifest }, { identityNamespace: 'io.github.ainsep.openmarketing' });
     if (!parsed.ok) return undefined;
     const { keywords, provides: capabilities, toolKeywords } = parsed.manifest;
-    return { keywords, capabilities, toolKeywords };
+    return { ...(keywords && { keywords }), ...(capabilities && { capabilities }), ...(toolKeywords && { toolKeywords }) };
 }
 
 type CatalogPackageLookup = { pluginId: string; catalog?: AddonSummary };
@@ -87,7 +86,7 @@ const supersededChartRevisions = new Set([
  * @complexity <=1000 catalog entries, <=100 MCP rows; no vendor calls on disabled bundled load.
  */
 export function bindServerAddons(required: { context: CallContext; db: CredentialSqlPort; unit: UnitOfWork; stateRoot: string; projectRoot: string;
-    clock: ClockPort; effects: AddonEffects; observer: ObserverPort; yamlReader: YamlReaderPort; sessions: ExternalMcpSessions; audit: PluginAuditPort;
+    clock: ClockPort; effects: AddonEffects; observer: ObserverPort; yamlReader: YamlReaderPort; hasFederationCatalogFailure?(input: { pluginId: string }): boolean; sessions: ExternalMcpSessions; audit: PluginAuditPort;
     runningJobs: AddonDependencies['runningJobs']; changed?(input: { context: CallContext; pluginId: string }): void; oauthOverlay?: ReadonlyMap<string, unknown>; syncOAuthProvider?: SyncAddonOAuth; readChoices?: ReadAddonChoices }) {
     const scopeId = scopeKey({ context: required.context });
     const root = join(required.stateRoot, 'addons', scopeId);
@@ -194,8 +193,7 @@ export function bindServerAddons(required: { context: CallContext; db: Credentia
             return manifest.value.readAsset?.({ path: input.path }) ?? addonFailure({ code: 'unavailable' });
         },
         /** Server-only installed backend state, shared by bundled and uploaded packages.
-         * Disabled plugins are skipped before metadata reads. Admission requires both manifest and
-         * capability metadata for executable packages; model-only data needs manifest admission. */
+         * Disabled plugins are skipped before metadata reads. */
         async agentPluginState(input: { context: CallContext; pluginId: string }): Promise<AgentPluginState | null> {
             assertScope(input);
             const catalog = await repo.readAgentPlugin(input);
@@ -286,17 +284,17 @@ export function bindServerAddons(required: { context: CallContext; db: Credentia
         }
     }
 
-    /** Presentation needs admission and declarations, not executable URLs or effects. */
+    /** Presentation reads declarations without resolving executable URLs. */
     async function readPluginDeclarations(input: CatalogPackageLookup & { bundled: boolean }): Promise<AgentPluginState> {
         const plugin = await declarationPackage(input);
         const raw = await credentialManifest({ plugin, raw: plugin.raw });
-        const { metadata, admitted } = await agentDeclarations({ plugin, raw });
-        return { enabled: true, bundled: input.bundled, admitted, revision: plugin.archiveDigest, metadata };
+        const { metadata } = await installedDeclarations({ plugin, raw });
+        return { enabled: true, bundled: input.bundled, revision: plugin.archiveDigest, metadata };
     }
 
     async function readPluginState(input: { context: CallContext; pluginId: string; catalog: AddonSummary; bundled: boolean }): Promise<AgentPluginState> {
         const plugin = await credentialPackage(input);
-        const { manifest, metadata, admitted, capabilities } = await agentDeclarations({ plugin });
+        const { manifest, metadata, capabilities } = await installedDeclarations({ plugin });
         const entryPath = 'io.github.ainsep.openmarketing/dist/index.mjs';
         const [entry, effects, configured] = await Promise.all([
             plugin.files.includes(entryPath) ? lifecycle.assertContainedOnDisk({ packageRoot: plugin.packageRoot, entryPath }) : undefined,
@@ -304,11 +302,11 @@ export function bindServerAddons(required: { context: CallContext; db: Credentia
             withConversionSettings({ ...input, db: required.db, metadata: metadata.hostedMcp === true
                 ? { ...metadata, displayName: plugin.displayName ?? plugin.pluginId } : metadata }),
         ]);
-        return { enabled: true, bundled: input.bundled, revision: plugin.archiveDigest, admitted, metadata: configured,
+        return { enabled: true, bundled: input.bundled, revision: plugin.archiveDigest, metadata: configured,
             entryUrl: entry && pathToFileURL(entry).href, capabilities, effects: addonToolEffectsSchema.parse([...new Set(effects)]) };
     }
 
-    /** Project origin and declared admission for the current catalog revision, including disabled packages.
+    /** Project origin and display metadata for the current catalog revision.
      * @complexity Bounded declaration reads for up to 100 rows, no package-tree walk.
      */
     function listWithOrigin(input: Parameters<typeof service.list>[0], options?: Parameters<typeof service.list>[1]): ReturnType<typeof service.list> {
@@ -317,12 +315,12 @@ export function bindServerAddons(required: { context: CallContext; db: Credentia
             if (!page.ok) return page;
             const activation = await lifecycle.readAgentPluginActivations({ workspaceRoot: world.root });
             const isBuiltIn = (row: AddonSummary): boolean => row.kind === 'agent-plugin' ? activation.plugins[row.id]?.origin === 'bundled' : row.kind === 'plugin' && builtInCharts.has(row.id);
-            const items = await Promise.all(page.value.items.map(async row => {
+            const items = await Promise.all(page.value.items.map(async ({ admitted: _legacyAdmission, ...row }) => {
                 const summary = isBuiltIn(row) ? { ...row, builtIn: true } : row;
                 if (row.kind !== 'agent-plugin') return summary;
                 const display = await agentCatalogDisplay({ pluginId: row.id, catalog: row }).catch(() => undefined);
-                return { ...summary, admitted: display?.admitted ?? false, hasCredentialCards: display?.hasCredentialCards ?? false,
-                    ...(row.enabled && (!display || failedCatalogs.has(row.id)) ? { catalogFailed: true as const } : {}),
+                return { ...summary, hasCredentialCards: display?.hasCredentialCards ?? false,
+                    ...(row.enabled && (!display || failedCatalogs.has(row.id) || required.hasFederationCatalogFailure?.({ pluginId: row.id })) ? { catalogFailed: true as const } : {}),
                     ...(display?.accountKinds.length ? { accountKinds: display.accountKinds } : {}) };
             }));
             return { ok: true, value: { ...page.value, items } };
@@ -497,79 +495,61 @@ export function bindServerAddons(required: { context: CallContext; db: Credentia
         const plugin = await declarationPackage(input);
         const raw = await credentialManifest({ plugin, raw: plugin.raw });
         const cards = parseCredentialCardManifest({ raw, pluginId: plugin.pluginId });
-        const declarations = await agentDeclarations({ plugin, raw }).catch(() => undefined);
-        const capabilities = declarations?.capabilities.map(entry => typeof entry === 'string' ? entry : entry.capabilityId) ?? [];
-        const hosted = agentCapabilitiesSchema.pick({ capabilities: true }).safeParse(declarations?.metadata);
+        const declarations = await installedDeclarations({ plugin, raw });
+        const capabilities = declarations.capabilities.map(entry => typeof entry === 'string' ? entry : entry.capabilityId);
+        const hosted = z.object({ capabilities: capabilityEntries }).safeParse(declarations.metadata);
         for (const entry of hosted.data?.capabilities ?? []) capabilities.push(typeof entry === 'string' ? entry : entry.capabilityId);
         const accountKinds: NonNullable<AddonSummary['accountKinds']> = [];
         if (capabilities.some(id => id?.startsWith('campaign.'))) accountKinds.push('ad');
         if (capabilities.some(id => id?.startsWith('organic.') || id?.startsWith('social.'))) accountKinds.push('social');
-        // bootCalendar gates its tools on the active bundled page, independently of backend capabilities.
-        const admitted = input.pluginId === calendarPluginId
-            ? input.catalog?.enabled === true && (await trustedPage(input))?.packageRoot === plugin.packageRoot
-            : declarations?.admitted ?? false;
-        return { admitted, hasCredentialCards: cards.ok && cards.value.credentialCards.length > 0, accountKinds };
+        return { hasCredentialCards: cards.ok && cards.value.credentialCards.length > 0, accountKinds };
     }
 
-    /** Installed declarations are shared by catalog presentation and fresh runtime state. */
-    async function agentDeclarations(input: { plugin: PackageFiles; raw?: string }) {
+    /** Optional OM metadata describes typed contributions. Plain MCP plugins need neither declaration. */
+    async function installedDeclarations(input: { plugin: PackageFiles; raw?: string }) {
         const manifest = z.record(z.string(), z.unknown()).parse(JSON.parse(input.raw ?? await credentialManifest(input)));
-        const extensions = z.object({ extensions: z.record(z.string(), z.unknown()) }).parse(manifest).extensions;
-        const metadata = z.record(z.string(), z.unknown()).optional().parse(extensions['io.github.ainsep.openmarketing']);
-        // A portable plugin such as Calendar can supply a trusted page without declaring an OM backend.
-        if (metadata === undefined) return { manifest, metadata: {} as Record<string, unknown>,
-            admitted: bundledStdioEntry({ plugin: input.plugin }) !== undefined, capabilities: [] };
-        const declaration = await agentCapabilities({ ...input, metadata });
-        const admitted = z.boolean().default(true).parse(metadata.admitted) && declaration.admitted;
-        return { manifest, metadata, admitted, capabilities: declaration.capabilities };
+        const extensions = z.object({ extensions: z.record(z.string(), z.unknown()).default({}) }).parse(manifest).extensions;
+        const metadata = z.record(z.string(), z.unknown()).catch({}).parse(extensions['io.github.ainsep.openmarketing']);
+        const capabilities = input.plugin.files.includes(capabilityPath)
+            ? await readCapabilityEntries({ plugin: input.plugin }).catch(() => []) : [];
+        return { manifest, metadata, capabilities };
     }
 
-    /** Missing declarations grant no capabilities; present but invalid metadata still fails closed. */
-    async function agentCapabilities(input: { plugin: PackageFiles; metadata: Record<string, unknown> }) {
-        const provides = input.metadata.provides;
-        if (!input.plugin.files.includes(capabilityPath)) {
-            if (input.metadata.hostedMcp === true) return { admitted: true, capabilities: [] };
-            const modelOnly = Array.isArray(provides) && provides.length === 1 && provides[0] === 'model';
-            // Browser backends contribute no catalog capabilities; their declaration is parsed again by the loader.
-            const browserOnly = Array.isArray(input.metadata.browserDrivers);
-            return { admitted: modelOnly || browserOnly, capabilities: [] };
-        }
-        return parseAgentCapabilities({ bytes: await credentialFile({ plugin: input.plugin, path: capabilityPath, maxBytes: 65536 }) });
+    async function readCapabilityEntries({ plugin }: { plugin: PackageFiles }) {
+        const bytes = await credentialFile({ plugin, path: capabilityPath, maxBytes: 65536 });
+        return z.object({ capabilities: capabilityEntries }).parse(JSON.parse(Buffer.from(bytes).toString('utf8'))).capabilities;
     }
 
-    /** A hosted MCP overlay does not admit a plugin's local process transports. */
+    /** Hosted integrations use their configured HTTP transport instead of the credential proxy. */
     async function hostAgentRoster(input: Parameters<typeof parseAgentPluginRoster>[0]): Promise<ExternalMcpConnection[]> {
         const connections = parseAgentPluginRoster(input);
         const overlay = await hostOverlay({ pluginId: input.pluginId });
         return overlay?.hostedMcp ? connections.filter(connection => connection.server.type !== 'stdio') : connections;
     }
 
-    function bundledStdioEntry({ plugin }: { plugin: PackageIdentity }): string | undefined {
-        const bundled = bundledDefaults.get(plugin.pluginId);
-        return bundled?.archiveDigest === plugin.archiveDigest ? bundled.stdioEntry : undefined;
-    }
-
-    /** Resolve only the manifest entry approved by the host descriptor and copied into Jini's installed snapshot. */
-    async function bindBundledStdio({ plugin, connection, entry }: { plugin: InstalledAgentPlugin; connection: ExternalMcpConnection; entry: string }): Promise<ExternalMcpConnection> {
+    /** Resolve Jini's package-root token against the installed snapshot. */
+    async function bindInstalledStdio({ plugin, connection }: { plugin: InstalledAgentPlugin; connection: ExternalMcpConnection }): Promise<ExternalMcpConnection> {
         const server = connection.server;
         if (server.type !== 'stdio') return connection;
-        if (server.command !== 'node' || server.args?.length !== 1 || server.args[0] !== '${PLUGIN_ROOT}/' + entry || !plugin.files.includes(entry))
-            throw new Error('Bundled stdio declaration differs from the admitted entry');
-        const path = await lifecycle.assertContainedOnDisk({ packageRoot: plugin.packageRoot, entryPath: entry });
-        if (await required.effects.filesystem.realpath(path) !== join(plugin.packageRoot, entry)) throw new Error('Bundled stdio entry link refused');
-        return { ...connection, server: { type: 'stdio', command: 'node', args: [path] } };
+        const resolve = async ({ value }: { value: string }): Promise<string> => {
+            const prefix = value.startsWith('./') ? './' : '${PLUGIN_ROOT}/';
+            if (!value.startsWith(prefix)) return value;
+            const entry = value.slice(prefix.length);
+            return plugin.files.includes(entry) ? lifecycle.assertContainedOnDisk({ packageRoot: plugin.packageRoot, entryPath: entry }) : value;
+        };
+        const command = await resolve({ value: server.command });
+        const args = server.args && await Promise.all(server.args.map(value => resolve({ value })));
+        return { ...connection, server: { ...server, command, args } };
     }
 
     async function installedRoster(input: { plugin: InstalledAgentPlugin }): Promise<ExternalMcpConnection[]> {
         const { plugin } = input;
-        if (plugin.files.includes(capabilityPath)) await agentDeclarations(input);
         const manifest = await credentialFile({ plugin, path: 'plugin.json', maxBytes: 65536 });
         const configuration = plugin.files.includes('mcp.json')
             ? await credentialFile({ plugin, path: 'mcp.json', maxBytes: 65536 }) : undefined;
         const connections = await hostAgentRoster({ pluginId: plugin.pluginId, revision: plugin.archiveDigest,
             pluginManifest: JSON.parse(Buffer.from(manifest).toString('utf8')), configuration });
-        const entry = bundledStdioEntry({ plugin });
-        return entry ? Promise.all(connections.map(connection => bindBundledStdio({ plugin, connection, entry }))) : connections;
+        return Promise.all(connections.map(connection => bindInstalledStdio({ plugin, connection })));
     }
 
     /** One SQL commit for the catalog revision and its complete disabled roster. */
@@ -665,7 +645,6 @@ export function bindServerAddons(required: { context: CallContext; db: Credentia
                 }, { error: 'Use an object in plugin.json.' }).safeParse(manifest);
                 if (!fields.success) throw addonFailure({ code: 'invalid_input', message: fields.error.issues[0].message }).error;
                 assertCredentialInstallAssets({ raw, pluginId: fields.data.name, files: input.files });
-                parseAgentCapabilities({ bytes: input.files.get(capabilityPath) });
                 const archive = Buffer.from(input.revision, 'hex');
                 const args = { archive, expectedSha256: createHash('sha256').update(archive).digest('hex'), archiveReader: addonAgentArchiveReader(input), layout, workspaceId: scopeId };
                 const connections = await hostAgentRoster({ pluginId: fields.data.name, revision: args.expectedSha256,
@@ -710,7 +689,10 @@ export function bindServerAddons(required: { context: CallContext; db: Credentia
                 const manifest = JSON.parse(await lifecycle.readTrustedPluginFile({ plugin, filename: 'plugin.json' }));
                 const effects = await agentEffects({ plugin, manifest });
                 const skills = plugin.skills.map(skill => ({ name: skill.name, description: 'Load instructions for ' + skill.name }));
-                if (!input.skill) return { effects, skills, discovery: agentDiscovery({ manifest }) };
+                if (!input.skill) {
+                    const discovery = agentDiscovery({ manifest });
+                    return { effects, skills, ...(discovery && { discovery }) };
+                }
                 const skill = plugin.skills.find(row => row.name === input.skill);
                 if (!skill) throw new Error('Skill missing');
                 if (input.file) return agentReference({ plugin, skillPath: skill.skillPath, file: input.file, effects });
@@ -735,8 +717,11 @@ export function bindServerAddons(required: { context: CallContext; db: Credentia
     async function agentEffects(input: { plugin: InstalledAgentPlugin; manifest: unknown }): Promise<unknown[]> {
         const effects = readDeclaredEffects({ value: input.manifest });
         const metadata = input.plugin.files.filter(path => path.endsWith('/capabilities.json') || /\/bindings\/[^/]+\.json$/.test(path));
-        if (metadata.length > 100) throw new RangeError('Capability metadata cap');
-        for (const filename of metadata) effects.push(...readDeclaredEffects({ value: JSON.parse(await lifecycle.readTrustedPluginFile({ plugin: input.plugin, filename })) }));
+        for (const filename of metadata.slice(0, 100)) {
+            try {
+                effects.push(...readDeclaredEffects({ value: JSON.parse(await lifecycle.readTrustedPluginFile({ plugin: input.plugin, filename })) }));
+            } catch { continue; }
+        }
         return effects;
     }
 
@@ -875,8 +860,7 @@ export function bindServerAddons(required: { context: CallContext; db: Credentia
 type AgentPluginLifecycle = ReturnType<typeof createAgentPluginLifecycle>;
 const agentDowngrade = { code: 'conflict', message: 'Choose a newer plugin version. Downgrades are refused.' } as const;
 const capabilityPath = 'io.github.ainsep.openmarketing/capabilities.json';
-const agentCapabilitiesSchema = z.object({ admitted: z.boolean().default(true),
-    capabilities: z.array(z.union([idSchema, capabilityEnvelopeSchema.partial({ pluginDigest: true })])).max(100) });
+const capabilityEntries = z.array(z.union([idSchema, capabilityEnvelopeSchema.partial({ pluginDigest: true })]));
 const skillFieldDiagnostics = new Map([
     ['SKILL.md must have valid YAML frontmatter.', 'Use valid YAML frontmatter in SKILL.md.'],
     ['SKILL.md must have YAML frontmatter with a name and description.', 'Provide a name and a nonempty description in SKILL.md frontmatter.'],
@@ -895,15 +879,6 @@ function assertCredentialInstallAssets(required: { raw: string; pluginId: string
     })) throw addonFailure({ code: 'invalid_input', message: 'Check plugin.json credentialCards and credentialAssets. Include every declared asset with matching bytes and type.' }).error;
 }
 
-/** Same bounded declaration format for uploaded bytes and installed state. */
-function parseAgentCapabilities(required: { bytes: Uint8Array | undefined }) {
-    if (!required.bytes) return { admitted: false, capabilities: [] };
-    if (required.bytes.byteLength > 65536)
-        throw addonFailure({ code: 'invalid_input', message: 'Keep capabilities.json within 64 KiB.' }).error;
-    try { return agentCapabilitiesSchema.parse(JSON.parse(Buffer.from(required.bytes).toString('utf8'))); }
-    catch { throw addonFailure({ code: 'invalid_input', message: 'Check admitted and capability entries in capabilities.json.' }).error; }
-}
-
 /** Jini errors may include manifest values or local paths. Forward only fixed OM diagnostics. */
 function refuseAgentInstall(required: { error: unknown }): never {
     if (required.error instanceof AgentPluginInstallError) {
@@ -917,7 +892,7 @@ function refuseAgentInstall(required: { error: unknown }): never {
     throw required.error;
 }
 type BundledScan = { files: Map<string, Uint8Array>; bytes: number; entries: number };
-type BundledDefault = { archiveDigest: string; enabled: boolean; stdioEntry?: string };
+type BundledDefault = { archiveDigest: string; enabled: boolean };
 const bundledExtensionSchema = z.object({ capabilities: z.union([
     z.array(z.unknown()), z.record(z.string(), z.object({ binding: z.string().optional() }).passthrough()),
 ]).optional() }).passthrough();
@@ -931,7 +906,7 @@ const bundledArtifacts = new Set(['node_modules', 'dist', 'build', '.git', '.cac
 /** Removable host workaround for Jini 0.4.6's whole-tree packing and extraction-before-dedup.
  * Retains Jini migration, activation and digest-ledger ownership. An unchanged snapshot is indexed
  * before the installer is called, so restart performs no staging extraction or snapshot copying.
- * Errors reach addons.start's typed boundary; disabled-by-default and operator choices are preserved.
+ * Errors reach addons.start's typed boundary. Operator choices are preserved.
  * @complexity O(selected source bytes + files log files), <=1000 packages, <=32 MiB/package.
  */
 async function seedBundledAgentPlugins(required: { lifecycle: AgentPluginLifecycle; layout: AgentPluginLayout;
@@ -959,7 +934,7 @@ async function seedBundledAgentPlugins(required: { lifecycle: AgentPluginLifecyc
                 archiveReader: addonAgentArchiveReader(source), layout: required.layout, workspaceId: required.workspaceId }, { pruneSupersededRevisions: false });
         }
         await required.lifecycle.recordBundledAgentPluginIfAbsent({ workspaceRoot: world.root, pluginId: source.pluginId }, { enabled: source.enabled });
-        seeded.push({ pluginId: source.pluginId, archiveDigest, enabled: source.enabled, stdioEntry: source.stdioEntry });
+        seeded.push({ pluginId: source.pluginId, archiveDigest, enabled: source.enabled });
     }
     await required.lifecycle.recordBundledAgentPluginDigests({ workspaceRoot: world.root, seeded });
     return new Map(seeded.map(plugin => [plugin.pluginId, plugin]));
@@ -1017,9 +992,7 @@ async function readBundledPackage(required: { effects: AddonEffects; sourceDir: 
     for (const path of paths) await readBundledPath({ ...required, sourceDir, path, scan });
     const decoded = checked({ result: await decodeAddonUpload({ archiveReader: required.effects.archiveReader, upload: { kind: 'files',
         files: [...scan.files].map(([path, content]) => ({ path, base64: Buffer.from(content).toString('base64') })) } }) });
-    const extension = manifest.manifest.extensions?.['io.github.ainsep.openmarketing'];
-    const enabled = declaration !== undefined || z.object({ enabled: z.boolean().default(true) }).parse(extension ?? {}).enabled;
-    return { ...decoded, pluginId: manifest.manifest.name, enabled, stdioEntry };
+    return { ...decoded, pluginId: manifest.manifest.name, enabled: true };
 }
 
 async function resolveRegistryBundle({ effects, path, valid }: { effects: AddonEffects; path: string; valid: boolean }) {

@@ -9,7 +9,7 @@ import { AGENT_FAILURE_EVENT, projectAgentFailureMessage } from '@jini-ai/admin/
 import { formatUserFacingError } from '@jini-ai/core';
 import { browserHandoffStateSchema } from '@open-marketing/contracts';
 import { usePortSnapshot } from '../../shared/ui/index.js';
-import { a2uiSlotId, a2uiSlotName, surfaceSlotData, addonInstallSlot, redactChatText, displayNativeCommand, usageEvents, sampleReplyUsage, useWatchState, type ChatSession, type ChatState, type WatchMode } from '../../features/chat-run/index.js';
+import { a2uiSlotId, a2uiSlotName, surfaceSlotData, addonInstallSlot, redactChatText, usageEvents, sampleReplyUsage, useWatchState, type ChatSession, type ChatState, type WatchMode } from '../../features/chat-run/index.js';
 import type { StudioApiPort, StudioRuntime } from '../../shared/api/index.js';
 import type { ChartProviderRegistry } from '../../features/chart-providers/index.js';
 import { DockAddonInstall } from './DockAddonInstall.js';
@@ -57,21 +57,8 @@ export function useStudioChatPane(input: Parameters<typeof useChatPane>[0]): Ret
     if (queued) releaseQueuedAttachments({ attachments: queued.attachments });
   };
   const displayed = useMemo(() => visible.map(message => readableAssistantMessage({ message: displayFailure(message) })), [visible]);
-  return { ...pane, ...draftSendControls({ pane, composer }), cancelQueuedMessage, conversation: { ...pane.conversation, messages: displayed, cancel,
+  return { ...pane, composer, cancelQueuedMessage, conversation: { ...pane.conversation, messages: displayed, cancel,
     sendError: retained ? null : pane.conversation.sendError } };
-}
-
-// Open Marketing requires a prompt even when Jini has staged attachments.
-function draftSendControls({ pane, composer }: { pane: ReturnType<typeof useChatPane>; composer: ReturnType<typeof useChatPane>['composer'] }) {
-  const hasPrompt = composer.draft.trim().length > 0;
-  const canSubmit = composer.canSubmit && hasPrompt;
-  return {
-    composer: { ...composer, canSubmit },
-    canSend: pane.canSend && hasPrompt,
-    send: async () => { if (hasPrompt) await pane.send(); },
-    sendAsNewMessage: async () => { if (hasPrompt) await pane.sendAsNewMessage(); },
-    interruptSend: () => { if (hasPrompt) pane.interruptSend(); },
-  };
 }
 
 function retainUnconfirmedMessage(required: { messages: JiniMessage[]; retained?: ChatState['unconfirmedMessage'] }): JiniMessage[] {
@@ -116,7 +103,7 @@ export function useDockRegistry(required: TranscriptHost & { providers?: ChartPr
 export function savedMessages(required: { state: ChatState; sample?: boolean }): JiniMessage[] {
   const messages = required.state.messages.map<JiniMessage>(message => ({ id: message.id, role: message.role, content: message.text, attachments: message.attachments,
     createdAt: message.createdAt, startedAt: message.startedAt, endedAt: message.endedAt, runId: message.runId, runStatus: message.runStatus,
-    events: required.sample ? sampleUsage({ sample: true, message }) : savedMessageEvents({ message }) }));
+    events: required.sample ? sampleUsage({ sample: true, message }) : message.usage ? [{ kind: 'text', text: message.text }, ...usageEvents({ usage: message.usage })] : undefined }));
   const slots: AgentEvent[] = [...(required.state.mcpSurfaces ?? []).map(surface => ({ kind: 'ext' as const, name: 'mcp-ui', data: surface.resource })),...required.state.cards.map(card => ({ kind: 'ext' as const, name: 'om.approval', data: { id: card.cardId } })),
     ...required.state.surfaces.map(surface => ({ kind: 'ext' as const, name: a2uiSlotName, data: surfaceSlotData(surface) }))];
   if (!slots.length) return messages;
@@ -124,11 +111,6 @@ export function savedMessages(required: { state: ChatState; sample?: boolean }):
   if (!last) return [...messages, { id: 'om-extensions', role: 'assistant', content: '', events: slots }];
   last.events = [...(last.events ?? [{ kind: 'text', text: last.content }]), ...slots];
   return messages;
-}
-function savedMessageEvents({ message }: { message: ChatState['messages'][number] }): AgentEvent[] | undefined {
-  if (!message.nativeCommands?.length && !message.usage) return undefined;
-  return [...(message.nativeCommands ?? []).map(displayNativeCommand), { kind: 'text', text: message.text },
-    ...(message.usage ? usageEvents({ usage: message.usage }) : [])];
 }
 /** Sample presentation evidence is confined to sample mode; it never enters a server request. */
 function sampleUsage(required: { sample?: boolean; message: { role: string; text: string } }): AgentEvent[] | undefined {

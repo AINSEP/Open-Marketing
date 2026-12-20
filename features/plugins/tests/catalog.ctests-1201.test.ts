@@ -224,17 +224,21 @@ describe('owner tool catalog', () => {
         expect(await request({ path })).toMatchObject({ ok: false, error: { code: 'not_implemented' } });
     });
 
-    it('preserves admission on a disabled package without exposing its tool', async () => {
+    it('keeps a disabled package out of tool discovery with legacy admission metadata', async () => {
         const { id } = await installFixture({ id: 'ctests-admitted-disabled', admitted: true });
         await setEnabled({ id, enabled: false });
-        expect(await packages()).toContainEqual(expect.objectContaining({ id, admitted: true, enabled: false }));
+        const row = (await packages()).find(addon => addon.id === id);
+        expect(row).toMatchObject({ id, enabled: false });
+        expect(row).not.toHaveProperty('admitted');
         expect(await search({ query: id })).toEqual([]);
     });
 
-    it('exposes a read-only instruction tool for an enabled, unadmitted package', async () => {
+    it('exposes a read-only instruction tool for an enabled package with legacy admission set false', async () => {
         const { id } = await installFixture({ id: 'ctests-enabled-unadmitted', admitted: false });
         await setEnabled({ id, enabled: true });
-        expect(await packages()).toContainEqual(expect.objectContaining({ id, admitted: false, enabled: true }));
+        const row = (await packages()).find(addon => addon.id === id);
+        expect(row).toMatchObject({ id, enabled: true });
+        expect(row).not.toHaveProperty('admitted');
         expect(await search({ query: id })).toMatchObject([{ description: expect.stringContaining(id), effects: ['read'] }]);
     });
 

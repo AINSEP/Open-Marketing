@@ -20,7 +20,7 @@ const dialogSourceKeys = [
   'Permission changes apply to the next run.',
   'Full CLI access',
   'Turn every capability below on or off at once.',
-  'Send', 'Stop run', 'Sending…', 'Add context', 'Attach files', 'Attaching files…', 'Message draft', 'Rename chat', 'Choose AI runtime', 'Files',
+  'Send', 'Stop run', 'Sending…', 'Add context', 'Attach files', 'Attaching files…', 'Message draft', 'Rename chat', 'Files',
   '{title} preview', 'Close', 'Fullscreen', 'Exit fullscreen',
   'Remove from canvas', // RoutedA2uiSurfaceCard's injected translator.
 ];

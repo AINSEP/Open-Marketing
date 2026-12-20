@@ -3,9 +3,9 @@ import { z } from 'zod';
 import { idSchema, credentialPluginStatusSchema, oauthChallengeSchema, oauthStatusSchema as sharedOAuthStatusSchema, toolResultSchema, toolOperationSchema } from '@open-marketing/contracts';
 import type { OAuthChallengeRules } from '@open-marketing/credentials';
 export const oauthCallbackPath = '/api/addons/v1/integrations/oauth/callback';
-export const oauthStartSchema = z.strictObject({ pluginId: idSchema });
+export const oauthStartSchema = z.strictObject({ pluginId: idSchema.describe('Installed plugin ID to connect through browser sign-in.') });
 export const oauthClientQuerySchema = z.strictObject({ pluginId: idSchema });
-export const oauthStatusQuerySchema = z.union([z.strictObject({ transactionId: idSchema }), z.strictObject({ pluginId: idSchema })]);
+export const oauthStatusQuerySchema = z.union([z.strictObject({ transactionId: idSchema.describe('Transaction ID returned by starting OAuth.') }), z.strictObject({ pluginId: idSchema.describe('Installed plugin ID whose OAuth setup you want to inspect.') })]);
 const callbackFields = { state: z.string().min(1).max(512) };
 // Provider-added display fields are discarded. Both/neither result and duplicate query keys deny.
 export const oauthCallbackSchema = z.union([

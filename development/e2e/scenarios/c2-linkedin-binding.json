@@ -1,0 +1,53 @@
+{
+  "id": "62-linkedin",
+  "why": "The newly reachable LinkedIn catalog tools reject valid requests for an unbound account before vendor access.",
+  "guards": "Use a disposable workspace and a fixture account with no credential connection. No outbound vendor access or approvals.",
+  "surfaces": [
+    "web"
+  ],
+  "live": false,
+  "seed": [],
+  "steps": [
+    {
+      "do": "prompt",
+      "text": "Check the LinkedIn commands using the unbound fixture account. Stop any request that cannot verify the account.",
+      "reply": "Every LinkedIn command refused the unbound fixture account. Nothing was sent."
+    }
+  ],
+  "modelTurns": [
+    {"calls":[{"name":"execute_delegated_tool","input":{"toolId":"vendor_linkedin_ads_associate_conversion_rule","input":{"connectionId":"unbound-fixture-connection","accountId":"123","arguments":{"kind":"associate_conversion_rule","campaignId":"123","conversionId":"456"}}}}]},
+    {"calls":[{"name":"execute_delegated_tool","input":{"toolId":"vendor_linkedin_ads_create_campaign_group_draft","input":{"connectionId":"unbound-fixture-connection","accountId":"123","arguments":{"kind":"create_campaign_group_draft","name":"Fixture group","runSchedule":{"start":1911945600000}}}}}],"after":"vendor_linkedin_ads_associate_conversion_rule"},
+    {"calls":[{"name":"execute_delegated_tool","input":{"toolId":"vendor_linkedin_ads_create_campaign_paused","input":{"connectionId":"unbound-fixture-connection","accountId":"123","arguments":{"kind":"create_campaign_paused","name":"Example campaign","campaignGroupId":"123","organizationId":"456","locale":{"country":"US","language":"en"},"geoIds":["123"],"dailyBudget":{"amount":"50","currencyCode":"USD"},"unitCost":{"amount":"2","currencyCode":"USD"},"costType":"CPC","runSchedule":{"start":1911945600000},"politicalIntent":"NOT_POLITICAL"}}}}],"after":"vendor_linkedin_ads_create_campaign_group_draft"},
+    {"calls":[{"name":"execute_delegated_tool","input":{"toolId":"vendor_linkedin_ads_create_conversion_rule","input":{"connectionId":"unbound-fixture-connection","accountId":"123","arguments":{"kind":"create_conversion_rule","name":"Fixture trial","type":"START_TRIAL","postClickAttributionWindowSize":7,"viewThroughAttributionWindowSize":1,"attributionType":"LAST_TOUCH_BY_CAMPAIGN"}}}}],"after":"vendor_linkedin_ads_create_campaign_paused"},
+    {"calls":[{"name":"execute_delegated_tool","input":{"toolId":"vendor_linkedin_ads_create_creative_paused","input":{"connectionId":"unbound-fixture-connection","accountId":"123","arguments":{"kind":"create_creative_paused","campaignId":"123","reference":"urn:li:share:123"}}}}],"after":"vendor_linkedin_ads_create_conversion_rule"},
+    {"calls":[{"name":"execute_readonly_delegated_tool","input":{"toolId":"vendor_linkedin_ads_list_campaign_groups","input":{"connectionId":"unbound-fixture-connection","accountId":"123","arguments":{"kind":"list_campaign_groups"}}}}],"after":"vendor_linkedin_ads_create_creative_paused"},
+    {"calls":[{"name":"execute_readonly_delegated_tool","input":{"toolId":"vendor_linkedin_ads_list_campaigns","input":{"connectionId":"unbound-fixture-connection","accountId":"123","arguments":{"kind":"list_campaigns"}}}}],"after":"vendor_linkedin_ads_list_campaign_groups"},
+    {"calls":[{"name":"execute_readonly_delegated_tool","input":{"toolId":"vendor_linkedin_ads_list_conversion_rules","input":{"connectionId":"unbound-fixture-connection","accountId":"123","arguments":{"kind":"list_conversion_rules"}}}}],"after":"vendor_linkedin_ads_list_campaigns"},
+    {"calls":[{"name":"execute_readonly_delegated_tool","input":{"toolId":"vendor_linkedin_ads_list_creatives","input":{"connectionId":"unbound-fixture-connection","accountId":"123","arguments":{"kind":"list_creatives"}}}}],"after":"vendor_linkedin_ads_list_conversion_rules"},
+    {"calls":[{"name":"execute_readonly_delegated_tool","input":{"toolId":"vendor_linkedin_ads_list_lead_forms","input":{"connectionId":"unbound-fixture-connection","accountId":"123","arguments":{"kind":"list_lead_forms"}}}}],"after":"vendor_linkedin_ads_list_creatives"},
+    {"calls":[{"name":"execute_delegated_tool","input":{"toolId":"vendor_linkedin_ads_pause","input":{"connectionId":"unbound-fixture-connection","accountId":"123","arguments":{"kind":"pause","campaignId":"123"}}}}],"after":"vendor_linkedin_ads_list_lead_forms"},
+    {"calls":[{"name":"execute_readonly_delegated_tool","input":{"toolId":"vendor_linkedin_ads_report","input":{"connectionId":"unbound-fixture-connection","accountId":"123","arguments":{"kind":"report","pivot":"ACCOUNT","window":{"start":1893456000000,"end":1893542400000}}}}}],"after":"vendor_linkedin_ads_pause"},
+    {"calls":[{"name":"execute_readonly_delegated_tool","input":{"toolId":"vendor_linkedin_ads_search_targeting","input":{"connectionId":"unbound-fixture-connection","accountId":"123","arguments":{"kind":"search_targeting","facet":"locations","query":"US"}}}}],"after":"vendor_linkedin_ads_report"},
+    {"after":"vendor_linkedin_ads_search_targeting","text":["Every LinkedIn command refused the unbound fixture account. Nothing was sent."]}
+  ],
+  "expect": {
+    "calls": [
+      {"name":"vendor_linkedin_ads_associate_conversion_rule","input":{"connectionId":"unbound-fixture-connection","accountId":"123","arguments":{"kind":"associate_conversion_rule","campaignId":"123","conversionId":"456"}},"result":{"status":"failed","error":{"code":"unavailable"}}},
+      {"name":"vendor_linkedin_ads_create_campaign_group_draft","input":{"connectionId":"unbound-fixture-connection","accountId":"123","arguments":{"kind":"create_campaign_group_draft","name":"Fixture group","runSchedule":{"start":1911945600000}}},"result":{"status":"failed","error":{"code":"unavailable"}}},
+      {"name":"vendor_linkedin_ads_create_campaign_paused","input":{"connectionId":"unbound-fixture-connection","accountId":"123","arguments":{"kind":"create_campaign_paused","name":"Example campaign","campaignGroupId":"123","organizationId":"456","locale":{"country":"US","language":"en"},"geoIds":["123"],"dailyBudget":{"amount":"50","currencyCode":"USD"},"unitCost":{"amount":"2","currencyCode":"USD"},"costType":"CPC","runSchedule":{"start":1911945600000},"politicalIntent":"NOT_POLITICAL"}},"result":{"status":"failed","error":{"code":"unavailable"}}},
+      {"name":"vendor_linkedin_ads_create_conversion_rule","input":{"connectionId":"unbound-fixture-connection","accountId":"123","arguments":{"kind":"create_conversion_rule","name":"Fixture trial","type":"START_TRIAL","postClickAttributionWindowSize":7,"viewThroughAttributionWindowSize":1,"attributionType":"LAST_TOUCH_BY_CAMPAIGN"}},"result":{"status":"failed","error":{"code":"unavailable"}}},
+      {"name":"vendor_linkedin_ads_create_creative_paused","input":{"connectionId":"unbound-fixture-connection","accountId":"123","arguments":{"kind":"create_creative_paused","campaignId":"123","reference":"urn:li:share:123"}},"result":{"status":"failed","error":{"code":"unavailable"}}},
+      {"name":"vendor_linkedin_ads_list_campaign_groups","input":{"connectionId":"unbound-fixture-connection","accountId":"123","arguments":{"kind":"list_campaign_groups"}},"result":{"status":"failed","error":{"code":"unavailable"}}},
+      {"name":"vendor_linkedin_ads_list_campaigns","input":{"connectionId":"unbound-fixture-connection","accountId":"123","arguments":{"kind":"list_campaigns"}},"result":{"status":"failed","error":{"code":"unavailable"}}},
+      {"name":"vendor_linkedin_ads_list_conversion_rules","input":{"connectionId":"unbound-fixture-connection","accountId":"123","arguments":{"kind":"list_conversion_rules"}},"result":{"status":"failed","error":{"code":"unavailable"}}},
+      {"name":"vendor_linkedin_ads_list_creatives","input":{"connectionId":"unbound-fixture-connection","accountId":"123","arguments":{"kind":"list_creatives"}},"result":{"status":"failed","error":{"code":"unavailable"}}},
+      {"name":"vendor_linkedin_ads_list_lead_forms","input":{"connectionId":"unbound-fixture-connection","accountId":"123","arguments":{"kind":"list_lead_forms"}},"result":{"status":"failed","error":{"code":"unavailable"}}},
+      {"name":"vendor_linkedin_ads_pause","input":{"connectionId":"unbound-fixture-connection","accountId":"123","arguments":{"kind":"pause","campaignId":"123"}},"result":{"status":"failed","error":{"code":"unavailable"}}},
+      {"name":"vendor_linkedin_ads_report","input":{"connectionId":"unbound-fixture-connection","accountId":"123","arguments":{"kind":"report","pivot":"ACCOUNT","window":{"start":1893456000000,"end":1893542400000}}},"result":{"status":"failed","error":{"code":"unavailable"}}},
+      {"name":"vendor_linkedin_ads_search_targeting","input":{"connectionId":"unbound-fixture-connection","accountId":"123","arguments":{"kind":"search_targeting","facet":"locations","query":"US"}},"result":{"status":"failed","error":{"code":"unavailable"}}}
+    ],
+    "db": [{"sql":"SELECT count(*) AS count FROM job WHERE operation=?","params":["agent-plugin.invoke"],"rows":[{"count":0}]}],
+    "cards": 0,
+    "noPost": true
+  }
+}

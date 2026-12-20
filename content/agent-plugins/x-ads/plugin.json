@@ -2,7 +2,7 @@
   "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
   "name": "x-ads",
   "version": "0.1.0",
-  "description": "X Ads v12 reads, paused traffic deployment/readback and server-only conversions.",
+  "description": "Read the X Ads account and paused campaign guide.\nUse when: choosing how to inspect an X Ads account or stage and read back a traffic campaign.\nDon't use when: You need a workspace result immediately — use om_campaign_reconcile_deployment instead.\nArguments: Choose the listed X Ads skill for its procedure.\nReturns: The X Ads read and deployment guidance in instructions.\nSide effects: None; read-only.\nFails when: A reference cannot be selected without naming the X Ads skill (invalid_input).",
   "license": "Apache-2.0",
   "extensions": {
     "io.github.ainsep.openmarketing": {

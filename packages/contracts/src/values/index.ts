@@ -31,17 +31,17 @@ export type Locale = z.infer<typeof localeSchema>;
 export const localAccessPath = '/api/settings/local-access';
 export const localAccessSchema = z.enum(['open', 'locked']);
 export type LocalAccess = z.infer<typeof localAccessSchema>;
-export const localAccessStatusSchema = z.strictObject({ localAccess: localAccessSchema });
+export const localAccessStatusSchema = z.strictObject({ localAccess: localAccessSchema.describe("Local app access mode. Opening it requires owner approval.") });
 export const localAccessLockSchema = z.strictObject({ localAccess: z.literal('locked'), mcpToken: z.string().regex(/^[a-f0-9]{64}$/) });
 export const localAccessGetTool = 'settings.local_access.get';
 export const localAccessSetTool = 'settings.local_access.set';
 
 export const workspaceLanguagePath = '/api/workspace/language';
-export const workspaceLanguageSchema = z.strictObject({ locale: localeSchema });
+export const workspaceLanguageSchema = z.strictObject({ locale: localeSchema.describe("Supported language locale for the workspace.") });
 export const epochSchema = z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER);
 export const digestSchema = z.string().regex(/^[a-f0-9]{64}$/);
-export const moneySchema = z.strictObject({ minorUnits: epochSchema, currency: z.string().regex(/^[A-Z]{3}$/) });
-export const timeWindowSchema = z.strictObject({ start: epochSchema, end: epochSchema }).refine(value => value.start < value.end);
+export const moneySchema = z.strictObject({ minorUnits: epochSchema.describe('Amount in the currency’s smallest unit, such as cents for USD.'), currency: z.string().regex(/^[A-Z]{3}$/).describe('Three-letter currency code.') });
+export const timeWindowSchema = z.strictObject({ start: epochSchema.describe('Start instant in Unix epoch milliseconds.'), end: epochSchema.describe('End instant in Unix epoch milliseconds.') }).refine(value => value.start < value.end);
 /** Check whether Intl accepts the timezone without reading the clock. */
 export function validTimezone({ value }: { value: string }): boolean {
   try { new Intl.DateTimeFormat("en", { timeZone: value }); return true; }
@@ -70,7 +70,7 @@ export interface ObserverEvent { readonly operation: string; readonly outcome: s
  /** Upstream HTTP status and redacted diagnostic from the server model broker. */
  readonly status?: number; readonly vendorMessage?: string }
 export interface ObserverPort { observe(required: ObserverEvent): void }
-export const pageQuerySchema = z.strictObject({ limit: z.number().int().min(1).max(100), cursor: idSchema.optional() });
+export const pageQuerySchema = z.strictObject({ limit: z.number().int().min(1).max(100).describe('Maximum records to return in this page.'), cursor: idSchema.optional().describe('Continuation cursor returned by the previous page. Omit for the first page.') });
 export type PageQuery = z.infer<typeof pageQuerySchema>;
 export interface Page<T> { readonly items: readonly T[]; readonly cursor: string | null }
 /** Explicit unavailable result. Never grants authority or performs effects. @example notImplemented({ operation: "jobs.enqueue" }) */
@@ -148,7 +148,7 @@ function exactJsonNumber(required: { key: string; value: unknown; source?: strin
   return source;
 }
 
-export const campaignKeySchema = z.strictObject({ pluginId: idSchema, accountId: idSchema, vendorCampaignId: idSchema });
+export const campaignKeySchema = z.strictObject({ pluginId: idSchema.describe('Plugin that owns the platform campaign.'), accountId: idSchema.describe('Ad account that owns the campaign.'), vendorCampaignId: idSchema.describe('Campaign ID assigned by the ad platform.') });
 export type CampaignKey = z.infer<typeof campaignKeySchema>;
 const encodedKey = z.string().max(256).regex(/^ck1:[A-Za-z0-9_-]+$/);
 const keyParts = z.tuple([idSchema, idSchema, idSchema]);

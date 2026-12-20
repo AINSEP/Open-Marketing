@@ -857,7 +857,7 @@ export function bindModelCredentials(required: { integrations: Pick<Integrations
   if (!settings.connectionId || !settings.provider) return localFailure({ code: 'forbidden', message: 'Run credential was not frozen' });
   const provider = settings.provider;
   const state = await required.addons?.agentPluginState({ context, pluginId: provider });
-  if (!state?.enabled || !state.admitted) return localFailure({ code: 'forbidden', message: 'Model provider unavailable' });
+  if (!state?.enabled) return localFailure({ code: 'forbidden', message: 'Model provider unavailable' });
   const declaration = modelProviderSchema.safeParse(state.metadata.modelProvider);
   if (!declaration.success) return localFailure({ code: 'forbidden', message: 'Model declaration unavailable' });
   const selection = selectedModel({ settings, providers: [{ id: provider, declaration: declaration.data }] });
@@ -972,7 +972,7 @@ function bindBootAddons(required: { io: ServerBootIo; context: CallContext; db: 
     binding = bindServerAddons({ ...required, projectRoot: required.io.projectRoot,
         readChoices: readSqlAddonChoices(required),
         effects: required.io.addonEffects({ clock: required.clock, ids: required.ids }), yamlReader: required.io.addonYaml,
-        sessions: federation ?? unavailableAddonSessions(),
+        sessions: federation ?? unavailableAddonSessions(), hasFederationCatalogFailure: federation?.hasCatalogFailure,
         audit: { async record(input) {
             const digest = digestArguments({ arguments: { operation: input.operation, pluginId: input.pluginId } });
             if (!digest.ok) return digest;

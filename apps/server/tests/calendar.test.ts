@@ -113,12 +113,26 @@ describe('calendar tools', () => {
         expect(stores[0]!.calls.map(call => call.tool)).toEqual(['calendar_get_event']);
     });
 
+    it('keeps Calendar tools available with the Jini 0.7.33 manifest fields', () => {
+        const toolsWithMetadata = manifest.tools.map(entry => ({ ...entry, purpose: 'Manage the calendar.', metadata: { title: 'Calendar' } }));
+        const { tools } = bound({ plugin: plugin => ({ ...plugin, manifest: { ...manifest, tools: toolsWithMetadata } }) });
+        expect(tool({ tools, name: 'om_calendar_list_events' }).policy).toBe('read');
+    });
+
     it('rejects oversized or non-object input before reaching the plugin', async () => {
         const { tools, stores } = bound();
         const create = tool({ tools, name: 'om_calendar_create_event' });
         expect(await create.invoke({ context, input: { notes: 'x'.repeat(20_000) } })).toMatchObject({ ok: false, error: { code: 'invalid_input' } });
         expect(await create.invoke({ context, input: ['not', 'an', 'object'] })).toMatchObject({ ok: false, error: { code: 'invalid_input' } });
         expect(stores).toHaveLength(0);
+    });
+
+    it('accepts keys a newer Jini manifest adds and carries its search metadata', () => {
+        const search = { keywords: 'agenda schedule', queries: ["What's on my calendar today?"] };
+        const newer = { ...manifest, tools: manifest.tools.map(entry => ({ ...entry, purpose: 'Calendar.', metadata: { title: 'Calendar', search } })) };
+        const { tools } = bound({ plugin: plugin => ({ ...plugin, manifest: newer }) });
+        expect(tools.ok).toBe(true);
+        expect(tool({ tools, name: 'om_calendar_list_events' })).toMatchObject({ search: { keywords: ['agenda schedule'], queries: search.queries } });
     });
 
     it('refuses an invalid manifest or a missing tool module with a named error', () => {

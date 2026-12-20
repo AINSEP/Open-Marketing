@@ -11,23 +11,23 @@ export const publishedFormLimit = 10;
 
 const scalar = z.union([z.string().max(5000), z.number().finite(), z.boolean(), z.array(z.string().max(200)).max(100)]);
 const fieldSchema = z.strictObject({
-  id: idSchema, label: z.string().min(1).max(200),
-  type: z.enum(["text", "textarea", "email", "phone", "url", "number", "range", "date", "time", "datetime", "select", "multi-select", "radio", "checkbox", "checkbox-group", "toggle", "hidden"]),
-  required: z.boolean(), name: idSchema.optional(), placeholder: z.string().max(500).optional(), helpText: z.string().max(500).optional(),
-  default: scalar.optional(), options: z.array(z.strictObject({ value: z.string().min(1).max(200), label: z.string().min(1).max(200) })).max(100).optional(),
-  minLength: z.number().int().nonnegative().optional(), maxLength: z.number().int().nullable().optional(), pattern: z.string().max(500).optional(),
-  min: z.union([z.number().finite(), z.string().max(256)]).optional(), max: z.union([z.number().finite(), z.string().max(256)]).optional(), step: z.number().finite().optional(),
-  checkboxValue: z.string().max(200).optional(), className: z.string().max(300).optional(),
-  attributes: z.record(z.string().max(100), z.string().max(300)).refine(value => Object.keys(value).length <= 12).optional(),
+  id: idSchema.describe("Stable identifier of this form field."), label: z.string().min(1).max(200).describe("Label shown to the person filling in the form."),
+  type: z.enum(["text", "textarea", "email", "phone", "url", "number", "range", "date", "time", "datetime", "select", "multi-select", "radio", "checkbox", "checkbox-group", "toggle", "hidden"]).describe("Type of field control to render."),
+  required: z.boolean().describe("Whether the visitor must answer this field."), name: idSchema.optional().describe("Optional field name for form submission."), placeholder: z.string().max(500).optional().describe("Hint displayed inside an empty field."), helpText: z.string().max(500).optional().describe("Help displayed with this field."),
+  default: scalar.optional().describe("Optional default field value."), options: z.array(z.strictObject({ value: z.string().min(1).max(200).describe("Value submitted when this option is chosen."), label: z.string().min(1).max(200).describe("Text shown for this option.") })).max(100).optional().describe("Allowed options for a choice field."),
+  minLength: z.number().int().nonnegative().optional().describe("Minimum permitted answer length."), maxLength: z.number().int().nullable().optional().describe("Maximum permitted answer length, or null if unset."), pattern: z.string().max(500).optional().describe("Optional input validation pattern."),
+  min: z.union([z.number().finite(), z.string().max(256)]).optional().describe("Lower bound for the control, when supported."), max: z.union([z.number().finite(), z.string().max(256)]).optional().describe("Upper bound for the control, when supported."), step: z.number().finite().optional().describe("Increment for a numeric or range control."),
+  checkboxValue: z.string().max(200).optional().describe("Value submitted for the checked option."), className: z.string().max(300).optional().describe("Optional CSS class for this control."),
+  attributes: z.record(z.string().max(100), z.string().max(300)).refine(value => Object.keys(value).length <= 12).optional().describe("Optional permitted attributes for display of the field."),
 });
-const wordingSchema = z.strictObject({ fieldId: idSchema,
+const wordingSchema = z.strictObject({ fieldId: idSchema.describe("ID of the opt-in field carrying this consent wording."),
   purpose: idSchema.describe("For a messaging opt-in use marketing_<channel>, for example marketing_email or marketing_sms. Match the exact disclosed channel."),
-  topic: idSchema, target: idSchema.describe("For messaging, use the exact channel ID that will be used to send, such as email or sms."),
-  wording: z.string().min(1).max(5000), wordingVersion: idSchema, wordingDigest: digestSchema });
+  topic: idSchema.describe("Consent topic recorded for this opt-in."), target: idSchema.describe("For messaging, use the exact channel ID that will be used to send, such as email or sms."),
+  wording: z.string().min(1).max(5000).describe("Exact disclosure shown for the opt-in."), wordingVersion: idSchema.describe("Version of the consent wording."), wordingDigest: digestSchema.describe("SHA-256 digest of the wording’s exact UTF-8 bytes.") });
 /** Full bounded publication wire schema; publish additionally checks scope, CMS fields and independent consent wording. */
-export const publicationSchema = z.strictObject({ scope: scopeSchema, publicationId: idSchema, formDefinitionId: idSchema,
-  slug: idSchema, version: z.number().int().min(1).max(Number.MAX_SAFE_INTEGER),
-  fields: z.array(fieldSchema).min(1).max(20), consent: z.array(wordingSchema).max(20), publishedAt: epochSchema.max(8_640_000_000_000_000) });
+export const publicationSchema = z.strictObject({ scope: scopeSchema, publicationId: idSchema.describe("ID of this exact published version."), formDefinitionId: idSchema.describe("Stable ID for the form definition."),
+  slug: idSchema.describe("Slug used in the hosted form URL."), version: z.number().int().min(1).max(Number.MAX_SAFE_INTEGER).describe("Version of the published form definition."),
+  fields: z.array(fieldSchema).min(1).max(20).describe("Ordered fields visitors can fill in."), consent: z.array(wordingSchema).max(20).describe("Independent opt-in declarations for the form."), publishedAt: epochSchema.max(8_640_000_000_000_000).describe("Publication time in Unix epoch milliseconds.") });
 /** Receipt data has only reload IDs and a digest; validates SQL and injected port results. */
 export const receiptSchema = z.strictObject({ publicationId: idSchema, attemptId: idSchema, bodyDigest: digestSchema, submissionId: idSchema, jobId: idSchema });
 /** Opaque visit tokens match the web-events consumer's 4096-character boundary; never an ID. */

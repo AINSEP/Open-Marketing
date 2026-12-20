@@ -24,7 +24,7 @@ export type DataModel = z.infer<typeof dataModelSchema>;
 export type DataModelTable = z.infer<typeof tableSchema>;
 export type DataModelCollection = z.infer<typeof collectionSchema>;
 
-const inputSchema = z.strictObject({ tables: z.array(nameSchema).min(1).max(200).optional() });
+const inputSchema = z.strictObject({ tables: z.array(nameSchema).min(1).max(200).optional().describe('Exact table names to include. Omit for the full data model.') });
 
 /** Schema-only Collections projection; entry contents never cross this port. */
 export interface CollectionSchemaReader {
@@ -36,12 +36,13 @@ export interface DataSchemaReader {
     describe(required: { tables?: readonly string[] }): Promise<Outcome<DataModel>>;
 }
 
-const description = 'Show how Open Marketing stores its data. Lists every table with its columns (name, type, not-null, primary key), '
-    + 'its links to other tables (foreign keys, written table.column) and its row count, plus every Collection with its fields and entry count. '
-    + 'Returns the schema and counts only, never row contents. '
-    + 'Use it to explain or visualize the data model. To draw it, render on the Playground canvas with assistant_render_ui: '
-    + 'one card per table listing its columns, with each link written as "→ table.column". Pass tables to narrow the result. '
-    + 'Tables marked internal hold migration bookkeeping.';
+const description = `Read database tables, columns, relationships and row counts.
+Use when: You need to explain how Open Marketing stores its records or how tables and Collections are related.
+Don't use when: You are looking for the records inside a Collection — use collections_entry_list instead.
+Arguments: Pass specific table names to narrow a large result. Tables marked internal hold migration bookkeeping.
+Returns: Table columns, foreign-key links and counts, plus Collection fields and entry counts. Use tables to draw the schema with assistant_render_ui.
+Side effects: None; read-only.
+Fails when: The table selection is invalid or the full response cannot fit and needs narrowing (invalid_input).`;
 
 /** Read-only data-model tool. No approval card: it reads schema metadata and counts only.
  * @complexity O(1) declaration; one reader call bounded by the 64 KiB tool output limit.

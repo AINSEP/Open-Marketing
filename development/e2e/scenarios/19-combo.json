@@ -4,7 +4,7 @@
   "guards": "Observe chat during a stalled import, canvas text bounds, and the actual table fallback.",
   "surfaces": ["web", "desktop"], "live": false, "seed": [],
   "steps": [
-    {"do": "click", "target": {"role": "link", "name": "Playground", "within": "#nav-system"}},
+    {"do": "click", "target": {"role": "link", "name": "Playground", "within": ".nav-top"}},
     {"do": "playgroundReport"}
   ],
   "modelTurns": [

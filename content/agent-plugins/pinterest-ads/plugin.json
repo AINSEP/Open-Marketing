@@ -3,7 +3,7 @@
   "name": "pinterest-ads",
   "version": "0.1.0",
   "license": "Apache-2.0",
-  "description": "Server-held Pinterest accounts/campaigns, internal PAUSED grouped launch/readback and backend web signup conversions. Reports await verified date semantics.",
+  "description": "Read the Pinterest Ads account and paused campaign deployment guide.\nUse when: checking Pinterest Ads access or staging a supported campaign for review.\nDon't use when: You need a workspace result immediately — use om_campaigns_list instead.\nArguments: Use the Pinterest Ads skill for vendor-specific deployment guidance.\nReturns: The package identity and instructions for Pinterest reads and deployment prerequisites.\nSide effects: None; read-only.\nFails when: The selected Pinterest guide revision is out of date (conflict).",
   "extensions": {"io.github.ainsep.openmarketing": {
     "toolInputSchemas": {
       "campaign.status.v1": {"examples": [{"vendorCampaignIds": ["456"]}]},

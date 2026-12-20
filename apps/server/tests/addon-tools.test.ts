@@ -77,7 +77,7 @@ it('resolves uploaded capability declarations and entry from the current install
         };
         const state = await f.binding.agentPluginState({ context, pluginId: addon.id });
         expect(catalogReads).toBe(1);
-        expect(state).toMatchObject({ enabled: true, bundled: false, admitted: true,
+        expect(state).toMatchObject({ enabled: true, bundled: false,
             capabilities: [{ capabilityId: 'campaign.status.v1', version: 1, pluginId: 'fixture-agent', schemaFingerprint: 'b'.repeat(64), effects: ['read'], admitted: true }] });
         expect(state?.entryUrl).toContain('/addons/');
         expect(await fs.readFile(fileURLToPath(state!.entryUrl!), 'utf8')).toBe(capabilityFiles()['io.github.ainsep.openmarketing/dist/index.mjs']);
@@ -103,7 +103,7 @@ it('seeds the runtime entry with its bundled dist files but skips hidden ones', 
         value({ result: await f.binding.start() });
         value({ result: await f.binding.addons.setEnabled({ context, request: { kind: 'agent-plugin', id: 'fixture-agent', enabled: true } }) });
         const state = await f.binding.agentPluginState({ context, pluginId: 'fixture-agent' });
-        expect(state).toMatchObject({ bundled: true, admitted: true });
+        expect(state).toMatchObject({ bundled: true, enabled: true });
         expect(await fs.readFile(fileURLToPath(state!.entryUrl!), 'utf8')).toContain('createCapabilities');
         expect(await fs.readFile(join(fileURLToPath(state!.entryUrl!), '..', 'vendor.txt'), 'utf8')).toBe('runtime asset');
         await expect(fs.access(join(fileURLToPath(state!.entryUrl!), '..', '.gitkeep'))).rejects.toThrow();
@@ -260,7 +260,7 @@ it('offers the bundled playbook to a fresh agent run without enabling anything b
         await fs.cp(new URL('../../../content/agent-plugins/om-playbook/', import.meta.url),
             join(f.root, 'content/agent-plugins/om-playbook'), { recursive: true });
         value({ result: await binding.start() });
-        expect(await binding.agentPluginState({ context, pluginId: 'om-playbook' })).toMatchObject({ bundled: true, enabled: true, admitted: true });
+        expect(await binding.agentPluginState({ context, pluginId: 'om-playbook' })).toMatchObject({ bundled: true, enabled: true });
         const agent: CallContext = { ...context, runId: 'playbook-run', principal: { kind: 'agent', runId: 'playbook-run', agentInstanceId: 'agent' } };
         const dependencies = tools({ addons: binding.addons });
         const [source] = value({ result: await loadAddonToolSources({ context: agent, dependencies }) });

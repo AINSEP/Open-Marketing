@@ -129,13 +129,12 @@ it('signed unknown and phone-less STOPs refuse explicitly while mixed known STOP
         expect(JSON.stringify({ rows, events: f.events })).not.toMatch(/12133734250|opaque-user|fixture-auth-token/);
     } finally { f.close(); }
 });
-it.each(['unknown', 'disabled', 'unadmitted', 'mismatch', 'credential', 'exportless'])('returns the same 404 for %s plugins with lifecycle, binding and credential gates', async mode => {
+it.each(['unknown', 'disabled', 'mismatch', 'credential', 'exportless'])('returns the same 404 for %s plugins with lifecycle, binding and credential gates', async mode => {
     const f = await fixture({});
     try {
         const state = f.states.get(pluginId)!;
         if (mode === 'unknown') f.states.delete(pluginId);
         if (mode === 'disabled') state.enabled = false;
-        if (mode === 'unadmitted') state.admitted = false;
         if (mode === 'mismatch') f.mismatch();
         if (mode === 'credential') f.access.mockRejectedValue(new Error('fixture-key-secret ' + phone));
         if (mode === 'exportless') f.loadModule.mockResolvedValue({});

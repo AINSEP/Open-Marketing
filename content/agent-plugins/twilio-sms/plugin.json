@@ -3,9 +3,14 @@
   "name": "twilio-sms",
   "version": "0.1.0",
   "license": "Apache-2.0",
-  "description": "Twilio account discovery, gated SMS delivery and signature-verified reply, STOP and status webhooks.",
+  "description": "Read the Twilio SMS setup and account inspection guide.\nUse when: checking which sender and registration details to verify before an approved SMS job.\nDon't use when: you need a segment count for a particular draft — use om_message_preview instead.\nArguments: Select the Twilio SMS skill listed for this guide.\nReturns: The package identity and instructions for account and sender checks.\nSide effects: None; read-only.\nFails when: A reference for the Twilio integration is requested without selecting its skill (invalid_input).",
   "extensions": {
     "io.github.ainsep.openmarketing": {
+      "toolKeywords": {
+        "accounts_discover": "discover twilio account, validate saved twilio key, identify accessible account",
+        "om_twilio_account_status": "twilio account status, trial tier, suspended account, messaging diagnostics",
+        "om_twilio_sender_status": "twilio sender status, A2P registration, toll-free verification, messaging service"
+      },
       "credentialSetupUrl": "https://www.twilio.com/docs/iam/api-keys",
       "displayName": "Twilio SMS",
       "credentialAssets": {"io.github.ainsep.openmarketing/assets/icon.svg": "d0923b61f6b5bf7163a0b59742bed6bd71597b4af1c0b562b061b1ef5ec6115f"},
