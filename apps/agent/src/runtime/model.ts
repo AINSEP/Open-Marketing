@@ -75,7 +75,8 @@ function append(required: { state: ModelRun; deps: ModelDependencies; kind: RunE
     state.bytes += bytes; state.events.push(event);
     const tool = completedToolPayload({ event });
     if (tool) state.replaceableEvents.add(event.sequence);
-    const publication = state.publications.then(() => publishEvent({ state, deps, event, tool, bytes }));
+    const publication = state.publications.then(() => publishEvent({ state, deps, event, tool, bytes }))
+        .finally(() => { state.replaceableEvents.delete(event.sequence); });
     state.publications = publication.then(() => undefined);
     void state.publications.catch(() => undefined);
     return publication;
@@ -91,21 +92,19 @@ async function publishEvent({ state, deps, event, tool, bytes }: {
     state: ModelRun; deps: ModelDependencies; event: RunEvent; tool?: ToolResultPayload; bytes: number;
 }): Promise<ProviderToolResult | undefined> {
     const publish = (record: RunEvent) => deps.client.publish({ run: state.request, event: record, signal: state.signal });
-    try {
-        if (state.signal.aborted) return;
-        const published = await publish(event);
-        if (published.ok) return;
-        const { code } = published.error;
-        if (tool && (code === 'limit_exceeded' || code === 'invalid_input')) {
-            const error = { code, message: 'Open Marketing could not record the tool result.' } as const;
-            const replacement = { ...event, payload: { type: 'tool_result', operationId: tool.operationId, result: { status: 'failed', error } } };
-            state.events[event.sequence - 1] = replacement;
-            state.bytes += Buffer.byteLength(JSON.stringify(replacement)) - bytes;
-            if ((await publish(replacement)).ok) return { content: JSON.stringify(error), isError: true };
-        }
-        state.controller.abort();
-        throw new Error('Model event publication unavailable');
-    } finally { state.replaceableEvents.delete(event.sequence); }
+    if (state.signal.aborted) return;
+    const published = await publish(event);
+    if (published.ok) return;
+    const { code } = published.error;
+    if (tool && (code === 'limit_exceeded' || code === 'invalid_input')) {
+        const error = { code, message: 'Open Marketing could not record the tool result.' } as const;
+        const replacement = { ...event, payload: { type: 'tool_result', operationId: tool.operationId, result: { status: 'failed', error } } };
+        state.events[event.sequence - 1] = replacement;
+        state.bytes += Buffer.byteLength(JSON.stringify(replacement)) - bytes;
+        if ((await publish(replacement)).ok) return { content: JSON.stringify(error), isError: true };
+    }
+    state.controller.abort();
+    throw new Error('Model event publication unavailable');
 }
 
 /** Provider callbacks are synchronous. Only text deltas are forwarded here; errors become fixed

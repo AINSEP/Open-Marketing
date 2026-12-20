@@ -55,6 +55,7 @@ export const toolResultPayloadSchema = z.strictObject({
   error: z.strictObject({ code: appErrorSchema.shape.code, message: z.literal([
    ...Object.values(toolFailureReasons), "OM tool call failed.", "The tool arguments need correction.",
    "The tool request is not in the expected format.", "Open Marketing could not record the tool result.",
+   "Plugin guidance is excluded in this conversation.",
   ]) }),
  }), z.strictObject({
   status: z.literal("unknown"),

@@ -69,7 +69,7 @@ function deliverResult(required: ToolExecution & { call: ProviderToolCall; targe
     if (!required.isActive({})) throw new Error('Model tool unavailable');
     const source = deliveredSource({ ...required, output: required.completed.output });
     if (source && required.state.request.excludedAgentPluginIds?.includes(source.id)) {
-        return publishToolFailure({ emit: required.emit, operationId: required.target.operationId, status: 'failed', code: 'forbidden' });
+        return publishToolFailure({ emit: required.emit, operationId: required.target.operationId, status: 'failed', code: 'forbidden', reason: 'Plugin guidance is excluded in this conversation.' });
     }
     const content = JSON.stringify(required.completed.output);
     required.emit({ kind: 'tool_result', payload: { type: 'tool_result', operationId: required.target.operationId, result: required.completed } });
@@ -78,11 +78,11 @@ function deliverResult(required: ToolExecution & { call: ProviderToolCall; targe
     return { content };
 }
 /** Use the same public code and reason in the run transcript and the model tool reply. */
-function publishToolFailure(required: Pick<ToolExecution, 'emit'> & { operationId: string; status: 'failed' | 'unknown'; code: AppError['code']; failureStage?: ModelToolReply['failureStage'] }): ProviderToolResult & { isError: true } {
+function publishToolFailure(required: Pick<ToolExecution, 'emit'> & { operationId: string; status: 'failed' | 'unknown'; code: AppError['code']; failureStage?: ModelToolReply['failureStage']; reason?: 'Plugin guidance is excluded in this conversation.' }): ProviderToolResult & { isError: true } {
     const { code, status, operationId } = required;
     const result: ToolResultPayload['result'] = status === 'unknown'
         ? { status, error: { code, message: 'OM could not verify the outcome. Reconcile before retrying.' } }
-        : { status, error: { code, message: toolFailureMessage({ code, stage: required.failureStage }) } };
+        : { status, error: { code, message: required.reason ?? toolFailureMessage({ code, stage: required.failureStage }) } };
     const payload: ToolResultPayload = { type: 'tool_result', operationId, result };
     required.emit({ kind: 'tool_result', payload });
     return { content: JSON.stringify(result.error), isError: true };
