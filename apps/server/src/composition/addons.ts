@@ -890,7 +890,7 @@ function refuseAgentInstall(required: { error: unknown }): never {
     throw required.error;
 }
 type BundledScan = { files: Map<string, Uint8Array>; bytes: number; entries: number };
-type BundledDefault = { archiveDigest: string; enabled: boolean; stdioEntry?: string };
+type BundledDefault = { archiveDigest: string; enabled: boolean };
 const bundledExtensionSchema = z.object({ capabilities: z.union([
     z.array(z.unknown()), z.record(z.string(), z.object({ binding: z.string().optional() }).passthrough()),
 ]).optional() }).passthrough();
@@ -904,7 +904,7 @@ const bundledArtifacts = new Set(['node_modules', 'dist', 'build', '.git', '.cac
 /** Removable host workaround for Jini 0.4.6's whole-tree packing and extraction-before-dedup.
  * Retains Jini migration, activation and digest-ledger ownership. An unchanged snapshot is indexed
  * before the installer is called, so restart performs no staging extraction or snapshot copying.
- * Errors reach addons.start's typed boundary; disabled-by-default and operator choices are preserved.
+ * Errors reach addons.start's typed boundary. Operator choices are preserved.
  * @complexity O(selected source bytes + files log files), <=1000 packages, <=32 MiB/package.
  */
 async function seedBundledAgentPlugins(required: { lifecycle: AgentPluginLifecycle; layout: AgentPluginLayout;
@@ -932,7 +932,7 @@ async function seedBundledAgentPlugins(required: { lifecycle: AgentPluginLifecyc
                 archiveReader: addonAgentArchiveReader(source), layout: required.layout, workspaceId: required.workspaceId }, { pruneSupersededRevisions: false });
         }
         await required.lifecycle.recordBundledAgentPluginIfAbsent({ workspaceRoot: world.root, pluginId: source.pluginId }, { enabled: source.enabled });
-        seeded.push({ pluginId: source.pluginId, archiveDigest, enabled: source.enabled, stdioEntry: source.stdioEntry });
+        seeded.push({ pluginId: source.pluginId, archiveDigest, enabled: source.enabled });
     }
     await required.lifecycle.recordBundledAgentPluginDigests({ workspaceRoot: world.root, seeded });
     return new Map(seeded.map(plugin => [plugin.pluginId, plugin]));
@@ -990,9 +990,7 @@ async function readBundledPackage(required: { effects: AddonEffects; sourceDir: 
     for (const path of paths) await readBundledPath({ ...required, sourceDir, path, scan });
     const decoded = checked({ result: await decodeAddonUpload({ archiveReader: required.effects.archiveReader, upload: { kind: 'files',
         files: [...scan.files].map(([path, content]) => ({ path, base64: Buffer.from(content).toString('base64') })) } }) });
-    const extension = manifest.manifest.extensions?.['io.github.ainsep.openmarketing'];
-    const enabled = declaration !== undefined || z.object({ enabled: z.boolean().default(true) }).parse(extension ?? {}).enabled;
-    return { ...decoded, pluginId: manifest.manifest.name, enabled, stdioEntry };
+    return { ...decoded, pluginId: manifest.manifest.name, enabled: true };
 }
 
 async function resolveRegistryBundle({ effects, path, valid }: { effects: AddonEffects; path: string; valid: boolean }) {

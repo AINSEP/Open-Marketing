@@ -369,7 +369,8 @@ it.each([false, true])('upgrades the old false default and honors a recorded dis
         const relative = (await fs.readdir(root, { recursive: true })).find(name => name.endsWith('/activations.json'))!;
         const path = join(root, relative);
         const activations = JSON.parse(await fs.readFile(path, 'utf8'));
-        activations.plugins[pluginId].updatedBy = context.scope.ownerId;
+        expect(activations.plugins[pluginId].enabled).toBe(true);
+        Object.assign(activations.plugins[pluginId], { enabled: false, updatedBy: context.scope.ownerId });
         await fs.writeFile(path, JSON.stringify(activations));
         const argumentsDigest = value({ result: digestArguments({ arguments: { operation: 'disable.requested', pluginId } }) });
         const restarted = bindServerAddons({ ...f.dependencies, async readChoices() { return explicitlyDisabled ? [argumentsDigest] : []; } });
