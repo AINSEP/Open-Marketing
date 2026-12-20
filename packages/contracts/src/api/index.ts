@@ -277,16 +277,22 @@ export const toolPageSchema = z.strictObject({ items: toolDescriptorSchema.array
 export type ToolPage = z.infer<typeof toolPageSchema>;
 export const toolCallSchema = z.strictObject({ name: idSchema, input: boundedJsonSchema, operationId: idSchema });
 export type ToolCall = z.infer<typeof toolCallSchema>;
+export const fileToolOutputMaxBytes = 224 * 1024;
+export const toolResultOutputSchema = z.unknown()
+ .refine(value => boundedJsonDepth({ value, depth: 0 }), "JSON nesting exceeds 16")
+ .pipe(z.json())
+ .refine(value => new TextEncoder().encode(JSON.stringify(value)).length <= fileToolOutputMaxBytes, "Tool output exceeds its byte limit");
+
 /** Pending means no tool output yet. A completed result carries the actual bounded output. */
 export const toolResultSchema = z.discriminatedUnion("status", [
- z.strictObject({ status: z.literal("completed"), output: boundedJsonSchema }),
+ z.strictObject({ status: z.literal("completed"), output: toolResultOutputSchema }),
  z.strictObject({ status: z.literal("pending"), operationId: idSchema, cardId: idSchema.optional() }),
 ]);
 export type ToolResult = z.infer<typeof toolResultSchema>;
 /** Interrupted approval waits require fresh authority; unknown outcomes are never retried blindly. */
 export const toolOperationSchema = z.discriminatedUnion("status", [
  z.strictObject({ status: z.literal("pending"), operationId: idSchema, cardId: idSchema.optional() }),
- z.strictObject({ status: z.literal("completed"), operationId: idSchema, output: boundedJsonSchema }),
+ z.strictObject({ status: z.literal("completed"), operationId: idSchema, output: toolResultOutputSchema }),
  z.strictObject({ status: z.literal("cancelled"), operationId: idSchema }),
  z.strictObject({ status: z.literal("interrupted"), operationId: idSchema }),
  z.strictObject({ status: z.literal("failed"), operationId: idSchema, error: appErrorSchema }),

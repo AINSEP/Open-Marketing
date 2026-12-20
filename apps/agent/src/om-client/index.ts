@@ -68,15 +68,17 @@ function modelToolError({ content, details }: { content: string; details: unknow
   error: refusal.data ?? { code: 'invalid_input', message: content.slice(0, 1024), retryable: false } };
 }
 
+function callbackResponseLimit({ operation }: { operation: string }): number {
+ return ['mcp', 'operations'].includes(operation) ? 512 * 1024 : 128 * 1024;
+}
+
 function isDelegated({ name }: { name: string }): boolean {
  return name === META_TOOLS.execute || name === META_TOOLS.executeReadonly;
 }
 
 /** Jini checks receipt identity and shape. The existing wire value still carries the bounded output. */
 function delegatedResult({ call, value, receipt }: { call: ToolCall; value: unknown; receipt: unknown }): Outcome<ToolResult> {
- const bounded = parseBoundary({ schema: boundedJsonSchema, input: value });
- if (!bounded.ok) return bounded;
- const result = parseBoundary({ schema: toolResultSchema, input: bounded.value });
+ const result = parseBoundary({ schema: toolResultSchema, input: value });
  if (!result.ok || receipt === undefined) return result;
  const operationId = call.operationId;
  const verified = operationId && readDelegatedOperationReceipt({ value: receipt, operationId });
@@ -159,7 +161,7 @@ async function modelRequest<T>(required: {
    headers: callbackHeaders(required),
    ...(required.body === undefined ? {} : { body: JSON.stringify(required.body) }),
   });
-  const result = await readCallbackResponse({ response, schema: required.schema, maxResponseBytes: required.operation === 'context' ? contextMaxBytes : 131072, envelope: required.operation === 'mcp' ? 'rpc' : 'outcome' });
+  const result = await readCallbackResponse({ response, schema: required.schema, maxResponseBytes: required.operation === 'context' ? contextMaxBytes : callbackResponseLimit({ operation: required.operation }), envelope: required.operation === 'mcp' ? 'rpc' : 'outcome' });
   if (signal.aborted) return { ok: false, error: { code: 'cancelled', message: 'OM callback interrupted', retryable: false } };
   outcome = result.ok ? 'ok' : result.error.code;
   return result;
