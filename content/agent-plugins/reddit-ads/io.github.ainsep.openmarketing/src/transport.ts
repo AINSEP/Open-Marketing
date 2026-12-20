@@ -77,6 +77,7 @@ async function send(required: { dependencies: RedditDependencies; request: Reddi
   const { request } = required;
   if (Buffer.byteLength(request.body ?? "") > 65536) return failure({ code: "limit_exceeded" });
   const deadline = required.dependencies.createDeadline({ timeoutMs: 15000 });
+  // JINI gap: this deadline port injects an AbortSignal, while createDeadlineSignal takes a cancellable wait.
   const signal = optional?.signal ? AbortSignal.any([optional.signal, deadline]) : deadline;
   const response = await required.dependencies.fetch(request.url, { method: request.method, body: request.body, redirect: "error", signal, headers: { Authorization: "Bearer " + required.token, Accept: "application/json", "Content-Type": "application/json", "User-Agent": "Open-Marketing:reddit-ads:0.1.0" } });
   if (response.status !== 200) {

@@ -42,6 +42,7 @@ const vectors = [
  { name: "array order", arguments: [2, 1], expected: { ok: true, value: "[2,1]" } },
  { name: "reversed array order", arguments: [1, 2], expected: { ok: true, value: "[1,2]" } },
  { name: "code-unit key sorting", arguments: { a: 1, "é": 3, Z: 2 }, expected: { ok: true, value: '{"Z":2,"a":1,"é":3}' } },
+ { name: "numeric indices and astral keys", arguments: { "10": "ten", "2": "two", "\ue000": "bmp", "🧪": "astral", a: [2, 1] }, expected: { ok: true, value: '{"2":"two","10":"ten","a":[2,1],"🧪":"astral","\uE000":"bmp"}' } },
  { name: "empty object", arguments: {}, expected: { ok: true, value: "{}" } },
  { name: "empty array", arguments: [], expected: { ok: true, value: "[]" } },
  { name: "null", arguments: null, expected: { ok: true, value: "null" } },

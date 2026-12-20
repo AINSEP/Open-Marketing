@@ -50,6 +50,7 @@ export const outboxJobSchema = z.strictObject({
 /** Canonical JSON is bounded before schema traversal. No getters, class instances, cycles, or lossy JSON values.
  * @complexity O(n log k) time, O(n) space; n <=10000 nodes, k <=1024 keys, depth <=16.
  */
+// JINI gap: persisted job payloads require numeric enumeration, UTF-16 ordering and descriptor-safe traversal bounds.
 export function canonicalJson(required: { value: unknown }): string {
     const budget = { nodes: 0 };
     const normalized = normalize({ value: required.value, depth: 0, budget });

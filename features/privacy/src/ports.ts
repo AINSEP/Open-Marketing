@@ -18,12 +18,23 @@ export interface ErasureParticipantRegistry {
   reset(required: Record<string, never>): Outcome<void>;
   dispose(required: Record<string, never>): Outcome<void>;
 }
+/** The host advances one ordered phase and commits its transition after all OM checkpoints succeed. */
+export interface ErasurePhasePlanPort {
+  advance(required: {
+    request: ErasureRequest;
+    run(required: { phase: ErasurePhase }): Promise<Outcome<ErasureRequest>>;
+    checkpoint(required: ErasurePhaseCheckpoint): Promise<Outcome<ErasureRequest>>;
+  }): Promise<Outcome<ErasureRequest>>;
+}
+export type ErasurePhaseCheckpoint = { request: ErasureRequest } & (
+  { nextPhase: ErasurePhase } | { attestedAt: number }
+);
 /** Scoped durable progress; preserve row/counts and suppression digests, never addresses/payloads.
  * @example repo.get({ context, requestId }) */
 export interface PrivacyRepoPort {
   create(required: { context: CallContext; request: ErasureRequest }, optional?: CallOptions): Promise<Outcome<ErasureRequest>>;
   get(required: { context: CallContext; requestId: string }, optional?: CallOptions): Promise<Outcome<ErasureRequest | null>>;
-  save(required: { context: CallContext; request: ErasureRequest }, optional?: CallOptions): Promise<Outcome<ErasureRequest>>;
+  save(required: { context: CallContext; request: ErasureRequest; expectedPhase?: ErasurePhase }, optional?: CallOptions): Promise<Outcome<ErasureRequest>>;
 }
 /** Shared dispatch barrier blocks processing before any erasure phase; missing authority denies.
  * @example block.block({ context, requestId, subjectId }) */

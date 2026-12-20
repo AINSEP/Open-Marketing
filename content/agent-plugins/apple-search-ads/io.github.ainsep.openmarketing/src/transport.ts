@@ -122,6 +122,7 @@ function checkTime(required: { dependencies: AppleSearchAdsDependencies; expires
  */
 export async function send(required: { dependencies: AppleSearchAdsDependencies; request: AppleRequest; token: string; accountId: string | null }, optional?: CallOptions): Promise<Outcome<unknown>> {
   if (Buffer.byteLength(required.request.body ?? "") > 65536) return failure({ code: "limit_exceeded" });
+  // JINI gap: the default wait bypasses the native timeout signal used by the host deadline seam.
   const signal = AbortSignal.any([AbortSignal.timeout(15000), ...(optional?.signal ? [optional.signal] : [])]);
   try {
     const headers: Record<string, string> = { Authorization: "Bearer " + required.token, "Content-Type": "application/json" };

@@ -1,3 +1,4 @@
+import { createDeadlineSignal } from "@jini-ai/platform/fetch-with-timeout";
 import { createHash } from "node:crypto";
 import { z } from "zod";
 import type { CampaignDeploymentRequired, CallOptions, Outcome } from "@open-marketing/contracts";
@@ -13,17 +14,19 @@ function imageFile(required: { bytes: Uint8Array }): { name: string; type: strin
 }
 
 /** Read up to 8 MiB and verify the reviewed digest and image signature. O(b) time. */
-export async function readReviewedAdImage(required: { assets: CampaignDeploymentRequired["assets"]; assetId: string; digest: string }, optional?: CallOptions): Promise<Outcome<{ bytes: Uint8Array; name: string; type: string }>> {
+export async function readReviewedAdImage(required: { assets: CampaignDeploymentRequired["assets"]; assetId: string; digest?: string }, optional?: CallOptions): Promise<Outcome<{ bytes: Uint8Array; name: string; type: string; digest: string }>> {
   if (!required.assets) return failure({ code: "unavailable", message: "Image reader unavailable" });
   const maxBytes = 8 * 1024 * 1024;
   try {
     const image = await required.assets.readImage({ assetId: required.assetId, maxBytes }, optional);
     if (!image.ok) return image;
     const { bytes } = image.value;
-    if (bytes.byteLength > maxBytes || createHash("sha256").update(bytes).digest("hex") !== required.digest) return failure({ code: "conflict", message: "Reviewed image digest differs" });
+    if (bytes.byteLength > maxBytes) return failure({ code: "conflict", message: "Reviewed image exceeds size limit" });
+    const digest = createHash("sha256").update(bytes).digest("hex");
+    if (required.digest !== undefined && digest !== required.digest) return failure({ code: "conflict", message: "Reviewed image digest differs" });
     const file = imageFile({ bytes });
     if (!file) return failure({ code: "invalid_input", message: "Meta ad images must be JPEG or PNG" });
-    return { ok: true, value: { bytes, ...file } };
+    return { ok: true, value: { bytes, digest, ...file } };
   } catch { return failure({ code: "unavailable", message: "Meta image outcome unknown" }); }
 }
 
@@ -32,10 +35,10 @@ export async function readReviewedAdImage(required: { assets: CampaignDeployment
  */
 export async function uploadAdImage(required: { job: CampaignDeploymentRequired; assetId: string; digest: string }, optional?: CallOptions): Promise<Outcome<string>> {
   const { job } = required;
-  const signal = AbortSignal.any([AbortSignal.timeout(60000), ...(optional?.signal ? [optional.signal] : [])]);
-  const image = await readReviewedAdImage({ assets: job.assets, assetId: required.assetId, digest: required.digest }, { signal });
-  if (!image.ok) return image;
+  const { signal, dispose } = createDeadlineSignal({ waitMs: 60000 }, { signal: optional?.signal });
   try {
+    const image = await readReviewedAdImage({ assets: job.assets, assetId: required.assetId, digest: required.digest }, { signal });
+    if (!image.ok) return image;
     const access = await job.dependencies.credentials.access({ connectionId: job.connectionId, accountId: job.accountId }, { signal });
     if (!access.ok) return access;
     const { bytes, name, type } = image.value;
@@ -49,4 +52,5 @@ export async function uploadAdImage(required: { job: CampaignDeploymentRequired;
     const parsed = parse({ schema: z.object({ images: z.record(z.string(), z.object({ hash: z.string().min(1).max(256) })).refine(value => Object.keys(value).length === 1) }), input: decoded.value });
     return parsed.ok ? { ok: true, value: Object.values(parsed.value.images)[0].hash } : parsed;
   } catch { return failure({ code: "unavailable", message: "Meta image outcome unknown" }); }
+  finally { dispose(); }
 }

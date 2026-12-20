@@ -55,7 +55,7 @@ async function fixture(required: { attach?: boolean; saveKind?: CredentialCard['
     const frontend = createFrontendSessions({ clock, ids, schedule, randomToken: () => 'fixture-binding', surfaceExchanges: store,
         authorize: () => ({ ok: true, value: undefined }), disconnected: async args => { await tools.cancel(args); } });
     const definition = createIntegrationConnectionCard({ ids, integrations, frontend, surfaceExchanges: store, readCredentialCards,
-        addons: { async setEnabled(args) { enabled.push(args); return { ok: true, value: { kind: 'agent-plugin', id: card.pluginId, name: 'Fixture', description: '', version: '1', enabled: true, bundled: true, revision: 'a'.repeat(64), installedAt: 1000, updatedAt: 1000 } }; } } });
+        addons: { async setEnabled(args) { enabled.push(args); return { ok: true, value: { kind: 'agent-plugin', id: args.request.id, name: 'Fixture', description: '', version: '1', enabled: true, bundled: true, revision: 'a'.repeat(64), installedAt: 1000, updatedAt: 1000 } }; } } });
     const confirmations = createMemoryConfirmationExchange({ clock, ids, async recordAnswer() { return { ok: true, value: undefined }; } });
     const operations = createMemoryToolOperationStore({});
     const tools = createOmTools({ definitions: async () => ({ ok: true, value: [definition] }), confirmations, clock, observer, store: operations, authorize: () => ({ ok: true, value: undefined }) });
@@ -95,7 +95,19 @@ function workspaceCards(): CredentialCard[] {
     const resolve = createRequire(import.meta.url).resolve;
     const manifest = JSON.parse(readFileSync(resolve('@jini-ai/agent-plugins/google-workspace'), 'utf8'));
     const overlay = hostOverlaySchema.parse(JSON.parse(readFileSync(new URL('../../../content/agent-plugins/google-workspace/host-overlay.json', import.meta.url), 'utf8')));
-    const parsed = parseCredentialCardManifest({ raw: JSON.stringify(projectHostManifest({ manifest, overlay })), pluginId: 'google-workspace' });
+    const projected = projectHostManifest({ manifest, overlay });
+    const { credentialCards: [signIn, client] } = manifest.extensions.jini ?? manifest.extensions.tovu;
+    const { fields, ownedApiLabel, ...clientMetadata } = client;
+    expect(fields).toBeDefined();
+    expect(ownedApiLabel).toBeDefined();
+    expect(projected).toMatchObject({ extensions: { 'io.github.ainsep.openmarketing': {
+        credentialCards: [
+            { ...signIn, helpUrl: overlay.cardUrls?.[signIn.target]?.helpUrl, permissions: [signIn.permissions.slice(0, 120)] },
+            { ...clientMetadata, saveKind: 'oauth-client', baseUrl: overlay.cardUrls?.[client.target]?.baseUrl,
+                ...overlay.cardFields?.[client.target] },
+        ],
+    } } });
+    const parsed = parseCredentialCardManifest({ raw: JSON.stringify(projected), pluginId: 'google-workspace' });
     if (!parsed.ok) throw new Error('Workspace credential declarations did not parse');
     return parsed.value.credentialCards;
 }
@@ -110,7 +122,10 @@ it('saves the Workspace OAuth client card built from its real manifest', async (
         expect(JSON.stringify(frame)).toContain('Save and enable plugin');
         expect((await f.answer({ __exchangeId: exchangeId({ frame }), clientId: 'fixture-client-id', clientSecret: fakeToken })).status).toBe(202);
         await vi.waitFor(async () => expect(await f.tools.operation({ context: owner, operationId: 'operation' })).toMatchObject({ value: { status: 'completed', output: { status: 'saved, unverified', connectionId: 'oauth-client.google-workspace' } } }));
-        expect(f.enabled).toHaveLength(1);
+        expect(f.enabled).toEqual([{ context: owner, request: { kind: 'agent-plugin', id: 'google-workspace', enabled: true } }]);
+        expect(await f.credentialStore.repo.get({ context: owner, connectionId: 'oauth-client.google-workspace' })).toMatchObject({
+            ok: true, value: { pluginId: 'google-workspace', connectionId: 'oauth-client.google-workspace', status: 'connected' },
+        });
     } finally { await f.dispose(); }
 });
 it('saves sealed, enables the plugin, returns metadata only and keeps the request detached', async () => {
@@ -149,6 +164,24 @@ it('refuses a different owner and agent answers, then allows the owner to cancel
         await vi.waitFor(async () => expect(await f.tools.operation({ context: owner, operationId: 'operation' })).toMatchObject({ value: { status: 'completed', output: { status: 'cancelled' } } }));
         expect(f.enabled).toEqual([]);
     } finally { await f.dispose(); }
+});
+it('binds a card callback to the MCP UI channel independently of the store default', async () => {
+    const schedule = () => () => {};
+    const clock = { now: () => 1000 };
+    let sequence = 0;
+    const ids = { next: () => 'channel-fixture-' + ++sequence };
+    const store = createSurfaceExchangeStore({ scheduler: { schedule }, clock: { nowMs: clock.now }, idGenerator: { newId: ids.next }, defaultChannel: 'a2ui' });
+    const frontend = createFrontendSessions({ clock, ids, schedule, surfaceExchanges: store, randomToken: () => 'fixture-binding',
+        authorize: () => ({ ok: true, value: undefined }), async disconnected() {} });
+    const binding = { toolId: 'fixture-tool', principalId: owner.scope.ownerId };
+    const otherChannel = store.open({ binding, async emit() {} });
+    const mcpUi = store.open({ binding: { ...binding, channel: 'mcp-ui' }, async emit() {} });
+    const answer = ({ id }: { id: string }) => frontend.handle({ context: owner, request: { method: 'POST',
+        path: '/api/frontend-sessions/mcp-ui/tool-calls', body: { toolName: binding.toolId, params: { __exchangeId: id } } } });
+    try {
+        expect(await answer(otherChannel)).toEqual({ status: 403, body: { error: 'Card is unavailable for this owner and tool' } });
+        expect(await answer(mcpUi)).toEqual({ status: 202, body: { delivered: true } });
+    } finally { otherChannel.close({}); mcpUi.close({}); await frontend.dispose({}); }
 });
 it.each(['expiry', 'abort'] as const)('settles on %s without saving', async reason => {
     const f = await fixture();

@@ -13,7 +13,7 @@
     },
     {
       "do": "db",
-      "sql": "SELECT r.status FROM om_assistant_runs r JOIN om_assistant_events e ON e.run_id=r.run_id WHERE r.run_id=? AND json_extract(e.event_json,'$.payload.text')='Fixture waiting.'",
+      "sql": "SELECT r.status FROM om_assistant_runs r JOIN jini_event_log_entries e ON e.run_id=r.run_id WHERE r.run_id=? AND json_extract(e.data,'$.payload.text')='Fixture waiting.'",
       "params": ["{{pendingRun.runId}}"],
       "rows": [{"status": "running"}]
     },
@@ -45,7 +45,7 @@
       "receipt": {"status": "completed"}
     }],
     "db": [{
-      "sql": "SELECT COUNT(*) AS terminal_events FROM om_assistant_events WHERE run_id=? AND json_extract(event_json,'$.kind')='cancelled'",
+      "sql": "SELECT COUNT(*) AS terminal_events FROM jini_event_log_entries WHERE run_id=? AND json_extract(data,'$.kind')='cancelled'",
       "params": ["{{pendingRun.runId}}"],
       "rows": [{"terminal_events": 1}]
     }],

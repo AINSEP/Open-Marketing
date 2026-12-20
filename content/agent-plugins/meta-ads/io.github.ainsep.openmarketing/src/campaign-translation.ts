@@ -1,5 +1,6 @@
+import { createDeadlineSignal } from "@jini-ai/platform/fetch-with-timeout";
 import { z } from "zod";
-import type { AdCallToAction, CallContext, CallOptions, CampaignDeploymentRequired, NeutralCampaignLaunch, Outcome, PluginCapabilityDependencies } from "@open-marketing/contracts";
+import type { AdCallToAction, AppError, CallContext, CallOptions, CampaignDeploymentRequired, NeutralCampaignLaunch, Outcome, PluginCapabilityDependencies } from "@open-marketing/contracts";
 import { digestSchema, idSchema } from "@open-marketing/contracts";
 import { readReviewedAdImage } from "./ad-image.js";
 import { vendorIdSchema } from "./commands.js";
@@ -48,7 +49,7 @@ const targetOptionsSchema = z.strictObject({
  */
 export async function translateCampaign(required: CampaignTranslationInput, optional?: CallOptions): Promise<ReviewedPlan> {
   const { campaign, target } = required;
-  if (campaign.ads.length !== 1 || campaign.audience.searchTerms !== undefined) return failure({ code: "not_implemented", message: "Meta supports one single-link image ad" });
+  if (unsupportedIntent(required)) return failure({ code: "not_implemented", message: "Meta requires single-link image ads without search terms" });
   const ages = campaign.audience.ageRange;
   const options = targetOptionsSchema.safeParse(target.options);
   if (!options.success) return failure({ code: "invalid_input", message: options.error.issues[0].message });
@@ -62,9 +63,9 @@ export async function translateCampaign(required: CampaignTranslationInput, opti
   const metadata = await campaignMetadata(required, optional);
   if (!metadata.ok) return metadata;
   const resolved = metadata.value;
-  if (target.accountId !== resolved.accountId || target.dailyBudget.currency !== resolved.currency || campaign.schedule.timezone !== resolved.timezone) return failure({ code: "conflict", message: "Meta account, currency or timezone differs" });
-  if (campaign.ads[0].creativeId !== resolved.creativeId || campaign.creativeDigest !== resolved.creativeDigest) return failure({ code: "conflict", message: "Meta creative differs from intent" });
-  const ad = translatedAd({ input: required, resolved, callToAction: objective.value.callToAction });
+  const binding = validateResolvedBinding({ campaign, target, resolved });
+  if (!binding.ok) return binding;
+  const ads = campaign.ads.map((ad, index) => translatedAd({ input: required, ad, index, resolved, callToAction: objective.value.callToAction }));
   const geography = await translateGeography(required, optional);
   if (!geography.ok) return geography;
   const adsetMarker = digest({ value: [required.context.scope, target.accountId, target.connectionId, campaign.operationId] }).slice(0, 40);
@@ -73,7 +74,7 @@ export async function translateCampaign(required: CampaignTranslationInput, opti
     adset: { kind: "create-adset", name: `${campaign.name} [om:${adsetMarker}]`, campaignId: { from: "campaign" },
       targeting: { ...geography.value, age_min: ages?.min ?? resolved.ageMin, age_max: ages?.max ?? resolved.ageMax },
       billingEvent: "IMPRESSIONS", optimizationGoal: objective.value.optimizationGoal, ...(objective.value.promotedObject ? { promotedObject: objective.value.promotedObject } : {}), dailyBudgetMinor: target.dailyBudget.minorUnits, schedule: schedule.data },
-    ad: { kind: "create-ad", name: campaign.name, ...ad, adsetId: { from: "adset" }, destinationUrl: campaign.ads[0].destinationUrl },
+    ...(ads.length === 1 ? { ad: ads[0] } : { ads }),
   } });
   if (!plan.ok) return plan;
   const { dailyBudgetMinor, schedule: window, targeting } = plan.value.adset;
@@ -83,13 +84,34 @@ export async function translateCampaign(required: CampaignTranslationInput, opti
     window, ages: { min: targeting.age_min, max: targeting.age_max }, geography: effectiveGeography } };
 }
 
-/** Existing-creative fixtures keep their codec; live image plans freeze identity and CTA. */
-function translatedAd(required: { input: CampaignTranslationInput; resolved: z.infer<typeof resolvedSchema> & { pageId?: string; instagramUserId?: string }; callToAction: z.infer<typeof ctaSchema> }) {
-  const { campaign, target } = required.input;
-  if (required.input.resolved !== null) return { creativeId: required.resolved.vendorCreativeId };
-  return { assetId: campaign.ads[0].creativeId, digest: campaign.creativeDigest, pageId: required.resolved.pageId,
-    instagramUserId: required.resolved.instagramUserId, callToAction: required.callToAction,
-    ...adText({ ad: campaign.ads[0], options: target.options, name: campaign.name }), link: campaign.ads[0].destinationUrl };
+function unsupportedIntent(required: CampaignTranslationInput): boolean {
+  const { campaign } = required;
+  return campaign.audience.searchTerms !== undefined || campaign.ads.length > 20 || campaign.ads.length === 0
+    || (campaign.ads.length > 1 && required.resolved !== null);
+}
+
+type ResolvedMetadata = z.infer<typeof resolvedSchema> & { pageId?: string; instagramUserId?: string; imageDigests?: string[] };
+
+function validateResolvedBinding({ campaign, target, resolved }: Pick<CampaignTranslationInput, "campaign" | "target"> & { resolved: ResolvedMetadata }): Outcome<void> {
+  if (target.accountId !== resolved.accountId || target.dailyBudget.currency !== resolved.currency || campaign.schedule.timezone !== resolved.timezone) {
+    return failure({ code: "conflict", message: "Meta account, currency or timezone differs" });
+  }
+  if (campaign.ads[0].creativeId !== resolved.creativeId || campaign.creativeDigest !== resolved.creativeDigest) {
+    return failure({ code: "conflict", message: "Meta creative differs from intent" });
+  }
+  return { ok: true, value: undefined };
+}
+
+/** Existing-creative fixtures keep their codec; live image plans freeze each identity, digest and CTA. */
+function translatedAd(required: { input: CampaignTranslationInput; ad: NeutralCampaignLaunch["ads"][number]; index: number; resolved: ResolvedMetadata; callToAction: z.infer<typeof ctaSchema> }) {
+  const { campaign, target, resolved } = { ...required.input, resolved: required.resolved };
+  const { ad, index } = required;
+  const name = index === 0 ? campaign.name : campaign.name + " " + (index + 1);
+  const base = { kind: "create-ad", name, adsetId: { from: "adset" }, destinationUrl: ad.destinationUrl };
+  if (required.input.resolved !== null) return { ...base, creativeId: resolved.vendorCreativeId };
+  return { ...base, assetId: ad.creativeId, digest: resolved.imageDigests?.[index], pageId: resolved.pageId,
+    instagramUserId: resolved.instagramUserId, callToAction: ad.callToAction ? neutralCallToActions[ad.callToAction] : required.callToAction,
+    ...adText({ ad, options: target.options, name: campaign.name }), link: ad.destinationUrl };
 }
 /** The ad's own neutral copy wins; older drafts fall back to target options, then the campaign name. */
 function adText({ ad, options, name }: { ad: NeutralCampaignLaunch["ads"][number]; options?: Record<string, string>; name: string }) {
@@ -135,23 +157,25 @@ const postalSearchSchema = z.object({ data: z.array(z.object({
  */
 async function resolvePostalKeys(required: { dispatch: MetaInstagramDispatch; context: CallContext; connectionId: string; accountId: string; codes: readonly string[]; country: string }, optional?: CallOptions): Promise<Outcome<NonNullable<MetaPausedPlan["adset"]["targeting"]["zips"]>>> {
   const { context, connectionId, accountId, country } = required;
-  const signal = AbortSignal.any([AbortSignal.timeout(30000), ...(optional?.signal ? [optional.signal] : [])]);
-  const zips: NonNullable<MetaPausedPlan["adset"]["targeting"]["zips"]> = [];
-  for (const q of required.codes) {
-    const response = await required.dispatch({ context, connectionId, operationId: context.correlationId,
-      effect: { operationId: context.correlationId, connectionId, accountId, effects: ["read"], argumentsDigest: digest({ value: { q, country } }), moneyExposure: null, requiredLimit: null },
-      request: { method: "GET", endpoint: `https://graph.facebook.com/${adsGraphVersion}/search`,
-        parameters: { type: "adgeolocation", location_types: '["zip"]', q, country_code: country, limit: "100" } }, timeoutMs: 15000,
-    }, { signal });
-    if (!response.ok) return response;
-    const result = postalSearchSchema.safeParse(response.value);
-    if (!result.success) return failure({ code: "invalid_input", message: "Invalid Meta targeting search response" });
-    const matches = result.data.data.filter(row => row.type === "zip" && row.country_code === country && row.name.trim().toUpperCase() === q.toUpperCase());
-    if (matches.length === 0) return failure({ code: "invalid_input", message: "Meta postal code not found" });
-    if (matches.length !== 1) return failure({ code: "invalid_input", message: "Meta postal code ambiguous" });
-    zips.push({ key: matches[0].key });
-  }
-  return { ok: true, value: zips };
+  const { signal, dispose } = createDeadlineSignal({ waitMs: 30000 }, { signal: optional?.signal });
+  try {
+    const zips: NonNullable<MetaPausedPlan["adset"]["targeting"]["zips"]> = [];
+    for (const q of required.codes) {
+      const response = await required.dispatch({ context, connectionId, operationId: context.correlationId,
+        effect: { operationId: context.correlationId, connectionId, accountId, effects: ["read"], argumentsDigest: digest({ value: { q, country } }), moneyExposure: null, requiredLimit: null },
+        request: { method: "GET", endpoint: `https://graph.facebook.com/${adsGraphVersion}/search`,
+          parameters: { type: "adgeolocation", location_types: '["zip"]', q, country_code: country, limit: "100" } }, timeoutMs: 15000,
+      }, { signal });
+      if (!response.ok) return response;
+      const result = postalSearchSchema.safeParse(response.value);
+      if (!result.success) return failure({ code: "invalid_input", message: "Invalid Meta targeting search response" });
+      const matches = result.data.data.filter(row => row.type === "zip" && row.country_code === country && row.name.trim().toUpperCase() === q.toUpperCase());
+      if (matches.length === 0) return failure({ code: "invalid_input", message: "Meta postal code not found" });
+      if (matches.length !== 1) return failure({ code: "invalid_input", message: "Meta postal code ambiguous" });
+      zips.push({ key: matches[0].key });
+    }
+    return { ok: true, value: zips };
+  } finally { dispose(); }
 }
 
 /** One scoped reader shared by account/Page setup and objective-specific pixel ownership. */
@@ -184,7 +208,7 @@ type ObjectiveOptions = { objective: MetaPausedPlan["campaign"]["objective"]; op
 /** Website leads/sales never degrade to traffic; one account-bound pixel read, no paging/retries. */
 async function objectiveOptions(required: CampaignTranslationInput, optional?: CallOptions): Promise<Outcome<ObjectiveOptions>> {
   const settings = objectiveSettings[required.campaign.objective];
-  const neutral = required.campaign.ads[0].callToAction;
+  const neutral = required.campaign.ads.length === 1 ? required.campaign.ads[0].callToAction : undefined;
   const cta = ctaSchema.safeParse(neutral ? neutralCallToActions[neutral] : required.target.options?.callToAction ?? settings.callToAction);
   if (!cta.success) return failure({ code: "invalid_input", message: "Choose CTA " + metaCallToActions.join(", ") });
   if (required.campaign.objective === "traffic") return { ok: true, value: { ...settings, callToAction: cta.data } };
@@ -210,7 +234,7 @@ function pixelOutcome(required: { pixels: z.infer<typeof pixelPageSchema>; pixel
 }
 
 /** Parse fixture metadata or verify the live account, Page and reviewed image before approval. */
-async function campaignMetadata(required: CampaignTranslationInput, optional?: CallOptions): Promise<Outcome<z.infer<typeof resolvedSchema> & { pageId?: string; instagramUserId?: string }>> {
+async function campaignMetadata(required: CampaignTranslationInput, optional?: CallOptions): Promise<Outcome<ResolvedMetadata>> {
   if (required.resolved !== null) return parse({ schema: resolvedSchema, input: required.resolved });
   const read = metadataRead(required, optional);
   if (!read.ok) return read;
@@ -224,12 +248,33 @@ async function campaignMetadata(required: CampaignTranslationInput, optional?: C
   if (!facts.ok) return failure({ code: "invalid_input", message: "Meta account must provide a valid account ID, USD currency and timezone" });
   const page = await livePage({ read: read.value, pageId: required.target.options?.pageId, instagramUserId: required.target.options?.instagramUserId });
   if (!page.ok) return page;
+  const images = await reviewImages(required, optional);
+  if (!images.ok) return images;
   const { creativeDigest, ads } = required.campaign;
-  const signal = AbortSignal.any([AbortSignal.timeout(60000), ...(optional?.signal ? [optional.signal] : [])]);
-  const image = await readReviewedAdImage({ assets: required.assets, assetId: ads[0].creativeId, digest: creativeDigest }, { signal });
-  if (image.ok) return { ok: true, value: { accountId: facts.value.account_id, currency: facts.value.currency, currencyExponent: 2, timezone: facts.value.timezone_name,
-    creativeId: ads[0].creativeId, creativeDigest, vendorCreativeId: "1", ageMin: 18, ageMax: 65, specialAdCategories: [], ...page.value } };
-  return failure({ code: image.error.code, message: image.error.code === "invalid_input"
+  return { ok: true, value: { accountId: facts.value.account_id, currency: facts.value.currency, currencyExponent: 2, timezone: facts.value.timezone_name,
+    creativeId: ads[0].creativeId, creativeDigest, imageDigests: images.value, vendorCreativeId: "1", ageMin: 18, ageMax: 65, specialAdCategories: [], ...page.value } };
+}
+
+/** Match the draft's ordered set digest and freeze each image's own digest for deployment. */
+async function reviewImages({ campaign, assets }: Pick<CampaignTranslationInput, "campaign" | "assets">, optional?: CallOptions): Promise<Outcome<string[]>> {
+  const { ads, creativeDigest } = campaign;
+  const { signal, dispose } = createDeadlineSignal({ waitMs: 60000 }, { signal: optional?.signal });
+  try {
+    const hashes: string[] = [];
+    for (const { creativeId: assetId } of ads) {
+      const image = await readReviewedAdImage({ assets, assetId, digest: ads.length === 1 ? creativeDigest : undefined }, { signal });
+      if (!image.ok) return imageReviewFailure({ code: image.error.code });
+      hashes.push(image.value.digest);
+    }
+    if ((hashes.length === 1 ? hashes[0] : digest({ value: hashes })) !== creativeDigest) return failure({ code: "conflict", message: "Meta creative differs from intent" });
+    return { ok: true, value: hashes };
+  } finally {
+    dispose();
+  }
+}
+
+function imageReviewFailure({ code }: Pick<AppError, "code">): Outcome<never> {
+  return failure({ code, message: code === "invalid_input"
     ? "Select or re-upload the campaign image as JPEG or PNG" : "Select or re-upload the campaign image" });
 }
 

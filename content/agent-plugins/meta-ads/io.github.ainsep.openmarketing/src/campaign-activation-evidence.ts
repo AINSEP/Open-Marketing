@@ -116,8 +116,11 @@ export function decodeActivationMutation({ url, init }: { url: Parameters<typeof
   const prefix = "https://graph.facebook.com/" + adsGraphVersion + "/";
   const href = String(url);
   const match = href.startsWith(prefix) && /^([1-9][0-9]{0,31})$/.exec(href.slice(prefix.length));
-  if (init.method !== "POST" || init.redirect !== "error" || init.body !== "status=ACTIVE" || !match) return;
-  return { action: "activate" as const, entityId: match[1] };
+  if (init.method !== "POST" || init.redirect !== "error" || !match) return;
+  const entityId = match[1];
+  if (init.body === "status=ACTIVE") return { action: "activate" as const, entityId };
+  const budget = typeof init.body === "string" && /^daily_budget=([1-9][0-9]*)$/.exec(init.body);
+  if (budget && Number.isSafeInteger(Number(budget[1]))) return { action: "raise_daily_budget" as const, entityId, dailyBudgetMinor: Number(budget[1]) };
 }
 
 /** Report bounded configured/effective facts without forwarding provider-supplied prose. */

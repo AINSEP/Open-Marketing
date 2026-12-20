@@ -1,16 +1,15 @@
 import type { CallContext, CallOptions, ClockPort, IdPort, Outcome } from "@open-marketing/contracts";
-import type { ErasureParticipantPort, ErasureParticipantRegistry, PrivacyProcessingBlockPort, PrivacyRepoPort } from "./ports.js";
-import type { ErasureRequest, ParticipantProgress, PrivacyService, RetainedSuppressionDigest } from "./types.js";
-import { phases } from "./types.js";
+import type { ErasureParticipantPort, ErasureParticipantRegistry, ErasurePhaseCheckpoint, ErasurePhasePlanPort, PrivacyProcessingBlockPort, PrivacyRepoPort } from "./ports.js";
+import type { ErasurePhase, ErasureRequest, ParticipantProgress, PrivacyService, RetainedSuppressionDigest } from "./types.js";
 import { blockOutcomeSchema, boundary, failure, parseRequest, participantOutcomeSchema, progressStatus, sameRecord, scopeKey, validateInput } from "./validation.js";
 
-type Dependencies = { repo: PrivacyRepoPort; participants: ErasureParticipantRegistry; block: PrivacyProcessingBlockPort; clock: ClockPort; ids: IdPort };
+type Dependencies = { repo: PrivacyRepoPort; participants: ErasureParticipantRegistry; plan: ErasurePhasePlanPort; block: PrivacyProcessingBlockPort; clock: ClockPort; ids: IdPort };
 type Attempt = Dependencies & { context: CallContext; request: ErasureRequest; options?: CallOptions };
 
 /** Thin erasure orchestration. Requests block processing; each advance runs one phase only.
  * Every result is checkpointed before the next effect. Lost checkpoints require participant replay
  * by scoped request/phase identity. Cross-process subject serialization belongs to server jobs.
- * @example const privacy = createPrivacyService({ repo, participants, block, clock, ids });
+ * @example const privacy = createPrivacyService({ repo, participants, plan, block, clock, ids });
  * @complexity O(p+d) bounded state per checkpoint, <=100 sequential participant calls per advance.
  */
 export function createPrivacyService(required: Dependencies): PrivacyService {
@@ -61,12 +60,15 @@ async function loadRequest(required: { repo: PrivacyRepoPort; context: CallConte
   return parsed;
 }
 /** Validate checkpoint acknowledgements before using their data for the next participant effect. */
-async function persistRequest(required: { repo: PrivacyRepoPort; context: CallContext; request: ErasureRequest; operation: "create" | "save"; options?: CallOptions }): Promise<Outcome<ErasureRequest>> {
-  const saved = await required.repo[required.operation]({ context: required.context, request: required.request }, required.options);
+async function persistRequest(required: { repo: PrivacyRepoPort; context: CallContext; request: ErasureRequest; operation: "create" | "save"; expectedPhase?: ErasurePhase; options?: CallOptions }): Promise<Outcome<ErasureRequest>> {
+  const { context, request, expectedPhase } = required;
+  const proposed = parseRequest({ context, request });
+  if (!proposed.ok) return proposed;
+  const saved = await required.repo[required.operation]({ context, request: proposed.value, ...(expectedPhase ? { expectedPhase } : {}) }, required.options);
   if (!saved.ok) return saved;
-  const parsed = parseRequest({ context: required.context, request: saved.value });
+  const parsed = parseRequest({ context, request: saved.value });
   if (!parsed.ok) return parsed;
-  if (!sameRecord({ left: parsed.value, right: required.request })) return failure({ code: "unavailable", message: "Erasure checkpoint acknowledgement mismatch" });
+  if (!sameRecord({ left: parsed.value, right: proposed.value })) return failure({ code: "unavailable", message: "Erasure checkpoint acknowledgement mismatch" });
   return parsed;
 }
 /** Reject overlap by scoped subject, reload after acquiring the local gate, release on every outcome. */
@@ -83,7 +85,12 @@ async function advanceSubject(required: Attempt & { active: Set<string> }): Prom
     if (latest.value.status === "complete") return latest;
     const resolved = resolveParticipants(attempt);
     if (!resolved.ok) return resolved;
-    return await runPhase({ ...attempt, resolved: resolved.value });
+    return await required.plan.advance({
+      request: attempt.request,
+      run: ({ phase }) => phase === attempt.request.phase ? runPhase({ ...attempt, resolved: resolved.value })
+        : Promise.resolve(failure({ code: "unavailable", message: "Erasure plan phase does not match its checkpoints" })),
+      checkpoint: input => persistRequest({ ...attempt, request: phaseCheckpoint(input), operation: "save", expectedPhase: attempt.request.phase }),
+    });
   } finally { required.active.delete(key); }
 }
 /** The same idempotent dispatch barrier is rechecked on every attempt, including completed ones. */
@@ -107,7 +114,8 @@ function resolveParticipants(required: Attempt): Outcome<ErasureParticipantPort[
   }
   return { ok: true, value: resolved };
 }
-/** Sequential checkpoints; completed participants are skipped, pending never opens the next phase. */
+// JINI gap: phase completion cannot store each participant’s pending/failed progress, counts and suppression digests.
+/** Sequential checkpoints skip completed participants and stop on failed work. */
 async function runPhase(required: Attempt & { resolved: ErasureParticipantPort[] }): Promise<Outcome<ErasureRequest>> {
   let request = required.request;
   for (const participant of required.resolved) {
@@ -116,9 +124,7 @@ async function runPhase(required: Attempt & { resolved: ErasureParticipantPort[]
     request = checkpoint.value;
     if (request.participants.some(progress => progress.phase === request.phase && progress.participantId === participant.id && progress.status === "failed")) return checkpoint;
   }
-  const current = request.participants.filter(progress => progress.phase === request.phase);
-  if (!current.every(progress => progress.status === "complete")) return { ok: true, value: request };
-  return persistRequest({ ...required, request: finishPhase({ request }), operation: "save" });
+  return { ok: true, value: request };
 }
 /** Failed/unknown outcomes record a failed checkpoint; no later participant effect on this attempt. */
 async function runParticipant(required: Attempt & { participant: ErasureParticipantPort }): Promise<Outcome<ErasureRequest>> {
@@ -130,6 +136,8 @@ async function runParticipant(required: Attempt & { participant: ErasureParticip
   const parsed = participantOutcomeSchema.safeParse(result);
   const outcome = parsed.success ? parsed.data : failure({ code: "unavailable", message: "Invalid erasure participant result" });
   const update = checkpointRequest({ request: required.request, participantId: required.participant.id, previous, outcome });
+  // Commit the last participant and its attestation timestamp together in the phase checkpoint.
+  if (update.status === "complete") return { ok: true, value: update };
   return persistRequest({ ...required, request: update, operation: "save" });
 }
 /** A late digest or decreasing count fails closed instead of allowing removal to advance. */
@@ -153,11 +161,11 @@ function mergeDigests(required: { previous: readonly RetainedSuppressionDigest[]
   const digests = new Map([...required.previous, ...required.supplied].map(digest => [JSON.stringify(digest), digest]));
   return [...digests.values()];
 }
-/** Open only the next phase after all checkpoints; attest is the sole terminal completion. */
-function finishPhase(required: { request: ErasureRequest }): ErasureRequest {
+/** Materialize the planner's transition together with its new participant checkpoint slots. */
+function phaseCheckpoint(required: ErasurePhaseCheckpoint): ErasureRequest {
   const { request } = required;
-  if (request.phase === "attest") return { ...request, status: "complete" };
-  const phase = phases[phases.indexOf(request.phase) + 1];
+  if ("attestedAt" in required) return { ...request, attestedAt: required.attestedAt };
+  const phase = required.nextPhase;
   const next: ParticipantProgress[] = request.participants.filter(progress => progress.phase === "plan").map(progress => ({ participantId: progress.participantId, phase, status: "pending", removedCount: 0 }));
   return { ...request, phase, status: "pending", participants: [...request.participants, ...next] };
 }
