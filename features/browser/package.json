@@ -22,8 +22,8 @@
     "test": "vitest run tests"
   },
   "dependencies": {
-    "@jini-ai/agentic": "0.7.38",
-    "@jini-ai/core": "0.7.38",
+    "@jini-ai/agentic": "0.7.39",
+    "@jini-ai/core": "0.7.39",
     "@open-marketing/contracts": "workspace:*",
     "zod": "4.6.7"
   },
