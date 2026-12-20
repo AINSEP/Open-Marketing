@@ -27,8 +27,8 @@ function leadWindow({ value }: { value: CampaignResults }) {
     return start === null || end === null ? undefined : { start, end };
 }
 export function savedResultsDefinition(required: { reporting: NonNullable<OmFeatureServices['reporting']> }): OmToolDefinition {
-    return { ...serviceDefinition({ name: savedResultsToolName, capability: `Read saved campaign results for lead attribution and ad performance.
-Use when: You need attributed and unattributed verified lead counts for enquiries, plus saved clicks, impressions and spend.
+    return { ...serviceDefinition({ name: savedResultsToolName, capability: `Read campaign results with attributed and unattributed verified lead counts for enquiries.
+Use when: You need saved clicks, impressions, spend or verified leads for an account or ad.
 Don't use when: You want to fetch new numbers from the ad platform — use om_measure_refresh instead.
 Arguments: Use the account identifiers and local reporting days. Provide vendorAdId for one ad's saved metrics and deployment plan.
 Returns: Campaign results with observations, missingDays, and attributed and unattributed verified lead counts for enquiries, or the saved ad result. Check coverage and provenance before reporting totals.
