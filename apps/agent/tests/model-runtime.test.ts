@@ -271,7 +271,8 @@ it.each([
     { code: 'invalid_input' as const, message: 'Invalid query.tab. Use navigation.open with a tab.' },
     { code: 'invalid_input' as const, message: 'Invalid components[0].props. Put fields directly beside id and component.' },
     { code: 'unavailable' as const, message: 'The chart could not be rendered. Studio displays its data as a table fallback.' },
-])('retains the public Studio failure reason in the model reply and transcript / $message', async ({ code, message }) => {
+    { code: 'invalid_input' as const, message: 'Missing: image, link' },
+])('retains the public failure reason in the model reply and transcript / $message', async ({ code, message }) => {
     const f = await fixture({ transport: 'memory' });
     f.client.executeTool = async () => ({ ok: false, error: { code, message, retryable: false } });
     try {
@@ -348,7 +349,7 @@ it('holds the real Jini tool callback open and sends the approved output in the 
     } finally { approved.resolve(); await f.dispose(); }
 });
 
-it.each(['failed', 'unknown'] as const)('approval polling reports %s to the model and keeps the retained outcome', async status => {
+it.each(['failed', 'unknown'] as const)('approval polling keeps %s distinct in retained tool results', async status => {
     const f = await fixture({ transport: 'memory', pending: true });
     const refusal = { code: 'forbidden', message: 'Fixture approval authority changed', retryable: false } as const;
     f.client.wait = async () => undefined;
@@ -358,7 +359,7 @@ it.each(['failed', 'unknown'] as const)('approval polling reports %s to the mode
     f.client.operation = async input => ({ ok: true, value: { status, operationId: input.operationId, error: refusal } });
     try {
         value({ result: await f.runtime.startRun(run({})) });
-        await vi.waitFor(() => expect(f.published.at(-1)?.kind).toBe('ended'));
+        await vi.waitFor(() => expect(f.published.at(-1)?.kind).toBe(status === 'unknown' ? 'error' : 'ended'));
         const events = await f.events();
         const request = toolRequestedPayloadSchema.parse(events.find(event => event.kind === 'tool_requested')?.payload);
         const results = events.filter(event => (event.payload as { type?: string }).type === 'tool_result').map(event => toolResultPayloadSchema.parse(event.payload));
@@ -368,15 +369,17 @@ it.each(['failed', 'unknown'] as const)('approval polling reports %s to the mode
                 message: 'OM could not verify the outcome. Reconcile before retrying.' } });
             expect(events).toContainEqual(expect.objectContaining({ payload: { type: 'confirmation_resolved', cardId: 'exact-card',
                 operationId: request.call.operationId, status: 'unknown' } }));
+            expect(f.upstreamRequests).toHaveLength(1);
         }
         expect(results.every(payload => payload.operationId === request.call.operationId)).toBe(true);
         expect(JSON.stringify(events)).not.toContain(refusal.message);
         expect(f.published).toEqual(events);
-        expect(f.upstreamRequests).toHaveLength(2);
-        const outcome = results.at(-1)?.result;
-        expect(JSON.parse(f.upstreamRequests[1].body).messages.at(-1).content).toEqual([
-            { type: 'tool_result', tool_use_id: 'provider-call', content: JSON.stringify(outcome && 'error' in outcome ? outcome.error : null), is_error: true },
-        ]);
+        if (status === 'failed') {
+            expect(f.upstreamRequests).toHaveLength(2);
+            expect(JSON.parse(f.upstreamRequests[1].body).messages.at(-1).content).toEqual([
+                { type: 'tool_result', tool_use_id: 'provider-call', content: JSON.stringify({ code: 'forbidden', message: 'This tool call was denied.' }), is_error: true },
+            ]);
+        }
     } finally { await f.dispose(); }
 });
 
