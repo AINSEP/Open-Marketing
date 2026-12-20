@@ -57,21 +57,8 @@ export function useStudioChatPane(input: Parameters<typeof useChatPane>[0]): Ret
     if (queued) releaseQueuedAttachments({ attachments: queued.attachments });
   };
   const displayed = useMemo(() => visible.map(message => readableAssistantMessage({ message: displayFailure(message) })), [visible]);
-  return { ...pane, ...draftSendControls({ pane, composer }), cancelQueuedMessage, conversation: { ...pane.conversation, messages: displayed, cancel,
+  return { ...pane, composer, cancelQueuedMessage, conversation: { ...pane.conversation, messages: displayed, cancel,
     sendError: retained ? null : pane.conversation.sendError } };
-}
-
-// Open Marketing requires a prompt even when Jini has staged attachments.
-function draftSendControls({ pane, composer }: { pane: ReturnType<typeof useChatPane>; composer: ReturnType<typeof useChatPane>['composer'] }) {
-  const hasPrompt = composer.draft.trim().length > 0;
-  const canSubmit = composer.canSubmit && hasPrompt;
-  return {
-    composer: { ...composer, canSubmit },
-    canSend: pane.canSend && hasPrompt,
-    send: async () => { if (hasPrompt) await pane.send(); },
-    sendAsNewMessage: async () => { if (hasPrompt) await pane.sendAsNewMessage(); },
-    interruptSend: () => { if (hasPrompt) pane.interruptSend(); },
-  };
 }
 
 function retainUnconfirmedMessage(required: { messages: JiniMessage[]; retained?: ChatState['unconfirmedMessage'] }): JiniMessage[] {

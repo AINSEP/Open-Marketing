@@ -931,7 +931,7 @@ it('stages a ZIP as a file alongside four images and still rejects a fifth image
   } finally { host.dispose(); }
 });
 
-it('shares ten document slots across picker, paste and drop and sends them with the typed prompt', async () => {
+it('shares ten document slots across picker, paste and drop and sends an attachment-only turn', async () => {
   const host = serverUsageFixture({ cancelled: false, usage: { kind: 'usage', costBasis: 'unavailable', complete: false } });
   // Radix menus open on pointerdown, so the two menu clicks stay real; everything else is fireEvent.
   const user = userEvent.setup({ delay: null }), start = vi.spyOn(host.props.api, 'start');
@@ -966,11 +966,10 @@ it('shares ten document slots across picker, paste and drop and sends them with 
     await add({ files: files.slice(10) });
     await screen.findByRole('button', { name: 'Remove document-10.pdf' });
     expect(screen.getAllByTestId('attachment-chip')).toHaveLength(10);
-    await user.type(screen.getByRole('textbox'), 'Summarize these documents');
     fireEvent.click(screen.getByRole('button', { name: 'Send' }));
     await screen.findByText('Server reply');
     expect(start).toHaveBeenCalledWith(expect.objectContaining({
-      message: expect.objectContaining({ text: 'Summarize these documents' }),
+      message: expect.objectContaining({ text: expect.stringMatching(/review the attached file/i) }),
       attachments: files.slice(1).map(file => attachmentReference({ file })),
     }));
   } finally { host.completion.resolve(); host.dispose(); }
@@ -1086,31 +1085,6 @@ it('reserves overlapping batches before upload and releases failed or aborted re
   await act(async () => { await host.props.session.newConversation(); });
   await act(async () => { await expect(view.result.current.pane.uploadAttachments!(files, second)).resolves.toHaveLength(4); });
  } finally { host.dispose(); }
-});
-
-it('requires a message before sending an attached CSV', async () => {
-  const host = testStudio();
-  const start = vi.spyOn(host.props.api, 'start');
-  host.props.api.attachments = { upload: async input => ({ ok: true, value: attachmentReference(input) }) };
-  try {
-    await host.props.session.refresh();
-    render(createElement(OMChatPane, { ...host.props, sample: false, available: true, open: true, toggle() {} }), { wrapper: TestChatProviders });
-    const input = screen.getByPlaceholderText('Ask the assistant to do something…');
-    await act(async () => {
-      fireEvent.drop(screen.getByTestId('chat-pane-file-drop-target'), {
-        dataTransfer: fileTransfer({ files: [new File(['name,total\nJune,10'], 'totals.csv')] }),
-      });
-    });
-    await screen.findByRole('button', { name: 'Remove totals.csv' });
-    const send = screen.getByRole<HTMLButtonElement>('button', { name: 'Send' });
-    expect(send.disabled).toBe(true);
-    await userEvent.setup().type(input, '{Enter}');
-    expect(start).not.toHaveBeenCalled();
-    fireEvent.change(input, { target: { value: 'Summarize the totals' } });
-    expect(send.disabled).toBe(false);
-    fireEvent.click(send);
-    await waitFor(() => expect(start).toHaveBeenCalledOnce());
-  } finally { host.dispose(); }
 });
 
 it('counts queued images and documents until cancellation or run acceptance and opens capacity for the next turn', async () => {
