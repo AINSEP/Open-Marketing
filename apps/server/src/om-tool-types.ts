@@ -56,7 +56,8 @@ export interface CreativeToolBinding {
     generate(required: { context: CallContext; input: CreativeToolInput; operationId: string }): Promise<Outcome<unknown>>;
 }
 export type OmToolPolicy = 'read' | 'write' | 'destructive' | 'spend' | 'generation' | 'internal';
-export type ActivationTarget = { operationId: string; entityId: string; action: 'activate' };
+export type ActivationTarget = { operationId: string; entityId: string } & (
+    { action: 'activate' } | { action: 'raise_daily_budget'; dailyBudgetMinor: number });
 type ActivationMutation<T> = ActivationTarget & { send(): Promise<Outcome<T>> };
 export type ActivationGuard = <T>(input: ActivationMutation<T> & { permit: DispatchPermit }) => Promise<Outcome<T>>;
 

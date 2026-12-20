@@ -42,7 +42,7 @@ export interface OmFeatureServices {
     tracking?: ReturnType<typeof bindTracking>;
     privacy?: PrivacyService;
     measure?: MeasureService;
-    reporting?: Pick<ReturnType<typeof bindReporting>, 'results' | 'enqueue'> & Partial<Pick<ReturnType<typeof bindReporting>, 'preflight' | 'defaultAccount'>>;
+    reporting?: Pick<ReturnType<typeof bindReporting>, 'results' | 'enqueue'> & Partial<Pick<ReturnType<typeof bindReporting>, 'preflight' | 'defaultAccount' | 'adResults'>>;
     campaignWorkflow?: CampaignService;
     campaignDeployment?: OmToolDefinition;
     /** Pause a sent campaign at its ad platform (hand control and `om_campaign_pause`). */
