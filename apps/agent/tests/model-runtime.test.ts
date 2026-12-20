@@ -268,19 +268,20 @@ it('a refused OM tool retains one terminal result and the model turn continues',
 });
 
 it.each([
-    'Invalid query.tab. Use navigation.open with a tab.',
-    'Invalid components[0].props. Put fields directly beside id and component.',
-])('retains the public Studio repair in the model reply and transcript / %s', async message => {
+    { code: 'invalid_input' as const, message: 'Invalid query.tab. Use navigation.open with a tab.' },
+    { code: 'invalid_input' as const, message: 'Invalid components[0].props. Put fields directly beside id and component.' },
+    { code: 'unavailable' as const, message: 'The chart could not be rendered. Studio displays its data as a table fallback.' },
+])('retains the public Studio failure reason in the model reply and transcript / $message', async ({ code, message }) => {
     const f = await fixture({ transport: 'memory' });
-    f.client.executeTool = async () => ({ ok: false, error: { code: 'invalid_input', message, retryable: false } });
+    f.client.executeTool = async () => ({ ok: false, error: { code, message, retryable: false } });
     try {
         value({ result: await f.runtime.startRun(run({})) });
         await vi.waitFor(() => expect(f.published.at(-1)?.kind).toBe('ended'));
         expect(f.published.find(event => event.kind === 'tool_result')?.payload).toMatchObject({
-            result: { status: 'failed', error: { code: 'invalid_input', message } },
+            result: { status: 'failed', error: { code, message } },
         });
         expect(JSON.parse(f.upstreamRequests[1].body).messages.at(-1).content).toEqual([
-            { type: 'tool_result', tool_use_id: 'provider-call', content: JSON.stringify({ code: 'invalid_input', message }), is_error: true },
+            { type: 'tool_result', tool_use_id: 'provider-call', content: JSON.stringify({ code, message }), is_error: true },
         ]);
     } finally { await f.dispose(); }
 });
