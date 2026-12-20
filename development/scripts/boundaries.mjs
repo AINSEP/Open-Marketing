@@ -83,6 +83,8 @@ const edgeRules = [
  ['vendor-outside-plugin', ({ from, specifier }) => !from.startsWith('content/agent-plugins/') && /^(google-ads-api|@googleads|facebook-nodejs-business-sdk|@higgsfield)/.test(specifier)],
  ['server-agent-runtime', ({ from, specifier, names }) => from.startsWith('apps/server/') && /^@jini-ai\/(agent-runtime|daemon)/.test(specifier) && specifier !== '@jini-ai/daemon/surface-exchanges'
    && !daemonCalendarAllowed({ from, specifier, names })
+   // This composition binding exposes only the inert SQLite event store.
+   && !(from === 'apps/server/src/composition/assistant-event-log.ts' && /^@jini-ai\/daemon\/store\/event-log\/sql(ite)?$/.test(specifier))
    // Only the server's host-timer and outbox adapter may use the daemon's inert scheduler port.
    && !(specifier === '@jini-ai/daemon/scheduler' && /^apps\/server\/src\/composition\/(serve|workers)\.ts$/.test(from))],
 ];

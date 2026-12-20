@@ -1,12 +1,12 @@
 /** Server-owned request evidence. No agent-supplied number can establish a charge. */
 // JINI gap: The model broker emits request ledger rows; it has no OM conversation-prefix read model or pricing provenance fields.
 import { z } from 'zod';
-import { sql } from 'kysely';
-import type { KyselyKernel } from '@jini-ai/db/kernel';
 import type { AssistantUsage, ModelProvider, RunGrantMetadata } from '@open-marketing/contracts';
 import { decimalToMicros, reportedUsageSchema } from '@open-marketing/contracts';
 import type { CampaignSqlPort } from '@open-marketing/campaigns';
 import type { RequestUsage } from './model-protocols.js';
+
+import type { AssistantEventReads, UsageScope } from './assistant-event-reads.js';
 
 type Pricing = ModelProvider['models'][number]['pricing'];
 /** Convert only consumed categories; missing rates stay unknown rather than becoming free. */
@@ -48,20 +48,9 @@ export async function appendUsage(required: { db: CampaignSqlPort; grant: RunGra
  if (written.rowCount !== 1) throw new Error('Model request limit reached');
 }
 /** Read scoped turn usage and the conversation prefix when its transcript still exists. */
-export async function readUsage(required: { kernel: Pick<KyselyKernel<unknown>, 'query'>; runId: string; ownerId: string; workspaceId: string }): Promise<AssistantUsage> {
- const rows = await required.kernel.query(sql<Record<string, unknown>>`SELECT r.run_id, json_extract(r.settings_json,'$.settings.mode') AS mode,
- COUNT(CASE WHEN u.kind='intent' THEN 1 END) AS intents, COUNT(CASE WHEN u.kind='completion' THEN 1 END) AS receipts,
- COUNT(json_extract(u.evidence_json,'$.costUsdMicros')) AS priced, SUM(u.input_tokens) AS input_tokens, SUM(u.output_tokens) AS output_tokens,
- CAST(SUM(CAST(json_extract(u.evidence_json,'$.costUsdMicros') AS INTEGER)) AS TEXT) AS cost,
- m.position AS transcript_position, m.ended_at-COALESCE(m.started_at,m.created_at) AS duration,
- (SELECT e.event_json FROM om_assistant_events e WHERE e.run_id=r.run_id AND json_extract(e.event_json,'$.kind') IN ('ended','cancelled','error') ORDER BY e.sequence DESC LIMIT 1) AS terminal
- FROM om_assistant_runs r LEFT JOIN ai_chat_messages m ON m.id=r.message_id
- LEFT JOIN om_model_usage u ON u.run_id=r.run_id AND u.owner_id=r.owner_id AND u.workspace_id=r.workspace_id
- WHERE r.owner_id=${required.ownerId} AND r.workspace_id=${required.workspaceId}
- AND r.conversation_id=(SELECT conversation_id FROM om_assistant_runs WHERE run_id=${required.runId} AND owner_id=${required.ownerId} AND workspace_id=${required.workspaceId})
- AND (m.position <= (SELECT position FROM ai_chat_messages WHERE run_id=${required.runId} AND role='assistant')
-   OR (m.id IS NULL AND r.run_id=${required.runId}))
- GROUP BY r.run_id,m.position ORDER BY m.position`);
+export async function readUsage(required: UsageScope & { eventReads: Pick<AssistantEventReads, 'usageEvidence'> }): Promise<AssistantUsage> {
+ const { runId, ownerId, workspaceId } = required;
+ const rows = await required.eventReads.usageEvidence({ runId, ownerId, workspaceId });
  const turns = rows.filter(row => row.mode !== 'sandbox').map(usageTurn);
  const current = turns.find(turn => turn.runId === required.runId);
  const hasTranscript = rows[0]?.transcript_position != null;

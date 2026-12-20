@@ -608,6 +608,34 @@ it('privacy blocks before phases, failed removal remains blocked, retry purges a
     } finally { await f.close(); }
 });
 
+it('resumes an existing erasure after a restart and persists its first committed attestation time', async () => {
+    const f = await fixture({});
+    try {
+        const { identity, privacy: { privacy } } = f.adapters();
+        const subject = await identity.contacts.upsert({ context: f.context, identifiers: [{ kind: 'email', raw: 'attest@example.test' }] });
+        if (!subject.ok) throw new Error('Missing subject');
+        const requested = await privacy.requestErasure({ context: f.context, subjectId: subject.value.subjectId });
+        if (!requested.ok) throw new Error('Missing erasure request');
+        const input = { context: f.context, requestId: requested.value.requestId };
+
+        for (const phase of ['externalRemoval', 'purgeLocal', 'attest']) {
+            expect(await privacy.advance(input)).toMatchObject({ ok: true, value: { phase, status: 'pending' } });
+        }
+        const persisted = f.native.prepare("SELECT json_type(payload, '$.attestedAt') AS attestation FROM privacy_request WHERE request_id=?");
+        expect(persisted.get(input.requestId)).toEqual({ attestation: null });
+        await f.restart();
+        f.advance({ ms: 5000 });
+
+        const reopened = f.adapters().privacy.privacy;
+        const attestedAt = f.clock.now({});
+        const completed = await reopened.advance(input);
+        expect(completed).toMatchObject({ ok: true, value: { phase: 'attest', status: 'complete', attestedAt } });
+        await f.restart();
+        f.advance({ ms: 5000 });
+        expect(await f.adapters().privacy.privacy.advance(input)).toEqual(completed);
+    } finally { await f.close(); }
+});
+
 it('the actual boot root seeds the public form and starts/stops its acceptance worker without owner authentication', async () => {
     const directory = await fs.mkdtemp(join(tmpdir(), 'om-i3-boot-'));
     const studioRoot = join(directory, 'studio');
