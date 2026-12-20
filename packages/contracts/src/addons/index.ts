@@ -251,13 +251,13 @@ export const chartProviderCursorSchema = z.strictObject({ revision: digestSchema
 export const chartProviderPageSchema = chartProviderListSchema.extend({ revision: digestSchema, nextCursor: chartProviderCursorSchema.nullable() });
 
 /** Agent Plugins declare CLI membership and data-only launch settings; Jini owns native flags. */
-export const cliDeclarationSchema = z.strictObject({ runtimeId: idSchema.max(128), label: z.string().min(1).max(80).optional(), fullAccessOnly: z.boolean().optional(), notice: z.string().max(500).optional(), execution: z.enum(['enabled', 'deferred']),
+export const cliDeclarationSchema = z.object({ runtimeId: idSchema.max(128), label: z.string().min(1).max(80).optional(), fullAccessOnly: z.boolean().optional(), notice: z.string().max(500).optional(), execution: z.enum(['enabled', 'deferred']),
  nativeBrowserLabel: z.string().min(1).max(80).optional(), browserFallbackGuidance: cliBrowserGuidanceSchema.optional(),
  allowedTools: cliAllowedToolsSchema.optional(), disallowedTools: cliDisallowedToolsSchema.optional(),
  modelArgv: z.array(z.string().min(1).max(256)).min(1).max(16).optional(), effortArgv: z.array(z.string().min(1).max(256)).min(1).max(16).optional(),
  reason: z.string().max(200).optional(), settings: boundedJsonSchema.pipe(z.record(z.string(), z.json())).optional(),
  /** Env-keyed model providers this CLI lists only when the named variable is in its process env. Names only; the owner opts in per runtime. */
- providerKeys: z.array(z.strictObject({ provider: cliProviderIdSchema, env: cliProviderEnvNameSchema })).max(16).optional() }).superRefine((value, ctx) => {
+ providerKeys: z.array(z.object({ provider: cliProviderIdSchema, env: cliProviderEnvNameSchema })).max(16).optional() }).superRefine((value, ctx) => {
  if (value.execution === 'enabled' && !value.modelArgv) ctx.addIssue({ code: 'custom', path: ['modelArgv'], message: 'An enabled CLI runtime must declare modelArgv.' });
  for (const key of ['provider', 'env'] as const) {
   const names = (value.providerKeys ?? []).map(item => item[key]);
