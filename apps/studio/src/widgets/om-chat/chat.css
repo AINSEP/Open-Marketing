@@ -56,6 +56,9 @@
 }
 .om-jini-chat .jini-chat-pane__body { flex:1; }
 .om-jini-chat .jini-chat-pane__header { position:relative; gap:var(--jini-space-2); min-height:0; padding:var(--jini-space-3) var(--jini-space-4); }
+/* Chat page: the shell topbar and the chat header both pad 12px, which stacked into a tall gap. */
+.workspace-main:has(.om-jini-chat.chat-page) > .topbar { padding-bottom:var(--jini-space-1); }
+.om-jini-chat.chat-page .jini-chat-pane--workspace > .jini-chat-pane__header { padding-top:0; }
 .om-jini-chat .jini-chat-pane__heading { flex:1; }
 .om-jini-chat .jini-chat-pane__title { font-size:var(--jini-font-size-base); }
 .om-jini-chat .dock-header-tip { display:inline-flex; flex-shrink:0; }
