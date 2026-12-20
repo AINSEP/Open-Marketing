@@ -52,7 +52,7 @@ export function useOperationReview(required: Pick<ShellProps, 'api' | 'runtime' 
 }
 /** Legacy Connections, Integrations and core Plugins links open the Add-ons pages that own the real controls. */
 const addonDestinations: Partial<Record<StudioNavigationTarget, StudioNavigationTarget>> = {
-  connections: "/addons/agent-plugins", "/addons/integrations": "/addons/agent-plugins", plugins: "/addons/plugins",
+  connections: "/addons/agent-plugins", "/connect": "/addons/agent-plugins", "/addons/integrations": "/addons/agent-plugins", plugins: "/addons/plugins",
 };
 function addonDestination({ target }: { target: StudioNavigationTarget }): StudioNavigationTarget {
   return addonDestinations[target] ?? target;

@@ -64,7 +64,7 @@ it("lists only the contributed admin links and keeps host navigation intact", ()
   expect(parseStudioSnapshot({ input: legacy })).toMatchObject({ ok: true, value: { contributions: [] } });
   const explicitEmpty = parseStudioSnapshot({ input: { ...snapshot, contributions: [] } });
   expect(explicitEmpty).toMatchObject({ ok: true, value: { contributions: [] } });
-  expect(navigationGroups({ contributions: [] }).find(group => group.label === 'ADD-ONS')?.targets).toEqual([]);
+  expect(navigationGroups({ contributions: [] }).find(group => group.label === 'ADD-ONS')?.targets).toEqual(['/connect']);
   expect(parseStudioSnapshot({ input: { ...snapshot, contributions: [addonEntries[0], addonEntries[0]] } }).ok).toBe(false);
 });
 
