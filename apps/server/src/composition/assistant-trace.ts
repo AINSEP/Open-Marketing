@@ -2,9 +2,10 @@ import { z } from 'zod';
 import { createAiTraceRecorder, type AiTraceSink } from '@jini-ai/core/contracts/ai-trace';
 import type { ObservabilityPort } from '@jini-ai/core/contracts/observability';
 import { endOnce, startOperation, type ErrorReporter } from '@jini-ai/core/errors/reporter';
-import { toolRequestedPayloadSchema, toolResultPayloadSchema } from '@open-marketing/contracts';
+import { assistantFailureDetailMaxChars, cliFailureSchema, modelFailureSchema, toolRequestedPayloadSchema, toolResultPayloadSchema } from '@open-marketing/contracts';
 import type { ClockPort, RunEvent } from '@open-marketing/contracts';
 import type { ModelTrace } from '../inbound/model.js';
+import { redactFailureText } from '../failure-detail.js';
 
 const operation = 'server.assistant.run';
 const deltaPayload = z.object({ text: z.string() });
@@ -51,13 +52,48 @@ function runOutcome({ kind }: RunEvent) {
     }
 }
 
+/** Run diagnostics work with or without a configured trace sink. Only redacted text is retained. */
+export function createRunFailure({ exactSecrets, trace }: {
+    exactSecrets: readonly string[]; trace?: Pick<ModelTrace, 'requesting' | 'usage'>;
+}) {
+    const secrets = [...exactSecrets];
+    let firstModelDetail: string | undefined;
+    const modelTrace: ModelTrace = {
+        requesting(input) {
+            if (!secrets.includes(input.apiKey)) secrets.push(input.apiKey);
+            trace?.requesting(input);
+        },
+        usage(input) { trace?.usage(input); },
+        failed({ error }) {
+            const status = error.status === undefined ? '' : ' (HTTP ' + error.status + ')';
+            const detail = redactFailureText({ text: error.vendorMessage, exactSecrets: secrets,
+                maxChars: assistantFailureDetailMaxChars - status.length }) + status;
+            if (detail) firstModelDetail ??= detail.trim();
+        },
+    };
+    return {
+        modelTrace,
+        event({ event }: { event: RunEvent }): RunEvent {
+            if (event.kind !== 'error') return event;
+            const payload = terminalFailure({ payload: event.payload });
+            if (!payload) return event;
+            const { detail, ...rest } = payload;
+            const safe = firstModelDetail || redactFailureText({ text: detail, exactSecrets: secrets });
+            return { ...event, payload: safe ? { ...rest, detail: safe } : rest };
+        },
+    };
+}
+
+function terminalFailure({ payload }: { payload: RunEvent['payload'] }) {
+    return cliFailureSchema.safeParse(payload).data ?? modelFailureSchema.safeParse(payload).data;
+}
+
 /** Own one Jini recorder and one incident receipt per admitted run. */
 function startAssistantTrace(required: Dependencies & TraceRun) {
     const tracker = startOperation({ observability: required.observability, name: operation });
     const traceId = tracker.traceIds?.()?.traceId;
     const exactSecrets = [...required.exactSecrets, required.bearer];
     let recorder: ReturnType<typeof createAiTraceRecorder> | undefined;
-    let modelError: unknown;
     let incidentId: string | undefined;
     function open({ model, provider }: { model?: string; provider?: string } = {}) {
         if (recorder) return recorder;
@@ -68,21 +104,19 @@ function startAssistantTrace(required: Dependencies & TraceRun) {
         recorder.start({ input: required.prompt });
         return recorder;
     }
-    const modelTrace: ModelTrace = {
+    const modelTrace: Pick<ModelTrace, 'requesting' | 'usage'> = {
         requesting({ model, provider, apiKey }) {
-            modelError = undefined;
             if (!exactSecrets.includes(apiKey)) exactSecrets.push(apiKey);
             open({ model, provider }).observe({ type: 'status', label: 'requesting', model });
         },
         usage({ usage }) { recorder?.observe({ type: 'usage', usage }); },
-        failed({ error }) { modelError = error; },
     };
     return {
         modelTrace,
-        incident({ kind }: RunEvent) {
+        incident({ kind, payload }: RunEvent) {
             if (kind !== 'error') return;
             return incidentId ??= required.reporter.record({
-                error: modelError ?? new Error('Assistant run interrupted'), step: 'Run assistant', operation, tracker,
+                error: new Error(terminalFailure({ payload })?.detail ?? 'Assistant run interrupted'), step: 'Run assistant', operation, tracker,
             }, { exactSecrets }).errorId;
         },
         observe(event: RunEvent) {
@@ -91,7 +125,8 @@ function startAssistantTrace(required: Dependencies & TraceRun) {
             const outcome = runOutcome(event);
             if (!outcome) return;
             const ai = open();
-            if (outcome === 'failed') ai.observe({ type: 'error', message: 'Assistant run interrupted', code: 'unavailable' });
+            if (outcome === 'failed') ai.observe({ type: 'error',
+                message: terminalFailure(event)?.detail ?? 'Assistant run interrupted', code: 'unavailable' });
             ai.finish({ outcome });
             endOnce({ tracker, verdict: { outcome, failed: outcome === 'failed' } });
         },

@@ -13,13 +13,14 @@ import { failure, routes, type HttpRuntime } from '../cli/http.js';
 import type { AssistantRuns } from '../runs.js';
 import type { OwnerRunPort } from '../ports.js';
 import { runDeadlineMs } from '../run-limits.js';
-import { agentPluginsPayloadSchema, toolRequestedPayloadSchema, toolResultPayloadSchema, approvalPayloadSchema, cliFailureSchema, cliHostEnvironmentSchema, cliProviderEnvAllowed, cliProviderEnvValue, cliSessionSchema, reportedUsageSchema } from '@open-marketing/contracts';
+import { agentPluginsPayloadSchema, toolRequestedPayloadSchema, toolResultPayloadSchema, approvalPayloadSchema, cliFailureSchema, cliHostEnvironmentSchema, cliProviderEnvAllowed, cliProviderEnvValue, cliSessionSchema, modelFailureSchema, reportedUsageSchema } from '@open-marketing/contracts';
 import { publicAssistantEvent } from '../conversation-cli-sessions.js';
 import type { RunGrantVerifierPort, SandboxCallbacks } from '../inbound/om.js';
 import type { FrontendSessions } from '../inbound/frontend.js';
 import type { AssistantRunRequest, StudioScreen } from '@open-marketing/contracts';
 import { readCliDiagnostics, type CliDiagnostic } from './agent-cli-diagnostics.js';
-import type { AssistantTraceHost } from './assistant-trace.js';
+import { redactFailureText } from '../failure-detail.js';
+import { createRunFailure, type AssistantTraceHost } from './assistant-trace.js';
 
 type RunPage = z.infer<typeof routes.runEvents.schema>;
 type RunStatus = RunPage['status'];
@@ -29,6 +30,7 @@ interface LocalRun {
     context: CallContext; grant: RunGrantMetadata; status: RunStatus; events: RunEvent[]; mode: 'sandbox' | 'model' | 'cli';
     bytes: number; controlReady: boolean; cancelOnStart?: RunTrace;
     trace?: ReturnType<AssistantTraceHost['start']>;
+    failure: ReturnType<typeof createRunFailure>;
 }
 interface AgentChild { origin: string; pid: number; stop(required: Record<string, never>): Promise<Outcome<void>> }
 /** Concrete process/fetch effects are replaceable by the shared in-memory integration harness. */
@@ -177,7 +179,6 @@ function validEvent(required: { run: LocalRun; event: RunEvent }): boolean {
 
 const modelEndedPayloadSchema = z.strictObject({ usage: reportedUsageSchema.optional() });
 const cliEndedPayloadSchema = modelEndedPayloadSchema.extend({ cliSession: cliSessionSchema.optional() });
-const modelErrorPayloadSchema = modelEndedPayloadSchema.extend({ code: z.literal('unavailable') });
 
 /** Model display events use the shared payload contracts; tool execution stays in R3. */
 function validModelPayload(required: { event: RunEvent; run: LocalRun }): boolean {
@@ -186,7 +187,7 @@ function validModelPayload(required: { event: RunEvent; run: LocalRun }): boolea
         case 'agent_plugins': return agentPluginsPayloadSchema.safeParse(payload).data?.conversationId === required.run.grant.conversationId;
         case 'delta': return z.strictObject({ text: z.string().max(65536) }).safeParse(payload).success;
         case 'ended': return (required.run.mode === 'cli' ? cliEndedPayloadSchema : modelEndedPayloadSchema).safeParse(payload).success;
-        case 'error': return cliFailureSchema.safeParse(payload).success || modelErrorPayloadSchema.safeParse(payload).success;
+        case 'error': return cliFailureSchema.safeParse(payload).success || modelFailureSchema.safeParse(payload).success;
         case 'tool_requested': return toolRequestedPayloadSchema.safeParse(payload).success || approvalPayloadSchema.safeParse(payload).success;
         case 'tool_result': return toolResultPayloadSchema.safeParse(payload).success || approvalPayloadSchema.safeParse(payload).success;
         default: return sandboxEvent.safeParse({ kind, payload }).success;
@@ -220,8 +221,9 @@ function admitEvent(required: { run: LocalRun; event: RunEvent; clock: ClockPort
 }
 /** Only the server adds incident receipts. Retransmission checks still use the original agent event. */
 function incidentEvent(required: { run: LocalRun; event: RunEvent }): RunEvent {
-    const incidentId = required.run.trace?.incident(required.event);
-    return incidentId ? { ...required.event, incidentId } : required.event;
+    const event = required.run.failure.event(required);
+    const incidentId = required.run.trace?.incident(event);
+    return incidentId ? { ...event, incidentId } : event;
 }
 function commitEvent(required: { run: LocalRun; event: RunEvent }): void {
     const { run, event } = required;
@@ -249,7 +251,7 @@ export function createLocalAgent(required: {
     effects: AgentEffects; clock: ClockPort; ids: IdPort; observer: ObserverPort;
     randomToken(required: Record<string, never>): string;
     control?: (required: { baseUrl: string; token: string; runtime: HttpRuntime; observer: ObserverPort }) => AgentControl;
-    persistence?: AssistantRuns; frontend?: FrontendSessions; trace?: AssistantTraceHost;
+    persistence?: AssistantRuns; frontend?: FrontendSessions; trace?: AssistantTraceHost; exactSecrets?: readonly string[];
     onRevoked?(required: { context: CallContext; runId: string; status: Exclude<RunStatus, 'running'> }): Promise<void>;
 }) {
     const runs = new Map<string, LocalRun>();
@@ -258,20 +260,21 @@ export function createLocalAgent(required: {
     const instanceId = required.ids.next({});
     const controlToken = required.randomToken({});
     const grantKey = required.randomToken({});
+    const exactSecrets = [...(required.exactSecrets ?? []), controlToken, grantKey];
     let child: AgentChild | undefined;
     let client: AgentControl | undefined;
     let available = false;
     let stopping: Promise<Outcome<void>> | undefined;
 
     /** Revocation is immediate. Persist before a slow frontend or tool cleanup can hide interruption. */
-    async function terminate(input: { run: LocalRun; status: 'cancelled' | 'interrupted' }): Promise<Outcome<void>> {
+    async function terminate(input: { run: LocalRun; status: 'cancelled' | 'interrupted'; detail?: string }): Promise<Outcome<void>> {
         input.run.grant.revoked = true;
         return writes.run({ key: input.run.grant.runId, fn: async () => {
             if (input.run.status !== 'running') return { ok: true, value: undefined };
             const event: RunEvent = { protocolVersion: 1, eventId: required.ids.next({}), runId: input.run.grant.runId,
                 correlationId: input.run.context.correlationId, traceId: input.run.context.traceId,
                 sequence: input.run.events.length + 1, kind: input.status === 'cancelled' ? 'cancelled' : 'error',
-                payload: input.status === 'cancelled' ? {} : { code: 'unavailable' } };
+                payload: input.status === 'cancelled' ? {} : { code: 'unavailable', ...(input.detail ? { detail: input.detail } : {}) } };
             const reported = incidentEvent({ run: input.run, event });
             if (required.persistence) {
                 const saved = await required.persistence.record({ context: input.run.context, event: reported });
@@ -382,7 +385,8 @@ export function createLocalAgent(required: {
         const { control, run, request } = input;
         const started = await control.start(request).catch(() => failure<never>({ code: 'unavailable', message: 'Agent start unavailable' }));
         if (!started.ok || started.value.runId !== request.runId) {
-            if (!run.grant.revoked) await terminate({ run, status: 'interrupted' });
+            const text = started.ok ? 'The agent returned a different run ID.' : started.error.message;
+            if (!run.grant.revoked) await terminate({ run, status: 'interrupted', detail: redactFailureText({ text, exactSecrets: [...exactSecrets, request.runBearer ?? ''] }) });
             return;
         }
         run.controlReady = true;
@@ -405,8 +409,9 @@ export function createLocalAgent(required: {
         if (bound && !bound.ok) return required.persistence
             ? failure({ code: 'unavailable', message: 'Studio disconnected after the turn was saved.' }) : bound;
         const bearer = createHmac('sha256', grantKey).update(grant.grantId).digest('hex');
-        const run: LocalRun = { context, grant, status: 'running', events: [], mode: input.mode, bytes: 0, controlReady: false,
-            trace: required.trace?.start({ runId: input.runId, conversationId: input.conversationId, prompt: input.prompt, bearer }) };
+        const trace = required.trace?.start({ runId: input.runId, conversationId: input.conversationId, prompt: input.prompt, bearer });
+        const diagnostics = createRunFailure({ exactSecrets: [...exactSecrets, bearer], trace: trace?.modelTrace });
+        const run: LocalRun = { context, grant, status: 'running', events: [], mode: input.mode, bytes: 0, controlReady: false, trace, failure: diagnostics };
         runs.set(input.runId, run); tokens.set('Bearer ' + bearer, run);
         const request: StartRunRequest = { protocolVersion: 1, context, agentInstanceId: instanceId,
             conversationId: input.conversationId, runId: input.runId, grant, prompt: input.prompt,
@@ -473,7 +478,7 @@ export function createLocalAgent(required: {
         return currentGrant({ grant: run.grant });
     }
     return { owner, grants, callbacks,
-        modelTrace: ({ runId }: { runId: string }) => runs.get(runId)?.trace?.modelTrace,
+        modelTrace: ({ runId }: { runId: string }) => runs.get(runId)?.failure.modelTrace,
         /** The running agent's OS pid, or null before start and after stop. */
         pid(_input: Record<string, never>): number | null { return stopping ? null : child?.pid ?? null; },
         inventory(input: { refresh?: boolean; providerEnv?: Record<string, string[]> }) {

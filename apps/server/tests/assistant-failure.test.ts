@@ -1,0 +1,93 @@
+import { createNoopObservabilityPort } from '@jini-ai/core/contracts/observability';
+import type { RunEvent, StartRunRequest } from '@open-marketing/contracts';
+import { expect, it } from 'vitest';
+import type { createAgentControlClient } from '../src/agent-client/index.js';
+import { createLocalAgent } from '../src/composition/agent.js';
+import { createAssistantTrace } from '../src/composition/assistant-trace.js';
+import type { AssistantRuns } from '../src/runs.js';
+
+const scope = { ownerId: 'owner', workspaceId: 'workspace' };
+const context = { scope, principal: { kind: 'owner' as const, ownerId: 'owner' }, correlationId: 'correlation', traceId: 'trace' };
+const success = { ok: true, value: undefined } as const;
+const incidentId = 'ERR-ABCD-ABCD-ABCD-ABCD';
+
+async function fixture({ traceEnabled, mode = 'model' }: { traceEnabled: boolean; mode?: 'model' | 'cli' }) {
+ const clock = { now: () => 1000 };
+ let sequence = 0;
+ const ids = { next: () => 'fixture-' + ++sequence };
+ const start = Promise.withResolvers<StartRunRequest>();
+ const recorded: RunEvent[] = [];
+ const incidents: unknown[] = [];
+ const trace = createAssistantTrace({ clock, exactSecrets: [], onFailure() {}, sink: { record() {} },
+  observability: createNoopObservabilityPort({}), reporter: {
+   describe() { throw new Error('Unexpected refusal display'); },
+   record({ error }) { incidents.push(error); return { errorId: incidentId }; },
+  } });
+ const control: ReturnType<typeof createAgentControlClient> = {
+  async start(input) { start.resolve(input); return { ok: true, value: { runId: input.runId, status: 'requested' } }; },
+  async health() { return { ok: true, value: { protocolVersion: 1, runtime: 'available', ready: true } }; },
+  async *events() {},
+  async cancel() { throw new Error('Unexpected cancellation'); },
+  async inventory() { throw new Error('Unexpected inventory request'); },
+ };
+ const persistence: AssistantRuns = {
+  start: ({ launch }) => launch({ runId: 'fixture-run', conversationId: 'chat', mode, expiresAt: 10000 }),
+  async record({ event }) { recorded.push(event); return success; },
+  async events({ runId }) { return { ok: true, value: { runId, status: 'interrupted', events: recorded } }; },
+  async context() { return { ok: true, value: { mode: 'local-sandbox' } }; },
+  async initialize() { return success; },
+ };
+ const agent = createLocalAgent({ clock, ids, observer: { observe() {} }, randomToken: () => 'x'.repeat(64), persistence,
+  control: () => control, trace: traceEnabled ? trace : undefined,
+  effects: { async launch() { return { ok: true, value: { origin: 'http://127.0.0.1:32000', pid: 123, async stop() { return success; } } }; },
+   runtime: { ids, env: {}, async fetch() { throw new Error('Unexpected fetch'); },
+    deadline: { create: () => ({ signal: new AbortController().signal, dispose() {} }) } } },
+ });
+ expect(await agent.start({ serverUrl: 'http://127.0.0.1:31000' })).toEqual(success);
+ expect(await agent.owner.start({ context, prompt: 'fixture' })).toEqual({ ok: true, value: {
+  runId: 'fixture-run', status: 'pending', expiresAt: 10000, conversationId: 'chat', mode,
+ } });
+ const run = await start.promise;
+ return { agent, run, incidents };
+}
+
+async function publishFailure({ agent, run, payload }: Awaited<ReturnType<typeof fixture>> & { payload: RunEvent['payload'] }) {
+ const event: RunEvent = { protocolVersion: 1, eventId: 'terminal', sequence: 1, kind: 'error', runId: run.runId,
+  correlationId: context.correlationId, traceId: context.traceId, payload };
+ expect(await agent.callbacks.record({ grant: run.grant, event })).toEqual({ ok: true, value: { recorded: true } });
+ expect(await agent.callbacks.record({ grant: run.grant, event })).toEqual({ ok: false, error: {
+  code: 'expired', message: 'Run authority unavailable', retryable: false,
+ } });
+ const page = await agent.owner.events({ context, runId: run.runId, after: 0 });
+ if (!page.ok) throw new Error(page.error.message);
+ expect(page.value.events).toHaveLength(1);
+ return page.value.events[0];
+}
+
+it.each([{ traceEnabled: true }, { traceEnabled: false }])('persists the first model failure when tracing is $traceEnabled', async ({ traceEnabled }) => {
+ const f = await fixture({ traceEnabled });
+ try {
+  const trace = f.agent.modelTrace({ runId: f.run.runId });
+  const selection = { model: 'model', provider: 'vendor', apiKey: 'fixture-api-key' };
+  trace?.requesting(selection);
+  trace?.failed({ error: { status: 413, vendorMessage: 'CSV too large' } });
+  trace?.requesting(selection);
+  trace?.failed({ error: { status: 503, vendorMessage: 'Provider temporarily unavailable' } });
+  const event = await publishFailure({ ...f, payload: { code: 'unavailable', usage: { inputTokens: 2 } } });
+  const detail = 'CSV too large (HTTP 413)';
+  expect(event.payload).toEqual({ code: 'unavailable', detail, usage: { inputTokens: 2 } });
+  expect(event.incidentId).toBe(traceEnabled ? incidentId : undefined);
+  expect(f.incidents).toEqual(traceEnabled ? [new Error(detail)] : []);
+ } finally { await f.agent.stop({}); }
+});
+
+it('persists CLI error details with the run bearer redacted and the category intact', async () => {
+ const f = await fixture({ traceEnabled: true, mode: 'cli' });
+ try {
+  const event = await publishFailure({ ...f, payload: { code: 'unavailable', category: 'cli_failed', detail: 'Usage limit reached for ' + f.run.runBearer } });
+  const detail = 'Usage limit reached for [REDACTED:exact_secret]';
+  expect(event.payload).toEqual({ code: 'unavailable', category: 'cli_failed', detail });
+  expect(event.incidentId).toBe(incidentId);
+  expect(f.incidents).toEqual([new Error(detail)]);
+ } finally { await f.agent.stop({}); }
+});
