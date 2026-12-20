@@ -1,7 +1,7 @@
 import { bindAssistantEventReads } from '../assistant-event-reads.js';
 import { createKernelSqliteEventLog } from './assistant-event-log.js';
 import { safetyCalendar } from './local-calendar.js';
-import { localAccessPath, localAccessStatusSchema } from '@open-marketing/contracts';
+import { appErrorSchema, localAccessPath, localAccessStatusSchema } from '@open-marketing/contracts';
 import { projectToolCatalog } from './tool-catalog-evidence.js';
 import { readSqlAddonChoices } from './bundled-addon-choices.js';
 import { matchesRoute } from '../inbound/route-match.js';
@@ -379,7 +379,7 @@ export async function bootServer(required: {
 }, optional: { tracker?: Tracker; desktop?: DesktopChannel } = {}): Promise<Outcome<BootedServer>> {
     const config = parseBootEnvironment({ env: required.env });
     if (!config.ok) return config;
-    const { appDb, trace } = config.value;
+    const { appDb, toolFaults, trace } = config.value;
     const resources: BootResources = {};
     let context: CallContext | undefined;
     let phase = 'local credentials';
@@ -603,7 +603,7 @@ export async function bootServer(required: {
             };
         services.tracking = bindTracking({ host: pluginBackends, accounts: services.accountBindings!, webEvents: identity.webEvents, forms: forms.forms, publicOrigin: config.value.publicOrigin });
         resources.tools = createOmTools({ store: withProjectionInvalidation({ store: createSqlToolOperationStore({ unit: database.unit }), changed: resources.frontend.projectionChanged }), clock: required.clock, observer: required.observer,
-            confirmations: resources.confirmations, testSelfApproval, authorize, definitions, trace: traceWork, watch: resources.frontend.watch });
+            confirmations: resources.confirmations, testSelfApproval, authorize, definitions, toolFaults, trace: traceWork, watch: resources.frontend.watch });
         await restoreTools({ tools: resources.tools, context });
         services.tools = resources.tools;
         if (resources.addons) services.tokenPaste = createTokenPaste({ ids: required.ids, integrations, addons: resources.addons.addons, readCredentialCards: resources.addons.readCredentialCards });
@@ -653,6 +653,18 @@ async function startBootRuntime(required: { app: LifecyclePort; listener: NodeHt
     return addons.ok ? { ok: true, value: origin } : addons;
 }
 
+const toolFaultSchema = z.string().max(16_384)
+    .transform(value => value.split(',').map(entry => entry.trim().split(':')))
+    .pipe(z.array(z.tuple([z.string().min(1).max(256).regex(/^[a-zA-Z0-9_.-]+$/), appErrorSchema.shape.code])).max(64));
+
+function parseToolFaults({ env }: { env: Readonly<Record<string, string | undefined>> }) {
+    const value = env.NODE_ENV === 'development' || env.NODE_ENV === 'test' ? env.OM_FAULT : undefined;
+    if (!value) return { ok: true as const, value: undefined };
+    const parsed = toolFaultSchema.safeParse(value);
+    return parsed.success ? { ok: true as const, value: new Map(parsed.data) }
+        : localFailure<never>({ code: 'invalid_input', message: 'OM_FAULT must use toolName:code pairs separated by commas.' });
+}
+
 /** Local environment, optional recipient and HTTPS public origin, validated before resources; never echoed. */
 export function parseBootEnvironment(required: { env: Readonly<Record<string, string | undefined>> }) {
     const config = parseLocalEnvironment(required);
@@ -665,10 +677,12 @@ export function parseBootEnvironment(required: { env: Readonly<Record<string, st
     }).transform(value => new URL(value).origin).optional().safeParse(required.env.OM_PUBLIC_ORIGIN);
     if (!publicOrigin.success) return localFailure<never>({ code: 'invalid_input', message: 'Invalid OM_PUBLIC_ORIGIN' });
     if (!ownerEmail.success) return localFailure<never>({ code: 'invalid_input', message: 'Invalid OM_OWNER_EMAIL' });
+    const faults = parseToolFaults(required);
+    if (!faults.ok) return faults;
     const appDb = join(config.value.stateRoot, 'om.sqlite');
     const trace = traceConfiguration({ env: required.env, appDb });
     return trace.ok
-        ? { ok: true as const, value: { ...config.value, ownerEmail: ownerEmail.data, publicOrigin: publicOrigin.data, appDb, trace: trace.value } }
+        ? { ok: true as const, value: { ...config.value, ownerEmail: ownerEmail.data, publicOrigin: publicOrigin.data, appDb, trace: trace.value, toolFaults: faults.value } }
         : trace;
 }
 
