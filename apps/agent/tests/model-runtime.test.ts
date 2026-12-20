@@ -272,6 +272,8 @@ it.each([
     { code: 'invalid_input' as const, message: 'Invalid components[0].props. Put fields directly beside id and component.' },
     { code: 'unavailable' as const, message: 'The chart could not be rendered. Studio displays its data as a table fallback.' },
     { code: 'invalid_input' as const, message: 'Missing: image, link' },
+    { code: 'unavailable' as const, message: 'The requested record was not found.' },
+    { code: 'unavailable' as const, message: 'This tool needs a connected account.' },
 ])('retains the public failure reason in the model reply and transcript / $message', async ({ code, message }) => {
     const f = await fixture({ transport: 'memory' });
     f.client.executeTool = async () => ({ ok: false, error: { code, message, retryable: false } });
