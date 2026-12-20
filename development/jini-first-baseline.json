@@ -58,12 +58,6 @@
    },
    "reason": "calendar route: comes from the plugin page route once omplug ships"
   },
-  "apps/studio/src/shared/ui/ainsep-onboarding.rules.ts": {
-   "ids": {
-    "ainsep-browser": 1
-   },
-   "reason": "ainsep-browser onboarding: needs a manifest capability flag"
-  },
   "apps/studio/src/widgets/om-chat/assistant-dock-state.hooks.ts": {
    "ids": {
     "openai": 1
