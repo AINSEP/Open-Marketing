@@ -109,7 +109,8 @@ async function answerCard({ page, card, approvalInCanvas, choice }) {
     .filter({ has: page.getByText(card.operationId, { exact: true }) })
     .filter({ has: page.getByText(card.argumentsDigest, { exact: true }) });
   const assistant = page.getByLabel('Assistant', { exact: true }).locator(matchingCard);
-  const canvas = approvalInCanvas ? page.getByLabel('Workspace canvas', { exact: true }).locator(matchingCard) : undefined;
+  // The dock is nested in the main landmark. The canvas copy belongs to the route content.
+  const canvas = approvalInCanvas ? page.locator('#workspace-canvas > .canvas-content').locator(matchingCard) : undefined;
   await canvas?.waitFor({ state: 'visible' });
   const [request] = await Promise.all([
     page.waitForRequest(request => request.method() === 'POST' && new URL(request.url()).pathname ===
