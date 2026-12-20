@@ -1041,6 +1041,31 @@ it('reserves overlapping batches before upload and releases failed or aborted re
  } finally { host.dispose(); }
 });
 
+it('requires a message before sending an attached CSV', async () => {
+  const host = testStudio();
+  const start = vi.spyOn(host.props.api, 'start');
+  host.props.api.attachments = { upload: async input => ({ ok: true, value: attachmentReference(input) }) };
+  try {
+    await host.props.session.refresh();
+    render(createElement(OMChatPane, { ...host.props, sample: false, available: true, open: true, toggle() {} }), { wrapper: TestChatProviders });
+    const input = screen.getByPlaceholderText('Ask the assistant to do something…');
+    await act(async () => {
+      fireEvent.drop(screen.getByTestId('chat-pane-file-drop-target'), {
+        dataTransfer: fileTransfer({ files: [new File(['name,total\nJune,10'], 'totals.csv')] }),
+      });
+    });
+    await screen.findByRole('button', { name: 'Remove totals.csv' });
+    const send = screen.getByRole<HTMLButtonElement>('button', { name: 'Send' });
+    expect(send.disabled).toBe(true);
+    await userEvent.setup().type(input, '{Enter}');
+    expect(start).not.toHaveBeenCalled();
+    fireEvent.change(input, { target: { value: 'Summarize the totals' } });
+    expect(send.disabled).toBe(false);
+    fireEvent.click(send);
+    await waitFor(() => expect(start).toHaveBeenCalledOnce());
+  } finally { host.dispose(); }
+});
+
 it('counts queued images and documents until cancellation or run acceptance and opens capacity for the next turn', async () => {
   const host = serverUsageFixture({ cancelled: false, usage: { kind: 'usage', costBasis: 'unavailable', complete: false } });
   const received: (readonly ChatAttachmentRef[])[] = [];
