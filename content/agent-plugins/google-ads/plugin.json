@@ -6,6 +6,17 @@
   "license": "Apache-2.0",
   "extensions": {
     "io.github.ainsep.openmarketing": {
+      "toolKeywords": {
+        "report": "google search performance metrics, reporting dates, search ad statistics, impressions",
+        "pause": "suspend search campaign, disable ads, halt google spend, campaign pause",
+        "set_budget": "google campaign budget, edit daily spending, budget micros, change cost limit",
+        "read_budget": "view google budget, campaign spend setting, configured budget, inspect budget",
+        "read_campaign": "inspect search campaign, google campaign details, ads configuration",
+        "create_paused": "draft google search ads, stage campaign offline, build disabled campaign",
+        "activate": "enable google search campaign, resume ads, launch search campaign",
+        "search_terms_report": "search terms, actual customer searches, search query spend, keyword discovery",
+        "add_negative_keyword": "block search phrase, exclude query, negative keyword, unwanted traffic"
+      },
       "toolInputSchemas": {
         "activate": {"examples": [{"campaignId": "123"}]},
         "add_negative_keyword": {"examples": [{"target": {"scope": "campaign", "campaignId": "201"}, "text": "Example keyword"}]},
