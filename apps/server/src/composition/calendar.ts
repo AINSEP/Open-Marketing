@@ -29,6 +29,7 @@ const toolEntrySchema = z.strictObject({
     name: z.string().regex(/^calendar_[a-z_]{1,40}$/), description: z.string().min(1).max(1024),
     effect: z.enum(['read', 'write', 'destructive']), module: z.string().regex(/^tools\/[a-z-]{1,40}\.mjs$/),
     inputSchema: toolDescriptorSchema.shape.inputSchema,
+    purpose: z.string().optional(), metadata: z.record(z.string(), z.unknown()).optional(),
 });
 const manifestSchema = z.strictObject({ schemaVersion: z.literal(1), tools: z.array(toolEntrySchema).min(1).max(16) });
 type ToolEntry = z.infer<typeof toolEntrySchema>;
