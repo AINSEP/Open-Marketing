@@ -311,7 +311,7 @@ async function handleLocalAccessRequest({ request, localAccess, auth, origin }: 
     const body = await request.readBody?.({});
     const input = localAccessStatusSchema.safeParse(body?.ok ? body.value : undefined);
     if (!input.success) return { status: 400, body: localFailure({ code: 'invalid_input', message: 'Invalid local access setting' }) };
-    if (input.data.localAccess === 'open') return { status: 403, body: localFailure({ code: 'forbidden', message: 'Opening local access requires owner approval' }) };
+    if (input.data.localAccess === 'open') return { status: 403, body: localFailure({ code: 'forbidden', message: 'Use the Local access tool to open access' }) };
     const saved = await localAccess.set({ localAccess: 'locked' });
     if (!saved.ok) return { status: saved.error.code === 'conflict' ? 409 : 503, body: saved };
     return auth.verifyStudio({ request, origin }) ? auth.lockResponse({ origin }) : { status: 200, body: saved };

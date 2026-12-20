@@ -56,6 +56,8 @@ describe("durable confirmation", () => {
   const first = unwrap({ outcome: await port.present({ context: agent, request }) });
   expect(await open().confirm({ context: agent, approver: testApprover, response: responseFor({ card: first }) })).toMatchObject({ ok: false });
   expect(await port.confirm({ context: agent, approver: testApprover, response: responseFor({ card: first }) })).toMatchObject({ ok: true });
+  expect(await open().verify({ context: agent, request: { ...request, approvalId: first.cardId, policyRevision: 0 }, classification: "spend" }))
+   .toMatchObject({ ok: false, error: { code: "forbidden" } });
   expect(await port.revoke({ context: agent, cardId: first.cardId })).toMatchObject({ ok: true });
   const reopened = createSqlConfirmationExchange({ ...time, db: sqlite.port, testSpendBudget });
   const second = unwrap({ outcome: await reopened.present({ context: agent, request: spendRequest({ operationId: "second-test-spend" }) }) });

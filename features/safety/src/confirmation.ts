@@ -109,8 +109,9 @@ function mayTestAnswer({ stored, context, approver, response, testSpendRemaining
 }
 
 /** Shared dispatch validation; corrupt, expired or unconfirmed authority fails closed. @complexity O(n log n), bounded DTOs. */
-export function validateAuthority(required: { stored?: StoredCard; context: CallContext; request: FrozenDispatchRequest; classification: ConfirmationCard["classification"]; now: number }): Outcome<void> {
+export function validateAuthority(required: { stored?: StoredCard; context: CallContext; request: FrozenDispatchRequest; classification: ConfirmationCard["classification"]; now: number; allowTestAnswer?: boolean }): Outcome<void> {
  if (!required.stored || !validContext(required)) return failure({ message: "Missing confirmed authority" });
+ if (required.stored.answer?.approver.kind === "test_agent" && !required.allowTestAnswer) return failure({ message: "Test approval is disabled" });
  if (required.stored.card.expiresAt <= required.now) return failure({ code: "expired", message: "Authority expired" });
  if (!matchesAuthority({ ...required, stored: required.stored })) return failure({ message: "Frozen dispatch differs from confirmed authority" });
  return success({ value: undefined });
@@ -211,7 +212,7 @@ export function createMemoryConfirmationExchange(required: { clock: ClockPort; i
    finally { answering.delete(response.cardId); }
   },
   async verify(input) {
-   return validateAuthority({ ...input, stored: cards.get(input.request.approvalId), now: required.clock.now({}) });
+   return validateAuthority({ ...input, stored: cards.get(input.request.approvalId), now: required.clock.now({}), allowTestAnswer: required.testSpendBudget !== undefined });
   },
   async revoke(input) {
    if (!validContext(input)) return failure({ message: "Revocation requires scoped authority" });

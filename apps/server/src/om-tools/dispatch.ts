@@ -187,7 +187,7 @@ export function createOmTools(required: Dependencies): OmTools {
     async function watchReview(input: Prepared & { runId: string }): Promise<Outcome<ToolResult>> {
         await present(input);
         const { card } = input.operation;
-        if (card) await relayWatch({ operation: input.operation, context: input.context, signal: input.signal, message: { phase: 'review', runId: input.runId, card } });
+        if (card && input.operation.state.status === 'pending' && !input.operation.approvalId) await relayWatch({ operation: input.operation, context: input.context, signal: input.signal, message: { phase: 'review', runId: input.runId, card } });
         return resultOf(input);
     }
     async function unsent({ operation }: { operation: Operation }): Promise<Outcome<ToolResult>> {

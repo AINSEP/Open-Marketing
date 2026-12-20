@@ -109,7 +109,7 @@ export function createSqlConfirmationExchange(required: { db: SafetySqlDatabase;
   },
   verify: (input, options) => transact<void>({ context: input.context, execute: async ({ session }) => {
    const stored = await loadCard({ context: input.context, cardId: input.request.approvalId, session });
-   return validateAuthority({ ...input, stored, now: required.clock.now({}) });
+   return validateAuthority({ ...input, stored, now: required.clock.now({}), allowTestAnswer: required.testSpendBudget !== undefined });
   } }, options),
   revoke: (input, options) => transact<void>({ context: input.context, execute: async ({ session }) => {
    const parsed = parseBoundary({ schema: cardReadSchema, input });
