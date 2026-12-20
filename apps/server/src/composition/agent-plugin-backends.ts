@@ -619,7 +619,7 @@ function mailHttpClient(required: MailInvocation & { dependencies: Dependencies;
  * A denial before native fetch has no unknown flag; submitted failures retain uncertainty.
  * @complexity One module/credential resolution and bounded send; no jobs, retries or token cache. */
 async function mail(required: MailInvocation & { dependencies: Dependencies }): Promise<MailerSendResult> {
-    if (required.dependencies.mode === 'paused_campaigns') return { ok: false, retryable: false, errorCode: 'forbidden', message: 'Local vendor account mode is read-only' };
+    if (required.dependencies.mode === 'read_only') return { ok: false, retryable: false, errorCode: 'forbidden', message: 'Local vendor account mode is read-only' };
     const attempt: MailAttempt = { egressed: false, refused: false };
     try {
         const loaded = await mailProvider(required);
