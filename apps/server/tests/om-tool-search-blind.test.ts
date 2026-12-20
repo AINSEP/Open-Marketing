@@ -71,7 +71,7 @@ const context: CallContext = {
 async function measure({ commands }: { commands: readonly SurfaceCommand[] }) {
     const visible = new Set(commands.map(({ id }) => id));
     const surface = bindOmCommandSurface({
-        commands, admit: ({ toolId, context: caller }) => caller.visible.has(toolId),
+        commands,
         dispatch() { throw new Error('Discovery must not dispatch'); },
     });
     const missing = new Set<string>();
@@ -84,7 +84,7 @@ async function measure({ commands }: { commands: readonly SurfaceCommand[] }) {
             continue;
         }
         const limit = searchLimits[question.kind];
-        const hits = await rankedHits({ surface, question, limit, visible });
+        const hits = await rankedHits({ surface, question, limit });
         const rank = hits.findIndex(hit => question.expect.includes(hit.id));
         const wrongRank = question.kind === 'sibling' ? hits.findIndex(hit => hit.id === question.wrong) : -1;
         results.push({ question, rank, wrongRank, topScore: hits[0]?.score });
@@ -92,14 +92,13 @@ async function measure({ commands }: { commands: readonly SurfaceCommand[] }) {
     return { results, missing: [...missing].sort() };
 }
 
-async function rankedHits({ surface, question, limit, visible }: {
+async function rankedHits({ surface, question, limit }: {
     surface: ReturnType<typeof bindOmCommandSurface>;
     question: Question;
     limit: number;
-    visible: ReadonlySet<string>;
 }): Promise<Hit[]> {
     const reply = await surface.call({ name: META_TOOLS.search, input: { query: question.q, limit } },
-        { context: { callContext: context, operationId: 'blind-ranking', visible } });
+        { context: { callContext: context, operationId: 'blind-ranking' } });
     const [block] = reply.content;
     if (reply.isError || block?.type !== 'text') throw new Error('Search failed for: ' + question.q);
     return JSON.parse(block.text) as Hit[];
