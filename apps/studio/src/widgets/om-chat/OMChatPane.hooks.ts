@@ -117,7 +117,8 @@ export function useOMChatPane(required: OMChatPaneProps & { providers?: ChartPro
       return ref.success ? Response.json({ attachment: ref.data }) : new Response(null, { status: 502 });
     };
     return { cleanupAttempted, upload: createDaemonAttachmentUploader({ baseUrl: '', fetch }, {
-      maxAttachmentBytes: addonPackageMaxBytes, maxAttachmentCount: chatMaxAttachments, maxBatchBytes: chatMaxAttachmentBytes, concurrency: 1,
+      maxAttachmentBytesFor: ({ name }) => ({ document: chatDocumentMaxBytes, media: chatImageMaxBytes, zip: addonPackageMaxBytes })[chatUploadKind({ name })],
+      maxAttachmentCount: chatMaxAttachments, maxBatchBytes: chatMaxAttachmentBytes, concurrency: 1,
     }) };
   }, [attachmentApi]);
   const transport = useMemo<NonNullable<ChatPaneProps['transport']>>(() => {

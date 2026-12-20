@@ -18,6 +18,7 @@ export function localMediaHost({ url }: { url: URL }): string | undefined {
   return host === 'localhost' || host === '::1' || /^127(?:\.\d+){3}$/.test(host) || privateIpv4.test(host) || /^f[cd][0-9a-f]{2}:/i.test(host) ? host : undefined;
 }
 const importUrlSchema = z.url().max(2048).refine(raw => {
+  if (!URL.canParse(raw)) return false;
   const url = new URL(raw);
   if (url.protocol === 'http:') return !url.username && !url.password && localMediaHost({ url }) !== undefined;
   try { parseImportUrl({ raw }); return true; }

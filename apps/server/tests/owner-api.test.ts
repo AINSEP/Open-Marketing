@@ -852,6 +852,8 @@ it('returns a redacted Jini CSV table for a published attachment within the work
         const attached = value<ChatAttachmentRef>({ result: await (await f.postFile({ filename: 'pat.csv', bytes, batch: 'selected' })).json() });
         const hidden = value<ChatAttachmentRef>({ result: await (await f.postFile({ filename: 'hidden.csv', bytes, batch: 'unselected' })).json() });
         const receipt = value({ result: await f.runs.start({ context: f.context, prompt: 'Read Pat’s CSV', attachments: [attached], launch: f.launch }) });
+        expect(await f.runs.record({ context: f.context, event: { protocolVersion: 1, eventId: 'finish-first', sequence: 1, runId: receipt.runId,
+            correlationId: f.context.correlationId, traceId: f.context.traceId, kind: 'cancelled', payload: {} } })).toMatchObject({ ok: true });
         const next = value({ result: await f.runs.start({ context: f.context, prompt: 'Read the earlier CSV', conversationId: receipt.conversationId, launch: f.launch }) });
         const grant: RunGrantMetadata = { protocolVersion: 1, grantId: 'grant', agentInstanceId: 'agent', scope: f.context.scope,
             conversationId: next.conversationId!, runId: next.runId, capabilities: ['context', 'cli', 'tools'], authenticationEpoch: 1000, expiresAt: 10000, revoked: false };

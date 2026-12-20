@@ -146,7 +146,7 @@ async function fixture(required: { decodeWithSharp?: boolean; render?: SandboxIm
         if (result.status !== 'completed') throw new Error('Catalog call failed: ' + JSON.stringify(result));
         return { status: 'completed', output: result.output };
     }
-    return { native, database, safety, ids, observer, owner, agent, services, tools, call, visits, identity, workers, forms, clock, fetched,
+    return { native, database, safety, ids, observer, owner, agent, services, tools, call, visits, identity, workers, forms, clock, fetched, media,
         failImport(input: { reject: boolean }) { rejectImport = input.reject; },
         reopenMedia: () => bindCatalogMedia({ db: campaignDb, context: owner, clock, ids, observer, audit, effects: mediaEffects }),
         readMediaBlob: (input: { storageKey: string }) => createCatalogMediaEffects({ stateRoot, clock }).blobStore.get(input),
@@ -1107,7 +1107,7 @@ it('stores a TSV attachment with its original filename and bytes', async () => {
         const staged = value({ result: await f.services.media!.uploadAttachment!({ context: f.owner, bytes, filename: 'contacts.tsv',
             kind: 'document', contentTypes: ['image/png'] }) });
         expect(staged.record.originalFilename).toBe('contacts.tsv');
-        const read = value({ result: await f.services.media!.readImage({ context: f.owner, assetId: staged.record.id, maxBytes: bytes.length }) });
+        const read = value({ result: await f.media.readAttachment({ context: f.owner, assetId: staged.record.id, maxBytes: bytes.length }) });
         expect(Buffer.from(read.bytes)).toEqual(bytes);
     } finally { await f.close(); }
 });
