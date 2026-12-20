@@ -184,8 +184,8 @@
           ]
         },
         "result": {
-          "status": "failed",
-          "error": {"code": "unavailable"}
+          "status": "completed",
+          "output": {"status": "rendered"}
         }
       },
       {
