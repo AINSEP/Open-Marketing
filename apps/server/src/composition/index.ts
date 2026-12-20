@@ -546,7 +546,7 @@ export async function bootServer(required: {
         services.reporting = reporting;
         services.savedReports = bindSavedReports({ unit: database.unit, clock: required.clock, results: reporting.results });
         services.audience = bindAudience({ unit: database.unit, clock: required.clock, leads: forms.leads, contacts: identity.contacts, subjectLane,
-            upload: pluginBackends ? { addMember: pluginBackends.addAudienceMember } : undefined });
+            upload: bindAudienceUpload({ pluginBackends }) });
         const membership = observedCampaignMembership({ metrics: reporting.repo, accounts: services.accountBindings!, state: i => resources.addons?.agentPluginState(i) ?? Promise.resolve(null) });
         const halt = bindBootHalt({ ...required, unit: database.unit, services, audit, accountLocks, confirmations: resources.confirmations, integrations, pluginBackends });
         const campaignUnavailable = async () => localFailure<never>({ code: 'not_implemented', message: 'Campaign plugin host unavailable' });
@@ -878,6 +878,10 @@ function createModelUpstream(required: { fetch: typeof fetch }): ModelUpstream {
  return { send: input => required.fetch(input.url, { method: 'POST', headers: input.headers, body: input.body, signal: input.signal, redirect: input.redirect }),
   deadline({ timeoutMs }) { const controller = new AbortController(); const timer = setTimeout(() => controller.abort(), timeoutMs);
    return { signal: controller.signal, dispose: () => clearTimeout(timer) }; } };
+}
+
+function bindAudienceUpload({ pluginBackends }: { pluginBackends?: ReturnType<typeof bindAgentPluginBackends> }) {
+    return pluginBackends && { addMember: pluginBackends.addAudienceMember };
 }
 
 /** Local boot supports production plugin capabilities under dispatcher policy.

@@ -1654,15 +1654,20 @@ async function invoke(required: Omit<Execution, 'input' | 'signal'> & { invocati
         if (!allowed.ok) return allowed;
         if (required.contribution.name === deploymentName && !required.invocation.reviewed)
             return localFailure({ code: 'forbidden', message: 'Campaign deployment requires exact approval' });
-        const execute = () => executePlugin(execution);
-        if (read) return await execute();
-        const dispatch = () => required.dependencies.jobs.dispatch({ context: execution.context, pluginId: required.pluginId, input: parsed.value,
-            execute: ({ jobId }) => required.contribution.name === deploymentName
-                ? dispatchReviewedDeployment({ execution, jobId, reviewed: required.invocation.reviewed }) : execute() });
-        if (required.invocation.permit && required.invocation.authorization?.campaignApproval) return await execute();
-        return await writeWithBarrier({ execution, execute: dispatch });
+        if (read) return await executePlugin(execution);
+        return await dispatchPluginWrite({ execution, invocation: required.invocation });
     } catch { return localFailure({ message: 'Plugin binding failed; reconcile any submitted operation' }); }
 }
+
+function dispatchPluginWrite({ execution, invocation }: { execution: Execution; invocation: Invocation }): Promise<Outcome<unknown>> {
+    if (invocation.permit && invocation.authorization?.campaignApproval) return executePlugin(execution);
+    const { context, pluginId, input, dependencies, contribution } = execution;
+    const dispatch = () => dependencies.jobs.dispatch({ context, pluginId, input,
+        execute: ({ jobId }) => contribution.name === deploymentName
+            ? dispatchReviewedDeployment({ execution, jobId, reviewed: invocation.reviewed }) : executePlugin(execution) });
+    return writeWithBarrier({ execution, execute: dispatch });
+}
+
 function dispatchReviewedDeployment({ execution, jobId, reviewed }: { execution: Execution; jobId: string; reviewed: Invocation['reviewed'] }): Promise<Outcome<unknown>> {
     if (!reviewed) return Promise.resolve(localFailure({ code: 'forbidden', message: 'Campaign deployment requires exact approval' }));
     const { context, dependencies, input } = execution;
