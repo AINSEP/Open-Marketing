@@ -27,15 +27,21 @@ export function mediaDefinitions(required: { media?: MediaLibrary }) {
                 const updated = await media.updateDetails({ context, assetId: imported.value.record.id, details }, { signal });
                 return updated.ok ? { ok: true, value: { media: { ...updated.value.record, sha256: updated.value.blob.sha256 }, asset: updated.value } } : updated;
             } }),
-        serviceDefinition({ name: 'om_media_import', capability: 'Import media with rights and expected digest', policy: 'write', schema: z.strictObject({ request: assetImportRequestSchema }),
+        { ...serviceDefinition({ name: 'om_media_import', capability: 'Add a file to your media library. Provide usage rights and the expected digest', policy: 'write', schema: z.strictObject({ request: assetImportRequestSchema }),
             invoke: ({ context, value, signal }) => media.importAsset({ context, ...value }, { signal }) }),
-        serviceDefinition({ name: 'om_media_crop', capability: 'Non-destructive media placement crop', policy: 'write', schema: z.strictObject({ request: placementCropRequestSchema }),
+            search: { keywords: ['upload photo', 'import video', 'media file'],
+                queries: ['Can you put this photo in the Library?', 'Add this media file to my workspace.'] } },
+        { ...serviceDefinition({ name: 'om_media_crop', capability: 'Crop an image for a placement while keeping the original', policy: 'write', schema: z.strictObject({ request: placementCropRequestSchema }),
             invoke: ({ context, value, signal }) => media.createCrop({ context, ...value }, { signal }) }),
-        serviceDefinition({ name: 'om_media_record_provenance', capability: 'Append media provenance', policy: 'write', schema: z.strictObject({ link: provenanceLinkSchema }),
+            search: { keywords: ['resize image', 'framing', 'placement crop'],
+                queries: ['Can you crop this image for the ad placement?', 'Can you reframe it and keep my original?'] } },
+        { ...serviceDefinition({ name: 'om_media_record_provenance', capability: 'Record where a media file came from', policy: 'write', schema: z.strictObject({ link: provenanceLinkSchema }),
             invoke: async ({ context, value, signal }) => {
                 const result = await media.recordProvenance({ context, ...value }, { signal });
                 return result.ok ? { ok: true, value: { recorded: true, operationId: value.link.provenance.operationId } } : result;
             } }),
+            search: { keywords: ['image source', 'credit', 'provenance'],
+                queries: ['Can you record where this photo came from?', 'Add the source link for this asset.'] } },
     ];
 }
 
@@ -52,24 +58,34 @@ function mediaCatalogDefinitions({ media }: { media: MediaLibrary }): OmToolDefi
     const page = pageQuerySchema.extend({ limit: z.number().int().min(1).max(25).optional(),
         status: z.enum(['active', 'trash']).optional(), folder: mediaFolderNameSchema.optional(), query: z.string().trim().max(200).optional() });
     return [
-        serviceDefinition({ name: 'om_media_list', capability: 'Find images, videos and filed PDF documents in Library or Trash. Filter by folder or search by name. Continue with the same filters and cursor', policy: 'read',
+        { ...serviceDefinition({ name: 'om_media_list', capability: 'Find images, videos and filed PDF documents in Library or Trash. Filter by folder or search by name. Continue with the same filters and cursor', policy: 'read',
             schema: page, outputSchema: mediaCatalogPageSchema, invoke: async ({ context, value: { limit = 25, status, ...query }, signal }) =>
                 compactMediaPage({ result: await media.list({ context, query: { ...query, limit, status: status === 'trash' ? 'trashed' : 'active' } }, { signal }) }) }),
-        serviceDefinition({ name: 'om_media_update_details', capability: 'Save the title, alt text, caption and credit', policy: 'write',
+            search: { keywords: ['find PDF', 'filed library', 'photos', 'videos', 'media search'],
+                queries: ['Find the PDF I filed in the library.', 'Where\'s the photo I uploaded to the Library?'] } },
+        { ...serviceDefinition({ name: 'om_media_update_details', capability: 'Save the title, alt text, caption and credit', policy: 'write',
             schema: assetId.extend({ details: mediaDetailsSchema }), outputSchema: mediaItemSchema,
             invoke: async ({ context, value, signal }) => mediaReceipt({ result: await media.updateDetails({ context, ...value }, { signal }) }) }),
-        serviceDefinition({ name: 'om_media_trash', capability: 'Move a media asset to Trash', policy: 'destructive', schema: assetId, outputSchema: mediaItemSchema,
+            search: { keywords: ['change caption', 'photo credit', 'alt text', 'rename image'],
+                queries: ['Change the caption and credit on my photo.', 'Can you add alt text to this image?'] } },
+        { ...serviceDefinition({ name: 'om_media_trash', capability: 'Move a media asset to Trash', policy: 'destructive', schema: assetId, outputSchema: mediaItemSchema,
             prepareReview: input => mediaRemovalReview({ ...input, media, title: 'Move this media to Trash?' }),
             invoke: async ({ context, value, signal }) => mediaReceipt({ result: await media.trash({ context, ...value }, { signal }) }) }),
-        serviceDefinition({ name: 'om_media_restore', capability: 'Restore a media asset to Library', policy: 'write', schema: assetId, outputSchema: mediaItemSchema,
+            search: { keywords: ['remove library file', 'move to trash', 'delete photo'],
+                queries: ['Can you move this photo to Trash?', 'Take this file out of my Library.'] } },
+        { ...serviceDefinition({ name: 'om_media_restore', capability: 'Bring an item back from Trash to your Library', policy: 'write', schema: assetId, outputSchema: mediaItemSchema,
             invoke: async ({ context, value, signal }) => mediaReceipt({ result: await media.restore({ context, ...value }, { signal }) }) }),
-        serviceDefinition({ name: 'om_media_purge', capability: 'Delete a trashed media asset forever', policy: 'destructive', schema: assetId,
+            search: { keywords: ['restore photo', 'recover file', 'undo delete'],
+                queries: ['Get that photo back out of the trash.', 'Can you recover the deleted video?'] } },
+        { ...serviceDefinition({ name: 'om_media_purge', capability: 'Delete a trashed media asset forever', policy: 'destructive', schema: assetId,
             outputSchema: z.strictObject({ purged: z.literal(true) }),
             prepareReview: input => mediaRemovalReview({ ...input, media, title: 'Delete this media permanently?' }),
             invoke: async ({ context, value, signal }) => {
                 const result = await media.purge({ context, ...value }, { signal });
                 return result.ok ? { ok: true, value: { purged: true } } : result;
             } }),
+            search: { keywords: ['delete forever', 'purge one file', 'trashed asset'],
+                queries: ['Can you permanently delete this trashed photo?', 'Remove this one file from Trash for good.'] } },
     ];
 }
 

@@ -108,6 +108,7 @@ export function beforeEgress(required: { dependencies: Pick<SnapchatDependencies
 /** One fixed GET, 15s deadline, no redirects/retries; streamed byte cap applies without Content-Length. */
 async function send(required: { dependencies: SnapchatDependencies; prepared: Prepared; credential: Credential }, optional: CallOptions): Promise<Outcome<SnapchatResult>> {
   const deadline = AbortSignal.timeout(15000);
+  // JINI gap: this deadline port injects an AbortSignal, while createDeadlineSignal takes a cancellable wait.
   const signal = optional.signal ? AbortSignal.any([deadline, optional.signal]) : deadline;
   try {
     const response = await required.dependencies.fetch(required.prepared.request.url, { method: "GET", redirect: "error", signal,

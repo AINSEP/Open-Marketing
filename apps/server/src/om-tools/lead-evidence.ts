@@ -45,11 +45,15 @@ function qualifies({ lead, value }: { lead: Lead; value: z.infer<typeof qualify>
 }
 export function leadEvidenceDefinitions({ leads }: { leads: LeadsService }) {
     return [
-        serviceDefinition({ name: 'om_leads_verified_list', capability: 'Find enquiries with verified campaign attribution, with a link to the filtered Lead inbox. When the owner asks for the lead from an ad, this campaign match is how to find it; it does not say which ad inside the campaign',
+        { ...serviceDefinition({ name: 'om_leads_verified_list', capability: 'Find leads confirmed to come from a campaign. Includes a link to the filtered Lead inbox. When the owner asks for the lead from an ad, this campaign match is how to find it; it does not say which ad inside the campaign',
             schema: list, policy: 'read', invoke: ({ context, value, signal }) => verifiedList({ leads, context, value }, { signal }) }),
-        serviceDefinition({ name: 'om_leads_qualify_verified', capability: 'Qualify exactly one new lead only if its frozen attribution matches the requested campaign. Use the lead ID and revision from om_leads_verified_list. When the owner asks to qualify the lead from an ad, use campaign evidence and say it matched by campaign; ad-level evidence is not recorded',
+            search: { keywords: ['enquiries from campaign', 'which ad', 'verified source'],
+                queries: ['Who came in through the spring campaign?', 'Show me the leads we can tie to that ad campaign.'] } },
+        { ...serviceDefinition({ name: 'om_leads_qualify_verified', capability: 'Qualify exactly one new lead only if its frozen attribution matches the requested campaign. Use the lead ID and revision from om_leads_verified_list. When the owner asks to qualify the lead from an ad, use campaign evidence and say it matched by campaign; ad-level evidence is not recorded',
             schema: qualify, policy: 'write', sideEffects: 'local-record', invoke: ({ context, value, operationId, signal }) => operationId
                 ? qualifyVerified({ leads, context, value, changeId: operationId }, { signal })
                 : Promise.resolve(localFailure({ code: 'invalid_input', message: 'A lead operation ID is required.' })) }),
+            search: { keywords: ['qualify campaign lead', 'verified attribution', 'qualified prospect'],
+                queries: ['Can you qualify the lead from that campaign?', 'Mark that prospect as qualified if we can verify where they came from.'] } },
     ];
 }

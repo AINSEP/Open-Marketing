@@ -36,7 +36,7 @@ export interface DataSchemaReader {
     describe(required: { tables?: readonly string[] }): Promise<Outcome<DataModel>>;
 }
 
-const description = 'Describe Open Marketing\'s own database: every table with its columns (name, type, not-null, primary key), '
+const description = 'Show how Open Marketing stores its data. Lists every table with its columns (name, type, not-null, primary key), '
     + 'its links to other tables (foreign keys, written table.column) and its row count, plus every Collection with its fields and entry count. '
     + 'Returns the schema and counts only, never row contents. '
     + 'Use it to explain or visualize the data model. To draw it, render on the Playground canvas with assistant_render_ui: '
@@ -49,13 +49,15 @@ const description = 'Describe Open Marketing\'s own database: every table with i
 export function dataDescribeDefinitions(required: { reader?: DataSchemaReader }): OmToolDefinition[] {
     const reader = required.reader;
     if (!reader) return [];
-    const definition = serviceDefinition({ name: dataDescribeToolName, capability: 'Database tables, columns, links and row counts (data model)',
+    const definition = { ...serviceDefinition({ name: dataDescribeToolName, capability: 'Database tables, columns, links and row counts (data model)',
         policy: 'read', schema: inputSchema, outputSchema: dataModelSchema,
         async invoke({ value }) {
             const model = await reader.describe(value);
             if (model.ok && !fitsToolOutput({ value: model.value }))
                 return localFailure({ code: 'invalid_input', message: 'The data model is too large for one result; pass tables to narrow it' });
             return model;
-        } });
+        } }),
+        search: { keywords: ['database schema', 'tables', 'columns', 'relationships', 'data model'],
+            queries: ['What tables are in the app and how are they connected?', 'Can you show me the database structure?'] } };
     return [{ ...definition, description }];
 }

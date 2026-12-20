@@ -15,10 +15,16 @@ import { fixedFabPosition, useOMChatPane, usePluginOMChatPane, useQuietTitle } f
 import type { OMChatPaneProps, OMChatPaneModel } from './OMChatPane.hooks.js';
 import { StudioChatSurface } from './assistant-dock.js';
 
+/** Only same-origin content from this workspace's Media library can load in chat. */
+const mediaContentUrl = /^\/api\/media\/[A-Za-z0-9._~%-]{1,200}\/content$/;
+
 export const chatSurfaces = {
   mcpUi: { Host: McpUiHost },
   interactiveUi: { defaultRegistry: DEFAULT_INTERACTIVE_UI_REGISTRY },
-  a2ui: { catalogFromRegistry: buildA2uiCatalogFromRegistry },
+  a2ui: {
+    catalogFromRegistry: buildA2uiCatalogFromRegistry,
+    allowImageUrl({ url }) { return mediaContentUrl.test(url); },
+  },
   page: { getModelContext: getAgentModelContext },
 } satisfies ChatSurfaces;
 
@@ -40,8 +46,8 @@ function FallbackChatPane(props: OMChatPaneProps) {
 function ChatPaneView({ props, chat }: { props: OMChatPaneProps; chat: OMChatPaneModel }) {
   const t = useT();
   return <>
-    <AssistantToggle slot={props.toggleSlot} fab={chat.fab} />
-    <aside id="om-chat" className="chat-panel om-jini-chat admin-chat-dock" hidden={!props.open} aria-label={t('Assistant')}
+    {!props.fullPage && <AssistantToggle slot={props.toggleSlot} fab={chat.fab} />}
+    <aside id="om-chat" className={props.fullPage ? "chat-page om-jini-chat admin-chat-dock" : "chat-panel om-jini-chat admin-chat-dock"} hidden={!props.open} aria-label={t('Assistant')}
       tabIndex={-1} ref={chat.panelRef} onKeyDown={chat.keyDown} onKeyDownCapture={chat.keysCapture} onClickCapture={chat.click}>
       {(props.open || chat.hasOpened) && <StudioChatSurface props={props} chat={chat} />}
     </aside>

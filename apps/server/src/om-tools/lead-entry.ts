@@ -11,19 +11,27 @@ export type LeadEntry = ReturnType<typeof bindManualLeads> & ReturnType<typeof b
 export function leadEntryDefinitions({ leadEntry }: { leadEntry?: LeadEntry }) {
     if (!leadEntry) return [];
     return [
-        serviceDefinition({ name: 'om_leads_add', capability: 'Add a manual lead with a name, email or international phone, source, and declared consent',
+        { ...serviceDefinition({ name: 'om_leads_add', capability: 'Add a lead by hand. Supply a name, email or international phone, source and declared consent',
             policy: 'write', schema: manualLeadAddSchema, invoke: ({ context, value, operationId, signal }) => operationId
                 ? leadEntry.add({ context, row: value, sourceId: JSON.stringify(['lead-add', operationId]) }, { signal })
                 : Promise.resolve(localFailure({ code: 'invalid_input', message: 'Lead operation ID is required.' })) }),
-        serviceDefinition({ name: 'om_leads_import', capability: 'Import leads from an attached CSV or XLSX sheet without granting marketing consent. Pass attachmentName (the file name the owner uploaded in chat) or attachmentId',
+            search: { keywords: ['new enquiry', 'add prospect', 'manual lead'],
+                queries: ['Put this new enquiry in the lead inbox.', 'Can you add this person as a lead?'] } },
+        { ...serviceDefinition({ name: 'om_leads_import', capability: 'Import leads from an attached CSV or XLSX sheet without granting marketing consent. Pass attachmentName (the file name the owner uploaded in chat) or attachmentId',
             policy: 'write', schema: leadImportSchema, invoke: ({ context, value, signal }) => leadEntry.importFile({ context, ...value }, { signal }) }),
-        serviceDefinition({ name: 'om_leads_import_preview', capability: 'Preview up to 100 observed browser rows in one batch. Supply exact name, source and email or international phone per row plus a separate tag. Missing identity fails. Consent is always unknown. No writes',
+            search: { keywords: ['add from spreadsheet', 'import prospects', 'bulk upload CSV', 'XLSX'],
+                queries: ['Add everyone from my spreadsheet to the lead inbox.', 'Import my Excel list of prospects.'] } },
+        { ...serviceDefinition({ name: 'om_leads_import_preview', capability: 'Preview which leads can be imported from the browser. Supply up to 100 rows with exact name, source and email or international phone, plus a separate tag. Missing identity fails. Consent is always unknown. No writes',
             policy: 'read', preservePrincipal: true, schema: leadRowsSchema, invoke: ({ context, value, signal }) => leadEntry.previewRows({ context, ...value }, { signal }) }),
-        serviceDefinition({ name: 'om_leads_import_commit', capability: 'Import only the eligible browser rows from om_leads_import_preview. Pass the identical rows and tag with the previewToken. Existing leads are not changed; no sending or sharing',
+            search: { keywords: ['preview browser rows', 'check prospects', 'before import'],
+                queries: ['Which of these leads from the website can I import?', 'Can you check the browser list before saving it?'] } },
+        { ...serviceDefinition({ name: 'om_leads_import_commit', capability: 'Save the eligible leads from an approved import preview. Pass identical rows and tag with the previewToken. Existing leads are not changed. No sending or sharing',
             policy: 'write', sideEffects: 'local-record', schema: leadRowsCommitSchema, async invoke({ context, value, operationId, signal }) {
                 if (!operationId) return localFailure<never>({ code: 'invalid_input', message: 'Lead operation ID is required.' });
                 const result = await leadEntry.commitRows({ context, ...value, operationId }, { signal });
                 return result.ok ? { ok: true, value: { ...result.value, href: leadInboxHref({ tag: value.tag }) } } : result;
             } }),
+            search: { keywords: ['finish browser import', 'save previewed leads'],
+                queries: ['Can you finish the lead import we just previewed?', 'Save the eligible people from that browser list.'] } },
     ];
 }

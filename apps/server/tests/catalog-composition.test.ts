@@ -453,7 +453,7 @@ async function parityCatalog({ fixture: f }: { fixture: Awaited<ReturnType<typeo
         clock: f.clock, ids: f.ids, observer: f.observer,
         inspect: unavailable, prepare: unavailable, definitions: unavailable, execute: unavailable, read: unavailable });
     const driver = createMemoryBrowserDriver({ pages: {} });
-    const browser = { service: {} as never, capabilities: async () => ({ ok: true as const, value: driver.capabilities({}) }) };
+    const browser = { service: {} as never, capabilities: async () => ({ ok: true as const, value: driver.capabilities({}) }), setPostingAccount: unavailable };
     const reporting = { results: unavailable, enqueue: unavailable, defaultAccount: unavailable };
     const mediaSharing = createMediaSharing({ media: f.reopenMedia(), providers: [], clock: f.clock,
         store: createMediaShareStore({ db: f.database.workspace }), jobs: { run: unavailable },
@@ -896,6 +896,54 @@ it('privacy purges a lead through the registered participant and prevents later 
         expect(await f.forms.leads.get({ context: f.owner, leadId: lead.leadId })).toMatchObject({ ok: true, value: { erased: true, subjectId: null } });
         expect(await f.forms.leads.setStage({ context: f.owner, leadId: lead.leadId, to: 'won', expectedRevision: 1, changeId: 'after-erasure' }))
             .toMatchObject({ ok: false, error: { code: 'forbidden' } });
+    } finally { await f.close(); }
+});
+
+it('retains suppression and merge lineage when erasing through a merged subject ID', async () => {
+    const f = await fixture();
+    const context = f.owner;
+    const addresses = ['root-erasure@example.test', 'merged-erasure@example.test'];
+    try {
+        const subjects = [];
+        const leads = [];
+        for (const raw of addresses) {
+            const subject = value({ result: await f.identity.contacts.upsert({ context, identifiers: [{ kind: 'email', raw }] }) });
+            subjects.push(subject);
+            leads.push(value({ result: await f.forms.leads.capture({ context, subjectId: subject.subjectId,
+                source: { kind: 'manual', ref: subject.subjectId }, occurredAt: f.clock.now({}),
+                attribution: { campaign: null, touchId: null, touchedAt: null, modelVersion: 'last_paid_touch_30d.v1' } }) }));
+        }
+        const [root, merged] = subjects;
+        value({ result: await f.identity.contacts.merge({ context, sourceSubjectId: merged.subjectId, targetSubjectId: root.subjectId }) });
+        const scoped = { context, subjectId: merged.subjectId };
+        const original = value({ result: await f.identity.contactsRepo.get(scoped) });
+        expect(original?.subjectId).toBe(root.subjectId);
+        expect(original?.lineage.map(item => item.sourceSubjectId)).toEqual([merged.subjectId]);
+        const identifiers = value({ result: await f.identity.contactsRepo.identifiersFor(scoped) });
+        const suppressions = identifiers.map(({ identifierDigest, keyVersion }) =>
+            ({ identifierDigest, keyVersion, purpose: '*', topic: '*', reason: 'erasure' }));
+        expect(suppressions).toHaveLength(2);
+
+        const privacy = f.services.privacy!;
+        const request = value({ result: await privacy.requestErasure(scoped) });
+        const input = { context, requestId: request.requestId };
+        const planned = value({ result: await privacy.advance(input) });
+        expect(planned.phase).toBe('externalRemoval');
+        expect(planned.retainedSuppression).toEqual(suppressions);
+        for (const phase of ['purgeLocal', 'attest', 'attest']) {
+            expect(await privacy.advance(input)).toMatchObject({ ok: true, value: { phase } });
+        }
+
+        const complete = value({ result: await privacy.status(input) });
+        expect(complete.status).toBe('complete');
+        expect(complete.retainedSuppression).toEqual(suppressions);
+        expect(await f.identity.contactsRepo.get(scoped)).toEqual({ ok: true, value: original });
+        for (const lead of leads) {
+            expect(await f.forms.leads.get({ context, leadId: lead.leadId })).toMatchObject({ ok: true, value: { erased: true, subjectId: null } });
+        }
+        for (const raw of addresses) {
+            expect(await f.identity.contacts.upsert({ context, identifiers: [{ kind: 'email', raw }] })).toMatchObject({ ok: false, error: { code: 'forbidden' } });
+        }
     } finally { await f.close(); }
 });
 

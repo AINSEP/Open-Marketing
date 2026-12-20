@@ -66,7 +66,9 @@ export interface CallOptions { readonly signal?: AbortSignal }
 export interface ClockPort { now(required: Record<string, never>): number }
 export interface IdPort { next(required: Record<string, never>): string }
 export interface ObserverEvent { readonly operation: string; readonly outcome: string; readonly correlationId: string; readonly traceId: string; readonly runId?: string;
- readonly operationId?: OperationId; readonly argumentsDigest?: string; readonly initiator?: Principal['kind'] }
+ readonly operationId?: OperationId; readonly argumentsDigest?: string; readonly initiator?: Principal['kind'];
+ /** Upstream HTTP status and redacted diagnostic from the server model broker. */
+ readonly status?: number; readonly vendorMessage?: string }
 export interface ObserverPort { observe(required: ObserverEvent): void }
 export const pageQuerySchema = z.strictObject({ limit: z.number().int().min(1).max(100), cursor: idSchema.optional() });
 export type PageQuery = z.infer<typeof pageQuerySchema>;
@@ -96,6 +98,7 @@ function canonicalValue(required: { value: unknown; depth: number }): unknown {
  * @example canonicalizeArguments({ arguments: { b: 1, a: 2 } }) // { ok: true, value: '{"a":2,"b":1}' }
  * @complexity O(n log n) time, O(n) space for accepted JSON; initial serialization precedes bounds checks.
  */
+// JINI gap: code-point ordering would change persisted approval and job digests for numeric and astral keys.
 export function canonicalizeArguments(required: { arguments: unknown }): Outcome<string> {
  try {
   const serialized = JSON.stringify(required.arguments);

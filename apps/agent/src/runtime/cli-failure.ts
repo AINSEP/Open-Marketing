@@ -1,0 +1,64 @@
+import { stripVTControlCharacters } from 'node:util';
+import { redactSecrets } from '@jini-ai/core/redaction';
+import { assistantFailureDetailMaxChars } from '@open-marketing/contracts';
+import type { CliFailure } from '@open-marketing/contracts';
+import { z } from 'zod';
+
+export type Failure = Pick<CliFailure, 'category' | 'detail'>;
+export type Failed = (required: Failure) => void;
+
+const tailBytes = 2048;
+const nativeErrorSchema = z.object({ message: z.string(), code: z.string().regex(/^[A-Z0-9_]{1,64}$/u).optional().catch(undefined) });
+
+/** Only message and a conventional error code cross from Node's error object. */
+export function nativeErrorText({ error }: { error: unknown }): string | undefined {
+ const parsed = nativeErrorSchema.safeParse(error);
+ if (!parsed.success) return;
+ const { code, message } = parsed.data;
+ return code && !message.includes(code) ? code + ': ' + message : message;
+}
+
+export function redactCliDetail({ text, exactSecrets }: { text?: string; exactSecrets: readonly (string | undefined)[] }): string | undefined {
+ if (!text) return;
+ const plain = diagnosticText({ text });
+ const normalized = exactSecrets.map(secret => secret && diagnosticText({ text: secret }));
+ return redactSecrets({ input: plain }, { exactSecrets: normalized, policy: 'aggressive' }).trim() || undefined;
+}
+
+function diagnosticText({ text }: { text: string }): string {
+ return stripVTControlCharacters(text).replace(/\p{Cc}/gu, ' ');
+}
+
+/** Bound raw stderr in bytes across writes so credentials split between chunks can still be scrubbed. */
+export function nativeProcessFailure({ exactSecrets }: { exactSecrets: readonly (string | undefined)[] }) {
+ let stderr = Buffer.alloc(0);
+ let clipped = false;
+ let exit: string | undefined;
+ return {
+  stderr({ chunk }: { chunk: Buffer | string }) {
+   const bytes = typeof chunk === 'string' ? Buffer.from(chunk) : chunk;
+   clipped ||= stderr.length + bytes.length > tailBytes;
+   stderr = bytes.length >= tailBytes ? Buffer.from(bytes.subarray(-tailBytes))
+    : Buffer.concat([stderr.subarray(Math.max(0, stderr.length + bytes.length - tailBytes)), bytes]);
+  },
+  exited({ code, signal }: { code: number | null; signal: string | null }) {
+   exit ??= signal ? 'Signal ' + signal : code ? 'Exit code ' + code : undefined;
+  },
+  detail({ message }: { message?: string }): string | undefined {
+   const raw = stderr.toString('utf8');
+   // The first token may have been clipped mid-credential.
+   const text = clipped ? raw.replace(/^\S+/u, '') : raw;
+   const tail = redactCliDetail({ text, exactSecrets });
+   const summary = [exit && exit + '.', message].filter(Boolean).join(' ');
+   return boundedDetail({ summary, tail });
+  },
+ };
+}
+
+/** Reserve room for the process status, then keep the newest stderr that fits. */
+function boundedDetail({ summary, tail }: { summary: string; tail?: string }): string | undefined {
+ const space = summary ? ' ' : '';
+ const room = assistantFailureDetailMaxChars - summary.length - space.length;
+ const suffix = room > 0 && tail ? space + tail.slice(-room).replace(/^[\uDC00-\uDFFF]/u, '') : '';
+ return (summary + suffix).slice(0, assistantFailureDetailMaxChars).replace(/[\uD800-\uDBFF]$/u, '').trim() || undefined;
+}

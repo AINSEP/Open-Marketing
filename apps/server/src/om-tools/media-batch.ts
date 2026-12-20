@@ -16,12 +16,16 @@ type MediaCall = { media: MediaLibrary; context: CallContext; signal?: AbortSign
 
 export function mediaBatchDefinitions({ media }: { media?: MediaLibrary }): OmToolDefinition[] {
     if (!media) return [];
-    const trash = serviceDefinition({ name: 'om_media_trash_batch', schema: batchInput, policy: 'destructive',
-        capability: 'Move 2–25 media assets or 2–25 filed documents to restorable Trash in one exact review. Use om_media_trash for one item',
-        invoke: async () => localFailure({ code: 'forbidden', message: 'A reviewed media batch is required' }) });
-    const empty = serviceDefinition({ name: 'om_media_empty_trash', schema: emptyInput, policy: 'destructive',
-        capability: 'Permanently delete the exact reviewed snapshot of media Trash, up to 25 items. This cannot be undone',
-        invoke: async () => localFailure({ code: 'forbidden', message: 'An exact Trash review is required' }) });
+    const trash = { ...serviceDefinition({ name: 'om_media_trash_batch', schema: batchInput, policy: 'destructive',
+        capability: 'Move several files to Trash together. Review 2–25 media assets or 2–25 filed documents. Use om_media_trash for one item',
+        invoke: async () => localFailure({ code: 'forbidden', message: 'A reviewed media batch is required' }) }),
+        search: { keywords: ['bulk remove', 'trash photos', 'delete several files'],
+            queries: ['Move these pictures to Trash together.', 'Can you take all of these selected files out of my Library?'] } };
+    const empty = { ...serviceDefinition({ name: 'om_media_empty_trash', schema: emptyInput, policy: 'destructive',
+        capability: 'Empty the media Trash. One review covers up to 25 items. This cannot be undone',
+        invoke: async () => localFailure({ code: 'forbidden', message: 'An exact Trash review is required' }) }),
+        search: { keywords: ['empty trash', 'deleted files', 'permanent delete all'],
+            queries: ['Empty all the deleted files from the library trash.', 'Can you permanently clear out the Library trash?'] } };
     return [{
         ...trash,
         prepareReview: input => prepareTrash({ ...input, media }),

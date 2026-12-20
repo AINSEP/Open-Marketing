@@ -1,10 +1,11 @@
-import { boundedJsonSchema, parseBoundary, type CallContext, type Outcome } from '@open-marketing/contracts';
+import { boundedJsonSchema, parseBoundary, type CallContext, type ObserverPort, type Outcome } from '@open-marketing/contracts';
 import { localFailure } from '../composition/local-auth.js';
 import { activationOutcomeUnknown } from '../composition/campaign-activation-jobs.js';
 import { zeroHandoffCampaignHalt } from '../composition/agent-plugin-backends.js';
 import { toolPolicy, type ActivationGuard, type StoredToolOperation as Operation, type OmToolDefinition } from '../om-tool-types.js';
 import { checkedDigest, financialToolInput, unknownState } from './dispatch-operation.js';
 import type { WorkTrace } from '../composition/work-trace.js';
+import { observeOperationFailure } from './operation-observation.js';
 import { fitsToolOutput } from '../om-tool-schema.js';
 
 // Reserve 1 KiB for ToolResult/Outcome fields and MCP's escaped text wrapper (128 KiB wire cap).
@@ -21,6 +22,7 @@ const mediaIngressRefusals = new Set([
 
 export function createToolInvocation(required: {
     trace?: WorkTrace;
+    observer: ObserverPort;
     admitted(input: { context: CallContext; signal?: AbortSignal }): Outcome<void>;
     beginDispatch(input: { operation: Operation; signal?: AbortSignal }): Promise<boolean>;
     interrupt(input: { operation: Operation; status: 'interrupted' | 'cancelled' }): Promise<Outcome<void>>;
@@ -54,8 +56,9 @@ export function createToolInvocation(required: {
             const run = () => invokeDefinition({ ...input, context });
             const result = await (required.trace ? required.trace({ context, name: 'server.tool.call', run }) : run());
             settleInvocation({ ...input, result, activationRefusal: !!input.definition.activationDispatch && result !== activationOutcomeUnknown });
-        } catch {
+        } catch (thrown) {
             settleInvocation({ ...input, result: localFailure({ code: 'unavailable', message: 'Tool outcome unknown; reconcile before another attempt' }) });
+            observeOperationFailure({ observer: required.observer, operation, name: 'om.tools.invoke', failure: { thrown } });
         } finally { await persist({ operation }, { retryTerminal: true }); operation.executing = false; }
     }
     function settleInvocation(input: { operation: Operation; definition: OmToolDefinition; result: Outcome<unknown>; activationRefusal?: boolean }): void {

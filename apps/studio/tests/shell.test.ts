@@ -281,7 +281,7 @@ it("offers one Appearance picker with live theme previews and keyboard-operated 
     expect(await screen.findAllByRole("group", { name: "Theme" })).toHaveLength(1);
     expect(screen.getAllByRole("group", { name: "Accent" })).toHaveLength(1);
     expect(screen.queryByRole("radio", { name: "Quiet" })).toBeNull();
-    for (const [label, id] of [["Modern", "modernist"], ["Glass", "glass"], ["Neumorphic", "neumorphic"], ["Modern Premium", "modern-premium"], ["Mono", "mono"], ["OM Ink", "om-ink"]]) {
+    for (const { label, id } of THEMES) {
       await user.click(screen.getByRole("radio", { name: label }));
       expect(root.getAttribute("data-admin-theme")).toBe(id); expect(values.get("om.admin-theme.v1") ?? "modernist").toBe(id);
       expect(screen.getByRole("radio", { name: label }).getAttribute("data-agent-element")).toBe("appearance-theme-" + id);
@@ -296,7 +296,7 @@ it("offers one Appearance picker with live theme previews and keyboard-operated 
     await user.click(screen.getByRole("radio", { name: "Mono" })); expect(root.hasAttribute("data-accent")).toBe(false);
     await user.click(screen.getByRole("radio", { name: "Glass" })); expect(root.getAttribute("data-accent")).toBe("violet");
     await user.click(screen.getByRole("radio", { name: "Theme default" })); expect(root.hasAttribute("data-accent")).toBe(false);
-    expect(view.container.querySelectorAll('[data-theme-preview]')).toHaveLength(6);
+    expect(view.container.querySelectorAll('[data-theme-preview]')).toHaveLength(THEMES.length);
   } finally { host.dispose(); }
 }, 20000);
 
@@ -584,7 +584,7 @@ it("applies sidebar, dock and FAB placement rules to the rendered shell", async 
     expect(document.activeElement).toBe(heading);
     await user.click(fab);
     expect(getComputedStyle(shell).getPropertyValue("--jini-dock-width")).toBe("380px");
-    expect(getComputedStyle(screen.getByRole("complementary", { name: "Assistant" })).gridColumn).toBe("3");
+    expect(getComputedStyle(screen.getByRole("complementary", { name: "Assistant" })).position).toBe("fixed");
     await user.click(screen.getByRole("button", { name: "Close assistant" }));
     expect(getComputedStyle(shell).getPropertyValue("--jini-dock-width")).toBe("");
     expect(screen.getByRole("button", { name: "Open assistant" })).toBe(fab);
@@ -696,6 +696,27 @@ it("does not collapse while selecting sidebar text and tolerates absent host cap
     bindSidebarEmptyClickToggle({ doc: document, navId: "missing", matchMedia: () => ({ matches: true }), toggleRail })();
     bindSidebarEmptyClickToggle({ doc: document, navId: nav.id, toggleRail })();
   } finally { document.getSelection()?.removeAllRanges(); stop(); nav.remove(); }
+});
+
+it("opens the full-page assistant from the collapsed sidebar and hides the dock", async () => {
+  const host = testStudio();
+  try {
+    const user = userEvent.setup();
+    const view = render(createElement(Shell, host.props));
+    const canvas = screen.getByRole("main", { name: "Workspace canvas" });
+    await user.click(screen.getByRole("button", { name: "Open assistant" }));
+    const assistant = screen.getByRole("complementary", { name: "Assistant" });
+    fireEvent.change(within(assistant).getByRole("textbox"), { target: { value: "Keep this draft" } });
+    await user.click(screen.getByRole("button", { name: "Collapse sidebar" }));
+    await user.click(screen.getByRole("link", { name: "Chat" }));
+    expect(host.route()).toBe("/chat");
+    expect(within(canvas).getByRole("complementary", { name: "Assistant" })).toBe(assistant);
+    expect(within(assistant).getByRole("textbox")).toHaveProperty("value", "Keep this draft");
+    expect(view.container.querySelector(".chat-panel")).toBeNull();
+    expect(view.container.firstElementChild?.getAttribute("data-chat-open")).toBe("false");
+    expect(screen.queryByRole("button", { name: /^(Open|Close) assistant$/ })).toBeNull();
+    expect(screen.getByRole("button", { name: "Expand sidebar" })).toBeDefined();
+  } finally { host.dispose(); }
 });
 
 it("shows the three primary destinations and keeps Playground in System", () => {

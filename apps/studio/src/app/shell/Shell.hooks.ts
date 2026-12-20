@@ -84,14 +84,7 @@ export function useShell(required: ShellProps) {
   const allowanceTab = contributions.some(entry => entry.kind === 'settings' && entry.id === 'allowance');
   const settingsReady = snapshot !== null || error !== '';
   const sidebar = useSidebar({ ...required, target, chatOpen, contributions, settingsReady, focusChat: chatRoute.focusChat });
-  const headingRef = useRef<HTMLHeadingElement>(null);
-  useEffect(() => {
-    headingRef.current?.focus();
-    required.navigation.rendered({ target: originalTarget });
-    return required.navigation.subscribe({ listener: () => {
-      if (required.navigation.getSnapshot() === originalTarget) required.navigation.rendered({ target: originalTarget });
-    } });
-  }, [originalTarget, required.navigation]);
+  const pageFocus = useShellPageFocus({ originalTarget, navigation: required.navigation });
   const toggleChat = (): void => setChatOpen(value => !value);
   const openChat = (): void => setChatOpen(true);
   const route = { target };
@@ -101,9 +94,32 @@ export function useShell(required: ShellProps) {
   const canvasTarget: NavigationTarget | null = isCanvasTarget(route) ? route.target : null;
   const page = ROUTES[target];
   const connection = connectionLabels({ snapshot, error, online: required.online });
-  return { history, target, addonTarget, marketplaceTarget, plannedTarget, canvasTarget, snapshot, session, handoffOperationId, error: t(error), chatOpen, toggleChat, openChat, ...chatEntry, headingRef, sidebar, appearance, page: { ...page, label: t(page.label), description: t(page.description) }, connection: { ...connection, badge: t(connection.badge), sidebar: t(connection.sidebar) }, ...assistant, chatRoute,
+  return { history, target, addonTarget, marketplaceTarget, plannedTarget, canvasTarget, snapshot, session, handoffOperationId, error: t(error), chatOpen, toggleChat, openChat, ...chatEntry, ...pageFocus, sidebar, appearance, page: { ...page, label: t(page.label), description: t(page.description) }, connection: { ...connection, badge: t(connection.badge), sidebar: t(connection.sidebar) }, ...assistant, chatRoute,
     server: snapshot?.metrics.find(metric => metric.label === 'Server'), refreshSnapshot, allowanceTab, settingsReady };
 
+}
+
+/** The settings shortcut owns return focus when its page is left. */
+function useShellPageFocus({ originalTarget, navigation }: { originalTarget: StudioNavigationTarget; navigation: NavigationController }) {
+  const headingRef = useRef<HTMLHeadingElement>(null);
+  const settingsRef = useRef<HTMLButtonElement>(null);
+  const returnToSettings = useRef(false);
+  const openSettings = (): void => {
+    if (navigation.getSnapshot() === 'settings') return;
+    returnToSettings.current = true;
+    navigation.select({ target: 'settings' });
+  };
+  useEffect(() => {
+    if (originalTarget !== 'settings' && returnToSettings.current) {
+      returnToSettings.current = false;
+      settingsRef.current?.focus();
+    } else headingRef.current?.focus();
+    navigation.rendered({ target: originalTarget });
+    return navigation.subscribe({ listener: () => {
+      if (navigation.getSnapshot() === originalTarget) navigation.rendered({ target: originalTarget });
+    } });
+  }, [originalTarget, navigation]);
+  return { headingRef, settingsRef, openSettings };
 }
 
 /** Every consumer reads the same session and catalog revision for this workspace. */
@@ -118,19 +134,20 @@ function useWorkspaceAssistant({ api, runtime, session, online, addonRevision, r
 
 /** Route changes request focus independently of dock toggles and preserve the mounted draft. */
 function useChatRoute({ target, navigation }: { target: StudioNavigationTarget; navigation: NavigationController }) {
-  const [chatOpen, setChatOpen] = useState(target === 'playground' || target === '/chat');
+  const fullPageChat = target === '/chat';
+  const [dockOpen, setChatOpen] = useState(target === 'playground');
   const [focusRequest, requestFocus] = useState(0);
   const [sampleSelection, setSampleSelection] = useState(() => pickerSelection({ settings: null, runtimes: runtimeInventory({ sample: true, settings: null }) }));
-  const focusChat = useCallback(() => { setChatOpen(true); requestFocus(current => current + 1); }, []);
+  const focusChat = useCallback(() => { requestFocus(current => current + 1); }, []);
   useEffect(() => {
-    if (target === '/chat') { focusChat(); return () => setChatOpen(false); }
+    if (fullPageChat) { focusChat(); return () => setChatOpen(false); }
     if (target === 'playground') setChatOpen(true);
-  }, [target, focusChat]);
+  }, [target, fullPageChat, focusChat]);
   const openChat = ({ sampleSelection }: { sampleSelection?: ChatPaneAgentSelection }): void => {
     if (sampleSelection) setSampleSelection(sampleSelection);
     navigation.select({ target: '/chat' });
   };
-  return { chatOpen, setChatOpen, focusRequest, focusChat, sampleSelection, setSampleSelection, openChat,
+  return { chatOpen: !fullPageChat && dockOpen, fullPageChat, setChatOpen, focusRequest, focusChat, sampleSelection, setSampleSelection, openChat,
     isCurrent: () => navigation.getSnapshot() === '/ai-agents' };
 }
 

@@ -14,7 +14,7 @@ import { expect, it, vi } from 'vitest';
 import { z } from 'zod';
 import type { MailProviderModule } from '@jini-ai/platform/mail';
 import type { CallContext, CallOptions, Outcome, ToolCall, CampaignDeploymentRequired, PluginToolsFactory, PluginCapabilityDependencies, PluginConfiguration, PluginConnectionConfiguration, PluginCapabilitiesFactory, PluginCapability, HaltStopPermit } from '@open-marketing/contracts';
-import { boundedJsonSchema, campaignActivationName, capabilityCatalog, definePluginTools, pluginConfigurationSchema, pluginConnectionConfigurationSchema, campaignDeploymentReceiptSchema } from '@open-marketing/contracts';
+import { boundedJsonSchema, browserBackendListSchema, campaignActivationName, capabilityCatalog, definePluginTools, pluginConfigurationSchema, pluginConnectionConfigurationSchema, campaignDeploymentReceiptSchema } from '@open-marketing/contracts';
 import { createHubspotFake } from '../../../development/e2e/fake-services/hubspot.mjs';
 import * as tikTokSource from '../../../content/agent-plugins/tiktok-ads/io.github.ainsep.openmarketing/src/index.js';
 import * as metaSource from '../../../content/agent-plugins/meta-ads/io.github.ainsep.openmarketing/src/index.js';
@@ -158,12 +158,15 @@ async function fixture(required: { admitted?: boolean; only?: string; safety?: S
         setBeforeCredential(input: { callback(): Promise<void> }) { beforeCredential = input.callback; },
         halt() { halted = true; }, close() { native.close(); } };
 }
-it('reads only the declared companion status for owners without constructing the driver', async () => {
+it.each([
+    { variant: 'with a short name', metadata: { companionName: 'Fixture companion' } },
+    { variant: 'without a short name', metadata: {} },
+])('reads the declared companion status $variant for owners without constructing the driver', async ({ metadata }) => {
     const pluginId = 'fixture-browser';
     const f = await fixture({ only: pluginId });
     const descriptor = { id: 'fixture_browser', label: 'Fixture browser', export: 'createBrowserBackend',
         module: 'io.github.ainsep.openmarketing/dist/index.mjs', contract: 1, hostPorts: [], settings: { fields: [] },
-        companionProbe: 'readInstallation' };
+        companionProbe: 'readInstallation', installUrl: 'https://example.com/browser/install', ...metadata };
     f.states.set(pluginId, { enabled: true, bundled: true, admitted: true, revision: 'a'.repeat(64),
         entryUrl: 'file:///installed/fixture-browser/' + descriptor.module, metadata: { browserDrivers: [descriptor] } });
     const create = vi.fn(() => { throw new Error('Inventory must not create a driver'); });
@@ -177,7 +180,9 @@ it('reads only the declared companion status for owners without constructing the
         expect(await backends.browserDrivers({ context: agent })).toEqual({ ok: true, value: { items: [item] } });
         expect(probe).not.toHaveBeenCalled();
         for (const installation of ['installed', 'missing', 'unavailable', 'unavailable']) {
-            expect(await backends.browserDrivers({ context })).toEqual({ ok: true, value: { items: [{ ...item, installation }] } });
+            const result = await backends.browserDrivers({ context });
+            expect(result).toEqual({ ok: true, value: { items: [{ ...item, installation, installUrl: descriptor.installUrl, ...metadata }] } });
+            expect(browserBackendListSchema.safeParse(value({ result })).success).toBe(true);
         }
         expect(probe).toHaveBeenCalledTimes(4);
         expect(create).not.toHaveBeenCalled();
@@ -684,6 +689,11 @@ function activationResponse({ key, rows, init }: { key: string; rows: Map<string
         rows.set(key, { ...row, configured_status: 'ACTIVE', effective_status: 'PENDING_REVIEW' });
         return Response.json({ success: true });
     }
+    if (init?.method === 'POST' && String(init.body).startsWith('daily_budget=')) {
+        const daily_budget = new URLSearchParams(String(init.body)).get('daily_budget');
+        rows.set(key, { ...rows.get(key), daily_budget });
+        return Response.json({ success: true });
+    }
     if (init?.method !== 'GET') return null;
     if (key === 'act_123') return Response.json({ id: key, currency: 'USD', timezone_name: 'UTC', spend_cap: '20000', amount_spent: '1000' });
     const ids: Record<string, string> = { campaigns: '201', adsets: '202', ads: '203' };
@@ -901,6 +911,41 @@ it.each([false, true])('composes exact launch approval and checks halt again at 
             else await expectHaltedActivation({ tools, invoke, f, before });
         } finally { await tools.dispose({}); }
     } finally { await f.closeAll(); }
+});
+
+it('uses the existing exact card for a higher budget and sends only the reviewed amount', async () => {
+    const f = await deploymentFixture({ activation: true });
+    const host = bindAgentPluginBackends({ ...f.ports, mode: 'production', unit: f.unit, confirmations: f.confirmations,
+        policyForTransaction() { throw new Error('Unexpected conversion'); },
+        async wait(_input, options) {
+            return new Promise(resolve => options?.signal?.addEventListener('abort', () => resolve({ ok: true, value: undefined }), { once: true }));
+        },
+        activationHost: { mode: 'desktop', drafts: f.repo, repo: f.safetyRepo, ids: f.ids, audit: createMemorySafetyAudit({}),
+            policy: createMemorySpendPolicy({}), async billingProof() { return { ok: true, value: 'f'.repeat(64) }; } } });
+    const tools = createOmTools({ ...f.ports, definitions: host.definitions, confirmations: f.confirmations, authorize: () => ({ ok: true, value: undefined }) });
+    try {
+        await f.dispatchPaused();
+        Object.assign(f.vendor.rows.get('201')!, { spend_cap: '7500', can_use_spend_cap: true, is_adset_budget_sharing_enabled: false });
+        const readWrites = () => f.calls.filter(call => call.options?.method === 'POST');
+        const before = readWrites().length;
+        const operationId = 'raise-budget';
+        const dailyBudget = { currency: 'USD', minorUnits: 5000 };
+        const spendCap = { currency: 'USD', minorUnits: 7500 };
+        const input = { campaignId: f.draftId, deploymentOperationId: 'social-launch', budgetIncrease: { dailyBudget, spendCap } };
+        expect(await tools.dispatch({ context, call: { name: campaignActivationName, operationId, input } }))
+            .toMatchObject({ ok: true, value: { status: 'pending' } });
+        const card = value({ result: await tools.card({ context, operationId }) })!;
+        expect(card).toMatchObject({ classification: 'spend', allowedChoices: ['allow', 'cancel'], arguments: { input,
+            activation: { configuredBudget: { currency: 'USD', minorUnits: 4321 }, budgetEntityId: '202' } } });
+        expect(readWrites()).toHaveLength(before);
+        const approver = { kind: 'local_token' as const, ownerId: context.scope.ownerId, deviceId: 'fixture-device', tokenId: 'fixture-token-reference' };
+        const response = { cardId: card.cardId, operationId, argumentsDigest: card.argumentsDigest, choice: 'allow' as const };
+        value({ result: await tools.answer({ context, approver, response }) });
+        expect(readWrites().slice(before).map(call => call.options?.body)).toEqual(['daily_budget=5000']);
+        expect(f.vendor.rows.get('202')).toMatchObject({ daily_budget: '5000', configured_status: 'PAUSED' });
+        expect(await tools.operation({ context, operationId })).toMatchObject({ ok: true,
+            value: { status: 'completed', output: { status: 'budget_observed', dailyBudgetMinor: 5000 } } });
+    } finally { await tools.dispose({}); await f.closeAll(); }
 });
 
 async function expectHaltedActivation({ tools, invoke, f, before }: {

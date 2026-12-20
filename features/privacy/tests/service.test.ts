@@ -134,6 +134,25 @@ describe("erasure orchestration", () => {
     expect(member.state.removals).toBe(1);
     expect(member.state.purges).toBe(0);
   });
+  it("leaves attestation pending when the final phase checkpoint cannot commit", async () => {
+    const base = createMemoryPrivacyRepo({});
+    let loseAttestation = true;
+    const repo: PrivacyRepoPort = { ...base, async save(input, options) {
+      if (input.expectedPhase === "attest" && loseAttestation) return unavailable;
+      return base.save(input, options);
+    } };
+    const fixture = serviceFixture({ repo });
+    const opened = valueOf({ outcome: await fixture.service.requestErasure({ context, subjectId: "subject" }) });
+    const input = { context, requestId: opened.requestId };
+    for (const phase of ["externalRemoval", "purgeLocal", "attest"]) {
+      expect(await fixture.service.advance(input)).toMatchObject({ ok: true, value: { phase, status: "pending" } });
+    }
+    expect(await fixture.service.advance(input)).toEqual(unavailable);
+    expect(await fixture.service.status(input)).toMatchObject({ ok: true, value: { phase: "attest", status: "pending" } });
+    loseAttestation = false;
+    expect(await fixture.service.advance(input)).toMatchObject({ ok: true, value: { phase: "attest", status: "complete", attestedAt: 123 } });
+    expect(fixture.members[0].state.attestations).toBe(1);
+  });
   it("retains only tombstones through purge and attestation in real SQL storage", async () => {
     const sql = sqliteFixture({});
     try {

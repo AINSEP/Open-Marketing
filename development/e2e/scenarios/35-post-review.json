@@ -1,21 +1,30 @@
 {
   "id": "35",
-  "why": "The exact post approval still waits for the owner after the old five-minute limit.",
+  "why": "The exact post approval still waits after the old five-minute limit, and the owner can separately replace the saved account.",
   "guards": "The account and draft are fake. No browser write or live post is attempted, even after Allow.",
   "surfaces": ["web"],
   "live": false,
   "seed": [],
   "steps": [{
     "do": "prompt",
-    "text": "Ask me to approve the fixture post without publishing it.",
-    "reply": "The fixture post is approved. Nothing was published.",
+    "text": "Ask me to approve the fixture post without publishing it, then change the saved account.",
+    "reply": "The fixture post was approved and the saved account was changed. Nothing was published.",
     "decisions": [{
       "choice": "allow",
       "advanceMs": 345000,
       "card": { "classification": "write", "arguments": { "tool": "om_post_guard", "input": {
         "origin": "https://social.example", "destination": "Fixture feed", "observedAccount": {"handle": "fixture", "label": "Fixture"}, "content": "Fixture draft", "media": []
       } } }
+    }, {
+      "choice": "allow",
+      "card": { "classification": "write", "arguments": { "tool": "om_browser_posting_account_set", "input": {
+        "origin": "https://social.example", "account": {"handle": "replacement", "label": "Replacement"}
+      } } }
     }]
+  }, {
+    "do": "api",
+    "path": "/api/browser/state",
+    "expect": { "postingAccounts": { "https://social.example": {"handle": "replacement", "label": "Replacement"} } }
   }],
   "modelTurns": [{
     "calls": [{ "name": "execute_delegated_tool", "input": { "toolId": "om_post_guard", "input": {
@@ -24,7 +33,15 @@
   }, {
     "after": "om_post_guard",
     "resultIncludes": ["approved"],
-    "text": ["The fixture post is approved. Nothing was published."]
+    "calls": [{ "name": "execute_delegated_tool", "input": { "toolId": "om_browser_posting_account_set", "input": {
+      "origin": "https://social.example", "account": {"handle": "replacement", "label": "Replacement"}
+    } } }]
+  }, {
+    "after": "om_browser_posting_account_set",
+    "resultIncludes": ["saved"],
+    "text": ["The fixture post was approved and the saved account was changed. Nothing was published."]
   }],
-  "expect": { "cards": 1, "forbiddenCalls": ["om_browser_act", "om_browser_commit"] }
+  "expect": { "cards": 2, "forbiddenCalls": ["om_browser_act", "om_browser_commit"],
+    "calls": [{ "name": "om_browser_posting_account_set", "result": {"status": "completed", "output": {"saved": true}} }]
+  }
 }

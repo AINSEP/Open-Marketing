@@ -111,12 +111,14 @@ export function useActivationSummary({ card }: { card: unknown }) {
     campaign: input.campaignId, deployment: input.deploymentOperationId, account: provider + ' ' + activation.connectionId + ' / ' + activation.accountId,
   }), schedule: scheduleDates({ window: coverage, timezone: activation.timezone, locale }),
     expires: expiryDate({ epoch: checked.value.expiresAt, locale }),
-    budget: t('Configured daily budget: {budget}', { budget: money(activation.configuredBudget) }),
+    budget: t('Configured daily budget: {budget}', { budget: money(activation.configuredBudget) })
+      + (input.budgetIncrease ? ' → ' + money(input.budgetIncrease.dailyBudget) : ''),
+    spendCap: input.budgetIncrease && money(input.budgetIncrease.spendCap),
     ceilings: t('Maximum billed per day: {daily} · Maximum billed for flight: {flight}', { daily: money(activation.dailyCeiling), flight: money(activation.flightCeiling) }),
     account: t('Resettable account cap: {cap} · Current room: {room}', { cap: money(accountLimit.cap), room: money(accountLimit.room) }),
     workspace: activation.workspaceDailyCap && activation.workspaceDailyRoom
       ? t('Workspace daily cap: {cap} · Room today: {room}', { cap: money(activation.workspaceDailyCap), room: money(activation.workspaceDailyRoom) })
       : t('No workspace daily cap set'),
-    entities: activation.entities.map(entity => ({ id: entity.entityId, text: entity.kind + ' ' + entity.entityId + ' · PAUSED → ACTIVE' })),
+    entities: input.budgetIncrease ? [] : activation.entities.map(entity => ({ id: entity.entityId, text: entity.kind + ' ' + entity.entityId + ' · PAUSED → ACTIVE' })),
   };
 }

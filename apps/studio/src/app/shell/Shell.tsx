@@ -40,13 +40,14 @@ export function Shell(props: ShellProps) {
   const review = useOperationReview(props);
   useStudioTooltips();
   const toggleSlot = useToggleSlot();
+  const { fullPageChat } = shell.chatRoute;
   return <div className="shell" data-chat-open={shell.chatOpen} data-rail={shell.sidebar.rail}>
     <TooltipLayer />
     <a className="skip-link" href="#workspace-canvas">{t('Skip to workspace canvas')}</a>
     <Sidebar shell={shell} api={props.api} />
     <main id={WORKSPACE_CANVAS_HANDLE} className="workspace-main" tabIndex={-1} aria-label={t('Workspace canvas')}
       {...agentHandle({ handle: WORKSPACE_CANVAS_HANDLE }, { role: "region", page: shell.target })}>
-      <TopBar history={shell.history} connection={shell.connection} settingsActive={shell.target === "settings"} api={props.api} toggleRef={toggleSlot.ref} />
+      <TopBar history={shell.history} connection={shell.connection} settingsActive={shell.target === "settings"} settingsRef={shell.settingsRef} openSettings={shell.openSettings} api={props.api} toggleRef={toggleSlot.ref} />
       <div className="canvas-content"><header className="page-heading"><div>{shell.target !== 'workspaces' && <span className="eyebrow">{shell.sidebar.groupLabel}</span>}<h1 tabIndex={-1} ref={shell.headingRef}>{shell.page.label}</h1><p>{shell.page.description}</p></div></header>
         {shell.error && <p role="alert" className="error-notice">{shell.error}</p>}
         {review.unconfirmedId && <p role="status">{t('We couldn’t confirm the last action. Check its status before trying again.')}</p>}
@@ -66,9 +67,9 @@ export function Shell(props: ShellProps) {
         {shell.target === "/calendar" && <CalendarPage api={props.api} runtime={props.runtime} session={props.session} host={props.calendar} revision={props.addonRevision ?? props.reconnectVersion} />}
         <WorkspacePage shell={shell} host={props} />
       </div>
+      <OMChatPane fullPage={fullPageChat} inventory={shell.inventory} deferDefault={shell.target === '/ai-agents'} installedAddons={shell.installedAddons} siteProvider={chartPreference.provider}
+        focusRequest={shell.chatRoute.focusRequest} sampleSelection={shell.chatRoute.sampleSelection} onSampleSelection={shell.chatRoute.setSampleSelection} toggleSlot={toggleSlot.element} watch={props.watch} storage={props.appearance?.storage} display={props.chatDisplay} session={props.session} api={props.api} runtime={props.runtime} charts={props.charts} addonRevision={props.addonRevision} sample={shell.mode === "sample"} available={shell.chatAvailable} open={fullPageChat || shell.chatOpen} toggle={shell.toggleChat} prefill={shell.prefill} setupRequest={shell.setupRequest} />
     </main>
-    <OMChatPane inventory={shell.inventory} deferDefault={shell.target === '/ai-agents'} installedAddons={shell.installedAddons} siteProvider={chartPreference.provider}
-      focusRequest={shell.chatRoute.focusRequest} sampleSelection={shell.chatRoute.sampleSelection} onSampleSelection={shell.chatRoute.setSampleSelection} toggleSlot={toggleSlot.element} watch={props.watch} storage={props.appearance?.storage} display={props.chatDisplay} session={props.session} api={props.api} runtime={props.runtime} charts={props.charts} addonRevision={props.addonRevision} sample={shell.mode === "sample"} available={shell.chatAvailable} open={shell.chatOpen} toggle={shell.toggleChat} prefill={shell.prefill} setupRequest={shell.setupRequest} />
     <dialog {...review.dialog.props}>
       {review.card && <OwnerApprovalCard key={review.card.cardId} titleId={review.dialog.titleId} card={review.card} api={props.api} runtime={props.runtime} sample={false} />}
       {review.browser && <BrowserStopButton stop={review.stop} disabled={review.stopping} />}

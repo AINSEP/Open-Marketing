@@ -581,7 +581,9 @@ async function browserDriverList(required: { dependencies: Dependencies; context
         if (!descriptor) return undefined;
         const installation = descriptor.companionProbe && required.context.principal.kind === 'owner'
             ? await readCompanionInstallation({ ...required, pluginId }) : undefined;
-        return { pluginId, label: descriptor.label, ...(installation && { installation }) };
+        return { pluginId, label: descriptor.label, ...(installation && { installation,
+            ...(descriptor.installUrl && { installUrl: descriptor.installUrl }),
+            ...(descriptor.companionName && { companionName: descriptor.companionName }) }) };
     } });
     return backends.ok ? { ok: true, value: { items: backends.value.filter(item => item !== undefined) } } : backends;
 }
@@ -1051,7 +1053,7 @@ function campaignExecutionAuthority(required: CampaignExecution & { dependencies
 }
 
 /** Recovery loads only scoped immutable intent and saved IDs/markers. Never dispatches creation.
- * @complexity <=4 destinations, <=128 bounded journal records; vendor reads use plugin timeouts. */
+ * @complexity <=4 destinations, <=528 bounded journal records; vendor reads use plugin timeouts. */
 function campaignReconciliation(required: { dependencies: Dependencies; activationReadback?: ActivationReadback }): OmToolDefinition {
     const hint = 'Pass the operation ID returned by paused deployment or activation.';
     const schema = z.strictObject({ operationId: idSchema });
@@ -1090,7 +1092,7 @@ export type CampaignDeploymentSummary = { campaignId: string; operationId: strin
 /** One remote campaign a saved deployment names, with the vendor connection and ad account it lives in. */
 export type CampaignStopTarget = { readonly connectionId: string; readonly accountId: string; readonly campaignId: string };
 /** Select a receipt, never its Outcome wrapper or malformed later evidence.
- * @complexity O(n*b) time, O(n+b) space; <=128 entries of <=64 KiB each, no I/O. */
+ * @complexity O(n*b) time, O(n+b) space; <=528 entries of <=64 KiB each, no I/O. */
 export function latestDeploymentReceipt(required: { evidence: Record<string, unknown>[] }): z.infer<typeof campaignDeploymentReceiptSchema> | undefined {
     for (const entry of required.evidence.slice().reverse()) {
         const receipt = campaignDeploymentReceiptSchema.safeParse(entry.result);
@@ -1581,7 +1583,10 @@ async function guardedActivationFetch(input: Parameters<typeof guardedFetch>[0])
     if (!options || !activation?.guard || !authorization || !dispatchPermit)
         return localFailure({ code: 'forbidden', message: 'Activation mutation requires an exact permit and handoff' });
     const decode = exported<(input: { url: typeof url; init: RequestInit }) => unknown>({ module: input.module, name: 'decodeActivationMutation' });
-    const action = z.strictObject({ action: z.literal('activate'), entityId: idSchema }).safeParse(decode({ url, init: options }));
+    const action = z.discriminatedUnion('action', [
+        z.strictObject({ action: z.literal('activate'), entityId: idSchema }),
+        z.strictObject({ action: z.literal('raise_daily_budget'), entityId: idSchema, dailyBudgetMinor: z.int().positive() }),
+    ]).safeParse(decode({ url, init: options }));
     if (!action.success || !await bindingCurrent(input) || signal?.aborted)
         return localFailure({ code: 'forbidden', message: 'Activation mutation differs from the reviewed action' });
     return activation.guard({ ...action.data, operationId: authorization.envelope.operationId, send: () => guardedFetch(input) });
@@ -1718,7 +1723,7 @@ async function executePlugin(required: Execution): Promise<Outcome<unknown>> {
 }
 /** Call fixed deploy/read exports with standard dependencies and the owning job's saved evidence.
  * Invalid receipts fail at this boundary; no replay, extra job or lock is introduced.
- * @complexity O(n) bounded evidence selection (<=128 entries); plugin owns its finite I/O sequence.
+ * @complexity O(n) bounded evidence selection (<=528 entries); plugin owns its finite I/O sequence.
  */
 async function deployment(required: Execution): Promise<Outcome<unknown>> {
     const dependencies = pluginDependencies(required);
@@ -1740,7 +1745,7 @@ function campaignAssets(required: Execution): CampaignDeploymentRequired['assets
 }
 /** Recover an ID whose acknowledgement checkpoint failed but whose receipt was saved.
  * Receipt references supplement the latest valid checkpoint; duplicate vendor IDs occur once.
- * @complexity O(n*b+r) time, O(n+b+r) space; <=128 bounded entries, <=1000 merged references, no I/O. */
+ * @complexity O(n*b+r) time, O(n+b+r) space; <=528 bounded entries, <=1000 merged references, no I/O. */
 export function savedDeploymentReferences(required: { evidence: Record<string, unknown>[] }): Record<string, string> {
     let checkpoint: Record<string, string> = {};
     for (const entry of required.evidence) {
@@ -1836,7 +1841,7 @@ export function bindAgentPluginJobs(required: { unit: UnitOfWork; clock: ClockPo
     /** Remote campaign IDs named by saved deployment receipts (acknowledged or lost) for one ad
      * account (halt) or one saved campaign (hand pause). Reads only the existing immutable job
      * journal: no vendor call, new table or authority.
-     * @complexity <=100 deployment jobs and <=128 evidence entries each, sequential.
+     * @complexity <=100 deployment jobs and <=528 evidence entries each, sequential.
      */
     async function campaignStopTargets(input: { context: CallContext; accountId?: string; campaignId?: string }, optional?: CallOptions): Promise<Outcome<readonly CampaignStopTarget[]>> {
         if (!stopTargetKey.safeParse({ accountId: input.accountId, campaignId: input.campaignId }).success) return localFailure({ code: 'invalid_input', message: 'Invalid stop account or campaign' });
@@ -1883,10 +1888,12 @@ async function activationParent(input: { session: SqlSession; context: CallConte
     return receipt?.status === 'acknowledged' && receipt.state === 'paused' && receipt.entityIds.length === selection.entityIds.length
         && selection.entityIds.every(id => receipt.entityIds.includes(id));
 }
-/** Existing per-job attempt bound, shared by reconciliation and the list projection. */
+// Four launch targets can each contribute 128 records. Keep room for reconciliation observations.
+const campaignJournalLimit = 528;
+/** Bounded per-job journal shared by reconciliation and the list projection. */
 async function jobEvidence(required: { session: SqlSession; jobId: string; tenantId: string }): Promise<Outcome<Record<string, unknown>[]>> {
-    const rows = await required.session.query({ text: "SELECT evidence_id FROM job_attempt WHERE job_id=$1 AND tenant_id=$2 AND event_type NOT IN ('inline_claim','inline_release') AND evidence_id IS NOT NULL ORDER BY sequence LIMIT 129", values: [required.jobId, required.tenantId] });
-    if (rows.rows.length > 128) return localFailure({ code: 'limit_exceeded', message: 'Campaign history exceeds recovery bound' });
+    const rows = await required.session.query({ text: "SELECT evidence_id FROM job_attempt WHERE job_id=$1 AND tenant_id=$2 AND event_type NOT IN ('inline_claim','inline_release') AND evidence_id IS NOT NULL ORDER BY sequence LIMIT $3", values: [required.jobId, required.tenantId, campaignJournalLimit + 1] });
+    if (rows.rows.length > campaignJournalLimit) return localFailure({ code: 'limit_exceeded', message: 'Campaign history exceeds recovery bound' });
     return { ok: true, value: rows.rows.map(row => z.record(z.string(), boundedJsonSchema).parse(JSON.parse(String(row.evidence_id)))) };
 }
 /** Check the durable outbox, including reconciliation-only outcomes and nested deployments.
@@ -1910,7 +1917,7 @@ export async function countAddonJobs(required: { unit: UnitOfWork; observer: Obs
 
 /** Parse every relevant intent before interpreting identity; an unresolved reference denies. */
 function jobUsesAddon(required: { kind: AddonKind; id: string; operation: string; raw: unknown }): Outcome<boolean> {
-    if (required.operation === 'forms.accept' || required.operation === 'alerts.evaluate' || required.operation === 'alerts.email' || required.operation === 'alerts.weekly_report') return { ok: true, value: false };
+    if (['forms.accept', 'alerts.evaluate', 'alerts.email', 'alerts.weekly_report', 'alerts.new_lead'].includes(required.operation)) return { ok: true, value: false };
     const raw = z.string().max(65536).parse(required.raw);
     const job = z.object({ handler: idSchema, payload: z.record(z.string(), boundedJsonSchema) }).parse(JSON.parse(raw));
     if (job.handler !== required.operation) throw new Error('Job handler mismatch');

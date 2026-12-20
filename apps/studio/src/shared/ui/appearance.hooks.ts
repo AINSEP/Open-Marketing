@@ -2,6 +2,10 @@ import { useEffect, useState } from "react";
 import type { ChangeEventHandler } from "react";
 import { resolveColorScheme } from "@jini-ai/ui/theme";
 import type { MatchMediaPort } from "@jini-ai/ui/theme";
+import { themePackJsonLimit, type Outcome } from "@open-marketing/contracts";
+import { usePortSnapshot } from "./port-snapshot.hooks.js";
+import { readStored, saveStored, type AppearanceStorage } from "./appearance-storage.js";
+import { createThemePacks, type ThemePack, type ThemePackStore } from "../../themes/packs.js";
 import { THEMES, ACCENTS } from "../../themes/registry.js";
 import type { AdminThemeId, AdminAccentId, AdminThemeScheme } from "../../themes/registry.js";
 export type { AdminThemeId } from "../../themes/registry.js";
@@ -9,8 +13,9 @@ export type { AdminThemeId } from "../../themes/registry.js";
 export type ModePreference = "system" | "light" | "dark";
 /** Browser capabilities are supplied by composition; tests use the same small host. */
 export interface AppearanceHost {
-  readonly root: Pick<HTMLElement, "setAttribute" | "removeAttribute"> | null;
-  readonly storage: Pick<Storage, "getItem" | "setItem"> | null;
+  readonly root: HTMLElement | null;
+  readonly storage: AppearanceStorage;
+  readonly packs?: ThemePackStore;
   readonly matchMedia?: MatchMediaPort | null;
 }
 
@@ -28,7 +33,7 @@ function parseAccent(required: { value: unknown }): AdminAccentId {
   return typeof required.value === "string" && Object.hasOwn(ACCENTS, required.value) ? required.value as AdminAccentId : "default";
 }
 /** Device JSON is capped before parsing; retain only shipped themes and preset accents.
- * @complexity O(1) time/space: at most 1,024 characters and five keys. Malformed data defaults.
+ * @complexity O(1) time/space: at most 1,024 characters and the built-in registry keys. Malformed data defaults.
  */
 function readAccents(required: AppearanceHost): Partial<Record<AdminThemeId, AdminAccentId>> {
   const stored = readStored({ storage: required.storage, key: "om.admin-accents.v1" });
@@ -46,14 +51,12 @@ function setAccent(required: { root: AppearanceHost["root"]; accent: AdminAccent
   else required.root?.setAttribute("data-accent", required.accent);
 }
 
-function readStored(required: { storage: AppearanceHost["storage"]; key: string }): string | null {
-  try { return required.storage?.getItem(required.key) ?? null; }
-  catch { return null; }
-}
-
-function saveStored(required: { storage: AppearanceHost["storage"]; key: string; value: string }): void {
-  try { required.storage?.setItem(required.key, required.value); }
-  catch { /* A blocked browser store leaves this session's selection usable. */ }
+function paintSelection(required: { root: AppearanceHost["root"]; theme: AdminThemeId; accent: AdminAccentId; packs?: ThemePackStore; active: ThemePack | null }): void {
+  const { root, theme, accent, packs, active } = required;
+  packs?.clearPaint();
+  root?.setAttribute("data-admin-theme", theme);
+  setAccent({ root, accent: active ? "default" : accent });
+  if (active) packs?.paint({ pack: active });
 }
 
 function setScheme(required: { host: AppearanceHost; preference: ModePreference }): AdminThemeScheme {
@@ -71,8 +74,7 @@ export function applyAppearance(required: AppearanceHost): { theme: AdminThemeId
   const theme = parseTheme({ value: readStored({ storage: required.storage, key: "om.admin-theme.v1" }) });
   const scheme = parsePreference({ value: readStored({ storage: required.storage, key: "om.appearance.v1" }) });
   const accent = readAccents(required)[theme] ?? "default";
-  required.root?.setAttribute("data-admin-theme", theme);
-  setAccent({ root: required.root, accent });
+  paintSelection({ ...required, theme, accent, active: required.packs?.getSnapshot().active ?? null });
   setScheme({ host: required, preference: scheme });
   return { theme, scheme, accent };
 }
@@ -80,12 +82,10 @@ export function applyAppearance(required: AppearanceHost): { theme: AdminThemeId
 /** Settings state owns persistence; only System listens for OS changes, with paired cleanup.
  * Effects touch only the injected root, storage and media port. Work is constant per change.
  */
-export function useAppearance(required: AppearanceHost): {
-  preference: ModePreference; theme: AdminThemeId; scheme: AdminThemeScheme; accent: AdminAccentId;
-  accents: Partial<Record<AdminThemeId, AdminAccentId>>; themes: typeof THEMES;
-  change(required: { value: string }): void; changeTheme: ChangeEventHandler<HTMLInputElement | HTMLSelectElement>;
-  changeAccent: ChangeEventHandler<HTMLInputElement>;
-} {
+export function useAppearance(required: AppearanceHost) {
+  const [packs] = useState(() => required.packs ?? createThemePacks(required));
+  const { active, installed } = usePortSnapshot(packs);
+  const packActions = usePackActions({ packs });
   const [preference, setPreference] = useState(() => parsePreference({ value: readStored({ storage: required.storage, key: "om.appearance.v1" }) }));
   const [theme, setTheme] = useState(() => parseTheme({ value: readStored({ storage: required.storage, key: "om.admin-theme.v1" }) }));
   const [accents, setAccents] = useState(() => readAccents(required));
@@ -93,9 +93,9 @@ export function useAppearance(required: AppearanceHost): {
   const accent = accents[theme] ?? "default";
   const { root, matchMedia } = required;
   useEffect(() => {
-    root?.setAttribute("data-admin-theme", theme);
-    setAccent({ root, accent });
-  }, [root, theme, accent]);
+    paintSelection({ root, theme, accent, packs, active });
+    return packs.clearPaint;
+  }, [root, theme, accent, packs, active]);
   useEffect(() => {
     const refresh = (): void => setResolvedScheme(setScheme({ host: { root, storage: null, matchMedia }, preference }));
     refresh();
@@ -111,6 +111,7 @@ export function useAppearance(required: AppearanceHost): {
   };
   const changeTheme: ChangeEventHandler<HTMLInputElement | HTMLSelectElement> = event => {
     const next = parseTheme({ value: event.currentTarget.value });
+    if (!packActions.selectPack({ id: null })) return;
     setTheme(next);
     saveStored({ storage: required.storage, key: "om.admin-theme.v1", value: next });
   };
@@ -119,5 +120,29 @@ export function useAppearance(required: AppearanceHost): {
     setAccents(next);
     saveStored({ storage: required.storage, key: "om.admin-accents.v1", value: JSON.stringify(next) });
   };
-  return { preference, theme, scheme, accent, accents, themes: THEMES, change, changeTheme, changeAccent };
+  return { preference, theme, scheme, accent, accents, themes: THEMES, change, changeTheme, changeAccent, activePack: active, installedPacks: installed, ...packActions };
+}
+
+function usePackActions({ packs }: { packs: ThemePackStore }) {
+  const [packError, setPackError] = useState('');
+  function report({ result }: { result: Outcome<unknown> }): boolean {
+    setPackError(result.ok ? '' : result.error.message);
+    return result.ok;
+  }
+  const uploadPack: ChangeEventHandler<HTMLInputElement> = async event => {
+    const field = event.currentTarget;
+    const file = field.files?.[0];
+    field.value = '';
+    if (!file) return;
+    if (file.size > themePackJsonLimit) { setPackError('Use a JSON theme pack file of up to 16 KiB.'); return; }
+    try {
+      const json = await file.text();
+      report({ result: packs.dispatch({ input: { action: 'install', json } }) });
+    } catch { setPackError('Studio could not read the theme pack file.'); }
+  };
+  return {
+    packError, uploadPack,
+    selectPack: ({ id }: { id: string | null }) => report({ result: packs.select({ id }) }),
+    removePack: ({ id }: { id: string }) => report({ result: packs.dispatch({ input: { action: 'remove', id } }) }),
+  };
 }

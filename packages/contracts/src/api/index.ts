@@ -1,3 +1,4 @@
+import { themePackCapability } from './theme-packs.js';
 import { z } from "zod";
 import { appErrorSchema, digestSchema, epochSchema, idSchema, localeSchema } from "../values/index.js";
 import { effectCategorySchema } from "../capabilities/index.js";
@@ -24,11 +25,11 @@ export const calendarPageSchema = z.strictObject({
   timeZone: z.string().min(1).max(100).optional(),
 });
 export type CalendarPage = z.infer<typeof calendarPageSchema>;
-/** Frontend effects OM binds. Jini owns these tools' schemas and implementations. */
+/** Frontend capabilities accepted on an authenticated Studio attachment. */
 export const studioPageToolIds: readonly string[] = Object.freeze([
  'navigation.list', 'navigation.open', 'page.context', 'page.navigate', 'page.find_elements',
  'page.click', 'page.fill', 'page.select_option', 'page.highlight', 'page.scroll_to',
- 'page.scroll', 'page.press_key', 'page.go_back', 'page.wait_for',
+ 'page.scroll', 'page.press_key', 'page.go_back', 'page.wait_for', themePackCapability,
 ]);
 export const navigationActionSchema = z.strictObject({ kind: z.literal("navigate"), actionId: idSchema, target: studioNavigationTargetSchema });
 export const navigationResultSchema = z.discriminatedUnion("status", [

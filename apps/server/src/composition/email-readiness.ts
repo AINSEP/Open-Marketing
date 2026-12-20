@@ -72,7 +72,9 @@ async function readiness(input: Omit<Request, 'pluginId'> & { deps: Deps }) {
 /** Connection/setup is a secret-free projection. This separate admitted vendor read checks only
  * the configured From domain, never sends, and does not disclose credentials or grant consent. */
 export function emailReadinessDefinition(deps: Deps) {
-    return serviceDefinition({ name: 'om_email_readiness', policy: 'read', schema: z.strictObject({}),
-        capability: 'Verify the configured sender domain via the admitted mail provider. No secrets, sending permission, delivery quote or consent is returned. Use om_mail_provider_get for local connection setup',
-        invoke: input => readiness({ ...input, deps }) });
+    return { ...serviceDefinition({ name: 'om_email_readiness', policy: 'read', schema: z.strictObject({}),
+        capability: 'Check whether your sending domain is verified. Returns verification status without secrets, permission, quote or consent. Use om_mail_provider_get for local connection setup',
+        invoke: input => readiness({ ...input, deps }) }),
+        search: { keywords: ['is email set up to send yet', 'mail ready', 'sender domain'],
+            queries: ['Is email set up to send yet?', 'Can you check whether my sending domain is verified?'] } };
 }

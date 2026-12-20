@@ -1,11 +1,11 @@
-import { z } from "zod";
+import { createDeadlineSignal } from "@jini-ai/platform/fetch-with-timeout";
 import { campaignKeySchema, capabilityCatalog, idSchema, parseBoundary } from "@open-marketing/contracts";
 import type { CallContext, CallOptions, CallableCapabilityId, CampaignStatusOutput, CapabilityInput, CapabilityOutput, Outcome, PluginCapability, PluginCapabilityDependencies, PluginCapabilitiesFactory, ReportMetricsInput, TrackingTagInput } from "@open-marketing/contracts";
 import { failure, numericId, parse, protect, success } from "./schema.ts";
 import { transportBindingSchema } from "./schemas.ts";
 import { asRecord, localInstant } from "./readback.ts";
 import { decodeMetrics, metricSearchRows, metricsQuery } from "./metrics.ts";
-import { accountSchema, createCallTransport, readAccount, readContext, readSignal, search } from "./transport.ts";
+import { accountSchema, createCallTransport, readAccount, readContext, search } from "./transport.ts";
 import type { ReadDependencies as Dependencies } from "./transport.ts";
 export { readAccount, readContext } from "./transport.ts";
 import { stopScopeMatches, transmitStop } from "./stop.ts";
@@ -117,30 +117,32 @@ function dateWindows({ days, maxDays }: { days: ReportMetricsInput["days"]; maxD
  * Single-day saturation or unvisited windows produce stale, incomplete coverage. No retries.
  */
 async function readMetrics(required: { dependencies: Dependencies; context: CallContext; input: ReportMetricsInput }, optional?: CallOptions): Promise<Outcome<unknown>> {
-  const signal = readSignal({ signal: optional?.signal });
-  const options = { ...optional, signal };
-  const account = await readAccount(required, options);
-  if (!account.ok) return account;
-  const pending = dateWindows({ days: required.input.days, maxDays: 30 });
-  const rows: Record<string, unknown>[] = [];
-  let incomplete = false;
-  let requests = 1;
-  while (pending.length > 0 && rows.length < 5000 && requests < 32) {
-    const days = pending.shift()!;
-    const { response, saturated } = await metricWindow({ ...required, days }, options);
-    requests += 1;
-    const length = (Date.parse(days.end) - Date.parse(days.start)) / 86400000;
-    if (length > 1 && saturated) {
-      pending.unshift(...dateWindows({ days, maxDays: Math.ceil(length / 2) }));
-      continue;
+  const { signal, dispose } = createDeadlineSignal({ waitMs: 30000 }, { signal: optional?.signal });
+  try {
+    const options = { ...optional, signal };
+    const account = await readAccount(required, options);
+    if (!account.ok) return account;
+    const pending = dateWindows({ days: required.input.days, maxDays: 30 });
+    const rows: Record<string, unknown>[] = [];
+    let incomplete = false;
+    let requests = 1;
+    while (pending.length > 0 && rows.length < 5000 && requests < 32) {
+      const days = pending.shift()!;
+      const { response, saturated } = await metricWindow({ ...required, days }, options);
+      requests += 1;
+      const length = (Date.parse(days.end) - Date.parse(days.start)) / 86400000;
+      if (length > 1 && saturated) {
+        pending.unshift(...dateWindows({ days, maxDays: Math.ceil(length / 2) }));
+        continue;
+      }
+      if (!response.ok) return response;
+      const remaining = 5000 - rows.length;
+      incomplete ||= !response.value.complete || response.value.rows.length > remaining;
+      rows.push(...response.value.rows.slice(0, remaining));
     }
-    if (!response.ok) return response;
-    const remaining = 5000 - rows.length;
-    incomplete ||= !response.value.complete || response.value.rows.length > remaining;
-    rows.push(...response.value.rows.slice(0, remaining));
-  }
-  const binding = { ...required.dependencies.binding, currency: account.value.currencyCode, timezone: account.value.timeZone };
-  return decodeMetrics({ rows, complete: !(incomplete || pending.length > 0), binding, input: required.input, retrievedAt: required.dependencies.clock.now({}) });
+    const binding = { ...required.dependencies.binding, currency: account.value.currencyCode, timezone: account.value.timeZone };
+    return decodeMetrics({ rows, complete: !(incomplete || pending.length > 0), binding, input: required.input, retrievedAt: required.dependencies.clock.now({}) });
+  } finally { dispose(); }
 }
 /** Validate each fetched window before splitting/retaining it; O(n), at most 1,000 rows.
  * One bounded search; malformed/out-of-window data fails even on a discarded parent page.

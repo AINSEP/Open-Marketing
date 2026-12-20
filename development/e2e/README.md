@@ -17,9 +17,44 @@ i-th; CI runs the web lane as two slices in parallel. Scripted lanes run under
 no runner clock: the 15-minute scenario cap applies to both live lanes and the
 60-minute job cap to the OpenCode lane only.
 
-Each attempt uses a fresh home, profile and database. The runner deletes them
-after taking evidence. Reports and replay files are under ignored
+Standalone attempts use a fresh home, profile and database. The runner deletes
+scratch files after taking evidence. Reports and replays are under
 `test-results/e2e/`.
+
+## Named web batches in Codex Cloud
+
+The 12-18 owner rule groups 15–30 AI or stress cases in one session. Pass
+`--cases` with an ordered list of distinct IDs and `--batch <n>` with the
+matching count. The default count is 20.
+
+```sh
+node development/e2e/run.mjs --surface web --batch 15 \
+  --cases 04,10,11,12,13,14,16,17,26,27,28,29,30,34,60-alert
+```
+
+Chromium and the Studio page stay open. Between cases the runner stops OM and
+its sandbox agent, replaces scratch app state, boots OM on the same port and
+signs Studio in again after clearing site data. Each case seeds its own
+fixtures and runs its full sequence of chat turns and tool checks. Desktop,
+case 59 (cold startup), case 51 (login recovery), and cases with restart or
+desktop lifecycle steps require isolated launches.
+
+The runner updates `report.md` after each case. Its evidence link points to
+the attempts, logs and case traces. A failure still leaves a result for the
+next case. A failed reset gets one fresh launch, marked `reset-relaunch`.
+
+Use [the task prompt](codex-cloud/task-prompt.md) for a Codex Cloud AI batch.
+Source `development/e2e/codex-cloud/setup.sh` in the Cloud checkout to prepare
+Node 24.2.0, pnpm 10.24.0, the web build and system Chromium. The runner
+accepts an absolute executable path in `OM_E2E_CHROMIUM` or
+`PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH`. Set `OM_E2E_HEADED=1` during setup to
+prepare Xvfb for a headed run, then use `xvfb-run -a` with `--headed`.
+
+Named batches currently use the scripted model. `JINI_EXTERNAL_DRIVER=1`
+reports a prerequisite failure until Jini publishes `external-driver` and
+`jini-driver` and OM wires the selection. The Cloud task will keep one
+driver for the batch, using a private per-run token and OM's existing tools
+and approvals.
 
 ## How to read a trace
 
@@ -43,7 +78,7 @@ For a local server outside the runner, set `NODE_ENV=development` and
 `OM_TRACE_PATH` to a separate SQLite file. `OM_TRACE_SCENARIO` defaults to
 `default`. `OM_TRACE_COMMIT` defaults to the current Git revision.
 
-## Manual cloud live lane
+## Legacy GitHub Actions live diagnostics
 
 Dispatch the e2e workflow manually to run the existing HTTP-provider live
 cases. Set the `OM_E2E_MODEL_KEY` secret and configure the

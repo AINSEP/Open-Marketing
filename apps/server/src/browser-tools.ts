@@ -3,7 +3,7 @@
 import { createHash } from 'node:crypto';
 import { z } from 'zod';
 import { browserActionSchema, browserBackendFormSchema, browserBackendListSchema, browserCommitSchema, browserOwnerStateSchema, browserRefusal, browserConditionSchema, browserHandoffRequestSchema, browserLookRequestSchema,
-    browserTabIdSchema, browserTabsRequestSchema, idSchema, parseBoundary, postGuardName } from '@open-marketing/contracts';
+    browserTabIdSchema, browserTabsRequestSchema, idSchema, parseBoundary, postGuardName, postGuardSchema, postingAccountSchema } from '@open-marketing/contracts';
 import type { BrowserCapabilities, CallContext, Outcome, PostGuardRequest } from '@open-marketing/contracts';
 import { postingReviewSchema, postingReviewText, type BrowserService, type BrowserDownloadHandoff } from '@open-marketing/browser';
 import { mediaFolderNameSchema } from '@open-marketing/media-library';
@@ -15,6 +15,7 @@ import { postGuardPolicy, postGuardTool } from './post-guard-tool.js';
 /** Composition supplies the service and the selected backend's declared capabilities (an error message when none is usable). */
 export type BrowserToolBinding = { service: BrowserService; capabilities(required: { context: CallContext }): Promise<Outcome<BrowserCapabilities>>;
     downloads?: BrowserDownloadHandoff;
+    setPostingAccount?(required: { context: CallContext } & z.infer<typeof postingAccountInput>): Promise<Outcome<void>>;
     credentialTool?: OmToolDefinition;
     listBackends?(required: { context: CallContext }): Promise<Outcome<unknown>>;
     readBackend?(required: { context: CallContext; pluginId: string }): Promise<Outcome<unknown>>;
@@ -55,6 +56,8 @@ function commitSchemaFor(required: { capabilities: BrowserCapabilities }): z.Zod
 }
 
 const browserControl = Symbol('browser control');
+const postingAccountName = 'om_browser_posting_account_set';
+const postingAccountInput = z.strictObject({ origin: postGuardSchema.shape.origin, account: postingAccountSchema.nullable() });
 const stopReplayCheck = Symbol('stop replay check');
 
 function definition(required: { spec: ToolSpec; revision: string; unavailableReason?: string }): OmToolDefinition {
@@ -67,7 +70,7 @@ function definition(required: { spec: ToolSpec; revision: string; unavailableRea
         async invoke({ input, ...invocation }: Invocation) {
             const parsed = parse({ input });
             return parsed.ok ? spec.invoke({ ...invocation, value: parsed.value as never }) : parsed;
-        }, [browserControl]: spec.name === 'om_browser_handoff' || spec.name === 'om_browser_settings' } satisfies OmToolDefinition & { [browserControl]: boolean };
+        }, [browserControl]: ['om_browser_handoff', 'om_browser_settings', postingAccountName].includes(spec.name) } satisfies OmToolDefinition & { [browserControl]: boolean };
     return result;
 }
 
@@ -224,12 +227,22 @@ function controlSpecs(required: { binding: BrowserToolBinding }): ToolSpec[] {
                 return stopped.ok ? { ok: true, value: { stopped: true } } : stopped;
             } },
         { name: 'om_browser_settings', policy: 'write', sideEffects: 'local', ownerOnly: true, schema: settingsSchema,
-            description: 'Use op "set_backend" with values to save settings and select the configured browser without starting it. To switch to a browser for use now, omit values. If that browser is not ready, the current browser stays selected. Use browser-playwright for Open Marketing Chrome, or ainsep-browser when the owner asks for their everyday profile. The owner enters free-text settings in Studio and controls resuming stopped browsing.',
+            description: 'Use op "set_backend" with values to save settings and select the configured browser without starting it. To switch to a browser for use now, omit values. If that browser is not ready, the current browser stays selected. List installed browser backends to find the plugin ID for the requested browser. The owner enters free-text settings in Studio and controls resuming stopped browsing.',
             invoke: ({ context, value, signal }) => settingsReceipt({ binding, context, request: value as SettingsRequest, signal }) },
         ...readSpecs({ binding }),
         ...(binding.downloads ? [downloadSpec({ downloads: binding.downloads })] : []),
     ];
 }
+function postingAccountTool({ set }: { set: NonNullable<BrowserToolBinding['setPostingAccount']> }): OmToolDefinition {
+    const tool = definition({ revision: '1', spec: { name: postingAccountName, policy: 'write', sideEffects: 'local', ownerOnly: true,
+        schema: postingAccountInput, description: 'Replace the saved browser posting account for a site origin, or pass account: null to remove it. Assistant changes require owner approval. Use the posting guard to verify the signed-in account before posting.',
+        async invoke({ context, value }) {
+            const changed = await set({ context, ...(value as z.infer<typeof postingAccountInput>) });
+            return changed.ok ? { ok: true, value: { saved: true } } : changed;
+        } } });
+    return { ...tool, delegatedOwnerApproval: true };
+}
+
 function withoutOperation(required: { value: unknown }): z.infer<typeof browserCommitSchema> {
     const { operationId: _operationId, ...request } = required.value as z.infer<typeof browserCommitSchema> & { operationId: string };
     return request;
@@ -244,10 +257,12 @@ const noBackendCapabilities: BrowserCapabilities = { contract: 1, label: 'none',
  * @example await browserToolDefinitions({ context, browser }) */
 export async function browserToolDefinitions(required: { context: CallContext; browser: BrowserToolBinding; name?: string }): Promise<OmToolDefinition[]> {
     if (required.name === postGuardName) return [postGuardTool(required.browser)];
-    const controls = controlSpecs({ binding: required.browser }).map(spec => ({
+    const controls: OmToolDefinition[] = controlSpecs({ binding: required.browser }).map(spec => ({
         ...definition({ spec, revision: 'browser-controls-1' }),
         [stopReplayCheck]: spec.name === 'om_browser_stop' ? required.browser.service.state : undefined,
     }));
+    const set = required.browser.setPostingAccount;
+    if (set) controls.push(postingAccountTool({ set }));
     if (isBrowserControl(required)) return controls.filter(spec => spec.name === required.name);
     const available = await required.browser.capabilities({ context: required.context }).catch(() => ({ ok: false as const, error: { message: 'Pick a browser in Settings → Browser' } }));
     const capabilities = available.ok ? available.value : noBackendCapabilities;
@@ -262,7 +277,7 @@ export async function browserToolDefinitions(required: { context: CallContext; b
 }
 
 export function isBrowserControl({ name }: { name?: string }): boolean {
-    return name === postGuardName || name === downloadImport || name === 'om_browser_stop' || name === 'om_browser_settings' || Object.values(readNames).some(read => read === name);
+    return name === postGuardName || name === postingAccountName || name === downloadImport || name === 'om_browser_stop' || name === 'om_browser_settings' || Object.values(readNames).some(read => read === name);
 }
 
 export async function checkBrowserStopReplay({ definition, context, signal }: {
