@@ -118,19 +118,20 @@ function useWorkspaceAssistant({ api, runtime, session, online, addonRevision, r
 
 /** Route changes request focus independently of dock toggles and preserve the mounted draft. */
 function useChatRoute({ target, navigation }: { target: StudioNavigationTarget; navigation: NavigationController }) {
-  const [chatOpen, setChatOpen] = useState(target === 'playground' || target === '/chat');
+  const fullPageChat = target === '/chat';
+  const [dockOpen, setChatOpen] = useState(target === 'playground');
   const [focusRequest, requestFocus] = useState(0);
   const [sampleSelection, setSampleSelection] = useState(() => pickerSelection({ settings: null, runtimes: runtimeInventory({ sample: true, settings: null }) }));
-  const focusChat = useCallback(() => { setChatOpen(true); requestFocus(current => current + 1); }, []);
+  const focusChat = useCallback(() => { requestFocus(current => current + 1); }, []);
   useEffect(() => {
-    if (target === '/chat') { focusChat(); return () => setChatOpen(false); }
+    if (fullPageChat) { focusChat(); return () => setChatOpen(false); }
     if (target === 'playground') setChatOpen(true);
-  }, [target, focusChat]);
+  }, [target, fullPageChat, focusChat]);
   const openChat = ({ sampleSelection }: { sampleSelection?: ChatPaneAgentSelection }): void => {
     if (sampleSelection) setSampleSelection(sampleSelection);
     navigation.select({ target: '/chat' });
   };
-  return { chatOpen, setChatOpen, focusRequest, focusChat, sampleSelection, setSampleSelection, openChat,
+  return { chatOpen: !fullPageChat && dockOpen, fullPageChat, setChatOpen, focusRequest, focusChat, sampleSelection, setSampleSelection, openChat,
     isCurrent: () => navigation.getSnapshot() === '/ai-agents' };
 }
 
