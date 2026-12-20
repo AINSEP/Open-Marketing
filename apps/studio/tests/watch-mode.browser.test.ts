@@ -51,6 +51,9 @@ it('opens the native attachment picker from its labeled control and stages a CSV
     const [chooser] = await Promise.all([page.waitForEvent('filechooser'), attachment.press('Space')]);
     await chooser.setFiles({ name: 'totals.csv', mimeType: 'text/csv', buffer: Buffer.from('name,total\nJune,10') });
     await page.getByRole('button', { name: 'Remove totals.csv' }).waitFor();
+    await page.getByPlaceholder('Ask the assistant to do something…').fill('Count the rows');
+    await page.getByRole('button', { name: 'Send', exact: true }).click();
+    await page.waitForFunction(() => window.watchFixture.started());
   } });
 }, 30000);
 
