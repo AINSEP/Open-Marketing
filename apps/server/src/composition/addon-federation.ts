@@ -1,5 +1,6 @@
 /** External-MCP lifecycle binding; tool authority remains with the server federation host. */
 import { z } from 'zod';
+import { isLoopbackHostname } from '@jini-ai/core/net';
 import { Client } from '@modelcontextprotocol/sdk/client';
 import { JSONRPCMessageSchema } from '@modelcontextprotocol/sdk/types.js';
 import type { Transport } from '@modelcontextprotocol/sdk/shared/transport.js';
@@ -309,6 +310,7 @@ function mcpDefinition(required: McpInput): OmToolDefinition {
   const jobs = required.dependencies.jobs;
   return withGeneration({ definition, hint: required.generation, host, call: remoteCall(required), toolName: tool.name,
     pluginId: binding.connection.pluginId ?? binding.connection.connectionId,
+    localGenerator: binding.connection.server.type === 'stdio' || isLoopbackHostname({ hostname: new URL(binding.connection.server.url).hostname }),
     admit({ context, input }) {
       const parsed = schema.safeParse(input);
       if (!sameScope({ context, expected: required.dependencies.context }) || !parsed.success || !validate(parsed.data.arguments).valid) return denied();
