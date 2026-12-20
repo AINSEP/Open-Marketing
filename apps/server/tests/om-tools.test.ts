@@ -6,7 +6,7 @@ import { META_TOOLS, scriptedCall } from '@jini-ai/mcp';
 import type { UnitOfWork } from '@open-marketing/contracts';
 /** Written-only A3 contract/security/boot regressions. No vendor requests or credentials. */
 import Database from 'better-sqlite3';
-import { readFileSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
 import { bindServerDatabase } from '../src/composition/database.js';
 import { createSqlToolOperationStore, createMemoryToolOperationStore } from '../src/tool-operations.js';
 import type { ToolOperationStore } from '../src/tool-operations.js';
@@ -35,7 +35,7 @@ import { createFrontendSessions } from '../src/inbound/frontend.js';
 import type { OwnerServices } from '../src/inbound/owner.js';
 import { handleOmRequest } from '../src/inbound/om.js';
 import { bootServer, type BootedServer } from '../src/composition/index.js';
-import { createNodeBootIo } from '../src/composition/serve.js';
+import { bundledCalendar, createNodeBootIo } from '../src/composition/serve.js';
 import { runOmCli, type CliRuntime } from '../src/cli/index.js';
 import { createContactService, createMemoryContactRepo } from '@open-marketing/contacts';
 import type { AddonToolDependencies } from '../src/addon-tools.js';
@@ -990,6 +990,50 @@ it('saved results Load completes while external discovery is stalled', async () 
     } finally {
         release.resolve();
         await catalog?.catch(() => undefined);
+        await server?.stop({});
+        await removeStateRoot({ path: directory });
+    }
+}, 45000);
+
+it('keeps Playbook references in sync with the composed tool catalog and Studio routes', async () => {
+    const directory = await fs.mkdtemp(join(tmpdir(), 'om-playbook-'));
+    const studioRoot = join(directory, 'studio');
+    let server: BootedServer | undefined;
+    try {
+        await fs.mkdir(studioRoot);
+        await fs.writeFile(join(studioRoot, 'index.html'), '<!doctype html><title>Playbook fixture</title>');
+        const projectRoot = fileURLToPath(new URL('../../../', import.meta.url));
+        const io = { ...createNodeBootIo({ projectRoot, studioRoot, ready() {} }), calendar: await bundledCalendar({ projectRoot }) };
+        server = value({ result: await bootServer({ env: { OM_STATE_ROOT: join(directory, 'state') }, io,
+            clock: { now: () => 1000 }, ids: { next: () => randomUUID() }, observer: { observe() {} } }) });
+        const bootstrap = await fetch(server.studioUrl, { redirect: 'manual' });
+        const origin = new URL(server.studioUrl).origin;
+        const headers = { cookie: bootstrap.headers.get('set-cookie')!.split(';')[0], origin };
+        const names = new Set<string>();
+        for (let cursor: string | null = ''; cursor !== null;) {
+            const params = new URLSearchParams({ limit: '100', ...(cursor ? { cursor } : {}) });
+            const response = await fetch(origin + '/api/tools?' + params, { headers });
+            expect(response.status).toBe(200);
+            const page = (await response.json()) as { value: { items: { name: string }[]; cursor: string | null } };
+            page.value.items.forEach(tool => names.add(tool.name));
+            cursor = page.value.cursor;
+        }
+        const references = join(projectRoot, 'content/agent-plugins/om-playbook/skills/om-playbook/references');
+        const shell = ['Shell.tsx', 'Shell.hooks.ts'].map(file => readFileSync(join(projectRoot, 'apps/studio/src/app/shell', file), 'utf8')).join('\n');
+        const discrepancies: string[] = [];
+        const files = readdirSync(references, { recursive: true, encoding: 'utf8' }).filter(file => file.endsWith('.json'));
+        for (const file of files) {
+            const raw = readFileSync(join(references, file), 'utf8');
+            const { status } = JSON.parse(raw) as { status?: string };
+            const route = '/' + file.slice(0, -5);
+            if (status && /planned|not built/i.test(status) && shell.includes(JSON.stringify(route))) {
+                discrepancies.push(file + ': ' + route + ' is routed');
+            }
+            const unknown = [...new Set(raw.match(/\bom_[a-z0-9_]+\b/g))].filter(name => !names.has(name));
+            discrepancies.push(...unknown.map(name => file + ': unknown tool ' + name));
+        }
+        expect(discrepancies).toEqual([]);
+    } finally {
         await server?.stop({});
         await removeStateRoot({ path: directory });
     }
