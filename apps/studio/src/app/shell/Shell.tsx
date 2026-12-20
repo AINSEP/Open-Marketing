@@ -145,9 +145,9 @@ function renderNavGroup(group: NavGroup) {
     <div id={group.id} className="nav-links" hidden={!group.open}>{group.links.map(renderNavLink)}</div>
   </section>;
 }
-/** The title labels collapsed sidebar icons. */
+/** The tooltip labels collapsed sidebar icons only; React drops data-tooltip when the sidebar expands. */
 function renderNavLink(link: NavLink) {
-  return <a key={link.target} className="nav-link" href={"#" + link.target} aria-label={link.label} title={link.title} aria-current={link.active ? "page" : undefined} data-soon={link.soon ? "true" : undefined} onClick={link.onClick} data-action="navigate" data-target={link.target}>
+  return <a key={link.target} className="nav-link" href={"#" + link.target} aria-label={link.label} data-tooltip={link.title} aria-current={link.active ? "page" : undefined} data-soon={link.soon ? "true" : undefined} onClick={link.onClick} data-action="navigate" data-target={link.target}>
     <NavIcon markup={link.icon} /><span className="nav-label">{link.label}</span>{link.soon && <span className="nav-soon" aria-hidden="true">{link.soon}</span>}
   </a>;
 }

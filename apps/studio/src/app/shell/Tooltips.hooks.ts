@@ -60,7 +60,8 @@ function decorateTooltip(required: { element: HTMLElement }): void {
     return;
   }
   const text = element.dataset.tooltip || element.getAttribute('tooltip') || title;
-  if (!text) return;
+  // A tooltip the page removed (an expanded sidebar link) must not leave its bubble class behind.
+  if (!text) { element.classList.remove('jini-tooltip'); return; }
   element.classList.add('jini-tooltip');
   if (element.dataset.tooltip !== text) element.dataset.tooltip = text;
   if (element.matches(opensBelow)) element.dataset.tooltipPlacement = 'bottom';
