@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import { z } from 'zod';
 import { sniffContentType, withSha256Lock } from '@jini-ai/cms/media';
-import { buildImportFilename, fetchImage, MediaImportValidationError } from '@jini-ai/cms/media/import';
+import { buildImportFilename, fetchImage, validateImageBytes, MediaImportValidationError } from '@jini-ai/cms/media/import';
 import type { MediaProvenance } from '@jini-ai/cms/media';
 import type { FetchImageRequired } from '@jini-ai/cms/media/import';
 import { chatAttachmentSchema, chatDocumentExtension, chatDocumentMaxBytes, chatImageMaxBytes, parseBoundary } from '@open-marketing/contracts';
@@ -13,11 +13,11 @@ import { createJiniBlobStore } from './blob-adapter.js';
 import { createJiniMediaAdapter } from './jini-media.js';
 import { DEFAULT_IMAGE_LIMITS, IMAGE_CONTENT_TYPES, imageLimitsSchema, inspectBounded } from './image-inspection.js';
 import { uploadCanonical } from './import-upload.js';
-import { checkContext, fail, importSchema, success } from './validation.js';
+import { checkContext, fail, importSchema, localMediaHost, success } from './validation.js';
 
 /** The server supplies Jini's guarded egress and a bounded codec; this feature constructs neither. */
 export type JiniAssetImportDependencies = { scope: Scope; dependencies: JiniMediaDependencies; inspection: ImageInspectionPort;
-  httpClient: FetchImageRequired['httpClient']; outboundGuard: FetchImageRequired['outboundGuard'] };
+  httpClient: FetchImageRequired['httpClient']; outboundGuard: FetchImageRequired['outboundGuard']; localClient?(required: { url: URL; host: string }): FetchImageRequired['httpClient'] };
 type ImportOptions = { observer?: ObserverPort; maxBytes?: number; timeoutMs?: number; imageLimits?: ImageInspectionLimits };
 const uploadSchema = z.object({ bytes: z.instanceof(Uint8Array).refine(bytes => bytes.byteLength > 0 && bytes.byteLength <= chatImageMaxBytes),
   filename: chatAttachmentSchema.shape.name, contentTypes: z.array(z.enum(IMAGE_CONTENT_TYPES)).min(1).max(5), kind: z.enum(['media', 'document']).optional() });
@@ -80,8 +80,7 @@ async function importCanonical(required: ImportCall, optional?: ImportOptions): 
   const existing = required.request.expectedDigest ? await media.findByDigest({ context: required.context, contentDigest: required.request.expectedDigest }, required.options) : success({ value: null });
   if (!existing.ok) return existing;
   if (existing.value) return inspectExisting({ ...required, asset: existing.value });
-  const fetched = await fetchImage({ url: required.request.sourceUrl, httpClient: required.httpClient, outboundGuard: guardedTransport(required),
-    maxBytes: required.maxBytes, allowedContentTypes: new Set(IMAGE_CONTENT_TYPES), sniffer: { sniff: sniffContentType } }, { timeoutMs: required.timeoutMs }).catch(error => {
+  const fetched = await Promise.resolve().then(() => fetchCanonicalImage(required)).catch(error => {
     if (!(error instanceof MediaImportValidationError)) throw error;
     throw new MediaBoundaryFailure({ error: { code: 'invalid_input', message: 'Image source did not return a supported image', retryable: false } });
   });
@@ -121,6 +120,28 @@ async function inspectExisting(required: ImportCall & { asset: ImportedAsset }):
   const inspected = await inspectBounded({ ...required, bytes: bytes.value, contentType: sniffContentType({ bytes: bytes.value }), limits: required.imageLimits });
   if (!inspected.ok) return inspected;
   return success({ value: { ...required.asset, provenance: required.request.provenance } });
+}
+
+function fetchCanonicalImage(required: ImportCall) {
+  const url = new URL(required.request.sourceUrl);
+  const host = localMediaHost({ url });
+  const allowedContentTypes = new Set<string>(IMAGE_CONTENT_TYPES);
+  const sniffer = { sniff: sniffContentType };
+  const outboundGuard = guardedTransport(required);
+  if (!host) return fetchImage({ url: url.href, httpClient: required.httpClient, outboundGuard,
+    maxBytes: required.maxBytes, allowedContentTypes, sniffer }, { timeoutMs: required.timeoutMs });
+  if (required.context.principal.kind !== 'owner' || !required.request.allowLocal || !required.localClient) {
+    throw new MediaBoundaryFailure({ error: { code: 'forbidden', message: 'Image source blocked by outbound policy', retryable: false } });
+  }
+  const httpClient = required.localClient({ url, host });
+  return outboundGuard.send({ httpClient, request: { url: url.href, method: 'GET', headers: { Accept: [...allowedContentTypes].join(', ') },
+    timeoutMs: required.timeoutMs, maxResponseBytes: required.maxBytes } }).then(reply => {
+    const bytes = reply.bodyBytes;
+    if (!bytes) throw new MediaImportValidationError({ message: 'Local image response did not contain bytes' });
+    const contentType = validateImageBytes({ source: url, bytes, maxBytes: required.maxBytes,
+      bytesTruncated: reply.bodyBytesTruncated ?? reply.bodyTruncated === true, allowedContentTypes, sniffer });
+    return { bytes, contentType, url };
+  });
 }
 
 /** Preserve scope correlation/abort/deadline at the sole egress path and schema-check tainted replies.

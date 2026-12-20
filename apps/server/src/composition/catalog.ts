@@ -32,7 +32,7 @@ import type { JiniMediaDependencies, JiniAssetImportDependencies, MediaLibrary }
 import type { CampaignSqlPort } from '@open-marketing/campaigns';
 
 type MediaEffects = ReturnType<typeof createCatalogMediaFiles> & { pdfText: DocumentTextExtractorPort } & Pick<JiniMediaDependencies, 'blobStore' | 'imageTransformer' | 'createHash' | 'documentArchiveReader'>
-    & Pick<JiniAssetImportDependencies, 'httpClient' | 'outboundGuard'>
+    & Pick<JiniAssetImportDependencies, 'httpClient' | 'outboundGuard' | 'localClient'>
     & Pick<Parameters<typeof createImageInspectionAdapter>[0], 'decode'>;
 
 /** Durable append-only audit with the existing conservative local reference redactor.
@@ -320,7 +320,13 @@ export function createCatalogMediaEffects(required: { stateRoot: string; clock: 
     const yauzl = createRequire(import.meta.url)('yauzl') as YauzlPort;
     const documentArchiveReader = createDocumentArchiveReader({ yauzl, createArchiveReader: createYauzlAgentPluginArchiveReader });
     return { createHash, documentArchiveReader, pdfText: createUnpdfDocumentTextExtractor({}), ...createCatalogMediaFiles({ root: join(required.stateRoot, 'media') }), httpClient,
-        outboundGuard: { send: ({ request }) => httpClient.send({ request }) }, decode: inspectCatalogImage,
+        outboundGuard: { send: ({ request, httpClient }) => httpClient.send({ request }) },
+        localClient: ({ url, host }) => createHttpClient({ ...ports, ...optional?.httpPorts,
+            clock: { ...ports.clock, nowMs: () => required.clock.now({}) }, userAgent: 'Open-Marketing',
+            policy: { allowedSchemes: ['http', 'https'], denyPrivateAddresses: true,
+                devHostAllowlist: host === 'localhost' ? [] : [host], loopbackOriginAllowlist: [url.origin], maxRedirects: 0,
+                connectTimeoutMs: 10000, maxResponseBytes: 10000000, maxDecompressedBytes: 10000000 } }),
+        decode: inspectCatalogImage,
         imageTransformer: { async transform({ bytes, params }) {
             const pipeline = catalogImagePipeline({ bytes, maxPixels: 40000000 });
             try {

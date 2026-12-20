@@ -12,11 +12,18 @@ export const provenanceSchema = z.strictObject({
   rights: z.strictObject({ evidenceId: idSchema, license: z.string().min(1).max(1024), permittedUses: z.array(idSchema).max(100) }),
   generationId: idSchema.optional(), quoteId: idSchema.optional(), providerJobId: idSchema.optional(), reservationId: idSchema.optional(),
 });
-const importUrlSchema = z.url({ protocol: /^https$/ }).max(2048).refine(raw => {
+export function localMediaHost({ url }: { url: URL }): string | undefined {
+  const host = url.hostname.replace(/^\[|\]$/g, '');
+  const privateIpv4 = /^(?:10\.\d+\.\d+\.\d+|192\.168\.\d+\.\d+|172\.(?:1[6-9]|2\d|3[01])\.\d+\.\d+)$/;
+  return host === 'localhost' || host === '::1' || /^127(?:\.\d+){3}$/.test(host) || privateIpv4.test(host) || /^f[cd][0-9a-f]{2}:/i.test(host) ? host : undefined;
+}
+const importUrlSchema = z.url().max(2048).refine(raw => {
+  const url = new URL(raw);
+  if (url.protocol === 'http:') return !url.username && !url.password && localMediaHost({ url }) !== undefined;
   try { parseImportUrl({ raw }); return true; }
   catch { return false; }
-}, 'Image source must be an HTTPS URL without embedded credentials');
-export const importSchema = z.strictObject({ sourceUrl: importUrlSchema, operationId: idSchema, expectedDigest: digestSchema.optional(), provenance: provenanceSchema })
+}, 'Image source must use HTTPS or local HTTP without embedded credentials');
+export const importSchema = z.strictObject({ sourceUrl: importUrlSchema, allowLocal: z.boolean().optional(), operationId: idSchema, expectedDigest: digestSchema.optional(), provenance: provenanceSchema })
   .refine(value => value.operationId === value.provenance.operationId);
 const isoSchema = z.iso.datetime({ offset: true });
 const pixelsSchema = z.number().int().positive().max(8000).nullable();
