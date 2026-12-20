@@ -65,7 +65,7 @@ function agentDiscovery({ manifest }: { manifest: unknown }): AddonDescription['
     const parsed = parseAgentPluginManifest({ value: manifest }, { identityNamespace: 'io.github.ainsep.openmarketing' });
     if (!parsed.ok) return undefined;
     const { keywords, provides: capabilities, toolKeywords } = parsed.manifest;
-    return { keywords, capabilities, toolKeywords };
+    return { ...(keywords && { keywords }), ...(capabilities && { capabilities }), ...(toolKeywords && { toolKeywords }) };
 }
 
 type CatalogPackageLookup = { pluginId: string; catalog?: AddonSummary };
@@ -689,7 +689,10 @@ export function bindServerAddons(required: { context: CallContext; db: Credentia
                 const manifest = JSON.parse(await lifecycle.readTrustedPluginFile({ plugin, filename: 'plugin.json' }));
                 const effects = await agentEffects({ plugin, manifest });
                 const skills = plugin.skills.map(skill => ({ name: skill.name, description: 'Load instructions for ' + skill.name }));
-                if (!input.skill) return { effects, skills, discovery: agentDiscovery({ manifest }) };
+                if (!input.skill) {
+                    const discovery = agentDiscovery({ manifest });
+                    return { effects, skills, ...(discovery && { discovery }) };
+                }
                 const skill = plugin.skills.find(row => row.name === input.skill);
                 if (!skill) throw new Error('Skill missing');
                 if (input.file) return agentReference({ plugin, skillPath: skill.skillPath, file: input.file, effects });
