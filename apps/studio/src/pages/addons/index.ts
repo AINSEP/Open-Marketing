@@ -6,6 +6,4 @@ export { conversionGrantDictionaries } from './conversion-grants-i18n.js';
 export { messagingDictionaries } from './messaging-i18n.js';
 
 export { InstalledAgentAddons } from './ui/PackagePages.js';
-export { MailProviderCard } from './ui/IntegrationsPage.js';
-export { useMailProvider } from './model/integrations.hooks.js';
-export { readMessageConnections, type MessageConnection } from './model/message-composer.hooks.js';
+export { MessagingSettings } from './ui/MessagingSettings.js';
