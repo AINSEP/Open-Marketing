@@ -111,8 +111,11 @@ it('returns catalog ownership as MCP metadata only when a plugin command runs', 
     const reply = await binding.call({ ...host, ...scriptedCall(plugin.name, {}) });
     expect(reply._meta).toMatchObject({ 'io.github.ainsep.openmarketing/toolPlugin': sourcePackage });
     expect(reply.content).toEqual([{ type: 'text', text: '{"status":"completed","output":{"count":3}}' }]);
-    for (const call of [scriptedCall(guidance.name, {}), scriptedCall(core.name, {}),
-        { name: META_TOOLS.describe, input: { id: plugin.name } }]) {
+    for (const id of [plugin.name, guidance.name]) {
+        const described = await binding.call({ ...host, name: META_TOOLS.describe, input: { id } });
+        expect(described._meta).toEqual({ 'io.github.ainsep.openmarketing/toolDisplayName': sourcePackage.name });
+    }
+    for (const call of [scriptedCall(guidance.name, {}), scriptedCall(core.name, {})]) {
         const untouched = await binding.call({ ...host, ...call });
         expect(untouched._meta).toBeUndefined();
     }

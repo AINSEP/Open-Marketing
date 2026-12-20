@@ -618,10 +618,14 @@ it('reports an empty snapshot and deduplicates only guidance delivered to the re
 it('publishes tool plugin usage without reading guidance and deduplicates repeat calls', async () => {
     const f = await fixture({ transport: 'memory', calls: [pluginToolCall, pluginToolCall] });
     f.client.loadTools = async () => ({ ok: true, value: [pluginToolDescriptor] });
+    Object.assign(f.client, { toolDisplayName: async () => toolPlugin.name });
     f.client.executeTool = pluginToolClient().executeTool;
     try {
         value({ result: await f.runtime.startRun(run({})) });
         await vi.waitFor(() => expect(f.published.at(-1)?.kind).toBe('ended'));
+        expect(f.published.filter(event => event.kind === 'tool_requested').map(event => event.payload)).toEqual([
+            expect.objectContaining({ displayName: toolPlugin.name }), expect.objectContaining({ displayName: toolPlugin.name }),
+        ]);
         expect(f.published.filter(event => event.kind === 'tool_result')).toHaveLength(2);
         expect(f.published.filter(event => event.kind === 'agent_plugins').map(event => event.payload))
             .toMatchObject([{ plugins: [] }, { plugins: [toolPlugin] }]);
