@@ -38,7 +38,6 @@ export function createJiniMediaAdapter(required: { scope: Scope; dependencies: J
       const document = record.kind === 'document';
       if (document ? !input.includeDocuments || record.status !== 'active' : record.status !== 'active' && !input.includeTrashed) return fail({ code: 'forbidden', message: 'Asset is absent or inaccessible' });
       const kindLimit = document ? chatDocumentMaxBytes : chatImageMaxBytes;
-      if (asset.value.blob.sizeBytes > Math.min(parsed.value.maxBytes, kindLimit)) return fail({ code: 'limit_exceeded', message: 'Attachment exceeds byte limit' });
       const blobs = createJiniBlobStore({ scope: required.scope, store: deps.blobStore, maxBytes: kindLimit }, optional);
       const bytes = await blobs.read({ context: input.context, storageKey: asset.value.blob.storageKey }, options);
       if (!bytes.ok) return bytes;
