@@ -84,21 +84,13 @@ export function chatRecovery(required: {
 
 /** Prefer a different kind of AI so a runtime that just failed is not retried on itself. */
 export function recoveryRuntime(required: { runtimes: readonly Runtime[]; current?: Runtime; settings?: AssistantSettings }): Runtime | undefined {
-  const fullAccess = cliFullAccess({ settings: required.settings });
-  const eligible = required.runtimes.filter(item => runnable(item) && item.id !== required.current?.id
-    && (item.mode !== 'cli' || fullAccess || !item.fullAccessOnly));
+  const eligible = required.runtimes.filter(item => runnable(item) && item.id !== required.current?.id);
   return eligible.find(item => item.mode !== required.current?.mode) ?? eligible[0];
 }
 
-/** The owner may have switched every CLI capability off at once. */
-function cliFullAccess(required: { settings?: AssistantSettings }): boolean {
-  return required.settings?.fullCliAccess !== false && !Object.values(required.settings?.cliCapabilities ?? {}).includes(false);
-}
-
-/** Prefer a runnable local CLI, including full-access-only CLIs when the owner hasn't opted out. */
+/** Prefer a runnable local CLI. */
 export function localRuntimeTarget(required: { runtimes: readonly Runtime[]; settings?: AssistantSettings }): Runtime | undefined {
-  const fullAccess = cliFullAccess({ settings: required.settings });
-  const eligible = required.runtimes.filter(item => item.mode === 'cli' && (fullAccess || !item.fullAccessOnly));
+  const eligible = required.runtimes.filter(item => item.mode === 'cli');
   return eligible.find(runnable) ?? eligible[0];
 }
 

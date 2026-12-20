@@ -162,7 +162,7 @@ function providerLaunch(required: { settings: AssistantSettings; declaration: Cl
 
 function runtimeForPolicy({ runtime, access }: { runtime: Runtime; access: ReturnType<typeof nativeLaunchPolicy> }): Runtime {
  if (!runtime.available || !runtime.fullAccessOnly || Object.values(access.nativeCapabilities).every(Boolean)) return runtime;
- return { ...runtime, available: false, diagnostic: 'Turn on Full CLI access and all capabilities to use this runtime.' };
+ return { ...runtime, diagnostic: 'This runtime may require Full CLI access to start.' };
 }
 
 /** Respect the saved native browser setting for every run. */
