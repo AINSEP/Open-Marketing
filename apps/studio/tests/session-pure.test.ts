@@ -292,10 +292,12 @@ it('uses a generic interruption for an unrecognized failure and never echoes its
   expect(failureNotice({ payload: { code: 'unavailable', category: 'unexpected', message: 'Raw CLI output' } })).toBe(interruption);
 });
 
-it.each([
+const failureDetails: { payload: Record<string, string> & { detail: string }; sentence: string }[] = [
   { payload: { code: 'unavailable', category: 'cli_failed', detail: 'Free usage limit reached for [REDACTED:exact_secret]' }, sentence: notices.cli_failed },
   { payload: { code: 'unavailable', detail: 'CSV too large (HTTP 413)' }, sentence: interruption },
-])('shows the error detail on its own line after the existing notice', ({ payload, sentence }) => {
+];
+
+it.each(failureDetails)('shows the error detail on its own line after the existing notice', ({ payload, sentence }) => {
   const runEvent = { ...event, kind: 'error', payload };
   const parsed = parseStudioEvent({ input: runEvent });
   expect(parsed).toEqual({ ok: true, value: { event: runEvent, payload: { type: 'status', text: '' } } });
