@@ -382,7 +382,7 @@ it.each([false, true])('upgrades the old false default and honors a recorded dis
             .toMatchObject({ enabled: !explicitlyDisabled });
         const state = await restarted.agentPluginState({ context, pluginId });
         if (explicitlyDisabled) expect(state).toBeNull();
-        else expect(state).toMatchObject({ enabled: true, admitted: true, bundled: true });
+        else expect(state).toMatchObject({ enabled: true, bundled: true });
     } finally { await f.dispose(); }
 });
 
@@ -1221,7 +1221,7 @@ it('seeds a declared registry package unchanged and retains activation on restar
         expect(cards.credentialCards[0]).toMatchObject({ title: 'Connect Higgsfield', saveKind: 'oauth', pluginId: row.id });
         expect(JSON.parse(value({ result: await binding.readOAuthMetadata({ context, pluginId: row.id }) })!)).toMatchObject({ provider: { clientAuth: 'none', usesPkce: true } });
         const state = await binding.agentPluginState({ context, pluginId: row.id });
-        expect(state).toMatchObject({ admitted: true, capabilities: [], metadata: { servers: { higgsfield: { riskHints: {
+        expect(state).toMatchObject({ enabled: true, capabilities: [], metadata: { servers: { higgsfield: { riskHints: {
             generate_image: ['write', 'generation'], jobs_wait: ['read'], reveal_generation: ['write'], generate_video: ['write', 'generation'] } } } } });
         const directory = await binding.packageDirectory({ context, query: { kind: 'agent-plugin', id: row.id } });
         for (const path of ['plugin.json', 'mcp.json', 'skills/higgsfield-media/SKILL.md', 'skills/higgsfield-media/references/failure-modes.md']) {

@@ -115,7 +115,7 @@ export async function withWebsiteContext(required: { webEvents: Pick<WebEventSer
 }
 
 type MembershipDependencies = { metrics: Pick<MetricsRepoPort, 'observedCampaigns'>; accounts: AccountBindingLookupPort;
-    state(input: { context: CallContext; pluginId: string }): Promise<Pick<AgentPluginState, 'admitted' | 'enabled'> | null> };
+    state(input: { context: CallContext; pluginId: string }): Promise<Pick<AgentPluginState, 'enabled'> | null> };
 
 /** Current admission and scoped account ownership precede historical membership; no credentials.
  * @example observedCampaignMembership({ metrics: reporting.repo, state, accounts }).observed({ context, keys })

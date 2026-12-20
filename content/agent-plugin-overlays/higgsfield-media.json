@@ -1,6 +1,5 @@
 {
   "hostedMcp": true,
-  "admitted": true,
   "capabilities": [],
   "oauth": {
     "provider": {

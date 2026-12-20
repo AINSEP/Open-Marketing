@@ -289,7 +289,7 @@ export function bindServerAddons(required: { context: CallContext; db: Credentia
         const plugin = await declarationPackage(input);
         const raw = await credentialManifest({ plugin, raw: plugin.raw });
         const { metadata } = await installedDeclarations({ plugin, raw });
-        return { enabled: true, bundled: input.bundled, admitted: true, revision: plugin.archiveDigest, metadata };
+        return { enabled: true, bundled: input.bundled, revision: plugin.archiveDigest, metadata };
     }
 
     async function readPluginState(input: { context: CallContext; pluginId: string; catalog: AddonSummary; bundled: boolean }): Promise<AgentPluginState> {
@@ -302,7 +302,7 @@ export function bindServerAddons(required: { context: CallContext; db: Credentia
             withConversionSettings({ ...input, db: required.db, metadata: metadata.hostedMcp === true
                 ? { ...metadata, displayName: plugin.displayName ?? plugin.pluginId } : metadata }),
         ]);
-        return { enabled: true, bundled: input.bundled, revision: plugin.archiveDigest, admitted: true, metadata: configured,
+        return { enabled: true, bundled: input.bundled, revision: plugin.archiveDigest, metadata: configured,
             entryUrl: entry && pathToFileURL(entry).href, capabilities, effects: addonToolEffectsSchema.parse([...new Set(effects)]) };
     }
 
