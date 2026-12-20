@@ -1,13 +1,13 @@
 import type { CallContext, ClockPort, IdPort, Outcome, Scope, ServiceContext, GenerationCostQuote } from "@open-marketing/contracts";
 import { effectEnvelopeSchema, haltStopRequestSchema } from "@open-marketing/contracts";
-import type { AccountDispatchLockPort, SafetyAuditPort, SpendPolicyPort, VerifiedEffectResolverPort, PlatformLimitEvidencePort, SafetyRepoPort } from "./ports.js";
+import type { AccountDispatchLockPort, SafetyAuditPort, SpendPolicyPort, VerifiedEffectResolverPort, PlatformLimitEvidencePort, SafetyRepoPort, SafetyCalendarPort } from "./ports.js";
 import type { EffectRequest, FrozenGenerationRequest, PlatformLimitEvidence } from "./types.js";
 import { evidenceSchema, failure, sameValue, scopeKey, success, validContext } from "./rules.js";
 import { createMemoryStateStore } from "./memory-store.js";
 import { createSafetyRepository } from "./repository.js";
 export { createMemoryConfirmationExchange } from "./confirmation.js";
 /** Memory double shares domain repository rules with SQL. @example createMemorySafetyRepo({ clock, ids, ownerTimezone: "America/Los_Angeles" }) @complexity O(s) per transaction; <=10,000 journal records. */
-export function createMemorySafetyRepo(required: { clock: ClockPort; ids: IdPort; ownerTimezone: string }): SafetyRepoPort {
+export function createMemorySafetyRepo(required: { clock: ClockPort; ids: IdPort; ownerTimezone: string; calendar?: SafetyCalendarPort }): SafetyRepoPort {
  return createSafetyRepository({ ...required, store: createMemoryStateStore(required) });
 }
 /** Policy double admits ordinary effects, refuses unbounded/misclassified financial and service calls. @complexity O(e), bounded e <=10. */

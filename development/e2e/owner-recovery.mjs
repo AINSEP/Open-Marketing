@@ -3,7 +3,7 @@ import { chromium } from 'playwright-core';
 import { restrictPages } from './web.mjs';
 
 export async function loginRecovery({ ctx }) {
-  const browser = await chromium.launch({ env: ctx.env });
+  const browser = await chromium.launch({ env: ctx.env, executablePath: ctx.env.OM_E2E_CHROMIUM });
   try {
     const other = await browser.newContext();
     await restrictPages({ context: other, origin: ctx.session.origin });

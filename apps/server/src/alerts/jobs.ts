@@ -10,10 +10,9 @@ import { appendAlerts } from './store.js';
 import { formRetryPolicy } from '../composition/forms.js';
 
 export const ALERT_EVALUATION_INTERVAL_MS = 15 * 60 * 1000;
-/** A harness may lengthen the recurrence; the slot schema below still bounds a shorter one. */
-function alertInterval(required: { intervalMs?: number }): number {
-    return required.intervalMs ?? ALERT_EVALUATION_INTERVAL_MS;
-}
+/** Harnesses may only lengthen the recurrence in whole, safely representable milliseconds. */
+const invalidAlertInterval = 'Alert interval must be a safe integer of at least ' + ALERT_EVALUATION_INTERVAL_MS + ' ms';
+const alertIntervalSchema = epochSchema.min(ALERT_EVALUATION_INTERVAL_MS).default(ALERT_EVALUATION_INTERVAL_MS);
 export const alertEvaluationPayloadSchema = z.strictObject({ slot: epochSchema.max(Math.floor(Number.MAX_SAFE_INTEGER / ALERT_EVALUATION_INTERVAL_MS) - 1) });
 const evaluationInput = z.strictObject({ context: callContextSchema, slot: alertEvaluationPayloadSchema.shape.slot, now: epochSchema });
 const sourceOutcome = z.discriminatedUnion('ok', [z.strictObject({ ok: z.literal(true), value: alertEvidenceSchema }),
@@ -106,12 +105,16 @@ export function alertEvaluationJob(required: { context: CallContext; slot: numbe
  * @complexity One indexed outbox enqueue/transaction with bounded payload.
  */
 export async function enqueueAlertEvaluation(required: { context: CallContext; slot: number; unit: UnitOfWork; clock: ClockPort; ids: IdPort; intervalMs?: number }): Promise<Outcome<void>> {
+    const interval = alertIntervalSchema.safeParse(required.intervalMs);
+    if (!interval.success) return alertFailure({ code: 'invalid_input', message: invalidAlertInterval });
     const parsed = parseBoundary({ schema: evaluationInput, input: { context: required.context, slot: required.slot, now: required.clock.now({}) } });
     if (!parsed.ok) return parsed;
     const { context, slot } = parsed.value;
+    const availableAt = slot * interval.data;
+    if (!Number.isSafeInteger(availableAt)) return alertFailure({ code: 'invalid_input', message: 'Alert interval and slot exceed the safe due time' });
     try {
         const repo = createSqlJobRepo({ database: required.unit, clock: required.clock, ids: required.ids, retryPolicy: formRetryPolicy });
-        const result = await repo.enqueue({ context, job: alertEvaluationJob({ context, slot }), availableAt: slot * alertInterval(required) });
+        const result = await repo.enqueue({ context, job: alertEvaluationJob({ context, slot }), availableAt });
         return result.ok ? { ok: true, value: undefined } : result;
     } catch { return alertFailure({ code: 'unavailable', message: 'Alert scheduling unavailable' }); }
 }
@@ -132,7 +135,9 @@ export async function evaluateAlerts(required: {
     email?: { senderConnectionId: string };
     sources(input: { context: CallContext; limit: 100 }): Promise<Outcome<AlertEvidence>>;
 }): Promise<Outcome<void>> {
-    const intervalMs = alertInterval(required);
+    const interval = alertIntervalSchema.safeParse(required.intervalMs);
+    if (!interval.success) return alertFailure({ code: 'invalid_input', message: invalidAlertInterval });
+    const intervalMs = interval.data;
     const now = required.clock.now({});
     const parsed = parseBoundary({ schema: evaluationInput, input: { context: required.context, slot: required.slot, now } });
     if (!parsed.ok) return parsed;

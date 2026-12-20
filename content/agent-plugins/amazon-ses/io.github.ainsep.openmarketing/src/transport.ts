@@ -72,6 +72,7 @@ async function requestSes(required: { dependencies: SesDependencies; configurati
   signSigV4({ method: "GET", path: url.pathname, query: "", headers, body: Buffer.alloc(0),
     region: required.configuration.region, service: "ses", credentials: required.credential, now: new Date(now) });
   const deadline = AbortSignal.timeout(10000);
+  // JINI gap: this deadline port injects an AbortSignal, while createDeadlineSignal takes a cancellable wait.
   const signal = optional?.signal ? AbortSignal.any([deadline, optional.signal]) : deadline;
   try {
     const response = await required.dependencies.fetch(url.href, { method: "GET", headers, redirect: "error", signal });

@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { fixture, invocation } from "./fixtures.js";
+import { createHubspotAdapter } from "../src/index.js";
 import type { HubspotCommand } from "../src/index.js";
 
 async function run(required: { command: HubspotCommand; f?: ReturnType<typeof fixture> }) {
@@ -91,4 +92,32 @@ describe("boundary", () => {
     const result = await f.adapter.invoke({ ...input, context: { ...input.context, scope: { ownerId: "other", workspaceId: "workspace" } } });
     expect(result).toMatchObject({ ok: false, error: { code: "forbidden" } });
   });
+});
+
+it("uses the scoped bearer credential once and drops a redirect that reflects it", async () => {
+  const token = "fixture-bearer-token";
+  const f = fixture({ token });
+  const input = invocation({ command: { kind: "contacts_list", limit: 1 } });
+  const requests: { url: string; authorization: string | null; redirect?: RequestRedirect }[] = [];
+  const adapter = createHubspotAdapter({ ...f.dependencies, async fetch(url, init) {
+    requests.push({ url: String(url), authorization: new Headers(init?.headers).get("authorization"), redirect: init?.redirect });
+    return new Response(token, { status: 302, headers: { Location: "https://redirect.example.test/" } });
+  } });
+  expect(await adapter.invoke(input)).toEqual({ ok: false, error: { code: "unavailable", message: "HubSpot request unavailable", retryable: false } });
+  expect(requests).toEqual([{ url: "https://api.hubapi.com/crm/v3/objects/contacts?limit=1&properties=firstname,lastname,email,phone,company,lifecyclestage,hs_lead_status,dealname,amount,dealstage,closedate", authorization: "Bearer " + token, redirect: "error" }]);
+  expect(JSON.stringify(f.observations)).not.toContain(token);
+});
+
+it("does not release a response after the invocation is cancelled", async () => {
+  const f = fixture();
+  const controller = new AbortController();
+  const signals: (AbortSignal | null | undefined)[] = [];
+  const adapter = createHubspotAdapter({ ...f.dependencies, async fetch(_url, init) {
+    signals.push(init?.signal);
+    controller.abort(new DOMException("Operator cancelled", "AbortError"));
+    return Response.json({ id: "100", properties: { email: "fixture@example.test" } });
+  } });
+  const input = invocation({ command: { kind: "contacts_list", limit: 1 } });
+  expect(await adapter.invoke(input, { signal: controller.signal })).toEqual({ ok: false, error: { code: "unavailable", message: "HubSpot request unavailable", retryable: false } });
+  expect(signals.map(signal => signal?.reason)).toEqual([controller.signal.reason]);
 });

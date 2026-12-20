@@ -1,8 +1,10 @@
 /** Server-local alert decisions. Reporting supplies normalized evidence; no vendor I/O. */
 import { createHash } from 'node:crypto';
 import { z } from 'zod';
+import { calendarParts, dayKey } from '../composition/local-calendar.js';
 import { campaignKeySchema, campaignStatusOutputSchema, epochSchema, idSchema, parseBoundary } from '@open-marketing/contracts';
-import type { AppError, CampaignKey, CampaignStatusOutput, Outcome } from '@open-marketing/contracts';
+import type { AppError, CallContext, CampaignKey, CampaignStatusOutput, Outcome } from '@open-marketing/contracts';
+import { leadSourceSchema, type Lead } from '@open-marketing/leads';
 import { campaignResultsQuerySchema, campaignResultsSchema, type CampaignResults, type MetricDay } from '@open-marketing/measure';
 
 /** Typed boundary failure; SQL/tainted payload details never escape. O(1). */
@@ -54,12 +56,23 @@ export const alertCandidateSchema = z.discriminatedUnion('kind', [
     z.strictObject({ kind: z.literal('pacing'), dedupKey: idSchema, campaign: campaignKeySchema, localDay: z.iso.date(),
         rules: z.array(z.enum(['today', 'month', 'lifetime'])).min(1).max(2) }),
     z.strictObject({ kind: z.literal('weekly_report'), dedupKey: idSchema, report: weeklyReportSchema }),
+    z.strictObject({ kind: z.literal('new_lead'), dedupKey: idSchema, leadId: idSchema,
+        source: leadSourceSchema, replyDraft: z.string().min(1).max(1000) }),
 ]).refine(candidate => new TextEncoder().encode(JSON.stringify(candidate)).length <= 32768);
 export type AlertCandidate = z.infer<typeof alertCandidateSchema>;
 
 /** Canonical local dedup identity, with bounded output regardless of vendor ID length. */
 function fingerprint({ parts }: { parts: unknown[] }): string {
     return createHash('sha256').update(JSON.stringify(parts)).digest('hex');
+}
+/** Draft an enquiry reply using only scoped ingestion evidence. */
+export function newLeadCandidate({ context, leadId, lead }: { context: CallContext; leadId: string; lead: Pick<Lead, 'scope' | 'leadId' | 'source'> }): Outcome<AlertCandidate> {
+    if (lead.scope.ownerId !== context.scope.ownerId || lead.scope.workspaceId !== context.scope.workspaceId || lead.leadId !== leadId)
+        return alertFailure({ code: 'forbidden', message: 'Lead notice scope mismatch' });
+    return parseBoundary({ schema: alertCandidateSchema, input: {
+        kind: 'new_lead', dedupKey: fingerprint({ parts: ['new_lead', leadId] }),
+        leadId, source: lead.source, replyDraft: 'Hi, thanks for reaching out! How can we help? Reply with a little more about what you’re looking for, and we’ll be happy to help.',
+    } });
 }
 /** Pure bounded snapshot; never adds platform conversions to OM leads or recomputes ratios.
  * Returns invalid_input for malformed/oversized evidence. Inputs remain unchanged.
@@ -90,10 +103,7 @@ function comparable(required: { spend: z.infer<typeof spend> | null; currency: s
  */
 export function accountLocalDay(required: { timezone: string; now: number }): string | null {
     try {
-        const parts = new Intl.DateTimeFormat('en-US', { timeZone: required.timezone,
-            year: 'numeric', month: '2-digit', day: '2-digit' }).formatToParts(new Date(required.now));
-        const fields = Object.fromEntries(parts.map(part => [part.type, part.value]));
-        return `${fields.year}-${fields.month}-${fields.day}`;
+        return dayKey(calendarParts(required));
     } catch { return null; }
 }
 
