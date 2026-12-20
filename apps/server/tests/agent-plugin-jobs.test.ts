@@ -84,7 +84,7 @@ async function fixture(required: { pluginId?: string; module?: object; clock?: C
     const repo = createMemorySafetyRepo({ clock: fixtureClock, ids, ownerTimezone: 'UTC' });
     const calls: { url: string; options?: RequestInit }[] = [];
     const credentials: string[] = [];
-    let admitted = true; let tokenCallback = async () => {}; let bindingCallback = async () => {};
+    let enabled = true; let tokenCallback = async () => {}; let bindingCallback = async () => {};
     const backend = bindAgentPluginBackends({ egressLane, projectRoot: '/fixture', clock: fixtureClock, observer, mode: required.mode ?? 'production', accountLocks: locks, subjectLane,
         addons: { async list() { return { ok: true, value: { items: [{ kind: 'agent-plugin', id: selectedPlugin, name: selectedPlugin, description: '', version: '1', enabled: true, revision: 'a'.repeat(64) }], cursor: null } }; } },
         jobs: bindAgentPluginJobs({ unit: database.unit, clock: fixtureClock, ids, observer }), safetyRepo: repo, unit: database.unit,
@@ -94,7 +94,7 @@ async function fixture(required: { pluginId?: string; module?: object; clock?: C
             return required.module ?? sourceFor({ pluginId: selectedPlugin });
         },
         async wait(input, options) { return required.wait ? required.wait(input, options) : { ok: true, value: undefined }; },
-        async state({ pluginId }) { return pluginId === selectedPlugin ? { enabled: true, admitted, bundled: true, entryUrl: 'file:///fixture/' + pluginId + '/io.github.ainsep.openmarketing/dist/index.mjs', revision: 'a'.repeat(64), capabilities: fixtureCapabilities({ pluginId: selectedPlugin, admitted }), metadata: { conversionConfiguration: {
+        async state({ pluginId }) { return pluginId === selectedPlugin ? { enabled, admitted: true, bundled: true, entryUrl: 'file:///fixture/' + pluginId + '/io.github.ainsep.openmarketing/dist/index.mjs', revision: 'a'.repeat(64), capabilities: fixtureCapabilities({ pluginId: selectedPlugin, admitted: true }), metadata: { conversionConfiguration: {
             accountId: '123', purpose: 'measurement', payloadSchema: 'om.conversion',
             conversionRules: { purchase: 'urn:lla:llaPartnerConversion:456' },
         } } } : null; },
@@ -107,7 +107,7 @@ async function fixture(required: { pluginId?: string; module?: object; clock?: C
     });
     return { native, database, ids, locks, lockOrder, repo, backend, calls, credentials, subjectLane, identity, jobs, clock: fixtureClock, pluginId: selectedPlugin,
         onBinding(input: { callback(): Promise<void> }) { bindingCallback = input.callback; },
-        unadmit() { admitted = false; }, onToken(input: { callback(): Promise<void> }) { tokenCallback = input.callback; }, close() { native.close(); } };
+        disable() { enabled = false; }, onToken(input: { callback(): Promise<void> }) { tokenCallback = input.callback; }, close() { native.close(); } };
 }
 /** Vendor replies for the two backends exercised here; everything else is an empty acknowledgement. */
 function vendorReply({ pluginId, url, options }: { pluginId: string; url: string; options?: RequestInit }): Response | undefined {
@@ -227,7 +227,7 @@ it('pauses one sent campaign by hand through the plugin cut control, including i
         expect(posted.map(call => new URL(call.url).pathname)).toEqual(['/v26.0/456']);
         expect(new URLSearchParams(String(posted[0]?.options?.body)).get('status')).toBe('PAUSED');
         expect(await f.backend.pauseCampaign({ ...pause, connection: { connectionId: 'connection', accountId: '999' } })).toMatchObject({ ok: false, error: { code: 'forbidden' } });
-        f.unadmit();
+        f.disable();
         expect(await f.backend.pauseCampaign(pause)).toMatchObject({ ok: false, error: { code: 'forbidden' } });
         expect(f.calls.filter(call => call.options?.method === 'POST')).toHaveLength(1);
     } finally { f.close(); }
@@ -280,7 +280,7 @@ it('reads acknowledged remote campaign IDs from paused deployment evidence for t
     } finally { f.close(); }
 });
 
-it('rejects a stale halt epoch and unadmitted stop before token/network access', async () => {
+it('rejects a stale halt epoch and a disabled plugin stop before token/network access', async () => {
     const f = await fixture(); const requests: HaltStopRequest[] = [];
     const service = safety({ f, requests });
     try {
@@ -290,7 +290,7 @@ it('rejects a stale halt epoch and unadmitted stop before token/network access',
             pluginDigest: value({ result: await f.backend.definitions({ context }) })[0].revision!, bindingId: 'linkedin-ads.stop.v1', argumentsDigest: value({ result: digestArguments({ arguments: args }) }) };
         requests.push(request);
         const permit = value({ result: await service.authorizeHaltStop({ context: serviceContext, request }) });
-        f.unadmit();
+        f.disable();
         expect(await f.backend.haltStop({ context: { ...context, principal: { kind: 'service', serviceId: serviceContext.serviceId } }, pluginId: 'linkedin-ads', permit })).toMatchObject({ ok: false });
         const stale = { ...request, haltEpoch: request.haltEpoch + 1 };
         requests.push(stale); // Verified target evidence still cannot override the current local halt epoch.
@@ -556,7 +556,7 @@ it('refuses conversion egress when halt commits after an earlier unhalted snapsh
     } finally { resume.resolve(); await delivering; f.close(); }
 });
 
-it('refuses conversion egress when the plugin is unadmitted during the final consent await', async () => {
+it('refuses conversion egress when the plugin is disabled during the final consent await', async () => {
     const f = await fixture(); const entered = Promise.withResolvers<void>(); const resume = Promise.withResolvers<void>();
     const snapshot = f.repo.snapshot; let atFetch = false;
     f.repo.snapshot = async (input, options) => { const result = await snapshot(input, options); atFetch = true; return result; };
@@ -565,7 +565,7 @@ it('refuses conversion egress when the plugin is unadmitted during the final con
     try {
         await entered.promise;
         expect(f.credentials).toEqual(['linkedin-ads']);
-        f.unadmit(); resume.resolve();
+        f.disable(); resume.resolve();
         expect(await delivering).toEqual({ ok: true, value: { status: 'not_sent', reason: 'forbidden' } });
         expect(f.calls).toEqual([]);
         expect(await safety({ f, requests: [] }).haltAccount({ context, adAccountId: '123' })).toMatchObject({ ok: true });
@@ -602,11 +602,11 @@ it('holds the shared halt barrier until an in-flight conversion fetch finishes',
     } finally { resume.resolve(); await delivering; await halting; f.close(); }
 });
 
-it('local mode and unadmitted conversion backends make zero credential/network calls', async () => {
+it('local mode and disabled conversion backends make zero credential/network calls', async () => {
     for (const local of [true, false]) {
         const f = await fixture(); const c = await conversions({ f, local });
         try {
-            if (!local) f.unadmit();
+            if (!local) f.disable();
             await c.dispatcher.dispatch(conversionRequest);
             expect(f.credentials).toEqual([]); expect(f.calls).toEqual([]);
         } finally { f.close(); }
