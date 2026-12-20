@@ -114,11 +114,11 @@ export function checkedSurfaceAcknowledgement(required: { input: unknown; surfac
  */
 export function buildUiToolDefinitions(required: { runtime: { clock: ClockPort; ids: IdPort } | null; frontend?: UiFrontendPort }): readonly OmToolDefinition[] {
     const catalog = createUiCatalog({});
-    const definition = (input: { name: string; description: string; schema: z.ZodType; policy: 'read' | 'write'; invoke: OmToolDefinition['invoke']; frontend?: true; parse?: OmToolDefinition['parse'] }): OmToolDefinition => ({
+    const definition = (input: { name: string; description: string; schema: z.ZodType; policy: 'read' | 'write'; invoke: OmToolDefinition['invoke']; frontend?: true; parse?: OmToolDefinition['parse']; search?: OmToolDefinition['search'] }): OmToolDefinition => ({
         name: input.name, capability: input.description, description: input.description, revision: 'a5-1', effects: [input.policy], policy: input.policy, sideEffects: input.policy === 'write' ? 'local' : 'none',
         inputSchema: toolDescriptorSchema.shape.inputSchema.parse(z.toJSONSchema(input.schema, { io: 'input' })),
         unavailableReason: input.frontend && (!required.frontend || !required.runtime) ? 'NEEDS A5 composition: no authenticated frontend-session transport' : undefined,
-        parse: input.parse ?? (value => parseBoundary({ schema: input.schema, input: value.input })), invoke: input.invoke,
+        parse: input.parse ?? (value => parseBoundary({ schema: input.schema, input: value.input })), invoke: input.invoke, search: input.search,
     });
     return [
         definition({ name: searchComponentsTool.name, description: 'Find Jini A2UI components by short queries like "chart", "table" or "column". Then call describe_component for their exact props.', schema: searchSchema, policy: 'read',
@@ -138,6 +138,7 @@ export function buildUiToolDefinitions(required: { runtime: { clock: ClockPort; 
                 return parseBoundary({ schema: boundedJsonSchema, input: { ...componentSummary({ id }), propsSchema } });
             } }),
         definition({ name: renderUiToolName, description: 'Present a chart or table using retrieved rows. To show text options side by side to pick one (headlines, captions, email drafts), do not use a table: make a Row whose children are shadcn.card components, one per option, with the full text in content. Pass a flat array of {id, component, ...props} with exactly one id "root"; reference children by ID. Use search_components and describe_component for exact chart and table props. Read the returned charts array in display order. A table fallback is reported as a chart rendering failure. Draw each chart once per request. Without target, each call adds a new card, so charts the user wants side by side are separate cards. When the user asks to change a chart already shown (another chart type, grouping, a filter), pass target: the surfaceId of that chart, from its render result or from assistant_chart_surface read, with the full new components. The same card then updates in place and the result carries its new revision. To remove a note or undo an edit, use assistant_chart_surface.', schema: renderSchema, policy: 'write', frontend: true, parse: checkedRenderInput,
+            search: { keywords: ['chart', 'visualize spreadsheet data', 'plot rows'], queries: ['Make a chart from this spreadsheet.'] },
             invoke: async input => {
                 if (!required.frontend || !required.runtime || !input.context.runId) return localFailure({ code: 'unavailable', message: 'No live frontend is bound to this run' });
                 const parsed = checkedRenderInput({ input: input.input });
