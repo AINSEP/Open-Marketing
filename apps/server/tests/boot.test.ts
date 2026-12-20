@@ -92,7 +92,7 @@ it('commits owner identity and audit together through boot HTTP, rejecting agent
         const card = presented.value;
         const origin = new URL(booted.value.studioUrl).origin;
         const languageUrl = origin + '/api/workspace/language';
-        const { authorization } = await lockLocalAccess({ origin });
+        const { authorization } = await lockLocalAccess({ studioUrl: booted.value.studioUrl });
         const headers = { authorization, 'content-type': 'application/json' };
         const saveLanguage = (input: { locale: string }) => fetch(languageUrl, { method: 'POST', headers, body: JSON.stringify(input) });
         expect(await (await fetch(languageUrl, { headers })).json()).toEqual({ ok: true, value: { locale: 'en' } });
@@ -258,7 +258,7 @@ it('restarts without migration drift or owner/workspace changes; isolated roots 
         if (!first.ok) throw new Error(first.error.message);
         const credentials = await readLocalOwner({ fs, stateRoot: fixture.stateRoot });
         if (!credentials.ok) throw new Error(credentials.error.message);
-        await lockLocalAccess({ origin: new URL(first.value.studioUrl).origin });
+        await lockWithoutCredentials({ origin: new URL(first.value.studioUrl).origin });
         await first.value.stop({});
         const restarted = await fixture.start({});
         if (!restarted.ok) throw new Error(restarted.error.message);
@@ -269,7 +269,7 @@ it('restarts without migration drift or owner/workspace changes; isolated roots 
         const otherRoot = join(fixture.directory, 'other-state');
         const other = await fixture.start({ env: { OM_STATE_ROOT: otherRoot } });
         if (!other.ok) throw new Error(other.error.message);
-        await lockLocalAccess({ origin: new URL(other.value.studioUrl).origin });
+        await lockWithoutCredentials({ origin: new URL(other.value.studioUrl).origin });
         const otherCredentials = await readLocalOwner({ fs, stateRoot: otherRoot });
         if (!otherCredentials.ok) throw new Error(otherCredentials.error.message);
         expect(otherCredentials.value.token).not.toBe(credentials.value.token);
@@ -323,7 +323,7 @@ it('shows sign-in recovery in a second browser without issuing an owner cookie',
         const { studioUrl } = result.value;
         const origin = new URL(studioUrl).origin;
         const navigation = { accept: 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8' };
-        await lockLocalAccess({ origin });
+        await lockWithoutCredentials({ origin });
         const first = await fetch(studioUrl, { headers: navigation, redirect: 'manual' });
         expect(first.status).toBe(303);
         const cookie = first.headers.get('set-cookie')!.split(';')[0];
@@ -354,7 +354,7 @@ it('authenticates before body reads, enforces Host/Origin and expiry, and leaves
         const result = await fixture.start({});
         if (!result.ok) throw new Error(result.error.message);
         const origin = new URL(result.value.studioUrl).origin;
-        const { cookie, authorization } = await lockLocalAccess({ origin });
+        const { cookie, authorization } = await lockLocalAccess({ studioUrl: result.value.studioUrl });
         const malformed = await fetch(origin + '/api/runs', { method: 'POST', headers: { 'content-type': 'application/json' }, body: 'not json' });
         expect(malformed.status).toBe(401);
         expect((await malformed.json()).error.code).toBe('unauthenticated');
@@ -639,7 +639,7 @@ it.each(['google-ads', 'meta-ads'])('authenticates %s management and enforces ad
         const result = await f.start({ io: { oauth: { guard: createOAuthUrlGuard({ assertAllowed() {} }, { allowLoopbackHttp: true }), fetchFn, pluginExchangeGet } } });
         if (!result.ok) throw new Error(result.error.message);
         const origin = new URL(result.value.studioUrl).origin;
-        const { authorization } = await lockLocalAccess({ origin });
+        const { authorization } = await lockLocalAccess({ studioUrl: result.value.studioUrl });
         const headers = { authorization, 'content-type': 'application/json', 'idempotency-key': 'oauth-start' };
         // Custom exchanges execute only from an owner-enabled, admitted plugin.
         if (pluginId === 'meta-ads') expect((await fetch(origin + '/api/addons/v1/set-enabled', {
@@ -689,7 +689,7 @@ it('registers owner mail settings behind bearer and cookie Origin authentication
         const booted = await f.start({});
         if (!booted.ok) throw new Error(booted.error.message);
         const origin = new URL(booted.value.studioUrl).origin;
-        const { authorization } = await lockLocalAccess({ origin });
+        const { authorization, cookie } = await lockLocalAccess({ studioUrl: booted.value.studioUrl });
         const path = origin + '/api/addons/v1/provider-settings/mail';
         expect((await fetch(path)).status).toBe(401);
         const headers = { authorization, 'content-type': 'application/json' };
@@ -699,8 +699,6 @@ it('registers owner mail settings behind bearer and cookie Origin authentication
         const saved = await fetch(path, { method: 'POST', headers, body: JSON.stringify({ selected: null }) });
         expect(saved.status).toBe(200);
         expect(await saved.json()).toEqual({ ok: true, value: { selected: null } });
-        const bootstrap = await fetch(booted.value.studioUrl, { redirect: 'manual' });
-        const cookie = bootstrap.headers.get('set-cookie')!.split(';')[0];
         expect((await fetch(path, { method: 'POST', headers: { cookie, 'content-type': 'application/json' }, body: '{}' })).status).toBe(403);
         for (const method of ['GET', 'POST']) {
             expect((await fetch(origin + '/api/addons/v1/integrations/developer-token', { method, headers })).status).toBe(404);
@@ -769,8 +767,19 @@ function localAccessRequest({ origin, path = localAccessPath, headers, body }: {
     });
 }
 
-async function lockLocalAccess({ origin }: { origin: string }) {
+async function lockWithoutCredentials({ origin }: { origin: string }) {
     const result = await localAccessRequest({ origin, headers: { origin, 'content-type': 'application/json' }, body: '{"localAccess":"locked"}' });
+    expect(result.status).toBe(200);
+    expect(JSON.parse(result.body)).toEqual({ ok: true, value: { localAccess: 'locked' } });
+    expect(result.headers['set-cookie']).toBeUndefined();
+}
+
+async function lockLocalAccess({ studioUrl }: { studioUrl: string }) {
+    const origin = new URL(studioUrl).origin;
+    const bootstrap = await fetch(studioUrl, { redirect: 'manual' });
+    const studioCookie = bootstrap.headers.get('set-cookie')?.split(';')[0];
+    if (!studioCookie) throw new Error('Missing Studio bootstrap cookie');
+    const result = await localAccessRequest({ origin, headers: { cookie: studioCookie, origin, 'content-type': 'application/json' }, body: '{"localAccess":"locked"}' });
     expect(result.status).toBe(200);
     const cookie = result.headers['set-cookie']?.[0];
     expect(cookie).toMatch(/^om_owner_\d+=[a-f0-9]{64}; HttpOnly; SameSite=Strict; Path=\/$/);
@@ -783,6 +792,9 @@ async function lockLocalAccess({ origin }: { origin: string }) {
 it('local access defaults to open and accepts a same-origin JSON mutation without a cookie', async () => {
     const { fixture, origin } = await startLocalAccessFixture();
     try {
+        const answer = await localAccessRequest({ origin, path: '/api/safety/approvals/fixture/answer',
+            headers: { origin, 'content-type': 'application/json' }, body: '{}' });
+        expect(answer.status).toBe(401);
         const changed = await localAccessRequest({ origin, path: '/api/workspace/language',
             headers: { origin, 'sec-fetch-site': 'same-origin', 'content-type': 'application/json; charset=utf-8' }, body: '{"locale":"es"}' });
         expect(changed.status).toBe(200);
@@ -794,9 +806,9 @@ it('local access defaults to open and accepts a same-origin JSON mutation withou
 });
 
 it.each(['open', 'locked'] as const)('local access enforces HTTP and WebSocket checks in %s mode', async mode => {
-    const { fixture, origin } = await startLocalAccessFixture();
+    const { fixture, origin, server } = await startLocalAccessFixture();
     try {
-        const credentials = mode === 'locked' ? await lockLocalAccess({ origin }) : undefined;
+        const credentials = mode === 'locked' ? await lockLocalAccess({ studioUrl: server.studioUrl }) : undefined;
         const headers = { ...(credentials && { cookie: credentials.cookie }), origin, 'content-type': 'application/json' };
         const path = '/api/workspace/language';
         const body = '{"locale":"es"}';
@@ -827,7 +839,7 @@ it.each(['open', 'locked'] as const)('local access enforces HTTP and WebSocket c
 it('local access returns working lock credentials and ignores an unconfirmed disk edit across launch', async () => {
     const { fixture, io, origin, server } = await startLocalAccessFixture();
     try {
-        const { cookie, authorization } = await lockLocalAccess({ origin });
+        const { cookie, authorization } = await lockLocalAccess({ studioUrl: server.studioUrl });
         expect((await localAccessRequest({ origin, path: '/api/status', headers: { cookie } })).status).toBe(200);
         const rpc = { origin, path: '/api/mcp', body: '{"jsonrpc":"2.0","id":"external-catalog","method":"tools/list"}' };
         const headers = { 'content-type': 'application/json' };
@@ -872,7 +884,7 @@ it.each(['delete', 'replay'] as const)('local access stays locked after a saved 
         const native = fixture.handles[0];
         const sql = "SELECT value_json AS mode FROM om_owner_settings WHERE key = 'localAccess'";
         const open = z.object({ mode: z.string() }).parse(native.prepare(sql).get());
-        await lockLocalAccess({ origin });
+        await lockWithoutCredentials({ origin });
         if (tamper === 'delete') native.prepare("DELETE FROM om_owner_settings WHERE key = 'localAccess'").run();
         else native.prepare("UPDATE om_owner_settings SET value_json = ? WHERE key = 'localAccess'").run(open.mode);
         await server.stop({});
@@ -930,25 +942,16 @@ it('local access MCP clients get independent operation IDs and the Studio launch
     }
 });
 
-it('local access reopens through a confirmed owner card and stays open across launch', async () => {
+it('local access reopens through its tool and stays open across launch', async () => {
     const { fixture, io, origin, server } = await startLocalAccessFixture();
     try {
-        const { authorization } = await lockLocalAccess({ origin });
+        const { authorization } = await lockLocalAccess({ studioUrl: server.studioUrl });
         const headers = { authorization, 'content-type': 'application/json' };
         const input = { localAccess: 'open' };
         expect((await localAccessRequest({ origin, headers, body: JSON.stringify(input) })).status).toBe(403);
         const posted = await localAccessRequest({ origin, path: '/api/tools/call', headers,
             body: JSON.stringify({ name: localAccessSetTool, input, operationId: 'owner-open-local-access' }) });
-        const receipt = z.object({ value: z.object({ status: z.literal('pending'), cardId: z.string() }) }).parse(JSON.parse(posted.body));
-        const path = '/api/safety/approvals/' + receipt.value.cardId;
-        const card = await localAccessRequest({ origin, path, headers });
-        const { value } = z.object({ value: confirmationCardSchema }).parse(JSON.parse(card.body));
-        const { cardId, operationId, argumentsDigest, allowedChoices } = value;
-        expect(allowedChoices).toEqual(['allow', 'cancel']);
-        expect((await fetch(origin + '/api/status')).status).toBe(401);
-        expect((await localAccessRequest({ origin, path: path + '/answer', headers, body: JSON.stringify({
-            cardId, operationId, argumentsDigest, choice: 'allow',
-        }) })).status).toBe(200);
+        expect(JSON.parse(posted.body)).toEqual({ ok: true, value: { status: 'completed', output: { localAccess: 'open' } } });
         expect(JSON.parse((await localAccessRequest({ origin })).body)).toEqual({ ok: true, value: { localAccess: 'open' } });
         await server.stop({});
         const rebooted = await fixture.start({ io });

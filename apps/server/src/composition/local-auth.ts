@@ -200,8 +200,12 @@ export function createLocalAuth(required: {
     }
 
     return {
-        verify(input: { request: HttpRequest; origin: string; bearerOnly?: true }): Outcome<void> {
-            if (required.mode() === 'open') return { ok: true, value: undefined };
+        verifyStudio(input: { request: HttpRequest; origin: string }): boolean {
+            const candidate = cookieToken({ cookie: input.request.headers?.cookie, origin: input.origin });
+            return sameToken({ expected: studioToken, candidate }) && input.request.headers?.origin === input.origin;
+        },
+        verify(input: { request: HttpRequest; origin: string; bearerOnly?: true; requireCredentials?: boolean }): Outcome<void> {
+            if (required.mode() === 'open' && !input.requireCredentials) return { ok: true, value: undefined };
             const { request, origin } = input;
             const bearer = request.authorization;
             const usesBearer = input.bearerOnly || bearer !== undefined;

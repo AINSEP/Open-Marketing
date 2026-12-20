@@ -24,6 +24,7 @@ type Dependencies = { definitions(required: CatalogRequest): Promise<Outcome<rea
     confirmations: ConfirmationExchangePort; clock: ClockPort; observer: ObserverPort; trace?: WorkTrace;
     /** Omitted only by existing ephemeral callers; boot always injects durable storage. */
     store?: ToolOperationStore;
+    testSelfApproval?: boolean;
     watch?(input: { context: CallContext; signal?: AbortSignal; message: WatchMessage }): Promise<Outcome<unknown>>;
     authorize(required: { context: CallContext }): Outcome<void> };
 const answerInputSchema = z.strictObject({ context: callContextSchema, response: approvalResponseSchema, approver: approverRefSchema });
@@ -43,7 +44,7 @@ export function createOmTools(required: Dependencies): OmTools {
         admitted, beginDispatch, interrupt, operationSignal, persist, observer: required.observer, trace: required.trace,
     });
     const { useRetainedGrant, present, answer } = createToolApproval({ clock: required.clock,
-        confirmations: required.confirmations, trace: required.trace, admitted, catalog, interrupt, invoke, operations, owned, persist, state,
+        confirmations: required.confirmations, testSelfApproval: required.testSelfApproval, trace: required.trace, admitted, catalog, interrupt, invoke, operations, owned, persist, state,
         launch: ({ work }) => {
             const pending = work();
             active.add(pending);

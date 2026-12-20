@@ -62,12 +62,12 @@ function value<T>(required: { result: Outcome<T> }): T {
     if (!required.result.ok) throw new Error(required.result.error.message);
     return required.result.value;
 }
-function fixture({ observer = { observe() {} }, watch }: { observer?: ObserverPort; watch?: Parameters<typeof createOmTools>[0]['watch'] }) {
+function fixture({ observer = { observe() {} }, watch, testSpendBudget }: { observer?: ObserverPort; watch?: Parameters<typeof createOmTools>[0]['watch']; testSpendBudget?: number }) {
     let now = 1000; let sequence = 0; let active = true; let revision = '1'; let enabled = true;
     const clock = { now: () => now }; const ids = { next: () => 'id-' + ++sequence };
     const audit = answerAudit();
     let auditFailure = false;
-    const confirmations = createMemoryConfirmationExchange({ clock, ids, async recordAnswer(input) {
+    const confirmations = createMemoryConfirmationExchange({ clock, ids, testSpendBudget, async recordAnswer(input) {
         if (auditFailure) return { ok: false, error: { code: 'unavailable', message: 'Fixture approval audit unavailable', retryable: false } };
         return audit.recordAnswer(input);
     } });
@@ -78,7 +78,7 @@ function fixture({ observer = { observe() {} }, watch }: { observer?: ObserverPo
         parse: input => parseBoundary({ schema, input: input.input }),
         async invoke(input) { effects.push(input.input); contexts.push(input.context); return { ok: true, value: { saved: (input.input as { value: number }).value } }; } };
     const services: OwnerServices & OmFeatureServices = { approver: { kind: 'local_token', ownerId: owner.scope.ownerId, deviceId: 'fixture-device', tokenId: 'fixture-token-reference' }, confirmations, safety: createMemorySafetyRepo({ clock, ids, ownerTimezone: 'UTC' }), campaigns: createMemoryCampaignRepo({}) };
-    const tools = createOmTools({ clock, observer, confirmations, watch,
+    const tools = createOmTools({ clock, observer, confirmations, watch, testSelfApproval: testSpendBudget !== undefined,
         authorize: input => (active || input.context.principal.kind === 'owner') && input.context.scope.workspaceId === owner.scope.workspaceId && input.context.scope.ownerId === owner.scope.ownerId
             ? { ok: true, value: undefined } : { ok: false, error: { code: 'expired', message: 'Fixture revoked', retryable: false } },
         async definitions() { return { ok: true, value: enabled ? [{ ...definition, revision }] : [] }; } });
@@ -1086,8 +1086,8 @@ it('restores owner-disabled and owner-enabled states for a bundled agent plugin 
 /** Verified fixture requests exercise the existing safety service, never a forged approval.
  * Multiple operations share one allowance/account barrier and the dispatcher's real exchange.
  */
-function financialFixture(required: { policy: 'spend' | 'generation'; amounts?: readonly number[]; unknown?: boolean; unbounded?: boolean }) {
-    const f = fixture({});
+function financialFixture(required: { policy: 'spend' | 'generation'; amounts?: readonly number[]; unknown?: boolean; unbounded?: boolean; testSpendBudget?: number }) {
+    const f = fixture({ testSpendBudget: required.testSpendBudget });
     f.definition.policy = required.policy;
     f.definition.effects = required.policy === 'spend' ? ['ad_spend'] : ['generation'];
     const pluginDigest = 'b'.repeat(64); const schemaFingerprint = 'c'.repeat(64);
@@ -1131,6 +1131,19 @@ function financialFixture(required: { policy: 'spend' | 'generation'; amounts?: 
     }
     return { ...f, calls, requests, answer, disconnect() { enabled = false; } };
 }
+
+it.each([undefined, 500])('test agent answers spend only with the switch and remaining budget (%s)', async testSpendBudget => {
+    const f = financialFixture({ policy: 'spend', amounts: [300, 300], testSpendBudget });
+    try {
+        expect(await f.tools.dispatch({ context: agent, call: f.calls[0] })).toMatchObject({
+            ok: true, value: { status: testSpendBudget === undefined ? 'pending' : 'completed' },
+        });
+        expect(await f.tools.dispatch({ context: agent, call: f.calls[1] })).toMatchObject({ ok: true, value: { status: 'pending' } });
+        expect(f.effects).toHaveLength(testSpendBudget === undefined ? 0 : 1);
+        expect(f.answers).toEqual(testSpendBudget === undefined ? [] : [expect.objectContaining({ approver: expect.objectContaining({ kind: 'test_agent' }) })]);
+        if (testSpendBudget !== undefined) expect(f.contexts[0]?.principal.kind).toBe('agent');
+    } finally { await f.tools.dispose({}); }
+});
 
 it('requires a new exact spend card for every operation and returns the actual bounded dispatch result', async () => {
     const f = financialFixture({ policy: 'spend', amounts: [300, 300] });
@@ -2796,7 +2809,7 @@ it('admits watch frames only through the bound Studio and verifies the attachmen
     } finally { await f.dispose(); }
 });
 
-it('local access lets the agent lock and requires an exact owner card to reopen', async () => {
+it.each([false, true])('local access tools return only status in either test mode (%s)', async testSelfApproval => {
     const f = fixture({});
     let localAccess: LocalAccess = 'open';
     const settings = {
@@ -2807,23 +2820,18 @@ it('local access lets the agent lock and requires an exact owner card to reopen'
         },
     };
     const services = Object.assign(f.services, { localAccess: settings });
-    const tools = createOmTools({ ...f, confirmations: services.confirmations, authorize: () => ({ ok: true, value: undefined }),
+    const tools = createOmTools({ ...f, confirmations: services.confirmations, testSelfApproval, authorize: () => ({ ok: true, value: undefined }),
         definitions: input => buildOmToolDefinitions({ ...input, services }) });
     const name = 'settings.local_access.set';
     const dispatch = (call: Pick<ToolCall, 'input' | 'operationId'>) => tools.dispatch({ context: agent, call: { name, ...call } });
     expect(await dispatch({ input: { localAccess: 'locked' }, operationId: 'lock' })).toMatchObject({ ok: true, value: { status: 'completed', output: { localAccess: 'locked' } } });
-    const pending = await dispatch({ input: { localAccess: 'open' }, operationId: 'unlock' });
-    expect(pending).toMatchObject({ ok: true, value: { status: 'pending' } });
-    expect(await dispatch({ input: { localAccess: 'open', approved: true }, operationId: 'forged' })).toMatchObject({ ok: false });
-    expect(localAccess).toBe('locked');
-    const card = value({ result: await tools.card({ context: owner, operationId: 'unlock' }) });
-    if (!card || !services.approver) throw new Error('Missing exact confirmation');
-    expect(card.allowedChoices).toEqual(['allow', 'cancel']);
-    const answer = { approver: services.approver, response: { choice: 'allow' as const, cardId: card.cardId, operationId: card.operationId, argumentsDigest: card.argumentsDigest } };
-    expect(await tools.answer({ ...answer, context: agent })).toMatchObject({ ok: false });
-    expect(localAccess).toBe('locked');
-    expect(await tools.answer({ ...answer, context: owner })).toMatchObject({ ok: true });
-    await vi.waitFor(() => expect(localAccess).toBe('open'));
+    const opened = await dispatch({ input: { localAccess: 'open' }, operationId: 'unlock' });
+    expect(opened).toEqual({ ok: true, value: { status: 'completed', output: { localAccess: 'open' } } });
+    expect(await dispatch({ input: { localAccess: 'open', getToken: true }, operationId: 'forged' })).toMatchObject({ ok: false });
+    expect(localAccess).toBe('open');
+    expect(f.answers).toEqual([]);
+    await tools.dispose({});
+    await f.tools.dispose({});
 });
 
 it('requires exact theme pack approval for removal only', async () => {

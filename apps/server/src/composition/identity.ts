@@ -9,7 +9,7 @@ import { createSqlWebEventRepo, createWebEventService, landingPropertiesSchema, 
 import type { ConversionIdentifiersPort, AttributionTouchPort, MetricsRepoPort } from '@open-marketing/measure';
 import type { AccountBindingLookupPort } from '@open-marketing/workspaces';
 import type { AgentPluginState } from '../addons.js';
-import { audienceShareability } from '@open-marketing/safety';
+import { audienceShareability } from '@open-marketing/measure';
 import { localFailure } from './local-auth.js';
 import type { createSubjectLane } from './subject-lane.js';
 

@@ -16,5 +16,3 @@ export type { SafetySqlDatabase, SafetySqlSession } from "./src/sql.js";
 
 export { paidSendingAllowanceSchema, createSqlPaidSendingAllowances, createMemoryPaidSendingAllowances } from "./src/paid-sending.js";
 export type { PaidSendingAllowance, PaidSendingAllowances } from "./src/paid-sending.js";
-
-export { shareability as audienceShareability } from "@open-marketing/policy";

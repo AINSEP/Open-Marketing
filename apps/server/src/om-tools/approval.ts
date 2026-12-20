@@ -7,6 +7,7 @@ import { fingerprint, unknownState } from './dispatch-operation.js';
 
 export function createToolApproval(required: {
     clock: ClockPort;
+    testSelfApproval?: boolean;
     trace?: WorkTrace;
     confirmations: ConfirmationExchangePort;
     operations: Pick<ReadonlyMap<string, Operation>, 'values'>;
@@ -52,7 +53,14 @@ export function createToolApproval(required: {
         operation.card = card.value;
         operation.expiresAt = Math.min(operation.expiresAt, card.value.expiresAt);
         operation.state = { status: 'pending', operationId: operation.call.operationId, cardId: card.value.cardId };
-        await persist({ operation });
+        if (await persist({ operation })) await selfApprove(input);
+    }
+    async function selfApprove({ operation }: { operation: Operation }) {
+        const { context, card } = operation;
+        const principal = context.principal;
+        if (!required.testSelfApproval || principal.kind !== 'agent' || !card || !admitted({ context }).ok) return;
+        await confirmAndInvoke({ operation, context, approver: { kind: 'test_agent', runId: principal.runId, agentInstanceId: principal.agentInstanceId },
+            response: { cardId: card.cardId, operationId: card.operationId, argumentsDigest: card.argumentsDigest, choice: 'allow' } });
     }
     async function presentationFailed({ operation, definition, error }: { operation: Operation; definition: OmToolDefinition; error: import('@open-marketing/contracts').AppError }) {
         if (operation.state.status !== 'pending') return;
@@ -62,7 +70,7 @@ export function createToolApproval(required: {
     async function answer(input: { context: CallContext; response: ApprovalResponse; approver: ApproverRef }): Promise<Outcome<void>> {
         const owner = admitted(input);
         if (!owner.ok) return owner;
-        if (input.context.principal.kind !== 'owner') return localFailure({ code: 'forbidden', message: 'Only the authenticated owner can answer a card' });
+        if (input.context.principal.kind !== 'owner' || input.approver.kind === 'test_agent') return localFailure({ code: 'forbidden', message: 'Only the authenticated owner can answer a card' });
         const eligible = mayAnswer({ card: { scope: input.context.scope }, approver: { context: input.context, reference: input.approver } });
         if (!eligible.ok) return eligible;
         const found = await owned({ ...input, operationId: input.response.operationId });

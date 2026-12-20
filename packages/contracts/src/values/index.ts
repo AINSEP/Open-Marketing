@@ -184,6 +184,7 @@ export function parseCampaignKey({ value }: { value: unknown }): Outcome<Campaig
 /** Descriptive server-derived actor reference; parsing grants no trust. Never contains a token secret. */
 export const approverRefSchema = z.discriminatedUnion("kind", [
   z.strictObject({ kind: z.literal("jini_user"), userId: idSchema }),
+  z.strictObject({ kind: z.literal("test_agent"), runId: idSchema, agentInstanceId: idSchema }),
   z.strictObject({ kind: z.literal("local_token"), ownerId: idSchema, deviceId: idSchema, tokenId: idSchema }),
 ]);
 export type ApproverRef = z.infer<typeof approverRefSchema>;

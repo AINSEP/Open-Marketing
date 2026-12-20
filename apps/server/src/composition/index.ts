@@ -277,7 +277,8 @@ async function handleBootRequest(required: BootRequestInput): Promise<HttpRespon
 async function handleAuthenticatedBootRequest(required: BootRequestInput & { origin: string }): Promise<HttpResponse> {
     const { origin } = required;
     const bearerOnly = required.request.path === '/api/mcp' ? true : undefined;
-    const authenticated = required.auth.verify({ request: required.request, origin, bearerOnly });
+    const requireCredentials = required.request.method === 'POST' && /^\/api\/safety\/approvals\/[^/]+\/answer$/.test(required.request.path);
+    const authenticated = required.auth.verify({ request: required.request, origin, bearerOnly, requireCredentials });
     if (!authenticated.ok) return authenticated.error.code === 'forbidden' ? { status: 403, body: authenticated }
         : ownerSignInRequired({ request: required.request, message: authenticated.error.message });
     if (matchesRoute({ request: required.request, route: 'GET ' + localAccessPath })
@@ -312,7 +313,8 @@ async function handleLocalAccessRequest({ request, localAccess, auth, origin }: 
     if (!input.success) return { status: 400, body: localFailure({ code: 'invalid_input', message: 'Invalid local access setting' }) };
     if (input.data.localAccess === 'open') return { status: 403, body: localFailure({ code: 'forbidden', message: 'Opening local access requires owner approval' }) };
     const saved = await localAccess.set({ localAccess: 'locked' });
-    return saved.ok ? auth.lockResponse({ origin }) : { status: saved.error.code === 'conflict' ? 409 : 503, body: saved };
+    if (!saved.ok) return { status: saved.error.code === 'conflict' ? 409 : 503, body: saved };
+    return auth.verifyStudio({ request, origin }) ? auth.lockResponse({ origin }) : { status: 200, body: saved };
 }
 
 /** Dispatch only after boot authentication, retaining the existing owner routes unchanged. */
@@ -407,7 +409,11 @@ export async function bootServer(required: {
             openSqlite: required.io.openSqlite, loadModule: required.io.loadPluginModule, projectRoot: required.io.projectRoot, clock: required.clock, env: required.env });
         phase = 'HTTP listener';
         const safetyDb: SafetySqlDatabase = database.unit;
+        const testSelfApproval = required.env.OM_TEST_SELF_APPROVAL === '1';
+        const configuredBudget = Number(required.env.OM_TEST_SPEND_BUDGET_USD_CENTS ?? '0');
+        const testSpendBudget = testSelfApproval && Number.isSafeInteger(configuredBudget) && configuredBudget >= 0 ? configuredBudget : 0;
         resources.confirmations = createSqlConfirmationExchange({ db: safetyDb, clock: required.clock, ids: required.ids,
+            testSpendBudget: testSelfApproval ? testSpendBudget : undefined,
             recordAnswer: async ({ session, context, answer }) => {
                 const audit = bindCatalogAudit({ ...required, unit: session });
                 const recorded = await audit.record({ context, entry: { kind: 'approval', operationId: answer.response.operationId,
@@ -591,7 +597,7 @@ export async function bootServer(required: {
             };
         services.tracking = bindTracking({ host: pluginBackends, accounts: services.accountBindings!, webEvents: identity.webEvents, forms: forms.forms, publicOrigin: config.value.publicOrigin });
         resources.tools = createOmTools({ store: withProjectionInvalidation({ store: createSqlToolOperationStore({ unit: database.unit }), changed: resources.frontend.projectionChanged }), clock: required.clock, observer: required.observer,
-            confirmations: resources.confirmations, authorize, definitions, trace: traceWork, watch: resources.frontend.watch });
+            confirmations: resources.confirmations, testSelfApproval, authorize, definitions, trace: traceWork, watch: resources.frontend.watch });
         await restoreTools({ tools: resources.tools, context });
         services.tools = resources.tools;
         if (resources.addons) services.tokenPaste = createTokenPaste({ ids: required.ids, integrations, addons: resources.addons.addons, readCredentialCards: resources.addons.readCredentialCards });

@@ -37,3 +37,5 @@ export { createSqlMetricsRepo } from "./src/adapters/sql-metrics.js";
 export { calculateExperimentSampleSize, readExperiment, calculateCreativeFatigue, sampleSizeInputSchema, abReadoutInputSchema, creativeFatigueInputSchema } from "./src/reporting/experiments.js";
 export type { SampleSizeInput, AbReadoutInput, CreativeFatigueInput } from "./src/reporting/experiments.js";
 export { leadEvidenceSelection } from "./src/reporting/lead-evidence.js";
+
+export { shareability as audienceShareability } from "@open-marketing/policy";

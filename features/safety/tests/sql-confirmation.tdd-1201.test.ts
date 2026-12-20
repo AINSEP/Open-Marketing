@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import type { ApprovalResponse, ConfirmationCard } from "@open-marketing/contracts";
+import type { ApprovalResponse, CallContext, ConfirmationCard } from "@open-marketing/contracts";
 import { createSqlConfirmationExchange } from "../index.js";
 import { approver, context, NOW, spendRequest, sqliteFixture, timing, unwrap } from "./fixtures.js";
 
@@ -45,6 +45,22 @@ describe("durable confirmation", () => {
   for (const { card } of reviewed) {
    expect(await reopened.get({ context, cardId: card.cardId })).toEqual({ ok: true, value: card });
   }
+ });
+
+ it("keeps test spend charged after revocation and adapter reopen", async () => {
+  const agent: CallContext = { ...context, runId: "test-run", principal: { kind: "agent", runId: "test-run", agentInstanceId: "test-instance" } };
+  const testApprover = { kind: "test_agent" as const, runId: "test-run", agentInstanceId: "test-instance" };
+  const request = spendRequest();
+  const testSpendBudget = request.envelope.moneyExposure!.amount.minorUnits;
+  const port = createSqlConfirmationExchange({ ...time, db: sqlite.port, testSpendBudget });
+  const first = unwrap({ outcome: await port.present({ context: agent, request }) });
+  expect(await open().confirm({ context: agent, approver: testApprover, response: responseFor({ card: first }) })).toMatchObject({ ok: false });
+  expect(await port.confirm({ context: agent, approver: testApprover, response: responseFor({ card: first }) })).toMatchObject({ ok: true });
+  expect(await port.revoke({ context: agent, cardId: first.cardId })).toMatchObject({ ok: true });
+  const reopened = createSqlConfirmationExchange({ ...time, db: sqlite.port, testSpendBudget });
+  const second = unwrap({ outcome: await reopened.present({ context: agent, request: spendRequest({ operationId: "second-test-spend" }) }) });
+  expect(await reopened.confirm({ context: agent, approver: testApprover, response: responseFor({ card: second }) }))
+   .toMatchObject({ ok: false, error: { code: "forbidden" } });
  });
 
  it("returns a null cursor when the last pending card exactly fills the page", async () => {
