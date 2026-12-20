@@ -2,7 +2,7 @@
   "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
   "name": "google-ads",
   "version": "0.1.0",
-  "description": "Google Search planning, reporting, campaign tools and review guidance through Open Marketing.",
+  "description": "Read the Google Search campaign and reporting guide.\nUse when: choosing how to review a Google Ads campaign, a report or a Search plan.\nDon't use when: You need a workspace result immediately — use om_campaigns_get instead.\nArguments: Choose the Google Ads skill listed for the package.\nReturns: Instructions for selecting an account, reporting or working on a Google Search campaign.\nSide effects: None; read-only.\nFails when: The Google Ads guide was discovered at an outdated revision (conflict).",
   "license": "Apache-2.0",
   "extensions": {
     "io.github.ainsep.openmarketing": {

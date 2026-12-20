@@ -2,7 +2,7 @@
   "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
   "name": "linkedin-ads",
   "version": "0.1.0",
-  "description": "LinkedIn DRAFT/PAUSED campaigns, analytics, conversion setup and server-only digest conversions.",
+  "description": "Read the LinkedIn campaign, reporting and conversion guide.\nUse when: looking up LinkedIn campaign setup, analytics or a conversion rule workflow.\nDon't use when: You need a workspace result immediately — use om_tracking_readiness instead.\nArguments: Use the LinkedIn Ads skill for the vendor-specific workflow.\nReturns: The source record and the LinkedIn Ads guidance in instructions.\nSide effects: None; read-only.\nFails when: LinkedIn guide access conflicts with its current package revision (conflict).",
   "license": "Apache-2.0",
   "extensions": {
     "io.github.ainsep.openmarketing": {

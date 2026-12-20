@@ -2,7 +2,7 @@
   "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
   "name": "meta-ads",
   "version": "0.1.0",
-  "description": "Meta paused deployment, live campaign controls, status and account discovery.",
+  "description": "Read the Meta Ads guide for campaign setup, account checks and status.\nUse when: choosing a Meta ad setup or readback procedure before making a request.\nDon't use when: You need a workspace result immediately — use om_campaign_reconcile_deployment instead.\nArguments: Use the listed Meta Ads skill for its workflow instructions.\nReturns: The selected Meta Ads guidance and the source package identity.\nSide effects: None; read-only.\nFails when: The Meta Ads guide is no longer available at the selected revision (conflict).",
   "license": "Apache-2.0",
   "extensions": {
     "io.github.ainsep.openmarketing": {

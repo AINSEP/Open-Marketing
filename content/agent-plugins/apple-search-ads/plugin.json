@@ -2,7 +2,7 @@
   "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
   "name": "apple-search-ads",
   "version": "0.1.0",
-  "description": "Apple Ads ad-account and campaign reads and PAUSED install deployment; production readiness requires verification.",
+  "description": "Read the Apple Ads account and paused campaign guide.\nUse when: checking how to inspect Apple campaigns and prepare a paused deployment.\nDon't use when: You need a workspace result immediately — use om_campaigns_list instead.\nArguments: Select the Apple Ads skill shown by the guide.\nReturns: The Apple Ads workflow instructions for account reads or deployment planning.\nSide effects: None; read-only.\nFails when: The Apple Ads package no longer matches the selected revision (conflict).",
   "license": "Apache-2.0",
   "extensions": { "io.github.ainsep.openmarketing": {
     "toolInputSchemas": {

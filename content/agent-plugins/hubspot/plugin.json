@@ -3,7 +3,7 @@
   "name": "hubspot",
   "version": "0.1.0",
   "license": "Apache-2.0",
-  "description": "Direct HubSpot CRM tools: contacts, deals and notes through a private-app token.",
+  "description": "Read the HubSpot contact, deal and note guidance.\nUse when: checking what the private-app connection can do before choosing a CRM command.\nDon't use when: You need a workspace result immediately — use om_contacts_resolve instead.\nArguments: Use the HubSpot skill shown by this guide.\nReturns: Instructions for choosing a HubSpot CRM action and its inputs.\nSide effects: None; read-only.\nFails when: The HubSpot package is no longer enabled or its revision has changed (conflict).",
   "extensions": {
     "io.github.ainsep.openmarketing": {
       "credentialSetupUrl": "https://developers.hubspot.com/docs/api/private-apps",

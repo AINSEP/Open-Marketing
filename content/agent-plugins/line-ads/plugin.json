@@ -2,7 +2,7 @@
   "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
   "name": "line-ads",
   "version": "0.1.0",
-  "description": "LINE Ads reads and a PAUSED deployment contribution; deployment requires verified regional evidence.",
+  "description": "Read the LINE Ads guide for account inspection and paused deployment.\nUse when: planning LINE ad work and checking which regional evidence is required.\nDon't use when: You need a workspace result immediately — use om_campaigns_list instead.\nArguments: Choose the LINE Ads skill from this package.\nReturns: Instructions for LINE Ads access and deployment prerequisites.\nSide effects: None; read-only.\nFails when: A LINE Ads reference has no selected skill (invalid_input).",
   "license": "Apache-2.0",
   "extensions": {"io.github.ainsep.openmarketing": {
     "toolInputSchemas": {

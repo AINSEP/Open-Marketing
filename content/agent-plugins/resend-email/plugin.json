@@ -1,7 +1,7 @@
 {
   "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
   "name": "resend-email", "version": "0.1.0", "license": "Apache-2.0",
-  "description": "Resend domain reads and a Jini mail provider.",
+  "description": "Read the Resend domain and mail provider setup guide.\nUse when: checking how to inspect a Resend domain or configure the approved mail path.\nDon't use when: You need a workspace result immediately — use om_mail_provider_get instead.\nArguments: Select the Resend skill before reading its reference files.\nReturns: Instructions on domain checks and the server mail provider flow.\nSide effects: None; read-only.\nFails when: The file argument needs a Resend skill name (invalid_input).",
   "extensions": {
     "io.github.ainsep.openmarketing": {
       "credentialSetupUrl": "https://resend.com/docs/api-reference/api-keys/create-api-key",

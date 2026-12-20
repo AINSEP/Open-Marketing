@@ -2,7 +2,7 @@
   "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
   "name": "vk-ads",
   "version": "0.1.0",
-  "description": "VK token-account and campaign reads; statistics unavailable.",
+  "description": "Read the VK Ads account and campaign inspection guide.\nUse when: checking what can be read from a VK token and the current reporting limits.\nDon't use when: You need a workspace result immediately — use integrations_list instead.\nArguments: Select the VK Ads skill for account and campaign guidance.\nReturns: The VK Ads instructions and package source details.\nSide effects: None; read-only.\nFails when: The VK Ads guide is disabled or its discovered revision no longer matches (conflict).",
   "license": "Apache-2.0",
   "extensions": {
     "io.github.ainsep.openmarketing": {
