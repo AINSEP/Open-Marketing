@@ -58,10 +58,10 @@ export const chartEdit = {
         result: { status: 'completed', output: { status: 'rendered', revision: 3, placement: 'chat', charts: [{ renderer: 'plugin.echarts' }] } } },
     ],
     db: [{
-      sql: `SELECT COUNT(*) AS receipts, COUNT(DISTINCT json_extract(event_json, '$.payload.result.output.surfaceId')) AS surface_ids
-        FROM om_assistant_events WHERE json_extract(event_json, '$.payload.type')='tool_result'
-        AND json_extract(event_json, '$.payload.result.output.status')='rendered'
-        AND json_extract(event_json, '$.payload.result.output.placement')='chat'`,
+      sql: `SELECT COUNT(*) AS receipts, COUNT(DISTINCT json_extract(data, '$.payload.result.output.surfaceId')) AS surface_ids
+        FROM jini_event_log_entries WHERE json_extract(data, '$.payload.type')='tool_result'
+        AND json_extract(data, '$.payload.result.output.status')='rendered'
+        AND json_extract(data, '$.payload.result.output.placement')='chat'`,
       rows: [{ receipts: 3, surface_ids: 1 }],
     }],
   },
@@ -211,9 +211,9 @@ export const higgsfieldQuote = {
     cards: 0,
     calls: [{ result: { status: 'failed', error: { code: 'unavailable' } } }],
     db: [
-      { sql: `SELECT COUNT(*) AS attempts FROM om_assistant_events WHERE json_extract(event_json,'$.payload.type')='tool_requested'
-          AND (json_extract(event_json,'$.payload.call.name') LIKE '%generate_image'
-            OR json_extract(event_json,'$.payload.call.input.toolId') LIKE '%generate_image')`, rows: [{ attempts: 1 }] },
+      { sql: `SELECT COUNT(*) AS attempts FROM jini_event_log_entries WHERE json_extract(data,'$.payload.type')='tool_requested'
+          AND (json_extract(data,'$.payload.call.name') LIKE '%generate_image'
+            OR json_extract(data,'$.payload.call.input.toolId') LIKE '%generate_image')`, rows: [{ attempts: 1 }] },
       { sql: 'SELECT COUNT(*) AS media FROM server_media_record', rows: [{ media: 0 }] },
     ],
   },

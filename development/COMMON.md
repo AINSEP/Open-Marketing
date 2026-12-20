@@ -40,7 +40,15 @@ OM ENGINEERING CONTRACT
    Extract handlers/effects/derived logic into hooks/rules modules.
    Canonical rule: AI-Dev-Shop/framework/operations/react-skill-operations.md.
 
-8. Library-first, simplicity and rule-of-two.
+8. Jini first, then library-first, simplicity and rule-of-two (owner 2026-12-19).
+   Before writing generic code, check Jini/CAPABILITIES.md, @jini-ai/* exports and @jini-ai/agent-plugins.
+   This covers plugin hookup, pages, routes, tool search, file reading and connectors, not only UI.
+   Plugins load only through jini.plugin.json and the Jini lifecycle loader; core never names a plugin,
+   vendor or provider id, and never reads a plugin's files by path.
+   A real Jini gap goes to Jini/ADS-memory/shared-lessons/inbox.md as an ask; OM waits or adds a marked,
+   temporary shim listed in development/jini-first-baseline.json.
+   Every plan and PR body carries a "Jini check:" line. Review asks "does Jini have this now?" at merge.
+   CI enforces it: development/scripts/jini-first.mjs (the jini-first workflow).
    No speculative abstraction or framework.
    Name a real second consumer or concrete replacement/test adapter.
 

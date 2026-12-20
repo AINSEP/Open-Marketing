@@ -2,8 +2,8 @@ import { createSqliteFixture } from "@open-marketing/om-db/testing";
 import { readFileSync } from "node:fs";
 import { createFakeClock } from "@open-marketing/om-clock";
 import type { CallContext, Outcome } from "@open-marketing/contracts";
-import { createErasureParticipantRegistry, createMemoryPrivacyRepo, createPrivacyService } from "../index.js";
-import type { ErasureParticipantPort, ErasurePhase, ErasureRequest, PrivacyProcessingBlockPort, PrivacyRepoPort, RetainedSuppressionDigest } from "../index.js";
+import { phases, createErasureParticipantRegistry, createMemoryPrivacyRepo, createPrivacyService } from "../index.js";
+import type { ErasureParticipantPort, ErasurePhase, ErasurePhasePlanPort, ErasureRequest, PrivacyProcessingBlockPort, PrivacyRepoPort, RetainedSuppressionDigest } from "../index.js";
 
 export const context: CallContext = { scope: { ownerId: "owner", workspaceId: "workspace" }, principal: { kind: "owner", ownerId: "owner" }, correlationId: "correlation", traceId: "trace", runId: "run" };
 export const digest: RetainedSuppressionDigest = { identifierDigest: "a".repeat(64), keyVersion: "key-1", purpose: "marketing", topic: "news", reason: "erasure" };
@@ -70,7 +70,16 @@ export function serviceFixture(required: { repo?: PrivacyRepoPort; members?: Ret
   let sequence = 0;
   const ids = { next() { sequence += 1; return `request-${sequence}`; } };
   const repo = required.repo ?? createMemoryPrivacyRepo({});
-  const dependencies = { repo, participants, block, clock, ids };
+  const plan: ErasurePhasePlanPort = { async advance(input) {
+    const { phase } = input.request;
+    const processed = await input.run({ phase });
+    if (!processed.ok) return processed;
+    const request = processed.value;
+    if (request.participants.some(item => item.phase === phase && item.status !== "complete")) return processed;
+    const nextPhase = phases[phases.indexOf(phase) + 1];
+    return input.checkpoint(nextPhase ? { request, nextPhase } : { request, attestedAt: clock.now({}) });
+  } };
+  const dependencies = { repo, participants, plan, block, clock, ids };
   return { ...dependencies, service: createPrivacyService(dependencies), members, blocked, blockCalls, controls };
 }
 

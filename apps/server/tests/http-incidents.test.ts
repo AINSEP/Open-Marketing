@@ -2,7 +2,7 @@ import { createNodeListener } from '@jini-ai/http-kit/node-listener';
 import { appErrorSchema, type AppError } from '@open-marketing/contracts';
 import { expect, it, vi } from 'vitest';
 import { createNodeHttpListener } from '../src/inbound/http.js';
-import type { HttpResponse } from '../src/ports.js';
+import type { HttpRequest, HttpResponse } from '../src/ports.js';
 
 const traceId = 'fixture-trace';
 const typedError: AppError = { code: 'protocol_mismatch', message: 'Fixture upstream returned an invalid receipt',
@@ -82,3 +82,56 @@ it('stamps the request trace on the application overload response', async () => 
         await listener.stop({});
     }
 });
+
+it('restores the full request capacity when stream clients disconnect before cleanup completes', async () => {
+    const { listener, observe } = listenerFixture();
+    const dispatchSettled = Promise.withResolvers<void>();
+    observe.mockImplementation(({ traceId }) => { if (traceId === 'settled-stream') dispatchSettled.resolve(); });
+    const streams = new Map(['/first', '/second', '/third'].map(path => [path, {
+        started: Promise.withResolvers<AbortSignal | undefined>(), respond: Promise.withResolvers<void>(),
+        cancelling: Promise.withResolvers<void>(), finishCleanup: Promise.withResolvers<void>(),
+    }]));
+    const endProbes = Promise.withResolvers<void>();
+    const stopProbes = new AbortController();
+    const event = new TextEncoder().encode('data: fixture\n\n');
+    async function handle({ path, signal }: HttpRequest): Promise<HttpResponse> {
+        const delayed = streams.get(path);
+        delayed?.started.resolve(signal);
+        await delayed?.respond.promise;
+        return { status: 200, contentType: 'text/event-stream', body: null, stream: {
+            chunks: { async *[Symbol.asyncIterator]() { yield event; await endProbes.promise; } },
+            async cancel() { delayed?.cancelling.resolve(); await delayed?.finishCleanup.promise; },
+        } };
+    }
+    try {
+        expect((await listener.start({ handle })).ok).toBe(true);
+        const origin = listener.origin({});
+        const timeout = AbortSignal.timeout(3000);
+        for (const [path, delayed] of streams) {
+            const client = new AbortController();
+            const request = fetch(origin + path, { headers: { 'x-trace-id': path === '/first' ? 'settled-stream' : 'pending-stream' },
+                signal: AbortSignal.any([client.signal, timeout]) });
+            const serverSignal = await Promise.race([delayed.started.promise, request.then(() => { throw new Error('Expected a pending stream'); })]);
+            expect(serverSignal).toBeInstanceOf(AbortSignal);
+            const disconnected = new Promise<void>(resolve => serverSignal!.addEventListener('abort', () => resolve(), { once: true }));
+            client.abort();
+            await expect(request).rejects.toMatchObject({ name: 'AbortError' });
+            await disconnected;
+            delayed.respond.resolve();
+            await delayed.cancelling.promise;
+        }
+        streams.get('/first')!.finishCleanup.resolve();
+        await dispatchSettled.promise;
+        const signal = AbortSignal.any([stopProbes.signal, timeout]);
+        const responses = await Promise.all(Array.from({ length: 64 }, () => fetch(origin + '/probe', { signal })));
+        expect(responses.map(response => response.status)).toEqual(Array<number>(64).fill(200));
+        const overload = await fetch(origin + '/probe', { signal });
+        expect(overload.status).toBe(503);
+        expect(await overload.json()).toMatchObject({ ok: false, error: { code: 'limit_exceeded' } });
+    } finally {
+        stopProbes.abort();
+        endProbes.resolve();
+        for (const delayed of streams.values()) { delayed.respond.resolve(); delayed.finishCleanup.resolve(); }
+        await listener.stop({});
+    }
+}, 5000);

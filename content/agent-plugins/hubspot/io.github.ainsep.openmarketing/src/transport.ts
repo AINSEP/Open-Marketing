@@ -1,3 +1,4 @@
+import { buildAuthorizationHeader, resolveRequestTarget } from "@jini-ai/integrations/credentialed-http";
 import { z } from "zod";
 import { digestSchema, idSchema, scopeSchema } from "@open-marketing/contracts";
 import type { AppError, CallOptions, EffectEnvelope, Outcome, PluginCapabilityDependencies, PluginConfiguration, PluginToolsFactory } from "@open-marketing/contracts";
@@ -48,7 +49,14 @@ async function dispatch(required: { dependencies: HubspotDependencies; prepared:
   const { dependencies, prepared } = required;
   let sent = false;
   try {
-    const credential = await dependencies.credentials.access({ connectionId: dependencies.configuration.connectionId }, optional);
+    const { scope: { workspaceId }, connectionId: label } = dependencies.configuration;
+    const { url } = await resolveRequestTarget({
+      input: { workspaceId, label, url: origin + prepared.request.path },
+      resolver: { async describe(input) {
+        return input.workspaceId === workspaceId && input.label === label ? { baseUrl: origin, additionalHosts: [] } : null;
+      } },
+    });
+    const credential = await dependencies.credentials.access({ connectionId: label }, optional);
     if (!credential.ok) return failure({ code: credential.error.code });
     const token = tokenSchema.safeParse(credential.value);
     if (!token.success) return failure({ code: "unauthenticated" });
@@ -57,22 +65,26 @@ async function dispatch(required: { dependencies: HubspotDependencies; prepared:
         if (sent) return failure({ code: "conflict" });
         if (optional?.signal?.aborted) return failure({ code: "cancelled" });
         sent = true;
-        return send({ dependencies, prepared, accessToken: token.data.accessToken }, optional);
+        return send({ dependencies, prepared, url: url.href, accessToken: token.data.accessToken }, optional);
       } }, optional);
   } catch { return failure({ code: "unavailable" }); }
 }
-async function send(required: { dependencies: HubspotDependencies; prepared: Prepared; accessToken: string }, optional?: CallOptions): Promise<Outcome<HubspotResult>> {
+// JINI gap: makeCredentialedRequest with JSON redaction rejects empty successes and non-JSON error responses.
+async function send(required: { dependencies: HubspotDependencies; prepared: Prepared; url: string; accessToken: string }, optional?: CallOptions): Promise<Outcome<HubspotResult>> {
   const { dependencies, prepared } = required;
   try {
     const deadline = dependencies.deadline({ timeoutMs: 10000 });
+    // JINI gap: this deadline port injects an AbortSignal, while createDeadlineSignal takes a cancellable wait.
     const signal = optional?.signal ? AbortSignal.any([deadline, optional.signal]) : deadline;
     if (signal.aborted) return failure({ code: "unavailable" });
     const { request } = prepared;
-    const response = await dependencies.fetch(origin + request.path, { method: request.method, redirect: "error", signal,
-      headers: { Authorization: "Bearer " + required.accessToken, "Content-Type": "application/json" },
+    const response = await dependencies.fetch(required.url, { method: request.method, redirect: "error", signal,
+      headers: { Authorization: buildAuthorizationHeader({ connection: { token: required.accessToken }, schemes: [] }), "Content-Type": "application/json" },
       ...(request.body === undefined ? {} : { body: JSON.stringify(request.body) }) });
     if (!response.ok) { await response.body?.cancel(); return failure({ code: statusCode({ status: response.status }) }); }
-    return decode({ prepared, body: await readBody({ response }) });
+    const body = await readBody({ response });
+    signal.throwIfAborted();
+    return decode({ prepared, body });
   } catch { return failure({ code: "unavailable" }); }
 }
 function statusCode(required: { status: number }): AppError["code"] {

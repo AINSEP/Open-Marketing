@@ -1,3 +1,4 @@
+import { createDeadlineSignal } from "@jini-ai/platform/fetch-with-timeout";
 import { z } from "zod";
 import { callContextSchema, idSchema, parseBoundary, parseExactIntegerJson, serviceContextSchema } from "@open-marketing/contracts";
 import type { CallOptions, ObserverPort, Outcome, PluginCapabilityDependencies } from "@open-marketing/contracts";
@@ -57,23 +58,25 @@ function refusedBeforeEgress(required: { error: unknown }): boolean {
 /** Credential resolution consumes the same deadline; revoke/cancel before fetch means zero egress. */
 async function send(required: { dependencies: Dependencies; input: TikTokEgressRequest }, optional?: CallOptions): Promise<Outcome<unknown>> {
   const { input, dependencies } = required;
-  const signal = AbortSignal.any([AbortSignal.timeout(timeoutMs), ...(optional?.signal ? [optional.signal] : [])]);
-  const ready = checkFence({ input, signal });
-  if (!ready.ok) return ready;
-  const encoded = encodeTikTokEgress({ input: input.request, accountId: input.accountId });
-  if (!encoded.ok) return encoded;
-  const access = await dependencies.credentials.access({ context: input.context, connectionId: input.connectionId, accountId: input.accountId }, { signal });
-  if (!access.ok) return failure({ code: access.error.code, message: "TikTok credentials unavailable" });
-  const credential = parseBoundary({ schema: credentialSchema, input: access.value });
-  if (!credential.ok) return credential;
-  const current = checkFence({ input, signal });
-  if (!current.ok) return current;
-  if (encoded.value.method === "GET") {
-    const body = await requestTikTokRead({ fetch: dependencies.fetch, wire: encoded.value, token: credential.value.accessToken }, { signal });
-    return body.ok ? decodeTikTokRead({ input: body.value, command: input.request as TikTokReadCommand, accountId: input.accountId }) : body;
-  }
-  const response = await fetchOnce({ dependencies, wire: encoded.value, token: credential.value.accessToken, signal });
-  return receiveWrite({ response });
+  const { signal, dispose } = createDeadlineSignal({ waitMs: timeoutMs }, { signal: optional?.signal });
+  try {
+    const ready = checkFence({ input, signal });
+    if (!ready.ok) return ready;
+    const encoded = encodeTikTokEgress({ input: input.request, accountId: input.accountId });
+    if (!encoded.ok) return encoded;
+    const access = await dependencies.credentials.access({ context: input.context, connectionId: input.connectionId, accountId: input.accountId }, { signal });
+    if (!access.ok) return failure({ code: access.error.code, message: "TikTok credentials unavailable" });
+    const credential = parseBoundary({ schema: credentialSchema, input: access.value });
+    if (!credential.ok) return credential;
+    const current = checkFence({ input, signal });
+    if (!current.ok) return current;
+    if (encoded.value.method === "GET") {
+      const body = await requestTikTokRead({ fetch: dependencies.fetch, wire: encoded.value, token: credential.value.accessToken }, { signal });
+      return body.ok ? decodeTikTokRead({ input: body.value, command: input.request as TikTokReadCommand, accountId: input.accountId }) : body;
+    }
+    const response = await fetchOnce({ dependencies, wire: encoded.value, token: credential.value.accessToken, signal });
+    return await receiveWrite({ response });
+  } finally { dispose(); }
 }
 
 /** Narrow wrapper around fetch's foreign ABI; fixed URL and token header, never redirects. O(b). */

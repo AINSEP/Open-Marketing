@@ -1,3 +1,4 @@
+import { canonicalJson, samePublication, submissionDigest } from "../src/rules.js";
 import { afterEach, beforeEach, expect, it } from "vitest";
 import type { FormPublicationPort, FormSubmissionRepoPort } from "../index.js";
 import { body, context, createFixture, otherContext, publication, receipt } from "./fixtures.js";
@@ -56,4 +57,20 @@ it("rejects an injected submission page that exceeds the requested limit", async
   } };
   expect(await fixture.service({ submissions }).listSubmissions({ context, publicationId: saved.publicationId, page: { limit: 1 } }))
     .toEqual({ ok: false, error: { code: "unavailable", message: "Submission page exceeds limit", retryable: true } });
+});
+
+it("retains the saved form submission digest and its original key and array order", () => {
+  const body = { "10": "ten", "2": "two", "\ue000": "bmp", "🧪": "astral", a: [2, 1] };
+  expect(canonicalJson({ value: body })).toBe('{"2":"two","10":"ten","a":[2,1],"🧪":"astral","\uE000":"bmp"}');
+  expect(submissionDigest({ publicationId: "publication", visitToken: "visit", body })).toBe("b611f0158867e246c9ea4b2aa447b303ea78d2288375a226b44e15bbacbd043d");
+});
+
+it("compares publication attributes across insertion orders but keeps field order significant", () => {
+  const attributes = { "10": "ten", "2": "two", "\ue000": "bmp", "🧪": "astral" };
+  const ordered = { ...saved, fields: saved.fields.map(field => ({ ...field, attributes })) };
+  const reordered = { ...saved, fields: saved.fields.map(field => ({ ...field, attributes: {
+    "🧪": "astral", "\ue000": "bmp", "2": "two", "10": "ten",
+  } })) };
+  expect(samePublication({ left: ordered, right: reordered })).toBe(true);
+  expect(samePublication({ left: ordered, right: { ...reordered, fields: [...reordered.fields].reverse() } })).toBe(false);
 });
