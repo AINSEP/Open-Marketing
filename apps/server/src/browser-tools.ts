@@ -234,13 +234,13 @@ function controlSpecs(required: { binding: BrowserToolBinding }): ToolSpec[] {
     ];
 }
 function postingAccountTool({ set }: { set: NonNullable<BrowserToolBinding['setPostingAccount']> }): OmToolDefinition {
-    const tool = definition({ revision: '1', spec: { name: postingAccountName, policy: 'write', sideEffects: 'local', ownerOnly: true,
+    const tool = definition({ revision: '2', spec: { name: postingAccountName, policy: 'write', sideEffects: 'local',
         schema: postingAccountInput, description: 'Replace the saved browser posting account for a site origin, or pass account: null to remove it. Assistant changes require owner approval. Use the posting guard to verify the signed-in account before posting.',
         async invoke({ context, value }) {
             const changed = await set({ context, ...(value as z.infer<typeof postingAccountInput>) });
             return changed.ok ? { ok: true, value: { saved: true } } : changed;
         } } });
-    return { ...tool, delegatedOwnerApproval: true };
+    return { ...tool, exactApproval: true };
 }
 
 function withoutOperation(required: { value: unknown }): z.infer<typeof browserCommitSchema> {
