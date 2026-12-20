@@ -4,7 +4,7 @@ import { createSearchEnricher } from '@jini-ai/core/tool-catalog-memory';
 import { buildToolCatalogQuery, createMemoryCatalogStoreFactory, mergeKeywordMaps, type ToolDescriptor } from '@jini-ai/registry/tool-catalog-builder';
 import { EMPTY_COMMAND_INPUT_SCHEMA } from '@jini-ai/core/tool-command-validation';
 import type { DelegatedOperationReceipt } from '@jini-ai/protocol';
-import { boundedJsonSchema, type CallContext, type Outcome } from '@open-marketing/contracts';
+import { agentPluginUsageItemSchema, boundedJsonSchema, type CallContext, type Outcome } from '@open-marketing/contracts';
 import type { AddonGuideDefinition } from '../om-tools/addons.js';
 import { withPluginSearch, type PluginSearchMetadata } from './plugin-catalog-search.js';
 import { omInputExamples } from '../om-tools/input-examples.js';
@@ -91,8 +91,27 @@ export function createOmCommandBinding(required: Dependencies): OmTools['model']
         const oldest = catalogs.keys().next().value;
         if (catalogs.size > 8 && oldest !== undefined) catalogs.delete(oldest);
         const reply = await entry.surface.call(request, { context: { callContext, operationId, visible: entry.visible } });
-        return pages.project({ owner, name: request.name, reply: preserveUnavailableCode({ request, definitions: found.value, reply }) });
+        const definitions = found.value;
+        const attributed = withToolPlugin({ request, callContext, definitions, reply });
+        return pages.project({ owner, name: request.name, reply: preserveUnavailableCode({ request, definitions, reply: attributed }) });
     } };
+}
+
+/** Attribute admitted commands using the caller's catalog. Guidance sources keep their own
+ * delivery checks in the agent, and metadata stays alongside the operation receipt.
+ */
+function withToolPlugin({ request, callContext, definitions, reply }: {
+    request: Omit<Request, 'callContext' | 'operationId'>; callContext: CallContext;
+    definitions: readonly OmToolDefinition[]; reply: Awaited<ReturnType<OmTools['model']['call']>>;
+}) {
+    if (callContext.principal.kind !== 'agent' || reply.isError) return reply;
+    if (request.name !== META_TOOLS.execute && request.name !== META_TOOLS.executeReadonly) return reply;
+    const input = request.input;
+    if (!input || typeof input !== 'object' || !('toolId' in input)) return reply;
+    const definition = definitions.find(({ name }) => name === input.toolId);
+    if (!definition || 'addonId' in definition) return reply;
+    const plugin = agentPluginUsageItemSchema.safeParse(definition.sourcePackage);
+    return plugin.success ? { ...reply, _meta: { ...reply._meta, 'io.github.ainsep.openmarketing/toolPlugin': plugin.data } } : reply;
 }
 
 /** Jini refuses unavailable commands before dispatch. Preserve the OM code only if Jini

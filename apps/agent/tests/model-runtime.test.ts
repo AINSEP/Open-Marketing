@@ -8,6 +8,7 @@ import type { Locale, Outcome, RunEvent, StartRunRequest } from '@open-marketing
 import { modelBrokerMaxBytes, toolRequestedPayloadSchema, toolResultPayloadSchema } from '@open-marketing/contracts';
 import { createModelRuntime, type ModelClient } from '../src/runtime/model.js';
 import { createOmModelClient } from '../src/om-client/index.js';
+import { pluginToolCall, pluginToolClient, pluginToolDescriptor, toolPlugin } from './support/plugin-tool.js';
 
 const bearer = 'run-fixture-'.padEnd(64, 'x');
 const providerKey = 'sealed-fixture-provider-key';
@@ -584,6 +585,19 @@ it('reports an empty snapshot and deduplicates only guidance delivered to the re
         expect(JSON.stringify(events)).not.toContain('PRIVATE');
         expect(f.upstreamRequests.at(-1)?.body).not.toContain('PRIVATE excluded');
         expect(f.upstreamRequests.at(-1)?.body).toContain('Plugin guidance is excluded');
+    } finally { await f.dispose(); }
+});
+
+it('publishes tool plugin usage without reading guidance and deduplicates repeat calls', async () => {
+    const f = await fixture({ transport: 'memory', calls: [pluginToolCall, pluginToolCall] });
+    f.client.loadTools = async () => ({ ok: true, value: [pluginToolDescriptor] });
+    f.client.executeTool = pluginToolClient().executeTool;
+    try {
+        value({ result: await f.runtime.startRun(run({})) });
+        await vi.waitFor(() => expect(f.published.at(-1)?.kind).toBe('ended'));
+        expect(f.published.filter(event => event.kind === 'tool_result')).toHaveLength(2);
+        expect(f.published.filter(event => event.kind === 'agent_plugins').map(event => event.payload))
+            .toMatchObject([{ plugins: [] }, { plugins: [toolPlugin] }]);
     } finally { await f.dispose(); }
 });
 

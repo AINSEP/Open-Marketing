@@ -10,7 +10,7 @@ interface ToolDependencies { client: ModelClient; clock: ClockPort; ids: IdPort 
 interface ToolExecution {
  state: ToolState; deps: ToolDependencies;
  isActive(required: Record<string, never>): boolean;
- guidanceDelivered?(required: AgentPluginUsageItem): void;
+ pluginUsed?(required: AgentPluginUsageItem): void;
  emit(required: { kind: RunEvent['kind']; payload: RunEvent['payload'] }): void;
 }
 /** Validate before invoking OM and after its result. Jini's callback stays open during approval.
@@ -31,6 +31,7 @@ export async function executeOmTool(required: ToolExecution & { call: ProviderTo
     const parsed = parseBoundary({ schema: toolResultSchema, input: result.value });
     if (!parsed.ok) throw new Error('Model tool result unavailable');
     checkPendingIdentity({ result: parsed.value, operationId: target.operationId });
+    if (result.toolPlugin) required.pluginUsed?.(result.toolPlugin);
     const completed = parsed.value.status === 'pending'
         ? await awaitOperation({ ...required, pending: parsed.value, postReview: target.name === postGuardName }) : parsed.value;
     if (completed.status !== 'completed') return notApproved({ status: completed.status, name: target.name });
@@ -48,7 +49,7 @@ const guidanceSourceSchema = z.object({
     instructions: z.string().refine(text => text.trim().length > 0),
 });
 
-/** Only the reserved instruction source can establish usage or be excluded in this chat. */
+/** Recognize guidance only from the reserved instruction source. */
 function deliveredSource(required: { call: ProviderToolCall; target: ToolCall; direct: boolean; output: unknown }) {
     if (!required.direct || !isDelegated({ name: required.call.name }) || !/^addon_agent_plugin_[a-f0-9]{32}$/.test(required.target.name)) return;
     return guidanceSourceSchema.safeParse(required.output).data?.source;
@@ -65,7 +66,7 @@ function deliverResult(required: ToolExecution & { call: ProviderToolCall; targe
     const content = JSON.stringify(required.completed.output);
     required.emit({ kind: 'tool_result', payload: { type: 'tool_result', operationId: required.target.operationId, result: required.completed } });
     const plugin = source && agentPluginUsageItemSchema.safeParse({ id: source.id, name: source.name }).data;
-    if (plugin) required.guidanceDelivered?.(plugin);
+    if (plugin) required.pluginUsed?.(plugin);
     return { content };
 }
 /** Keep the original diagnostic on the model path and publish only fixed text in the run log. */
