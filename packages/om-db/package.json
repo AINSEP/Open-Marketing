@@ -22,8 +22,8 @@
     "test": "vitest run tests"
   },
   "dependencies": {
-    "@jini-ai/core": "0.7.36",
-    "@jini-ai/db": "0.7.36",
+    "@jini-ai/core": "0.7.37",
+    "@jini-ai/db": "0.7.37",
     "@open-marketing/contracts": "workspace:*",
     "better-sqlite3": "13.0.3"
   },
