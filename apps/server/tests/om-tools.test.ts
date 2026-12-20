@@ -1473,7 +1473,7 @@ function answerAudit() {
 it('reports a chart render failure when Studio acknowledges only a fallback table', () => {
     const value = { status: 'rendered', surfaceId: 'chart', runId: 'run', invocationId: 'invoke', frontendSessionId: 'studio', placement: 'chat' };
     expect(confirmChartRender({ result: { ok: true, value: { ...value, charts: [{ renderer: 'table fallback' }] } } }))
-        .toMatchObject({ ok: false, error: { code: 'unavailable', message: 'The chart could not be rendered. Studio displays its data as a table.' } });
+        .toMatchObject({ ok: false, error: { code: 'unavailable', message: 'The chart could not be rendered. Studio displays its data as a table fallback.' } });
     expect(confirmChartRender({ result: { ok: true, value: { ...value, charts: [{ renderer: 'plugin.echarts' }] } } })).toMatchObject({ ok: true });
 });
 
