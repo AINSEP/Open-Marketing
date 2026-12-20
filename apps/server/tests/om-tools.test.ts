@@ -275,7 +275,7 @@ it('tool continuation uses the same response and identity snapshot as the pendin
 });
 
 /** Existing SQLite history and public media doubles behind the production catalog/dispatcher. */
-async function at1Fixture(required: { cliInventory?: import('../src/cli-runtimes.js').CliInventoryReader } = {}) {
+async function at1Fixture(required: { cliInventory?: import('../src/cli-runtimes.js').CliInventoryReader; timeZone?: string } = {}) {
     const f = fixture({});
     const native = new Database(':memory:');
     for (const file of ['0001_assistant.sql', '0005_chat_backend.sql', '0006_alerts.sql',
@@ -289,7 +289,8 @@ async function at1Fixture(required: { cliInventory?: import('../src/cli-runtimes
         stores: ({ scope }) => createSqliteChatStore({ kernel, scope, clock: { nowMs: () => 1000 } }), integrations: addonFixture().integrations });
     const eventLog = await createKernelSqliteEventLog({ kernel, clock: { nowMs: f.clock.now } },
         { schemaSetup: 'host', maxEntriesPerRun: assistantEventLimit });
-    const persistence = createAssistantRuns({ ...f, kernel, eventLog, eventReads, conversations, media: { readImage: async () => ({ ok: false as const, error: { code: 'unavailable' as const, message: 'unused', retryable: false } }) },
+    const workspaceClock = { timeZone: required.timeZone ?? 'UTC', clock: { nowMs: () => f.clock.now() } };
+    const persistence = createAssistantRuns({ ...f, workspaceClock, kernel, eventLog, eventReads, conversations, media: { readImage: async () => ({ ok: false as const, error: { code: 'unavailable' as const, message: 'unused', retryable: false } }) },
         durable: createDurableRunStore({ kernel, isDaemonRunId: () => true }), ledger: createChatRunLedger({ kernel, isDaemonRunId: () => true }) });
     const dependencies = createMemoryJiniDependencies(f);
     const bytes = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aQx8AAAAASUVORK5CYII=', 'base64');
@@ -307,7 +308,7 @@ async function at1Fixture(required: { cliInventory?: import('../src/cli-runtimes
     const tools = createOmTools({ ...f, confirmations: f.services.confirmations, authorize: input => input.context.scope.workspaceId === owner.scope.workspaceId && input.context.scope.ownerId === owner.scope.ownerId
             ? { ok: true, value: undefined } : { ok: false, error: { code: 'forbidden', message: 'Outside fixture scope', retryable: false } },
         // The chart-provider inventory is an injected dependency; without it the tool fails closed as unavailable.
-        definitions: input => buildOmToolDefinitions({ ...input, services, chartProviders: async () => ({ ok: true, value: { providers: [] } }) }) });
+        definitions: input => buildOmToolDefinitions({ ...input, workspaceClock, services, chartProviders: async () => ({ ok: true, value: { providers: [] } }) }) });
     const provenance = { operationId: 'import', source: 'upload', prompt: null, model: null, seed: null, cost: null, vendorTerms: null,
         rights: { evidenceId: 'rights', license: 'owned', permittedUses: ['advertising'] } };
     const request = { sourceUrl, operationId: 'import', expectedDigest: createHash('sha256').update(bytes).digest('hex'), provenance };
@@ -330,6 +331,26 @@ async function at1Fixture(required: { cliInventory?: import('../src/cli-runtimes
     }
     return { ...f, services, tools, conversations, persistence, native, repo, request, imageFixtures, call, approve, database, dependencies, async close() { await tools.dispose({}); await f.tools.dispose({}); native.close(); } };
 }
+
+it('freezes the injected workspace time at run start and reports the same clock through the workspace tool', async () => {
+    const f = await at1Fixture({ timeZone: 'America/Los_Angeles' });
+    const nowIso = '2026-12-21T06:30:00.000Z';
+    const workspaceTime = { nowIso, nowEpochMs: Date.parse(nowIso), timeZone: 'America/Los_Angeles',
+        localDate: '2026-12-20', localWeekday: 'Sunday' };
+    const clock = vi.spyOn(f.clock, 'now').mockReturnValue(workspaceTime.nowEpochMs);
+    try {
+        await f.persistence.start({ context: owner, prompt: 'Remind me tomorrow at 8am to check the results',
+            async launch(input) { return { ok: true, value: { ...input, status: 'pending' } }; } });
+        const accepted = f.native.prepare('SELECT settings_json FROM om_assistant_runs').get() as { settings_json: string };
+        expect.soft(JSON.parse(accepted.settings_json)).toMatchObject({ workspaceTime });
+        expect(await f.call({ name: 'om_workspace_current', input: {} }))
+            .toMatchObject({ ok: true, value: { status: 'completed', output: { ...owner.scope, ...workspaceTime } } });
+        clock.mockReturnValue(workspaceTime.nowEpochMs + 7_200_000);
+        expect(await f.call({ name: 'om_workspace_current', operationId: 'later', input: {} }))
+            .toMatchObject({ ok: true, value: { status: 'completed', output: { localDate: '2026-12-21', localWeekday: 'Monday' } } });
+        expect(f.native.prepare('SELECT settings_json FROM om_assistant_runs').get()).toEqual(accepted);
+    } finally { await f.close(); }
+});
 
 it('refreshes detected runtimes only for the exact boolean request through catalog dispatch', async () => {
     const cliInventory = vi.fn(async (_input: { refresh?: boolean; providerEnv?: Record<string, string[]> }) => ({ ok: true as const, value: { runtimes: [], launches: [] } }));
