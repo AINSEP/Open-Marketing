@@ -1,6 +1,6 @@
 /** Tracking setup composes existing plugin tags, collector evidence and published forms. */
 import { z } from 'zod';
-import { campaignKeySchema, parseBoundary, trackingTagOutputSchema } from '@open-marketing/contracts';
+import { campaignKeySchema, parseBoundary, trackingDestinationUrlSchema as destinationUrl, trackingTagOutputSchema } from '@open-marketing/contracts';
 import type { CallContext, CallOptions, CampaignKey, Outcome, TrackingTagOutput } from '@open-marketing/contracts';
 import { destinationReadinessSchema, webEventInstallSource, type WebEventService } from '@open-marketing/web-events';
 import type { FormsService } from '@open-marketing/forms';
@@ -9,12 +9,6 @@ import type { bindAgentPluginBackends } from './agent-plugin-backends.js';
 import { localFailure } from './local-auth.js';
 import { omConsentBanner } from '../inbound/public.js';
 
-const destinationUrl = z.url().max(3200).refine(value => {
-    if (!URL.canParse(value)) return false;
-    const url = new URL(value);
-    const loopback = /^(?:localhost|127(?:\.\d{1,3}){3}|\[::1\])$/.test(url.hostname);
-    return !url.username && !url.password && (url.protocol === 'https:' || (url.protocol === 'http:' && loopback));
-});
 /** Owner input names campaigns only; connections are resolved from current scoped bindings.
  * consentBanner (default true) renders Jini's built-in banner; false = headless for a site's own CMP. */
 export const trackingSnippetInputSchema = z.strictObject({ destinationUrl: destinationUrl.max(2048), campaignKeys: z.array(campaignKeySchema).max(2).optional(), consentBanner: z.boolean().optional() });

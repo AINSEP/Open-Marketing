@@ -65,7 +65,7 @@ export function campaignClaim(required: { properties: WebEvent["properties"] }):
   if (p.campaignId !== undefined && p.campaignId !== encoded.value) return null;
   return encoded.value;
 }
-/** Query/fragment-free HTTPS origin/path identity; invalid inputs return a typed error.
+/** Query/fragment-free origin/path identity; invalid inputs return a typed error.
  * O(u) time/space for a URL bounded to 2048 characters. */
 export function destinationIdentity(required: { destinationUrl: string }): Outcome<string> {
   const parsed = landingPropertiesSchema.shape.pageUrl.unwrap().safeParse(required.destinationUrl);

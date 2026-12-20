@@ -80,13 +80,13 @@ describe("first-party snippet source", () => {
     { snippet: '<script src="https://fixture.invalid/google.js"></script><script>fixtureGoogle();</script>', campaignUrlTemplate: "https://site.example.test/?utm_id={campaignid}" },
     { snippet: '<script>fixtureMeta();</script>', campaignUrlTemplate: "https://site.example.test/?utm_id={{campaign.id}}" },
   ];
-  it("collects local HTTP landings without HTTPS heartbeat metadata", async () => {
+  it("collects consented loopback landings with query-free heartbeat metadata", async () => {
     const fixture = browser({ href: "http://127.0.0.1:3000/f/lead?private=value#fragment" });
     await snippet()({ ...fixture, consent: true });
     expect(fixture.fetch).toHaveBeenCalledTimes(1);
     const body = JSON.parse(fixture.fetch.mock.calls[0][1]?.body as string);
     expect(body.properties).toMatchObject({ linkId: "link" });
-    expect(body.properties).not.toHaveProperty("pageUrl");
+    expect(body.properties.pageUrl).toBe("http://127.0.0.1:3000/f/lead");
   });
   it("starts consented scripts while collection is pending and completes their order after rejection", async () => {
     const document = globalThis.document.implementation.createHTMLDocument("fixture");

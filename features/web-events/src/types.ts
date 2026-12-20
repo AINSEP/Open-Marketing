@@ -1,5 +1,5 @@
 import type { CallContext, CallOptions, Outcome, Scope, TimeWindow } from "@open-marketing/contracts";
-import { epochSchema } from "@open-marketing/contracts";
+import { epochSchema, trackingDestinationUrlSchema } from "@open-marketing/contracts";
 import { z } from "zod";
 const clickIdentifierSchema = z.string().min(1).max(2048).regex(/^[A-Za-z0-9._-]+$/).refine(value => value.trim() === value);
 
@@ -12,11 +12,7 @@ export const landingPropertiesSchema = z.strictObject({
   campaignId: z.string().max(256).optional(),
   utm_source: z.string().max(256).optional(), utm_medium: z.string().max(256).optional(),
   om_a: z.string().max(256).optional(), utm_id: z.string().max(256).optional(),
-  pageUrl: z.url({ protocol: /^https$/ }).max(2048).refine(value => {
-    if (!URL.canParse(value)) return false;
-    const url = new URL(value);
-    return !url.username && !url.password;
-  }).optional(),
+  pageUrl: trackingDestinationUrlSchema.max(2048).optional(),
   gclid: clickIdentifierSchema.optional(), gbraid: clickIdentifierSchema.optional(),
   wbraid: clickIdentifierSchema.optional(), fbclid: clickIdentifierSchema.optional(),
   client_user_agent: z.string().min(1).max(1024).optional(),
