@@ -28,7 +28,6 @@ function Reports(props: Omit<ReportsProps, 'charts'> & { charts: Charts }) {
   const t = useT();
   const reports = useReports({ api: props.api, runtime: props.runtime });
   return <section className="settings-card reports-page" aria-label={t('Saved reports')}>
-    <h2>{t('Saved reports')}</h2>
     {reports.busy && <p role="status">{t('Loading reports…')}</p>}
     {reports.error && <p role="alert">{t(reports.error)}</p>}
     {!reports.busy && !reports.error && reports.cards.length === 0 && <p>{t('No saved reports yet. Ask the assistant to pin a chart from chat.')}</p>}
