@@ -10,9 +10,9 @@ import { defaultFederationMessages } from '@jini-ai/mcp/federation';
 import { browserHandoffBodySchema, browserHandoffInput } from '../browser-handoff.js';
 import type { McpStdioChannel } from '@jini-ai/mcp/federation';
 import { spawnMcpStdioChannel, stdioLaunchResolverFromEnv } from '@jini-ai/mcp/federation/stdio';
-import { browserCapabilitiesSchema, browserTabSchema, idSchema, parseBoundary } from '@open-marketing/contracts';
+import { browserCompanionInstallationSchema, browserCapabilitiesSchema, browserTabSchema, idSchema, parseBoundary } from '@open-marketing/contracts';
 import type { BrowserBackendList, BrowserCapabilities, BrowserDriver, CallContext, CallOptions, ClockPort, IdPort, Outcome, SqlSession } from '@open-marketing/contracts';
-import { createBrowserDownloadHandoff, createBrowserService } from '@open-marketing/browser';
+import { createBrowserDownloadHandoff, createBrowserService, defaultBrowserSettings } from '@open-marketing/browser';
 import type { BrowserAuditPort, BrowserBackendsPort, BrowserFilesPort, BrowserSettings } from '@open-marketing/browser';
 import type { AuditService } from '@open-marketing/audit';
 import type { MediaLibrary, createJiniLibraryFiles } from '@open-marketing/media-library';
@@ -23,7 +23,7 @@ import type { BrowserDriverModule } from './agent-plugin-backends.js';
 import { createDesktopBridge } from './desktop-bridge.js';
 import type { CdpRelayOpener, DesktopChannel } from './desktop-bridge.js';
 import { localFailure } from './local-auth.js';
-import { backendSelectionInput, backendValues, createOwnerBrowserSettings, createOwnerPostingAccounts, readSetting, saveBrowserSelection, valuesKey } from './browser-settings.js';
+import { backendSelectionInput, backendValues, browserSelectionKey, createOwnerBrowserSettings, createOwnerPostingAccounts, readSetting, saveBrowserSelection, valuesKey } from './browser-settings.js';
 
 export { backendValues, createOwnerBrowserSettings } from './browser-settings.js';
 
@@ -31,6 +31,8 @@ type Db = Pick<SqlSession, 'query'>;
 type Loader = (required: { context: CallContext; pluginId: string }) => Promise<Outcome<BrowserDriverModule>>;
 type ChannelOpener = (required: { command: string; args: readonly string[] }) => Promise<McpStdioChannel>;
 type Lister = (required: { context: CallContext }) => Promise<Outcome<BrowserBackendList>>;
+const companionBackendId = 'ainsep-browser';
+const fallbackBackendId = defaultBrowserSettings.backendPluginId;
 const pickBrowser = 'Pick a browser in Settings → Browser';
 
 function ok<T>({ value }: { value: T }): Outcome<T> { return { ok: true, value }; }
@@ -179,6 +181,7 @@ async function body<T>(required: { request: HttpRequest; schema: z.ZodType<T> })
  * @example const browser = bindBrowser({ db, audit, media, ids, stateRoot, env, plugins }); services.browser = browser.tools; */
 export function bindBrowser(required: { db: SqlSession; audit: Pick<AuditService, 'record'>; media: Pick<MediaLibrary, 'uploadImage' | 'readImage'> & Partial<Pick<ReturnType<typeof createJiniLibraryFiles>, 'uploadBrowserFile'>>; ids: IdPort; clock?: ClockPort;
     stateRoot: string; env: Readonly<Record<string, string | undefined>>; plugins?: { browserDriver: Loader; browserDrivers?: Lister }; desktop?: DesktopChannel;
+    nativeBrowser?(input: { context: CallContext }): Promise<boolean>;
     agentTask?(input: { context: CallContext }): Outcome<string> }) {
     const plugins = required.plugins;
     const load: Loader = plugins ? input => plugins.browserDriver(input) : async () => localFailure({ code: 'unavailable', message: 'browser.no_backend: ' + pickBrowser });
@@ -187,17 +190,60 @@ export function bindBrowser(required: { db: SqlSession; audit: Pick<AuditService
     const desktop = createDesktopBridge({ channel: required.desktop, artifactsDir: join(required.stateRoot, 'browser-artifacts') });
     const backends = createBackends({ load, db: required.db, stateRoot: required.stateRoot,
         openChannel: createStdioChannelOpener({ env: required.env }), openCdpRelay: desktop.open });
+    const automaticByRun = new Map<string, Promise<boolean>>();
+
+    async function companionReachable({ context }: { context: CallContext }): Promise<boolean> {
+        if (!plugins) return false;
+        try {
+            const loaded = await load({ context, pluginId: companionBackendId });
+            if (!loaded.ok) return false;
+            const installation = browserCompanionInstallationSchema.safeParse(await loaded.value.probe?.({}));
+            if (installation.data !== 'installed') return false;
+            const driver = await backends.port.resolve({ context, backendId: companionBackendId });
+            return driver.ok && (await checkReadiness({ driver: driver.value })).ok;
+        } catch { return false; }
+    }
+
+    function detectCompanion({ context }: { context: CallContext }): Promise<boolean> {
+        if (!context.runId) return companionReachable({ context });
+        const key = JSON.stringify([context.scope.ownerId, context.scope.workspaceId, context.runId]);
+        const cached = automaticByRun.get(key);
+        if (cached) return cached;
+        const detected = companionReachable({ context });
+        automaticByRun.set(key, detected);
+        // The local agent retains at most 32 runs. Keep room for recently finished runs as well.
+        if (automaticByRun.size > 64) automaticByRun.delete(automaticByRun.keys().next().value!);
+        return detected;
+    }
+
+    async function effectiveBackend({ context, settings: saved }: { context: CallContext; settings: BrowserSettings }) {
+        const backendPluginId = saved.backendPluginId;
+        if (backendPluginId === null) return { backendPluginId, reason: 'The owner cleared the browser selection in Settings.' };
+        const ownerChoice = { backendPluginId, reason: 'The owner chose this browser in Settings.' };
+        if (backendPluginId !== fallbackBackendId) return ownerChoice;
+        const explicit = await readSetting({ db: required.db, context, key: browserSelectionKey });
+        if (explicit.ok && explicit.value === true) return ownerChoice;
+        // Older Studio saves persisted a backend values row even when every option used its default.
+        const legacy = await readSetting({ db: required.db, context, key: valuesKey({ pluginId: backendPluginId }) });
+        if (legacy.ok && legacy.value !== undefined) return ownerChoice;
+        if (await detectCompanion({ context })) return { backendPluginId: companionBackendId, reason: 'AINSEP is connected in your everyday Chrome.' };
+        return { backendPluginId, reason: 'Playwright is the fallback because the AINSEP companion is unavailable.' };
+    }
+
     const postingAccounts = createOwnerPostingAccounts({ db: required.db });
     const service = createBrowserService({ backends: backends.port, settings, postingAccounts, audit: auditPort(required), digest,
         files: filesPort({ media: required.media, ids: required.ids, uploadRoot: join(required.stateRoot, 'browser-uploads') }),
         // AINSEP's inventory already requires explicit owner sharing. Restored Chrome tabs carry no such grant.
-        allowSharedTabs: ({ backendId }) => backendId === 'ainsep-browser',
+        allowSharedTabs: ({ backendId }) => backendId === companionBackendId,
+        effectiveBackend: async input => (await effectiveBackend(input)).backendPluginId,
         agentTask: required.agentTask ?? (() => localFailure({ code: 'forbidden', message: 'Browser task unavailable' })) });
 
     async function capabilities(input: { context: CallContext }): Promise<Outcome<BrowserCapabilities>> {
         const current = await settings.get(input);
-        if (!current.ok || !current.value.backendPluginId) return localFailure({ code: 'unavailable', message: pickBrowser });
-        const driver = await backends.port.resolve({ context: input.context, backendId: current.value.backendPluginId });
+        if (!current.ok) return current;
+        const { backendPluginId } = await effectiveBackend({ ...input, settings: current.value });
+        if (!backendPluginId) return localFailure({ code: 'unavailable', message: pickBrowser });
+        const driver = await backends.port.resolve({ context: input.context, backendId: backendPluginId });
         if (!driver.ok) return localFailure({ code: 'unavailable', message: driver.error.message.replace(/^browser\.no_backend: /, '') });
         const declared = browserCapabilitiesSchema.safeParse(driver.value.capabilities({}));
         return declared.success ? ok({ value: declared.data }) : localFailure({ code: 'unavailable', message: 'The selected browser declares unsupported capabilities' });
@@ -278,12 +324,16 @@ export function bindBrowser(required: { db: SqlSession; audit: Pick<AuditService
         return reply({ outcome: await route(input).catch(() => localFailure({ message: 'Browser unavailable' })) });
     }
     async function dispose(): Promise<void> {
+        automaticByRun.clear();
         service.dispose({});
         await backends.dispose();
         desktop.dispose();
     }
     const downloads = bindDownloads(required);
-    const tools: BrowserToolBinding = { service, capabilities, downloads, listBackends, setPostingAccount: postingAccounts.set, readBackend: backend, ...(plugins ? { chooseBackend: (input, options) =>
+    const tools: BrowserToolBinding = { service, capabilities, async effectiveBackend(input) {
+        if (await required.nativeBrowser?.(input)) return { backendPluginId: null, reason: 'This run has a native browser integration. Prefer it when connected.' };
+        return effectiveBackend(input);
+    }, downloads, listBackends, setPostingAccount: postingAccounts.set, readBackend: backend, ...(plugins ? { chooseBackend: (input, options) =>
         chooseBackend({ context: input.context, request: { backendPluginId: input.backendPluginId, ...(input.values ? { values: input.values } : {}) } }, options) } : {}) };
     return { tools, handleRequest, dispose };
 }

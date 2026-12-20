@@ -535,7 +535,11 @@ export async function bootServer(required: {
         publicServices.webhooks = (input, options) => pluginBackends?.ingestWebhook(input, options)
             ?? Promise.resolve(localFailure({ code: 'not_implemented', message: 'Webhook unavailable' }));
         resources.browser = bindBrowser({ db: database.workspace, audit, media, ids: required.ids, clock: required.clock, stateRoot: config.value.stateRoot, env: required.env,
-            plugins: pluginBackends, desktop: optional.desktop, agentTask: resources.agent.toolConversation });
+            plugins: pluginBackends, desktop: optional.desktop, agentTask: resources.agent.toolConversation, async nativeBrowser(input) {
+                if (!resources.agent?.authorize(input).ok) return false;
+                const launches = await conversations.cliLaunches?.(input);
+                return launches?.ok === true && launches.value.findLast(item => item.runId === input.context.runId)?.argv.includes('--chrome') === true;
+            } });
         services.browser = resources.browser.tools;
         if (resources.addons) services.browser.credentialTool = browserCredentialTool({
             service: services.browser.service, readCredentialCards: resources.addons.readCredentialCards,

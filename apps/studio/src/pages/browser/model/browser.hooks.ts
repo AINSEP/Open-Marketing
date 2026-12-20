@@ -141,7 +141,7 @@ export function useBrowserPage(required: BrowserPageProps) {
     if (controller && !busy) void choose({ pluginId, signal: controller.signal });
   }
   const settings = state?.settings;
-  const effectiveId = settings?.backendPluginId;
+  const effectiveId = state?.effectiveBackend ? state.effectiveBackend.backendPluginId : settings?.backendPluginId;
   const options = (backends ?? []).map(item => ({ value: item.pluginId, label: item.label }));
   const effectiveOption = options.find(item => item.value === effectiveId);
   const backend = effectiveId ? effectiveOption?.label ?? (form?.pluginId === effectiveId ? form.label : effectiveId) : '';
