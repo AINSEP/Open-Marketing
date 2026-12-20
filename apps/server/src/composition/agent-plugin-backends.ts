@@ -99,12 +99,12 @@ export function bindAgentPluginBackends(required: Dependencies) {
             // The shared execution path validates the catalog output before returning success.
             return result as Outcome<CapabilityOutput<K>>;
         },
-        async addAudienceMember(input: { context: CallContext; pluginId: string; connection: { connectionId: string; accountId: string }; input: CapabilityInput<AudienceCapability> }, options?: CallOptions): Promise<Outcome<CapabilityOutput<AudienceCapability>>> {
+        async addAudienceMember(input: { context: CallContext; pluginId: string; operationId?: string; connection: { connectionId: string; accountId: string }; input: CapabilityInput<AudienceCapability> }, options?: CallOptions): Promise<Outcome<CapabilityOutput<AudienceCapability>>> {
             const capabilityId: AudienceCapability = 'audience.member.add.v1';
             const definitions = await pluginDefinitions({ dependencies: required, context: input.context, pluginId: input.pluginId, privateCapability: capabilityId });
             const tool = definitions.find(row => row.typedCapability === capabilityId && !row.unavailableReason);
             if (!tool) return localFailure({ code: 'unavailable', message: 'Audience upload capability unavailable' });
-            const operationId = hash({ value: [input.context.correlationId, input.pluginId, input.connection, input.input] });
+            const operationId = hash({ value: [input.operationId ?? input.context.correlationId, input.pluginId, input.connection, input.input] });
             const result = await tool.invoke({ context: input.context, input: { ...input.connection, operationId, arguments: input.input }, signal: options?.signal });
             return result.ok ? parseBoundary({ schema: capabilityCatalog[capabilityId].output, input: result.value }) : result;
         },
@@ -1628,7 +1628,8 @@ async function invoke(required: Omit<Execution, 'input' | 'signal'> & { invocati
     if (!parsed.ok) return parsed;
     const read = toolPolicy({ effects: required.contribution.effects }) === 'read';
     const policy = toolPolicy({ effects: required.contribution.effects });
-    if (policy === 'spend' && !required.invocation.permit && (required.dependencies.safety || !required.invocation.reviewed))
+    if ((policy === 'spend' || policy === 'generation') && !required.invocation.permit
+        && (required.dependencies.safety || !required.invocation.reviewed))
         return localFailure({ code: 'forbidden', message: 'Spend approval is required' });
     const egress = required.egress ?? (read ? { reachedWire: false, refused: false } : undefined);
     const execution: Execution = { ...required, egress, context: required.invocation.context, input: parsed.value, signal: required.invocation.signal, authorization: required.invocation.authorization, dispatchPermit: required.invocation.permit };

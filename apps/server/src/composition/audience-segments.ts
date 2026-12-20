@@ -26,7 +26,7 @@ export type Segment = z.infer<typeof stored> & { segmentId: string; revision: nu
 export type SegmentMember = { leadId: string; subjectId: string; name: string | null; stage: Lead['stage']; tags: string[] };
 /** One hashed member upload to one ad-platform audience. Implemented by the ad agent-plugin host. */
 export interface AudienceUploadPort {
-    addMember(required: { context: CallContext; pluginId: string; connection: { connectionId: string; accountId: string }; input: { audienceId: string; emailSha256: string } },
+    addMember(required: { context: CallContext; pluginId: string; operationId?: string; connection: { connectionId: string; accountId: string }; input: { audienceId: string; emailSha256: string } },
         optional?: CallOptions): Promise<Outcome<{ status: 'accepted' | 'unknown' }>>;
 }
 export type AudienceDeps = { unit: UnitOfWork; clock: ClockPort; leads: Pick<LeadsService, 'list'>; contacts?: Pick<ContactService, 'identifiersFor'>; upload?: AudienceUploadPort; subjectLane?: ReturnType<typeof createSubjectLane> };
@@ -118,28 +118,34 @@ async function members(input: Scope & { deps: AudienceDeps; value: z.infer<typeo
 
 type SendOutcome = 'accepted' | 'unknown' | 'not_permitted' | 'no_email' | 'failed';
 /** One subject: consent-checked destination hash from contacts, then one upload. Never throws. */
-async function sendOne(input: Scope & { deps: AudienceDeps; value: z.infer<typeof sendInput>; subjectId: string; signal?: AbortSignal }): Promise<SendOutcome> {
+async function sendOne(input: Scope & { deps: AudienceDeps; value: z.infer<typeof sendInput>; subjectId: string; operationId?: string; signal?: AbortSignal }): Promise<SendOutcome> {
     const { deps, value } = input;
     const hashed = await deps.contacts!.identifiersFor({ context: input.context, subjectId: input.subjectId, destination: value.pluginId, purpose: 'custom_audience' }, { signal: input.signal });
     if (!hashed.ok) return hashed.error.code === 'forbidden' ? 'not_permitted' : 'failed';
     const emailSha256 = hashed.value.identifiers.email;
     if (!emailSha256) return 'no_email';
-    const sent = await deps.upload!.addMember({ context: input.context, pluginId: value.pluginId, connection: { connectionId: value.connectionId, accountId: value.accountId },
+    const sent = await deps.upload!.addMember({ context: input.context, pluginId: value.pluginId, operationId: input.operationId, connection: { connectionId: value.connectionId, accountId: value.accountId },
         input: { audienceId: value.audienceId, emailSha256 } }, { signal: input.signal });
     return sent.ok ? sent.value.status : 'failed';
 }
 
+async function sendUnderConsentLane(input: Parameters<typeof sendOne>[0]): Promise<SendOutcome> {
+    const lane = input.deps.subjectLane;
+    if (!lane) return sendOne(input);
+    const outcome = await lane.run({ context: input.context, subjectIds: [input.subjectId],
+        work: async () => ({ ok: true as const, value: await sendOne(input) }) }, { signal: input.signal });
+    return outcome.ok ? outcome.value : 'failed';
+}
+
 /** Upload each distinct contact of a segment to an existing custom audience. Counts, never addresses, come back. */
-async function send(input: Scope & { deps: AudienceDeps; value: z.infer<typeof sendInput>; signal?: AbortSignal }) {
+async function send(input: Scope & { deps: AudienceDeps; value: z.infer<typeof sendInput>; operationId?: string; signal?: AbortSignal }) {
     if (!input.deps.contacts || !input.deps.upload) return localFailure({ code: 'unavailable', message: 'Sending audiences to an ad platform is not available in this workspace.' });
     const evaluated = await members({ ...input, value: { segmentId: input.value.segmentId, limit: 500 } });
     if (!evaluated.ok) return evaluated;
     const counts: Record<SendOutcome, number> = { accepted: 0, unknown: 0, not_permitted: 0, no_email: 0, failed: 0 };
     for (const subjectId of new Set(evaluated.value.items.map(item => item.subjectId))) {
         if (input.signal?.aborted) break;
-        const outcome = input.deps.subjectLane ? await input.deps.subjectLane.run({ context: input.context, subjectIds: [subjectId],
-            work: async () => ({ ok: true as const, value: await sendOne({ ...input, subjectId }) }) }, { signal: input.signal }) : undefined;
-        counts[outcome ? outcome.ok ? outcome.value : 'failed' : await sendOne({ ...input, subjectId })]++;
+        counts[await sendUnderConsentLane({ ...input, subjectId })]++;
     }
     return { ok: true as const, value: { segmentId: input.value.segmentId, audienceId: input.value.audienceId, pluginId: input.value.pluginId, ...counts, truncated: evaluated.value.truncated } };
 }
@@ -153,7 +159,7 @@ export function bindAudience(deps: AudienceDeps) {
         list: (input: Scope & { cursor?: string; limit?: number }) => deps.unit.transaction({ work: ({ session }) => list({ ...input, session }) }),
         get: async (input: Scope & { segmentId: string }) => (await load({ ...input, deps })) ?? null,
         members: (input: Scope & { value: z.infer<typeof membersInput> }, optional?: CallOptions) => members({ ...input, deps, signal: optional?.signal }),
-        send: (input: Scope & { value: z.infer<typeof sendInput> }, optional?: CallOptions) => send({ ...input, deps, signal: optional?.signal }),
+        send: (input: Scope & { value: z.infer<typeof sendInput>; operationId?: string }, optional?: CallOptions) => send({ ...input, deps, signal: optional?.signal }),
         remove: (input: Scope & { value: z.infer<typeof segmentKey> }) => deps.unit.transaction({ work: ({ session }) => remove({ ...input, session }) }),
     };
 }

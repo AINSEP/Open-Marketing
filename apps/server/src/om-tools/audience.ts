@@ -67,7 +67,7 @@ export function audienceDefinitions(required: { audience?: Audience }): OmToolDe
                     { label: 'Ad platform', value: value.pluginId }, { label: 'Account', value: value.accountId }, { label: 'Audience', value: value.audienceId },
                 ] } };
             },
-            invoke: ({ context, value, signal }) => audience.send({ context, value }, { signal }) }),
+            invoke: ({ context, value, operationId, signal }) => audience.send({ context, value, operationId }, { signal }) }),
             search: { keywords: ['custom audience', 'send contacts', 'upload audience'],
                 queries: ['Can you send this group to my connected ad account?', 'Sync this segment to the existing custom audience.'] } },
     ];
