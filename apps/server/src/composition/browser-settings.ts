@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { parseBoundary, postingAccountSchema, type BrowserDriverDescriptor, type CallContext, type Outcome, type SqlSession } from '@open-marketing/contracts';
+import { parseBoundary, postingAccountSchema, type BrowserDriverDescriptor, type CallContext, type Outcome, type PostingAccount, type SqlSession } from '@open-marketing/contracts';
 import { browserSettingsSchema, defaultBrowserSettings, type BrowserSettings, type BrowserSettingsPort, type PostingAccountsPort } from '@open-marketing/browser';
 import { localFailure } from './local-auth.js';
 
@@ -30,14 +30,27 @@ async function writeSetting(required: { db: Db; context: CallContext; key: strin
 const postingKey = 'posting.accounts';
 const postingAccountsSchema = z.record(z.string(), postingAccountSchema);
 
-/** Use the existing owner settings row. Concurrent confirmations may add sites but cannot replace one. */
-export function createOwnerPostingAccounts({ db }: { db: Db }): PostingAccountsPort {
-    return {
+function readPostingAccounts(required: { db: Db; context: CallContext }) {
+    return readSetting({ ...required, key: postingKey }).then(stored =>
+        stored.ok ? parseBoundary({ schema: postingAccountsSchema, input: stored.value ?? {} }) : stored);
+}
+
+async function setPostingAccount({ db, context, origin, account }: { db: Db; context: CallContext; origin: string; account: PostingAccount | null }): Promise<Outcome<void>> {
+    if (context.principal.kind !== 'owner') return localFailure({ code: 'forbidden', message: 'The owner must confirm the posting account.' });
+    try {
+        await db.query({ text: `INSERT INTO om_owner_settings(owner_id,workspace_id,key,value_json) VALUES ($1,$2,$3,json_patch('{}',$4))
+            ON CONFLICT(owner_id,workspace_id,key) DO UPDATE SET value_json=json_patch(om_owner_settings.value_json,$4)`,
+            values: [context.scope.ownerId, context.scope.workspaceId, postingKey, JSON.stringify({ [origin]: account })] });
+        return ok({ value: undefined });
+    } catch { return localFailure({ message: 'Could not update the posting account. Try again.' }); }
+}
+
+/** Use the existing owner settings row. First-post confirmations preserve any saved account. */
+export function createOwnerPostingAccounts({ db }: { db: Db }) {
+    const port: PostingAccountsPort = {
         async get({ context, origin }) {
-            const stored = await readSetting({ db, context, key: postingKey });
-            if (!stored.ok) return stored;
-            const parsed = parseBoundary({ schema: postingAccountsSchema, input: stored.value ?? {} });
-            return parsed.ok ? ok({ value: parsed.value[origin] ?? null }) : parsed;
+            const accounts = await readPostingAccounts({ db, context });
+            return accounts.ok ? ok({ value: accounts.value[origin] ?? null }) : accounts;
         },
         async saveFirst({ context, origin, account }) {
             if (context.principal.kind !== 'owner') return localFailure({ code: 'forbidden', message: 'The owner must confirm the posting account.' });
@@ -50,6 +63,8 @@ export function createOwnerPostingAccounts({ db }: { db: Db }): PostingAccountsP
             } catch { return localFailure({ message: 'Could not save the posting account. Try again.' }); }
         },
     };
+    return { ...port, list: ({ context }: { context: CallContext }) => readPostingAccounts({ db, context }),
+        set: (input: Omit<Parameters<typeof setPostingAccount>[0], 'db'>) => setPostingAccount({ db, ...input }) };
 }
 
 /** The single `browser` owner setting; a stored value that no longer parses fails closed (it may hold the Stop-all latch).

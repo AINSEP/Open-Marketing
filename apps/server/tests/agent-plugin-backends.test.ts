@@ -14,7 +14,7 @@ import { expect, it, vi } from 'vitest';
 import { z } from 'zod';
 import type { MailProviderModule } from '@jini-ai/platform/mail';
 import type { CallContext, CallOptions, Outcome, ToolCall, CampaignDeploymentRequired, PluginToolsFactory, PluginCapabilityDependencies, PluginConfiguration, PluginConnectionConfiguration, PluginCapabilitiesFactory, PluginCapability, HaltStopPermit } from '@open-marketing/contracts';
-import { boundedJsonSchema, campaignActivationName, capabilityCatalog, definePluginTools, pluginConfigurationSchema, pluginConnectionConfigurationSchema, campaignDeploymentReceiptSchema } from '@open-marketing/contracts';
+import { boundedJsonSchema, browserBackendListSchema, campaignActivationName, capabilityCatalog, definePluginTools, pluginConfigurationSchema, pluginConnectionConfigurationSchema, campaignDeploymentReceiptSchema } from '@open-marketing/contracts';
 import { createHubspotFake } from '../../../development/e2e/fake-services/hubspot.mjs';
 import * as tikTokSource from '../../../content/agent-plugins/tiktok-ads/io.github.ainsep.openmarketing/src/index.js';
 import * as metaSource from '../../../content/agent-plugins/meta-ads/io.github.ainsep.openmarketing/src/index.js';
@@ -158,12 +158,15 @@ async function fixture(required: { admitted?: boolean; only?: string; safety?: S
         setBeforeCredential(input: { callback(): Promise<void> }) { beforeCredential = input.callback; },
         halt() { halted = true; }, close() { native.close(); } };
 }
-it('reads only the declared companion status for owners without constructing the driver', async () => {
+it.each([
+    { variant: 'with a short name', metadata: { companionName: 'Fixture companion' } },
+    { variant: 'without a short name', metadata: {} },
+])('reads the declared companion status $variant for owners without constructing the driver', async ({ metadata }) => {
     const pluginId = 'fixture-browser';
     const f = await fixture({ only: pluginId });
     const descriptor = { id: 'fixture_browser', label: 'Fixture browser', export: 'createBrowserBackend',
         module: 'io.github.ainsep.openmarketing/dist/index.mjs', contract: 1, hostPorts: [], settings: { fields: [] },
-        companionProbe: 'readInstallation' };
+        companionProbe: 'readInstallation', installUrl: 'https://example.com/browser/install', ...metadata };
     f.states.set(pluginId, { enabled: true, bundled: true, admitted: true, revision: 'a'.repeat(64),
         entryUrl: 'file:///installed/fixture-browser/' + descriptor.module, metadata: { browserDrivers: [descriptor] } });
     const create = vi.fn(() => { throw new Error('Inventory must not create a driver'); });
@@ -177,7 +180,9 @@ it('reads only the declared companion status for owners without constructing the
         expect(await backends.browserDrivers({ context: agent })).toEqual({ ok: true, value: { items: [item] } });
         expect(probe).not.toHaveBeenCalled();
         for (const installation of ['installed', 'missing', 'unavailable', 'unavailable']) {
-            expect(await backends.browserDrivers({ context })).toEqual({ ok: true, value: { items: [{ ...item, installation }] } });
+            const result = await backends.browserDrivers({ context });
+            expect(result).toEqual({ ok: true, value: { items: [{ ...item, installation, installUrl: descriptor.installUrl, ...metadata }] } });
+            expect(browserBackendListSchema.safeParse(value({ result })).success).toBe(true);
         }
         expect(probe).toHaveBeenCalledTimes(4);
         expect(create).not.toHaveBeenCalled();
