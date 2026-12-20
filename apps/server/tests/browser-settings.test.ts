@@ -1,9 +1,10 @@
 import { readFileSync } from 'node:fs';
+import { createMemoryConfirmationExchange } from '@open-marketing/safety';
 import { afterEach, expect, it, onTestFinished, vi } from 'vitest';
 import { browserSettingsSuite, postingAccountSuite } from '@open-marketing/browser/testing';
 import { createSqliteFixture } from '@open-marketing/om-db/testing';
 import type { BrowserDriverDescriptor, CallContext } from '@open-marketing/contracts';
-import type { OmTools } from '../src/om-tools.js';
+import { createOmTools, type OmTools } from '../src/om-tools.js';
 import { bindServerDatabase } from '../src/composition/database.js';
 import { backendValues, bindBrowser, createOwnerBrowserSettings } from '../src/composition/browser.js';
 import { browserToolDefinitions } from '../src/browser-tools.js';
@@ -22,6 +23,57 @@ function ownerSettingsDb() {
 
 browserSettingsSuite({ name: 'om_owner_settings browser settings', create: async () => createOwnerBrowserSettings({ db: ownerSettingsDb() }) });
 postingAccountSuite({ name: 'om_owner_settings posting accounts', create: () => createOwnerPostingAccounts({ db: ownerSettingsDb() }) });
+
+it('changes one saved account only after owner approval and verifies subsequent posts against it', async () => {
+    const db = ownerSettingsDb();
+    const context: CallContext = { scope: { ownerId: 'owner', workspaceId: 'workspace' }, principal: { kind: 'owner', ownerId: 'owner' }, correlationId: 'browser', traceId: 'browser' };
+    const agent: CallContext = { ...context, runId: 'run', principal: { kind: 'agent', agentInstanceId: 'instance', runId: 'run' } };
+    const unavailable = async () => ({ ok: false as const, error: { code: 'unavailable' as const, message: 'Fixture port', retryable: false } });
+    const clock = { now: () => 1000 };
+    const ids = { next: () => crypto.randomUUID() };
+    const browser = bindBrowser({ db, stateRoot: '/unused', env: {}, ids, audit: { record: unavailable }, media: { uploadImage: unavailable, readImage: unavailable } });
+    const confirmations = createMemoryConfirmationExchange({ clock, ids, async recordAnswer() { return { ok: true, value: undefined }; } });
+    const tools = createOmTools({ clock, confirmations, observer: { observe() {} }, authorize: () => ({ ok: true, value: undefined }),
+        definitions: async input => ({ ok: true, value: await browserToolDefinitions({ ...input, browser: browser.tools }) }) });
+    const accounts = createOwnerPostingAccounts({ db });
+    const origin = 'https://social.example';
+    const other = { context, origin: 'https://other.example' };
+    const old = { handle: '@old', label: 'Old' };
+    const replacement = { handle: '@new', label: 'New' };
+    const change = { name: 'om_browser_posting_account_set', operationId: 'replace', input: { origin, account: replacement } };
+    const approver = { kind: 'local_token' as const, ownerId: 'owner', deviceId: 'device', tokenId: 'token' };
+    const check = ({ observedAccount, operationId }: { observedAccount: typeof old | null; operationId: string }) => tools.dispatch({ context: agent,
+        call: { name: 'om_post_guard', operationId, input: { origin, observedAccount, destination: 'Feed', content: 'Post text', media: [] } } });
+    try {
+        await accounts.saveFirst({ context, origin, account: old });
+        await accounts.saveFirst({ ...other, account: old });
+        const scheduled: CallContext = { ...context, principal: { kind: 'service', serviceId: 'fixture' } };
+        expect(await tools.dispatch({ context: scheduled, call: { ...change, operationId: 'scheduled' } }))
+            .toMatchObject({ ok: false, error: { code: 'forbidden' } });
+        expect(await tools.dispatch({ context: agent, call: change })).toMatchObject({ ok: true, value: { status: 'pending' } });
+        expect(await accounts.get({ context, origin })).toEqual({ ok: true, value: old });
+        const card = await tools.card({ context, operationId: change.operationId });
+        if (!card.ok || !card.value) throw new Error('Missing account settings approval');
+        expect(card.value.allowedChoices).toEqual(['allow', 'cancel']);
+        expect(card.value.arguments).toMatchObject({ input: change.input });
+        const { cardId, argumentsDigest } = card.value;
+        expect(await tools.answer({ context, approver, response: { cardId, argumentsDigest, operationId: change.operationId, choice: 'allow' } })).toMatchObject({ ok: true });
+        await vi.waitFor(async () => expect(await tools.operation({ context, operationId: change.operationId })).toMatchObject({ value: { status: 'completed' } }));
+        expect(await check({ observedAccount: replacement, operationId: 'new-post' })).toMatchObject({ ok: true, value: { status: 'pending' } });
+        expect(await check({ observedAccount: old, operationId: 'old-post' })).toMatchObject({ ok: false, error: { code: 'forbidden' } });
+        expect(await check({ observedAccount: null, operationId: 'unknown-account' })).toMatchObject({ ok: false, error: { code: 'forbidden' } });
+        expect(await accounts.get(other)).toEqual({ ok: true, value: old });
+        expect(await browser.handleRequest({ context, request: { method: 'GET', path: '/api/browser/state' } }))
+            .toMatchObject({ body: { ok: true, value: { postingAccounts: { [origin]: replacement } } } });
+        expect(await tools.dispatch({ context, call: { ...change, operationId: 'remove', input: { origin, account: null } } }))
+            .toMatchObject({ ok: true, value: { status: 'completed' } });
+        expect(await accounts.get({ context, origin })).toEqual({ ok: true, value: null });
+        expect(await accounts.get(other)).toEqual({ ok: true, value: old });
+    } finally {
+        await tools.dispose({});
+        await browser.dispose();
+    }
+});
 
 const descriptor: BrowserDriverDescriptor = { id: 'example_browser', label: 'Example', module: 'x/dist/index.mjs', export: 'createBrowserBackend', contract: 1, hostPorts: ['openChannel'],
     settings: { fields: [{ name: 'companionPath', label: 'Companion', kind: 'string', required: true },

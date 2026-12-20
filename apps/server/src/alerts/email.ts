@@ -78,7 +78,7 @@ function emailRefusal(required: { code: string; message: string }): MailerSendRe
 }
 
 /** Decode one scoped notice; SQL and stored evidence never escape fixed errors. O(b), <=32KiB. */
-async function readEmailNotice(required: { context: CallContext; unit: UnitOfWork; noticeId: string }): Promise<Outcome<Exclude<AlertCandidate, { kind: 'weekly_report' }>>> {
+async function readEmailNotice(required: { context: CallContext; unit: UnitOfWork; noticeId: string }): Promise<Outcome<Exclude<AlertCandidate, { kind: 'weekly_report' | 'new_lead' }>>> {
     try {
         return await required.unit.transaction({ work: async ({ session }) => {
             const result = await session.query({ text: 'SELECT candidate FROM server_alert_notice WHERE owner_id=$1 AND workspace_id=$2 AND notice_id=$3',
@@ -88,13 +88,14 @@ async function readEmailNotice(required: { context: CallContext; unit: UnitOfWor
             const parsed = alertCandidateSchema.safeParse(JSON.parse(candidate));
             if (!parsed.success) return alertFailure({ code: 'invalid_input', message: 'Invalid alert notice' });
             if (parsed.data.kind === 'weekly_report') return alertFailure({ code: 'not_implemented', message: 'Weekly report email not enabled' });
+            if (parsed.data.kind === 'new_lead') return alertFailure({ code: 'not_implemented', message: 'New lead notices are in-app only' });
             return { ok: true, value: parsed.data };
         } });
     } catch { return alertFailure({ code: 'unavailable', message: 'Alert notice unavailable' }); }
 }
 
 /** Only fixed text crosses the mail boundary; reasons and other vendor strings are never included. */
-function emailText(required: { candidate: Exclude<AlertCandidate, { kind: 'weekly_report' }> }): string {
+function emailText(required: { candidate: Exclude<AlertCandidate, { kind: 'weekly_report' | 'new_lead' }> }): string {
     switch (required.candidate.kind) {
         case 'approval_waiting': return 'An approval is waiting. Open Open Marketing to review.';
         case 'ad_disapproved': return 'An ad was disapproved. Open Open Marketing to review.';

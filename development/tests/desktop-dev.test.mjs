@@ -1,5 +1,5 @@
-import { execFileSync } from 'node:child_process';
-import { cpSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { execFileSync, spawnSync } from 'node:child_process';
+import { cpSync, existsSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { expect, it } from 'vitest';
@@ -48,3 +48,40 @@ function writeFixture({ root }) {
  mkdirSync(scope, { recursive: true });
  symlinkSync(join(root, 'features/dev-sample'), join(scope, 'dev-sample'), 'dir');
 }
+
+const commit = '1234567890abcdef1234567890abcdef12345678';
+
+it.each(['missing', 'download failed', 'dirty'])('avoids pnpm and tsc when the cloud build is unusable (%s)', scenario => {
+ const root = mkdtempSync(join(tmpdir(), 'om-desktop-cloud-'));
+ try {
+  const launcher = resolve(import.meta.dirname, '../scripts/desktop.mjs');
+  const buildSpawned = join(root, 'build-spawned');
+  const trapBuild = ': > "$OM_BUILD_SPAWNED"; exit 97';
+  const commands = {
+   git: `case "$1" in
+    rev-parse) echo '${commit}' ;;
+    status) [ "$OM_CLOUD_SCENARIO" = dirty ] && echo ' M apps/server/src/serve.ts' ;;
+   esac
+   exit 0`,
+   gh: `case "$2" in
+    list) if [ "$OM_CLOUD_SCENARIO" = missing ]; then echo '[]'; else
+     echo '[{"workflowName":"desktop-build","databaseId":42,"status":"completed"}]'
+    fi ;;
+    download) echo 'artifact unavailable' >&2; exit 1 ;;
+   esac`,
+   pnpm: trapBuild,
+   tsc: trapBuild,
+  };
+  for (const [command, script] of Object.entries(commands)) {
+   writeFileSync(join(root, command), '#!/bin/sh\n' + script, { mode: 0o700 });
+  }
+  const result = spawnSync(process.execPath, [launcher], {
+   cwd: root, env: { ...process.env, PATH: root + ':' + process.env.PATH, OM_CLOUD_SCENARIO: scenario, OM_BUILD_SPAWNED: buildSpawned },
+   encoding: 'utf8', timeout: 6000,
+  });
+  expect(existsSync(buildSpawned), 'pnpm or tsc was spawned').toBe(false);
+  expect(result.status).toBe(1);
+  expect(result.stdout).toBe('');
+  expect(result.stderr.trim()).toMatch(new RegExp(`^[^\\n]*${commit}[^\\n]*gh run download[^\\n]*--no-build[^\\n]*$`));
+ } finally { rmSync(root, { recursive: true, force: true }); }
+});

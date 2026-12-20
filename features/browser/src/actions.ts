@@ -120,10 +120,13 @@ export function createBrowserActions(required: Dependencies) {
     return { handle: found.value.name, label: found.value.name };
   }
 
-  async function recheckPosting({ target, posting }: { target: Target; posting?: { ref: string; origin: string; expected: PostingAccount } }, options: CallOptions): Promise<Outcome<unknown>> {
+  async function recheckPosting({ context, target, posting }: { context: CallContext; target: Target; posting?: { ref: string; origin: string; expected: PostingAccount } }, options: CallOptions): Promise<Outcome<unknown>> {
     if (!posting) return ok({ value: undefined });
     const observed = await readPostingAccount({ target, ...posting }, options);
-    return comparePostingAccount({ ...posting, observed });
+    const approved = comparePostingAccount({ ...posting, observed });
+    if (!approved.ok) return approved;
+    const current = await required.postingAccounts.check({ context, origin: posting.origin, observed }, options);
+    return current.ok && !current.value.expected ? postingApprovalNeeded : current;
   }
 
   /** om_browser_act (ordinary actions). Commit-class targets go to om_browser_commit; payments go to the user. */
