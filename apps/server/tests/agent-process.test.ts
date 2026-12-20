@@ -422,6 +422,12 @@ async function verifyPluginEvents({ accepted, started, callback }: { accepted: S
  return [snapshot];
 }
 
+function callbackToolResults({ refused, toolFailure, largeResult }: { refused: RunEvent; toolFailure?: true; largeResult?: true }): RunEvent[] {
+ if (largeResult) return [{ ...refused, payload: { type: 'tool_result', operationId: 'operation',
+  result: { status: 'completed', output: { text: 'x'.repeat(200_000) } } } }];
+ return toolFailure ? [refused] : [];
+}
+
 const nativeUsage = { inputTokens: 91, outputTokens: 12 };
 it.each<{
  name: string; mode: 'sandbox' | 'model' | 'cli'; kind: 'ended' | 'error'; payload: RunEvent['payload'];
@@ -502,9 +508,7 @@ it.each<{
   await publish({ events: freshPrefix });
   const refused: RunEvent = { ...started, eventId: 'refused', sequence: prefix.length + 2, kind: 'tool_result',
    payload: { type: 'tool_result', operationId: 'operation', result: { status: 'failed', error: { code: 'forbidden', message: 'OM tool call failed.' } } } };
-  const tail: RunEvent[] = toolFailure ? [refused] : [];
-  if (largeResult) tail.push({ ...refused, payload: { type: 'tool_result', operationId: 'operation',
-   result: { status: 'completed', output: { text: 'x'.repeat(200_000) } } } });
+  const tail = callbackToolResults({ refused, toolFailure, largeResult });
   const terminal: RunEvent = { ...started, eventId: 'terminal', sequence: prefix.length + tail.length + 2, kind, payload };
   if (rejectedPayload !== undefined) expect(await callback({ event: { ...terminal, payload: rejectedPayload } })).toBe(409);
   tail.push(terminal);

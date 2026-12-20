@@ -329,7 +329,7 @@ it('holds the real Jini tool callback open and sends the approved output in the 
     } finally { approved.resolve(); await f.dispose(); }
 });
 
-it.each(['failed', 'unknown'] as const)('approval polling keeps %s distinct in retained tool results', async status => {
+it.each(['failed', 'unknown'] as const)('approval polling reports %s to the model and keeps the retained outcome', async status => {
     const f = await fixture({ transport: 'memory', pending: true });
     const refusal = { code: 'forbidden', message: 'Fixture approval authority changed', retryable: false } as const;
     f.client.wait = async () => undefined;
@@ -339,7 +339,7 @@ it.each(['failed', 'unknown'] as const)('approval polling keeps %s distinct in r
     f.client.operation = async input => ({ ok: true, value: { status, operationId: input.operationId, error: refusal } });
     try {
         value({ result: await f.runtime.startRun(run({})) });
-        await vi.waitFor(() => expect(f.published.at(-1)?.kind).toBe('error'));
+        await vi.waitFor(() => expect(f.published.at(-1)?.kind).toBe('ended'));
         const events = await f.events();
         const request = toolRequestedPayloadSchema.parse(events.find(event => event.kind === 'tool_requested')?.payload);
         const results = events.filter(event => (event.payload as { type?: string }).type === 'tool_result').map(event => toolResultPayloadSchema.parse(event.payload));
@@ -353,7 +353,11 @@ it.each(['failed', 'unknown'] as const)('approval polling keeps %s distinct in r
         expect(results.every(payload => payload.operationId === request.call.operationId)).toBe(true);
         expect(JSON.stringify(events)).not.toContain(refusal.message);
         expect(f.published).toEqual(events);
-        expect(f.upstreamRequests).toHaveLength(1);
+        expect(f.upstreamRequests).toHaveLength(2);
+        const outcome = results.at(-1)?.result;
+        expect(JSON.parse(f.upstreamRequests[1].body).messages.at(-1).content).toEqual([
+            { type: 'tool_result', tool_use_id: 'provider-call', content: JSON.stringify(outcome && 'error' in outcome ? outcome.error : null), is_error: true },
+        ]);
     } finally { await f.dispose(); }
 });
 
