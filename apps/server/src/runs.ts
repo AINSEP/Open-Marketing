@@ -5,12 +5,11 @@ import { createRunAcceptance } from '@jini-ai/chat/server/durable-runs';
 import type { DurableRunStore } from '@jini-ai/chat/server/durable-runs';
 import type { ChatRunLedger, ChatDatabase as JiniDatabase } from '@jini-ai/chat/store/runtime';
 import type { KyselyKernel } from '@jini-ai/db/kernel';
-import { chatDocumentMaxBytes } from "@open-marketing/contracts";
 import { DOCUMENT_CONTENT_TYPES, decodeDocumentUtf8, DOCUMENT_EXTRACTION_LIMITS, sniffContentType, withSha256Lock } from '@jini-ai/cms/media';
 import { createUnpdfDocumentTextExtractor } from '@jini-ai/cms/media/plugins/document-text/unpdf';
 import { sql } from 'kysely';
 import type { MediaLibrary } from '@open-marketing/media-library';
-import { nativeCommandPayloadSchema, addonZipExtension, chatAttachmentSchema, chatAttachmentsSchema, chatImageMaxBytes, chatMaxAttachmentBytes, chatMaxImages, modelBrokerMaxBytes, assistantContextSchema, callContextSchema, idSchema, parseBoundary, runEventSchema } from '@open-marketing/contracts';
+import { nativeCommandPayloadSchema, addonZipExtension, chatDocumentMaxBytes, chatAttachmentSchema, chatAttachmentsSchema, chatImageMaxBytes, chatMaxAttachmentBytes, chatMaxImages, modelBrokerMaxBytes, assistantContextSchema, callContextSchema, idSchema, parseBoundary, runEventSchema } from '@open-marketing/contracts';
 import type { ChatAttachmentRef, AssistantContext, CallContext, ClockPort, IdPort, ObserverPort, Outcome, RunEvent, RunGrantMetadata } from '@open-marketing/contracts';
 import type { Conversations } from './conversations.js';
 import { conversationBoundary, nameConversation } from './conversations.js';
@@ -150,7 +149,7 @@ async function activeFileCaller(input: { context: CallContext; deps: Dependencie
 
 async function leadFileByName(input: { context: CallContext; deps: Dependencies; name: string }): Promise<string | undefined> {
  if (!/\.(csv|xlsx)$/i.test(input.name) || !await activeFileCaller(input)) return;
- const selected = (await runFileRefs(input)).find(ref => ref.kind === 'file' && ref.name.toLowerCase() === input.name.toLowerCase());
+ const selected = await conversationFileByName(input);
  if (selected) return selected.path;
  const { scope } = input.context;
  const rows = await input.deps.kernel.run(db => db.selectFrom('server_media_record').select('record_key')
@@ -158,6 +157,17 @@ async function leadFileByName(input: { context: CallContext; deps: Dependencies;
   .where(sql`json_extract(payload,'$.kind')`, '=', 'document').where(sql`json_extract(payload,'$.chatBatch')`, 'is', null)
   .where(sql`lower(json_extract(payload,'$.originalFilename'))`, '=', input.name.toLowerCase()).limit(2).execute());
  return rows.length === 1 ? rows[0].record_key : undefined;
+}
+
+async function conversationFileByName(input: { context: CallContext; deps: Dependencies; name: string }): Promise<ChatAttachmentRef | undefined> {
+ const matches = (ref: ChatAttachmentRef) => ref.kind === 'file' && ref.name.toLowerCase() === input.name.toLowerCase();
+ const current = (await runFileRefs(input)).find(matches);
+ if (current || input.context.principal.kind !== 'agent') return current;
+ const row = await ownedRun({ ...input, runId: input.context.principal.runId });
+ if (!row) return;
+ const history = await input.deps.conversations.read({ context: input.context, conversationId: row.conversation_id, query: { limit: 100 } });
+ if (!history.ok) return;
+ return history.value.messages.flatMap(message => message.attachments ?? []).findLast(matches);
 }
 
 function grantContext(required: { grant: RunGrantMetadata }): CallContext {
