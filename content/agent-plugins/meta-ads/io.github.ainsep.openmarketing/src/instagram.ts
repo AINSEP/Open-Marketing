@@ -54,49 +54,49 @@ Don't use when: You only need to know which accounts the credential can access �
 Arguments: Choose a bound Meta ad account. Pass the Facebook Page ID when checking a specific Page. App Live status needs manual confirmation.
 Returns: A checks list with pass, blocked or unknown status and suggested fixes. Use it to identify setup you still need to confirm.
 Side effects: None; read-only.
-Fails when: The request has no selected ad account (invalid_input) or is bound outside the saved account scope (forbidden).`, inputSchema: setupCheckInput, effects: ["read"] },
+Fails when: The request has no selected ad account (invalid_input) or is bound outside the saved account scope (forbidden).`, inputSchema: setupCheckInput.describe("Optional Facebook Page to check in the selected account setup."), effects: ["read"] },
   { name: "accounts_discover", description: `Find advertising accounts this Meta connection can access.
 Use when: You are selecting an ad account or need its account ID, currency and local reporting time zone.
 Don't use when: You need Instagram profiles linked to a Page — use vendor_meta_ads_instagram_accounts instead.
 Arguments: Pass a known numeric accountId to check that account, including a test account. Omit it for the first page of accessible accounts.
 Returns: accounts and hasMore, plus clarification if several accounts match. Use accountId when binding the selected account.
 Side effects: None; read-only.
-Fails when: The connection scope cannot be verified (forbidden), or the returned ad account records are invalid (protocol_mismatch).`, inputSchema: accountDiscoveryInput, effects: ["read"] },
+Fails when: The connection scope cannot be verified (forbidden), or the returned ad account records are invalid (protocol_mismatch).`, inputSchema: accountDiscoveryInput.describe("Selection for ad account discovery."), effects: ["read"] },
   { name: "token_access", description: `Read which Meta permissions and targets the saved token can access.
 Use when: You are diagnosing access failures and need validity, expiry, scopes and their target IDs.
 Don't use when: You want to find advertising accounts instead of debugging authorization — use vendor_meta_ads_accounts_discover instead.
 Arguments: Use the existing connection scope. Expiry times are Unix seconds and 0 means no expiry.
 Returns: A token access summary with isValid, scopes and granularScopes. Use granularScopes for target IDs.
 Side effects: None; read-only.
-Fails when: The token information response is invalid (protocol_mismatch) or the saved token connection does not match (forbidden).`, inputSchema: tokenAccessInput, effects: ["read"] },
+Fails when: The token information response is invalid (protocol_mismatch) or the saved token connection does not match (forbidden).`, inputSchema: tokenAccessInput.describe("The selected saved connection determines the token."), effects: ["read"] },
   { name: "instagram_accounts", description: `Find Instagram professional accounts connected to Facebook Pages.
 Use when: You need the Instagram account ID for an organic post or status check.
 Don't use when: You need an advertising account for campaign work — use vendor_meta_ads_accounts_discover instead.
 Arguments: The saved connection supplies access. The lookup reads the first bounded set of visible Facebook Pages.
 Returns: accounts with pageId, pageName, igUserId and optional username, plus hasMore. Use igUserId for Instagram publishing.
 Side effects: None; read-only.
-Fails when: The account lookup binding is unauthorized (forbidden) or the Page list returned by Meta is malformed (protocol_mismatch).`, inputSchema: accountsInput, effects: ["read"] },
+Fails when: The account lookup binding is unauthorized (forbidden) or the Page list returned by Meta is malformed (protocol_mismatch).`, inputSchema: accountsInput.describe("Lists Instagram accounts visible to the selected connection."), effects: ["read"] },
   { name: "instagram_publish_post", description: `Publish a photo, carousel or Reel to a connected Instagram professional account.
 Use when: The owner has reviewed an organic Instagram post and wants to send it now.
 Don't use when: You want to see whether a container is processing or published — use vendor_meta_ads_instagram_post_status instead.
 Arguments: Use igUserId from account discovery. Supply publicly reachable HTTPS URLs and the exact caption. For a verified existing container, pass its ID with kind resume.
 Returns: published, processing or unknown, with mediaId or containerId when available. Inspect status before any attempt to continue.
 Side effects: May create and publish Instagram media. It does not schedule a future post or automatically retry an uncertain write.
-Fails when: The URL or post is invalid (invalid_input), the account is unauthorized (forbidden), the container expired (expired), or the publishing quota is exhausted (limit_exceeded).`, inputSchema: metaInstagramPostSchema, effects: ["publish"], ownerOnly: true },
+Fails when: The URL or post is invalid (invalid_input), the account is unauthorized (forbidden), the container expired (expired), or the publishing quota is exhausted (limit_exceeded).`, inputSchema: metaInstagramPostSchema.describe("Exact Instagram media, caption and account to review."), effects: ["publish"], ownerOnly: true },
   { name: "instagram_post_status", description: `Check an Instagram post container's processing state and publication quota.
 Use when: You have a known container ID from an Instagram publishing attempt and want a platform status.
 Don't use when: You want audience metrics for published media — use vendor_meta_ads_instagram_media_insights instead.
 Arguments: Use containerId from the publish attempt and igUserId from the connected professional account.
 Returns: container.status_code and quota. PUBLISHED confirms publication, while IN_PROGRESS means processing.
 Side effects: None; read-only.
-Fails when: The connection does not match the posting account (forbidden) or the container or quota response is malformed (protocol_mismatch).`, inputSchema: statusInput, effects: ["read"] },
+Fails when: The connection does not match the posting account (forbidden) or the container or quota response is malformed (protocol_mismatch).`, inputSchema: statusInput.describe("Instagram account and publishing container to inspect."), effects: ["read"] },
   { name: "instagram_media_insights", description: `Read reach, views and total interactions for published Instagram media.
 Use when: You have a published Instagram media ID and want the supported engagement metrics.
 Don't use when: You are checking whether an unpublished container is ready — use vendor_meta_ads_instagram_post_status instead.
 Arguments: Use mediaId from a confirmed post or other verified media record, not an unpublished container identifier.
 Returns: An insights array with metric name, period and values. The available fields do not include a separate likes count.
 Side effects: None; read-only.
-Fails when: The insights response cannot be validated (protocol_mismatch) or the read is throttled (limit_exceeded).`, inputSchema: insightsInput, effects: ["read"] },
+Fails when: The insights response cannot be validated (protocol_mismatch) or the read is throttled (limit_exceeded).`, inputSchema: insightsInput.describe("Published Instagram media to report on."), effects: ["read"] },
 ] satisfies Parameters<typeof definePluginTools>[0]["tools"];
 
 export const { tools, parseTool } = definePluginTools({ tools: declarations.map(tool => ["instagram_accounts", "accounts_discover", "token_access"].includes(tool.name) ? { ...tool, connectionOnly: true } : tool) });

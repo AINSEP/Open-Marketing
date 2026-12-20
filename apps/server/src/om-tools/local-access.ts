@@ -12,11 +12,23 @@ function isUnlock({ input }: { input: unknown }): boolean {
 
 export function localAccessDefinitions({ settings }: { settings?: LocalAccessSettings }): OmToolDefinition[] {
     if (!settings) return [];
-    return [serviceDefinition({ name: localAccessGetTool, capability: 'Read the Local access setting', policy: 'read',
+    return [serviceDefinition({ name: localAccessGetTool, capability: `Read whether access to local apps is locked or open.
+Use when: You need to know the current local access setting before asking the owner to change it.
+Don't use when: You already know the setting and want to change it — use settings.local_access.set instead.
+Arguments: This tool reads the current local device setting.
+Returns: An object with localAccess set to locked or open.
+Side effects: None; read-only.
+Fails when: The request includes unexpected input for the local access lookup (invalid_input)`, policy: 'read',
         schema: z.strictObject({}), outputSchema: localAccessStatusSchema,
         async invoke() { return { ok: true, value: { localAccess: settings.mode() } }; } }), {
         name: localAccessSetTool, capability: 'Change Local access',
-        description: 'Set Local access to locked immediately, or request the owner’s approval to open access to apps on this computer.',
+        description: `Lock local app access or request owner approval to open it.
+Use when: You want to change the assistant's access to local apps on this computer.
+Don't use when: You only want to see the current setting — use settings.local_access.get instead.
+Arguments: Choose locked to restrict access or open to stage the owner's exact approval.
+Returns: An object with localAccess confirming the setting after the change succeeds.
+Side effects: Updates the local access preference. Opening requires owner approval and does not itself interact with local apps.
+Fails when: Access is already open (conflict), the setting is invalid (invalid_input), or opening lacks owner approval (forbidden).`,
         policy: 'write', sideEffects: 'local-preference', effects: ['write'], revision: '1',
         requiresExactApproval: isUnlock, inputSchema: toolInputSchema({ schema: localAccessStatusSchema }),
         parse: ({ input }) => parseBoundary({ schema: localAccessStatusSchema, input }),

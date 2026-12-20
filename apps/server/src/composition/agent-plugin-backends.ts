@@ -60,8 +60,11 @@ type Namespace = Record<string, unknown>;
 type Factory<T> = (required: Record<string, unknown>) => T;
 type Contribution = { ownerOnly?: true; connectionOnly?: true; unavailableReason?: string; capability?: CapabilityEnvelope; capabilityId?: string; name: string; description: string; inputSchema: Record<string, unknown>; effects: readonly string[]; parse(required: { input: unknown }): Outcome<unknown> };
 const assistantWriteCapabilities = new Set(['organic.publish.v1']);
-const selectionSchema = z.strictObject({ operationId: idSchema, connectionId: idSchema, accountId: idSchema.nullable(),
-    arguments: z.record(z.string(), boundedJsonSchema), moneyExposure: moneyExposureSchema.nullable().optional(), requiredLimit: dailyLimitRequirementSchema.nullable().optional() });
+const selectionSchema = z.strictObject({ operationId: idSchema.describe('Stable identity of this exact tool operation.'),
+    connectionId: idSchema.describe('Verified saved integration connection ID.'), accountId: idSchema.nullable().describe('Bound provider account ID, or null for connection-only tools.'),
+    arguments: z.record(z.string(), boundedJsonSchema).describe('Arguments specific to the selected plugin command.'),
+    moneyExposure: moneyExposureSchema.nullable().optional().describe('Verified exposure for calls that require spend authority.'),
+    requiredLimit: dailyLimitRequirementSchema.nullable().optional().describe('Verified provider cap requirement for an exact spend review.') });
 type Selection = z.infer<typeof selectionSchema>;
 type Invocation = Parameters<OmToolDefinition['invoke']>[0];
 type ExecutableState = AgentPluginState & { packageRevision?: string };
