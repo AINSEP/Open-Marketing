@@ -227,7 +227,13 @@ async function discoverDefinitions(required: Parameters<typeof bindingDefinition
     binding.failures = Math.min(binding.failures + 1, 5);
     const message = 'MCP discovery unavailable; retry discovery shortly';
     return [{ name: 'mcp_' + sha({ value: required.binding.connection.connectionId }).slice(0, 16) + '_unavailable',
-      description: message, capability: 'External MCP ' + required.binding.connection.connectionId, effects: ['write'], policy: 'write',
+      description: `Report that the external MCP server's commands could not be discovered.
+Use when: A catalog entry indicates that this connection needs another discovery attempt.
+Don't use when: You need to check the connected integration inventory — use integrations_list instead.
+Arguments: This diagnostic entry takes no input.
+Returns: An unavailable error. Search again after the discovery cooldown to look for callable commands.
+Side effects: None. This entry never contacts the remote server.
+Fails when: Remote command discovery for the connection has failed (unavailable).`, capability: 'External MCP ' + required.binding.connection.connectionId, effects: ['write'], policy: 'write',
       revision: required.binding.connection.revision, inputSchema: { type: 'object' }, unavailableReason: message,
       parse: () => ({ ok: false, error: { code: 'unavailable', message, retryable: false } }),
       invoke: async () => ({ ok: false, error: { code: 'unavailable', message, retryable: false } }) }];
