@@ -90,7 +90,7 @@ Fails when: The local plan retrieval is cancelled (cancelled) or the campaign st
 Use when: You need a sandbox fixture with a test objective, placements and known creative.
 Don't use when: You want to send a real plan to the ad platform — use om_campaign_deploy_paused instead.
 Arguments: Use sandbox account and connection IDs, plus verified creative IDs and their current digest.
-Returns: A creation receipt with campaignId, desiredState, observedState and operationId. Wait for verified paused evidence before proposing launch.
+Returns: A creation receipt with campaignId, desiredState, observedState and operationId. Use the verified paused evidence to request an approval review.
 Side effects: Creates a local campaign fixture and its durable evidence. It never creates real platform ads.
 Fails when: The creative digest changed (conflict), a creative is unavailable in scope (forbidden), or the saved record cannot be read back (unavailable)`, policy: 'write', sideEffects: 'local-record', schema: z.strictObject({ operationId: idSchema.describe('Stable operation ID for sandbox creation.'), connectionId: idSchema.describe('Sandbox connection ID.'), accountId: idSchema.describe('Sandbox account ID.'), name: z.string().min(1).max(200).describe('Campaign title.'), objective: idSchema.describe('Sandbox campaign objective.'), creativeIds: idSchema.array().min(1).max(100).describe('Creative IDs to include.'), creativeDigest: digestSchema.describe('Digest of the current creative set.'), placements: idSchema.array().min(1).max(100).describe('Placement identifiers for the sandbox fixture.') }),
             async invoke({ context, value: draft, signal }) {
@@ -142,7 +142,7 @@ Use when: You want to reuse an existing campaign's setup and revise a separate c
 Don't use when: You need to change the original unsent campaign — use om_campaign_update instead.
 Arguments: Use the source campaignId. If name is absent, the source title gains a copy suffix.
 Returns: A receipt with the new campaignId, revision and localState. Use the new ID to inspect or edit the copy.
-Side effects: Saves a separate local copy. It does not edit or launch the original campaign.
+Side effects: Saves a separate local copy. The original campaign and its delivery state are left as they were.
 Fails when: The source campaign is out of scope (forbidden) or the copy reuses the source operation identity (conflict)`,
             schema: duplicateCampaignSchema, policy: 'write', sideEffects, outputSchema,
             invoke: ({ context, value, operationId, signal }) => service.duplicateLocal({ context, ...value, operationId: operationId ?? '' }, { signal }) }),
@@ -162,7 +162,7 @@ Fails when: The campaign was already sent or its revision changed (conflict), or
             },
             invoke: ({ context, value, signal }) => service.deleteLocal({ context, ...value }, { signal }) }),
             search: { keywords: ['remove draft campaign', 'delete unsent ad', 'permanent deletion'],
-                queries: ['Delete my old campaign draft.', 'Can you get rid of the paused campaign I never launched?'] } },
+                queries: ['Delete my old campaign draft.', 'Can you get rid of the draft I left paused?'] } },
     ];
 }
 
