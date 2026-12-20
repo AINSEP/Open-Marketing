@@ -44,6 +44,7 @@ export function parseRequest(required: { context: CallContext; request: unknown 
   const request = parsed.data;
   if (!sameRecord({ left: request.scope, right: scopeSchema.parse(required.context.scope) })) return failure({ code: "forbidden", message: "Erasure scope mismatch" });
   if (new TextEncoder().encode(JSON.stringify(request)).byteLength > 256 * 1024) return failure({ code: "limit_exceeded", message: "Erasure request exceeds payload limit" });
+  if (request.attestedAt !== undefined && request.status !== "complete") return failure({ code: "invalid_input", message: "Only completed erasure can be attested" });
   if (!validProgress({ request })) return failure({ code: "invalid_input", message: "Inconsistent erasure progress" });
   const digests = request.retainedSuppression.map(digest => JSON.stringify(digest));
   if (new Set(digests).size !== digests.length) return failure({ code: "invalid_input", message: "Duplicate suppression digests" });
@@ -86,6 +87,7 @@ export function checkCreate(required: { request: ErasureRequest }): Outcome<neve
  */
 export function checkTransition(required: { previous: ErasureRequest; next: ErasureRequest }): Outcome<never> | undefined {
   const { previous, next } = required;
+  if (previous.status === "complete" && !sameRecord({ left: previous, right: next })) return failure({ code: "conflict", message: "Attested erasure cannot change" });
   if (!sameRecord({ left: identity({ request: previous }), right: identity({ request: next }) })) return failure({ code: "conflict", message: "Erasure identity is immutable" });
   if (!validPhaseChange({ previous, next })) return failure({ code: "conflict", message: "Erasure phase cannot regress or skip" });
   if (!previous.participants.every((progress, index) => preservesProgress({ previous: progress, next: next.participants[index] }))) return failure({ code: "conflict", message: "Erasure progress cannot regress" });
