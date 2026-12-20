@@ -107,3 +107,24 @@ it('reports a failed turn when fake Gemini completes eight tool calls without re
   expect(f.launches).toHaveLength(1);
  } finally { await f.close(); }
 }, 15_000);
+
+it('refuses env-passthrough before spawn when the executor requires HTTP for live chats', async () => {
+ const permissionNames: string[] = [];
+ const prepareHttp = vi.fn(async () => { throw new Error('env-passthrough has no native HTTP transport'); });
+ const f = await cliFixture({ adapter: 'jini', runtimeId: 'antigravity',
+  stdio: fakeStdio({ permissionNames, work: [] }),
+  executorOptions: { mcpJsonInjection: {
+   command: '', daemonUrl: 'http://127.0.0.1', httpPolicy: 'required', prepareHttp,
+  } },
+ });
+ configureFullAccess({ fixture: f });
+ try {
+  expect(await f.runtime.startRun(f.request)).toMatchObject({ ok: true });
+  await f.ended;
+  expect(f.publications.at(-1)).toMatchObject({ kind: 'error' });
+  await expect(f.entered).rejects.toHaveProperty('cause.message', expect.stringContaining('requires an HTTP tool connection'));
+  expect(f.launches).toHaveLength(0);
+  expect(permissionNames).toEqual([]);
+  expect(prepareHttp).not.toHaveBeenCalled();
+ } finally { await f.close(); }
+});

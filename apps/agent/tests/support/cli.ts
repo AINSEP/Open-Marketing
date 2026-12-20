@@ -43,6 +43,7 @@ function cliChild(required: { pid: number; prompts: string[] }) {
 export async function cliFixture(required: { adapter: 'structural' | 'jini'; runtimeId?: string; model?: string; bridgeFails?: boolean; cwd?: string; home?: string; store?: string;
  messages?: AssistantContext['messages']; prepareBridge?: CliDependencies['prepareBridge']; deferCloseOnStop?: boolean;
  observer?: CliDependencies['observer']; exitDeadline?: ModelClient['deadline'];
+ executorOptions?: NonNullable<Parameters<typeof createAgentExecutor>[1]>;
  loginEnvironment?: CliDependencies['loginEnvironment']; providerEnvSource?: CliDependencies['providerEnvSource'];
  stdio?(input: { home: string; ports: AgentExecutorRuntimePorts }): Promise<StdioFixture>; agentIds?: readonly string[] }) {
  const directory = await mkdtemp(join(tmpdir(), 'om-cli-offline-'));
@@ -120,7 +121,7 @@ export async function cliFixture(required: { adapter: 'structural' | 'jini'; run
   createExecutor(input, options) {
    factories++;
    if (required.adapter === 'jini') {
-    const executor = createAgentExecutor(input, options);
+    const executor = createAgentExecutor(input, { ...options, ...required.executorOptions });
     return { ...executor, async run(args, launchOptions) {
      try { await executor.run(args, launchOptions); }
      catch (error) { launchError = error; throw error; }
