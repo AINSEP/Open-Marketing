@@ -147,7 +147,7 @@ function modelConfiguration({ plugins, options, env }) {
 async function ownerApiCredentials({ ctx, url }) {
   if (!/^\/api\/safety\/approvals\/[^/]+\/answer$/.test(url.pathname)) return { authorization: 'Bearer ' + ctx.owner.token };
   const cookies = await ctx.session.page.context().cookies(url.origin);
-  const owner = cookies.find(cookie => cookie.name === 'om_owner_' + url.port);
+  const owner = cookies.find(({ name }) => name === 'om_owner_' + url.port);
   assert(owner, 'Owner approval fixture requires the signed-in Studio session');
   return { cookie: owner.name + '=' + owner.value };
 }
