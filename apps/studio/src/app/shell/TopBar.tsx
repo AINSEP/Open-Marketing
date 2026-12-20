@@ -1,5 +1,5 @@
 import { useT } from '@jini-ai/ui';
-import type { RefCallback } from 'react';
+import type { Ref, RefCallback } from 'react';
 import type { StudioApiPort } from '../../shared/api/index.js';
 import { SettingsMenu } from './SettingsMenu.js';
 import { TopBarIcon } from './TopBarIcon.js';
@@ -10,6 +10,8 @@ export interface TopBarProps {
   readonly history: HistoryNav;
   readonly connection: { readonly state: string; readonly badge: string };
   readonly settingsActive: boolean;
+  readonly settingsRef: Ref<HTMLButtonElement>;
+  readonly openSettings: () => void;
   readonly api: StudioApiPort;
   /** The assistant toggle mounts here, so the dock owns its own button, label and focus return. */
   readonly toggleRef: RefCallback<HTMLElement>;
@@ -26,6 +28,10 @@ export function TopBar(props: TopBarProps) {
     <div className="topbar-actions">
       {props.connection.state === 'connected' ? null : <span className="mode-badge" role="status" data-state={props.connection.state}>{props.connection.badge}</span>}
       <span className="topbar-chat-slot" ref={props.toggleRef} />
+      <button className="topbar-button" type="button" ref={props.settingsRef} onClick={props.openSettings}
+        aria-label={t('Settings')} title={t('Settings')} data-tooltip={t('Settings')} data-tooltip-placement="bottom"
+        aria-current={props.settingsActive ? 'page' : undefined} data-active={props.settingsActive ? 'true' : undefined}
+        data-agent-element="topbar-settings" data-agent-label={t('Settings')} data-agent-role="button"><TopBarIcon markup={NAV_ICONS.gear} /></button>
       <SettingsMenu api={props.api} active={props.settingsActive} />
     </div>
   </div>;

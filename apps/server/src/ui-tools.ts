@@ -6,9 +6,10 @@ import { A2UI_DISPLAY_ONLY_PROPERTY, createA2uiInterpreter, createLabCatalog, fl
 import type { Catalog, ComponentInstance } from '@jini-ai/protocol/a2ui';
 import { describeComponentTool, searchComponentsTool } from '@jini-ai/mcp';
 import { toJsonSchemaCompat } from '@modelcontextprotocol/sdk/server/zod-json-schema-compat.js';
-import { boundedJsonSchema, chatDisplayActionHandle, chatDisplaySchema, chatWatchPreferenceHandle, epochSchema, idSchema, moneySchema, parseBoundary, studioPageToolIds, surfaceAcknowledgementSchema, toolDescriptorSchema, watchPreferenceSchema } from '@open-marketing/contracts';
+import { boundedJsonSchema, chatDisplayActionHandle, chatDisplaySchema, chatWatchPreferenceHandle, epochSchema, idSchema, moneySchema, parseBoundary, studioPageToolIds, themePackActionSchema, themePackCapability, surfaceAcknowledgementSchema, toolDescriptorSchema, watchPreferenceSchema } from '@open-marketing/contracts';
 import type { CallContext, ClockPort, IdPort, Outcome, SurfaceAcknowledgement } from '@open-marketing/contracts';
 import type { OmToolDefinition } from './om-tool-types.js';
+import { serviceDefinition } from './om-tools/service-definition.js';
 import { localFailure } from './composition/local-auth.js';
 import { assistantUiManifests, chartReadbackSchema, chartRender, chartSurfaceInputSchema, type ChartSurfaceInput } from './chart-surfaces.js';
 
@@ -177,6 +178,7 @@ Side effects: Edits the live card when requested, keeping its placement. It does
 Fails when: The live chart is unavailable (unavailable), a revision changed (conflict), or the note or replacement is invalid (invalid_input).`, schema: chartSurfaceInputSchema, policy: 'write', frontend: true,
             invoke: async input => required.frontend?.chartSurface?.({ ...input, input: chartSurfaceInputSchema.parse(input.input) })
                 ?? localFailure({ code: 'unavailable', message: 'No live chart transport is bound to this run' }) }),
+        appearanceThemePackTool(required),
         ...studioCapabilities.map((capability): OmToolDefinition => ({ name: capability.id, capability: capability.description,
             description: [capability.description, descriptions[capability.id]].filter(Boolean).join(' '),
             revision: 'a5-1', effects: [capability.risk], policy: capability.risk, sideEffects: capability.risk === 'write' || localReadEffects.includes(capability.id) ? 'local' : 'none',
@@ -187,6 +189,16 @@ Fails when: The live chart is unavailable (unavailable), a revision changed (con
                 ? required.frontend.page({ ...input, name: capability.id }) : localFailure({ code: 'unavailable', message: 'No live frontend is bound to this run' }),
         })),
     ];
+}
+function appearanceThemePackTool({ frontend }: { frontend?: UiFrontendPort }): OmToolDefinition {
+    return { ...serviceDefinition({
+        name: themePackCapability, schema: themePackActionSchema, policy: 'write', sideEffects: 'local', delegatedOwnerApproval: true,
+        capability: 'Install a JSON theme pack (action install, json as file text) or remove an installed pack (action remove, id) in the bound Studio. Changes are device-local and require owner approval in chat. Install adds the pack to the Appearance picker. To look up a pack ID, open Appearance and inspect the appearance-pack- handles with page.find_elements',
+        async invoke({ context, value, signal }) {
+            return frontend?.page({ context, signal, name: themePackCapability, input: value })
+                ?? localFailure({ code: 'unavailable', message: 'Open Studio to manage theme packs.' });
+        },
+    }), unavailableReason: frontend ? undefined : 'No authenticated Studio frontend is available' };
 }
 function checkedRenderInput({ input }: { input: unknown }): Outcome<z.infer<typeof renderSchema>> {
     const parsed = parseBoundary({ schema: renderSchema, input });
