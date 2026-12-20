@@ -34,6 +34,7 @@ export async function fixtureForm({ ctx, mode }) {
   await submit({ ctx, url, person: 'consented', campaign: 'ck1:' + Buffer.from(JSON.stringify(['meta-ads', '123', '201'])).toString('base64url') });
   await submit({ ctx, url, person: 'unattributed' });
   await waitForLeads({ ctx, count: 2 });
+  await waitForEnquiryJobs({ ctx });
 }
 
 async function publish({ ctx }) {
@@ -103,6 +104,17 @@ async function consentVisitor({ page, campaign }) {
 function waitForLeads({ ctx, count }) {
   return until({ label: 'public enquiries to project to the lead inbox', check: () =>
     query({ db: ctx.files.db, sql: 'SELECT COUNT(*) AS count FROM lead' })[0].count === count });
+}
+
+/** The lead row commits before the outbox marks both intake and alert delivery succeeded. */
+function waitForEnquiryJobs({ ctx }) {
+  return until({ label: 'the two enquiry jobs and their alerts to finish', check: () => {
+    const [row] = query({ db: ctx.files.db, sql: `SELECT
+      SUM(CASE WHEN operation='forms.accept' AND state='succeeded' THEN 1 ELSE 0 END) AS intake,
+      SUM(CASE WHEN operation='alerts.new_lead' AND state='succeeded' THEN 1 ELSE 0 END) AS alerts
+      FROM job` });
+    return row.intake === 2 && row.alerts === 2;
+  } });
 }
 
 export async function qualifyAttributedLead({ ctx }) {
