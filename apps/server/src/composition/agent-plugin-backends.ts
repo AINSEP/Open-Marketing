@@ -1,3 +1,4 @@
+import type { WorkTrace } from './work-trace.js';
 import { cooldownRefusal, type createEgressLane, type EgressAttempt } from './egress-lane.js';
 /** Installed vendor namespaces contribute to the ONE catalog. Vendor codecs stay in their packages. */
 import { createHash } from 'node:crypto';
@@ -48,7 +49,7 @@ export type AgentPluginEffects = { organicImageDestination?: OrganicImageDestina
     moduleDigest(required: { moduleUrl: string }): Promise<string>;
     wait(required: { milliseconds: number }, optional?: CallOptions): Promise<Outcome<void>> };
 type ConversionStorage = { unit: UnitOfWork; policyForTransaction(required: { unit: UnitOfWork }): PolicyService };
-type Dependencies = AgentPluginEffects & { activationHost?: CampaignActivationHost } & { egressLane: ReturnType<typeof createEgressLane>; addons: Pick<Addons, 'list'>; projectRoot: string; clock: ClockPort; observer: ObserverPort;
+type Dependencies = AgentPluginEffects & { activationHost?: CampaignActivationHost; trace?: WorkTrace } & { egressLane: ReturnType<typeof createEgressLane>; addons: Pick<Addons, 'list'>; projectRoot: string; clock: ClockPort; observer: ObserverPort;
     state(required: { context: CallContext; pluginId: string }): Promise<AgentPluginState | null>;
     discoverAgentPlugins?: DiscoverAgentPlugins;
     integrations: Pick<Integrations, 'access'> & {
@@ -717,6 +718,12 @@ function pluginDependencies(required: Execution): Outcome<PluginCapabilityDepend
 /** Preserve host admission failures and report the deadline held by the host's outbound lane.
  * Work errors still propagate when native egress failed. No result is retried here. */
 async function pluginEgressOutcome<T extends Outcome<unknown>>(required: { execution: Execution; work(): Promise<T> }): Promise<T | Extract<Outcome<never>, { ok: false }>> {
+    const { context, dependencies: { trace } } = required.execution;
+    const run = () => settlePluginEgress(required);
+    return trace ? trace({ context, name: 'server.plugin.call', run }) : run();
+}
+
+async function settlePluginEgress<T extends Outcome<unknown>>(required: { execution: Execution; work(): Promise<T> }): Promise<T | Extract<Outcome<never>, { ok: false }>> {
     try {
         const result = await required.work();
         if (required.execution.egressFailure) return required.execution.egressFailure;

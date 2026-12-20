@@ -409,7 +409,7 @@ export function createLocalAgent(required: {
         if (bound && !bound.ok) return required.persistence
             ? failure({ code: 'unavailable', message: 'Studio disconnected after the turn was saved.' }) : bound;
         const bearer = createHmac('sha256', grantKey).update(grant.grantId).digest('hex');
-        const trace = required.trace?.start({ runId: input.runId, conversationId: input.conversationId, prompt: input.prompt, bearer });
+        const trace = required.trace?.start({ context, runId: input.runId, conversationId: input.conversationId, prompt: input.prompt, bearer });
         const diagnostics = createRunFailure({ exactSecrets: [...exactSecrets, bearer], trace: trace?.modelTrace });
         const run: LocalRun = { context, grant, status: 'running', events: [], mode: input.mode, bytes: 0, controlReady: false, trace, failure: diagnostics };
         runs.set(input.runId, run); tokens.set('Bearer ' + bearer, run);
@@ -478,6 +478,11 @@ export function createLocalAgent(required: {
         return currentGrant({ grant: run.grant });
     }
     return { owner, grants, callbacks,
+        traceScope({ context }: { context: CallContext }) {
+            const owned = ownerRun({ context, runId: context.runId ?? '' });
+            if (!owned.ok || !owned.value.trace) return;
+            return owned.value.trace;
+        },
         modelTrace: ({ runId }: { runId: string }) => runs.get(runId)?.failure.modelTrace,
         /** The running agent's OS pid, or null before start and after stop. */
         pid(_input: Record<string, never>): number | null { return stopping ? null : child?.pid ?? null; },

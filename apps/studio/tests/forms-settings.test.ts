@@ -1,0 +1,37 @@
+/** @vitest-environment jsdom */
+import { createElement } from 'react';
+import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { afterEach, expect, it } from 'vitest';
+import { FormsSettings } from '../src/pages/workspace-settings/index.js';
+import { createSampleStudioApi } from '../src/shared/api/index.js';
+import type { StudioApiPort } from '../src/shared/api/index.js';
+import { testRuntime } from './support/runtime.js';
+
+afterEach(cleanup);
+
+it('sends only field edits when publishing an updated lead form', async () => {
+  const { runtime } = testRuntime();
+  const publication = { formDefinitionId: 'contact', slug: 'contact', publicationId: 'original', version: 1, publishedAt: 100,
+    scope: { workspaceId: 'workspace', ownerId: 'owner' },
+    fields: [{ id: 'email', label: 'Email address', type: 'email', required: true }, { id: 'updates', label: 'Email updates', type: 'checkbox', required: false }],
+    consent: [{ fieldId: 'updates', purpose: 'marketing_email', topic: 'news', target: 'email', wording: 'Send me news.', wordingVersion: 'v1', wordingDigest: 'a'.repeat(64) }] };
+  const writes: unknown[] = [];
+  let current = publication;
+  const tool: NonNullable<StudioApiPort['tool']> = async ({ call }) => {
+    if (call.name === 'om_forms_list') return { ok: true, value: { status: 'completed', output: [
+      { slug: current.slug, publicationId: current.publicationId },
+    ] } };
+    if (call.name === 'om_forms_get') return { ok: true, value: { status: 'completed', output: current } };
+    writes.push(call.input);
+    current = { ...publication, version: 2, fields: [{ ...publication.fields[0], label: 'Work email' }, publication.fields[1]] };
+    return { ok: true, value: { status: 'completed', output: current } };
+  };
+  render(createElement(FormsSettings, { api: { ...createSampleStudioApi({ runtime }), tool }, runtime }));
+  fireEvent.click(await screen.findByRole('button', { name: 'Edit contact' }));
+  fireEvent.change(await screen.findByRole('textbox', { name: 'Field label for email' }), { target: { value: 'Work email' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Publish changes' }));
+  expect((await screen.findByText('Form published.')).textContent).toBe('Form published.');
+  expect(writes).toEqual([{ slug: 'contact', expectedPublicationId: 'original', fields: [
+    { id: 'email', label: 'Work email', required: true }, { id: 'updates', label: 'Email updates', required: false },
+  ] }]);
+});

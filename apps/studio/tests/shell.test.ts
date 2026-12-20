@@ -731,3 +731,16 @@ it("shows the three primary destinations and keeps Playground in System", () => 
     expect(within(screen.getByRole("region", { name: "SYSTEM" })).getByRole("link", { name: "Playground" }).getAttribute("href")).toBe("#playground");
   } finally { host.dispose(); }
 });
+
+it('opens each dedicated settings page from the assistant and marks its sidebar link current', async () => {
+  const f = await composedAppearanceFixture();
+  try {
+    await f.startRun();
+    for (const [page, label] of [['/settings/forms', 'Forms'], ['/settings/brand', 'Brand'], ['/settings/messaging', 'Messaging']]) {
+      const invocationId = await f.invoke({ handle: '', capabilityId: 'navigation.open', input: { page } });
+      expect(await f.response({ invocationId })).toMatchObject({ ok: true, output: { ok: true, page } });
+      expect(screen.getByRole('heading', { level: 1, name: label }).textContent).toBe(label);
+      expect(screen.getByRole('link', { name: label }).getAttribute('aria-current')).toBe('page');
+    }
+  } finally { await f.dispose(); }
+}, 20000);

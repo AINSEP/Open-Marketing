@@ -24,7 +24,7 @@ import type { AddonNavigationTarget, MarketplaceNavigationTarget, NavigationTarg
  * Top bar settings gear: lucide-static-1.61.0/package/icons/settings.svg
  * Assistant FAB: lucide-static-1.61.0/package/icons/bot.svg
  * Group chevron: lucide-static-1.61.0/package/icons/chevron-down.svg
- * These are authored constants, never plugin or server input.
+ * Forms, Brand and Messaging use simple Studio-authored icons. All constants are trusted markup.
  */
 /*
 ISC License
@@ -85,6 +85,9 @@ export const NAV_ICONS = {
   "skills": "<path d=\"M12 5v16\" />\n  <path d=\"M20.001 19A2 2 0 0022 17V5a2 2 0 00-1.999-2L16 3.002A5 5 0 0012 5a5 5 0 00-4-2H4a2 2 0 00-2 2v12a2 2 0 001.999 2H8a5 5 0 014 2 5 5 0 014-2z\" />",
   "integrations": "<path d=\"M12 22v-5\" />\n  <path d=\"M15 8V2\" />\n  <path d=\"M17 8a1 1 0 0 1 1 1v4a4 4 0 0 1-4 4h-4a4 4 0 0 1-4-4V9a1 1 0 0 1 1-1z\" />\n  <path d=\"M9 8V2\" />",
   "connections": "<path d=\"M17 19a1 1 0 0 1-1-1v-2a2 2 0 0 1 2-2h2a2 2 0 0 1 2 2v2a1 1 0 0 1-1 1z\" />\n  <path d=\"M17 21v-2\" />\n  <path d=\"M19 14V6.5a1 1 0 0 0-7 0v11a1 1 0 0 1-7 0V10\" />\n  <path d=\"M21 21v-2\" />\n  <path d=\"M3 5V3\" />\n  <path d=\"M4 10a2 2 0 0 1-2-2V6a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2a2 2 0 0 1-2 2z\" />\n  <path d=\"M7 5V3\" />",
+  "forms": "<rect x=\"5\" y=\"3\" width=\"14\" height=\"18\" rx=\"2\" /><path d=\"M8 8h8M8 12h8M8 16h4\" />",
+  "brand": "<path d=\"M4 4h7l9 9-7 7-9-9z\" /><circle cx=\"8\" cy=\"8\" r=\"1\" />",
+  "messaging": "<rect x=\"3\" y=\"5\" width=\"18\" height=\"14\" rx=\"2\" /><path d=\"m3 7 9 6 9-6\" />",
   "settings": "<path d=\"M14 17H5\" />\n  <path d=\"M19 7h-9\" />\n  <circle cx=\"17\" cy=\"17\" r=\"3\" />\n  <circle cx=\"7\" cy=\"7\" r=\"3\" />",
   "browser": "<circle cx=\"12\" cy=\"12\" r=\"10\" />\n  <path d=\"M12 2a14.5 14.5 0 0 0 0 20 14.5 14.5 0 0 0 0-20\" />\n  <path d=\"M2 12h20\" />",
   "appearance": "<path d=\"M12 2v2\" />\n  <path d=\"M14.837 16.385a6 6 0 1 1-7.223-7.222c.624-.147.97.66.715 1.248a4 4 0 0 0 5.26 5.259c.589-.255 1.396.09 1.248.715\" />\n  <path d=\"M16 12a4 4 0 0 0-4-4\" />\n  <path d=\"m19 5-1.256 1.256\" />\n  <path d=\"M20 12h2\" />",
@@ -120,6 +123,9 @@ export const ROUTES: Readonly<Record<StudioNavigationTarget, { label: string; de
   plugins: { label: "Plugins", description: "Replaceable capabilities with one approval policy.", icon: NAV_ICONS.plugins },
   activity: { label: "Activity", description: "Follow jobs, approvals, and outcomes.", icon: NAV_ICONS.activity },
   settings: { label: "Settings", description: "Workspace controls and generation allowance.", icon: NAV_ICONS.settings },
+  "/settings/forms": { label: "Forms", description: "Choose what your lead forms ask visitors.", icon: NAV_ICONS.forms },
+  "/settings/brand": { label: "Brand", description: "Set your business name, logo, colours and how you want to sound.", icon: NAV_ICONS.brand },
+  "/settings/messaging": { label: "Messaging", description: "See who sends your messages and how people can opt out.", icon: NAV_ICONS.messaging },
   appearance: { label: "Appearance", description: "Theme, light or dark, and accent for this device.", icon: NAV_ICONS.appearance },
   browser: { label: "Browser", description: "What the assistant can do in a web browser, and a stop button.", icon: NAV_ICONS.browser },
   "/addons/plugins": { label: "Plugins", description: "Upload and manage your workspace plugins.", icon: NAV_ICONS.plugins },
@@ -166,7 +172,7 @@ export const NAV_GROUPS: readonly { label: string; targets: readonly StudioNavig
   { label: "AUTOMATE", targets: ["/automations", "browser"] },
   { label: "MARKETPLACE", targets: ["/marketplace/creators", "/marketplace/sponsorships", "/marketplace/freelancers", "/marketplace/plugins"] },
   { label: "ADD-ONS", targets: [] },
-  { label: "SYSTEM", targets: ["/connect", "settings", "appearance", "playground"] },
+  { label: "SYSTEM", targets: ["/connect", "settings", "appearance", "/settings/forms", "/settings/brand", "/settings/messaging", "playground"] },
 ];
 
 /** Bind server-contributed add-on links without changing the permitted routes. */
