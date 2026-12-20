@@ -527,7 +527,15 @@ export function bindServerAddons(required: { context: CallContext; db: Credentia
         return overlay?.hostedMcp ? connections.filter(connection => connection.server.type !== 'stdio') : connections;
     }
 
-    /** Resolve Jini's package-root token against the installed snapshot. */
+    /** A matching bundled stdio entry runs from its npm package so its workers can resolve peers. */
+    function bundledStdio({ plugin, entry }: { plugin: InstalledAgentPlugin; entry: string }): string | undefined {
+        const bundled = bundledDefaults.get(plugin.pluginId);
+        const runtime = bundled?.registryStdio;
+        if (!runtime || bundled?.archiveDigest !== plugin.archiveDigest || runtime.entry !== entry) return undefined;
+        return join(runtime.sourceDir, runtime.entry);
+    }
+
+    /** Resolve Jini's package-root token for registry and uploaded packages. */
     async function bindInstalledStdio({ plugin, connection }: { plugin: InstalledAgentPlugin; connection: ExternalMcpConnection }): Promise<ExternalMcpConnection> {
         const server = connection.server;
         if (server.type !== 'stdio') return connection;
@@ -535,7 +543,9 @@ export function bindServerAddons(required: { context: CallContext; db: Credentia
             const prefix = value.startsWith('./') ? './' : '${PLUGIN_ROOT}/';
             if (!value.startsWith(prefix)) return value;
             const entry = value.slice(prefix.length);
-            return plugin.files.includes(entry) ? lifecycle.assertContainedOnDisk({ packageRoot: plugin.packageRoot, entryPath: entry }) : value;
+            return plugin.files.includes(entry)
+                ? bundledStdio({ plugin, entry }) ?? lifecycle.assertContainedOnDisk({ packageRoot: plugin.packageRoot, entryPath: entry })
+                : value;
         };
         const command = await resolve({ value: server.command });
         const args = server.args && await Promise.all(server.args.map(value => resolve({ value })));
@@ -892,7 +902,8 @@ function refuseAgentInstall(required: { error: unknown }): never {
     throw required.error;
 }
 type BundledScan = { files: Map<string, Uint8Array>; bytes: number; entries: number };
-type BundledDefault = { archiveDigest: string; enabled: boolean };
+type RegistryStdio = { sourceDir: string; entry: string };
+type BundledDefault = { archiveDigest: string; enabled: boolean; registryStdio?: RegistryStdio };
 const bundledExtensionSchema = z.object({ capabilities: z.union([
     z.array(z.unknown()), z.record(z.string(), z.object({ binding: z.string().optional() }).passthrough()),
 ]).optional() }).passthrough();
@@ -934,9 +945,10 @@ async function seedBundledAgentPlugins(required: { lifecycle: AgentPluginLifecyc
                 archiveReader: addonAgentArchiveReader(source), layout: required.layout, workspaceId: required.workspaceId }, { pruneSupersededRevisions: false });
         }
         await required.lifecycle.recordBundledAgentPluginIfAbsent({ workspaceRoot: world.root, pluginId: source.pluginId }, { enabled: source.enabled });
-        seeded.push({ pluginId: source.pluginId, archiveDigest, enabled: source.enabled });
+        seeded.push({ pluginId: source.pluginId, archiveDigest, enabled: source.enabled, registryStdio: source.registryStdio });
     }
-    await required.lifecycle.recordBundledAgentPluginDigests({ workspaceRoot: world.root, seeded });
+    await required.lifecycle.recordBundledAgentPluginDigests({ workspaceRoot: world.root,
+        seeded: seeded.map(({ pluginId, archiveDigest, enabled }) => ({ pluginId, archiveDigest, enabled })) });
     return new Map(seeded.map(plugin => [plugin.pluginId, plugin]));
 }
 
@@ -992,7 +1004,8 @@ async function readBundledPackage(required: { effects: AddonEffects; sourceDir: 
     for (const path of paths) await readBundledPath({ ...required, sourceDir, path, scan });
     const decoded = checked({ result: await decodeAddonUpload({ archiveReader: required.effects.archiveReader, upload: { kind: 'files',
         files: [...scan.files].map(([path, content]) => ({ path, base64: Buffer.from(content).toString('base64') })) } }) });
-    return { ...decoded, pluginId: manifest.manifest.name, enabled: true };
+    return { ...decoded, pluginId: manifest.manifest.name, enabled: true,
+        registryStdio: registry?.stdioRuntime };
 }
 
 async function resolveRegistryBundle({ effects, path, valid }: { effects: AddonEffects; path: string; valid: boolean }) {
@@ -1005,7 +1018,7 @@ async function resolveRegistryBundle({ effects, path, valid }: { effects: AddonE
     z.literal('plugin.json').parse(basename(manifestPath));
     const sourceDir = dirname(await effects.filesystem.realpath(manifestPath));
     const entries = await effects.filesystem.readdir(sourceDir, { withFileTypes: true });
-    return { sourceDir, entries, pages, stdioEntry };
+    return { sourceDir, entries, pages, stdioEntry, stdioRuntime: stdioEntry ? { sourceDir, entry: stdioEntry } : undefined };
 }
 
 /** Only validated, package-relative binding paths are copied; caches cannot be declared back in. */
