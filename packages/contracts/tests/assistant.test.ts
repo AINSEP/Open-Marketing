@@ -182,10 +182,13 @@ it('accepts additive provider/effort and flat usage while preserving unknown cos
 const providerModel = { id: "example-model", label: "Example model", efforts: [{ id: "default", label: "Default", request: {} }] };
 const providerDeclaration = { protocol: "openai", endpoint: "https://example.test", label: "Example provider", models: [providerModel] };
 
-it("rejects unknown keys within provider models and efforts", () => {
- expect(modelProviderSchema.safeParse({ ...providerDeclaration, models: [{ ...providerModel, unknown: true }] }).success).toBe(false);
+it("strips unknown provider fields and accepts local HTTP model origins", () => {
+ expect(modelProviderSchema.parse({ ...providerDeclaration, models: [{ ...providerModel, unknown: true }] })).toEqual(providerDeclaration);
  const model = { ...providerModel, efforts: [{ ...providerModel.efforts[0], unknown: true }] };
- expect(modelProviderSchema.safeParse({ ...providerDeclaration, models: [model] }).success).toBe(false);
+ expect(modelProviderSchema.parse({ ...providerDeclaration, models: [model] })).toEqual(providerDeclaration);
+ for (const endpoint of ["http://localhost:11434", "http://192.168.1.9:11434"])
+  expect(modelProviderSchema.parse({ ...providerDeclaration, endpoint }).endpoint).toBe(endpoint);
+ expect(modelProviderSchema.safeParse({ ...providerDeclaration, endpoint: "http://example.test" }).success).toBe(false);
 });
 
 it("keeps omitted pricing absent and rejects a non-decimal price", () => {
@@ -221,7 +224,7 @@ it('CLI selections carry preferences while frozen launch policy validates both f
  expect(cliLaunchSchema.safeParse({ ...policy, nativeToolAccess: 'yes' }).success).toBe(false);
  expect(cliDeclarationSchema.safeParse({ runtimeId: 'runtime', execution: 'enabled', apiKey: 'forbidden' }).success).toBe(false);
  expect(cliDeclarationSchema.safeParse({ runtimeId: 'runtime', execution: 'enabled', modelArgv: ['--model', '{model}'], effortArgv: ['--effort', '{effort}'] }).success).toBe(true);
- expect(cliDeclarationSchema.safeParse({ runtimeId: 'runtime', execution: 'deferred' }).success).toBe(true);
+ expect(cliDeclarationSchema.parse({ runtimeId: 'runtime', execution: 'deferred', extra: 'ignored' })).toEqual({ runtimeId: 'runtime', execution: 'deferred' });
  expect(cliHostEnvironmentSchema.safeParse({ HOME: '/owner', OM_AGENT_CONTROL_TOKEN: 'forbidden' }).success).toBe(false);
  expect(cliFailureSchema.safeParse({ code: 'unavailable', category: 'bridge_failed', message: 'private stderr' }).success).toBe(false);
 });

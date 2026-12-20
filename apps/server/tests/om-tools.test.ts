@@ -831,7 +831,7 @@ it('returns specific unavailable tool reasons without changing owner HTTP invent
     }
     try {
         const services = { ...f.services, tools };
-        expect(await tools.list({ context: agent })).toMatchObject({ ok: true, value: { items: expect.arrayContaining([{ name: unavailable.name, description: expect.stringContaining(unavailable.unavailableReason) }].map(item => expect.objectContaining(item))) } });
+        expect(await tools.list({ context: agent, limit: 5 })).toMatchObject({ ok: true, value: { items: expect.arrayContaining([{ name: unavailable.name, description: expect.stringContaining(unavailable.unavailableReason) }].map(item => expect.objectContaining(item))) } });
         expect(await handleOwnerRequest({ context: owner, services, request: { method: 'GET', path: '/api/tools' } }))
             .toMatchObject({ status: 200, body: { ok: true, value: { items: [{ name: unavailable.name }, { name: f.definition.name }], cursor: null } } });
         expect(await handleOwnerRequest({ context: owner, services, request: { method: 'GET', path: '/api/tools/describe/' + unavailable.name } }))
