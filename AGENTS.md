@@ -11,6 +11,9 @@ Feature job ownership and commands: `development/JOBS.md`.
 
 Do not use or index with codebase-memory-mcp (owner, 2026-12-03: off permanently; it re-indexed the repo on every edit). Use rg and direct source reading for discovery.
 
+## Jini first (owner rule, 2026-12-19)
+OM uses Jini; generic code belongs in Jini. Before building anything, check `Jini/CAPABILITIES.md`, the `@jini-ai/*` exports and `@jini-ai/agent-plugins`. That includes plugin hookup, pages, routes, tool search, file reading and connectors. Plugins load only through `jini.plugin.json` and the Jini lifecycle loader. Core code never names a plugin, vendor or provider id, and never reads a plugin's files by path. A real gap goes to Jini as an ask in `Jini/ADS-memory/shared-lessons/inbox.md`, never as OM's own generic version. Every plan and PR body carries a `Jini check:` line. CI enforces this: the `jini-first` workflow runs `development/scripts/jini-first.mjs`, and `development/jini-first-baseline.json` only shrinks. Rule text in `development/COMMON.md` §8.
+
 Four inert applications: studio (React/Vite), desktop (Electron host port), server (HTTP/DB/workers/plugin composition), agent (separate runtime port). A fifth, gateway (hosted edition only: master vendor keys, credit ledger, top-ups), is approved but not built yet; see architecture §13 (amendment 2026-11-30).
 Features import only public `@open-marketing/<name>` packages; caller-owned ports adapt cross-feature needs. Only safety/measure may import policy pure gates. Contracts stay pure. Vendor implementation and configuration live in `content/agent-plugins`. Parked source is linted and stays outside runtime/workspaces.
 

@@ -1,3 +1,4 @@
+import { bindAssistantEventReads } from '../src/assistant-event-reads.js';
 /** Fixture-only broker/Node transport assertions. Written for Coordinator execution. */
 import { createNodeListener } from '@jini-ai/http-kit/node-listener';
 import { readFileSync } from 'node:fs';
@@ -379,7 +380,7 @@ function reconnectState(required: { directory: string; context: CallContext; pro
         async agentPluginState() { return { enabled: true, admitted: true, bundled: false, revision: 'fixture-revision',
             metadata: { provides: ['model'], modelProvider: declaration } }; },
     };
-    const conversations = createConversations({ addons, db, ids, observer, integrations,
+    const conversations = createConversations({ eventReads: bindAssistantEventReads({ kernel: database.kernel }), addons, db, ids, observer, integrations,
         kernel: database.kernel as unknown as Parameters<typeof createConversations>[0]['kernel'],
         stores() { throw new Error('History is unused by model readiness'); } });
     return { native, integrations, addons, conversations };

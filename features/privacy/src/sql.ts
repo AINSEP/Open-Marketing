@@ -2,11 +2,12 @@ import { z } from "zod";
 import { epochSchema, idSchema } from "@open-marketing/contracts";
 import type { CallContext, CallOptions, Outcome, SqlSession, UnitOfWork } from "@open-marketing/contracts";
 import type { PrivacyRepoPort } from "./ports.js";
-import type { ErasureRequest } from "./types.js";
+import type { ErasurePhase, ErasureRequest } from "./types.js";
 import { boundary, checkCreate, checkTransition, failure, parseRequest, sameRecord, validateInput } from "./validation.js";
 
 type Stored = { request: ErasureRequest; version: number };
 type Input = { context: CallContext; request: ErasureRequest };
+type SaveInput = Input & { expectedPhase?: ErasurePhase };
 const rowSchema = z.strictObject({ subject_id: idSchema, requested_at: epochSchema, version: z.number().int().positive().max(Number.MAX_SAFE_INTEGER), payload: z.string().max(256 * 1024) });
 
 /** Inert SQL adapter over the server's transaction/session; never opens a driver or migrates.
@@ -36,7 +37,7 @@ export function createSqlPrivacyRepo(required: { unitOfWork: UnitOfWork }): Priv
     async save(input, options) {
       const parsed = validateWrite({ ...input, options });
       if (!parsed.ok) return parsed;
-      return boundary({ work: () => required.unitOfWork.transaction({ work: ({ session }) => updateRequest({ session, context: input.context, request: parsed.value, options }) }) });
+      return boundary({ work: () => required.unitOfWork.transaction({ work: ({ session }) => updateRequest({ session, context: input.context, request: parsed.value, expectedPhase: input.expectedPhase, options }) }) });
     },
   };
 }
@@ -70,12 +71,13 @@ async function insertRequest(required: Input & { session: SqlSession; options?: 
   return failure({ code: "conflict", message: "Erasure request already exists" });
 }
 /** The transaction protects the read/check/write; the version also detects a racing writer. */
-async function updateRequest(required: Input & { session: SqlSession; options?: CallOptions }): Promise<Outcome<ErasureRequest>> {
+async function updateRequest(required: SaveInput & { session: SqlSession; options?: CallOptions }): Promise<Outcome<ErasureRequest>> {
   const { session, context, request } = required;
   const previous = await readRequest({ session, context, requestId: request.requestId });
   if (!previous.ok) return previous;
   if (required.options?.signal?.aborted) return failure({ code: "cancelled", message: "Privacy operation cancelled" });
   if (!previous.value) return failure({ code: "unavailable", message: "Erasure request missing" });
+  if (required.expectedPhase !== undefined && (previous.value.request.phase !== required.expectedPhase || previous.value.request.status === "complete")) return failure({ code: "conflict", message: "Erasure phase already advanced" });
   const denied = checkTransition({ previous: previous.value.request, next: request });
   if (denied) return denied;
   if (sameRecord({ left: previous.value.request, right: request })) return { ok: true, value: request };

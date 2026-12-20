@@ -1,3 +1,4 @@
+import { createDeadlineSignal } from "@jini-ai/platform/fetch-with-timeout";
 /** Narrow, server-only enhanced offline conversions; upload acceptance never implies attribution. */
 import { isDeepStrictEqual } from "node:util";
 import { z } from "zod";
@@ -129,13 +130,15 @@ async function dispatch(required: { dependencies: Dependencies; prepared: Prepar
         sent = true;
         return dependencies.fetch(url, init);
       };
-      const signal = AbortSignal.any([AbortSignal.timeout(15000), ...(optional?.signal ? [optional.signal] : [])]);
-      const response = await canonicalRpc({ dependencies: { ...dependencies, fetch }, configuration: prepared.configuration, customerId: prepared.configuration.customerId, signal,
-        request: request({ service: "CampaignManagement", path: "OfflineConversions/Apply", body: prepared.payload }) });
-      if (!response.ok) return sent ? unknown() : response;
-      const parsed = z.object({ PartialErrors: z.array(z.unknown()).max(1000).nullable() }).safeParse(response.value);
-      if (!parsed.success || (parsed.data.PartialErrors?.length ?? 0) > 0) return unknown();
-      return { ok: true, value: { status: "delivered" } };
+      const { signal, dispose } = createDeadlineSignal({ waitMs: 15000 }, { signal: optional?.signal });
+      try {
+        const response = await canonicalRpc({ dependencies: { ...dependencies, fetch }, configuration: prepared.configuration, customerId: prepared.configuration.customerId, signal,
+          request: request({ service: "CampaignManagement", path: "OfflineConversions/Apply", body: prepared.payload }) });
+        if (!response.ok) return sent ? unknown() : response;
+        const parsed = z.object({ PartialErrors: z.array(z.unknown()).max(1000).nullable() }).safeParse(response.value);
+        if (!parsed.success || (parsed.data.PartialErrors?.length ?? 0) > 0) return unknown();
+        return { ok: true, value: { status: "delivered" } };
+      } finally { dispose(); }
     } }, optional);
   } catch { return sent ? unknown() : failure({ code: "forbidden" }); }
 }

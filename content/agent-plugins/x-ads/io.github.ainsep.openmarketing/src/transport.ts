@@ -171,6 +171,7 @@ export async function requestXAds(required: { dependencies: Omit<XDependencies, 
     const signing = signingInputs({ dependencies, credential });
     if (!signing.ok) return signing;
     const deadline = dependencies.timeoutSignal({ timeoutMs: 15000 });
+    // JINI gap: this deadline port injects an AbortSignal, while createDeadlineSignal takes a cancellable wait.
     const signal = optional.signal ? AbortSignal.any([deadline, optional.signal]) : deadline;
     signal.throwIfAborted();
     const headers = { Authorization: authorization({ request, credential, ...signing.value }), ...(request.body === undefined ? {} : { "Content-Type": "application/json" }) };

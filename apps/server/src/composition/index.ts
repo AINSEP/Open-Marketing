@@ -1,3 +1,6 @@
+import { bindAssistantEventReads } from '../assistant-event-reads.js';
+import { createKernelSqliteEventLog } from './assistant-event-log.js';
+import { safetyCalendar } from './local-calendar.js';
 import { localAccessPath, localAccessStatusSchema } from '@open-marketing/contracts';
 import { projectToolCatalog } from './tool-catalog-evidence.js';
 import { readSqlAddonChoices } from './bundled-addon-choices.js';
@@ -63,7 +66,7 @@ import { createPendingAuthorizationStore, type OAuthHttpPorts } from '@jini-ai/o
 import { oauthChallengeRules, oauthCallbackPath, oauthMetadataSchema, type IntegrationOAuthProvider } from '../integration-oauth-contracts.js';
 import { createVendorOAuthBindings } from '../integration-oauth-vendors.js';
 import { createIntegrations, modelBrokerServiceId, type Integrations, type IntegrationDependencies } from '../integrations.js';
-import { ownerQuestionMs } from '../run-limits.js';
+import { assistantEventLimit, ownerQuestionMs } from '../run-limits.js';
 import { handleIntegrationRequest, handleOAuthBrowserCallback } from '../inbound/integrations.js';
 import { handleProviderSettingsRequest } from '../inbound/provider-settings.js';
 import { resolveAlertSender } from '../alerts/index.js';
@@ -435,7 +438,7 @@ export async function bootServer(required: {
                 listUsage: () => listProcessUsage({}), samplePrivateMemory: input => sampleProcessPrivateMemory({ pids: input.pids, platform: process.platform }) } }),
             campaigns: createSqlCampaignRepo({ db: campaignDb }, { observer: required.observer }),
             campaignDeployments: bindAgentPluginJobs({ ...required, unit: database.unit }).campaignDeployments,
-            safety: createSqlSafetyRepo({ db: safetyDb, clock: required.clock, ids: required.ids, ownerTimezone: config.value.timezone, observer: required.observer }),
+            safety: createSqlSafetyRepo({ db: safetyDb, clock: required.clock, ids: required.ids, ownerTimezone: config.value.timezone, calendar: safetyCalendar, observer: required.observer }),
             confirmations: resources.confirmations, integrations, approver: localApprover({ credentials: credentials.value }),
         };
         const sharePlugins = await required.io.mediaSharePlugins?.({ env: required.env });
@@ -477,12 +480,15 @@ export async function bootServer(required: {
             audit, dataSchema: createSqliteDataSchemaReader({ reads: database.reads, collections }), contacts: identity.contacts, forms: forms.forms, leads: forms.leads, webEvents: identity.webEvents, privacy: resources.privacy.privacy,
             measure: bindCatalogMeasure({ repo: measure, links: publicServices.links, reports: sandboxPlatformReports(required), clock: required.clock, observer: required.observer }),
         });
-        // Migration 17 supplies these table types on the existing kernel; this assertion opens no second kernel.
+        // The assistant migrations supply these table types on the existing kernel; this assertion opens no second kernel.
         const chatKernel = database.kernel as unknown as KyselyKernel<AssistantDatabase>;
-        const conversations = createConversations({ db: campaignDb, kernel: chatKernel, ids: required.ids, observer: required.observer, integrations, addons: resources.addons, cliInventory: input => agentCliInventory({ agent: resources.agent, refresh: input.refresh, providerEnv: input.providerEnv }),
+        const eventReads = bindAssistantEventReads({ kernel: chatKernel });
+        const conversations = createConversations({ eventReads, db: campaignDb, kernel: chatKernel, ids: required.ids, observer: required.observer, integrations, addons: resources.addons, cliInventory: input => agentCliInventory({ agent: resources.agent, refresh: input.refresh, providerEnv: input.providerEnv }),
             stores: ({ scope }) => createSqliteChatStore({ kernel: chatKernel, scope, clock: { nowMs: () => required.clock.now({}) } }) });
         const exactSecrets = serverFailureSecrets({ env: required.env, ownerToken: credentials.value.token, sessionTokens: [bootstrapToken, studioToken, mcpToken] });
-        const persistence = createAssistantRuns({ kernel: chatKernel, conversations, media, exactSecrets, clock: required.clock, ids: required.ids, observer: required.observer,
+        const eventLog = await createKernelSqliteEventLog({ kernel: chatKernel, clock: { nowMs: () => required.clock.now({}) } },
+            { schemaSetup: 'host', maxEntriesPerRun: assistantEventLimit });
+        const persistence = createAssistantRuns({ eventReads, eventLog, kernel: chatKernel, conversations, media, exactSecrets, clock: required.clock, ids: required.ids, observer: required.observer,
             durable: createDurableRunStore({ kernel: chatKernel, isDaemonRunId: () => true }),
             ledger: createChatRunLedger({ kernel: chatKernel, isDaemonRunId: () => true }, { now: () => required.clock.now({}) }) });
         const manualLeads = bindManualLeads({ ...required, unit: database.unit, reads: database.reads, digestKey, tokens: visits.tokens, subjectLane });

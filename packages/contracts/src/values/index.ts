@@ -98,6 +98,7 @@ function canonicalValue(required: { value: unknown; depth: number }): unknown {
  * @example canonicalizeArguments({ arguments: { b: 1, a: 2 } }) // { ok: true, value: '{"a":2,"b":1}' }
  * @complexity O(n log n) time, O(n) space for accepted JSON; initial serialization precedes bounds checks.
  */
+// JINI gap: code-point ordering would change persisted approval and job digests for numeric and astral keys.
 export function canonicalizeArguments(required: { arguments: unknown }): Outcome<string> {
  try {
   const serialized = JSON.stringify(required.arguments);

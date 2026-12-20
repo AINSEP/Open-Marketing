@@ -1,3 +1,5 @@
+import { bindAssistantEventReads } from '../src/assistant-event-reads.js';
+import { createKernelSqliteEventLog } from '../src/composition/assistant-event-log.js';
 import { META_TOOLS } from '@jini-ai/mcp';
 /** Written-only A2 persistence and real composed broker fixtures; no vendor traffic. */
 import { describe, expect, it, vi } from 'vitest';
@@ -23,7 +25,7 @@ import { emptyUsage } from '../src/model-protocols.js';
 import { createConversations, nameConversation } from '../src/conversations.js';
 import { writeOwnerLanguage } from '../src/owner-language.js';
 import { createAssistantRuns, type AssistantDatabase } from '../src/runs.js';
-import { runDeadlineMs } from '../src/run-limits.js';
+import { assistantEventLimit, runDeadlineMs } from '../src/run-limits.js';
 import { bindServerDatabase } from '../src/composition/database.js';
 import { bindModelCredentials, bootServer } from '../src/composition/index.js';
 import { createNodeBootIo } from '../src/composition/serve.js';
@@ -123,17 +125,22 @@ async function fixture(required: { adapter?: 'memory' | 'sqlite'; integrations?:
  native.exec(await readFile(join(projectRoot, 'apps/server/migrations/0005_chat_backend.sql'), 'utf8'));
  native.exec(await readFile(join(projectRoot, 'apps/server/migrations/0006_alerts.sql'), 'utf8'));
  required.beforeChatUpgrade?.({ native });
- native.exec(await readFile(join(projectRoot, 'apps/server/migrations/0008_chat_store_compatibility.sql'), 'utf8'));
+ for (const file of ['0008_chat_store_compatibility.sql', '0009_assistant_run_retention.sql', '0014_assistant_event_log.sql']) {
+  native.exec(await readFile(join(projectRoot, 'apps/server/migrations', file), 'utf8'));
+ }
  let now = 1000; const clock = { now: () => now }; let id = 0; const ids = { next: () => 'id-' + ++id }; const observer = { observe() {} };
  const db = bindServerDatabase({ native, context, observer });
  const sql: Parameters<typeof createConversations>[0]['db'] = { query: input => db.unit.transaction({ work: ({ session }) => session.query(input) }) };
  const kernel = db.kernel as unknown as KyselyKernel<AssistantDatabase>;
  const addons = required.addons === null ? undefined : required.addons ?? modelAddons({ providers: providerDeclarations });
- const conversations = createConversations({ addons, cliInventory: required.cliInventory, stores: required.adapter === 'memory' ? memoryStores({ now: () => 1000 }) : ({ scope }) => createSqliteChatStore({ kernel, scope, clock: { nowMs: () => 1000 } }),
+ const eventReads = bindAssistantEventReads({ kernel });
+ const conversations = createConversations({ eventReads, addons, cliInventory: required.cliInventory, stores: required.adapter === 'memory' ? memoryStores({ now: () => 1000 }) : ({ scope }) => createSqliteChatStore({ kernel, scope, clock: { nowMs: () => 1000 } }),
   db: sql, kernel, ids, observer,
   integrations: required.integrations ?? { async list() { return { ok: true, value: { items: [], cursor: null } }; } } });
- const runs = createAssistantRuns({ kernel, conversations, clock, ids, observer, media: { readImage: async () => ({ ok: false as const, error: { code: 'unavailable' as const, message: 'unused', retryable: false } }) }, durable: createDurableRunStore({ kernel, isDaemonRunId: () => true }), ledger: createChatRunLedger({ kernel, isDaemonRunId: () => true }) });
- return { conversations, runs, kernel, native, sql, addons, advance(required: { ms?: number } = {}) { now += required.ms ?? 8000; }, close() { native.close(); } };
+ const eventLog = await createKernelSqliteEventLog({ kernel, clock: { nowMs: () => clock.now() } },
+  { schemaSetup: 'host', maxEntriesPerRun: assistantEventLimit });
+ const runs = createAssistantRuns({ kernel, eventLog, eventReads, conversations, clock, ids, observer, media: { readImage: async () => ({ ok: false as const, error: { code: 'unavailable' as const, message: 'unused', retryable: false } }) }, durable: createDurableRunStore({ kernel, isDaemonRunId: () => true }), ledger: createChatRunLedger({ kernel, isDaemonRunId: () => true }) });
+ return { conversations, runs, eventReads, kernel, native, sql, addons, advance(required: { ms?: number } = {}) { now += required.ms ?? 8000; }, close() { native.close(); } };
 }
 
 it('lists conversations saved before the Jini 0.7.4 schema upgrade', async () => {
@@ -255,6 +262,8 @@ it('Jini commits acceptance before launch; exact duplicates persist once, change
   expect(await f.runs.record({ context, event: { ...first, payload: { forged: true } } })).toMatchObject({ ok: false, error: { code: 'conflict' } });
   expect(await f.runs.record({ context, event: event({ runId: receipt.runId, sequence: 3, kind: 'delta' }) })).toMatchObject({ ok: false, error: { code: 'conflict' } });
   expect(value({ result: await f.runs.events({ context, runId: receipt.runId, after: 0 }) }).events).toEqual([first]);
+  expect(f.native.prepare('SELECT cursor, event, data, dedupe_key FROM jini_event_log_entries WHERE run_id=?').all(receipt.runId))
+   .toEqual([{ cursor: 1, event: 'started', data: JSON.stringify(first), dedupe_key: first.eventId }]);
  } finally { f.close(); }
 });
 it('persists the redacted launch refusal on the accepted run', async () => {
@@ -422,21 +431,27 @@ it('freezes one provider connection at acceptance, persists usage, and excludes 
 
 it('rolls back a terminal event when usage storage fails and permits the same event after recovery', async () => {
  const f = await fixture({ integrations: { async list() { return { ok: true, value: { items: [{ pluginId: 'anthropic', connectionId: 'key', status: 'saved' }], cursor: null } }; } } });
- const query = f.kernel.query;
+ const usageEvidence = f.eventReads.usageEvidence;
  try {
   value({ result: await f.conversations.setSettings({ context, settings: { mode: 'model', model: 'claude-sonnet-5-5', connectionId: 'key' } }) });
   const receipt = await accepted({ f });
   const ended = event({ runId: receipt.runId, sequence: 1, kind: 'ended' });
-  f.kernel.query = async () => { throw new Error('Fixture usage read unavailable'); };
+  let sawUncommittedEvent: unknown;
+  f.eventReads.usageEvidence = async () => {
+   sawUncommittedEvent = f.native.prepare('SELECT cursor, event FROM jini_event_log_entries WHERE run_id=?').get(receipt.runId);
+   throw new Error('Fixture usage read unavailable');
+  };
   expect(await f.runs.record({ context, event: ended })).toMatchObject({ ok: false, error: { code: 'unavailable' } });
+  expect(sawUncommittedEvent).toEqual({ cursor: 1, event: 'ended' });
   expect(f.native.prepare('SELECT status,retained_bytes FROM om_assistant_runs WHERE run_id=?').get(receipt.runId))
    .toEqual({ status: 'running', retained_bytes: 0 });
-  expect(f.native.prepare('SELECT sequence FROM om_assistant_events WHERE run_id=?').all(receipt.runId)).toEqual([]);
-  f.kernel.query = query;
+  expect(f.native.prepare('SELECT cursor FROM jini_event_log_entries WHERE run_id=?').all(receipt.runId)).toEqual([]);
+  expect(f.native.prepare('SELECT next_cursor FROM jini_event_log_runs WHERE run_id=?').all(receipt.runId)).toEqual([]);
+  f.eventReads.usageEvidence = usageEvidence;
   value({ result: await f.runs.record({ context, event: ended }) });
   expect(value({ result: await f.runs.events({ context, runId: receipt.runId, after: 0 }) }))
    .toMatchObject({ status: 'completed', events: [ended], usage: { complete: false, costBasis: 'unavailable' } });
- } finally { f.kernel.query = query; f.close(); }
+ } finally { f.eventReads.usageEvidence = usageEvidence; f.close(); }
 });
 
 it('caps durable request intents at 25 and leaves interrupted outcomes unavailable', async () => {
@@ -971,6 +986,8 @@ it('aggregates CLI reports without turning missing costs into zero or erasing kn
   await f.sql.query({ text: 'UPDATE om_assistant_runs SET settings_json=json_set(settings_json,\'$.settings.mode\',\'cli\',\'$.settings.runtimeId\',\'fixture\',\'$.settings.provider\',\'fixture\') WHERE run_id=$1', values: [first.runId] });
   value({ result: await f.runs.record({ context, event: { ...event({ runId: first.runId, sequence: 1, kind: 'ended' }), payload: { usage: { inputTokens: 20, outputTokens: 5, costUsdMicros: '125000' } } } }) });
   expect(value({ result: await f.conversations.usage({ context, runId: first.runId }) })).toMatchObject({ costBasis: 'reported', costUsdMicros: '125000', totalCostUsdMicros: '125000' });
+  expect(value({ result: await f.runs.events({ context, runId: first.runId, after: 0 }) }).usage)
+   .toMatchObject({ costBasis: 'reported', costUsdMicros: '125000', inputTokens: 20, outputTokens: 5 });
   const second = value({ result: await f.runs.start({ context, conversationId: first.conversationId, prompt: 'next', async launch(input) { return { ok: true, value: { ...input, status: 'pending' as const } }; } }) });
   await f.sql.query({ text: 'UPDATE om_assistant_runs SET settings_json=json_set(settings_json,\'$.settings.mode\',\'cli\',\'$.settings.runtimeId\',\'fixture\',\'$.settings.provider\',\'fixture\') WHERE run_id=$1', values: [second.runId] });
   value({ result: await f.runs.record({ context, event: { ...event({ runId: second.runId, sequence: 1, kind: 'ended' }), payload: { usage: { inputTokens: 8, outputTokens: 2 } } } }) });
