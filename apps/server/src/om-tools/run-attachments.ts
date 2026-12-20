@@ -15,7 +15,7 @@ export type ReadRunAttachmentFile = (required: z.output<typeof input> & { contex
 /** This reader has no filesystem roots. Jini owns format detection, extraction, redaction and paging. */
 export function createRunFileReader(_required: Record<string, never>) {
     return createFileReader({ roots: {} }, { extractors: [pdfExtractor, xlsxExtractor],
-        limits: { maxInputBytes: chatDocumentMaxBytes, maxOutputBytes: 32_000 } });
+        limits: { maxInputBytes: chatDocumentMaxBytes, maxOutputBytes: 200_000 } });
 }
 
 /** Keep Jini's bounded content and failures in OM's tool result envelope. */
