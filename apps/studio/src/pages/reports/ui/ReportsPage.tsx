@@ -5,6 +5,7 @@ import { agentHandle, agentHandleSegment } from '@jini-ai/core/agent-handles';
 import { SavedReportChart, defaultSiteChartProvider, useStudioChartProviders } from '../../../features/chart-providers/index.js';
 import { useEmptyChartRegistry, useReports } from '../model/reports.hooks.js';
 import type { ReportsProps } from '../model/reports.hooks.js';
+import './reports.css';
 
 type Charts = { providers: ChartProviderRegistry; loading: boolean; siteProvider: string };
 type Card = ReturnType<typeof useReports>['cards'][number];
@@ -26,8 +27,7 @@ function WithProviders(props: ReportsProps & { charts: NonNullable<ReportsProps[
 function Reports(props: Omit<ReportsProps, 'charts'> & { charts: Charts }) {
   const t = useT();
   const reports = useReports({ api: props.api, runtime: props.runtime });
-  return <section className="settings-card" aria-label={t('Saved reports')}>
-    <h2>{t('Saved reports')}</h2>
+  return <section className="settings-card reports-page" aria-label={t('Saved reports')}>
     {reports.busy && <p role="status">{t('Loading reports…')}</p>}
     {reports.error && <p role="alert">{t(reports.error)}</p>}
     {!reports.busy && !reports.error && reports.cards.length === 0 && <p>{t('No saved reports yet. Ask the assistant to pin a chart from chat.')}</p>}

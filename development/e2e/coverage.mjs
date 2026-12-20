@@ -129,7 +129,7 @@ routeChecks['/audience'] = async ({ scope }) => {
   assert.equal(await scope.locator('[data-planned-sketch]').count(), 0, 'Audience fell back to a planned sketch');
 };
 routeChecks['/reports'] = async ({ scope }) => {
-  await scope.getByRole('heading', { name: 'Saved reports' }).waitFor();
+  await scope.getByRole('region', { name: 'Saved reports' }).waitFor();
   assert.equal(await scope.locator('[data-planned-sketch]').count(), 0, 'Reports fell back to a planned sketch');
 };
 // Calendar is the Calendar agent plugin's own page: its mounted fragment, or a note that sends the owner to Agent Plugins.

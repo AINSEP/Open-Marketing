@@ -2,6 +2,7 @@ import { useI18n, useT } from '@jini-ai/ui';
 import { agentHandle, agentHandleSegment } from '@jini-ai/core/agent-handles';
 import { useAudience } from '../model/audience.hooks.js';
 import type { AudienceProps, AudienceRowView, Segment } from '../model/audience.hooks.js';
+import './audience.css';
 
 type Audience = ReturnType<typeof useAudience>;
 
