@@ -1,7 +1,6 @@
 #!/usr/bin/env node
-/** Start OM in the desktop app (default) or the browser (--browser), rebuilding only when tracked or untracked source changed since the last build.
- * Downloads the cloud build of the current commit when it can.
- * Flags: --browser serves Studio in the default browser instead of Electron; --no-open prints the sign-in link without opening it in browser mode; --build forces a local rebuild; --build-only rebuilds without starting; --no-build starts the last build as is; --dry-run only reports.
+/** Start OM in the desktop app (default) or the browser (--browser) with the cloud build for HEAD.
+ * Flags: --browser serves Studio in the default browser instead of Electron; --no-open prints the sign-in link without opening it in browser mode; --build forces a local rebuild; --build-only prepares the build without starting; --no-build starts the last build as is; --dry-run only reports.
  * --dev (npm run desktop:dev): Studio and the server use workspace source; the agent and plugins use their last build. */
 import { spawn, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
@@ -15,43 +14,68 @@ const paths = ['apps', 'features', 'packages', 'content', 'development/scripts/b
 const packages = ['server', 'studio', 'agent', 'desktop'].flatMap(name => ['--filter', `@open-marketing/${name}...`]);
 
 const git = ({ args }) => spawnSync('git', args, { cwd: root, encoding: 'utf8', maxBuffer: 1 << 28 }).stdout;
-const run = ({ command, args }, options = {}) => spawnSync(command, args, { cwd: root, stdio: 'inherit', ...options }).status ?? 1;
+const run = ({ command, args, ...options }) => spawnSync(command, args, { cwd: root, stdio: 'inherit', ...options }).status ?? 1;
 
-function sourceState() {
+function sourceState({ commit }) {
     const untracked = git({ args: ['ls-files', '-o', '--exclude-standard', '--', ...paths] }).split('\n').filter(Boolean);
     const times = untracked.map(file => `${file}:${statSync(join(root, file)).mtimeMs}`);
-    return createHash('sha256').update(git({ args: ['ls-tree', 'HEAD', '--', ...paths] })).update(git({ args: ['diff', 'HEAD', '--', ...paths] })).update(times.join('\n')).digest('hex');
+    return createHash('sha256').update(commit).update(git({ args: ['ls-tree', 'HEAD', '--', ...paths] })).update(git({ args: ['diff', 'HEAD', '--', ...paths] })).update(times.join('\n')).digest('hex');
 }
 
-/** Use the cloud build of this exact commit when nothing local differs; otherwise build locally.
- * Waits for a build still running. Needs the GitHub CLI; any failure falls back to the local build. */
-function downloadCloudBuild() {
-    if (git({ args: ['status', '--porcelain', '--', ...paths] }).trim()) { console.log('Local changes: building here, one package at a time.'); return false; }
-    const commit = git({ args: ['rev-parse', 'HEAD'] }).trim();
+function findCloudRun({ commit }) {
     const listed = spawnSync('gh', ['run', 'list', '--commit', commit, '--limit', '10', '--json', 'databaseId,status,workflowName'], { cwd: root, encoding: 'utf8' });
-    const cloudRun = listed.status === 0 ? JSON.parse(listed.stdout || '[]').find(({ workflowName }) => workflowName === 'desktop-build') : undefined;
-    if (!cloudRun) { console.log('No cloud build for this commit: building here, one package at a time.'); return false; }
-    console.log('Getting the cloud build for ' + commit.slice(0, 8) + '...');
-    if (cloudRun.status !== 'completed' && run({ command: 'gh', args: ['run', 'watch', String(cloudRun.databaseId), '--exit-status'] })) return false;
+    if (listed.status !== 0) return undefined;
+    try {
+        const runs = JSON.parse(listed.stdout);
+        if (!Array.isArray(runs)) return undefined;
+        return runs.find(candidate => candidate?.workflowName === 'desktop-build' && Number.isInteger(candidate.databaseId));
+    } catch {
+        return undefined;
+    }
+}
+
+/** Fetch the cloud build for HEAD only when the local build inputs match it. */
+function downloadCloudBuild({ commit }) {
+    if (git({ args: ['status', '--porcelain', '--', ...paths] }).trim()) return false;
+    const cloudRun = findCloudRun({ commit });
+    if (!cloudRun) return false;
+    const runId = String(cloudRun.databaseId);
+    if (cloudRun.status !== 'completed' && run({ command: 'gh', args: ['run', 'watch', runId, '--exit-status'], stdio: 'ignore' })) return false;
     const folder = join(root, '.tmp/cloud-build');
     rmSync(folder, { recursive: true, force: true });
-    if (run({ command: 'gh', args: ['run', 'download', String(cloudRun.databaseId), '--name', 'desktop-dist-' + commit, '--dir', folder] })) return false;
-    return run({ command: 'tar', args: ['-xzf', join(folder, 'desktop-dist.tgz')] }) === 0;
+    if (run({ command: 'gh', args: ['run', 'download', runId, '--name', 'desktop-dist-' + commit, '--dir', folder], stdio: 'ignore' })) return false;
+    rmSync(stampFile, { force: true });
+    return run({ command: 'tar', args: ['-xzf', join(folder, 'desktop-dist.tgz')], stdio: 'ignore' }) === 0;
 }
 
-const state = sourceState();
+function buildLocally() {
+    console.warn('Warning: --build runs tsc locally.');
+    rmSync(stampFile, { force: true });
+    return run({ command: 'pnpm', args: ['--workspace-concurrency=1', ...packages, 'build'] })
+        || run({ command: 'pnpm', args: ['om:build-plugins'] });
+}
+
+const commit = git({ args: ['rev-parse', 'HEAD'] }).trim();
+const state = sourceState({ commit });
 const current = existsSync(stampFile) && readFileSync(stampFile, 'utf8') === state;
 const buildOnly = process.argv.includes('--build-only');
+const localBuild = process.argv.includes('--build');
 const devMode = process.argv.includes('--dev');
-const needsBuild = !process.argv.includes('--no-build') && (buildOnly || process.argv.includes('--build') || (!current && !devMode));
+const needsBuild = !process.argv.includes('--no-build') && (buildOnly || localBuild || (!current && !devMode));
 if (process.argv.includes('--dry-run')) {
-    console.log(needsBuild ? 'Would rebuild, then start' : 'Up to date: would start without building');
+    const action = localBuild ? 'Would build locally with tsc' : 'Would fetch the cloud build';
+    console.log(needsBuild ? action : 'Would use the existing build');
     process.exit(0);
 }
-if (needsBuild) {
-    const downloaded = !process.argv.includes('--build') && downloadCloudBuild();
-    const failed = !downloaded && (run({ command: 'pnpm', args: ['--workspace-concurrency=1', ...packages, 'build'] }) || run({ command: 'pnpm', args: ['om:build-plugins'] }));
+if (needsBuild && localBuild) {
+    const failed = buildLocally();
     if (failed) process.exit(failed);
+}
+if (needsBuild && !localBuild) {
+    if (!downloadCloudBuild({ commit })) {
+        console.error(`Cloud build unavailable for ${commit}. Fetch it with gh run download <run-id> --name desktop-dist-${commit} and extract desktop-dist.tgz at the repo root, or push and wait for CI. Use --no-build to start with existing output.`);
+        process.exit(1);
+    }
     mkdirSync(dirname(stampFile), { recursive: true });
     writeFileSync(stampFile, state);
 }
@@ -96,6 +120,6 @@ async function startStudioDev() {
 
 const vite = devMode ? await startStudioDev() : undefined;
 if (vite) env.OM_STUDIO_DEV_URL = studioDevUrl;
-const code = process.argv.includes('--browser') ? await serveInBrowser() : run({ command: 'pnpm', args: ['--filter', '@open-marketing/desktop', 'start'] }, { env });
+const code = process.argv.includes('--browser') ? await serveInBrowser() : run({ command: 'pnpm', args: ['--filter', '@open-marketing/desktop', 'start'], env });
 vite?.kill();
 process.exit(code);
