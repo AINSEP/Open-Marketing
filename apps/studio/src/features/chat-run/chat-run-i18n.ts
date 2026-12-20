@@ -175,7 +175,7 @@ export const chatRunDictionaries: Record<Exclude<Locale, 'en'>, Record<string, s
     "Conversation could not be safely loaded.": "Die Unterhaltung konnte nicht sicher geladen werden.",
     "Could not check local AI tools. Rescan to try again.": "Die lokalen KI-Tools konnten nicht überprüft werden. Starte die Suche erneut.",
     "Could not send right now. Your draft is still here.": "Die Nachricht konnte gerade nicht gesendet werden. Dein Entwurf ist noch da.",
-    "Details: {detail}": "Details: {detail}",
+    "Details: {detail}": "Fehlerdetails: {detail}",
     "Display event limit reached. Reconnect to reconcile.": "Das Anzeigelimit für Ereignisse ist erreicht. Stelle die Verbindung wieder her, um das Ergebnis abzugleichen.",
     "Enter a message of at most 65,536 characters.": "Gib eine Nachricht mit höchstens 65.536 Zeichen ein.",
     "Event cursor gap rejected.": "Lücke in der Ereignisfolge abgewiesen.",
