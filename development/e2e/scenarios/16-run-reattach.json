@@ -20,7 +20,7 @@
     },
     {
       "do": "click",
-      "target": { "role": "link", "name": "Inbox (Soon)" }
+      "target": { "role": "link", "name": "Inbox" }
     },
     {
       "do": "visible",

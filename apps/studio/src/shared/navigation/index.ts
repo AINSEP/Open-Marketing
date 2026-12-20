@@ -162,7 +162,7 @@ export function isCanvasTarget(required: { target: StudioNavigationTarget }): re
 }
 
 /** Sidebar links above every group, in display order: Dashboard first. */
-export const NAV_TOP = ["workspaces", "/chat", "/ai-agents"] as const;
+export const NAV_TOP = ["workspaces", "/ai-agents", "/chat", "playground"] as const;
 
 /** Literal sidebar destinations in display order. */
 export const NAV_GROUPS: readonly { label: string; targets: readonly StudioNavigationTarget[] }[] = [
@@ -172,13 +172,13 @@ export const NAV_GROUPS: readonly { label: string; targets: readonly StudioNavig
   { label: "AUTOMATE", targets: ["/automations", "browser"] },
   { label: "MARKETPLACE", targets: ["/marketplace/creators", "/marketplace/sponsorships", "/marketplace/freelancers", "/marketplace/plugins"] },
   { label: "ADD-ONS", targets: [] },
-  { label: "SYSTEM", targets: ["/connect", "settings", "appearance", "/settings/forms", "/settings/brand", "/settings/messaging", "playground"] },
+  { label: "SYSTEM", targets: ["settings", "appearance", "/settings/forms", "/settings/brand", "/settings/messaging"] },
 ];
 
 /** Bind server-contributed add-on links without changing the permitted routes. */
 export function navigationGroups({ contributions }: { contributions: readonly StudioContribution[] }): typeof NAV_GROUPS {
   const addOns = contributions.flatMap(entry => entry.kind === 'admin' ? [entry.id] : []);
-  return NAV_GROUPS.map(group => group.label === 'ADD-ONS' ? { ...group, targets: addOns } : group);
+  return NAV_GROUPS.map(group => group.label === 'ADD-ONS' ? { ...group, targets: [...addOns, "/connect"] } : group);
 }
 
 export const WORKSPACE_CANVAS_HANDLE = 'workspace-canvas';
@@ -189,5 +189,6 @@ export function navGroupToggleHandle({ id }: { id: string }): string { return ag
 export const navGroupToggleHandles = NAV_GROUPS.map(({ label }) => navGroupToggleHandle({ id: 'nav-' + label.toLowerCase() }));
 
 /** Pages that are not open yet: grayed in the sidebar with a Soon tag, still clickable. */
-export const SOON_TARGETS: ReadonlySet<StudioNavigationTarget> = new Set(["/marketplace/creators", "/marketplace/sponsorships", "/marketplace/freelancers", "/marketplace/plugins", ...plannedNavigationTargetSchema.options.filter(target => target !== "/connect")]);
+export const SOON_TARGETS: ReadonlySet<StudioNavigationTarget> = new Set(["/marketplace/creators", "/marketplace/sponsorships", "/marketplace/freelancers", "/marketplace/plugins", ...plannedNavigationTargetSchema.options,
+  "creative", "campaigns", "/audience", "measure", "/reports", "activity", "browser"]);
 

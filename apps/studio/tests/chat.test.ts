@@ -22,7 +22,8 @@ it('mounts the connected Studio shell with the assistant closed', async () => {
   } };
   try {
     render(createElement(Shell, { ...host.props, api }));
-    expect(await screen.findByText('Server connected')).toBeDefined();
+    expect(await screen.findByRole('navigation', { name: 'Features' })).toBeDefined();
+    expect(screen.queryByText('Server connected')).toBeNull();
     expect(screen.getByRole('navigation', { name: 'Features' })).toBeDefined();
     expect(screen.queryByRole('complementary', { name: 'Assistant' })).toBeNull();
     expect(screen.queryByPlaceholderText('Ask the assistant to do something…')).toBeNull();

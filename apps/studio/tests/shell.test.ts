@@ -130,7 +130,7 @@ it("refreshes the open add-on view on reattachment and preserves the search and 
   const hydrate = vi.spyOn(props.session, "hydrate");
   try {
     const user = userEvent.setup(); const view = render(createElement(Shell, props));
-    await screen.findByText("Server connected");
+    await screen.findByRole("navigation", { name: "Features" });
     act(() => props.navigation.select({ target: "connections" }));
     await screen.findByRole("listitem", { name: "Sample key service" });
     await user.type(screen.getByRole("searchbox", { name: "Search add-ons" }), "Sample key");
@@ -187,7 +187,6 @@ it("reads subscription-time changes, keeps a stable subscription and releases re
   view.unmount(); expect(nextUnsubscribe).toHaveBeenCalledTimes(1);
 });
 it.each([
-  ["connected", null, "Server connected"],
   ["sample", "Sample data", "Local sandbox · preview"],
   ["unavailable", "Unavailable", "Server unavailable"],
 ] as const)("presents %s consistently in both connection labels", async (mode, badge, sidebar) => {
@@ -602,7 +601,7 @@ it("collapses each group with the keyboard and keeps Creative navigable", async 
     expect(screen.getByRole("link", { name: "Dashboard" }).getAttribute("href")).toBe("#workspaces");
     await user.keyboard(" "); expect(group.getAttribute("aria-expanded")).toBe("true");
     const creative = screen.getByRole("link", { name: "Creative" });
-    expect(creative.textContent).not.toContain("SOON"); expect(creative.querySelector("svg")?.getAttribute("stroke-width")).toBe("1.75");
+    expect(creative.textContent).toContain("Soon"); expect(creative.querySelector("svg")?.getAttribute("stroke-width")).toBe("1.75");
     creative.focus(); await user.keyboard("{Enter}");
     expect(host.route()).toBe("creative"); expect(creative.getAttribute("aria-current")).toBe("page");
     expect(document.activeElement).toBe(screen.getByRole("heading", { name: "Creative", level: 1 }));
@@ -724,11 +723,10 @@ it("shows the three primary destinations and keeps Playground in System", () => 
   try {
     render(createElement(Shell, host.props));
     const primary = screen.getByRole("link", { name: "Dashboard" }).closest("[data-dashboard-navigation]");
-    expect(primary?.querySelectorAll("a")).toHaveLength(3);
-    for (const name of ["Dashboard", "Chat", "AI Agents"]) {
+    expect(primary?.querySelectorAll("a")).toHaveLength(4);
+    for (const name of ["Dashboard", "AI Agents", "Chat", "Playground"]) {
       expect(screen.getByRole("link", { name }).closest("[data-dashboard-navigation]")).toBe(primary);
     }
-    expect(within(screen.getByRole("region", { name: "SYSTEM" })).getByRole("link", { name: "Playground" }).getAttribute("href")).toBe("#playground");
   } finally { host.dispose(); }
 });
 

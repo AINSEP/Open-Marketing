@@ -58,8 +58,8 @@ it("lists only the contributed admin links and keeps host navigation intact", ()
   expect(parsed).toMatchObject({ ok: true, value: { contributions } });
   if (!parsed.ok) return;
   const groups = navigationGroups({ contributions: parsed.value.contributions ?? [] });
-  expect(groups.find(group => group.label === 'ADD-ONS')?.targets).toEqual(['/addons/plugins', '/addons/skills']);
-  expect(groups.find(group => group.label === 'SYSTEM')?.targets).toEqual(['/connect', 'settings', 'appearance', '/settings/forms', '/settings/brand', '/settings/messaging', 'playground']);
+  expect(groups.find(group => group.label === 'ADD-ONS')?.targets).toEqual(['/addons/plugins', '/addons/skills', '/connect']);
+  expect(groups.find(group => group.label === 'SYSTEM')?.targets).toEqual(['settings', 'appearance', '/settings/forms', '/settings/brand', '/settings/messaging']);
   const legacy = { ...snapshot, contributions: undefined };
   expect(parseStudioSnapshot({ input: legacy })).toMatchObject({ ok: true, value: { contributions: [] } });
   const explicitEmpty = parseStudioSnapshot({ input: { ...snapshot, contributions: [] } });
@@ -72,10 +72,10 @@ it("keeps Dashboard, Chat and AI Agents above grouped destinations with distinct
   const { NAV_TOP, NAV_GROUPS, ROUTES, NAV_ICONS } = await import("../src/shared/navigation/index.js");
   expect(NAV_GROUPS.map(group => group.label)).toEqual(["CREATE", "AUDIENCE", "INSIGHTS", "AUTOMATE", "MARKETPLACE", "ADD-ONS", "SYSTEM"]);
   const targets = [...NAV_TOP, ...navigationGroups({ contributions: addonEntries }).flatMap(group => group.targets)];
-  expect(targets).toEqual(["workspaces", "/chat", "/ai-agents", "creative", "media-library", "campaigns", "/calendar",
+  expect(targets).toEqual(["workspaces", "/ai-agents", "/chat", "playground", "creative", "media-library", "campaigns", "/calendar",
     "/audience", "/inbox", "measure", "/reports", "activity", "/automations", "browser",
     "/marketplace/creators", "/marketplace/sponsorships", "/marketplace/freelancers", "/marketplace/plugins",
-    "/addons/plugins", "/addons/agent-plugins", "/addons/skills", "/connect", "settings", "appearance", "/settings/forms", "/settings/brand", "/settings/messaging", "playground"]);
+    "/addons/plugins", "/addons/agent-plugins", "/addons/skills", "/connect", "settings", "appearance", "/settings/forms", "/settings/brand", "/settings/messaging"]);
   expect(new Set(targets).size).toBe(targets.length);
   expect(new Set(targets.map(target => ROUTES[target].icon)).size).toBe(targets.length);
   expect(NAV_ICONS.assistant).toContain('<path d="M12 8V4H8" />');
