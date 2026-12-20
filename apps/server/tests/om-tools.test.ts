@@ -829,6 +829,7 @@ it('returns specific unavailable tool reasons without changing owner HTTP invent
     }
     try {
         const services = { ...f.services, tools };
+        expect(await tools.list({ context: agent })).toMatchObject({ ok: true, value: { items: expect.arrayContaining([{ name: unavailable.name, description: expect.stringContaining(unavailable.unavailableReason) }].map(item => expect.objectContaining(item))) } });
         expect(await handleOwnerRequest({ context: owner, services, request: { method: 'GET', path: '/api/tools' } }))
             .toMatchObject({ status: 200, body: { ok: true, value: { items: [{ name: unavailable.name }, { name: f.definition.name }], cursor: null } } });
         expect(await handleOwnerRequest({ context: owner, services, request: { method: 'GET', path: '/api/tools/describe/' + unavailable.name } }))
@@ -2823,12 +2824,14 @@ it('local access lets the agent lock and requires an exact owner card to reopen'
     await vi.waitFor(() => expect(localAccess).toBe('open'));
 });
 
-it('registers theme pack changes as owner-approved writes to the bound Studio frontend', async () => {
+it('requires exact theme pack approval for removal only', async () => {
     const f = await uiFixture();
     try {
         const name = 'om_appearance_theme_pack';
         const tool = f.definitions.find(item => item.name === name);
-        expect(tool).toMatchObject({ policy: 'write', ownerOnly: true, delegatedOwnerApproval: true, sideEffects: 'local' });
+        expect(tool).toMatchObject({ policy: 'write', sideEffects: 'local' });
+        expect(tool!.requiresExactApproval?.({ input: { action: 'install', json: '{}' } })).toBe(false);
+        expect(tool!.requiresExactApproval?.({ input: { action: 'remove', id: 'paper' } })).toBe(true);
         const input = { action: 'remove', id: 'paper' };
         await tool!.invoke({ context: agent, input });
         expect(f.delivered).toContainEqual(expect.objectContaining({ context: agent, name, input }));

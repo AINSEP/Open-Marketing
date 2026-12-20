@@ -3,7 +3,6 @@ import { z } from 'zod';
 import type { ContactService, Subject } from '@open-marketing/contacts';
 import { leadTagDefinitions } from './lead-tags.js';
 import { leadEvidenceDefinitions } from './lead-evidence.js';
-import { localFailure } from '../composition/local-auth.js';
 import { serviceDefinition } from './service-definition.js';
 import { publicationSchema, type FormsService } from '@open-marketing/forms';
 import type { PrivacyService } from '@open-marketing/privacy';
