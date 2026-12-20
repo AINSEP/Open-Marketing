@@ -194,7 +194,7 @@ export const copyRuFaAr = {
     "Default": "پیش‌فرض",
     "Double-check the API key format.": "قالب کلید API را دوباره بررسی کنید.",
     "Each attachment needs a valid name and at least one byte.": "هر پیوست باید نامی معتبر و دست‌کم یک بایت داده داشته باشد.",
-    "Each document must be 100 MiB or smaller.": "اندازهٔ هر سند باید حداکثر ۱۰ مِبی‌بایت باشد.",
+    "Each document must be 100 MiB or smaller.": "اندازهٔ هر سند باید حداکثر ۱۰۰ مِبی‌بایت باشد.",
     "Each image must be 25 MiB or smaller.": "اندازهٔ هر تصویر باید حداکثر ۲۵ مِبی‌بایت باشد.",
     "Enabled add-ons": "افزونه‌های فعال",
     "Estimated cost / incomplete usage; totals include reported amounts only.": "هزینه برآوردی یا داده‌های مصرف ناقص است. مجموع فقط شامل مبالغ گزارش‌شده است.",

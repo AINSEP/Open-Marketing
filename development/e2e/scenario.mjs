@@ -1,7 +1,7 @@
 import { playgroundReport } from './playground-report.mjs';
 import { receiptPdf } from './f10-receipt-fixture.mjs';
 import assert from 'node:assert/strict';
-import { access, readdir, readFile } from 'node:fs/promises';
+import { access, readdir, readFile, truncate, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { z } from 'zod';
 import { chatDocumentMaxBytes, studioNavigationTargetSchema } from '@open-marketing/contracts';
@@ -168,10 +168,18 @@ async function uploadFixture({ fixture }) {
     case 'e2e-video.mp4': return { mimeType: 'video/mp4', buffer: await readFile(new URL('./fixtures/e2e-video.mp4', import.meta.url)) };
     case 'invalid-pdf': return { mimeType: 'application/pdf', buffer: Buffer.from('This file is missing a PDF header.') };
     case 'damaged-pdf': return { mimeType: 'application/pdf', buffer: Buffer.from('%PDF-1.4\n1 0 obj garbage\n%%EOF\n') };
-    case 'oversized-pdf': return { mimeType: 'application/pdf', buffer: Buffer.concat([receiptPdf(), Buffer.alloc(chatDocumentMaxBytes, 0x0a)]) };
     case 'receipt-pdf': return { mimeType: 'application/pdf', buffer: receiptPdf() };
     default: return { mimeType: 'image/png', buffer: fixture === 'alternate-image' ? alternateImage : png };
   }
+}
+
+async function uploadScenarioFile({ ctx, target, step }) {
+  const input = target.and(ctx.session.page.locator(':enabled'));
+  if (step.fixture !== 'oversized-pdf') return input.setInputFiles({ name: step.name, ...await uploadFixture({ fixture: step.fixture }) });
+  const path = join(ctx.base, 'oversized.pdf');
+  await writeFile(path, receiptPdf());
+  await truncate(path, chatDocumentMaxBytes + 1);
+  return input.setInputFiles(path);
 }
 
 export async function perform({ ctx, step: raw }) {
@@ -198,7 +206,7 @@ export async function perform({ ctx, step: raw }) {
     case 'restart': return restart({ ctx });
     case 'value': return until({ check: async () => await target.inputValue() === step.value, label: 'saved form value' });
     case 'deviceValue': return until({ check: async () => await page.evaluate(key => localStorage.getItem(key), step.key) === step.value, label: 'saved device setting' });
-    case 'upload': return target.and(page.locator(':enabled')).setInputFiles({ name: step.name, ...await uploadFixture({ fixture: step.fixture }) });
+    case 'upload': return uploadScenarioFile({ ctx, target, step });
     case 'fixtureUpload': ctx.values[step.save] = await ctx.api({ path: '/api/attachments?name=' + encodeURIComponent(step.name ?? 'e2e-draft.png'), body: step.alternate ? alternateImage : png }); return;
     case 'api': return apiStep({ ctx, step });
     case 'backgroundPrompt': return startBackgroundPrompt({ ctx, step });

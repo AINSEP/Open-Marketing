@@ -337,7 +337,7 @@ export const copyHiUrBn = {
     "Default": "ডিফল্ট",
     "Double-check the API key format.": "এপিআই কী-এর ফরম্যাট আবার পরীক্ষা করুন।",
     "Each attachment needs a valid name and at least one byte.": "প্রতিটি সংযুক্তির বৈধ নাম ও অন্তত এক বাইট ডেটা থাকতে হবে।",
-    "Each document must be 100 MiB or smaller.": "প্রতিটি নথির আকার ১০ MiB বা কম হতে হবে।",
+    "Each document must be 100 MiB or smaller.": "প্রতিটি নথির আকার ১০০ MiB বা কম হতে হবে।",
     "Each image must be 25 MiB or smaller.": "প্রতিটি ছবির আকার ২৫ MiB বা কম হতে হবে।",
     "Enabled add-ons": "সক্রিয় অ্যাড-অন",
     "Estimated cost / incomplete usage; totals include reported amounts only.": "খরচ আনুমানিক বা ব্যবহারের তথ্য অসম্পূর্ণ। মোটে শুধু জানানো অঙ্ক রয়েছে।",

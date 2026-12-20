@@ -451,7 +451,12 @@ async function dispatchDiscovered(required: DiscoveredCall): Promise<Outcome<Ext
       arguments: required.input.arguments, argumentsDigest: argumentsDigest.value,
       pluginDigest: required.binding.connection.revision, schemaFingerprint: sha({ value: (definition.inputSchema.properties as Record<string, unknown>).arguments }) } };
   const attachment = await resolveAttachmentMetadata(required);
-  if (!attachment.ok) return attachment;
+  if (!attachment.ok) {
+    const error = { code: 'attachment_unavailable', message: attachment.error.message };
+    const value: ExternalToolResult = { operationId: required.input.operationId, status: 'failed',
+      content: [{ type: 'text', text: JSON.stringify({ error }) }] };
+    return { ok: true, value };
+  }
   return invokeBound({ ...required, input, attachmentMetadata: attachment.value }, { signal: required.signal });
 }
 
