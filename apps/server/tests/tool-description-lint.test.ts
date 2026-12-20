@@ -5,6 +5,9 @@ type Schema = {
     description?: string;
     properties?: Record<string, Schema>;
     items?: Schema | Schema[];
+    prefixItems?: Schema[];
+    additionalProperties?: Schema | boolean;
+    $defs?: Record<string, Schema>;
     anyOf?: Schema[];
     oneOf?: Schema[];
     allOf?: Schema[];
@@ -13,8 +16,13 @@ type Schema = {
 function children({ schema, path }: { schema: Schema; path: string }) {
     const variants = [...schema.anyOf ?? [], ...schema.oneOf ?? [], ...schema.allOf ?? []];
     const items = Array.isArray(schema.items) ? schema.items : [schema.items ?? {}];
-    return [...variants, ...items.flatMap(item => Object.keys(item).length ? [item] : [])]
-        .flatMap(child => undescribedProperties({ schema: child, path }));
+    const additional = typeof schema.additionalProperties === 'object' ? [schema.additionalProperties] : [];
+    return [
+        ...[...variants, ...items, ...schema.prefixItems ?? [], ...additional]
+            .flatMap(child => undescribedProperties({ schema: child, path })),
+        ...Object.entries(schema.$defs ?? {}).flatMap(([name, child]) =>
+            undescribedProperties({ schema: child, path: path + '.$defs.' + name })),
+    ];
 }
 
 function undescribedProperties({ schema, path }: { schema: Schema; path: string }): string[] {
