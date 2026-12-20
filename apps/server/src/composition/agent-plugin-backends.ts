@@ -1455,7 +1455,6 @@ function unavailable(required: { dependencies: Dependencies; pluginId: string; s
     const admission = capabilityAdmission({ ...required, name: required.contribution.name });
     if (admission) return admission;
     if (required.policy !== 'read' && required.dependencies.mode === 'read_only') return 'Local vendor account mode is read-only';
-    if (required.policy === 'spend' && !required.dependencies.safety) return 'NEEDS: verified vendor financial safety binding';
     return undefined;
 }
 /** Use the same canonical envelopes for legacy tools and typed backend entries.
@@ -1618,6 +1617,9 @@ async function invoke(required: Omit<Execution, 'input' | 'signal'> & { invocati
     const parsed = parseSelection({ contribution: required.contribution, input: required.invocation.input });
     if (!parsed.ok) return parsed;
     const read = toolPolicy({ effects: required.contribution.effects }) === 'read';
+    const policy = toolPolicy({ effects: required.contribution.effects });
+    if (policy === 'spend' && !required.invocation.permit && (required.dependencies.safety || !required.invocation.reviewed))
+        return localFailure({ code: 'forbidden', message: 'Spend approval is required' });
     const egress = required.egress ?? (read ? { reachedWire: false, refused: false } : undefined);
     const execution: Execution = { ...required, egress, context: required.invocation.context, input: parsed.value, signal: required.invocation.signal, authorization: required.invocation.authorization, dispatchPermit: required.invocation.permit };
     try {
@@ -1638,14 +1640,13 @@ function invocationAllowed(required: Execution): Outcome<void> {
     if (required.contribution.name === deploymentName) return localFailure({ code: 'forbidden', message: deploymentRedirect });
     const reason = required.contribution.unavailableReason ?? unavailable({ ...required, policy });
     if (reason) return localFailure({ message: reason });
-    if (policy === 'spend' && !required.dispatchPermit) return localFailure({ code: 'forbidden', message: 'Spend requires the dispatcher safety permit' });
     return { ok: true, value: undefined };
 }
 /** Financial calls already hold withDispatch. Ordinary writes share halt's barrier through egress. */
 async function writeWithBarrier(required: { execution: Execution; execute(): Promise<Outcome<unknown>> }): Promise<Outcome<unknown>> {
     const { execution } = required;
     const locks = execution.dependencies.accountLocks;
-    if (toolPolicy({ effects: execution.contribution.effects }) === 'spend') return required.execute();
+    if (execution.dispatchPermit && toolPolicy({ effects: execution.contribution.effects }) === 'spend') return required.execute();
     const acquired = await locks.acquire({ purpose: 'dispatch', context: execution.context, accountId: execution.input.accountId ?? 'connection:' + execution.input.connectionId }, { signal: execution.signal });
     if (!acquired.ok) return acquired;
     try { return await required.execute(); }

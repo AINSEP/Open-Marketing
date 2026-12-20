@@ -82,6 +82,10 @@ export function createToolInvocation(required: {
     async function prepareFinancial(input: { operation: Operation; definition: OmToolDefinition; signal?: AbortSignal }): Promise<Outcome<void>> {
         const { operation } = input;
         if (operation.policy !== 'spend' && operation.policy !== 'generation') return { ok: true, value: undefined };
+        if (!input.definition.safety || !input.definition.prepareEffect) {
+            operation.classification = 'spend';
+            return { ok: true, value: undefined };
+        }
         try { return await verifiedFinancialRequest(input); }
         catch { return localFailure({ code: 'protocol_mismatch', message: 'Financial binding failed before dispatch; request fresh verified authority' }); }
     }
@@ -114,7 +118,8 @@ export function createToolInvocation(required: {
         const { operation, definition } = input;
         const signal = operationSignal({ operation, signal: input.signal });
         if (operation.policy !== 'spend' && operation.policy !== 'generation') return invokeOrdinary({ ...input, signal });
-        if (!definition.safety || !operation.approvalId) return localFailure({ code: 'forbidden', message: 'Financial authority is unavailable' });
+        if (!operation.approvalId) return localFailure({ code: 'forbidden', message: 'Spend approval is required' });
+        if (!definition.safety || !definition.prepareEffect) return invokeOrdinary({ ...input, signal });
         const request = { ...operation.request, approvalId: operation.approvalId, policyRevision: 0 };
         if (request.pausedCampaignCalls && operation.call.name === 'om_campaign_deploy_paused')
             return definition.invoke({ context: input.context, input: structuredClone(operation.call.input), authorization: request, signal });
