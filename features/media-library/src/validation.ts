@@ -25,7 +25,7 @@ const importUrlSchema = z.url().max(2048).refine(raw => {
   catch { return false; }
 }, 'Image source must use HTTPS or local HTTP without embedded credentials');
 export const importSchema = z.strictObject({ sourceUrl: importUrlSchema, allowLocal: z.boolean().optional(), operationId: idSchema, expectedDigest: digestSchema.optional(), provenance: provenanceSchema })
-  .refine(value => value.operationId === value.provenance.operationId);
+  .refine(value => value.operationId === value.provenance.operationId && (new URL(value.sourceUrl).protocol !== 'http:' || value.allowLocal === true));
 const isoSchema = z.iso.datetime({ offset: true });
 const pixelsSchema = z.number().int().positive().max(8000).nullable();
 /** CMS origin metadata is independent of OM's marketing evidence. Legacy rows omit it. */
