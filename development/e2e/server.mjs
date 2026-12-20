@@ -192,9 +192,10 @@ function fixtureCreativeRenderer() {
 
 function configureAgentEffects({ io, env, config }) {
   const fixturePicker = ['41', '59', '76'].includes(config.scenario);
-  if (!fixturePicker && !(config.liveCli && env.OM_E2E_CODEX_HOME)) return;
+  if (!fixturePicker && !env.JINI_DRIVER_DIR && !(config.liveCli && env.OM_E2E_CODEX_HOME)) return;
   io.agentEffects = createNodeAgentEffects({
     projectRoot: root, stateRoot: env.OM_STATE_ROOT, ids: { next: () => randomUUID() },
+    externalDriverDirectory: env.JINI_DRIVER_DIR,
     hostEnvironment: env.OM_E2E_CODEX_HOME ? { ...env, CODEX_HOME: env.OM_E2E_CODEX_HOME } : env,
   });
   if (fixturePicker) installPickerInventory({ effects: io.agentEffects, state: env.OM_STATE_ROOT });

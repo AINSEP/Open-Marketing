@@ -50,11 +50,11 @@ accepts an absolute executable path in `OM_E2E_CHROMIUM` or
 `PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH`. Set `OM_E2E_HEADED=1` during setup to
 prepare Xvfb for a headed run, then use `xvfb-run -a` with `--headed`.
 
-Named batches currently use the scripted model. `JINI_EXTERNAL_DRIVER=1`
-reports a prerequisite failure until Jini publishes `external-driver` and
-`jini-driver` and OM wires the selection. The Cloud task will keep one
-driver for the batch, using a private per-run token and OM's existing tools
-and approvals.
+Named batches default to the scripted model. For AI batches, set
+`JINI_EXTERNAL_DRIVER=1` and provide an empty private `JINI_DRIVER_DIR` on
+the same host and under the same user as the CLI. The runner checks for the
+published driver before starting the browser. Studio Stop cancels the OM
+run and its Jini exchange.
 
 ## How to read a trace
 

@@ -111,7 +111,9 @@ async function stopChild(required: { child: ChildProcess; directory: string; run
  * store path, sandbox configuration and validated host login identity. No server keys, DB path or owner token.
  * @example const effects = createNodeAgentEffects({ projectRoot, stateRoot, ids });
  */
-export function createNodeAgentEffects(required: { projectRoot: string; stateRoot: string; ids: IdPort; hostEnvironment?: Readonly<Record<string, string | undefined>> }): AgentEffects {
+export function createNodeAgentEffects(required: { projectRoot: string; stateRoot: string; ids: IdPort; hostEnvironment?: Readonly<Record<string, string | undefined>>; externalDriverDirectory?: string }): AgentEffects {
+    if (required.externalDriverDirectory && (process.env.NODE_ENV === 'production' || process.env.JINI_PACKAGED === '1' || process.versions.electron))
+        throw new Error('External driver requires an unpackaged fixture host');
     const hostEnvironment = { ...agentProviderEnvironment({ env: required.hostEnvironment ?? {} }), ...agentHostEnvironment({ env: required.hostEnvironment ?? {} }) };
     const runtime: HttpRuntime = { fetch, ids: required.ids, env: {}, deadline: { create({ timeoutMs }) {
         const controller = new AbortController(); const timer = setTimeout(() => controller.abort(), timeoutMs);
@@ -125,6 +127,7 @@ export function createNodeAgentEffects(required: { projectRoot: string; stateRoo
             child = spawn(process.execPath, [join(required.projectRoot, 'apps/agent/dist/composition/serve.js')], {
                 cwd: directory, env: { ...hostEnvironment, OM_MODE: 'local-sandbox', OM_AGENT_SERVER_URL: input.serverUrl,
                     OM_AGENT_CODEX_STORE: join(required.stateRoot, 'codex-state'),
+                    OM_AGENT_EXTERNAL_DRIVER_DIR: required.externalDriverDirectory,
                     OM_AGENT_INSTANCE_ID: input.instanceId, OM_AGENT_CONTROL_TOKEN: input.controlToken, OM_AGENT_GRANT_KEY: input.grantKey },
                 stdio: ['ignore', 'pipe', 'pipe'], shell: false,
             });

@@ -23,7 +23,9 @@ export interface CliTurnRunner {
   executeTool(required: { call: ProviderToolCall; signal?: AbortSignal }): Promise<ProviderToolResult>; onText(required: { text: string }): void;
   onTextBoundary(): void; onUsage(required: NonNullable<ModelRun['usage']>): void }): Promise<CliSession | void>;
 }
-interface ModelDependencies { clock: ClockPort; ids: IdPort; client: ModelClient; adapters?: ProviderTurnAdapters; cli?: CliTurnRunner }
+export type ExternalDriverTurn = Pick<Parameters<CliTurnRunner['run']>[0], 'tools' | 'signal' | 'executeTool' | 'onText'>
+ & { runId: string; system?: string; prompt: string };
+interface ModelDependencies { externalDriver?: (turn: ExternalDriverTurn) => Promise<void>; clock: ClockPort; ids: IdPort; client: ModelClient; adapters?: ProviderTurnAdapters; cli?: CliTurnRunner }
 
 function failure<T>(required: { code: AppError['code'] }): Outcome<T> {
     return { ok: false, error: { code: required.code, message: 'Model run unavailable', retryable: false } };
@@ -166,7 +168,7 @@ async function performCliTurn(required: Turn): Promise<CliSession | void> {
 }
 async function performModelTurn(required: Turn): Promise<void> {
  const { state, deps } = required;
- if (!deps.adapters || !required.context.protocol || !required.context.settings.provider) throw new Error('Model adapters unavailable');
+ if (!required.context.protocol || !required.context.settings.provider) throw new Error('Model adapters unavailable');
     const run = state.request;
     const current = { role: 'user' as const, content: run.prompt + studioScreenPrompt({ run }) + studioDrawingPrompt({ run }) + attachmentPrompt({ context: required.context }), ...(required.context.images?.length ? { images: required.context.images } : {}) };
     const messages = [...required.context.messages.slice(-39).map(message => ({ role: message.role, content: message.text })), current];
@@ -177,6 +179,16 @@ async function performModelTurn(required: Turn): Promise<void> {
         const budget = modelBrokerMaxBytes - 256 * 1024 - Buffer.byteLength(JSON.stringify({ messages, tools, system }));
         current.content += inlineDocuments({ documents: required.documents, budget });
     }
+    if (deps.externalDriver) {
+        await deps.externalDriver({
+            runId: run.runId, system, signal: state.signal, tools: state.tools,
+            prompt: messages.map(({ role, content }) => role + ': ' + content).join('\n\n'),
+            executeTool: input => callOmTool({ ...required, ...input }),
+            onText: ({ text }) => providerEvent({ ...required, event: { type: 'text_delta', delta: text } }),
+        });
+        return;
+    }
+    if (!deps.adapters) throw new Error('Model adapters unavailable');
     const result = await runProviderToolTurn({ protocol: required.context.protocol, adapters: deps.adapters, apiKey: state.request.runBearer!,
         model: required.context.settings.model, system, messages, tools,
         executeTool: call => callOmTool({ call, state, deps }), onEvent: event => providerEvent({ event, ...required }),
