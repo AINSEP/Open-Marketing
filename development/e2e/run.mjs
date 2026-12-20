@@ -1,22 +1,22 @@
 import assert from 'node:assert/strict';
-import { appendFile, mkdir, readFile, readdir, copyFile, writeFile } from 'node:fs/promises';
+import { constants } from 'node:fs';
+import { access, appendFile, mkdir, readFile, readdir, copyFile, rm, stat, writeFile } from 'node:fs/promises';
 import { randomUUID } from 'node:crypto';
 import { createRequire } from 'node:module';
-import { dirname, join, resolve } from 'node:path';
+import { dirname, isAbsolute, join, resolve } from 'node:path';
 import { test } from 'node:test';
 import { setTimeout as wait } from 'node:timers/promises';
 import { parseArgs } from 'node:util';
 import { z } from 'zod';
-import { chromium } from 'playwright-core';
 import { openDesktop } from './desktop.mjs';
 import { assertWithinClocks, caps, caseDiagnostic, laneClocks, startClock, stopClock, summaryTable } from './budget.mjs';
-import { infra, logTail, loopback, ownerSetupTimeoutMs, paths, root, scratch } from './environment.mjs';
+import { infra, logTail, loopback, ownerSetupTimeoutMs, paths, root, rotateState, scratch } from './environment.mjs';
 import { rows, runRecords, saveEvidence, usage } from './evidence.mjs';
 import { fixtureTls } from './fake-services/tls.mjs';
 import { fixtureValues, startSites } from './fake-services/sites.mjs';
 import { writeToolEvidence } from './tool-coverage/om-evidence.mjs';
 import { executeScenario, loadScenarios, studioLandmark } from './scenario.mjs';
-import { openWeb, restrictPages } from './web.mjs';
+import { openBatchWeb, openWeb, restrictPages } from './web.mjs';
 import { verifyCoverageList } from './coverage.mjs';
 import { configureCli, stageCli, verifyCliLaunches } from './live-cli.mjs';
 import { cliSelection, runtimeName } from './cli-runtimes.mjs';
@@ -26,6 +26,7 @@ const directory = join(root, 'development/e2e');
 const surfaces = ['web', 'desktop'];
 const maxDefault = 15;
 const summaryRows = [];
+const externalDriverPrerequisite = 'JINI_EXTERNAL_DRIVER=1 requires the published Jini external-driver runtime and jini-driver integration';
 const replaySchema = z.object({ scenario: z.string(), surface: z.enum(['web', 'desktop']),
   model: z.object({ provider: z.string(), model: z.string(), effort: z.string().optional() }),
   turns: z.array(z.object({ digest: z.string().regex(/^[a-f0-9]{64}$/), stream: z.string().max(2_097_152) })).min(1).max(80) });
@@ -35,24 +36,46 @@ function readJson({ path }) {
 }
 
 async function flags({ argv }) {
+  // TODO(Jini external-driver release): select the published runtime in Studio with loopback and a per-run token.
+  assert(process.env.JINI_EXTERNAL_DRIVER !== '1', externalDriverPrerequisite);
   const { values: { 'live-cli': legacyCli, runtime, ...values } } = parseArgs({ args: argv, options: { scenario: { type: 'string' },
     surface: { type: 'string' }, headed: { type: 'boolean' }, live: { type: 'boolean' }, 'live-cli': { type: 'boolean' },
-    attempts: { type: 'string' }, replay: { type: 'string' }, runtime: { type: 'string' }, trace: { type: 'string' }, shard: { type: 'string' } } });
+    attempts: { type: 'string' }, replay: { type: 'string' }, runtime: { type: 'string' }, trace: { type: 'string' }, shard: { type: 'string' },
+    cases: { type: 'string' }, batch: { type: 'string' } } });
   const selectedRuntime = runtime === undefined ? (legacyCli ? 'codex' : undefined) : runtimeName.parse(runtime);
   const liveCli = !!selectedRuntime;
-  assert(!(values.live && liveCli), 'HTTP and CLI live lanes are mutually exclusive');
-  if (values.surface) z.enum(surfaces).parse(values.surface);
-  assert(!liveCli || !values.surface || values.surface === 'web', 'Live CLI only runs in visible web Chromium');
-  if (values.attempts) assert(liveCli && values.scenario && ['1', '5'].includes(values.attempts), 'Repeat only one selected live CLI case');
+  const batchCases = namedCases({ values }, { liveCli });
+  validateLaneFlags({ values, liveCli });
   const trace = z.string().trim().min(1).max(4096).transform(path => resolve(path)).optional().parse(values.trace);
   const shard = parseShard({ value: values.shard });
   assert(!shard || !(values.live || liveCli || values.replay || values.scenario), 'Shard only a whole scripted lane');
-  if (!values.replay) return { ...values, trace, liveCli, runtime: selectedRuntime, shard };
-  assert(!(values.live || liveCli), 'Replay and live are mutually exclusive');
+  if (!values.replay) return { ...values, trace, liveCli, runtime: selectedRuntime, shard, batchCases };
   const replay = replaySchema.parse(await readJson({ path: values.replay }));
   assert(!values.scenario || values.scenario === replay.scenario, 'Replay targets a different scenario');
   assert(!values.surface || values.surface === replay.surface, 'Replay targets a different surface');
   return { ...values, trace, liveCli, scenario: replay.scenario, surface: replay.surface, replay: replay.turns, replayModel: replay.model };
+}
+
+function validateLaneFlags({ values, liveCli }) {
+  assert(!(values.live && liveCli), 'HTTP and CLI live lanes are mutually exclusive');
+  if (values.surface) z.enum(surfaces).parse(values.surface);
+  assert(!liveCli || !values.surface || values.surface === 'web', 'Live CLI only runs in visible web Chromium');
+  if (values.attempts) assert(liveCli && values.scenario && ['1', '5'].includes(values.attempts), 'Repeat only one selected live CLI case');
+  if (values.replay) assert(!(values.live || liveCli), 'Replay and live are mutually exclusive');
+}
+
+function namedCases({ values }, { liveCli = false } = {}) {
+  if (values.batch === undefined && values.cases === undefined) return undefined;
+  const count = Number(z.string().regex(/^(?:1[5-9]|2\d|30)$/).parse(values.batch ?? '20'));
+  assert(values.cases, '--batch requires --cases with comma-separated scenario IDs');
+  assert(!values.scenario && !values.replay && !values.shard && !values.attempts && !values.trace,
+    '--cases supplies its own selection, attempt count and per-case trace');
+  assert(!values.live && !liveCli && (!values.surface || values.surface === 'web'),
+    '--cases currently supports scripted web sessions only');
+  const ids = [];
+  for (const id of values.cases.split(',')) ids.push(id.trim());
+  assert(ids.length === count && new Set(ids).size === count && ids.every(Boolean), 'Expected ' + count + ' distinct case IDs');
+  return ids;
 }
 
 async function manifests() {
@@ -124,16 +147,18 @@ function ownerApi({ ctx }) {
   };
 }
 
-async function setup({ pair, options, config, plugins, isolated, sites, dates }) {
+async function setup({ pair, options, config, plugins, isolated, sites, dates }, { shared } = {}) {
   const files = paths(isolated);
   const values = { ...dates, fixture: sites.origin, fixtureHttps: sites.landing ?? sites.origin.replace('http:', 'https:'), northstar: sites.northstar ?? sites.origin };
   const ctx = { ...isolated, files, values, sites, scenario: pair.scenario, live: !!(options.live || options.liveCli), manifests: plugins };
-  if (allowsCompanion({ pair, options })) await stageCompanion({ ctx });
+  const discovery = join(ctx.env.HOME, '.local', 'share', 'ainsep');
+  if (allowsCompanion({ pair, options })) await stageCompanion({ ctx, discovery });
+  else if (shared) await rm(join(discovery, 'companion.json'), { force: true });
   await writeFile(files.config, JSON.stringify({ ...config, values, fixtureOrigin: sites.origin, northstar: sites.northstar,
     landing: sites.landing, fixture: pair.scenario.hardFixture, scenario: pair.scenario.id, turns: options.liveCli ? [] : pair.scenario.modelTurns, replay: options.replay,
     live: !!options.live, liveCli: !!options.liveCli }), { mode: 0o600 });
-  ctx.launch = ({ deferBootstrap = false } = {}) => pair.surface === 'desktop' ? openDesktop(isolated)
-    : openWeb({ ...isolated, headed: options.liveCli || options.headed, deferBootstrap, timeStartup: pair.scenario.id === '59' });
+  ctx.launch = shared?.web.open ?? (({ deferBootstrap = false } = {}) => pair.surface === 'desktop' ? openDesktop(isolated)
+    : openWeb({ ...isolated, headed: options.liveCli || options.headed, deferBootstrap, timeStartup: pair.scenario.id === '59' }));
   ctx.api = ownerApi({ ctx });
   ctx.configureModel = () => options.liveCli ? configureCli({ ctx, runtime: options.runtime }) : configureModel({ ctx, config, options });
   return ctx;
@@ -144,8 +169,7 @@ function allowsCompanion({ pair, options }) {
   return !options.liveCli && fixture !== 'browser-trust' && !fixture?.startsWith('hard3-');
 }
 
-async function stageCompanion({ ctx }) {
-  const discovery = join(ctx.env.HOME, '.local', 'share', 'ainsep');
+async function stageCompanion({ ctx, discovery }) {
   const entry = join(ctx.state, 'ainsep.mjs');
   await mkdir(discovery, { recursive: true, mode: 0o700 });
   await copyFile(join(directory, 'fake-services/ainsep.mjs'), entry);
@@ -260,33 +284,72 @@ function errorDetail({ failure, config, faults, consumed, unpriced }) {
   return consumed ? '' : 'Scripted model turns remained unconsumed';
 }
 
-async function attempt({ pair, options, config, plugins, destination }) {
-  await mkdir(destination, { recursive: true, mode: 0o700 });
+async function chromiumPath() {
+  const override = process.env.OM_E2E_CHROMIUM ?? process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH;
+  if (override === undefined) return undefined;
+  assert(isAbsolute(override) && (await stat(override)).isFile(), 'Chromium override must be an absolute executable path');
+  await access(override, constants.X_OK);
+  return override;
+}
+
+async function attemptScratch({ options }) {
+  const executable = await chromiumPath();
   const isolated = await scratch();
-  Object.assign(isolated.env, traceEnvironment({ path: options.trace, scenario: pair.scenario.id }), { OM_E2E_CHROMIUM: chromium.executablePath() });
+  try {
+    if (executable) isolated.env.OM_E2E_CHROMIUM = executable;
+    if (options.liveCli) await stageCli({ isolated, runtime: options.runtime });
+    return isolated;
+  } catch (error) {
+    await isolated.remove();
+    throw error;
+  }
+}
+
+async function attempt({ pair, options, config, plugins, destination }, { shared } = {}) {
+  await mkdir(destination, { recursive: true, mode: 0o700 });
+  const isolated = shared?.isolated ?? await attemptScratch({ options });
+  Object.assign(isolated.env, traceEnvironment({ path: options.trace, scenario: pair.scenario.id }));
   let sites;
   try {
-    if (options.liveCli) await stageCli({ isolated, runtime: options.runtime });
     const dates = fixtureValues({ now: Date.now() });
     const fixture = pair.scenario.hardFixture;
-    const tls = fixture === 'hard3-attribution' ? await fixtureTls({ base: isolated.base }) : undefined;
+    const tls = fixture === 'hard3-attribution' ? await fixtureTls({ base: isolated.state }) : undefined;
     sites = await startSites({ dates, fixture, tls });
-    const ctx = await setup({ pair, options, config, plugins, isolated, sites, dates });
+    const ctx = await setup({ pair, options, config, plugins, isolated, sites, dates }, { shared });
     ctx.destination = destination;
-    let failure = await exerciseAndVerify({ ctx, options });
-    const isVisualSweep = ctx.scenario.steps.some(({ do: action }) => action === 'visualSweep');
-    if (!failure && ctx.session?.page && !isVisualSweep) await ctx.session.page.screenshot({ path: join(destination, 'final.png') });
-    if (failure) await failureSnapshot({ page: ctx.session?.page, destination });
-    if (ctx.session?.headed) await wait(3500);
-    try { await ctx.session?.close(); }
-    catch (error) { failure ??= infra({ message: 'Owned browser or desktop did not close cleanly', cause: error }); }
+    const failure = await exerciseAttempt({ ctx, options }, { shared });
     await keepServerLog({ isolated, config, destination });
     const result = await inspect({ ctx, pair, options, destination, config, failure });
     await writeToolEvidence({ ctx, result });
-    return result;
+    return { ...result, bootFailed: !ctx.owner };
   } finally {
-    try { await sites?.close(); } finally { await isolated.remove(); }
+    try { await sites?.close(); } finally { if (!shared) await isolated.remove(); }
   }
+}
+
+async function exerciseAttempt({ ctx, options }, { shared } = {}) {
+  let failure;
+  try {
+    failure = await exerciseAndVerify({ ctx, options });
+    await recordScreen({ ctx, failure });
+  } catch (error) {
+    failure ??= error;
+  }
+  try {
+    if (shared) await shared.web.stop();
+    else await ctx.session?.close();
+  } catch (error) {
+    failure ??= infra({ message: 'Owned session did not close cleanly', cause: error });
+  }
+  return failure;
+}
+
+async function recordScreen({ ctx, failure }) {
+  const { destination, session } = ctx;
+  const visualSweep = ctx.scenario.steps.some(({ do: action }) => action === 'visualSweep');
+  if (failure) await failureSnapshot({ page: session?.page, destination });
+  else if (session?.page && !visualSweep) await session.page.screenshot({ path: join(destination, 'final.png') });
+  if (session?.headed) await wait(3500);
 }
 
 async function exerciseAndVerify({ ctx, options }) {
@@ -312,7 +375,7 @@ async function failureSnapshot({ page, destination }) {
   if (text) await writeFile(join(destination, 'failure-page.txt'), text + '\n', { mode: 0o600 });
 }
 
-// The scratch tree is deleted after each attempt; keep the server's stderr as evidence.
+// Preserve this server's stderr before its scratch files are cleared.
 async function keepServerLog({ isolated, config, destination }) {
   const text = await logTail({ path: isolated.log, lines: 400 });
   if (text) await writeFile(join(destination, 'server.log'), redact({ text, config }) + '\n', { mode: 0o600 });
@@ -363,6 +426,81 @@ function verdict({ results, knownRed, options }) {
   return { fail: !knownRed, label: knownRed ? 'still broken: ' + knownRed : 'FAIL', passes };
 }
 
+function selectBatch({ scenarios, ids }) {
+  const isolatedSteps = new Set(['startupTiming', 'loginRecovery', 'desktopLifecycle', 'restart']);
+  const selected = [];
+  for (const id of ids) {
+    const scenario = scenarios.find(({ id: scenarioId }) => scenarioId === id);
+    assert(scenario, 'Unknown batch case: ' + id);
+    assert(scenario.surfaces.includes('web') && ![...scenario.seed, ...scenario.steps].some(step => isolatedSteps.has(step.do)),
+      'Batch case requires an isolated launch: ' + id);
+    selected.push({ scenario, surface: 'web' });
+  }
+  return selected;
+}
+
+async function createBatch({ options }) {
+  const isolated = await attemptScratch({ options });
+  try {
+    return { isolated, web: await openBatchWeb({ isolated }, { headed: options.headed }) };
+  } catch (error) {
+    await isolated.remove();
+    throw error;
+  }
+}
+
+async function closeBatch({ batch }) {
+  const shared = batch.current;
+  if (!shared) return;
+  batch.current = undefined;
+  try { await shared.web.close(); } finally { await shared.isolated.remove(); }
+}
+
+async function batchAttempt({ batch, pair, options, plugins, config, destination }) {
+  try {
+    batch.current ??= await createBatch({ options });
+    return await attempt({ pair, options, plugins, config, destination }, { shared: batch.current });
+  } catch (error) {
+    const detail = cleanMessage({ error, config });
+    await mkdir(destination, { recursive: true, mode: 0o700 })
+      .then(() => writeFile(join(destination, 'runner-error.txt'), detail + '\n', { mode: 0o600 }))
+      .catch(() => undefined);
+    return { hard: true, pass: false, detail };
+  }
+}
+
+async function resetBatch({ isolated, web }) {
+  await web.reset();
+  await rotateState(isolated);
+}
+
+async function runBatchCase({ batch, pair, options, plugins, config, destination }) {
+  const shared = batch.current;
+  const first = { batch, pair, options: { ...options, trace: join(destination, 'trace.sqlite') }, plugins, config, destination };
+  if (!shared) return batchAttempt(first);
+  const resetFailure = await resetBatch(shared).catch(error => error);
+  const result = resetFailure ? undefined : await batchAttempt(first);
+  if (result && !result.bootFailed) return result;
+  const reason = resetFailure ? cleanMessage({ error: resetFailure, config }) : result.detail;
+  const cleanup = await closeBatch({ batch }).catch(error => cleanMessage({ error, config }));
+  const next = join(dirname(destination), 'reset-relaunch');
+  const recovered = await batchAttempt({ ...first, destination: next, options: { ...options, trace: join(next, 'trace.sqlite') } });
+  return { ...recovered, reset: [reason, cleanup].filter(Boolean).join(' · ') };
+}
+
+async function runBatch({ selected, options, plugins, config, evidence, report }) {
+  const batch = {};
+  await writeFile(join(evidence, 'report.md'), report.join('\n') + '\n');
+  try {
+    for (const pair of selected) {
+      const destination = join(evidence, pair.scenario.id + '-web', '1');
+      const result = await runBatchCase({ batch, pair, options, plugins, config, destination });
+      const trace = join(result.reset === undefined ? destination : join(dirname(destination), 'reset-relaunch'), 'trace.sqlite');
+      await reportPair({ pair, options: { ...options, trace }, report, results: [result] }, { evidence });
+    }
+  } finally { await closeBatch({ batch }); }
+}
+
 async function run({ options, evidence, report }) {
   if (options.live && !process.env.OM_E2E_MODEL_KEY) {
     report.push('Live lane skipped because OM_E2E_MODEL_KEY is absent.');
@@ -379,9 +517,15 @@ async function run({ options, evidence, report }) {
   const config = modelConfiguration({ plugins, options, env: process.env });
   const scenarios = await loadScenarios({ directory: join(directory, 'scenarios') });
   await verifyCoverageList({ scenarios });
+  report.push(modelLabel({ options, model: config.model }), '');
+  if (options.batchCases) return runBatch({ selected: selectBatch({ scenarios, ids: options.batchCases }),
+    options, plugins, config, evidence, report });
+  await runLane({ options, evidence, report, plugins, config, scenarios });
+}
+
+async function runLane({ options, evidence, report, plugins, config, scenarios }) {
   const selected = shardCases({ pairs: cases({ scenarios: scenarios.filter(({ id }) => !options.scenario || id === options.scenario), options }), shard: options.shard });
   assert(selected.length, 'No scenario matches the requested lane and surface');
-  report.push(modelLabel({ options, model: config.model }), '');
   let stopped = false;
   for (const pair of selected) {
     if (stopped) {
@@ -405,7 +549,6 @@ function modelLabel({ options, model }) {
 
 // Attempts run first; node:test only reports the verdict, so report.md is complete when written.
 async function runPair({ pair, options, plugins, config, evidence, report }) {
-  const { scenario, surface } = pair;
   assertWithinClocks();
   const timed = laneClocks({ options }).scenario;
   let results;
@@ -417,14 +560,23 @@ async function runPair({ pair, options, plugins, config, evidence, report }) {
   } finally {
     if (timed) stopClock({ name: 'scenario' });
   }
-  if (options.trace) printIncidentCommands({ path: options.trace, results });
+  return reportPair({ pair, options, report, results });
+}
+
+async function reportPair({ pair, options, report, results }, { evidence } = {}) {
+  const { scenario, surface } = pair;
   const knownRed = matchesTrackedFailure({ scenario, results }) ? scenario.knownRed : undefined;
   const result = caseVerdict({ scenario, results, knownRed, options });
   const details = [...new Set(results.map(({ detail }) => detail).filter(Boolean))].join(' · ');
-  const summary = result.label + ' (' + result.passes + '/' + results.length + ')';
+  const reset = results.find(({ reset }) => reset !== undefined)?.reset;
+  const summary = result.label + ' (' + result.passes + '/' + results.length + ')' + (reset === undefined ? '' : ' · reset-relaunch');
   summaryRows.push({ name: scenario.id + ' ' + surface, result: result.fail ? 'FAIL' : 'PASS',
     wrong: result.fail ? (details.split(' · ')[0] ?? '') : '' });
-  report.push('- **' + scenario.id + ' ' + surface + '** — ' + summary + ' — ' + scenario.why + (details ? ' — ' + details : '') + ' · [evidence](' + scenario.id + '-' + surface + '/)');
+  const notes = [scenario.why, details, reset].filter(Boolean).join(' — ');
+  const line = '- **' + scenario.id + ' ' + surface + '** — ' + summary + ' — ' + notes + ' · [evidence](' + scenario.id + '-' + surface + '/)';
+  report.push(line);
+  if (evidence) await appendFile(join(evidence, 'report.md'), line + '\n');
+  if (options.trace) printIncidentCommands({ path: options.trace, results });
   if (result.fail) process.exitCode = 1;
   await test(scenario.id + ' ' + surface, context => {
     context.diagnostic(caseDiagnostic({ summary, details, fail: result.fail }));
@@ -460,7 +612,10 @@ try {
   // A live lane always leaves a trace with its evidence; the upload step takes the directory.
   if ((options.live || options.liveCli) && !options.trace) options.trace = join(evidence, 'trace.sqlite');
   await run({ options, evidence, report });
-} catch (error) { report.push('Runner failed before completing the selected scenarios.'); throw error; }
+} catch (error) {
+  report.push(error.message === externalDriverPrerequisite ? externalDriverPrerequisite : 'Runner failed before completing the selected scenarios.');
+  throw error;
+}
 finally {
   report.push('', 'Manual check: Mac Dock icon, DMG icon and app-menu icon.');
   if (summaryRows.length) report.push('', ...summaryTable({ rows: summaryRows }));

@@ -15,10 +15,16 @@ import { fixedFabPosition, useOMChatPane, usePluginOMChatPane, useQuietTitle } f
 import type { OMChatPaneProps, OMChatPaneModel } from './OMChatPane.hooks.js';
 import { StudioChatSurface } from './assistant-dock.js';
 
+/** Only same-origin content from this workspace's Media library can load in chat. */
+const mediaContentUrl = /^\/api\/media\/[A-Za-z0-9._~%-]{1,200}\/content$/;
+
 export const chatSurfaces = {
   mcpUi: { Host: McpUiHost },
   interactiveUi: { defaultRegistry: DEFAULT_INTERACTIVE_UI_REGISTRY },
-  a2ui: { catalogFromRegistry: buildA2uiCatalogFromRegistry },
+  a2ui: {
+    catalogFromRegistry: buildA2uiCatalogFromRegistry,
+    allowImageUrl({ url }) { return mediaContentUrl.test(url); },
+  },
   page: { getModelContext: getAgentModelContext },
 } satisfies ChatSurfaces;
 

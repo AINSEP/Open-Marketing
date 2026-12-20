@@ -496,3 +496,12 @@ it('coalesces refreshes within one five-minute slot and creates a new job in the
         expect(f.native.prepare("SELECT COUNT(*) AS count FROM job WHERE operation='measure.sync_metrics'").get()).toEqual({ count: 2 });
     } finally { f.close(); }
 });
+
+it('maps a skipped reporting date to the same boundary as the following date', () => {
+    const timezone = 'Pacific/Apia';
+    const transition = Date.parse('2011-12-30T10:00:00Z');
+    expect(localDayStart({ day: '2011-12-30', timezone })).toBe(transition);
+    expect(localDayStart({ day: '2011-12-31', timezone })).toBe(transition);
+    expect(localDayStart({ day: '2011-12-29', timezone })).toBe(Date.parse('2011-12-29T10:00:00Z'));
+    expect(localDayStart({ day: 'invalid', timezone })).toBeNull();
+});

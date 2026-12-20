@@ -155,6 +155,7 @@ export async function requestYandexRead(required: { dependencies: Pick<YandexDir
   if (optional?.signal?.aborted) return failure({ code: "cancelled" });
   try {
     const deadline = required.dependencies.createDeadline?.({ milliseconds: 15000 });
+    // JINI gap: this deadline port injects an AbortSignal, while createDeadlineSignal takes a cancellable wait.
     const signal = optional?.signal && deadline ? AbortSignal.any([deadline, optional.signal]) : optional?.signal ?? deadline;
     if (!signal) return failure({ code: "invalid_input" });
     const request = required.request;

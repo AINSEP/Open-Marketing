@@ -4,3 +4,5 @@
 export const runDeadlineMs = 3_600_000;
 /** How long a held-open card (such as a secure token card) waits for its answer. */
 export const ownerQuestionMs = 1_800_000;
+/** Durable capacity includes the reserved terminal event slot. */
+export const assistantEventLimit = 8192;
