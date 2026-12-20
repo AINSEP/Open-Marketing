@@ -198,6 +198,11 @@ it('boots on SQLite, serves built studio, publishes desktop readiness and shares
         expect(recorded).not.toContain(owner.value.token);
         expect(recorded).not.toContain('/api/status');
         expect(recorded).not.toContain(cookie);
+        const catalog = await fetch(origin + '/api/addons/v1/packages?kind=agent-plugin&limit=100', { headers: { cookie } });
+        expect(catalog.status).toBe(200);
+        expect(await catalog.json()).toMatchObject({ ok: true, value: { items: expect.arrayContaining([
+            expect.objectContaining({ id: 'spreadsheets', kind: 'agent-plugin', builtIn: true }),
+        ]) } });
         const configured = await loadCliEnvironment({ env: { OM_STATE_ROOT: fixture.stateRoot }, fs, home: fixture.directory });
         expect(configured.ok).toBe(true);
         if (!configured.ok) throw new Error(configured.error.message);

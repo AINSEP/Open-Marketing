@@ -47,7 +47,7 @@ async function route({ request, turn }: { request: IncomingMessage; turn: Turn }
  }
  const id = /^\/api\/tools\/([^/]+)$/.exec(url.pathname)?.[1];
  const tool = request.method === 'GET' && id && turn.tools.find(item => item.name === decodeURIComponent(id));
- return tool ? { status: 200, value: describe({ tool }) } : { status: 404, value: { error: 'Unknown tool route' };
+ return tool ? { status: 200, value: describe({ tool }) } : { status: 404, value: { error: 'Unknown tool route' } };
 }
 
 async function respond({ request, response, turn, credential }: {
