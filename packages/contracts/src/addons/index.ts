@@ -118,22 +118,22 @@ export type DisconnectIntegration = z.infer<typeof disconnectIntegrationSchema>;
 
 const text = z.string().trim().min(1).max(512);
 const name = z.string().regex(/^[A-Za-z][A-Za-z0-9_]{0,63}$/);
-function urlWithProtocol(allowed: (url: URL) => boolean) {
+function urlWithProtocol({ allowed }: { allowed(input: { url: URL }): boolean }) {
  return z.url().max(2048).refine(value => {
  if (!URL.canParse(value)) return false;
  const url = new URL(value);
  // URLSearchParams decodes names before credential aliases are checked.
  const secretQuery = [...url.searchParams.keys()].some(key => /^(key|api[_-]?key|access[_-]?token|refresh[_-]?token|client[_-]?secret|auth[_-]?token|authorization|auth|password|secret|token)$/i.test(key));
- return allowed(url) && !url.username && !url.password && !url.hash && !secretQuery;
+ return allowed({ url }) && !url.username && !url.password && !url.hash && !secretQuery;
  });
 }
-const httpsUrl = urlWithProtocol(url => url.protocol === 'https:');
+const httpsUrl = urlWithProtocol({ allowed: ({ url }) => url.protocol === 'https:' });
 const loopback = /^(?:localhost|127(?:\.\d{1,3}){3}|\[::1\])$/;
-const credentialOrigin = urlWithProtocol(url => url.protocol === 'https:' || (url.protocol === 'http:' && loopback.test(url.hostname)))
+const credentialOrigin = urlWithProtocol({ allowed: ({ url }) => url.protocol === 'https:' || (url.protocol === 'http:' && loopback.test(url.hostname)) })
  .refine(value => URL.canParse(value) && new URL(value).origin === value);
 const privateLan = /^(?:10\.|192\.168\.|172\.(?:1[6-9]|2\d|3[01])\.)\d+(?:\.\d+){1,2}$/;
-const modelOrigin = urlWithProtocol(url => url.protocol === 'https:' || (url.protocol === 'http:' &&
- (loopback.test(url.hostname) || privateLan.test(url.hostname) || /^\[f[cd][0-9a-f]{2}:/i.test(url.hostname))))
+const modelOrigin = urlWithProtocol({ allowed: ({ url }) => url.protocol === 'https:' || (url.protocol === 'http:' &&
+ (loopback.test(url.hostname) || privateLan.test(url.hostname) || /^\[f[cd][0-9a-f]{2}:/i.test(url.hostname))) })
  .refine(value => URL.canParse(value) && new URL(value).origin === value);
 const assetPath = z.string().max(240).regex(/^io\.github\.ainsep\.openmarketing\/assets\/[A-Za-z0-9_-]+\.(svg|png|html|json)$/);
 const field = z.object({ name, label: text, hint: text.optional(), required: z.boolean().optional(), type: z.enum(['string', 'integer']).default('string') });
