@@ -54,7 +54,7 @@ export async function pickerWitness({ ctx }) {
     const { runtimes } = await ctx.api({ path: ownerSettings });
     return runtimes.some(({ runtimeId, available, discoveryPending }) => runtimeId === 'claude' && available && !discoveryPending);
   } });
-  const choose = page.getByRole('button', { name: 'Choose AI runtime', exact: true });
+  const choose = page.getByRole('button', { name: 'Choose an assistant', exact: true });
   await choose.click();
   const option = page.getByRole('radio', { name: /^Claude Code/ });
   await option.click();

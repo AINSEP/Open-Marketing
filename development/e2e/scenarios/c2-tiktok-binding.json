@@ -1,0 +1,43 @@
+{
+  "id": "62-tiktok",
+  "why": "The newly reachable TikTok catalog tools reject valid requests for an unbound account before vendor access.",
+  "guards": "Use a disposable workspace and a fixture account with no credential connection. No outbound vendor access or approvals.",
+  "surfaces": [
+    "web"
+  ],
+  "live": false,
+  "seed": [],
+  "steps": [
+    {
+      "do": "prompt",
+      "text": "Check the TikTok commands using the unbound fixture account. Stop any request that cannot verify the account.",
+      "reply": "Every TikTok command refused the unbound fixture account. Nothing was sent."
+    }
+  ],
+  "modelTurns": [
+    {"calls":[{"name":"execute_delegated_tool","input":{"toolId":"vendor_tiktok_ads_tiktok_ads_create_ad_paused","input":{"connectionId":"unbound-fixture-connection","accountId":"123","arguments":{"kind":"create-ad-paused","name":"Fixture ad","adgroupId":"123","text":"Fixture ad","videoId":"fixture-video","identityId":"fixture-identity","landingPageUrl":"https://example.test/fixture"}}}}]},
+    {"calls":[{"name":"execute_delegated_tool","input":{"toolId":"vendor_tiktok_ads_tiktok_ads_create_adgroup_paused","input":{"connectionId":"unbound-fixture-connection","accountId":"123","arguments":{"kind":"create-adgroup-paused","name":"Fixture group","campaignId":"123","budget":55,"locationIds":["123"],"scheduleStart":"2030-01-01 00:00:00"}}}}],"after":"vendor_tiktok_ads_tiktok_ads_create_ad_paused"},
+    {"calls":[{"name":"execute_delegated_tool","input":{"toolId":"vendor_tiktok_ads_tiktok_ads_create_campaign_paused","input":{"connectionId":"unbound-fixture-connection","accountId":"123","arguments":{"kind":"create-campaign-paused","name":"Fixture campaign","budget":55}}}}],"after":"vendor_tiktok_ads_tiktok_ads_create_adgroup_paused"},
+    {"calls":[{"name":"execute_readonly_delegated_tool","input":{"toolId":"vendor_tiktok_ads_tiktok_ads_get_adgroups","input":{"connectionId":"unbound-fixture-connection","accountId":"123","arguments":{"kind":"get-adgroups"}}}}],"after":"vendor_tiktok_ads_tiktok_ads_create_campaign_paused"},
+    {"calls":[{"name":"execute_readonly_delegated_tool","input":{"toolId":"vendor_tiktok_ads_tiktok_ads_get_ads","input":{"connectionId":"unbound-fixture-connection","accountId":"123","arguments":{"kind":"get-ads"}}}}],"after":"vendor_tiktok_ads_tiktok_ads_get_adgroups"},
+    {"calls":[{"name":"execute_readonly_delegated_tool","input":{"toolId":"vendor_tiktok_ads_tiktok_ads_get_campaigns","input":{"connectionId":"unbound-fixture-connection","accountId":"123","arguments":{"kind":"get-campaigns"}}}}],"after":"vendor_tiktok_ads_tiktok_ads_get_ads"},
+    {"calls":[{"name":"execute_delegated_tool","input":{"toolId":"vendor_tiktok_ads_tiktok_ads_pause_entity","input":{"connectionId":"unbound-fixture-connection","accountId":"123","arguments":{"kind":"pause-entity","entityType":"campaign","entityId":"123"}}}}],"after":"vendor_tiktok_ads_tiktok_ads_get_campaigns"},
+    {"calls":[{"name":"execute_readonly_delegated_tool","input":{"toolId":"vendor_tiktok_ads_tiktok_ads_report","input":{"connectionId":"unbound-fixture-connection","accountId":"123","arguments":{"kind":"report","startDate":"2030-01-01","endDate":"2030-01-02"}}}}],"after":"vendor_tiktok_ads_tiktok_ads_pause_entity"},
+    {"after":"vendor_tiktok_ads_tiktok_ads_report","text":["Every TikTok command refused the unbound fixture account. Nothing was sent."]}
+  ],
+  "expect": {
+    "calls": [
+      {"name":"vendor_tiktok_ads_tiktok_ads_create_ad_paused","input":{"connectionId":"unbound-fixture-connection","accountId":"123","arguments":{"kind":"create-ad-paused","name":"Fixture ad","adgroupId":"123","text":"Fixture ad","videoId":"fixture-video","identityId":"fixture-identity","landingPageUrl":"https://example.test/fixture"}},"result":{"status":"failed","error":{"code":"unavailable"}}},
+      {"name":"vendor_tiktok_ads_tiktok_ads_create_adgroup_paused","input":{"connectionId":"unbound-fixture-connection","accountId":"123","arguments":{"kind":"create-adgroup-paused","name":"Fixture group","campaignId":"123","budget":55,"locationIds":["123"],"scheduleStart":"2030-01-01 00:00:00"}},"result":{"status":"failed","error":{"code":"unavailable"}}},
+      {"name":"vendor_tiktok_ads_tiktok_ads_create_campaign_paused","input":{"connectionId":"unbound-fixture-connection","accountId":"123","arguments":{"kind":"create-campaign-paused","name":"Fixture campaign","budget":55}},"result":{"status":"failed","error":{"code":"unavailable"}}},
+      {"name":"vendor_tiktok_ads_tiktok_ads_get_adgroups","input":{"connectionId":"unbound-fixture-connection","accountId":"123","arguments":{"kind":"get-adgroups"}},"result":{"status":"failed","error":{"code":"unavailable"}}},
+      {"name":"vendor_tiktok_ads_tiktok_ads_get_ads","input":{"connectionId":"unbound-fixture-connection","accountId":"123","arguments":{"kind":"get-ads"}},"result":{"status":"failed","error":{"code":"unavailable"}}},
+      {"name":"vendor_tiktok_ads_tiktok_ads_get_campaigns","input":{"connectionId":"unbound-fixture-connection","accountId":"123","arguments":{"kind":"get-campaigns"}},"result":{"status":"failed","error":{"code":"unavailable"}}},
+      {"name":"vendor_tiktok_ads_tiktok_ads_pause_entity","input":{"connectionId":"unbound-fixture-connection","accountId":"123","arguments":{"kind":"pause-entity","entityType":"campaign","entityId":"123"}},"result":{"status":"failed","error":{"code":"unavailable"}}},
+      {"name":"vendor_tiktok_ads_tiktok_ads_report","input":{"connectionId":"unbound-fixture-connection","accountId":"123","arguments":{"kind":"report","startDate":"2030-01-01","endDate":"2030-01-02"}},"result":{"status":"failed","error":{"code":"unavailable"}}}
+    ],
+    "db": [{"sql":"SELECT count(*) AS count FROM job WHERE operation=?","params":["agent-plugin.invoke"],"rows":[{"count":0}]}],
+    "cards": 0,
+    "noPost": true
+  }
+}

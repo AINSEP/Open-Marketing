@@ -85,7 +85,7 @@ function PackageRow(props: InstalledRowProps) {
   const row = usePackageRow(props);
   const expanded = row.expanded || props.connectionExpanded;
   const description = t(addonDescription({ description: props.addon.description }));
-  return <li className="package-row" data-enabled={props.addon.enabled} aria-label={props.addon.name} data-agent-selection={expanded ? 'addon' : 'row'} data-agent-selection-id={props.addon.id}>
+  return <li className="package-row" data-enabled={props.addon.enabled && !props.addon.catalogFailed} aria-label={props.addon.name} data-agent-selection={expanded ? 'addon' : 'row'} data-agent-selection-id={props.addon.id}>
     <PackageGlyph addon={props.addon} connectionLogo={props.connectionLogo} />
     <PackageDetail addon={props.addon} connectionBadge={props.connectionBadge} description={description} expanded={row.expanded} expand={row.expand} />
     {props.connectionButton && <div className="package-connect">{props.connectionButton}</div>}
@@ -94,10 +94,14 @@ function PackageRow(props: InstalledRowProps) {
   </li>;
 }
 type PackageRowView = { props: InstalledRowProps; row: ReturnType<typeof usePackageRow> };
+function packageStatus({ addon }: Pick<PackageRowProps, 'addon'>) {
+  if (addon.catalogFailed) return 'Failed';
+  return addon.enabled ? 'Enabled' : 'Disabled';
+}
 function PackageActions({ props, row }: PackageRowView) {
   const t = useT();
   return <div className="package-actions">
-    <span className="package-status" data-enabled={props.addon.enabled}>{props.addon.enabled ? t('Enabled') : t('Disabled')}</span>
+    <span className="package-status" data-enabled={props.addon.enabled && !props.addon.catalogFailed}>{t(packageStatus({ addon: props.addon }))}</span>
     {props.manageHref && <a href={props.manageHref}>{t('Manage')}</a>}
     {props.setEnabled && <button type="button" role="switch" className="package-switch" aria-checked={props.addon.enabled} aria-busy={props.busy} aria-label={t('Enable {name}', { name: props.addon.name })} onClick={row.toggle} disabled={props.busy} data-action="addons_set_enabled" data-addon-id={props.addon.id} data-agent-element={'addons-toggle-' + props.addon.id}><span aria-hidden="true" /></button>}
     <button type="button" className="package-icon" aria-label={t('Inspect package files — {name}', { name: props.addon.name })} title={t('Inspect package files — {name}', { name: props.addon.name })} onClick={row.inspect} data-agent-element={'addons-inspect-' + props.addon.id}><RemixIcon name="eye-line" /></button>
@@ -108,7 +112,7 @@ function PackageDetails({ props, row, description }: PackageRowView & { descript
   const t = useT();
   if (!row.expanded && !props.connectionExpanded) return null;
   return <div className="package-expanded">
-    {row.expanded && <><p>{description}</p><dl><div><dt>{t('Package ID')}</dt><dd>{props.addon.id}</dd></div><div><dt>{t('Kind')}</dt><dd>{t(props.addon.kind)}</dd></div><div><dt>{t('Version')}</dt><dd>{props.addon.version}</dd></div><div><dt>{t('Revision')}</dt><dd>{props.addon.revision}</dd></div><div><dt>{t('Status')}</dt><dd>{props.addon.enabled ? t('Enabled') : t('Disabled')}</dd></div><div><dt>{t('Source')}</dt><dd>{props.addon.builtIn ? t('Built-in') : t('Uploaded')}</dd></div></dl></>}
+    {row.expanded && <><p>{description}</p><dl><div><dt>{t('Package ID')}</dt><dd>{props.addon.id}</dd></div><div><dt>{t('Kind')}</dt><dd>{t(props.addon.kind)}</dd></div><div><dt>{t('Version')}</dt><dd>{props.addon.version}</dd></div><div><dt>{t('Revision')}</dt><dd>{props.addon.revision}</dd></div><div><dt>{t('Status')}</dt><dd>{t(packageStatus({ addon: props.addon }))}</dd></div><div><dt>{t('Source')}</dt><dd>{props.addon.builtIn ? t('Built-in') : t('Uploaded')}</dd></div></dl></>}
     {props.connectionDetails}
   </div>;
 }
@@ -117,8 +121,6 @@ function PackageDetail(props: Pick<PackageRowProps, 'addon' | 'connectionBadge'>
   return <button type="button" className="package-detail package-expand" onClick={props.expand} aria-expanded={props.expanded} data-agent-element={'addons-details-' + props.addon.id}>
     <span className="package-name">{props.addon.name} <small>{props.addon.version}</small>{props.connectionBadge}</span>
     <span className="package-description">{props.description}</span>
-    {props.addon.kind === 'agent-plugin' && <span className="package-description">{props.addon.admitted === undefined
-      ? t('Vendor tool admission unknown') : props.addon.admitted ? t('Vendor tools admitted') : t('Vendor tools unavailable')}</span>}
   </button>;
 }
 function PackageGlyph({ addon, connectionLogo }: Pick<PackageRowProps, 'addon' | 'connectionLogo'>) {

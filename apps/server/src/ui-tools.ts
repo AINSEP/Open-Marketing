@@ -128,11 +128,11 @@ export function checkedSurfaceAcknowledgement(required: { input: unknown; surfac
  */
 export function buildUiToolDefinitions(required: { runtime: { clock: ClockPort; ids: IdPort } | null; frontend?: UiFrontendPort }): readonly OmToolDefinition[] {
     const catalog = createUiCatalog({});
-    const definition = (input: { name: string; description: string; schema: z.ZodType; policy: 'read' | 'write'; invoke: OmToolDefinition['invoke']; frontend?: true; parse?: OmToolDefinition['parse'] }): OmToolDefinition => ({
+    const definition = (input: { name: string; description: string; schema: z.ZodType; policy: 'read' | 'write'; invoke: OmToolDefinition['invoke']; frontend?: true; parse?: OmToolDefinition['parse']; search?: OmToolDefinition['search'] }): OmToolDefinition => ({
         name: input.name, capability: input.description, description: input.description, revision: 'a5-1', effects: [input.policy], policy: input.policy, sideEffects: input.policy === 'write' ? 'local' : 'none',
         inputSchema: toolDescriptorSchema.shape.inputSchema.parse(z.toJSONSchema(input.schema, { io: 'input' })),
         unavailableReason: input.frontend && (!required.frontend || !required.runtime) ? 'NEEDS A5 composition: no authenticated frontend-session transport' : undefined,
-        parse: input.parse ?? (value => parseBoundary({ schema: input.schema, input: value.input })), invoke: input.invoke,
+        parse: input.parse ?? (value => parseBoundary({ schema: input.schema, input: value.input })), invoke: input.invoke, search: input.search,
     });
     return [
         definition({ name: searchComponentsTool.name, description: `Find available Studio display components for charts, tables and other layouts.
@@ -166,10 +166,11 @@ Fails when: The component ID is unknown or its description cannot be represented
         definition({ name: renderUiToolName, description: `Render a chart, table or other data display in the live Studio conversation.
 Use when: You want to make a chart from retrieved spreadsheet rows, display a data table, or show text options side by side.
 Don't use when: You want to remove a chart note or undo an edit — use assistant_chart_surface instead.
-Arguments: Use search_components and describe_component for props. Pass flat components with one root ID and child IDs. To show text options side by side, use a Row with a shadcn.card for each option. Pass the current surfaceId as target to replace a chart.
-Returns: An acknowledgement with placement and charts in display order. Inspect each renderer for a provider ID or table fallback before claiming a chart drew.
+Arguments: Use search_components and describe_component for props. Pass flat components with exactly one component whose ID is root, and reference children by ID. To show text options side by side, use a Row with a shadcn.card for each option. Pass the current surfaceId as target to replace a chart.
+Returns: An acknowledgement with placement and charts in display order. Check each renderer for a provider ID. A table fallback means the chart did not render.
 Side effects: Adds a display card when target is omitted or replaces the specified chart in place. It does not save the result to Reports.
 Fails when: The view has no bound frontend (unavailable), components are invalid (invalid_input), or the surface exceeds the response bounds (limit_exceeded).`, schema: renderSchema, policy: 'write', frontend: true, parse: checkedRenderInput,
+            search: { keywords: ['chart', 'visualize spreadsheet data', 'plot rows'], queries: ['Make a chart from this spreadsheet.', 'Plot monthly signups using these cells.'] },
             invoke: async input => {
                 if (!required.frontend || !required.runtime || !input.context.runId) return localFailure({ code: 'unavailable', message: 'No live frontend is bound to this run' });
                 const parsed = checkedRenderInput({ input: input.input });
@@ -178,10 +179,10 @@ Fails when: The view has no bound frontend (unavailable), components are invalid
                 const messages = prepareUiSurface({ ...required.runtime, input: parsed.value, surfaceId });
                 if (!messages.ok) return messages;
                 const { target, components } = parsed.value;
-                if (target) return replaceTargetChart({ frontend: required.frontend, context: input.context }, { target, components });
+                if (target) return confirmChartRender({ result: await replaceTargetChart({ frontend: required.frontend, context: input.context }, { target, components }), components });
                 const result = await required.frontend.render({ ...input, surfaceId, messages: messages.value });
                 if (!result.ok) return result;
-                return checkedSurfaceAcknowledgement({ input: result.value, surfaceId, runId: input.context.runId ?? '' });
+                return confirmChartRender({ result: checkedSurfaceAcknowledgement({ input: result.value, surfaceId, runId: input.context.runId }), components });
             } }),
         definition({ name: chartSurfaceToolName, description: `Read or edit a live chart card in the current conversation.
 Use when: You want to see a chart's placement, replace it, remove a standalone note or undo its last edit.
@@ -242,6 +243,24 @@ async function replaceTargetChart(required: { frontend: UiFrontendPort; context:
         message: `Target ${render.target} is not a settled chart card in this chat. Read assistant_chart_surface for the live surfaceId, or omit target to add a new card.` });
     // The replacement receipt is the relayed browser acknowledgement plus the chart revision.
     return chartSurface({ context: required.context, input: { action: 'replace', surfaceId: render.target, revision: readback.data.revision, components } });
+}
+
+const tableChart = z.object({ component: z.literal('chart.spec'), spec: z.object({ kind: z.literal('table') }) });
+
+export function confirmChartRender<T>({ result, components }: { result: Outcome<T>; components: readonly unknown[] }): Outcome<T> {
+    if (!result.ok) return result;
+    const value = result.value;
+    const receipt = surfaceAcknowledgementSchema.safeParse(
+        typeof value === 'object' && value !== null && 'revision' in value
+            ? (({ revision: _revision, ...acknowledgement }) => acknowledgement)(value)
+            : value,
+    );
+    if (!receipt.success || receipt.data.status !== 'rendered') return result;
+    const tables = components.filter(component => tableChart.safeParse(component).success).length;
+    const fallbacks = receipt.data.charts?.filter(chart => chart.renderer === 'table fallback').length ?? 0;
+    if (fallbacks > tables)
+        return localFailure({ code: 'unavailable', message: 'The chart could not be rendered. Studio displays its data as a table fallback.' });
+    return result;
 }
 
 function isAllowanceProposal({ text }: { text: unknown }): boolean {

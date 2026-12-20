@@ -185,9 +185,7 @@
         },
         "result": {
           "status": "completed",
-          "output": {
-            "status": "rendered"
-          }
+          "output": {"status": "rendered"}
         }
       },
       {
@@ -225,10 +223,8 @@
           ]
         },
         "result": {
-          "status": "completed",
-          "output": {
-            "status": "rendered"
-          }
+          "status": "failed",
+          "error": {"code": "unavailable"}
         }
       },
       {

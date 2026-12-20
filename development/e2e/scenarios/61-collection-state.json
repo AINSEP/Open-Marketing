@@ -1,0 +1,26 @@
+{
+  "id": "61-state",
+  "why": "The collection state tools publish an entry and retire its type through the same scoped lifecycle as the dedicated commands.",
+  "guards": "Create and update only synthetic workspace collection data. No external activity.",
+  "surfaces": ["web"],
+  "live": false,
+  "seed": [],
+  "steps": [
+    {"do": "prompt", "text": "Create a fixture collection, publish one entry, then retire the collection.", "reply": "The fixture entry was published and its collection was retired."}
+  ],
+  "modelTurns": [
+    {"calls": [{"name": "execute_delegated_tool", "input": {"toolId": "collections_content_type_define", "input": {"key": "fixture", "label": "Fixture", "fields": [{"name": "name", "kind": "text", "required": true, "queryable": false}]}}}]},
+    {"after": "collections_content_type_define", "calls": [{"name": "execute_delegated_tool", "input": {"toolId": "collections_entry_create", "input": {"type": "fixture", "slug": "example", "title": "Example", "fieldsJson": {"ext": {"site": {"name": "Example"}}}}}}]},
+    {"after": "collections_entry_create", "calls": [{"name": "execute_delegated_tool", "input": {"toolId": "collection_entry_set_visibility", "input": {"id": "{{result.collections_entry_create.entry.id}}", "expectedVersion": 1, "action": "publish"}}}]},
+    {"after": "collection_entry_set_visibility", "calls": [{"name": "execute_delegated_tool", "input": {"toolId": "collection_type_set_availability", "input": {"key": "fixture", "expectedVersion": 1, "action": "deprecate"}}}]},
+    {"after": "collection_type_set_availability", "text": ["The fixture entry was published and its collection was retired."]}
+  ],
+  "expect": {
+    "calls": [
+      {"name": "collection_entry_set_visibility", "input": {"expectedVersion": 1, "action": "publish"}, "result": {"status": "completed", "output": {"entry": {"slug": "example", "status": "published", "version": 2}}}},
+      {"name": "collection_type_set_availability", "input": {"key": "fixture", "expectedVersion": 1, "action": "deprecate"}, "result": {"status": "completed", "output": {"contentType": {"key": "fixture", "status": "deprecated", "version": 2}}}}
+    ],
+    "cards": 0,
+    "noPost": true
+  }
+}

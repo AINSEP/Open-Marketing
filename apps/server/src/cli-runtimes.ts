@@ -34,7 +34,7 @@ async function declarations(required: { context: CallContext; addons?: AgentPlug
 async function pluginDeclarations(required: { discovery: AgentPluginDiscovery; pluginId: string }): Promise<Entry[]> {
  try {
   const state = await required.discovery.state(required);
-  if (!state?.enabled || !state.admitted) return [];
+  if (!state?.enabled) return [];
   const entries: unknown = state.metadata.cliRuntimes ?? [];
   // Each entry stands alone: one malformed runtime no longer hides the plugin's valid ones.
   return (Array.isArray(entries) ? entries.slice(0, 8) : []).flatMap(item => declarationEntry({ item, pluginId: required.pluginId, revision: state.revision }));

@@ -2,7 +2,7 @@
 import { createElement } from 'react';
 import { cleanup, render, screen, within } from '@testing-library/react';
 import { afterEach, expect, it } from 'vitest';
-import { MessagingSettings } from '../src/pages/workspace-settings/index.js';
+import { MessagingSettings } from '../src/pages/addons/index.js';
 import { createSampleStudioApi } from '../src/shared/api/index.js';
 import type { StudioApiPort } from '../src/shared/api/index.js';
 import { testRuntime } from './support/runtime.js';

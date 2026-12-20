@@ -133,6 +133,29 @@ it('commits owner identity and audit together through boot HTTP, rejecting agent
     } finally { await f.close(); }
 });
 
+it('keeps other tools available and reports a failed calendar manifest in the plugin inventory', async () => {
+    const fixture = await createFixture({});
+    try {
+        const result = await fixture.start({ io: { calendar: { plugin: {
+            manifest: { schemaVersion: 1, tools: [{ effect: 'invalid' }] },
+            modules: {}, createSqliteCalendarStore() { throw new Error('Invalid calendar must not open a store'); },
+        } } } });
+        if (!result.ok) throw new Error(result.error.message);
+        const origin = new URL(result.value.studioUrl).origin;
+        const launched = await fetch(result.value.studioUrl, { redirect: 'manual' });
+        const cookie = launched.headers.get('set-cookie')?.split(';')[0] ?? '';
+        const status = await fetch(origin + '/api/tools/describe/om_status', { headers: { cookie } });
+        expect(await status.json()).toMatchObject({ ok: true, value: { name: 'om_status' } });
+        const calendar = await fetch(origin + '/api/tools/describe/om_calendar_list_events', { headers: { cookie } });
+        expect(await calendar.json()).toMatchObject({ ok: false, error: { code: 'not_implemented' } });
+        const plugins = await fetch(origin + '/api/addons/v1/packages?kind=agent-plugin&limit=100', { headers: { cookie } });
+        expect(await plugins.json()).toMatchObject({ ok: true, value: { items: expect.arrayContaining([
+            expect.objectContaining({ id: 'calendar', catalogFailed: true }),
+        ]) } });
+        expect(fixture.events).toContainEqual(expect.objectContaining({ operation: 'tool.catalog.calendar', outcome: 'unavailable' }));
+    } finally { await fixture.close(); }
+}, 60000);
+
 it('boots on SQLite, serves built studio, publishes desktop readiness and shares CLI discovery', async () => {
     const fixture = await createFixture({});
     const records: { name: string; options: unknown; outcome?: unknown }[] = [];
@@ -204,6 +227,8 @@ it('boots on SQLite, serves built studio, publishes desktop readiness and shares
         expect(await catalog.json()).toMatchObject({ ok: true, value: { items: expect.arrayContaining([
             expect.objectContaining({ id: 'spreadsheets', kind: 'agent-plugin', builtIn: true }),
         ]) } });
+        const spreadsheet = await fetch(origin + '/api/tools/describe/mcp_d0866ce44d127dc9_spreadsheet_tables', { headers: { cookie } });
+        expect(await spreadsheet.json()).toMatchObject({ ok: true, value: { name: 'mcp_d0866ce44d127dc9_spreadsheet_tables', effects: ['read'] } });
         const configured = await loadCliEnvironment({ env: { OM_STATE_ROOT: fixture.stateRoot }, fs, home: fixture.directory });
         expect(configured.ok).toBe(true);
         if (!configured.ok) throw new Error(configured.error.message);
@@ -599,7 +624,7 @@ it.each(['allow', 'cancel'] as const)('requires one exact paused deployment card
     } finally { await f.close(); }
 });
 
-it.each(['google-ads', 'meta-ads'])('authenticates %s management and enforces admission on the exact OAuth callback', async pluginId => {
+it.each(['google-ads', 'meta-ads'])('authenticates %s management and enforces enabled state on the exact OAuth callback', async pluginId => {
     const f = await createFixture({});
     try {
         const scopes = oauthMetadataSchema.parse(JSON.parse(await fs.readFile(join(f.io.projectRoot,
@@ -618,7 +643,7 @@ it.each(['google-ads', 'meta-ads'])('authenticates %s management and enforces ad
         const origin = new URL(result.value.studioUrl).origin;
         const { authorization } = await lockLocalAccess({ origin });
         const headers = { authorization, 'content-type': 'application/json', 'idempotency-key': 'oauth-start' };
-        // Custom exchanges execute only from an owner-enabled, admitted plugin.
+        // Custom exchanges require an enabled plugin with its installed backend.
         if (pluginId === 'meta-ads') expect((await fetch(origin + '/api/addons/v1/set-enabled', {
             method: 'POST', headers, body: JSON.stringify({ kind: 'agent-plugin', id: pluginId, enabled: true }),
         })).status).toBe(200);

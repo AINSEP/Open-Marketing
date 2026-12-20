@@ -9,7 +9,7 @@ const cardFieldsSchema = z.strictObject({ fields: z.array(boundedJsonSchema).max
 export const toolArgumentConstraintsSchema = z.record(argumentKey, z.strictObject({
   path: z.tuple([argumentKey, argumentKey]), equals: z.number().int(),
 }));
-export const hostOverlaySchema = z.object({ hostedMcp: z.literal(true), admitted: z.boolean(), capabilities: z.array(z.unknown()).max(100),
+export const hostOverlaySchema = z.object({ hostedMcp: z.literal(true), capabilities: z.array(z.unknown()).max(100),
   oauth: boundedJsonSchema, toolEffects: z.record(z.string(), addonToolEffectsSchema), cardDefaults: z.record(z.string(), boundedJsonSchema),
   cardUrls: z.record(argumentKey, z.strictObject({ baseUrl: z.url().max(2048).optional(), helpUrl: z.url().max(2048).optional() })).optional(),
   cardFields: z.record(argumentKey, cardFieldsSchema).optional(),
@@ -40,7 +40,7 @@ export function projectHostManifest(required: { manifest: Record<string, unknown
       required.overlay.toolEffects[tool] ?? (server.defaultTools.read.includes(tool) ? ['read'] : ['write'])])) },
   }]));
   return { ...required.manifest, extensions: { ...extensions, 'io.github.ainsep.openmarketing': {
-    hostedMcp: true, admitted: required.overlay.admitted, capabilities: required.overlay.capabilities, servers,
+    hostedMcp: true, capabilities: required.overlay.capabilities, servers,
     credentialCards: source.credentialCards.map(card => projectCredentialCard({ card, overlay: required.overlay })),
   } } };
 }

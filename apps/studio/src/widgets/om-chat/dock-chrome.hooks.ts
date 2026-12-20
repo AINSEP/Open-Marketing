@@ -41,6 +41,7 @@ export function useDockChatI18n() {
   return useMemo(() => {
     const chat = createChatI18nAdapter({ locale, hostDictionary: {}, settingsDialogKeys: [], settingsDialogDictionaries: SETTINGS_DIALOG_DICTIONARIES });
     const translate: I18nContextValue['t'] = (key, vars) => {
+      if (locale === 'en' && key === 'Choose AI runtime') return 'Choose an assistant';
       const label = Object.hasOwn(chatProductCopy, key) ? chatProductCopy[key] : key;
       const localized = t(label, vars);
       return t(label) === label ? chat.t(label, vars) : localized;
