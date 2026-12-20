@@ -310,11 +310,16 @@ function mcpDefinition(required: McpInput): OmToolDefinition {
     // Keep the advertised root so its local JSON Schema references continue to resolve.
     argumentSchema = { ...argumentSchema, allOf: [...z.array(z.json()).parse(argumentSchema.allOf ?? []), rule] };
   }
-  (inputSchema.properties as Record<string, unknown>).arguments = argumentSchema;
+  (inputSchema.properties as Record<string, unknown>).arguments = {
+    description: 'Arguments accepted by the discovered MCP tool.', ...argumentSchema,
+  };
   const validate = new AjvJsonSchemaValidator().getValidator(argumentSchema);
   const policy = toolPolicy({ effects });
   const host = policy === 'generation' && !required.unavailable && required.generation && required.dependencies.jobs ? required.dependencies.generation?.() : undefined;
-  const description = required.packageLabel ? `Package ${required.packageLabel}. Tool ${tool.name}. ${tool.description ?? ''}`.trim() : tool.description || tool.name;
+  const advertisedDescription = tool.description?.trim();
+  const description = required.packageLabel && !advertisedDescription?.includes('\nUse when:')
+    ? `Package ${required.packageLabel}. Tool ${tool.name}. ${advertisedDescription ?? ''}`.trim()
+    : advertisedDescription || tool.name;
   const definition: OmToolDefinition = { name, description, sourcePackage: required.sourcePackage, inputSchema: toolDescriptorSchema.shape.inputSchema.parse(inputSchema), effects, policy, bindOperationId: true,
     capability: 'External MCP ' + tool.name, revision: binding.connection.revision + ':' + sha({ value: constraint ? { ...tool, inputSchema: argumentSchema } : tool })
       + (host ? ':' + sha({ value: required.generation }).slice(0, 16) : ''),
