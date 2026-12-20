@@ -1,7 +1,7 @@
 /** Written-only MCP envelope regressions; the injected transport makes no network calls. */
 import { expect, it, vi } from 'vitest';
 import type { StartRunRequest } from '@open-marketing/contracts';
-import { boundedJsonSchema, chatDocumentMaxBytes, chatImageMaxBytes, chatMaxImages } from '@open-marketing/contracts';
+import { chatDocumentMaxBytes, chatImageMaxBytes, chatMaxImages, fileToolOutputMaxBytes } from '@open-marketing/contracts';
 import { createOmModelClient } from '../src/om-client/index.js';
 
 const run: StartRunRequest = { protocolVersion: 1, agentInstanceId: 'agent', conversationId: 'conversation', runId: 'run',
@@ -12,8 +12,8 @@ const run: StartRunRequest = { protocolVersion: 1, agentInstanceId: 'agent', con
         scope: { ownerId: 'owner', workspaceId: 'workspace' }, capabilities: ['context', 'events', 'model', 'tools'], expiresAt: 10000, authenticationEpoch: 1000, revoked: false } };
 
 for (const scenario of [
-    { name: 'reserved headroom with escaped text', output: '"'.repeat(32255), accepted: true },
-    { name: 'payload alone fills 64 KiB', output: 'x'.repeat(65534), accepted: false },
+    { name: 'document page above the old cap', output: 'x'.repeat(200000), accepted: true },
+    { name: 'payload exceeds the document response limit', output: 'x'.repeat(fileToolOutputMaxBytes - 1), accepted: false },
 ]) it('validates the complete MCP result / ' + scenario.name, async () => {
     const output = scenario.output;
     const completed = { status: 'completed' as const, output };
@@ -28,16 +28,8 @@ for (const scenario of [
         } });
     const result = await client.executeTool({ run, signal: new AbortController().signal,
         call: { name: 'execute_delegated_tool', operationId: 'operation', input: { toolId: 'om_conversations_get', input: { id: 'conversation', limit: 1 } } } });
-    expect(new TextEncoder().encode(JSON.stringify(rpc)).length).toBeLessThan(131072);
-    if (scenario.accepted) {
-        expect(new TextEncoder().encode(JSON.stringify(output)).length).toBe(64512);
-        expect(boundedJsonSchema.safeParse(completed).success).toBe(true);
-        expect(result).toEqual({ ok: true, value: completed });
-    } else {
-        expect(boundedJsonSchema.safeParse(output).success).toBe(true);
-        expect(boundedJsonSchema.safeParse(completed).success).toBe(false);
-        expect(result.ok).toBe(false);
-    }
+    if (scenario.accepted) expect(result).toEqual({ ok: true, value: completed });
+    else expect(result.ok).toBe(false);
 });
 
 it.each([

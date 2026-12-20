@@ -68,8 +68,9 @@ function modelToolError({ content, details }: { content: string; details: unknow
   error: refusal.data ?? { code: 'invalid_input', message: content.slice(0, 1024), retryable: false } };
 }
 
-function callbackResponseLimit({ operation }: { operation: string }): number {
- return ['mcp', 'operations'].includes(operation) ? 512 * 1024 : 128 * 1024;
+function callbackResponseLimit({ operation, toolCall }: { operation: string; toolCall: boolean }): number {
+ if (operation === 'context') return contextMaxBytes;
+ return toolCall || operation === 'operations' ? 512 * 1024 : 128 * 1024;
 }
 
 function isDelegated({ name }: { name: string }): boolean {
@@ -161,7 +162,7 @@ async function modelRequest<T>(required: {
    headers: callbackHeaders(required),
    ...(required.body === undefined ? {} : { body: JSON.stringify(required.body) }),
   });
-  const result = await readCallbackResponse({ response, schema: required.schema, maxResponseBytes: required.operation === 'context' ? contextMaxBytes : callbackResponseLimit({ operation: required.operation }), envelope: required.operation === 'mcp' ? 'rpc' : 'outcome' });
+  const result = await readCallbackResponse({ response, schema: required.schema, maxResponseBytes: callbackResponseLimit({ operation: required.operation, toolCall }), envelope: required.operation === 'mcp' ? 'rpc' : 'outcome' });
   if (signal.aborted) return { ok: false, error: { code: 'cancelled', message: 'OM callback interrupted', retryable: false } };
   outcome = result.ok ? 'ok' : result.error.code;
   return result;
