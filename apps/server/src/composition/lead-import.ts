@@ -88,7 +88,7 @@ function parseTable({ content, sheet = 0 }: { content: FileContent; sheet?: numb
     if (!header.includes('name') || !header.includes('source') || (!header.includes('email') && !header.includes('phone'))) return invalidFile();
     if (!table.rows.length || new Set(header).size !== header.length) return invalidFile();
     const next = table.nextCursor ? { sheet, cursor: table.nextCursor }
-        : content.kind === 'workbook' && sheet + 1 < content.totalSheets ? { sheet: sheet + 1, cursor: '0' } : undefined;
+        : content.kind === 'workbook' && sheet + 1 < (content.totalSheets ?? content.sheets.length) ? { sheet: sheet + 1, cursor: '0' } : undefined;
     return { ok: true, value: { table, header, ...(next ? { next } : {}) } };
 }
 

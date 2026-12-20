@@ -456,7 +456,8 @@ async function dispatchDiscovered(required: DiscoveredCall): Promise<Outcome<Ext
 }
 
 function attachmentAware(tool: RemoteTool): boolean {
-  return Object.hasOwn(tool.inputSchema.properties ?? {}, 'jiniAttachmentId');
+  const { properties } = tool.inputSchema;
+  return typeof properties === 'object' && properties !== null && Object.hasOwn(properties, 'jiniAttachmentId');
 }
 
 async function resolveAttachmentMetadata(required: DiscoveredCall): Promise<Outcome<Record<string, unknown> | undefined>> {
