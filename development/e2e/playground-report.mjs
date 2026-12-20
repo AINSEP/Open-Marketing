@@ -38,7 +38,7 @@ export async function playgroundReport({ ctx }) {
   if (process.env.OM_E2E_DARK_REPORT === '1') {
     await page.goto(ctx.session.origin + '/#appearance');
     await page.locator('[data-agent-element=appearance-mode]').selectOption('dark');
-    await page.locator('#nav-system').getByRole('link', { name: 'Playground' }).click();
+    await page.locator('.nav-top').getByRole('link', { name: 'Playground' }).click();
   }
   await page.evaluate(observeReport);
   const target = page.locator('.playground-render-target');

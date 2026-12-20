@@ -474,7 +474,7 @@ it.each([
     const view = render(createElement(Shell, { ...host.props, navigation }));
     const group = screen.getByRole('region', { name: 'ADD-ONS' });
     const link = await within(group).findByRole('link', { name: label });
-    expect(group.querySelectorAll('a')).toHaveLength(3);
+    expect(group.querySelectorAll('a')).toHaveLength(4);
     expect(screen.queryByRole('link', { name: 'Integrations' })).toBeNull();
     expect(screen.getByRole('link', { name: 'Connections' }).getAttribute('href')).toBe('#/connect');
     expect(link.getAttribute('href')).toBe('#' + route);
