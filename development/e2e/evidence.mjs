@@ -47,8 +47,8 @@ export function runRecords({ db, runId }) {
 }
 
 function runEvents({ db, run }) {
-  const events = query({ db, sql: 'SELECT event_json FROM om_assistant_events WHERE run_id=? ORDER BY sequence',
-    params: [run.run_id] }).map(row => JSON.parse(row.event_json));
+  const events = query({ db, sql: 'SELECT data FROM jini_event_log_entries WHERE run_id=? ORDER BY cursor',
+    params: [run.run_id] }).map(row => JSON.parse(row.data));
   const results = new Map(events.filter(event => event.payload?.type === 'tool_result')
     .map(event => [event.payload.operationId, event.payload.result]));
   const calls = events.filter(event => event.payload?.type === 'tool_requested').map(({ payload: { call } }) => ({

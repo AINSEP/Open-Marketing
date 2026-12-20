@@ -5,11 +5,14 @@ import { localFailure } from './composition/local-auth.js';
 import { toolInputSchema } from './om-tool-schema.js';
 import type { OmToolDefinition, OmToolPolicy, StoredToolOperation } from './om-tool-types.js';
 
-const description = 'Before you post, send, publish or spend in a native browser, read the signed-in account and pass the exact destination, text and media names. Pass null if the account is unclear. Wait for the owner’s approval, then read the account and draft again and call with recheck: true using a fresh operation ID just before clicking. Open Marketing checks the saved account and records the approval. You report what you see and make the final click.';
+const description = 'Request approval for an exact action in the browser. Before you post, send, publish or spend, read the signed-in account and pass the exact destination, text and media names. Pass null if the account is unclear. Wait for the owner’s approval, then read the account and draft again and call with recheck: true using a fresh operation ID just before clicking. Open Marketing checks the saved account and records the approval. You report what you see and make the final click.';
 
 export function postGuardTool({ service }: { service: BrowserService }): OmToolDefinition {
     const parse = ({ input }: { input: unknown }) => parseBoundary({ schema: postGuardSchema, input });
-    return { name: postGuardName, description, capability: description, inputSchema: toolInputSchema({ schema: postGuardSchema }),
+    return { name: postGuardName, description, capability: description,
+        search: { keywords: ['browser approval', 'review before posting', 'confirm draft and account'],
+            queries: ['Can I review the browser draft before it goes out?', 'Check which account will post this and ask me to approve.'] },
+        inputSchema: toolInputSchema({ schema: postGuardSchema }),
         revision: '1', effects: ['post'], policy: 'write', exactApproval: true, sideEffects: 'local', parse,
         async prepareReview({ context, input, signal }) {
             const parsed = parse({ input });

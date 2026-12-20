@@ -158,10 +158,19 @@ async function activateExact(call: Control<"campaign.activate-exact.v1">, option
   if (!evidence.ok) return evidence;
   const { entities, materialDigest, configuredBudget, coverage, accountLimit, flightCeiling } = evidence.value;
   if (materialDigest !== call.input.evidenceDigest || configuredBudget.minorUnits !== call.input.maxDailyBudgetMinor
-      || entities.some(entity => entity.configured !== "paused") || coverage.end <= call.clock.now({})
+      || coverage.end <= call.clock.now({})
       || accountLimit.room.minorUnits < Math.max(flightCeiling.minorUnits, call.input.minimumAccountRoomMinor)) {
     return failure({ code: "conflict", message: "Meta activation evidence changed before mutation" });
   }
+  const budget = call.input.budgetIncrease;
+  if (budget) return raiseBudget({ call, budget, evidence: evidence.value }, optional);
+  if (entities.some(entity => entity.configured !== "paused")) return failure({ code: "conflict", message: "Meta activation requires a paused hierarchy" });
+  return activateHierarchy({ call, entities, entityIds }, optional);
+}
+
+async function activateHierarchy(required: { call: Control<"campaign.activate-exact.v1">;
+    entities: CapabilityOutput<"campaign.activation-evidence.v1">["entities"]; entityIds: string[] }, optional?: CallOptions): Promise<Outcome<CapabilityOutput<"campaign.activate-exact.v1">>> {
+  const { call, entities, entityIds } = required;
   for (const { entityId, kind: entityType } of entities) {
     const ack = await updateEntity({ call, command: { kind: "activate", entityId, entityType }, effect: "ad_spend" }, optional);
     if (!ack) return { ok: true, value: { status: "unknown", entities: [] } };
@@ -169,6 +178,22 @@ async function activateExact(call: Control<"campaign.activate-exact.v1">, option
   const observed = await hierarchy({ call, entityIds, targets: entities }, optional);
   const active = observed.complete && observed.entities.every(row => row.configured === "active");
   return { ok: true, value: { status: active ? "active" : "unknown", entities: observed.entities } };
+}
+
+/** Only the verified exact-spend route can increase a single reviewed ad set's budget. */
+async function raiseBudget(required: { call: Control<"campaign.activate-exact.v1">;
+    budget: NonNullable<CapabilityInput<"campaign.activate-exact.v1">["budgetIncrease"]>;
+    evidence: CapabilityOutput<"campaign.activation-evidence.v1"> }, optional?: CallOptions): Promise<Outcome<CapabilityOutput<"campaign.activate-exact.v1">>> {
+  const { call, budget: { entityId, dailyBudgetMinor }, evidence } = required;
+  const sets = evidence.entities.filter(entity => entity.kind === "adset");
+  if (sets.length !== 1 || sets[0].entityId !== entityId || evidence.configuredBudget.currency !== "USD"
+      || dailyBudgetMinor <= evidence.configuredBudget.minorUnits || dailyBudgetMinor > evidence.dailyCeiling.minorUnits)
+    return failure({ code: "conflict", message: "Meta budget increase differs from verified spending evidence" });
+  const ack = await updateEntity({ call, command: { kind: "set-daily-budget", entityId, entityType: "adset", amountMinor: dailyBudgetMinor }, effect: "ad_spend" }, optional);
+  const after = ack ? await readEntity({ call, entityId, fields: budgetFields }, optional) : undefined;
+  if (!after?.ok || after.value.campaign_id !== evidence.campaignId || Number(after.value.daily_budget) !== dailyBudgetMinor)
+    return { ok: true, value: { status: "unknown", entities: [] } };
+  return { ok: true, value: { status: "budget_observed", dailyBudgetMinor, entities: [] } };
 }
 
 async function cut(call: Control<"campaign.cut.v1">, optional?: CallOptions): Promise<Outcome<CapabilityOutput<"campaign.cut.v1">>> {

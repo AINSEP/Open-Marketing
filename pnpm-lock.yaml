@@ -5,13 +5,16 @@ settings:
   excludeLinksFromLockfile: false
 
 overrides:
-  vitest>vite: 7.3.7
+  vitest>vite: 7.3.8
   '@electron/universal>minimatch': 11.0.12
   app-builder-lib>minimatch: 11.0.12
   app-builder-lib>tar: 8.0.2
   exceljs>unzipper: 0.12.5
   exceljs>uuid: 11.1.1
   node-gyp>tar: 8.0.2
+  semver@>=5.0.0 <5.7.3: 5.7.3
+  semver@>=6.0.0 <6.3.2: 6.3.2
+  semver@>=7.0.0 <7.8.6: 7.8.6
   '@mcp-ui/client>zod': ^4
 
 importers:
@@ -95,7 +98,7 @@ importers:
         version: 5.9.3
       vitest:
         specifier: 4.1.12
-        version: 4.1.12(@types/node@24.10.1)(@vitest/coverage-v8@4.1.12)(jsdom@27.2.0)(vite@7.3.7(@types/node@24.10.1)(jiti@2.7.0)(tsx@4.22.3)(yaml@2.8.4))
+        version: 4.1.12(@types/node@24.10.1)(@vitest/coverage-v8@4.1.12)(jsdom@27.2.0)(vite@7.3.8(@types/node@24.10.1)(jiti@2.7.0)(tsx@4.22.3)(yaml@2.8.4))
       yaml:
         specifier: 2.8.4
         version: 2.8.4
@@ -311,8 +314,8 @@ importers:
         specifier: 5.7.1
         version: 5.7.1
       semver:
-        specifier: 7.8.5
-        version: 7.8.5
+        specifier: 7.8.6
+        version: 7.8.6
       sharp:
         specifier: 0.35.5
         version: 0.35.5(@types/node@24.10.1)
@@ -435,8 +438,8 @@ importers:
         specifier: 2.6.1
         version: 2.6.1
       vite:
-        specifier: 7.3.7
-        version: 7.3.7(@types/node@24.10.1)(jiti@2.7.0)(tsx@4.22.3)(yaml@2.9.1)
+        specifier: 7.3.8
+        version: 7.3.8(@types/node@24.10.1)(jiti@2.7.0)(tsx@4.22.3)(yaml@2.9.1)
       zod:
         specifier: 4.6.7
         version: 4.6.7
@@ -461,7 +464,7 @@ importers:
         version: 13.0.3
       vitest:
         specifier: 4.1.12
-        version: 4.1.12(@types/node@24.10.1)(@vitest/coverage-v8@4.1.12)(jsdom@27.2.0)(vite@7.3.7(@types/node@24.10.1)(jiti@2.7.0)(tsx@4.22.3)(yaml@2.9.1))
+        version: 4.1.12(@types/node@24.10.1)(@vitest/coverage-v8@4.1.12)(jsdom@27.2.0)(vite@7.3.8(@types/node@24.10.1)(jiti@2.7.0)(tsx@4.22.3)(yaml@2.9.1))
 
   features/brand:
     dependencies:
@@ -483,7 +486,7 @@ importers:
         version: 13.0.3
       vitest:
         specifier: 4.1.12
-        version: 4.1.12(@types/node@24.10.1)(@vitest/coverage-v8@4.1.12)(jsdom@27.2.0)(vite@7.3.7(@types/node@24.10.1)(jiti@2.7.0)(tsx@4.22.3)(yaml@2.9.1))
+        version: 4.1.12(@types/node@24.10.1)(@vitest/coverage-v8@4.1.12)(jsdom@27.2.0)(vite@7.3.8(@types/node@24.10.1)(jiti@2.7.0)(tsx@4.22.3)(yaml@2.9.1))
 
   features/browser:
     dependencies:
@@ -502,7 +505,7 @@ importers:
     devDependencies:
       vitest:
         specifier: 4.1.12
-        version: 4.1.12(@types/node@24.10.1)(@vitest/coverage-v8@4.1.12)(jsdom@27.2.0)(vite@7.3.7(@types/node@24.10.1)(jiti@2.7.0)(tsx@4.22.3)(yaml@2.9.1))
+        version: 4.1.12(@types/node@24.10.1)(@vitest/coverage-v8@4.1.12)(jsdom@27.2.0)(vite@7.3.8(@types/node@24.10.1)(jiti@2.7.0)(tsx@4.22.3)(yaml@2.9.1))
 
   features/campaigns:
     dependencies:
@@ -527,7 +530,7 @@ importers:
         version: 13.0.3
       vitest:
         specifier: 4.1.12
-        version: 4.1.12(@types/node@24.10.1)(@vitest/coverage-v8@4.1.12)(jsdom@27.2.0)(vite@7.3.7(@types/node@24.10.1)(jiti@2.7.0)(tsx@4.22.3)(yaml@2.9.1))
+        version: 4.1.12(@types/node@24.10.1)(@vitest/coverage-v8@4.1.12)(jsdom@27.2.0)(vite@7.3.8(@types/node@24.10.1)(jiti@2.7.0)(tsx@4.22.3)(yaml@2.9.1))
 
   features/contacts:
     dependencies:
@@ -552,7 +555,7 @@ importers:
         version: 13.0.3
       vitest:
         specifier: 4.1.12
-        version: 4.1.12(@types/node@24.10.1)(@vitest/coverage-v8@4.1.12)(jsdom@27.2.0)(vite@7.3.7(@types/node@24.10.1)(jiti@2.7.0)(tsx@4.22.3)(yaml@2.9.1))
+        version: 4.1.12(@types/node@24.10.1)(@vitest/coverage-v8@4.1.12)(jsdom@27.2.0)(vite@7.3.8(@types/node@24.10.1)(jiti@2.7.0)(tsx@4.22.3)(yaml@2.9.1))
 
   features/creative:
     dependencies:
@@ -577,7 +580,7 @@ importers:
         version: 13.0.3
       vitest:
         specifier: 4.1.12
-        version: 4.1.12(@types/node@24.10.1)(@vitest/coverage-v8@4.1.12)(jsdom@27.2.0)(vite@7.3.7(@types/node@24.10.1)(jiti@2.7.0)(tsx@4.22.3)(yaml@2.9.1))
+        version: 4.1.12(@types/node@24.10.1)(@vitest/coverage-v8@4.1.12)(jsdom@27.2.0)(vite@7.3.8(@types/node@24.10.1)(jiti@2.7.0)(tsx@4.22.3)(yaml@2.9.1))
 
   features/credentials:
     dependencies:
@@ -608,7 +611,7 @@ importers:
         version: 13.0.3
       vitest:
         specifier: 4.1.12
-        version: 4.1.12(@types/node@24.10.1)(@vitest/coverage-v8@4.1.12)(jsdom@27.2.0)(vite@7.3.7(@types/node@24.10.1)(jiti@2.7.0)(tsx@4.22.3)(yaml@2.9.1))
+        version: 4.1.12(@types/node@24.10.1)(@vitest/coverage-v8@4.1.12)(jsdom@27.2.0)(vite@7.3.8(@types/node@24.10.1)(jiti@2.7.0)(tsx@4.22.3)(yaml@2.9.1))
 
   features/federation:
     dependencies:
@@ -630,7 +633,7 @@ importers:
     devDependencies:
       vitest:
         specifier: 4.1.12
-        version: 4.1.12(@types/node@24.10.1)(@vitest/coverage-v8@4.1.12)(jsdom@27.2.0)(vite@7.3.7(@types/node@24.10.1)(jiti@2.7.0)(tsx@4.22.3)(yaml@2.9.1))
+        version: 4.1.12(@types/node@24.10.1)(@vitest/coverage-v8@4.1.12)(jsdom@27.2.0)(vite@7.3.8(@types/node@24.10.1)(jiti@2.7.0)(tsx@4.22.3)(yaml@2.9.1))
 
   features/forms:
     dependencies:
@@ -661,7 +664,7 @@ importers:
         version: 13.0.3
       vitest:
         specifier: 4.1.12
-        version: 4.1.12(@types/node@24.10.1)(@vitest/coverage-v8@4.1.12)(jsdom@27.2.0)(vite@7.3.7(@types/node@24.10.1)(jiti@2.7.0)(tsx@4.22.3)(yaml@2.9.1))
+        version: 4.1.12(@types/node@24.10.1)(@vitest/coverage-v8@4.1.12)(jsdom@27.2.0)(vite@7.3.8(@types/node@24.10.1)(jiti@2.7.0)(tsx@4.22.3)(yaml@2.9.1))
 
   features/jobs:
     dependencies:
@@ -686,7 +689,7 @@ importers:
         version: 13.0.3
       vitest:
         specifier: 4.1.12
-        version: 4.1.12(@types/node@24.10.1)(@vitest/coverage-v8@4.1.12)(jsdom@27.2.0)(vite@7.3.7(@types/node@24.10.1)(jiti@2.7.0)(tsx@4.22.3)(yaml@2.9.1))
+        version: 4.1.12(@types/node@24.10.1)(@vitest/coverage-v8@4.1.12)(jsdom@27.2.0)(vite@7.3.8(@types/node@24.10.1)(jiti@2.7.0)(tsx@4.22.3)(yaml@2.9.1))
 
   features/leads:
     dependencies:
@@ -708,7 +711,7 @@ importers:
         version: 13.0.3
       vitest:
         specifier: 4.1.12
-        version: 4.1.12(@types/node@24.10.1)(@vitest/coverage-v8@4.1.12)(jsdom@27.2.0)(vite@7.3.7(@types/node@24.10.1)(jiti@2.7.0)(tsx@4.22.3)(yaml@2.9.1))
+        version: 4.1.12(@types/node@24.10.1)(@vitest/coverage-v8@4.1.12)(jsdom@27.2.0)(vite@7.3.8(@types/node@24.10.1)(jiti@2.7.0)(tsx@4.22.3)(yaml@2.9.1))
 
   features/measure:
     dependencies:
@@ -736,7 +739,7 @@ importers:
         version: 13.0.3
       vitest:
         specifier: 4.1.12
-        version: 4.1.12(@types/node@24.10.1)(@vitest/coverage-v8@4.1.12)(jsdom@27.2.0)(vite@7.3.7(@types/node@24.10.1)(jiti@2.7.0)(tsx@4.22.3)(yaml@2.9.1))
+        version: 4.1.12(@types/node@24.10.1)(@vitest/coverage-v8@4.1.12)(jsdom@27.2.0)(vite@7.3.8(@types/node@24.10.1)(jiti@2.7.0)(tsx@4.22.3)(yaml@2.9.1))
 
   features/media-library:
     dependencies:
@@ -761,7 +764,7 @@ importers:
         version: 13.0.3
       vitest:
         specifier: 4.1.12
-        version: 4.1.12(@types/node@24.10.1)(@vitest/coverage-v8@4.1.12)(jsdom@27.2.0)(vite@7.3.7(@types/node@24.10.1)(jiti@2.7.0)(tsx@4.22.3)(yaml@2.9.1))
+        version: 4.1.12(@types/node@24.10.1)(@vitest/coverage-v8@4.1.12)(jsdom@27.2.0)(vite@7.3.8(@types/node@24.10.1)(jiti@2.7.0)(tsx@4.22.3)(yaml@2.9.1))
 
   features/plugins:
     dependencies:
@@ -772,8 +775,8 @@ importers:
         specifier: workspace:*
         version: link:../../packages/contracts
       semver:
-        specifier: 7.8.5
-        version: 7.8.5
+        specifier: 7.8.6
+        version: 7.8.6
       yaml:
         specifier: 2.8.4
         version: 2.8.4
@@ -783,7 +786,7 @@ importers:
     devDependencies:
       vitest:
         specifier: 4.1.12
-        version: 4.1.12(@types/node@24.10.1)(@vitest/coverage-v8@4.1.12)(jsdom@27.2.0)(vite@7.3.7(@types/node@24.10.1)(jiti@2.7.0)(tsx@4.22.3)(yaml@2.8.4))
+        version: 4.1.12(@types/node@24.10.1)(@vitest/coverage-v8@4.1.12)(jsdom@27.2.0)(vite@7.3.8(@types/node@24.10.1)(jiti@2.7.0)(tsx@4.22.3)(yaml@2.8.4))
 
   features/policy:
     dependencies:
@@ -808,7 +811,7 @@ importers:
         version: 13.0.3
       vitest:
         specifier: 4.1.12
-        version: 4.1.12(@types/node@24.10.1)(@vitest/coverage-v8@4.1.12)(jsdom@27.2.0)(vite@7.3.7(@types/node@24.10.1)(jiti@2.7.0)(tsx@4.22.3)(yaml@2.9.1))
+        version: 4.1.12(@types/node@24.10.1)(@vitest/coverage-v8@4.1.12)(jsdom@27.2.0)(vite@7.3.8(@types/node@24.10.1)(jiti@2.7.0)(tsx@4.22.3)(yaml@2.9.1))
 
   features/privacy:
     dependencies:
@@ -833,7 +836,7 @@ importers:
         version: 13.0.3
       vitest:
         specifier: 4.1.12
-        version: 4.1.12(@types/node@24.10.1)(@vitest/coverage-v8@4.1.12)(jsdom@27.2.0)(vite@7.3.7(@types/node@24.10.1)(jiti@2.7.0)(tsx@4.22.3)(yaml@2.9.1))
+        version: 4.1.12(@types/node@24.10.1)(@vitest/coverage-v8@4.1.12)(jsdom@27.2.0)(vite@7.3.8(@types/node@24.10.1)(jiti@2.7.0)(tsx@4.22.3)(yaml@2.9.1))
 
   features/safety:
     dependencies:
@@ -852,7 +855,7 @@ importers:
         version: 4.3.0
       vitest:
         specifier: 4.1.12
-        version: 4.1.12(@types/node@24.10.1)(@vitest/coverage-v8@4.1.12)(jsdom@27.2.0)(vite@7.3.7(@types/node@24.10.1)(jiti@2.7.0)(tsx@4.22.3)(yaml@2.9.1))
+        version: 4.1.12(@types/node@24.10.1)(@vitest/coverage-v8@4.1.12)(jsdom@27.2.0)(vite@7.3.8(@types/node@24.10.1)(jiti@2.7.0)(tsx@4.22.3)(yaml@2.9.1))
 
   features/web-events:
     dependencies:
@@ -874,7 +877,7 @@ importers:
         version: 13.0.3
       vitest:
         specifier: 4.1.12
-        version: 4.1.12(@types/node@24.10.1)(@vitest/coverage-v8@4.1.12)(jsdom@27.2.0)(vite@7.3.7(@types/node@24.10.1)(jiti@2.7.0)(tsx@4.22.3)(yaml@2.9.1))
+        version: 4.1.12(@types/node@24.10.1)(@vitest/coverage-v8@4.1.12)(jsdom@27.2.0)(vite@7.3.8(@types/node@24.10.1)(jiti@2.7.0)(tsx@4.22.3)(yaml@2.9.1))
 
   features/workspaces:
     dependencies:
@@ -896,7 +899,7 @@ importers:
         version: 13.0.3
       vitest:
         specifier: 4.1.12
-        version: 4.1.12(@types/node@24.10.1)(@vitest/coverage-v8@4.1.12)(jsdom@27.2.0)(vite@7.3.7(@types/node@24.10.1)(jiti@2.7.0)(tsx@4.22.3)(yaml@2.9.1))
+        version: 4.1.12(@types/node@24.10.1)(@vitest/coverage-v8@4.1.12)(jsdom@27.2.0)(vite@7.3.8(@types/node@24.10.1)(jiti@2.7.0)(tsx@4.22.3)(yaml@2.9.1))
 
   packages/campaign-wire:
     dependencies:
@@ -941,7 +944,7 @@ importers:
         version: 0.29.6
       vitest:
         specifier: 4.1.12
-        version: 4.1.12(@types/node@24.10.1)(@vitest/coverage-v8@4.1.12)(jsdom@27.2.0)(vite@7.3.7(@types/node@24.10.1)(jiti@2.7.0)(tsx@4.22.3)(yaml@2.9.1))
+        version: 4.1.12(@types/node@24.10.1)(@vitest/coverage-v8@4.1.12)(jsdom@27.2.0)(vite@7.3.8(@types/node@24.10.1)(jiti@2.7.0)(tsx@4.22.3)(yaml@2.9.1))
 
 packages:
 
@@ -4860,27 +4863,12 @@ packages:
   semver-compare@1.0.0:
     resolution: {integrity: sha512-YM3/ITh2MJ5MtzaM429anh+x2jiLVjqILF4m4oyQB18W7Ggea7BfqdH/wGMK7dDiMghv/6WG7znWMwUDzJiXow==}
 
-  semver@5.7.2:
-    resolution: {integrity: sha512-cBznnQ9KjJqU67B52RMC65CMarK2600WFnbkcaiwWq3xy/5haFJlshgnpjovMVJ+Hff49d8GEn0b87C5pDQ10g==}
+  semver@5.7.3:
+    resolution: {integrity: sha512-kM18BPOqTi0+TB68703/GJRpAML5Me+IDQsR1J26YB3EFKKNEyHIVZuWDX7+WKQB3tHwDwgk24BfhdpWUbytvQ==}
     hasBin: true
 
-  semver@6.3.1:
-    resolution: {integrity: sha512-BR7VvDCVHO+q2xBEWskxS6DJE1qRnb7DxzUrogb71CWoSficBxYsiAGd+Kl0mmq/MprG9yArRkyrQxTO6XjMzA==}
-    hasBin: true
-
-  semver@7.7.3:
-    resolution: {integrity: sha512-SdsKMrI9TdgjdweUSR9MweHA4EJ8YxHn8DFaDisvhVlUOe4BF1tLD7GAj0lIqWVl+dPb/rExr0Btby5loQm20Q==}
-    engines: {node: '>=10'}
-    hasBin: true
-
-  semver@7.7.4:
-    resolution: {integrity: sha512-vFKC2IEtQnVhpT78h1Yp8wzwrf8CM+MzKMHGJZfBtzhZNycRFnXsHk6E5TxIkkMsgNS7mdX3AGB7x2QM2di4lA==}
-    engines: {node: '>=10'}
-    hasBin: true
-
-  semver@7.8.5:
-    resolution: {integrity: sha512-Y7/KDsb8LjooZpwaqGyulO6DQlksgCncchHGk+sZIY4SBvUocMBEFH5Ur1fI4dV+Jvl0w6cjvucaIi40puRioA==}
-    engines: {node: '>=10'}
+  semver@6.3.2:
+    resolution: {integrity: sha512-GYrCADwpu6yV5OAvchkQ27Z5wwMxWAEMg5NNWjyHh/5DboFFqbdbvYNIvZouQpxXyeMPoTOh0vdPYKlf0ZswdQ==}
     hasBin: true
 
   semver@7.8.6:
@@ -5276,8 +5264,8 @@ packages:
   virtual-dom@2.1.1:
     resolution: {integrity: sha512-wb6Qc9Lbqug0kRqo/iuApfBpJJAq14Sk1faAnSmtqXiwahg7PVTvWMs9L02Z8nNIMqbwsxzBAA90bbtRLbw0zg==}
 
-  vite@7.3.7:
-    resolution: {integrity: sha512-AHEzTORMbi7/7aXp7w7KZ5+DCUdSeLsJz0grY8xHpc9DHdYb0vQu6DqJfm2tOw3gDExNgPgnJTXxM6syYFHaCA==}
+  vite@7.3.8:
+    resolution: {integrity: sha512-3tTi78MAKhVk9h+YZVXMQ8POmneJuE97QUPAWtJghHzhH7BAyiqQOC2KZh1DWOsu/USB2cRXhznPByaabvYXfw==}
     engines: {node: ^20.19.0 || >=22.12.0}
     hasBin: true
     peerDependencies:
@@ -5332,7 +5320,7 @@ packages:
       '@vitest/ui': 4.1.12
       happy-dom: '*'
       jsdom: '*'
-      vite: 7.3.7
+      vite: 7.3.8
     peerDependenciesMeta:
       '@edge-runtime/vm':
         optional: true
@@ -5617,7 +5605,7 @@ snapshots:
       fs-extra: 8.1.0
       got: 11.8.6
       progress: 2.0.3
-      semver: 6.3.1
+      semver: 6.3.2
       sumchecker: 3.0.1
     optionalDependencies:
       global-agent: 3.0.0
@@ -5630,7 +5618,7 @@ snapshots:
       env-paths: 3.0.0
       graceful-fs: 4.2.11
       progress: 2.0.3
-      semver: 7.8.5
+      semver: 7.8.6
       sumchecker: 3.0.1
     optionalDependencies:
       undici: 7.30.2
@@ -6032,7 +6020,7 @@ snapshots:
       '@cfworker/json-schema': 4.1.6
       '@jini-ai/core': 0.7.32
       js-yaml: 5.5.0
-      semver: 7.8.5
+      semver: 7.8.6
       yauzl: 3.4.0
     optionalDependencies:
       react: 19.2.0
@@ -6271,7 +6259,7 @@ snapshots:
   '@jini-ai/plugins@0.7.30(kysely@0.29.6)(react@19.2.0)':
     dependencies:
       '@jini-ai/core': 0.7.32
-      semver: 7.8.5
+      semver: 7.8.6
     optionalDependencies:
       kysely: 0.29.6
       react: 19.2.0
@@ -7131,7 +7119,7 @@ snapshots:
       '@typescript-eslint/visitor-keys': 8.65.0
       debug: 4.4.3
       minimatch: 10.2.6
-      semver: 7.8.5
+      semver: 7.8.6
       tinyglobby: 0.2.17
       ts-api-utils: 2.5.0(typescript@5.9.3)
       typescript: 5.9.3
@@ -7146,7 +7134,7 @@ snapshots:
       '@typescript-eslint/visitor-keys': 8.73.0
       debug: 4.4.3
       minimatch: 11.0.12
-      semver: 7.8.5
+      semver: 7.8.6
       tinyglobby: 0.2.17
       ts-api-utils: 2.5.0(typescript@5.9.3)
       typescript: 5.9.3
@@ -7177,7 +7165,7 @@ snapshots:
       obug: 2.2.1
       std-env: 4.3.0
       tinyrainbow: 3.2.1
-      vitest: 4.1.12(@types/node@24.10.1)(@vitest/coverage-v8@4.1.12)(jsdom@27.2.0)(vite@7.3.7(@types/node@24.10.1)(jiti@2.7.0)(tsx@4.22.3)(yaml@2.9.1))
+      vitest: 4.1.12(@types/node@24.10.1)(@vitest/coverage-v8@4.1.12)(jsdom@27.2.0)(vite@7.3.8(@types/node@24.10.1)(jiti@2.7.0)(tsx@4.22.3)(yaml@2.9.1))
 
   '@vitest/expect@4.1.12':
     dependencies:
@@ -7188,21 +7176,21 @@ snapshots:
       chai: 6.3.0
       tinyrainbow: 3.2.1
 
-  '@vitest/mocker@4.1.12(vite@7.3.7(@types/node@24.10.1)(jiti@2.7.0)(tsx@4.22.3)(yaml@2.8.4))':
+  '@vitest/mocker@4.1.12(vite@7.3.8(@types/node@24.10.1)(jiti@2.7.0)(tsx@4.22.3)(yaml@2.8.4))':
     dependencies:
       '@vitest/spy': 4.1.12
       estree-walker: 3.0.3
       magic-string: 0.30.21
     optionalDependencies:
-      vite: 7.3.7(@types/node@24.10.1)(jiti@2.7.0)(tsx@4.22.3)(yaml@2.8.4)
+      vite: 7.3.8(@types/node@24.10.1)(jiti@2.7.0)(tsx@4.22.3)(yaml@2.8.4)
 
-  '@vitest/mocker@4.1.12(vite@7.3.7(@types/node@24.10.1)(jiti@2.7.0)(tsx@4.22.3)(yaml@2.9.1))':
+  '@vitest/mocker@4.1.12(vite@7.3.8(@types/node@24.10.1)(jiti@2.7.0)(tsx@4.22.3)(yaml@2.9.1))':
     dependencies:
       '@vitest/spy': 4.1.12
       estree-walker: 3.0.3
       magic-string: 0.30.21
     optionalDependencies:
-      vite: 7.3.7(@types/node@24.10.1)(jiti@2.7.0)(tsx@4.22.3)(yaml@2.9.1)
+      vite: 7.3.8(@types/node@24.10.1)(jiti@2.7.0)(tsx@4.22.3)(yaml@2.9.1)
 
   '@vitest/pretty-format@4.1.12':
     dependencies:
@@ -7328,7 +7316,7 @@ snapshots:
       plist: 3.1.0
       proper-lockfile: 4.1.2
       resedit: 1.7.2
-      semver: 7.7.4
+      semver: 7.8.6
       tar: 8.0.2
       temp-file: 3.4.0
       tiny-async-pool: 1.3.0
@@ -7720,7 +7708,7 @@ snapshots:
       prompts: 2.4.2
       rechoir: 0.8.0
       safe-regex: 2.1.1
-      semver: 7.7.4
+      semver: 7.8.6
       tsconfig-paths-webpack-plugin: 4.2.0
       watskeburt: 5.0.3
 
@@ -7853,7 +7841,7 @@ snapshots:
       lazy-val: 1.0.5
       lodash.escaperegexp: 4.1.2
       lodash.isequal: 4.5.0
-      semver: 7.7.3
+      semver: 7.8.6
       tiny-typed-emitter: 2.1.0
     transitivePeerDependencies:
       - supports-color
@@ -7992,7 +7980,7 @@ snapshots:
       lodash.merge: 4.6.2
       minimatch: 10.2.6
       scslre: 0.3.0
-      semver: 7.8.5
+      semver: 7.8.6
       ts-api-utils: 2.5.0(typescript@5.9.3)
       typescript: 5.9.3
       yaml: 2.9.1
@@ -8401,7 +8389,7 @@ snapshots:
       es6-error: 4.1.1
       matcher: 3.0.0
       roarr: 2.15.4
-      semver: 7.8.5
+      semver: 7.8.6
       serialize-error: 7.0.1
     optional: true
 
@@ -8903,7 +8891,7 @@ snapshots:
 
   make-dir@4.0.0:
     dependencies:
-      semver: 7.8.5
+      semver: 7.8.6
 
   mammoth@1.13.0:
     dependencies:
@@ -9259,13 +9247,13 @@ snapshots:
 
   node-abi@4.38.0:
     dependencies:
-      semver: 7.8.5
+      semver: 7.8.6
 
   node-addon-api@8.9.2: {}
 
   node-api-version@0.2.1:
     dependencies:
-      semver: 7.8.5
+      semver: 7.8.6
 
   node-gyp@12.4.0:
     dependencies:
@@ -9274,7 +9262,7 @@ snapshots:
       graceful-fs: 4.2.11
       nopt: 9.0.0
       proc-log: 6.1.0
-      semver: 7.8.5
+      semver: 7.8.6
       tar: 8.0.2
       tinyglobby: 0.2.17
       undici: 6.29.1
@@ -9713,15 +9701,9 @@ snapshots:
   semver-compare@1.0.0:
     optional: true
 
-  semver@5.7.2: {}
+  semver@5.7.3: {}
 
-  semver@6.3.1: {}
-
-  semver@7.7.3: {}
-
-  semver@7.7.4: {}
-
-  semver@7.8.5: {}
+  semver@6.3.2: {}
 
   semver@7.8.6: {}
 
@@ -9763,7 +9745,7 @@ snapshots:
     dependencies:
       '@img/colour': 1.1.0
       detect-libc: 2.1.2
-      semver: 7.8.5
+      semver: 7.8.6
     optionalDependencies:
       '@img/sharp-darwin-arm64': 0.35.5
       '@img/sharp-darwin-x64': 0.35.5
@@ -9832,7 +9814,7 @@ snapshots:
 
   simple-update-notifier@2.0.0:
     dependencies:
-      semver: 7.8.5
+      semver: 7.8.6
 
   sisteransi@1.0.5: {}
 
@@ -9931,7 +9913,7 @@ snapshots:
 
   tiny-async-pool@1.3.0:
     dependencies:
-      semver: 5.7.2
+      semver: 5.7.3
 
   tiny-typed-emitter@2.1.0: {}
 
@@ -10146,7 +10128,7 @@ snapshots:
       x-is-array: 0.1.0
       x-is-string: 0.1.0
 
-  vite@7.3.7(@types/node@24.10.1)(jiti@2.7.0)(tsx@4.22.3)(yaml@2.8.4):
+  vite@7.3.8(@types/node@24.10.1)(jiti@2.7.0)(tsx@4.22.3)(yaml@2.8.4):
     dependencies:
       esbuild: 0.28.1
       fdir: 6.5.0(picomatch@4.0.7)
@@ -10161,7 +10143,7 @@ snapshots:
       tsx: 4.22.3
       yaml: 2.8.4
 
-  vite@7.3.7(@types/node@24.10.1)(jiti@2.7.0)(tsx@4.22.3)(yaml@2.9.1):
+  vite@7.3.8(@types/node@24.10.1)(jiti@2.7.0)(tsx@4.22.3)(yaml@2.9.1):
     dependencies:
       esbuild: 0.28.1
       fdir: 6.5.0(picomatch@4.0.7)
@@ -10176,10 +10158,10 @@ snapshots:
       tsx: 4.22.3
       yaml: 2.9.1
 
-  vitest@4.1.12(@types/node@24.10.1)(@vitest/coverage-v8@4.1.12)(jsdom@27.2.0)(vite@7.3.7(@types/node@24.10.1)(jiti@2.7.0)(tsx@4.22.3)(yaml@2.8.4)):
+  vitest@4.1.12(@types/node@24.10.1)(@vitest/coverage-v8@4.1.12)(jsdom@27.2.0)(vite@7.3.8(@types/node@24.10.1)(jiti@2.7.0)(tsx@4.22.3)(yaml@2.8.4)):
     dependencies:
       '@vitest/expect': 4.1.12
-      '@vitest/mocker': 4.1.12(vite@7.3.7(@types/node@24.10.1)(jiti@2.7.0)(tsx@4.22.3)(yaml@2.8.4))
+      '@vitest/mocker': 4.1.12(vite@7.3.8(@types/node@24.10.1)(jiti@2.7.0)(tsx@4.22.3)(yaml@2.8.4))
       '@vitest/pretty-format': 4.1.12
       '@vitest/runner': 4.1.12
       '@vitest/snapshot': 4.1.12
@@ -10196,7 +10178,7 @@ snapshots:
       tinyexec: 1.5.1
       tinyglobby: 0.2.17
       tinyrainbow: 3.2.1
-      vite: 7.3.7(@types/node@24.10.1)(jiti@2.7.0)(tsx@4.22.3)(yaml@2.8.4)
+      vite: 7.3.8(@types/node@24.10.1)(jiti@2.7.0)(tsx@4.22.3)(yaml@2.8.4)
       why-is-node-running: 2.3.0
     optionalDependencies:
       '@types/node': 24.10.1
@@ -10205,10 +10187,10 @@ snapshots:
     transitivePeerDependencies:
       - msw
 
-  vitest@4.1.12(@types/node@24.10.1)(@vitest/coverage-v8@4.1.12)(jsdom@27.2.0)(vite@7.3.7(@types/node@24.10.1)(jiti@2.7.0)(tsx@4.22.3)(yaml@2.9.1)):
+  vitest@4.1.12(@types/node@24.10.1)(@vitest/coverage-v8@4.1.12)(jsdom@27.2.0)(vite@7.3.8(@types/node@24.10.1)(jiti@2.7.0)(tsx@4.22.3)(yaml@2.9.1)):
     dependencies:
       '@vitest/expect': 4.1.12
-      '@vitest/mocker': 4.1.12(vite@7.3.7(@types/node@24.10.1)(jiti@2.7.0)(tsx@4.22.3)(yaml@2.9.1))
+      '@vitest/mocker': 4.1.12(vite@7.3.8(@types/node@24.10.1)(jiti@2.7.0)(tsx@4.22.3)(yaml@2.9.1))
       '@vitest/pretty-format': 4.1.12
       '@vitest/runner': 4.1.12
       '@vitest/snapshot': 4.1.12
@@ -10225,7 +10207,7 @@ snapshots:
       tinyexec: 1.5.1
       tinyglobby: 0.2.17
       tinyrainbow: 3.2.1
-      vite: 7.3.7(@types/node@24.10.1)(jiti@2.7.0)(tsx@4.22.3)(yaml@2.9.1)
+      vite: 7.3.8(@types/node@24.10.1)(jiti@2.7.0)(tsx@4.22.3)(yaml@2.9.1)
       why-is-node-running: 2.3.0
     optionalDependencies:
       '@types/node': 24.10.1

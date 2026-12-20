@@ -35,10 +35,12 @@ const answerInputSchema = z.strictObject({ context: callContextSchema, response:
 export function createOmTools(required: Dependencies): OmTools {
     const { operations, operationSignal, persist, retain, lookup, restore, owned, interrupt, state,
         releaseRevokedRuns, beginDispatch, reserve, cancel, dispose } = createOperationLifecycle({
-        store: required.store, confirmations: required.confirmations, clock: required.clock,
+        store: required.store, confirmations: required.confirmations, clock: required.clock, observer: required.observer,
         authorize: input => required.authorize(input), admitted,
     });
-    const { checkPreflight, invoke, prepareFinancial } = createToolInvocation({ admitted, beginDispatch, interrupt, operationSignal, persist });
+    const { checkPreflight, invoke, prepareFinancial } = createToolInvocation({
+        admitted, beginDispatch, interrupt, operationSignal, persist, observer: required.observer,
+    });
     const { useRetainedGrant, present, answer } = createToolApproval({ clock: required.clock,
         confirmations: required.confirmations, admitted, catalog, interrupt, invoke, operations, owned, persist, state,
         launch: ({ work }) => {

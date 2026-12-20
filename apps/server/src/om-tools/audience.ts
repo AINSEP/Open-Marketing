@@ -14,9 +14,11 @@ export const audienceReadToolNames = ['om_contacts_list', 'om_audience_segments_
 export function contactListDefinitions(required: { contacts?: ContactService }): OmToolDefinition[] {
     const contacts = required.contacts;
     if (!contacts) return [];
-    return [serviceDefinition({ name: 'om_contacts_list', policy: 'read', schema: contactPage,
-        capability: 'List live contacts (merged and erased ones are left out) with subject ID, created time and timezone. Email and phone are never returned. Use om_leads_list with subjectId for a contact\'s leads',
-        invoke: ({ context, value, signal }) => contacts.list({ context, ...value }, { signal }) })];
+    return [{ ...serviceDefinition({ name: 'om_contacts_list', policy: 'read', schema: contactPage,
+        capability: 'Show your active contacts and their time zones. Email and phone are never returned. Use om_leads_list with subjectId for a contact\'s leads',
+        invoke: ({ context, value, signal }) => contacts.list({ context, ...value }, { signal }) }),
+        search: { keywords: ['address book', 'people list', 'contact directory'],
+            queries: ['Who is in my contact list?', 'Show my active contacts and their time zones.'] } }];
 }
 
 function missing() {
@@ -28,24 +30,32 @@ export function audienceDefinitions(required: { audience?: Audience }): OmToolDe
     const audience = required.audience;
     if (!audience) return [];
     return [
-        serviceDefinition({ name: 'om_audience_segment_save', policy: 'write', schema: saveInput,
-            capability: 'Save a named audience segment as lead rules: stage, tags (all must match), source, query (name or source text) and createdWithinDays. '
+        { ...serviceDefinition({ name: 'om_audience_segment_save', policy: 'write', schema: saveInput,
+            capability: 'Save a group of leads based on rules. '
                 + 'Example: "Won in the last 30 days" = { stage: "won", createdWithinDays: 30 }; "LA 25-34" = { tags: ["LA", "25-34"] }. Pass edit with segmentId and revision to change one',
             invoke: ({ context, value, operationId }) => audience.save({ context, value, operationId }) }),
-        serviceDefinition({ name: 'om_audience_segments_list', policy: 'read', schema: pageQuerySchema.partial(),
+            search: { keywords: ['save group', 'recent prospects', 'filter audience', 'VIP label'],
+                queries: ['Save a group of recent prospects with the VIP label.', 'Can you make a segment for leads from this month?'] } },
+        { ...serviceDefinition({ name: 'om_audience_segments_list', policy: 'read', schema: pageQuerySchema.partial(),
             capability: 'List saved audience segments with their rules',
             invoke: ({ context, value }) => audience.list({ context, ...value }) }),
-        serviceDefinition({ name: 'om_audience_segment_members', policy: 'read', schema: membersInput,
-            capability: 'Evaluate a saved segment now and list its leads (name, stage, tags, contact subject ID). Returns truncated true past the limit',
+            search: { keywords: ['saved groups', 'audience list', 'filters'],
+                queries: ['What audiences have I saved?', 'Can you show my saved groups and their rules?'] } },
+        { ...serviceDefinition({ name: 'om_audience_segment_members', policy: 'read', schema: membersInput,
+            capability: 'Show which leads currently match a saved audience. Includes name, stage, tags and contact subject ID. Returns truncated true past the limit',
             invoke: ({ context, value, signal }) => audience.members({ context, value }, { signal }) }),
-        serviceDefinition({ name: 'om_audience_segment_delete', policy: 'destructive', schema: segmentKey,
+            search: { keywords: ['who\'s in saved group', 'repeat customers', 'segment members'],
+                queries: ['Who\'s in my saved group of repeat customers?', 'Which leads are in the VIP audience today?'] } },
+        { ...serviceDefinition({ name: 'om_audience_segment_delete', policy: 'destructive', schema: segmentKey,
             capability: 'Delete a saved audience segment. Its leads and contacts are not changed. The owner approves each deletion',
             async prepareReview({ context, value }) {
                 const found = await audience.get({ context, segmentId: value.segmentId });
                 return found ? workspaceItemReview({ title: 'Delete this audience segment?', name: found.name, kind: 'Audience segment' }) : missing();
             },
             invoke: ({ context, value }) => audience.remove({ context, value }) }),
-        serviceDefinition({ name: 'om_audience_segment_send', policy: 'destructive', sideEffects: 'external', schema: sendInput,
+            search: { keywords: ['delete group', 'remove saved audience'],
+                queries: ['Can you delete the saved VIP segment?', 'Remove that audience rule without deleting the people.'] } },
+        { ...serviceDefinition({ name: 'om_audience_segment_send', policy: 'destructive', sideEffects: 'external', schema: sendInput,
             capability: 'Send a segment\'s contacts to an existing custom audience on a connected ad platform (pluginId, connectionId, accountId, audienceId). '
                 + 'Only contacts whose consent allows sharing are hashed and uploaded; the result counts accepted, not_permitted, no_email and failed. The owner approves each send',
             async prepareReview({ context, value, signal }) {
@@ -58,5 +68,7 @@ export function audienceDefinitions(required: { audience?: Audience }): OmToolDe
                 ] } };
             },
             invoke: ({ context, value, signal }) => audience.send({ context, value }, { signal }) }),
+            search: { keywords: ['custom audience', 'send contacts', 'upload audience'],
+                queries: ['Can you send this group to my connected ad account?', 'Sync this segment to the existing custom audience.'] } },
     ];
 }

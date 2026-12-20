@@ -11,9 +11,9 @@
   "scripts": {
     "lint:ox": "oxlint -c .oxlintrc.json",
     "om:lint": "pnpm lint:ox && node --max-old-space-size=8192 development/scripts/lint.mjs",
-    "om:boundaries": "node development/scripts/boundaries.mjs",
+    "om:boundaries": "node development/scripts/boundaries.mjs && node development/scripts/jini-first.mjs",
     "om:typecheck": "pnpm -r typecheck",
-    "check:quick": "pnpm lint:ox && pnpm om:typecheck",
+    "check:quick": "node development/scripts/jini-first.mjs && pnpm lint:ox && pnpm om:typecheck",
     "om:gate-tests": "vitest run development/tests",
     "om:metrics": "node development/scripts/metrics.mjs",
     "om:check": "pnpm check:quick",

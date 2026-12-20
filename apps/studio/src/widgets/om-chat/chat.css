@@ -1,12 +1,14 @@
-/* The wide Studio grid reserves a column for the dock. */
+/* The grid reserves a column for the dock while the pane stays mounted inside the canvas. */
 .shell[data-chat-open=true] { --jini-dock-width:380px; }
 .om-jini-chat.chat-panel {
-  grid-column:3; grid-row:1; position:sticky; top:0; height:100dvh;
+  position:fixed; inset-block-start:0; inset-inline-end:0; height:100dvh;
+  width:var(--jini-dock-width);
   display:flex; flex-direction:column; min-width:0; min-height:0;
   overflow:hidden; isolation:isolate; outline-offset:-4px;
   border-inline-start:var(--jini-border-width) solid var(--jini-panel-border);
   background:var(--jini-panel-bg); box-shadow:var(--jini-panel-shadow);
 }
+.om-jini-chat.chat-page { flex:1 1 0; outline-offset:-4px; }
 .om-jini-chat.chat-panel[hidden] { display:none; }
 .chat-fab {
   position:fixed;

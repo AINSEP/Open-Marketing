@@ -1,3 +1,6 @@
+import { bindAssistantEventReads } from '../src/assistant-event-reads.js';
+import { createKernelSqliteEventLog } from '../src/composition/assistant-event-log.js';
+import { assistantEventLimit } from '../src/run-limits.js';
 import { strToU8, zipSync } from 'fflate';
 /** Written-only I2 HTTP/CLI coverage. Public feature dist exports must be built by Coordinator. */
 import { expect, it, vi } from 'vitest';
@@ -476,9 +479,10 @@ it.each([
 /** Existing real SQLite/Jini acceptance plus canonical memory media; no process/model effects. */
 async function attachmentRunFixture() {
     const f = await ownerFixture({});
-    for (const file of ['0001_assistant.sql', '0005_chat_backend.sql', '0008_chat_store_compatibility.sql']) f.native.exec(await fs.readFile(new URL('../migrations/' + file, import.meta.url), 'utf8'));
+    for (const file of ['0001_assistant.sql', '0005_chat_backend.sql', '0008_chat_store_compatibility.sql', '0009_assistant_run_retention.sql', '0014_assistant_event_log.sql']) f.native.exec(await fs.readFile(new URL('../migrations/' + file, import.meta.url), 'utf8'));
     const kernel = f.db.kernel as unknown as KyselyKernel<AssistantDatabase>;
-    const conversations = createConversations({ kernel, ids: f.ids, observer: f.observer,
+    const eventReads = bindAssistantEventReads({ kernel });
+    const conversations = createConversations({ eventReads, kernel, ids: f.ids, observer: f.observer,
         db: { query: input => f.db.unit.transaction({ work: ({ session }) => session.query(input) }) },
         stores: ({ scope }) => createSqliteChatStore({ kernel, scope, clock: { nowMs: () => 1000 } }),
         integrations: { async list() { return { ok: true, value: { items: [], cursor: null } }; } } });
@@ -491,11 +495,13 @@ async function attachmentRunFixture() {
     let modelContext: AssistantContext = { settings: { mode: 'model', model: 'fixture-model', provider: 'fixture-provider', connectionId: 'connection' }, protocol: 'anthropic', messages: [] };
     conversations.runConfiguration = async () => ({ ok: true, value: modelContext });
     conversations.modelContext = async () => ({ ok: true, value: modelContext });
-    const runs = createAssistantRuns({ kernel, conversations, media, clock: f.clock, ids: f.ids, observer: f.observer,
+    const eventLog = await createKernelSqliteEventLog({ kernel, clock: { nowMs: f.clock.now } },
+        { schemaSetup: 'host', maxEntriesPerRun: assistantEventLimit });
+    const runs = createAssistantRuns({ kernel, eventLog, eventReads, conversations, media, clock: f.clock, ids: f.ids, observer: f.observer,
         durable: createDurableRunStore({ kernel, isDaemonRunId: () => true }),
         ledger: createChatRunLedger({ kernel, isDaemonRunId: () => true }, { now: () => 1000 }) });
     const launch = vi.fn<Parameters<typeof runs.start>[0]['launch']>(async input => ({ ok: true, value: { runId: input.runId, status: 'pending', conversationId: input.conversationId } }));
-    return { ...f, media, runs, launch, conversations, kernel, deps, asset: asset.media, foreign: foreign.media,
+    return { ...f, media, runs, eventReads, eventLog, launch, conversations, kernel, deps, asset: asset.media, foreign: foreign.media,
         ref: { path: asset.media.id, name: 'caller-name.png', kind: 'image' as const, size: 1 },
         cli() { modelContext = { settings: { mode: 'cli', model: 'fixture-model', runtimeId: 'fixture-cli', provider: 'fixture-plugin', connectionId: null }, messages: [] }; },
         sandbox() { modelContext = { settings: { mode: 'sandbox', model: 'sandbox', connectionId: null }, messages: [] }; } };
@@ -569,7 +575,6 @@ it('trashes and restores a completed chat after upgrading while retaining its sc
         const ended = { protocolVersion: 1, eventId: 'finished-turn', sequence: 1, runId: run.runId,
             correlationId: f.context.correlationId, traceId: f.context.traceId, kind: 'ended', payload: {} } as const;
         value({ result: await f.runs.record({ context: f.context, event: ended }) });
-        f.native.exec(await fs.readFile(new URL('../migrations/0009_assistant_run_retention.sql', import.meta.url), 'utf8'));
 
         const before = await (await f.get({ path })).json();
         expect(before.value.messages).toEqual(expect.arrayContaining([expect.objectContaining({ text: 'Private transcript' })]));

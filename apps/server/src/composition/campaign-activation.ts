@@ -1,10 +1,10 @@
 import { z } from 'zod';
-import { campaignActivationInputSchema as selection, campaignActivationName as name, campaignActivationReviewSchema as reviewSchema, capabilityCatalog, digestSchema, neutralCampaignLaunchSchema,
+import { campaignActivationInputSchema as selection, campaignActivationName as name, campaignActivationReviewSchema as reviewSchema, boundedJsonSchema, capabilityCatalog, digestSchema, neutralCampaignLaunchSchema,
     type CallContext, type CallOptions, type ClockPort, type IdPort, type Money, type ObserverPort, type Outcome, type ToolCall } from '@open-marketing/contracts';
 import type { CampaignRepoPort } from '@open-marketing/campaigns';
 import { createSafetyService, type AccountDispatchLockPort, type AdSpendCapView, type ActivationLimitEvidence, type CampaignConstituent, type ConfirmationExchangePort,
     type DispatchPermit, type EffectRequest, type FrozenDispatchRequest, type SafetyAuditPort, type SafetyRepoPort, type SpendPolicyPort } from '@open-marketing/safety';
-import type { OmToolDefinition } from '../om-tool-types.js';
+import type { ActivationGuard, OmToolDefinition } from '../om-tool-types.js';
 import { checkedDigest } from '../om-tools/dispatch-operation.js';
 import { toolInputSchema } from '../om-tool-schema.js';
 import type { ActivationReadback, bindCampaignActivationJobs } from './campaign-activation-jobs.js';
@@ -29,8 +29,14 @@ export type ActivationBinding = { pluginDigest: string; schemaFingerprint: strin
 export type CampaignActivationHost = { mode: 'desktop' | 'self_hosted'; drafts: Pick<CampaignRepoPort, 'getNeutral'>; repo: SafetyRepoPort;
     audit: SafetyAuditPort; policy: SpendPolicyPort; ids: IdPort;
     billingProof(input: Scope & { pluginDigest: string }, options?: CallOptions): Promise<Outcome<string>> };
+type ActivationJobs = {
+    activation: ReturnType<typeof bindCampaignActivationJobs>;
+    dispatch(input: { context: CallContext; pluginId: string;
+        input: { operationId: string; connectionId: string; accountId: string | null; arguments: Record<string, z.infer<typeof boundedJsonSchema>> };
+        execute(): Promise<Outcome<unknown>> }): Promise<Outcome<unknown>>;
+};
 type Dependencies = { host: CampaignActivationHost; clock: ClockPort; observer: ObserverPort; confirmations: ConfirmationExchangePort;
-    accountLocks: AccountDispatchLockPort; jobs: { activation: ReturnType<typeof bindCampaignActivationJobs> };
+    accountLocks: AccountDispatchLockPort; jobs: ActivationJobs;
     open(input: Scope & { billingProof: string }, options?: CallOptions): Promise<Outcome<ActivationBinding>>;
     deployment(input: { context: CallContext; operationId: string }): Promise<Outcome<Parent>> };
 
@@ -49,17 +55,25 @@ export function bindCampaignActivation(required: Dependencies) {
     };
     const safety = createSafetyService({ ...required, ...host, effects,
         platformLimits: { get: async () => unavailable(), activation: (input, options) => safetyEvidence({ ...input, dependencies: required }, options) } });
-    const activationDispatch = required.jobs.activation.dispatch({ mode: host.mode, locks: required.accountLocks, async verifyEgress({ context, intent, signal }) {
-        const request = intent.request;
+    async function verifyEgress({ context, request, signal }: { context: CallContext; request: FrozenDispatchRequest; signal?: AbortSignal }): Promise<Outcome<void>> {
         const verified = await effects.resolve({ context, request }, { signal });
         if (!verified.ok) return verified;
         const policy = await host.policy.assess({ context, envelope: verified.value }, { signal });
-        if (!policy.ok || !policy.value.allowed) return localFailure({ code: 'forbidden', message: 'Current spend policy denied campaign activation' });
-        return required.confirmations.verify({ context, request, classification: 'spend' }, { signal });
-    } });
-    const definition: OmToolDefinition = { name, description: 'Review an exact launch of one deployed paused campaign',
-        capability: 'Exact campaign launch', inputSchema: toolInputSchema({ schema: selection }), effects: ['ad_spend'],
-        revision: '1', policy: 'spend', ownerOnly: true, sideEffects: 'external', safety, activationDispatch,
+        if (!policy.ok || !policy.value.allowed) return localFailure({ code: 'forbidden', message: 'Current spend policy denied the campaign change' });
+        const confirmation = await required.confirmations.verify({ context, request, classification: 'spend' }, { signal });
+        return confirmation.ok ? { ok: true as const, value: undefined } : confirmation;
+    }
+    const activationDispatch = required.jobs.activation.dispatch({ mode: host.mode, locks: required.accountLocks,
+        verifyEgress: ({ context, intent, signal }) => verifyEgress({ context, request: intent.request, signal }) });
+    const dispatch: NonNullable<OmToolDefinition['activationDispatch']> = input => {
+        const args = argsSchema.safeParse(input.request.arguments);
+        return args.success && args.data.input.budgetIncrease
+            ? dispatchBudget({ ...input, args: args.data, jobs: required.jobs, verifyEgress })
+            : activationDispatch(input);
+    };
+    const definition: OmToolDefinition = { name, description: 'Review an exact campaign launch or ad set daily budget increase',
+        capability: 'Exact campaign launch or budget increase', inputSchema: toolInputSchema({ schema: selection }), effects: ['ad_spend'],
+        revision: '1', policy: 'spend', ownerOnly: true, sideEffects: 'external', safety, activationDispatch: dispatch,
         parse: ({ input }) => selection.safeParse(input).success ? { ok: true, value: selection.parse(input) }
             : localFailure({ code: 'invalid_input', message: 'Choose a campaign and its paused deployment' }),
         prepareEffect: (input, options) => prepare({ ...input, dependencies: required }, options),
@@ -131,18 +145,43 @@ async function prepare({ context, call, dependencies }: { context: CallContext; 
     if (!open.ok) return open;
     const evidence = await readEvidence({ ...source.value, signal: options?.signal });
     if (!evidence.ok) return evidence;
-    if (evidence.value.entities.every(entity => entity.configured === 'active')) return localFailure({ code: 'conflict', message: 'Campaign is already active' });
-    const { coverage, configuredBudget, accountLimit } = evidence.value;
+    const budget = reviewBudget({ input: input.data, evidence: evidence.value, draft: source.value.draft,
+        amount: source.value.target.dailyBudget });
+    if (!budget.ok) return budget;
+    const { coverage, accountLimit } = evidence.value;
     const { target, draft, draftDigest, binding } = source.value;
-    if (!same({ left: [coverage, configuredBudget], right: [draft.schedule.window, target.dailyBudget] })) return changed();
-    if (!evidence.value.entities.every(entity => entity.configured === 'paused')) return changed();
     const window = { start: Math.max(coverage.start, dependencies.clock.now({})), end: coverage.end };
     if (window.start >= window.end) return localFailure({ code: 'expired', message: 'Campaign schedule has ended' });
-    if (accountLimit.room.minorUnits < evidence.value.flightCeiling.minorUnits) return localFailure({ code: 'limit_exceeded', message: 'Provider account room is too low for this launch' });
+    if (accountLimit.room.minorUnits < evidence.value.flightCeiling.minorUnits) return localFailure({ code: 'limit_exceeded', message: 'Provider account room is too low for this change' });
     const cap = await dependencies.host.repo.getAdSpendCap({ context }, options);
     if (!cap.ok) return cap;
     return reviewRequest({ operationId: call.operationId, input: input.data, evidence: evidence.value, window,
-        draftDigest, target, name: draft.name, binding, cap: cap.value });
+        draftDigest, target, name: draft.name, binding, cap: cap.value, budgetEntityId: budget.value });
+}
+
+function reviewBudget(required: { input: Selection['input']; evidence: Evidence; draft: { schedule: { window: Evidence['coverage'] } };
+    amount: Money }): Outcome<string | undefined> {
+    const { evidence, input: { budgetIncrease }, draft, amount } = required;
+    if (!same({ left: evidence.coverage, right: draft.schedule.window })) return changed();
+    if (budgetIncrease) return reviewedBudgetEntity({ evidence, ...budgetIncrease });
+    if (evidence.entities.every(entity => entity.configured === 'active'))
+        return localFailure({ code: 'conflict', message: 'Campaign is already active' });
+    if (!same({ left: evidence.configuredBudget, right: amount }) || !evidence.entities.every(entity => entity.configured === 'paused')) return changed();
+    return { ok: true, value: undefined };
+}
+
+function reviewedBudgetEntity({ evidence, dailyBudget, spendCap }: { evidence: Evidence; dailyBudget: Money; spendCap: Money }): Outcome<string> {
+    const { configuredBudget, dailyCeiling } = evidence;
+    const sets = evidence.entities.filter(entity => entity.kind === 'adset');
+    if (sets.length !== 1 || dailyBudget.currency !== configuredBudget.currency || !validBudgetRange({ dailyBudget, evidence, spendCap }))
+        return localFailure({ code: 'limit_exceeded', message: 'Choose a higher daily budget within the verified cap and a spend cap that covers the verified maximum' });
+    if (dailyCeiling.minorUnits > spendCap.minorUnits) return localFailure({ code: 'limit_exceeded', message: 'The verified maximum exceeds the selected spend cap' });
+    return { ok: true, value: sets[0].entityId };
+}
+
+function validBudgetRange({ dailyBudget, evidence, spendCap }: { dailyBudget: Money; evidence: Evidence; spendCap: Money }): boolean {
+    return spendCap.currency === evidence.dailyCeiling.currency && dailyBudget.minorUnits > evidence.configuredBudget.minorUnits
+        && dailyBudget.minorUnits <= evidence.dailyCeiling.minorUnits;
 }
 
 async function canReview({ context, target: { accountId }, dependencies }: { context: CallContext; target: Scope['connection']; dependencies: Dependencies }, options?: CallOptions): Promise<Outcome<void>> {
@@ -153,12 +192,12 @@ async function canReview({ context, target: { accountId }, dependencies }: { con
 }
 
 function reviewRequest(input: { operationId: string; input: Selection['input']; evidence: Evidence; window: Evidence['coverage']; draftDigest: string;
-    target: Scope['connection'] & { pluginId: string }; name: string; binding: ActivationBinding; cap: AdSpendCapView | null }): Outcome<EffectRequest> {
+    target: Scope['connection'] & { pluginId: string }; name: string; binding: ActivationBinding; cap: AdSpendCapView | null; budgetEntityId?: string }): Outcome<EffectRequest> {
     const { accountId, connectionId, pluginId } = input.target;
     const { dailyCeiling, flightCeiling, timezone, materialDigest, accountLimit } = input.evidence;
     const { cap } = input;
     const activation: Review = { ...input.evidence, deploymentOperationId: input.input.deploymentOperationId, pluginId, connectionId,
-        name: input.name, draftDigest: input.draftDigest, workspaceDailyCap: cap?.daily ?? null,
+        name: input.name, draftDigest: input.draftDigest, ...(input.budgetEntityId && { budgetEntityId: input.budgetEntityId }), workspaceDailyCap: cap?.daily ?? null,
         workspaceDailyRoom: cap ? { currency: cap.daily.currency, minorUnits: Math.max(0, cap.daily.minorUnits - cap.usedToday.minorUnits) } : null };
     const args = { tool: name, input: input.input, activation };
     return { ok: true, value: { arguments: args, activation: { pluginId, reviewedRoom: accountLimit.room }, pluginDigest: input.binding.pluginDigest, schemaFingerprint: input.binding.schemaFingerprint,
@@ -219,13 +258,41 @@ async function activate({ context, authorization, permit, signal, activationGuar
     const current = await frozenBinding({ context, request: authorization, dependencies }, { signal });
     if (!current.ok) return current;
     const { review } = current.value;
+    const args = argsSchema.parse(authorization.arguments);
+    const budget = args.input.budgetIncrease;
     const exact = capabilityCatalog[writeId].input.safeParse({ operationId: authorization.envelope.operationId,
         campaignId: review.campaignId, entityIds: review.entities.map(entity => entity.entityId), evidenceDigest: review.materialDigest,
-        maxDailyBudgetMinor: review.configuredBudget.minorUnits, minimumAccountRoomMinor: permit.accountCommitmentMinor });
+        maxDailyBudgetMinor: review.configuredBudget.minorUnits, minimumAccountRoomMinor: permit.accountCommitmentMinor,
+        ...(budget && { budgetIncrease: { entityId: review.budgetEntityId, dailyBudgetMinor: budget.dailyBudget.minorUnits } }) });
     if (!exact.success) return changed();
     const result = await current.value.binding.invoke({ capabilityId: writeId, arguments: exact.data, signal, authorization, permit, guard: activationGuard });
     if (result.ok) return result;
     return result.error.code === 'conflict' ? changed() : unavailable();
+}
+
+/** Budget changes use the existing scoped plugin job claim. The authenticated request and
+ * Safety permit bind a single decoded amount to one ad set before any native mutation. */
+async function dispatchBudget(required: Parameters<NonNullable<OmToolDefinition['activationDispatch']>>[0] & {
+    args: z.infer<typeof argsSchema>; jobs: Dependencies['jobs'];
+    verifyEgress(input: { context: CallContext; request: FrozenDispatchRequest; signal?: AbortSignal }): Promise<Outcome<unknown>>;
+}): Promise<Outcome<unknown>> {
+    const { context, request, args, signal } = required;
+    const { operationId, connectionId, accountId, argumentsDigest } = request.envelope;
+    const expected = args.input.budgetIncrease?.dailyBudget.minorUnits;
+    const entityId = args.activation.budgetEntityId;
+    let used = false;
+    const guard: ActivationGuard = async mutation => {
+        if (used || mutation.action !== 'raise_daily_budget' || mutation.operationId !== operationId
+            || mutation.entityId !== entityId || mutation.dailyBudgetMinor !== expected
+            || mutation.permit.operationId !== operationId || mutation.permit.approvalId !== request.approvalId || mutation.permit.argumentsDigest !== argumentsDigest)
+            return localFailure({ code: 'forbidden', message: 'Budget mutation differs from the approved values' });
+        used = true;
+        const verified = await required.verifyEgress({ context, request, signal });
+        return verified.ok ? mutation.send() : verified;
+    };
+    return required.jobs.dispatch({ context, pluginId: args.activation.pluginId,
+        input: { operationId, connectionId, accountId, arguments: z.record(z.string(), boundedJsonSchema).parse(args) },
+        execute: () => required.dispatch({ activationGuard: guard }) });
 }
 
 function same({ left, right }: { left: unknown; right: unknown }): boolean {
