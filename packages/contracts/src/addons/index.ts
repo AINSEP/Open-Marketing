@@ -128,8 +128,9 @@ function urlWithProtocol(allowed: (url: URL) => boolean) {
  });
 }
 const httpsUrl = urlWithProtocol(url => url.protocol === 'https:');
-const origin = httpsUrl.refine(value => URL.canParse(value) && new URL(value).origin === value);
 const loopback = /^(?:localhost|127(?:\.\d{1,3}){3}|\[::1\])$/;
+const credentialOrigin = urlWithProtocol(url => url.protocol === 'https:' || (url.protocol === 'http:' && loopback.test(url.hostname)))
+ .refine(value => URL.canParse(value) && new URL(value).origin === value);
 const privateLan = /^(?:10\.|192\.168\.|172\.(?:1[6-9]|2\d|3[01])\.)\d+(?:\.\d+){1,2}$/;
 const modelOrigin = urlWithProtocol(url => url.protocol === 'https:' || (url.protocol === 'http:' &&
  (loopback.test(url.hostname) || privateLan.test(url.hostname) || /^\[f[cd][0-9a-f]{2}:/i.test(url.hostname))))
@@ -190,11 +191,11 @@ export type CredentialSaveKind = z.infer<typeof credentialSaveKindSchema>;
 /** Declarative credential forms; declarations confer no authority or storage access.
  * Zod callbacks retain its foreign value/context ABI, matching the server's card validation.
  */
-export const cardSchema = z.strictObject({
+export const cardSchema = z.object({
  target: idSchema, title: text, label: text, category: text, intro: text,
  usedFor: z.array(z.string().min(1).max(120)).max(8), keyHint: text.optional(),
- helpUrl: httpsUrl, helpLabel: text, baseUrl: origin, probeUrl: httpsUrl.optional(),
- additionalHosts: z.array(origin).max(8).optional(), fields: z.array(field).max(16).optional(),
+ helpUrl: httpsUrl, helpLabel: text, baseUrl: credentialOrigin, probeUrl: httpsUrl.optional(),
+ additionalHosts: z.array(credentialOrigin).max(8).optional(), fields: z.array(field).max(16).optional(),
  secretFields: z.array(secretField).max(16).optional(),
  tokenPattern: z.string().min(3).max(512).refine(value => {
   try { return value.startsWith("^") && value.endsWith("$") && Boolean(new RegExp(value)); } catch { return false; }
