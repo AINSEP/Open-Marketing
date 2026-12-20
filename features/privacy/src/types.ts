@@ -2,7 +2,7 @@ import { z } from "zod";
 import { digestSchema, epochSchema, idSchema, scopeSchema } from "@open-marketing/contracts";
 import type { CallContext, CallOptions, Outcome } from "@open-marketing/contracts";
 
-/** Fixed phase order; at most 100 participants and 400 checkpoints. */
+/** Ordered durable phase IDs shared by the host plan and OM participant checkpoints. */
 export const phases = ["plan", "externalRemoval", "purgeLocal", "attest"] as const;
 const phaseSchema = z.enum(phases);
 const statusSchema = z.enum(["pending", "complete", "failed"]);
@@ -10,7 +10,7 @@ const statusSchema = z.enum(["pending", "complete", "failed"]);
 export const suppressionSchema = z.strictObject({ identifierDigest: digestSchema, keyVersion: idSchema, purpose: idSchema, topic: idSchema, reason: idSchema });
 const progressSchema = z.strictObject({ participantId: idSchema, phase: phaseSchema, status: statusSchema, removedCount: epochSchema });
 /** Persisted records are tainted until both their shape and phase invariants pass. */
-export const requestSchema = z.strictObject({ scope: scopeSchema, requestId: idSchema, subjectId: idSchema, requestedAt: epochSchema, phase: phaseSchema, status: statusSchema, participants: progressSchema.array().min(1).max(400), retainedSuppression: suppressionSchema.array().max(1000) });
+export const requestSchema = z.strictObject({ scope: scopeSchema, requestId: idSchema, subjectId: idSchema, requestedAt: epochSchema, attestedAt: epochSchema.optional(), phase: phaseSchema, status: statusSchema, participants: progressSchema.array().min(1).max(400), retainedSuppression: suppressionSchema.array().max(1000) });
 
 /** Plan removal before purging reloadable local data; attest after every participant completes. */
 export type ErasurePhase = (typeof phases)[number];

@@ -30,7 +30,12 @@ export function bindOmCommandSurface(required: CommandSurfaceHost<Caller>) {
     });
 }
 
-const commandSearch = createSearchEnricher({ marker: ' [[OM search]] ', keywords: {}, questions: {} });
+// The browser publish command has no tool-local search annotations.
+const commandSearch = createSearchEnricher({
+    marker: ' [[OM search]] ',
+    keywords: { om_browser_commit: 'post to instagram post to social media publish to a website' },
+    questions: {},
+});
 
 function catalogDescriptor(command: SurfaceCommand & PluginSearchMetadata): ToolDescriptor & PluginSearchMetadata {
     if (!('input' in command)) return command;

@@ -344,7 +344,8 @@ function streamLifetime(required: { session: Session; signal?: AbortSignal; sche
     return () => { cancelHeartbeat(); cancelLifetime(); required.signal?.removeEventListener('abort', close); };
 }
 
-/** Temporary delivery-only callback shim. Replace when Jini daemon/http card callback core ships.
+// JINI gap: deliverSurfaceCallback cannot pass the explicit MCP UI channel to the exchange store.
+/** Terminal card answer delivery.
  * The answer route only delivers. It requires a non-empty string `params.__exchangeId`.
  * It refuses any body without one and any body containing `__typedAnswer`, with or without an id.
  * It never calls `findTypedAnswerTarget` and never executes a tool.

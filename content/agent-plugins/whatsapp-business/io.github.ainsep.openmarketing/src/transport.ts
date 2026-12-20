@@ -109,6 +109,7 @@ async function executeRead(required: { dependencies: WhatsAppDependencies; prepa
 async function fetchRead(required: { dependencies: WhatsAppDependencies; prepared: Prepared; accessToken: string }, optional?: CallOptions): Promise<Outcome<WhatsAppReadResult>> {
   const { dependencies, prepared } = required;
   const deadline = dependencies.createDeadline({ timeoutMs: 15000 });
+  // JINI gap: this deadline port injects an AbortSignal, while createDeadlineSignal takes a cancellable wait.
   const signal = optional?.signal ? AbortSignal.any([deadline, optional.signal]) : deadline;
   if (signal.aborted) return failure({ code: "unavailable" });
   const response = await dependencies.fetch(prepared.request.url, { method: "GET", redirect: "error", signal, headers: { Authorization: "Bearer " + required.accessToken } });

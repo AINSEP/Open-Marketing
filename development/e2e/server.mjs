@@ -130,9 +130,13 @@ function allowedFixtureSubmit({ request, url, config }) {
 async function fixtureBrowser({ profileRoot, config, fault }) {
   if (!profileRoot.startsWith(process.env.OM_STATE_ROOT + '/browser-profiles/'))
     throw fault({ message: 'Browser profile escaped the harness' });
-  const context = await chromium.launchPersistentContext(join(profileRoot, 'fixture-chromium'), {
-    ignoreHTTPSErrors: !!config.landing, env: process.env, executablePath: process.env.OM_E2E_CHROMIUM, headless: !config.liveCli, slowMo: config.liveCli ? 500 : 0, serviceWorkers: 'block', timeout: 20_000,
-  });
+  const settings = { ignoreHTTPSErrors: !!config.landing, serviceWorkers: 'block' };
+  const endpoint = process.env.OM_E2E_BROWSER_WS;
+  const context = endpoint ? await batchBrowserContext({ endpoint, settings })
+    : await chromium.launchPersistentContext(join(profileRoot, 'fixture-chromium'), {
+      ...settings, env: process.env, executablePath: process.env.OM_E2E_CHROMIUM ?? chromium.executablePath(), headless: !config.liveCli,
+      slowMo: config.liveCli ? 500 : 0, timeout: 20_000,
+    });
   await context.route('**/*', route => {
     const request = route.request();
     const url = new URL(request.url());
@@ -142,6 +146,23 @@ async function fixtureBrowser({ profileRoot, config, fault }) {
     return route.abort();
   });
   return context;
+}
+
+async function batchBrowserContext({ endpoint, settings }) {
+  const url = new URL(endpoint);
+  assert(url.protocol === 'ws:' && url.hostname === '127.0.0.1' && url.port, 'Expected a loopback browser endpoint');
+  const browser = await chromium.connect(endpoint, { timeout: 20_000 });
+  try {
+    const context = await browser.newContext(settings);
+    const closeContext = context.close.bind(context);
+    let closing;
+    // A connected Browser owns this connection. Disconnect after the context close reply arrives.
+    context.close = options => closing ??= closeContext(options).finally(() => browser.close());
+    return context;
+  } catch (error) {
+    await browser.close();
+    throw error;
+  }
 }
 
 function configureMediaFixtures({ io, config, fault }) {
