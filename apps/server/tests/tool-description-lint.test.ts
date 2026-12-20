@@ -15,7 +15,7 @@ type Schema = {
 
 function children({ schema, path }: { schema: Schema; path: string }) {
     const variants = [...schema.anyOf ?? [], ...schema.oneOf ?? [], ...schema.allOf ?? []];
-    const items = Array.isArray(schema.items) ? schema.items : [schema.items ?? {}];
+    const items = Array.isArray(schema.items) ? schema.items : schema.items === undefined ? [] : [schema.items];
     const additional = typeof schema.additionalProperties === 'object' ? [schema.additionalProperties] : [];
     return [
         ...[...variants, ...items, ...schema.prefixItems ?? [], ...additional]
