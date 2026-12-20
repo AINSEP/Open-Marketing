@@ -8,7 +8,7 @@ import { AjvJsonSchemaValidator } from '@modelcontextprotocol/sdk/validation/ajv
 import { createHash } from 'node:crypto';
 import { listJiniHttpMcpTools, createJiniHttpMcpTransport, createJiniStdioMcpTransport, digestArguments,
   type ExternalToolResult, type JiniHttpTransportDependencies, type JiniStdioTransportDependencies, type McpTransportPort } from '@open-marketing/federation';
-import { addonToolEffectsSchema, boundedJsonSchema, callContextSchema, idSchema, parseBoundary, toolDescriptorSchema,
+import { addonToolEffectsSchema, boundedJsonSchema, callContextSchema, chatDocumentMaxBytes, idSchema, parseBoundary, toolDescriptorSchema,
   type AppError, type CallContext, type CallOptions, type ObserverPort, type Outcome } from '@open-marketing/contracts';
 import { toolPolicy, type OmToolDefinition } from '../om-tool-types.js';
 import type { AgentPluginState, bindAgentPluginJobs } from './agent-plugin-backends.js';
@@ -466,9 +466,9 @@ async function resolveAttachmentMetadata(required: DiscoveredCall): Promise<Outc
     return { ok: true, value: undefined };
   const opaque = idSchema.safeParse(typeof id === 'string' ? id.replace(/^attachment:/, '') : id);
   if (!opaque.success) return denied();
-  const file = await required.dependencies.readWorkspaceDocument?.({ context: required.context, id: opaque.data, maxBytes: 4 * 1024 * 1024 }, { signal: required.signal });
-  if (!file) return { ok: false, error: { code: 'unavailable', message: 'Attachment unavailable or exceeds the plugin’s 4 MiB limit', retryable: false } };
-  // Jini 0.7.33's published attachment metadata contract expects a host-issued ID and base64 bytes.
+  const file = await required.dependencies.readWorkspaceDocument?.({ context: required.context, id: opaque.data, maxBytes: chatDocumentMaxBytes }, { signal: required.signal });
+  if (!file) return { ok: false, error: { code: 'unavailable', message: 'Workspace attachment is unavailable or exceeds the document limit', retryable: false } };
+  // Jini's published attachment metadata contract expects a host-issued ID and base64 bytes.
   return { ok: true, value: { 'jini.ai/chatAttachment': { id, name: file.name, mediaType: file.mime ?? 'application/octet-stream',
     base64: Buffer.from(file.bytes).toString('base64') } } };
 }
