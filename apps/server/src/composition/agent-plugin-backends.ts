@@ -935,7 +935,7 @@ async function prepareDestination(required: { dependencies: Dependencies; contex
     const args = { tool: definition.name, input: { operationId: hash({ value: [required.operationId, target] }), connectionId: target.connectionId, accountId: target.accountId,
         arguments: { plan: translated.value } } };
     return validatedDestination({ context, target, campaign: required.campaign, definitions, definition, args,
-        review: 'review' in translated ? translated.review : null, requiresReview: dependencies.mode === 'paused_campaigns' });
+        review: 'review' in translated ? translated.review : null, requiresReview: dependencies.mode !== 'sandbox' });
 }
 
 /** Establish local deployment eligibility without resolving credentials or contacting the vendor. */
@@ -956,9 +956,9 @@ async function campaignDestinationOpen(required: { dependencies: Dependencies; c
 
 /** Live preparation skips fixture metadata; sandbox fixtures remain scoped to the connection. */
 function campaignMetadata(required: { dependencies: Dependencies; context: CallContext; target: NeutralCampaignLaunch['targets'][number]; state: AgentPluginState }): Outcome<unknown> {
-    if (required.dependencies.mode === 'paused_campaigns') return { ok: true, value: null };
+    if (required.dependencies.mode !== 'sandbox') return { ok: true, value: null };
     const fixture = z.object({ scope: scopeSchema, connectionId: idSchema, resolved: boundedJsonSchema }).safeParse(required.state.metadata.campaignFixture);
-    if (required.dependencies.mode !== 'sandbox' || !fixture.success) return localFailure({ code: 'not_implemented', message: 'NEEDS: scoped campaign account, creative and declaration metadata' });
+    if (!fixture.success) return localFailure({ code: 'not_implemented', message: 'NEEDS: scoped campaign account, creative and declaration metadata' });
     if (fixture.data.scope.ownerId !== required.context.scope.ownerId || fixture.data.scope.workspaceId !== required.context.scope.workspaceId || fixture.data.connectionId !== required.target.connectionId) return localFailure({ code: 'forbidden', message: 'Campaign metadata outside scope' });
     return { ok: true, value: fixture.data.resolved };
 }
