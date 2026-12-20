@@ -248,7 +248,7 @@ it('refuses model context without a protocol before any model egress', async () 
 
 it('a refused OM tool retains one terminal result and the model turn continues', async () => {
     const f = await fixture({ transport: 'memory' });
-    const refusal = { code: 'forbidden', message: 'Private fixture token secret-fixture-token', retryable: false } as const;
+    const refusal = { code: 'forbidden', message: 'Invalid components[secret-fixture-token].props. Put fields directly beside id and component.', retryable: false } as const;
     f.client.executeTool = async () => ({ ok: false, error: refusal });
     try {
         value({ result: await f.runtime.startRun(run({})) });
