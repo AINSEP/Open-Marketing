@@ -47,14 +47,16 @@ export const toolFailureReasons = {
  limit_exceeded: 'The tool exceeded a size or usage limit.',
 } as const satisfies Record<z.infer<typeof appErrorSchema>['code'], string>;
 
-export const studioToolInputRepair = {
+export const studioToolFailureText = {
  query: '. Use navigation.open with a tab.',
  component: '].props. Put fields directly beside id and component.',
+ chartFallback: 'The chart could not be rendered. Studio displays its data as a table fallback.',
 } as const;
 
-export const studioToolInputRepairSchema = z.union([
- z.templateLiteral(['Invalid ', z.enum(['query', 'query.tab']), studioToolInputRepair.query]),
- z.templateLiteral(['Invalid components[', z.string().regex(/^[0-9]{1,2}$/), studioToolInputRepair.component]),
+export const studioToolFailureReasonSchema = z.union([
+ z.literal(studioToolFailureText.chartFallback),
+ z.templateLiteral(['Invalid ', z.enum(['query', 'query.tab']), studioToolFailureText.query]),
+ z.templateLiteral(['Invalid components[', z.string().regex(/^[0-9]{1,2}$/), studioToolFailureText.component]),
 ]);
 
 export const toolResultPayloadSchema = z.strictObject({
@@ -62,7 +64,7 @@ export const toolResultPayloadSchema = z.strictObject({
  operationId: idSchema,
  result: z.union([toolResultSchema, z.strictObject({
   status: z.literal("failed"),
-  error: z.strictObject({ code: appErrorSchema.shape.code, message: z.union([studioToolInputRepairSchema, z.literal([
+  error: z.strictObject({ code: appErrorSchema.shape.code, message: z.union([studioToolFailureReasonSchema, z.literal([
    ...Object.values(toolFailureReasons), "OM tool call failed.", "The tool arguments need correction.",
    "The tool request is not in the expected format.", "Open Marketing could not record the tool result.",
    "Plugin guidance is excluded in this conversation.",
