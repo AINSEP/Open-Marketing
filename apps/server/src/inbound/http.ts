@@ -1,4 +1,5 @@
 /** Node transport only: bounded metadata/body reads, static studio assets, explicit lifecycle. */
+import { addAbortListener } from 'node:events';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { readBoundedBody } from '@jini-ai/http-kit/node-bridge';
 import type { createNodeListener, NodeListener } from '@jini-ai/http-kit/node-listener';
@@ -188,8 +189,17 @@ function bindRequestHandler(required: ListenerBinding): Parameters<typeof create
             return;
         }
         active++;
+        let counted = true;
+        const release = (): void => {
+            if (!counted) return;
+            counted = false;
+            active--;
+        };
+        // Jini signals a disconnected response and keeps its own slot until dispatch settles.
+        // Release OM's response slot even if the route is still unwinding or cancelling a stream.
+        const disconnect = addAbortListener(signal, release);
         try { await dispatchRequest({ ...required, incoming, outgoing: out, trace, signal }); }
-        finally { active--; }
+        finally { disconnect[Symbol.dispose](); release(); }
     } };
 }
 
