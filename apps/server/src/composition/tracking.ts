@@ -1,6 +1,6 @@
 /** Tracking setup composes existing plugin tags, collector evidence and published forms. */
 import { z } from 'zod';
-import { campaignKeySchema, parseBoundary, trackingTagOutputSchema } from '@open-marketing/contracts';
+import { campaignKeySchema, parseBoundary, trackingDestinationUrlSchema as destinationUrl, trackingTagOutputSchema } from '@open-marketing/contracts';
 import type { CallContext, CallOptions, CampaignKey, Outcome, TrackingTagOutput } from '@open-marketing/contracts';
 import { destinationReadinessSchema, webEventInstallSource, type WebEventService } from '@open-marketing/web-events';
 import type { FormsService } from '@open-marketing/forms';
@@ -9,24 +9,19 @@ import type { bindAgentPluginBackends } from './agent-plugin-backends.js';
 import { localFailure } from './local-auth.js';
 import { omConsentBanner } from '../inbound/public.js';
 
-const destinationUrl = z.url({ protocol: /^https$/ }).max(2048).refine(value => {
-    if (!URL.canParse(value)) return false;
-    const url = new URL(value);
-    return !url.username && !url.password;
-}).describe('HTTPS page where tracking is used.');
 /** Owner input names campaigns only; connections are resolved from current scoped bindings.
  * consentBanner (default true) renders Jini's built-in banner; false = headless for a site's own CMP. */
-export const trackingSnippetInputSchema = z.strictObject({ destinationUrl, campaignKeys: z.array(campaignKeySchema).max(2).optional().describe('Up to two campaigns for which to include URL templates.'), consentBanner: z.boolean().optional().describe('Use the built-in consent banner unless set to false for a site-managed banner.') });
+export const trackingSnippetInputSchema = z.strictObject({ destinationUrl: destinationUrl.max(2048).describe('Landing page URL where the consented tracking will run.'), campaignKeys: z.array(campaignKeySchema).max(2).optional().describe('Up to two campaigns for which to include URL templates.'), consentBanner: z.boolean().optional().describe('Use the built-in consent banner unless set to false for a site-managed banner.') });
 export const trackingSnippetOutputSchema = z.strictObject({ source: z.string(), campaignUrlTemplates: z.array(z.strictObject({ campaignKey: campaignKeySchema, template: trackingTagOutputSchema.shape.campaignUrlTemplate })).max(2),
     consentBanner: z.strictObject({ head: z.string(), body: z.string() }) });
 /** Existing heartbeat evidence, with an optional published form selection; never updates campaigns. */
 const formSlug = z.string().regex(/^[A-Za-z0-9_-]{1,100}$/);
 // Preserve parameter ordering, repeated keys and percent encoding. No fragment or URL is accepted.
 const testQuery = z.string().min(1).max(1024).regex(/^(?:[A-Za-z0-9_.~!$&()*+,;=:@/?-]|%[A-Fa-f0-9]{2})+$/);
-export const trackingReadinessInputSchema = z.strictObject({ destinationUrl, fallbackSlug: formSlug.optional().describe('Slug of an already published fallback form.'), testQuery: testQuery.optional().describe('Exact encoded query string for the read-only form test link.') });
+export const trackingReadinessInputSchema = z.strictObject({ destinationUrl: destinationUrl.max(2048).describe('Landing page URL where the consented tracking will run.'), fallbackSlug: formSlug.optional().describe('Slug of an already published fallback form.'), testQuery: testQuery.optional().describe('Exact encoded query string for the read-only form test link.') });
 const publishedFormSchema = z.strictObject({ slug: formSlug, publicationId: z.string().max(256), url: destinationUrl });
 export const trackingReadinessOutputSchema = destinationReadinessSchema.extend({ fallbackUrl: destinationUrl.nullable(),
-    publishedForms: publishedFormSchema.array().max(10), testUrl: z.url({ protocol: /^https$/ }).max(3200).nullable() });
+    publishedForms: publishedFormSchema.array().max(10), testUrl: destinationUrl.nullable() });
 const publicOriginSchema = destinationUrl.refine(value => {
     const url = new URL(value);
     return url.pathname === '/' && !url.search && !url.hash;

@@ -113,12 +113,8 @@ describe("Naver R2 fail-closed launch and saved-reference readback", () => {
     expect(await readCampaignDeployment({ ...f.input, references: { keyword_1: references.keyword_1 } })).toMatchObject({ ok: true, value: { status: "unknown", references: { keyword_1: references.keyword_1 } } });
     expect(f.calls).toHaveLength(3);
   });
-  it("denies admission and scope/account mismatch before credentials", async () => {
+  it("denies scope/account mismatch before credentials", async () => {
     const f = setup();
-    f.configuration.admitted = false;
-    expect(await readCampaignDeployment(f.input)).toMatchObject({ ok: false, error: { code: "forbidden" } });
-    expect(await deployCampaignPaused({ ...f.input, checkpoint: vi.fn() })).toMatchObject({ ok: false, error: { code: "forbidden" } });
-    f.configuration.admitted = true;
     expect(await readCampaignDeployment({ ...f.input, context: { ...context, scope: { ...context.scope, workspaceId: "other" } } })).toMatchObject({ ok: false, error: { code: "forbidden" } });
     expect(await readCampaignDeployment({ ...f.input, plan: { ...plan(), accountId: "999" } })).toMatchObject({ ok: false, error: { code: "forbidden" } });
     expect(f.credentialCalls).toEqual([]);
@@ -127,7 +123,7 @@ describe("Naver R2 fail-closed launch and saved-reference readback", () => {
   it("rechecks the current binding after credential access and between rows", async () => {
     const f = setup();
     const access = f.dependencies.credentials.access;
-    f.dependencies.credentials.access = async input => { const result = await access(input); f.configuration.admitted = false; return result; };
+    f.dependencies.credentials.access = async input => { const result = await access(input); f.configuration.accountId = "333"; return result; };
     expect(await readCampaignDeployment(f.input)).toMatchObject({ ok: true, value: { status: "unknown", references } });
     expect(f.fetch).not.toHaveBeenCalled();
     const g = setup();

@@ -12,7 +12,6 @@ export type MicrosoftAdsCommand = z.input<typeof commandSchema>;
 /** Server-owned binding. Null account/customer/currency permits account discovery only. */
 export interface MicrosoftAdsConfiguration {
   readonly scope: Scope;
-  readonly admitted: boolean;
   readonly connectionId: string;
   readonly accountId: string | null;
   readonly customerId: string | null;

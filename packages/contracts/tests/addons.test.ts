@@ -33,7 +33,7 @@ it("rejects invalid sender syntax, oversized addresses, CRLF and verification cl
 it("validates bounded mail declarations without rejecting sibling extension metadata", () => {
  const descriptor = { id: "example-mail", label: "Example mail", module: "io.github.ainsep.openmarketing/dist/index.mjs", credentialKeys: ["token"], feedback: true };
  expect(mailAdapterDescriptorSchema.parse(descriptor)).toEqual(descriptor);
- expect(mailAdapterDescriptorSchema.safeParse({ ...descriptor, unknown: true }).success).toBe(false);
+ expect(mailAdapterDescriptorSchema.parse({ ...descriptor, unknown: true })).toEqual(descriptor);
  for (const module of ["../index.mjs", "/index.mjs", "mail/index.js"]) {
   expect(mailAdapterDescriptorSchema.safeParse({ ...descriptor, module }).success).toBe(false);
  }
@@ -59,6 +59,8 @@ it("validates manifest cards and host-bound credential status", () => {
   helpUrl: "https://example.test/help", helpLabel: "Help", baseUrl: "https://example.test", saveKind: "plugin-secret",
   secretFields: [{ name: "clientKey", label: "Key", required: true }, { name: "secondKey", label: "Second key" }] };
  expect(cardSchema.parse(card)).toEqual(card);
+ const local = { ...card, baseUrl: "http://localhost:11434" };
+ expect(cardSchema.parse({ ...local, unknown: true })).toEqual(local);
  expect(cardSchema.safeParse({ ...card, secretFields: [card.secretFields[0], card.secretFields[0]] }).success).toBe(false);
  const bound = { ...card, pluginId: "example-ads", actionSupported: true, iconDigest: "a".repeat(64) };
  expect(credentialCardSchema.parse(bound)).toEqual(bound);

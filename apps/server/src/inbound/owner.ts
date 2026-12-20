@@ -500,9 +500,7 @@ async function uploadPackageAttachment(required: OwnerInput & { name: string; ba
     const outcome = await required.services.media?.uploadPackage?.({ context: required.context, kind: required.kind, bytes: required.bytes,
         name: required.name, batchId: required.batch, signal: required.request.signal });
     if (!outcome?.ok) return respond({ outcome: outcome ?? localFailure({ message: 'Package upload unavailable' }), schema: chatAttachmentSchema });
-    if (required.kind === 'zip') return respond({ outcome: { ok: true, value: { ...outcome.value, kind: 'file' } }, schema: chatAttachmentSchema });
-    return respond({ outcome: { ok: true, value: { ...outcome.value, kind: 'files' } },
-        schema: z.strictObject({ path: idSchema, name: chatAttachmentSchema.shape.name, kind: z.literal('files'), size: z.number().int().positive() }) });
+    return respond({ outcome: { ok: true, value: { ...outcome.value, kind: 'file' } }, schema: chatAttachmentSchema });
 }
 
 /** Validate Jini's cleanup envelope and roll back the full batch, including responses lost in transit. */

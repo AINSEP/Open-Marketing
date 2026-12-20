@@ -66,12 +66,12 @@ export const addonPackageMaxBytes = 32 * 1024 * 1024;
 export const addonZipExtension = /\.zip$/i;
 export const addonAttachmentNameSchema = z.string().min(1).max(255).regex(/^[^\u0000-\u001f\u007f/\\]+$/);
 export const chatImageMaxBytes = 25 * 1024 * 1024;
-export const chatDocumentMaxBytes = 10 * 1024 * 1024;
+export const chatDocumentMaxBytes = 100 * 1024 * 1024;
 export const chatMaxImages = 4;
 export const chatMaxAttachments = 10;
 export const chatMaxAttachmentBytes = chatMaxImages * chatImageMaxBytes + (chatMaxAttachments - chatMaxImages) * chatDocumentMaxBytes;
 export const modelBrokerMaxBytes = 8 * 1024 * 1024;
-export const chatDocumentExtension = /\.(pdf|csv|xlsx?|txt|md|markdown|json)$/i;
+export const chatDocumentExtension = /\.(pdf|csv|tsv|xls|xlsx|docx|pptx|txt|md|markdown|json)$/i;
 export function chatUploadKind(required: { name: string; kind?: string }): 'media' | 'document' | 'zip' {
  if (addonZipExtension.test(required.name)) return 'zip';
  return required.kind === 'document' || chatDocumentExtension.test(required.name) ? 'document' : 'media';
@@ -80,7 +80,7 @@ export function chatUploadKind(required: { name: string; kind?: string }): 'medi
 /** Saved image refs keep their original shape. Documents use the existing Jini file kind. */
 export const chatAttachmentSchema = z.strictObject({ path: idSchema,
  name: addonAttachmentNameSchema, kind: z.enum(['image', 'file']),
- size: z.number().int().positive().max(addonPackageMaxBytes) })
+ size: z.number().int().positive().max(chatDocumentMaxBytes) })
  .refine(ref => ref.size <= (ref.kind === 'image' ? chatImageMaxBytes : addonZipExtension.test(ref.name) ? addonPackageMaxBytes : chatDocumentMaxBytes), 'Invalid attachment kind or size');
 export const chatAttachmentsSchema = z.array(chatAttachmentSchema).max(chatMaxAttachments);
 /** Owner media browser: what a person needs to see and edit, never storage keys or digests. */
@@ -282,16 +282,22 @@ export const toolPageSchema = z.strictObject({ items: toolDescriptorSchema.array
 export type ToolPage = z.infer<typeof toolPageSchema>;
 export const toolCallSchema = z.strictObject({ name: idSchema, input: boundedJsonSchema, operationId: idSchema });
 export type ToolCall = z.infer<typeof toolCallSchema>;
+export const fileToolOutputMaxBytes = 224 * 1024;
+export const toolResultOutputSchema = z.unknown()
+ .refine(value => boundedJsonDepth({ value, depth: 0 }), "JSON nesting exceeds 16")
+ .pipe(z.json())
+ .refine(value => new TextEncoder().encode(JSON.stringify(value)).length <= fileToolOutputMaxBytes, "Tool output exceeds its byte limit");
+
 /** Pending means no tool output yet. A completed result carries the actual bounded output. */
 export const toolResultSchema = z.discriminatedUnion("status", [
- z.strictObject({ status: z.literal("completed"), output: boundedJsonSchema }),
+ z.strictObject({ status: z.literal("completed"), output: toolResultOutputSchema }),
  z.strictObject({ status: z.literal("pending"), operationId: idSchema, cardId: idSchema.optional() }),
 ]);
 export type ToolResult = z.infer<typeof toolResultSchema>;
 /** Interrupted approval waits require fresh authority; unknown outcomes are never retried blindly. */
 export const toolOperationSchema = z.discriminatedUnion("status", [
  z.strictObject({ status: z.literal("pending"), operationId: idSchema, cardId: idSchema.optional() }),
- z.strictObject({ status: z.literal("completed"), operationId: idSchema, output: boundedJsonSchema }),
+ z.strictObject({ status: z.literal("completed"), operationId: idSchema, output: toolResultOutputSchema }),
  z.strictObject({ status: z.literal("cancelled"), operationId: idSchema }),
  z.strictObject({ status: z.literal("interrupted"), operationId: idSchema }),
  z.strictObject({ status: z.literal("failed"), operationId: idSchema, error: appErrorSchema }),

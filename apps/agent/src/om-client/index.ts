@@ -3,7 +3,7 @@ import { addonZipExtension } from '@open-marketing/contracts';
 import { z } from 'zod';
 import { readFetchResponseText } from '@jini-ai/platform/fetch-with-timeout';
 import { readDelegatedOperationReceipt } from '@jini-ai/protocol';
-import { agentPluginUsageItemSchema, assistantContextSchema, appErrorSchema, boundedJsonSchema, chatDocumentMaxBytes, chatImageMaxBytes, chatMaxImages, confirmationCardSchema, idSchema, parseBoundary, toolDescriptorSchema, toolOperationSchema, toolResultSchema } from "@open-marketing/contracts";
+import { agentPluginUsageItemSchema, assistantContextSchema, appErrorSchema, boundedJsonSchema, chatDocumentMaxBytes, chatImageMaxBytes, chatMaxImages, confirmationCardSchema, fileToolOutputMaxBytes, idSchema, parseBoundary, toolDescriptorSchema, toolOperationSchema, toolResultSchema } from "@open-marketing/contracts";
 import type { AppError, Outcome, ObserverPort, StartRunRequest, ToolCall, ToolResult } from "@open-marketing/contracts";
 import type { ModelToolReply, RunDocument } from '../ports.js';
 /** All tool traffic uses fixed OM routes and the same bounded callback adapter. */
@@ -23,7 +23,7 @@ const rpcToolsSchema = z.object({ jsonrpc: z.literal('2.0'), id: idSchema,
  result: z.object({ tools: z.array(z.object({ name: idSchema, description: z.string().max(4096),
   inputSchema: boundedJsonSchema.pipe(z.record(z.string(), z.json())), annotations: z.object({ readOnlyHint: z.boolean().optional() }).optional() })).max(100) }) });
 const rpcCallSchema = z.object({ jsonrpc: z.literal('2.0'), id: idSchema,
- result: z.object({ content: z.array(z.object({ type: z.literal('text'), text: z.string().max(131072) })).min(1).max(8),
+ result: z.object({ content: z.array(z.object({ type: z.literal('text'), text: z.string().max(fileToolOutputMaxBytes) })).min(1).max(8),
   isError: z.boolean().optional(), structuredContent: boundedJsonSchema.optional(),
   _meta: z.object({ 'io.github.ainsep.openmarketing/toolPlugin': agentPluginUsageItemSchema.optional().catch(undefined) }).optional() }) });
 
@@ -68,15 +68,18 @@ function modelToolError({ content, details }: { content: string; details: unknow
   error: refusal.data ?? { code: 'invalid_input', message: content.slice(0, 1024), retryable: false } };
 }
 
+function callbackResponseLimit({ operation, toolCall }: { operation: string; toolCall: boolean }): number {
+ if (operation === 'context') return contextMaxBytes;
+ return toolCall || operation === 'operations' ? 512 * 1024 : 128 * 1024;
+}
+
 function isDelegated({ name }: { name: string }): boolean {
  return name === META_TOOLS.execute || name === META_TOOLS.executeReadonly;
 }
 
 /** Jini checks receipt identity and shape. The existing wire value still carries the bounded output. */
 function delegatedResult({ call, value, receipt }: { call: ToolCall; value: unknown; receipt: unknown }): Outcome<ToolResult> {
- const bounded = parseBoundary({ schema: boundedJsonSchema, input: value });
- if (!bounded.ok) return bounded;
- const result = parseBoundary({ schema: toolResultSchema, input: bounded.value });
+ const result = parseBoundary({ schema: toolResultSchema, input: value });
  if (!result.ok || receipt === undefined) return result;
  const operationId = call.operationId;
  const verified = operationId && readDelegatedOperationReceipt({ value: receipt, operationId });
@@ -159,7 +162,7 @@ async function modelRequest<T>(required: {
    headers: callbackHeaders(required),
    ...(required.body === undefined ? {} : { body: JSON.stringify(required.body) }),
   });
-  const result = await readCallbackResponse({ response, schema: required.schema, maxResponseBytes: required.operation === 'context' ? contextMaxBytes : 131072, envelope: required.operation === 'mcp' ? 'rpc' : 'outcome' });
+  const result = await readCallbackResponse({ response, schema: required.schema, maxResponseBytes: callbackResponseLimit({ operation: required.operation, toolCall }), envelope: required.operation === 'mcp' ? 'rpc' : 'outcome' });
   if (signal.aborted) return { ok: false, error: { code: 'cancelled', message: 'OM callback interrupted', retryable: false } };
   outcome = result.ok ? 'ok' : result.error.code;
   return result;

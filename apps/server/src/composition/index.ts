@@ -39,7 +39,7 @@ import type { OmTools, OmToolDefinition } from '../om-tools.js';
 import type { YamlReaderPort } from '@jini-ai/agentic/skills/install';
 import type { ExternalMcpSessions } from '../external-mcp.js';
 import { bindAddonFederationSessions } from './addon-federation.js';
-import { bindAgentPluginBackends, bindAgentPluginJobs, countAddonJobs, deploymentName, deploymentRedirect } from './agent-plugin-backends.js';
+import { bindAgentPluginBackends, bindAgentPluginJobs, countAddonJobs } from './agent-plugin-backends.js';
 import type { AgentPluginEffects } from './agent-plugin-backends.js';
 import type { AddonFederationEffects } from './addon-federation.js';
 /** Sole server resource composition. Imports and factories are inert; boot is explicitly effectful. */
@@ -47,7 +47,7 @@ import { createSqliteChatStore } from '@jini-ai/chat/store/sqlite';
 import { createChatRunLedger, createDurableRunStore } from '@jini-ai/chat/store/runtime';
 import type { KyselyKernel } from '@jini-ai/db/kernel';
 import { openSqliteConnection } from '@jini-ai/db/sqlite';
-import { createAssistantRuns, type AssistantDatabase, type AssistantRuns } from '../runs.js';
+import { createAssistantRuns, type AssistantDatabase, type AssistantRuns, type WorkspaceDocumentReader } from '../runs.js';
 import { createConversations } from '../conversations.js';
 import { bindLocalAccessSettings, localAccessSealFile, type LocalAccessSettings } from './local-access-settings.js';
 import { bindOwnerLanguage } from '../owner-language.js';
@@ -277,7 +277,8 @@ async function handleBootRequest(required: BootRequestInput): Promise<HttpRespon
 async function handleAuthenticatedBootRequest(required: BootRequestInput & { origin: string }): Promise<HttpResponse> {
     const { origin } = required;
     const bearerOnly = required.request.path === '/api/mcp' ? true : undefined;
-    const authenticated = required.auth.verify({ request: required.request, origin, bearerOnly });
+    const requireCredentials = required.request.method === 'POST' && /^\/api\/safety\/approvals\/[^/]+\/answer$/.test(required.request.path);
+    const authenticated = required.auth.verify({ request: required.request, origin, bearerOnly, requireCredentials });
     if (!authenticated.ok) return authenticated.error.code === 'forbidden' ? { status: 403, body: authenticated }
         : ownerSignInRequired({ request: required.request, message: authenticated.error.message });
     if (matchesRoute({ request: required.request, route: 'GET ' + localAccessPath })
@@ -310,9 +311,10 @@ async function handleLocalAccessRequest({ request, localAccess, auth, origin }: 
     const body = await request.readBody?.({});
     const input = localAccessStatusSchema.safeParse(body?.ok ? body.value : undefined);
     if (!input.success) return { status: 400, body: localFailure({ code: 'invalid_input', message: 'Invalid local access setting' }) };
-    if (input.data.localAccess === 'open') return { status: 403, body: localFailure({ code: 'forbidden', message: 'Opening local access requires owner approval' }) };
+    if (input.data.localAccess === 'open') return { status: 403, body: localFailure({ code: 'forbidden', message: 'Use the Local access tool to open access' }) };
     const saved = await localAccess.set({ localAccess: 'locked' });
-    return saved.ok ? auth.lockResponse({ origin }) : { status: saved.error.code === 'conflict' ? 409 : 503, body: saved };
+    if (!saved.ok) return { status: saved.error.code === 'conflict' ? 409 : 503, body: saved };
+    return auth.verifyStudio({ request, origin }) ? auth.lockResponse({ origin }) : { status: 200, body: saved };
 }
 
 /** Dispatch only after boot authentication, retaining the existing owner routes unchanged. */
@@ -355,6 +357,13 @@ function scopedOwnerAuthority(required: { context: CallContext; expected: CallCo
         || required.context.scope.ownerId !== required.expected.scope.ownerId || required.context.scope.workspaceId !== required.expected.scope.workspaceId)
         return localFailure({ code: 'forbidden', message: 'Owner tool scope unavailable' });
     return { ok: true, value: undefined };
+}
+
+/** A missing or invalid budget grants no test spending. An unset switch grants no test approvals. */
+function readTestSpendBudget({ env }: { env: Readonly<Record<string, string | undefined>> }): number | undefined {
+    if (env.OM_TEST_SELF_APPROVAL !== '1') return undefined;
+    const budget = Number(env.OM_TEST_SPEND_BUDGET_USD_CENTS ?? '0');
+    return Number.isSafeInteger(budget) && budget >= 0 ? budget : 0;
 }
 
 /** Boot one explicitly owned local database: validate config, provision owner, prepare assets,
@@ -407,7 +416,10 @@ export async function bootServer(required: {
             openSqlite: required.io.openSqlite, loadModule: required.io.loadPluginModule, projectRoot: required.io.projectRoot, clock: required.clock, env: required.env });
         phase = 'HTTP listener';
         const safetyDb: SafetySqlDatabase = database.unit;
+        const testSpendBudget = readTestSpendBudget(required);
+        const testSelfApproval = testSpendBudget !== undefined;
         resources.confirmations = createSqlConfirmationExchange({ db: safetyDb, clock: required.clock, ids: required.ids,
+            testSpendBudget,
             recordAnswer: async ({ session, context, answer }) => {
                 const audit = bindCatalogAudit({ ...required, unit: session });
                 const recorded = await audit.record({ context, entry: { kind: 'approval', operationId: answer.response.operationId,
@@ -445,7 +457,8 @@ export async function bootServer(required: {
         const sharePlugins = await required.io.mediaSharePlugins?.({ env: required.env });
         // Media and audit are bound after addons; the priced-generation host joins once they exist.
         let federationGeneration: FederationGenerationHost | undefined;
-        resources.addons = bindBootAddons({ ...required, generation: () => federationGeneration, oauthOverlay: sharePlugins?.oauth, context, db: campaignDb, unit: database.unit, stateRoot: config.value.stateRoot, integrations, syncOAuthProvider: syncProvider, changed: addonsChanged });
+        let readWorkspaceDocument: WorkspaceDocumentReader | undefined;
+        resources.addons = bindBootAddons({ ...required, generation: () => federationGeneration, readWorkspaceDocument: async (input, options) => readWorkspaceDocument?.(input, options), oauthOverlay: sharePlugins?.oauth, context, db: campaignDb, unit: database.unit, stateRoot: config.value.stateRoot, integrations, syncOAuthProvider: syncProvider, changed: addonsChanged });
         services.addons = resources.addons?.addons;
         services.handleChartRequest = resources.addons?.handleChartRequest;
         const calendar = bootCalendar({ calendar: required.io.calendar, addons: resources.addons, native: resources.native, unit: database.unit, timeZone: config.value.timezone, observer: required.observer });
@@ -493,8 +506,9 @@ export async function bootServer(required: {
         const persistence = createAssistantRuns({ eventReads, eventLog, kernel: chatKernel, conversations, media, exactSecrets, clock: required.clock, ids: required.ids, observer: required.observer,
             durable: createDurableRunStore({ kernel: chatKernel, isDaemonRunId: () => true }),
             ledger: createChatRunLedger({ kernel: chatKernel, isDaemonRunId: () => true }, { now: () => required.clock.now({}) }) });
+        readWorkspaceDocument = persistence.readWorkspaceDocument;
         const manualLeads = bindManualLeads({ ...required, unit: database.unit, reads: database.reads, digestKey, tokens: visits.tokens, subjectLane });
-        services.leadEntry = { ...manualLeads, ...bindLeadImport({ manual: manualLeads, read: media.readAttachment, canRead: persistence.hasLeadAttachment, resolveName: persistence.leadAttachmentIdByName }) };
+        services.leadEntry = { ...manualLeads, ...bindLeadImport({ manual: manualLeads, read: media.readPublishedAttachment, canRead: persistence.hasLeadAttachment, resolveName: persistence.leadAttachmentIdByName }) };
         const interrupted = await persistence.initialize({ context });
         if (!interrupted.ok) throw new Error('Assistant recovery unavailable');
         services.conversations = conversations;
@@ -514,7 +528,7 @@ export async function bootServer(required: {
         const traceWork = createWorkTrace({ tracker, scope: resources.agent.traceScope });
         services.runs = resources.agent.owner;
         const accountLocks = createMemoryAccountDispatchLock({ ids: required.ids });
-        const pluginBackends = bindBootPluginBackends({ trace: traceWork, io: required.io, addons: resources.addons, services, integrations, accountLocks, confirmations: resources.confirmations, subjectLane,
+        const pluginBackends = bindBootPluginBackends({ readOnly: required.env.OM_VENDOR_READ_ONLY === '1', trace: traceWork, io: required.io, addons: resources.addons, services, integrations, accountLocks, confirmations: resources.confirmations, subjectLane,
             publicOrigin: config.value.publicOrigin, accountList: catalogScope.accountBindings,
             policyForTransaction: ({ unit }) => bindIdentity({ unit, clock: required.clock, ids: required.ids, observer: required.observer, digestKey, tokens: visits.tokens, subjectLane }).policy,
             unit: database.unit, clock: required.clock, ids: required.ids, observer: required.observer });
@@ -531,12 +545,11 @@ export async function bootServer(required: {
         const reporting = bindReporting({ database: measureDb, unit: database.unit, host: pluginBackends, clock: required.clock, ids: required.ids, observer: required.observer, schedule: required.io.schedule }, { leads: forms.leads, accounts: { bindings: catalogScope.accountBindings, host: pluginBackends } });
         services.reporting = reporting;
         services.savedReports = bindSavedReports({ unit: database.unit, clock: required.clock, results: reporting.results });
-        // NEEDS: the ad-plugin host does not admit audience.member.add.v1 for host workflows yet; contacts also denies local sharing.
-        services.audience = bindAudience({ unit: database.unit, clock: required.clock, leads: forms.leads, contacts: identity.contacts,
-            upload: { async addMember() { return localFailure({ code: 'unavailable', message: 'Ad platform audience upload is not admitted in this edition' }); } } });
+        services.audience = bindAudience({ unit: database.unit, clock: required.clock, leads: forms.leads, contacts: identity.contacts, subjectLane,
+            upload: bindAudienceUpload({ pluginBackends }) });
         const membership = observedCampaignMembership({ metrics: reporting.repo, accounts: services.accountBindings!, state: i => resources.addons?.agentPluginState(i) ?? Promise.resolve(null) });
         const halt = bindBootHalt({ ...required, unit: database.unit, services, audit, accountLocks, confirmations: resources.confirmations, integrations, pluginBackends });
-        const campaignUnavailable = async () => localFailure<never>({ code: 'not_implemented', message: 'NEEDS: admitted plugin binding and scoped campaign metadata' });
+        const campaignUnavailable = async () => localFailure<never>({ code: 'not_implemented', message: 'Campaign plugin host unavailable' });
         services.campaignDeployment = bindPausedCampaignDeployment({ ...required, unit: database.unit, repo: services.campaigns,
             inspect: (input, optional) => pluginBackends?.inspectCampaign(input, optional) ?? campaignUnavailable(),
             prepare: (input, optional) => pluginBackends?.prepareCampaign(input, optional) ?? campaignUnavailable(),
@@ -573,7 +586,7 @@ export async function bootServer(required: {
                     providerSettings: ownerSettings.providerSettings,
                     chartProviders: resources.addons?.listChartProviders,
                     addons: services.addons ? { addons: services.addons, integrations, observer: required.observer, verifyOAuth: resources.addons?.federation?.verifyOAuth,
-                        packageFiles: services.addons.packageFiles, packages: media.packageAttachment, hasRunZip: persistence.hasRunZip } : undefined });
+                        packageFiles: services.addons.packageFiles, packages: media.packageAttachment, hasRunPackage: persistence.hasRunPackage } : undefined });
                 if (!base.ok) return base;
                 const value = [...base.value, bindAccountTool({ ...required, context: context!, repo: catalogScope.accountBindings, plugins: pluginBackends })];
                 if (resources.addons) value.push(createIntegrationConnectionCard({ ids: required.ids, integrations, addons: resources.addons.addons,
@@ -585,13 +598,12 @@ export async function bootServer(required: {
                 ], input, observer: required.observer });
                 if (extra.some(tool => tool.name === savedResultsToolName))
                     return localFailure({ code: 'conflict', message: 'Tool catalog contains the reserved saved-results name' });
-                value.push(...extra.map(tool => tool.name.startsWith('vendor_') && tool.name.endsWith('_' + deploymentName)
-                    ? { ...tool, unavailableReason: deploymentRedirect } : tool));
+                value.push(...extra);
                 return { ok: true, value };
             };
         services.tracking = bindTracking({ host: pluginBackends, accounts: services.accountBindings!, webEvents: identity.webEvents, forms: forms.forms, publicOrigin: config.value.publicOrigin });
         resources.tools = createOmTools({ store: withProjectionInvalidation({ store: createSqlToolOperationStore({ unit: database.unit }), changed: resources.frontend.projectionChanged }), clock: required.clock, observer: required.observer,
-            confirmations: resources.confirmations, authorize, definitions, trace: traceWork, watch: resources.frontend.watch });
+            confirmations: resources.confirmations, testSelfApproval, authorize, definitions, trace: traceWork, watch: resources.frontend.watch });
         await restoreTools({ tools: resources.tools, context });
         services.tools = resources.tools;
         if (resources.addons) services.tokenPaste = createTokenPaste({ ids: required.ids, integrations, addons: resources.addons.addons, readCredentialCards: resources.addons.readCredentialCards });
@@ -868,9 +880,13 @@ function createModelUpstream(required: { fetch: typeof fetch }): ModelUpstream {
    return { signal: controller.signal, dispose: () => clearTimeout(timer) }; } };
 }
 
-/** Local boot allows scoped writes and paused campaign creation without a feature flag.
+function bindAudienceUpload({ pluginBackends }: { pluginBackends?: ReturnType<typeof bindAgentPluginBackends> }) {
+    return pluginBackends && { addMember: pluginBackends.addAudienceMember };
+}
+
+/** Local boot supports production plugin capabilities under dispatcher policy.
  * Missing host effects leave vendor definitions absent, without constructing services. */
-function bindBootPluginBackends(required: { io: ServerBootIo; addons: ReturnType<typeof bindBootAddons>; services: OwnerServices & OmFeatureServices;
+function bindBootPluginBackends(required: { readOnly: boolean; io: ServerBootIo; addons: ReturnType<typeof bindBootAddons>; services: OwnerServices & OmFeatureServices;
     policyForTransaction: NonNullable<Parameters<typeof bindAgentPluginBackends>[0]['policyForTransaction']>;
     integrations: Integrations; unit: UnitOfWork; clock: ClockPort; ids: IdPort; observer: ObserverPort; accountLocks: AccountDispatchLockPort; confirmations: ConfirmationExchangePort; subjectLane: ReturnType<typeof createSubjectLane> }
     & Pick<Parameters<typeof bindAgentPluginBackends>[0], 'publicOrigin' | 'accountList' | 'trace'>): ReturnType<typeof bindAgentPluginBackends> | undefined {
@@ -880,7 +896,7 @@ function bindBootPluginBackends(required: { io: ServerBootIo; addons: ReturnType
         unit: required.unit, policyForTransaction: required.policyForTransaction, subjectLane: required.subjectLane, publicOrigin: required.publicOrigin, accountList: required.accountList,
         addons: required.addons.addons, state: required.addons.agentPluginState, discoverAgentPlugins: required.addons.discoverAgentPlugins,
         integrations: required.integrations, accounts: required.services.accountBindings, safetyRepo: required.services.safety,
-        jobs: bindAgentPluginJobs(required), media: required.services.media, mode: 'paused_campaigns',
+        jobs: bindAgentPluginJobs(required), media: required.services.media, mode: required.readOnly ? 'read_only' : 'production',
         messaging: required.services.contacts && required.services.paidSending ? { contacts: required.services.contacts,
             policy: required.policyForTransaction({ unit: required.unit }), paidSending: required.services.paidSending } : undefined, accountLocks: required.accountLocks, confirmations: required.confirmations });
 }
@@ -955,12 +971,12 @@ function unavailableAddonSessions(): ExternalMcpSessions {
  */
 function bindBootAddons(required: { io: ServerBootIo; context: CallContext; db: CampaignSqlPort; unit: UnitOfWork; stateRoot: string; clock: ClockPort; ids: IdPort;
     observer: ObserverPort; integrations: Integrations; oauthOverlay?: ReadonlyMap<string, unknown>; syncOAuthProvider: SyncAddonOAuth;
-    generation?(): FederationGenerationHost | undefined; changed(input: { context: CallContext; pluginId: string }): void }): (ReturnType<typeof bindServerAddons> & { federation?: ReturnType<typeof bindAddonFederationSessions> }) | undefined {
+    readWorkspaceDocument?: WorkspaceDocumentReader; generation?(): FederationGenerationHost | undefined; changed(input: { context: CallContext; pluginId: string }): void }): (ReturnType<typeof bindServerAddons> & { federation?: ReturnType<typeof bindAddonFederationSessions> }) | undefined {
     if (!required.io.addonEffects || !required.io.addonYaml) return undefined;
     let binding: ReturnType<typeof bindServerAddons>;
     const federation = required.io.addonFederation
         ? bindAddonFederationSessions({ context: required.context, effects: required.io.addonFederation, integrations: required.integrations, observer: required.observer,
-            pluginState: input => binding.agentPluginState(input), generation: required.generation,
+            pluginState: input => binding.agentPluginState(input), generation: required.generation, readWorkspaceDocument: required.readWorkspaceDocument,
             jobs: bindAgentPluginJobs({ unit: required.unit, clock: required.clock, ids: required.ids, observer: required.observer }) }) : undefined;
     const audit = bindCatalogAudit(required);
     binding = bindServerAddons({ ...required, projectRoot: required.io.projectRoot,

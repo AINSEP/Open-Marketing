@@ -65,7 +65,7 @@ const useStudioFailureSurface: typeof useAgentFailureSurface = input => {
 export const dockStateHooks: Binding['hooks'] = {
   useChrome, useExecutionConfig,
   useDockRendererRegistry: () => ({ registry: useDockHost().registry, mcpUiToolCaller: nothing }),
-  useAdminBrowserAgentSettings: () => ({ enabled: false }),
+  useAdminBrowserAgentSettings: () => ({ enabled: true }),
   useChatSettingsDialog: () => useDockHost().settings,
   useChatDisplayPreferences: () => useDockHost().display.controller,
   useChatAgentPlugins: () => ({ mode: 'auto', update: noop, saveFailed: false }),

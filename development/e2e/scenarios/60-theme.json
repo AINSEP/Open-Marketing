@@ -1,7 +1,7 @@
 {
   "id": "60-theme",
   "why": "Install and remove a device theme pack through the bound Studio assistant.",
-  "guards": "Require exact owner approval for each change. Use one disposable pack with no external assets.",
+  "guards": "Require exact owner approval for removal. Use one disposable pack with no external assets.",
   "surfaces": [
     "web"
   ],
@@ -14,23 +14,7 @@
     },
     {
       "do": "prompt",
-      "text": "Install the fixture Paper theme pack on this device.",
-      "decisions": [
-        {
-          "choice": "allow",
-          "exact": true,
-          "card": {
-            "classification": "write",
-            "arguments": {
-              "tool": "om_appearance_theme_pack",
-              "input": {
-                "action": "install",
-                "json": "{\"id\":\"paper\",\"name\":\"Paper\",\"version\":\"1.0.0\",\"author\":\"Fixture Studio\",\"schemes\":{\"light\":{\"primary\":\"#363636\",\"primaryInk\":\"#ffffff\",\"bg\":\"#ffffff\",\"surface\":\"#f5f5f5\",\"text\":\"#202020\",\"muted\":\"#666666\",\"border\":\"#d9d9d9\",\"danger\":\"#b42318\",\"success\":\"#18763b\",\"warning\":\"#845800\"},\"dark\":{\"primary\":\"#e0e0e0\",\"primaryInk\":\"#202020\",\"bg\":\"#171717\",\"surface\":\"#242424\",\"text\":\"#f0f0f0\",\"muted\":\"#b3b3b3\",\"border\":\"#454545\",\"danger\":\"#ff8b80\",\"success\":\"#79d69b\",\"warning\":\"#ebc36b\"}},\"css\":\"--jini-radius-sm: 9px;\"}"
-              }
-            }
-          }
-        }
-      ]
+      "text": "Install the fixture Paper theme pack on this device."
     },
     {
       "do": "visible",
@@ -110,7 +94,7 @@
     }
   ],
   "expect": {
-    "cards": 2,
+    "cards": 1,
     "calls": [
       {
         "name": "om_appearance_theme_pack",

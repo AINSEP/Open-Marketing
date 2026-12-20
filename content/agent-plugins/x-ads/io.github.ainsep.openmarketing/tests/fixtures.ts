@@ -31,7 +31,7 @@ export function fixture(required: { response?: () => Response | Promise<Response
   const calls: DispatchHarness["calls"] = [], credentialCalls: DispatchHarness["credentialCalls"] = [], observations: ObserverEvent[] = [], effects: EffectEnvelope[] = [];
   let admitted = true;
   const dependencies: XDependencies & { configuration: XConfiguration } = {
-    configuration: { scope: context.scope, connectionId: "connection", accountId: "abc1", currency: "USD", pluginDigest: "a".repeat(64), bindingId: "binding", admitted: true },
+    configuration: { scope: context.scope, connectionId: "connection", accountId: "abc1", currency: "USD", pluginDigest: "a".repeat(64), bindingId: "binding" },
     credentials: { async access(input) { credentialCalls.push(input); harness.credentialHook?.(); return { ok: true, value: { accessToken: required.credential ?? JSON.stringify(pasted), expiresAt: required.expiresAt } }; } },
     gateway: required.gateway ?? { async dispatch(input) { effects.push(input.effect); if (!admitted) return { ok: false, error: { code: "forbidden", message: "Fixture admission withdrawn", retryable: false } }; return input.execute(); } },
     fetch: async (url, init) => { if (!admitted) throw new Error("Host denied"); calls.push({ url: String(url), init: init ?? {} }); return required.response ? required.response() : Response.json(accountPage); },
@@ -39,7 +39,7 @@ export function fixture(required: { response?: () => Response | Promise<Response
   };
   const harness: DispatchHarness = { calls, credentialCalls, observations,
     invoke: (input = {}, optional = {}) => invokeXAds({ context: input.context ?? context, operationId: "operation", command: input.command ?? { kind: "list_accounts" }, dependencies }, optional),
-    setAdmission(input) { admitted = input.admitted; dependencies.configuration.admitted = input.admitted; },
+    setAdmission(input) { admitted = input.admitted; },
   };
   return Object.assign(harness, { dependencies, effects });
 }

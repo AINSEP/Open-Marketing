@@ -149,10 +149,9 @@ function expectedRow(required: Parameters<typeof parameters>[0]): Record<string,
 }
 function base(required: { input: Checked; step: Step }): string { return `https://ads-api.x.com/12/accounts/${required.input.configuration.accountId}/${resources[required.step]}`; }
 
-/** Complete admission/scope/plan snapshot before credentials or checkpoint I/O. O(b), b<=64KiB. */
+/** Complete scope and plan snapshot before credentials or checkpoint I/O. O(b), b<=64KiB. */
 function checkInput(required: { input: Input }, optional: CallOptions): Outcome<Checked> {
   const { input } = required;
-  if (!input.dependencies.configuration.admitted) return failure({ code: "forbidden" });
   if (optional.signal?.aborted) return failure({ code: "cancelled" });
   const bounded = boundedJson({ input: { context: input.context, operationId: input.operationId, plan: input.plan, configuration: input.dependencies.configuration } });
   if (!bounded.ok) return bounded;
@@ -169,16 +168,16 @@ async function checkpoint(required: { input: Checked & { checkpoint: Checkpoint 
   catch { return false; }
 }
 
-/** Credential lookup precedes the host's guarded fetch; each call checks live admission again.
+/** Credential lookup precedes the host's guarded fetch; each call checks live binding again.
  * O(b) plus signing; one lookup + one bounded HTTP, no tokens retained in results/observations.
  */
 async function send(required: { input: Checked; request: WireRequest }, optional: CallOptions): ReturnType<typeof requestXAds> {
   const { input, request } = required;
   try {
-    if (!input.dependencies.configuration.admitted || optional.signal?.aborted) return failure({ code: "forbidden" });
+    if (optional.signal?.aborted) return failure({ code: "forbidden" });
     const credential = await resolveCredential({ dependencies: input.dependencies, configuration: input.configuration }, optional);
     if (!credential.ok) return credential;
-    const result = await requestXAds({ dependencies: input.dependencies, request, credential: credential.value, isCurrent: () => input.dependencies.configuration.admitted }, optional);
+    const result = await requestXAds({ dependencies: input.dependencies, request, credential: credential.value, isCurrent: () => isDeepStrictEqual(configurationSchema.safeParse(input.dependencies.configuration).data, input.configuration) }, optional);
     observe({ input, outcome: result.ok ? "received" : result.error.code });
     return result;
   } catch { return failure({ code: "unavailable" }); }

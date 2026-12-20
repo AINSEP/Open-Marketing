@@ -21,7 +21,7 @@ the comparison. If reports are unavailable, explain definitions without making u
    definition and deduplicated counts; never infer customers from vendor conversions.
 2. **Explain OM credit.** OM uses frozen 30-day last paid touch at lead creation.
    Later lead-stage changes retain that attribution. URL campaign claims must resolve
-   to an admitted account and an observed campaign; unknown, invalid, or forged claims
+   to a bound account and an observed campaign; unknown, invalid, or forged claims
    remain unattributed. Do not guess a campaign or redistribute unattributed outcomes.
 3. **Keep cohorts explicit.** Leads belong to the period they were created in, even
    when qualification or winning occurs later. Name the observation cutoff and allow

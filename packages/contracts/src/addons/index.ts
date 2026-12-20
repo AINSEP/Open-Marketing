@@ -118,28 +118,37 @@ export type DisconnectIntegration = z.infer<typeof disconnectIntegrationSchema>;
 
 const text = z.string().trim().min(1).max(512);
 const name = z.string().regex(/^[A-Za-z][A-Za-z0-9_]{0,63}$/);
-const httpsUrl = z.url().max(2048).refine(value => {
+function urlWithProtocol({ allowed }: { allowed(input: { url: URL }): boolean }) {
+ return z.url().max(2048).refine(value => {
  if (!URL.canParse(value)) return false;
  const url = new URL(value);
  // URLSearchParams decodes names before credential aliases are checked.
  const secretQuery = [...url.searchParams.keys()].some(key => /^(key|api[_-]?key|access[_-]?token|refresh[_-]?token|client[_-]?secret|auth[_-]?token|authorization|auth|password|secret|token)$/i.test(key));
- return url.protocol === 'https:' && !url.username && !url.password && !url.hash && !secretQuery;
-});
-const origin = httpsUrl.refine(value => URL.canParse(value) && new URL(value).origin === value);
+ return allowed({ url }) && !url.username && !url.password && !url.hash && !secretQuery;
+ });
+}
+const httpsUrl = urlWithProtocol({ allowed: ({ url }) => url.protocol === 'https:' });
+const loopback = /^(?:localhost|127(?:\.\d{1,3}){3}|\[::1\])$/;
+const credentialOrigin = urlWithProtocol({ allowed: ({ url }) => url.protocol === 'https:' || (url.protocol === 'http:' && loopback.test(url.hostname)) })
+ .refine(value => URL.canParse(value) && new URL(value).origin === value);
+const privateLan = /^(?:10\.|192\.168\.|172\.(?:1[6-9]|2\d|3[01])\.)\d+(?:\.\d+){1,2}$/;
+const modelOrigin = urlWithProtocol({ allowed: ({ url }) => url.protocol === 'https:' || (url.protocol === 'http:' &&
+ (loopback.test(url.hostname) || privateLan.test(url.hostname) || /^\[f[cd][0-9a-f]{2}:/i.test(url.hostname))) })
+ .refine(value => URL.canParse(value) && new URL(value).origin === value);
 const assetPath = z.string().max(240).regex(/^io\.github\.ainsep\.openmarketing\/assets\/[A-Za-z0-9_-]+\.(svg|png|html|json)$/);
-const field = z.strictObject({ name, label: text, hint: text.optional(), required: z.boolean().optional(), type: z.enum(['string', 'integer']).default('string') });
+const field = z.object({ name, label: text, hint: text.optional(), required: z.boolean().optional(), type: z.enum(['string', 'integer']).default('string') });
 const secretField = field.omit({ type: true });
 // Zod's scalar refinement ABI reuses exact nonnegative money validation; no price arithmetic here.
 const modelPrice = z.string().max(32).refine(value => decimalToMicros({ value, rounding: 'reject' }).ok);
 /** Data-only provider declaration. Request fragments are bounded JSON objects, not execution authority.
  * Absent pricing means unknown cost; observedOn records the price source's verification date.
  */
-export const modelProviderSchema = z.strictObject({
- protocol: modelProtocolSchema, endpoint: origin, label: text,
- models: z.array(z.strictObject({
+export const modelProviderSchema = z.object({
+ protocol: modelProtocolSchema, endpoint: modelOrigin, label: text,
+ models: z.array(z.object({
   id: idSchema, label: text,
-  efforts: z.array(z.strictObject({ id: idSchema, label: text, request: boundedJsonSchema.pipe(z.record(z.string(), z.json())) })).max(8),
-  pricing: z.strictObject({
+  efforts: z.array(z.object({ id: idSchema, label: text, request: boundedJsonSchema.pipe(z.record(z.string(), z.json())) })).max(8),
+  pricing: z.object({
    inputUsdPerMTok: modelPrice, outputUsdPerMTok: modelPrice,
    cachedInputUsdPerMTok: modelPrice.optional(), cacheWriteUsdPerMTok: z.record(idSchema, modelPrice).optional(),
    source: httpsUrl, observedOn: z.iso.date(),
@@ -151,7 +160,7 @@ export type ModelProvider = z.infer<typeof modelProviderSchema>;
 /** Declarative mail discovery; contained module paths grant no execution authority.
  * @example mailAdapterDescriptorSchema.safeParse({ id: 'example-mail', label: 'Example mail', module: 'mail/index.mjs', credentialKeys: ['token'], feedback: true })
  */
-export const mailAdapterDescriptorSchema = z.strictObject({
+export const mailAdapterDescriptorSchema = z.object({
  id: idSchema, label: text, module: relativePathSchema.regex(/\.mjs$/),
  credentialKeys: z.array(name).min(1).max(8), feedback: z.boolean(),
 });
@@ -182,11 +191,11 @@ export type CredentialSaveKind = z.infer<typeof credentialSaveKindSchema>;
 /** Declarative credential forms; declarations confer no authority or storage access.
  * Zod callbacks retain its foreign value/context ABI, matching the server's card validation.
  */
-export const cardSchema = z.strictObject({
+export const cardSchema = z.object({
  target: idSchema, title: text, label: text, category: text, intro: text,
  usedFor: z.array(z.string().min(1).max(120)).max(8), keyHint: text.optional(),
- helpUrl: httpsUrl, helpLabel: text, baseUrl: origin, probeUrl: httpsUrl.optional(),
- additionalHosts: z.array(origin).max(8).optional(), fields: z.array(field).max(16).optional(),
+ helpUrl: httpsUrl, helpLabel: text, baseUrl: credentialOrigin, probeUrl: httpsUrl.optional(),
+ additionalHosts: z.array(credentialOrigin).max(8).optional(), fields: z.array(field).max(16).optional(),
  secretFields: z.array(secretField).max(16).optional(),
  tokenPattern: z.string().min(3).max(512).refine(value => {
   try { return value.startsWith("^") && value.endsWith("$") && Boolean(new RegExp(value)); } catch { return false; }
@@ -251,13 +260,13 @@ export const chartProviderCursorSchema = z.strictObject({ revision: digestSchema
 export const chartProviderPageSchema = chartProviderListSchema.extend({ revision: digestSchema, nextCursor: chartProviderCursorSchema.nullable() });
 
 /** Agent Plugins declare CLI membership and data-only launch settings; Jini owns native flags. */
-export const cliDeclarationSchema = z.strictObject({ runtimeId: idSchema.max(128), label: z.string().min(1).max(80).optional(), fullAccessOnly: z.boolean().optional(), notice: z.string().max(500).optional(), execution: z.enum(['enabled', 'deferred']),
+export const cliDeclarationSchema = z.object({ runtimeId: idSchema.max(128), label: z.string().min(1).max(80).optional(), fullAccessOnly: z.boolean().optional(), notice: z.string().max(500).optional(), execution: z.enum(['enabled', 'deferred']),
  nativeBrowserLabel: z.string().min(1).max(80).optional(), browserFallbackGuidance: cliBrowserGuidanceSchema.optional(),
  allowedTools: cliAllowedToolsSchema.optional(), disallowedTools: cliDisallowedToolsSchema.optional(),
  modelArgv: z.array(z.string().min(1).max(256)).min(1).max(16).optional(), effortArgv: z.array(z.string().min(1).max(256)).min(1).max(16).optional(),
  reason: z.string().max(200).optional(), settings: boundedJsonSchema.pipe(z.record(z.string(), z.json())).optional(),
  /** Env-keyed model providers this CLI lists only when the named variable is in its process env. Names only; the owner opts in per runtime. */
- providerKeys: z.array(z.strictObject({ provider: cliProviderIdSchema, env: cliProviderEnvNameSchema })).max(16).optional() }).superRefine((value, ctx) => {
+ providerKeys: z.array(z.object({ provider: cliProviderIdSchema, env: cliProviderEnvNameSchema })).max(16).optional() }).superRefine((value, ctx) => {
  if (value.execution === 'enabled' && !value.modelArgv) ctx.addIssue({ code: 'custom', path: ['modelArgv'], message: 'An enabled CLI runtime must declare modelArgv.' });
  for (const key of ['provider', 'env'] as const) {
   const names = (value.providerKeys ?? []).map(item => item[key]);

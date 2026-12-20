@@ -140,7 +140,7 @@ describe("ask attachments", () => {
     expect(f.requests.at(-1)?.body).toEqual({ prompt: 'x', attachments: refs });
   });
 
-  it("rejects documents over 10 MiB before transmitting their bytes", async () => {
+  it("rejects documents over 100 MiB before transmitting their bytes", async () => {
     const f = fixture({ responses: [] });
     f.settings.chunksByPath = { 'notes.txt': [new Uint8Array(chatDocumentMaxBytes + 1)] };
     expect(await runOmCli({ argv: ['ask', 'x', '--attach', 'notes.txt', '--json'], runtime: f.runtime })).toMatchObject({ ok: false, error: { code: 'limit_exceeded' } });

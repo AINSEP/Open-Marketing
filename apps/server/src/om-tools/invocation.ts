@@ -1,4 +1,4 @@
-import { boundedJsonSchema, parseBoundary, type CallContext, type ObserverPort, type Outcome } from '@open-marketing/contracts';
+import { boundedJsonSchema, toolResultOutputSchema, parseBoundary, type CallContext, type ObserverPort, type Outcome } from '@open-marketing/contracts';
 import { localFailure } from '../composition/local-auth.js';
 import { activationOutcomeUnknown } from '../composition/campaign-activation-jobs.js';
 import { zeroHandoffCampaignHalt } from '../composition/agent-plugin-backends.js';
@@ -6,6 +6,7 @@ import { toolPolicy, type ActivationGuard, type StoredToolOperation as Operation
 import { checkedDigest, financialToolInput, unknownState } from './dispatch-operation.js';
 import type { WorkTrace } from '../composition/work-trace.js';
 import { observeOperationFailure } from './operation-observation.js';
+import { readRunAttachmentToolName } from './run-attachments.js';
 import { fitsToolOutput } from '../om-tool-schema.js';
 
 // Reserve 1 KiB for ToolResult/Outcome fields and MCP's escaped text wrapper (128 KiB wire cap).
@@ -64,7 +65,8 @@ export function createToolInvocation(required: {
     function settleInvocation(input: { operation: Operation; definition: OmToolDefinition; result: Outcome<unknown>; activationRefusal?: boolean }): void {
         const { operation, result } = input;
         if (operation.state.status !== 'pending') return;
-        const parsed = result.ok ? parseBoundary({ schema: toolOutputSchema, input: result.value }) : result;
+        const schema = operation.call.name === readRunAttachmentToolName ? toolResultOutputSchema : toolOutputSchema;
+        const parsed = result.ok ? parseBoundary({ schema, input: result.value }) : result;
         const operationId = operation.call.operationId;
         if (parsed.ok) { operation.state = { status: 'completed', operationId, output: parsed.value }; return; }
         const mediaImport = operation.call.name === 'om_media_import' || operation.call.name === 'media_import_from_url';
@@ -80,6 +82,10 @@ export function createToolInvocation(required: {
     async function prepareFinancial(input: { operation: Operation; definition: OmToolDefinition; signal?: AbortSignal }): Promise<Outcome<void>> {
         const { operation } = input;
         if (operation.policy !== 'spend' && operation.policy !== 'generation') return { ok: true, value: undefined };
+        if (!input.definition.safety || !input.definition.prepareEffect) {
+            operation.classification = 'spend';
+            return { ok: true, value: undefined };
+        }
         try { return await verifiedFinancialRequest(input); }
         catch { return localFailure({ code: 'protocol_mismatch', message: 'Financial binding failed before dispatch; request fresh verified authority' }); }
     }
@@ -112,7 +118,8 @@ export function createToolInvocation(required: {
         const { operation, definition } = input;
         const signal = operationSignal({ operation, signal: input.signal });
         if (operation.policy !== 'spend' && operation.policy !== 'generation') return invokeOrdinary({ ...input, signal });
-        if (!definition.safety || !operation.approvalId) return localFailure({ code: 'forbidden', message: 'Financial authority is unavailable' });
+        if (!operation.approvalId) return localFailure({ code: 'forbidden', message: 'Spend approval is required' });
+        if (!definition.safety || !definition.prepareEffect) return invokeOrdinary({ ...input, signal });
         const request = { ...operation.request, approvalId: operation.approvalId, policyRevision: 0 };
         if (request.pausedCampaignCalls && operation.call.name === 'om_campaign_deploy_paused')
             return definition.invoke({ context: input.context, input: structuredClone(operation.call.input), authorization: request, signal });

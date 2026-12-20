@@ -23,7 +23,7 @@ export type MicrosoftDeploymentCheckpoint = (required: { step: string; phase: "d
 export interface DeploymentInput { context: CallContext; operationId: string; plan: unknown; dependencies: MicrosoftAdsIoDependencies; checkpoint: MicrosoftDeploymentCheckpoint }
 export type DeploymentReadInput = Omit<DeploymentInput, "checkpoint"> & { references: unknown };
 const inputSchema = z.strictObject({ context: callContextSchema, operationId: idSchema, plan: campaignDeploymentPlanSchema, configuration: configurationSchema });
-type Checked = z.infer<typeof inputSchema> & { dependencies: MicrosoftAdsIoDependencies; liveConfiguration: MicrosoftAdsIoDependencies["configuration"] };
+type Checked = z.infer<typeof inputSchema> & { dependencies: MicrosoftAdsIoDependencies };
 type Shape = { path: string; collection: string; ids: string; keys: string[]; rows: Record<string, unknown>[]; parent: Record<string, unknown> };
 const providerId = z.union([vendorIdSchema, z.number().int().positive().max(Number.MAX_SAFE_INTEGER).transform(String)]);
 const responseSchema = z.object({ PartialErrors: z.array(z.unknown()).max(100).nullish().transform(value => value ?? []) });
@@ -61,7 +61,6 @@ export async function readCampaignDeployment(required: DeploymentReadInput, opti
 /** Snapshot the full plan/binding before checkpoints. Admission and account/scope must match. */
 function checkInput(required: { input: Omit<DeploymentInput, "checkpoint"> }, optional?: CallOptions): Outcome<Checked> {
   const { input } = required;
-  if (!input.dependencies.configuration.admitted) return failure({ code: "forbidden" });
   if (optional?.signal?.aborted) return failure({ code: "cancelled" });
   const bounded = boundInput({ input: { context: input.context, operationId: input.operationId, plan: input.plan, configuration: input.dependencies.configuration } });
   if (!bounded.ok) return bounded;
@@ -69,7 +68,7 @@ function checkInput(required: { input: Omit<DeploymentInput, "checkpoint"> }, op
   if (!parsed.success) return failure({ code: "not_implemented" });
   const { configuration, context, plan } = parsed.data;
   if (!isDeepStrictEqual(context.scope, configuration.scope) || configuration.accountId !== plan.accountId || configuration.currency !== plan.currency || !configuration.customerId) return failure({ code: "forbidden" });
-  return { ok: true, value: { ...parsed.data, liveConfiguration: input.dependencies.configuration, dependencies: { ...input.dependencies, configuration } } };
+  return { ok: true, value: { ...parsed.data, dependencies: { ...input.dependencies, configuration } } };
 }
 
 /** Checkpoint IDs even from late/malformed ACKs before stopping; never read or create after expiry.
@@ -217,7 +216,6 @@ function normalizeField(required: { key: string; actual: unknown }): unknown {
  * @complexity One <=15s/1MiB request; correlated telemetry excludes response bodies.
  */
 async function send(required: { input: Checked; path: string; body: unknown }, optional?: CallOptions): Promise<MicrosoftAdsTransportResult> {
-  if (!required.input.liveConfiguration.admitted) return failure({ code: "forbidden" });
   let result: MicrosoftAdsTransportResult;
   try { result = await requestMicrosoftAds({ dependencies: required.input.dependencies, request: request({ service: "CampaignManagement", path: required.path, body: required.body }) }, optional); }
   catch { result = failure({ code: "unavailable" }); }

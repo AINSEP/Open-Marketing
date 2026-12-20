@@ -1,6 +1,6 @@
 {
   "id": "75-pdf",
-  "why": "Chat explains a rejected PDF (no PDF header, damaged body or over 10 MiB) and keeps the original draft so a readable replacement can be sent.",
+  "why": "Chat explains a rejected PDF (no PDF header, damaged body or over 100 MiB) and keeps the original draft so a readable replacement can be sent.",
   "guards": "Use synthetic PDF bytes and a scripted model that checks the accepted attachment's extracted text.",
   "surfaces": ["web"],
   "live": false,
@@ -13,7 +13,7 @@
     {"do": "hidden", "target": {"text": "unreadable.pdf", "within": "#om-chat [data-testid='composer-attachment-tray']"}},
     {"do": "value", "target": {"css": "[data-agent-label='Message draft']"}, "value": "What is the total on this invoice?"},
     {"do": "upload", "target": {"label": "Attach files", "within": "#om-chat"}, "name": "oversized.pdf", "fixture": "oversized-pdf"},
-    {"do": "visible", "target": {"text": "Details: Each document must be 10 MiB or smaller.", "within": "#om-chat [role='alert']"}},
+    {"do": "visible", "target": {"text": "Details: Each document must be 100 MiB or smaller.", "within": "#om-chat [role='alert']"}},
     {"do": "hidden", "target": {"text": "oversized.pdf", "within": "#om-chat [data-testid='composer-attachment-tray']"}},
     {"do": "upload", "target": {"label": "Attach files", "within": "#om-chat"}, "name": "damaged.pdf", "fixture": "damaged-pdf"},
     {"do": "visible", "target": {"text": "Details: This PDF could not be read. Choose a readable PDF and try again.", "within": "#om-chat [role='alert']"}},

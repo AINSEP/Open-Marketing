@@ -55,8 +55,9 @@ export function webEventSnippetSource(required: { collectionPath: string; tags?:
     if (location.href.length > 16384) return false;
     if (!URL.canParse(location.href)) return false;
     const page = new URL(location.href);
-    if (page.protocol === "http:") return true;
-    if (page.protocol !== "https:" || page.username || page.password) return false;
+    const loopback = /^(?:localhost\\.?|127(?:\\.\\d{1,3}){3}|\\[::1\\])$/.test(page.hostname);
+    if (page.protocol === "http:" && !loopback) return true;
+    if ((page.protocol !== "https:" && page.protocol !== "http:") || page.username || page.password) return false;
     const pageUrl = page.origin + page.pathname;
     if (pageUrl.length > 2048) return false;
     properties.pageUrl = pageUrl;

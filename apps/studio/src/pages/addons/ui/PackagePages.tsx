@@ -117,7 +117,6 @@ function PackageDetails({ props, row, description }: PackageRowView & { descript
   </div>;
 }
 function PackageDetail(props: Pick<PackageRowProps, 'addon' | 'connectionBadge'> & Pick<ReturnType<typeof usePackageRow>, 'expanded' | 'expand'> & { description: string }) {
-  const t = useT();
   return <button type="button" className="package-detail package-expand" onClick={props.expand} aria-expanded={props.expanded} data-agent-element={'addons-details-' + props.addon.id}>
     <span className="package-name">{props.addon.name} <small>{props.addon.version}</small>{props.connectionBadge}</span>
     <span className="package-description">{props.description}</span>

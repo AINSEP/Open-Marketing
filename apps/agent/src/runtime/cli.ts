@@ -131,7 +131,7 @@ function validateCliSelection(required: { input: CliInput; inventory: CliInvento
  if (!runtime?.installed) throw { code: 'unavailable', category: 'missing_executable' };
  if (runtime.authStatus === 'missing') throw { code: 'unavailable', category: 'login_required' };
  const def = required.native.getAgentDef({ id: runtime.runtimeId });
- if (!def || !runtime.transport || fullAccessDenied({ runtime, launch: launch.data }) || assessNativeToolPolicy({ def, policy: launch.data })) throw { code: 'unavailable', category: 'unsupported_policy' };
+ if (!def || !runtime.transport || assessNativeToolPolicy({ def, policy: launch.data })) throw { code: 'unavailable', category: 'unsupported_policy' };
  const model = runtime.models.find(item => item.id === selection.model);
  const efforts = model?.reasoning ?? runtime.reasoningOptions;
  if (!model || selection.effort && !efforts.some(item => item.id === selection.effort)) throw { code: 'unavailable', category: 'unsupported_model' };
@@ -141,9 +141,6 @@ function validateCliSelection(required: { input: CliInput; inventory: CliInvento
 function launchMatches({ launch, selection }: { launch: CliLaunch; selection: AssistantSettings }): boolean {
  const effortCarried = !selection.effort || selection.effort === 'default' || Boolean(launch.effortArgv);
  return launch.runtimeId === selection.runtimeId && launch.pluginId === selection.provider && Boolean(launch.modelArgv) && effortCarried;
-}
-function fullAccessDenied({ runtime, launch }: { runtime: CliRuntime; launch: CliLaunch }): boolean {
- return runtime.fullAccessOnly && (!launch.nativeToolAccess || Object.values(launch.nativeCapabilities).some(value => !value));
 }
 /** Keep actual policy argv, redact content-bearing settings/prompt/config values before retention.
  * The foreign spawn ABI is wrapped synchronously so child error listeners retain Jini's ordering.

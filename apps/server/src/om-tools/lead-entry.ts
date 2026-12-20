@@ -23,10 +23,11 @@ Fails when: The contact already has a lead (conflict), processing is blocked (fo
                 : Promise.resolve(localFailure({ code: 'invalid_input', message: 'Lead operation ID is required.' })) }),
             search: { keywords: ['new enquiry', 'add prospect', 'manual lead'],
                 queries: ['Put this new enquiry in the lead inbox.', 'Can you add this person as a lead?'] } },
-        { ...serviceDefinition({ name: 'om_leads_import', capability: `Import leads from an attached CSV or Excel spreadsheet.
-Use when: You have a file in this chat with name, source and email or phone columns.
+        { ...serviceDefinition({ name: 'om_leads_import', capability: `Import leads from a workspace CSV, TSV or XLSX spreadsheet.
+Use when: You have a file in this workspace with name, source and email or phone columns.
 Don't use when: You are reviewing rows collected from a website — use om_leads_import_preview instead.
 Arguments: Use attachmentName from the uploaded file or its attachmentId. Excel sheet numbering starts at 0.
+Pass the next sheet and cursor when supplied.
 Returns: A result with added, rejected and cancelled. Check rejected for row numbers and reasons.
 Side effects: Adds valid file rows locally. Importing a spreadsheet grants no marketing consent.
 Fails when: The attachment is inaccessible (forbidden), the columns are invalid (invalid_input), or the input exceeds limits (limit_exceeded)`,

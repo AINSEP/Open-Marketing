@@ -3,7 +3,6 @@ import { z } from 'zod';
 import type { ContactService, Subject } from '@open-marketing/contacts';
 import { leadTagDefinitions } from './lead-tags.js';
 import { leadEvidenceDefinitions } from './lead-evidence.js';
-import { localFailure } from '../composition/local-auth.js';
 import { serviceDefinition } from './service-definition.js';
 import { publicationSchema, type FormsService } from '@open-marketing/forms';
 import type { PrivacyService } from '@open-marketing/privacy';
@@ -124,12 +123,6 @@ Fails when: The request ID is malformed (invalid_input) or no matching erasure r
 }
 
 const manualStage = leadStageInputSchema.omit({ context: true });
-function manualQualification(input: { context: CallContext; to: z.infer<typeof manualStage>['to'] }): Outcome<void> {
-    return input.to === 'qualified' && input.context.principal.kind !== 'owner'
-        ? localFailure({ code: 'forbidden', message: 'Use verified evidence to qualify a lead, or ask the owner to change its stage manually in Leads.' })
-        : { ok: true, value: undefined };
-}
-
 /** Manual lifecycle changes and evidence-scoped changes are distinct local tools. */
 export function leadDefinitions(required: { leads?: LeadsService }) {
     const leads = required.leads;
@@ -167,20 +160,14 @@ Fails when: The history request, lead identity or page cursor is invalid (invali
                 queries: ['When did that lead become qualified?', 'Can I see the history for this prospect?'] } },
         { ...serviceDefinition({ name: 'om_leads_set_stage', capability: `Move an existing lead to a different stage.
 Use when: You are updating sales progress, such as recording contact, a win or a loss.
-Don't use when: You want an assistant to qualify a lead using verified attribution — use om_leads_qualify_verified instead.
-Arguments: Read the lead's revision first. The owner can qualify without campaign verification. Use a stable changeId for the event.
+Don't use when: You want to qualify a lead using verified attribution — use om_leads_qualify_verified instead.
+Arguments: Read the lead's revision first. Manual qualification is available without verified attribution. Use a stable changeId for the event.
 Returns: The updated lead with stage and revision. Use the revision to make another change.
 Side effects: Records a stage event and updates the saved stage. It does not alter the lead's verified attribution.
-Fails when: Qualification requires owner authority (forbidden), the lead is missing (unavailable), or its revision changed (conflict)`, policy: 'write', ownerOnly: true, ownerRoute: 'setLeadStage',
-            schema: manualStage, invoke: ({ context, value, signal }) => {
-                const gate = manualQualification({ context, to: value.to });
-                return gate.ok ? leads.setStage({ context, ...value }, { signal }) : Promise.resolve(gate);
-            } }),
+Fails when: The lead is missing (unavailable) or its revision changed (conflict)`, policy: 'write', sideEffects: 'local', ownerRoute: 'setLeadStage',
+            schema: manualStage, invoke: ({ context, value, signal }) => leads.setStage({ context, ...value }, { signal }) }),
             search: { keywords: ['change sales stage', 'mark lead', 'move prospect'],
-                queries: ['Can you move this lead to contacted?', 'Mark this prospect as lost.'] },
-            async preflight({ context, input }: { context: CallContext; input: unknown }) {
-                return manualQualification({ context, to: manualStage.parse(input).to });
-            } },
+                queries: ['Can you move this lead to contacted?', 'Mark this prospect as lost.'] } },
         ...leadTagDefinitions({ leads }),
         ...leadEvidenceDefinitions({ leads }),
     ];

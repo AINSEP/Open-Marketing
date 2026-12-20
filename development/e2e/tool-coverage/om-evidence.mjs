@@ -1,15 +1,54 @@
 import assert from 'node:assert/strict';
-import { copyFile, writeFile } from 'node:fs/promises';
+import { copyFile, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
+import { randomUUID } from 'node:crypto';
 import { matches, query } from '../evidence.mjs';
 import { witnessedGateways } from './execute-evidence.mjs';
 
 export async function copyToolCatalog({ ctx }) {
-  await copyFile(join(ctx.state, 'tool-catalog.json'), join(ctx.destination, 'tool-catalog.json'));
+  const source = join(ctx.state, 'tool-catalog.json');
+  await copyFile(source, join(ctx.destination, 'tool-catalog.json'));
+  const catalog = JSON.parse(await readFile(source, 'utf8'));
+  ctx.coveredTools ??= [];
+  await qualifyManualLead({ ctx });
+  for (const { name, available } of catalog) {
+    if (available && /^(?:vendor_.*_campaign_deploy_paused|vendor_linkedin_ads_(?:activate|set_budget)|vendor_tiktok_ads_tiktok_ads_activate_entity)$/.test(name))
+      await checkVendorValidation({ ctx, name });
+  }
+}
+
+/** These tools now accept calls through the catalog. Plugin argument validation must run before a card or egress. */
+async function checkVendorValidation({ ctx, name }) {
+  const { origin, page } = ctx.session;
+  const operationId = randomUUID();
+  const response = await page.request.post(origin + '/api/tools/call', {
+    headers: { origin },
+    data: { name, operationId, input: { operationId, connectionId: 'fixture-connection', accountId: '123', arguments: {} } },
+  });
+  const payload = await response.json();
+  assert.equal(payload.error?.code, 'invalid_input', 'Malformed plugin arguments must reach validation for ' + name);
+  assert.equal(query({ db: ctx.files.db, sql: "SELECT COUNT(*) AS n FROM safety_confirmations WHERE json_extract(payload,'$.operationId')=?", params: [operationId] })[0].n,
+    0, 'Malformed plugin arguments opened a card for ' + name);
+  ctx.coveredTools.push(name);
+}
+
+async function qualifyManualLead({ ctx }) {
+  const path = '/api/tools/call';
+  const added = await ctx.api({ path, body: { name: 'om_leads_add', operationId: randomUUID(),
+    input: { name: 'Fixture lead', source: 'Fixture', email: 'coverage@example.invalid', consent: 'unknown' } } });
+  assert.equal(added.status, 'completed');
+  const { leadId, revision } = added.output;
+  const result = await ctx.api({ path, body: { name: 'om_leads_set_stage', operationId: randomUUID(),
+    input: { leadId, expectedRevision: revision, changeId: randomUUID(), to: 'qualified' } } });
+  assert.equal(result.status, 'completed');
+  assert.equal(result.output.stage, 'qualified');
+  const rows = query({ db: ctx.files.db, sql: 'SELECT stage, revision FROM lead WHERE lead_id=?', params: [leadId] });
+  assert.deepEqual(rows, [{ stage: 'qualified', revision: revision + 1 }]);
+  ctx.coveredTools.push('om_leads_set_stage');
 }
 
 export function rememberToolEvidence({ ctx, expected }) {
-  ctx.coveredTools = expected.filter(behaviorAssertion).map(({ name }) => name);
+  (ctx.coveredTools ??= []).push(...expected.filter(behaviorAssertion).map(({ name }) => name));
 }
 
 function behaviorAssertion({ name, result, receipt }) {

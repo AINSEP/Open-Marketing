@@ -312,7 +312,7 @@ async function runConfiguration(required: { context: CallContext; deps: Dependen
  if (settings.mode === 'sandbox') return { ok: true, value: { settings } };
  if (settings.mode === 'model') return modelRunConfiguration({ ...required, settings });
  const catalog = await readCliRuntimes({ context, addons: deps.addons, inventory: deps.cliInventory, settings });
- const selected = selectedCli({ settings, catalog, requireReady: true, ownerRun: context.principal.kind === 'owner' });
+ const selected = selectedCli({ settings, catalog, requireReady: true });
  return selected.ok ? { ok: true, value: { settings, cliLaunch: selected.value.launch } }
   : runtimeNotReady({ pending: selected.error.retryable });
 }
@@ -372,6 +372,6 @@ async function contextProtocol(required: { context: CallContext; settings: Assis
 async function contextCli(required: { context: CallContext; settings: AssistantSettings; addons?: Dependencies['addons']; inventory?: CliInventoryReader }): Promise<Outcome<import('@open-marketing/contracts').CliLaunch | undefined>> {
  if (required.settings.mode !== 'cli') return { ok: true, value: undefined };
  const catalog = await readCliRuntimes(required);
- const selected = selectedCli({ settings: required.settings, catalog, requireReady: true, ownerRun: required.context.principal.kind === 'owner' });
+ const selected = selectedCli({ settings: required.settings, catalog, requireReady: true });
  return selected.ok ? { ok: true, value: selected.value.launch } : selected;
 }

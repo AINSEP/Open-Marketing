@@ -10,6 +10,13 @@ import { IMAGE_CONTENT_TYPES } from './image-inspection.js';
 import { boundary } from './boundary.js';
 import { assetSchema, blobSchema, checkContext, detailsSchema, fail, querySchema, recordSchema, success } from './validation.js';
 
+function canReadAsset({ record, includeDocuments, includeTrashed }: {
+  record: MediaRecord; includeDocuments?: boolean; includeTrashed?: boolean;
+}): boolean {
+  if (record.kind === 'document') return includeDocuments === true && record.status === 'active';
+  return record.status === 'active' || includeTrashed === true;
+}
+
 /** Scoped Outcome wrapper over public Jini repositories/services; marketing evidence remains in MediaRepoPort.
  * save registers an already-ingested canonical asset and refuses replacement. It never uploads arbitrary bytes.
  * @complexity O(n log n) listing, bounded to 1,000 loaded records (Jini currently materializes upstream list).
@@ -26,22 +33,22 @@ export function createJiniMediaAdapter(required: { scope: Scope; dependencies: J
   };
   return {
     /** Refuse missing/trashed records before reading bytes; verify stored digest and the requested byte bound on read.
-     * @complexity O(bytes), with a 25 MiB image cap and 10 MiB document cap.
+     * @complexity O(bytes), bounded by the configured media and caller limits.
      */
     async read(input, options) {
-      const parsed = parseBoundary({ schema: z.object({ assetId: idSchema, maxBytes: z.number().int().positive().max(chatImageMaxBytes) }), input });
+      const parsed = parseBoundary({ schema: z.object({ assetId: idSchema, maxBytes: z.number().int().positive().max(chatDocumentMaxBytes) }), input });
       if (!parsed.ok) return parsed;
       const media = createJiniMediaAdapter(required, optional);
       const asset = await media.get({ context: input.context, assetId: parsed.value.assetId }, options);
       if (!asset.ok) return asset;
       const record = asset.value.record;
       const document = record.kind === 'document';
-      if (document ? !input.includeDocuments || record.status !== 'active' : record.status !== 'active' && !input.includeTrashed) return fail({ code: 'forbidden', message: 'Asset is absent or inaccessible' });
-      const blobs = createJiniBlobStore({ scope: required.scope, store: deps.blobStore }, optional);
+      if (!canReadAsset({ ...input, record })) return fail({ code: 'forbidden', message: 'Asset is absent or inaccessible' });
+      const kindLimit = document ? chatDocumentMaxBytes : chatImageMaxBytes;
+      const blobs = createJiniBlobStore({ scope: required.scope, store: deps.blobStore, maxBytes: kindLimit }, optional);
       const bytes = await blobs.read({ context: input.context, storageKey: asset.value.blob.storageKey }, options);
       if (!bytes.ok) return bytes;
-      const maxBytes = document ? Math.min(parsed.value.maxBytes, chatDocumentMaxBytes) : parsed.value.maxBytes;
-      if (bytes.value.byteLength > maxBytes) return fail({ code: 'limit_exceeded', message: 'Attachment exceeds byte limit' });
+      if (bytes.value.byteLength > parsed.value.maxBytes) return fail({ code: 'limit_exceeded', message: 'Attachment exceeds byte limit' });
       if (!document && !IMAGE_CONTENT_TYPES.some(type => type === sniffContentType({ bytes: bytes.value }))) return fail({ code: 'invalid_input', message: 'Unsupported image format' });
       return success({ value: { asset: asset.value, bytes: bytes.value } });
     },

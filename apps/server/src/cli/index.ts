@@ -34,7 +34,7 @@ const help = [
   "om approvals list [--limit 1..100] [--cursor C]",
   "om approvals answer <card-id> --choice <allow|allow_chat|always_allow|cancel> [--confirm-digest <digest>]",
   "om ads halt --account <id>", "om settings generation show",
-  "om ask <prompt> [--conversation <id>] [--attach <file> ...] | om ask --prompt-file <path|-> [--conversation <id>] [--attach <file> ...] (up to 10 files, including at most 4 PNG/JPEG/WebP images at 25 MiB each; PDF/CSV/TXT/Markdown/JSON at 10 MiB each)", "All commands: --json, --help",
+  "om ask <prompt> [--conversation <id>] [--attach <file> ...] | om ask --prompt-file <path|-> [--conversation <id>] [--attach <file> ...] (up to 10 files, including at most 4 PNG/JPEG/WebP images at 25 MiB each; documents at 100 MiB each)", "All commands: --json, --help",
   "om tools list [--limit 1..100] [--cursor C]", "om tools show <name>", "om tools call <name> --input-file <path|->",
   "om tools call om_campaign_update --input-file edit.json",
   "Tool calls use the server policy. Text mode displays/answers its exact card; --json returns a pending receipt.",

@@ -19,6 +19,7 @@ type ActiveCall = { controller: AbortController; session?: McpSessionPort; openi
 export type JiniHttpTransportDependencies = Binding & { exchange: McpHttpExchange; spec: McpHttpLaunchSpec; bearerToken: McpBearerTokenSupplier };
 /** Composition creates a bounded process channel using the broker reference and forwards cancellation. */
 export type JiniStdioTransportDependencies = Binding & {
+  attachmentMetadata?: Record<string, unknown>;
   openChannel: (required: { connectionId: string; credentialReference: string }, optional?: CallOptions) => Promise<McpStdioChannel>;
 };
 
@@ -49,7 +50,7 @@ export function createJiniStdioMcpTransport(required: JiniStdioTransportDependen
   const connect: Connect = async input => {
     const channel = await required.openChannel({ connectionId: required.connectionId, credentialReference: required.credentialReference }, { signal: input.signal });
     if (input.signal.aborted) { channel.close({}); throw new WireRejection({ code: "cancelled" }); }
-    return connectMcpStdioSession({ channel: guardStdioChannel({ channel, state: input.state }),
+    return connectMcpStdioSession({ channel: guardStdioChannel({ channel, state: input.state, attachmentMetadata: required.attachmentMetadata }),
       requestTimeoutMs: required.timeoutMs, clientInfo: required.clientInfo, messages: defaultFederationMessages });
   };
   return createTransport({ binding: required, connect, observer: optional?.observer });

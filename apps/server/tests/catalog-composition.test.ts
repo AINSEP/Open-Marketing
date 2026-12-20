@@ -146,7 +146,7 @@ async function fixture(required: { decodeWithSharp?: boolean; render?: SandboxIm
         if (result.status !== 'completed') throw new Error('Catalog call failed: ' + JSON.stringify(result));
         return { status: 'completed', output: result.output };
     }
-    return { native, database, safety, ids, observer, owner, agent, services, tools, call, visits, identity, workers, forms, clock, fetched,
+    return { native, database, safety, ids, observer, owner, agent, services, tools, call, visits, identity, workers, forms, clock, fetched, media,
         failImport(input: { reject: boolean }) { rejectImport = input.reject; },
         reopenMedia: () => bindCatalogMedia({ db: campaignDb, context: owner, clock, ids, observer, audit, effects: mediaEffects }),
         readMediaBlob: (input: { storageKey: string }) => createCatalogMediaEffects({ stateRoot, clock }).blobStore.get(input),
@@ -1038,6 +1038,22 @@ it('imports a scoped CSV attachment into Leads without treating reported consent
     } finally { await f.close(); }
 });
 
+it('imports a CSV beyond the first page with stable row positions', async () => {
+    const f = await fixture();
+    try {
+        const rows = Array.from({ length: 501 }, (_, index) => `Lead ${index},lead${index}@example.test,Referral`);
+        const bytes = Buffer.from(['name,email,source', ...rows].join('\n'));
+        const staged = value({ result: await f.services.media!.uploadAttachment!({ context: f.owner, bytes, filename: 'many-leads.csv',
+            kind: 'document', contentTypes: ['image/png'] }) });
+        const call = { name: 'om_leads_import', operationId: 'lead-page-1', input: { attachmentId: staged.record.id } };
+        expect(await f.tools.dispatch({ context: f.owner, call })).toMatchObject({
+            ok: true, value: { status: 'completed', output: { added: 500, rejected: [], next: { cursor: '500', sheet: 0 } },
+        } });
+        expect(await f.tools.dispatch({ context: f.owner, call: { ...call, operationId: 'lead-page-2', input: { ...call.input, cursor: '500', sheet: 0 } } }))
+            .toMatchObject({ ok: true, value: { status: 'completed', output: { added: 1, rejected: [] } } });
+    } finally { await f.close(); }
+});
+
 it('reschedules and cancels organic work, and the one due post waits for its exact owner card', async () => {
     const publish = vi.fn(async () => ({ ok: true as const, value: { status: 'published', postId: 'fake-post' } }));
     const tool = 'vendor_fixture_organic_publish_v1';
@@ -1081,6 +1097,18 @@ it('reschedules and cancels organic work, and the one due post waits for its exa
         expect(await f.call({ name: 'om_posts_list', input: {} })).toMatchObject({ output: { items: expect.arrayContaining([
             expect.objectContaining({ scheduleId: 'organic-first', state: 'published' }),
         ]) } });
+    } finally { await f.close(); }
+});
+
+it('stores a TSV attachment with its original filename and bytes', async () => {
+    const f = await fixture();
+    try {
+        const bytes = Buffer.from('name\tsource\nPat\tReferral\n');
+        const staged = value({ result: await f.services.media!.uploadAttachment!({ context: f.owner, bytes, filename: 'contacts.tsv',
+            kind: 'document', contentTypes: ['image/png'] }) });
+        expect(staged.record.originalFilename).toBe('contacts.tsv');
+        const read = value({ result: await f.media.readAttachment({ context: f.owner, assetId: staged.record.id, maxBytes: bytes.length }) });
+        expect(Buffer.from(read.bytes)).toEqual(bytes);
     } finally { await f.close(); }
 });
 

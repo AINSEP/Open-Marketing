@@ -17,7 +17,7 @@ describe("X real server factory", () => {
   });
   it("accepts read configuration without legacy binding or admission fields", async () => {
     const f = metricsFixture();
-    const { bindingId: _binding, admitted: _admitted, ...configuration } = f.dependencies.configuration;
+    const { bindingId: _binding, ...configuration } = f.dependencies.configuration;
     expect(await reportMetrics({ dependencies: { ...f.dependencies, configuration }, context, connection, input: { grain: "campaign", days } })).toMatchObject({ ok: true, value: { complete: true } });
   });
   it("returns catalog output using vendor currency and unique signed nonces, cancelling every wait", async () => {

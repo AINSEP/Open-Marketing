@@ -5,10 +5,9 @@ import { pickerId, type Runtime } from '../../widgets/om-chat/index.js';
 
 type RuntimeLabels = { runtime: Runtime; t: I18nContextValue['t'] };
 
-export function canStartRuntime({ runtime, settings }: { runtime: Runtime; settings?: AssistantSettings }) {
+export function canStartRuntime({ runtime }: { runtime: Runtime; settings?: AssistantSettings }) {
   return runtime.available && !runtime.discoveryPending && runtime.authStatus !== 'missing'
-    && (runtime.mode !== 'cli' || runtime.installed === true && Boolean(runtime.runtimeId) && Boolean(runtime.provider))
-    && !runtimePolicyLimited({ runtime, settings });
+    && (runtime.mode !== 'cli' || runtime.installed === true && Boolean(runtime.runtimeId) && Boolean(runtime.provider));
 }
 
 function runtimePolicyLimited({ runtime, settings }: { runtime: Runtime; settings?: AssistantSettings }) {

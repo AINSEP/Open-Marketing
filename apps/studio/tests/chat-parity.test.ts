@@ -816,7 +816,7 @@ for (const mode of ['model', 'cli'] as const) it(mode + ' preflights the entire 
   upload.mockClear();
   await expect(uploader([document, new File(['inert'], 'unsupported.exe')])).rejects.toThrow('Attach a PNG');
   await expect(uploader([new File([new Uint8Array(chatImageMaxBytes + 1)], 'huge.png', { type: 'image/png' })])).rejects.toThrow('25 MiB');
-  await expect(uploader([new File([new Uint8Array(chatDocumentMaxBytes + 1)], 'huge.pdf')])).rejects.toThrow('10 MiB');
+  await expect(uploader([new File([new Uint8Array(chatDocumentMaxBytes + 1)], 'huge.pdf')])).rejects.toThrow('100 MiB');
   await expect(uploader([new File([], 'empty.csv')])).rejects.toThrow('at least one byte');
   expect(upload).not.toHaveBeenCalled(); view.unmount();
  } finally { host.dispose(); }

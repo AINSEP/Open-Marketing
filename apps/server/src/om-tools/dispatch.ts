@@ -24,6 +24,7 @@ type Dependencies = { definitions(required: CatalogRequest): Promise<Outcome<rea
     confirmations: ConfirmationExchangePort; clock: ClockPort; observer: ObserverPort; trace?: WorkTrace;
     /** Omitted only by existing ephemeral callers; boot always injects durable storage. */
     store?: ToolOperationStore;
+    testSelfApproval?: boolean;
     watch?(input: { context: CallContext; signal?: AbortSignal; message: WatchMessage }): Promise<Outcome<unknown>>;
     authorize(required: { context: CallContext }): Outcome<void> };
 const answerInputSchema = z.strictObject({ context: callContextSchema, response: approvalResponseSchema, approver: approverRefSchema });
@@ -43,7 +44,7 @@ export function createOmTools(required: Dependencies): OmTools {
         admitted, beginDispatch, interrupt, operationSignal, persist, observer: required.observer, trace: required.trace,
     });
     const { useRetainedGrant, present, answer } = createToolApproval({ clock: required.clock,
-        confirmations: required.confirmations, trace: required.trace, admitted, catalog, interrupt, invoke, operations, owned, persist, state,
+        confirmations: required.confirmations, testSelfApproval: required.testSelfApproval, trace: required.trace, admitted, catalog, interrupt, invoke, operations, owned, persist, state,
         launch: ({ work }) => {
             const pending = work();
             active.add(pending);
@@ -186,7 +187,7 @@ export function createOmTools(required: Dependencies): OmTools {
     async function watchReview(input: Prepared & { runId: string }): Promise<Outcome<ToolResult>> {
         await present(input);
         const { card } = input.operation;
-        if (card) await relayWatch({ operation: input.operation, context: input.context, signal: input.signal, message: { phase: 'review', runId: input.runId, card } });
+        if (card && input.operation.state.status === 'pending' && !input.operation.approvalId) await relayWatch({ operation: input.operation, context: input.context, signal: input.signal, message: { phase: 'review', runId: input.runId, card } });
         return resultOf(input);
     }
     async function unsent({ operation }: { operation: Operation }): Promise<Outcome<ToolResult>> {
@@ -208,8 +209,7 @@ export function createOmTools(required: Dependencies): OmTools {
             const result = await catalog(input);
             if (!result.ok) return result;
             const names = input.names;
-            const showUnavailable = input.context.principal.kind !== 'agent' || Boolean(input.query?.trim());
-            const definitions = result.value.filter(tool => (showUnavailable || !tool.unavailableReason) && (!names || names.includes(tool.name)));
+            const definitions = result.value.filter(tool => !names || names.includes(tool.name));
             return listOmTools({ ...input, definitions, clock: required.clock });
         } }),
         model: createOmCommandBinding({ catalog, dispatch: input =>

@@ -3,7 +3,7 @@ name: meta-ads
 description: Discover Meta accounts and deploy or control reviewed campaigns through server Open Marketing tools.
 ---
 
-Use the server's generic Open Marketing campaign, measurement, connection and activity tools. This bundled plugin is enabled and admitted by default. Use catalog availability, connection and account scope to decide which actions can run. Campaign creation stays paused. Conversions use typed server jobs under the measurement grant, and spend and publishing still require owner approval.
+Use the server's generic Open Marketing campaign, measurement, connection and activity tools. This bundled plugin is enabled by default. Use catalog availability, connection and account scope to decide which actions can run. Campaign creation stays paused. Conversions use typed server jobs under the measurement grant, and spend and publishing still require owner approval.
 
 ## Paused sandbox campaign sequence
 
@@ -57,7 +57,7 @@ Payment and Instagram-link blockers stop preparation before the approval card. U
 
 If deployment fails partway, list the returned paused object IDs for the owner to archive in Ads Manager. Reconcile uncertain outcomes with the top-level deployment operationId first. Each approved deployment needs its own objects.
 
-Results come from OM's database (`om_measure_results`), not live API reads. The scheduled sync uses the admitted read-only metrics capability; use the database tool for owner reports. Preserve account, currency, timezone, period and attribution context.
+Results come from OM's database (`om_measure_results`), not live API reads. The scheduled sync uses the read-only metrics capability; use the database tool for owner reports. Preserve account, currency, timezone, period and attribution context.
 
 Field references checked on 2026-11-30 (public documentation only; no account calls): [object story spec](https://developers.facebook.com/docs/marketing-api/reference/ad-creative-object-story-spec/), [link data](https://developers.facebook.com/docs/marketing-api/reference/ad-creative-link-data/), [promoted object](https://developers.facebook.com/docs/marketing-api/reference/ad-promoted-object/), [ad account](https://developers.facebook.com/docs/marketing-api/reference/ad-account/). Documentation currently renders v27 examples; the plugin remains pinned to v26.0 as approved.
 

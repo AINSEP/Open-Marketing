@@ -190,7 +190,7 @@ it.each([true, false])('uses the real archive reader for a scoped attachment ref
     const bytes = zipSync(files, { level: 0 });
     const ref = { id: 'opaque-ref', name: 'fixture.zip' };
     const result = await invokeAddonManagementTool({ context, name: 'addons_install', input: { upload: { kind: 'attachmentRef', ref } },
-        dependencies: { addons: fixture.binding.addons, observer: fixture.dependencies.observer, hasRunZip: async () => true,
+        dependencies: { addons: fixture.binding.addons, observer: fixture.dependencies.observer, hasRunPackage: async () => true,
             async packages() { return { workspaceId: context.scope.workspaceId, name: ref.name, size: bytes.length,
                 packageKind: 'zip', storageKey: 'fixture', bytes: async () => bytes }; },
             integrations: { async list() { return { ok: true, value: { items: [], cursor: null } }; }, async disconnect() { throw new Error('Unexpected credential effect'); } } } });

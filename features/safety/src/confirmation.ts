@@ -24,7 +24,7 @@ export function mayAnswer(required: { card: { scope: Scope }; approver: { contex
  const parsed = answerAuthoritySchema.safeParse(required);
  if (!parsed.success) return failure({ message: "Invalid approver identity" });
  const { card, approver } = parsed.data;
- if (!validContext({ context: approver.context, ownerOnly: true })) return failure({ message: "Confirmation requires scoped owner" });
+ if (approver.reference.kind === "test_agent" || !validContext({ context: approver.context, ownerOnly: true })) return failure({ message: "Confirmation requires scoped owner" });
  if (!sameValue({ left: card.scope, right: approver.context.scope })) return failure({ message: "Approver differs from card scope" });
  if (approver.reference.kind === "local_token" && approver.reference.ownerId !== card.scope.ownerId) return failure({ message: "Approver differs from card owner" });
  return success({ value: undefined });
@@ -72,11 +72,12 @@ function matchesTeamRole({ stored, approver, team }: { stored: StoredCard; appro
 }
 
 /** Validate a response without changing it; each adapter commits the first answer once. @complexity O(1). */
-export function validateAnswer(required: { stored?: StoredCard; context: CallContext; response: ApprovalResponse; approver: ApproverRef; team?: ApproverContext; now: number }): Outcome<void> {
- if (!validContext({ context: required.context, ownerOnly: true }) || !approvalResponseSchema.safeParse(required.response).success) return failure({ message: "Confirmation requires scoped owner" });
+export function validateAnswer(required: { stored?: StoredCard; context: CallContext; response: ApprovalResponse; approver: ApproverRef; team?: ApproverContext; now: number; testSpendRemaining?: number }): Outcome<void> {
+ if (!validContext({ context: required.context }) || !approvalResponseSchema.safeParse(required.response).success) return failure({ message: "Confirmation requires scoped owner" });
  const stored = required.stored;
  if (!stored || scopeKey({ context: stored.context }) !== scopeKey(required)) return failure({ message: "Card not found in scope" });
- const eligible = mayAnswer({ card: { scope: stored.context.scope }, approver: { context: required.context, reference: required.approver } });
+ const eligible = required.approver.kind === "test_agent" ? mayTestAnswer({ ...required, stored })
+  : mayAnswer({ card: { scope: stored.context.scope }, approver: { context: required.context, reference: required.approver } });
  if (!eligible.ok) return eligible;
  if (!matchesTeamRole({ ...required, stored })) return failure({ message: "Team role cannot answer this card" });
  if (stored.card.expiresAt <= required.now) return failure({ code: "expired", message: "Confirmation expired" });
@@ -84,9 +85,33 @@ export function validateAnswer(required: { stored?: StoredCard; context: CallCon
  if (stored.answer !== null) return failure({ code: "conflict", message: "Card response is immutable" });
  return success({ value: undefined });
 }
+/** Cost for test approval, in USD cents. Unknown spend stays with the owner. */
+export function testApprovalCost(stored: StoredCard): number | undefined {
+ const kind = answerCardClass({ stored });
+ const quote = stored.request.generation?.quote;
+ const financial = stored.card.classification === "spend" || stored.card.classification === "generation" || quote !== undefined;
+ if (!financial) return kind === "post" || kind === "send" || kind === "delete" ? 0 : undefined;
+ const money = quote ? (quote.status === "known" ? quote.upperBound : null) : stored.request.envelope.moneyExposure?.amount;
+ return money?.currency === "USD" && Number.isSafeInteger(money.minorUnits) && money.minorUnits >= 0 ? money.minorUnits : undefined;
+}
+
+function mayTestAnswer({ stored, context, approver, response, testSpendRemaining }: {
+ stored: StoredCard; context: CallContext; approver: ApproverRef; response: ApprovalResponse; testSpendRemaining?: number;
+}): Outcome<void> {
+ const current = context.principal;
+ const original = stored.context.principal;
+ const cost = testApprovalCost(stored);
+ const allowed = testSpendRemaining !== undefined && cost !== undefined && cost <= testSpendRemaining
+  && response.choice === "allow" && approver.kind === "test_agent" && current.kind === "agent" && original.kind === "agent"
+  && approver.runId === current.runId && current.runId === original.runId
+  && approver.agentInstanceId === current.agentInstanceId && current.agentInstanceId === original.agentInstanceId;
+ return allowed ? success({ value: undefined }) : failure({ message: "Test approval unavailable or budget exceeded" });
+}
+
 /** Shared dispatch validation; corrupt, expired or unconfirmed authority fails closed. @complexity O(n log n), bounded DTOs. */
-export function validateAuthority(required: { stored?: StoredCard; context: CallContext; request: FrozenDispatchRequest; classification: ConfirmationCard["classification"]; now: number }): Outcome<void> {
+export function validateAuthority(required: { stored?: StoredCard; context: CallContext; request: FrozenDispatchRequest; classification: ConfirmationCard["classification"]; now: number; allowTestAnswer?: boolean }): Outcome<void> {
  if (!required.stored || !validContext(required)) return failure({ message: "Missing confirmed authority" });
+ if (required.stored.answer?.approver.kind === "test_agent" && !required.allowTestAnswer) return failure({ message: "Test approval is disabled" });
  if (required.stored.card.expiresAt <= required.now) return failure({ code: "expired", message: "Authority expired" });
  if (!matchesAuthority({ ...required, stored: required.stored })) return failure({ message: "Frozen dispatch differs from confirmed authority" });
  return success({ value: undefined });
@@ -129,9 +154,10 @@ function matchesGrant(required: { classification: ConfirmationCard["classificati
  * @param required Injected time, IDs and required audit callback; callback evidence is detached.
  * @example exchange.confirm({ context: ownerContext, approver, response: { cardId, operationId, argumentsDigest, choice: "allow" } })
  * @complexity O(n log n), bounded payload; <=10,000 cards. */
-export function createMemoryConfirmationExchange(required: { clock: ClockPort; ids: IdPort; ttlMs?: number; recordAnswer(required: { context: CallContext; answer: ApprovalAnswer }): Promise<Outcome<void>> }): MemoryConfirmationExchange {
+export function createMemoryConfirmationExchange(required: { clock: ClockPort; ids: IdPort; ttlMs?: number; testSpendBudget?: number; recordAnswer(required: { context: CallContext; answer: ApprovalAnswer }): Promise<Outcome<void>> }): MemoryConfirmationExchange {
  const cards = new Map<string, StoredCard>();
  const answering = new Set<string>();
+ let testSpendReserved = 0;
  return {
   /** O(n log n), n <=10,000 existing cards; <=100 exact card copies returned. */
   async list(input, options) {
@@ -169,11 +195,13 @@ export function createMemoryConfirmationExchange(required: { clock: ClockPort; i
    const { context, response, approver } = parsed.value;
    const stored = cards.get(response.cardId);
    const now = required.clock.now({});
-   const checked = validateAnswer({ ...parsed.value, stored, now });
+   const testSpendRemaining = required.testSpendBudget === undefined ? undefined : required.testSpendBudget - testSpendReserved;
+   const checked = validateAnswer({ ...parsed.value, stored, now, testSpendRemaining });
    if (!checked.ok) return checked;
    if (answering.has(response.cardId)) return failure({ code: "conflict", message: "Card answer pending" });
    const answer = makeAnswer({ response, approver, answeredAt: now });
    if (!answer.ok) return answer;
+   if (approver.kind === "test_agent") testSpendReserved += testApprovalCost(stored!) ?? 0;
    answering.add(response.cardId);
    try {
     const recorded = await required.recordAnswer(structuredClone({ context, answer: answer.value }));
@@ -184,7 +212,7 @@ export function createMemoryConfirmationExchange(required: { clock: ClockPort; i
    finally { answering.delete(response.cardId); }
   },
   async verify(input) {
-   return validateAuthority({ ...input, stored: cards.get(input.request.approvalId), now: required.clock.now({}) });
+   return validateAuthority({ ...input, stored: cards.get(input.request.approvalId), now: required.clock.now({}), allowTestAnswer: required.testSpendBudget !== undefined });
   },
   async revoke(input) {
    if (!validContext(input)) return failure({ message: "Revocation requires scoped authority" });

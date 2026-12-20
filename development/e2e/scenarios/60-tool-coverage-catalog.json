@@ -1,7 +1,7 @@
 {
   "id": "60",
-  "why": "Capture unpaginated executable catalog metadata from the real server composition.",
-  "guards": "Enumerate only. No tool handlers, vendor requests or model calls.",
+  "why": "Capture the executable catalog and verify newly reachable vendor inputs and manual qualification.",
+  "guards": "Use one synthetic local lead. Reject malformed vendor arguments before any approval or egress.",
   "surfaces": ["web"],
   "live": false,
   "seed": [],

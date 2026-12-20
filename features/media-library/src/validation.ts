@@ -12,12 +12,24 @@ export const provenanceSchema = z.strictObject({
   rights: z.strictObject({ evidenceId: idSchema.describe('Identifier of the rights evidence.'), license: z.string().min(1).max(1024).describe('License terms or license identifier supported by the evidence.'), permittedUses: z.array(idSchema).max(100).describe('Authorised uses described in the rights record.') }).describe('Documented rights for storing or using the asset.'),
   generationId: idSchema.optional().describe('Originating image generation ID.'), quoteId: idSchema.optional().describe('Related generation quote ID.'), providerJobId: idSchema.optional().describe('Job ID supplied by the asset provider.'), reservationId: idSchema.optional().describe('Generation allowance reservation ID.'),
 });
-const importUrlSchema = z.url({ protocol: /^https$/ }).max(2048).refine(raw => {
+export function localMediaHost({ url }: { url: URL }): string | undefined {
+  const host = url.hostname.replace(/^\[|\]$/g, '');
+  const privateIpv4 = /^(?:10\.\d+\.\d+\.\d+|192\.168\.\d+\.\d+|172\.(?:1[6-9]|2\d|3[01])\.\d+\.\d+)$/;
+  return host === 'localhost' || host === '::1' || /^127(?:\.\d+){3}$/.test(host) || privateIpv4.test(host) || /^f[cd][0-9a-f]{2}:/i.test(host) ? host : undefined;
+}
+const importUrlSchema = z.url().max(2048).refine(raw => {
+  if (!URL.canParse(raw)) return false;
+  const url = new URL(raw);
+  if (url.protocol === 'http:') return !url.username && !url.password && localMediaHost({ url }) !== undefined;
   try { parseImportUrl({ raw }); return true; }
   catch { return false; }
-}, 'Image source must be an HTTPS URL without embedded credentials').describe('Direct HTTPS image URL without embedded credentials.');
-export const importSchema = z.strictObject({ sourceUrl: importUrlSchema, operationId: idSchema.describe('Stable ID matching provenance.operationId.'), expectedDigest: digestSchema.optional().describe('Expected SHA-256 of the downloaded file, when known.'), provenance: provenanceSchema.describe('Source and usage rights for this image.') })
-  .refine(value => value.operationId === value.provenance.operationId);
+}, 'Image source must use HTTPS or local HTTP without embedded credentials');
+export const importSchema = z.strictObject({ sourceUrl: importUrlSchema.describe('URL of the image to import.'),
+  allowLocal: z.boolean().optional().describe('Allow the owner to import from the local network.'),
+  operationId: idSchema.describe('Stable operation ID for this import.'),
+  expectedDigest: digestSchema.optional().describe('Expected SHA-256 digest of the downloaded image.'),
+  provenance: provenanceSchema.describe('Source and rights information for the image.') })
+  .refine(value => value.operationId === value.provenance.operationId && (!/^http:/i.test(value.sourceUrl.trim()) || value.allowLocal === true));
 const isoSchema = z.iso.datetime({ offset: true });
 const pixelsSchema = z.number().int().positive().max(8000).nullable();
 /** CMS origin metadata is independent of OM's marketing evidence. Legacy rows omit it. */

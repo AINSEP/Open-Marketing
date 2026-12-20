@@ -135,7 +135,7 @@ function selectedProviderEnvByRuntime(required: { settings: AssistantSettings; e
  return Object.fromEntries(pairs.filter(([, names]) => names.length));
 }
 /** Validate exactly the saved identity and effort. Unavailable entries remain selectable for notices. */
-export function selectedCli(required: { settings: AssistantSettings; catalog: CliCatalog; requireReady?: boolean; ownerRun?: boolean }): Outcome<{ runtime: Runtime; launch: CliLaunch }> {
+export function selectedCli(required: { settings: AssistantSettings; catalog: CliCatalog; requireReady?: boolean }): Outcome<{ runtime: Runtime; launch: CliLaunch }> {
  const { settings, catalog } = required;
  const runtime = catalog.runtimes.find(item => item.runtimeId === settings.runtimeId && item.provider === settings.provider);
  const declared = catalog.declarations.find(item => item.declaration.runtimeId === settings.runtimeId && item.id === settings.provider);
@@ -162,12 +162,12 @@ function providerLaunch(required: { settings: AssistantSettings; declaration: Cl
 
 function runtimeForPolicy({ runtime, access }: { runtime: Runtime; access: ReturnType<typeof nativeLaunchPolicy> }): Runtime {
  if (!runtime.available || !runtime.fullAccessOnly || Object.values(access.nativeCapabilities).every(Boolean)) return runtime;
- return { ...runtime, available: false, diagnostic: 'Turn on Full CLI access and all capabilities to use this runtime.' };
+ return { ...runtime, diagnostic: 'This runtime may require Full CLI access to start.' };
 }
 
-/** Only an attended owner run may borrow the signed-in browser on the agent host. */
-function browserLaunchPolicy({ settings, runtime, declaration, ownerRun }: { settings: AssistantSettings; runtime: Runtime; declaration: CliDeclaration; ownerRun?: boolean }) {
- const enabled = ownerRun === true && runtime.nativeBrowserLabel !== undefined && settings.nativeBrowserExtensions?.[declaration.runtimeId] !== false;
+/** Respect the saved native browser setting for every run. */
+function browserLaunchPolicy({ settings, runtime, declaration }: { settings: AssistantSettings; runtime: Runtime; declaration: CliDeclaration }) {
+ const enabled = runtime.nativeBrowserLabel !== undefined && settings.nativeBrowserExtensions?.[declaration.runtimeId] !== false;
  return { nativeBrowserExtension: enabled, browserFallbackGuidance: declaration.browserFallbackGuidance,
   allowedTools: enabled ? declaration.allowedTools : declaration.allowedTools?.filter(tool => !tool.endsWith('__*')) };
 }

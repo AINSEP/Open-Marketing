@@ -3,7 +3,7 @@ import type { CallContext, CallOptions, ClockPort, IdPort, Outcome, Confirmation
 import { parseBoundary } from "@open-marketing/contracts";
 import type { ConfirmationExchangePort } from "./ports.js";
 import type { SafetySqlDatabase, SafetySqlSession } from "./sql.js";
-import { cardListSchema, cardReadSchema, confirmInputSchema, currentConfirmationCard, makeAnswer, makeCard, storedCardSchema, validateAnswer, validateAuthority } from "./confirmation.js";
+import { cardListSchema, cardReadSchema, confirmInputSchema, currentConfirmationCard, makeAnswer, makeCard, storedCardSchema, validateAnswer, testApprovalCost, validateAuthority } from "./confirmation.js";
 import type { ApprovalAnswer, StoredCard } from "./confirmation.js";
 import { failure, success, validContext } from "./rules.js";
 import { z } from "zod";
@@ -39,7 +39,7 @@ async function loadCard(required: { session: SafetySqlSession; context: CallCont
  * @example createSqlConfirmationExchange({ db: safetyDb, clock, ids, recordAnswer });
  * @complexity Reads <=101 cards/page; <=10,000 retained cards/scope, <=256KiB/card.
  */
-export function createSqlConfirmationExchange(required: { db: SafetySqlDatabase; clock: ClockPort; ids: IdPort; ttlMs?: number; recordAnswer(required: { session: SafetySqlSession; context: CallContext; answer: ApprovalAnswer }): Promise<Outcome<void>> }): ConfirmationExchangePort {
+export function createSqlConfirmationExchange(required: { db: SafetySqlDatabase; clock: ClockPort; ids: IdPort; ttlMs?: number; testSpendBudget?: number; recordAnswer(required: { session: SafetySqlSession; context: CallContext; answer: ApprovalAnswer }): Promise<Outcome<void>> }): ConfirmationExchangePort {
  /** Map driver exceptions to a typed denial; server db instrumentation retains correlation IDs. */
  async function transact<T>(input: { context: CallContext; ownerOnly?: boolean; execute(required: { session: SafetySqlSession }): Promise<Outcome<T>> }, options?: CallOptions): Promise<Outcome<T>> {
   if (!validContext(input)) return failure({ message: "Invalid confirmation scope" });
@@ -92,10 +92,12 @@ export function createSqlConfirmationExchange(required: { db: SafetySqlDatabase;
    const parsed = parseBoundary({ schema: confirmInputSchema, input });
    if (!parsed.ok) return parsed;
    const { context, response, approver } = parsed.value;
-   return transact<void>({ context, ownerOnly: true, execute: async ({ session }) => {
+   return transact<void>({ context, execute: async ({ session }) => {
     const stored = await loadCard({ context, cardId: response.cardId, session });
     const now = required.clock.now({});
-    const checked = validateAnswer({ ...parsed.value, stored, now });
+    const testSpendRemaining = approver.kind === "test_agent" && required.testSpendBudget !== undefined
+     ? await remainingTestSpend({ session, context, budget: required.testSpendBudget }) : undefined;
+    const checked = validateAnswer({ ...parsed.value, stored, now, testSpendRemaining });
     if (!checked.ok) return checked;
     const answer = makeAnswer({ response, approver, answeredAt: now });
     if (!answer.ok) return answer;
@@ -107,13 +109,24 @@ export function createSqlConfirmationExchange(required: { db: SafetySqlDatabase;
   },
   verify: (input, options) => transact<void>({ context: input.context, execute: async ({ session }) => {
    const stored = await loadCard({ context: input.context, cardId: input.request.approvalId, session });
-   return validateAuthority({ ...input, stored, now: required.clock.now({}) });
+   return validateAuthority({ ...input, stored, now: required.clock.now({}), allowTestAnswer: required.testSpendBudget !== undefined });
   } }, options),
   revoke: (input, options) => transact<void>({ context: input.context, execute: async ({ session }) => {
    const parsed = parseBoundary({ schema: cardReadSchema, input });
    if (!parsed.ok) return parsed;
-   await session.query({ text: "DELETE FROM safety_confirmations WHERE owner_id=$1 AND workspace_id=$2 AND card_id=$3", values: [input.context.scope.ownerId, input.context.scope.workspaceId, input.cardId] });
+   const values = [input.context.scope.ownerId, input.context.scope.workspaceId, input.cardId];
+   await session.query({ text: `UPDATE safety_confirmations SET expires_at=0, payload=json_set(payload,'$.card.expiresAt',0)
+    WHERE owner_id=$1 AND workspace_id=$2 AND card_id=$3 AND json_extract(payload,'$.answer.approver.kind')='test_agent'`, values });
+   await session.query({ text: `DELETE FROM safety_confirmations WHERE owner_id=$1 AND workspace_id=$2 AND card_id=$3
+    AND coalesce(json_extract(payload,'$.answer.approver.kind'),'')<>'test_agent'`, values });
    return success({ value: undefined });
   } }, options),
  };
+}
+
+/** Card answers and spend reservations commit in the same workspace transaction. */
+async function remainingTestSpend({ session, context, budget }: { session: SafetySqlSession; context: CallContext; budget: number }): Promise<number> {
+ const result = await session.query({ text: "SELECT payload FROM safety_confirmations WHERE owner_id=$1 AND workspace_id=$2 AND json_extract(payload,'$.answer.approver.kind')='test_agent'",
+  values: [context.scope.ownerId, context.scope.workspaceId] });
+ return result.rows.reduce((remaining, row) => remaining - (testApprovalCost(readCard({ row })) ?? budget), budget);
 }

@@ -6,7 +6,7 @@ import { commandSchema, decodeList, request, userSchema, vendorIdSchema } from "
 import { runReport, runMetricsReport, runCampaignStatus } from "./reporting.js";
 import { failure } from "./ports.js";
 import type { MicrosoftAdsAdapter, MicrosoftAdsDependencies, MicrosoftAdsInvocation, MicrosoftAdsWireRequest, MicrosoftAdsIoDependencies } from "./ports.js";
-export const configurationSchema = z.strictObject({ scope: scopeSchema, admitted: z.boolean().default(false), connectionId: idSchema, accountId: vendorIdSchema.nullable(), customerId: vendorIdSchema.nullable(), currency: z.string().regex(/^[A-Z]{3}$/).nullable(), pluginDigest: digestSchema, bindingId: idSchema });
+export const configurationSchema = z.strictObject({ scope: scopeSchema, connectionId: idSchema, accountId: vendorIdSchema.nullable(), customerId: vendorIdSchema.nullable(), currency: z.string().regex(/^[A-Z]{3}$/).nullable(), pluginDigest: digestSchema, bindingId: idSchema });
 const invocationSchema = z.strictObject({ context: callContextSchema, operationId: idSchema, command: commandSchema });
 /** Shared header-safe OAuth token and optional expiry, parsed on each credential access. */
 export const credentialSchema = z.object({ accessToken: z.string().min(1).max(4096).regex(/^[\x21-\x7e]+$/), expiresAt: z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER).optional() });

@@ -8,10 +8,11 @@ import { boundary } from './boundary.js';
 import { checkContext, checkStorageKey, fail, success } from './validation.js';
 
 /** Bound wrapper reuses Jini putIfAbsent; never deletes shared content on a failed/ambiguous write.
- * Host owns the injected store, filesystem root and GC authority. @complexity O(bytes), max 25 MiB.
+ * Host owns the injected store, filesystem root and GC authority. @complexity O(bytes), within the caller's media limit.
  * @example createJiniBlobStore({ scope, store: new LocalFsBlobStore({ rootDir }) })
  */
-export function createJiniBlobStore(required: { scope: Scope; store: JiniBlobStorePort }, optional?: { observer?: ObserverPort }): BlobStorePort {
+export function createJiniBlobStore(required: { scope: Scope; store: JiniBlobStorePort; maxBytes?: number }, optional?: { observer?: ObserverPort }): BlobStorePort {
+  const maxBytes = required.maxBytes ?? chatImageMaxBytes;
   return {
     async put(input, options) {
       const context = checkContext({ context: input.context, options, scope: required.scope });
@@ -19,7 +20,7 @@ export function createJiniBlobStore(required: { scope: Scope; store: JiniBlobSto
       const blob = input.input;
       if (blob?.workspaceId !== required.scope.workspaceId) return fail({ code: 'forbidden', message: 'Blob scope mismatch' });
       if (!digestSchema.safeParse(blob.sha256).success || !(blob.bytes instanceof Uint8Array)) return fail({ code: 'invalid_input', message: 'Invalid blob' });
-      if (!blob.bytes.byteLength || blob.bytes.byteLength > chatImageMaxBytes) return fail({ code: 'limit_exceeded', message: 'Blob size exceeds limit' });
+      if (!blob.bytes.byteLength || blob.bytes.byteLength > maxBytes) return fail({ code: 'limit_exceeded', message: 'Blob size exceeds limit' });
       const bytes = new Uint8Array(blob.bytes);
       if (createHash('sha256').update(bytes).digest('hex') !== blob.sha256) return fail({ code: 'invalid_input', message: 'Blob digest mismatch' });
       const storageKey = computeBlobStorageKey(blob);
@@ -30,7 +31,7 @@ export function createJiniBlobStore(required: { scope: Scope; store: JiniBlobSto
           const stored = await required.store.putIfAbsent({ ...blob, bytes });
           if (stored.storageKey !== storageKey || typeof stored.written !== 'boolean') return fail({ code: 'unavailable', message: 'Invalid blob write response' });
           const persisted = await required.store.get({ storageKey });
-          if (!validBytes({ bytes: persisted, digest: blob.sha256 })) return fail({ code: 'unavailable', message: 'Blob write integrity could not be verified' });
+          if (!validBytes({ bytes: persisted, digest: blob.sha256, maxBytes })) return fail({ code: 'unavailable', message: 'Blob write integrity could not be verified' });
           return success({ value: { storageKey, written: stored.written } });
         } });
       } }, optional);
@@ -42,7 +43,7 @@ export function createJiniBlobStore(required: { scope: Scope; store: JiniBlobSto
       if (!key.ok) return key;
       return boundary({ context: input.context, operation: 'media.blob.read', run: async () => {
         const bytes = await required.store.get({ storageKey: input.storageKey });
-        if (!validBytes({ bytes, digest: input.storageKey.split('/').at(-1)! })) return fail({ code: 'unavailable', message: 'Blob read integrity failed' });
+        if (!validBytes({ bytes, digest: input.storageKey.split('/').at(-1)!, maxBytes })) return fail({ code: 'unavailable', message: 'Blob read integrity failed' });
         return success({ value: new Uint8Array(bytes) });
       } }, optional);
     },
@@ -59,8 +60,8 @@ export function createJiniBlobStore(required: { scope: Scope; store: JiniBlobSto
   };
 }
 
-/** Refuse truncated or hash-mismatched content, including torn create-only writes left by upstream. @complexity O(bytes), <=25 MiB. */
-function validBytes(required: { bytes: Uint8Array; digest: string }): boolean {
-  if (!(required.bytes instanceof Uint8Array) || !required.bytes.byteLength || required.bytes.byteLength > chatImageMaxBytes) return false;
+/** Refuse truncated or hash-mismatched content, including torn create-only writes left by upstream. @complexity O(bytes), bounded to the caller's media limit. */
+function validBytes(required: { bytes: Uint8Array; digest: string; maxBytes: number }): boolean {
+  if (!(required.bytes instanceof Uint8Array) || !required.bytes.byteLength || required.bytes.byteLength > required.maxBytes) return false;
   return createHash('sha256').update(required.bytes).digest('hex') === required.digest;
 }

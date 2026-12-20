@@ -22,6 +22,9 @@ import { createHash, randomUUID } from 'node:crypto';
 import { tmpdir } from 'node:os';
 import { removeStateRoot } from './state-root.js';
 import { fileURLToPath } from 'node:url';
+import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
+import { bindAddonFederationSessions } from '../src/composition/addon-federation.js';
+import { createNodeFederationEffects } from '../src/composition/addon-federation-node.js';
 import { join } from 'node:path';
 import type { CallContext, Outcome, ObserverEvent } from '@open-marketing/contracts';
 import { createSqlCampaignRepo, type CampaignSqlPort } from '@open-marketing/campaigns';
@@ -842,18 +845,34 @@ function textPdf(required: { marker: string }): Uint8Array<ArrayBuffer> {
     return new TextEncoder().encode(pdf + 'xref\n0 6\n0000000000 65535 f \n' + entries.join('') + 'trailer\n<< /Size 6 /Root 1 0 R >>\nstartxref\n' + pdf.length + '\n%%EOF\n');
 }
 
-it('returns a redacted Jini CSV table only for the attachment selected for this active CLI run', async () => {
+it('queries a CSV from the previous turn with the installed Spreadsheets server', async () => {
     const f = await documentFixture();
     f.cli();
+    const connectionId = 'fixture:spreadsheets';
+    const sessions = bindAddonFederationSessions({ context: f.context, observer: f.observer,
+        effects: createNodeFederationEffects({ fetch, stdio: input => new StdioClientTransport(input) }),
+        integrations: { async access() { throw new Error('Spreadsheets needs no credentials'); } },
+        pluginState: async () => ({ enabled: true, admitted: true, bundled: true, revision: 'a'.repeat(64), metadata: {} }),
+        readWorkspaceDocument: f.runs.readWorkspaceDocument });
+    await sessions.reload({ context: f.context, connection: { connectionId, pluginId: 'spreadsheets', enabled: true, revision: 'a'.repeat(64),
+        server: { type: 'stdio', command: process.execPath, args: [fileURLToPath(import.meta.resolve('@jini-ai/agent-plugins/spreadsheets/runtime/server.cjs'))] } } });
     const tools = createOmTools({ ...f, authorize: () => ({ ok: true, value: undefined }),
-        definitions: input => buildOmToolDefinitions({ ...input, services: { ...f.services, media: f.media }, readRunAttachmentFile: f.runs.readAttachmentFile }) });
+        async definitions(input) {
+            const base = await buildOmToolDefinitions({ ...input, services: { ...f.services, media: f.media }, readRunAttachmentFile: f.runs.readAttachmentFile });
+            if (!base.ok) return base;
+            const spreadsheet = await sessions.definitions(input);
+            return spreadsheet.ok ? { ok: true, value: [...base.value, ...spreadsheet.value] } : spreadsheet;
+        } });
     try {
         const bytes = new TextEncoder().encode('id,name,email\nAC-880,Pat,pat@example.com\n');
         const attached = value<ChatAttachmentRef>({ result: await (await f.postFile({ filename: 'pat.csv', bytes, batch: 'selected' })).json() });
         const hidden = value<ChatAttachmentRef>({ result: await (await f.postFile({ filename: 'hidden.csv', bytes, batch: 'unselected' })).json() });
         const receipt = value({ result: await f.runs.start({ context: f.context, prompt: 'Read Pat’s CSV', attachments: [attached], launch: f.launch }) });
+        expect(await f.runs.record({ context: f.context, event: { protocolVersion: 1, eventId: 'finish-first', sequence: 1, runId: receipt.runId,
+            correlationId: f.context.correlationId, traceId: f.context.traceId, kind: 'cancelled', payload: {} } })).toMatchObject({ ok: true });
+        const next = value({ result: await f.runs.start({ context: f.context, prompt: 'Read the earlier CSV', conversationId: receipt.conversationId, launch: f.launch }) });
         const grant: RunGrantMetadata = { protocolVersion: 1, grantId: 'grant', agentInstanceId: 'agent', scope: f.context.scope,
-            conversationId: receipt.conversationId!, runId: receipt.runId, capabilities: ['context', 'cli', 'tools'], authenticationEpoch: 1000, expiresAt: 10000, revoked: false };
+            conversationId: next.conversationId!, runId: next.runId, capabilities: ['context', 'cli', 'tools'], authenticationEpoch: 1000, expiresAt: 10000, revoked: false };
         const rpc = async ({ name, input, id }: { name: string; input: unknown; id: string }) => {
             const response = await handleOmRequest({ request: { method: 'POST', path: '/api/agent/v1/mcp', authorization: 'Bearer fixture',
                 body: { jsonrpc: '2.0', id, method: 'tools/call', params: { name, arguments: input } } },
@@ -862,11 +881,18 @@ it('returns a redacted Jini CSV table only for the attachment selected for this 
             const text = body.result.content[0].text;
             try { return JSON.parse(text); } catch { return text; }
         };
+        const spreadsheet = value({ result: await sessions.definitions({ context: f.context }) }).find(tool => tool.name.endsWith('_spreadsheet_query'));
+        expect(spreadsheet?.policy).toBe('read');
+        const result = await rpc({ name: 'execute_readonly_delegated_tool', input: { toolId: spreadsheet!.name,
+            input: { arguments: { jiniAttachmentId: 'attachment:' + attached.path, steps: [{ select: ['name'] }] } } }, id: 'spreadsheet-query' });
+        expect(result).toMatchObject({ status: 'completed', output: { status: 'succeeded' } });
+        expect(JSON.parse(result.output.content[0].text)).toMatchObject({ rows: [{ name: 'Pat' }], rowCount: 1 });
         const name = 'read_file';
         const call = ({ assetId, operationId }: { assetId: string; operationId: string }) => rpc({ name: 'execute_readonly_delegated_tool', input: { toolId: name, input: { attachmentId: assetId } }, id: operationId });
         const search = await rpc({ name: 'search_tools', input: { query: name, limit: 5 }, id: 'discover' });
         expect(search).toHaveLength(5);
         expect(search[0]).toMatchObject({ id: name, readOnly: true });
+        expect(await f.runs.readAttachmentFile({ context: f.context, attachmentId: attached.path })).toMatchObject({ ok: true, value: { name: 'pat.csv' } });
         const selected = await call({ assetId: attached.path, operationId: 'selected' });
         expect(selected).toMatchObject({ status: 'completed', output: { name: 'pat.csv', untrusted: true,
             content: { kind: 'csv', header: ['id', 'name', 'email'], rows: [['AC-880', 'Pat', expect.any(String)]] } } });
@@ -874,9 +900,9 @@ it('returns a redacted Jini CSV table only for the attachment selected for this 
         expect(await rpc({ name: 'execute_readonly_delegated_tool', input: { toolId: name, input: { root: 'project', path: 'private.csv' } }, id: 'root' }))
             .toMatch(/invalid_command_arguments/);
         expect(await call({ assetId: hidden.path, operationId: 'hidden' })).toMatch(/not available|unavailable|not selected|not attached|not accessible/i);
-        f.native.prepare("UPDATE om_assistant_runs SET status='cancelled' WHERE run_id=?").run(receipt.runId);
+        f.native.prepare("UPDATE om_assistant_runs SET status='cancelled' WHERE run_id=?").run(next.runId);
         expect(await call({ assetId: attached.path, operationId: 'cancelled' })).toMatch(/not available|unavailable|not selected|not attached|not accessible/i);
-    } finally { await tools.dispose({}); await f.close(); }
+    } finally { await tools.dispose({}); await sessions.close({ context: f.context, connectionId }); await f.close(); }
 });
 
 it('reopens original PDF bytes from persisted media and confines extracted text to the accepting active run', async () => {
@@ -956,7 +982,7 @@ it('stages a large ZIP, confines it to the accepting turn, and installs once wit
     const install = vi.fn(async () => ({ ok: true as const, value: { id: 'zip-fixture', kind: 'skill' as const,
         name: 'Fixture', description: 'Fixture install', version: '1', revision: 'fixture', enabled: false } }));
     const listing = async () => ({ ok: true as const, value: { items: [], cursor: null } });
-    const addons = { observer: f.observer, packages: f.media.packageAttachment, hasRunZip: f.runs.hasRunZip,
+    const addons = { observer: f.observer, packages: f.media.packageAttachment, hasRunPackage: f.runs.hasRunPackage,
         addons: { list: listing, install, describe: vi.fn(), setEnabled: vi.fn(), uninstall: vi.fn() },
         integrations: { list: listing, disconnect: vi.fn() } };
     const tools = createOmTools({ clock: f.clock, observer: f.observer, confirmations: f.services.confirmations,

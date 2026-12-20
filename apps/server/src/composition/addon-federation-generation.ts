@@ -3,6 +3,7 @@
  * credit. One exact spend card carries the quote; the approved call submits once, polls, then saves to Media.
  */
 import { z } from 'zod';
+import { isLoopbackHostname } from '@jini-ai/core/net';
 import { type CallContext, type ClockPort, type GenerationCostQuote, type IdPort, type ObserverPort, type Outcome } from '@open-marketing/contracts';
 import type { ExternalToolResult } from '@open-marketing/federation';
 import type { MediaLibrary } from '@open-marketing/media-library';
@@ -30,7 +31,7 @@ export interface FederationGenerationHost {
 }
 export type RemoteCall = (required: { context: CallContext; tool: string; operationId: string; arguments: Record<string, unknown>; signal?: AbortSignal }) => Promise<Outcome<ExternalToolResult>>;
 type CallInput = { operationId: string; arguments: Record<string, unknown> };
-type Binding = { definition: OmToolDefinition; hint: ToolGeneration; host: FederationGenerationHost; call: RemoteCall; pluginId: string; toolName: string;
+type Binding = { definition: OmToolDefinition; hint: ToolGeneration; host: FederationGenerationHost; call: RemoteCall; pluginId: string; toolName: string; localGenerator?: boolean;
   admit(required: { context: CallContext; input: unknown }): Outcome<CallInput>;
   once(required: { context: CallContext; input: CallInput; execute(): Promise<Outcome<unknown>> }): Promise<Outcome<unknown>> };
 
@@ -201,7 +202,7 @@ async function pollJob(required: Run & { jobId: string }): Promise<Outcome<strin
   for (let attempt = 1; attempt <= 60 && !required.signal?.aborted; attempt++) {
     const reply = await required.call({ context: required.context, tool: hint.job.statusTool, operationId: `${required.input.operationId}:status:${attempt}`,
       arguments: { [hint.job.argument]: required.jobId }, signal: required.signal });
-    const step = jobStep({ reply, hint });
+    const step = jobStep({ reply, hint, localGenerator: required.localGenerator });
     if (step.kind !== 'wait') return step.outcome;
     if (host.clock.now({}) + step.ms > deadline) break;
     await host.wait({ ms: step.ms, signal: required.signal });
@@ -210,11 +211,11 @@ async function pollJob(required: Run & { jobId: string }): Promise<Outcome<strin
 }
 
 type Step = { kind: 'wait'; ms: number } | { kind: 'done'; outcome: Outcome<string> };
-function jobStep(required: { reply: Outcome<ExternalToolResult>; hint: ToolGeneration }): Step {
+function jobStep(required: { reply: Outcome<ExternalToolResult>; hint: ToolGeneration; localGenerator?: boolean }): Step {
   if (!required.reply.ok) return { kind: 'wait', ms: 5000 };
   const result = required.reply.value;
   const status = valueAt({ value: structured({ result }), path: required.hint.job.status });
-  const file = finishedFile({ result, hint: required.hint, status });
+  const file = finishedFile({ result, hint: required.hint, status, localGenerator: required.localGenerator });
   if (file) return { kind: 'done', outcome: { ok: true, value: file } };
   if (typeof status === 'string' && required.hint.job.done.includes(status))
     return { kind: 'done', outcome: localFailure({ code: 'unavailable', message: 'The provider finished the job without a file link. No image was saved.' }) };
@@ -224,15 +225,22 @@ function jobStep(required: { reply: Outcome<ExternalToolResult>; hint: ToolGener
 }
 
 /** A resource_link wins; otherwise a done status must carry an https URL at the hinted path. */
-function finishedFile(required: { result: ExternalToolResult; hint: ToolGeneration; status: unknown }): string | undefined {
+function finishedFile(required: { result: ExternalToolResult; hint: ToolGeneration; status: unknown; localGenerator?: boolean }): string | undefined {
   const link = required.result.content.map(item => linkSchema.safeParse(item)).find(item => item.success)?.data;
-  if (link) return link.data.uri;
+  if (link && generatedSource({ url: link.data.uri, localGenerator: required.localGenerator })) return link.data.uri;
   const { url, done } = required.hint.job;
   if (!url || typeof required.status !== 'string' || !done.includes(required.status)) return undefined;
-  return z.url({ protocol: /^https$/ }).safeParse(valueAt({ value: structured(required), path: url })).data;
+  const candidate = z.url().safeParse(valueAt({ value: structured(required), path: url })).data;
+  return candidate && generatedSource({ url: candidate, localGenerator: required.localGenerator }) ? candidate : undefined;
 }
 
-const linkSchema = z.object({ type: z.literal('json'), data: z.object({ type: z.literal('resource_link'), uri: z.url({ protocol: /^https$/ }), name: z.string() }) });
+function generatedSource({ url, localGenerator }: { url: string; localGenerator?: boolean }): boolean {
+  const source = new URL(url);
+  return !source.username && !source.password && (source.protocol === 'https:' ||
+    (source.protocol === 'http:' && localGenerator === true && isLoopbackHostname({ hostname: source.hostname })));
+}
+
+const linkSchema = z.object({ type: z.literal('json'), data: z.object({ type: z.literal('resource_link'), uri: z.url(), name: z.string() }) });
 
 function pollAfter(required: { result: ExternalToolResult; hint: ToolGeneration }): number {
   const field = required.hint.job.pollAfter;
@@ -252,7 +260,7 @@ async function saveMedia(required: Run & { jobId: string; uri: string }): Promis
   const provenance = { operationId: input.operationId, source: 'agent-plugin-generation', prompt: text({ value: prompt }), model: text({ value: model }), seed: null, cost: null,
     vendorTerms: null, rights: { evidenceId: hint.media.evidenceId, license: hint.media.license, permittedUses: hint.media.permittedUses },
     quoteId: 'quote:' + input.operationId, providerJobId: required.jobId, reservationId: required.reservationId };
-  const imported = await required.host.media.importAsset({ context, request: { sourceUrl: required.uri, operationId: input.operationId, provenance } }, { signal: required.signal });
+  const imported = await required.host.media.importAsset({ context, request: { sourceUrl: required.uri, allowLocal: required.localGenerator && isLoopbackHostname({ hostname: new URL(required.uri).hostname }), operationId: input.operationId, provenance } }, { signal: required.signal });
   if (!imported.ok) return imported;
   const details = { title: hint.title, credit: hint.media.credit, ...(text({ value: prompt }) ? { alt: text({ value: prompt })!, caption: text({ value: prompt })! } : {}) };
   const updated = await required.host.media.updateDetails({ context, assetId: imported.value.record.id, details }, { signal: required.signal });

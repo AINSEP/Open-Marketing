@@ -1,4 +1,4 @@
-/** Host-owned state, admission, guarded transport and sealing for plugin-owned OAuth exchanges. */
+/** Host-owned state, guarded transport and sealing for plugin-owned OAuth exchanges. */
 import { beginAuthorizationCode, registerOAuthClientDynamically, fetchAuthorizationServerMetadata, OAuthError } from '@jini-ai/oauth';
 import type { OAuthHttpPorts, OAuthRandomBytes, PendingAuthorizationStore } from '@jini-ai/oauth';
 import { readCredentialAccess, readCredentialOAuthClient } from '@open-marketing/credentials';
@@ -114,7 +114,7 @@ async function exchangePlugin(required: { dependencies: VendorDependencies; inpu
     return dependencies.sealer.seal({ reference: input.reference, plaintext }, { ...optional, signal });
 }
 
-/** Load one current admitted executable; factories, clients and capabilities live for this call only.
+/** Load one current enabled executable; factories, clients and capabilities live for this call only.
  * @complexity One lifecycle read, one digest read and one module load; O(module size) loader work.
  */
 async function loadExchange(required: { dependencies: VendorDependencies; context: CallContext; pluginId: string; signal: AbortSignal }): Promise<Outcome<Exchange>> {
@@ -133,7 +133,7 @@ async function loadExchange(required: { dependencies: VendorDependencies; contex
     return { ok: true, value: exchange };
 }
 
-/** An admitted current entry is required even for uploaded plugins; origin never grants authority. */
+/** Require the current enabled entry and its pinned identity even for uploaded plugins. */
 function isEnabledBackend(required: { state: AgentPluginState | null | undefined }): required is { state: AgentPluginState & { entryUrl: string } } {
     return required.state?.enabled === true && !!required.state.entryUrl;
 }
@@ -143,10 +143,10 @@ function isEnabledBackend(required: { state: AgentPluginState | null | undefined
  */
 async function assertCurrent(required: { dependencies: VendorDependencies; context: CallContext; pluginId: string; pin: PinnedModule }): Promise<void> {
     const current = { state: await required.dependencies.agentPluginState?.({ context: required.context, pluginId: required.pluginId }) };
-    if (!isEnabledBackend(current)) throw admissionError({});
-    if (current.state.revision !== required.pin.revision || current.state.entryUrl !== required.pin.entryUrl) throw admissionError({});
+    if (!isEnabledBackend(current)) throw pluginUnavailable({});
+    if (current.state.revision !== required.pin.revision || current.state.entryUrl !== required.pin.entryUrl) throw pluginUnavailable({});
     const digest = await required.dependencies.moduleDigest?.({ moduleUrl: current.state.entryUrl });
-    if (digest !== required.pin.digest) throw admissionError({});
+    if (digest !== required.pin.digest) throw pluginUnavailable({});
 }
 
 /** Foreign fetch ABI wrapper forces GET, correlation and a single shared deadline through guarded IO.
@@ -159,12 +159,12 @@ async function guardedFetch(required: { dependencies: VendorDependencies; contex
     const raw = request?.url ?? String(required.input);
     const url = dependencies.http.guard.assertSafeUrl({ raw, label: 'token endpoint' });
     const provider = dependencies.providers.get(required.pluginId);
-    if (!provider || url.origin !== new URL(provider.provider.tokenEndpoint).origin) throw admissionError({});
+    if (!provider || url.origin !== new URL(provider.provider.tokenEndpoint).origin) throw pluginUnavailable({});
     const safeUrl = z.object({ username: z.literal(''), password: z.literal(''), hash: z.literal('') }).safeParse(url);
     const safeRequest = z.object({ method: z.literal('GET').default('GET'), requestMethod: z.literal('GET').optional(), body: z.undefined(), requestBody: z.null().optional(), redirect: z.literal('error').optional() })
         .safeParse({ method: required.init?.method ?? request?.method, requestMethod: request?.method, body: required.init?.body, requestBody: request?.body, redirect: required.init?.redirect });
-    if (!safeUrl.success || !safeRequest.success) throw admissionError({});
-    if (!dependencies.http.pluginExchangeGet) throw admissionError({});
+    if (!safeUrl.success || !safeRequest.success) throw pluginUnavailable({});
+    if (!dependencies.http.pluginExchangeGet) throw pluginUnavailable({});
     const headers = new Headers({ 'x-om-correlation-id': required.context.correlationId, 'x-om-trace-id': required.context.traceId });
     if (required.context.runId) headers.set('x-om-run-id', required.context.runId);
     const signals = [required.signal, required.init?.signal, request?.signal]
@@ -175,7 +175,7 @@ async function guardedFetch(required: { dependencies: VendorDependencies; contex
         await assertCurrent(required);
         signal.throwIfAborted();
         const response = await dependencies.http.pluginExchangeGet({ url }, { method: 'GET', headers, signal, redirect: 'error' });
-        if (response.redirected || (response.status >= 300 && response.status < 400)) throw admissionError({});
+        if (response.redirected || (response.status >= 300 && response.status < 400)) throw pluginUnavailable({});
         const body = await readFetchResponseText({ response, maxResponseBytes: 65536, onLimit: 'reject', signal, result: 'details' });
         succeeded = response.ok;
         return new Response(body.text, { status: response.status, statusText: response.statusText, headers: response.headers });
@@ -217,8 +217,8 @@ function exchangeErrorCode(required: { error: unknown }): AppError['code'] {
 function ownerKey(required: { reference: GrantInput['reference'] }): string {
     return JSON.stringify([required.reference.scope.ownerId, required.reference.scope.workspaceId, required.reference.connectionId]);
 }
-function admissionError(_required: Record<string, never>): OAuthError {
-    return new OAuthError({ code: 'OAUTH_ACCESS_DENIED', message: 'Plugin unavailable', operatorAction: 'Check plugin admission' });
+function pluginUnavailable(_required: Record<string, never>): OAuthError {
+    return new OAuthError({ code: 'OAUTH_ACCESS_DENIED', message: 'Plugin unavailable', operatorAction: 'Check the plugin configuration' });
 }
 function denied(required: { code: AppError['code'] }): { ok: false; error: AppError } {
     return { ok: false, error: { code: required.code, message: 'Sign-in unavailable; check the app configuration and the exact callback URI (Strict Mode/Enforce HTTPS may reject local HTTP).', retryable: false } };

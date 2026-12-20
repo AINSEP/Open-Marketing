@@ -150,26 +150,26 @@ it('uses a single 15-second deadline and stops the sequence on cancellation', as
     expect(cancelled.calls).toHaveLength(0); expect(cancelled.loadModule).not.toHaveBeenCalled();
 });
 
-it.each(['disable', 'digest', 'revision', 'entry'])('refuses a second fetch after %s changes and never seals', async change => {
+it.each(['disabled', 'digest', 'revision', 'entry'])('refuses a second fetch after %s changes and never seals', async change => {
     let changed = false;
     const f = await fixture({ fetch: async () => { changed = true; return Response.json({}); }, digest: async () => (changed && change === 'digest' ? 'b' : 'a').repeat(64),
-        state: async () => ({ enabled: !(changed && change === 'disable'), bundled: false, admitted: true,
+        state: async () => ({ enabled: !(changed && change === 'disabled'), bundled: false, admitted: false,
             revision: changed && change === 'revision' ? 'r2' : 'r1', entryUrl: changed && change === 'entry' ? 'file:///fixture/other.mjs' : 'file:///fixture/index.mjs', metadata: {} }) });
     expect(await f.exchange()).toMatchObject({ ok: false, error: { code: 'forbidden' } });
     expect(f.calls).toHaveLength(1); expect(f.seal).not.toHaveBeenCalled();
     expect(JSON.stringify(f.events)).not.toContain(client.clientSecret);
 });
 
-it.each([0, 1, 2])('rechecks enabled state before every request and stops after %s requests', async allowed => {
+it.each([0, 1, 2])('rechecks enablement before every request and stops after %s requests', async allowed => {
     let checks = 0;
-    const f = await fixture({ state: async () => ({ enabled: ++checks <= allowed + 1, bundled: false, admitted: true,
+    const f = await fixture({ state: async () => ({ enabled: ++checks <= allowed + 1, bundled: false, admitted: false,
         revision: 'r1', entryUrl: 'file:///fixture/index.mjs', metadata: {} }) });
     expect(await f.exchange()).toMatchObject({ ok: false, error: { code: 'forbidden' } });
     expect(f.calls).toHaveLength(allowed); expect(f.seal).not.toHaveBeenCalled();
 });
 
-it('refuses disabled state before module loading', async () => {
-    const f = await fixture({ state: async () => ({ enabled: false, bundled: true, admitted: true, revision: 'r1', metadata: {} }) });
+it('refuses an enabled plugin with no entry before module loading', async () => {
+    const f = await fixture({ state: async () => ({ enabled: true, bundled: true, admitted: false, revision: 'r1', metadata: {} }) });
     expect(await f.exchange()).toMatchObject({ ok: false, error: { code: 'forbidden' } });
     expect(f.loadModule).not.toHaveBeenCalled(); expect(f.calls).toHaveLength(0); expect(f.seal).not.toHaveBeenCalled();
 });

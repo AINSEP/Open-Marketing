@@ -3,10 +3,9 @@ import { createMicrosoftAdsAdapter } from "../src/index.js";
 import { dispatchSuite } from "./contract/dispatch-suite.js";
 import { fixture, invocation, campaignPage } from "./fixtures.js";
 dispatchSuite({ name: "memory", makeFixture: fixture });
-it("uses host admission even when the legacy configuration flag is false", async () => {
+it("reads with configuration that has no admission flag", async () => {
   const f = fixture();
-  const dependencies = { ...f.dependencies, configuration: { ...f.dependencies.configuration, admitted: false } };
-  expect(await createMicrosoftAdsAdapter(dependencies).invoke(invocation())).toMatchObject({ ok: true });
+  expect(await createMicrosoftAdsAdapter(f.dependencies).invoke(invocation())).toMatchObject({ ok: true });
   expect(f.calls).toHaveLength(1);
 });
 it("supports account-less authenticated discovery with explicit paging", async () => {

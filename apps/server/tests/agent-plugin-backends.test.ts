@@ -1747,7 +1747,7 @@ it.each([
     [capabilityRow({ capabilityId: 'campaign.deploy' })],
     [capabilityRow({ effects: ['future_effect'] })],
     [capabilityRow({ pluginId: 'foreign' })], [capabilityRow({ pluginDigest: 'f'.repeat(64) })],
-    [capabilityRow({ schemaFingerprint: 'invalid' })], [capabilityRow({ approved: true })],
+    [capabilityRow({ schemaFingerprint: 'invalid' })],
     Array(101).fill(capabilityRow({})),
 ].map(capabilities => ({ capabilities })))('refuses duplicate, reserved and malformed canonical declarations %#', async ({ capabilities }) => {
     const f = await capabilityFixture({ capabilities });
@@ -2317,10 +2317,10 @@ it('does not access Meta credentials for an undeclared webhook backend', async (
     } finally { f.close(); }
 });
 
-it('refuses mail in paused campaign mode before loading credentials or reserving delivery', async () => {
+it('keeps mail read-only only when read-only mode is selected', async () => {
     const f = await mailBackendFixture();
     try {
-        const binding = bindAgentPluginBackends({ ...f.ports, mode: 'paused_campaigns' });
+        const binding = bindAgentPluginBackends({ ...f.ports, mode: 'read_only' });
         expect(await binding.mail(f.request)).toMatchObject({ ok: false, errorCode: 'forbidden' });
         expect(f.contexts).toEqual([]); expect(f.deliveries).toEqual([]); expect(f.reservations()).toBe(0);
         expect(f.accesses).toEqual([]); expect(f.calls).toEqual([]);

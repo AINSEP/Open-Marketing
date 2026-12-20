@@ -47,7 +47,7 @@ describe("Naver read transport", () => {
     expect(new Headers(f.calls[0].init.headers).get("X-Customer")).toBe("333");
   });
   it("relies on host guarded fetch after admission withdrawal during custody", async () => {
-    const f = fixture({ credentialHook: () => { f.configuration.admitted = false; } });
+    const f = fixture({ credentialHook: () => { f.host.enabled = false; } });
     expect(await f.adapter.invoke(invocation())).toMatchObject({ ok: false, error: { code: "unavailable" } });
     expect(f.credentialCalls).toHaveLength(1); expect(f.calls).toHaveLength(0);
   });

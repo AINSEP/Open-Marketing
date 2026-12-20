@@ -9,8 +9,8 @@ import type { ParsedCommand, XCommand } from "./commands.js";
 import { decodeReport, decodeDaily, decodeEntityPage, decodeActiveEntities, metricMapping } from "./reporting.js";
 import type { XReport, XEntityPage, XDailyReport, XCapabilityEntity, XActivePage } from "./reporting.js";
 
-export const configurationSchema = z.strictObject({ scope: scopeSchema, connectionId: idSchema, accountId: vendorId, currency: z.string().regex(/^[A-Z]{3}$/).optional(), pluginDigest: digestSchema, bindingId: idSchema, admitted: z.boolean() });
-const readConfigurationSchema = configurationSchema.partial({ bindingId: true, admitted: true });
+export const configurationSchema = z.strictObject({ scope: scopeSchema, connectionId: idSchema, accountId: vendorId, currency: z.string().regex(/^[A-Z]{3}$/).optional(), pluginDigest: digestSchema, bindingId: idSchema });
+const readConfigurationSchema = configurationSchema.partial({ bindingId: true });
 type ReadConfiguration = z.infer<typeof readConfigurationSchema>;
 /** Legacy server-resolved account binding, never supplied in assistant arguments. */
 export type XConfiguration = z.infer<typeof configurationSchema>;

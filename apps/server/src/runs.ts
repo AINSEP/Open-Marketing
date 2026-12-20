@@ -9,8 +9,8 @@ import { DOCUMENT_CONTENT_TYPES, decodeDocumentUtf8, DOCUMENT_EXTRACTION_LIMITS,
 import { createUnpdfDocumentTextExtractor } from '@jini-ai/cms/media/plugins/document-text/unpdf';
 import { sql } from 'kysely';
 import type { MediaLibrary } from '@open-marketing/media-library';
-import { addonZipExtension, chatAttachmentSchema, chatAttachmentsSchema, chatImageMaxBytes, chatMaxAttachmentBytes, chatMaxImages, modelBrokerMaxBytes, assistantContextSchema, callContextSchema, idSchema, parseBoundary, runEventSchema } from '@open-marketing/contracts';
-import type { ChatAttachmentRef, AssistantContext, CallContext, ClockPort, IdPort, ObserverPort, Outcome, RunEvent, RunGrantMetadata } from '@open-marketing/contracts';
+import { addonZipExtension, chatDocumentMaxBytes, chatAttachmentSchema, chatAttachmentsSchema, chatImageMaxBytes, chatMaxAttachmentBytes, chatMaxImages, modelBrokerMaxBytes, assistantContextSchema, callContextSchema, idSchema, parseBoundary, runEventSchema } from '@open-marketing/contracts';
+import type { ChatAttachmentRef, AssistantContext, CallContext, CallOptions, ClockPort, IdPort, ObserverPort, Outcome, RunEvent, RunGrantMetadata } from '@open-marketing/contracts';
 import type { Conversations } from './conversations.js';
 import { conversationBoundary, nameConversation } from './conversations.js';
 import { conversationCliSessions, publicAssistantEvent } from './conversation-cli-sessions.js';
@@ -38,7 +38,7 @@ export interface AssistantRuns {
  document?(required: { grant: RunGrantMetadata; assetId: string; signal?: AbortSignal }): Promise<Outcome<{ bytes: Uint8Array; contentType: string }>>;
  initialize(required: { context: CallContext }): Promise<Outcome<void>>;
 }
-interface Dependencies { eventReads: AssistantEventReads; eventLog: Pick<SqliteEventLogWithReceipts, 'appendWithResult'>; media: Pick<MediaLibrary, 'readImage'> & Partial<Pick<ChatMedia, 'readAttachment' | 'packageAttachment'>>; kernel: KyselyKernel<AssistantDatabase>; durable: DurableRunStore; ledger: ChatRunLedger; conversations: Conversations; clock: ClockPort; ids: IdPort; observer: ObserverPort; exactSecrets?: readonly string[] }
+interface Dependencies { eventReads: AssistantEventReads; eventLog: Pick<SqliteEventLogWithReceipts, 'appendWithResult'>; media: Pick<MediaLibrary, 'readImage'> & Partial<Pick<ChatMedia, 'readAttachment' | 'readPublishedAttachment' | 'packageAttachment'>>; kernel: KyselyKernel<AssistantDatabase>; durable: DurableRunStore; ledger: ChatRunLedger; conversations: Conversations; clock: ClockPort; ids: IdPort; observer: ObserverPort; exactSecrets?: readonly string[] }
 type RunRow = AssistantDatabase['om_assistant_runs'];
 type EventInput = { deps: Dependencies; context: CallContext; event: RunEvent };
 
@@ -73,7 +73,9 @@ async function page(required: { deps: Dependencies; row: RunRow; after: number }
  * @example const runs = createAssistantRuns({ kernel, eventLog, eventReads, durable, ledger, conversations, media, clock, ids, observer });
  * @complexity <=8,192 events/2 MiB per run; indexed reads and one locked transaction per accepted event.
  */
-export function createAssistantRuns(required: Dependencies): AssistantRuns & { readAttachmentFile: ReadRunAttachmentFile; hasRunZip(required: { context: CallContext; id: string; name: string }): Promise<boolean>; hasLeadAttachment(required: { context: CallContext; attachmentId: string }): Promise<boolean>; leadAttachmentIdByName(required: { context: CallContext; name: string }): Promise<string | undefined> } {
+export type WorkspaceDocumentReader = (input: { context: CallContext; id: string; maxBytes: number }, options?: CallOptions) => Promise<{ bytes: Uint8Array; name: string; mime?: string } | undefined>;
+
+export function createAssistantRuns(required: Dependencies): AssistantRuns & { readWorkspaceDocument: WorkspaceDocumentReader; readAttachmentFile: ReadRunAttachmentFile; hasRunPackage(required: { context: CallContext; id: string; name: string }): Promise<boolean>; hasLeadAttachment(required: { context: CallContext; attachmentId: string }): Promise<boolean>; leadAttachmentIdByName(required: { context: CallContext; name: string }): Promise<string | undefined> } {
  const boundary = <T>(input: { context: CallContext; operation: string; work(): Promise<Outcome<T>> }) => conversationBoundary({ ...input, observer: required.observer });
  const cliSessions = conversationCliSessions(required);
  const reader = createRunFileReader({});
@@ -102,15 +104,15 @@ export function createAssistantRuns(required: Dependencies): AssistantRuns & { r
    const context = grantContext(input);
    return boundary({ context, operation: 'assistant.document.read', work: () => runDocument({ deps: required, context, ...input }) });
   },
+  readWorkspaceDocument: (input, options) => workspaceDocument({ ...input, deps: required }, options),
   readAttachmentFile: input => boundary({ ...input, operation: 'assistant.document.tool', work: () => attachmentFile({ ...input, deps: required, reader }) }),
-  hasRunZip(input) {
-   return acceptsRunFile({ ...input, deps: required, id: input.id, matches: ref => addonZipExtension.test(ref.name) && ref.name === input.name });
+  hasRunPackage(input) {
+   return acceptsRunFile({ ...input, deps: required, id: input.id, matches: ref => ref.name === input.name });
   },
   hasLeadAttachment(input) {
-   return acceptsRunFile({ ...input, deps: required, id: input.attachmentId, matches: ref => /\.(csv|xlsx)$/i.test(ref.name) });
+   return activeFileCaller({ ...input, deps: required });
   },
-  leadAttachmentIdByName: async input => (await runFileRefs({ ...input, deps: required })).find(ref => ref.kind === 'file'
-   && ref.name.toLowerCase() === input.name.toLowerCase() && /\.(csv|xlsx)$/i.test(ref.name))?.path,
+  leadAttachmentIdByName: input => leadFileByName({ ...input, deps: required }),
   initialize: input => boundary({ ...input, operation: 'assistant.runs.interrupt', work: async () => {
    // Bounded boot batches interrupt, never reissue a model request or restore a token.
    while (true) {
@@ -140,6 +142,35 @@ async function acceptsRunFile(input: { context: CallContext; id: string; deps: D
  const runId = input.context.runId ?? (input.context.principal.kind === 'agent' ? input.context.principal.runId : undefined);
  if (!runId) return input.context.principal.kind === 'owner';
  return (await runFileRefs(input)).some(ref => ref.kind === 'file' && ref.path === input.id && input.matches(ref));
+}
+
+async function activeFileCaller(input: { context: CallContext; deps: Dependencies }): Promise<boolean> {
+ const { principal } = input.context;
+ if (principal.kind !== 'agent') return principal.kind === 'owner';
+ return activeRun({ ...input, row: await ownedRun({ ...input, runId: principal.runId }) });
+}
+
+async function leadFileByName(input: { context: CallContext; deps: Dependencies; name: string }): Promise<string | undefined> {
+ if (!/\.(csv|tsv|xlsx)$/i.test(input.name) || !await activeFileCaller(input)) return;
+ const selected = await conversationFileByName(input);
+ if (selected) return selected.path;
+ const { scope } = input.context;
+ const rows = await input.deps.kernel.run(db => db.selectFrom('server_media_record').select('record_key')
+  .where('owner_id', '=', scope.ownerId).where('workspace_id', '=', scope.workspaceId).where('kind', '=', 'media')
+  .where(sql`json_extract(payload,'$.kind')`, '=', 'document').where(sql`json_extract(payload,'$.chatBatch')`, 'is', null)
+  .where(sql`lower(json_extract(payload,'$.originalFilename'))`, '=', input.name.toLowerCase()).limit(2).execute());
+ return rows.length === 1 ? rows[0].record_key : undefined;
+}
+
+async function conversationFileByName(input: { context: CallContext; deps: Dependencies; name: string }): Promise<ChatAttachmentRef | undefined> {
+ const matches = (ref: ChatAttachmentRef) => ref.kind === 'file' && ref.name.toLowerCase() === input.name.toLowerCase();
+ const current = (await runFileRefs(input)).find(matches);
+ if (current || input.context.principal.kind !== 'agent') return current;
+ const row = await ownedRun({ ...input, runId: input.context.principal.runId });
+ if (!row) return;
+ const history = await input.deps.conversations.read({ context: input.context, conversationId: row.conversation_id, query: { limit: 100 } });
+ if (!history.ok) return;
+ return history.value.messages.flatMap(message => message.attachments ?? []).findLast(matches);
 }
 
 function grantContext(required: { grant: RunGrantMetadata }): CallContext {
@@ -244,10 +275,9 @@ async function acceptAttachments(required: { deps: Dependencies; context: CallCo
 }
 async function acceptedAttachment(required: { deps: Dependencies; context: CallContext; ref: ChatAttachmentRef }): Promise<ChatAttachmentRef | undefined> {
  const { deps, context, ref } = required;
- if (ref.kind === 'file' && addonZipExtension.test(ref.name)) {
+ if (ref.kind === 'file') {
   const stored = await deps.media.packageAttachment?.({ context, id: ref.path });
-  if (stored?.packageKind === 'zip' && stored.name === ref.name && stored.size === ref.size) return ref;
-  return;
+  if (stored) return stored.name === ref.name && stored.size === ref.size ? ref : undefined;
  }
  const loaded = await readRunAttachment(required);
  if (loaded.ok) return loaded.value.ref;
@@ -277,7 +307,7 @@ function canonicalImageName(required: { record: { originalFilename?: string | nu
  */
 async function readRunAttachment(required: { deps: Dependencies; context: CallContext; ref: ChatAttachmentRef; signal?: AbortSignal; maxBytes?: number }): Promise<Outcome<{ ref: ChatAttachmentRef; bytes: Uint8Array; contentType: string }>> {
  const reader = required.deps.media.readAttachment ?? required.deps.media.readImage;
- const attachment = { context: required.context, assetId: required.ref.path, maxBytes: required.maxBytes ?? chatImageMaxBytes };
+ const attachment = { context: required.context, assetId: required.ref.path, maxBytes: required.maxBytes ?? (required.ref.kind === 'file' ? chatDocumentMaxBytes : chatImageMaxBytes) };
  const read = await reader(attachment, { signal: required.signal });
  if (!read.ok) return read;
  const { asset, bytes } = read.value;
@@ -337,7 +367,7 @@ function unavailableDocument() {
 /** Use the exact attachment accepted for this turn, not a path or an arbitrary Library ID. */
 async function loadRunDocument(required: { deps: Dependencies; context: CallContext; frozen: AssistantContext; assetId: string; signal?: AbortSignal; maxBytes?: number }) {
  const ref = required.frozen.attachments?.find(item => item.kind === 'file' && !addonZipExtension.test(item.name) && item.path === required.assetId);
- if (!ref || ref.size > (required.maxBytes ?? chatImageMaxBytes)) return unavailableDocument();
+ if (!ref || ref.size > (required.maxBytes ?? chatDocumentMaxBytes)) return unavailableDocument();
  const loaded = await readRunAttachment({ ...required, ref });
  if (!loaded.ok || loaded.value.ref.kind !== 'file' || loaded.value.ref.size !== ref.size) return unavailableDocument();
  return loaded;
@@ -347,28 +377,35 @@ function activeRun({ deps, row }: { deps: Dependencies; row?: RunRow }) {
  return row?.status === 'running' && row.expires_at > deps.clock.now({});
 }
 
-/** The dispatcher's live agent authority and the frozen run row must agree before and after I/O. */
+/** Read current attachments and published workspace documents under live run authority. */
 async function attachmentFile(required: Parameters<ReadRunAttachmentFile>[0] & { deps: Dependencies; reader: ReturnType<typeof createRunFileReader> }): ReturnType<ReadRunAttachmentFile> {
  const { context, signal, attachmentId, cursor, sheet } = required;
- if (context.principal.kind !== 'agent' || signal?.aborted) return unavailableDocument();
- const run = { ...required, runId: context.principal.runId };
- const row = await ownedRun(run);
- if (!row || !activeRun({ ...run, row })) return unavailableDocument();
- const frozen = assistantContextSchema.parse(JSON.parse(row.settings_json));
+ if (signal?.aborted) return unavailableDocument();
+ if (!await activeFileCaller(required)) return unavailableDocument();
  const result = await required.reader.read({ attachmentId, ...(cursor === undefined ? {} : { cursor }), ...(sheet === undefined ? {} : { sheet }) }, {
-  signal, attachments: { async resolveAttachment({ id, maxBytes }, options) {
-   const loaded = await loadRunDocument({ ...required, frozen, assetId: id, maxBytes, signal: options?.signal });
-   if (loaded.ok) return { bytes: loaded.value.bytes, name: loaded.value.ref.name, mime: loaded.value.contentType };
-  } },
+  signal, attachments: { resolveAttachment: (input, options) => workspaceDocument({ ...required, ...input }, options) },
  });
- if (signal?.aborted || !activeRun({ ...run, row: await ownedRun(run) })) return unavailableDocument();
+ if (signal?.aborted || !await activeFileCaller(required)) return unavailableDocument();
  return runFileResult({ result });
+}
+
+/** Resolve opaque document IDs within the active caller's workspace, including published Library assets. */
+async function workspaceDocument(required: Parameters<WorkspaceDocumentReader>[0] & { deps: Dependencies }, options?: CallOptions): ReturnType<WorkspaceDocumentReader> {
+ if (options?.signal?.aborted || !await activeFileCaller(required)) return;
+ const { context, id, maxBytes, deps } = required;
+ const stored = await deps.media.readPublishedAttachment?.({ context, assetId: id, maxBytes }, options);
+ if (!stored?.ok || options?.signal?.aborted || !await activeFileCaller(required)) return;
+ const { asset, bytes } = stored.value;
+ if (asset.record.kind === 'document' && asset.record.originalFilename)
+  return { bytes, name: asset.record.originalFilename, mime: asset.record.source.contentType };
 }
 
 /** Jini's installed extractor supports embedded PDF text, with published page and character bounds. */
 async function documentText(required: { bytes: Uint8Array; contentType: string }): Promise<{ bytes: Buffer; contentType: string }> {
- if (required.contentType === DOCUMENT_CONTENT_TYPES.xls) return { bytes: Buffer.from('[Excel attachment. Use the Spreadsheets tool with its attachment ID.]'), contentType: 'text/plain; charset=utf-8' };
- if (required.contentType === DOCUMENT_CONTENT_TYPES.xlsx) return { bytes: Buffer.from('[Excel attachment. Use om_leads_import with its attachment ID to import lead rows.]'), contentType: 'text/plain; charset=utf-8' };
+ if (required.contentType === DOCUMENT_CONTENT_TYPES.xlsx || required.contentType === DOCUMENT_CONTENT_TYPES.xls)
+  return { bytes: Buffer.from('[Excel attachment. Use the Spreadsheets tool with its attachment ID.]'), contentType: 'text/plain; charset=utf-8' };
+ if (required.contentType === DOCUMENT_CONTENT_TYPES.docx || required.contentType === DOCUMENT_CONTENT_TYPES.pptx)
+  return { bytes: Buffer.from('[Office attachment. Use the file reader with its attachment ID.]'), contentType: 'text/plain; charset=utf-8' };
  const pdf = required.contentType === 'application/pdf';
  const extracted = pdf ? await createUnpdfDocumentTextExtractor({}).extract({ bytes: required.bytes, limits: DOCUMENT_EXTRACTION_LIMITS })
   : { text: decodeDocumentUtf8(required), truncated: false };

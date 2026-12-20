@@ -14,19 +14,19 @@ export function mediaDefinitions(required: { media?: MediaLibrary }) {
     if (!media) return [];
     return [
         ...mediaCatalogDefinitions({ media }),
-        serviceDefinition({ name: 'media_import_from_url', bindOperationId: true, capability: `Save an image from an HTTPS URL to the workspace Media library.
+        serviceDefinition({ name: 'media_import_from_url', bindOperationId: true, capability: `Save an image from a direct URL to the workspace Media library.
 Use when: You have a direct image URL and documented rights and want to save a library copy with optional title and credit.
 Don't use when: You already imported the file and just need to change its metadata — use om_media_update_details instead.
 Arguments: Provide real provenance and rights evidence. Let the host assign the operation ID for assistant imports.
 Returns: An object containing media and asset. Use media.id to refer to the saved item.
 Side effects: Imports the file and stores its provenance and any supplied editorial details. It does not publish the image.
 Fails when: The URL or provenance is invalid (invalid_input), or imported media is outside the workspace (forbidden)`, policy: 'write',
-            schema: z.strictObject({ url: assetImportRequestSchema.shape.sourceUrl, operationId: idSchema.describe('Stable identifier bound by the host for assistant imports.'), provenance: assetImportRequestSchema.shape.provenance.partial({ operationId: true }).describe('Documented source and rights for importing and using this image.'),
+            schema: z.strictObject({ url: assetImportRequestSchema.shape.sourceUrl, allowLocal: assetImportRequestSchema.shape.allowLocal, operationId: idSchema.describe('Stable identifier bound by the host for assistant imports.'), provenance: assetImportRequestSchema.shape.provenance.partial({ operationId: true }).describe('Documented source and rights for importing and using this image.'),
                 filename: z.string().max(256).optional().describe('Optional title for the imported image.'), alt: z.string().max(2000).optional().describe('Optional accessibility description.'), caption: z.string().max(2000).optional().describe('Optional display caption.'), credit: z.string().max(2000).optional().describe('Optional attribution text.') }),
             invoke: async ({ context, value, signal }) => {
                 const provenance = { ...value.provenance, operationId: context.principal.kind === 'agent'
                     ? value.operationId : value.provenance.operationId ?? value.operationId };
-                const imported = await media.importAsset({ context, request: { sourceUrl: value.url, operationId: value.operationId, provenance } }, { signal });
+                const imported = await media.importAsset({ context, request: { sourceUrl: value.url, allowLocal: value.allowLocal, operationId: value.operationId, provenance } }, { signal });
                 if (!imported.ok) return imported;
                 const details = { ...(value.filename ? { title: value.filename } : {}), ...(value.alt ? { alt: value.alt } : {}),
                     ...(value.caption ? { caption: value.caption } : {}), ...(value.credit ? { credit: value.credit } : {}) };

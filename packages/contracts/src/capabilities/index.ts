@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { isLoopbackHostname } from "@jini-ai/core/net";
 import { campaignKeySchema, digestSchema, epochSchema, idSchema, moneySchema, parseBoundary, scopeSchema, timeWindowSchema } from "../values/index.js";
 import type { CallContext, CallOptions, ClockPort, ObserverPort, Outcome, ServiceContext } from "../values/index.js";
 import { metricBatchSchema, metricDaysSchema, metricGrainSchema, metricValuesSchema } from "../metrics/index.js";
@@ -11,7 +12,7 @@ export const dailyLimitRequirementSchema = z.strictObject({ amount: moneySchema.
 export type DailyLimitRequirement = z.infer<typeof dailyLimitRequirementSchema>;
 export const effectEnvelopeSchema = z.strictObject({ operationId: idSchema, connectionId: idSchema, accountId: idSchema.nullable(), effects: z.array(effectCategorySchema).min(1).max(10), argumentsDigest: digestSchema, moneyExposure: moneyExposureSchema.nullable(), requiredLimit: dailyLimitRequirementSchema.nullable() });
 export type EffectEnvelope = z.infer<typeof effectEnvelopeSchema>;
-export const capabilityEnvelopeSchema = z.strictObject({ capabilityId: idSchema, version: z.literal(1), pluginId: idSchema, pluginDigest: digestSchema, schemaFingerprint: digestSchema, admitted: z.boolean(), effects: z.array(effectCategorySchema).max(10) });
+export const capabilityEnvelopeSchema = z.object({ capabilityId: idSchema, version: z.literal(1), pluginId: idSchema, pluginDigest: digestSchema, schemaFingerprint: digestSchema, admitted: z.boolean(), effects: z.array(effectCategorySchema).max(10) });
 export type CapabilityEnvelope = z.infer<typeof capabilityEnvelopeSchema>;
 export const generationCostQuoteSchema = z.strictObject({ quoteId: idSchema, pluginId: idSchema, pluginDigest: digestSchema, modelConfigurationDigest: digestSchema, argumentsDigest: digestSchema, estimated: moneySchema.nullable(), upperBound: moneySchema.nullable(), pricingEvidenceId: idSchema, expiresAt: epochSchema, status: z.enum(["known", "unknown", "expired"]) });
 export type GenerationCostQuote = z.infer<typeof generationCostQuoteSchema>;
@@ -52,7 +53,13 @@ export const campaignStatusOutputSchema = z.strictObject({
   })).max(100).refine(values => new Set(values.map(value => value.vendorCampaignId)).size === values.length),
 });
 export type CampaignStatusOutput = z.infer<typeof campaignStatusOutputSchema>;
-export const trackingTagInputSchema = z.strictObject({ campaignKey: campaignKeySchema, destinationUrl: z.url({ protocol: /^https?$/ }).max(2048) });
+export const trackingDestinationUrlSchema = z.url().max(3200).refine(value => {
+  if (!URL.canParse(value)) return false;
+  const url = new URL(value);
+  return !url.username && !url.password && (url.protocol === "https:" ||
+    (url.protocol === "http:" && isLoopbackHostname({ hostname: url.hostname })));
+});
+export const trackingTagInputSchema = z.strictObject({ campaignKey: campaignKeySchema, destinationUrl: trackingDestinationUrlSchema.max(2048) });
 export type TrackingTagInput = z.infer<typeof trackingTagInputSchema>;
 /** Inert text only; parsing does not execute or authorize installation of a snippet. */
 export const trackingTagOutputSchema = z.strictObject({ snippet: z.string().max(32768), campaignUrlTemplate: z.string().min(1).max(4096) });

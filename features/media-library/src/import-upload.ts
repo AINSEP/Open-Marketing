@@ -1,5 +1,5 @@
 import { documentContentType, rollbackUploadedMedia, tombstoneBlobIfUnreferenced, uploadMedia, uploadStagedVideo, MEDIA_MAX_UPLOAD_BYTES } from '@jini-ai/cms/media';
-import { chatImageMaxBytes } from '@open-marketing/contracts';
+import { chatDocumentMaxBytes, chatImageMaxBytes } from '@open-marketing/contracts';
 import type { AssetBlobRecord, AssetBlobRepoPort, BlobStorePort as JiniBlobStorePort, MediaProvenance, MediaRecord, MediaRepoPort as JiniMediaRepoPort } from '@jini-ai/cms/media';
 import type { StagedMediaFile } from '@jini-ai/cms/media';
 import type { CallContext, CallOptions, Outcome, ObserverPort } from '@open-marketing/contracts';
@@ -24,14 +24,14 @@ type Attempt = { media?: MediaRecord; blob?: AssetBlobRecord };
 export async function uploadCanonical(required: Upload, optional?: { observer?: ObserverPort }): Promise<Outcome<Asset>> {
   const attempt: Attempt = {};
   const deps = { ...required.deps, mediaRepo: trackedMediaRepo({ ...required, attempt }), blobRepo: trackedBlobRepo({ ...required, attempt }), blobStore: createOnlyStore(required, optional) };
-  // The installed CMS accepts .md. Its saved originalFilename still needs to preserve .markdown.
-  const filename = required.kind === 'document' ? required.filename.replace(/\.markdown$/i, '.md') : required.filename;
+  // Use CMS-supported text extensions for validation and preserve the original attachment name.
+  const filename = required.kind === 'document' ? required.filename.replace(/\.markdown$/i, '.md').replace(/\.tsv$/i, '.txt') : required.filename;
   const contentType = required.contentType ?? documentContentType({ filename });
   try {
     const input = { workspaceId: required.context.scope.workspaceId, contentType, filename, alt: required.alt,
       createdByPrincipal: principalReference(required), provenance: required.origin, folderId: required.folderId,
       ...(required.folderId ? { access: 'private' as const } : {}) };
-    const limits = { maxUploadBytes: chatImageMaxBytes, maxVideoUploadBytes: MEDIA_MAX_UPLOAD_BYTES,
+    const limits = { maxUploadBytes: required.kind === 'document' ? chatDocumentMaxBytes : chatImageMaxBytes, maxVideoUploadBytes: MEDIA_MAX_UPLOAD_BYTES,
       allowedMimeTypes: new Set([contentType]), signal: required.options?.signal };
     const uploaded = required.staged
       ? await uploadStagedVideo({ deps, input: { ...input, staged: required.staged } }, limits)
@@ -94,7 +94,7 @@ function trackedBlobRepo(required: Upload & { attempt: Attempt }): AssetBlobRepo
  */
 function createOnlyStore(required: Upload, optional?: { observer?: ObserverPort }): JiniBlobStorePort {
   const store = required.deps.blobStore;
-  const port = createJiniBlobStore({ scope: required.context.scope, store }, optional);
+  const port = createJiniBlobStore({ scope: required.context.scope, store, maxBytes: required.kind === 'document' ? chatDocumentMaxBytes : chatImageMaxBytes }, optional);
   return {
     get: input => store.get(input), exists: input => store.exists(input), remove: input => store.remove(input),
     putIfAbsent: input => store.putIfAbsent(input),

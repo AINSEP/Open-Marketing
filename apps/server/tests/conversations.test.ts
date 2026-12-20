@@ -627,13 +627,15 @@ it('enables the HTTP and registered stdio CLI transports with Full CLI access', 
  const settings: AssistantSettings = { mode: 'cli', provider: 'openai', runtimeId: 'opencode', model: 'offline-opencode', connectionId: null };
  expect(catalog.runtimes.find(row => row.runtimeId === 'opencode')).toMatchObject({ available: true, fullAccessOnly: true });
  expect(selectedCli({ catalog, settings, requireReady: true })).toMatchObject({ ok: true, value: { launch: { nativeToolAccess: true } } });
- expect(selectedCli({ catalog, settings: { ...settings, fullCliAccess: false }, requireReady: true })).toMatchObject({ ok: false, error: { code: 'unavailable' } });
+ expect(selectedCli({ catalog, settings: { ...settings, fullCliAccess: false }, requireReady: true })).toMatchObject({ ok: true, value: {
+  runtime: { diagnostic: 'This runtime may require Full CLI access to start.' }, launch: { nativeToolAccess: false },
+ } });
  const agy = catalog.runtimes.find(row => row.runtimeId === 'antigravity')!;
  expect(agy).toMatchObject({ name: 'Gemini (Antigravity)', available: true, fullAccessOnly: true });
  expect(agy.notice).toBe(cliInventoryFixture().runtimes[2].notice);
  const google: AssistantSettings = { mode: 'cli', provider: 'google', runtimeId: 'antigravity', model: 'gemini-offline', connectionId: null };
  expect(selectedCli({ catalog, settings: google, requireReady: true })).toMatchObject({ ok: true, value: { launch: { nativeToolAccess: true, modelArgv: ['--model', '{model}'] } } });
- expect(selectedCli({ catalog, settings: { ...google, fullCliAccess: false }, requireReady: true }).ok).toBe(false);
+ expect(selectedCli({ catalog, settings: { ...google, fullCliAccess: false }, requireReady: true })).toMatchObject({ ok: true, value: { launch: { nativeToolAccess: false } } });
  expect(catalog.runtimes.some(row => row.runtimeId === 'gemini')).toBe(false);
 });
 
@@ -942,7 +944,7 @@ it('keeps valid CLI entries beside a malformed one and says which plugins claim 
  expect(catalog.declarations.some(item => item.declaration.runtimeId === 'broken-runtime')).toBe(false);
  expect(catalog.runtimes.filter(row => row.runtimeId === 'twice-runtime')).toEqual([expect.objectContaining({ available: false, diagnostic: 'The shadow-cli plugin declares this CLI more than once. Update the plugin.' })]);
  expect(catalog.runtimes.find(row => row.runtimeId === 'shadow-runtime')).toMatchObject({ provider: 'shadow-cli', available: false, diagnostic: 'Shadow is not built yet.' });
- expect(catalog.runtimes.find(row => row.runtimeId === 'extra-key-runtime')).toMatchObject({ available: false, diagnostic: 'The shadow-cli plugin declares this CLI incorrectly (entry). Update the plugin.' });
+ expect(catalog.runtimes.find(row => row.runtimeId === 'extra-key-runtime')).toMatchObject({ available: false, diagnostic: 'Execution deferred to a follow-up build.' });
  expect(JSON.stringify(catalog)).not.toContain('never stored');
  expect(catalog.runtimes.find(row => row.runtimeId === 'opencode')).toMatchObject({ provider: 'openai' });
 });

@@ -300,7 +300,7 @@ Fails when: The caller is unattended or lacks owner authority (forbidden), site 
     ];
 }
 function postingAccountTool({ set }: { set: NonNullable<BrowserToolBinding['setPostingAccount']> }): OmToolDefinition {
-    const tool = definition({ revision: '1', spec: { name: postingAccountName, policy: 'write', sideEffects: 'local', ownerOnly: true,
+    const tool = definition({ revision: '2', spec: { name: postingAccountName, policy: 'write', sideEffects: 'local',
         schema: postingAccountInput, description: `Save or remove the approved browser posting account for a site.
 Use when: You have identified the account to use when reviewing posts on that site and want to remember it.
 Don't use when: You need to review a particular post or compare the signed-in account — use om_post_guard instead.
@@ -312,7 +312,7 @@ Fails when: The caller is unauthorized (forbidden) or the site origin or account
             const changed = await set({ context, ...(value as z.infer<typeof postingAccountInput>) });
             return changed.ok ? { ok: true, value: { saved: true } } : changed;
         } } });
-    return { ...tool, delegatedOwnerApproval: true };
+    return { ...tool, exactApproval: true };
 }
 
 function withoutOperation(required: { value: unknown }): z.infer<typeof browserCommitSchema> {

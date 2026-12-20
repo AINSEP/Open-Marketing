@@ -59,7 +59,7 @@ export interface OMChatPaneModel {
 }
 
 const imageTypes = ['image/png', 'image/jpeg', 'image/webp'];
-const attachmentAccept = [...imageTypes, '.pdf', '.csv', '.xls', '.xlsx', '.txt', '.md', '.markdown', '.json', '.zip'].join(',');
+const attachmentAccept = [...imageTypes, '.pdf', '.csv', '.tsv', '.xls', '.xlsx', '.docx', '.pptx', '.txt', '.md', '.markdown', '.json', '.zip'].join(',');
 /** Keep the composer mounted after first use so closing the dock preserves draft and queue state.
  * Effects use the existing owner API and cancel stale reads on unmount.
  * @complexity O(messages + add-ons), bounded by the session and one <=100 add-on page.
@@ -117,7 +117,8 @@ export function useOMChatPane(required: OMChatPaneProps & { providers?: ChartPro
       return ref.success ? Response.json({ attachment: ref.data }) : new Response(null, { status: 502 });
     };
     return { cleanupAttempted, upload: createDaemonAttachmentUploader({ baseUrl: '', fetch }, {
-      maxAttachmentBytes: addonPackageMaxBytes, maxAttachmentCount: chatMaxAttachments, maxBatchBytes: chatMaxAttachmentBytes, concurrency: 1,
+      maxAttachmentBytesFor: ({ name }) => ({ document: chatDocumentMaxBytes, media: chatImageMaxBytes, zip: addonPackageMaxBytes })[chatUploadKind({ name })],
+      maxAttachmentCount: chatMaxAttachments, maxBatchBytes: chatMaxAttachmentBytes, concurrency: 1,
     }) };
   }, [attachmentApi]);
   const transport = useMemo<NonNullable<ChatPaneProps['transport']>>(() => {
@@ -267,7 +268,7 @@ function validateAttachmentFiles(required: { files: File[]; t: I18nContextValue[
     const kind = chatUploadKind({ name: file.name });
     if (kind === 'media' && !imageTypes.includes(file.type)) throw new Error(t('Attach a PNG, JPEG, WebP, PDF, CSV, TXT, Markdown or JSON file.'));
     if (!chatAttachmentSchema.shape.name.safeParse(file.name).success || !file.size) throw new Error(t('Each attachment needs a valid name and at least one byte.'));
-    if (kind === 'document' && file.size > chatDocumentMaxBytes) throw new Error(t('Each document must be 10 MiB or smaller.'));
+    if (kind === 'document' && file.size > chatDocumentMaxBytes) throw new Error(t('Each document must be 100 MiB or smaller.'));
     if (kind === 'zip' && file.size > addonPackageMaxBytes) throw new Error(t('Choose a folder or ZIP up to 32 MiB and 4096 files.'));
     if (kind === 'media' && file.size > chatImageMaxBytes) throw new Error(t('Each image must be 25 MiB or smaller.'));
   });

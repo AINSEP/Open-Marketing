@@ -268,16 +268,24 @@ it('safe argv drops configuration-bearing values and obvious credentials before 
  expect(argv).toContain('sandbox_mode="read-only"'); expect(JSON.stringify(argv)).not.toContain('must-not-log'); expect(argv).not.toContain('/private/config');
 });
 
-it.each(['missing', 'not-installed', 'full-access', 'no-bridge'] as const)('rejects %s before inference and never switches runtime', async reason => {
+it.each(['missing', 'not-installed', 'no-bridge'] as const)('rejects %s before inference and never switches runtime', async reason => {
  const f = await cliFixture({ adapter: 'jini' });
  try {
   if (reason === 'missing') f.detection.authStatus = 'missing';
   if (reason === 'not-installed') f.detection.available = false;
-  if (reason === 'full-access') f.detection.fullCliAccessOnly = true;
   if (reason === 'no-bridge') f.detection.mcpHttp = false;
   await f.runtime.startRun(f.request);
   await vi.waitFor(async () => expect(await f.runtime.events({ runId: 'run', after: 0, limit: 100 })).toMatchObject({ ok: true, value: [{ kind: 'started' }, { kind: 'agent_plugins' }, { kind: 'error' }] }));
   expect(f.launches).toEqual([]); expect(f.prepared()).toBe(0);
+ } finally { await f.close(); }
+});
+it('lets a runtime with a full-access notice start when it can enforce the selected permissions', async () => {
+ const f = await cliFixture({ adapter: 'jini' });
+ try {
+  f.detection.fullCliAccessOnly = true;
+  await f.runtime.startRun(f.request);
+  await f.entered;
+  expect(f.launches).toHaveLength(1);
  } finally { await f.close(); }
 });
 it('a run deadline cancels the actual Jini process adapter and reports timeout without native error text', async () => {

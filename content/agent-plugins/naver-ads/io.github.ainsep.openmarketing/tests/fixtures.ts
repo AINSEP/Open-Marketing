@@ -17,16 +17,17 @@ export function fixture(required: { response?: () => Response | Promise<Response
   const calls: { url: string; init: RequestInit }[] = [];
   const credentialCalls: { connectionId: string; accountId: string }[] = [];
   const observations: ObserverEvent[] = [];
-  const configuration = { scope: context.scope, connectionId: "connection", accountId: "222", credentialCustomerId: "111", admitted: true };
+  const host = { enabled: true };
+  const configuration = { scope: context.scope, connectionId: "connection", accountId: "222", credentialCustomerId: "111" };
   const dependencies: NaverDependencies = {
     configuration: { scope: configuration.scope, connectionId: configuration.connectionId, accountId: configuration.accountId },
     credentials: { async access(input) { credentialCalls.push(input); required.credentialHook?.(); return { ok: true, value: { accessToken: required.credential ?? JSON.stringify({ apiKey: "fixture-license", secretKey: "fixture-secret", customerId: "111" }) } }; } },
-    fetch: async (url, init) => { if (!configuration.admitted) throw new Error("Host guarded fetch denied"); calls.push({ url: String(url), init: init ?? {} }); return required.response ? required.response() : Response.json([campaign]); },
+    fetch: async (url, init) => { if (!host.enabled) throw new Error("Host guarded fetch denied"); calls.push({ url: String(url), init: init ?? {} }); return required.response ? required.response() : Response.json([campaign]); },
     createDeadline: () => new AbortController().signal,
     clock: { now: () => now },
     observer: { observe(event) { if (required.observerThrows) throw new Error("Fixture observer failure"); observations.push(event); } },
   };
-  return { adapter: createNaverAdsAdapter(dependencies), dependencies, configuration, calls, credentialCalls, observations };
+  return { adapter: createNaverAdsAdapter(dependencies), dependencies, configuration, host, calls, credentialCalls, observations };
 }
 
 /** Independent daily and hierarchy fixtures follow the documented selected wire responses. */

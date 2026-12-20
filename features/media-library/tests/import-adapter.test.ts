@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto';
 import { it, expect, vi } from 'vitest';
+import { MEDIA_MAX_UPLOAD_BYTES } from '@jini-ai/cms/media';
 import { MediaImportValidationError } from '@jini-ai/cms/media/import';
 import { chatDocumentMaxBytes, chatImageMaxBytes } from '@open-marketing/contracts';
 import { createImageInspectionAdapter, createJiniGuardedAssetImport, createJiniMediaAdapter, createMemoryImageInspection, createMemoryGuardedAssetImport, createMediaLibrary } from '../index.js';
@@ -19,6 +20,21 @@ it('published ingestion attributes the canonical asset and forwards bounded corr
       'x-correlation-id': 'correlation', 'x-trace-id': 'trace', 'x-run-id': 'run' } });
   expect(await config.dependencies.blobStore.get({ storageKey: result.blob.storageKey })).toEqual(bytes);
 });
+it('imports explicitly selected local images for the scoped owner', async () => {
+  const fixture = importFixture();
+  const send = vi.fn(async () => ({ ...imageResponse, finalUrl: 'http://127.0.0.1:8080/image.png' }));
+  const localClient = vi.fn(() => ({ send }));
+  const port = createJiniGuardedAssetImport({ ...fixture.config, localClient,
+    outboundGuard: { send: input => input.httpClient.send({ request: input.request }) } });
+  const local = { ...request, sourceUrl: 'http://127.0.0.1:8080/image.png', allowLocal: true };
+  expect(await port.import({ context: { ...context, principal: { kind: 'agent', runId: 'run', agentInstanceId: 'fixture' } }, request: local }))
+    .toMatchObject({ ok: false, error: { code: 'forbidden' } });
+  expect(send).not.toHaveBeenCalled();
+  expect(await port.import({ context, request: local })).toMatchObject({ ok: true });
+  expect(localClient).toHaveBeenCalledWith({ url: new URL(local.sourceUrl), host: '127.0.0.1' });
+  expect(send).toHaveBeenCalledTimes(1);
+});
+
 it('MIME comes from actual bytes, ignoring a hostile header and filename', async () => {
   const fixture = importFixture(); fixture.reply({ response: { ...imageResponse, headers: { 'content-type': 'text/html' }, finalUrl: 'https://example.com/page.html' } });
   const imported = value({ outcome: await fixture.port.import({ context, request }) });
@@ -139,7 +155,7 @@ it('direct image uploads reject ZIP, GIF, oversize and unsafe names before stora
   expect(fixture.requests).toEqual([]);
 });
 
-it('admits guarded documents at 10 MiB and refuses empty, oversized, and renamed executable bytes', async () => {
+it('admits guarded documents at the CMS ceiling and refuses empty, oversized, and renamed executable bytes', async () => {
   const fixture = importFixture();
   const upload = { context, kind: 'document' as const, contentTypes: chatTypes };
   const encode = new TextEncoder();
@@ -151,7 +167,7 @@ it('admits guarded documents at 10 MiB and refuses empty, oversized, and renamed
   }
   expect(await fixture.port.upload({ ...upload, filename: 'large.csv', bytes: new Uint8Array(chatDocumentMaxBytes + 1) })).toMatchObject({ ok: false, error: { code: 'limit_exceeded' } });
   expect(await fixture.config.dependencies.mediaRepo.list({ workspaceId: context.scope.workspaceId })).toEqual([]);
-  const bytesAtCap = new Uint8Array(chatDocumentMaxBytes).fill(97);
+  const bytesAtCap = new Uint8Array(MEDIA_MAX_UPLOAD_BYTES).fill(97);
   const first = value({ outcome: await fixture.port.upload({ ...upload, filename: 'private.markdown', bytes: bytesAtCap }) });
   const second = value({ outcome: await fixture.port.upload({ ...upload, filename: 'same-bytes.txt', bytes: bytesAtCap }) });
   expect(first.record).toMatchObject({ kind: 'document', originalFilename: 'private.markdown', source: { contentType: 'text/markdown' } });
