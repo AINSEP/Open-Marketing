@@ -18,13 +18,25 @@ import { failure } from "./transport.ts";
  */
 export function createReadTools({ plugin, context }: { plugin: GoogleBusinessProfilePlugin; context: Context }): readonly McpToolDef[] {
   return [
-    { name: "list_locations", description: "List one page of locations in the host-bound Google account.", annotations: { readOnlyHint: true }, inputSchema: z.toJSONSchema(locationInputSchema.omit({ context: true })) as McpToolDef["inputSchema"],
+    { name: "list_locations", description: `List one page of locations for the Google Business Profile account bound to this connection.
+Use when: You need the names and display titles of accessible business locations.
+Don't use when: You want daily activity counts for the bound location — use read_performance instead.
+Arguments: Omit pageToken for the first page. Reuse the returned nextPageToken to continue.
+Returns: The locations array with name and title, plus optional nextPageToken and totalSize.
+Side effects: None; read-only.
+Fails when: The Google authorization expires (unauthenticated), the bound account cannot be accessed (forbidden), or the locations response fails schema validation (invalid_input).`, annotations: { readOnlyHint: true }, inputSchema: z.toJSONSchema(locationInputSchema.omit({ context: true })) as McpToolDef["inputSchema"],
       async handler({ args, ctx }) {
         const input = parseBoundary({ schema: locationInputSchema, input: { ...args, context } });
         if (!input.ok) return input;
         return plugin.listLocations(input.value, { signal: ctx.signal });
       } },
-    { name: "read_performance", description: "Read up to 366 days [start,end) for the host-bound location. Call clicks are not completed calls.", annotations: { readOnlyHint: true }, inputSchema: z.toJSONSchema(performanceInputSchema.omit({ context: true })) as McpToolDef["inputSchema"],
+    { name: "read_performance", description: `Read daily views, call clicks, website clicks and direction requests for the bound business location.
+Use when: You want to see how a Google Business Profile performed over a specific period.
+Don't use when: You need the locations available in the connection — use list_locations instead.
+Arguments: Send an inclusive start date and exclusive end date. The limit is 366 days and the location comes from the saved binding.
+Returns: The bound locationName, date window and rows with daily counts. A null metric means evidence is absent. Call clicks count taps, not completed calls.
+Side effects: None; read-only.
+Fails when: Dates or daily series are invalid (invalid_input), location access is denied (forbidden), or the read deadline expires (expired).`, annotations: { readOnlyHint: true }, inputSchema: z.toJSONSchema(performanceInputSchema.omit({ context: true })) as McpToolDef["inputSchema"],
       async handler({ args, ctx }) {
         const input = parseBoundary({ schema: performanceInputSchema, input: { ...args, context } });
         if (!input.ok) return input;

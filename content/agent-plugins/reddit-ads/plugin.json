@@ -2,7 +2,7 @@
   "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
   "name": "reddit-ads",
   "version": "0.1.0",
-  "description": "Reddit v3 business discovery and provider reports; account/campaign lists blocked pending evidence.",
+  "description": "Read the Reddit Ads guide to businesses and available reports.\nUse when: checking Reddit business access or determining the supported reporting workflow.\nDon't use when: You need a workspace result immediately — use om_measure_results instead.\nArguments: Select the Reddit Ads skill for the package instructions.\nReturns: Guide text about Reddit discovery, reports and current restrictions.\nSide effects: None; read-only.\nFails when: The Reddit Ads install changed between discovering and reading the guide (conflict).",
   "license": "Apache-2.0",
   "extensions": {
     "io.github.ainsep.openmarketing": {

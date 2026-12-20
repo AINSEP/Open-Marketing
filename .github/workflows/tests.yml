@@ -97,6 +97,9 @@ jobs:
         if: matrix.project.name == 'studio'
         run: pnpm exec playwright-core install --with-deps chromium
       - name: Test with coverage
+        env:
+          # The server catalog boot tests add to the retained coverage data.
+          NODE_OPTIONS: ${{ matrix.project.name == 'server' && '--max-old-space-size=6144' || '' }}
         run: >
           pnpm --filter "${{ matrix.project.filter }}" --no-bail --workspace-concurrency=1 run test
           --coverage.enabled --coverage.include='src/**/*.{ts,tsx,js,mjs,cjs,cts}' --coverage.include='index.ts'

@@ -22,20 +22,20 @@ export type LeadAttribution = z.infer<typeof leadAttributionSchema>;
 export type Lead = z.infer<typeof leadSchema>;
 export type LeadStageEvent = z.infer<typeof leadStageEventSchema>;
 export const captureSchema = z.strictObject({ context: callContextSchema, subjectId: opaqueId, source: leadSourceSchema, occurredAt: epochSchema, attribution: leadAttributionSchema, manual: manualLeadProfileSchema.optional() });
-export const stageSchema = z.strictObject({ context: callContextSchema, leadId: opaqueId, to: leadStageSchema, expectedRevision: epochSchema.min(1).max(Number.MAX_SAFE_INTEGER - 1), changeId: opaqueId });
-export const getSchema = z.strictObject({ context: callContextSchema, leadId: opaqueId });
-export const inboxPageSchema = pageQuerySchema.safeExtend({ cursor: opaqueId.optional() });
+export const stageSchema = z.strictObject({ context: callContextSchema, leadId: opaqueId.describe("Lead ID from the inbox."), to: leadStageSchema.describe("Stage to move the lead to."), expectedRevision: epochSchema.min(1).max(Number.MAX_SAFE_INTEGER - 1).describe("Current revision returned by the lead lookup."), changeId: opaqueId.describe("Stable ID for this stage change.") });
+export const getSchema = z.strictObject({ context: callContextSchema, leadId: opaqueId.describe("Lead ID from the inbox or a lead creation result.") });
+export const inboxPageSchema = pageQuerySchema.safeExtend({ cursor: opaqueId.optional().describe("Cursor from the previous inbox page.") });
 export const listSchema = z.strictObject({ context: callContextSchema, query: z.strictObject({
-  stage: leadStageSchema.optional(), page: inboxPageSchema, tag: leadTagSchema.optional(), leadId: opaqueId.optional(),
-  source: manualLeadProfileSchema.shape.source.optional(), campaign: campaignKeySchema.optional(),
-  createdAt: timeWindowSchema.optional(),
+  stage: leadStageSchema.optional().describe("Only leads in this stage."), page: inboxPageSchema.describe("Pagination for the filtered results."), tag: leadTagSchema.optional().describe("Only leads with this tag."), leadId: opaqueId.optional().describe("Only the lead with this exact ID."),
+  source: manualLeadProfileSchema.shape.source.optional().describe("Filter by the saved manual Source label."), campaign: campaignKeySchema.optional().describe("Filter by verified campaign attribution."),
+  createdAt: timeWindowSchema.optional().describe("Filter by lead creation time."),
   /** Case-insensitive text match on the manual name or Source. */
-  query: z.string().trim().min(1).max(100).optional(), subjectId: opaqueId.optional(),
-}) });
-export const changeTagSchema = z.strictObject({ context: callContextSchema, changeId: opaqueId, tag: leadTagSchema,
-  leadIds: z.array(opaqueId).min(1).max(100).refine(ids => new Set(ids).size === ids.length), present: z.boolean() });
+  query: z.string().trim().min(1).max(100).optional().describe("Case-insensitive text match on manual lead name or Source."), subjectId: opaqueId.optional().describe("Only leads for this contact subject ID."),
+}).describe("Filters and pagination for the lead inbox.") });
+export const changeTagSchema = z.strictObject({ context: callContextSchema, changeId: opaqueId.describe("Stable ID for this tag change."), tag: leadTagSchema.describe("Exact inbox tag to add or remove."),
+  leadIds: z.array(opaqueId).min(1).max(100).refine(ids => new Set(ids).size === ids.length).describe("Unique IDs of selected leads."), present: z.boolean() });
 export const undoTagSchema = z.strictObject({ context: callContextSchema, changeId: opaqueId, undoes: opaqueId });
-export const historySchema = getSchema.extend({ page: pageQuerySchema.safeExtend({ cursor: z.string().max(16).regex(/^[1-9][0-9]*$/).refine(value => Number.isSafeInteger(Number(value))).optional() }) });
+export const historySchema = getSchema.extend({ page: pageQuerySchema.safeExtend({ cursor: z.string().max(16).regex(/^[1-9][0-9]*$/).refine(value => Number.isSafeInteger(Number(value))).optional().describe("Cursor from the prior lead history page.") }).describe("Pagination for the stage history.") });
 export const purgeSchema = z.strictObject({ context: callContextSchema, subjectId: opaqueId });
 /** Half-open creation-time cohort for one attributed plugin/account; 32 days covers 31 local days across DST. */
 export const cohortSchema = z.strictObject({ context: callContextSchema, pluginId: campaignKeySchema.shape.pluginId, accountId: campaignKeySchema.shape.accountId,

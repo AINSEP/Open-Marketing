@@ -2,7 +2,7 @@
   "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
   "name": "google",
   "version": "0.1.0",
-  "description": "Gemini model choices, thinking settings, pricing and API-key connection form.",
+  "description": "Read the Gemini integration and model guidance supplied by this package.\nUse when: checking what this package offers before configuring a Google model.\nDon't use when: You need a workspace result immediately — use om_assistant_settings_get instead.\nArguments: Call without fields to read this package's guidance record.\nReturns: Package source identity and any guidance exposed by the installation.\nSide effects: None; read-only.\nFails when: The Gemini guide has been disabled since discovery (conflict).",
   "license": "Apache-2.0",
   "extensions": {
     "io.github.ainsep.openmarketing": {

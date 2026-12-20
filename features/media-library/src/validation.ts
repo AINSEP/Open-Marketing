@@ -6,17 +6,17 @@ import { parseImportUrl } from '@jini-ai/cms/media/import';
 
 /** Marketing evidence is bounded and separate from Jini editorial records. */
 export const provenanceSchema = z.strictObject({
-  operationId: idSchema, source: z.string().min(1).max(2048), prompt: z.string().max(16000).nullable(),
-  model: z.string().min(1).max(256).nullable(), seed: z.number().int().safe().nullable(), cost: moneySchema.nullable(),
-  vendorTerms: z.strictObject({ url: z.url().max(2048), digest: digestSchema, observedAt: epochSchema }).nullable(),
-  rights: z.strictObject({ evidenceId: idSchema, license: z.string().min(1).max(1024), permittedUses: z.array(idSchema).max(100) }),
-  generationId: idSchema.optional(), quoteId: idSchema.optional(), providerJobId: idSchema.optional(), reservationId: idSchema.optional(),
+  operationId: idSchema.describe('Stable ID of the operation that created or imported the asset.'), source: z.string().min(1).max(2048).describe('Documented source of the asset.'), prompt: z.string().max(16000).nullable().describe('Generation prompt, or null for a non-generated asset.'),
+  model: z.string().min(1).max(256).nullable().describe('Generation model, when known.'), seed: z.number().int().safe().nullable().describe('Generation seed, when known.'), cost: moneySchema.nullable().describe('Recorded cost if available.'),
+  vendorTerms: z.strictObject({ url: z.url().max(2048).describe('URL of the provider terms.'), digest: digestSchema.describe('Digest of the observed terms.'), observedAt: epochSchema.describe('Time the terms were observed, in epoch milliseconds.') }).nullable().describe('Evidence of the provider terms, if applicable.'),
+  rights: z.strictObject({ evidenceId: idSchema.describe('Identifier of the rights evidence.'), license: z.string().min(1).max(1024).describe('License terms or license identifier supported by the evidence.'), permittedUses: z.array(idSchema).max(100).describe('Authorised uses described in the rights record.') }).describe('Documented rights for storing or using the asset.'),
+  generationId: idSchema.optional().describe('Originating image generation ID.'), quoteId: idSchema.optional().describe('Related generation quote ID.'), providerJobId: idSchema.optional().describe('Job ID supplied by the asset provider.'), reservationId: idSchema.optional().describe('Generation allowance reservation ID.'),
 });
 const importUrlSchema = z.url({ protocol: /^https$/ }).max(2048).refine(raw => {
   try { parseImportUrl({ raw }); return true; }
   catch { return false; }
-}, 'Image source must be an HTTPS URL without embedded credentials');
-export const importSchema = z.strictObject({ sourceUrl: importUrlSchema, operationId: idSchema, expectedDigest: digestSchema.optional(), provenance: provenanceSchema })
+}, 'Image source must be an HTTPS URL without embedded credentials').describe('Direct HTTPS image URL without embedded credentials.');
+export const importSchema = z.strictObject({ sourceUrl: importUrlSchema, operationId: idSchema.describe('Stable ID matching provenance.operationId.'), expectedDigest: digestSchema.optional().describe('Expected SHA-256 of the downloaded file, when known.'), provenance: provenanceSchema.describe('Source and usage rights for this image.') })
   .refine(value => value.operationId === value.provenance.operationId);
 const isoSchema = z.iso.datetime({ offset: true });
 const pixelsSchema = z.number().int().positive().max(8000).nullable();
@@ -55,12 +55,12 @@ export const assetSchema = z.strictObject({ record: recordSchema, blob: blobSche
 export const renditionSchema = z.strictObject({ id: idSchema, workspaceId: idSchema, assetId: idSchema, transformName: idSchema,
   version: z.number().int().positive(), storageKey: z.string().max(1024), sha256: digestSchema.optional(), createdAt: isoSchema })
   .refine(value => canonicalKey({ storageKey: value.storageKey, workspaceId: value.workspaceId }));
-export const cropRequestSchema = z.strictObject({ assetId: idSchema, placement: z.string().regex(/^[a-z][a-z0-9-]{0,63}$/), presetVersion: z.number().int().min(1).max(10000) });
+export const cropRequestSchema = z.strictObject({ assetId: idSchema.describe('Source image asset ID from the library.'), placement: z.string().regex(/^[a-z][a-z0-9-]{0,63}$/).describe('Registered placement preset name.'), presetVersion: z.number().int().min(1).max(10000).describe('Version of the placement crop preset.') });
 export const cropSchema = cropRequestSchema.extend({ cropId: idSchema, rendition: renditionSchema })
   .refine(value => value.rendition.assetId === value.assetId);
 export const querySchema = pageQuerySchema.extend({ status: z.enum(['active', 'trashed']).optional(), query: z.string().trim().max(200).optional(), folder: mediaFolderNameSchema.optional() });
 export const detailsSchema = z.strictObject({ title: z.string().min(1).max(2048).optional(), alt: z.string().max(4096).optional(), caption: z.string().max(16000).optional(), credit: z.string().max(4096).optional() });
-export const linkSchema = z.strictObject({ provenance: provenanceSchema, assetId: idSchema.optional() });
+export const linkSchema = z.strictObject({ provenance: provenanceSchema.describe('Documented origin and rights evidence.'), assetId: idSchema.optional().describe('Existing asset ID to link to this evidence, when available.') });
 export const costSchema = z.strictObject({ observationId: idSchema, operationId: idSchema, amount: moneySchema,
   kind: z.enum(['estimated', 'actual', 'correction']), correctionOf: idSchema.optional() })
   .refine(value => (value.kind === 'correction') === (value.correctionOf !== undefined))

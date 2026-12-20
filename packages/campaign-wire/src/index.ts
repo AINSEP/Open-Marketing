@@ -3,7 +3,7 @@ import { adCopySchema, idSchema, moneySchema, neutralCampaignLaunchSchema } from
 
 /** Pure campaign DTOs shared by the feature, Studio and the CLI. Deployment keeps its own strict schema. */
 const launchFields = neutralCampaignLaunchSchema.out;
-const localAd = z.strictObject({ creativeId: idSchema.optional(), destinationUrl: z.url({ protocol: /^https?$/ }).max(2048).optional(), ...adCopySchema.shape })
+const localAd = z.strictObject({ creativeId: idSchema.optional().describe("Owned Media asset ID for the ad image."), destinationUrl: z.url({ protocol: /^https?$/ }).max(2048).optional().describe("Landing page URL for the ad."), ...adCopySchema.shape })
   .refine(ad => !!(ad.creativeId || ad.destinationUrl), "Add an image or a link");
 export const campaignImageIds = ({ ads }: { ads: readonly z.infer<typeof localAd>[] }) => ads.flatMap(ad => ad.creativeId ? [ad.creativeId] : []);
 export const campaignAdsSchema = localAd.array().max(20).refine(ads => {
@@ -14,13 +14,13 @@ export const campaignAdsSchema = localAd.array().max(20).refine(ads => {
 export const campaignRevisionSchema = z.int().nonnegative();
 export const campaignDailySpendCapSchema = moneySchema.refine(value => value.minorUnits > 0);
 const localCampaignFields = { ...launchFields.pick({ name: true, objective: true, schedule: true }).shape,
-  ads: campaignAdsSchema, dailySpendCap: campaignDailySpendCapSchema };
+  ads: campaignAdsSchema.describe("Complete list of ads when replacing campaign creative."), dailySpendCap: campaignDailySpendCapSchema.describe("Daily spend cap of the local paused campaign.") };
 const localState = z.enum(["draft", "paused"]);
 export const campaignMissingItemSchema = z.enum(["image", "link", "ad account"]);
-export const campaignRefSchema = z.strictObject({ campaignId: idSchema, expectedRevision: campaignRevisionSchema });
-export const duplicateCampaignSchema = z.strictObject({ campaignId: idSchema, name: localCampaignFields.name.optional() });
-const patch = z.strictObject({ ...localCampaignFields, dailySpendCap: localCampaignFields.dailySpendCap.nullable() }).partial()
-  .refine(value => Object.keys(value).length > 0, "Change at least one setting");
+export const campaignRefSchema = z.strictObject({ campaignId: idSchema.describe("Saved local campaign ID."), expectedRevision: campaignRevisionSchema.describe("Revision from the latest campaign detail, or 0 if absent.") });
+export const duplicateCampaignSchema = z.strictObject({ campaignId: idSchema.describe("ID of the campaign to copy."), name: localCampaignFields.name.optional().describe("Name for the copy. Omit to derive it from the source name.") });
+const patch = z.strictObject({ ...localCampaignFields, dailySpendCap: localCampaignFields.dailySpendCap.nullable().describe("New daily cap for a paused plan, or null to clear it.") }).partial()
+  .refine(value => Object.keys(value).length > 0, "Change at least one setting").describe("Campaign settings to replace.");
 export const updateCampaignSchema = campaignRefSchema.extend({ patch });
 export const campaignEditReceiptSchema = z.strictObject({ campaignId: idSchema, revision: campaignRevisionSchema, localState });
 

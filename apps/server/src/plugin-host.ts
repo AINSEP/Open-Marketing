@@ -71,7 +71,13 @@ export function createExecutablePluginHost(required: ExecutablePluginHostDepende
             tierPolicy: required.tierPolicy, repo: required.activations, conflicts };
         const request = { archive: new Uint8Array([0]), deps, replace: options.replace }; // The reader retains validated files.
         const preview = await previewSitePluginInstall(request).catch(error => refuseExecutableInstall({ error }));
-        return { summary: { id: preview.id, kind: 'plugin', name: preview.name, description: '',
+        return { summary: { id: preview.id, kind: 'plugin', name: preview.name, description: `Inspect the published server-tool inventory for this installed site plugin.
+Use when: You need to see which server commands and input schemas the enabled plugin makes available.
+Don't use when: You need the providers Studio can use to draw charts — use om_chart_providers_list instead.
+Arguments: Call with no arguments to inspect this plugin. The guide's skill and reference inputs have no effect on the site plugin inventory.
+Returns: The source package and a tools array with command names and schemas. An empty array means there are no server tool contributions in the active registry.
+Side effects: None; read-only.
+Fails when: The selected ${preview.name} revision has changed (conflict), or the enabled plugin cannot be read from discovery (unavailable).`,
             version: preview.version, enabled: false, revision: input.revision },
             async commit() { await installSitePlugin({ ...request, expectedDigest: preview.digest }).catch(error => refuseExecutableInstall({ error })); } };
     }

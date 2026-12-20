@@ -2,7 +2,7 @@
   "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
   "name": "kakao-ads",
   "version": "0.1.0",
-  "description": "Kakao Moment account/campaign reads and daily BASIC reports; paste Business token only.",
+  "description": "Read the Kakao Moment account and reporting guide.\nUse when: choosing how to inspect an ad account, campaign or daily BASIC report.\nDon't use when: You need a workspace result immediately — use om_measure_results instead.\nArguments: Select the Kakao Ads skill for account and report instructions.\nReturns: The retained guide text and package identity.\nSide effects: None; read-only.\nFails when: Kakao guide selection fails when the installed revision is stale (conflict).",
   "license": "Apache-2.0",
   "extensions": {"io.github.ainsep.openmarketing": {
     "toolInputSchemas": {

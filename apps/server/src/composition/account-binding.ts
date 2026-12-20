@@ -9,7 +9,7 @@ import type { OmToolDefinition } from '../om-tool-types.js';
 import type { bindAgentPluginBackends } from './agent-plugin-backends.js';
 import { localFailure } from './local-auth.js';
 
-const inputSchema = z.strictObject({ pluginId: idSchema, connectionId: idSchema, accountId: idSchema });
+const inputSchema = z.strictObject({ pluginId: idSchema.describe('Plugin ID of the connected provider.'), connectionId: idSchema.describe('Saved connection ID from integration discovery.'), accountId: idSchema.describe('External account ID returned by that connection’s account discovery.') });
 const discoverySchema = z.object({ accounts: z.array(z.object({ accountId: idSchema })).max(100), hasMore: z.boolean() });
 
 /** Use only the plugin's admitted connection-only read. Never infer names from account IDs. */
@@ -56,7 +56,13 @@ export function bindAccountTool(required: { context: CallContext; repo: Workspac
         const settled = await existing({ ...value, context, signal });
         return settled.ok && !settled.value ? bound : settled;
     }
-    return { name: 'om_account_bind', capability: 'Account binding', description: 'Link a discovered account to this workspace.',
+    return { name: 'om_account_bind', capability: 'Account binding', description: `Link an account discovered through a saved integration to this workspace.
+Use when: You have already connected the provider and want this workspace to use a specific discovered account.
+Don't use when: You only want to check which connection is already linked — use om_account_binding_get instead.
+Arguments: Pass the plugin and connection IDs from the saved integration and the accountId returned by its account discovery.
+Returns: The saved binding with connectionId and externalAccountId. Use them to scope a later platform call.
+Side effects: Records a local account binding. It does not sign in to an account or change its platform settings.
+Fails when: Discovery did not verify the account or workspace access (forbidden), or it is already linked through another connection (conflict).`,
         effects: ['write'], policy: 'write', revision: '2', inputSchema: toolInputSchema({ schema: inputSchema }),
         parse: input => parseBoundary({ schema: inputSchema, input: input.input }),
         async preflight(input) {
@@ -84,7 +90,7 @@ export function bindAccountTool(required: { context: CallContext; repo: Workspac
             if (!found.ok || found.value) return found;
             return bindDiscovered(lookup);
         },
-        search: { keywords: ['link account', 'connect workspace', 'ad account'],
+        search: { keywords: ['link account', 'account binding', 'connect workspace', 'social business account'],
             queries: ['Can you link this ad account to my workspace?', 'Use that connected account in this workspace.'] },
     };
 }

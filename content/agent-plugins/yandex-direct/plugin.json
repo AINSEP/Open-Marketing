@@ -1,7 +1,7 @@
 {
   "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
   "name": "yandex-direct", "version": "0.1.0", "license": "Apache-2.0",
-  "description": "Yandex Direct reads, reports and grouped DRAFT deployment backend.",
+  "description": "Read the Yandex Direct guide for account reads, reports and draft deployment.\nUse when: checking Yandex reporting or planning a grouped draft campaign.\nDon't use when: You need a workspace result immediately — use om_measure_results instead.\nArguments: Select the exact Yandex Direct skill from its guide listing.\nReturns: The Yandex Direct instructions and package source identity.\nSide effects: None; read-only.\nFails when: The Yandex Direct guide request references an older package revision (conflict).",
   "extensions": { "io.github.ainsep.openmarketing": {
     "toolInputSchemas": {
       "campaign.status.v1": {"examples": [{"vendorCampaignIds": ["11"]}]},

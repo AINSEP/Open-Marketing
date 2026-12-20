@@ -3,7 +3,7 @@
   "name": "dropbox",
   "version": "1.0.0",
   "license": "Apache-2.0",
-  "description": "Sign in to Dropbox to share view links for files in Media.",
+  "description": "Read the Dropbox connection and Media sharing guide.\nUse when: choosing or setting up Dropbox as a destination for a Media sharing link.\nDon't use when: you are ready to create the file's view link — use media_share instead.\nArguments: Select the Dropbox skill by the name listed on this command.\nReturns: The package identity and instructions for Dropbox setup or sharing.\nSide effects: None; read-only.\nFails when: The installed Dropbox guide has changed since discovery (conflict).",
   "extensions": {
     "io.github.ainsep.openmarketing": {
       "enabled": true,

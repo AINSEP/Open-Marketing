@@ -22,15 +22,15 @@ const sampleSizeResultSchema = z.discriminatedUnion("status", [
 ]);
 type SampleSizeResult = z.infer<typeof sampleSizeResultSchema>;
 
-const armSchema = z.strictObject({ assignedUnits: count, qualifiedLeads: count, spend: integer.nullable().describe("Exact account-currency micros, or null when unavailable.") })
+const armSchema = z.strictObject({ assignedUnits: count.describe("Number of unique units assigned to this arm."), qualifiedLeads: count.describe("Number of assigned units that became qualified leads."), spend: integer.nullable().describe("Exact account-currency micros, or null when unavailable.") })
   .refine(value => value.qualifiedLeads <= value.assignedUnits);
 /** Each unit has one binary outcome. observationComplete includes the outcome-lag window;
  * randomizedAssignment asserts independent randomized units. All evidence is caller-supplied. */
 export const abReadoutInputSchema = z.strictObject({
   baseline: sampleSizeInputSchema.shape.baseline, absoluteLift: sampleSizeInputSchema.shape.absoluteLift,
-  control: armSchema, treatment: armSchema, currency: moneySchema.shape.currency, targetCplMicros: integer.nullable().describe("Owner's acceptable cost per qualified lead in account-currency micros; null means unknown."),
+  control: armSchema.describe("Observed aggregates for the original experience."), treatment: armSchema.describe("Observed aggregates for the tested variation."), currency: moneySchema.shape.currency, targetCplMicros: integer.nullable().describe("Owner's acceptable cost per qualified lead in account-currency micros; null means unknown."),
   observationComplete: z.boolean().describe("Both the planned observation and outcome-lag windows are complete."),
-  randomizedAssignment: z.boolean().describe("Units were assigned independently and randomly to the planned equal-allocation arms."), guardrailsPassed: z.boolean(),
+  randomizedAssignment: z.boolean().describe("Units were assigned independently and randomly to the planned equal-allocation arms."), guardrailsPassed: z.boolean().describe("Whether the experiment met its guardrail criteria."),
 }).refine(value => value.baseline + value.absoluteLift < 1);
 export type AbReadoutInput = z.infer<typeof abReadoutInputSchema>;
 const costGoalSchema = z.strictObject({ spend: integer.nullable(), cplMicros: ratioResultSchema,
@@ -47,12 +47,12 @@ const abReadoutSchema = z.strictObject({
 });
 type AbReadout = z.infer<typeof abReadoutSchema>;
 
-const periodSchema = z.strictObject({ days: metricDaysSchema,
-  metrics: metricValuesSchema.pick({ spend: true, impressions: true, clicks: true }),
-  reach: integer.nullable().describe("Deduplicated reach for this whole period, never summed daily reach."), qualifiedLeads: count.nullable(), complete: z.boolean() });
+const periodSchema = z.strictObject({ days: metricDaysSchema.describe("Whole-period calendar bounds."),
+  metrics: metricValuesSchema.pick({ spend: true, impressions: true, clicks: true }).describe("Totals for this whole period."),
+  reach: integer.nullable().describe("Deduplicated reach for this whole period, never summed daily reach."), qualifiedLeads: count.nullable().describe("Qualified leads credited to this period, or null if unknown."), complete: z.boolean().describe("Whether the entire observation period is complete.") });
 /** Period reach is deduplicated over each whole window. unchangedSetup asserts the same
  * creative, audience, placement, objective and account timezone in both periods. */
-export const creativeFatigueInputSchema = z.strictObject({ previous: periodSchema, current: periodSchema,
+export const creativeFatigueInputSchema = z.strictObject({ previous: periodSchema.describe("Earlier comparable observation window."), current: periodSchema.describe("Later comparable observation window."),
   unchangedSetup: z.boolean().describe("Same creative, audience, placement, objective and account timezone across both periods."),
   currency: moneySchema.shape.currency, targetCplMicros: abReadoutInputSchema.shape.targetCplMicros });
 export type CreativeFatigueInput = z.infer<typeof creativeFatigueInputSchema>;

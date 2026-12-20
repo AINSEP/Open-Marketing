@@ -11,9 +11,16 @@ export type FormSettings = {
     ids: IdPort;
 };
 
-const getForm = z.strictObject({ slug: idSchema });
-const fieldEdit = z.strictObject({ id: idSchema, label: z.string().trim().min(1).max(200), required: z.boolean() });
-const editForm = getForm.extend({ expectedPublicationId: idSchema, fields: fieldEdit.array().min(1).max(20) });
+const getForm = z.strictObject({ slug: idSchema.describe('Published form slug from om_forms_list.') });
+const fieldEdit = z.strictObject({
+    id: idSchema.describe('Field ID from the current form publication.'),
+    label: z.string().trim().min(1).max(200).describe('Label shown beside this field.'),
+    required: z.boolean().describe('Whether visitors must complete this field. Existing consent settings are preserved.'),
+});
+const editForm = getForm.extend({
+    expectedPublicationId: idSchema.describe('Current publicationId returned by om_forms_get.'),
+    fields: fieldEdit.array().min(1).max(20).describe('Every field on the current form, once each.'),
+});
 type Edit = z.infer<typeof editForm>;
 const publishedItems = z.array(z.strictObject({ slug: idSchema, publicationId: idSchema })).max(10);
 
@@ -43,11 +50,33 @@ export function formSettingsDefinitions(required: { formSettings?: FormSettings 
     const settings = required.formSettings;
     if (!settings) return [];
     return [
-        serviceDefinition({ name: 'om_forms_list', capability: 'List published lead forms', policy: 'read', schema: z.strictObject({}),
+        { ...serviceDefinition({ name: 'om_forms_list', capability: `List published lead forms in this workspace.
+Use when: You need to find a live lead form before inspecting its fields.
+Don't use when: You know the form slug and need its current fields — use om_forms_get instead.
+Arguments: The workspace comes from the current session.
+Returns: Up to ten slug and publicationId pairs. Pass slug to om_forms_get.
+Side effects: None; read-only.
+Fails when: The forms service receives a cancellation (cancelled) or the result exceeds the publication listing bound (unavailable)`, policy: 'read', schema: z.strictObject({}),
             outputSchema: publishedItems, invoke: ({ context, signal }) => settings.forms.listPublished({ context }, { signal }) }),
-        serviceDefinition({ name: 'om_forms_get', capability: 'Read the current version of a published form', policy: 'read', schema: getForm,
+            search: { keywords: ['published forms', 'lead form list', 'form slugs'],
+                queries: ['Which enquiry forms are live?', 'Find the signup forms we have published.'] } },
+        { ...serviceDefinition({ name: 'om_forms_get', capability: `Read the latest published version of a lead form.
+Use when: You have a form slug and need its field labels, required fields or consent settings.
+Don't use when: You need to discover form slugs — use om_forms_list instead.
+Arguments: Get slug from om_forms_list.
+Returns: The current publication. Use fields and publicationId to prepare an update with om_forms_edit.
+Side effects: None; read-only.
+Fails when: No publication exists for the slug (not_implemented) or the input is malformed (invalid_input)`, policy: 'read', schema: getForm,
             outputSchema: publicationSchema, invoke: ({ context, value, signal }) => readPublication({ settings, context, ...value, signal }) }),
-        { ...serviceDefinition({ name: 'om_forms_edit', capability: 'Publish a new version with updated lead form labels and required fields',
+            search: { keywords: ['inspect form', 'published form fields', 'form consent'],
+                queries: ['Which fields are required on our enquiry form?', 'Show the live signup form settings.'] } },
+        { ...serviceDefinition({ name: 'om_forms_edit', capability: `Publish updated labels and required field settings for a lead form.
+Use when: An existing published form needs a wording change or a different required field setting.
+Don't use when: You only need to inspect field settings — use om_forms_get instead.
+Arguments: Copy publicationId into expectedPublicationId and send all field IDs from om_forms_get.
+Returns: The saved publication. Use its publicationId for the new version.
+Side effects: Adds a published version and preserves earlier versions and consent fields.
+Fails when: The form is absent (not_implemented), the current publication changed (conflict), or the field IDs do not match (invalid_input)`,
             policy: 'write', effects: ['publish'], schema: editForm, outputSchema: publicationSchema,
             invoke: async ({ context, value, signal }) => {
                 const prepared = await prepareEdit({ settings, context, value, signal });
@@ -55,6 +84,8 @@ export function formSettingsDefinitions(required: { formSettings?: FormSettings 
                 const publication = { ...prepared.value, publicationId: settings.ids.next({}), version: prepared.value.version + 1, publishedAt: settings.clock.now({}) };
                 return settings.forms.publish({ context, publication }, { signal });
             } }),
+            search: { keywords: ['edit form labels', 'required fields', 'update published form'],
+                queries: ['Make the company field mandatory on our enquiry form.', 'Change the label on the work email field.'] },
             preflight: async ({ context, input, signal }: { context: CallContext; input: unknown; signal?: AbortSignal }) => {
                 const prepared = await prepareEdit({ settings, context, value: editForm.parse(input), signal });
                 return prepared.ok ? { ok: true as const, value: undefined } : prepared;

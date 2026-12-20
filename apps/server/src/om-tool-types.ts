@@ -44,8 +44,8 @@ export type StoredToolOperation = Omit<z.infer<typeof storedToolOperationSchema>
 
 /** Local sandbox generation input; the server owns capability/configuration/pricing/digests.
  * A vendor binding must replace this explicitly labelled fixture before accepting vendor models. */
-export const creativeToolInputSchema = z.strictObject({ prompt: z.string().min(1).max(32768), surface: z.enum(['image', 'video', 'audio']),
-    model: z.literal('sandbox'), rightsEvidenceId: idSchema, deadlineAt: epochSchema });
+export const creativeToolInputSchema = z.strictObject({ prompt: z.string().min(1).max(32768).describe('Prompt for the test image.'), surface: z.enum(['image', 'video', 'audio']).describe('Output surface. The sandbox renderer only supports image.'),
+    model: z.literal('sandbox').describe('Use the free local sandbox renderer.'), rightsEvidenceId: idSchema.describe('Existing rights evidence allowing the creative request.'), deadlineAt: epochSchema.describe('Operation deadline in Unix epoch milliseconds.') });
 export type CreativeToolInput = z.infer<typeof creativeToolInputSchema>;
 /** Application binding to the real creative lifecycle plus the one verified safety dispatcher. */
 export interface CreativeToolBinding {
