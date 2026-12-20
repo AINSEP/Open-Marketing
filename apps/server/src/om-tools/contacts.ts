@@ -76,12 +76,6 @@ export function privacyDefinitions(required: { privacy?: PrivacyService }) {
 }
 
 const manualStage = leadStageInputSchema.omit({ context: true });
-function manualQualification(input: { context: CallContext; to: z.infer<typeof manualStage>['to'] }): Outcome<void> {
-    return input.to === 'qualified' && input.context.principal.kind !== 'owner'
-        ? localFailure({ code: 'forbidden', message: 'Use verified evidence to qualify a lead, or ask the owner to change its stage manually in Leads.' })
-        : { ok: true, value: undefined };
-}
-
 /** Manual lifecycle changes and evidence-scoped changes are distinct local tools. */
 export function leadDefinitions(required: { leads?: LeadsService }) {
     const leads = required.leads;
@@ -99,16 +93,10 @@ export function leadDefinitions(required: { leads?: LeadsService }) {
             invoke: ({ context, value, signal }) => leads.history({ context, ...value }, { signal }) }),
             search: { keywords: ['lead timeline', 'stage history', 'qualified when'],
                 queries: ['When did that lead become qualified?', 'Can I see the history for this prospect?'] } },
-        { ...serviceDefinition({ name: 'om_leads_set_stage', capability: 'Move a lead to a different stage. Only the owner can qualify without verified evidence. For qualification based on a campaign or ad, use om_leads_qualify_verified', policy: 'write', ownerOnly: true, ownerRoute: 'setLeadStage',
-            schema: manualStage, invoke: ({ context, value, signal }) => {
-                const gate = manualQualification({ context, to: value.to });
-                return gate.ok ? leads.setStage({ context, ...value }, { signal }) : Promise.resolve(gate);
-            } }),
+        { ...serviceDefinition({ name: 'om_leads_set_stage', capability: 'Move a lead to a different stage. For qualification based on a campaign or ad, use om_leads_qualify_verified', policy: 'write', sideEffects: 'local', ownerRoute: 'setLeadStage',
+            schema: manualStage, invoke: ({ context, value, signal }) => leads.setStage({ context, ...value }, { signal }) }),
             search: { keywords: ['change sales stage', 'mark lead', 'move prospect'],
-                queries: ['Can you move this lead to contacted?', 'Mark this prospect as lost.'] },
-            async preflight({ context, input }: { context: CallContext; input: unknown }) {
-                return manualQualification({ context, to: manualStage.parse(input).to });
-            } },
+                queries: ['Can you move this lead to contacted?', 'Mark this prospect as lost.'] } },
         ...leadTagDefinitions({ leads }),
         ...leadEvidenceDefinitions({ leads }),
     ];
