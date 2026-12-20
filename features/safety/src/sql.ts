@@ -1,5 +1,5 @@
 import type { CallContext, ClockPort, IdPort, ObserverPort, Outcome, SqlSession, UnitOfWork } from "@open-marketing/contracts";
-import type { SafetyRepoPort } from "./ports.js";
+import type { SafetyRepoPort, SafetyCalendarPort } from "./ports.js";
 import type { SafetyState, StateStore, StateChange } from "./state.js";
 import { initialState, validTimezone } from "./state.js";
 import { failure, scopeKey } from "./rules.js";
@@ -41,8 +41,8 @@ async function appendSqlJournal(required: { context: CallContext; session: Safet
  }
 }
 /** SQL repo uses an injected db port only; no driver or connection construction. State and financial journal rollback on errors. @example createSqlSafetyRepo({ db: serverDb, clock, ids, ownerTimezone, observer }) @complexity O(s) per transaction, <=4MiB aggregate; serializes one scope. */
-export function createSqlSafetyRepo(required: { db: SafetySqlDatabase; clock: ClockPort; ids: IdPort; ownerTimezone: string; observer: ObserverPort }): SafetyRepoPort {
- if (!validTimezone({ timezone: required.ownerTimezone })) throw new Error("Owner timezone is required");
+export function createSqlSafetyRepo(required: { db: SafetySqlDatabase; clock: ClockPort; ids: IdPort; ownerTimezone: string; observer: ObserverPort; calendar?: SafetyCalendarPort }): SafetyRepoPort {
+ if (!validTimezone({ timezone: required.ownerTimezone, calendar: required.calendar })) throw new Error("Owner timezone is required");
  const store: StateStore = {
   async read(input) {
    try {

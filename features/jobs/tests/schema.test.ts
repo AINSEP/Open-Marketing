@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { canonicalJson } from "../src/schema.js";
+import { canonicalJson, decodeJob } from "../src/schema.js";
 import { createMemoryJobRepo } from "../index.js";
 import { clockFixture, context, idsFixture, job, policy } from "./fixtures.js";
 describe("bounded canonical job JSON", () => {
@@ -20,4 +20,12 @@ describe("bounded canonical job JSON", () => {
         expect(await repo.enqueue({ context, job: { ...job, payload: { escaped: "\n".repeat(140000) } } })).toMatchObject({ ok: false, error: { code: "invalid_input" } });
         expect(await repo.claim({ worker: { workerId: "worker" } })).toEqual({ ok: true, value: null });
     });
+});
+
+it("round-trips the persisted job payload and its argument digest byte for byte", () => {
+    const payload = { "10": "ten", "2": "two", "\ue000": "bmp", "🧪": "astral", a: [2, 1] };
+    const argumentsDigest = "6ff74050889d9f962981c65b529916739fa27a00c8685e7f6f598fd8dc9f3a87";
+    const persisted = '{"argumentsDigest":"6ff74050889d9f962981c65b529916739fa27a00c8685e7f6f598fd8dc9f3a87","handler":"write","idempotencyKey":"key","operationId":"operation","payload":{"2":"two","10":"ten","a":[2,1],"🧪":"astral","\uE000":"bmp"}}';
+    expect(canonicalJson({ value: { ...job, argumentsDigest, payload } })).toBe(persisted);
+    expect(decodeJob({ payload: persisted })).toEqual({ ...job, argumentsDigest, payload });
 });

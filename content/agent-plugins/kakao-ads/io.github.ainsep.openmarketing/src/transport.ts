@@ -87,6 +87,7 @@ export function checkCredential(required: { input: unknown; now: number }): Outc
  */
 export async function requestKakaoRead(required: { dependencies: Pick<KakaoDependencies, "fetch"> & Partial<Pick<KakaoDependencies, "createDeadlineSignal">>; request: KakaoWireRequest; token: string }, optional?: CallOptions): Promise<Outcome<{ status: number; body: unknown }>> {
   if (optional?.signal?.aborted) return failure({ code: "cancelled" });
+  // JINI gap: this deadline port injects an AbortSignal, while createDeadlineSignal takes a cancellable wait.
   const signal = AbortSignal.any([required.dependencies.createDeadlineSignal?.({ timeoutMs: 15000 }), optional?.signal].filter(value => value !== undefined));
   try {
     const headers: Record<string, string> = { Authorization: "Bearer " + required.token };

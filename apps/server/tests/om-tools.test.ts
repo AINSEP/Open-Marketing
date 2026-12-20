@@ -1,3 +1,6 @@
+import { bindAssistantEventReads } from '../src/assistant-event-reads.js';
+import { createKernelSqliteEventLog } from '../src/composition/assistant-event-log.js';
+import { assistantEventLimit } from '../src/run-limits.js';
 import { META_TOOLS, scriptedCall } from '@jini-ai/mcp';
 import type { UnitOfWork } from '@open-marketing/contracts';
 /** Written-only A3 contract/security/boot regressions. No vendor requests or credentials. */
@@ -271,17 +274,21 @@ it('tool continuation uses the same response and identity snapshot as the pendin
 });
 
 /** Existing SQLite history and public media doubles behind the production catalog/dispatcher. */
-function at1Fixture(required: { cliInventory?: import('../src/cli-runtimes.js').CliInventoryReader } = {}) {
+async function at1Fixture(required: { cliInventory?: import('../src/cli-runtimes.js').CliInventoryReader } = {}) {
     const f = fixture({});
     const native = new Database(':memory:');
-    native.exec(readFileSync(new URL('../migrations/0001_assistant.sql', import.meta.url), 'utf8'));
-    native.exec(readFileSync(new URL('../migrations/0006_alerts.sql', import.meta.url), 'utf8'));
-    native.exec(readFileSync(new URL('../migrations/0008_chat_store_compatibility.sql', import.meta.url), 'utf8'));
+    for (const file of ['0001_assistant.sql', '0005_chat_backend.sql', '0006_alerts.sql',
+        '0008_chat_store_compatibility.sql', '0009_assistant_run_retention.sql', '0014_assistant_event_log.sql']) {
+        native.exec(readFileSync(new URL('../migrations/' + file, import.meta.url), 'utf8'));
+    }
     const database = bindServerDatabase({ native, context: owner, observer: f.observer });
     const kernel = database.kernel as unknown as KyselyKernel<AssistantDatabase>;
-    const conversations = createConversations({ ...f, ...required, kernel: database.kernel, db: { query: input => database.unit.transaction({ work: ({ session }) => session.query(input) }) },
+    const eventReads = bindAssistantEventReads({ kernel });
+    const conversations = createConversations({ eventReads, ...f, ...required, kernel: database.kernel, db: { query: input => database.unit.transaction({ work: ({ session }) => session.query(input) }) },
         stores: ({ scope }) => createSqliteChatStore({ kernel, scope, clock: { nowMs: () => 1000 } }), integrations: addonFixture().integrations });
-    const persistence = createAssistantRuns({ ...f, kernel, conversations, media: { readImage: async () => ({ ok: false as const, error: { code: 'unavailable' as const, message: 'unused', retryable: false } }) },
+    const eventLog = await createKernelSqliteEventLog({ kernel, clock: { nowMs: f.clock.now } },
+        { schemaSetup: 'host', maxEntriesPerRun: assistantEventLimit });
+    const persistence = createAssistantRuns({ ...f, kernel, eventLog, eventReads, conversations, media: { readImage: async () => ({ ok: false as const, error: { code: 'unavailable' as const, message: 'unused', retryable: false } }) },
         durable: createDurableRunStore({ kernel, isDaemonRunId: () => true }), ledger: createChatRunLedger({ kernel, isDaemonRunId: () => true }) });
     const dependencies = createMemoryJiniDependencies(f);
     const bytes = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aQx8AAAAASUVORK5CYII=', 'base64');
@@ -325,7 +332,7 @@ function at1Fixture(required: { cliInventory?: import('../src/cli-runtimes.js').
 
 it('refreshes detected runtimes only for the exact boolean request through catalog dispatch', async () => {
     const cliInventory = vi.fn(async (_input: { refresh?: boolean; providerEnv?: Record<string, string[]> }) => ({ ok: true as const, value: { runtimes: [], launches: [] } }));
-    const f = at1Fixture({ cliInventory });
+    const f = await at1Fixture({ cliInventory });
     try {
         const name = 'om_assistant_settings_get';
         expect(value({ result: await f.tools.describe({ context: agent, name }) }).description).toContain('refresh: true');
@@ -338,7 +345,7 @@ it('refreshes detected runtimes only for the exact boolean request through catal
 });
 
 it('saves an owner default without a card, preserves an existing choice, and applies an assistant preference directly', async () => {
-    const f = at1Fixture();
+    const f = await at1Fixture();
     const settings = { mode: 'sandbox', model: 'initial', connectionId: null } as const;
     const changed = { ...settings, model: 'manual' };
     const write = (input: { body: typeof changed; ifUnset?: boolean }) => handleOwnerRequest({ context: owner, services: f.services,
@@ -358,7 +365,7 @@ it('saves an owner default without a card, preserves an existing choice, and app
 });
 
 it('returns the saved selection when the runtime inventory exceeds the tool receipt limit', async () => {
-    const f = at1Fixture();
+    const f = await at1Fixture();
     const settings = { mode: 'sandbox', model: 'initial', connectionId: null } as const;
     const models = Array.from({ length: 64 }, (_, index) => ({ id: `model-${index}`, label: 'm'.repeat(80) }));
     const runtimes = Array.from({ length: 16 }, (_, index) => ({ id: `runtime-${index}`, name: `Runtime ${index}`,
@@ -376,7 +383,7 @@ it('returns the saved selection when the runtime inventory exceeds the tool rece
 });
 
 it('returns scoped conversation navigation without a card and preserves the standalone create receipt', async () => {
-    const f = at1Fixture();
+    const f = await at1Fixture();
     try {
         const name = 'om_conversations_open';
         const definitions = value({ result: await buildOmToolDefinitions({ context: agent, services: f.services }) });
@@ -395,7 +402,7 @@ it('returns scoped conversation navigation without a card and preserves the stan
 });
 
 it('routes all ten AT1 capabilities through their existing service results', async () => {
-    const f = at1Fixture(); const cancelRun = vi.fn(async ({ runId }: { runId: string }) => ({ ok: true as const, value: { runId, status: 'cancelled' as const } }));
+    const f = await at1Fixture(); const cancelRun = vi.fn(async ({ runId }: { runId: string }) => ({ ok: true as const, value: { runId, status: 'cancelled' as const } }));
     f.services.runs = { async start() { throw new Error('Recursive run creation'); }, cancel: cancelRun,
         async events({ runId }) { return { ok: true, value: { runId, status: 'completed', events: [] } }; } };
     try {
@@ -434,7 +441,7 @@ it('routes all ten AT1 capabilities through their existing service results', asy
 });
 
 it('rejects foreign history, malformed media inputs and oversized history without exposing it', async () => {
-    const f = at1Fixture();
+    const f = await at1Fixture();
     const importAsset = vi.fn(f.services.media!.importAsset); f.services.media!.importAsset = importAsset;
     try {
         const conversation = value({ result: await f.conversations.create({ context: owner }) });
@@ -451,7 +458,7 @@ it('rejects foreign history, malformed media inputs and oversized history withou
 });
 
 it('bounds event prefixes without skipping oversized events', async () => {
-    const f = at1Fixture();
+    const f = await at1Fixture();
     const events = Array.from({ length: 3 }, (_, index) => ({ protocolVersion: 1 as const, eventId: 'event-' + index, runId: 'run', sequence: index + 1,
         kind: 'delta' as const, correlationId: 'correlation', traceId: 'trace', payload: { text: 'x'.repeat(30000) } }));
     f.services.runs = { async start() { throw new Error('Recursive run creation'); }, async cancel() { throw new Error('Read fixture'); },
@@ -467,7 +474,7 @@ it('bounds event prefixes without skipping oversized events', async () => {
 });
 
 it('self-cancellation persists the controller event even when its tool cannot complete', async () => {
-    const f = at1Fixture(); let accepted: import('@open-marketing/contracts').StartRunRequest | undefined;
+    const f = await at1Fixture(); let accepted: import('@open-marketing/contracts').StartRunRequest | undefined;
     const local = createLocalAgent({ ...f, persistence: f.persistence, randomToken: () => 'fixture-token'.padEnd(64, 'x'),
         onRevoked: input => f.tools.cancel(input), effects: {
             async launch() { return { ok: true, value: { origin: 'http://127.0.0.1:31000', pid: 1, async stop() { return { ok: true, value: undefined }; } } }; },
@@ -494,7 +501,7 @@ it('self-cancellation persists the controller event even when its tool cannot co
         expect(await f.approve({ context: accepted!.context, name: 'om_runs_cancel', input: { runId } })).toMatchObject({ status: 'unknown', error: { code: 'cancelled', retryable: false } });
         const tail = value({ result: await f.persistence.events({ context: owner, runId, after: 1 }) });
         expect(tail).toMatchObject({ status: 'cancelled', events: [{ runId, sequence: 2, kind: 'cancelled', payload: {}, correlationId: owner.correlationId, traceId: owner.traceId }] });
-        const stored = f.native.prepare('SELECT event_json FROM om_assistant_events WHERE run_id=? AND sequence=2').get(runId) as { event_json: string };
+        const stored = f.native.prepare('SELECT data AS event_json FROM jini_event_log_entries WHERE run_id=? AND cursor=2').get(runId) as { event_json: string };
         expect(JSON.parse(stored.event_json)).toEqual(tail.events[0]);
         expect(await f.persistence.record({ context: owner, event: { ...started, eventId: 'late', sequence: 3, kind: 'ended' } })).toMatchObject({ ok: false, error: { code: 'expired' } });
     } finally { await local.stop({}); await f.close(); }
@@ -513,7 +520,7 @@ it('reserves complete result envelope headroom at the 64-KiB output boundary', a
 });
 
 it('binds durable canonical media, crop cache and evidence through all four catalog tools', async () => {
-    const f = at1Fixture(); const directory = await fs.mkdtemp(join(tmpdir(), 'om-at1-media-'));
+    const f = await at1Fixture(); const directory = await fs.mkdtemp(join(tmpdir(), 'om-at1-media-'));
     f.native.exec(readFileSync(new URL('../../../features/media-library/migrations/0001_media_evidence.sql', import.meta.url), 'utf8'));
     f.native.exec(readFileSync(new URL('../migrations/0004_media.sql', import.meta.url), 'utf8'));
     const database = bindServerDatabase({ native: f.native, context: owner, observer: f.observer });
@@ -565,7 +572,7 @@ it('binds durable canonical media, crop cache and evidence through all four cata
 });
 
 it('media rejects invalid URLs before approval and reports definite import refusals', async () => {
-    const f = at1Fixture(); const directory = await fs.mkdtemp(join(tmpdir(), 'om-at1-guard-'));
+    const f = await at1Fixture(); const directory = await fs.mkdtemp(join(tmpdir(), 'om-at1-guard-'));
     f.native.exec(readFileSync(new URL('../../../features/media-library/migrations/0001_media_evidence.sql', import.meta.url), 'utf8'));
     f.native.exec(readFileSync(new URL('../migrations/0004_media.sql', import.meta.url), 'utf8'));
     const database = bindServerDatabase({ native: f.native, context: owner, observer: f.observer });
@@ -588,7 +595,7 @@ it('media rejects invalid URLs before approval and reports definite import refus
 });
 
 it('keeps an unverified media storage or post-publication failure uncertain', async () => {
-    const f = at1Fixture();
+    const f = await at1Fixture();
     const media = f.services.media!;
     try {
         const ingest = media.importAsset;
@@ -2397,7 +2404,7 @@ it('CLI tools list forwards a cursor to the owner route', async () => {
 });
 
 it('updates and restores media without a card, but requires an exact Trash card', async () => {
-    const f = at1Fixture();
+    const f = await at1Fixture();
     try {
         const media = f.services.media!;
         const asset = value({ result: await media.importAsset({ context: owner, request: f.request }) });
@@ -2424,7 +2431,7 @@ it('updates and restores media without a card, but requires an exact Trash card'
     } finally { await f.close(); }
 });
 
-async function answerAt1({ f, operationId, choice }: { f: ReturnType<typeof at1Fixture>; operationId: string; choice: 'allow' | 'cancel' }) {
+async function answerAt1({ f, operationId, choice }: { f: Awaited<ReturnType<typeof at1Fixture>>; operationId: string; choice: 'allow' | 'cancel' }) {
     const card = value({ result: await f.tools.card({ context: owner, operationId }) })!;
     return f.tools.answer({ context: owner, approver: f.services.approver!,
         response: { cardId: card.cardId, operationId, argumentsDigest: card.argumentsDigest, choice } });
@@ -2435,7 +2442,7 @@ it.each([
     { caller: 'owner', files: false, partial: true },
     { caller: 'assistant', files: true, partial: false },
 ] as const)('uses one named media Trash approval for a batch from the $caller (files: $files)', async ({ caller, files, partial }) => {
-    const f = at1Fixture();
+    const f = await at1Fixture();
     try {
         const media = f.services.media;
         if (!media) throw new Error('Missing media fixture');
@@ -2471,7 +2478,7 @@ it.each([
 });
 
 it('requires its own exact approval to empty media Trash', async () => {
-    const f = at1Fixture();
+    const f = await at1Fixture();
     try {
         const media = f.services.media;
         if (!media) throw new Error('Missing media fixture');
@@ -2497,7 +2504,7 @@ it('requires its own exact approval to empty media Trash', async () => {
 });
 
 it('purges only an approved scoped asset in Trash, with no second effect on replay', async () => {
-    const f = at1Fixture();
+    const f = await at1Fixture();
     try {
         const media = f.services.media!;
         const { record } = value({ result: await media.importAsset({ context: owner, request: f.request }) });
@@ -2537,7 +2544,7 @@ it('purges only an approved scoped asset in Trash, with no second effect on repl
 });
 
 it('preserves bounded Media previews, exact digests and cursors without private fields', async () => {
-    const f = at1Fixture();
+    const f = await at1Fixture();
     try {
         const media = f.services.media!;
         const asset = value({ result: await media.importAsset({ context: owner, request: f.request }) });
@@ -2558,7 +2565,7 @@ it('preserves bounded Media previews, exact digests and cursors without private 
 });
 
 it('deletes once after exact conversation approval and refuses denied or expired cards', async () => {
-    const f = at1Fixture();
+    const f = await at1Fixture();
     try {
         const chat = value({ result: await f.conversations.create({ context: owner }) });
         await f.conversations.rename({ context: owner, conversationId: chat.conversationId, title: 'November planning' });
@@ -2587,7 +2594,7 @@ it('deletes once after exact conversation approval and refuses denied or expired
 });
 
 it('updates the same workspace language used by Studio and next-turn context without a card', async () => {
-    const f = at1Fixture();
+    const f = await at1Fixture();
     try {
         const get = { name: 'om_workspace_language_get', input: {} };
         expect(await f.call({ ...get, operationId: 'missing-language' })).toMatchObject({ ok: false, error: { code: 'unavailable' } });
@@ -2607,7 +2614,7 @@ it('updates the same workspace language used by Studio and next-turn context wit
 });
 
 it('validates the boot-local Developer event tail and fails closed without authority or a binding', async () => {
-    const f = at1Fixture();
+    const f = await at1Fixture();
     try {
         const name = 'om_dev_events_list';
         expect(await f.call({ name, input: {}, operationId: 'no-buffer' })).toMatchObject({ ok: false, error: { code: 'unavailable' } });
@@ -2631,7 +2638,7 @@ it('validates the boot-local Developer event tail and fails closed without autho
 });
 
 it('discovers and calls the new scoped tools through the agent MCP surface', async () => {
-    const f = at1Fixture();
+    const f = await at1Fixture();
     f.services.ownerLanguage = bindOwnerLanguage({ db: f.database.workspace });
     try {
         async function rpc({ name, args }: { name: string; args: unknown }) {
@@ -2654,7 +2661,7 @@ it('discovers and calls the new scoped tools through the agent MCP surface', asy
 });
 
 it('rechecks whether a chat became active after its deletion card was issued', async () => {
-    const f = at1Fixture();
+    const f = await at1Fixture();
     try {
         const { conversationId } = value({ result: await f.conversations.create({ context: owner }) });
         const action = { name: 'om_conversations_delete', input: { conversationId } };

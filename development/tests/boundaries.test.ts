@@ -38,6 +38,23 @@ describe('boundary conformance', () => {
   for (const specifier of ['@jini-ai/daemon', '@jini-ai/daemon/agent-executor', '@jini-ai/daemon/surface-exchanges/other', '@jini-ai/daemon/surface-exchanges.js', '@jini-ai/agent-runtime'])
    expect(edgeViolations({ ...edge, specifier })).toContain('server-agent-runtime');
  });
+ it('admits only the published SQLite event store at the server storage binding', () => {
+  const from = 'apps/server/src/composition/assistant-event-log.ts';
+  for (const specifier of ['@jini-ai/daemon/store/event-log/sqlite', '@jini-ai/daemon/store/event-log/sql']) {
+   const edge = { from, to: 'node_modules/' + specifier, specifier, packages };
+   expect(edgeViolations(edge)).toEqual([]);
+   expect(edgeViolations({ ...edge, from: 'apps/server/src/runs.ts' })).toContain('server-agent-runtime');
+  }
+  for (const specifier of ['@jini-ai/daemon', '@jini-ai/daemon/store/event-log/sql/other', '@jini-ai/daemon/agent-executor']) {
+   expect(edgeViolations({ from, to: 'node_modules/' + specifier, specifier, packages })).toContain('server-agent-runtime');
+  }
+ });
+ it('allows only named timezone helpers through server calendar composition', () => {
+  const edge = { from: 'apps/server/src/composition/local-calendar.ts', to: 'node_modules/@jini-ai/daemon', specifier: '@jini-ai/daemon', packages };
+  expect(edgeViolations({ ...edge, names: ['partsInTimezone', 'localDayStart'] })).toEqual([]);
+  expect(edgeViolations({ ...edge, names: ['*'] })).toContain('server-agent-runtime');
+  expect(edgeViolations({ ...edge, names: ['partsInTimezone', 'createRoutineService'] })).toContain('server-agent-runtime');
+ });
  it('relocation changes one glob and leaves consumer spelling/graph unchanged', async () => {
   const root = mkdtempSync(join(tmpdir(),'om-relocate-'));
   try {

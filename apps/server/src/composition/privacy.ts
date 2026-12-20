@@ -8,24 +8,32 @@ import { createSqlLeadsRepo } from '@open-marketing/leads';
 import type { bindIdentity } from './identity.js';
 import { localFailure } from './local-auth.js';
 import { formRetryPolicy } from './forms.js';
+import { bindErasurePhasePlan } from './privacy-plan.js';
 import type { createSubjectLane } from './subject-lane.js';
 
 type Identity = ReturnType<typeof bindIdentity>;
 type PhaseInput = Parameters<ErasureParticipantPort['run']>[0];
 /** Resolve the whole contacts lineage before erasure; never purge another workspace's subject.
  * @complexity <=1001 subject IDs; owning repository enforces its lineage bound. */
-async function subjectIds(required: { identity: Identity; input: PhaseInput }): Promise<Outcome<readonly string[]>> {
+async function subjectIds(required: { identity: Pick<Identity, 'contactsRepo'>; input: Pick<PhaseInput, 'context' | 'subjectId'> }): Promise<Outcome<readonly string[]>> {
     const root = await required.identity.contactsRepo.get({ context: required.input.context, subjectId: required.input.subjectId });
     if (!root.ok) return root;
     if (!root.value) return localFailure({ message: 'Erasure subject unavailable' });
     return { ok: true, value: [...new Set([root.value.subjectId, ...root.value.lineage.map(item => item.sourceSubjectId)])] };
 }
+/** Associate an OM effect with its phase while preserving the frozen participant inventory. */
+function phaseParticipant(required: { id: string; phase: PhaseInput['phase']; run: ErasureParticipantPort['run'] }): ErasureParticipantPort {
+    return { id: required.id, async run(input, options = {}) {
+        if (input.phase === required.phase) return required.run(input, options);
+        return { ok: true, value: { complete: true, removedCount: 0 } };
+    } };
+}
+
 /** Local-only participants have no external copies: no vendor/hashed transmission adapter is admitted.
  * At purge, call owning methods sequentially; a failure keeps the durable policy barrier in force.
  * @complexity One bounded lineage reload and <=1001 sequential owning purge calls. */
 function localParticipant(required: { id: string; identity: Identity; purge: (input: { context: CallContext; subjectId: string }) => Promise<Outcome<void>> }): ErasureParticipantPort {
-    return { id: required.id, async run(input) {
-        if (input.phase !== 'purgeLocal') return { ok: true, value: { complete: true, removedCount: 0 } };
+    return phaseParticipant({ id: required.id, phase: 'purgeLocal', async run(input) {
         const subjects = await subjectIds({ identity: required.identity, input });
         if (!subjects.ok) return subjects;
         for (const subjectId of subjects.value) {
@@ -33,7 +41,7 @@ function localParticipant(required: { id: string; identity: Identity; purge: (in
             if (!result.ok) return result;
         }
         return { ok: true, value: { complete: true, removedCount: 0 } };
-    } };
+    } });
 }
 /** Registry lifetime belongs to the sole server root. Durable suppression blocks before phases;
  * contacts retains HMAC tombstones and privacy retains their IDs/key versions/purpose/topic/reason.
@@ -46,18 +54,17 @@ export function bindPrivacy(required: {
     subjectLane: ReturnType<typeof createSubjectLane>;
 }) {
     const participants = createErasureParticipantRegistry({});
+    const plan = bindErasurePhasePlan({ clock: required.clock });
     const leadsRepo = createSqlLeadsRepo({ unitOfWork: required.unit });
-    const contacts: ErasureParticipantPort = { id: 'contacts', async run(input) {
-        if (input.phase !== 'purgeLocal') return { ok: true, value: { complete: true, removedCount: 0 } };
+    const contacts = phaseParticipant({ id: 'contacts', phase: 'purgeLocal', async run(input) {
         const result = await required.identity.contactsRepo.purgeIdentifiers({ context: input.context, subjectId: input.subjectId });
         return result.ok ? { ok: true, value: { complete: true, removedCount: 0 } } : result;
-    } };
-    const policy: ErasureParticipantPort = { id: 'policy', async run(input) {
-        if (input.phase !== 'plan') return { ok: true, value: { complete: true, removedCount: 0 } };
+    } });
+    const policy = phaseParticipant({ id: 'policy', phase: 'plan', async run(input) {
         const identifiers = await required.identity.contactsRepo.identifiersFor({ context: input.context, subjectId: input.subjectId });
         return identifiers.ok ? { ok: true, value: { complete: true, removedCount: 0,
             retainedSuppression: identifiers.value.map(item => ({ identifierDigest: item.identifierDigest, keyVersion: item.keyVersion, purpose: '*', topic: '*', reason: 'erasure' })) } } : identifiers;
-    } };
+    } });
     const jobs: ErasureParticipantPort = { id: 'jobs', async run() {
         // Cancellation commits with the processing block before any erasure phase.
         return { ok: true, value: { complete: true, removedCount: 0 } };
@@ -74,7 +81,7 @@ export function bindPrivacy(required: {
     }
     /** Every processing block borrows one session; phase work keeps the existing inventory. */
     function service(binding: { unit: UnitOfWork }): PrivacyService {
-        return createPrivacyService({ repo: createSqlPrivacyRepo({ unitOfWork: binding.unit }), participants, clock: required.clock, ids: required.ids,
+        return createPrivacyService({ repo: createSqlPrivacyRepo({ unitOfWork: binding.unit }), participants, plan, clock: required.clock, ids: required.ids,
             block: { block: input => binding.unit.transaction({ work: async ({ session }) => {
                 const identity = required.identity.forTransaction({ unit: session });
                 const snapshot = await identity.policy.snapshot({ context: input.context, subjectId: input.subjectId });
@@ -84,12 +91,10 @@ export function bindPrivacy(required: {
                         scope: input.context.scope, subjectId: input.subjectId, sourceId: input.requestId, recordedAt: required.clock.now({}), kind: 'suppression',
                         suppression: { channel: 'om.processing', start: 0, end: Number.MAX_SAFE_INTEGER } } });
                 if (!result.ok) return result;
-                const root = await identity.contactsRepo.get({ context: input.context, subjectId: input.subjectId });
-                if (!root.ok) return root;
-                if (!root.value) return localFailure({ message: 'Erasure subject unavailable' });
-                const subjectIds = [...new Set([root.value.subjectId, ...root.value.lineage.map(item => item.sourceSubjectId)])];
+                const subjects = await subjectIds({ identity, input });
+                if (!subjects.ok) return subjects;
                 const jobs = createSqlJobRepo({ database: session, clock: required.clock, ids: required.ids, retryPolicy: formRetryPolicy });
-                await jobs.outbox.cancelBySubject({ tenantId: jobTenant(input), subjectIds, now: required.clock.now({}) });
+                await jobs.outbox.cancelBySubject({ tenantId: jobTenant(input), subjectIds: subjects.value, now: required.clock.now({}) });
                 return { ok: true, value: undefined };
             } }) } });
     }

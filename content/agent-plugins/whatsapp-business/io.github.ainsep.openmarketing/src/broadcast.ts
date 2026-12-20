@@ -114,6 +114,7 @@ async function priceQuote(required: { dependencies: WhatsAppMessageDependencies;
  */
 async function readGraph(required: { dependencies: WhatsAppMessageDependencies; credential: Credential; url: string }, optional?: CallOptions): Promise<Outcome<unknown>> {
   const deadline = required.dependencies.deadlineSignal({ timeoutMs: 10000 });
+  // JINI gap: this deadline port injects an AbortSignal, while createDeadlineSignal takes a cancellable wait.
   const signal = optional?.signal ? AbortSignal.any([deadline, optional.signal]) : deadline;
   signal.throwIfAborted();
   const response = await required.dependencies.fetch(required.url, { method: "GET", redirect: "error", signal,
