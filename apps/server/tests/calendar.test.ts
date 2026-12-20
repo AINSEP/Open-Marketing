@@ -121,6 +121,14 @@ describe('calendar tools', () => {
         expect(stores).toHaveLength(0);
     });
 
+    it('accepts keys a newer Jini manifest adds and carries its search metadata', () => {
+        const search = { keywords: 'agenda schedule', queries: ["What's on my calendar today?"] };
+        const newer = { ...manifest, tools: manifest.tools.map(entry => ({ ...entry, purpose: 'Calendar.', metadata: { title: 'Calendar', search } })) };
+        const { tools } = bound({ plugin: plugin => ({ ...plugin, manifest: newer }) });
+        expect(tools.ok).toBe(true);
+        expect(tool({ tools, name: 'om_calendar_list_events' })).toMatchObject({ search: { keywords: ['agenda schedule'], queries: search.queries } });
+    });
+
     it('refuses an invalid manifest or a missing tool module with a named error', () => {
         const badEffect = bound({ plugin: plugin => ({ ...plugin, manifest: { ...manifest, tools: [{ ...manifest.tools[0]!, effect: 'spend' }] } }) });
         expect(badEffect.tools).toMatchObject({ ok: false, error: { message: expect.stringContaining('CALENDAR_MANIFEST_INVALID') } });

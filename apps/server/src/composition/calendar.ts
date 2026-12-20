@@ -25,12 +25,17 @@ export type CalendarPlugin = {
     createSqliteCalendarStore(required: { db: CalendarSqlite; workspaceId: string }): unknown;
 };
 
-const toolEntrySchema = z.strictObject({
+// The manifest belongs to the Jini package, so keys added in a later Jini release are ignored, not fatal.
+// Jini 0.7.33 added `purpose` and `metadata`; OM reads `metadata.search` for tool search.
+const searchSchema = z.object({ keywords: z.union([z.string().max(512), z.array(z.string().max(120)).max(20)]).optional(),
+    queries: z.array(z.string().max(200)).max(5).optional() });
+const toolEntrySchema = z.object({
     name: z.string().regex(/^calendar_[a-z_]{1,40}$/), description: z.string().min(1).max(1024),
     effect: z.enum(['read', 'write', 'destructive']), module: z.string().regex(/^tools\/[a-z-]{1,40}\.mjs$/),
     inputSchema: toolDescriptorSchema.shape.inputSchema,
+    metadata: z.object({ search: searchSchema.optional() }).optional(),
 });
-const manifestSchema = z.strictObject({ schemaVersion: z.literal(1), tools: z.array(toolEntrySchema).min(1).max(16) });
+const manifestSchema = z.object({ schemaVersion: z.literal(1), tools: z.array(toolEntrySchema).min(1).max(16) });
 type ToolEntry = z.infer<typeof toolEntrySchema>;
 const inputMaxBytes = 16_384;
 // The plugin validates every field itself (keys, times, recurrence); OM bounds and shapes the envelope.
@@ -109,5 +114,12 @@ function definition(required: { entry: ToolEntry; getEntry?: ToolEntry;
     const base = serviceDefinition({ name: 'om_' + entry.name, capability: entry.description.replace(/\.$/, ''), schema: inputSchema, policy: entry.effect,
         ...review, invoke: input => call({ entry, ...input }) });
     // Expose the plugin's own input schema; the plugin re-validates every field at invoke time.
-    return { ...base, inputSchema: entry.inputSchema };
+    return { ...base, inputSchema: entry.inputSchema, ...searchFields({ entry }) };
+}
+
+function searchFields(required: { entry: ToolEntry }) {
+    const search = required.entry.metadata?.search;
+    if (!search) return {};
+    const keywords = typeof search.keywords === 'string' ? [search.keywords] : search.keywords ?? [];
+    return { search: { keywords, queries: search.queries ?? [] } };
 }
