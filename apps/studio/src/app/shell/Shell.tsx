@@ -81,7 +81,7 @@ function DedicatedSettings({ shell, host }: { shell: ReturnType<typeof useShell>
   const props = { api: host.api, runtime: host.runtime };
   const sample = shell.mode === 'sample';
   switch (shell.target) {
-    case '/settings/brand': return <BrandProfile {...props} editVisuals watch={host.watch} sample={sample} onOpenChat={shell.openChat} />;
+    case '/settings/brand': return <BrandProfile {...props} watch={host.watch} sample={sample} onOpenChat={shell.openChat} />;
     case '/settings/forms': return sample ? <p>{t('Connect to your workspace server to edit your lead forms.')}</p> : <FormsSettings {...props} />;
     case '/settings/messaging': return sample ? <p>{t('Connect to your workspace server to manage your senders.')}</p> : <MessagingSettings {...props} />;
     default: return null;

@@ -493,6 +493,8 @@ select.jini-select.jini-input {
 .brand-profile label { display:grid; gap:var(--jini-space-2); font-size:var(--jini-font-size-sm); color:var(--jini-panel-muted) }
 .brand-profile input,.brand-profile textarea { width:100%; min-width:0; padding:var(--jini-space-3); border:1px solid var(--jini-control-border); border-radius:var(--jini-radius-sm); background:var(--jini-control-bg); color:var(--jini-panel-text) }
 .brand-profile textarea { resize:vertical }
+.brand-swatches { display:flex; flex-wrap:wrap; align-content:start; gap:var(--jini-space-2) }
+.brand-swatch { inline-size:var(--jini-space-7); block-size:var(--jini-space-7); border:var(--jini-border-width) solid var(--jini-border); border-radius:var(--jini-radius-sm) }
 .brand-profile form button { justify-self:start }
 .settings-card input[type=radio],.settings-card input[type=checkbox] { width:16px; height:16px; min-height:0; flex-shrink:0; margin:0; padding:0; box-shadow:none }
 .appearance-card fieldset { margin:var(--jini-space-5) 0 0 }

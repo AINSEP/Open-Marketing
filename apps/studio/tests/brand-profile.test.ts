@@ -313,7 +313,7 @@ it('keeps at most 20 offers and permits a new offer after removing one at the ca
   expect(result.current.offers.map(({ key }) => key)).toEqual([...keys.slice(1), 21]);
 });
 
-it('issues exactly two reads on explicit sample refresh and returns the opaque visual details as JSON', async () => {
+it('issues exactly two reads on explicit sample refresh and reads the editable brand visuals', async () => {
   const f = fixture();
   const { result } = editor({ props: { ...f.props, sample: true } });
   expect(f.tool).not.toHaveBeenCalled();
@@ -322,9 +322,8 @@ it('issues exactly two reads on explicit sample refresh and returns the opaque v
   expect(f.tool.mock.calls.map(([input]) => input.call.name)).toEqual(['om_brand_get', 'om_brand_confirmed']);
   expect(f.operation).not.toHaveBeenCalled();
   expect(result.current.latest).toEqual(f.latest());
-  expect(result.current.visualDetails).toBe(JSON.stringify({
-    colours: kit.colours, fonts: kit.fonts, logoAssetIds: kit.logoAssetIds, assetIds: kit.assetIds,
-  }, null, 2));
+  expect(result.current.swatches).toEqual(kit.colours);
+  expect(result.current.fonts.value).toBe('Fixture font | body');
 });
 
 it('does not send confirmation for a confirmed revision', async () => {
@@ -416,15 +415,17 @@ it('blocks draft confirmation during watch and reconciles only a recorded watche
   } finally { view.unmount(); w.dispose(); }
 });
 
-it('saves logo and colour changes with the existing brand draft revision and preserves other kit details', async () => {
+it('edits logo, colours and fonts on the default Brand route and previews colour swatches', async () => {
   const f = fixture();
-  render(createElement(BrandProfile, { ...f.props, editVisuals: true }));
+  render(createElement(BrandProfile, f.props));
   const logo = await screen.findByRole<HTMLInputElement>('textbox', { name: 'Logo asset IDs' });
   await waitFor(() => expect(logo.value).toBe('logo-one'));
+  expect(screen.getByRole('img', { name: 'accent #00C896' })).toBeTruthy();
+  fireEvent.change(screen.getByRole('textbox', { name: 'Brand fonts' }), { target: { value: 'Inter | heading' } });
   fireEvent.change(logo, { target: { value: 'new-logo' } });
   fireEvent.change(screen.getByRole('textbox', { name: 'Brand colours' }), { target: { value: '#123456 Primary' } });
   fireEvent.click(screen.getByRole('button', { name: 'Save draft' }));
   await screen.findByRole('article', { name: 'Review tool call' });
   expect(f.lastWrite()?.input).toEqual({ expectedRevision: 7,
-    kit: { ...kit, logoAssetIds: ['new-logo'], colours: [{ hex: '#123456', role: 'Primary' }] } });
+    kit: { ...kit, logoAssetIds: ['new-logo'], colours: [{ hex: '#123456', role: 'Primary' }], fonts: [{ family: 'Inter', role: 'heading' }] } });
 });
