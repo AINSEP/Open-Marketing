@@ -1,4 +1,4 @@
-import { conversationMoveSchema, conversationDispositionSchema, assistantSettingsSchema, conversationNavigationSchema, idSchema, pageQuerySchema, parseBoundary, type CallContext, type Outcome } from '@open-marketing/contracts';
+import { conversationCursorSchema, conversationMoveSchema, conversationDispositionSchema, assistantSettingsSchema, conversationNavigationSchema, idSchema, pageQuerySchema, parseBoundary, type CallContext, type Outcome } from '@open-marketing/contracts';
 import { fitsToolOutput, resourceId, toolOutputMaxBytes } from '../om-tool-schema.js';
 import { z } from 'zod';
 import type { OwnerServices } from '../inbound/owner.js';
@@ -40,7 +40,7 @@ Don't use when: You know the chat ID and need the transcript — use om_conversa
 Arguments: Omit query for a paginated list. Text searches have no continuation cursor.
 Returns: Conversation summaries in items. Use conversationId to read or reopen one.
 Side effects: None; read-only.
-Fails when: Search text is invalid (invalid_input) or stored chats or history search cannot be read (unavailable)`, schema: pageQuerySchema.extend({ query: z.string().trim().max(200).optional().describe('Words to look for in saved chat history.'), disposition: conversationDispositionSchema.optional().describe('List archived or trashed conversations. Omit for active chats.'), limit: z.number().int().min(1).max(10).describe('Maximum conversations to return.') }), policy: 'read', ownerRoute: 'conversations', outputSchema: routes.conversations.schema,
+Fails when: Search text is invalid (invalid_input) or stored chats or history search cannot be read (unavailable)`, schema: pageQuerySchema.extend({ cursor: conversationCursorSchema.optional(), query: z.string().trim().max(200).optional().describe('Words to look for in saved chat history.'), disposition: conversationDispositionSchema.optional().describe('List archived or trashed conversations. Omit for active chats.'), limit: z.number().int().min(1).max(10).describe('Maximum conversations to return.') }), policy: 'read', ownerRoute: 'conversations', outputSchema: routes.conversations.schema,
             invoke: async ({ context, value: query }) => services.conversations?.list({ context, query }) ?? localFailure({ message: 'Conversation storage unavailable' }) }),
             search: { keywords: ['old chats', 'search history', 'find conversation'],
                 queries: ['Find my old chat about summer ads.', 'Where\'s the conversation about the fall launch?'] } },
@@ -50,7 +50,7 @@ Don't use when: You still need to discover the chat ID — use om_conversations_
 Arguments: Pass conversationId from the list as id. Reuse cursor for the next page and lower limit for long messages.
 Returns: A conversation summary, messages and cursor. Read messages for the transcript.
 Side effects: None; read-only.
-Fails when: The requested conversation is absent from the caller's scope (forbidden)`, schema: pageQuerySchema.extend({ id: resourceId.describe('Conversation ID from the chats list.'), limit: z.number().int().min(1).max(5).describe('Maximum messages in this page.') }), policy: 'read', ownerRoute: 'conversation', outputSchema: routes.conversation.schema,
+Fails when: The requested conversation is absent from the caller's scope (forbidden)`, schema: pageQuerySchema.extend({ cursor: conversationCursorSchema.optional(), id: resourceId.describe('Conversation ID from the chats list.'), limit: z.number().int().min(1).max(5).describe('Maximum messages in this page.') }), policy: 'read', ownerRoute: 'conversation', outputSchema: routes.conversation.schema,
             invoke: async ({ context, value: { id: conversationId, ...query } }) => services.conversations?.read({ context, conversationId, query }) ?? localFailure({ message: 'Conversation storage unavailable' }) }),
             search: { keywords: ['open history', 'read past messages', 'chat transcript'],
                 queries: ['What did we say in that chat?', 'Can you read back the older messages?'] } },

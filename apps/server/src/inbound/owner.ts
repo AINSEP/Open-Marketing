@@ -16,7 +16,7 @@ import type { FrontendSessions } from './frontend.js';
 import type { AssistantRunRequest } from '@open-marketing/contracts';
 import { surfaceAcknowledgementSchema } from '@open-marketing/contracts';
 import type { ClockPort, IdPort } from '@open-marketing/contracts';
-import { chatAttachmentSchema, chatMaxAttachments, chatUploadKind, assistantRunRequestSchema, assistantRunRequestError, assistantSettingsSchema, approvalResponseSchema, idSchema, pageQuerySchema, parseBoundary, toolCallSchema, toolDescriptorSchema, toolOperationSchema, toolPageSchema, toolResultSchema, toolSearchSchema } from '@open-marketing/contracts';
+import { chatAttachmentSchema, chatMaxAttachments, chatUploadKind, assistantRunRequestSchema, assistantRunRequestError, assistantSettingsSchema, approvalResponseSchema, conversationCursorSchema, idSchema, pageQuerySchema, parseBoundary, toolCallSchema, toolDescriptorSchema, toolOperationSchema, toolPageSchema, toolResultSchema, toolSearchSchema } from '@open-marketing/contracts';
 import type { ApproverRef, CallContext, CallOptions, Outcome, PageQuery, StudioContribution } from '@open-marketing/contracts';
 import type { FormSubjectPort } from '@open-marketing/forms';
 import { stageSchema as leadStageInputSchema, type LeadsService } from '@open-marketing/leads';
@@ -88,8 +88,8 @@ function respond<T>(required: { outcome: Outcome<T>; schema: z.ZodType<T> }): Ht
 }
 
 /** Unique query fields were checked at transport; route rejects extras and enforces limit 1..100. */
-function pageQuery(required: { request: HttpRequest }): Outcome<PageQuery> {
-    return parseBoundary({ schema: z.strictObject({ limit: z.string().regex(/^\d+$/).default('25').transform(Number), cursor: idSchema.optional() }).pipe(pageQuerySchema),
+function pageQuery(required: { request: HttpRequest }, { cursor = pageQuerySchema.shape.cursor.unwrap() }: { cursor?: typeof idSchema } = {}): Outcome<PageQuery> {
+    return parseBoundary({ schema: z.strictObject({ limit: z.string().regex(/^\d+$/).default('25').transform(Number), cursor: cursor.optional() }).pipe(pageQuerySchema.extend({ cursor: cursor.optional() })),
         input: required.request.query ?? {} });
 }
 
@@ -560,7 +560,7 @@ async function cancelRun(required: OwnerInput & { runs: OwnerRunPort; runId: str
 /** Owner conversation/settings surfaces reuse I-0 schemas and Jini's bounded owner store. */
 async function conversationList(required: OwnerInput): Promise<HttpResponse> {
  const raw = required.request.query ?? {};
- const parsed = parseBoundary({ schema: z.strictObject({ limit: z.coerce.number().int().min(1).max(100).default(25), cursor: idSchema.optional(), query: z.string().trim().max(200).optional(), disposition: conversationDispositionSchema.optional() }), input: raw });
+ const parsed = parseBoundary({ schema: z.strictObject({ limit: z.coerce.number().int().min(1).max(100).default(25), cursor: conversationCursorSchema.optional(), query: z.string().trim().max(200).optional(), disposition: conversationDispositionSchema.optional() }), input: raw });
  const query = parsed;
  if (!query.ok) return respond({ outcome: query, schema: routes.conversations.schema });
  const outcome = required.services.conversations ? await required.services.conversations.list({ context: required.context, query: query.value }) : localFailure({ message: 'Conversation storage unavailable' });
@@ -580,7 +580,7 @@ async function conversationRead(required: OwnerInput): Promise<HttpResponse> {
  if (!matchesRoute({ request: required.request, route: 'GET /api/conversations/:id' }, { path: /^\/api\/conversations\// })) return { status: 405, body: localFailure({ code: 'invalid_input', message: 'Method unavailable' }) };
  const match = /^\/api\/conversations\/([^/]+)$/.exec(required.request.path);
  if (!match) return { status: 404, body: localFailure({ code: 'forbidden', message: 'Conversation unavailable' }) };
- const id = resourceId({ segment: match[1] }); const query = pageQuery(required);
+ const id = resourceId({ segment: match[1] }); const query = pageQuery(required, { cursor: conversationCursorSchema });
  if (!id.ok) return respond({ outcome: id, schema: routes.conversation.schema });
  if (!query.ok) return respond({ outcome: query, schema: routes.conversation.schema });
  const outcome = required.services.conversations ? await required.services.conversations.read({ context: required.context, conversationId: id.value, query: query.value }) : localFailure({ message: 'Conversation storage unavailable' });

@@ -249,11 +249,13 @@ export const conversationMoveSchema = z.strictObject({ conversationId: idSchema.
 export type ConversationMove = z.infer<typeof conversationMoveSchema>;
 export const conversationSummarySchema = z.strictObject({ conversationId: idSchema, title: z.string().max(200), createdAt: epochSchema, updatedAt: epochSchema, messageCount: z.number().int().nonnegative().optional() });
 export type ConversationSummary = z.infer<typeof conversationSummarySchema>;
-export const conversationListSchema = z.strictObject({ items: z.array(conversationSummarySchema).max(100), cursor: idSchema.nullable() });
+// Jini SQL chat cursors encode the owner scope and page anchor as an opaque token.
+export const conversationCursorSchema = z.string().min(1).max(8192);
+export const conversationListSchema = z.strictObject({ items: z.array(conversationSummarySchema).max(100), cursor: conversationCursorSchema.nullable() });
 export type ConversationList = z.infer<typeof conversationListSchema>;
-export const conversationSchema = z.strictObject({ conversation: conversationSummarySchema, messages: z.array(chatMessageSchema).max(100), cursor: idSchema.nullable() });
+export const conversationSchema = z.strictObject({ conversation: conversationSummarySchema, messages: z.array(chatMessageSchema).max(100), cursor: conversationCursorSchema.nullable() });
 export type Conversation = z.infer<typeof conversationSchema>;
-export const conversationReadSchema = z.strictObject({ conversationId: idSchema, limit: z.number().int().min(1).max(100), cursor: idSchema.optional() });
+export const conversationReadSchema = z.strictObject({ conversationId: idSchema, limit: z.number().int().min(1).max(100), cursor: conversationCursorSchema.optional() });
 export type ConversationRead = z.infer<typeof conversationReadSchema>;
 /** Internal native continuation receipt. Only the scoped agent context can read it back. */
 export const cliSessionRefSchema = z.string().regex(/^[A-Za-z0-9][A-Za-z0-9_.:-]{0,255}$/);
