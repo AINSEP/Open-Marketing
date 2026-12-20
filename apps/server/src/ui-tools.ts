@@ -168,13 +168,14 @@ export function buildUiToolDefinitions(required: { runtime: { clock: ClockPort; 
 }
 function appearanceThemePackTool({ frontend }: { frontend?: UiFrontendPort }): OmToolDefinition {
     return { ...serviceDefinition({
-        name: themePackCapability, schema: themePackActionSchema, policy: 'write', sideEffects: 'local', delegatedOwnerApproval: true,
-        capability: 'Install a JSON theme pack (action install, json as file text) or remove an installed pack (action remove, id) in the bound Studio. Changes are device-local and require owner approval in chat. Install adds the pack to the Appearance picker. To look up a pack ID, open Appearance and inspect the appearance-pack- handles with page.find_elements',
+        name: themePackCapability, schema: themePackActionSchema, policy: 'write', sideEffects: 'local',
+        capability: 'Install a JSON theme pack (action install, json as file text) or remove an installed pack (action remove, id) in the bound Studio. Changes are device-local. Removal requires owner approval. Install adds the pack to the Appearance picker. To look up a pack ID, open Appearance and inspect the appearance-pack- handles with page.find_elements',
         async invoke({ context, value, signal }) {
             return frontend?.page({ context, signal, name: themePackCapability, input: value })
                 ?? localFailure({ code: 'unavailable', message: 'Open Studio to manage theme packs.' });
         },
-    }), unavailableReason: frontend ? undefined : 'No authenticated Studio frontend is available' };
+    }), requiresExactApproval: ({ input }) => themePackActionSchema.safeParse(input).data?.action === 'remove',
+        unavailableReason: frontend ? undefined : 'No authenticated Studio frontend is available' };
 }
 function checkedRenderInput({ input }: { input: unknown }): Outcome<z.infer<typeof renderSchema>> {
     const parsed = parseBoundary({ schema: renderSchema, input });
