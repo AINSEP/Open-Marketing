@@ -164,7 +164,7 @@ Fails when: The component ID is unknown or its description cannot be represented
                 return parseBoundary({ schema: boundedJsonSchema, input: { ...componentSummary({ id }), propsSchema } });
             } }),
         definition({ name: renderUiToolName, description: `Render a chart, table or other data display in the live Studio conversation.
-Use when: You want to plot retrieved spreadsheet rows as a chart, display a data table, or show text options side by side.
+Use when: You want to make a chart from retrieved spreadsheet rows, display a data table, or show text options side by side.
 Don't use when: You want to remove a chart note or undo an edit — use assistant_chart_surface instead.
 Arguments: Use search_components and describe_component for props. Pass flat components with one root ID and child IDs. To show text options side by side, use a Row with a shadcn.card for each option. Pass the current surfaceId as target to replace a chart.
 Returns: An acknowledgement with placement and charts in display order. Inspect each renderer for a provider ID or table fallback before claiming a chart drew.
