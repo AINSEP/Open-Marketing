@@ -885,7 +885,7 @@ it('stages a ZIP as a file alongside four images and still rejects a fifth image
   } finally { host.dispose(); }
 });
 
-it('shares ten document slots across picker, paste and drop and sends an attachment-only turn', async () => {
+it('shares ten document slots across picker, paste and drop and sends them with the typed prompt', async () => {
   const host = serverUsageFixture({ cancelled: false, usage: { kind: 'usage', costBasis: 'unavailable', complete: false } });
   // Radix menus open on pointerdown, so the two menu clicks stay real; everything else is fireEvent.
   const user = userEvent.setup({ delay: null }), start = vi.spyOn(host.props.api, 'start');
@@ -920,10 +920,11 @@ it('shares ten document slots across picker, paste and drop and sends an attachm
     await add({ files: files.slice(10) });
     await screen.findByRole('button', { name: 'Remove document-10.pdf' });
     expect(screen.getAllByTestId('attachment-chip')).toHaveLength(10);
+    await user.type(screen.getByRole('textbox'), 'Summarize these documents');
     fireEvent.click(screen.getByRole('button', { name: 'Send' }));
     await screen.findByText('Server reply');
     expect(start).toHaveBeenCalledWith(expect.objectContaining({
-      message: expect.objectContaining({ text: expect.stringMatching(/review the attached file/i) }),
+      message: expect.objectContaining({ text: 'Summarize these documents' }),
       attachments: files.slice(1).map(file => attachmentReference({ file })),
     }));
   } finally { host.completion.resolve(); host.dispose(); }
