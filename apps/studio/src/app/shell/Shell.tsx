@@ -46,7 +46,7 @@ export function Shell(props: ShellProps) {
     <Sidebar shell={shell} api={props.api} />
     <main id={WORKSPACE_CANVAS_HANDLE} className="workspace-main" tabIndex={-1} aria-label={t('Workspace canvas')}
       {...agentHandle({ handle: WORKSPACE_CANVAS_HANDLE }, { role: "region", page: shell.target })}>
-      <TopBar history={shell.history} connection={shell.connection} settingsActive={shell.target === "settings"} api={props.api} toggleRef={toggleSlot.ref} />
+      <TopBar history={shell.history} connection={shell.connection} settingsActive={shell.target === "settings"} settingsRef={shell.settingsRef} openSettings={shell.openSettings} api={props.api} toggleRef={toggleSlot.ref} />
       <div className="canvas-content"><header className="page-heading"><div>{shell.target !== 'workspaces' && <span className="eyebrow">{shell.sidebar.groupLabel}</span>}<h1 tabIndex={-1} ref={shell.headingRef}>{shell.page.label}</h1><p>{shell.page.description}</p></div></header>
         {shell.error && <p role="alert" className="error-notice">{shell.error}</p>}
         {review.unconfirmedId && <p role="status">{t('We couldn’t confirm the last action. Check its status before trying again.')}</p>}
