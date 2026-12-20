@@ -46,7 +46,7 @@ async function settingsLoaded({ page }) {
 }
 
 async function modelsListed({ page }) {
-  const runtime = page.getByRole('button', { name: 'Choose an assistant', exact: true });
+  const runtime = page.getByRole('button', { name: 'Choose agent', exact: true });
   await runtime.click();
   await page.getByRole('radio', { name: /^Codex CLI/ }).waitFor();
   await runtime.click();
