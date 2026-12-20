@@ -103,7 +103,7 @@ it('only one hosted image can reach an exact card or dispatch', async () => {
       response: { cardId: card.cardId, operationId, argumentsDigest: card.argumentsDigest, choice: 'allow' } });
   };
   try {
-    expect(await f.tools.dispatch({ context: f.context, call })).toMatchObject({ ok: false, error: { code: 'not_implemented', message: expect.stringContaining('verified financial quote') } });
+    expect(await f.tools.dispatch({ context: f.context, call })).toMatchObject({ ok: true, value: { status: 'pending' } });
     expect(await image.invoke({ context: f.context, input: call.input })).toMatchObject({ ok: false });
 
     // Exercise exact review independently of the real financial gate using a fixture-only publish policy.
@@ -251,7 +251,7 @@ it('hosted reads report safe failures and deferred video stays unavailable', asy
     expect(video.unavailableReason).toContain('Video generation is deferred');
     const image = definitions.find(tool => tool.name.endsWith('_generate_image'))!;
     const diagnostic = { name: video.name, description: expect.stringContaining(video.unavailableReason!) };
-    const imageDiagnostic = { name: image.name, description: expect.stringContaining('Unavailable — MCP tool requires a verified financial quote') };
+    const imageDiagnostic = { name: image.name, description: expect.not.stringContaining('Unavailable —') };
     expect(await f.tools.list({ context: f.agent, query: 'generate_video', limit: 5 })).toMatchObject({
       ok: true, value: { items: [diagnostic, imageDiagnostic], cursor: null },
     });
@@ -661,7 +661,7 @@ it.each([{ effects: ['read'], policy: 'read' }, { effects: ['ad_spend'], policy:
   await sessions.close({ context: f.context, connectionId: f.connection.connectionId });
 });
 
-it('unknown hosted generation without a verified quote refuses before review or dispatch', async () => {
+it('unknown hosted generation without a quote requires an exact spend card', async () => {
   const f = federationFixture();
   const dispatch = vi.fn(unusedJob);
   const sessions = bindAddonFederationSessions({ context: f.context, effects: f.effects, observer: { observe() {} },
@@ -674,11 +674,11 @@ it('unknown hosted generation without a verified quote refuses before review or 
   const tools = createOmTools({ definitions: input => sessions.definitions(input), confirmations, clock, observer: { observe() {} }, authorize: () => ({ ok: true, value: undefined }) });
   try {
     const [definition] = value({ result: await sessions.definitions({ context: f.context }) });
-    expect(definition).toMatchObject({ policy: 'generation', effects: ['write', 'generation'], unavailableReason: expect.stringContaining('verified financial quote') });
+    expect(definition).toMatchObject({ policy: 'generation', effects: ['write', 'generation'] });
     const call = { name: definition.name, operationId: 'image', input: { operationId: 'image', arguments: { query: 'fixture' } } };
-    expect(await tools.dispatch({ context: f.context, call })).toMatchObject({ ok: false, error: { code: 'not_implemented' } });
+    expect(await tools.dispatch({ context: f.context, call })).toMatchObject({ ok: true, value: { status: 'pending' } });
+    expect(await tools.card({ context: f.context, operationId: call.operationId })).toMatchObject({ ok: true, value: { classification: 'spend', allowedChoices: ['allow', 'cancel'] } });
     expect(await definition.invoke({ context: f.context, input: call.input })).toMatchObject({ ok: false });
-    expect(sequence).toBe(0);
     expect(dispatch).not.toHaveBeenCalled();
     expect(f.calls.map(call => call.method)).not.toContain('tools/call');
   } finally { tools.dispose({}); await sessions.close({ context: f.context, connectionId: f.connection.connectionId }); }
