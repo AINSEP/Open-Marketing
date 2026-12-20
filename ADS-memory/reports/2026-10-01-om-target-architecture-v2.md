@@ -9,6 +9,8 @@ Software Architect(Direct): Persona loaded from `/Users/la/Programming/Open-Mark
 **Intended artifact:** `ADS-project-knowledge/reports/2026-10-01-om-target-architecture-v2.md`; carried into `ADS-memory/reports/` when the knowledge workspace moves.  
 **Repository:** [AINSEP/Open-Marketing](https://github.com/AINSEP/Open-Marketing)
 
+> **Overriding amendment 2026-12-20 (owner): no gates.** This document's "admission", "capability admission", "fail closed", allowlist and trust/digest-admission language no longer applies to plugins, tools or features. Every enabled plugin's tools run, uploaded or bundled, with or without an `io.github.ainsep.openmarketing` declaration. The only gates are approval cards before spend, post, send and delete; no visitor tracking before consent; and never leaking secrets. Third-party files (Jini packages, plugin and vendor manifests) ignore unknown keys. Where any section below conflicts with this, this amendment wins. Rule text: `development/COMMON.md` §6, §9 and §10.
+
 OM is an agent-native modular monolith with a separate agent process, one Vite/React operator application, and an Electron shell. Backend features have independent public contracts, tests, and builds. Vendor integrations are installable Agent Plugins. Shared Jini infrastructure is consumed through verified `@jini-ai/*` releases or explicitly documented temporary shims. Useful Tovu code may be copied with provenance; OM never imports the Tovu repository.
 
 All inspection for this revision was read-only. No files were edited, moved, or deleted. No installations, builds, tests, migrations, or live vendor operations were run.

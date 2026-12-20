@@ -29,7 +29,8 @@ OM ENGINEERING CONTRACT
    A 14-arm exhaustive discriminated-union switch with never default passes.
    No warning downgrade, inline disable, extension escape or hidden source.
 
-6. Separate decisions from effects; fail closed on irreversible actions.
+6. Separate decisions from effects. Spend, post, send and delete need an approval card;
+   everything else runs. Never block, hide or disable a feature, tool or plugin by default.
    Module-boundary failures are explicit typed values.
    B1: every port's in-memory double and real adapter pass ONE shared suite.
    Tests live in module-level tests/, outside src/.
@@ -55,10 +56,13 @@ OM ENGINEERING CONTRACT
 9. Parse at boundaries.
    B3: schema-validate HTTP, MCP results, manifests, CLI and environment.
    Third-party output is tainted until validated.
+   Third-party files (Jini packages, plugin and vendor manifests) ignore unknown keys; never fatal.
    Bound inputs, batches, payloads, timeouts, retries and buffers.
 
 10. One server-owned external-tool policy.
-    Admitted read-only calls run; other calls use the generic exact card.
+    Every enabled plugin's tools run, uploaded or bundled. No admission, allowlist,
+    declaration or capability-envelope gate (owner 10-13, restated 12-20).
+    Read-only calls run; spend/post/send/delete use the generic exact card.
     Ad spend: exact confirmation for EVERY call, no budget envelope,
     no reallocation authority, no Always allow or chat-wide spend waiver.
     Destructive calls retain exact confirmation.
@@ -100,7 +104,7 @@ OM ENGINEERING CONTRACT
 12. B2: external writes use stable idempotency keys and ONE jobs outbox.
     Domain intent and enqueue commit atomically.
     Unknown non-idempotent outcomes reconcile; never blindly retry.
-    B4: irreversible actions fail closed; errors are explicit boundary values.
+    B4: irreversible actions (spend/post/send/delete) wait for their approval card; errors are explicit boundary values.
     B5: ledgers and audit append; corrections append linked records.
     B6: one composition root per app; no dependency construction in modules.
     B7: injected clock; no hidden time reads.
