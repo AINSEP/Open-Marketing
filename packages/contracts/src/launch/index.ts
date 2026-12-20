@@ -79,9 +79,10 @@ function boundLaunchJson(required: { value: unknown; context: z.RefinementCtx })
 }
 
 /** Exact catalog input and server-built approval projection. */
-export const campaignActivationInputSchema = z.strictObject({ campaignId: idSchema, deploymentOperationId: idSchema });
+export const campaignActivationInputSchema = z.strictObject({ campaignId: idSchema, deploymentOperationId: idSchema,
+  budgetIncrease: z.strictObject({ dailyBudget: positiveMoney, spendCap: positiveMoney }).optional() });
 export const campaignActivationName = "om_campaign_activate";
 export const campaignActivationReviewSchema = capabilityCatalog["campaign.activation-evidence.v1"].output.safeExtend({
   deploymentOperationId: idSchema, pluginId: idSchema, connectionId: idSchema, name: z.string().min(1).max(200),
-  draftDigest: digestSchema, workspaceDailyCap: moneySchema.nullable(), workspaceDailyRoom: moneySchema.nullable(),
+  draftDigest: digestSchema, budgetEntityId: idSchema.optional(), workspaceDailyCap: moneySchema.nullable(), workspaceDailyRoom: moneySchema.nullable(),
 });

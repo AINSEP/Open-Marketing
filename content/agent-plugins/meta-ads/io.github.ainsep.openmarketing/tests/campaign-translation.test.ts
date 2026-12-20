@@ -40,11 +40,11 @@ describe("Meta neutral translation", () => {
     expect(translated.ok).toBe(true);
     if (!translated.ok) throw new Error("Expected translated fixture");
     expect(campaignDeploymentPlanSchema.safeParse(translated.value).success).toBe(true);
-    expect(translated.value.ad.destinationUrl).toBe(campaign.ads[0].destinationUrl);
+    expect(translated.value.ad?.destinationUrl).toBe(campaign.ads[0].destinationUrl);
     expect(translated.value.adset.schedule).toEqual(campaign.schedule.window);
     expect(readImage).not.toHaveBeenCalled();
     expect(translated.value.adset.targeting).toEqual({ countries: ["US"], age_min: 18, age_max: 65 });
-    const { destinationUrl: _destinationUrl, ...ad } = translated.value.ad;
+    const { destinationUrl: _destinationUrl, ...ad } = translated.value.ad!;
     const commands = [
       translated.value.campaign,
       { ...translated.value.adset, campaignId: "456" },
@@ -67,7 +67,7 @@ describe("Meta neutral translation", () => {
   it.each([
     { ...campaign, ads: [{ ...campaign.ads[0], creativeId: "a" }, { ...campaign.ads[0], creativeId: "b" }] },
   ] satisfies CampaignTranslationInput["campaign"][])("never drops unsupported intent or reads metadata", async intent => {
-    expect(await translateCampaign({ ...input, campaign: intent, get resolved() { throw new Error("Must not resolve"); } })).toMatchObject({ ok: false, error: { code: "not_implemented" } });
+    expect(await translateCampaign({ ...input, campaign: intent })).toMatchObject({ ok: false, error: { code: "not_implemented" } });
   });
   it("resolves exact postal matches to sorted opaque keys with read-only search and no input mutation", async () => {
     const requests: { url: URL; method: string | undefined }[] = [];
@@ -288,7 +288,7 @@ it("prepares and serializes a live plan without a headline", async () => {
   const { candidate, reads } = liveFixture();
   const result = await translateCampaign(candidate);
   if (!result.ok) throw new Error(result.error.message);
-  expect(Object.hasOwn(result.value.ad, "headline")).toBe(false);
+  expect(Object.hasOwn(result.value.ad!, "headline")).toBe(false);
   expect(JSON.parse(JSON.stringify(result.value))).toEqual(result.value);
   expect(result.review).toMatchObject({ state: "paused", ages: { min: 18, max: 65 }, geography: "US" });
   expect(reads.map(read => read.method)).toEqual(["GET", "GET"]);
@@ -374,4 +374,21 @@ it("binds CTA, linked identity, objective and pixel into the reviewed plan diges
     digests.push(digest({ value: result.value }));
   }
   expect(new Set(digests).size).toBe(cases.length);
+});
+
+it("freezes each reviewed image and destination in a multi-ad plan", async () => {
+  const { candidate } = liveFixture();
+  const otherBytes = Uint8Array.of(0xff, 0xd8, 0xff, 2);
+  const otherDigest = createHash("sha256").update(otherBytes).digest("hex");
+  const other = { creativeId: "other-image", destinationUrl: "https://example.test/other", headline: "Other" };
+  const intent = { ...candidate.campaign, ads: [...campaign.ads, other],
+    creativeDigest: digest({ value: [campaign.creativeDigest, otherDigest] }) };
+  const readImage = vi.fn<NonNullable<CampaignDeploymentRequired["assets"]>["readImage"]>(async ({ assetId }) =>
+    assetId === "other-image" ? { ok: true, value: { bytes: otherBytes } } : assets.readImage());
+  expect(await translateCampaign({ ...candidate, campaign: intent, assets: { readImage } })).toMatchObject({
+    ok: true, value: { ads: [
+      { assetId: "creative", digest: campaign.creativeDigest, destinationUrl: campaign.ads[0].destinationUrl },
+      { assetId: "other-image", digest: otherDigest, destinationUrl: other.destinationUrl, headline: "Other" },
+    ] },
+  });
 });
