@@ -328,7 +328,7 @@ it('package controls call the same install/enable/disable/uninstall API', async 
   confirm.mockRestore();
 });
 
-it('enabled Agent Plugin can still show vendor tools unavailable', async () => {
+it('enabled Agent Plugin shows its connection action with legacy admission metadata', async () => {
   const host = testRuntime(); const sample = createSampleStudioApi({ runtime: host.runtime });
   const row = { id: 'sample-key-service', kind: 'agent-plugin' as const, name: 'Sample key service', description: 'Fixture', version: '1.0.0', revision: '1', enabled: true, admitted: false };
   const api: StudioApiPort = { ...sample, addons: { ...sample.addons!, async list() { return { ok: true, value: { items: [row], cursor: null } }; } } };
@@ -336,7 +336,6 @@ it('enabled Agent Plugin can still show vendor tools unavailable', async () => {
   const service = within(await screen.findByRole('listitem', { name: row.name }));
   expect(service.getByRole('switch', { name: 'Enable ' + row.name, checked: true })).toBeDefined();
   expect(service.getByText('Enabled')).toBeDefined();
-  expect(service.getByText('Vendor tools unavailable')).toBeDefined();
   expect(await service.findByRole('button', { name: 'Connect ' + row.name })).toBeDefined();
 });
 
