@@ -1,5 +1,5 @@
 import { campaignSummarySchema } from '@open-marketing/campaign-wire';
-import { nativeCommandPayloadSchema, agentPluginsPayloadSchema, assistantFailureDetailSchema, cliFailureSchema, reportedUsageSchema, a2uiSurfacePayloadSchema, idSchema, oauthChallengeSchema as sharedOAuthChallengeSchema, studioContributionsSchema } from '@open-marketing/contracts';
+import { agentPluginsPayloadSchema, assistantFailureDetailSchema, cliFailureSchema, reportedUsageSchema, a2uiSurfacePayloadSchema, idSchema, oauthChallengeSchema as sharedOAuthChallengeSchema, studioContributionsSchema } from '@open-marketing/contracts';
 import { z } from "zod";
 import { toolRequestedPayloadSchema, toolResultPayloadSchema, approvalPayloadSchema, chatMessageSchema, confirmationCardSchema, navigationActionSchema, navigationTargetSchema, studioNavigationTargetSchema, moneySchema, runEventSchema, parseBoundary } from "@open-marketing/contracts";
 import type { Outcome, RunEvent } from "@open-marketing/contracts";
@@ -27,7 +27,7 @@ const payloadSchema = z.discriminatedUnion("type", [
   z.strictObject({ type: z.literal("navigation"), action: navigationActionSchema }),
   z.strictObject({ type: z.literal("status"), text: z.string().max(1024) }),
   z.strictObject({ type: z.literal("text_delta"), text: z.string().max(65536) }),
-  toolRequestedPayloadSchema, toolResultPayloadSchema, approvalPayloadSchema, a2uiSurfacePayloadSchema, agentPluginsPayloadSchema, nativeCommandPayloadSchema,
+  toolRequestedPayloadSchema, toolResultPayloadSchema, approvalPayloadSchema, a2uiSurfacePayloadSchema, agentPluginsPayloadSchema,
 ]);
 const secretKey = /^(authorization|password|secret|client[_-]?secret|access[_-]?token|refresh[_-]?token|api[_-]?key|bearer|credentials?)$/i;
 const secretText = /\bBearer\s+\S+|\bsk-[a-zA-Z0-9_-]{12,}|-----BEGIN .*PRIVATE KEY-----/;
@@ -64,7 +64,6 @@ export function parseStudioEvent(required: { input: unknown }): Outcome<{ event:
   const raw = normalizePayload({ event: event.value });
   const payload = parseBoundary({ schema: payloadSchema, input: raw });
   if (!payload.ok) return payload;
-  if ((event.value.kind === 'native_command') !== (payload.value.type === 'native_command')) return unsafe();
   if ((event.value.kind === 'agent_plugins') !== (payload.value.type === 'agent_plugins')) return unsafe();
   return { ok: true, value: { event: event.value, payload: payload.value } };
 }
@@ -75,11 +74,6 @@ export function parseStudioEvent(required: { input: unknown }): Outcome<{ event:
 function withoutToolDetail(required: { input: unknown }): unknown {
   const event = runEventSchema.safeParse(required.input);
   if (!event.success) return required.input;
-  const command = nativeCommandPayloadSchema.safeParse(event.data.payload).data;
-  if (command) {
-    const { command: _detail, ...summary } = command;
-    return { ...event.data, payload: summary };
-  }
   const call = toolRequestedPayloadSchema.safeParse(event.data.payload);
   if (call.success) return { ...event.data, payload: { ...call.data, call: { ...call.data.call, input: {} } } };
   const result = toolResultPayloadSchema.safeParse(event.data.payload);
