@@ -50,11 +50,11 @@ describe("server-only X conversion delivery", () => {
       await reconcileConversion(f); expect(f.calls).toHaveLength(1);
     }
   });
-  it("denies unadmitted, local-mode, foreign/revoked/expired grants and unresolved mappings before credentials", async () => {
-    const cases = [capiFixture(), capiFixture(), capiFixture(), capiFixture(), capiFixture(), capiFixture(), capiFixture()];
-    cases[0].dependencies.configuration.admitted = false; cases[1].dependencies.configuration.mode = "local-sandbox";
-    cases[2].grant.accountId = "foreign"; cases[3].grant.revoked = true; cases[4].grant.expiresAt = now;
-    cases[5].event.destination = "other"; cases[6].dependencies.configuration.conversionRules.signup.accountId = "foreign";
+  it("denies local-mode, foreign/revoked/expired grants and unresolved mappings before credentials", async () => {
+    const cases = [capiFixture(), capiFixture(), capiFixture(), capiFixture(), capiFixture(), capiFixture()];
+    cases[0].dependencies.configuration.mode = "local-sandbox";
+    cases[1].grant.accountId = "foreign"; cases[2].grant.revoked = true; cases[3].grant.expiresAt = now;
+    cases[4].event.destination = "other"; cases[5].dependencies.configuration.conversionRules.signup.accountId = "foreign";
     for (const f of cases) { expect(await deliverConversion(f)).toMatchObject({ ok: false }); expect(f.credentialCalls).toEqual([]); expect(f.calls).toEqual([]); }
   });
   it("rejects raw/extra identifiers atomically and performs zero I/O in reconciliation", async () => {
@@ -64,12 +64,10 @@ describe("server-only X conversion delivery", () => {
     expect(await deliverConversion({ ...f, event: extra })).toMatchObject({ ok: false, error: { code: "invalid_input" } });
     expect(await reconcileConversion(f)).toEqual({ ok: true, value: { status: "unknown" } }); expect(f.calls).toEqual([]); expect(f.credentialCalls).toEqual([]); expect(f.payloads).toEqual([]);
   });
-  it("rechecks grant/consent and admission after successful credential resolution", async () => {
-    for (const revoke of [false, true]) {
-      const f = capiFixture();
-      f.dependencies.credentials.access = async () => { if (revoke) f.dependencies.configuration.admitted = false; else f.withdraw(); return { ok: true, value: { accessToken: JSON.stringify(pasted) } }; };
-      expect(await deliverConversion(f)).toMatchObject({ ok: false, error: { code: "forbidden" } }); expect(f.calls).toEqual([]);
-    }
+  it("rechecks grant and consent after successful credential resolution", async () => {
+    const f = capiFixture();
+    f.dependencies.credentials.access = async () => { f.withdraw(); return { ok: true, value: { accessToken: JSON.stringify(pasted) } }; };
+    expect(await deliverConversion(f)).toMatchObject({ ok: false, error: { code: "forbidden" } }); expect(f.calls).toEqual([]);
   });
   it("guards repeated execute and freezes payload before the host callback", async () => {
     const f = capiFixture();

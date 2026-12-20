@@ -61,7 +61,6 @@ export async function reconcileConversion(required: Input, optional: CallOptions
 /** Snapshot strict event/grant/config before await; deny raw/extra identity fields atomically. O(b). */
 function prepare(required: { input: Input }, optional: CallOptions): Outcome<Prepared> {
   const { input } = required;
-  if (!input.dependencies.configuration.admitted) return failure({ code: "forbidden" });
   if (optional.signal?.aborted) return failure({ code: "cancelled" });
   const bounded = boundedJson({ input: { request: { context: input.context, event: input.event, grant: input.grant, deliveryId: input.deliveryId }, configuration: input.dependencies.configuration } });
   if (!bounded.ok) return bounded;
@@ -83,7 +82,7 @@ function authorityMatches(required: { request: XCapiRequest; configuration: XCap
     && grant.scope.ownerId === configuration.scope.ownerId && grant.scope.workspaceId === configuration.scope.workspaceId;
   const destinationMatches = grant.destination === configuration.destination && event.destination === configuration.destination && grant.purpose === configuration.purpose && event.purpose === configuration.purpose;
   const bindingMatches = grant.connectionId === configuration.connectionId && grant.accountId === configuration.accountId && grant.payloadSchema === configuration.payloadSchema && grant.definitionIds.includes(event.definitionId);
-  const current = Number.isSafeInteger(now) && now >= event.occurredAt && now < grant.expiresAt && !grant.revoked && configuration.admitted && configuration.mode === "production-server";
+  const current = Number.isSafeInteger(now) && now >= event.occurredAt && now < grant.expiresAt && !grant.revoked && configuration.mode === "production-server";
   return scopesMatch && destinationMatches && bindingMatches && current;
 }
 
@@ -101,7 +100,7 @@ async function dispatch(required: { dependencies: XCapiDependencies; prepared: P
       if (executed) return failure({ code: "conflict" });
       executed = true;
       if (optional.signal?.aborted) return failure({ code: "cancelled" });
-      if (!dependencies.configuration.admitted || !authorityMatches({ ...prepared, now: dependencies.clock.now({}) }) || !fence.isCurrent()) return failure({ code: "forbidden" });
+      if (!authorityMatches({ ...prepared, now: dependencies.clock.now({}) }) || !fence.isCurrent()) return failure({ code: "forbidden" });
       attempted = true;
       const response = await requestXAds({ dependencies, request: { url: prepared.url, method: "POST", body: JSON.stringify(prepared.payload) }, credential: credential.value, isCurrent: fence.isCurrent }, optional);
       if (!response.ok) return response.error.code === "forbidden" ? response : unknown();

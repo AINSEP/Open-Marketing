@@ -26,7 +26,7 @@ export function fixture() {
   const observations: ObserverEvent[] = [];
   const denied = { ok: false as const, error: { code: "forbidden" as const, message: "Denied", retryable: false } };
   const dependencies: MicrosoftAdsDependencies = {
-    configuration: { scope: context.scope, admitted: true, connectionId: "connection", accountId: "123", customerId: "234", currency: "USD", pluginDigest: "a".repeat(64), bindingId: "binding" },
+    configuration: { scope: context.scope, connectionId: "connection", accountId: "123", customerId: "234", currency: "USD", pluginDigest: "a".repeat(64), bindingId: "binding" },
     gateway: { async dispatch(input) { dispatches.push(input); state.gatewayHook(input); if (!state.admitted || !state.bound) return denied; return input.execute(); } },
     credentials: { async access(input) { if (!state.admitted || !state.bound) return denied; credentials.push(input.connectionId); state.hook(input); if (!state.admitted || !state.bound) return denied; return { ok: true, value: { accessToken: "synthetic-secret", expiresAt: state.time + 60000, secrets: { developerToken: "synthetic-secret" } } }; } },
     fetch: async (url, init) => { if (!state.admitted || !state.bound) throw new Error("Denied"); calls.push({ url: String(url), init: init! }); state.fetchHook(); init?.signal?.throwIfAborted(); return new Response(JSON.stringify(state.responses.shift()), { status: 200 }); },

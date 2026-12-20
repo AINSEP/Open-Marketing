@@ -18,7 +18,7 @@ export interface NaverDeploymentResult { status: "acknowledged" | "unknown"; ref
 interface Input { context: CallContext; operationId: string; plan: unknown; dependencies: Omit<NaverDependencies, "configuration"> & { configuration: z.infer<typeof configurationSchema> } }
 /** The host's ONE outbox owns checkpoints and duplicate suppression; this run performs no creates. */
 export type NaverDeploymentCheckpoint = (input: { step: string; phase: "dispatch" | "acknowledged"; references: References }) => Promise<Outcome<void>>;
-const configurationSchema = z.strictObject({ scope: scopeSchema, connectionId: idSchema, accountId: customerIdSchema, credentialCustomerId: customerIdSchema, admitted: z.boolean() });
+const configurationSchema = z.strictObject({ scope: scopeSchema, connectionId: idSchema, accountId: customerIdSchema, credentialCustomerId: customerIdSchema });
 const inputSchema = z.strictObject({ context: callContextSchema, operationId: idSchema, plan: campaignDeploymentPlanSchema, configuration: configurationSchema, references: referencesSchema });
 type Checked = z.infer<typeof inputSchema> & Pick<Input, "dependencies">;
 const secret = z.string().min(1).max(4096).regex(/^[\x21-\x7e]+(?![\s\S])/);
@@ -30,7 +30,6 @@ const rowSchema = z.object({ customerId: z.number().int().positive().max(Number.
  * @complexity O(1) time/space; zero I/O, retries, activation or compensation.
  */
 export async function deployCampaignPaused(required: Input & { checkpoint: NaverDeploymentCheckpoint }, optional?: CallOptions): Promise<Outcome<NaverDeploymentResult>> {
-  if (required.dependencies.configuration.admitted !== true) return failure({ code: "forbidden" });
   if (optional?.signal?.aborted) return failure({ code: "cancelled" });
   return { ok: false, error: { code: "not_implemented", message: pausedLaunchUnavailableReason, retryable: false } };
 }
@@ -63,7 +62,6 @@ export async function readCampaignDeployment(required: Input & { references: unk
 /** Bound the complete frozen intent and account scope before any credential access. O(b), <=64KiB. */
 function checkInput(required: { input: Input & { references: unknown } }): Outcome<Checked> {
   const input = required.input;
-  if (input.dependencies.configuration.admitted !== true) return failure({ code: "forbidden" });
   try {
     const json = JSON.stringify({ context: input.context, operationId: input.operationId, plan: input.plan, configuration: input.dependencies.configuration, references: input.references });
     if (Buffer.byteLength(json) > 65536) return failure({ code: "limit_exceeded" });

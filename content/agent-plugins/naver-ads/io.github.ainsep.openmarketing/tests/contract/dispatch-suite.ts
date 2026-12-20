@@ -8,7 +8,7 @@ export function dispatchSuite(required: { name: string; makeFixture: () => Retur
     it("keeps factories inert and relies on host guarded fetch for admission", async () => {
       const f = required.makeFixture();
       expect(f.calls).toHaveLength(0); expect(f.credentialCalls).toHaveLength(0);
-      f.configuration.admitted = false;
+      f.host.enabled = false;
       expect(await f.adapter.invoke(invocation())).toMatchObject({ ok: false, error: { code: "unavailable" } });
       expect(f.calls).toHaveLength(0); expect(f.credentialCalls).toHaveLength(1);
     });

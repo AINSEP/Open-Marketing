@@ -93,10 +93,8 @@ describe("fixed traffic translation and paused deployment", () => {
     }
     expect(f.journal).toEqual([]); expect(f.credentialCalls).toEqual([]); expect(f.calls).toEqual([]);
   });
-  it("admission false, foreign scope, cancel and post-credential withdrawal prevent egress", async () => {
-    const f = deploymentFixture(); f.setAdmission({ admitted: false });
-    expect(await deployCampaignPaused(f)).toMatchObject({ ok: false, error: { code: "forbidden" } });
-    f.setAdmission({ admitted: true });
+  it("foreign scope, cancel and post-credential withdrawal prevent egress", async () => {
+    const f = deploymentFixture();
     expect(await deployCampaignPaused({ ...f, context: { ...f.context, scope: { ...f.context.scope, ownerId: "foreign" } } })).toMatchObject({ ok: false, error: { code: "forbidden" } });
     expect(await deployCampaignPaused(f, { signal: AbortSignal.abort() })).toMatchObject({ ok: false, error: { code: "cancelled" } });
     expect(f.credentialCalls).toEqual([]); expect(f.journal).toEqual([]);
