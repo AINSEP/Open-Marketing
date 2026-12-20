@@ -26,7 +26,7 @@ function leadWindow({ value }: { value: CampaignResults }) {
     return start === null || end === null ? undefined : { start, end };
 }
 export function savedResultsDefinition(required: { reporting: NonNullable<OmFeatureServices['reporting']> }): OmToolDefinition {
-    return serviceDefinition({ name: savedResultsToolName, capability: 'Campaign Results for lead attribution and ad performance. Read attributed and unattributed verified lead counts for enquiries, plus saved clicks, impressions and spend. Campaign attribution is not individual ad evidence. Reading saved results does not import browser data, export, schedule or share a report', policy: 'read',
+    return { ...serviceDefinition({ name: savedResultsToolName, capability: 'Campaign Results for lead attribution and ad performance. Read attributed and unattributed verified lead counts for enquiries, plus saved clicks, impressions and spend. Campaign attribution is not individual ad evidence. Reading saved results does not import browser data, export, schedule or share a report', policy: 'read',
         schema: reportingQuerySchema, outputSchema: resultsOutput,
         async invoke({ context, value, signal }) {
             const result = await required.reporting.results({ context, query: value.query }, { signal });
@@ -35,7 +35,9 @@ export function savedResultsDefinition(required: { reporting: NonNullable<OmFeat
             const { currency, timezone, query } = result.value;
             return { ok: true, value: { ...result.value, ...(window ? { leadWindow: window } : {}),
                 provenance: { source: 'saved_account' as const, currency, timezone, window: query.days }, reportActions } };
-        } });
+        } }),
+        search: { keywords: ['how are my campaigns doing', 'campaign performance results metrics'],
+            queries: ['How are my campaigns doing?'] } };
 }
 
 export function reportingDefinitions(required: { reporting?: OmFeatureServices['reporting'] }): OmToolDefinition[] {
