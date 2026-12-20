@@ -13,8 +13,8 @@ export const daysSchema = reportMetricsInputSchema.shape.days;
 /** Host-verified timezone; count-only reporting has no currency or verified coverage timestamp. */
 export const reportingContextSchema = z.strictObject({ timezone: z.string().min(1).max(100).refine(value => validTimezone({ value })) });
 export const bindingSchema = z.strictObject({ scope: scopeSchema, connectionId: idSchema, accountName: z.string().regex(/^accounts\/[0-9]{1,30}$/), locationName, reportingContext: reportingContextSchema.optional() });
-export const locationInputSchema = z.strictObject({ context: contextSchema, pageToken: z.string().min(1).max(2048).optional() });
-export const performanceInputSchema = z.strictObject({ context: contextSchema, days: daysSchema });
+export const locationInputSchema = z.strictObject({ context: contextSchema, pageToken: z.string().min(1).max(2048).optional().describe("Next page token from a previous location list response.") });
+export const performanceInputSchema = z.strictObject({ context: contextSchema, days: daysSchema.describe("Date range for the location report, with an inclusive start and exclusive end.") });
 export const reportInputSchema = z.strictObject({ context: contextSchema, connection: z.strictObject({ connectionId: idSchema, accountId: locationName }), input: reportMetricsInputSchema });
 export const locationPageSchema = z.strictObject({ locations: z.array(z.strictObject({ name: locationName, title: z.string().min(1).max(512) })).max(100).default([]), nextPageToken: z.string().max(2048).optional(), totalSize: z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER).optional() });
 const rawDateSchema = z.strictObject({ year: z.number().int().min(1).max(9999), month: z.number().int().min(1).max(12), day: z.number().int().min(1).max(31) });
