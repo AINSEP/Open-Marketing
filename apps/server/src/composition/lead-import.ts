@@ -8,12 +8,12 @@ import type { bindManualLeads } from './manual-leads.js';
 import { bindBrowserLeadImport, importRow } from './browser-lead-import.js';
 import { localFailure } from './local-auth.js';
 
-export const leadImportSchema = z.strictObject({ attachmentId: idSchema.optional(), attachmentName: z.string().min(1).max(255).optional(), sheet: z.number().int().min(0).max(100).optional() })
+export const leadImportSchema = z.strictObject({ attachmentId: idSchema.optional(), attachmentName: z.string().min(1).max(255).optional(), sheet: z.number().int().nonnegative().optional(), cursor: z.string().regex(/^(0|[1-9][0-9]{0,8})$/).optional() })
     .refine(value => value.attachmentId !== undefined || value.attachmentName !== undefined, { message: 'Pass attachmentId, or attachmentName for a file attached in chat' });
 type Request = Omit<z.infer<typeof leadImportSchema>, 'attachmentId'> & { context: CallContext; attachmentId: string };
 type Table = { header: readonly string[]; rows: readonly (readonly string[])[]; nextCursor?: string };
-const limits: FileReadLimits = { maxInputBytes: 1_048_576, maxOutputBytes: 160_000, maxRows: 100, maxColumns: 20, maxSheets: 1,
-    maxExpandedBytes: 12_000_000, maxLines: 100, maxPages: 1 };
+const limits: FileReadLimits = { maxInputBytes: 12 * 1024 * 1024, maxOutputBytes: 32 * 1024 * 1024, maxRows: 500, maxColumns: 512, maxSheets: 1000,
+    maxExpandedBytes: 128 * 1024 * 1024, maxLines: 150_000, maxPages: 1 };
 const sheetExtension = /\.(csv|xlsx)$/i;
 const csvReader = createFileReader({ roots: {} }, { limits });
 
@@ -34,7 +34,7 @@ export function bindLeadImport(deps: {
         const { asset, bytes } = loaded.value;
         const name = asset.record.originalFilename;
         if (!name || !sheetExtension.test(name) || asset.record.kind !== 'document') return invalidFile();
-        if (bytes.byteLength > limits.maxInputBytes) return localFailure<never>({ code: 'limit_exceeded', message: 'Lead files must be 1 MiB or smaller.' });
+        if (bytes.byteLength > limits.maxInputBytes) return localFailure<never>({ code: 'limit_exceeded', message: 'Lead files must be 12 MiB or smaller.' });
         const file = { ...input, name, bytes };
         const parsed = /\.xlsx$/i.test(name) ? await readWorkbook(file, options) : await readCsv(file, options);
         if (!parsed.ok) return parsed;
@@ -47,8 +47,8 @@ export function bindLeadImport(deps: {
 async function readWorkbook(input: Request & { name: string; bytes: Uint8Array }, options?: CallOptions) {
     try {
         const content = await xlsxExtractor.extract({ bytes: input.bytes, name: input.name, limits },
-            { sheet: input.sheet ?? 0, signal: options?.signal });
-        return parseTable({ content });
+            { sheet: input.sheet ?? 0, cursor: Number(input.cursor ?? 0), signal: options?.signal });
+        return parseTable({ content, sheet: input.sheet ?? 0 });
     } catch {
         return invalidFile();
     }
@@ -56,18 +56,19 @@ async function readWorkbook(input: Request & { name: string; bytes: Uint8Array }
 
 /** Jini enforces the file, format, column and row limits, then redacts PII for its display DTO.
  * Its public CSV reader has no raw import mode. Reuse the very same Papa Parse codec over the
- * admitted bytes for contact fields only. Replace this bridge when Jini exposes its raw CSV port.
+ * same bytes for contact fields only. Replace this bridge when Jini exposes its raw CSV port.
  */
 async function readCsv(input: Request & { name: string; bytes: Uint8Array }, options?: CallOptions) {
-    const checked = await csvReader.read({ attachmentId: input.attachmentId }, { signal: options?.signal,
+    const checked = await csvReader.read({ attachmentId: input.attachmentId, ...(input.cursor ? { cursor: input.cursor } : {}) }, { signal: options?.signal,
         attachments: { resolveAttachment: () => ({ name: input.name, bytes: input.bytes }) } });
     if (!checked.ok) return localFailure<never>({ code: checked.code === 'too_large' ? 'limit_exceeded' : 'invalid_input', message: checked.message });
     if (checked.content.kind !== 'csv') return invalidFile();
     const parsed = parseTable({ content: checked.content });
     if (!parsed.ok) return parsed;
     const csv = Papa.parse<string[]>(new TextDecoder('utf-8', { fatal: true }).decode(input.bytes), { delimiter: ',', skipEmptyLines: true });
-    if (csv.errors.length || csv.data.length !== parsed.value.table.rows.length + 1) return invalidFile();
-    const rows = parsed.value.table.rows.map((row, index) => restoreContactCells({ row, raw: csv.data[index + 1], header: parsed.value.header }));
+    const offset = Number(input.cursor ?? 0);
+    if (csv.errors.length || csv.data.length < offset + parsed.value.table.rows.length + 1) return invalidFile();
+    const rows = parsed.value.table.rows.map((row, index) => restoreContactCells({ row, raw: csv.data[offset + index + 1], header: parsed.value.header }));
     return { ok: true as const, value: { ...parsed.value, table: { ...parsed.value.table, rows } } };
 }
 
@@ -79,25 +80,28 @@ function invalidFile() {
     return localFailure<never>({ code: 'invalid_input', message: 'Attach a CSV or select a sheet from an XLSX file with name, source, and email or phone columns.' });
 }
 
-/** Reject truncation instead of silently losing rows. Only the selected worksheet is imported. */
-function parseTable({ content }: { content: FileContent }): Outcome<{ table: Table; header: string[] }> {
+/** Return a stable continuation for the current page or the next worksheet. */
+function parseTable({ content, sheet = 0 }: { content: FileContent; sheet?: number }): Outcome<{ table: Table; header: string[]; next?: { sheet: number; cursor: string } }> {
     const table = content.kind === 'csv' ? content : content.kind === 'workbook' ? content.sheets[0] : undefined;
     if (!table) return invalidFile();
-    if (table.nextCursor) return localFailure({ code: 'limit_exceeded', message: 'Split the file into sheets or files of 100 rows or fewer.' });
     const header = table.header.map(cell => cell.trim().toLowerCase());
     if (!header.includes('name') || !header.includes('source') || (!header.includes('email') && !header.includes('phone'))) return invalidFile();
     if (!table.rows.length || new Set(header).size !== header.length) return invalidFile();
-    return { ok: true, value: { table, header } };
+    const next = table.nextCursor ? { sheet, cursor: table.nextCursor }
+        : content.kind === 'workbook' && sheet + 1 < content.totalSheets ? { sheet: sheet + 1, cursor: '0' } : undefined;
+    return { ok: true, value: { table, header, ...(next ? { next } : {}) } };
 }
 
 function rowInput(input: { header: readonly string[]; row: readonly string[] }) {
     return importRow({ row: Object.fromEntries(input.header.map((key, index) => [key, input.row[index]?.trim() || undefined])) });
 }
 
-async function addRows(input: Request & { table: Table; header: string[]; add: ReturnType<typeof bindManualLeads>['add'] }, options?: CallOptions) {
+async function addRows(input: Request & { table: Table; header: string[]; next?: { sheet: number; cursor: string }; add: ReturnType<typeof bindManualLeads>['add'] }, options?: CallOptions) {
     let added = 0;
     const rejected: { row: number; reason: string }[] = [];
-    for (const [index, row] of input.table.rows.entries()) {
+    const offset = Number(input.cursor ?? 0);
+    for (const [pageIndex, row] of input.table.rows.entries()) {
+        const index = offset + pageIndex;
         if (options?.signal?.aborted) break;
         const parsed = rowInput({ header: input.header, row });
         if (!parsed.success) { rejected.push({ row: index + 2, reason: 'invalid_input' }); continue; }
@@ -105,7 +109,7 @@ async function addRows(input: Request & { table: Table; header: string[]; add: R
         if (result.ok) added++;
         else rejected.push({ row: index + 2, reason: result.error.code });
     }
-    return { ok: true as const, value: { added, rejected, cancelled: options?.signal?.aborted === true } };
+    return { ok: true as const, value: { added, rejected, cancelled: options?.signal?.aborted === true, ...(input.next ? { next: input.next } : {}) } };
 }
 
 function addRow(input: Request & { add: ReturnType<typeof bindManualLeads>['add']; row: ManualLeadAdd; index: number }, options?: CallOptions) {
