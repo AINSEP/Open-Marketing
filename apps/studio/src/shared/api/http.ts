@@ -323,7 +323,7 @@ export function createHttpStudioApi(required: Dependencies): StudioApiPort {
                 if (rawBody.size > addonFolderJsonMaxBytes) return failure({ code: 'limit_exceeded', message: 'Folder exceeds the upload limit.' });
                 return request({ dependencies: required, origin, path: '/api/attachments?name=' + encodeURIComponent(identity.data) + '&kind=files', method: 'POST',
                     rawBody, signal: input.signal, parse: ({ input: value }) => {
-                        const ref = z.object({ path: idSchema, name: addonAttachmentRefSchema.shape.name, kind: z.literal('files') }).safeParse(value);
+                        const ref = z.object({ path: idSchema, name: addonAttachmentRefSchema.shape.name, kind: z.enum(['file', 'files']) }).safeParse(value);
                         return ref.success ? { ok: true, value: { id: ref.data.path, name: ref.data.name } } : failure({ code: 'protocol_mismatch', message: 'Invalid package attachment.' });
                     } });
             },

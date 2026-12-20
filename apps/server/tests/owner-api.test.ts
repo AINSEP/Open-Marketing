@@ -958,7 +958,7 @@ it('stages a large ZIP, confines it to the accepting turn, and installs once wit
     const install = vi.fn(async () => ({ ok: true as const, value: { id: 'zip-fixture', kind: 'skill' as const,
         name: 'Fixture', description: 'Fixture install', version: '1', revision: 'fixture', enabled: false } }));
     const listing = async () => ({ ok: true as const, value: { items: [], cursor: null } });
-    const addons = { observer: f.observer, packages: f.media.packageAttachment, hasRunZip: f.runs.hasRunZip,
+    const addons = { observer: f.observer, packages: f.media.packageAttachment, hasRunPackage: f.runs.hasRunPackage,
         addons: { list: listing, install, describe: vi.fn(), setEnabled: vi.fn(), uninstall: vi.fn() },
         integrations: { list: listing, disconnect: vi.fn() } };
     const tools = createOmTools({ clock: f.clock, observer: f.observer, confirmations: f.services.confirmations,
