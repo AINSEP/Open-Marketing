@@ -1,7 +1,7 @@
 import { getMediaById, listMedia, parseMediaHtmlAttributes, purgeMedia, sniffContentType, trashMedia, updateMediaMetadata } from '@jini-ai/cms/media';
 import type { MediaRecord } from '@jini-ai/cms/media';
 import { z } from 'zod';
-import { chatDocumentMaxBytes, digestSchema, idSchema, parseBoundary } from '@open-marketing/contracts';
+import { chatDocumentMaxBytes, chatImageMaxBytes, digestSchema, idSchema, parseBoundary } from '@open-marketing/contracts';
 import type { CallContext, CallOptions, Outcome, Scope, ObserverPort } from '@open-marketing/contracts';
 import type { Asset, AssetPage, AssetQuery } from './types.js';
 import type { JiniMediaDependencies, JiniMediaPort } from './ports.js';
@@ -26,7 +26,7 @@ export function createJiniMediaAdapter(required: { scope: Scope; dependencies: J
   };
   return {
     /** Refuse missing/trashed records before reading bytes; verify stored digest and the requested byte bound on read.
-     * @complexity O(bytes), with a 25 MiB image cap and 10 MiB document cap.
+     * @complexity O(bytes), bounded by the configured media and caller limits.
      */
     async read(input, options) {
       const parsed = parseBoundary({ schema: z.object({ assetId: idSchema, maxBytes: z.number().int().positive().max(chatDocumentMaxBytes) }), input });
@@ -37,7 +37,9 @@ export function createJiniMediaAdapter(required: { scope: Scope; dependencies: J
       const record = asset.value.record;
       const document = record.kind === 'document';
       if (document ? !input.includeDocuments || record.status !== 'active' : record.status !== 'active' && !input.includeTrashed) return fail({ code: 'forbidden', message: 'Asset is absent or inaccessible' });
-      const blobs = createJiniBlobStore({ scope: required.scope, store: deps.blobStore }, optional);
+      const kindLimit = document ? chatDocumentMaxBytes : chatImageMaxBytes;
+      if (asset.value.blob.sizeBytes > Math.min(parsed.value.maxBytes, kindLimit)) return fail({ code: 'limit_exceeded', message: 'Attachment exceeds byte limit' });
+      const blobs = createJiniBlobStore({ scope: required.scope, store: deps.blobStore, maxBytes: kindLimit }, optional);
       const bytes = await blobs.read({ context: input.context, storageKey: asset.value.blob.storageKey }, options);
       if (!bytes.ok) return bytes;
       const maxBytes = document ? Math.min(parsed.value.maxBytes, chatDocumentMaxBytes) : parsed.value.maxBytes;

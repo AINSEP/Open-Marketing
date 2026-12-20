@@ -94,7 +94,7 @@ function trackedBlobRepo(required: Upload & { attempt: Attempt }): AssetBlobRepo
  */
 function createOnlyStore(required: Upload, optional?: { observer?: ObserverPort }): JiniBlobStorePort {
   const store = required.deps.blobStore;
-  const port = createJiniBlobStore({ scope: required.context.scope, store }, optional);
+  const port = createJiniBlobStore({ scope: required.context.scope, store, maxBytes: required.kind === 'document' ? chatDocumentMaxBytes : chatImageMaxBytes }, optional);
   return {
     get: input => store.get(input), exists: input => store.exists(input), remove: input => store.remove(input),
     putIfAbsent: input => store.putIfAbsent(input),
