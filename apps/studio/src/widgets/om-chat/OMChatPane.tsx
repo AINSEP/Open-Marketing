@@ -46,8 +46,8 @@ function FallbackChatPane(props: OMChatPaneProps) {
 function ChatPaneView({ props, chat }: { props: OMChatPaneProps; chat: OMChatPaneModel }) {
   const t = useT();
   return <>
-    <AssistantToggle slot={props.toggleSlot} fab={chat.fab} />
-    <aside id="om-chat" className="chat-panel om-jini-chat admin-chat-dock" hidden={!props.open} aria-label={t('Assistant')}
+    {!props.fullPage && <AssistantToggle slot={props.toggleSlot} fab={chat.fab} />}
+    <aside id="om-chat" className={props.fullPage ? "chat-page om-jini-chat admin-chat-dock" : "chat-panel om-jini-chat admin-chat-dock"} hidden={!props.open} aria-label={t('Assistant')}
       tabIndex={-1} ref={chat.panelRef} onKeyDown={chat.keyDown} onKeyDownCapture={chat.keysCapture} onClickCapture={chat.click}>
       {(props.open || chat.hasOpened) && <StudioChatSurface props={props} chat={chat} />}
     </aside>
