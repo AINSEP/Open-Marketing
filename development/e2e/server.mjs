@@ -198,8 +198,7 @@ async function guardBundledStdio({ io, stateRoot, fault }) {
   const expected = await readFile(require.resolve('@jini-ai/agent-plugins/spreadsheets/' + entry));
   const open = io.addonFederation.openStdio;
   const addons = await realpath(stateRoot).then(path => join(path, 'addons'));
-  io.addonFederation.openStdio = async input => {
-    const { server } = input;
+  io.addonFederation.openStdio = async ({ server, signal }) => {
     if (server.command !== 'node' || server.args?.length !== 1 || server.env)
       throw fault({ message: 'External MCP subprocess refused in the fixture lane' });
     const path = await realpath(server.args[0]).catch(() => undefined);
@@ -207,7 +206,7 @@ async function guardBundledStdio({ io, stateRoot, fault }) {
       throw fault({ message: 'External MCP subprocess refused in the fixture lane' });
     const actual = await readFile(path);
     if (!actual.equals(expected)) throw fault({ message: 'Bundled MCP subprocess bytes differ from the fixture package' });
-    return open(input);
+    return open({ server, signal });
   };
 }
 
