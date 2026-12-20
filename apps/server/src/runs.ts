@@ -392,7 +392,10 @@ async function attachmentFile(required: Parameters<ReadRunAttachmentFile>[0] & {
 
 /** Jini's installed extractor supports embedded PDF text, with published page and character bounds. */
 async function documentText(required: { bytes: Uint8Array; contentType: string }): Promise<{ bytes: Buffer; contentType: string }> {
- if (required.contentType === DOCUMENT_CONTENT_TYPES.xlsx) return { bytes: Buffer.from('[Excel attachment. Use om_leads_import with its attachment ID to import lead rows.]'), contentType: 'text/plain; charset=utf-8' };
+ if (required.contentType === DOCUMENT_CONTENT_TYPES.xlsx || required.contentType === DOCUMENT_CONTENT_TYPES.xls)
+  return { bytes: Buffer.from('[Excel attachment. Use the file tools with its attachment ID.]'), contentType: 'text/plain; charset=utf-8' };
+ if (required.contentType === DOCUMENT_CONTENT_TYPES.docx || required.contentType === DOCUMENT_CONTENT_TYPES.pptx)
+  return { bytes: Buffer.from('[Office attachment. Use the file reader with its attachment ID.]'), contentType: 'text/plain; charset=utf-8' };
  const pdf = required.contentType === 'application/pdf';
  const extracted = pdf ? await createUnpdfDocumentTextExtractor({}).extract({ bytes: required.bytes, limits: DOCUMENT_EXTRACTION_LIMITS })
   : { text: decodeDocumentUtf8(required), truncated: false };

@@ -1,4 +1,5 @@
 import { createFileReader, fileReadToolDescriptor, type FileReadResult } from '@jini-ai/file-processor';
+import { docxExtractor } from '@jini-ai/file-processor/read/docx';
 import { pdfExtractor } from '@jini-ai/file-processor/read/pdf';
 import { xlsxExtractor } from '@jini-ai/file-processor/read/xlsx';
 import { chatDocumentMaxBytes, idSchema, type CallContext, type Outcome } from '@open-marketing/contracts';
@@ -14,7 +15,7 @@ export type ReadRunAttachmentFile = (required: z.output<typeof input> & { contex
 
 /** This reader has no filesystem roots. Jini owns format detection, extraction, redaction and paging. */
 export function createRunFileReader(_required: Record<string, never>) {
-    return createFileReader({ roots: {} }, { extractors: [pdfExtractor, xlsxExtractor],
+    return createFileReader({ roots: {} }, { extractors: [pdfExtractor, xlsxExtractor, docxExtractor],
         limits: { maxInputBytes: chatDocumentMaxBytes, maxOutputBytes: 200_000 } });
 }
 
