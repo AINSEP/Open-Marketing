@@ -9,14 +9,14 @@ import type { ContactService } from '@open-marketing/contacts';
 import { localFailure } from './local-auth.js';
 
 export const segmentRulesSchema = z.strictObject({
-    stage: leadStageSchema.optional(), tags: z.array(leadTagSchema).min(1).max(5).optional(),
-    source: z.string().trim().min(1).max(200).optional(), query: z.string().trim().min(1).max(100).optional(),
-    createdWithinDays: z.number().int().min(1).max(365).optional(),
+    stage: leadStageSchema.optional().describe('Only leads at this stage.'), tags: z.array(leadTagSchema).min(1).max(5).optional().describe('Tags a lead must all have to match.'),
+    source: z.string().trim().min(1).max(200).optional().describe('Exact manual source to filter on.'), query: z.string().trim().min(1).max(100).optional().describe('Text to match against lead name or source.'),
+    createdWithinDays: z.number().int().min(1).max(365).optional().describe('Only include leads created within this rolling number of days.'),
 }).refine(rules => Object.keys(rules).length > 0, 'A segment needs at least one rule');
-const segmentKey = z.strictObject({ segmentId: idSchema, revision: z.number().int().positive().max(Number.MAX_SAFE_INTEGER - 1) });
-const saveInput = z.strictObject({ name: z.string().trim().min(1).max(120).regex(/^[^\r\n]+$/), rules: segmentRulesSchema, edit: segmentKey.optional() });
-const membersInput = z.strictObject({ segmentId: idSchema, limit: z.number().int().min(1).max(500).optional() });
-const sendInput = z.strictObject({ segmentId: idSchema, pluginId: idSchema, connectionId: idSchema, accountId: idSchema, audienceId: idSchema });
+const segmentKey = z.strictObject({ segmentId: idSchema.describe('ID of a segment returned by the segments list.'), revision: z.number().int().positive().max(Number.MAX_SAFE_INTEGER - 1).describe('Current revision of the selected segment.') });
+const saveInput = z.strictObject({ name: z.string().trim().min(1).max(120).regex(/^[^\r\n]+$/).describe('Name shown in the segments list.'), rules: segmentRulesSchema.describe('Lead filters to evaluate as this segment.'), edit: segmentKey.optional().describe('Existing segment and revision to change. Omit to create.') });
+const membersInput = z.strictObject({ segmentId: idSchema.describe('Saved segment to evaluate.'), limit: z.number().int().min(1).max(500).optional().describe('Maximum matching lead records, defaulting to 100.') });
+const sendInput = z.strictObject({ segmentId: idSchema.describe('Saved segment whose eligible contacts will be sent.'), pluginId: idSchema.describe('Installed ad platform plugin ID.'), connectionId: idSchema.describe('Saved connection for the destination.'), accountId: idSchema.describe('Ad account owning the destination audience.'), audienceId: idSchema.describe('Existing custom audience ID in that ad account.') });
 const stored = z.strictObject({ name: saveInput.shape.name, rules: segmentRulesSchema });
 const row = z.strictObject({ segmentId: idSchema, revision: segmentKey.shape.revision, payload: z.string().max(8000) });
 

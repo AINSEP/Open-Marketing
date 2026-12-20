@@ -62,15 +62,33 @@ export function formDefinitions(required: { forms?: FormsService }) {
     const service = required.forms;
     if (!service) return [];
     return [
-        { ...serviceDefinition({ name: 'om_forms_publish', capability: 'Publish a form people can fill out', policy: 'write', effects: ['publish'], schema: z.strictObject({ publication: publicationSchema.omit({ scope: true }) }),
+        { ...serviceDefinition({ name: 'om_forms_publish', capability: `Publish a versioned form that visitors can fill out.
+Use when: You have finalized a form's field definitions and consent wording and want to make that version available.
+Don't use when: You only want to see an already published form — use om_forms_preview instead.
+Arguments: Supply the exact publication and form IDs, a slug, version and approved consent wording. The workspace is bound by the server.
+Returns: The saved publication with publicationId, slug, version and fields. Use slug to load the hosted form.
+Side effects: Stores the public form definition and publication. It does not submit answers or consent for anyone.
+Fails when: The definition identity conflicts (conflict) or its fields or consent wording are invalid (invalid_input)`, policy: 'write', effects: ['publish'], schema: z.strictObject({ publication: publicationSchema.omit({ scope: true }).describe('Complete versioned publication with fields and consent wording.') }),
             invoke: ({ context, value, signal }) => service.publish({ context, publication: { ...value.publication, scope: context.scope } }, { signal }) }),
             search: { keywords: ['go live', 'public lead form', 'publish'],
                 queries: ['Can you put my signup form live?', 'Publish the new enquiry form.'] } },
-        { ...serviceDefinition({ name: 'om_forms_preview', capability: 'Show a preview of a published form', policy: 'read', schema: z.strictObject({ slug: idSchema }),
+        { ...serviceDefinition({ name: 'om_forms_preview', capability: `Render a preview of an existing hosted form.
+Use when: You want to inspect the layout of a published signup or enquiry form.
+Don't use when: The form has not been published and you are ready to make it available — use om_forms_publish instead.
+Arguments: Use the live form slug from the publication result or om_tracking_readiness.
+Returns: An object with html and publicationId. Read html to inspect the rendered form.
+Side effects: None; read-only.
+Fails when: The requested form cannot be found (unavailable) or its loaded publication has a different slug (conflict)`, policy: 'read', schema: z.strictObject({ slug: idSchema.describe('Slug of the already published hosted form.') }),
             invoke: ({ context, value, signal }) => service.renderHostedForm({ context, ...value }, { signal }) }),
             search: { keywords: ['check signup form', 'preview', 'what it looks like'],
                 queries: ['What does the published signup form look like?', 'Can I preview that form?'] } },
-        { ...serviceDefinition({ name: 'om_forms_submissions', capability: 'Show responses people sent through a form', policy: 'read', schema: z.strictObject({ publicationId: idSchema, page: pageQuerySchema }),
+        { ...serviceDefinition({ name: 'om_forms_submissions', capability: `Read the recorded responses for one form publication.
+Use when: You want to see which answers were submitted to an existing hosted form.
+Don't use when: You only want to inspect the form layout — use om_forms_preview instead.
+Arguments: Pass publicationId returned by the form lookup and the previous cursor for later pages.
+Returns: A response page with items containing submission IDs, answers and submission time. Continue with cursor even if an intermediate page is empty.
+Side effects: None; read-only.
+Fails when: The publication is missing or the response page exceeds its bound (unavailable), or the stored publication ID differs (conflict)`, policy: 'read', schema: z.strictObject({ publicationId: idSchema.describe('Exact form publication whose responses you want.'), page: pageQuerySchema.describe('Pagination for the form responses.') }),
             invoke: ({ context, value, signal }) => service.listSubmissions({ context, ...value }, { signal }) }),
             search: { keywords: ['form entries', 'answers', 'submissions'],
                 queries: ['Who filled in my form?', 'Show me the responses to the signup form.'] } },

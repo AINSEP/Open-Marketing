@@ -64,8 +64,8 @@ export function secretContent(required: { content: string | null }): boolean {
 const file = addonPackageFilesSchema.shape.files.element;
 const cursor = z.number().int().min(0).max(262144);
 export const packageFilesInput = z.union([
-    addonPackageFilesQuerySchema.extend({ offset: cursor.max(256).optional() }),
-    addonPackageFilesQuerySchema.extend({ path: file.shape.relativePath, offset: cursor.optional() }),
+    addonPackageFilesQuerySchema.extend({ offset: cursor.max(256).optional().describe('File-list index returned by nextOffset in the previous page.') }),
+    addonPackageFilesQuerySchema.extend({ path: file.shape.relativePath.describe('Exact relative package file path from the visible listing.'), offset: cursor.optional().describe('Text continuation from nextOffset in UTF-16 units.') }),
 ]);
 export const packageFilesOutput = z.strictObject({
     files: z.array(file).max(256), truncated: z.boolean(), nextOffset: cursor.nullable(),

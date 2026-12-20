@@ -84,7 +84,7 @@ const effects: Record<ToolName, EffectCategory[]> = {
 };
 /** Fixed declarations and parser share closed Zod inputs; effects confer no authority. */
 const defined = definePluginTools({ tools: [...Object.entries(toolInputSchemas).map(([name, inputSchema]) => ({
-  name, description: descriptions[name as ToolName], inputSchema, effects: effects[name as ToolName],
+  name, description: descriptions[name as ToolName], inputSchema: inputSchema.describe("Arguments for this Google Search account command."), effects: effects[name as ToolName],
   ...(effects[name as ToolName].every(effect => effect === "read") && name !== "reconcile"
     ? { capabilityId: "google-ads.reporting.v1" } : { unavailableReason }),
 })),
@@ -94,14 +94,14 @@ Don't use when: You want a daily account overview — use vendor_google_ads_repo
 Arguments: Provide the numeric campaign ID and a half-open account-local date range of up to 31 days.
 Returns: Up to 50 rows in descending served cost. Check truncated and remember Google can omit low-volume terms.
 Side effects: None; read-only.
-Fails when: The campaign or date selection is invalid (invalid_input) or the response contains a different campaign (forbidden).`, inputSchema: searchTermsInputSchema, effects: ["read"], capabilityId: "search.terms.report.v1" },
+Fails when: The campaign or date selection is invalid (invalid_input) or the response contains a different campaign (forbidden).`, inputSchema: searchTermsInputSchema.describe("Campaign and reporting dates for the search terms."), effects: ["read"], capabilityId: "search.terms.report.v1" },
 { name: "add_negative_keyword", description: `Add an exact negative keyword to a Google Search campaign or ad group.
 Use when: You have reviewed a reported search term and want to exclude that exact term.
 Don't use when: You only want to inspect candidate terms — use vendor_google_ads_search_terms_report instead.
 Arguments: Use the campaign and optional ad-group IDs from verified account evidence. Provide one phrase of 1–80 characters and at most 10 words.
 Returns: created, already_present or unknown, with the exact target and resourceName when available. Reconcile unknown before another request.
 Side effects: Creates an exact-match exclusion only when no matching exclusion exists. It does not rewrite the ad or raise spend.
-Fails when: The phrase is malformed (invalid_input), account membership cannot be verified (forbidden), or negative keyword evidence is incomplete (unavailable).`, inputSchema: negativeKeywordInputSchema, effects: ["write"], capabilityId: "add.negative.keyword.v1" },
+Fails when: The phrase is malformed (invalid_input), account membership cannot be verified (forbidden), or negative keyword evidence is incomplete (unavailable).`, inputSchema: negativeKeywordInputSchema.describe("Exact negative keyword and its advertising target."), effects: ["write"], capabilityId: "add.negative.keyword.v1" },
 ] });
 export const tools: PluginTool[] = defined.tools;
 export const parseTool: (required: { name: string; input: unknown }) => Outcome<unknown> = defined.parseTool;

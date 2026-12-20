@@ -13,11 +13,11 @@ export const assistantUiManifests = [...ALL_MANIFESTS, { ...chartSpec,
 }];
 
 export const chartSurfaceInputSchema = z.discriminatedUnion('action', [
-    z.strictObject({ action: z.literal('read'), surfaceId: idSchema.optional() }),
-    z.strictObject({ action: z.literal('remove_note'), surfaceId: idSchema, revision: z.number().int().positive(), componentId: idSchema }),
-    z.strictObject({ action: z.literal('replace'), surfaceId: idSchema, revision: z.number().int().positive(),
-        components: z.array(z.record(z.string(), z.unknown())).min(1).max(100) }),
-    z.strictObject({ action: z.literal('undo'), surfaceId: idSchema, revision: z.number().int().positive() }),
+    z.strictObject({ action: z.literal('read').describe('Inspect a settled live chart.'), surfaceId: idSchema.optional().describe('Chart to inspect. Omit to read the latest one.') }),
+    z.strictObject({ action: z.literal('remove_note').describe('Remove one standalone text note.'), surfaceId: idSchema.describe('Live chart surface ID.'), revision: z.number().int().positive().describe('Latest revision from the chart readback.'), componentId: idSchema.describe('Text component ID from the chart readback.') }),
+    z.strictObject({ action: z.literal('replace').describe('Replace the chart and its displayed elements.'), surfaceId: idSchema.describe('Live chart surface ID.'), revision: z.number().int().positive().describe('Latest revision from the chart readback.'),
+        components: z.array(z.record(z.string(), z.unknown())).min(1).max(100).describe('Complete replacement chart component list.') }),
+    z.strictObject({ action: z.literal('undo').describe('Restore the previous contents of the chart.'), surfaceId: idSchema.describe('Live chart surface ID.'), revision: z.number().int().positive().describe('Current revision from the chart readback.') }),
 ]);
 export type ChartSurfaceInput = z.infer<typeof chartSurfaceInputSchema>;
 type ChartEdit = Exclude<ChartSurfaceInput, { action: 'read' }>;

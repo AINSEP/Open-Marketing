@@ -43,19 +43,19 @@ function decodedBytes(required: { base64: string }): number {
  * @example addonUploadSchema.safeParse({ kind: "files", files: [{ path: "SKILL.md", base64: "YQ==" }] })
  */
 export const addonUploadSchema = z.discriminatedUnion("kind", [
- z.strictObject({ kind: z.literal("zip"), base64: uploadBytes.min(1) }),
- z.strictObject({ kind: z.literal("files"), files: z.array(z.strictObject({ path: relativePathSchema, base64: uploadBytes })).min(1).max(4096) }),
+ z.strictObject({ kind: z.literal("zip").describe("Provide a ZIP package as bytes."), base64: uploadBytes.min(1).describe("Base64-encoded bytes of the ZIP package.") }),
+ z.strictObject({ kind: z.literal("files").describe("Provide the files of a package folder."), files: z.array(z.strictObject({ path: relativePathSchema.describe("Path relative to the package folder."), base64: uploadBytes.describe("Base64-encoded contents of this file.") })).min(1).max(4096).describe("Files making up the package folder.") }),
 ]).refine(upload => {
  if (upload.kind === "zip") return decodedBytes({ base64: upload.base64 }) <= addonPackageMaxBytes;
  return upload.files.reduce((total, file) => total + decodedBytes({ base64: file.base64 }), 0) <= addonPackageMaxBytes;
 }, "Upload exceeds 32 MiB decoded");
 export type AddonUpload = z.infer<typeof addonUploadSchema>;
-export const installAddonSchema = z.strictObject({ kind: addonKindSchema.optional(), upload: addonUploadSchema });
+export const installAddonSchema = z.strictObject({ kind: addonKindSchema.optional().describe("Package kind if supplied explicitly."), upload: addonUploadSchema });
 export type InstallAddon = z.infer<typeof installAddonSchema>;
-export const addonAttachmentRefSchema = z.strictObject({ id: idSchema, name: addonAttachmentNameSchema });
+export const addonAttachmentRefSchema = z.strictObject({ id: idSchema.describe("Package attachment ID from the current turn."), name: addonAttachmentNameSchema.describe("Exact attached filename.") });
 export const installAddonToolSchema = installAddonSchema.extend({ upload: z.union([
- addonUploadSchema, z.strictObject({ kind: z.literal('attachmentRef'), ref: addonAttachmentRefSchema }),
-]) });
+ addonUploadSchema, z.strictObject({ kind: z.literal('attachmentRef').describe('Use the ZIP attached to the current turn.'), ref: addonAttachmentRefSchema.describe('Exact attachment reference.') }),
+]).describe('Package supplied as ZIP bytes, folder files or a turn attachment.') });
 
 /** Preserve known effects, including ad_spend, and map unknown/missing/empty effects to write.
  * Zod union order matters: a mixed [ad_spend, future_effect] must retain financial authority.
@@ -295,4 +295,4 @@ export const addonPackageFilesSchema = z.strictObject({
   secretFile: z.string().min(1).max(4096).nullable().optional(),
 });
 export type AddonPackageFiles = z.infer<typeof addonPackageFilesSchema>;
-export const addonPackageFilesQuerySchema = z.strictObject({ kind: addonKindSchema, id: idSchema.regex(/^[A-Za-z0-9][A-Za-z0-9_.-]*$/).refine(value => !value.includes('..')) });
+export const addonPackageFilesQuerySchema = z.strictObject({ kind: addonKindSchema.describe('Kind of installed package to inspect.'), id: idSchema.regex(/^[A-Za-z0-9][A-Za-z0-9_.-]*$/).refine(value => !value.includes('..')).describe('Installed package ID from addons_list.') });

@@ -14,7 +14,7 @@ import type { FrontendSessions } from './inbound/frontend.js';
 import { toolInputSchema } from './om-tool-schema.js';
 import type { OmToolDefinition } from './om-tool-types.js';
 
-const inputSchema = z.strictObject({ pluginId: idSchema, target: idSchema });
+const inputSchema = z.strictObject({ pluginId: idSchema.describe('Installed plugin that declares the credential form.'), target: idSchema.describe('Published form identifier. It must not be a secret.') });
 type Saved = { connectionId?: string };
 type Dependencies = { ids: IdPort; integrations: Pick<Integrations, 'connect' | 'setOAuthClient' | 'list' | 'setPluginSecret'>; addons: Pick<PluginService, 'setEnabled'>;
     readCredentialCards(required: { context: CallContext; pluginId: string }): Promise<Outcome<CredentialCardManifest>>;
@@ -70,7 +70,13 @@ const cardKinds: readonly CredentialSaveKind[] = ['api-key', 'app-credentials', 
 export function createIntegrationConnectionCard(required: Dependencies): OmToolDefinition {
     return { name: 'integrations_request_connection', revision: 'connection-card-v2', policy: 'write', effects: ['write'],
         capability: 'Human-only sealed connection', humanInteraction: true,
-        description: 'Ask the owner for a connection using a secure card. Supply only pluginId and declared target. Pass the plugin ID as target if unsure; the refusal names the valid targets; never ask for or pass secrets in chat. Connection submission enables the plugin. A plugin-secret card only saves the declared secret fields. Saved is unverified: follow with a plugin read before claiming connected.',
+        description: `Open a secure card so the owner can configure a plugin connection.
+Use when: An installed plugin needs the owner to enter credentials or settings in a protected form.
+Don't use when: The plugin already has a configured OAuth app and needs browser authorization — use integrations_oauth_start instead.
+Arguments: Supply pluginId and a declared target only. An unavailable target can return valid alternatives. Never include secret values in chat or tool inputs.
+Returns: A card outcome with status and optional connectionId. A saved connection is unverified until a scoped read confirms access.
+Side effects: The owner can save credentials and enable the plugin from this card. A plugin-secret card only saves the declared secret fields.
+Fails when: The target is not supported, the input has unexpected fields, or the secure card cannot be displayed (unavailable).`,
         inputSchema: toolInputSchema({ schema: inputSchema }), parse: input => parseBoundary({ schema: inputSchema, input: input.input }),
         async invoke(input) {
             const parsed = inputSchema.safeParse(input.input);

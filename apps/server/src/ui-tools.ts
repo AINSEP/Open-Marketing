@@ -22,9 +22,9 @@ export interface UiFrontendPort {
     page(required: { context: CallContext; name: string; input: unknown; signal?: AbortSignal }): Promise<Outcome<unknown>>;
     render(required: { context: CallContext; surfaceId: string; messages: readonly unknown[]; signal?: AbortSignal }): Promise<Outcome<SurfaceAcknowledgement>>;
 }
-const searchSchema = z.strictObject({ query: z.string().min(1).max(1024), limit: z.number().int().min(1).max(25).default(10) });
-const describeSchema = z.strictObject({ id: idSchema });
-const renderSchema = z.strictObject({ components: z.array(boundedJsonSchema).min(1).max(100), target: idSchema.optional() });
+const searchSchema = z.strictObject({ query: z.string().min(1).max(1024).describe('Short text matching a component identifier or description.'), limit: z.number().int().min(1).max(25).default(10).describe('Maximum matching components, defaulting to 10.') });
+const describeSchema = z.strictObject({ id: idSchema.describe('Component ID returned by search_components.') });
+const renderSchema = z.strictObject({ components: z.array(boundedJsonSchema).min(1).max(100).describe('Flat list of components with IDs, component types and props beside each ID.'), target: idSchema.optional().describe('Surface ID of an existing live chart to replace. Omit to add a new display.') });
 const allowanceHandoff = 'allowance-owner-handoff';
 const allowanceProposalSchema = z.strictObject({ minorUnits: moneySchema.shape.minorUnits, revision: epochSchema });
 const tabExample = 'Use navigation.open({page:"activity",tab:"leads"}) for a tab.';
@@ -120,7 +120,13 @@ export function buildUiToolDefinitions(required: { runtime: { clock: ClockPort; 
         parse: input.parse ?? (value => parseBoundary({ schema: input.schema, input: value.input })), invoke: input.invoke,
     });
     return [
-        definition({ name: searchComponentsTool.name, description: 'Find Jini A2UI components by short queries like "chart", "table" or "column". Then call describe_component for their exact props.', schema: searchSchema, policy: 'read',
+        definition({ name: searchComponentsTool.name, description: `Find available Studio display components for charts, tables and other layouts.
+Use when: You know what kind of layout you want and need its registered component ID.
+Don't use when: You already know the component ID and need its exact props — use describe_component instead.
+Arguments: Try a short query matching a component ID or capability, such as chart, table or column.
+Returns: A matching component list with id, provider, capabilities and description. Pass id to describe_component.
+Side effects: None; read-only.
+Fails when: The component query or result limit fails validation (invalid_input).`, schema: searchSchema, policy: 'read',
             invoke: async input => {
                 const query = searchSchema.parse(input.input);
                 return { ok: true, value: [...catalog.components.keys()].map(id => componentSummary({ id }))
@@ -136,7 +142,13 @@ export function buildUiToolDefinitions(required: { runtime: { clock: ClockPort; 
                 const propsSchema = toJsonSchemaCompat(component.propsSchema as unknown as Parameters<typeof toJsonSchemaCompat>[0]);
                 return parseBoundary({ schema: boundedJsonSchema, input: { ...componentSummary({ id }), propsSchema } });
             } }),
-        definition({ name: renderUiToolName, description: 'Present a chart or table using retrieved rows. To show text options side by side to pick one (headlines, captions, email drafts), do not use a table: make a Row whose children are shadcn.card components, one per option, with the full text in content. Pass a flat array of {id, component, ...props} with exactly one id "root"; reference children by ID. Use search_components and describe_component for exact chart and table props. Read the returned charts array in display order. Each renderer is either the provider ID that drew the chart or "table fallback". Never claim a chart was drawn based only on rendered status. Draw each chart once per request. Without target, each call adds a new card, so charts the user wants side by side are separate cards. When the user asks to change a chart already shown (another chart type, grouping, a filter), pass target: the surfaceId of that chart, from its render result or from assistant_chart_surface read, with the full new components. The same card then updates in place and the result carries its new revision. To remove a note or undo an edit, use assistant_chart_surface.', schema: renderSchema, policy: 'write', frontend: true, parse: checkedRenderInput,
+        definition({ name: renderUiToolName, description: `Render a chart, table or other data display in the live Studio conversation.
+Use when: You want to present retrieved rows or show distinct text options for the owner to compare.
+Don't use when: You want to remove a chart note or undo an edit — use assistant_chart_surface instead.
+Arguments: Use search_components and describe_component for props. Pass flat components with one root ID and child IDs. For text options, use a Row with a shadcn.card for each option. Pass the current surfaceId as target to replace a chart.
+Returns: An acknowledgement with placement and charts in display order. Inspect each renderer for a provider ID or table fallback before claiming a chart drew.
+Side effects: Adds a display card when target is omitted or replaces the specified chart in place. It does not save the result to Reports.
+Fails when: The view has no bound frontend (unavailable), components are invalid (invalid_input), or the surface exceeds the response bounds (limit_exceeded).`, schema: renderSchema, policy: 'write', frontend: true, parse: checkedRenderInput,
             invoke: async input => {
                 if (!required.frontend || !required.runtime || !input.context.runId) return localFailure({ code: 'unavailable', message: 'No live frontend is bound to this run' });
                 const parsed = checkedRenderInput({ input: input.input });
@@ -150,7 +162,13 @@ export function buildUiToolDefinitions(required: { runtime: { clock: ClockPort; 
                 if (!result.ok) return result;
                 return checkedSurfaceAcknowledgement({ input: result.value, surfaceId, runId: input.context.runId ?? '' });
             } }),
-        definition({ name: chartSurfaceToolName, description: 'Read the latest chart in this live conversation and its last acknowledged placement, or pass {action:"read", surfaceId} for one chart. To remove one note without changing the chart, first pass {action:"read"}. Then pass {action:"remove_note", surfaceId, revision, componentId} using that readback, choosing only the text note requested by the user. To undo the last edit, read the current revision and, when canUndo is true, pass {action:"undo", surfaceId, revision}. Check placement, revision and renderer in the replacement receipt. To change the chart itself (follow-ups such as "show it as a line chart" or "group by channel"), pass {action:"replace", surfaceId, revision, components} with the full new flat component array; it updates the same card instead of adding another. This tool edits live charts only.', schema: chartSurfaceInputSchema, policy: 'write', frontend: true,
+        definition({ name: chartSurfaceToolName, description: `Read or edit a live chart card in the current conversation.
+Use when: You want to see a chart's placement, replace it, remove a standalone note or undo its last edit.
+Don't use when: You want to add a new chart card — use assistant_render_ui instead.
+Arguments: Read the chart first for surfaceId and revision. Use the note's componentId to remove it, or pass complete flat components to replace it. Only undo when canUndo is true.
+Returns: A chart snapshot or edit acknowledgement. Check surfaceId, placement, charts and revision to confirm the result.
+Side effects: Edits the live card when requested, keeping its placement. It does not change a saved report.
+Fails when: The live chart is unavailable (unavailable), a revision changed (conflict), or the note or replacement is invalid (invalid_input).`, schema: chartSurfaceInputSchema, policy: 'write', frontend: true,
             invoke: async input => required.frontend?.chartSurface?.({ ...input, input: chartSurfaceInputSchema.parse(input.input) })
                 ?? localFailure({ code: 'unavailable', message: 'No live chart transport is bound to this run' }) }),
         ...studioCapabilities.map((capability): OmToolDefinition => ({ name: capability.id, capability: capability.description,

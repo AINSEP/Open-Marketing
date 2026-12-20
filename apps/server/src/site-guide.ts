@@ -16,12 +16,18 @@ const catalogSchema = boundedJsonSchema.pipe(z.strictObject({ version: idSchema,
     .refine(catalog => new Set(catalog.topics.map(topic => topic.id)).size === catalog.topics.length, 'Duplicate topic IDs'));
 /** Identity never comes from guide input. @example { operation: 'explain', topic: 'creative' } */
 export const siteGuideInputSchema = z.discriminatedUnion('operation', [
-    z.strictObject({ operation: z.literal('overview') }),
-    z.strictObject({ operation: z.literal('explain'), topic: topicId }),
+    z.strictObject({ operation: z.literal('overview').describe('List topics covered by the guide.') }),
+    z.strictObject({ operation: z.literal('explain').describe('Explain a single topic using workspace facts.'), topic: topicId.describe('Guide topic ID from the overview.') }),
 ]);
 export function siteGuideDefinition({ invoke }: { invoke: OmToolDefinition['invoke'] }): OmToolDefinition {
     return {
-        name: 'site_guide', capability: 'How Open Marketing works', description: 'Explain the one topic that fits the request with fresh scoped facts. Use overview only when the topic is unclear. Return plain-language progress and one next step. Help grants no action authority.',
+        name: 'site_guide', capability: 'How Open Marketing works', description: `Explain how a feature works using the workspace's current setup facts.
+Use when: You want help understanding an Open Marketing feature or which step to take next.
+Don't use when: You already know what to do and only want a list of tools — use search_tools instead.
+Arguments: Choose explain and the relevant topic when known. Use overview to find a topic.
+Returns: An overview of topics or one explanation with capabilities, scoped facts and a route when available.
+Side effects: None; read-only.
+Fails when: The topic or input is invalid (invalid_input) or the guide lookup is cancelled (cancelled).`,
         effects: ['read'], policy: 'read', sideEffects: 'none', revision: '1', inputSchema: toolInputSchema({ schema: siteGuideInputSchema }),
         parse: ({ input }) => {
             const parsed = siteGuideInputSchema.safeParse(input);
