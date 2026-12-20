@@ -6,20 +6,44 @@ import { serviceDefinition } from './service-definition.js';
 export function organicPostDefinitions({ organicSchedules: posts }: Pick<OmFeatureServices, 'organicSchedules'>) {
     if (!posts) return [];
     return [
-        { ...serviceDefinition({ name: 'om_posts_schedule', capability: 'Queue a social post for review at a chosen time. Supply a UTC epoch millisecond time and IANA time zone. For one still image pass imageAssetId and the exact target from om_posts_image_destination_get. Image review cannot publish. Text publishing still requires the exact owner card',
+        { ...serviceDefinition({ name: 'om_posts_schedule', capability: `Queue an organic social post for review at a specified time.
+Use when: You want Studio to surface a future review of a caption or supported still-image post.
+Don't use when: The post is already in the review queue and only needs a different time — use om_posts_reschedule instead.
+Arguments: Give epoch milliseconds and an IANA time zone. For a still image, use imageAssetId and the target from om_posts_image_destination_get.
+Returns: A schedule with scheduleId, revision and state. Keep the ID and revision to change or cancel it.
+Side effects: Queues a local review. Image review cannot publish, and text publishing still requires exact approval.
+Fails when: The time is not in the future (invalid_input), the publishing target is unavailable (forbidden), or the schedule ID is already used (conflict)`,
             policy: 'write', schema: scheduleInput, invoke: ({ context, value, operationId }) => operationId
                 ? posts.create({ context, request: value, operationId }) : Promise.resolve(localFailure({ code: 'invalid_input', message: 'Schedule operation ID is required.' })) }),
             search: { keywords: ['schedule unpaid post', 'organic', 'social calendar'],
                 queries: ['Queue this unpaid post for Friday morning.', 'Can you schedule this caption for review tomorrow?'] } },
-        { ...serviceDefinition({ name: 'om_posts_list', capability: 'Show your scheduled social posts. Includes approval handoff status',
+        { ...serviceDefinition({ name: 'om_posts_list', capability: `List the workspace's scheduled social posts and their review status.
+Use when: You want to see queued posts or find which reviews are waiting for approval.
+Don't use when: You want to move a specific queued review — use om_posts_reschedule instead.
+Arguments: The default page size is 20. Continue using the returned cursor.
+Returns: A page of schedules in items. Use scheduleId and revision to manage one, and cardId when awaiting approval.
+Side effects: None; read-only.
+Fails when: The pagination input is invalid (invalid_input) or the schedule store cannot be read (unavailable)`,
             policy: 'read', schema: listScheduleInput, invoke: ({ context, value }) => posts.list({ context, ...value }) }),
             search: { keywords: ['social queue', 'content calendar', 'upcoming posts'],
                 queries: ['What\'s in the social queue?', 'What social posts are coming up?'] } },
-        { ...serviceDefinition({ name: 'om_posts_reschedule', capability: 'Move a queued social post to a different time. Use its schedule ID and current revision',
+        { ...serviceDefinition({ name: 'om_posts_reschedule', capability: `Move a queued social post review to a different time.
+Use when: The caption and destination are right, and you only need to change the review date or time.
+Don't use when: There is no saved schedule yet — use om_posts_schedule instead.
+Arguments: Copy scheduleId and revision from om_posts_list. Supply the new time in epoch milliseconds and an IANA time zone.
+Returns: The saved schedule with the new revision, time and state. Use that revision for further changes.
+Side effects: Cancels the old pending job and queues its replacement. It never publishes the post.
+Fails when: The review is already claimed or the supplied revision is stale (conflict), or the replacement time is not in the future (invalid_input)`,
             policy: 'write', schema: rescheduleInput, invoke: ({ context, value: { scheduleId, revision, ...at } }) => posts.revise({ context, key: { scheduleId, revision }, at }) }),
             search: { keywords: ['move post', 'reschedule', 'social queue'],
                 queries: ['Move that queued post to tomorrow.', 'Can you shift Friday\'s post to next week?'] } },
-        { ...serviceDefinition({ name: 'om_posts_cancel', capability: 'Remove a social post from the schedule. Use its schedule ID and current revision',
+        { ...serviceDefinition({ name: 'om_posts_cancel', capability: `Cancel one queued review for an organic social post.
+Use when: You want to remove a social post from the review schedule before the job has been claimed.
+Don't use when: You only want to shift the review to a different date — use om_posts_reschedule instead.
+Arguments: Copy scheduleId and current revision from om_posts_list. If a card is already open, decline that card.
+Returns: The schedule with state cancelled on successful cancellation.
+Side effects: Cancels its queued review. It does not remove posts that already went out.
+Fails when: The schedule is stale, already claimed, or no longer in the queue (conflict)`,
             policy: 'write', schema: scheduleKey, invoke: ({ context, value }) => posts.revise({ context, key: value }) }),
             search: { keywords: ['cancel post', 'take out queue', 'unschedule'],
                 queries: ['Take that post out of the queue.', 'Can you cancel tomorrow\'s scheduled post?'] } },

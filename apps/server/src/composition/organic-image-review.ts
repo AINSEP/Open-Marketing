@@ -8,9 +8,9 @@ import { imageSnapshot, reviewTime } from './organic-schedule-types.js';
 
 export const imageReviewName = 'om_posts_image_review';
 export const imageDestinationName = 'om_posts_image_destination_get';
-const target = z.strictObject({ tool: idSchema, connectionId: idSchema, accountId: idSchema });
-const destination = target.extend({ label: z.string().min(1).max(200), revision: idSchema });
-const snapshot = destination.extend({ image: imageSnapshot, text: z.string().min(1).max(1500), ...reviewTime });
+const target = z.strictObject({ tool: idSchema.describe('Image review tool identifier from the destination result.'), connectionId: idSchema.describe('Saved connection ID of the review destination.'), accountId: idSchema.describe('Exact account ID of the review destination.') });
+const destination = target.extend({ label: z.string().min(1).max(200).describe('Display label of the destination.'), revision: idSchema.describe('Destination revision returned during image lookup.') });
+const snapshot = destination.extend({ image: imageSnapshot.describe('Image evidence returned by the image snapshot.'), text: z.string().min(1).max(1500).describe('Exact caption to include in the review.'), ...reviewTime });
 type Target = z.infer<typeof target>;
 type Scope = { context: CallContext };
 export type OrganicImageDestination = (input: Scope) => Promise<Outcome<z.infer<typeof destination> | null>>;
@@ -39,25 +39,43 @@ async function readSnapshot(input: Scope & { deps: Deps; target: Target; assetId
     return image.success ? { ok: true as const, value: { ...row, image: image.data } } : unavailable();
 }
 
-const requestedImage = z.strictObject({ target, assetId: idSchema });
+const requestedImage = z.strictObject({ target: target.describe('Exact destination returned by image destination discovery.'), assetId: idSchema.describe('Media library asset ID of the still image.') });
 /** These tools resolve a single host-admitted destination without publishing credentials.
  * The exact owner card only acknowledges a local preview and cannot invoke a publisher. */
 export function organicImageDefinitions(deps: Deps): OmToolDefinition[] {
     return [
         { ...serviceDefinition({ name: imageDestinationName, schema: z.strictObject({}), policy: 'read',
-            capability: 'Find the supported organic image review destination, or null. This destination supports review only, not publishing',
+            capability: `Find the workspace's supported destination for reviewing a still-image post.
+Use when: You need a supported target before inspecting or scheduling an image review.
+Don't use when: You already know the destination and need the specific photo's evidence — use om_posts_image_snapshot instead.
+Arguments: Destination selection uses the connected accounts in this workspace.
+Returns: The destination with tool, accountId, connectionId and revision, or null if none is available.
+Side effects: None; read-only.
+Fails when: The configured image review destination fails validation (forbidden)`,
             invoke: input => readDestination({ ...input, deps }) }),
-            search: { keywords: ['photo post review', 'where preview image'],
+            search: { keywords: ['photo post review', 'image destination', 'where preview image'],
                 queries: ['Where can I review this photo post?', 'Which destination supports image review?'] } },
         { ...serviceDefinition({ name: 'om_posts_image_snapshot', schema: requestedImage, policy: 'read',
-            capability: 'Check that a photo matches the requested review destination. Review only',
+            capability: `Read a saved photo's details for a specific social post review target.
+Use when: You want to confirm which still image and destination will appear in the local review.
+Don't use when: You have the snapshot and want exact review of the caption and image — use om_posts_image_review instead.
+Arguments: Use the target from om_posts_image_destination_get and the assetId from the Media library.
+Returns: The destination plus image with assetId, title and sha256. Use image in the exact post review.
+Side effects: None; read-only.
+Fails when: The target changed or does not support image review (forbidden), or the asset cannot be read`,
             invoke: input => readSnapshot({ ...input, ...input.value, deps }) }),
             search: { keywords: ['check photo', 'still image', 'review destination'],
                 queries: ['Can you check whether this image is ready for review?', 'Does this photo match the intended review destination?'] } },
         { ...serviceDefinition({ name: imageReviewName, schema: snapshot, policy: 'write', ownerOnly: true,
-            capability: 'Review the exact photo and caption. This fixture review does not publish',
+            capability: `Review the exact photo and caption for a social post.
+Use when: You want the owner to acknowledge a still-image post preview without publishing it.
+Don't use when: You want to choose a different time for an existing queued review — use om_posts_reschedule instead.
+Arguments: Use the destination and image metadata from om_posts_image_snapshot. Supply the exact caption and scheduled review time.
+Returns: An object with status reviewed if the owner review is completed.
+Side effects: Records review of the preview. It never publishes the image or the caption.
+Fails when: The image, destination or review time fails input validation (invalid_input)`,
             invoke: async () => ({ ok: true, value: { status: 'reviewed' } }) }),
-            search: { keywords: ['review photo caption', 'image approval'],
+            search: { keywords: ['review photo caption', 'image approval', 'check still-image post'],
                 queries: ['Can I review this photo and caption together?', 'Show me exactly what the image post review contains.'] },
             exactApproval: true, review: 'Image review only. No post will be published, even if you mark it reviewed.' },
     ];

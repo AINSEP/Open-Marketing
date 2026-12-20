@@ -166,7 +166,7 @@ export function bindSandboxCampaigns(required: { unit: UnitOfWork; repo: Campaig
 }
 
 const deploymentName = 'om_campaign_deploy_paused';
-const deploymentInput = z.strictObject({ campaignId: idSchema });
+const deploymentInput = z.strictObject({ campaignId: idSchema.describe('ID of the saved campaign to deploy paused.') });
 const deploymentDraft = z.object({ input: deploymentInput, campaign: neutralCampaignLaunchSchema, revision: campaignRevisionSchema });
 const deploymentReview = deploymentDraft.extend({ pluginDigests: z.array(digestSchema).min(1).max(4) });
 const budgetSemantics = 'Daily budgets guide platform pacing. The nominal flight estimate uses the budget and rounded-up elapsed days for each destination.';
@@ -362,7 +362,13 @@ export function bindPausedCampaignDeployment(required: {
         if (current.value.campaign.schedule.window.end <= required.clock.now({})) return localFailure({ code: 'expired', message: 'Campaign schedule has ended' });
         return { ok: true, value: undefined };
     }
-    return { name, description: 'Use only when the user explicitly asks to send a saved campaign and its creative to the listed ad accounts. “Save it paused” means save locally, not send. This review cannot start ads or spend. Turning ads on requires separate exact approval.', capability: 'Send paused to ad platforms',
+    return { name, description: `Send a saved campaign to its ad platforms in a paused or draft state.
+Use when: The user explicitly wants the saved ads and images created in listed ad accounts without starting them.
+Don't use when: You want to save a campaign only in the workspace — use om_campaign_save_local instead.
+Arguments: Use campaignId from the saved plan. Complete its images, links and target accounts before review.
+Returns: A deployment receipt can include operationId, hierarchy and per-account outcomes. Use operationId for reconciliation after an uncertain response.
+Side effects: After exact approval it creates non-serving entities at the destinations. Activation and spend require separate approval.
+Fails when: Required campaign details are missing (invalid_input), the review changed (conflict), or the campaign schedule ended (expired).`, capability: 'Send paused to ad platforms',
         search: { keywords: ['send paused campaign', 'upload ad draft to platform', 'deploy without spending'],
             queries: ['Can you send this to my ad accounts but keep it paused?', 'Upload the saved campaign to the ad platform and leave the ads off.'] },
         effects: ['write'], policy: 'write', sideEffects: 'external', exactApproval: true, revision: '5',

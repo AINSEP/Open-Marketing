@@ -8,15 +8,15 @@ import type { AccountBinding, GoogleTransportPort } from "./types.ts";
 
 const numericId = z.string().min(1).max(19).regex(/^[1-9][0-9]*$/);
 const targetSchema = z.discriminatedUnion("scope", [
-  z.strictObject({ scope: z.literal("campaign"), campaignId: numericId }),
-  z.strictObject({ scope: z.literal("ad_group"), campaignId: numericId, adGroupId: numericId }),
+  z.strictObject({ scope: z.literal("campaign").describe("Exclude at the campaign level."), campaignId: numericId.describe("Google Search campaign ID.") }),
+  z.strictObject({ scope: z.literal("ad_group").describe("Exclude in one ad group."), campaignId: numericId.describe("Owning Search campaign ID."), adGroupId: numericId.describe("Ad group ID verified within the campaign.") }),
 ]);
 // Reject control characters before normalization, so line breaks cannot become valid spaces.
 const keywordText = z.string().regex(/^[^'"\\\p{Cc}\[\]+!@%\^*=<>;,{}|~]*$/u)
   .transform(text => text.trim().replace(/\s+/g, " ").toLowerCase())
   .pipe(z.string().min(1).max(80).refine(text => text.split(" ").length <= 10));
 /** One EXACT exclusion; scope identities are numeric and text cannot inject GAQL. */
-export const negativeKeywordInputSchema = z.strictObject({ target: targetSchema, text: keywordText });
+export const negativeKeywordInputSchema = z.strictObject({ target: targetSchema.describe("Exact campaign or ad group to receive the exclusion."), text: keywordText.describe("Search phrase to exclude as an exact negative keyword.") });
 /** A receipt acknowledges one criterion or preserves uncertainty; it never authorizes retry. */
 export const negativeKeywordReceiptSchema = z.strictObject({
   status: z.enum(["created", "already_present", "unknown"]), resourceName: z.string().min(1).max(256).optional(),

@@ -9,7 +9,7 @@ export const appLiveFix = "Confirm the app is Live in the App Dashboard";
 export const instagramFix = "Link the selected professional Instagram account to this Facebook Page in Meta Business Settings";
 // Paused image advertising and Page-linked identity discovery; organic publishing is separate.
 export const pausedAdScopes = ["ads_read", "ads_management", "pages_show_list", "pages_read_engagement", "instagram_basic"] as const;
-export const setupCheckInput = z.strictObject({ pageId: vendorIdSchema.optional() });
+export const setupCheckInput = z.strictObject({ pageId: vendorIdSchema.optional().describe("Facebook Page ID to check alongside the selected ad account.") });
 export interface SetupCheck { id: "token" | "account" | "payment" | "page" | "instagram" | "permissions" | "app_live"; status: "pass" | "blocked" | "unknown"; fix: string }
 export interface SetupReport { checks: SetupCheck[] }
 const accountStatusSchema = z.object({ account_status: z.literal([1, 2]) });

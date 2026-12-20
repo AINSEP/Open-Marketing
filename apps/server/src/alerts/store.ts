@@ -11,7 +11,7 @@ export const alertNoticeSchema = z.strictObject({ noticeId: idSchema, createdAt:
 export type AlertNotice = z.infer<typeof alertNoticeSchema>;
 const cursorSchema = z.strictObject({ createdAt: epochSchema, noticeId: idSchema });
 const listInput = z.strictObject({ context: callContextSchema,
-    query: pageQuerySchema.extend({ cursor: z.string().min(1).max(4096).regex(/^[A-Za-z0-9_-]+$/).optional() }) });
+    query: pageQuerySchema.extend({ cursor: z.string().min(1).max(4096).regex(/^[A-Za-z0-9_-]+$/).optional().describe('Opaque cursor returned by the previous alert page.') }) });
 /** Feed tools share the store's bounded query/cursor validation. */
 export const alertQuerySchema = listInput.shape.query;
 const ackInput = z.strictObject({ context: callContextSchema, noticeId: idSchema, approver: approverRefSchema, now: epochSchema });

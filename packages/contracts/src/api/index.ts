@@ -89,7 +89,7 @@ export const mediaItemSchema = z.strictObject({ id: idSchema, title: z.string().
  folderId: z.string().max(64).nullable().optional(),
  origin: z.enum(['url', 'picked-folder', 'upload', 'generated']).nullable(), status: mediaStatusSchema, createdAt: z.string().max(64), updatedAt: z.string().max(64) });
 export const mediaPageSchema = z.strictObject({ items: z.array(mediaItemSchema).max(100), cursor: idSchema.nullable() });
-export const mediaDetailsSchema = z.strictObject({ title: z.string().trim().min(1).max(2048), alt: z.string().max(4096), caption: z.string().max(16000), credit: z.string().max(4096) });
+export const mediaDetailsSchema = z.strictObject({ title: z.string().trim().min(1).max(2048).describe('Title displayed in the Media library.'), alt: z.string().max(4096).describe('Accessibility description of the asset.'), caption: z.string().max(16000).describe('Caption displayed with the item.'), credit: z.string().max(4096).describe('Creative attribution or credit text.') });
 export type MediaItem = z.infer<typeof mediaItemSchema>;
 export type MediaPage = z.infer<typeof mediaPageSchema>;
 export type MediaDetails = z.infer<typeof mediaDetailsSchema>;
@@ -182,8 +182,10 @@ export type CliInventory = z.infer<typeof cliInventorySchema>;
 export const cliAllowedToolsSchema = z.array(z.string().min(1).max(256)).max(100);
 export const cliDisallowedToolsSchema = z.array(z.string().max(256).regex(/^[A-Za-z][A-Za-z0-9_]*$/)).max(100);
 export const cliBrowserGuidanceSchema = z.string().min(1).max(500);
-const nativeCliCapabilities = z.strictObject({ shell: z.boolean(), fileWrite: z.boolean(), userMcp: z.boolean(),
- subagents: z.boolean(), userSettings: z.boolean(), web: z.boolean(), workflows: z.boolean(), loginEnvironment: z.boolean() });
+const nativeCliCapabilities = z.strictObject({ shell: z.boolean().describe("Permission to run native shell commands."), fileWrite: z.boolean().describe("Permission for native file writes."), userMcp: z.boolean().describe("Permission to load user-configured MCP tools."),
+ subagents: z.boolean().describe("Permission for native subagents."), userSettings: z.boolean().describe("Permission to read user CLI settings."),
+ web: z.boolean().describe("Permission for native web tools."), workflows: z.boolean().describe("Permission for native workflows."),
+ loginEnvironment: z.boolean().describe("Permission to use the login environment.") });
 /** Frozen server-owned launch policy; chat prompts cannot change it. */
 export const cliLaunchSchema = z.strictObject({ runtimeId: idSchema, pluginId: idSchema, pluginRevision: idSchema,
  permissionMode: z.enum(['restricted', 'bypass']), nativeToolAccess: z.boolean(), cliParity: z.boolean(),
@@ -203,10 +205,15 @@ function consistentCliLaunch({ permissionMode, nativeToolAccess, cliParity, nati
 export type CliLaunch = z.infer<typeof cliLaunchSchema>;
 /** Saved assistant selection. Keys are held by the server; this contains only a connection ID.
  * `cliProviderKeys` is names only and an explicit owner opt-in (absent = off): forwarding an ambient secret into a third-party CLI is the documented exception to OM's defaults-on policy. */
-export const assistantSettingsSchema = z.strictObject({ mode: z.enum(["sandbox", "model", "cli"]), runtimeId: idSchema.optional(), model: idSchema, connectionId: idSchema.nullable(), provider: assistantProviderSchema.optional(), effort: idSchema.optional(),
- fullCliAccess: z.boolean().optional(), cliCapabilities: nativeCliCapabilities.partial().optional(),
- nativeBrowserExtensions: boundedJsonSchema.pipe(z.record(idSchema, z.boolean())).optional(),
- cliProviderKeys: boundedJsonSchema.pipe(z.record(idSchema, z.array(cliProviderIdSchema).max(16))).optional() }).refine(value => value.mode !== 'cli' || Boolean(value.runtimeId && value.provider && value.connectionId === null), "CLI identity required");
+export const assistantSettingsSchema = z.strictObject({ mode: z.enum(["sandbox", "model", "cli"]).describe("Assistant execution mode."),
+ runtimeId: idSchema.optional().describe("Installed runtime ID for CLI mode."), model: idSchema.describe("Selected model identifier."),
+ connectionId: idSchema.nullable().describe("Saved model connection ID, or null for CLI mode."),
+ provider: assistantProviderSchema.optional().describe("Provider configured for the selected runtime."),
+ effort: idSchema.optional().describe("Supported reasoning effort setting for the selected model."),
+ fullCliAccess: z.boolean().optional().describe("Owner preference for full native CLI access."),
+ cliCapabilities: nativeCliCapabilities.partial().optional().describe("Per-capability owner preferences for native CLI tools."),
+ nativeBrowserExtensions: boundedJsonSchema.pipe(z.record(idSchema, z.boolean())).optional().describe("Saved native browser extension settings keyed by runtime."),
+ cliProviderKeys: boundedJsonSchema.pipe(z.record(idSchema, z.array(cliProviderIdSchema).max(16))).optional().describe("Owner opt-ins listing provider names per runtime. Values are names only.") }).refine(value => value.mode !== 'cli' || Boolean(value.runtimeId && value.provider && value.connectionId === null), "CLI identity required");
 export type AssistantSettings = z.infer<typeof assistantSettingsSchema>;
 /** Server-configured model choices; optional for compatibility with existing settings responses. */
 export const assistantSettingsStatusSchema = z.strictObject({ settings: assistantSettingsSchema, ready: z.boolean(), status: z.enum(["sandbox", "ready", "reconnect_required", "disconnected", "unavailable"]), models: z.array(assistantModelSchema).max(64).optional(), runtimes: z.array(assistantRuntimeSchema).max(32).optional() });
@@ -223,7 +230,7 @@ export const studioScreenSchema = z.strictObject({ page: studioNavigationTargetS
  activeTab: idSchema.optional(), assetId: idSchema.optional(), brandRevision: epochSchema.optional(),
  selection: z.strictObject({ kind: z.enum(['lightbox', 'addon', 'dialog', 'row']), id: idSchema.regex(/^[A-Za-z0-9][A-Za-z0-9_.:@-]*$/) }).optional() });
 export type StudioScreen = z.infer<typeof studioScreenSchema>;
-export const conversationNavigationSchema = z.strictObject({ kind: z.literal('open-conversation'), conversationId: idSchema });
+export const conversationNavigationSchema = z.strictObject({ kind: z.literal('open-conversation'), conversationId: idSchema.describe('Saved conversation ID from the chat list.') });
 export const chatDisplayActionHandle = 'chat-display-set';
 export const chatDisplaySchema = z.strictObject({ tools: z.enum(['show', 'collapsed', 'hidden']), done: z.boolean(), thinking: z.boolean() });
 export const chatWatchPreferenceHandle = 'chat-watch-preference';
@@ -237,7 +244,7 @@ export type AssistantRunRequest = z.infer<typeof assistantRunRequestSchema>;
 /** Owner-scoped history DTOs; scope is bound by the authenticated server, never supplied here. */
 export const conversationDispositionSchema = z.enum(['archived', 'trashed']);
 export type ConversationDisposition = z.infer<typeof conversationDispositionSchema>;
-export const conversationMoveSchema = z.strictObject({ conversationId: idSchema, move: z.enum(['archive', 'restore_archive', 'restore_trash']) });
+export const conversationMoveSchema = z.strictObject({ conversationId: idSchema.describe('ID of the saved chat to move.'), move: z.enum(['archive', 'restore_archive', 'restore_trash']).describe('Archive the chat or restore it from its current disposition.') });
 export type ConversationMove = z.infer<typeof conversationMoveSchema>;
 export const conversationSummarySchema = z.strictObject({ conversationId: idSchema, title: z.string().max(200), createdAt: epochSchema, updatedAt: epochSchema, messageCount: z.number().int().nonnegative().optional() });
 export type ConversationSummary = z.infer<typeof conversationSummarySchema>;

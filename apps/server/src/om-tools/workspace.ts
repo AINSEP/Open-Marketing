@@ -10,7 +10,13 @@ import { routes } from '../cli/http.js';
 export function currentWorkspaceDefinitions() {
     const empty = z.strictObject({});
     return [
-        { ...serviceDefinition({ name: 'om_workspace_current', capability: 'Show the workspace you are using', schema: empty, policy: 'read',
+        { ...serviceDefinition({ name: 'om_workspace_current', capability: `Show the identity of the workspace you are using.
+Use when: You need to know which workspace or owner scope applies to the current call.
+Don't use when: You want to browse other workspaces — use om_workspaces_list instead.
+Arguments: The authenticated session supplies the active workspace.
+Returns: An object with ownerId and workspaceId. Use workspaceId to identify the active workspace.
+Side effects: None; read-only.
+Fails when: Unexpected arguments are supplied to this zero-input lookup (invalid_input)`, schema: empty, policy: 'read',
             invoke: async ({ context }) => ({ ok: true, value: context.scope }) }),
             search: { keywords: ['current workspace', 'active', 'where am I'],
                 queries: ['Which workspace am I in?', 'What\'s the name of this workspace?'] } },
@@ -20,26 +26,50 @@ export function currentWorkspaceDefinitions() {
 /** The owner routes and tools share the same scoped language binding and boot-local buffer. */
 export function workspaceSettingsDefinitions({ services }: { services: OwnerServices }) {
     return [
-        { ...serviceDefinition({ name: 'om_workspace_language_get', capability: 'Show the workspace language', policy: 'read', schema: z.strictObject({}),
+        { ...serviceDefinition({ name: 'om_workspace_language_get', capability: `Show the saved language for this workspace.
+Use when: You want to check the locale used by the app and assistant.
+Don't use when: You need to change the saved locale — use om_workspace_language_set instead.
+Arguments: The lookup uses the active workspace. An unset locale defaults to English.
+Returns: An object with locale. Read it to identify the current language setting.
+Side effects: None; read-only.
+Fails when: The workspace language preference cannot be read (unavailable)`, policy: 'read', schema: z.strictObject({}),
             outputSchema: workspaceLanguageSchema, invoke: async ({ context }) => languageReceipt({
                 result: await services.ownerLanguage?.read({ scope: context.scope }),
             }) }),
             search: { keywords: ['language', 'locale', 'preferences'],
                 queries: ['What language is this workspace set to?', 'Is my workspace set to English?'] } },
-        { ...serviceDefinition({ name: 'om_workspace_language_set', capability: 'Change the workspace language', policy: 'write', sideEffects: 'local-preference',
+        { ...serviceDefinition({ name: 'om_workspace_language_set', capability: `Change the workspace language preference.
+Use when: You want Studio or future assistant turns to use a different available language.
+Don't use when: You only want to check the existing preference — use om_workspace_language_get instead.
+Arguments: Use a supported locale code for the requested language.
+Returns: An object with the saved locale. Read locale to confirm the choice.
+Side effects: Updates the saved language. It does not translate existing messages or records.
+Fails when: The locale is unsupported (invalid_input) or the language preference cannot be saved (unavailable)`, policy: 'write', sideEffects: 'local-preference',
             schema: workspaceLanguageSchema, outputSchema: workspaceLanguageSchema, invoke: async ({ context, value }) => languageReceipt({
                 result: await services.ownerLanguage?.write({ scope: context.scope, locale: value.locale }),
             }) }),
             search: { keywords: ['switch language', 'locale', 'preferences'],
                 queries: ['Can you switch this workspace to French?', 'Set my workspace language to English.'] } },
-        { ...serviceDefinition({ name: 'om_diagnostics_memory_get', capability: 'Show how much memory and CPU Open Marketing is using. Includes warnings. Unmeasured values are null', policy: 'read',
+        { ...serviceDefinition({ name: 'om_diagnostics_memory_get', capability: `Show the app's local memory and CPU use.
+Use when: The app seems slow or you want to inspect resource use by the app, server or agent.
+Don't use when: You are looking for recent errors or developer events — use om_dev_events_list instead.
+Arguments: The tool uses the current computer's diagnostics. Unmeasured values are returned as null.
+Returns: A snapshot with total and process groups. Inspect memoryWarning and cpuWarning for warnings.
+Side effects: None; read-only.
+Fails when: The local memory diagnostics view is unavailable (unavailable) or its output fails validation (invalid_input)`, policy: 'read',
             schema: z.strictObject({}), outputSchema: memorySnapshotSchema, invoke: async () => {
                 if (!services.memory) return localFailure({ message: 'Memory view unavailable' });
                 return parseBoundary({ schema: memorySnapshotSchema, input: await services.memory.get({ panelOpen: false }) });
             } }),
             search: { keywords: ['slow', 'RAM', 'CPU', 'memory usage'],
                 queries: ['Why is this app using so much memory?', 'How much CPU is the assistant using?'] } },
-        { ...serviceDefinition({ name: 'om_dev_events_list', capability: 'Show recent developer events from this computer. Returns up to 25, oldest first within the batch', policy: 'read', schema: z.strictObject({}),
+        { ...serviceDefinition({ name: 'om_dev_events_list', capability: `Show recent local developer events.
+Use when: You want to see what just happened in the app or check recent diagnostic events.
+Don't use when: You need current memory or CPU readings — use om_diagnostics_memory_get instead.
+Arguments: Uses the local event buffer, with the most recent 25 events at most.
+Returns: An items array in oldest-first order within the batch.
+Side effects: None; read-only.
+Fails when: The local developer event feed is not bound (unavailable)`, policy: 'read', schema: z.strictObject({}),
             outputSchema: recentEventsSchema, invoke: async () => {
                 if (!services.recentEvents) return localFailure({ message: 'Local events unavailable' });
                 const parsed = parseBoundary({ schema: recentEventsSchema, input: services.recentEvents.recent({}) });
@@ -58,7 +88,13 @@ function languageReceipt({ result }: { result?: Outcome<Locale> }): Outcome<{ lo
 export function accountBindingDefinitions({ services }: { services: Pick<OmFeatureServices, 'accountBindings'> }) {
     if (!services.accountBindings) return [];
     return [
-        { ...serviceDefinition({ name: 'om_account_binding_get', capability: 'Check whether an external account is linked to this workspace', policy: 'read', schema: z.strictObject({ externalAccountId: idSchema, pluginId: idSchema.optional() }),
+        { ...serviceDefinition({ name: 'om_account_binding_get', capability: `Look up the workspace binding for an external account.
+Use when: You want to find which saved integration connection owns a particular account ID.
+Don't use when: You need to link a newly discovered account — use om_account_bind instead.
+Arguments: Use the exact external account ID. Include the pluginId when it could match multiple providers.
+Returns: A binding or null. Use connectionId and externalAccountId for later calls.
+Side effects: None; read-only.
+Fails when: The account ID matches multiple providers without a plugin filter (conflict), or workspace access is denied (forbidden)`, policy: 'read', schema: z.strictObject({ externalAccountId: idSchema.describe('Account ID assigned by the external platform.'), pluginId: idSchema.optional().describe('Plugin ID to disambiguate account IDs shared by providers.') }),
             invoke: ({ context, value, signal }) => services.accountBindings!.find({ context, ...value }, { signal }) }),
             search: { keywords: ['connected account', 'account mapping', 'linked'],
                 queries: ['Is this ad account linked here?', 'Which workspace is this account bound to?'] } },
@@ -68,9 +104,15 @@ export function accountBindingDefinitions({ services }: { services: Pick<OmFeatu
 export function workspaceListDefinitions({ services }: { services: Pick<OmFeatureServices, 'workspaces'> }) {
     if (!services.workspaces) return [];
     return [
-        { ...serviceDefinition({ name: "om_workspaces_list", capability: 'Show the workspaces you can access', policy: "read", schema: pageQuerySchema,
+        { ...serviceDefinition({ name: "om_workspaces_list", capability: `List workspaces the current owner can access.
+Use when: You need to find a saved workspace ID or see which workspaces are available.
+Don't use when: You need only the active workspace — use om_workspace_current instead.
+Arguments: Pass cursor from the returned page to continue the list.
+Returns: A workspace page. Use workspaceId from an entry to identify that workspace.
+Side effects: None; read-only.
+Fails when: Workspace listing is cancelled (cancelled) or the backing directory cannot be read (unavailable)`, policy: "read", schema: pageQuerySchema,
             invoke: ({ context, value: query, signal }) => services.workspaces!.list({ context, query }, { signal }) }),
-            search: { keywords: ['workspace list', 'available workspaces'],
+            search: { keywords: ['workspace list', 'available workspaces', 'find workspace ID'],
                 queries: ['What workspaces do I have?', 'Show me all my workspaces.'] } },
     ];
 }
@@ -81,21 +123,39 @@ export function workspaceListDefinitions({ services }: { services: Pick<OmFeatur
 export function ownerReadDefinitions({ services }: { services: OwnerServices }) {
     const empty = z.strictObject({});
     return [
-        { ...serviceDefinition({ name: 'om_status', capability: 'Check whether Open Marketing is running', schema: empty, policy: 'read', ownerRoute: 'status', outputSchema: routes.status.schema,
+        { ...serviceDefinition({ name: 'om_status', capability: `Check whether the local Open Marketing server responds.
+Use when: You need a quick local server health check.
+Don't use when: You want the workspace's campaigns, approvals and activity — use om_studio_snapshot instead.
+Arguments: This check uses the connected server and takes no parameters.
+Returns: ready and mode. A successful response reports ready true in local mode.
+Side effects: None; read-only.
+Fails when: Unexpected parameters are supplied to this health check (invalid_input)`, schema: empty, policy: 'read', ownerRoute: 'status', outputSchema: routes.status.schema,
             invoke: async () => ({ ok: true, value: { ready: true, mode: 'local' } }) }),
             search: { keywords: ['server health', 'online', 'status'],
                 queries: ['Is the server up?', 'Is Open Marketing running right now?'] } },
-        { ...serviceDefinition({ name: 'om_studio_snapshot', capability: 'Show the current state of Studio', schema: empty, policy: 'read', ownerRoute: 'snapshot', outputSchema: routes.snapshot.schema,
+        { ...serviceDefinition({ name: 'om_studio_snapshot', capability: `Read a data snapshot of the current Studio workspace.
+Use when: You want an overview of the workspace, campaign rows, approvals and generation allowance.
+Don't use when: You only need to check whether the server is available — use om_status instead.
+Arguments: The current workspace determines all records included in the snapshot.
+Returns: A workspace projection with rows, cards, allowance and contributions. Use rows for the visible campaign data.
+Side effects: None; read-only.
+Fails when: The Studio snapshot exceeds its display limit (limit_exceeded) or an underlying read fails`, schema: empty, policy: 'read', ownerRoute: 'snapshot', outputSchema: routes.snapshot.schema,
             invoke: ({ context }) => readStudioSnapshot({ services, context }) }),
-            search: { keywords: ['studio state', 'app snapshot'],
+            search: { keywords: ['studio state', 'app snapshot', 'workspace overview'],
                 queries: ['What\'s currently in Studio?', 'Can you show me a snapshot of Studio?'] } },
     ];
 }
 
 export function chartProviderDefinitions(required: { chartProviders?: (required: { context: CallContext }) => Promise<Outcome<z.infer<typeof routes.chartProviders.schema>>> }) {
-    const query = z.strictObject({ page: z.strictObject({ cursor: chartProviderCursorSchema.optional() }).optional() });
+    const query = z.strictObject({ page: z.strictObject({ cursor: chartProviderCursorSchema.optional().describe('Exact cursor from the previous provider page.') }).optional().describe('Opt in to paginated results and optionally continue a previous page.') });
     return [
-        { ...serviceDefinition({ name: 'om_chart_providers_list', capability: 'Show the available chart providers. Pass page: {} and reuse nextCursor for more results',
+        { ...serviceDefinition({ name: 'om_chart_providers_list', capability: `List available chart rendering providers and their capabilities.
+Use when: You need to see the chart styles and providers Studio can render.
+Don't use when: You are ready to present retrieved data as a chart — use assistant_render_ui instead.
+Arguments: Pass page as an empty object for a paged response and pass nextCursor to continue.
+Returns: Providers with their supported chart types. A paged response includes nextCursor for continuation.
+Side effects: None; read-only.
+Fails when: The chart inventory has changed since the cursor was issued (conflict) or is unavailable (unavailable)`,
             schema: query, policy: 'read', ownerRoute: 'chartProviders', async invoke({ context, value }) {
                 const result = await required.chartProviders?.({ context }) ?? localFailure({ message: 'Chart providers unavailable' });
                 if (!result.ok) return result;
