@@ -45,7 +45,7 @@ export async function buildOmToolDefinitions(required: { context: CallContext; n
     }
 
     const { services, readRunAttachmentFile } = required;
-    const attachments = readRunAttachmentFile && required.context.principal.kind === 'agent' ? [runAttachmentDefinition({ read: readRunAttachmentFile })] : [];
+    const attachments = readRunAttachmentFile ? [runAttachmentDefinition({ read: readRunAttachmentFile })] : [];
     if (required.name === readRunAttachmentToolName) return { ok: true, value: attachments };
     const definitions: OmToolDefinition[] = [
         ...ownerReadDefinitions(required),

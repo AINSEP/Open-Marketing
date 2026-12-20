@@ -867,6 +867,7 @@ it('returns a redacted Jini CSV table for a published attachment within the work
         const search = await rpc({ name: 'search_tools', input: { query: name, limit: 5 }, id: 'discover' });
         expect(search).toHaveLength(5);
         expect(search[0]).toMatchObject({ id: name, readOnly: true });
+        expect(await f.runs.readAttachmentFile({ context: f.context, attachmentId: attached.path })).toMatchObject({ ok: true, value: { name: 'pat.csv' } });
         const selected = await call({ assetId: attached.path, operationId: 'selected' });
         expect(selected).toMatchObject({ status: 'completed', output: { name: 'pat.csv', untrusted: true,
             content: { kind: 'csv', header: ['id', 'name', 'email'], rows: [['AC-880', 'Pat', expect.any(String)]] } } });

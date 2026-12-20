@@ -367,7 +367,7 @@ function activeRun({ deps, row }: { deps: Dependencies; row?: RunRow }) {
 /** Read current attachments and published workspace documents under live run authority. */
 async function attachmentFile(required: Parameters<ReadRunAttachmentFile>[0] & { deps: Dependencies; reader: ReturnType<typeof createRunFileReader> }): ReturnType<ReadRunAttachmentFile> {
  const { context, signal, attachmentId, cursor, sheet } = required;
- if (context.principal.kind !== 'agent' || signal?.aborted) return unavailableDocument();
+ if (signal?.aborted) return unavailableDocument();
  if (!await activeFileCaller(required)) return unavailableDocument();
  const refs = await runFileRefs(required);
  const result = await required.reader.read({ attachmentId, ...(cursor === undefined ? {} : { cursor }), ...(sheet === undefined ? {} : { sheet }) }, {
