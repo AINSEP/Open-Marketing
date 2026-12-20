@@ -143,8 +143,8 @@ function isEnabledBackend(required: { state: AgentPluginState | null | undefined
  */
 async function assertCurrent(required: { dependencies: VendorDependencies; context: CallContext; pluginId: string; pin: PinnedModule }): Promise<void> {
     const current = { state: await required.dependencies.agentPluginState?.({ context: required.context, pluginId: required.pluginId }) };
-    if (!isEnabledBackend(current)) throw admissionError({});
-    if (current.state.revision !== required.pin.revision || current.state.entryUrl !== required.pin.entryUrl) throw admissionError({});
+    if (!isEnabledBackend(current)) throw pluginUnavailable({});
+    if (current.state.revision !== required.pin.revision || current.state.entryUrl !== required.pin.entryUrl) throw pluginUnavailable({});
     const digest = await required.dependencies.moduleDigest?.({ moduleUrl: current.state.entryUrl });
     if (digest !== required.pin.digest) throw pluginUnavailable({});
 }
