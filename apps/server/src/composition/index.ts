@@ -536,7 +536,7 @@ export async function bootServer(required: {
             upload: { async addMember() { return localFailure({ code: 'unavailable', message: 'Ad platform audience upload is not admitted in this edition' }); } } });
         const membership = observedCampaignMembership({ metrics: reporting.repo, accounts: services.accountBindings!, state: i => resources.addons?.agentPluginState(i) ?? Promise.resolve(null) });
         const halt = bindBootHalt({ ...required, unit: database.unit, services, audit, accountLocks, confirmations: resources.confirmations, integrations, pluginBackends });
-        const campaignUnavailable = async () => localFailure<never>({ code: 'not_implemented', message: 'NEEDS: admitted plugin binding and scoped campaign metadata' });
+        const campaignUnavailable = async () => localFailure<never>({ code: 'not_implemented', message: 'Campaign plugin host unavailable' });
         services.campaignDeployment = bindPausedCampaignDeployment({ ...required, unit: database.unit, repo: services.campaigns,
             inspect: (input, optional) => pluginBackends?.inspectCampaign(input, optional) ?? campaignUnavailable(),
             prepare: (input, optional) => pluginBackends?.prepareCampaign(input, optional) ?? campaignUnavailable(),
