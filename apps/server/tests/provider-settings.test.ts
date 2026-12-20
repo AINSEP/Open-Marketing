@@ -78,7 +78,7 @@ it('GET lists only current declared candidates and exactly-one-connection readin
     try {
         for (const pluginId of ['connected-mail', 'unconnected-mail', 'multiple-mail']) f.add({ pluginId });
         f.add({ pluginId: 'disabled-mail', enabled: false });
-        f.add({ pluginId: 'unadmitted-mail', admitted: false });
+        f.add({ pluginId: 'legacy-mail', admitted: false });
         f.add({ pluginId: 'plain-plugin', metadata: {} });
         f.add({ pluginId: 'empty-mail', metadata: { mailAdapters: [] } });
         f.add({ pluginId: 'invalid-mail', metadata: { mailAdapters: [{ module: '../escape.mjs' }] } });
@@ -92,6 +92,7 @@ it('GET lists only current declared candidates and exactly-one-connection readin
             { pluginId: 'connected-mail', label: 'Plugin connected-mail', status: 'connected' },
             { pluginId: 'unconnected-mail', label: 'Plugin unconnected-mail', status: 'not_connected' },
             { pluginId: 'multiple-mail', label: 'Plugin multiple-mail', status: 'not_connected' },
+            { pluginId: 'legacy-mail', label: 'Plugin legacy-mail', status: 'not_connected' },
         ] } } });
         expect(f.addons.list).toHaveBeenCalledWith({ context, query: { kind: 'agent-plugin', limit: 100, cursor: undefined } }, undefined);
         expect(await resolveAlertSender(f)).toEqual({ ok: true, value: null });

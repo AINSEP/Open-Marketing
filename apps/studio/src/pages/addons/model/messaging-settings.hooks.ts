@@ -1,11 +1,11 @@
 import { useEffect, useState } from 'react';
 import { copyToClipboard, useT } from '@jini-ai/ui';
-import { readMessageConnections, type MessageConnection } from '../addons/index.js';
-import type { SettingsHost } from './forms-settings.hooks.js';
+import { readMessageConnections, type MessageConnection } from './message-composer.hooks.js';
+import type { IntegrationsPageProps } from './integrations.hooks.js';
 
 const labels: Readonly<Record<string, string>> = { sms: 'SMS', whatsapp: 'WhatsApp' };
 
-export function useMessagingSenders(host: SettingsHost) {
+export function useMessagingSenders(host: IntegrationsPageProps) {
   const [result, setResult] = useState<Awaited<ReturnType<typeof readMessageConnections>> | null>(null);
   useEffect(() => {
     const active = host.runtime.abort();

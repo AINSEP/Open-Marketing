@@ -83,7 +83,7 @@ export function bindMediaSharing(input: { plugins?: ShareRuntime; db: Pick<SqlSe
     const contextFor = ({ context }: { context: CallContext }): CallContext => ({ ...context, principal: { kind: 'service', serviceId: pluginBackendCredentialServiceId } });
     async function enabled(request: { context: CallContext; provider: string }): Promise<boolean> {
         const state = await addons?.agentPluginState({ context: request.context, pluginId: request.provider });
-        return state?.bundled === true && state.admitted;
+        return state?.bundled === true && state.enabled;
     }
     const connections: MediaShareConnections = plugins.connections ?? {
         async current(request) {

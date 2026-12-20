@@ -157,7 +157,7 @@
           "status": "completed",
           "output": {
             "source": {"kind": "agent-plugin", "id": "higgsfield-media"},
-            "skills": [{"name": "higgsfield-media"}]
+            "skills": [{"name": "generate-media"}, {"name": "higgsfield-media"}]
           }
         }
       },

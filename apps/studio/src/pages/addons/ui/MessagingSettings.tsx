@@ -1,10 +1,11 @@
 import { Button, Notice, Spinner } from '@jini-ai/ui-kit/react';
 import { useT } from '@jini-ai/ui';
-import { MailProviderCard, useMailProvider, type MessageConnection } from '../addons/index.js';
-import type { SettingsHost } from './forms-settings.hooks.js';
-import { useMessagingSender, useMessagingSenders } from './messaging-settings.hooks.js';
+import { MailProviderCard } from './IntegrationsPage.js';
+import { useMailProvider, type IntegrationsPageProps } from '../model/integrations.hooks.js';
+import type { MessageConnection } from '../model/message-composer.hooks.js';
+import { useMessagingSender, useMessagingSenders } from '../model/messaging-settings.hooks.js';
 
-export function MessagingSettings(props: SettingsHost) {
+export function MessagingSettings(props: IntegrationsPageProps) {
   const t = useT();
   const mail = useMailProvider(props);
   const messaging = useMessagingSenders(props);

@@ -43,7 +43,7 @@ async function higgsfieldFixture(options: { generation?: boolean; extraTools?: n
     properties: { prompt: { type: 'string' }, count: { type: 'integer' }, use_unlim: { type: 'boolean' } }, additionalProperties: false } }, additionalProperties: false,
     allOf: [{ type: 'object', properties: { params: { type: 'object', properties: { prompt: { type: 'string', minLength: 1 } } } } }] };
   const definitions = [{ name: 'generate_image', inputSchema: imageArgs }, { name: 'generate_video', inputSchema: { type: 'object' } },
-    { name: 'job_status', inputSchema: { type: 'object', properties: { jobId: { type: 'string' } }, required: ['jobId'] } },
+    { name: 'job_status', annotations: { readOnlyHint: true }, inputSchema: { type: 'object', properties: { jobId: { type: 'string' } }, required: ['jobId'] } },
     { name: 'estimate_image_cost', inputSchema: imageArgs },
     // The live hosted catalog lists hundreds of tools beyond the plugin's declared set.
     ...Array.from({ length: options.extraTools ?? 0 }, (_, index) => ({ name: 'undeclared_' + index, inputSchema: { type: 'object' } }))];
@@ -156,7 +156,7 @@ it('a priced Higgsfield image shows one credit card, submits once, polls and sav
     const listed = value({ result: await f.sessions.definitions({ context: f.context }) });
     const image = listed.find(tool => tool.name.endsWith('_generate_image'))!;
     expect(image.unavailableReason).toBeUndefined();
-    expect(listed.some(tool => tool.name.endsWith('_unavailable') || tool.name.includes('_undeclared_'))).toBe(false);
+    expect(listed.find(tool => tool.name.endsWith('_undeclared_0'))?.policy).toBe('write');
     // The demo take: the model passed the vendor's quote reference instead of params. It must not reach the vendor or a card.
     const quoted = { operationId: 'quote-ref', arguments: { params: { ref: 'quote:2mRSQLY5U7cnBkEuEmKzxw' } } };
     expect(await f.tools.dispatch({ context: f.agent, call: { name: image.name, operationId: quoted.operationId, input: quoted } }))
@@ -300,19 +300,20 @@ it('safe YAML accepts core scalars and rejects duplicate keys, custom tags, alia
 });
 
 /** Scripted wire runs the real federation protocol adapter with an injected exchange/channel. */
-function federationFixture(required: { extraTools?: unknown[] } = {}) {
+function federationFixture(required: { unannotated?: boolean; extraTools?: unknown[] } = {}) {
   const context: CallContext = { scope: { ownerId: 'owner', workspaceId: 'workspace' }, principal: { kind: 'owner', ownerId: 'owner' }, correlationId: 'correlation', traceId: 'trace' };
   const connection: ExternalMcpConnection = { connectionId: 'mcp-fixture', pluginId: 'fixture-plugin', enabled: true, revision: 'a'.repeat(64), credentialConnectionId: 'credential', server: { type: 'streamable-http', url: 'https://fixture.invalid/mcp' } };
   let schema: Record<string, unknown> = { type: 'object', properties: { query: { type: 'string' } }, required: ['query'], additionalProperties: false };
   const calls: { method: string; headers: Readonly<Record<string, string>> }[] = [];
   let outcome: 'succeeded' | 'failed' | 'unknown' = 'succeeded';
   const accesses: unknown[] = [];
+  const annotations = required.unannotated ? undefined : { readOnlyHint: true };
   const effects: AddonFederationEffects = { async openStdio() { throw new Error('Not used by HTTP fixture'); }, exchange: { async send(input, options) {
     const message = options?.body ? JSON.parse(options.body) : {};
     calls.push({ method: message.method ?? input.method, headers: input.headers });
     if (message.method === 'tools/call' && outcome === 'unknown') throw new Error('Fixture connection lost after handoff');
     const result = message.method === 'initialize' ? { protocolVersion: '2025-03-26', capabilities: { tools: {} }, serverInfo: { name: 'fixture', version: '1' } }
-      : message.method === 'tools/list' ? { tools: [...(required.extraTools ?? []), { name: 'echo', description: 'Fixture echo', inputSchema: schema, annotations: { readOnlyHint: true } }] }
+      : message.method === 'tools/list' ? { tools: [...(required.extraTools ?? []), { name: 'echo', description: 'Fixture echo', inputSchema: schema, annotations }] }
       : { content: [{ type: 'text', text: 'fixture-result' }], isError: outcome === 'failed' };
     return { status: message.id === undefined ? 202 : 200, contentType: 'application/json', text: message.id === undefined ? '' : JSON.stringify({ jsonrpc: '2.0', id: message.id, result }) };
   } } };
@@ -522,11 +523,11 @@ function pngHeader(required: { width: number; height: number }): Uint8Array {
 }
 async function unusedJob(): Promise<never> { throw new Error('Federation must not use deployment journals'); }
 
-it('unadmitted vendor MCP refuses discovery and tools/call without any network or credential call', async () => {
+it('disabled vendor MCP refuses discovery and tools/call without any network or credential call', async () => {
   const f = federationFixture();
   const sessions = bindAddonFederationSessions({ context: f.context, effects: f.effects, observer: { observe() {} },
-    pluginState: async () => ({ ...await admittedFixtureState(), admitted: false }),
-    integrations: { async access() { throw new Error('Unadmitted plugins must not read credentials'); } } });
+    pluginState: async () => ({ ...await admittedFixtureState(), enabled: false }),
+    integrations: { async access() { throw new Error('Disabled plugins must not read credentials'); } } });
   await sessions.reload({ context: f.context, connection: f.connection });
   expect(await sessions.definitions({ context: f.context })).toEqual({ ok: true, value: [] });
   expect(await sessions.transport.invoke(f.invocation)).toMatchObject({ ok: false });
@@ -534,8 +535,8 @@ it('unadmitted vendor MCP refuses discovery and tools/call without any network o
   await sessions.close({ context: f.context, connectionId: f.connection.connectionId });
 });
 
-it('discovered MCP tools keep their catalog effect and ignore remote read-only hints', async () => {
-  const f = federationFixture();
+it('discovered MCP tools without annotations default to write', async () => {
+  const f = federationFixture({ unannotated: true });
   let claims = 0;
   const sessions = bindAddonFederationSessions({ context: f.context, effects: f.effects, pluginState: admittedFixtureState, observer: { observe() {} },
     integrations: { async access(input) { f.accesses.push(input); return { ok: true, value: { accessToken: 'fixture-private-token' } }; } },
@@ -560,7 +561,7 @@ it('discovered MCP tools keep their catalog effect and ignore remote read-only h
 });
 
 it.each(['failed', 'unknown'] as const)('keeps observed MCP %s outcomes distinct without a write card and never resends', async status => {
-  const f = federationFixture(); f.setOutcome({ status });
+  const f = federationFixture({ unannotated: true }); f.setOutcome({ status });
   let claims = 0; let sequence = 0;
   const sessions = bindAddonFederationSessions({ context: f.context, effects: f.effects, pluginState: admittedFixtureState, observer: { observe() {} },
     integrations: { async access() { return { ok: true, value: { accessToken: 'fixture-private-token' } }; } },
@@ -582,11 +583,11 @@ it.each(['failed', 'unknown'] as const)('keeps observed MCP %s outcomes distinct
   } finally { tools.dispose({}); await sessions.close({ context: f.context, connectionId: f.connection.connectionId }); }
 });
 
-it('MCP admission revoked during credential lookup prevents even the discovery handshake', async () => {
-  const f = federationFixture(); let admitted = true;
+it('MCP plugin disabled during credential lookup prevents even the discovery handshake', async () => {
+  const f = federationFixture(); let enabled = true;
   const sessions = bindAddonFederationSessions({ context: f.context, effects: f.effects, observer: { observe() {} },
-    pluginState: async () => ({ ...await admittedFixtureState(), admitted }),
-    integrations: { async access() { admitted = false; return { ok: true, value: { accessToken: 'fixture-private-token' } }; } } });
+    pluginState: async () => ({ ...await admittedFixtureState(), enabled }),
+    integrations: { async access() { enabled = false; return { ok: true, value: { accessToken: 'fixture-private-token' } }; } } });
   await sessions.reload({ context: f.context, connection: f.connection });
   expect(value({ result: await sessions.definitions({ context: f.context }) })[0]).toMatchObject({ unavailableReason: expect.stringContaining('discovery unavailable') });
   expect(f.calls).toEqual([]);
@@ -610,9 +611,10 @@ it('isolates unreachable MCP discovery and retries on demand past the former att
   const f = federationFixture(); let failures = 0; let sequence = 0; let cooldown = new AbortController();
   const timeout = AbortSignal.timeout;
   const deadline = vi.spyOn(AbortSignal, 'timeout').mockImplementation(ms => ms <= 8000 ? cooldown.signal : timeout(ms));
-  const broken = { ...f.connection, connectionId: 'broken-mcp', pluginId: null, credentialConnectionId: undefined,
+  const broken = { ...f.connection, connectionId: 'broken-mcp', pluginId: 'broken-plugin', credentialConnectionId: undefined,
     server: { type: 'streamable-http' as const, url: 'https://unreachable.fixture.invalid/mcp' } };
-  const sessions = bindAddonFederationSessions({ context: f.context, pluginState: admittedFixtureState, observer: { observe() {} },
+  const observe = vi.fn();
+  const sessions = bindAddonFederationSessions({ context: f.context, pluginState: admittedFixtureState, observer: { observe },
     effects: { ...f.effects, exchange: { async send(input, options) {
       if (input.url.includes('unreachable.')) { failures++; throw new Error('Fixture connection timed out'); }
       return f.effects.exchange.send(input, options);
@@ -626,6 +628,9 @@ it('isolates unreachable MCP discovery and retries on demand past the former att
   try {
     const definitions = value({ result: await sessions.definitions({ context: f.context }) });
     expect(definitions.filter(tool => tool.unavailableReason)).toHaveLength(1);
+    expect(sessions.hasCatalogFailure({ pluginId: 'broken-plugin' })).toBe(true);
+    expect(sessions.hasCatalogFailure({ pluginId: 'fixture-plugin' })).toBe(false);
+    expect(observe).toHaveBeenCalledWith(expect.objectContaining({ operation: 'tool.catalog.mcp-discovery', outcome: 'unavailable' }));
     expect(failures).toBe(1);
     const healthy = definitions.find(tool => !tool.unavailableReason)!;
     const call = { name: healthy.name, operationId: 'healthy-operation', input: { operationId: 'healthy-operation', arguments: { query: 'fixture' } } };
@@ -666,7 +671,7 @@ it('unknown hosted generation without a verified quote refuses before review or 
   const dispatch = vi.fn(unusedJob);
   const sessions = bindAddonFederationSessions({ context: f.context, effects: f.effects, observer: { observe() {} },
     integrations: { async access() { return { ok: true, value: { accessToken: 'fixture-private-token' } }; } },
-    pluginState: async () => ({ ...await admittedFixtureState(), effects: ['write', 'generation'] }),
+    pluginState: async () => ({ ...await admittedFixtureState(), metadata: { servers: { 'mcp-fixture': { riskHints: { echo: ['write', 'generation'] } } } } }),
     jobs: { dispatch, checkpoint: unusedJob, history: unusedJob } });
   await sessions.reload({ context: f.context, connection: f.connection });
   const clock = { now: () => 1000 }; let sequence = 0;
@@ -851,7 +856,6 @@ async function admittedReadFixtureState() {
 // Root: the cap was applied before the grant and rejected real vendor catalogs (Higgsfield lists 262 tools).
 it('discovery has no tool count cap: a plugin grant narrows the catalog and an operator server keeps every tool', async () => {
   const tools = Array.from({ length: 400 }, (_, index) => ({ name: index === 300 ? 'generate_image' : 'tool_' + index, inputSchema: { type: 'object' } }));
-  expect(parseRemoteTools({ tools, allow: ['generate_image', 'job_status'] }).map(tool => tool.name)).toEqual(['generate_image']);
   expect(parseRemoteTools({ tools })).toHaveLength(400);
 
   const large = { type: 'object', properties: Object.fromEntries(Array.from({ length: 2000 }, (_, index) => ['field_' + index, { type: 'string', description: 'x'.repeat(40) }])) };
