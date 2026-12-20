@@ -1045,7 +1045,7 @@ async function dispatchPausedCampaign(execution: Execution): Promise<Outcome<unk
 /** Only the closed owning campaign workflow reaches this host port for writes. */
 function campaignExecutionAuthority(required: CampaignExecution & { dependencies: Dependencies }): Outcome<void> {
     if (required.evidence) return { ok: true, value: undefined };
-    if (required.dependencies.mode !== 'sandbox' && required.dependencies.mode !== 'paused_campaigns') return localFailure({ code: 'forbidden', message: 'NEEDS: verified production campaign binding; local mode is read-only' });
+    if (required.dependencies.mode === 'read_only') return localFailure({ code: 'forbidden', message: 'Local vendor account mode is read-only' });
     const { envelope } = required.call;
     if (!envelope.accountId || envelope.effects.join() !== 'write' || envelope.moneyExposure !== null || envelope.requiredLimit !== null) return localFailure({ code: 'forbidden', message: 'Only non-serving campaign writes are allowed' });
     if (canonicalDigest({ value: required.call.arguments }) !== envelope.argumentsDigest) return localFailure({ code: 'conflict', message: 'Campaign arguments changed' });
@@ -1455,8 +1455,6 @@ function unavailable(required: { dependencies: Dependencies; pluginId: string; s
     const admission = capabilityAdmission({ ...required, name: required.contribution.name });
     if (admission) return admission;
     if (required.policy !== 'read' && required.dependencies.mode === 'read_only') return 'Local vendor account mode is read-only';
-    if (required.dependencies.mode === 'paused_campaigns' && ['spend', 'generation', 'internal'].includes(required.policy))
-        return 'This host does not provide a verified financial binding or typed workflow for this tool';
     if (required.policy === 'spend' && !required.dependencies.safety) return 'NEEDS: verified vendor financial safety binding';
     return undefined;
 }

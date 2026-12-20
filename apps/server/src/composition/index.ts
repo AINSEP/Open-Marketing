@@ -868,7 +868,7 @@ function createModelUpstream(required: { fetch: typeof fetch }): ModelUpstream {
    return { signal: controller.signal, dispose: () => clearTimeout(timer) }; } };
 }
 
-/** Local boot allows scoped writes and paused campaign creation without a feature flag.
+/** Local boot supports production plugin capabilities under dispatcher policy.
  * Missing host effects leave vendor definitions absent, without constructing services. */
 function bindBootPluginBackends(required: { io: ServerBootIo; addons: ReturnType<typeof bindBootAddons>; services: OwnerServices & OmFeatureServices;
     policyForTransaction: NonNullable<Parameters<typeof bindAgentPluginBackends>[0]['policyForTransaction']>;
@@ -880,7 +880,7 @@ function bindBootPluginBackends(required: { io: ServerBootIo; addons: ReturnType
         unit: required.unit, policyForTransaction: required.policyForTransaction, subjectLane: required.subjectLane, publicOrigin: required.publicOrigin, accountList: required.accountList,
         addons: required.addons.addons, state: required.addons.agentPluginState, discoverAgentPlugins: required.addons.discoverAgentPlugins,
         integrations: required.integrations, accounts: required.services.accountBindings, safetyRepo: required.services.safety,
-        jobs: bindAgentPluginJobs(required), media: required.services.media, mode: 'paused_campaigns',
+        jobs: bindAgentPluginJobs(required), media: required.services.media, mode: 'production',
         messaging: required.services.contacts && required.services.paidSending ? { contacts: required.services.contacts,
             policy: required.policyForTransaction({ unit: required.unit }), paidSending: required.services.paidSending } : undefined, accountLocks: required.accountLocks, confirmations: required.confirmations });
 }
