@@ -144,14 +144,23 @@ function modelConfiguration({ plugins, options, env }) {
     maxMicros: maxUsd * 1_000_000, priorMicros: 0 };
 }
 
+async function ownerApiCredentials({ ctx, url }) {
+  if (!/^\/api\/safety\/approvals\/[^/]+\/answer$/.test(url.pathname)) return { authorization: 'Bearer ' + ctx.owner.token };
+  const cookies = await ctx.session.page.context().cookies(url.origin);
+  const owner = cookies.find(cookie => cookie.name === 'om_owner_' + url.port);
+  assert(owner, 'Owner approval fixture requires the signed-in Studio session');
+  return { cookie: owner.name + '=' + owner.value };
+}
+
 function ownerApi({ ctx }) {
   return async ({ path, body }) => {
     const origin = ctx.session.origin;
     const url = loopback({ address: origin + path });
     assert(url.origin === origin && path.startsWith('/api/'), 'Owner API request escaped its fixture scope');
     const request = body instanceof Uint8Array ? body : JSON.stringify(body);
+    const credentials = await ownerApiCredentials({ ctx, url });
     const response = await fetch(url, { method: body === undefined ? 'GET' : 'POST', redirect: 'error',
-      headers: { authorization: 'Bearer ' + ctx.owner.token, origin,
+      headers: { ...credentials, origin,
         'content-type': body instanceof Uint8Array ? 'image/png' : 'application/json' },
       body: request, signal: AbortSignal.timeout(ownerSetupTimeoutMs) }).catch(error => {
       throw new Error('Owner API ' + url.pathname + ' did not answer: ' + error.message, { cause: error });
