@@ -193,7 +193,13 @@ Fails when: The live chart is unavailable (unavailable), a revision changed (con
 function appearanceThemePackTool({ frontend }: { frontend?: UiFrontendPort }): OmToolDefinition {
     return { ...serviceDefinition({
         name: themePackCapability, schema: themePackActionSchema, policy: 'write', sideEffects: 'local', delegatedOwnerApproval: true,
-        capability: 'Install a JSON theme pack (action install, json as file text) or remove an installed pack (action remove, id) in the bound Studio. Changes are device-local and require owner approval in chat. Install adds the pack to the Appearance picker. To look up a pack ID, open Appearance and inspect the appearance-pack- handles with page.find_elements',
+        capability: `Install a JSON theme pack or remove an installed pack from this device.
+Use when: The user wants to add a theme pack to Studio's Appearance picker or remove a pack that is already installed.
+Don't use when: The user wants to find an installed pack or its control — use page.find_elements in Appearance instead.
+Arguments: For installation, pass the complete theme JSON as file text. For removal, find its ID from the appearance-pack- handles in Appearance. Chat requests require owner approval.
+Returns: An object with status set to installed or removed, and the pack id.
+Side effects: Changes theme packs stored on this device. Removing the active pack clears its selection. Installing a pack adds it to the picker without selecting it.
+Fails when: The input is invalid (invalid_input) or no authenticated Studio frontend is available (unavailable)`,
         async invoke({ context, value, signal }) {
             return frontend?.page({ context, signal, name: themePackCapability, input: value })
                 ?? localFailure({ code: 'unavailable', message: 'Open Studio to manage theme packs.' });

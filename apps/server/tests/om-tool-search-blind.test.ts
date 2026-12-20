@@ -98,14 +98,17 @@ async function measure({ commands }: { commands: readonly SurfaceCommand[] }) {
 function summarize({ results }: { results: Result[] }) {
     const singles = results.filter(({ question }) => question.kind === 'single');
     const siblings = results.filter(({ question }) => question.kind === 'sibling');
+    const noneTopScores = results.filter(({ question }) => question.kind === 'none')
+        .map(({ question, topScore }) => ({ question: question.q, score: topScore ?? null }));
+    const scores = noneTopScores.flatMap(({ score }) => score === null ? [] : [score]);
     return {
         singleTotal: singles.length,
         singleTop1: singles.filter(({ rank }) => rank === 0).length,
         singleTop3: singles.filter(({ rank }) => rank >= 0 && rank < 3).length,
         siblingTotal: siblings.length,
         siblingCorrect: siblings.filter(({ rank, wrongRank }) => rank >= 0 && (wrongRank === -1 || rank < wrongRank)).length,
-        noneTopScores: results.filter(({ question }) => question.kind === 'none')
-            .map(({ question, topScore }) => ({ question: question.q, score: topScore ?? null })),
+        noneTopScores,
+        noneTopScoreRange: scores.length ? [Math.min(...scores), Math.max(...scores)] : null,
     };
 }
 
