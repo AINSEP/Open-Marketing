@@ -1,4 +1,4 @@
-import type { AssistantContext, ToolDescriptor, ToolCall, ToolResult, ToolOperation, ConfirmationCard, Outcome, StartRunRequest, CancelRunRequest, RunReceipt, CancellationReceipt, EventSubscription, RunEvent } from "@open-marketing/contracts";
+import type { AgentPluginUsageItem, AssistantContext, ToolDescriptor, ToolCall, ToolResult, ToolOperation, ConfirmationCard, Outcome, StartRunRequest, CancelRunRequest, RunReceipt, CancellationReceipt, EventSubscription, RunEvent } from "@open-marketing/contracts";
 /** Host-owned resources. Construction/import is inert; start/stop are explicit. */
 export interface LifecyclePort { start(required: Record<string, never>): Promise<Outcome<void>>; stop(required: Record<string, never>): Promise<Outcome<void>> }
 export interface HttpRequest { readonly path: string; readonly method: "GET" | "POST"; readonly authorization?: string; readonly body?: unknown; readonly query?: unknown }
@@ -16,6 +16,7 @@ export type RunDocument = { name: string; bytes: Uint8Array };
  * Injected adapters carry transport effects; the client supplies cancellable run deadlines.
  */
 export type ModelToolReply = Outcome<ToolResult> & {
+    toolPlugin?: AgentPluginUsageItem;
     modelContent?: string;
     failureStage?: 'invalid_command_arguments' | 'invalid_envelope';
 };

@@ -141,7 +141,7 @@ function callOmTool(required: { call: ProviderToolCall; state: ModelRun; deps: M
  required.state.reply.breakBeforeText = required.state.reply.started;
  const signal = required.signal ? AbortSignal.any([required.state.signal, required.signal]) : required.state.signal;
  return executeOmTool({ ...required, state: { ...required.state, signal }, isActive: () => !signal.aborted && active(required), emit: event => append({ ...required, ...event }),
-  guidanceDelivered: plugin => recordPlugin({ ...required, plugin }) });
+  pluginUsed: plugin => recordPlugin({ ...required, plugin }) });
 }
 function recordPlugin(required: { state: ModelRun; deps: ModelDependencies; plugin: AgentPluginUsageItem }): void {
  const { usedPlugins } = required.state;
