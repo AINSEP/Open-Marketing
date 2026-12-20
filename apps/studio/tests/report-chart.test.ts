@@ -39,8 +39,8 @@ it.each(['bar', 'combo'])('mounts the provider for a %s spec and shows exactly o
     expect(totals).toEqual(['Total$416.16772']);
 });
 
-const accepted = ['kind', 'provider', 'title', 'description', 'data', 'categoryKey', 'series', 'axes', 'format'];
-/** Mirrors the committed bundles: a strict schema from before Jini added `totals`. */
+const accepted = ['schemaVersion', 'kind', 'provider', 'title', 'description', 'data', 'categoryKey', 'series', 'axes', 'format'];
+/** Keep a strict provider fixture that rejects host-only totals and unknown keys. */
 function strictMount(input: { element: HTMLElement; spec: Record<string, unknown> }) {
     const unknown = Object.keys(input.spec).filter(key => !accepted.includes(key));
     if (unknown.length) throw Object.assign(new Error('invalid_spec'), { details: { code: 'invalid_spec', cause: { issues: [{ keys: unknown }] } } });
