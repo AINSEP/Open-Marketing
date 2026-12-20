@@ -1,7 +1,7 @@
 /** Shared OM tool and approval continuation for provider turns and native CLI MCP calls. */
 import { z } from 'zod';
 import { boundedJsonSchema, idSchema, agentPluginUsageItemSchema, addonSummarySchema, confirmationCardSchema, operationPollSchema, parseBoundary, postGuardName, toolFailureReasons, toolDisplayNameSchema, toolCallSchema, toolOperationSchema, toolResultSchema } from '@open-marketing/contracts';
-import type { AgentPluginUsageItem, AppError, ClockPort, ConfirmationCard, IdPort, Outcome, RunEvent, StartRunRequest, ToolCall, ToolDescriptor, ToolOperation, ToolResult, ToolResultPayload } from '@open-marketing/contracts';
+import type { AgentPluginUsageItem, AppError, ClockPort, ConfirmationCard, IdPort, RunEvent, StartRunRequest, ToolCall, ToolDescriptor, ToolOperation, ToolResult, ToolResultPayload } from '@open-marketing/contracts';
 import type { ProviderToolCall, ProviderToolResult } from '@jini-ai/agent-runtime/providers/tool-turn';
 import { META_TOOLS } from '@jini-ai/mcp';
 import type { ModelClient, ModelToolReply } from '../ports.js';
