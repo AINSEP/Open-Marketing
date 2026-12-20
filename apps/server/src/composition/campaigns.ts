@@ -363,7 +363,7 @@ export function bindPausedCampaignDeployment(required: {
         return { ok: true, value: undefined };
     }
     return { name, description: `Send a saved campaign to its ad platforms in a paused or draft state.
-Use when: The user explicitly wants the saved ads and images created in listed ad accounts without starting them.
+Use when: The user explicitly asks to send a saved campaign and its creative to the listed ad accounts. “Save it paused” means save locally, not send. This review cannot start ads or spend. Turning ads on requires separate exact approval.
 Don't use when: You want to save a campaign only in the workspace — use om_campaign_save_local instead.
 Arguments: Use campaignId from the saved plan. Complete its images, links and target accounts before review.
 Returns: A deployment receipt can include operationId, hierarchy and per-account outcomes. Use operationId for reconciliation after an uncertain response.
