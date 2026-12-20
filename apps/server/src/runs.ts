@@ -74,7 +74,7 @@ async function page(required: { deps: Dependencies; row: RunRow; after: number }
  * @example const runs = createAssistantRuns({ kernel, eventLog, eventReads, durable, ledger, conversations, media, clock, ids, observer });
  * @complexity <=8,192 events/2 MiB per run; indexed reads and one locked transaction per accepted event.
  */
-export function createAssistantRuns(required: Dependencies): AssistantRuns & { readAttachmentFile: ReadRunAttachmentFile; hasRunZip(required: { context: CallContext; id: string; name: string }): Promise<boolean>; hasLeadAttachment(required: { context: CallContext; attachmentId: string }): Promise<boolean>; leadAttachmentIdByName(required: { context: CallContext; name: string }): Promise<string | undefined> } {
+export function createAssistantRuns(required: Dependencies): AssistantRuns & { readAttachmentFile: ReadRunAttachmentFile; hasRunPackage(required: { context: CallContext; id: string; name: string }): Promise<boolean>; hasLeadAttachment(required: { context: CallContext; attachmentId: string }): Promise<boolean>; leadAttachmentIdByName(required: { context: CallContext; name: string }): Promise<string | undefined> } {
  const boundary = <T>(input: { context: CallContext; operation: string; work(): Promise<Outcome<T>> }) => conversationBoundary({ ...input, observer: required.observer });
  const cliSessions = conversationCliSessions(required);
  const reader = createRunFileReader({});
@@ -104,8 +104,8 @@ export function createAssistantRuns(required: Dependencies): AssistantRuns & { r
    return boundary({ context, operation: 'assistant.document.read', work: () => runDocument({ deps: required, context, ...input }) });
   },
   readAttachmentFile: input => boundary({ ...input, operation: 'assistant.document.tool', work: () => attachmentFile({ ...input, deps: required, reader }) }),
-  hasRunZip(input) {
-   return acceptsRunFile({ ...input, deps: required, id: input.id, matches: ref => addonZipExtension.test(ref.name) && ref.name === input.name });
+  hasRunPackage(input) {
+   return acceptsRunFile({ ...input, deps: required, id: input.id, matches: ref => ref.name === input.name });
   },
   hasLeadAttachment(input) {
    return activeFileCaller({ ...input, deps: required });
@@ -262,10 +262,9 @@ async function acceptAttachments(required: { deps: Dependencies; context: CallCo
 }
 async function acceptedAttachment(required: { deps: Dependencies; context: CallContext; ref: ChatAttachmentRef }): Promise<ChatAttachmentRef | undefined> {
  const { deps, context, ref } = required;
- if (ref.kind === 'file' && addonZipExtension.test(ref.name)) {
+ if (ref.kind === 'file') {
   const stored = await deps.media.packageAttachment?.({ context, id: ref.path });
-  if (stored?.packageKind === 'zip' && stored.name === ref.name && stored.size === ref.size) return ref;
-  return;
+  if (stored) return stored.name === ref.name && stored.size === ref.size ? ref : undefined;
  }
  const loaded = await readRunAttachment(required);
  if (loaded.ok) return loaded.value.ref;

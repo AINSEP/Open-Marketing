@@ -19,7 +19,7 @@ export type AddonToolDependencies = { addons: Addons; integrations: Pick<Integra
     packages?(input: { context: CallContext; id: string }): Promise<{
         name: string; size: number; packageKind: 'zip' | 'files'; bytes(): Promise<Uint8Array | null | undefined>;
     } | undefined>;
-    hasRunZip?(input: { context: CallContext; id: string; name: string }): Promise<boolean>;
+    hasRunPackage?(input: { context: CallContext; id: string; name: string }): Promise<boolean>;
     observer: ObserverPort };
 const clearInput = z.strictObject({ pluginId: idSchema });
 /** Shared input schemas for management descriptors and the server catalog parser. */
@@ -117,9 +117,9 @@ type PackageCall = { context: CallContext; dependencies: AddonToolDependencies }
 
 async function attachedPackage(required: PackageCall & { ref: { id: string; name: string } }) {
     const { context, ref, dependencies } = required;
-    if (!await dependencies.hasRunZip?.({ context, ...ref })) return;
+    if (!await dependencies.hasRunPackage?.({ context, ...ref })) return;
     const row = await dependencies.packages?.({ context, id: ref.id });
-    if (row?.name === ref.name && (row.packageKind === 'zip' || !context.runId && context.principal.kind === 'owner')) return row;
+    if (row?.name === ref.name) return row;
 }
 function missingPackage(): Outcome<never> {
     return localFailure({ code: 'expired', message: 'Package attachment unavailable. Attach the package again.' });
