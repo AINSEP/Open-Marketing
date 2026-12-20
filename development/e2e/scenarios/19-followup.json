@@ -22,7 +22,7 @@
       "body": {
         "kind": "plugin",
         "id": "charts-echarts",
-        "enabled": false
+        "enabled": true
       }
     },
     {
@@ -31,7 +31,7 @@
       "body": {
         "kind": "plugin",
         "id": "charts-recharts",
-        "enabled": true
+        "enabled": false
       }
     }
   ],
@@ -333,7 +333,8 @@
           "status": "completed",
           "output": {
             "status": "rendered",
-            "placement": "playground"
+            "placement": "playground",
+            "charts": [{"renderer": "plugin.echarts"}]
           }
         }
       },
@@ -343,7 +344,8 @@
           "status": "completed",
           "output": {
             "status": "rendered",
-            "placement": "playground"
+            "placement": "playground",
+            "charts": [{"renderer": "plugin.echarts"}]
           }
         }
       },
@@ -367,7 +369,8 @@
           "output": {
             "status": "rendered",
             "revision": 2,
-            "placement": "playground"
+            "placement": "playground",
+            "charts": [{"renderer": "plugin.echarts"}]
           }
         }
       }
