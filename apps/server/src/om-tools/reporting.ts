@@ -31,7 +31,7 @@ export function savedResultsDefinition(required: { reporting: NonNullable<OmFeat
 Use when: You want recent impressions, clicks, spend or verified lead counts already recorded for an account.
 Don't use when: You want to fetch new numbers from the ad platform — use om_measure_refresh instead.
 Arguments: Use the account identifiers and local reporting days. Provide vendorAdId for one ad's saved metrics and deployment plan.
-Returns: Campaign results with observations and missingDays, or the saved ad result. Check coverage and provenance before reporting totals.
+Returns: Campaign results with observations, missingDays, and attributed and unattributed verified lead counts, or the saved ad result. Check coverage and provenance before reporting totals.
 Side effects: None; read-only.
 Fails when: The reporting window or account inputs are invalid (invalid_input) or saved ad reporting is unavailable (unavailable)`, policy: 'read',
         schema: reportingQuerySchema, outputSchema: z.union([resultsOutput, adResultsSchema]),
