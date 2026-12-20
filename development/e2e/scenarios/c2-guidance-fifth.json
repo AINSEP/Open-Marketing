@@ -25,7 +25,7 @@
     },
     {
       "do": "prompt",
-      "text": "Read the installed Spreadsheets guidance. Tell me how it analyzes attachments without opening a file.",
+      "text": "Read the installed Spreadsheets guidance and find its table inventory tool without opening a file.",
       "reply": "I read the installed Spreadsheets guidance."
     }
   ],
@@ -87,6 +87,11 @@
     {
       "after": "addon_agent_plugin_eb2bfd49b36e1ae41253c74bd57dabe4",
       "resultIncludes": ["name: spreadsheets", "spreadsheet_describe", "jiniAttachmentId"],
+      "calls": [{"name": "search_tools", "input": {"query": "spreadsheet_tables", "limit": 3}}]
+    },
+    {
+      "after": "search_tools",
+      "resultIncludes": ["mcp_d0866ce44d127dc9_spreadsheet_tables"],
       "text": ["I read the installed Spreadsheets guidance."]
     }
   ],
