@@ -47,7 +47,7 @@ import { createSqliteChatStore } from '@jini-ai/chat/store/sqlite';
 import { createChatRunLedger, createDurableRunStore } from '@jini-ai/chat/store/runtime';
 import type { KyselyKernel } from '@jini-ai/db/kernel';
 import { openSqliteConnection } from '@jini-ai/db/sqlite';
-import { createAssistantRuns, type AssistantDatabase, type AssistantRuns } from '../runs.js';
+import { createAssistantRuns, type AssistantDatabase, type AssistantRuns, type WorkspaceDocumentReader } from '../runs.js';
 import { createConversations } from '../conversations.js';
 import { bindLocalAccessSettings, localAccessSealFile, type LocalAccessSettings } from './local-access-settings.js';
 import { bindOwnerLanguage } from '../owner-language.js';
@@ -445,7 +445,8 @@ export async function bootServer(required: {
         const sharePlugins = await required.io.mediaSharePlugins?.({ env: required.env });
         // Media and audit are bound after addons; the priced-generation host joins once they exist.
         let federationGeneration: FederationGenerationHost | undefined;
-        resources.addons = bindBootAddons({ ...required, generation: () => federationGeneration, oauthOverlay: sharePlugins?.oauth, context, db: campaignDb, unit: database.unit, stateRoot: config.value.stateRoot, integrations, syncOAuthProvider: syncProvider, changed: addonsChanged });
+        let readWorkspaceDocument: WorkspaceDocumentReader | undefined;
+        resources.addons = bindBootAddons({ ...required, generation: () => federationGeneration, readWorkspaceDocument: async (input, options) => readWorkspaceDocument?.(input, options), oauthOverlay: sharePlugins?.oauth, context, db: campaignDb, unit: database.unit, stateRoot: config.value.stateRoot, integrations, syncOAuthProvider: syncProvider, changed: addonsChanged });
         services.addons = resources.addons?.addons;
         services.handleChartRequest = resources.addons?.handleChartRequest;
         const calendar = bootCalendar({ calendar: required.io.calendar, addons: resources.addons, native: resources.native, unit: database.unit, timeZone: config.value.timezone, observer: required.observer });
@@ -493,6 +494,7 @@ export async function bootServer(required: {
         const persistence = createAssistantRuns({ eventReads, eventLog, kernel: chatKernel, conversations, media, exactSecrets, clock: required.clock, ids: required.ids, observer: required.observer,
             durable: createDurableRunStore({ kernel: chatKernel, isDaemonRunId: () => true }),
             ledger: createChatRunLedger({ kernel: chatKernel, isDaemonRunId: () => true }, { now: () => required.clock.now({}) }) });
+        readWorkspaceDocument = persistence.readWorkspaceDocument;
         const manualLeads = bindManualLeads({ ...required, unit: database.unit, reads: database.reads, digestKey, tokens: visits.tokens, subjectLane });
         services.leadEntry = { ...manualLeads, ...bindLeadImport({ manual: manualLeads, read: media.readPublishedAttachment, canRead: persistence.hasLeadAttachment, resolveName: persistence.leadAttachmentIdByName }) };
         const interrupted = await persistence.initialize({ context });
@@ -953,12 +955,12 @@ function unavailableAddonSessions(): ExternalMcpSessions {
  */
 function bindBootAddons(required: { io: ServerBootIo; context: CallContext; db: CampaignSqlPort; unit: UnitOfWork; stateRoot: string; clock: ClockPort; ids: IdPort;
     observer: ObserverPort; integrations: Integrations; oauthOverlay?: ReadonlyMap<string, unknown>; syncOAuthProvider: SyncAddonOAuth;
-    generation?(): FederationGenerationHost | undefined; changed(input: { context: CallContext; pluginId: string }): void }): (ReturnType<typeof bindServerAddons> & { federation?: ReturnType<typeof bindAddonFederationSessions> }) | undefined {
+    readWorkspaceDocument?: WorkspaceDocumentReader; generation?(): FederationGenerationHost | undefined; changed(input: { context: CallContext; pluginId: string }): void }): (ReturnType<typeof bindServerAddons> & { federation?: ReturnType<typeof bindAddonFederationSessions> }) | undefined {
     if (!required.io.addonEffects || !required.io.addonYaml) return undefined;
     let binding: ReturnType<typeof bindServerAddons>;
     const federation = required.io.addonFederation
         ? bindAddonFederationSessions({ context: required.context, effects: required.io.addonFederation, integrations: required.integrations, observer: required.observer,
-            pluginState: input => binding.agentPluginState(input), generation: required.generation,
+            pluginState: input => binding.agentPluginState(input), generation: required.generation, readWorkspaceDocument: required.readWorkspaceDocument,
             jobs: bindAgentPluginJobs({ unit: required.unit, clock: required.clock, ids: required.ids, observer: required.observer }) }) : undefined;
     const audit = bindCatalogAudit(required);
     binding = bindServerAddons({ ...required, projectRoot: required.io.projectRoot,

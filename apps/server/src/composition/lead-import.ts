@@ -14,7 +14,7 @@ type Request = Omit<z.infer<typeof leadImportSchema>, 'attachmentId'> & { contex
 type Table = { header: readonly string[]; rows: readonly (readonly string[])[]; nextCursor?: string };
 const limits: FileReadLimits = { maxInputBytes: 12 * 1024 * 1024, maxOutputBytes: 32 * 1024 * 1024, maxRows: 500, maxColumns: 512, maxSheets: 1000,
     maxExpandedBytes: 128 * 1024 * 1024, maxLines: 150_000, maxPages: 1 };
-const sheetExtension = /\.(csv|xlsx)$/i;
+const sheetExtension = /\.(csv|tsv|xlsx)$/i;
 const csvReader = createFileReader({ roots: {} }, { limits });
 
 /** Resolve only an authenticated attachment. Jini owns both structured formats and all byte parsing. */
@@ -25,7 +25,7 @@ export function bindLeadImport(deps: {
 }) {
     async function importFile(named: Omit<Request, 'attachmentId'> & { attachmentId?: string }, options?: CallOptions) {
         const attachmentId = named.attachmentId ?? (named.attachmentName ? await deps.resolveName?.({ context: named.context, name: named.attachmentName }) : undefined);
-        if (!attachmentId) return localFailure<never>({ code: 'invalid_input', message: `No CSV or XLSX named "${named.attachmentName ?? ''}" was found in this conversation or workspace.` });
+        if (!attachmentId) return localFailure<never>({ code: 'invalid_input', message: `No CSV, TSV or XLSX named "${named.attachmentName ?? ''}" was found in this conversation or workspace.` });
         const input = { ...named, attachmentId };
         const { context } = input;
         if (!await deps.canRead(input)) return localFailure<never>({ code: 'forbidden', message: 'Lead file is unavailable.' });
@@ -65,7 +65,7 @@ async function readCsv(input: Request & { name: string; bytes: Uint8Array }, opt
     if (checked.content.kind !== 'csv') return invalidFile();
     const parsed = parseTable({ content: checked.content });
     if (!parsed.ok) return parsed;
-    const csv = Papa.parse<string[]>(new TextDecoder('utf-8', { fatal: true }).decode(input.bytes), { delimiter: ',', skipEmptyLines: true });
+    const csv = Papa.parse<string[]>(new TextDecoder('utf-8', { fatal: true }).decode(input.bytes), { delimiter: /\.tsv$/i.test(input.name) ? '\t' : ',', skipEmptyLines: true });
     const offset = Number(input.cursor ?? 0);
     if (csv.errors.length || csv.data.length < offset + parsed.value.table.rows.length + 1) return invalidFile();
     const rows = parsed.value.table.rows.map((row, index) => restoreContactCells({ row, raw: csv.data[offset + index + 1], header: parsed.value.header }));
@@ -77,7 +77,7 @@ function restoreContactCells(input: { row: readonly string[]; raw: readonly stri
 }
 
 function invalidFile() {
-    return localFailure<never>({ code: 'invalid_input', message: 'Attach a CSV or select a sheet from an XLSX file with name, source, and email or phone columns.' });
+    return localFailure<never>({ code: 'invalid_input', message: 'Attach a CSV or TSV, or select a sheet from an XLSX file with name, source, and email or phone columns.' });
 }
 
 /** Return a stable continuation for the current page or the next worksheet. */

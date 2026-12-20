@@ -8,7 +8,7 @@ import { localFailure } from '../composition/local-auth.js';
 import { serviceDefinition } from './service-definition.js';
 
 const input = z.strictObject({ attachmentId: idSchema, cursor: z.string().regex(/^(0|[1-9][0-9]*)$/).max(16).optional(),
-    sheet: z.number().int().min(0).max(100).optional() });
+    sheet: z.number().int().nonnegative().optional() });
 export const readRunAttachmentToolName = fileReadToolDescriptor.id;
 type AttachmentOutput = Omit<Extract<FileReadResult, { ok: true }>, 'ok'> & { untrusted: true };
 export type ReadRunAttachmentFile = (required: z.output<typeof input> & { context: CallContext; signal?: AbortSignal }) => Promise<Outcome<AttachmentOutput>>;
@@ -16,7 +16,7 @@ export type ReadRunAttachmentFile = (required: z.output<typeof input> & { contex
 /** This reader has no filesystem roots. Jini owns format detection, extraction, redaction and paging. */
 export function createRunFileReader(_required: Record<string, never>) {
     return createFileReader({ roots: {} }, { extractors: [pdfExtractor, xlsxExtractor, docxExtractor],
-        limits: { maxInputBytes: chatDocumentMaxBytes, maxOutputBytes: 200_000 } });
+        limits: { maxInputBytes: chatDocumentMaxBytes, maxOutputBytes: 200_000, maxColumns: 512 } });
 }
 
 /** Keep Jini's bounded content and failures in OM's tool result envelope. */

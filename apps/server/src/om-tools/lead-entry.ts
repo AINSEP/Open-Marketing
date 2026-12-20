@@ -17,7 +17,7 @@ export function leadEntryDefinitions({ leadEntry }: { leadEntry?: LeadEntry }) {
                 : Promise.resolve(localFailure({ code: 'invalid_input', message: 'Lead operation ID is required.' })) }),
             search: { keywords: ['new enquiry', 'add prospect', 'manual lead'],
                 queries: ['Put this new enquiry in the lead inbox.', 'Can you add this person as a lead?'] } },
-        { ...serviceDefinition({ name: 'om_leads_import', capability: 'Import a page of leads from a workspace CSV or XLSX file without granting marketing consent. Pass attachmentName or attachmentId. If the response includes next, call again with its sheet and cursor',
+        { ...serviceDefinition({ name: 'om_leads_import', capability: 'Import a page of leads from a workspace CSV, TSV or XLSX file without granting marketing consent. Pass attachmentName or attachmentId. If the response includes next, call again with its sheet and cursor',
             policy: 'write', schema: leadImportSchema, invoke: ({ context, value, signal }) => leadEntry.importFile({ context, ...value }, { signal }) }),
             search: { keywords: ['add from spreadsheet', 'import prospects', 'bulk upload CSV', 'XLSX'],
                 queries: ['Add everyone from my spreadsheet to the lead inbox.', 'Import my Excel list of prospects.'] } },

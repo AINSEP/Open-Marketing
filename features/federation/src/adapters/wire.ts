@@ -36,7 +36,7 @@ function assertCurrent(required: { state: WireCall; signal?: AbortSignal }): voi
  * @throws WireRejection before egress on a changed payload or revoked fence.
  * @complexity O(n log n) bounded JSON; no protocol or admission logic is reimplemented.
  */
-export function prepareWireMessage(required: { message: string; state: WireCall; signal?: AbortSignal }): string {
+export function prepareWireMessage(required: { message: string; state: WireCall; signal?: AbortSignal; attachmentMetadata?: Record<string, unknown> }): string {
   const parsed = parseJson({ schema: requestSchema, input: JSON.parse(required.message), maxBytes: 75000 });
   if (!parsed.ok) throw new WireRejection({ code: parsed.error.code });
   const frame = parsed.value;
@@ -51,7 +51,7 @@ export function prepareWireMessage(required: { message: string; state: WireCall;
   const metadata = { operationId: call.operationId, correlationId: context.correlationId, traceId: context.traceId,
     ...(context.runId === undefined ? {} : { runId: context.runId }), argumentsDigest: call.argumentsDigest,
     pluginDigest: call.pluginDigest, schemaFingerprint: call.schemaFingerprint };
-  return JSON.stringify({ ...frame, params: { ...params, _meta: { "io.github.ainsep.openmarketing": metadata } } });
+  return JSON.stringify({ ...frame, params: { ...params, _meta: { ...required.attachmentMetadata, "io.github.ainsep.openmarketing": metadata } } });
 }
 
 /** Validate correlation and raw result before Jini normalizes it; metadata is bounded and stripped.
@@ -113,13 +113,13 @@ export function guardHttpExchange(required: { exchange: McpHttpExchange; state: 
 /** Bad stdio results are settled through Jini's normal error path, not thrown out of a stream listener.
  * @returns Guarded channel; no process is constructed here. @complexity O(n) bounded message parsing.
  */
-export function guardStdioChannel(required: { channel: McpStdioChannel; state: WireCall }): McpStdioChannel {
+export function guardStdioChannel(required: { channel: McpStdioChannel; state: WireCall; attachmentMetadata?: Record<string, unknown> }): McpStdioChannel {
   return {
     send(input) {
       // Jini also sends method-not-found response frames to server requests; only wrap request frames.
       const frame = JSON.parse(input.message) as { method?: string };
       if (frame.method === undefined) { required.channel.send(input); return; }
-      const message = prepareGuardedMessage({ message: input.message, state: required.state });
+      const message = prepareGuardedMessage({ ...required, message: input.message });
       if (frame.method === "tools/call") required.state.handedOff = true;
       required.channel.send({ message });
     },
@@ -130,7 +130,7 @@ export function guardStdioChannel(required: { channel: McpStdioChannel; state: W
 }
 
 /** Preserve typed local denial even when Jini wraps an exchange exception as a protocol error. */
-function prepareGuardedMessage(required: { message: string; state: WireCall; signal?: AbortSignal }): string {
+function prepareGuardedMessage(required: Parameters<typeof prepareWireMessage>[0]): string {
   try { return prepareWireMessage(required); }
   catch (error) {
     if (error instanceof WireRejection) required.state.rejection = failure({ code: error.code, message: "MCP dispatch denied" });

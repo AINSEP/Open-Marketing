@@ -10,7 +10,7 @@ import { createUnpdfDocumentTextExtractor } from '@jini-ai/cms/media/plugins/doc
 import { sql } from 'kysely';
 import type { MediaLibrary } from '@open-marketing/media-library';
 import { nativeCommandPayloadSchema, addonZipExtension, chatDocumentMaxBytes, chatAttachmentSchema, chatAttachmentsSchema, chatImageMaxBytes, chatMaxAttachmentBytes, chatMaxImages, modelBrokerMaxBytes, assistantContextSchema, callContextSchema, idSchema, parseBoundary, runEventSchema } from '@open-marketing/contracts';
-import type { ChatAttachmentRef, AssistantContext, CallContext, ClockPort, IdPort, ObserverPort, Outcome, RunEvent, RunGrantMetadata } from '@open-marketing/contracts';
+import type { ChatAttachmentRef, AssistantContext, CallContext, CallOptions, ClockPort, IdPort, ObserverPort, Outcome, RunEvent, RunGrantMetadata } from '@open-marketing/contracts';
 import type { Conversations } from './conversations.js';
 import { conversationBoundary, nameConversation } from './conversations.js';
 import { conversationCliSessions, publicAssistantEvent } from './conversation-cli-sessions.js';
@@ -73,7 +73,9 @@ async function page(required: { deps: Dependencies; row: RunRow; after: number }
  * @example const runs = createAssistantRuns({ kernel, eventLog, eventReads, durable, ledger, conversations, media, clock, ids, observer });
  * @complexity <=8,192 events/2 MiB per run; indexed reads and one locked transaction per accepted event.
  */
-export function createAssistantRuns(required: Dependencies): AssistantRuns & { readAttachmentFile: ReadRunAttachmentFile; hasRunPackage(required: { context: CallContext; id: string; name: string }): Promise<boolean>; hasLeadAttachment(required: { context: CallContext; attachmentId: string }): Promise<boolean>; leadAttachmentIdByName(required: { context: CallContext; name: string }): Promise<string | undefined> } {
+export type WorkspaceDocumentReader = (input: { context: CallContext; id: string; maxBytes: number }, options?: CallOptions) => Promise<{ bytes: Uint8Array; name: string; mime?: string } | undefined>;
+
+export function createAssistantRuns(required: Dependencies): AssistantRuns & { readWorkspaceDocument: WorkspaceDocumentReader; readAttachmentFile: ReadRunAttachmentFile; hasRunPackage(required: { context: CallContext; id: string; name: string }): Promise<boolean>; hasLeadAttachment(required: { context: CallContext; attachmentId: string }): Promise<boolean>; leadAttachmentIdByName(required: { context: CallContext; name: string }): Promise<string | undefined> } {
  const boundary = <T>(input: { context: CallContext; operation: string; work(): Promise<Outcome<T>> }) => conversationBoundary({ ...input, observer: required.observer });
  const cliSessions = conversationCliSessions(required);
  const reader = createRunFileReader({});
@@ -102,6 +104,7 @@ export function createAssistantRuns(required: Dependencies): AssistantRuns & { r
    const context = grantContext(input);
    return boundary({ context, operation: 'assistant.document.read', work: () => runDocument({ deps: required, context, ...input }) });
   },
+  readWorkspaceDocument: (input, options) => workspaceDocument({ ...input, deps: required }, options),
   readAttachmentFile: input => boundary({ ...input, operation: 'assistant.document.tool', work: () => attachmentFile({ ...input, deps: required, reader }) }),
   hasRunPackage(input) {
    return acceptsRunFile({ ...input, deps: required, id: input.id, matches: ref => ref.name === input.name });
@@ -148,7 +151,7 @@ async function activeFileCaller(input: { context: CallContext; deps: Dependencie
 }
 
 async function leadFileByName(input: { context: CallContext; deps: Dependencies; name: string }): Promise<string | undefined> {
- if (!/\.(csv|xlsx)$/i.test(input.name) || !await activeFileCaller(input)) return;
+ if (!/\.(csv|tsv|xlsx)$/i.test(input.name) || !await activeFileCaller(input)) return;
  const selected = await conversationFileByName(input);
  if (selected) return selected.path;
  const { scope } = input.context;
@@ -379,25 +382,22 @@ async function attachmentFile(required: Parameters<ReadRunAttachmentFile>[0] & {
  const { context, signal, attachmentId, cursor, sheet } = required;
  if (signal?.aborted) return unavailableDocument();
  if (!await activeFileCaller(required)) return unavailableDocument();
- const refs = await runFileRefs(required);
  const result = await required.reader.read({ attachmentId, ...(cursor === undefined ? {} : { cursor }), ...(sheet === undefined ? {} : { sheet }) }, {
-  signal, attachments: { async resolveAttachment({ id, maxBytes }, options) {
-   const ref = refs.find(item => item.kind === 'file' && item.path === id && !addonZipExtension.test(item.name));
-   if (ref) {
-    const loaded = await readRunAttachment({ ...required, ref, maxBytes, signal: options?.signal });
-    if (loaded.ok && loaded.value.ref.kind === 'file' && loaded.value.ref.size === ref.size)
-     return { bytes: loaded.value.bytes, name: loaded.value.ref.name, mime: loaded.value.contentType };
-    return;
-   }
-   const loaded = await required.deps.media.readPublishedAttachment?.({ context, assetId: id, maxBytes }, options);
-   if (!loaded?.ok) return;
-   const { asset, bytes } = loaded.value;
-   if (asset.record.kind === 'document' && asset.record.originalFilename)
-    return { bytes, name: asset.record.originalFilename, mime: asset.record.source.contentType };
-  } },
+  signal, attachments: { resolveAttachment: (input, options) => workspaceDocument({ ...required, ...input }, options) },
  });
  if (signal?.aborted || !await activeFileCaller(required)) return unavailableDocument();
  return runFileResult({ result });
+}
+
+/** Resolve opaque document IDs within the active caller's workspace, including published Library assets. */
+async function workspaceDocument(required: Parameters<WorkspaceDocumentReader>[0] & { deps: Dependencies }, options?: CallOptions): ReturnType<WorkspaceDocumentReader> {
+ if (options?.signal?.aborted || !await activeFileCaller(required)) return;
+ const { context, id, maxBytes, deps } = required;
+ const stored = await deps.media.readPublishedAttachment?.({ context, assetId: id, maxBytes }, options);
+ if (!stored?.ok || options?.signal?.aborted || !await activeFileCaller(required)) return;
+ const { asset, bytes } = stored.value;
+ if (asset.record.kind === 'document' && asset.record.originalFilename)
+  return { bytes, name: asset.record.originalFilename, mime: asset.record.source.contentType };
 }
 
 /** Jini's installed extractor supports embedded PDF text, with published page and character bounds. */

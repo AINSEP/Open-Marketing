@@ -4,6 +4,7 @@ import { toolDescriptorSchema } from '@open-marketing/contracts';
 const remoteTool = z.object({
   name: z.string().min(1).max(128).regex(/^[A-Za-z0-9_-]+$/),
   description: z.string().optional(),
+  annotations: z.object({ readOnlyHint: z.boolean().optional(), destructiveHint: z.boolean().optional() }).optional().catch(undefined),
   inputSchema: toolDescriptorSchema.shape.inputSchema.refine(schema => schema.type === 'object'),
   // An unusable output schema is dropped on its own; the tool stays callable.
   outputSchema: toolDescriptorSchema.shape.inputSchema.optional().catch(undefined),

@@ -22,6 +22,9 @@ import { createHash, randomUUID } from 'node:crypto';
 import { tmpdir } from 'node:os';
 import { removeStateRoot } from './state-root.js';
 import { fileURLToPath } from 'node:url';
+import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
+import { bindAddonFederationSessions } from '../src/composition/addon-federation.js';
+import { createNodeFederationEffects } from '../src/composition/addon-federation-node.js';
 import { join } from 'node:path';
 import type { CallContext, Outcome, ObserverEvent } from '@open-marketing/contracts';
 import { createSqlCampaignRepo, type CampaignSqlPort } from '@open-marketing/campaigns';
@@ -842,11 +845,24 @@ function textPdf(required: { marker: string }): Uint8Array<ArrayBuffer> {
     return new TextEncoder().encode(pdf + 'xref\n0 6\n0000000000 65535 f \n' + entries.join('') + 'trailer\n<< /Size 6 /Root 1 0 R >>\nstartxref\n' + pdf.length + '\n%%EOF\n');
 }
 
-it('returns a redacted Jini CSV table for a published attachment within the workspace', async () => {
+it('queries a CSV from the previous turn with the installed Spreadsheets server', async () => {
     const f = await documentFixture();
     f.cli();
+    const connectionId = 'fixture:spreadsheets';
+    const sessions = bindAddonFederationSessions({ context: f.context, observer: f.observer,
+        effects: createNodeFederationEffects({ fetch, stdio: input => new StdioClientTransport(input) }),
+        integrations: { async access() { throw new Error('Spreadsheets needs no credentials'); } },
+        pluginState: async () => ({ enabled: true, admitted: true, bundled: true, revision: 'a'.repeat(64), metadata: {} }),
+        readWorkspaceDocument: f.runs.readWorkspaceDocument });
+    await sessions.reload({ context: f.context, connection: { connectionId, pluginId: 'spreadsheets', enabled: true, revision: 'a'.repeat(64),
+        server: { type: 'stdio', command: process.execPath, args: [fileURLToPath(import.meta.resolve('@jini-ai/agent-plugins/spreadsheets/runtime/server.cjs'))] } } });
     const tools = createOmTools({ ...f, authorize: () => ({ ok: true, value: undefined }),
-        definitions: input => buildOmToolDefinitions({ ...input, services: { ...f.services, media: f.media }, readRunAttachmentFile: f.runs.readAttachmentFile }) });
+        async definitions(input) {
+            const base = await buildOmToolDefinitions({ ...input, services: { ...f.services, media: f.media }, readRunAttachmentFile: f.runs.readAttachmentFile });
+            if (!base.ok) return base;
+            const spreadsheet = await sessions.definitions(input);
+            return spreadsheet.ok ? { ok: true, value: [...base.value, ...spreadsheet.value] } : spreadsheet;
+        } });
     try {
         const bytes = new TextEncoder().encode('id,name,email\nAC-880,Pat,pat@example.com\n');
         const attached = value<ChatAttachmentRef>({ result: await (await f.postFile({ filename: 'pat.csv', bytes, batch: 'selected' })).json() });
@@ -865,6 +881,12 @@ it('returns a redacted Jini CSV table for a published attachment within the work
             const text = body.result.content[0].text;
             try { return JSON.parse(text); } catch { return text; }
         };
+        const spreadsheet = value({ result: await sessions.definitions({ context: f.context }) }).find(tool => tool.name.endsWith('_spreadsheet_query'));
+        expect(spreadsheet?.policy).toBe('read');
+        const result = await rpc({ name: 'execute_readonly_delegated_tool', input: { toolId: spreadsheet!.name,
+            input: { arguments: { jiniAttachmentId: 'attachment:' + attached.path, steps: [{ select: ['name'] }] } } }, id: 'spreadsheet-query' });
+        expect(result).toMatchObject({ status: 'completed', output: { status: 'succeeded' } });
+        expect(JSON.parse(result.output.content[0].text)).toMatchObject({ rows: [{ name: 'Pat' }], rowCount: 1 });
         const name = 'read_file';
         const call = ({ assetId, operationId }: { assetId: string; operationId: string }) => rpc({ name: 'execute_readonly_delegated_tool', input: { toolId: name, input: { attachmentId: assetId } }, id: operationId });
         const search = await rpc({ name: 'search_tools', input: { query: name, limit: 5 }, id: 'discover' });
@@ -880,7 +902,7 @@ it('returns a redacted Jini CSV table for a published attachment within the work
         expect(await call({ assetId: hidden.path, operationId: 'hidden' })).toMatch(/not available|unavailable|not selected|not attached|not accessible/i);
         f.native.prepare("UPDATE om_assistant_runs SET status='cancelled' WHERE run_id=?").run(next.runId);
         expect(await call({ assetId: attached.path, operationId: 'cancelled' })).toMatch(/not available|unavailable|not selected|not attached|not accessible/i);
-    } finally { await tools.dispose({}); await f.close(); }
+    } finally { await tools.dispose({}); await sessions.close({ context: f.context, connectionId }); await f.close(); }
 });
 
 it('reopens original PDF bytes from persisted media and confines extracted text to the accepting active run', async () => {

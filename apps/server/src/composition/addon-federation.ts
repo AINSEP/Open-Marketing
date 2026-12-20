@@ -17,6 +17,7 @@ import type { Integrations, OAuthVerification } from '../integrations.js';
 import { toolArgumentConstraintsSchema } from './agent-plugin-overlay.js';
 import { withGeneration, type FederationGenerationHost, type RemoteCall } from './addon-federation-generation.js';
 import { toolGenerationsSchema, type ToolGeneration } from './addon-generation-hint.js';
+import type { WorkspaceDocumentReader } from '../runs.js';
 import { parseRemoteTools, type RemoteTool } from './addon-mcp-descriptors.js';
 
 /** Native I/O is supplied by serve; protocol parsing/fencing belongs to the federation package. */
@@ -30,6 +31,7 @@ type Dependencies = { context: CallContext; effects: AddonFederationEffects; int
   pluginState?(required: { context: CallContext; pluginId: string }): Promise<AgentPluginState | null>;
   jobs?: Pick<ReturnType<typeof bindAgentPluginJobs>, 'dispatch' | 'checkpoint' | 'history'>;
   /** Late-bound host for priced generation; absent keeps generation tools unavailable. */
+  readWorkspaceDocument?: WorkspaceDocumentReader;
   generation?(): FederationGenerationHost | undefined };
 type VerifyOAuth = (required: Parameters<Integrations['access']>[0], optional?: CallOptions) => Promise<Outcome<OAuthVerification>>;
 type Sessions = ExternalMcpSessions & { invalidateCatalog(input: { pluginId: string }): void; transport: McpTransportPort; verifyOAuth: VerifyOAuth;
@@ -88,7 +90,7 @@ export function bindAddonFederationSessions(required: Dependencies): Sessions {
 }
 
 /** Both entry points share the same binding, lifecycle fence and active-call limit. */
-async function invokeBound(required: { dependencies: Dependencies; bindings: Map<string, Binding>; input: Parameters<McpTransportPort['invoke']>[0] }, optional?: CallOptions): Promise<Outcome<ExternalToolResult>> {
+async function invokeBound(required: { dependencies: Dependencies; bindings: Map<string, Binding>; input: Parameters<McpTransportPort['invoke']>[0]; attachmentMetadata?: Record<string, unknown> }, optional?: CallOptions): Promise<Outcome<ExternalToolResult>> {
   const { input, bindings, dependencies } = required;
   if (!sameScope({ context: input.context, expected: dependencies.context })) return denied();
   const binding = bindings.get(input.call.connectionId);
@@ -97,7 +99,7 @@ async function invokeBound(required: { dependencies: Dependencies; bindings: Map
   if (binding.active.size >= 100) return { ok: false, error: { code: 'limit_exceeded', message: 'Federation active call cap', retryable: false } };
   const isCurrent = () => bindings.get(input.call.connectionId) === binding && input.dispatchFence.isCurrent();
   const effects = guardedEffects({ dependencies, binding, context: input.context, isCurrent });
-  const port = connectionTransport({ ...dependencies, effects, context: input.context, connection: binding.connection, credentialReference: input.credentialReference });
+  const port = connectionTransport({ ...dependencies, effects, attachmentMetadata: required.attachmentMetadata, context: input.context, connection: binding.connection, credentialReference: input.credentialReference });
   binding.active.add(port);
   try { return await port.invoke({ ...input, dispatchFence: { isCurrent } }, optional); }
   finally { await port.dispose({ connectionId: input.call.connectionId }); binding.active.delete(port); }
@@ -105,11 +107,11 @@ async function invokeBound(required: { dependencies: Dependencies; bindings: Map
 
 /** Resolve sealed credentials freshly for each HTTP exchange, under the invoking scope/trace. */
 function connectionTransport(required: { connection: ExternalMcpConnection; context: CallContext; credentialReference: string;
-  effects: AddonFederationEffects; integrations: Pick<Integrations, 'access'> & Partial<Pick<Integrations, 'list'>>; pluginState?: Dependencies['pluginState']; observer: ObserverPort }): McpTransportPort {
+  attachmentMetadata?: Record<string, unknown>; effects: AddonFederationEffects; integrations: Pick<Integrations, 'access'> & Partial<Pick<Integrations, 'list'>>; pluginState?: Dependencies['pluginState']; observer: ObserverPort }): McpTransportPort {
   const common = { connectionId: required.connection.connectionId, credentialReference: required.credentialReference,
     timeoutMs: 15000, clientInfo: { name: 'Open Marketing', version: '0.0.0' } };
   const server = required.connection.server;
-  if (server.type === 'stdio') return createJiniStdioMcpTransport({ ...common,
+  if (server.type === 'stdio') return createJiniStdioMcpTransport({ ...common, attachmentMetadata: required.attachmentMetadata,
     openChannel: (_, options) => required.effects.openStdio({ server, signal: options?.signal }) }, { observer: required.observer });
   return createJiniHttpMcpTransport({ ...common, spec: { url: server.url, headers: server.headers ?? {} },
     exchange: required.effects.exchange, bearerToken: (_, options) => bearerToken(required, options) }, { observer: required.observer });
@@ -247,7 +249,8 @@ async function discoveredDefinitions(required: Parameters<typeof bindingDefiniti
   const sourcePackage = pluginId ? { id: pluginId, name: displayName || pluginId } : undefined;
   const packageLabel = pluginId && (displayName && displayName !== pluginId ? displayName + ' (' + pluginId + ')' : pluginId);
   const definitions = required.tools.flatMap(tool => {
-    const effects = addonToolEffectsSchema.parse(server?.riskHints?.[tool.name] ?? state?.effects ?? ['write']);
+    const bundledRead = state?.bundled && binding.connection.server.type === 'stdio' && attachmentAware(tool) && tool.annotations?.readOnlyHint === true && tool.annotations.destructiveHint !== true;
+    const effects = addonToolEffectsSchema.parse(server?.riskHints?.[tool.name] ?? state?.effects ?? (bundledRead ? ['read'] : ['write']));
     return compilableDefinition({ ...required, binding, tool, packageLabel, sourcePackage, effects,
       unavailable: server?.unavailableTools?.[tool.name], constraint: server?.argumentConstraints?.[tool.name], generation: server?.generations?.[tool.name] });
   });
@@ -287,7 +290,9 @@ function mcpDefinition(required: McpInput): OmToolDefinition {
   const validate = new AjvJsonSchemaValidator().getValidator(argumentSchema);
   const policy = toolPolicy({ effects });
   const host = policy === 'generation' && !required.unavailable && required.generation && required.dependencies.jobs ? required.dependencies.generation?.() : undefined;
-  const description = required.packageLabel ? `Package ${required.packageLabel}. Tool ${tool.name}. ${tool.description ?? ''}`.trim() : tool.description || tool.name;
+  const label = required.packageLabel ? `Package ${required.packageLabel}. Tool ${tool.name}. ${tool.description ?? ''}`.trim() : tool.description || tool.name;
+  const description = attachmentAware(tool)
+    ? label + ' For a workspace file, pass attachment:<file ID> as jiniAttachmentId.' : label;
   const definition: OmToolDefinition = { name, description, sourcePackage: required.sourcePackage, inputSchema: toolDescriptorSchema.shape.inputSchema.parse(inputSchema), effects, policy, bindOperationId: true,
     capability: 'External MCP ' + tool.name, revision: binding.connection.revision + ':' + sha({ value: constraint ? { ...tool, inputSchema: argumentSchema } : tool })
       + (host ? ':' + sha({ value: required.generation }).slice(0, 16) : ''),
@@ -414,7 +419,26 @@ async function dispatchDiscovered(required: DiscoveredCall): Promise<Outcome<Ext
       toolName: 'io.github.ainsep.openmarketing.' + sha({ value: required.binding.connection.connectionId }).slice(0, 16) + '.' + required.tool.name,
       arguments: required.input.arguments, argumentsDigest: argumentsDigest.value,
       pluginDigest: required.binding.connection.revision, schemaFingerprint: sha({ value: (definition.inputSchema.properties as Record<string, unknown>).arguments }) } };
-  return invokeBound({ ...required, input }, { signal: required.signal });
+  const attachment = await resolveAttachmentMetadata(required);
+  if (!attachment.ok) return attachment;
+  return invokeBound({ ...required, input, attachmentMetadata: attachment.value }, { signal: required.signal });
+}
+
+function attachmentAware(tool: RemoteTool): boolean {
+  return Object.hasOwn(tool.inputSchema.properties ?? {}, 'jiniAttachmentId');
+}
+
+async function resolveAttachmentMetadata(required: DiscoveredCall): Promise<Outcome<Record<string, unknown> | undefined>> {
+  const id = required.input.arguments.jiniAttachmentId;
+  if (required.binding.connection.server.type !== 'stdio' || !attachmentAware(required.tool) || id === undefined)
+    return { ok: true, value: undefined };
+  const opaque = idSchema.safeParse(typeof id === 'string' ? id.replace(/^attachment:/, '') : id);
+  if (!opaque.success) return denied();
+  const file = await required.dependencies.readWorkspaceDocument?.({ context: required.context, id: opaque.data, maxBytes: 4 * 1024 * 1024 }, { signal: required.signal });
+  if (!file) return { ok: false, error: { code: 'unavailable', message: 'Attachment unavailable or exceeds the plugin’s 4 MiB limit', retryable: false } };
+  // Jini 0.7.33's published attachment metadata contract expects a host-issued ID and base64 bytes.
+  return { ok: true, value: { 'jini.ai/chatAttachment': { id, name: file.name, mediaType: file.mime ?? 'application/octet-stream',
+    base64: Buffer.from(file.bytes).toString('base64') } } };
 }
 
 /** Federation snapshots context as strict JSON; an absent run must be omitted, not undefined. */
