@@ -12,7 +12,7 @@ export function assistantReadDefinitions({ services }: { services: OwnerServices
         { ...serviceDefinition({ name: 'om_assistant_settings_get', capability: `Show the selected assistant model and available runtimes.
 Use when: You need to check which assistant is configured or see which runtimes are installed.
 Don't use when: You want to change the saved model — use om_assistant_settings_set instead.
-Arguments: Set refresh to true to detect installed runtimes again.
+Arguments: Pass refresh: true to detect installed runtimes again.
 Returns: An object with settings, ready and status, and available choices when present.
 Side effects: None; read-only.
 Fails when: The assistant settings store or settings service cannot be read (unavailable)`, schema: z.strictObject({ refresh: z.boolean().optional().describe('Rediscover installed runtimes before returning settings.') }), policy: 'read', ownerRoute: 'assistantSettings', outputSchema: routes.assistantSettings.schema,
