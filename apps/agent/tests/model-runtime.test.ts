@@ -267,6 +267,24 @@ it('a refused OM tool retains one terminal result and the model turn continues',
     } finally { await f.dispose(); }
 });
 
+it.each([
+    'Invalid query.tab. Use navigation.open with a tab.',
+    'Invalid components[0].props. Put fields directly beside id and component.',
+])('retains the public Studio repair in the model reply and transcript / %s', async message => {
+    const f = await fixture({ transport: 'memory' });
+    f.client.executeTool = async () => ({ ok: false, error: { code: 'invalid_input', message, retryable: false } });
+    try {
+        value({ result: await f.runtime.startRun(run({})) });
+        await vi.waitFor(() => expect(f.published.at(-1)?.kind).toBe('ended'));
+        expect(f.published.find(event => event.kind === 'tool_result')?.payload).toMatchObject({
+            result: { status: 'failed', error: { code: 'invalid_input', message } },
+        });
+        expect(JSON.parse(f.upstreamRequests[1].body).messages.at(-1).content).toEqual([
+            { type: 'tool_result', tool_use_id: 'provider-call', content: JSON.stringify({ code: 'invalid_input', message }), is_error: true },
+        ]);
+    } finally { await f.dispose(); }
+});
+
 it('replaces one rejected tool result and continues without a sequence gap', async () => {
     const f = await fixture({ transport: 'memory' });
     const publish = f.client.publish;
