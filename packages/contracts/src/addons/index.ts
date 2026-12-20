@@ -118,14 +118,22 @@ export type DisconnectIntegration = z.infer<typeof disconnectIntegrationSchema>;
 
 const text = z.string().trim().min(1).max(512);
 const name = z.string().regex(/^[A-Za-z][A-Za-z0-9_]{0,63}$/);
-const httpsUrl = z.url().max(2048).refine(value => {
+function urlWithProtocol(allowed: (url: URL) => boolean) {
+ return z.url().max(2048).refine(value => {
  if (!URL.canParse(value)) return false;
  const url = new URL(value);
  // URLSearchParams decodes names before credential aliases are checked.
  const secretQuery = [...url.searchParams.keys()].some(key => /^(key|api[_-]?key|access[_-]?token|refresh[_-]?token|client[_-]?secret|auth[_-]?token|authorization|auth|password|secret|token)$/i.test(key));
- return url.protocol === 'https:' && !url.username && !url.password && !url.hash && !secretQuery;
-});
+ return allowed(url) && !url.username && !url.password && !url.hash && !secretQuery;
+ });
+}
+const httpsUrl = urlWithProtocol(url => url.protocol === 'https:');
 const origin = httpsUrl.refine(value => URL.canParse(value) && new URL(value).origin === value);
+const loopback = /^(?:localhost|127(?:\.\d{1,3}){3}|\[::1\])$/;
+const privateLan = /^(?:10\.|192\.168\.|172\.(?:1[6-9]|2\d|3[01])\.)\d+(?:\.\d+){1,2}$/;
+const modelOrigin = urlWithProtocol(url => url.protocol === 'https:' || (url.protocol === 'http:' &&
+ (loopback.test(url.hostname) || privateLan.test(url.hostname) || /^\[f[cd][0-9a-f]{2}:/i.test(url.hostname))))
+ .refine(value => URL.canParse(value) && new URL(value).origin === value);
 const assetPath = z.string().max(240).regex(/^io\.github\.ainsep\.openmarketing\/assets\/[A-Za-z0-9_-]+\.(svg|png|html|json)$/);
 const field = z.object({ name, label: text, hint: text.optional(), required: z.boolean().optional(), type: z.enum(['string', 'integer']).default('string') });
 const secretField = field.omit({ type: true });
@@ -134,12 +142,12 @@ const modelPrice = z.string().max(32).refine(value => decimalToMicros({ value, r
 /** Data-only provider declaration. Request fragments are bounded JSON objects, not execution authority.
  * Absent pricing means unknown cost; observedOn records the price source's verification date.
  */
-export const modelProviderSchema = z.strictObject({
- protocol: modelProtocolSchema, endpoint: origin, label: text,
- models: z.array(z.strictObject({
+export const modelProviderSchema = z.object({
+ protocol: modelProtocolSchema, endpoint: modelOrigin, label: text,
+ models: z.array(z.object({
   id: idSchema, label: text,
-  efforts: z.array(z.strictObject({ id: idSchema, label: text, request: boundedJsonSchema.pipe(z.record(z.string(), z.json())) })).max(8),
-  pricing: z.strictObject({
+  efforts: z.array(z.object({ id: idSchema, label: text, request: boundedJsonSchema.pipe(z.record(z.string(), z.json())) })).max(8),
+  pricing: z.object({
    inputUsdPerMTok: modelPrice, outputUsdPerMTok: modelPrice,
    cachedInputUsdPerMTok: modelPrice.optional(), cacheWriteUsdPerMTok: z.record(idSchema, modelPrice).optional(),
    source: httpsUrl, observedOn: z.iso.date(),
