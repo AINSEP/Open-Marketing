@@ -31,6 +31,8 @@ OM ENGINEERING CONTRACT
 
 6. Separate decisions from effects. Spend, post, send and delete need an approval card;
    everything else runs. Never block, hide or disable a feature, tool or plugin by default.
+   The agent may approve its own cards (owner 12-20); spend self-approval only within a
+   user-set budget, otherwise the spend card waits for a human. Raw secrets never reach the agent.
    Module-boundary failures are explicit typed values.
    B1: every port's in-memory double and real adapter pass ONE shared suite.
    Tests live in module-level tests/, outside src/.
