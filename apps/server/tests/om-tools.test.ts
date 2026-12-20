@@ -1457,7 +1457,7 @@ it('typed backend effects cannot be disguised by combining them with read/write/
 });
 
 // A5: same dispatcher and real Jini wire/props validation, no browser/vendor I/O.
-import { buildUiToolDefinitions, prepareUiSurface, checkedSurfaceAcknowledgement } from '../src/ui-tools.js';
+import { buildUiToolDefinitions, prepareUiSurface, checkedSurfaceAcknowledgement, confirmChartRender } from '../src/ui-tools.js';
 import type { UiFrontendPort } from '../src/ui-tools.js';
 import { createLiveChartSurfaces } from '../src/chart-surfaces.js';
 
@@ -1469,6 +1469,13 @@ function answerAudit() {
         return { ok: true as const, value: undefined };
     } };
 }
+
+it('reports a chart render failure when Studio acknowledges only a fallback table', () => {
+    const value = { status: 'rendered', surfaceId: 'chart', runId: 'run', invocationId: 'invoke', frontendSessionId: 'studio', placement: 'chat' };
+    expect(confirmChartRender({ result: { ok: true, value: { ...value, charts: [{ renderer: 'table fallback' }] } } }))
+        .toMatchObject({ ok: false, error: { code: 'unavailable', message: 'The chart could not be rendered. Studio displays its data as a table.' } });
+    expect(confirmChartRender({ result: { ok: true, value: { ...value, charts: [{ renderer: 'plugin.echarts' }] } } })).toMatchObject({ ok: true });
+});
 
 const uiComponents: ToolCall['input'][] = [{ id: 'root', component: 'Column', children: ['text'] }, { id: 'text', component: 'Text', text: 'Fixture' }];
 async function uiFixture(required: { acknowledge?: 'rendered' | 'sent'; foreignRun?: boolean } = {}) {
