@@ -23,7 +23,7 @@ async function companionCard({ installation, metadata }: {
     browserBackends: async () => ({ ok: true, value: { items: [{ pluginId: 'example-browser', label, installUrl, installation, ...metadata }] } }),
   };
   renderWithStudioUi(createElement(BrowserPage, { api, runtime }));
-  return within(await screen.findByRole('region', { name: label, exact: true }));
+  return within(await screen.findByRole('region', { name: label }));
 }
 
 describe.each([
@@ -32,7 +32,7 @@ describe.each([
 ])('$behavior', ({ metadata, name }) => {
   it('names the install link when the companion is missing', async () => {
     const card = await companionCard({ installation: 'missing', metadata });
-    expect(card.getByRole('link', { name: `Install ${name}`, exact: true }).getAttribute('href')).toBe(installUrl);
+    expect(card.getByRole('link', { name: `Install ${name}` }).getAttribute('href')).toBe(installUrl);
   });
 
   it('names the installed companion and hides the install link', async () => {
@@ -45,6 +45,6 @@ describe.each([
     const card = await companionCard({ installation: 'unavailable', metadata });
     const status = `Could not check whether ${name} is installed.`;
     expect(card.getByText(status, { exact: true }).textContent).toBe(status);
-    expect(card.getByRole('link', { name: `Install ${name}`, exact: true }).getAttribute('href')).toBe(installUrl);
+    expect(card.getByRole('link', { name: `Install ${name}` }).getAttribute('href')).toBe(installUrl);
   });
 });
