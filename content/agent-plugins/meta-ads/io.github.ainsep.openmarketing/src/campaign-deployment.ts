@@ -25,21 +25,47 @@ const existingAdSchema = commandSchema.options[2].extend({ adsetId: z.strictObje
 /** Meta button types this plugin builds; core sends neutral values mapped in campaign-translation. */
 export const metaCallToActions = ["LEARN_MORE", "SIGN_UP", "SHOP_NOW", "CONTACT_US", "BOOK_NOW", "DOWNLOAD", "SUBSCRIBE", "GET_QUOTE"] as const;
 const imageAdSchema = existingAdSchema.omit({ creativeId: true }).extend({ assetId: idSchema, digest: digestSchema, pageId: vendorIdSchema, instagramUserId: vendorIdSchema, callToAction: z.enum(metaCallToActions), message: z.string().min(1).max(5000), headline: z.string().min(1).max(255).optional(), description: z.string().min(1).max(255).optional(), link: z.url({ protocol: /^https?$/ }).max(2048) });
+const adSchema = z.union([existingAdSchema, imageAdSchema.refine(value => value.link === value.destinationUrl)]);
 export const campaignDeploymentPlanSchema = z.strictObject({
   campaign: commandSchema.options[0].extend({ objective: z.enum(["OUTCOME_TRAFFIC", "OUTCOME_LEADS", "OUTCOME_SALES"]), specialAdCategories: z.array(z.never()).max(0) }),
   adset: commandSchema.options[1].extend({ campaignId: z.strictObject({ from: z.literal("campaign") }), targeting: targetingSchema, schedule: commandSchema.options[1].shape.schedule.unwrap(), optimizationGoal: z.enum(["LINK_CLICKS", "OFFSITE_CONVERSIONS"]), promotedObject: z.strictObject({ pixel_id: vendorIdSchema, custom_event_type: z.enum(["LEAD", "PURCHASE"]) }).optional() }),
-  ad: z.union([existingAdSchema, imageAdSchema.refine(value => value.link === value.destinationUrl)]),
+  ad: adSchema.optional(),
+  ads: z.array(adSchema).min(1).max(20).optional(),
 }).refine(value => {
+  if (Boolean(value.ad) === Boolean(value.ads)) return false;
   if (value.campaign.objective === "OUTCOME_TRAFFIC") return value.adset.optimizationGoal === "LINK_CLICKS" && value.adset.promotedObject === undefined;
   const event = value.campaign.objective === "OUTCOME_LEADS" ? "LEAD" : "PURCHASE";
   return value.adset.optimizationGoal === "OFFSITE_CONVERSIONS" && value.adset.promotedObject?.custom_event_type === event;
 });
-const referencesSchema = z.strictObject({ image: z.string().min(1).max(256).optional(), creative: vendorIdSchema.optional(), campaign: vendorIdSchema.optional(), adset: vendorIdSchema.optional(), ad: vendorIdSchema.optional() });
+const referencesSchema = z.record(z.string().regex(/^(campaign|adset|(?:image|creative|ad)(?::(?:[1-9]|1[0-9]))?)$/), z.string().min(1).max(256))
+  .refine(refs => Object.entries(refs).every(([key, value]) => key.startsWith("image") || vendorIdSchema.safeParse(value).success));
 type References = z.infer<typeof referencesSchema>;
+type Ad = z.infer<typeof adSchema>;
+type Step = { kind: "campaign" | "adset" } | { kind: "image" | "creative" | "ad"; index: number; ad: Ad };
+type AdReceipt = { index: number; name: string; id?: string; status: "paused" | "unknown" | "not_created" };
 const adsetDispatchSchema = z.strictObject({ adsetName: z.string().max(256).regex(/ \[om:[a-f0-9]{40}\]$/) });
-export type MetaDeploymentResult = CampaignDeploymentReceipt & { references: References; hierarchy: unknown[] };
+const adDispatchSchema = z.strictObject({ adIndex: z.int().min(0).max(19) });
+export type MetaDeploymentResult = CampaignDeploymentReceipt & { references: References; hierarchy: unknown[]; ads?: AdReceipt[] };
 const inputSchema = z.strictObject({ context: callContextSchema, operationId: idSchema, connectionId: idSchema, accountId: vendorIdSchema, plan: campaignDeploymentPlanSchema });
 type Checked = z.infer<typeof inputSchema> & { dependencies: { dispatch: MetaInstagramDispatch } };
+type Deployment = { input: Checked; references: References };
+type Reconciliation = Deployment & { record: unknown };
+type CreationFailure = { error: import("@open-marketing/contracts").AppError; step: Step };
+function stepKey(required: { kind: Step["kind"]; index?: number }): string {
+  return required.index ? required.kind + ":" + required.index : required.kind;
+}
+
+function plannedAds({ plan }: Pick<Checked, "plan">): Ad[] {
+  return plan.ads ?? [plan.ad!];
+}
+/** Keep the first ad's legacy checkpoint keys so old jobs can still be reconciled. */
+function creationSteps(required: Pick<Checked, "plan">): Step[] {
+  return plannedAds(required).flatMap((ad, index): Step[] => [
+    ...("assetId" in ad ? [{ kind: "image" as const, ad, index }, { kind: "creative" as const, ad, index }] : []),
+    ...(index === 0 ? [{ kind: "campaign" as const }, { kind: "adset" as const }] : []),
+    { kind: "ad", ad, index },
+  ]);
+}
 const rowSchema = z.object({ id: vendorIdSchema, account_id: vendorIdSchema, configured_status: z.literal("PAUSED"), name: z.string(),
   campaign_id: vendorIdSchema.optional(), adset_id: vendorIdSchema.optional(), objective: z.string().optional(), special_ad_categories: z.array(z.string()).optional(),
   targeting: z.object({ geo_locations: z.strictObject({ countries: z.array(z.string()).optional(),
@@ -54,7 +80,7 @@ const rowSchema = z.object({ id: vendorIdSchema, account_id: vendorIdSchema, con
 /** Execute once within the host's approved job. The checkpoint rejects repeated dispatch intents.
  * Existing creatives must prove the destination; new images must match the reviewed digest.
  * @example await deployCampaignPaused({ ...job, plan: translatedPlan })
- * @complexity At most five sequential creates and four reads, each bounded by the guarded transport.
+ * @complexity Up to 20 ads, at most three bounded creates and two bounded reads per ad.
  * Errors stop creation; acknowledged IDs survive checkpoint/readback failure. No retries or rollback.
  */
 export async function deployCampaignPaused(required: CampaignDeploymentRequired, optional?: CallOptions): Promise<Outcome<MetaDeploymentResult>> {
@@ -64,68 +90,115 @@ export async function deployCampaignPaused(required: CampaignDeploymentRequired,
   const refs = parse({ schema: referencesSchema, input: saved.references });
   if (!refs.ok) return refs;
   if (Object.keys(refs.value).length > 0 || saved.record !== null) return readCampaignDeployment(required, optional);
-  const destination = await verifyDestination({ input: checked.value }, optional);
-  if (!destination.ok) return destination;
-  const input = { ...checked.value, checkpoint: required.checkpoint };
-  const references: References = {};
-  const steps = "creativeId" in input.plan.ad ? ["campaign", "adset", "ad"] as const : ["image", "creative", "campaign", "adset", "ad"] as const;
-  for (const step of steps) {
-    const result = await createStep({ input, step, references, job: required }, optional);
-    if (!result.ok) return receipt({ references, error: result.error, step });
-  }
-  return readCampaignDeployment({ ...required, saved: { references, record: null } }, optional);
+  return createDeployment({ input: checked.value, references: {}, job: required }, optional);
 }
 
-/** Prove ownership and the immutable single-link destination; unsupported creative forms conflict.
- * @complexity One bounded GET, O(b) parsing time/space; never checkpoints or writes.
- */
-async function verifyDestination(required: { input: Checked }, optional?: CallOptions): Promise<Outcome<void>> {
-  const { input } = required;
-  if (!("creativeId" in input.plan.ad)) return { ok: true, value: undefined };
-  const response = await graph({ input, method: "GET", path: input.plan.ad.creativeId, parameters: { fields: "account_id,object_story_spec,asset_feed_spec" } }, optional);
+async function createDeployment(required: Deployment & { job: CampaignDeploymentRequired }, optional?: CallOptions): Promise<Outcome<MetaDeploymentResult>> {
+  const { input, references, job } = required;
+  for (const ad of plannedAds(input)) {
+    const destination = await verifyDestination({ input, ad }, optional);
+    if (!destination.ok) return destination;
+  }
+  for (const step of creationSteps(input)) {
+    const result = await createStep({ input: { ...input, checkpoint: job.checkpoint }, step, references, job }, optional);
+    if (!result.ok) return failedCreation({ input, references, record: null, failed: { error: result.error, step } }, optional);
+  }
+  return readDeployment({ input, references, record: null }, optional);
+}
+
+/** Prove ownership and the immutable single-link destination before any writes. */
+async function verifyDestination(required: { input: Checked; ad: Ad }, optional?: CallOptions): Promise<Outcome<void>> {
+  const { input, ad } = required;
+  if (!("creativeId" in ad)) return { ok: true, value: undefined };
+  const response = await graph({ input, method: "GET", path: ad.creativeId, parameters: { fields: "account_id,object_story_spec,asset_feed_spec" } }, optional);
   if (!response.ok) return response;
   const creative = z.object({ account_id: vendorIdSchema, asset_feed_spec: z.undefined().optional(),
     object_story_spec: z.object({ link_data: z.object({ link: z.string(), child_attachments: z.undefined().optional() }) }),
   }).safeParse(response.value);
-  if (!creative.success || creative.data.account_id !== input.accountId || creative.data.object_story_spec.link_data.link !== input.plan.ad.destinationUrl) return failure({ code: "conflict", message: "Meta creative cannot verify the requested destination" });
+  if (!creative.success || creative.data.account_id !== input.accountId || creative.data.object_story_spec.link_data.link !== ad.destinationUrl) return failure({ code: "conflict", message: "Meta creative cannot verify the requested destination" });
   return { ok: true, value: undefined };
 }
 
 /** One fixed step: journal intent and acknowledged ID before its successor. O(1) bounded I/O. */
-async function createStep(required: { input: Checked & Pick<CampaignDeploymentRequired, "checkpoint">; step: keyof References; references: References; job: CampaignDeploymentRequired }, optional?: CallOptions): Promise<Outcome<void>> {
+async function createStep(required: { input: Checked & Pick<CampaignDeploymentRequired, "checkpoint">; step: Step; references: References; job: CampaignDeploymentRequired }, optional?: CallOptions): Promise<Outcome<void>> {
   const { input, step, references } = required;
+  const key = stepKey(step);
   if (optional?.signal?.aborted || !await checkpoint({ input, step, phase: "dispatch", references })) return failure({ code: "unavailable", message: "Meta checkpoint incomplete" });
-  const response = step === "image" && "assetId" in input.plan.ad
-    ? await uploadAdImage({ job: required.job, assetId: input.plan.ad.assetId, digest: input.plan.ad.digest }, optional)
-    : await graph({ input, method: "POST", path: `act_${input.accountId}/${{ image: "adimages", creative: "adcreatives", campaign: "campaigns", adset: "adsets", ad: "ads" }[step]}`, parameters: form({ body: creationBody({ input, step, references }) }) }, optional);
+  const response = step.kind === "image" && "assetId" in step.ad
+    ? await uploadAdImage({ job: required.job, assetId: step.ad.assetId, digest: step.ad.digest }, optional)
+    : await graph({ input, method: "POST", path: `act_${input.accountId}/${{ image: "adimages", creative: "adcreatives", campaign: "campaigns", adset: "adsets", ad: "ads" }[step.kind]}`, parameters: form({ body: creationBody({ input, step, references }) }) }, optional);
   if (!response.ok) return response;
-  const ack = (step === "image" ? z.string().min(1).max(256) : z.object({ id: vendorIdSchema }).transform(value => value.id)).safeParse(response.value);
-  if (!ack.success || Object.values(references).includes(ack.data)) return failure({ code: "protocol_mismatch", message: "Meta acknowledgement incomplete" });
-  references[step] = ack.data;
+  const ack = (step.kind === "image" ? z.string().min(1).max(256) : z.object({ id: vendorIdSchema }).transform(value => value.id)).safeParse(response.value);
+  if (!ack.success || duplicateId({ references, step, id: ack.data })) return failure({ code: "protocol_mismatch", message: "Meta acknowledgement incomplete" });
+  references[key] = ack.data;
   if (!await checkpoint({ input, step, phase: "acknowledged", references })) return failure({ code: "unavailable", message: "Meta checkpoint incomplete" });
   return { ok: true, value: undefined };
 }
 
 /** Reconcile saved IDs and a marked, attempted ad set using GET only.
- * @complexity At most four bounded reads; never retries or continues creation.
+ * @complexity At most 23 bounded reads; never retries or continues creation.
  */
 export async function readCampaignDeployment(required: CampaignDeploymentRequired, optional?: CallOptions): Promise<Outcome<MetaDeploymentResult>> {
   const checked = checkInput({ input: required });
   if (!checked.ok) return checked;
   const refs = parse({ schema: referencesSchema, input: required.saved.references });
   if (!refs.ok) return refs;
-  const input = checked.value;
-  const references = refs.value;
+  return readDeployment({ input: checked.value, references: refs.value, record: required.saved.record }, optional);
+}
+
+function duplicateId(required: { references: References; step: Step; id: string }): boolean {
+  // Reusing the same image bytes can legitimately return the same image hash.
+  return required.step.kind !== "image" && Object.entries(required.references)
+    .some(([key, value]) => !key.startsWith("image") && value === required.id);
+}
+
+async function failedCreation(required: Reconciliation & { failed: CreationFailure }, optional?: CallOptions) {
+  if (required.input.plan.ads) return readDeployment(required, optional);
+  return receipt({ references: required.references, failed: required.failed });
+}
+
+/** Read every known ad ID even if an earlier read or create failed. Never continue creating. */
+async function readDeployment(required: Reconciliation & { failed?: CreationFailure }, optional?: CallOptions): Promise<Outcome<MetaDeploymentResult>> {
+  const { input, references, failed } = required;
   const hierarchy: unknown[] = [];
-  for (const step of ["campaign", "adset", "ad"] as const) {
-    const row = step === "adset" && !references.adset
-      ? await recoverAdset({ input, references, record: required.saved.record }, optional)
-      : await readStep({ input, step, references }, optional);
-    if (!row.ok) return receipt({ references, hierarchy });
-    references[step] = row.value.id;
-    hierarchy.push(row.value);
+  for (const kind of ["campaign", "adset"] as const) {
+    const row = await readParent({ ...required, kind }, optional);
+    if (row.ok) {
+      references[kind] = row.value.id;
+      hierarchy.push(row.value);
+    } else if (!input.plan.ads) return receipt({ references, hierarchy });
   }
-  return receipt({ references, hierarchy, status: "acknowledged" });
+  const rows = await readAds(required, optional);
+  const complete = hierarchy.length === 2 && rows.ads.every(ad => ad.status === "paused");
+  return receipt({ references, failed, hierarchy: [...hierarchy, ...rows.hierarchy],
+    ads: input.plan.ads && rows.ads, status: complete && !failed ? "acknowledged" : "unknown" });
+}
+
+function readParent(required: Reconciliation & { kind: "campaign" | "adset" }, optional?: CallOptions) {
+  const { kind, references } = required;
+  return kind === "adset" && !references.adset
+    ? recoverAdset(required, optional) : readStep({ ...required, step: { kind } }, optional);
+}
+
+async function readAds(required: Reconciliation & { failed?: CreationFailure }, optional?: CallOptions) {
+  const { input, references, failed } = required;
+  const hierarchy: unknown[] = [];
+  const ads: AdReceipt[] = [];
+  const attempted = adDispatchSchema.safeParse(required.record).data?.adIndex;
+  const failedAd = failed?.step.kind === "ad" && !vendorRejection({ failed }) ? failed.step.index : undefined;
+  for (const [index, ad] of plannedAds(input).entries()) {
+    const step = { kind: "ad" as const, index, ad };
+    const id = references[stepKey(step)];
+    const row = await readStep({ input, step, references }, optional);
+    if (row.ok) hierarchy.push(row.value);
+    ads.push({ index, name: ad.name, ...(id && { id }),
+      status: row.ok ? "paused" : adAbsence({ id, index, attempted, failedAd }) });
+  }
+  return { hierarchy, ads };
+}
+
+function adAbsence({ id, index, attempted, failedAd }: { id?: string; index: number; attempted?: number; failedAd?: number }): AdReceipt["status"] {
+  return id || index === attempted || index === failedAd ? "unknown" : "not_created";
 }
 
 const incompleteReadback = { ok: false as const, error: {
@@ -149,13 +222,13 @@ async function recoverAdset(required: { input: Checked; references: References; 
   if (!page.success) return incompleteReadback;
   const matches = page.data.data.filter(row => row.name === dispatch.data.adsetName);
   if (matches.length !== 1 || Object.values(references).includes(matches[0].id)) return incompleteReadback;
-  return readStep({ input, step: "adset", references: { ...references, adset: matches[0].id } }, optional);
+  return readStep({ input, step: { kind: "adset" }, references: { ...references, adset: matches[0].id } }, optional);
 }
 
 /** Verify one scoped row against its fixed creation payload; missing evidence denies. O(b). */
-async function readStep(required: { input: Checked; step: "campaign" | "adset" | "ad"; references: References }, optional?: CallOptions): Promise<Outcome<z.infer<typeof rowSchema>>> {
+async function readStep(required: { input: Checked; step: Step; references: References }, optional?: CallOptions): Promise<Outcome<z.infer<typeof rowSchema>>> {
   const { input, step, references } = required;
-  const id = references[step];
+  const id = references[stepKey(step)];
   if (!id || optional?.signal?.aborted) return incompleteReadback;
   const expected = observedFields({ body: creationBody({ input, step, references }) });
   const response = await graph({ input, method: "GET", path: id, parameters: { fields: ["id", "account_id", "configured_status", ...Object.keys(expected)].join(",") } }, optional);
@@ -182,17 +255,18 @@ function checkInput(required: { input: CampaignDeploymentRequired }): Outcome<Ch
   return { ok: true, value: { ...parsed.value, dependencies: { dispatch: configured.value.dispatch } } };
 }
 /** Fixed actual Graph fields, never the proposed hosted MCP command payload. O(p), p<=200 locations. */
-function creationBody(required: { input: Checked; step: keyof References; references: References }): Record<string, unknown> {
+function creationBody(required: { input: Checked; step: Step; references: References }): Record<string, unknown> {
   const { input, step, references } = required;
-  if (step === "campaign") return { name: input.plan.campaign.name, objective: input.plan.campaign.objective, special_ad_categories: input.plan.campaign.specialAdCategories, is_adset_budget_sharing_enabled: false, status: "PAUSED" };
-  if (step === "creative" && "assetId" in input.plan.ad) return creativeBody({ input, ad: input.plan.ad, references });
-  if (step === "ad") return { name: input.plan.ad.name, adset_id: references.adset, creative: { creative_id: "creativeId" in input.plan.ad ? input.plan.ad.creativeId : references.creative }, status: "PAUSED" };
+  if (step.kind === "campaign") return { name: input.plan.campaign.name, objective: input.plan.campaign.objective, special_ad_categories: input.plan.campaign.specialAdCategories, is_adset_budget_sharing_enabled: false, status: "PAUSED" };
+  if (step.kind === "creative" && "assetId" in step.ad) return creativeBody({ ad: step.ad, image: references[stepKey({ kind: "image", index: step.index })], name: input.plan.campaign.name });
+  if (step.kind === "ad") return { name: step.ad.name, adset_id: references.adset,
+    creative: { creative_id: "creativeId" in step.ad ? step.ad.creativeId : references[stepKey({ kind: "creative", index: step.index })] }, status: "PAUSED" };
   return adsetBody({ input, references });
 }
-function creativeBody(required: { input: Checked; ad: Extract<Checked["plan"]["ad"], { assetId: unknown }>; references: References }): Record<string, unknown> {
-  const { input, ad, references } = required;
-  return { name: input.plan.campaign.name + " creative", object_story_spec: { page_id: ad.pageId, instagram_user_id: ad.instagramUserId,
-    link_data: { call_to_action: { type: ad.callToAction, value: { link: ad.link } }, image_hash: references.image, link: ad.link, message: ad.message, ...(ad.headline ? { name: ad.headline } : {}), ...(ad.description ? { description: ad.description } : {}) } } };
+function creativeBody(required: { ad: Extract<Ad, { assetId: unknown }>; image?: string; name: string }): Record<string, unknown> {
+  const { ad, image, name } = required;
+  return { name: name + " creative", object_story_spec: { page_id: ad.pageId, instagram_user_id: ad.instagramUserId,
+    link_data: { call_to_action: { type: ad.callToAction, value: { link: ad.link } }, image_hash: image, link: ad.link, message: ad.message, ...(ad.headline ? { name: ad.headline } : {}), ...(ad.description ? { description: ad.description } : {}) } } };
 }
 function adsetBody(required: { input: Checked; references: References }): Record<string, unknown> {
   const command = required.input.plan.adset;
@@ -202,12 +276,17 @@ function adsetBody(required: { input: Checked; references: References }): Record
     targeting: { geo_locations, age_min, age_max, ...(command.targeting.zips ? {} : { targeting_automation: { advantage_audience: 0 } }) } };
 }
 /** Redact thrown journal faults; an append failure always stops creation. O(1) I/O. */
-async function checkpoint(required: { input: Checked & Pick<CampaignDeploymentRequired, "checkpoint">; step: string; phase: "dispatch" | "acknowledged"; references: References }): Promise<boolean> {
+async function checkpoint(required: { input: Checked & Pick<CampaignDeploymentRequired, "checkpoint">; step: Step; phase: "dispatch" | "acknowledged"; references: References }): Promise<boolean> {
   const { input, step, phase, references } = required;
-  const marker = adsetDispatchSchema.safeParse({ adsetName: input.plan.adset.name });
-  const record = step === "adset" && phase === "dispatch" && marker.success ? { record: marker.data } : {};
-  try { return (await input.checkpoint({ step, phase, references: { ...references }, ...record })).ok; }
+  const record = phase === "dispatch" ? dispatchRecord({ input, step }) : undefined;
+  try { return (await input.checkpoint({ step: stepKey(step), phase, references: { ...references }, ...(record && { record }) })).ok; }
   catch { return false; }
+}
+function dispatchRecord({ input, step }: { input: Checked; step: Step }) {
+  if (step.kind === "ad" && input.plan.ads) return { adIndex: step.index };
+  if (step.kind !== "adset") return undefined;
+  const marker = adsetDispatchSchema.safeParse({ adsetName: input.plan.adset.name });
+  return marker.data;
 }
 /** Normalize vendor read fields without accepting absent schedule or creative evidence. O(1). */
 function observedFields(required: { body: Record<string, unknown> }): Record<string, unknown> {
@@ -228,13 +307,24 @@ async function graph(required: { input: Checked; method: "GET" | "POST"; path: s
     request: { method: required.method, endpoint: `https://graph.facebook.com/${adsGraphVersion}/` + required.path, parameters: required.parameters } }, optional); }
   catch { return failure({ code: "unavailable", message: "Meta deployment outcome unknown" }); }
 }
-/** Build paused-state evidence while retaining all known IDs on uncertainty. O(1), three IDs maximum. */
-function receipt(required: { references: References; hierarchy?: unknown[]; status?: MetaDeploymentResult["status"]; error?: import("@open-marketing/contracts").AppError; step?: string }): Outcome<MetaDeploymentResult> {
-  let rejection: Record<string, unknown> = {};
-  try { const parsed = z.object({ vendorError: z.object({ httpStatus: z.number(), code: z.number().optional(), subcode: z.number().optional(), message: z.string().max(300) }) }).safeParse(JSON.parse(required.error?.message ?? "null")); if (parsed.success) rejection = { creation: "not_created", failedStep: required.step, vendorError: { ...parsed.data.vendorError, message: receiptFix({ subcode: parsed.data.vendorError.subcode, fallback: parsed.data.vendorError.message }) } }; } catch { /* Non-Graph failures remain unknown. */ }
-  return { ok: true, value: { state: "paused", status: required.status ?? "unknown", ...rejection, references: { ...required.references }, entityIds: [required.references.campaign, required.references.adset, required.references.ad].filter((id): id is string => id !== undefined), hierarchy: required.hierarchy ?? [] } };
+/** Retain known IDs on uncertainty and include a per-ad observation for multi-ad plans. */
+function receipt(required: { references: References; hierarchy?: unknown[]; status?: MetaDeploymentResult["status"]; failed?: CreationFailure; ads?: AdReceipt[] }): Outcome<MetaDeploymentResult> {
+  const { references, ads } = required;
+  const rejection = vendorRejection(required);
+  const adIds = ads ? ads.flatMap(ad => ad.id ? [ad.id] : []) : [references.ad];
+  return { ok: true, value: { state: "paused", status: required.status ?? "unknown", ...rejection, references: { ...references },
+    entityIds: [references.campaign, references.adset, ...adIds].filter((id): id is string => id !== undefined),
+    hierarchy: required.hierarchy ?? [], ...(ads && { ads }) } };
 }
 
+function vendorRejection({ failed }: { failed?: CreationFailure }) {
+  if (!failed) return undefined;
+  try {
+    const parsed = z.object({ vendorError: z.object({ httpStatus: z.number(), code: z.number().optional(), subcode: z.number().optional(), message: z.string().max(300) }) }).safeParse(JSON.parse(failed.error.message));
+    if (parsed.success) return { creation: "not_created", failedStep: stepKey(failed.step),
+      vendorError: { ...parsed.data.vendorError, message: receiptFix({ subcode: parsed.data.vendorError.subcode, fallback: parsed.data.vendorError.message }) } };
+  } catch { /* Non-Graph failures remain unknown. */ }
+}
 /** Shared plain fixes for the two observed setup failures; preserve other bounded transport errors. */
 function receiptFix(required: { subcode?: number; fallback: string }): string {
   if (required.subcode === 1359188) return paymentFix;

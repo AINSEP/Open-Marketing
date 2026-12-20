@@ -200,3 +200,25 @@ it("returns typed configuration failures from all four handlers before I/O", asy
   expect(f.access).not.toHaveBeenCalled();
   expect(f.fetch).not.toHaveBeenCalled();
 });
+
+it("raises the reviewed ad set budget as spend and reads the actual amount without changing status", async () => {
+  const review = await reviewedActivation();
+  const f = fixture({ responses: [...activationReads, ack, { ...adSet, daily_budget: "1500" }] });
+  const input = { ...review, budgetIncrease: { entityId: adSet.id, dailyBudgetMinor: 1500 } };
+  expect(await f.capabilities["campaign.activate-exact.v1"]({ ...call, input })).toMatchObject({
+    ok: true, value: { status: "budget_observed", dailyBudgetMinor: 1500 },
+  });
+  expect(f.writes()).toEqual([["/v26.0/457", "daily_budget=1500"]]);
+  expect(f.requests.at(-1)?.method).toBe("GET");
+});
+
+it("does not raise using drifted or unverified evidence", async () => {
+  const review = await reviewedActivation();
+  const input = { ...review, budgetIncrease: { entityId: adSet.id, dailyBudgetMinor: 1500 } };
+  const drifted = fixture({ responses: [activationReads[0], { data: [{ ...adSet, daily_budget: "1100" }] }, ...activationReads.slice(2)] });
+  const unverified = fixture({ responses: activationReads, unverified: true });
+  for (const f of [drifted, unverified]) {
+    expect(await f.capabilities["campaign.activate-exact.v1"]({ ...call, input })).toMatchObject({ ok: false });
+    expect(f.writes()).toEqual([]);
+  }
+});

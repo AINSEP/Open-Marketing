@@ -6,7 +6,8 @@ import type { CallContext, ClockPort, IdPort, ObserverPort, Outcome, SqlSession,
 import { epochSchema, idSchema, parseCampaignKey } from '@open-marketing/contracts';
 import { acceptFormSubmission, createFormsService, createSqlFormsStorage, type FormAcceptancePort, type FormPublication } from '@open-marketing/forms';
 import { createSqlJobRepo } from '@open-marketing/jobs';
-import { createLeadsService, createSqlLeadsRepo, type LeadAttribution } from '@open-marketing/leads';
+import { createLeadsService, createSqlLeadsRepo, type LeadAttribution, type LeadsService } from '@open-marketing/leads';
+import { leadAlertJob } from '../alerts/new-lead.js';
 import { createSqlMetricsRepo } from '@open-marketing/measure';
 import type { AttributionTouch } from '@open-marketing/web-events';
 import { normalizeEmail, normalizePhoneE164, type IdentifierInput } from '@open-marketing/contacts';
@@ -74,9 +75,23 @@ async function captureFormLead(required: {
     const { request, capturedAt } = required;
     const touches = await required.identity.webEvents.touchesFor({ context: request.context, subjectId: required.subjectId,
         window: { start: Math.max(0, capturedAt - 30 * 86400000), end: capturedAt + 1 }, limit: 100 });
-    const leads = createLeadsService({ repo: createSqlLeadsRepo({ unitOfWork: request.session }), clock: required.clock, ids: required.ids });
-    return leads.capture({ context: request.context, subjectId: required.subjectId, source: { kind: 'form', ref: request.submissionId },
-        occurredAt: capturedAt, attribution: latestPaidTouch({ touches: touches.ok ? touches.value : [] }) });
+    return captureLeadWithAlert({ ...required, session: request.session, capture: {
+        context: request.context, subjectId: required.subjectId, source: { kind: 'form', ref: request.submissionId },
+        occurredAt: capturedAt, attribution: latestPaidTouch({ touches: touches.ok ? touches.value : [] }),
+    } });
+}
+
+/** Persist the lead and its local notice intent in the caller's existing transaction. */
+export async function captureLeadWithAlert(required: { session: SqlSession; clock: ClockPort; ids: IdPort;
+    capture: Parameters<LeadsService['capture']>[0] }, options?: Parameters<LeadsService['capture']>[1]) {
+    const { session, clock, ids, capture } = required;
+    const leads = createLeadsService({ repo: createSqlLeadsRepo({ unitOfWork: session }), clock, ids });
+    const saved = await leads.capture(capture, options);
+    if (!saved.ok || saved.value.erased) return saved;
+    const repo = createSqlJobRepo({ database: session, clock, ids, retryPolicy: formRetryPolicy });
+    const { context } = capture;
+    const queued = await repo.enqueue({ context, job: leadAlertJob({ context, leadId: saved.value.leadId }) }, options);
+    return queued.ok ? saved : queued;
 }
 
 /** Inert binding: Jini joins the shared kernel; enqueue/contact/evidence/visit use caller sessions.

@@ -60,7 +60,7 @@ function ReviewBody({ card, preview, launch, activation }: { card: Card; preview
   const summarized = Boolean(preview?.description || launch || activation);
   return <>
     {launch ? <CampaignReview launch={launch} compact={compact} /> : preview && <PreviewDraft preview={preview} />}
-    {activation && <ActivationReview activation={activation} />}
+    {activation && <ActivationReview activation={activation} capEdit={card.capEdit} />}
     <ReviewDetails card={card} compact={compact || Boolean(launch)} expanded={!summarized} />
     <Choices card={card} compact={compact} />
     {(!compact || card.disabled) && <p role="status" className="card-status">{card.statusText}</p>}
@@ -79,13 +79,25 @@ function CampaignReview({ launch, compact }: { launch: NonNullable<Launch>; comp
   </section>;
 }
 
-function ActivationReview({ activation }: { activation: NonNullable<Activation> }) {
+function ActivationReview({ activation, capEdit }: { activation: NonNullable<Activation>; capEdit: Card['capEdit'] }) {
   const t = useApprovalText();
   return <section aria-label={t('Exact launch review')}>
     <h3>{activation.name}</h3><p>{activation.destination}</p><p>{activation.schedule}</p><p>{t('Expires: {date}', { date: activation.expires })}</p>
     <p>{activation.budget}</p><p>{activation.ceilings}</p><p>{activation.account}</p><p>{activation.workspace}</p>
-    <ul>{activation.entities.map(renderActivationEntity)}</ul>
+    {activation.spendCap && <BudgetCapReview capEdit={capEdit} amount={activation.spendCap} />}
+    {activation.entities.length > 0 && <ul>{activation.entities.map(renderActivationEntity)}</ul>}
   </section>;
+}
+
+function BudgetCapReview({ capEdit, amount }: { capEdit: Card['capEdit']; amount: string }) {
+  const t = useApprovalText();
+  if (!capEdit.editable) return <p>{t('Spend cap') + ' · ' + amount}</p>;
+  return <div data-agent-private>
+    <label>{t('Spend cap')} <input type="number" min="1" step="1" value={capEdit.text} onChange={capEdit.change}
+      disabled={capEdit.status === 'revising'} /> {t('{amount} minor units {currency}', { amount: '', currency: capEdit.cap?.currency ?? '' }).trim()}</label>
+    <button type="button" disabled={!capEdit.canRevise} onClick={capEdit.revise}>{t('Review tool call')}</button>
+    {capEdit.status === 'failed' && <p role="status">{t('Choice could not be confirmed · refresh from the server before retrying')}</p>}
+  </div>;
 }
 
 type ReviewFact = { label: string; value: string };

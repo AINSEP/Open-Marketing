@@ -19,7 +19,8 @@ const weeklySchema = z.object({ days: z.object({ start: z.iso.date(), end: z.iso
 /** Only displayed fields are projected; approver identities stay opaque. */
 const noticeSchema = z.object({ noticeId: idSchema, createdAt: epochSchema,
   candidate: z.discriminatedUnion('kind', [z.object({ kind: z.enum(['approval_waiting', 'ad_disapproved', 'pacing']) }),
-    z.object({ kind: z.literal('weekly_report'), report: weeklySchema })]),
+    z.object({ kind: z.literal('weekly_report'), report: weeklySchema }),
+    z.object({ kind: z.literal('new_lead'), source: z.object({ kind: idSchema }), replyDraft: z.string().min(1).max(1000) })]),
   acknowledgement: z.object({ at: epochSchema }).nullable() });
 const pageSchema = z.object({ items: z.array(noticeSchema).max(100), cursor: z.string().min(1).max(4096).nullable() });
 type Notice = z.infer<typeof noticeSchema>;
@@ -27,7 +28,7 @@ type Notice = z.infer<typeof noticeSchema>;
 export interface AlertsFeedProps { readonly api: StudioApiPort; readonly runtime: StudioRuntime }
 const titles: Record<Notice['candidate']['kind'], string> = {
   approval_waiting: 'Approval waiting', ad_disapproved: 'Ad disapproved', pacing: 'Overspend / pacing',
-  weekly_report: 'Weekly report',
+  weekly_report: 'Weekly report', new_lead: 'New lead',
 };
 
 type Copy = Pick<ReturnType<typeof useI18n>, 'locale' | 't'>;
@@ -146,6 +147,7 @@ export function useAlertsFeed(required: AlertsFeedProps) {
     createdAt: date.format(item.createdAt), acknowledged: item.acknowledgement !== null, busy,
     onAcknowledge: item.acknowledgement === null && required.api.acknowledgeAlert
       ? (): void => { void acknowledge({ noticeId: item.noticeId }); } : undefined,
+    lead: item.candidate.kind === 'new_lead' ? item.candidate : null,
     weekly: item.candidate.kind === 'weekly_report' ? weeklyDisplay({ report: item.candidate.report, t, locale }) : null })),
     busy, loaded, status: status && t(status), hasMore: cursor !== null, refresh, loadMore };
 }
