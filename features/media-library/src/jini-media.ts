@@ -1,7 +1,7 @@
 import { getMediaById, listMedia, parseMediaHtmlAttributes, purgeMedia, sniffContentType, trashMedia, updateMediaMetadata } from '@jini-ai/cms/media';
 import type { MediaRecord } from '@jini-ai/cms/media';
 import { z } from 'zod';
-import { chatDocumentMaxBytes, chatDocumentMaxBytes, digestSchema, idSchema, parseBoundary } from '@open-marketing/contracts';
+import { chatDocumentMaxBytes, digestSchema, idSchema, parseBoundary } from '@open-marketing/contracts';
 import type { CallContext, CallOptions, Outcome, Scope, ObserverPort } from '@open-marketing/contracts';
 import type { Asset, AssetPage, AssetQuery } from './types.js';
 import type { JiniMediaDependencies, JiniMediaPort } from './ports.js';
