@@ -842,7 +842,7 @@ function textPdf(required: { marker: string }): Uint8Array<ArrayBuffer> {
     return new TextEncoder().encode(pdf + 'xref\n0 6\n0000000000 65535 f \n' + entries.join('') + 'trailer\n<< /Size 6 /Root 1 0 R >>\nstartxref\n' + pdf.length + '\n%%EOF\n');
 }
 
-it('returns a redacted Jini CSV table only for the attachment selected for this active CLI run', async () => {
+it('returns a redacted Jini CSV table for a published attachment within the workspace', async () => {
     const f = await documentFixture();
     f.cli();
     const tools = createOmTools({ ...f, authorize: () => ({ ok: true, value: undefined }),

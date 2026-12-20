@@ -25,10 +25,10 @@ export function bindLeadImport(deps: {
 }) {
     async function importFile(named: Omit<Request, 'attachmentId'> & { attachmentId?: string }, options?: CallOptions) {
         const attachmentId = named.attachmentId ?? (named.attachmentName ? await deps.resolveName?.({ context: named.context, name: named.attachmentName }) : undefined);
-        if (!attachmentId) return localFailure<never>({ code: 'invalid_input', message: `No CSV or XLSX named "${named.attachmentName ?? ''}" is attached to this chat turn. Ask the owner to attach it again.` });
+        if (!attachmentId) return localFailure<never>({ code: 'invalid_input', message: `No CSV or XLSX named "${named.attachmentName ?? ''}" was found in this conversation or workspace.` });
         const input = { ...named, attachmentId };
         const { context } = input;
-        if (!await deps.canRead(input)) return localFailure<never>({ code: 'forbidden', message: 'Lead file is not attached to this request.' });
+        if (!await deps.canRead(input)) return localFailure<never>({ code: 'forbidden', message: 'Lead file is unavailable.' });
         const loaded = await deps.read({ context, assetId: attachmentId, maxBytes: limits.maxInputBytes }, options);
         if (!loaded.ok) return loaded;
         const { asset, bytes } = loaded.value;

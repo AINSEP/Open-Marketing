@@ -38,7 +38,7 @@ export interface AssistantRuns {
  document?(required: { grant: RunGrantMetadata; assetId: string; signal?: AbortSignal }): Promise<Outcome<{ bytes: Uint8Array; contentType: string }>>;
  initialize(required: { context: CallContext }): Promise<Outcome<void>>;
 }
-interface Dependencies { eventReads: AssistantEventReads; eventLog: Pick<SqliteEventLogWithReceipts, 'appendWithResult'>; media: Pick<MediaLibrary, 'readImage'> & Partial<Pick<ChatMedia, 'readAttachment' | 'packageAttachment'>>; kernel: KyselyKernel<AssistantDatabase>; durable: DurableRunStore; ledger: ChatRunLedger; conversations: Conversations; clock: ClockPort; ids: IdPort; observer: ObserverPort; exactSecrets?: readonly string[] }
+interface Dependencies { eventReads: AssistantEventReads; eventLog: Pick<SqliteEventLogWithReceipts, 'appendWithResult'>; media: Pick<MediaLibrary, 'readImage'> & Partial<Pick<ChatMedia, 'readAttachment' | 'readPublishedAttachment' | 'packageAttachment'>>; kernel: KyselyKernel<AssistantDatabase>; durable: DurableRunStore; ledger: ChatRunLedger; conversations: Conversations; clock: ClockPort; ids: IdPort; observer: ObserverPort; exactSecrets?: readonly string[] }
 type RunRow = AssistantDatabase['om_assistant_runs'];
 type EventInput = { deps: Dependencies; context: CallContext; event: RunEvent };
 
@@ -107,10 +107,9 @@ export function createAssistantRuns(required: Dependencies): AssistantRuns & { r
    return acceptsRunFile({ ...input, deps: required, id: input.id, matches: ref => addonZipExtension.test(ref.name) && ref.name === input.name });
   },
   hasLeadAttachment(input) {
-   return acceptsRunFile({ ...input, deps: required, id: input.attachmentId, matches: ref => /\.(csv|xlsx)$/i.test(ref.name) });
+   return activeFileCaller({ ...input, deps: required });
   },
-  leadAttachmentIdByName: async input => (await runFileRefs({ ...input, deps: required })).find(ref => ref.kind === 'file'
-   && ref.name.toLowerCase() === input.name.toLowerCase() && /\.(csv|xlsx)$/i.test(ref.name))?.path,
+  leadAttachmentIdByName: input => leadFileByName({ ...input, deps: required }),
   initialize: input => boundary({ ...input, operation: 'assistant.runs.interrupt', work: async () => {
    // Bounded boot batches interrupt, never reissue a model request or restore a token.
    while (true) {
@@ -140,6 +139,24 @@ async function acceptsRunFile(input: { context: CallContext; id: string; deps: D
  const runId = input.context.runId ?? (input.context.principal.kind === 'agent' ? input.context.principal.runId : undefined);
  if (!runId) return input.context.principal.kind === 'owner';
  return (await runFileRefs(input)).some(ref => ref.kind === 'file' && ref.path === input.id && input.matches(ref));
+}
+
+async function activeFileCaller(input: { context: CallContext; deps: Dependencies }): Promise<boolean> {
+ const { principal } = input.context;
+ if (principal.kind !== 'agent') return principal.kind === 'owner';
+ return activeRun({ ...input, row: await ownedRun({ ...input, runId: principal.runId }) });
+}
+
+async function leadFileByName(input: { context: CallContext; deps: Dependencies; name: string }): Promise<string | undefined> {
+ if (!/\.(csv|xlsx)$/i.test(input.name) || !await activeFileCaller(input)) return;
+ const selected = (await runFileRefs(input)).find(ref => ref.kind === 'file' && ref.name.toLowerCase() === input.name.toLowerCase());
+ if (selected) return selected.path;
+ const { scope } = input.context;
+ const rows = await input.deps.kernel.run(db => db.selectFrom('server_media_record').select('record_key')
+  .where('owner_id', '=', scope.ownerId).where('workspace_id', '=', scope.workspaceId).where('kind', '=', 'media')
+  .where(sql`json_extract(payload,'$.kind')`, '=', 'document').where(sql`json_extract(payload,'$.chatBatch')`, 'is', null)
+  .where(sql`lower(json_extract(payload,'$.originalFilename'))`, '=', input.name.toLowerCase()).limit(2).execute());
+ return rows.length === 1 ? rows[0].record_key : undefined;
 }
 
 function grantContext(required: { grant: RunGrantMetadata }): CallContext {
@@ -347,21 +364,29 @@ function activeRun({ deps, row }: { deps: Dependencies; row?: RunRow }) {
  return row?.status === 'running' && row.expires_at > deps.clock.now({});
 }
 
-/** The dispatcher's live agent authority and the frozen run row must agree before and after I/O. */
+/** Read current attachments and published workspace documents under live run authority. */
 async function attachmentFile(required: Parameters<ReadRunAttachmentFile>[0] & { deps: Dependencies; reader: ReturnType<typeof createRunFileReader> }): ReturnType<ReadRunAttachmentFile> {
  const { context, signal, attachmentId, cursor, sheet } = required;
  if (context.principal.kind !== 'agent' || signal?.aborted) return unavailableDocument();
- const run = { ...required, runId: context.principal.runId };
- const row = await ownedRun(run);
- if (!row || !activeRun({ ...run, row })) return unavailableDocument();
- const frozen = assistantContextSchema.parse(JSON.parse(row.settings_json));
+ if (!await activeFileCaller(required)) return unavailableDocument();
+ const refs = await runFileRefs(required);
  const result = await required.reader.read({ attachmentId, ...(cursor === undefined ? {} : { cursor }), ...(sheet === undefined ? {} : { sheet }) }, {
   signal, attachments: { async resolveAttachment({ id, maxBytes }, options) {
-   const loaded = await loadRunDocument({ ...required, frozen, assetId: id, maxBytes, signal: options?.signal });
-   if (loaded.ok) return { bytes: loaded.value.bytes, name: loaded.value.ref.name, mime: loaded.value.contentType };
+   const ref = refs.find(item => item.kind === 'file' && item.path === id && !addonZipExtension.test(item.name));
+   if (ref) {
+    const loaded = await readRunAttachment({ ...required, ref, maxBytes, signal: options?.signal });
+    if (loaded.ok && loaded.value.ref.kind === 'file' && loaded.value.ref.size === ref.size)
+     return { bytes: loaded.value.bytes, name: loaded.value.ref.name, mime: loaded.value.contentType };
+    return;
+   }
+   const loaded = await required.deps.media.readPublishedAttachment?.({ context, assetId: id, maxBytes }, options);
+   if (!loaded?.ok) return;
+   const { asset, bytes } = loaded.value;
+   if (asset.record.kind === 'document' && asset.record.originalFilename)
+    return { bytes, name: asset.record.originalFilename, mime: asset.record.source.contentType };
   } },
  });
- if (signal?.aborted || !activeRun({ ...run, row: await ownedRun(run) })) return unavailableDocument();
+ if (signal?.aborted || !await activeFileCaller(required)) return unavailableDocument();
  return runFileResult({ result });
 }
 
