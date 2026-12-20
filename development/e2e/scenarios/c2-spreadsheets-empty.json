@@ -1,0 +1,251 @@
+{
+  "id": "62-spreadsheets",
+  "why": "The enabled Spreadsheets MCP tools run in chat and report missing run data accurately.",
+  "guards": "Use an empty disposable workspace and an invented attachment ID. No attachment bytes or external accounts are provided.",
+  "surfaces": [
+    "web"
+  ],
+  "live": false,
+  "seed": [],
+  "steps": [
+    {
+      "do": "prompt",
+      "text": "List spreadsheet tables, then try to describe, query and export the synthetic missing table.",
+      "reply": "There are no loaded tables. The missing table could not be described, queried, or exported."
+    },
+    {
+      "do": "prompt",
+      "text": "Try to load the invented attachment ID from this empty fixture chat.",
+      "reply": "The fixture attachment was unavailable.",
+      "decisions": [
+        {
+          "choice": "allow",
+          "card": {
+            "classification": "destructive",
+            "arguments": {
+              "tool": "mcp_d0866ce44d127dc9_spreadsheet_load",
+              "input": {
+                "arguments": {
+                  "jiniAttachmentId": "attachment:fixture-does-not-exist"
+                }
+              }
+            }
+          }
+        }
+      ]
+    }
+  ],
+  "modelTurns": [
+    {
+      "calls": [
+        {
+          "name": "execute_readonly_delegated_tool",
+          "input": {
+            "toolId": "mcp_d0866ce44d127dc9_spreadsheet_tables",
+            "input": {
+              "arguments": {}
+            }
+          }
+        }
+      ]
+    },
+    {
+      "calls": [
+        {
+          "name": "execute_readonly_delegated_tool",
+          "input": {
+            "toolId": "mcp_d0866ce44d127dc9_spreadsheet_describe",
+            "input": {
+              "arguments": {
+                "table": "fixture-missing"
+              }
+            }
+          }
+        }
+      ],
+      "after": "mcp_d0866ce44d127dc9_spreadsheet_tables"
+    },
+    {
+      "calls": [
+        {
+          "name": "execute_readonly_delegated_tool",
+          "input": {
+            "toolId": "mcp_d0866ce44d127dc9_spreadsheet_query",
+            "input": {
+              "arguments": {
+                "table": "fixture-missing",
+                "steps": []
+              }
+            }
+          }
+        }
+      ],
+      "after": "mcp_d0866ce44d127dc9_spreadsheet_describe"
+    },
+    {
+      "calls": [
+        {
+          "name": "execute_readonly_delegated_tool",
+          "input": {
+            "toolId": "mcp_d0866ce44d127dc9_spreadsheet_export",
+            "input": {
+              "arguments": {
+                "table": "fixture-missing",
+                "format": "csv"
+              }
+            }
+          }
+        }
+      ],
+      "after": "mcp_d0866ce44d127dc9_spreadsheet_query"
+    },
+    {
+      "after": "mcp_d0866ce44d127dc9_spreadsheet_export",
+      "text": [
+        "There are no loaded tables. The missing table could not be described, queried, or exported."
+      ]
+    },
+    {
+      "calls": [
+        {
+          "name": "execute_delegated_tool",
+          "input": {
+            "toolId": "mcp_d0866ce44d127dc9_spreadsheet_load",
+            "input": {
+              "arguments": {
+                "jiniAttachmentId": "attachment:fixture-does-not-exist"
+              }
+            }
+          }
+        }
+      ]
+    },
+    {
+      "after": "mcp_d0866ce44d127dc9_spreadsheet_load",
+      "text": [
+        "The fixture attachment was unavailable."
+      ]
+    }
+  ],
+  "expect": {
+    "calls": [
+      {
+        "name": "mcp_d0866ce44d127dc9_spreadsheet_tables",
+        "input": {
+          "arguments": {}
+        },
+        "result": {
+          "status": "completed",
+          "output": {
+            "status": "succeeded",
+            "content": [
+              {
+                "type": "text",
+                "text": "{\"tables\":[]}"
+              }
+            ]
+          }
+        },
+        "receipt": {
+          "status": "completed"
+        }
+      },
+      {
+        "name": "mcp_d0866ce44d127dc9_spreadsheet_describe",
+        "input": {
+          "arguments": {
+            "table": "fixture-missing"
+          }
+        },
+        "result": {
+          "status": "completed",
+          "output": {
+            "status": "failed",
+            "content": [
+              {
+                "type": "text",
+                "text": "{\"error\":{\"code\":\"no_table\",\"message\":\"No table named \\\"fixture-missing\\\". Loaded: none.\"}}"
+              }
+            ]
+          }
+        },
+        "receipt": {
+          "status": "completed"
+        }
+      },
+      {
+        "name": "mcp_d0866ce44d127dc9_spreadsheet_query",
+        "input": {
+          "arguments": {
+            "table": "fixture-missing",
+            "steps": []
+          }
+        },
+        "result": {
+          "status": "completed",
+          "output": {
+            "status": "failed",
+            "content": [
+              {
+                "type": "text",
+                "text": "{\"error\":{\"code\":\"no_table\",\"message\":\"No table named \\\"fixture-missing\\\". Loaded: none.\"}}"
+              }
+            ]
+          }
+        },
+        "receipt": {
+          "status": "completed"
+        }
+      },
+      {
+        "name": "mcp_d0866ce44d127dc9_spreadsheet_export",
+        "input": {
+          "arguments": {
+            "table": "fixture-missing",
+            "format": "csv"
+          }
+        },
+        "result": {
+          "status": "completed",
+          "output": {
+            "status": "failed",
+            "content": [
+              {
+                "type": "text",
+                "text": "{\"error\":{\"code\":\"no_table\",\"message\":\"No table named \\\"fixture-missing\\\". Loaded: none.\"}}"
+              }
+            ]
+          }
+        },
+        "receipt": {
+          "status": "completed"
+        }
+      },
+      {
+        "name": "mcp_d0866ce44d127dc9_spreadsheet_load",
+        "input": {
+          "arguments": {
+            "jiniAttachmentId": "attachment:fixture-does-not-exist"
+          }
+        },
+        "result": {
+          "status": "completed",
+          "output": {
+            "status": "failed",
+            "content": [
+              {
+                "type": "text",
+                "text": "{\"error\":{\"code\":\"attachment_unavailable\",\"message\":\"Select a chat attachment granted to the current run.\"}}"
+              }
+            ]
+          }
+        },
+        "receipt": {
+          "status": "completed"
+        }
+      }
+    ],
+    "cards": 1,
+    "noPost": true
+  }
+}
