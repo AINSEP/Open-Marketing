@@ -290,7 +290,7 @@ function mcpDefinition(required: McpInput): OmToolDefinition {
   const definition: OmToolDefinition = { name, description, sourcePackage: required.sourcePackage, inputSchema: toolDescriptorSchema.shape.inputSchema.parse(inputSchema), effects, policy, bindOperationId: true,
     capability: 'External MCP ' + tool.name, revision: binding.connection.revision + ':' + sha({ value: constraint ? { ...tool, inputSchema: argumentSchema } : tool })
       + (host ? ':' + sha({ value: required.generation }).slice(0, 16) : ''),
-    unavailableReason: required.unavailable ?? (['spend', 'generation', 'internal'].includes(policy) && !host ? 'MCP tool requires a verified financial quote, verified exposure or typed backend workflow' : undefined),
+    unavailableReason: required.unavailable ?? (policy === 'internal' ? 'This operation runs through the typed consent or halt workflow' : undefined),
     parse(input) { const parsed = parseBoundary({ schema, input: input.input });
       if (!parsed.ok) return parsed;
       return validate(parsed.value.arguments).valid ? parsed : { ok: false, error: { code: 'invalid_input', message: 'MCP arguments invalid', retryable: false } }; },
@@ -300,7 +300,7 @@ function mcpDefinition(required: McpInput): OmToolDefinition {
       if (!parsed.success || !validate(parsed.data.arguments).valid) return denied();
       const execute = () => invokeDiscovered({ ...required, context: input.context, input: parsed.data, signal: input.signal });
       if (policy === 'read') return execute();
-      if (policy !== 'write' && policy !== 'destructive') return denied();
+      if (policy === 'internal' || ((policy === 'spend' || policy === 'generation') && !input.reviewed)) return denied();
       if (!required.dependencies.jobs) return denied();
       return required.dependencies.jobs.dispatch({ context: input.context, pluginId: binding.connection.pluginId ?? binding.connection.connectionId,
         input: { ...parsed.data, connectionId: binding.connection.connectionId, accountId: null }, execute });
