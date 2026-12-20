@@ -19,6 +19,7 @@ afterEach(() => { cleanup(); window.location.hash = ''; });
  * merges, the two stale-copy checks below name only that file and the campaigns route. */
 const addonDestinations: Readonly<Record<string, StudioNavigationTarget>> = {
   connections: '/addons/agent-plugins',
+  '/connect': '/addons/agent-plugins',
   '/addons/integrations': '/addons/agent-plugins',
   plugins: '/addons/plugins',
 };
