@@ -52,10 +52,11 @@ function escapeRegExp(text) { return text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
 
 /** Count quoted plugin-id literals per file, e.g. 'calendar' or "ainsep-browser". */
 export function pluginIdHits({ source, ids }) {
-  if (!ids.length) return {};
-  const pattern = new RegExp(`(['"\`])(${ids.map(escapeRegExp).join('|')})\\1`, 'g');
   const hits = {};
-  for (const match of source.matchAll(pattern)) hits[match[2]] = (hits[match[2]] ?? 0) + 1;
+  if (ids.length) {
+    const pattern = new RegExp(`(['"\`])(${ids.map(escapeRegExp).join('|')})\\1`, 'g');
+    for (const match of source.matchAll(pattern)) hits[match[2]] = (hits[match[2]] ?? 0) + 1;
+  }
   // Reading a plugin's files by repo path bypasses its manifest. Importing @jini-ai/agent-plugins/<x> is the right way and is not counted.
   const paths = source.match(/['"`](?![^'"`\n]*@jini-ai\/)[^'"`\n]*agent-plugins\/[a-z0-9-]+/g)?.length ?? 0;
   if (paths) hits['agent-plugins/<path>'] = paths;
