@@ -19,7 +19,7 @@ import { checkContext, fail, importSchema, localMediaHost, success } from './val
 export type JiniAssetImportDependencies = { scope: Scope; dependencies: JiniMediaDependencies; inspection: ImageInspectionPort;
   httpClient: FetchImageRequired['httpClient']; outboundGuard: FetchImageRequired['outboundGuard']; localClient?(required: { url: URL; host: string }): FetchImageRequired['httpClient'] };
 type ImportOptions = { observer?: ObserverPort; maxBytes?: number; timeoutMs?: number; imageLimits?: ImageInspectionLimits };
-const uploadSchema = z.object({ bytes: z.instanceof(Uint8Array).refine(bytes => bytes.byteLength > 0 && bytes.byteLength <= chatImageMaxBytes),
+const uploadSchema = z.object({ bytes: z.instanceof(Uint8Array).refine(bytes => bytes.byteLength > 0 && bytes.byteLength <= chatDocumentMaxBytes),
   filename: chatAttachmentSchema.shape.name, contentTypes: z.array(z.enum(IMAGE_CONTENT_TYPES)).min(1).max(5), kind: z.enum(['media', 'document']).optional() });
 const configurationSchema = z.strictObject({ maxBytes: z.number().int().min(1).max(25_000_000), timeoutMs: z.number().int().min(1).max(20_000) });
 const responseSchema = z.object({ status: z.number().int().min(100).max(599), headers: z.record(z.string().max(256), z.string().max(8192)),
@@ -44,9 +44,9 @@ export function createJiniGuardedAssetImport(required: JiniAssetImportDependenci
         const digest = createHash('sha256').update(bytes).digest('hex');
         return withSha256Lock({ key: `om-import:${JSON.stringify([required.scope, digest])}`, criticalSection: async () => {
           const { filename, kind } = parsed.value;
+          if (kind !== 'document' && bytes.byteLength > chatImageMaxBytes) return fail({ code: 'limit_exceeded', message: 'Image exceeds the attachment size limit' });
           if (kind !== 'document') return admitImage({ ...required, context: input.context, ...parsed.value, kind, bytes, options,
             imageLimits: DEFAULT_IMAGE_LIMITS }, optional);
-          if (bytes.byteLength > chatDocumentMaxBytes) return fail({ code: 'limit_exceeded', message: 'Document exceeds the 10 MiB limit' });
           // DOS executables and interpreter headers can start with valid UTF-8.
           if (!chatDocumentExtension.test(filename) || /^(MZ|#!|\uFEFF#!)/u.test(Buffer.from(bytes.subarray(0, 5)).toString('utf8'))) {
             return fail({ code: 'invalid_input', message: 'Unsupported document format' });

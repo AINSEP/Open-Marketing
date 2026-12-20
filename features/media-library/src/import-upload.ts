@@ -1,5 +1,5 @@
 import { documentContentType, rollbackUploadedMedia, tombstoneBlobIfUnreferenced, uploadMedia, uploadStagedVideo, MEDIA_MAX_UPLOAD_BYTES } from '@jini-ai/cms/media';
-import { chatImageMaxBytes } from '@open-marketing/contracts';
+import { chatDocumentMaxBytes, chatImageMaxBytes } from '@open-marketing/contracts';
 import type { AssetBlobRecord, AssetBlobRepoPort, BlobStorePort as JiniBlobStorePort, MediaProvenance, MediaRecord, MediaRepoPort as JiniMediaRepoPort } from '@jini-ai/cms/media';
 import type { StagedMediaFile } from '@jini-ai/cms/media';
 import type { CallContext, CallOptions, Outcome, ObserverPort } from '@open-marketing/contracts';
@@ -31,7 +31,7 @@ export async function uploadCanonical(required: Upload, optional?: { observer?: 
     const input = { workspaceId: required.context.scope.workspaceId, contentType, filename, alt: required.alt,
       createdByPrincipal: principalReference(required), provenance: required.origin, folderId: required.folderId,
       ...(required.folderId ? { access: 'private' as const } : {}) };
-    const limits = { maxUploadBytes: chatImageMaxBytes, maxVideoUploadBytes: MEDIA_MAX_UPLOAD_BYTES,
+    const limits = { maxUploadBytes: required.kind === 'document' ? chatDocumentMaxBytes : chatImageMaxBytes, maxVideoUploadBytes: MEDIA_MAX_UPLOAD_BYTES,
       allowedMimeTypes: new Set([contentType]), signal: required.options?.signal };
     const uploaded = required.staged
       ? await uploadStagedVideo({ deps, input: { ...input, staged: required.staged } }, limits)

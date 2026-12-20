@@ -81,7 +81,7 @@ export function chatUploadKind(required: { name: string; kind?: string }): 'medi
 /** Saved image refs keep their original shape. Documents use the existing Jini file kind. */
 export const chatAttachmentSchema = z.strictObject({ path: idSchema,
  name: addonAttachmentNameSchema, kind: z.enum(['image', 'file']),
- size: z.number().int().positive().max(addonPackageMaxBytes) })
+ size: z.number().int().positive().max(chatDocumentMaxBytes) })
  .refine(ref => ref.size <= (ref.kind === 'image' ? chatImageMaxBytes : addonZipExtension.test(ref.name) ? addonPackageMaxBytes : chatDocumentMaxBytes), 'Invalid attachment kind or size');
 export const chatAttachmentsSchema = z.array(chatAttachmentSchema).max(chatMaxAttachments);
 /** Owner media browser: what a person needs to see and edit, never storage keys or digests. */
