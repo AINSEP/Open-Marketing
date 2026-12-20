@@ -3,6 +3,7 @@ import { useT } from '@jini-ai/ui';
 import { useEffect, useEffectEvent, useRef, useState } from 'react';
 import type { ChangeEvent, FormEvent } from 'react';
 import { z } from 'zod';
+import { idSchema } from '@open-marketing/contracts';
 import type { ConfirmationCard, ToolCall } from '@open-marketing/contracts';
 import { sameWatchInput, useWatchSurface, type WatchMode } from '../../../features/chat-run/index.js';
 import type { StudioApiPort, StudioRuntime } from '../../../shared/api/index.js';
@@ -14,8 +15,8 @@ const kitDisplaySchema = z.object({
   offers: z.array(z.object({ name: z.string(), facts: z.array(z.string()) })),
   audience: z.object({ pains: z.array(z.string()), goals: z.array(z.string()) }),
   voice: z.object({ use: z.array(z.string()), avoid: z.array(z.string()) }),
-  prohibitedClaims: z.array(z.string()), colours: z.array(z.json()), fonts: z.array(z.json()),
-  logoAssetIds: z.array(z.json()), assetIds: z.array(z.json()),
+  prohibitedClaims: z.array(z.string()), colours: z.array(z.object({ hex: z.string(), role: z.string() })), fonts: z.array(z.json()),
+  logoAssetIds: z.array(idSchema), assetIds: z.array(z.json()),
 });
 const revisionDisplaySchema = z.object({ revision: z.number(), status: z.enum(['draft', 'confirmed']), at: z.number(), kit: kitDisplaySchema });
 type DisplayKit = z.infer<typeof kitDisplaySchema>;
@@ -33,7 +34,7 @@ async function readBrandProfile(required: Pick<BrandProfileProps, 'api' | 'runti
   return { next, approved };
 }
 /** Dependencies come from WorkspaceCanvas; sample mode performs no requests. */
-export interface BrandProfileProps { watch?: WatchMode; api: StudioApiPort; runtime: StudioRuntime; sample: boolean; onOpenChat: () => void }
+export interface BrandProfileProps { watch?: WatchMode; api: StudioApiPort; runtime: StudioRuntime; sample: boolean; editVisuals?: boolean; onOpenChat: () => void }
 const emptyKit: DisplayKit = { business: { name: '', facts: [] }, offers: [], audience: { pains: [], goals: [] }, voice: { use: [], avoid: [] },
   prohibitedClaims: [], colours: [], fonts: [], logoAssetIds: [], assetIds: [] };
 const operationStatuses = { cancelled: 'cancelled', interrupted: 'interrupted', failed: 'failed' };
@@ -44,7 +45,8 @@ const conflictNotice = 'Brand changed elsewhere. Copy your edits, then Refresh';
 /** Preserve list edits as text until Save; O(b) time/space for the bounded kit. */
 function editForm(required: { kit: DisplayKit; firstOfferKey: number }) {
   const kit = required.kit;
-  return { businessName: kit.business.name, businessFacts: kit.business.facts.join('\n'),
+  return { logos: kit.logoAssetIds.join('\n'), colours: kit.colours.map(colour => colour.hex + ' ' + colour.role).join('\n'),
+    businessName: kit.business.name, businessFacts: kit.business.facts.join('\n'),
     offers: kit.offers.map((offer, index) => ({ key: required.firstOfferKey + index, name: offer.name, facts: offer.facts.join('\n') })),
     audiencePains: kit.audience.pains.join('\n'), audienceGoals: kit.audience.goals.join('\n'),
     voiceUse: kit.voice.use.join('\n'), voiceAvoid: kit.voice.avoid.join('\n'), prohibitedClaims: kit.prohibitedClaims.join('\n') };
@@ -62,10 +64,18 @@ function formValues({ form }: { form: BrandForm }) {
   return { ...form, offers: form.offers.map(({ name, facts }) => ({ name, facts })) };
 }
 function lines(required: { text: string }): string[] { return required.text.split('\n').map(line => line.trim()).filter(Boolean); }
+function readColour({ line }: { line: string }) {
+  const [hex, ...words] = line.split(/\s+/);
+  return { hex, role: words.join(' ') };
+}
 /** Text edits replace only editable fields, retaining opaque server data. O(b) time/space. */
 function editedKit(required: { form: BrandForm; original: DisplayKit }): DisplayKit {
   const form = required.form;
-  return { ...required.original, business: { name: form.businessName, facts: lines({ text: form.businessFacts }) },
+  const original = required.original;
+  const visuals = editForm({ kit: original, firstOfferKey: 0 });
+  return { ...original, logoAssetIds: form.logos === visuals.logos ? original.logoAssetIds : lines({ text: form.logos }),
+    colours: form.colours === visuals.colours ? original.colours : lines({ text: form.colours }).map(line => readColour({ line })),
+    business: { name: form.businessName, facts: lines({ text: form.businessFacts }) },
     offers: form.offers.map(offer => ({ name: offer.name, facts: lines({ text: offer.facts }) })),
     audience: { pains: lines({ text: form.audiencePains }), goals: lines({ text: form.audienceGoals }) },
     voice: { use: lines({ text: form.voiceUse }), avoid: lines({ text: form.voiceAvoid }) }, prohibitedClaims: lines({ text: form.prohibitedClaims }) };
@@ -218,9 +228,12 @@ export function useBrandProfile(required: BrandProfileProps) {
     });
     return () => active.abort();
   }, [required.api, required.runtime, required.sample, loaded, busy, pending, watchedCard, revision]);
-  /** Narrow native input ABI; handlers live outside TSX component bodies. */
-  const changeText = (input: { field: TextField }) => (event: ChangeEvent<HTMLInputElement | HTMLTextAreaElement>): void => {
-    const text = event.currentTarget.value; setForm(current => ({ ...current, [input.field]: text }));
+  const setText = ({ field }: { field: TextField }) => ({ value }: { value: string }): void => {
+    setForm(current => ({ ...current, [field]: value }));
+  };
+  /** Retain the existing DOM handles on the fields driven by the watch surface. */
+  const changeText = ({ field }: { field: TextField }) => (event: ChangeEvent<HTMLInputElement | HTMLTextAreaElement>): void => {
+    setText({ field })({ value: event.currentTarget.value });
   };
   const changeOffer = (input: { key: number; field: 'name' | 'facts' }) => (event: ChangeEvent<HTMLInputElement | HTMLTextAreaElement>): void => {
     const text = event.currentTarget.value; setForm(current => ({ ...current, offers: current.offers.map(offer => offer.key === input.key ? { ...offer, [input.field]: text } : offer) }));
@@ -259,6 +272,8 @@ export function useBrandProfile(required: BrandProfileProps) {
     businessName: { value: form.businessName, onChange: changeText({ field: 'businessName' }) },
     fields: textFields.map(item => ({ ...item, label: t(item.label), value: form[item.field], onChange: changeText(item) })),
     offers: form.offers.map((offer, index) => ({ ...offer, index, onNameChange: changeOffer({ key: offer.key, field: 'name' }), onFactsChange: changeOffer({ key: offer.key, field: 'facts' }), remove: removeOffer(offer) })),
+    logos: { value: form.logos, onValueChange: setText({ field: 'logos' }) },
+    colours: { value: form.colours, onValueChange: setText({ field: 'colours' }) },
     visualDetails: JSON.stringify({ colours: latest?.kit.colours ?? [], fonts: latest?.kit.fonts ?? [], logoAssetIds: latest?.kit.logoAssetIds ?? [], assetIds: latest?.kit.assetIds ?? [] }, null, 2) };
 }
 

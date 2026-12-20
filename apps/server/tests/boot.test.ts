@@ -12,6 +12,7 @@ import Database from 'better-sqlite3';
 import * as fs from 'node:fs/promises';
 import { randomUUID } from 'node:crypto';
 import { tmpdir } from 'node:os';
+import { bundledFixtureAddons } from './addon-roster.js';
 import { removeStateRoot } from './state-root.js';
 import { fileURLToPath } from 'node:url';
 import { join } from 'node:path';
@@ -949,4 +950,44 @@ it('local access rejects cross-site OAuth navigation and presents a same-origin 
         const denied = await localAccessRequest({ origin, path, headers: { ...headers, origin: 'null' } });
         expect(denied.headers['content-type']).toContain('application/json');
     } finally { await fixture.close(); }
+});
+
+it('publishes lead-form edits as a new version and refuses edits to a stale publication', async () => {
+    const f = await createFixture({});
+    try {
+        const booted = await f.start({ io: { addonEffects: bundledFixtureAddons({ io: f.io, pluginIds: [] }) } });
+        if (!booted.ok) throw new Error(booted.error.message);
+        const owner = await readLocalOwner({ fs, stateRoot: f.stateRoot });
+        if (!owner.ok) throw new Error(owner.error.message);
+        const headers = { authorization: 'Bearer ' + owner.value.token, 'content-type': 'application/json' };
+        const origin = new URL(booted.value.studioUrl).origin;
+        const call = async ({ name, input }: { name: string; input: unknown }) => (await fetch(origin + '/api/tools/call', {
+            method: 'POST', headers, body: JSON.stringify({ name, input, operationId: randomUUID() }),
+        })).json();
+        const listed = await call({ name: 'om_forms_list', input: {} });
+        expect(listed).toMatchObject({ ok: true, value: { status: 'completed', output: [{ slug: 'lead' }] } });
+        const read = await call({ name: 'om_forms_get', input: { slug: 'lead' } });
+        expect(read).toMatchObject({ ok: true, value: { status: 'completed', output: { slug: 'lead', version: 1 } } });
+        const prior = read.value.output;
+        const fields = (prior.fields as { id: string; label: string; required: boolean }[]).map(({ id, label, required }) =>
+            ({ id, label: id === 'email' ? 'Work email' : label, required }));
+        const input = { slug: prior.slug, expectedPublicationId: prior.publicationId, fields };
+        const pending = await call({ name: 'om_forms_edit', input });
+        expect(pending).toMatchObject({ ok: true, value: { status: 'pending' } });
+        const { cardId, operationId } = pending.value;
+        const cardUrl = origin + '/api/safety/approvals/' + cardId;
+        const card = confirmationCardSchema.parse((await (await fetch(cardUrl, { headers })).json()).value);
+        expect(card.operationId).toBe(operationId);
+        expect((await fetch(cardUrl + '/answer', { method: 'POST', headers, body: JSON.stringify({
+            cardId, operationId, argumentsDigest: card.argumentsDigest, choice: 'allow',
+        }) })).status).toBe(200);
+        const edited = await call({ name: 'om_forms_get', input: { slug: 'lead' } });
+        expect(edited).toMatchObject({ ok: true, value: { status: 'completed', output: {
+            slug: 'lead', version: 2, consent: prior.consent, fields: [{ id: 'email', label: 'Work email' }, ...prior.fields.slice(1)],
+        } } });
+        expect(edited.value.output.publicationId).not.toBe(prior.publicationId);
+        const stale = await call({ name: 'om_forms_edit', input });
+        expect(stale).toMatchObject({ ok: false, error: { code: 'conflict' } });
+        expect(await call({ name: 'om_forms_list', input: {} })).toEqual({ ok: true, value: { status: 'completed', output: [{ slug: 'lead', publicationId: edited.value.output.publicationId }] } });
+    } finally { await f.close(); }
 });

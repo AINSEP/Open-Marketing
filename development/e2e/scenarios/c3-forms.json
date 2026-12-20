@@ -1,6 +1,6 @@
 {
   "id": "73-forms",
-  "why": "Publish and preview a local form through the assistant, and read a real stored submission from the seeded fixture form.",
+  "why": "Publish, edit and preview a local form through the assistant, and read a stored submission from a separate fixture form.",
   "guards": "Scripted model in a disposable workspace. Only fixture traffic. Approval policy remains unchanged.",
   "surfaces": [
     "web"
@@ -15,7 +15,7 @@
   "steps": [
     {
       "do": "prompt",
-      "text": "Publish and preview the local C3 enquiries form, and show the stored submission for the separate fixture enquiries form. Do it in the background.",
+      "text": "Publish the C3 enquiries form, list the published forms, then open C3 and change its Email field label to Work email. Preview it before the edit and also show the stored submission from the separate fixture enquiries form. Do it in the background.",
       "decisions": [
         {
           "choice": "allow",
@@ -41,6 +41,27 @@
                   "consent": [],
                   "publishedAt": 1790000000000
                 }
+              }
+            }
+          }
+        },
+        {
+          "choice": "allow",
+          "exact": true,
+          "card": {
+            "classification": "write",
+            "arguments": {
+              "tool": "om_forms_edit",
+              "input": {
+                "slug": "c3-bike-enquiries",
+                "expectedPublicationId": "c3-bike-enquiries-v1",
+                "fields": [
+                  {
+                    "id": "email",
+                    "label": "Work email",
+                    "required": true
+                  }
+                ]
               }
             }
           }
@@ -107,8 +128,53 @@
       ]
     },
     {
+      "calls": [
+        {
+          "name": "execute_readonly_delegated_tool",
+          "input": {
+            "toolId": "om_forms_list",
+            "input": {}
+          }
+        }
+      ]
+    },
+    {
+      "calls": [
+        {
+          "name": "execute_readonly_delegated_tool",
+          "input": {
+            "toolId": "om_forms_get",
+            "input": {
+              "slug": "c3-bike-enquiries"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "calls": [
+        {
+          "name": "execute_delegated_tool",
+          "input": {
+            "toolId": "om_forms_edit",
+            "input": {
+              "slug": "c3-bike-enquiries",
+              "expectedPublicationId": "c3-bike-enquiries-v1",
+              "fields": [
+                {
+                  "id": "email",
+                  "label": "Work email",
+                  "required": true
+                }
+              ]
+            }
+          }
+        }
+      ]
+    },
+    {
       "text": [
-        "The C3 fixture form is published, and the separate fixture form has one stored submission."
+        "I published the C3 form, updated its email question, and found one submission on the separate fixture form."
       ]
     }
   ],
@@ -161,16 +227,79 @@
             "cursor": null
           }
         }
+      },
+      {
+        "name": "om_forms_list",
+        "result": {
+          "status": "completed",
+          "output": [
+            {
+              "slug": "c3-bike-enquiries",
+              "publicationId": "c3-bike-enquiries-v1"
+            },
+            {
+              "slug": "fixture-enquiries",
+              "publicationId": "fixture-enquiries-v1"
+            },
+            {
+              "slug": "lead"
+            }
+          ]
+        }
+      },
+      {
+        "name": "om_forms_get",
+        "result": {
+          "status": "completed",
+          "output": {
+            "publicationId": "c3-bike-enquiries-v1",
+            "formDefinitionId": "c3-bike-enquiries",
+            "slug": "c3-bike-enquiries",
+            "version": 1,
+            "fields": [
+              {
+                "id": "email",
+                "label": "Email",
+                "type": "email",
+                "required": true
+              }
+            ],
+            "consent": [],
+            "publishedAt": 1790000000000
+          }
+        }
+      },
+      {
+        "name": "om_forms_edit",
+        "result": {
+          "status": "completed",
+          "output": {
+            "slug": "c3-bike-enquiries",
+            "version": 2,
+            "fields": [
+              {
+                "id": "email",
+                "label": "Work email",
+                "type": "email",
+                "required": true
+              }
+            ],
+            "consent": []
+          }
+        }
       }
     ],
-    "cards": 1,
+    "cards": 2,
     "noPost": true,
     "db": [
       {
-        "sql": "SELECT version FROM om_form_publications WHERE slug='c3-bike-enquiries'",
+        "sql": "SELECT version FROM om_form_publications WHERE slug='c3-bike-enquiries' ORDER BY version",
         "rows": [
           {
             "version": 1
+          },
+          {
+            "version": 2
           }
         ]
       }

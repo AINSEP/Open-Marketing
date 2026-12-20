@@ -15,7 +15,7 @@ export type MarketplaceNavigationTarget = z.infer<typeof marketplaceNavigationTa
 export const plannedNavigationTargetSchema = z.enum(["/connect", "/inbox", "/automations"]);
 export type PlannedNavigationTarget = z.infer<typeof plannedNavigationTargetSchema>;
 
-export const studioNavigationTargetSchema = z.union([navigationTargetSchema, addonNavigationTargetSchema, marketplaceNavigationTargetSchema, plannedNavigationTargetSchema, z.literal("appearance"), z.literal("browser"), z.literal("playground"), z.literal("/chat"), z.literal("/ai-agents"), z.literal("/calendar"), z.literal("/audience"), z.literal("/reports")]);
+export const studioNavigationTargetSchema = z.union([navigationTargetSchema, addonNavigationTargetSchema, marketplaceNavigationTargetSchema, plannedNavigationTargetSchema, z.literal("appearance"), z.literal("browser"), z.literal("playground"), z.literal("/chat"), z.literal("/ai-agents"), z.literal("/calendar"), z.literal("/audience"), z.literal("/reports"), z.enum(["/settings/forms", "/settings/brand", "/settings/messaging"])]);
 export type StudioNavigationTarget = z.infer<typeof studioNavigationTargetSchema>;
 /** The Calendar agent plugin's trusted fragment: inert HTML plus the asset URLs the server will serve for it. */
 export const calendarPageSchema = z.strictObject({
