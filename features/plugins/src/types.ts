@@ -3,7 +3,9 @@ import type { AddonKind, AddonUpload, AddonList, AddonSummary, AddonUninstallRec
 import type { PluginAuditPort } from './ports.js';
 /** Prepared bytes cannot change between inspection and commit. A commit can publish its own catalog row with its roster. */
 export type PreparedAddon = { summary: AddonSummary; commit(required: { previous?: AddonSummary }): Promise<void | 'catalog-published'> };
-export type AddonDescription = { effects?: unknown; instructions?: string; skills?: readonly { name: string; description: string }[];
+export type AddonDiscovery = { keywords?: readonly string[]; capabilities?: readonly string[];
+    toolKeywords?: Readonly<Record<string, string>> };
+export type AddonDescription = { effects?: unknown; discovery?: AddonDiscovery; instructions?: string; skills?: readonly { name: string; description: string }[];
     tools?: readonly { name: string; description: string; inputSchema: Readonly<Record<string, unknown>>; effects?: unknown }[] };
 /** The three concrete Jini adapters and fixture double implement this small, current-use boundary. */
 export interface AddonPackageAdapter {

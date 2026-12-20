@@ -56,7 +56,7 @@ export function bindAccountTool(required: { context: CallContext; repo: Workspac
         const settled = await existing({ ...value, context, signal });
         return settled.ok && !settled.value ? bound : settled;
     }
-    return { name: 'om_account_bind', capability: 'Account binding', description: 'Bind a plugin account returned by its account discovery to this workspace.',
+    return { name: 'om_account_bind', capability: 'Account binding', description: 'Link a discovered account to this workspace.',
         effects: ['write'], policy: 'write', revision: '2', inputSchema: toolInputSchema({ schema: inputSchema }),
         parse: input => parseBoundary({ schema: inputSchema, input: input.input }),
         async preflight(input) {
@@ -83,5 +83,8 @@ export function bindAccountTool(required: { context: CallContext; repo: Workspac
             const found = await existing(lookup);
             if (!found.ok || found.value) return found;
             return bindDiscovered(lookup);
-        } };
+        },
+        search: { keywords: ['link account', 'connect workspace', 'ad account'],
+            queries: ['Can you link this ad account to my workspace?', 'Use that connected account in this workspace.'] },
+    };
 }
