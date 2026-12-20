@@ -9,6 +9,7 @@ import { cliFailureSchema } from '@open-marketing/contracts';
 import { cliFixture, cliRequest, locked } from './support/cli.js';
 import { safeCliArgv, frozenCliArgv, frozenCliMismatch } from '../src/runtime/cli.js';
 import { handleControl } from '../src/inbound/control.js';
+import { pluginToolCall, pluginToolClient, pluginToolDescriptor, toolPlugin } from './support/plugin-tool.js';
 
 function expectStoppedProcessTree(required: { stopped: readonly number[][] }): void {
  const groups = required.stopped.map(pids => pids.toSorted((left, right) => left - right));
@@ -597,6 +598,28 @@ it('keeps a reported native cost when a later usage snapshot contains only token
   await vi.waitFor(() => expect(f.publications.at(-1)).toMatchObject({ kind: 'ended', payload: { usage: {
    inputTokens: 12, outputTokens: 3, costUsdMicros: '125000',
   } } }));
+ } finally { await f.close(); }
+});
+
+it('publishes tool plugin usage from a native CLI bridge call without reading guidance', async () => {
+ type Prepare = NonNullable<Parameters<typeof cliFixture>[0]['prepareBridge']>;
+ const bridgeOpened = Promise.withResolvers<Parameters<Prepare>[0]['executeTool']>();
+ const f = await cliFixture({ adapter: 'jini', async prepareBridge({ executeTool }) {
+  bridgeOpened.resolve(executeTool);
+  return { url: 'http://127.0.0.1:39999/mcp', token: 'fixture-bridge-token', async close() {} };
+ } });
+ f.client.loadTools = async () => ({ ok: true, value: [pluginToolDescriptor] });
+ f.client.executeTool = pluginToolClient().executeTool;
+ try {
+  await f.runtime.startRun(f.request);
+  await f.entered;
+  const execute = await bridgeOpened.promise;
+  expect(await execute({ call: { id: 'cli-call', ...pluginToolCall } })).toEqual({ content: '{"count":3}' });
+  await f.emitText({ text: 'Done' });
+  await f.finish();
+  await vi.waitFor(() => expect(f.publications.at(-1)?.kind).toBe('ended'));
+  expect(f.publications.filter(event => event.kind === 'agent_plugins').map(event => event.payload))
+   .toMatchObject([{ plugins: [] }, { plugins: [toolPlugin] }]);
  } finally { await f.close(); }
 });
 
