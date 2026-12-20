@@ -1,6 +1,6 @@
 ---
 name: reddit-ads
-description: Discover Reddit businesses and read account or campaign performance through Open Marketing's admitted server tools, with platform-specific campaign planning/review guidance.
+description: Discover Reddit businesses and read account or campaign performance through Open Marketing's server tools, with platform-specific campaign planning/review guidance.
 ---
 
 Use the OM server catalog and its single tool policy. Never request tokens in chat or perform direct vendor HTTP.

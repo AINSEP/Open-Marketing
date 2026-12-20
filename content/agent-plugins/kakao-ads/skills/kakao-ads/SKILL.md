@@ -6,7 +6,7 @@ Use the server's Kakao tools once the integrator exposes this plugin. Examples: 
 Connect a pasted Business token with moment_management using the existing Integrations flow. Never request secrets in chat or call Kakao directly from the agent.
 Use list_accounts with optional zero-based page; list_campaigns with optional ON/OFF config; report with inclusive start/end yyyyMMdd, <=31 days, strictly before today in KST.
 BASIC is not Message reporting. Missing metrics remain unavailable; config is not proof an ad is serving. Do not sum or invent absent metrics, billing currency or UTC timestamps.
-Account discovery needs an owned connection; campaigns/reports also need a bound account. Admission and current authority are enforced by the server's one policy. Report throttling and require reconnection on token failures; do not poll or retry automatically.
+Account discovery needs an owned connection; campaigns/reports also need a bound account. The server checks current authority at dispatch. Report throttling and require reconnection on token failures; do not poll or retry automatically.
 Creation, deployment, activation, budget changes, conversions and OAuth are unsupported. Explain that safe PAUSED/DRAFT creation is still unverified; never create then pause as a workaround.
 
 ## Marketing guidance

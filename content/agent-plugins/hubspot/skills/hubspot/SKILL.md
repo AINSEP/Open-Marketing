@@ -3,7 +3,7 @@ name: hubspot
 description: Read and update HubSpot contacts and deals, and log notes, through a private-app token. Bulk writes and deletes need the approval card.
 ---
 
-Use admitted OM HubSpot tools only. Never call the HubSpot API with raw HTTP, and never put a token in chat or tool arguments.
+Use OM HubSpot tools. Never call the HubSpot API with raw HTTP, and never put a token in chat or tool arguments.
 
 ## Connect
 The plugin needs one HubSpot **private-app access token**, saved in the secure HubSpot credential form (Integrations, or `om integrations connect --plugin hubspot --token-stdin`).

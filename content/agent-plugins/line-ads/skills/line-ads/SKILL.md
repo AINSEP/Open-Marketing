@@ -2,12 +2,12 @@
 name: line-ads
 description: Read entitled LINE Ads accounts, campaigns and campaign report pages through OM tools.
 ---
-Use only OM's admitted LINE catalog: list_accounts, list_campaigns, report, plus server-invoked `campaign.status.v1` and daily `report.metrics.v1`. Metrics provide impressions and clicks; spend is null and batches are provisional and stale.
+Use OM's LINE catalog: list_accounts, list_campaigns, report, plus server-invoked `campaign.status.v1` and daily `report.metrics.v1`. Metrics provide impressions and clicks; spend is null and batches are provisional and stale.
 Never request, accept or echo keys, signatures or credential bundles in chat. Direct owners to OM's secure credential ingress.
 Select an existing connection and account; group/credentials are server-owned. Status and daily metrics reads support Taiwan/Thailand connections. Japan is reporting-only.
 Request explicit report dates. Preserve currency, account timezone, vendor date range, source, retrieval time and pagination.
 Missing metrics are unavailable, not zero. A campaign page is not an account total; fetch further pages only by explicit bounded reads.
-Paused deployment exports exist for the host’s non-serving deployment workflow and outbox, with account/parent readback and saved-ID GET reconciliation. They remain unsupported for every region pending evidence and integration; admission cannot override this gap. Do not offer separate create calls or retry an uncertain create.
+Paused deployment exports exist for the host’s non-serving deployment workflow and outbox, with account/parent readback and saved-ID GET reconciliation. They remain unsupported for every region pending evidence and integration. Do not offer separate create calls or retry an uncertain create.
 Do not claim usable deployment, activation, conversions or OAuth. Never invent endpoints or bypass the ONE server policy.
 
 ## Marketing guidance

@@ -5,7 +5,7 @@ description: Inspect TikTok advertisers, build disabled website traffic ads, act
 
 # TikTok Ads
 
-Use the ONE OM server tool catalog/dispatcher. Tokens, OAuth configuration and direct vendor calls stay on the server. Bundled capabilities are enabled and admitted by default. Use the live catalog to check current availability, and verify the saved connection with an authorized read. Fixture results establish behavior against synthetic data only.
+Use the ONE OM server tool catalog/dispatcher. Tokens, OAuth configuration and direct vendor calls stay on the server. Bundled capabilities are enabled by default. Use the live catalog to check current availability, and verify the saved connection with an authorized read. Fixture results establish behavior against synthetic data only.
 
 Save a Marketing API advertiser access token from the approved TikTok for Business app in OM Integrations and use the server-bound advertiser. App permissions and account and pixel eligibility remain unverified. [TikTok advertiser authorization](https://business-api.tiktok.com/gateway/docs/index?doc_id=1738373141733378&identify_key=c0138ffadd90a955c1f0670a56fe348d1d40680b3c89461e09f78ed26785164b)
 
@@ -22,7 +22,7 @@ The server may call the declared read-only `report.metrics.v1` (daily metrics) a
 
 `campaign.halt-stop.v1`, `deliver` and `reconcile` are typed server backends, not assistant tools. Signup/trial Events jobs require the current measurement grant and exact-payload consent recheck. Contacts supplies lowercase SHA-256 identifier digests; never send raw identifiers or hash a supplied digest again. Preserve the OM event ID across browser/server channels; the backend converts occurrence milliseconds to Unix seconds. An accepted Events request is not conversion attribution proof.
 
-Use stable server-issued operation/delivery IDs. The server's ONE jobs outbox owns durable claims; this plugin never retries writes. A timeout or malformed write receipt remains unknown. Events reconciliation returns unknown without resending because no verified per-event readback exists. Admission and account/grant authority must remain current through credentialed egress.
+Use stable server-issued operation/delivery IDs. The server's ONE jobs outbox owns durable claims; this plugin never retries writes. A timeout or malformed write receipt remains unknown. Events reconciliation returns unknown without resending because no verified per-event readback exists. Account/grant authority must remain current through credentialed egress.
 
 Do not invent OAuth scope names or broaden supported commands into media uploads, audiences, deletion, budget edits, Smart+, shopping or organic posting. Report those as outside the current plugin scope.
 
