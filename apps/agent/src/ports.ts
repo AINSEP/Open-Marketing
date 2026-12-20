@@ -27,6 +27,7 @@ export interface ModelClient {
     load(required: { run: StartRunRequest; signal: AbortSignal }): Promise<Outcome<AssistantContext & { documents?: readonly RunDocument[] }>>;
     publish(required: { run: StartRunRequest; event: RunEvent; signal: AbortSignal }): Promise<Outcome<void>>;
     executeTool(required: { run: StartRunRequest; call: ToolCall; signal: AbortSignal }): Promise<ModelToolReply>;
+    toolDisplayName?(required: { run: StartRunRequest; name: string; operationId: string; signal: AbortSignal }): Promise<string | undefined>;
     loadTools?(required: { run: StartRunRequest; signal: AbortSignal }): Promise<Outcome<readonly ToolDescriptor[]>>;
     operation?(required: { run: StartRunRequest; operationId: string; signal: AbortSignal }): Promise<Outcome<ToolOperation>>;
     readCard?(required: { run: StartRunRequest; operationId: string; signal: AbortSignal }): Promise<Outcome<ConfirmationCard | null>>;

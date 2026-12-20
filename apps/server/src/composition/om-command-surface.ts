@@ -4,7 +4,7 @@ import { createSearchEnricher } from '@jini-ai/core/tool-catalog-memory';
 import { buildToolCatalogQuery, createMemoryCatalogStoreFactory, mergeKeywordMaps, type ToolDescriptor } from '@jini-ai/registry/tool-catalog-builder';
 import { EMPTY_COMMAND_INPUT_SCHEMA } from '@jini-ai/core/tool-command-validation';
 import type { DelegatedOperationReceipt } from '@jini-ai/protocol';
-import { agentPluginUsageItemSchema, boundedJsonSchema, type CallContext, type Outcome } from '@open-marketing/contracts';
+import { agentPluginUsageItemSchema, boundedJsonSchema, toolDisplayNameSchema, type CallContext, type Outcome } from '@open-marketing/contracts';
 import type { AddonGuideDefinition } from '../om-tools/addons.js';
 import { withPluginSearch, type PluginSearchMetadata } from './plugin-catalog-search.js';
 import { omInputExamples } from '../om-tools/input-examples.js';
@@ -85,8 +85,22 @@ export function createOmCommandBinding(required: Dependencies): OmTools['model']
         const reply = await entry.call(request, { context: { callContext, operationId } });
         const definitions = found.value;
         const attributed = withToolPlugin({ request, callContext, definitions, reply });
-        return pages.project({ owner, name: request.name, reply: attributed });
+        const projected = pages.project({ owner, name: request.name, reply: attributed });
+        return withToolDisplayName({ request, definitions, reply: projected });
     } };
+}
+
+/** The describe response carries a presentation label alongside the Jini catalog reply. */
+function withToolDisplayName({ request, definitions, reply }: {
+    request: Omit<Request, 'callContext' | 'operationId'>; definitions: readonly OmToolDefinition[];
+    reply: Awaited<ReturnType<OmTools['model']['call']>>;
+}) {
+    if (request.name !== META_TOOLS.describe || reply.isError) return reply;
+    const input = request.input;
+    if (!input || typeof input !== 'object' || !('id' in input)) return reply;
+    const definition = definitions.find(({ name }) => name === input.id);
+    const label = toolDisplayNameSchema.safeParse(definition?.displayName ?? definition?.sourcePackage?.name);
+    return label.success ? { ...reply, _meta: { ...reply._meta, 'io.github.ainsep.openmarketing/toolDisplayName': label.data } } : reply;
 }
 
 /** Attribute admitted commands using the caller's catalog. Guidance sources keep their own

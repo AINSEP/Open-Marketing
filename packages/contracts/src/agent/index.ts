@@ -30,7 +30,8 @@ export interface CancellationReceipt { readonly runId: string; readonly status: 
 export interface AgentHealth { readonly protocolVersion: 1; readonly ready: boolean; readonly runtime: "unavailable" | "available" }
 
 /** Typed payloads are additive: legacy runEventSchema remains compatible with sandbox events. */
-export const toolRequestedPayloadSchema = z.strictObject({ type: z.literal("tool_requested"), call: toolCallSchema });
+export const toolDisplayNameSchema = z.string().trim().min(1).max(200).regex(/^[^\p{Cc}\p{Cf}]+$/u);
+export const toolRequestedPayloadSchema = z.strictObject({ type: z.literal("tool_requested"), call: toolCallSchema, displayName: toolDisplayNameSchema.optional() });
 export type ToolRequestedPayload = z.infer<typeof toolRequestedPayloadSchema>;
 /** Public failure reasons are authored here; tool and transport diagnostics are untrusted. */
 export const toolFailureReasons = {
@@ -69,7 +70,7 @@ export type ApprovalPayload = z.infer<typeof approvalPayloadSchema>;
 /** The live strip receives cumulative snapshots of delivered instruction sources only. */
 export const agentPluginUsageLimit = 24;
 export const agentPluginUsageItemSchema = z.strictObject({
- id: idSchema, name: z.string().trim().min(1).max(200).regex(/^[^\p{Cc}\p{Cf}]+$/u),
+ id: idSchema, name: toolDisplayNameSchema,
 });
 export type AgentPluginUsageItem = z.infer<typeof agentPluginUsageItemSchema>;
 export const agentPluginsPayloadSchema = z.strictObject({

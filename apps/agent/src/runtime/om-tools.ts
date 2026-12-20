@@ -1,6 +1,6 @@
 /** Shared OM tool and approval continuation for provider turns and native CLI MCP calls. */
 import { z } from 'zod';
-import { boundedJsonSchema, idSchema, agentPluginUsageItemSchema, addonSummarySchema, confirmationCardSchema, operationPollSchema, parseBoundary, postGuardName, toolFailureReasons, toolCallSchema, toolOperationSchema, toolResultSchema } from '@open-marketing/contracts';
+import { boundedJsonSchema, idSchema, agentPluginUsageItemSchema, addonSummarySchema, confirmationCardSchema, operationPollSchema, parseBoundary, postGuardName, toolFailureReasons, toolDisplayNameSchema, toolCallSchema, toolOperationSchema, toolResultSchema } from '@open-marketing/contracts';
 import type { AgentPluginUsageItem, AppError, ClockPort, ConfirmationCard, IdPort, Outcome, RunEvent, StartRunRequest, ToolCall, ToolDescriptor, ToolOperation, ToolResult, ToolResultPayload } from '@open-marketing/contracts';
 import type { ProviderToolCall, ProviderToolResult } from '@jini-ai/agent-runtime/providers/tool-turn';
 import { META_TOOLS } from '@jini-ai/mcp';
@@ -21,7 +21,7 @@ export async function executeOmTool(required: ToolExecution & { call: ProviderTo
     if (!required.isActive({})) throw new Error('Model run cancelled');
     const call = admittedToolCall(required);
     const target = targetCall({ call: call.value });
-    required.emit({ kind: 'tool_requested', payload: { type: 'tool_requested', call: target } });
+    await publishToolRequest({ ...required, target, delegated: target !== call.value });
     const result = await required.deps.client.executeTool({ run: required.state.request, call: call.value, signal: required.state.signal });
     if (!required.isActive({})) throw new Error('Model tool unavailable');
     if (!result.ok) {
@@ -36,6 +36,16 @@ export async function executeOmTool(required: ToolExecution & { call: ProviderTo
     if ('isError' in completed) return completed;
     if (completed.status !== 'completed') return notApproved({ status: completed.status, name: target.name });
     return deliverResult({ ...required, target: target, completed, direct: parsed.value.status === 'completed' });
+}
+
+async function publishToolRequest(required: ToolExecution & { target: ToolCall; delegated: boolean }): Promise<void> {
+    const { state, target, deps } = required;
+    const label = required.delegated ? await deps.client.toolDisplayName?.({
+        run: state.request, name: target.name, operationId: target.operationId, signal: state.signal,
+    }).catch(() => undefined) : undefined;
+    if (!required.isActive({})) throw new Error('Model run cancelled');
+    const displayName = toolDisplayNameSchema.safeParse(label).data;
+    required.emit({ kind: 'tool_requested', payload: { type: 'tool_requested', call: target, ...(displayName ? { displayName } : {}) } });
 }
 
 function notApproved({ status, name }: { status: 'interrupted' | 'cancelled'; name: string }): ProviderToolResult {

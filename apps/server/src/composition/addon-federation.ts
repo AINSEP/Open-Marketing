@@ -324,7 +324,8 @@ function mcpDefinition(required: McpInput): OmToolDefinition {
     : advertisedDescription || tool.name;
   const description = attachmentAware(tool)
     ? label.replace('\nArguments:', '\nArguments: For a workspace file, pass attachment:<file ID> as jiniAttachmentId.') : label;
-  const definition: OmToolDefinition = { name, description, sourcePackage: required.sourcePackage, inputSchema: toolDescriptorSchema.shape.inputSchema.parse(inputSchema), effects, policy, bindOperationId: true,
+  const definition: OmToolDefinition = { name, description, displayName: required.sourcePackage?.name ?? binding.connection.connectionId,
+    sourcePackage: required.sourcePackage, inputSchema: toolDescriptorSchema.shape.inputSchema.parse(inputSchema), effects, policy, bindOperationId: true,
     capability: 'External MCP ' + tool.name, revision: binding.connection.revision + ':' + sha({ value: constraint ? { ...tool, inputSchema: argumentSchema } : tool })
       + (host ? ':' + sha({ value: required.generation }).slice(0, 16) : ''),
     unavailableReason: required.unavailable ?? (policy === 'internal' ? 'This operation runs through the typed consent or halt workflow' : undefined),
