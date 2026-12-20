@@ -53,7 +53,7 @@ it('closing the dock preserves the Jini draft; New chat resets it', async () => 
     await screen.findByRole('heading', { name: 'What do you want to do?', level: 2 });
     fireEvent.click(screen.getByRole('button', { name: 'Open assistant' }));
     const dock = within(screen.getByRole('complementary', { name: 'Assistant' }));
-    fireEvent.click(dock.getByRole('button', { name: 'Choose AI runtime' }));
+    fireEvent.click(dock.getByRole('button', { name: 'Choose an assistant' }));
     fireEvent.click(screen.getByRole('radio', { name: /Sample provider A/ }));
     await dock.findByRole('button', { name: 'Model: Sample Large' });
     const composer = dock.getByPlaceholderText<HTMLTextAreaElement>('Ask the assistant to do something…');

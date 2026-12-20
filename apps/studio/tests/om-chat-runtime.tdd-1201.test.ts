@@ -330,7 +330,7 @@ it('shows the scan error in the chat dock and clears it after retrying in the pi
   let fail = true;
   host.api.settings = async ({ refresh }) => refresh && fail ? unavailable : { ok: true, value: host.catalogue() };
   render(createElement(OMChatPane, { ...host, sample: false, available: true, open: true, toggle() {} }));
-  fireEvent.click(await screen.findByRole('button', { name: 'Choose AI runtime' }));
+  fireEvent.click(await screen.findByRole('button', { name: 'Choose an assistant' }));
   fireEvent.click(await screen.findByRole('button', { name: 'Rescan PATH' }));
   const notice = 'Could not check local AI tools. Rescan to try again.';
   expect(await screen.findByText(notice)).toBeDefined();

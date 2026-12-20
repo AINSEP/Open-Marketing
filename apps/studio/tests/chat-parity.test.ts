@@ -139,7 +139,7 @@ it('renders real model and effort drop-ups in sample mode and never writes previ
     const user = userEvent.setup();
     render(createElement(OMChatPane, { ...host.props, sample: true, available: true, open: true, toggle() {} }), { wrapper: TestChatProviders });
     expect(screen.queryByRole('button', { name: 'Agents' })).toBeNull();
-    expect(screen.getByRole('button', { name: 'Choose AI runtime' })).toBeDefined();
+    expect(screen.getByRole('button', { name: 'Choose an assistant' })).toBeDefined();
     expect(screen.getByRole('button', { name: 'Chat history' })).toBeDefined();
     expect(screen.queryByRole('combobox')).toBeNull();
     await user.click(screen.getByRole('button', { name: 'Reasoning: Low' }));
@@ -176,7 +176,7 @@ it('uses the runtime picker for server effort and closes its menu before the doc
     await host.props.session.refresh();
     const user = userEvent.setup();
     render(createElement(OMChatPane, { ...host.props, sample: false, available: true, open: true, toggle() { closes++; } }), { wrapper: TestChatProviders });
-    const runtime = screen.getByRole('button', { name: 'Choose AI runtime' });
+    const runtime = screen.getByRole('button', { name: 'Choose an assistant' });
     const reasoning = screen.getByRole('button', { name: 'Reasoning: Low' });
     expect(runtime.nextElementSibling).toBe(reasoning);
     expect(screen.queryByRole('combobox', { name: 'Server model reasoning' })).toBeNull();
@@ -685,7 +685,7 @@ it('shows honest unavailable reasons in the published picker and the exact Antig
  try {
   await host.props.session.refresh(); const user = userEvent.setup();
   render(createElement(OMChatPane, { ...host.props, sample: false, available: true, open: true, toggle() {} }), { wrapper: TestChatProviders });
-  await user.click(screen.getByRole('button', { name: 'Choose AI runtime' }));
+  await user.click(screen.getByRole('button', { name: 'Choose an assistant' }));
   expect(screen.getByRole('radio', { name: /OpenCode/ }).textContent).toMatch(/sign-in required/i);
   expect(pickerAgents({ runtimes: config.runtimes!, selection: { agentId: 'opencode' } }).find(row => row.id === 'opencode'))
     .toMatchObject({ authStatus: 'missing', diagnostic: 'Required native-tool OFF policy is unsupported.' });
