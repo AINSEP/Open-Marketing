@@ -88,12 +88,24 @@ export function mailProviderDefinitions(required: { readers?: ProviderReaders })
     const readers = required.readers;
     if (!readers) return [];
     return [
-        { ...serviceDefinition({ name: 'om_mail_provider_get', capability: 'See your email setup and selected sender. Connected means one saved connection, not verified sending or consent. For an unsent email use om_email_draft_save. Open the provider’s secure Connect control when setup is missing', policy: 'read', schema: z.strictObject({}),
+        { ...serviceDefinition({ name: 'om_mail_provider_get', capability: `Show the workspace's selected email provider and saved sender.
+Use when: You want to check which service is configured to send email or find available connections.
+Don't use when: You need to verify the sender's domain — use om_email_readiness instead.
+Arguments: The selected provider comes from the current workspace. A connected status refers to a saved connection, not verified delivery.
+Returns: The selected provider, alertFrom and candidate statuses. Read selected to identify the current provider.
+Side effects: None; read-only.
+Fails when: Saved mail settings cannot be read (unavailable)`, policy: 'read', schema: z.strictObject({}),
             ownerRoute: 'mailProvider', outputSchema: mailProviderSettingsSchema,
             invoke: ({ context }) => readMailProviderSummary({ ...readers, context }) }),
             search: { keywords: ['email setup', 'mail connection', 'sender'],
                 queries: ['Which email service is connected?', 'What sender am I currently using?'] } },
-        { ...serviceDefinition({ name: 'om_mail_provider_set', capability: 'Choose which connected mail service to use', policy: 'write', schema: mailProviderSelectionSchema,
+        { ...serviceDefinition({ name: 'om_mail_provider_set', capability: `Choose the connected mail provider and sender for the workspace.
+Use when: You want to switch email sending service or set the From address.
+Don't use when: You only need to inspect the current setup — use om_mail_provider_get instead.
+Arguments: Use an already connected plugin ID from om_mail_provider_get. Omit alertFrom to preserve it or pass null to clear the override.
+Returns: The saved provider selection and From address. Verify the domain separately with om_email_readiness.
+Side effects: Changes local provider and sender preferences. It sends no email and grants no consent.
+Fails when: The selected provider lacks a usable saved connection or the sender address is invalid (invalid_input), or the caller is unauthorized (forbidden)`, policy: 'write', schema: mailProviderSelectionSchema,
             ownerRoute: 'setMailProvider', outputSchema: mailProviderSelectionSchema,
             invoke: ({ context, value }) => putMailProviderSettings({ ...readers, context, ...value }) }),
             search: { keywords: ['change email provider', 'mail sender', 'connection'],
@@ -108,10 +120,22 @@ export function conversionSettingsDefinitions(required: { integrations?: AddonTo
     const integrations = required.integrations;
     if (!integrations?.conversionSettings || !integrations.setConversionSettings) return [];
     return [
-        serviceDefinition({ name: 'integrations_conversion_settings_get', capability: 'Conversion settings', policy: 'read', schema: setConversionSettingsSchema.pick({ pluginId: true }),
+        serviceDefinition({ name: 'integrations_conversion_settings_get', capability: `Read the saved conversion tracking configuration for a plugin.
+Use when: You want to see values such as conversion IDs, event settings or a pixel identifier when its plugin declares them.
+Don't use when: You want to save different conversion settings — use integrations_conversion_settings_set instead.
+Arguments: Use the installed plugin ID, not its connection ID.
+Returns: An object with declaration and values. Read declaration before changing any settings.
+Side effects: None; read-only.
+Fails when: The caller is outside the owning workspace (forbidden) or the plugin configuration cannot be read (unavailable)`, policy: 'read', schema: setConversionSettingsSchema.pick({ pluginId: true }),
             ownerRoute: 'integrationConversionSettings', outputSchema: conversionSettingsStatusSchema,
             invoke: async ({ context, value, signal }) => integrations.conversionSettings!({ context, ...value }, { signal }) }),
-        serviceDefinition({ name: 'integrations_conversion_settings_set', capability: 'Conversion settings', policy: 'write', schema: setConversionSettingsSchema,
+        serviceDefinition({ name: 'integrations_conversion_settings_set', capability: `Save the conversion settings declared by an installed plugin.
+Use when: You want to update an ad platform conversion ID or another non-secret tracking setting.
+Don't use when: You only want to inspect the currently saved tracking setup — use integrations_conversion_settings_get instead.
+Arguments: Read declaration first with integrations_conversion_settings_get. Use the exact declared fields and formats, and request owner approval.
+Returns: The pluginId, declaration and saved values. Read values to verify the saved configuration.
+Side effects: Changes local non-secret conversion settings. It does not create conversion events or grant consent.
+Fails when: The supplied values do not match the declaration (invalid_input), the declaration is missing (forbidden), or the payload is too large (limit_exceeded)`, policy: 'write', schema: setConversionSettingsSchema,
             delegatedOwnerApproval: true, ownerRoute: 'setIntegrationConversionSettings', outputSchema: conversionSettingsStatusSchema,
             invoke: async ({ context, value: request, signal }) => integrations.setConversionSettings!({ context, request }, { signal }) }),
     ];

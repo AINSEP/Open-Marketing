@@ -11,17 +11,35 @@ import { serviceDefinition } from './service-definition.js';
 
 export function safetyReadDefinitions({ services }: { services: OwnerServices }) {
     const empty = z.strictObject({});
-    const id = z.strictObject({ id: resourceId });
+    const id = z.strictObject({ id: resourceId.describe('Approval card ID from the approvals list.') });
     return [
-        serviceDefinition({ name: 'om_approvals_list', capability: 'Scoped pending approvals', schema: pageQuerySchema, policy: 'read', ownerRoute: 'approvals', outputSchema: routes.approvals.schema,
+        serviceDefinition({ name: 'om_approvals_list', capability: `List pending approval cards in the workspace.
+Use when: You want to see which exact actions need attention.
+Don't use when: You already have a card ID and need its details — use om_approvals_get instead.
+Arguments: Pass the returned cursor to continue through the queue.
+Returns: A page of cards in items. Use cardId to open the detailed request.
+Side effects: None; read-only.
+Fails when: The page arguments or a returned card fail validation (invalid_input)`, schema: pageQuerySchema, policy: 'read', ownerRoute: 'approvals', outputSchema: routes.approvals.schema,
             invoke: ({ context, value: query, signal }) => readApprovals({ context, services, query }, { signal }) }),
-        serviceDefinition({ name: 'om_approvals_get', capability: 'Scoped exact approval', schema: id, policy: 'read', ownerRoute: 'approval', outputSchema: routes.approval.schema,
+        serviceDefinition({ name: 'om_approvals_get', capability: `Read the details of one exact approval card.
+Use when: You want to see what a particular approval request covers before deciding.
+Don't use when: You need to find pending requests or their IDs — use om_approvals_list instead.
+Arguments: Use the cardId from the approvals list as id.
+Returns: The scoped card with the proposed action and reviewed details.
+Side effects: None; read-only.
+Fails when: The card is absent or outside this workspace (forbidden)`, schema: id, policy: 'read', ownerRoute: 'approval', outputSchema: routes.approval.schema,
             invoke: async ({ context, value, signal }) => {
                 const found = await services.confirmations.get({ context, cardId: value.id }, { signal });
                 if (!found.ok) return found;
                 return found.value ? readCard({ input: found.value }) : localFailure({ code: 'forbidden', message: 'Card unavailable in scope' });
             } }),
-        serviceDefinition({ name: 'om_allowance_view', capability: 'Generation allowance view', schema: empty, policy: 'read', ownerRoute: 'allowance', outputSchema: routes.allowance.schema,
+        serviceDefinition({ name: 'om_allowance_view', capability: `Show how much of the daily creative generation allowance is left.
+Use when: You need to see the daily allowance and remaining funds for image generation.
+Don't use when: You need the saved setting revision for an edit — use om_allowance_get instead.
+Arguments: The active workspace and allowance day determine the balance.
+Returns: An object with daily, remaining and timezone. Read remaining for the amount still available.
+Side effects: None; read-only.
+Fails when: The allowance balance lookup was cancelled (cancelled) or its workspace context is invalid (invalid_input)`, schema: empty, policy: 'read', ownerRoute: 'allowance', outputSchema: routes.allowance.schema,
             invoke: ({ context, signal }) => services.safety.getGenerationAllowanceView({ context }, { signal }) }),
     ];
 }
@@ -33,18 +51,42 @@ export function safetyReadDefinitions({ services }: { services: OwnerServices })
  */
 export function safetyDefinitions({ services, context }: { services: OwnerServices; context: CallContext }) {
     const empty = z.strictObject({});
-    const account = z.strictObject({ accountId: idSchema });
+    const account = z.strictObject({ accountId: idSchema.describe('External ad account ID for the scoped safety check or halt.') });
     // A chat request needs an exact one-time owner answer. Direct owner controls retain
     // their existing behavior, and the safety service still checks the caller's identity.
     const exactApproval = context.principal.kind === 'agent' ? true as const : undefined;
     return [
-        serviceDefinition({ name: 'om_safety_status', capability: 'Safety status', schema: account, policy: 'read',
+        serviceDefinition({ name: 'om_safety_status', capability: `Read local dispatch safety status for an ad account.
+Use when: You need to know whether the account is halted or see the local reservation totals.
+Don't use when: You need to stop the account's dispatch now — use om_halt_account instead.
+Arguments: Use the ad account ID from its campaign target or saved binding.
+Returns: A snapshot with halted and local accounting fields. Read halted to check the dispatch block.
+Side effects: None; read-only.
+Fails when: The account's stored reservation currencies or total cannot be compared (forbidden)`, schema: account, policy: 'read',
             invoke: ({ context, value, signal }) => services.safety.snapshot({ context, ...value }, { signal }) }),
-        serviceDefinition({ name: 'om_allowance_get', capability: 'Generation allowance settings', schema: empty, policy: 'read',
+        serviceDefinition({ name: 'om_allowance_get', capability: `Read the saved daily creative generation allowance.
+Use when: You want the configured generation cap, its time zone or the revision before an edit.
+Don't use when: You need to see how much of today's allowance remains — use om_allowance_view instead.
+Arguments: This reads the active workspace's setting.
+Returns: An object with amount, dayTimezone and revision. Use revision to prepare an edit.
+Side effects: None; read-only.
+Fails when: The generation settings cannot be read in the current context (invalid_input)`, schema: empty, policy: 'read',
             invoke: ({ context, signal }) => services.safety.getGenerationAllowance({ context }, { signal }) }),
-        { ...serviceDefinition({ name: 'om_allowance_set', capability: 'Owner-only generation allowance setting. In Studio chat, open Settings → Allowance and stage a revision-checked owner proposal with page.fill instead of applying a change', schema: generationAllowanceSettingsSchema, policy: 'write', ownerOnly: true,
+        { ...serviceDefinition({ name: 'om_allowance_set', capability: `Change the daily allowance for paid creative generation.
+Use when: You are the owner and want to adjust how much generation can spend per day.
+Don't use when: You mean the text message spending cap — use om_paid_sending_allowance_set instead.
+Arguments: Read the current revision with om_allowance_get and use USD cents. In Studio chat, open Settings → Allowance and stage the revision-checked proposal using page.fill.
+Returns: The saved allowance with its new revision. Read amount to confirm the cap.
+Side effects: Changes the local generation allowance. It does not change the ad account budget or pay for generation.
+Fails when: The revision is stale (conflict), the currency or timezone is invalid (invalid_input), or the caller is not the scoped owner (forbidden)`, schema: generationAllowanceSettingsSchema, policy: 'write', ownerOnly: true,
             invoke: ({ context, value: settings, signal }) => services.safety.setGenerationAllowance({ context, settings }, { signal }) }), exactApproval },
-        { ...serviceDefinition({ name: 'om_halt_account', sideEffects: 'local', capability: 'Account halt: blocks local dispatch, then pauses deployed campaigns on bound ad accounts; remoteStatus reports the readback', schema: account, policy: 'write', ownerOnly: true, ownerRoute: 'halt',
+        { ...serviceDefinition({ name: 'om_halt_account', sideEffects: 'local', capability: `Halt local dispatch for one ad account and attempt to pause deployed campaigns.
+Use when: You need an emergency stop for a specific bound ad account.
+Don't use when: You want to pause one campaign while leaving the account enabled — use om_campaign_pause instead.
+Arguments: Use the exact external ad account ID. An assistant needs the owner's exact approval.
+Returns: A halt receipt with haltId and remoteStatus. Verify remoteStatus before relying on the platform stop.
+Side effects: Commits the local halt first and attempts supported remote stops. A pending or uncertain remote status does not establish that the platform stopped.
+Fails when: The requested halt or remote stop target lacks account authority (forbidden), or the stop target list is invalid (invalid_input)`, schema: account, policy: 'write', ownerOnly: true, ownerRoute: 'halt',
             invoke: ({ context, value, signal }) => services.safety.halt({ context, adAccountId: value.accountId }, { signal }) }), exactApproval },
     ];
 }
@@ -52,9 +94,21 @@ export function safetyDefinitions({ services, context }: { services: OwnerServic
 export function paidSendingDefinitions({ services }: { services: Pick<OmFeatureServices, 'paidSending'> }) {
     if (!services.paidSending) return [];
     return [
-        serviceDefinition({ name: "om_paid_sending_allowance_get", capability: "Paid-sending allowance get", policy: "read", schema: z.strictObject({}),
+        serviceDefinition({ name: "om_paid_sending_allowance_get", capability: `Read the workspace's daily allowance for paid messages.
+Use when: You want the saved text messaging limit or the revision for an edit.
+Don't use when: You mean the creative generation budget — use om_allowance_get instead.
+Arguments: The current workspace determines the paid sending settings.
+Returns: A settings object with dailyLimit, timezone and revision. Use revision for a future edit.
+Side effects: None; read-only.
+Fails when: The message allowance read is interrupted (cancelled) or the accounting caller is unauthorized (forbidden)`, policy: "read", schema: z.strictObject({}),
             invoke: ({ context, signal }) => services.paidSending!.get({ context }, { signal }) }),
-        serviceDefinition({ name: "om_paid_sending_allowance_set", capability: "Paid-sending allowance set", policy: "write", delegatedOwnerApproval: true, schema: paidSendingAllowanceSchema,
+        serviceDefinition({ name: "om_paid_sending_allowance_set", capability: `Change the daily spending limit for paid messages.
+Use when: You want to raise or lower the daily cap used for paid sends such as SMS.
+Don't use when: You only need to check the current cap — use om_paid_sending_allowance_get instead.
+Arguments: Use the latest revision from om_paid_sending_allowance_get, set the dailyLimit in USD cents and specify the time zone.
+Returns: Saved paid-sending settings with the new revision. Read dailyLimit to confirm the change.
+Side effects: Updates the message allowance; time zone changes apply at the next boundary. Nothing is sent.
+Fails when: The paid-sending setting changed (conflict), or the currency or time zone is invalid (invalid_input)`, policy: "write", delegatedOwnerApproval: true, schema: paidSendingAllowanceSchema,
             invoke: ({ context, value: settings, signal }) => services.paidSending!.set({ context, settings }, { signal }) }),
     ];
 }

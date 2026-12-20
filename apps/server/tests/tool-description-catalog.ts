@@ -4,31 +4,34 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { bootServer } from '../src/composition/index.js';
-import { type SurfaceCommand } from '../src/composition/om-command-surface.js';
+import type { SurfaceCommand } from '../src/composition/om-command-surface.js';
 import { createNodeBootIo } from '../src/composition/serve.js';
 
-// Use the same boot evidence and command surface as om-tool-ranking.test.ts.
-export async function withBootCatalog(required: {
-    run(input: { commands: readonly SurfaceCommand[] }): Promise<void> | void;
-}) {
-    const root = await mkdtemp(join(tmpdir(), 'om-command-description-'));
-    const studioRoot = join(root, 'studio');
-    const projectRoot = fileURLToPath(new URL('../../../', import.meta.url));
-    await mkdir(studioRoot);
-    await writeFile(join(studioRoot, 'index.html'), '<!doctype html><title>Ranking test</title>');
-    const native = createNodeBootIo({ projectRoot, studioRoot, ready() {} });
-    let commands: readonly SurfaceCommand[] = [];
-    const running = await bootServer({
-        io: { ...native, async catalogEvidence(evidence) { commands = evidence.commands; } },
-        env: { OM_STATE_ROOT: join(root, 'state') },
-        clock: { now: () => 1000 }, ids: { next: () => randomUUID() }, observer: { observe() {} },
-    });
+export async function withToolDescriptionCatalog({ check }: {
+    check(commands: readonly SurfaceCommand[]): Promise<void> | void;
+}): Promise<void> {
+    const root = await mkdtemp(join(tmpdir(), 'om-tool-descriptions-'));
     try {
+        const studioRoot = join(root, 'studio');
+        const projectRoot = fileURLToPath(new URL('../../../', import.meta.url));
+        await mkdir(studioRoot);
+        await writeFile(join(studioRoot, 'index.html'), '<!doctype html><title>Tool description tests</title>');
+        const native = createNodeBootIo({ projectRoot, studioRoot, ready() {} });
+        let commands: readonly SurfaceCommand[] = [];
+        const running = await bootServer({
+            io: { ...native, async catalogEvidence(evidence) { commands = evidence.commands; } },
+            env: { OM_STATE_ROOT: join(root, 'state') },
+            clock: { now: () => 1000 }, ids: { next: () => randomUUID() }, observer: { observe() {} },
+        });
         if (!running.ok) throw new Error(running.error.message);
-        await required.run({ commands });
+        try {
+            if (commands.length === 0) throw new Error('The boot catalog contained no commands');
+            await check(commands);
+        } finally {
+            await running.value.stop({});
+        }
     } finally {
-        if (running.ok) await running.value.stop({});
-        // Jini seals plugin snapshot directories. Make their contents removable before cleanup.
+        // Jini seals the plugin snapshot directories.
         const entries = await readdir(root, { recursive: true, withFileTypes: true });
         await Promise.all(entries.filter(entry => entry.isDirectory()).map(entry =>
             chmod(join(entry.parentPath, entry.name), 0o700)));

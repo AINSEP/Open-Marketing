@@ -24,39 +24,39 @@ const positiveMoney = moneySchema.refine(value => value.minorUnits > 0);
 const countries = z.array(z.string().regex(/^[A-Z]{2}$/)).min(1).max(20)
   .refine(values => new Set(values).size === values.length);
 const localTargeting = z.discriminatedUnion("kind", [
-  z.strictObject({ kind: z.literal("postal"), codes: z.array(z.string().trim().min(1).max(20)).min(1).max(200)
-    .refine(values => new Set(values).size === values.length) }),
-  z.strictObject({ kind: z.literal("radius"), latitude: z.number().min(-90).max(90),
-    longitude: z.number().min(-180).max(180), radiusKm: z.number().positive().max(20040) }),
+  z.strictObject({ kind: z.literal("postal").describe("Target a list of postal codes within one country."), codes: z.array(z.string().trim().min(1).max(20)).min(1).max(200)
+    .refine(values => new Set(values).size === values.length).describe("Distinct postal codes for the selected country.") }),
+  z.strictObject({ kind: z.literal("radius").describe("Target a circle around a geographic point."), latitude: z.number().min(-90).max(90).describe("Centre latitude in decimal degrees."),
+    longitude: z.number().min(-180).max(180).describe("Centre longitude in decimal degrees."), radiusKm: z.number().positive().max(20040).describe("Targeting radius in kilometres.") }),
 ]);
 /** Vendor-neutral ad copy; each ad-network plugin maps callToAction to its own button values. */
 export const adCallToActionSchema = z.enum(["learn_more", "shop_now", "sign_up", "contact_us", "book_now", "download", "subscribe", "get_quote"]);
 const copyText = ({ max }: { max: number }) => z.string().trim().min(1).max(max);
 export const adCopySchema = z.strictObject({
-  headline: copyText({ max: 255 }).optional(), primaryText: copyText({ max: 2200 }).optional(),
-  description: copyText({ max: 255 }).optional(), callToAction: adCallToActionSchema.optional(),
+  headline: copyText({ max: 255 }).optional().describe("Headline to show in the ad."), primaryText: copyText({ max: 2200 }).optional().describe("Main ad text."),
+  description: copyText({ max: 255 }).optional().describe("Short secondary copy for the ad."), callToAction: adCallToActionSchema.optional().describe("Action the viewer should take from the ad button."),
 });
 export type AdCopy = z.infer<typeof adCopySchema>;
 export type AdCallToAction = z.infer<typeof adCallToActionSchema>;
 const target = z.strictObject({
-  options: z.record(z.string(), z.string()).optional(),
-  pluginId: idSchema, connectionId: idSchema, accountId: idSchema, dailyBudget: positiveMoney, expectedExposure: positiveMoney,
+  options: z.record(z.string(), z.string()).optional().describe("Optional targeting or placement settings defined by the destination plugin."),
+  pluginId: idSchema.describe("Installed ad platform plugin ID."), connectionId: idSchema.describe("Saved integration connection ID."), accountId: idSchema.describe("Ad account ID bound to the connection."), dailyBudget: positiveMoney.describe("Requested daily budget for this account."), expectedExposure: positiveMoney.describe("Projected exposure for this destination over the campaign flight."),
 }).refine(value => value.dailyBudget.currency === value.expectedExposure.currency);
 /** V2 intent, never deployment authority. Per-account exposure is not a hard cap or FX conversion.
  * Strict JSON <=64 KiB; each ad carries its explicit HTTP(S) destination and optional neutral copy. No v1 decoder.
  * @example neutralCampaignLaunchSchema.safeParse({ schemaVersion: 2, ...intent })
  */
 export const neutralCampaignLaunchSchema = z.preprocess((value, context) => boundLaunchJson({ value, context }), z.strictObject({
-  schemaVersion: z.literal(2), operationId: idSchema, name: z.string().trim().min(1).max(200),
-  objective: z.enum(["traffic", "leads", "sales"]),
-  schedule: z.strictObject({ window: timeWindowSchema.refine(value => value.end <= 8640000000000000),
-    timezone: z.string().min(1).max(100).refine(value => validTimezone({ value })) }),
-  audience: z.strictObject({ countries, localTargeting: localTargeting.optional(),
-    ageRange: z.strictObject({ min: z.int().positive(), max: z.int().positive() })
-      .refine(value => value.min <= value.max, { message: "Minimum age must not exceed maximum age" }).optional(),
+  schemaVersion: z.literal(2).describe("Version of the vendor-neutral campaign plan."), operationId: idSchema.describe("Stable identifier of the new campaign plan."), name: z.string().trim().min(1).max(200).describe("Name shown in the saved campaign list."),
+  objective: z.enum(["traffic", "leads", "sales"]).describe("Primary goal of the campaign."),
+  schedule: z.strictObject({ window: timeWindowSchema.refine(value => value.end <= 8640000000000000).describe("Start and end of the campaign flight."),
+    timezone: z.string().min(1).max(100).refine(value => validTimezone({ value })).describe("IANA time zone for presenting the schedule.") }).describe("Campaign dates and local time zone."),
+  audience: z.strictObject({ countries: countries.describe("Country codes for the target audience."), localTargeting: localTargeting.optional().describe("Optional radius or postal-code targeting."),
+    ageRange: z.strictObject({ min: z.int().positive().describe("Minimum age in years."), max: z.int().positive().describe("Maximum age in years.") })
+      .refine(value => value.min <= value.max, { message: "Minimum age must not exceed maximum age" }).optional().describe("Optional audience age range."),
     searchTerms: z.array(z.string().trim().min(1).max(80)).min(1).max(50)
-      .refine(values => new Set(values.map(value => value.toLowerCase())).size === values.length).optional(),
-  }).refine(value => value.localTargeting?.kind !== "postal" || value.countries.length === 1),
+      .refine(values => new Set(values.map(value => value.toLowerCase())).size === values.length).optional().describe("Optional distinct search terms for search advertising."),
+  }).refine(value => value.localTargeting?.kind !== "postal" || value.countries.length === 1).describe("Audience geography and optional targeting details."),
   ads: z.array(z.strictObject({ creativeId: idSchema, destinationUrl: z.url({ protocol: /^https?$/ }).max(2048), ...adCopySchema.shape })).min(1).max(20)
     .refine(values => new Set(values.map(value => value.creativeId)).size === values.length),
   creativeDigest: digestSchema,

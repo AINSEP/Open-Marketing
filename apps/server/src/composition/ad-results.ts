@@ -6,7 +6,7 @@ import { campaignResultsQuerySchema, type MetricDay, type MetricsRepoPort } from
 import { capabilityToolName } from './agent-plugin-backends.js';
 import { localFailure } from './local-auth.js';
 
-export const adResultsQuerySchema = campaignResultsQuerySchema.extend({ vendorAdId: idSchema });
+export const adResultsQuerySchema = campaignResultsQuerySchema.extend({ vendorAdId: idSchema.describe("Exact ad identifier assigned by the ad platform.") });
 type AdResultsQuery = z.infer<typeof adResultsQuerySchema>;
 const planSchema = z.strictObject({ campaignId: idSchema, deploymentOperationId: idSchema });
 const rowSchema = z.strictObject({ day: z.iso.date(), metrics: metricValuesSchema,

@@ -7,7 +7,7 @@ import { serviceDefinition } from './service-definition.js';
 
 const maxItems = 25;
 const assetIds = z.array(idSchema).min(1).max(maxItems).refine(ids => new Set(ids).size === ids.length, 'Choose distinct media items');
-const batchInput = z.strictObject({ assetIds: assetIds.min(2) });
+const batchInput = z.strictObject({ assetIds: assetIds.min(2).describe('Distinct media IDs selected for the reviewed batch.') });
 const emptyInput = z.strictObject({});
 const reviewSchema = z.strictObject({ ids: assetIds, names: z.array(z.string().min(1).max(4096)).min(1).max(maxItems) })
     .refine(review => review.ids.length === review.names.length, 'Every item needs a name');
@@ -17,12 +17,24 @@ type MediaCall = { media: MediaLibrary; context: CallContext; signal?: AbortSign
 export function mediaBatchDefinitions({ media }: { media?: MediaLibrary }): OmToolDefinition[] {
     if (!media) return [];
     const trash = { ...serviceDefinition({ name: 'om_media_trash_batch', schema: batchInput, policy: 'destructive',
-        capability: 'Move several files to Trash together. Review 2–25 media assets or 2–25 filed documents. Use om_media_trash for one item',
+        capability: `Move a group of selected media items to Trash.
+Use when: You selected two to twenty-five items to remove from the active library together.
+Don't use when: You want to move just one item — use om_media_trash instead.
+Arguments: Use assetIds from the Media list. Review either media assets or filed documents in one batch.
+Returns: An object with moved IDs and failed items. Check both to see which moves completed.
+Side effects: Moves only the reviewed items to Trash. It preserves them for restoration.
+Fails when: An item is no longer active (conflict), the group mixes files with filed documents (invalid_input), or the review exceeds the size bound (limit_exceeded)`,
         invoke: async () => localFailure({ code: 'forbidden', message: 'A reviewed media batch is required' }) }),
         search: { keywords: ['bulk remove', 'trash photos', 'delete several files'],
             queries: ['Move these pictures to Trash together.', 'Can you take all of these selected files out of my Library?'] } };
     const empty = { ...serviceDefinition({ name: 'om_media_empty_trash', schema: emptyInput, policy: 'destructive',
-        capability: 'Empty the media Trash. One review covers up to 25 items. This cannot be undone',
+        capability: `Permanently clear the contents of the media Trash after review.
+Use when: You want to erase everything currently in Trash and the full list fits in one approval.
+Don't use when: You only want to remove one trashed item — use om_media_purge instead.
+Arguments: The tool loads the items itself and reviews at most 25 at once.
+Returns: An object with removed IDs and individual failures. Check failed before assuming Trash is empty.
+Side effects: Permanently deletes only the items frozen in the approval. Files added to Trash later are left alone.
+Fails when: Trash is already empty (conflict), or there are too many items or too much review text (limit_exceeded)`,
         invoke: async () => localFailure({ code: 'forbidden', message: 'An exact Trash review is required' }) }),
         search: { keywords: ['empty trash', 'deleted files', 'permanent delete all'],
             queries: ['Empty all the deleted files from the library trash.', 'Can you permanently clear out the Library trash?'] } };

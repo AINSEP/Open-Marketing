@@ -12,14 +12,68 @@ import { searchTermsInputSchema, searchTermsReport } from "./search-terms.ts";
 import type { AccountBinding, GoogleTransportPort, OperationJournalPort, OperationRecord, Receipt, SearchPlan, ToolName } from "./types.ts";
 
 export const descriptions: Record<ToolName, string> = {
-  list_accounts: "Read the one host-scoped Google account; never enumerates foreign accounts.",
-  read_campaign: "Read the complete bounded Search hierarchy and status.", read_budget: "Read a non-shared average daily budget; it is not a hard daily cap.",
-  report: "Read account-local served cost, clicks and impressions for at most 31 days.",
-  create_paused: "Create one bounded Search hierarchy with all serving entities PAUSED.",
-  activate: "Activate the exact reviewed controlled plan; requires current exact spend authority.",
-  set_budget: "Change one average daily budget under a new exact spend approval.",
-  pause: "Pause the specified controlled Search hierarchy with normal write authority.",
-  reconcile: "Read back an uncertain operation; never blindly retries it.",
+  list_accounts: `Read the one Google Ads account scoped to this connection.
+Use when: You need the connected customer ID, currency, time zone or whether it is a test account.
+Don't use when: You need the settings for one campaign — use vendor_google_ads_read_campaign instead.
+Arguments: The account is chosen by the host's verified connection binding.
+Returns: An account object with customerId, currency, timezone and testAccount. Use customerId to identify the bound account.
+Side effects: None; read-only.
+Fails when: The connection or account fails the Google tool binding check (forbidden).`,
+  read_campaign: `Read a bounded Google Search campaign hierarchy with its current settings.
+Use when: You want to inspect the campaign, ad groups, ads and status for a known campaign ID.
+Don't use when: You only need the currently configured average daily budget — use vendor_google_ads_read_budget instead.
+Arguments: Provide the numeric campaign ID for the scoped Google Ads customer.
+Returns: A hierarchy with status, budget fields and related entities. Use campaignId and status to identify the current campaign.
+Side effects: None; read-only.
+Fails when: The campaign ID is invalid (invalid_input) or the account binding does not match (forbidden).`, read_budget: `Read the configured average daily budget for one Google Search campaign.
+Use when: You need to check the current non-shared budget and the account currency.
+Don't use when: You want actual served costs over a date range — use vendor_google_ads_report instead.
+Arguments: Provide the numeric campaign ID. Read the amount in account-currency micros. The budget represents an average.
+Returns: A campaign hierarchy including averageDailyBudgetMicros, currency and sharedBudget. Use these fields to interpret the amount.
+Side effects: None; read-only.
+Fails when: The budget query fails validation (invalid_input) or the Google account scope does not match (forbidden).`,
+  report: `Read daily served cost, clicks and impressions for the connected Google Ads account.
+Use when: You need a bounded account report rather than a configured budget.
+Don't use when: You want individual search terms for a campaign — use vendor_google_ads_search_terms_report instead.
+Arguments: Use account-local calendar dates, at most 31 days. Cost is served cost in currency micros.
+Returns: An account report with items, currency and timezone. Read each item's date and costMicros for daily totals.
+Side effects: None; read-only.
+Fails when: Report input is invalid (invalid_input) or the named Google connection and account are outside the binding (forbidden).`,
+  create_paused: `The legacy command for creating a paused Google Search campaign is unavailable here.
+Use when: You are identifying which legacy API corresponds to a paused Search plan.
+Don't use when: You want to create a real paused Google campaign through this catalog — use om_campaign_deploy_paused instead.
+Arguments: The legacy command expects the full reviewed Search plan, including budget, targeting and ad content.
+Returns: No creation receipt is produced by this hosted legacy command.
+Side effects: None while unavailable. It performs no provider writes.
+Fails when: The hosted legacy path requires a durable controlled-plan journal and verified billing evidence (unavailable).`,
+  activate: `The legacy Google Search activation command is unavailable here.
+Use when: You need to understand an older campaign activation reference in Google tool records.
+Don't use when: You want to activate an eligible paused campaign with exact approval — use om_campaign_activate instead.
+Arguments: The legacy command takes the numeric Google Search campaign ID.
+Returns: No activation receipt is returned by the hosted legacy command.
+Side effects: None while unavailable. It does not start ads.
+Fails when: The hosted account does not have the controlled plan journal and billing evidence required by this command (unavailable).`,
+  set_budget: `The legacy Google Search budget-change command is unavailable here.
+Use when: You need to identify a legacy operation that references an average daily budget change.
+Don't use when: You want to inspect a campaign's current budget — use vendor_google_ads_read_budget instead.
+Arguments: The legacy input uses Google campaignId and averageDailyBudgetMicros as integer currency micros.
+Returns: No budget update receipt is produced by this hosted command.
+Side effects: None while unavailable. It leaves the campaign budget alone.
+Fails when: Hosted legacy budget changes require verified billing evidence and a durable control journal (unavailable).`,
+  pause: `The legacy direct Google Search pause command is unavailable here.
+Use when: You need to identify a legacy Google pause operation.
+Don't use when: You want to stop a campaign that Open Marketing deployed to Google Ads — use om_campaign_pause instead.
+Arguments: The legacy command takes the numeric Google Search campaign ID.
+Returns: No platform pause receipt is returned by the hosted legacy command.
+Side effects: None while unavailable. It does not stop the campaign at the provider.
+Fails when: The legacy pause cannot run without its hosted controlled-plan journal and billing binding (unavailable).`,
+  reconcile: `The legacy Google campaign readback command is unavailable here.
+Use when: You need to identify the older operation for recovering a Google write receipt.
+Don't use when: You want to recover a paused deployment or activation through the workspace — use om_campaign_reconcile_deployment instead.
+Arguments: For workspace reconciliation, use the deployment or activation operation ID from the campaign detail.
+Returns: No readback is returned by this hosted legacy command.
+Side effects: None while unavailable. It never retries an uncertain Google write.
+Fails when: Reconciliation cannot use an unconfigured legacy operation journal (unavailable).`,
 };
 
 const unavailableReason = "NEEDS: Google durable controlled-plan journal and verified billing evidence";
@@ -34,8 +88,20 @@ const defined = definePluginTools({ tools: [...Object.entries(toolInputSchemas).
   ...(effects[name as ToolName].every(effect => effect === "read") && name !== "reconcile"
     ? { capabilityId: "google-ads.reporting.v1" } : { unavailableReason }),
 })),
-{ name: "search_terms_report", description: "Read a campaign's top 50 reported search terms by served cost over at most 31 account-local days. Google omits some low-volume terms, so this report never represents total waste.", inputSchema: searchTermsInputSchema, effects: ["read"], capabilityId: "search.terms.report.v1" },
-{ name: "add_negative_keyword", description: "Add one EXACT negative keyword to a Search campaign or its ad group. Existing matches do not mutate; reconcile unknown outcomes before making a new request. Text: 1–80 characters, at most 10 words; quotes, backslash and Google operator characters are rejected.", inputSchema: negativeKeywordInputSchema, effects: ["write"], capabilityId: "add.negative.keyword.v1" },
+{ name: "search_terms_report", description: `Read the highest-cost reported search terms for a Google Search campaign.
+Use when: You want query-level served cost, clicks or impressions to assess a specific campaign.
+Don't use when: You want a daily account overview — use vendor_google_ads_report instead.
+Arguments: Provide the numeric campaign ID and a half-open account-local date range of up to 31 days.
+Returns: Up to 50 rows in descending served cost. Check truncated and remember Google can omit low-volume terms.
+Side effects: None; read-only.
+Fails when: The campaign or date selection is invalid (invalid_input) or the response contains a different campaign (forbidden).`, inputSchema: searchTermsInputSchema, effects: ["read"], capabilityId: "search.terms.report.v1" },
+{ name: "add_negative_keyword", description: `Add an exact negative keyword to a Google Search campaign or ad group.
+Use when: You have reviewed a reported search term and want to exclude that exact term.
+Don't use when: You only want to inspect candidate terms — use vendor_google_ads_search_terms_report instead.
+Arguments: Use the campaign and optional ad-group IDs from verified account evidence. Provide one phrase of 1–80 characters and at most 10 words.
+Returns: created, already_present or unknown, with the exact target and resourceName when available. Reconcile unknown before another request.
+Side effects: Creates an exact-match exclusion only when no matching exclusion exists. It does not rewrite the ad or raise spend.
+Fails when: The phrase is malformed (invalid_input), account membership cannot be verified (forbidden), or negative keyword evidence is incomplete (unavailable).`, inputSchema: negativeKeywordInputSchema, effects: ["write"], capabilityId: "add.negative.keyword.v1" },
 ] });
 export const tools: PluginTool[] = defined.tools;
 export const parseTool: (required: { name: string; input: unknown }) => Outcome<unknown> = defined.parseTool;

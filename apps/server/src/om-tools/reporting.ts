@@ -13,7 +13,7 @@ import { serviceDefinition } from './service-definition.js';
  * @complexity O(1) declarations; one bounded service call per invocation.
  */
 export const savedResultsToolName = 'om_measure_results';
-const reportingQuerySchema = z.strictObject({ query: adResultsQuerySchema.partial({ vendorAdId: true }) });
+const reportingQuerySchema = z.strictObject({ query: adResultsQuerySchema.partial({ vendorAdId: true }).describe('Reporting account, date interval and optional ad ID.') });
 
 const reportActions = { export: false, schedule: false, share: false, browserImport: false } as const;
 const resultsOutput = campaignResultsSchema.extend({ leadWindow: timeWindowSchema.optional(),
@@ -27,7 +27,13 @@ function leadWindow({ value }: { value: CampaignResults }) {
     return start === null || end === null ? undefined : { start, end };
 }
 export function savedResultsDefinition(required: { reporting: NonNullable<OmFeatureServices['reporting']> }): OmToolDefinition {
-    return { ...serviceDefinition({ name: savedResultsToolName, capability: 'Campaign Results for lead attribution and ad performance. Read attributed and unattributed verified lead counts for enquiries, plus saved clicks, impressions and spend. Supply vendorAdId for saved daily ad metrics and the plan that deployed that ad', policy: 'read',
+    return { ...serviceDefinition({ name: savedResultsToolName, capability: `Read saved campaign or ad results for a date range.
+Use when: You want recent impressions, clicks, spend or verified lead counts already recorded for an account.
+Don't use when: You want to fetch new numbers from the ad platform — use om_measure_refresh instead.
+Arguments: Use the account identifiers and local reporting days. Provide vendorAdId for one ad's saved metrics and deployment plan.
+Returns: Campaign results with observations and missingDays, or the saved ad result. Check coverage and provenance before reporting totals.
+Side effects: None; read-only.
+Fails when: The reporting window or account inputs are invalid (invalid_input) or saved ad reporting is unavailable (unavailable)`, policy: 'read',
         schema: reportingQuerySchema, outputSchema: z.union([resultsOutput, adResultsSchema]),
         async invoke({ context, value, signal }) {
             const { vendorAdId, ...account } = value.query;
@@ -40,8 +46,8 @@ export function savedResultsDefinition(required: { reporting: NonNullable<OmFeat
             return { ok: true, value: { ...result.value, ...(window ? { leadWindow: window } : {}),
                 provenance: { source: 'saved_account' as const, currency, timezone, window: query.days }, reportActions } };
         } }),
-        search: { keywords: ['how are my campaigns doing', 'campaign performance results metrics'],
-            queries: ['How are my campaigns doing?'] } };
+        search: { keywords: ['campaign performance', 'saved ad results', 'historical metrics', 'verified lead counts'],
+            queries: ['How are my campaigns doing?', 'Summarize the clicks and spend already captured for these dates.'] } };
 }
 
 export function reportingDefinitions(required: { reporting?: OmFeatureServices['reporting'] }): OmToolDefinition[] {
@@ -50,12 +56,26 @@ export function reportingDefinitions(required: { reporting?: OmFeatureServices['
     return [
         savedResultsDefinition({ reporting: service }),
         ...(service.defaultAccount ? [serviceDefinition({ name: 'om_measure_account_default', schema: z.strictObject({}), policy: 'read',
-            capability: 'Find the single connected reporting account by name. Returns no default if there is more than one bound account',
+            capability: `Find the single connected account eligible for default reporting.
+Use when: You have no selected reporting account or want to discover its name and IDs.
+Don't use when: You already know which account to read — use om_measure_results instead.
+Arguments: The active workspace determines eligible reporting accounts.
+Returns: A default account result if there is exactly one eligible binding. Use its IDs in the reporting query.
+Side effects: None; read-only.
+Fails when: The lookup is cancelled (cancelled) or the connected reporting inventory cannot be read`,
             invoke: ({ context, signal }) => service.defaultAccount!({ context }, { signal }) })] : []),
-        { ...serviceDefinition({ name: 'om_measure_refresh', capability: 'Refresh campaign results or supply vendorAdId to refresh the account’s ad-grain observations', policy: 'write', sideEffects: 'local-record', schema: reportingQuerySchema,
+        { ...serviceDefinition({ name: 'om_measure_refresh', capability: `Queue a refresh of advertising metrics from the platform.
+Use when: You need newer observations in Open Marketing for a particular account and date range.
+Don't use when: You only want to read numbers already saved — use om_measure_results instead.
+Arguments: Use the account identifiers and account-local dates. Supplying vendorAdId selects ad-grain refresh for the account.
+Returns: A job receipt with the queued job ID. Check its state with om_jobs_get before reading the refreshed results.
+Side effects: Queues a platform read and stores observations locally when the job runs. It does not change campaigns or platform budgets.
+Fails when: Reporting preflight is unavailable (unavailable) or the request has invalid reporting inputs (invalid_input)`, policy: 'write', sideEffects: 'local-record', schema: reportingQuerySchema,
             invoke: ({ context, value: { query }, signal }) => service.enqueue({ context, request: {
                 pluginId: query.pluginId, connectionId: query.connectionId, accountId: query.accountId,
                 input: { grain: query.vendorAdId === undefined ? 'campaign' : 'ad', days: query.days } } }, { signal }) }),
+            search: { keywords: ['refresh metrics', 'sync ad data', 'fetch campaign performance', 'reporting update'],
+                queries: ['Fetch new performance data for this account.', 'Sync the platform report for those dates.'] },
             async preflight(input) {
                 const parsed = parseBoundary({ schema: reportingQuerySchema, input: input.input });
                 if (!parsed.ok) return parsed;

@@ -73,8 +73,14 @@ async function readiness(input: Omit<Request, 'pluginId'> & { deps: Deps }) {
  * the configured From domain, never sends, and does not disclose credentials or grant consent. */
 export function emailReadinessDefinition(deps: Deps) {
     return { ...serviceDefinition({ name: 'om_email_readiness', policy: 'read', schema: z.strictObject({}),
-        capability: 'Check whether your sending domain is verified. Returns verification status without secrets, permission, quote or consent. Use om_mail_provider_get for local connection setup',
+        capability: `Check whether your configured email sender domain is verified.
+Use when: You need the From domain's verification status before reviewing a draft.
+Don't use when: You only need the saved provider and connection — use om_mail_provider_get instead.
+Arguments: The current workspace's provider and From address come from local settings.
+Returns: An object with sender, pluginId, domainStatus and sending. Read domainStatus for verification.
+Side effects: None; read-only.
+Fails when: The saved sender configuration cannot be resolved (unavailable)`,
         invoke: input => readiness({ ...input, deps }) }),
-        search: { keywords: ['is email set up to send yet', 'mail ready', 'sender domain'],
+        search: { keywords: ['mail readiness', 'sender domain', 'domain verification', 'email setup'],
             queries: ['Is email set up to send yet?', 'Can you check whether my sending domain is verified?'] } };
 }

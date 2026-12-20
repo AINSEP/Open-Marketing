@@ -14,15 +14,15 @@ const sandboxPreview = { source: 'sandbox_preview', label: 'Sandbox preview (not
 export function creativeDefinitions(required: { creative?: CreativeToolBinding }): OmToolDefinition[] {
     const binding = required.creative;
     if (!binding) return [];
-    const generationId = z.strictObject({ generationId: idSchema.describe('Generation ID returned by the creative request.') });
+    const generationId = z.strictObject({ generationId: idSchema.describe('Generation ID from the original creation receipt.') });
     return [
-        { name: 'om_creative_generate', capability: 'Creative generation', description: `Make a free test image in the local sandbox.
-Use when: you want a placeholder image to try the creative workflow without live rendering.
-Don't use when: you already started a preview — use om_creative_status instead.
-Arguments: Use model sandbox and surface image. Supply a rights evidence ID and an epoch-millisecond deadline.
-Returns: A sandbox receipt with generationId, operationId, asyncOperationId and status. Use generationId to check progress.
-Side effects: Starts the sandbox preview lifecycle, which can save an image asset. It uses the local sandbox renderer.
-Fails when: The operation ID or request is invalid (invalid_input), the requested surface is unsupported (unavailable), or dispatch cannot verify the free sandbox allowance (forbidden).`,
+        { name: 'om_creative_generate', capability: 'Creative generation', description: `Make a free test image with the local sandbox renderer.
+Use when: You want to try an image concept or test the generation workflow without invoking a paid model.
+Don't use when: You want to crop an existing media item — use om_media_crop instead.
+Arguments: Choose model sandbox and surface image. Include actual usage-rights evidence and a request deadline in epoch milliseconds.
+Returns: A sandbox generation receipt with generationId and status. Use generationId in om_creative_status to find the saved asset.
+Side effects: Creates a local sandbox generation request and test image. It does not call a live image provider or charge money.
+Fails when: The operation ID is missing or the generation input is invalid (invalid_input).`,
             effects: ['write'], policy: 'write', revision: '2', inputSchema: toolInputSchema({ schema: creativeToolInputSchema }),
             parse: input => parseBoundary({ schema: creativeToolInputSchema, input: input.input }),
             async invoke({ context, input, operationId }) {
@@ -35,25 +35,25 @@ Fails when: The operation ID or request is invalid (invalid_input), the requeste
             search: { keywords: ['mockup', 'make test image', 'sandbox preview'],
                 queries: ['Can you make a free test image for this ad?', 'Generate a sandbox creative preview.'] },
         },
-        { ...serviceDefinition({ name: 'om_creative_status', capability: `Check the status and saved assets of a creative generation.
-Use when: you are waiting for a preview or looking for the image asset created by a completed generation.
-Don't use when: you want to stop the generation — use om_creative_cancel instead.
-Arguments: Use generationId from the request receipt.
-Returns: An object with state, dispatchState, assetIds and actualCost. Choose an asset ID from assetIds once available.
-Side effects: May reconcile stored completion, cost and media records while refreshing status. It does not submit new generation work.
-Fails when: The generation is outside scope (forbidden), or refreshed evidence differs from the saved request (protocol_mismatch).`, policy: 'read', schema: generationId,
+        { ...serviceDefinition({ name: 'om_creative_status', capability: `Check an image generation's progress and saved assets.
+Use when: You want to see whether a generated preview finished or find its library image ID.
+Don't use when: You need to stop a generation that is still pending — use om_creative_cancel instead.
+Arguments: Use generationId from the creation receipt.
+Returns: Generation state, dispatchState and assetIds. Use assetIds to locate finished media.
+Side effects: May update the local job, record observations and import verified output. This call does not start a new generation.
+Fails when: The generation cannot be found (unavailable) or its provider status does not match the original intent (protocol_mismatch)`, policy: 'read', schema: generationId,
             invoke: async ({ context, value, signal }) => creativeStatusOutput({ outcome: await binding.service.refreshJob({ context, ...value }, { signal }) }) }),
-            search: { keywords: ['image progress', 'status', 'generated asset'],
+            search: { keywords: ['image progress', 'generation status', 'generated asset'],
                 queries: ['Is my image ready yet?', 'Where is the sandbox picture?'] } },
-        { ...serviceDefinition({ name: 'om_creative_cancel', sideEffects: 'local', capability: `Request cancellation of a creative generation.
-Use when: you no longer want an unfinished preview to continue.
-Don't use when: you only need to check whether the image is ready — use om_creative_status instead.
-Arguments: Use generationId from the creative request receipt.
-Returns: A status object with state and dispatchState. A generation that already succeeded keeps its succeeded state.
-Side effects: Marks unfinished generation cancelled locally and may ask the renderer to stop. Existing charges and late evidence are retained.
-Fails when: The generation is inaccessible (forbidden), or the cancellation cannot be saved (unavailable).`, policy: 'write', schema: generationId,
+        { ...serviceDefinition({ name: 'om_creative_cancel', sideEffects: 'local', capability: `Cancel one pending image generation request.
+Use when: You want to stop a preview or generation that has not already succeeded.
+Don't use when: You only want to check readiness and the saved file — use om_creative_status instead.
+Arguments: Use generationId from the original job receipt. An already completed generation can be returned unchanged.
+Returns: The resulting generation state and any existing assetIds. Check state before reporting cancellation.
+Side effects: Records local cancellation and asks the generation service to stop submitted work. Existing output and charges are preserved.
+Fails when: The generation is unavailable (unavailable) or the caller cannot act in its workspace scope (forbidden)`, policy: 'write', schema: generationId,
             invoke: async ({ context, value, signal }) => creativeStatusOutput({ outcome: await binding.service.cancelGeneration({ context, ...value }, { signal }) }) }),
-            search: { keywords: ['stop generation', 'cancel image', 'abort render'],
+            search: { keywords: ['stop generation', 'cancel image', 'cancel preview job'],
                 queries: ['Cancel that image generation.', 'Can you stop the preview job?'] } },
     ];
 }

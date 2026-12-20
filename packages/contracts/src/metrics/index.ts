@@ -37,7 +37,7 @@ const metricName = z.enum(["spend", "impressions", "clicks", "vendorConversions"
 export const metricGrainSchema = z.enum(["account", "campaign", "ad_group", "ad"]);
 export type MetricGrain = z.infer<typeof metricGrainSchema>;
 export const metricValuesSchema = z.strictObject({
-  spend: integer.nullable().optional(), impressions: integer.nullable().optional(), clicks: integer.nullable().optional(),
+  spend: integer.nullable().optional().describe('Spend in account-currency micros when known.'), impressions: integer.nullable().optional().describe('Recorded impression count.'), clicks: integer.nullable().optional().describe('Recorded click count.'),
   vendorConversions: integer.nullable().optional(), vendorConversionValue: integer.nullable().optional(),
 });
 export type MetricValues = z.infer<typeof metricValuesSchema>;
@@ -50,7 +50,7 @@ export const metricMappingSchema = z.strictObject({
 });
 export type MetricMapping = z.infer<typeof metricMappingSchema>;
 /** Half-open calendar-day window, at most 366 days. */
-export const metricDaysSchema = z.strictObject({ start: z.iso.date(), end: z.iso.date() })
+export const metricDaysSchema = z.strictObject({ start: z.iso.date().describe('First local calendar day to include.'), end: z.iso.date().describe('First local calendar day after the reporting period.') })
   .refine(value => value.start < value.end && Date.parse(value.end) - Date.parse(value.start) <= 366 * 86400000);
 const entity = z.discriminatedUnion("grain", [
   z.strictObject({ grain: z.literal("account") }),

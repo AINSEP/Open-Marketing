@@ -1,98 +1,126 @@
-import { readFile } from 'node:fs/promises';
+import { readFileSync } from 'node:fs';
+import type { ToolMetadata } from '@jini-ai/core';
 import { META_TOOLS } from '@jini-ai/mcp';
 import type { CallContext } from '@open-marketing/contracts';
 import { expect, it } from 'vitest';
 import { bindOmCommandSurface, type SurfaceCommand } from '../src/composition/om-command-surface.js';
-import { withPluginSearch } from '../src/composition/plugin-catalog-search.js';
-import { withBootCatalog } from './tool-description-catalog.js';
+import { withPluginSearch, type PluginSearchMetadata } from '../src/composition/plugin-catalog-search.js';
+import { withToolDescriptionCatalog } from './tool-description-catalog.js';
 
-type Question = { q: string; expect: string[]; wrong?: string; kind: 'single' | 'sibling' | 'none'; holdout: false };
-type Hit = { id: string; score?: number };
+type Question = { q: string; expect: string[]; holdout: false } &
+    ({ kind: 'single' | 'none' } | { kind: 'sibling'; wrong: string });
+type Hit = { id: string; score: number };
+type Text = { id: string; value: string; words: string[]; joinedKeywords?: boolean };
+type Result = { question: Question; rank: number; wrongRank: number; topScore?: number };
 
-function tokens(input: { text: string }): Set<string> {
-    return new Set(input.text.normalize('NFKC').toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? []);
-}
+// Measured against origin/main at 6a80dce99, the merge of the vocabulary PR.
+const mainRates = { singleTop3: 56 / 97, sibling: 11 / 17 };
 
-function overlaps({ left, right }: { left: Set<string>; right: Set<string> }) {
-    const intersection = [...left].filter(word => right.has(word)).length;
-    return intersection / (left.size + right.size - intersection) >= 0.8;
-}
+const questions = JSON.parse(readFileSync(new URL('./fixtures/tool-search-blind-dev.json', import.meta.url), 'utf8')) as Question[];
+const tokens = (value: string) => value.normalize('NFKC').toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? [];
 
-function vocabulary({ commands }: { commands: readonly SurfaceCommand[] }) {
-    return withPluginSearch({ descriptors: commands }).flatMap(command => {
-        const search = command.metadata?.search;
-        const description = command.description ?? '';
-        const phrases = [description, ...description.split('\n').map(line =>
-            line.replace(/^(?:Use when|Don't use when|Arguments|Returns|Side effects|Fails when|Plugin discovery):\s*/, '')),
-            ...(search?.keywords?.split(/\s*\|\s*/) ?? []), ...(search?.queries ?? [])];
-        return phrases.filter(Boolean).map(phrase => ({ id: command.id, phrase, words: tokens({ text: phrase }) }));
+function catalogText(commands: readonly SurfaceCommand[]): Text[] {
+    const descriptors = withPluginSearch({ descriptors: commands.map(command => ({
+        id: command.id,
+        description: command.description,
+        metadata: command.metadata as ToolMetadata | undefined,
+        ...pluginMetadata(command as SurfaceCommand & PluginSearchMetadata),
+    })) });
+    return descriptors.flatMap(({ id, description = '', metadata }) => {
+        const keywordText = metadata?.search?.keywords ?? '';
+        const lines = description.split(/\r?\n/u).map(line => line.replace(/^[^:]+:\s/u, ''));
+        const values = new Set([description, ...lines, ...lines.flatMap(line => line.split(/(?<=[.!?])\s+/u)), ...metadata?.search?.queries ?? []]);
+        return [
+            ...Array.from(values, value => ({ id, value, words: tokens(value) })),
+            { id, value: keywordText, words: tokens(keywordText), joinedKeywords: true },
+        ];
     });
 }
 
-function assertNoLeaks({ questions, commands }: { questions: Question[]; commands: readonly SurfaceCommand[] }) {
-    const texts = vocabulary({ commands });
-    const leaks = questions.flatMap(({ q }) => {
-        const words = tokens({ text: q });
-        return texts.filter(({ phrase, words: candidate }) => q === phrase || overlaps({ left: words, right: candidate }))
-            .map(({ id, phrase }) => ({ q, id, phrase }));
-    });
-    expect(leaks).toEqual([]);
+function pluginMetadata({ pluginId, pluginDiscovery, pluginCapability }: PluginSearchMetadata): PluginSearchMetadata {
+    return { pluginId, pluginDiscovery, pluginCapability };
 }
 
-function searchSurface({ commands }: { commands: readonly SurfaceCommand[] }) {
+function similar({ question, candidate }: { question: Set<string>; candidate: string[] }) {
+    const words = new Set(candidate);
+    const shared = candidate.length ? [...words].filter(word => question.has(word)).length : 0;
+    return shared / (question.size + words.size - shared) >= 0.8;
+}
+
+function leaksQuestion({ question, text }: { question: Set<string>; text: Text }) {
+    if (similar({ question, candidate: text.words })) return true;
+    if (!text.joinedKeywords) return false;
+    // The live catalog flattens keyword arrays into a space-delimited string.
+    return text.words.some((_, start) => {
+        for (let end = start + 1; end <= text.words.length; end++) {
+            const candidate = text.words.slice(start, end);
+            if (similar({ question, candidate })) return true;
+            if (new Set(candidate).size > question.size / 0.8) break;
+        }
+        return false;
+    });
+}
+
+const context: CallContext = {
+    scope: { ownerId: 'owner', workspaceId: 'workspace' },
+    principal: { kind: 'owner', ownerId: 'owner' },
+    runId: 'run', traceId: 'trace', correlationId: 'correlation',
+};
+
+async function measure({ commands }: { commands: readonly SurfaceCommand[] }) {
     const visible = new Set(commands.map(({ id }) => id));
-    const callContext: CallContext = {
-        scope: { ownerId: 'owner', workspaceId: 'workspace' },
-        principal: { kind: 'owner', ownerId: 'owner' },
-        runId: 'run', traceId: 'trace', correlationId: 'correlation',
-    };
-    const context = { callContext, operationId: 'blind-ranking', visible };
     const surface = bindOmCommandSurface({
         commands, admit: ({ toolId, context: caller }) => caller.visible.has(toolId),
         dispatch() { throw new Error('Discovery must not dispatch'); },
     });
-    return { visible, async search({ query, limit }: { query: string; limit: number }): Promise<Hit[]> {
-        const reply = await surface.call({ name: META_TOOLS.search, input: { query, limit } }, { context });
-        expect(reply.isError, query).not.toBe(true);
+    const missing = new Set<string>();
+    const results: Result[] = [];
+    for (const question of questions) {
+        const ids = question.kind === 'sibling' ? [...question.expect, question.wrong] : question.expect;
+        const absent = ids.filter(id => !visible.has(id));
+        if (absent.length) {
+            absent.forEach(id => missing.add(id));
+            continue;
+        }
+        const limit = question.kind === 'sibling' ? 25 : question.kind === 'single' ? 3 : 1;
+        const reply = await surface.call({ name: META_TOOLS.search, input: { query: question.q, limit } },
+            { context: { callContext: context, operationId: 'blind-ranking', visible } });
         const [block] = reply.content;
-        if (block?.type !== 'text') throw new Error('Expected text search results');
-        return JSON.parse(block.text) as Hit[];
-    } };
+        if (reply.isError || block?.type !== 'text') throw new Error('Search failed for: ' + question.q);
+        const hits = JSON.parse(block.text) as Hit[];
+        const rank = hits.findIndex(hit => question.expect.includes(hit.id));
+        const wrongRank = question.kind === 'sibling' ? hits.findIndex(hit => hit.id === question.wrong) : -1;
+        results.push({ question, rank, wrongRank, topScore: hits[0]?.score });
+    }
+    return { results, missing: [...missing].sort() };
 }
 
-function position({ ids, candidates }: { ids: string[]; candidates: string[] }) {
-    const index = ids.findIndex(id => candidates.includes(id));
-    return index === -1 ? Infinity : index;
-}
-
-function summarize({ results }: { results: { question: Question; hits: Hit[] }[] }) {
+function summarize({ results }: { results: Result[] }) {
     const singles = results.filter(({ question }) => question.kind === 'single');
     const siblings = results.filter(({ question }) => question.kind === 'sibling');
-    const top1 = singles.filter(({ question, hits }) => question.expect.includes(hits[0]?.id)).length;
-    const top3 = singles.filter(({ question, hits }) => hits.slice(0, 3).some(hit => question.expect.includes(hit.id))).length;
-    const siblingCorrect = siblings.filter(({ question, hits }) => {
-        const ids = hits.map(hit => hit.id);
-        return position({ ids, candidates: question.expect }) < position({ ids, candidates: [question.wrong!] });
-    }).length;
-    const none = results.filter(({ question }) => question.kind === 'none')
-        .map(({ question, hits }) => ({ q: question.q, score: hits[0]?.score ?? null }));
-    const scores = none.flatMap(({ score }) => score === null ? [] : [score]);
-    return { top1, top3, singles: singles.length, siblingCorrect, siblings: siblings.length,
-        none, noneRange: scores.length ? [Math.min(...scores), Math.max(...scores)] : null };
+    return {
+        singleTotal: singles.length,
+        singleTop1: singles.filter(({ rank }) => rank === 0).length,
+        singleTop3: singles.filter(({ rank }) => rank >= 0 && rank < 3).length,
+        siblingTotal: siblings.length,
+        siblingCorrect: siblings.filter(({ rank, wrongRank }) => rank >= 0 && (wrongRank === -1 || rank < wrongRank)).length,
+        noneTopScores: results.filter(({ question }) => question.kind === 'none')
+            .map(({ question, topScore }) => ({ question: question.q, score: topScore ?? null })),
+    };
 }
 
-it('measures findability on the frozen development questions', async () => {
-    const questions = JSON.parse(await readFile(new URL('./fixtures/tool-search-blind-dev.json', import.meta.url), 'utf8')) as Question[];
-    await withBootCatalog({ async run({ commands }) {
-        const surface = searchSurface({ commands });
-        const absent = (question: Question) => [...question.expect, ...(question.wrong ? [question.wrong] : [])]
-            .filter(id => !surface.visible.has(id));
-        const missing = [...new Set(questions.flatMap(absent))].sort();
-        const results = await Promise.all(questions.filter(question => !absent(question).length).map(async question => ({
-            question, hits: await surface.search({ query: question.q, limit: question.kind === 'sibling' ? 25 : 3 }),
-        })));
-        const summary = summarize({ results });
-        console.info('Frozen development ranking', { catalog: commands.length, missing, ...summary });
-        assertNoLeaks({ questions, commands });
+it('measures ranking against frozen development questions and screens for copied language', async () => {
+    await withToolDescriptionCatalog({ async check(commands) {
+        const { results, missing } = await measure({ commands });
+        const report = summarize({ results });
+        console.info(JSON.stringify({ ...report, missing }, null, 2));
+        const vocabulary = catalogText(commands);
+        const leaks = questions.flatMap(({ q }) => {
+            const question = new Set(tokens(q));
+            return vocabulary.filter(text => leaksQuestion({ question, text })).map(({ id, value }) => ({ q, id, value }));
+        });
+        expect(leaks).toEqual([]);
+        expect(report.singleTop3 / report.singleTotal).toBeGreaterThanOrEqual(mainRates.singleTop3);
+        expect(report.siblingCorrect / report.siblingTotal).toBeGreaterThanOrEqual(mainRates.sibling);
     } });
 }, 120000);

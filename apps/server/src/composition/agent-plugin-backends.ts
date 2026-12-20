@@ -179,9 +179,9 @@ function emailDefinitions({ dependencies, unit }: { dependencies: Dependencies; 
     })];
 }
 
-const messageSendSchema = z.strictObject({ operationId: idSchema, pluginId: idSchema, connectionId: idSchema, accountId: idSchema,
-    recipient: z.string().regex(/^\+[1-9][0-9]{7,14}$/), purpose: idSchema, intent: z.enum(['marketing', 'transactional']),
-    message: z.record(z.string(), boundedJsonSchema), maxCost: moneySchema.refine(value => value.currency === 'USD') });
+const messageSendSchema = z.strictObject({ operationId: idSchema.describe('Stable ID for the exact send.'), pluginId: idSchema.describe('Messaging plugin from the connection list.'), connectionId: idSchema.describe('Saved messaging connection to use.'), accountId: idSchema.describe('Account bound to the messaging connection.'),
+    recipient: z.string().regex(/^\+[1-9][0-9]{7,14}$/).describe('International phone number of a known contact.'), purpose: idSchema.describe('Purpose for which consent must be checked.'), intent: z.enum(['marketing', 'transactional']).describe('Whether the message is marketing or transactional.'),
+    message: z.record(z.string(), boundedJsonSchema).describe('Exact channel-specific message payload.'), maxCost: moneySchema.refine(value => value.currency === 'USD').describe('Maximum approved price of this exact send in USD.') });
 const messageAuthoritySchema = z.strictObject({ argumentsDigest: z.string().regex(/^[a-f0-9]{64}$/),
     quote: generationCostQuoteSchema.pick({ quoteId: true, argumentsDigest: true, estimated: true, upperBound: true, pricingEvidenceId: true, expiresAt: true, status: true }) });
 const messageReceiptSchema = z.discriminatedUnion('status', [
@@ -201,7 +201,15 @@ type MessageEntry = (input: { dependencies: PluginCapabilityDependencies & { dea
 function messageSendDefinition(required: { dependencies: Dependencies }): OmToolDefinition {
     const unavailableReason = required.dependencies.mode === 'read_only' ? 'Local vendor account mode is read-only'
         : !required.dependencies.messaging ? 'Messaging services unavailable' : undefined;
-    return { name: 'om_message_send', bindOperationId: true, capability: 'Send one message', description: 'Send the exact message to an OM contact after owner Allow/Cancel approval. maxCost is the maximum approved USD cost in cents; a fresh plugin quote must fit. Unknown outcomes require reconciliation.',
+    return { name: 'om_message_send', bindOperationId: true, capability: 'Send one message', description: `Send one exact message to a known contact after owner approval.
+Use when: The user has reviewed the recipient, channel and content and wants the message sent.
+Don't use when: You only want to see how many SMS segments the text uses — use om_message_preview instead.
+Arguments: Use the connection and account IDs from om_message_connections, and the recipient's international phone number. maxCost is the approved ceiling in USD cents.
+Returns: A delivery result with status and deliveryId when available. Read reason on failed results and reconcile unknown delivery before retrying.
+Side effects: May send the reviewed message and incur charges within the approved ceiling after consent checks. It does not add contacts or consent.
+Fails when: The message input is invalid (invalid_input) or sending is unavailable in local mode (not_implemented). Policy refusals are returned as failed with a reason.`,
+        search: { keywords: ['deliver text', 'send SMS', 'send message', 'text a contact'],
+            queries: ['Send this reminder to the recipient we reviewed.', 'Deliver the approved SMS to this customer.'] },
         effects: ['send'], policy: 'write', ownerOnly: true, revision: '1', unavailableReason,
         inputSchema: toolDescriptorSchema.shape.inputSchema.parse(z.toJSONSchema(messageSendSchema, { io: 'input' })),
         parse: input => parseBoundary({ schema: messageSendSchema, input: input.input }),
@@ -255,8 +263,8 @@ async function messageExecution(required: { dependencies: Dependencies; context:
     } catch { return undefined; }
 }
 
-const messageTargetSchema = z.strictObject({ pluginId: idSchema, connectionId: idSchema, accountId: idSchema });
-const messagePreviewSchema = messageTargetSchema.extend({ content: z.string().min(1).max(1600) });
+const messageTargetSchema = z.strictObject({ pluginId: idSchema.describe('Messaging plugin ID from the connections list.'), connectionId: idSchema.describe('Saved messaging connection identifier.'), accountId: idSchema.describe('Account ID bound to that messaging connection.') });
+const messagePreviewSchema = messageTargetSchema.extend({ content: z.string().min(1).max(1600).describe('Exact draft text to count without sending.') });
 const segmentOutcomeSchema = z.union([z.strictObject({ ok: z.literal(true), value: z.number().int().positive().max(1600) }), z.object({ ok: z.literal(false) })]);
 const routePluginId = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 const urlSafeId = /^(?!\.{1,2}$)[A-Za-z0-9._~-]+$/;
@@ -271,7 +279,15 @@ type ConnectionRow = { connectionId: string; pluginId: string; status: string };
  */
 function messageConnectionsDefinition(required: { dependencies: Dependencies }): OmToolDefinition {
     const schema = z.strictObject({});
-    return { name: 'om_message_connections', capability: 'Messaging connections', description: 'List bound messaging connections (max 100) with channel and inbound webhook URL to paste into the vendor console; null URL means set OM_PUBLIC_ORIGIN or use URL-safe connection/account IDs.',
+    return { name: 'om_message_connections', capability: 'Messaging connections', description: `List the messaging connections available for sending in this workspace.
+Use when: You need to choose a connected SMS or messaging channel or locate its inbound callback URL.
+Don't use when: You already know the connection and want to check a draft's segment count — use om_message_preview instead.
+Arguments: The active workspace determines which bound connections appear.
+Returns: An items list with channel, pluginId, connectionId, accountId and inboundWebhookUrl. A null URL means no usable public URL is configured for that binding.
+Side effects: None; read-only.
+Fails when: Messaging discovery has no connection or account listing service (not_implemented).`,
+        search: { keywords: ['connected SMS accounts', 'text channels', 'messaging services', 'inbound webhook'],
+            queries: ['What phone messaging connections can I choose from?', 'Find the inbound callback for my SMS account.'] },
         effects: ['read'], policy: 'read', revision: '1',
         inputSchema: toolDescriptorSchema.shape.inputSchema.parse(z.toJSONSchema(schema, { io: 'input' })),
         parse: input => parseBoundary({ schema, input: input.input }),
@@ -281,8 +297,16 @@ function messageConnectionsDefinition(required: { dependencies: Dependencies }):
  * @example om tools call om_message_preview --input '{"pluginId":"p","connectionId":"c","accountId":"a","content":"Hi"}'
  */
 function messagePreviewDefinition(required: { dependencies: Dependencies }): OmToolDefinition {
-    return { name: 'om_message_preview', capability: 'Message segment preview', description: 'Count message segments for one bound messaging connection without credentials or vendor requests. segments is null when the channel has no segment counter.',
+    return { name: 'om_message_preview', capability: 'Message segment preview', description: `Preview the segment count of a text message before sending.
+Use when: You want to see how many parts your draft will use on a particular messaging connection.
+Don't use when: You are ready to send the exact message to a contact — use om_message_send instead.
+Arguments: Use the plugin, connection and account IDs from om_message_connections and provide the exact draft text.
+Returns: An object with segments. Null means the chosen messaging channel has no segment counter.
+Side effects: None; read-only.
+Fails when: The connection cannot preview the message (not_implemented), the content cannot be segmented (invalid_input), or the counter fails (unavailable).`,
         effects: ['read'], policy: 'read', ownerOnly: true, revision: '1',
+        search: { keywords: ['SMS draft preview', 'count text segments', 'message length', 'SMS parts'],
+            queries: ['How many parts will my draft text use?', 'Check the SMS length without delivering anything.'] },
         inputSchema: toolDescriptorSchema.shape.inputSchema.parse(z.toJSONSchema(messagePreviewSchema, { io: 'input' })),
         parse: input => parseBoundary({ schema: messagePreviewSchema, input: input.input }),
         invoke: input => pluginJobBoundary({ ...required.dependencies, context: input.context, execute: async () => {
@@ -1049,9 +1073,17 @@ function campaignExecutionAuthority(required: CampaignExecution & { dependencies
  * @complexity <=4 destinations, <=528 bounded journal records; vendor reads use plugin timeouts. */
 function campaignReconciliation(required: { dependencies: Dependencies; activationReadback?: ActivationReadback }): OmToolDefinition {
     const hint = 'Pass the operation ID returned by paused deployment or activation.';
-    const schema = z.strictObject({ operationId: idSchema });
+    const schema = z.strictObject({ operationId: idSchema.describe('ID of the paused deployment or exact activation operation.') });
     return { name: 'om_campaign_reconcile_deployment', capability: 'Campaign deployment read-only reconciliation',
-        description: 'Read the saved campaign hierarchy and append observations. ' + hint + ' If the deployment reply was lost, find deploymentOperationId and status with om_campaigns_get or om_campaigns_list.',
+        description: `Check the platform state of a deployed campaign and record the evidence.
+Use when: You need to recover the result of a paused deployment or activation, especially if the receipt was lost.
+Don't use when: You want to inspect the saved local campaign without a platform check — use om_campaigns_get instead.
+Arguments: ` + hint + ` If needed, find deploymentOperationId with om_campaigns_get or om_campaigns_list.
+Returns: Deployment completeness, entities and per-account outcomes, or the recorded activation readback. Check complete before assuming every account is current.
+Side effects: Reads provider state and appends local observations. It never recreates or activates ads.
+Fails when: The deployment operation cannot be found in scope (forbidden).`,
+        search: { keywords: ['verify platform deployment', 'campaign readback', 'recover deployment result', 'check creation status'],
+            queries: ['Did the ad accounts receive the paused draft?', 'Read back the remote hierarchy for that deployment.'] },
         effects: ['read'], policy: 'read', revision: '1', inputSchema: toolDescriptorSchema.shape.inputSchema.parse(z.toJSONSchema(schema)), parse: input => parseBoundary({ schema, input: input.input }),
         invoke: input => pluginJobBoundary({ ...required.dependencies, context: input.context, execute: async () => {
             const key = schema.parse(input.input);

@@ -4,7 +4,7 @@ import { vendorIdSchema } from './commands.js';
 import { decodeInstagramResponse } from './instagram-publish.js';
 import type { InstagramGraphCall } from './instagram-post.js';
 
-export const accountDiscoveryInput = z.strictObject({ accountId: vendorIdSchema.optional() });
+export const accountDiscoveryInput = z.strictObject({ accountId: vendorIdSchema.optional().describe("Exact numeric ad account ID to look up. Omit to list accessible accounts.") });
 const accountSchema = z.object({ account_id: vendorIdSchema, name: z.string().min(1).max(256),
   currency: z.string().regex(/^[A-Z]{3}$/), timezone_name: z.string().min(1).max(128) });
 const listSchema = z.object({ data: z.array(accountSchema).max(100), paging: z.object({ next: z.string().max(8192).optional() }).optional() });

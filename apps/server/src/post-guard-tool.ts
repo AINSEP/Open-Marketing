@@ -5,7 +5,13 @@ import { localFailure } from './composition/local-auth.js';
 import { toolInputSchema } from './om-tool-schema.js';
 import type { OmToolDefinition, OmToolPolicy, StoredToolOperation } from './om-tool-types.js';
 
-const description = 'Request approval for an exact action in the browser. Before you post, send, publish or spend, read the signed-in account and pass the exact destination, text and media names. Pass null if the account is unclear. Wait for the owner’s approval, then read the account and draft again and call with recheck: true using a fresh operation ID just before clicking. Open Marketing checks the saved account and records the approval. You report what you see and make the final click.';
+const description = `Review the destination, draft and signed-in account for an exact browser action.
+Use when: A browser action will post, publish, send or spend and the owner needs to review exactly what will happen.
+Don't use when: You want to execute the approved browser action — use om_browser_commit instead.
+Arguments: Read the live account and draft. Supply the exact destination, text and media, and use null if the account is unclear. After approval, recheck the latest account and draft with a fresh operation ID.
+Returns: An object with status approved when the posting account check succeeds.
+Side effects: Records the reviewed approval and verifies the saved account. It does not make the final click.
+Fails when: The account or prior approval cannot be verified (forbidden), or the draft changed after approval (conflict).`;
 
 export function postGuardTool({ service }: { service: BrowserService }): OmToolDefinition {
     const parse = ({ input }: { input: unknown }) => parseBoundary({ schema: postGuardSchema, input });
