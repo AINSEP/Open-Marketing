@@ -109,7 +109,8 @@
 .topbar-button:hover, .topbar .chat-fab:hover:enabled { background:var(--jini-surface-hover, var(--jini-surface)) }
 .topbar-button[data-active=true], .topbar-button[aria-expanded=true], .topbar .chat-fab[aria-expanded=true] { color:var(--jini-accent) }
 .topbar .chat-fab svg { width:18px; height:18px }
-.nav-groups { flex:1; min-height:0; overflow-y:auto; padding-bottom:24px; scrollbar-width:thin }
+.nav-groups { flex:1; min-height:0; overflow-y:auto; padding-bottom:24px; scrollbar-width:none }
+.nav-groups::-webkit-scrollbar { display:none }
 .group-toggle {
   display:flex; align-items:center; justify-content:space-between; gap:8px;
   width:100%; min-height:0; border:0; border-radius:0; box-shadow:var(--jini-shadow-xs);
