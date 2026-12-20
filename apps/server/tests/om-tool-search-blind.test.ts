@@ -16,6 +16,7 @@ type Result = { question: Question; rank: number; wrongRank: number; topScore?: 
 // Measured against origin/main at 19e447775 with the same Jini 0.7.33 search engine.
 const mainRates = { singleTop3: 69 / 97, sibling: 12 / 17 };
 
+const searchLimits = { single: 3, sibling: 25, none: 1 } as const;
 const questions = JSON.parse(readFileSync(new URL('./fixtures/tool-search-blind-dev.json', import.meta.url), 'utf8')) as Question[];
 const tokens = (value: string) => value.normalize('NFKC').toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? [];
 
@@ -82,17 +83,26 @@ async function measure({ commands }: { commands: readonly SurfaceCommand[] }) {
             absent.forEach(id => missing.add(id));
             continue;
         }
-        const limit = question.kind === 'sibling' ? 25 : question.kind === 'single' ? 3 : 1;
-        const reply = await surface.call({ name: META_TOOLS.search, input: { query: question.q, limit } },
-            { context: { callContext: context, operationId: 'blind-ranking', visible } });
-        const [block] = reply.content;
-        if (reply.isError || block?.type !== 'text') throw new Error('Search failed for: ' + question.q);
-        const hits = JSON.parse(block.text) as Hit[];
+        const limit = searchLimits[question.kind];
+        const hits = await rankedHits({ surface, question, limit, visible });
         const rank = hits.findIndex(hit => question.expect.includes(hit.id));
         const wrongRank = question.kind === 'sibling' ? hits.findIndex(hit => hit.id === question.wrong) : -1;
         results.push({ question, rank, wrongRank, topScore: hits[0]?.score });
     }
     return { results, missing: [...missing].sort() };
+}
+
+async function rankedHits({ surface, question, limit, visible }: {
+    surface: ReturnType<typeof bindOmCommandSurface>;
+    question: Question;
+    limit: number;
+    visible: ReadonlySet<string>;
+}): Promise<Hit[]> {
+    const reply = await surface.call({ name: META_TOOLS.search, input: { query: question.q, limit } },
+        { context: { callContext: context, operationId: 'blind-ranking', visible } });
+    const [block] = reply.content;
+    if (reply.isError || block?.type !== 'text') throw new Error('Search failed for: ' + question.q);
+    return JSON.parse(block.text) as Hit[];
 }
 
 function summarize({ results }: { results: Result[] }) {
