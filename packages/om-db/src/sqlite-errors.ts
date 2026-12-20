@@ -3,6 +3,7 @@ import { PgFoundationError } from './ports.js';
 
 const errors = {
     unsafe_integer: { code: 'unsafe_integer', message: 'SQLite integer exceeds the JavaScript safe range' },
+    begin_failed: { code: 'begin_failed', message: 'Could not start SQLite transaction' },
     commit_failed: { code: 'commit_failed', message: 'Commit outcome is uncertain, reconcile before retry' },
     rollback_failed: { code: 'rollback_failed', message: 'Kernel rollback failed' },
     quarantined: { code: 'connection_unavailable', message: 'SQLite handle is quarantined' },

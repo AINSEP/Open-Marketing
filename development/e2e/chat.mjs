@@ -125,7 +125,7 @@ async function observeRun({ ctx, runId, decisions, approvalInCanvas }) {
   const handled = new Set();
   const answered = new Map();
   const presentation = [];
-  return until({ label: 'chat terminal state', timeout: ctx.live ? 300_000 : 60_000, async check() {
+  return until({ label: 'chat terminal state', timeout: ctx.live || ctx.externalDriver ? 300_000 : 60_000, async check() {
     const runs = runRecords({ db: ctx.files.db });
     if (ctx.live) assertTurnBudget({ runs });
     const run = runs.find(({ id }) => id === runId);
@@ -155,6 +155,7 @@ export async function prompt({ ctx, step }) {
   await writePromptValues({ ctx, text: step.text });
   if (step.midstream?.dropStartReceipt) await dropStartReceipt({ page });
   const runId = await send({ ctx, prompt: step.text, useDraft: step.useDraft, withoutScreen: step.withoutScreen });
+  if (ctx.externalDriver) process.stdout.write('JINI_DRIVER_RUN_ID=' + runId + '\n');
   if (step.midstream) await holdStream({ ctx, step, runId, previous });
   const decisions = step.decisions ?? [];
   const run = await observeRun({ ctx, runId, decisions, approvalInCanvas: step.approvalInCanvas });
