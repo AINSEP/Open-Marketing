@@ -248,7 +248,7 @@ it('refuses model context without a protocol before any model egress', async () 
 
 it('a refused OM tool retains one terminal result and the model turn continues', async () => {
     const f = await fixture({ transport: 'memory' });
-    const refusal = { code: 'forbidden', message: 'Workspace denies fixture writes', retryable: false } as const;
+    const refusal = { code: 'forbidden', message: 'Invalid components[secret-fixture-token].props. Put fields directly beside id and component.', retryable: false } as const;
     f.client.executeTool = async () => ({ ok: false, error: refusal });
     try {
         value({ result: await f.runtime.startRun(run({})) });
@@ -257,12 +257,59 @@ it('a refused OM tool retains one terminal result and the model turn continues',
         const request = toolRequestedPayloadSchema.parse(events.find(event => event.kind === 'tool_requested')?.payload);
         expect(events.filter(event => event.kind === 'tool_result').map(event => event.payload)).toEqual([
             { type: 'tool_result', operationId: request.call.operationId,
-                result: { status: 'failed', error: { code: 'forbidden', message: 'OM tool call failed.' } } },
+                result: { status: 'failed', error: { code: 'forbidden', message: 'This tool call was denied.' } } },
         ]);
         expect(f.published).toEqual(events);
         expect(f.upstreamRequests).toHaveLength(2);
         expect(JSON.parse(f.upstreamRequests[1].body).messages.at(-1).content).toEqual([
-            { type: 'tool_result', tool_use_id: 'provider-call', content: JSON.stringify(refusal), is_error: true },
+            { type: 'tool_result', tool_use_id: 'provider-call', content: JSON.stringify({ code: 'forbidden', message: 'This tool call was denied.' }), is_error: true },
+        ]);
+    } finally { await f.dispose(); }
+});
+
+it.each([
+    { code: 'invalid_input' as const, message: 'Invalid query.tab. Use navigation.open with a tab.' },
+    { code: 'invalid_input' as const, message: 'Invalid components[0].props. Put fields directly beside id and component.' },
+    { code: 'unavailable' as const, message: 'The chart could not be rendered. Studio displays its data as a table fallback.' },
+    { code: 'invalid_input' as const, message: 'Missing: image, link' },
+])('retains the public failure reason in the model reply and transcript / $message', async ({ code, message }) => {
+    const f = await fixture({ transport: 'memory' });
+    f.client.executeTool = async () => ({ ok: false, error: { code, message, retryable: false } });
+    try {
+        value({ result: await f.runtime.startRun(run({})) });
+        await vi.waitFor(() => expect(f.published.at(-1)?.kind).toBe('ended'));
+        expect(f.published.find(event => event.kind === 'tool_result')?.payload).toMatchObject({
+            result: { status: 'failed', error: { code, message } },
+        });
+        expect(JSON.parse(f.upstreamRequests[1].body).messages.at(-1).content).toEqual([
+            { type: 'tool_result', tool_use_id: 'provider-call', content: JSON.stringify({ code, message }), is_error: true },
+        ]);
+    } finally { await f.dispose(); }
+});
+
+it('replaces one rejected tool result and continues without a sequence gap', async () => {
+    const f = await fixture({ transport: 'memory' });
+    const publish = f.client.publish;
+    f.client.publish = async input => {
+        const payload = toolResultPayloadSchema.safeParse(input.event.payload);
+        if (payload.data?.result.status === 'completed') {
+            return { ok: false, error: { code: 'limit_exceeded', message: 'Fixture rejection', retryable: false } };
+        }
+        return publish(input);
+    };
+    try {
+        value({ result: await f.runtime.startRun(run({})) });
+        await vi.waitFor(() => expect(f.published.at(-1)?.kind).toBe('ended'));
+        const events = await f.events();
+        const request = toolRequestedPayloadSchema.parse(events.find(event => event.kind === 'tool_requested')?.payload);
+        expect(events.filter(event => event.kind === 'tool_result').map(event => event.payload)).toEqual([
+            { type: 'tool_result', operationId: request.call.operationId,
+                result: { status: 'failed', error: { code: 'limit_exceeded', message: 'Open Marketing could not record the tool result.' } } },
+        ]);
+        expect(f.published).toEqual(events);
+        expect(f.upstreamRequests).toHaveLength(2);
+        expect(JSON.parse(f.upstreamRequests[1].body).messages.at(-1).content).toEqual([
+            { type: 'tool_result', tool_use_id: 'provider-call', content: JSON.stringify({ code: 'limit_exceeded', message: 'Open Marketing could not record the tool result.' }), is_error: true },
         ]);
     } finally { await f.dispose(); }
 });
@@ -312,7 +359,7 @@ it.each(['failed', 'unknown'] as const)('approval polling keeps %s distinct in r
     f.client.operation = async input => ({ ok: true, value: { status, operationId: input.operationId, error: refusal } });
     try {
         value({ result: await f.runtime.startRun(run({})) });
-        await vi.waitFor(() => expect(f.published.at(-1)?.kind).toBe('error'));
+        await vi.waitFor(() => expect(f.published.at(-1)?.kind).toBe(status === 'unknown' ? 'error' : 'ended'));
         const events = await f.events();
         const request = toolRequestedPayloadSchema.parse(events.find(event => event.kind === 'tool_requested')?.payload);
         const results = events.filter(event => (event.payload as { type?: string }).type === 'tool_result').map(event => toolResultPayloadSchema.parse(event.payload));
@@ -322,11 +369,17 @@ it.each(['failed', 'unknown'] as const)('approval polling keeps %s distinct in r
                 message: 'OM could not verify the outcome. Reconcile before retrying.' } });
             expect(events).toContainEqual(expect.objectContaining({ payload: { type: 'confirmation_resolved', cardId: 'exact-card',
                 operationId: request.call.operationId, status: 'unknown' } }));
+            expect(f.upstreamRequests).toHaveLength(1);
         }
         expect(results.every(payload => payload.operationId === request.call.operationId)).toBe(true);
         expect(JSON.stringify(events)).not.toContain(refusal.message);
         expect(f.published).toEqual(events);
-        expect(f.upstreamRequests).toHaveLength(1);
+        if (status === 'failed') {
+            expect(f.upstreamRequests).toHaveLength(2);
+            expect(JSON.parse(f.upstreamRequests[1].body).messages.at(-1).content).toEqual([
+                { type: 'tool_result', tool_use_id: 'provider-call', content: JSON.stringify({ code: 'forbidden', message: 'This tool call was denied.' }), is_error: true },
+            ]);
+        }
     } finally { await f.dispose(); }
 });
 
@@ -591,10 +644,14 @@ it('reports an empty snapshot and deduplicates only guidance delivered to the re
 it('publishes tool plugin usage without reading guidance and deduplicates repeat calls', async () => {
     const f = await fixture({ transport: 'memory', calls: [pluginToolCall, pluginToolCall] });
     f.client.loadTools = async () => ({ ok: true, value: [pluginToolDescriptor] });
+    Object.assign(f.client, { toolDisplayName: async () => toolPlugin.name });
     f.client.executeTool = pluginToolClient().executeTool;
     try {
         value({ result: await f.runtime.startRun(run({})) });
         await vi.waitFor(() => expect(f.published.at(-1)?.kind).toBe('ended'));
+        expect(f.published.filter(event => event.kind === 'tool_requested').map(event => event.payload)).toEqual([
+            expect.objectContaining({ displayName: toolPlugin.name }), expect.objectContaining({ displayName: toolPlugin.name }),
+        ]);
         expect(f.published.filter(event => event.kind === 'tool_result')).toHaveLength(2);
         expect(f.published.filter(event => event.kind === 'agent_plugins').map(event => event.payload))
             .toMatchObject([{ plugins: [] }, { plugins: [toolPlugin] }]);

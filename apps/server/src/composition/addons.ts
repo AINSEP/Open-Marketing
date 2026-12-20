@@ -302,7 +302,7 @@ export function bindServerAddons(required: { context: CallContext; db: Credentia
             withConversionSettings({ ...input, db: required.db, metadata: metadata.hostedMcp === true
                 ? { ...metadata, displayName: plugin.displayName ?? plugin.pluginId } : metadata }),
         ]);
-        return { enabled: true, bundled: input.bundled, revision: plugin.archiveDigest, metadata: configured,
+        return { enabled: true, bundled: input.bundled, revision: plugin.archiveDigest, displayName: input.catalog.name, metadata: configured,
             entryUrl: entry && pathToFileURL(entry).href, capabilities, effects: addonToolEffectsSchema.parse([...new Set(effects)]) };
     }
 

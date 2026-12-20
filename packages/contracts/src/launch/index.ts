@@ -4,6 +4,8 @@ import type { CallContext, Outcome } from "../values/index.js";
 import { capabilityCatalog, type PluginCapabilityDependencies } from "../capabilities/index.js";
 
 /** Paused/draft deployment evidence; plugin checkpoint extensions remain opaque to core. */
+export const campaignMissingItemSchema = z.enum(["image", "link", "ad account"]);
+
 export const campaignDeploymentReceiptSchema = z.looseObject({
   status: z.enum(["acknowledged", "unknown"]), state: z.enum(["paused", "draft"]), entityIds: z.array(idSchema).max(500),
   references: z.union([z.array(idSchema).max(500), z.record(idSchema, idSchema)]).optional(),

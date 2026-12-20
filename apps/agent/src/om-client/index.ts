@@ -3,7 +3,7 @@ import { addonZipExtension } from '@open-marketing/contracts';
 import { z } from 'zod';
 import { readFetchResponseText } from '@jini-ai/platform/fetch-with-timeout';
 import { readDelegatedOperationReceipt } from '@jini-ai/protocol';
-import { agentPluginUsageItemSchema, assistantContextSchema, appErrorSchema, boundedJsonSchema, chatDocumentMaxBytes, chatImageMaxBytes, chatMaxImages, confirmationCardSchema, fileToolOutputMaxBytes, idSchema, parseBoundary, toolDescriptorSchema, toolOperationSchema, toolResultSchema } from "@open-marketing/contracts";
+import { agentPluginUsageItemSchema, assistantContextSchema, appErrorSchema, boundedJsonSchema, chatDocumentMaxBytes, chatImageMaxBytes, chatMaxImages, confirmationCardSchema, fileToolOutputMaxBytes, idSchema, parseBoundary, toolDisplayNameSchema, toolDescriptorSchema, toolOperationSchema, toolResultSchema } from "@open-marketing/contracts";
 import type { AppError, Outcome, ObserverPort, StartRunRequest, ToolCall, ToolResult } from "@open-marketing/contracts";
 import type { ModelToolReply, RunDocument } from '../ports.js';
 /** All tool traffic uses fixed OM routes and the same bounded callback adapter. */
@@ -25,7 +25,8 @@ const rpcToolsSchema = z.object({ jsonrpc: z.literal('2.0'), id: idSchema,
 const rpcCallSchema = z.object({ jsonrpc: z.literal('2.0'), id: idSchema,
  result: z.object({ content: z.array(z.object({ type: z.literal('text'), text: z.string().max(fileToolOutputMaxBytes) })).min(1).max(8),
   isError: z.boolean().optional(), structuredContent: boundedJsonSchema.optional(),
-  _meta: z.object({ 'io.github.ainsep.openmarketing/toolPlugin': agentPluginUsageItemSchema.optional().catch(undefined) }).optional() }) });
+  _meta: z.object({ 'io.github.ainsep.openmarketing/toolPlugin': agentPluginUsageItemSchema.optional().catch(undefined),
+   'io.github.ainsep.openmarketing/toolDisplayName': toolDisplayNameSchema.optional().catch(undefined) }).optional() }) });
 
 /** Discover the run's model and CLI tools from the authoritative server. */
 async function modelTools(required: ModelTransport): Promise<Outcome<readonly import('@open-marketing/contracts').ToolDescriptor[]>> {
@@ -35,6 +36,13 @@ async function modelTools(required: ModelTransport): Promise<Outcome<readonly im
  if (result.value.id !== id) return { ok: false, error: { code: 'protocol_mismatch', message: 'MCP response identity differs', retryable: false } };
  return parseBoundary({ schema: toolDescriptorSchema.array().max(100), input: result.value.result.tools.map(tool => ({ name: tool.name,
   description: tool.description, inputSchema: tool.inputSchema, effects: tool.annotations?.readOnlyHint === true ? ['read'] : ['write'] })) });
+}
+
+async function toolDisplayName(required: ModelTransport & { name: string; operationId: string }): Promise<string | undefined> {
+ const reply = await modelRequest({ ...required, operation: 'mcp', body: { jsonrpc: '2.0', id: required.operationId,
+  method: 'tools/call', params: { name: META_TOOLS.describe, arguments: { id: required.name } } }, schema: rpcCallSchema });
+ if (!reply.ok || reply.value.id !== required.operationId || reply.value.result.isError) return;
+ return reply.value.result._meta?.['io.github.ainsep.openmarketing/toolDisplayName'];
 }
 
 /** Jini owns discovery and tool errors. The OM dispatcher still owns operation outcomes. */
@@ -138,6 +146,7 @@ export function createOmModelClient(required: {
    const result = await modelRequest({ ...required, ...input, operation: 'events', body: input.event, schema: z.strictObject({ recorded: z.literal(true) }) });
    return result.ok ? { ok: true, value: undefined } : result;
   },
+  toolDisplayName: input => toolDisplayName({ ...required, ...input, signal: AbortSignal.any([input.signal, AbortSignal.timeout(1000)]) }),
   loadTools: input => modelTools({ ...required, ...input }),
   executeTool: input => modelToolCall({ ...required, ...input }),
   operation: input => modelRequest({ ...required, ...input, operation: 'operations', schema: toolOperationSchema }),

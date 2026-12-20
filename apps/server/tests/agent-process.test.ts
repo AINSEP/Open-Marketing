@@ -422,15 +422,22 @@ async function verifyPluginEvents({ accepted, started, callback }: { accepted: S
  return [snapshot];
 }
 
+function callbackToolResults({ refused, toolFailure, largeResult }: { refused: RunEvent; toolFailure?: true; largeResult?: true }): RunEvent[] {
+ if (largeResult) return [{ ...refused, payload: { type: 'tool_result', operationId: 'operation',
+  result: { status: 'completed', output: { text: 'x'.repeat(200_000) } } } }];
+ return toolFailure ? [refused] : [];
+}
+
 const nativeUsage = { inputTokens: 91, outputTokens: 12 };
 it.each<{
  name: string; mode: 'sandbox' | 'model' | 'cli'; kind: 'ended' | 'error'; payload: RunEvent['payload'];
- replay?: true; excludedAgentPluginIds?: string[]; rejectedPayload?: RunEvent['payload']; toolFailure?: true;
+ replay?: true; excludedAgentPluginIds?: string[]; rejectedPayload?: RunEvent['payload']; toolFailure?: true; largeResult?: true;
 }>([
  { name: 'native success with usage completes once through callback', mode: 'cli', kind: 'ended', payload: { usage: nativeUsage } },
  { name: 'native success with usage completes once through control replay', mode: 'cli', kind: 'ended', payload: { usage: nativeUsage }, replay: true },
  { name: 'binds live plugin usage to the accepted model conversation and replays it once', mode: 'model', kind: 'ended', payload: {}, excludedAgentPluginIds: ['blocked'] },
  { name: 'binds live plugin usage to the accepted CLI conversation and replays it once', mode: 'cli', kind: 'ended', payload: {}, excludedAgentPluginIds: ['blocked'] },
+ { name: 'accepts a file-sized tool result through the native event callback', mode: 'cli', kind: 'ended', payload: {}, largeResult: true },
  { name: 'model success also accepts bounded terminal usage', mode: 'model', kind: 'ended', payload: { usage: nativeUsage } },
  { name: 'a refused OM tool is persisted once through callback', mode: 'model', kind: 'ended', payload: {}, toolFailure: true },
  { name: 'a refused OM tool is persisted once through control replay', mode: 'model', kind: 'ended', payload: {}, toolFailure: true, replay: true },
@@ -439,7 +446,7 @@ it.each<{
  { name: 'sandbox success accepts only an empty terminal payload', mode: 'sandbox', kind: 'ended', payload: {}, rejectedPayload: { usage: nativeUsage } },
  { name: 'generic failure with usage stays interrupted', mode: 'model', kind: 'error', payload: { code: 'unavailable', usage: nativeUsage } },
  { name: 'categorized native failure with usage stays interrupted', mode: 'cli', kind: 'error', payload: { code: 'unavailable', category: 'cli_failed', usage: nativeUsage } },
-])('$name', async ({ mode, kind, payload, replay, rejectedPayload, toolFailure, excludedAgentPluginIds }) => {
+])('$name', async ({ mode, kind, payload, replay, rejectedPayload, toolFailure, largeResult, excludedAgentPluginIds }) => {
  const events: RunEvent[] = []; const controlEvents: RunEvent[] = []; const cursors: number[] = [];
  let accepted!: StartRunRequest;
  let grantKey!: string;
@@ -496,12 +503,12 @@ it.each<{
    ({ ...started, eventId: 'delta-' + index, sequence: index + 2 + usageEvents.length, kind: 'delta', payload: { text } }));
   const request: RunEvent = { ...started, eventId: 'tool-request', sequence: deltas.length + 2 + usageEvents.length, kind: 'tool_requested',
    payload: { type: 'tool_requested', call: { name: 'fixture_tool', input: {}, operationId: 'operation' } } };
-  const freshPrefix = toolFailure ? [...deltas, request] : deltas;
+  const freshPrefix = toolFailure || largeResult ? [...deltas, request] : deltas;
   const prefix = [...usageEvents, ...freshPrefix];
   await publish({ events: freshPrefix });
   const refused: RunEvent = { ...started, eventId: 'refused', sequence: prefix.length + 2, kind: 'tool_result',
    payload: { type: 'tool_result', operationId: 'operation', result: { status: 'failed', error: { code: 'forbidden', message: 'OM tool call failed.' } } } };
-  const tail = toolFailure ? [refused] : [];
+  const tail = callbackToolResults({ refused, toolFailure, largeResult });
   const terminal: RunEvent = { ...started, eventId: 'terminal', sequence: prefix.length + tail.length + 2, kind, payload };
   if (rejectedPayload !== undefined) expect(await callback({ event: { ...terminal, payload: rejectedPayload } })).toBe(409);
   tail.push(terminal);

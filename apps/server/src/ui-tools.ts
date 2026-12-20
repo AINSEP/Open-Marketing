@@ -6,7 +6,7 @@ import { A2UI_DISPLAY_ONLY_PROPERTY, createA2uiInterpreter, createLabCatalog, fl
 import type { Catalog, ComponentInstance } from '@jini-ai/protocol/a2ui';
 import { describeComponentTool, searchComponentsTool } from '@jini-ai/mcp';
 import { toJsonSchemaCompat } from '@modelcontextprotocol/sdk/server/zod-json-schema-compat.js';
-import { boundedJsonSchema, chatDisplayActionHandle, chatDisplaySchema, chatWatchPreferenceHandle, epochSchema, idSchema, moneySchema, parseBoundary, studioPageToolIds, themePackActionSchema, themePackCapability, surfaceAcknowledgementSchema, toolDescriptorSchema, watchPreferenceSchema } from '@open-marketing/contracts';
+import { boundedJsonSchema, chatDisplayActionHandle, chatDisplaySchema, chatWatchPreferenceHandle, epochSchema, idSchema, moneySchema, parseBoundary, studioPageToolIds, studioToolFailureText, themePackActionSchema, themePackCapability, surfaceAcknowledgementSchema, toolDescriptorSchema, watchPreferenceSchema } from '@open-marketing/contracts';
 import type { CallContext, ClockPort, IdPort, Outcome, SurfaceAcknowledgement } from '@open-marketing/contracts';
 import type { OmToolDefinition } from './om-tool-types.js';
 import { serviceDefinition } from './om-tools/service-definition.js';
@@ -227,7 +227,7 @@ function checkedRenderInput({ input }: { input: unknown }): Outcome<z.infer<type
     if (!parsed.ok) return parsed;
     const nested = parsed.value.components.findIndex(component => component !== null && typeof component === 'object' && Object.hasOwn(component, 'props'));
     return nested === -1 ? parsed : localFailure({ code: 'invalid_input',
-        message: `Invalid components[${nested}].props. Put fields such as text or series directly beside id and component. For example, {"id":"root","component":"Text","text":"Note"}.` });
+        message: `Invalid components[${nested}${studioToolFailureText.component}` });
 }
 
 /** A render with a target updates that live chart card in place at its next revision; the
@@ -260,7 +260,7 @@ export function confirmChartRender<T>({ result, components }: { result: Outcome<
     const tables = components.filter(component => tableChart.safeParse(component).success).length;
     const fallbacks = receipt.data.charts?.filter(chart => chart.renderer === 'table fallback').length ?? 0;
     if (fallbacks > tables)
-        return localFailure({ code: 'unavailable', message: 'The chart could not be rendered. Studio displays its data as a table fallback.' });
+        return localFailure({ code: 'unavailable', message: studioToolFailureText.chartFallback });
     return result;
 }
 
@@ -275,7 +275,7 @@ function componentSummary(required: { id: string }) {
 }
 function rejectRouteQuery({ input }: { input: unknown }): Outcome<never> {
     const field = input !== null && typeof input === 'object' && Object.hasOwn(input, 'tab') ? 'query.tab' : 'query';
-    return localFailure({ code: 'invalid_input', message: 'Invalid ' + field + '. ' + tabExample + ' ' + entityExample });
+    return localFailure({ code: 'invalid_input', message: 'Invalid ' + field + studioToolFailureText.query });
 }
 
 function checkedPageInput(required: { capability: (typeof studioCapabilities)[number]; input: unknown }): Outcome<unknown> {

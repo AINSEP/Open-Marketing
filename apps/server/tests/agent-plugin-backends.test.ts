@@ -1594,10 +1594,11 @@ it.each([
 
 it('discovers a sixth uploaded plugin and invokes it with the catalog read floor without a new vendor branch', async () => {
     const f = await capabilityFixture();
+    f.states.get('fixture-sixth')!.displayName = 'Fixture Sixth';
     f.states.get('fixture-sixth')!.metadata = { admitted: false, installOption: 'kept', mailAdapters: [{ id: 'fixture', module: 'mail.mjs', credentialKeys: ['token'], feedback: false }] };
     try {
         const definitions = value({ result: await f.binding.definitions({ context }) });
-        expect(definitions.find(tool => tool.name === 'vendor_fixture_sixth_campaign_status_v1')).toMatchObject({ effects: ['read'], policy: 'read' });
+        expect(definitions.find(tool => tool.name === 'vendor_fixture_sixth_campaign_status_v1')).toMatchObject({ effects: ['read'], policy: 'read', sourcePackage: { id: 'fixture-sixth', name: 'Fixture Sixth' } });
         expect(f.factories()).toBe(0); expect(f.accesses).toEqual([]);
         expect(await f.binding.invokeCapability(f.request)).toEqual({ ok: true, value: f.output });
         expect(Object.keys(f.dependencies()).sort()).toEqual(['clock', 'configuration', 'credentials', 'fetch', 'observer', 'pace', 'wait']);

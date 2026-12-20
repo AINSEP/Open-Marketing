@@ -1,7 +1,7 @@
 /** Shared OM tool and approval continuation for provider turns and native CLI MCP calls. */
 import { z } from 'zod';
-import { boundedJsonSchema, idSchema, agentPluginUsageItemSchema, addonSummarySchema, confirmationCardSchema, operationPollSchema, parseBoundary, postGuardName, toolCallSchema, toolOperationSchema, toolResultSchema } from '@open-marketing/contracts';
-import type { AgentPluginUsageItem, AppError, ClockPort, ConfirmationCard, IdPort, Outcome, RunEvent, StartRunRequest, ToolCall, ToolDescriptor, ToolOperation, ToolResult, ToolResultPayload } from '@open-marketing/contracts';
+import { boundedJsonSchema, idSchema, agentPluginUsageItemSchema, addonSummarySchema, confirmationCardSchema, operationPollSchema, parseBoundary, postGuardName, toolFailureDetailSchema, toolFailureReasons, toolDisplayNameSchema, toolCallSchema, toolOperationSchema, toolResultSchema } from '@open-marketing/contracts';
+import type { AgentPluginUsageItem, AppError, ClockPort, ConfirmationCard, IdPort, RunEvent, StartRunRequest, ToolCall, ToolDescriptor, ToolOperation, ToolResult, ToolResultPayload } from '@open-marketing/contracts';
 import type { ProviderToolCall, ProviderToolResult } from '@jini-ai/agent-runtime/providers/tool-turn';
 import { META_TOOLS } from '@jini-ai/mcp';
 import type { ModelClient, ModelToolReply } from '../ports.js';
@@ -21,12 +21,12 @@ export async function executeOmTool(required: ToolExecution & { call: ProviderTo
     if (!required.isActive({})) throw new Error('Model run cancelled');
     const call = admittedToolCall(required);
     const target = targetCall({ call: call.value });
-    required.emit({ kind: 'tool_requested', payload: { type: 'tool_requested', call: target } });
+    await publishToolRequest({ ...required, target, delegated: target !== call.value });
     const result = await required.deps.client.executeTool({ run: required.state.request, call: call.value, signal: required.state.signal });
     if (!required.isActive({})) throw new Error('Model tool unavailable');
     if (!result.ok) {
-        publishToolFailure({ emit: required.emit, operationId: target.operationId, status: 'failed', code: result.error.code, failureStage: result.failureStage });
-        return { content: result.modelContent ?? JSON.stringify(result.error), isError: true };
+        const reason = toolFailureDetailSchema.safeParse(result.error.message).data;
+        return publishToolFailure({ emit: required.emit, operationId: target.operationId, status: 'failed', code: result.error.code, failureStage: result.failureStage, reason });
     }
     const parsed = parseBoundary({ schema: toolResultSchema, input: result.value });
     if (!parsed.ok) throw new Error('Model tool result unavailable');
@@ -34,8 +34,19 @@ export async function executeOmTool(required: ToolExecution & { call: ProviderTo
     if (result.toolPlugin) required.pluginUsed?.(result.toolPlugin);
     const completed = parsed.value.status === 'pending'
         ? await awaitOperation({ ...required, pending: parsed.value, postReview: target.name === postGuardName }) : parsed.value;
+    if ('isError' in completed) return completed;
     if (completed.status !== 'completed') return notApproved({ status: completed.status, name: target.name });
     return deliverResult({ ...required, target: target, completed, direct: parsed.value.status === 'completed' });
+}
+
+async function publishToolRequest(required: ToolExecution & { target: ToolCall; delegated: boolean }): Promise<void> {
+    const { state, target, deps } = required;
+    const label = required.delegated ? await deps.client.toolDisplayName?.({
+        run: state.request, name: target.name, operationId: target.operationId, signal: state.signal,
+    }).catch(() => undefined) : undefined;
+    if (!required.isActive({})) throw new Error('Model run cancelled');
+    const displayName = toolDisplayNameSchema.safeParse(label).data;
+    required.emit({ kind: 'tool_requested', payload: { type: 'tool_requested', call: target, ...(displayName ? { displayName } : {}) } });
 }
 
 function notApproved({ status, name }: { status: 'interrupted' | 'cancelled'; name: string }): ProviderToolResult {
@@ -59,9 +70,7 @@ function deliverResult(required: ToolExecution & { call: ProviderToolCall; targe
     if (!required.isActive({})) throw new Error('Model tool unavailable');
     const source = deliveredSource({ ...required, output: required.completed.output });
     if (source && required.state.request.excludedAgentPluginIds?.includes(source.id)) {
-        const error: AppError = { code: 'forbidden', message: 'Plugin guidance is excluded in this conversation.', retryable: false };
-        publishToolFailure({ emit: required.emit, operationId: required.target.operationId, status: 'failed', code: error.code });
-        return { content: JSON.stringify(error), isError: true };
+        return publishToolFailure({ emit: required.emit, operationId: required.target.operationId, status: 'failed', code: 'forbidden', reason: 'Plugin guidance is excluded in this conversation.' });
     }
     const content = JSON.stringify(required.completed.output);
     required.emit({ kind: 'tool_result', payload: { type: 'tool_result', operationId: required.target.operationId, result: required.completed } });
@@ -69,19 +78,20 @@ function deliverResult(required: ToolExecution & { call: ProviderToolCall; targe
     if (plugin) required.pluginUsed?.(plugin);
     return { content };
 }
-/** Keep the original diagnostic on the model path and publish only fixed text in the run log. */
-function publishToolFailure(required: Pick<ToolExecution, 'emit'> & { operationId: string; status: 'failed' | 'unknown'; code: AppError['code']; failureStage?: ModelToolReply['failureStage'] }): void {
+/** Use the same public code and reason in the run transcript and the model tool reply. */
+function publishToolFailure(required: Pick<ToolExecution, 'emit'> & { operationId: string; status: 'failed' | 'unknown'; code: AppError['code']; failureStage?: ModelToolReply['failureStage']; reason?: z.infer<typeof toolFailureDetailSchema> | 'Plugin guidance is excluded in this conversation.' }): ProviderToolResult & { isError: true } {
     const { code, status, operationId } = required;
     const result: ToolResultPayload['result'] = status === 'unknown'
         ? { status, error: { code, message: 'OM could not verify the outcome. Reconcile before retrying.' } }
-        : { status, error: { code, message: toolFailureMessage({ stage: required.failureStage }) } };
+        : { status, error: { code, message: required.reason ?? toolFailureMessage({ code, stage: required.failureStage }) } };
     const payload: ToolResultPayload = { type: 'tool_result', operationId, result };
     required.emit({ kind: 'tool_result', payload });
+    return { content: JSON.stringify(result.error), isError: true };
 }
-function toolFailureMessage({ stage }: { stage?: ModelToolReply['failureStage'] }) {
+function toolFailureMessage({ code, stage }: { code: AppError['code']; stage?: ModelToolReply['failureStage'] }) {
     if (stage === 'invalid_command_arguments') return 'The tool arguments need correction.';
     if (stage === 'invalid_envelope') return 'The tool request is not in the expected format.';
-    return 'OM tool call failed.';
+    return toolFailureReasons[code];
 }
 function admittedToolCall(required: ToolExecution & { call: ProviderToolCall }): { ok: true; value: ToolCall } {
     const parsed = parseBoundary({ schema: toolCallSchema, input: { name: required.call.name, input: required.call.input, operationId: required.deps.ids.next({}) } });
@@ -109,7 +119,7 @@ function isDelegated({ name }: { name: string }): boolean {
  * Pending cards are authoritative server values; an approved result is fed to the active Jini loop.
  * @complexity At most one poll/sec until the run deadline; constant polling storage.
  */
-async function awaitOperation(required: ToolExecution & { pending: Extract<ToolResult, { status: 'pending' }>; postReview: boolean }): Promise<Extract<ToolResult, { status: 'completed' }> | { status: 'cancelled' } | { status: 'interrupted' }> {
+async function awaitOperation(required: ToolExecution & { pending: Extract<ToolResult, { status: 'pending' }>; postReview: boolean }): Promise<Extract<ToolResult, { status: 'completed' }> | { status: 'cancelled' } | { status: 'interrupted' } | (ProviderToolResult & { isError: true })> {
     const { state, deps, pending } = required;
     const poll = operationPollSchema.parse({ operationId: pending.operationId, intervalMs: 1000,
         deadlineAt: Math.min(state.request.deadlineAt ?? state.request.grant.expiresAt, state.request.grant.expiresAt) });
@@ -125,9 +135,11 @@ async function awaitOperation(required: ToolExecution & { pending: Extract<ToolR
         switch (operation.status) {
             case 'completed': return { status: 'completed', output: operation.output };
             case 'cancelled': return { status: 'cancelled' };
-            case 'failed': case 'unknown':
+            case 'failed':
+                return publishToolFailure({ emit: required.emit, operationId: poll.operationId, status: operation.status, code: operation.error.code });
+            case 'unknown':
                 publishToolFailure({ emit: required.emit, operationId: poll.operationId, status: operation.status, code: operation.error.code });
-                throw new Error(operation.error.message);
+                throw new Error('Approval outcome unknown');
             case 'interrupted': return interruptedApproval(required);
         }
     }

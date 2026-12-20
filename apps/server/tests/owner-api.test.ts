@@ -512,7 +512,7 @@ async function attachmentRunFixture() {
 
 it('finds the single accepted turn in scoped history while the run receipt is delayed', async () => {
     const f = await attachmentRunFixture();
-    const correlationId = 'om-chat-send-' + randomUUID();
+    const correlationId = 'om-chat-send-' + 'x'.repeat(180);
     const entered = Promise.withResolvers<Parameters<typeof f.launch>[0]>();
     const release = Promise.withResolvers<void>();
     f.services.conversations = f.conversations;
@@ -531,6 +531,12 @@ it('finds the single accepted turn in scoped history while the run receipt is de
         const path = '/api/conversations/' + conversationId;
         const saved = value({ result: await (await f.get({ path })).json() as Outcome<import('@open-marketing/contracts').Conversation> });
         expect(saved.messages).toHaveLength(2);
+        const first = value({ result: await (await f.get({ path: path + '?limit=1' })).json() as Outcome<import('@open-marketing/contracts').Conversation> });
+        expect(first.messages).toEqual(saved.messages.slice(0, 1));
+        expect(first.cursor?.length).toBeGreaterThan(256);
+        const next = value({ result: await (await f.get({ path: path + '?limit=1&cursor=' + first.cursor })).json() as Outcome<import('@open-marketing/contracts').Conversation> });
+        expect(next.messages).toEqual(saved.messages.slice(1));
+        expect(next.cursor).toBeNull();
         expect(saved.messages[0]).toMatchObject({ id: correlationId + ':' + runId, role: 'user', text: 'Look', attachments: [{ path: f.ref.path, name: 'canonical.png' }] });
         const events = await f.get({ path: '/api/runs/' + runId + '/events?after=0' });
         expect(await events.json()).toMatchObject({ ok: true, value: { runId, status: 'running' } });

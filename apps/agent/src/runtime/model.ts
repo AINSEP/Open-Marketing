@@ -2,8 +2,8 @@ import { addonZipExtension } from '@open-marketing/contracts';
 /** One OM event/cancellation owner for provider and CLI turns; every tool effect goes through OM. */
 import { runProviderToolTurn } from '@jini-ai/agent-runtime/providers/tool-turn';
 import type { ProviderTurnAdapters, ProviderTurnEvent, ProviderToolCall, ProviderToolResult } from '@jini-ai/agent-runtime/providers/tool-turn';
-import { agentPluginUsageLimit, cliFailureSchema, assistantContextSchema, modelBrokerMaxBytes, parseBoundary, startRunSchema, toolDescriptorSchema } from '@open-marketing/contracts';
-import type { AgentPluginsPayload, AgentPluginUsageItem, AppError, AssistantContext, CliSession, ClockPort, IdPort, Outcome, RunEvent, StartRunRequest, ToolDescriptor } from '@open-marketing/contracts';
+import { agentPluginUsageLimit, cliFailureSchema, assistantContextSchema, modelBrokerMaxBytes, parseBoundary, startRunSchema, toolDescriptorSchema, toolResultPayloadSchema } from '@open-marketing/contracts';
+import type { AgentPluginsPayload, AgentPluginUsageItem, AppError, AssistantContext, CliSession, ClockPort, IdPort, Outcome, RunEvent, StartRunRequest, ToolDescriptor, ToolResultPayload } from '@open-marketing/contracts';
 import { executeOmTool } from './om-tools.js';
 import { replyLanguage } from './reply-language.js';
 import type { JiniRuntimePort, ModelClient, RunDocument } from '../ports.js';
@@ -15,6 +15,7 @@ interface ModelRun {
     usedPlugins: Map<string, AgentPluginUsageItem>;
     reply: { started: boolean; breakBeforeText: boolean };
     usage?: { inputTokens?: number; outputTokens?: number; costUsdMicros?: string };
+    replaceableEvents: Set<number>;
     terminal: boolean; settled: boolean; bytes: number; tools: readonly ToolDescriptor[]; publications: Promise<void>; work?: Promise<void>; releaseDeadline(): void;
 }
 /** Native adapter shares OM's event owner and tool continuation; it owns only CLI transport. */
@@ -64,7 +65,7 @@ function active(required: { state: ModelRun; deps: ModelDependencies }): boolean
  * callback publication is ordered and bounded by the same retained-event limits.
  * @complexity O(b) per event serialization; <=8,192 events and <=2 MiB retained data/run.
  */
-function append(required: { state: ModelRun; deps: ModelDependencies; kind: RunEvent['kind']; payload: RunEvent['payload']; terminal?: boolean }): void {
+function append(required: { state: ModelRun; deps: ModelDependencies; kind: RunEvent['kind']; payload: RunEvent['payload']; terminal?: boolean }): Promise<ProviderToolResult | undefined> {
     const { state, deps } = required;
     const event: RunEvent = { protocolVersion: 1, eventId: deps.ids.next({}), runId: state.request.runId,
         sequence: state.events.length + 1, correlationId: state.request.context.correlationId, traceId: state.request.context.traceId,
@@ -72,13 +73,38 @@ function append(required: { state: ModelRun; deps: ModelDependencies; kind: RunE
     const bytes = new TextEncoder().encode(JSON.stringify(event)).length;
     if (!required.terminal && (state.events.length >= 8191 || state.bytes + bytes > 2095104)) throw new Error('Model event limit reached');
     state.bytes += bytes; state.events.push(event);
-    state.publications = state.publications.then(async () => {
-        if (state.signal.aborted) return;
-        const published = await deps.client.publish({ run: state.request, event, signal: state.signal });
-        if (!published.ok) { state.controller.abort(); throw new Error('Model event publication unavailable'); }
-    });
-    // Observe rejection immediately; executeRun awaits the original chain and records an error.
+    const tool = completedToolPayload({ event });
+    if (tool) state.replaceableEvents.add(event.sequence);
+    const publication = state.publications.then(() => publishEvent({ state, deps, event, tool, bytes }))
+        .finally(() => { state.replaceableEvents.delete(event.sequence); });
+    state.publications = publication.then(() => undefined);
     void state.publications.catch(() => undefined);
+    return publication;
+}
+
+function completedToolPayload({ event }: { event: RunEvent }): ToolResultPayload | undefined {
+    if (event.kind !== 'tool_result') return;
+    const payload = toolResultPayloadSchema.safeParse(event.payload).data;
+    if (payload?.result.status === 'completed') return payload;
+}
+
+async function publishEvent({ state, deps, event, tool, bytes }: {
+    state: ModelRun; deps: ModelDependencies; event: RunEvent; tool?: ToolResultPayload; bytes: number;
+}): Promise<ProviderToolResult | undefined> {
+    const publish = (record: RunEvent) => deps.client.publish({ run: state.request, event: record, signal: state.signal });
+    if (state.signal.aborted) return;
+    const published = await publish(event);
+    if (published.ok) return;
+    const { code } = published.error;
+    if (tool && (code === 'limit_exceeded' || code === 'invalid_input')) {
+        const error = { code, message: 'Open Marketing could not record the tool result.' } as const;
+        const replacement = { ...event, payload: { type: 'tool_result', operationId: tool.operationId, result: { status: 'failed', error } } };
+        state.events[event.sequence - 1] = replacement;
+        state.bytes += Buffer.byteLength(JSON.stringify(replacement)) - bytes;
+        if ((await publish(replacement)).ok) return { content: JSON.stringify(error), isError: true };
+    }
+    state.controller.abort();
+    throw new Error('Model event publication unavailable');
 }
 
 /** Provider callbacks are synchronous. Only text deltas are forwarded here; errors become fixed
@@ -137,11 +163,17 @@ function validContext(required: { context: AssistantContext; run: StartRunReques
  return required.context.settings.mode === 'model' && required.run.grant.capabilities.includes('model') && Boolean(required.context.protocol && required.context.settings.provider);
 }
 /** Both transports use exactly this OM execution/approval seam. */
-function callOmTool(required: { call: ProviderToolCall; state: ModelRun; deps: ModelDependencies; signal?: AbortSignal }): Promise<ProviderToolResult> {
+async function callOmTool(required: { call: ProviderToolCall; state: ModelRun; deps: ModelDependencies; signal?: AbortSignal }): Promise<ProviderToolResult> {
  required.state.reply.breakBeforeText = required.state.reply.started;
  const signal = required.signal ? AbortSignal.any([required.state.signal, required.signal]) : required.state.signal;
- return executeOmTool({ ...required, state: { ...required.state, signal }, isActive: () => !signal.aborted && active(required), emit: event => append({ ...required, ...event }),
+ const results: Promise<ProviderToolResult | undefined>[] = [];
+ const output = await executeOmTool({ ...required, state: { ...required.state, signal }, isActive: () => !signal.aborted && active(required),
+  emit(event) {
+   const publication = append({ ...required, ...event });
+   if (event.kind === 'tool_result') results.push(publication);
+  },
   pluginUsed: plugin => recordPlugin({ ...required, plugin }) });
+ return (await Promise.all(results)).find(result => result !== undefined) ?? output;
 }
 function recordPlugin(required: { state: ModelRun; deps: ModelDependencies; plugin: AgentPluginUsageItem }): void {
  const { usedPlugins } = required.state;
@@ -312,7 +344,7 @@ export function createModelRuntime(required: ModelDependencies): JiniRuntimePort
             const deadline = required.client.deadline({ timeoutMs: deadlineAt - required.clock.now({}) });
             const controller = new AbortController();
             const state: ModelRun = { request: structuredClone(parsed.value), events: [], controller, signal: AbortSignal.any([controller.signal, deadline.signal]),
-                terminal: false, settled: false, bytes: 0, tools: [], usedPlugins: new Map(), reply: { started: false, breakBeforeText: false }, publications: Promise.resolve(), releaseDeadline: deadline.dispose };
+                terminal: false, settled: false, bytes: 0, replaceableEvents: new Set(), tools: [], usedPlugins: new Map(), reply: { started: false, breakBeforeText: false }, publications: Promise.resolve(), releaseDeadline: deadline.dispose };
             runs.set(input.runId, state);
             state.work = executeRun({ state, deps: required });
             return { ok: true, value: { runId: input.runId, status: 'pending' } };
@@ -328,7 +360,9 @@ export function createModelRuntime(required: ModelDependencies): JiniRuntimePort
         async events(input) {
             const state = runs.get(input.runId);
             if (!state) return failure({ code: 'forbidden' });
-            return { ok: true, value: structuredClone(state.events.filter(event => event.sequence > input.after).slice(0, input.limit)) };
+            // A control poll can replay only the stable prefix while a result may still be replaced.
+            const end = state.replaceableEvents.values().next().value ?? state.events.length + 1;
+            return { ok: true, value: structuredClone(state.events.slice(input.after, Math.min(input.after + input.limit, end - 1))) };
         },
         async dispose() {
             disposed = true;

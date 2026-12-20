@@ -1041,8 +1041,8 @@ function displayAssistantMessage({ message, messages }: { message: ChatMessage; 
   return { kind: 'text', text: message.text.slice(previous?.text.length ?? 0) };
 }
 
-function displayToolRequest({ call }: Extract<StudioPayload, { type: 'tool_requested' }>): AgentEvent | null {
-  return call.name === postGuardName ? null : { kind: 'tool_use', id: call.operationId, name: call.name, input: call.input };
+function displayToolRequest({ call, displayName }: Extract<StudioPayload, { type: 'tool_requested' }>): AgentEvent | null {
+  return call.name === postGuardName ? null : { kind: 'tool_use', id: call.operationId, name: displayName ?? call.name, input: call.input };
 }
 
 function displayToolResult({ result, operationId }: Extract<StudioPayload, { type: 'tool_result' }>): AgentEvent | null {
