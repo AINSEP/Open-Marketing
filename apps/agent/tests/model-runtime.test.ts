@@ -5,7 +5,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { providerTurnAdapters } from '@jini-ai/agent-runtime/providers/tool-turn';
 import type { ProviderTurnAdapters } from '@jini-ai/agent-runtime/providers/tool-turn';
 import type { Locale, Outcome, RunEvent, StartRunRequest } from '@open-marketing/contracts';
-import { modelBrokerMaxBytes, toolRequestedPayloadSchema, toolResultPayloadSchema, toolResultPayloadSchema } from '@open-marketing/contracts';
+import { modelBrokerMaxBytes, toolRequestedPayloadSchema, toolResultPayloadSchema } from '@open-marketing/contracts';
 import { createModelRuntime, type ModelClient } from '../src/runtime/model.js';
 import { createOmModelClient } from '../src/om-client/index.js';
 import { pluginToolCall, pluginToolClient, pluginToolDescriptor, toolPlugin } from './support/plugin-tool.js';

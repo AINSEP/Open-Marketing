@@ -32,12 +32,29 @@ export interface AgentHealth { readonly protocolVersion: 1; readonly ready: bool
 /** Typed payloads are additive: legacy runEventSchema remains compatible with sandbox events. */
 export const toolRequestedPayloadSchema = z.strictObject({ type: z.literal("tool_requested"), call: toolCallSchema });
 export type ToolRequestedPayload = z.infer<typeof toolRequestedPayloadSchema>;
+/** Public failure reasons are authored here; tool and transport diagnostics are untrusted. */
+export const toolFailureReasons = {
+ not_implemented: 'This tool is not implemented.',
+ invalid_input: 'Check the tool arguments and try again.',
+ unauthenticated: 'Authentication is required for this tool.',
+ forbidden: 'This tool call was denied.',
+ unavailable: 'This tool or its connection is unavailable.',
+ conflict: 'The request conflicts with the current state.',
+ cancelled: 'The tool call was cancelled.',
+ expired: 'The tool request expired.',
+ protocol_mismatch: 'The tool returned an unexpected response.',
+ limit_exceeded: 'The tool exceeded a size or usage limit.',
+} as const satisfies Record<z.infer<typeof appErrorSchema>['code'], string>;
+
 export const toolResultPayloadSchema = z.strictObject({
  type: z.literal("tool_result"),
  operationId: idSchema,
  result: z.union([toolResultSchema, z.strictObject({
   status: z.literal("failed"),
-  error: z.strictObject({ code: appErrorSchema.shape.code, message: z.enum(["OM tool call failed.", "The tool arguments need correction.", "The tool request is not in the expected format."]) }),
+  error: z.strictObject({ code: appErrorSchema.shape.code, message: z.literal([
+   ...Object.values(toolFailureReasons), "OM tool call failed.", "The tool arguments need correction.",
+   "The tool request is not in the expected format.", "Open Marketing could not record the tool result.",
+  ]) }),
  }), z.strictObject({
   status: z.literal("unknown"),
   error: z.strictObject({ code: appErrorSchema.shape.code, message: z.literal("OM could not verify the outcome. Reconcile before retrying.") }),
