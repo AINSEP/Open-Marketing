@@ -84,13 +84,18 @@ export function chatRecovery(required: {
 
 /** Prefer a different kind of AI so a runtime that just failed is not retried on itself. */
 export function recoveryRuntime(required: { runtimes: readonly Runtime[]; current?: Runtime; settings?: AssistantSettings }): Runtime | undefined {
-  const eligible = required.runtimes.filter(item => runnable(item) && item.id !== required.current?.id);
+  const eligible = required.runtimes.filter(item => runnable(item) && item.id !== required.current?.id && automaticCliTarget({ runtime: item, settings: required.settings }));
   return eligible.find(item => item.mode !== required.current?.mode) ?? eligible[0];
+}
+
+/** Do not silently select a CLI that would require changing the owner's saved permissions. */
+function automaticCliTarget({ runtime, settings }: { runtime: Runtime; settings?: AssistantSettings }): boolean {
+  return !runtime.fullAccessOnly || (settings?.fullCliAccess !== false && !Object.values(settings?.cliCapabilities ?? {}).includes(false));
 }
 
 /** Prefer a runnable local CLI. */
 export function localRuntimeTarget(required: { runtimes: readonly Runtime[]; settings?: AssistantSettings }): Runtime | undefined {
-  const eligible = required.runtimes.filter(item => item.mode === 'cli');
+  const eligible = required.runtimes.filter(item => item.mode === 'cli' && automaticCliTarget({ runtime: item, settings: required.settings }));
   return eligible.find(runnable) ?? eligible[0];
 }
 
