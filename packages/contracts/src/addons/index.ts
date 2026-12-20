@@ -127,7 +127,7 @@ const httpsUrl = z.url().max(2048).refine(value => {
 });
 const origin = httpsUrl.refine(value => URL.canParse(value) && new URL(value).origin === value);
 const assetPath = z.string().max(240).regex(/^io\.github\.ainsep\.openmarketing\/assets\/[A-Za-z0-9_-]+\.(svg|png|html|json)$/);
-const field = z.strictObject({ name, label: text, hint: text.optional(), required: z.boolean().optional(), type: z.enum(['string', 'integer']).default('string') });
+const field = z.object({ name, label: text, hint: text.optional(), required: z.boolean().optional(), type: z.enum(['string', 'integer']).default('string') });
 const secretField = field.omit({ type: true });
 // Zod's scalar refinement ABI reuses exact nonnegative money validation; no price arithmetic here.
 const modelPrice = z.string().max(32).refine(value => decimalToMicros({ value, rounding: 'reject' }).ok);
@@ -151,7 +151,7 @@ export type ModelProvider = z.infer<typeof modelProviderSchema>;
 /** Declarative mail discovery; contained module paths grant no execution authority.
  * @example mailAdapterDescriptorSchema.safeParse({ id: 'example-mail', label: 'Example mail', module: 'mail/index.mjs', credentialKeys: ['token'], feedback: true })
  */
-export const mailAdapterDescriptorSchema = z.strictObject({
+export const mailAdapterDescriptorSchema = z.object({
  id: idSchema, label: text, module: relativePathSchema.regex(/\.mjs$/),
  credentialKeys: z.array(name).min(1).max(8), feedback: z.boolean(),
 });
