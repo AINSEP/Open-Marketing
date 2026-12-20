@@ -1,9 +1,9 @@
 {
   "version": 1, "admitted": true,
   "capabilities": [
-    {"capabilityId": "campaign.read.v1", "version": 1, "pluginId": "yandex-direct", "schemaFingerprint": "befaa424c33a6dc63a7e340606b52d147ab30147a4b5f3caf3a4faffb0e1b2ab", "admitted": true, "effects": ["read"]},
-    {"capabilityId": "report.account-spend.v1", "version": 1, "pluginId": "yandex-direct", "schemaFingerprint": "761681a5498934205bd6953b4a9559dab44b9ac0e3fc85c3e6de4e1170525fde", "admitted": true, "effects": ["read"]},
-    {"capabilityId": "campaign.create-draft.v1", "version": 1, "pluginId": "yandex-direct", "schemaFingerprint": "daaec52cbf434b63cdcb39ec4daa99a9cff958797a9a56d8a14f68cf7eba9b81", "admitted": true, "effects": ["write"]},
+    {"capabilityId": "campaign.read.v1", "version": 1, "pluginId": "yandex-direct", "schemaFingerprint": "268efb731c84f04d0f0c740384411af0b23c9c46c764e0e128f83d5fd44c432d", "admitted": true, "effects": ["read"]},
+    {"capabilityId": "report.account-spend.v1", "version": 1, "pluginId": "yandex-direct", "schemaFingerprint": "9da1596ba2941fc397649ec0b045c0f7c8aaff1a0ac00e09a42aa96daadd62e2", "admitted": true, "effects": ["read"]},
+    {"capabilityId": "campaign.create-draft.v1", "version": 1, "pluginId": "yandex-direct", "schemaFingerprint": "ede33157ed4044cd3c4be9afcb5860709c5b896619d34ee98783c8078c125318", "admitted": true, "effects": ["write"]},
     {"capabilityId": "report.metrics.v1", "version": 1, "pluginId": "yandex-direct", "schemaFingerprint": "7a4d9ebb4ba3806c172a2cac3970e07afcd0b7c76d89eb5bba71522ad782a125", "admitted": true, "effects": ["read"]},
     {"capabilityId": "campaign.status.v1", "version": 1, "pluginId": "yandex-direct", "schemaFingerprint": "7a4d9ebb4ba3806c172a2cac3970e07afcd0b7c76d89eb5bba71522ad782a125", "admitted": true, "effects": ["read"]}
   ],

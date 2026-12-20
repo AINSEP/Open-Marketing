@@ -62,6 +62,13 @@ export function createNodeAddonEffects(required: { clock: ClockPort; ids: IdPort
 export type AddonEffects = ReturnType<typeof createNodeAddonEffects>;
 export type SyncAddonOAuth = (required: { context: CallContext; pluginId: string; removed?: true }) => Promise<void>;
 
+function agentDiscovery({ manifest }: { manifest: unknown }): AddonDescription['discovery'] {
+    const parsed = parseAgentPluginManifest({ value: manifest }, { identityNamespace: 'io.github.ainsep.openmarketing' });
+    if (!parsed.ok) return undefined;
+    const { keywords, provides: capabilities, toolKeywords } = parsed.manifest;
+    return { keywords, capabilities, toolKeywords };
+}
+
 type CatalogPackageLookup = { pluginId: string; catalog?: AddonSummary };
 type PackageIdentity = Pick<InstalledAgentPlugin, 'archiveDigest' | 'pluginId' | 'packageRoot'>;
 type PackageFiles = PackageIdentity & Pick<InstalledAgentPlugin, 'files'>;
@@ -525,13 +532,20 @@ export function bindServerAddons(required: { context: CallContext; db: Credentia
         return parseAgentCapabilities({ bytes: await credentialFile({ plugin: input.plugin, path: capabilityPath, maxBytes: 65536 }) });
     }
 
+    /** A hosted MCP overlay does not admit a plugin's local process transports. */
+    async function hostAgentRoster(input: Parameters<typeof parseAgentPluginRoster>[0]): Promise<ExternalMcpConnection[]> {
+        const connections = parseAgentPluginRoster(input);
+        const overlay = await hostOverlay({ pluginId: input.pluginId });
+        return overlay?.hostedMcp ? connections.filter(connection => connection.server.type !== 'stdio') : connections;
+    }
+
     async function installedRoster(input: { plugin: InstalledAgentPlugin }): Promise<ExternalMcpConnection[]> {
         const { plugin } = input;
         if (plugin.files.includes(capabilityPath)) await agentDeclarations(input);
         const manifest = await credentialFile({ plugin, path: 'plugin.json', maxBytes: 65536 });
         const configuration = plugin.files.includes('mcp.json')
             ? await credentialFile({ plugin, path: 'mcp.json', maxBytes: 65536 }) : undefined;
-        return parseAgentPluginRoster({ pluginId: plugin.pluginId, revision: plugin.archiveDigest,
+        return hostAgentRoster({ pluginId: plugin.pluginId, revision: plugin.archiveDigest,
             pluginManifest: JSON.parse(Buffer.from(manifest).toString('utf8')), configuration });
     }
 
@@ -631,7 +645,7 @@ export function bindServerAddons(required: { context: CallContext; db: Credentia
                 parseAgentCapabilities({ bytes: input.files.get(capabilityPath) });
                 const archive = Buffer.from(input.revision, 'hex');
                 const args = { archive, expectedSha256: createHash('sha256').update(archive).digest('hex'), archiveReader: addonAgentArchiveReader(input), layout, workspaceId: scopeId };
-                const connections = parseAgentPluginRoster({ pluginId: fields.data.name, revision: args.expectedSha256,
+                const connections = await hostAgentRoster({ pluginId: fields.data.name, revision: args.expectedSha256,
                     configuration: input.files.get('mcp.json'), pluginManifest: manifest });
                 // Preview owns Jini's full format/identity validation, including bounded staging cleanup.
                 const preview = await lifecycle.installAgentPlugin(args, { previewOnly: true }).catch(error => refuseAgentInstall({ error }));
@@ -673,7 +687,7 @@ export function bindServerAddons(required: { context: CallContext; db: Credentia
                 const manifest = JSON.parse(await lifecycle.readTrustedPluginFile({ plugin, filename: 'plugin.json' }));
                 const effects = await agentEffects({ plugin, manifest });
                 const skills = plugin.skills.map(skill => ({ name: skill.name, description: 'Load instructions for ' + skill.name }));
-                if (!input.skill) return { effects, skills };
+                if (!input.skill) return { effects, skills, discovery: agentDiscovery({ manifest }) };
                 const skill = plugin.skills.find(row => row.name === input.skill);
                 if (!skill) throw new Error('Skill missing');
                 if (input.file) return agentReference({ plugin, skillPath: skill.skillPath, file: input.file, effects });

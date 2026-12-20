@@ -1,3 +1,5 @@
+import type { AssistantEventReads } from './assistant-event-reads.js';
+import type { SqliteEventLogDatabase, SqliteEventLogWithReceipts } from './composition/assistant-event-log.js';
 /** Jini durable acceptance/transcripts plus OM-scoped event observation. No billed request is replayed. */
 import { createRunAcceptance } from '@jini-ai/chat/server/durable-runs';
 import type { DurableRunStore } from '@jini-ai/chat/server/durable-runs';
@@ -15,14 +17,14 @@ import { conversationCliSessions, publicAssistantEvent } from './conversation-cl
 import { localFailure } from './composition/local-auth.js';
 import { createRunFileReader, runFileResult, type ReadRunAttachmentFile } from './om-tools/run-attachments.js';
 import type { OwnerRunPort } from './ports.js';
-import { runDeadlineMs } from './run-limits.js';
+import { assistantEventLimit, runDeadlineMs } from './run-limits.js';
+import { redactFailureText } from './failure-detail.js';
 import { chatAttachmentLockKey, type ChatMedia } from './composition/catalog.js';
 
 /** Extra tables belong to the server; Jini borrows the same host-owned kernel. */
-export type AssistantDatabase = JiniDatabase & {
+export type AssistantDatabase = JiniDatabase & SqliteEventLogDatabase & {
  om_assistant_runs: { run_id: string; owner_id: string; workspace_id: string; conversation_id: string; message_id: string;
   context_json: string; settings_json: string; status: 'running' | 'completed' | 'cancelled' | 'interrupted'; expires_at: number; retained_bytes: number };
- om_assistant_events: { run_id: string; sequence: number; event_id: string; event_json: string };
  server_media_record: { owner_id: string; workspace_id: string; kind: string; record_key: string; payload: string };
 };
 type Receipt = Awaited<ReturnType<OwnerRunPort['start']>>;
@@ -36,7 +38,7 @@ export interface AssistantRuns {
  document?(required: { grant: RunGrantMetadata; assetId: string; signal?: AbortSignal }): Promise<Outcome<{ bytes: Uint8Array; contentType: string }>>;
  initialize(required: { context: CallContext }): Promise<Outcome<void>>;
 }
-interface Dependencies { media: Pick<MediaLibrary, 'readImage'> & Partial<Pick<ChatMedia, 'readAttachment' | 'packageAttachment'>>; kernel: KyselyKernel<AssistantDatabase>; durable: DurableRunStore; ledger: ChatRunLedger; conversations: Conversations; clock: ClockPort; ids: IdPort; observer: ObserverPort }
+interface Dependencies { eventReads: AssistantEventReads; eventLog: Pick<SqliteEventLogWithReceipts, 'appendWithResult'>; media: Pick<MediaLibrary, 'readImage'> & Partial<Pick<ChatMedia, 'readAttachment' | 'packageAttachment'>>; kernel: KyselyKernel<AssistantDatabase>; durable: DurableRunStore; ledger: ChatRunLedger; conversations: Conversations; clock: ClockPort; ids: IdPort; observer: ObserverPort; exactSecrets?: readonly string[] }
 type RunRow = AssistantDatabase['om_assistant_runs'];
 type EventInput = { deps: Dependencies; context: CallContext; event: RunEvent };
 
@@ -50,13 +52,12 @@ function finalStatus(required: { kind: RunEvent['kind'] }): RunRow['status'] {
 }
 /** Cursor pages stay <=128 events and <=192 KiB so the existing HTTP response cap remains honest. */
 async function page(required: { deps: Dependencies; row: RunRow; after: number }): ReturnType<OwnerRunPort['events']> {
- const rows = await required.deps.kernel.run(db => db.selectFrom('om_assistant_events').select('event_json').where('run_id', '=', required.row.run_id)
-  .where('sequence', '>', required.after).orderBy('sequence').limit(128).execute());
+ const rows = await required.deps.eventReads.page({ runId: required.row.run_id, after: required.after });
  const events: RunEvent[] = []; let bytes = 0;
  for (const row of rows) {
-  bytes += Buffer.byteLength(row.event_json);
+  bytes += Buffer.byteLength(row.data);
   if (bytes > 196608) break;
-  const parsed = parseBoundary({ schema: runEventSchema, input: JSON.parse(row.event_json) });
+  const parsed = parseBoundary({ schema: runEventSchema, input: JSON.parse(row.data) });
   if (!parsed.ok) return parsed;
   events.push(publicAssistantEvent({ event: parsed.value }));
  }
@@ -69,7 +70,7 @@ async function page(required: { deps: Dependencies; row: RunRow; after: number }
 }
 
 /** No recovery engine is enabled: old authority is interrupted, saved work remains readable.
- * @example const runs = createAssistantRuns({ kernel, durable, ledger, conversations, media, clock, ids, observer });
+ * @example const runs = createAssistantRuns({ kernel, eventLog, eventReads, durable, ledger, conversations, media, clock, ids, observer });
  * @complexity <=8,192 events/2 MiB per run; indexed reads and one locked transaction per accepted event.
  */
 export function createAssistantRuns(required: Dependencies): AssistantRuns & { readAttachmentFile: ReadRunAttachmentFile; hasRunZip(required: { context: CallContext; id: string; name: string }): Promise<boolean>; hasLeadAttachment(required: { context: CallContext; attachmentId: string }): Promise<boolean>; leadAttachmentIdByName(required: { context: CallContext; name: string }): Promise<string | undefined> } {
@@ -216,8 +217,10 @@ async function startAssistantRun(required: { deps: Dependencies } & Parameters<A
  const receipt = await required.launch(dispatch);
  void nameAcceptedConversation({ ...required, conversationId: dispatch.conversationId }).catch(() => required.deps.observer.observe({
   operation: 'conversations.name', outcome: 'failed', correlationId: required.context.correlationId, traceId: required.context.traceId, runId: dispatch.runId }));
- if (!receipt.ok) await interruptRun({ deps: required.deps, context: required.context, runId: dispatch.runId });
- return receipt;
+ if (receipt.ok) return receipt;
+ const detail = redactFailureText({ text: receipt.error.message, exactSecrets: required.deps.exactSecrets });
+ await interruptRun({ deps: required.deps, context: required.context, runId: dispatch.runId, detail });
+ return { ...receipt, error: { ...receipt.error, message: detail || 'Run could not be started.' } };
 }
 
 async function nameAcceptedConversation(required: { deps: Dependencies; context: CallContext; conversationId: string; prompt: string }): Promise<void> {
@@ -384,33 +387,29 @@ async function persistEvent(required: EventInput): Promise<Outcome<void>> {
  });
 }
 
-async function lastEventSequence(required: { deps: Dependencies; runId: string }): Promise<number> {
- const last = await required.deps.kernel.run(db => db.selectFrom('om_assistant_events').select('sequence').where('run_id', '=', required.runId).orderBy('sequence', 'desc').limit(1).executeTakeFirst());
- return last?.sequence ?? 0;
-}
-
 /** Append and project under the same transaction and run lock. */
 async function appendEvent(required: EventInput & { row: RunRow }, optional?: { lastSequence: number }): Promise<Outcome<void>> {
  const { row } = required;
  const storedContext = callContextSchema.parse(JSON.parse(row.context_json));
  if (required.event.correlationId !== storedContext.correlationId || required.event.traceId !== storedContext.traceId) return localFailure({ code: 'invalid_input', message: 'Event tracing scope differs from accepted run' });
  const serialized = JSON.stringify(required.event);
- const previous = await required.deps.kernel.run(db => db.selectFrom('om_assistant_events').select('event_json').where('run_id', '=', row.run_id)
-  .where(({ eb, or }) => or([eb('sequence', '=', required.event.sequence), eb('event_id', '=', required.event.eventId)])).executeTakeFirst());
- if (previous) return previous.event_json === serialized ? { ok: true, value: undefined } : localFailure({ code: 'conflict', message: 'Conflicting run event identity' });
+ const previous = await required.deps.eventReads.byIdentity(required.event);
+ if (previous !== undefined) return previous === serialized ? { ok: true, value: undefined } : localFailure({ code: 'conflict', message: 'Conflicting run event identity' });
  if (row.status !== 'running') return localFailure({ code: 'expired', message: 'Run already terminal' });
- const last = optional?.lastSequence ?? await lastEventSequence({ deps: required.deps, runId: row.run_id });
+ const last = optional?.lastSequence ?? await required.deps.eventReads.lastSequence({ runId: row.run_id });
  if (required.event.sequence !== last + 1) return localFailure({ code: 'conflict', message: 'Event cursor gap' });
  const bytes = Buffer.byteLength(serialized); const status = finalStatus({ kind: required.event.kind });
  if (!eventFits({ sequence: required.event.sequence, status, retainedBytes: row.retained_bytes, eventBytes: bytes })) return localFailure({ code: 'limit_exceeded', message: 'Run retained event limit exceeded' });
- await required.deps.kernel.run(db => db.insertInto('om_assistant_events').values({ run_id: row.run_id, sequence: required.event.sequence, event_id: required.event.eventId, event_json: serialized }).execute());
+ const appended = await required.deps.eventLog.appendWithResult({ runId: row.run_id, event: required.event.kind, data: required.event },
+  { dedupeKey: required.event.eventId, detectConflicts: true, retentionPolicy: 'reject' });
+ if (appended.kind !== 'inserted' || appended.entry.id !== String(required.event.sequence)) throw new Error('Assistant event append violated run cursor');
  await required.deps.kernel.run(db => db.updateTable('om_assistant_runs').set({ status, retained_bytes: row.retained_bytes + bytes }).where('run_id', '=', row.run_id).execute());
  await projectMessage({ ...required, row, status });
  return { ok: true, value: undefined };
 }
 /** Reserve the final slot and 2 KiB for server-owned terminal evidence. */
 function eventFits(required: { sequence: number; status: RunRow['status']; retainedBytes: number; eventBytes: number }): boolean {
- const limit = required.status === 'running' ? { events: 8191, bytes: 2095104 } : { events: 8192, bytes: 2097152 };
+ const limit = required.status === 'running' ? { events: assistantEventLimit - 1, bytes: 2095104 } : { events: assistantEventLimit, bytes: 2097152 };
  return required.sequence <= limit.events && required.retainedBytes + required.eventBytes <= limit.bytes;
 }
 /** Jini owns terminal absorption. Streaming updates use its guarded write, avoiding checkpoint's
@@ -441,15 +440,15 @@ function deltaText(required: { event: RunEvent }): string {
  if (required.event.kind !== 'delta') return '';
  return typeof payload === 'object' && payload !== null && !Array.isArray(payload) && typeof payload.text === 'string' ? payload.text : '';
 }
-async function interruptRun(required: { deps: Dependencies; context: CallContext; runId: string }): Promise<void> {
+async function interruptRun(required: { deps: Dependencies; context: CallContext; runId: string; detail?: string }): Promise<void> {
  const { runId } = required;
  await required.deps.kernel.transaction(async () => {
   await required.deps.kernel.lockKey('om-run:' + runId);
   const row = await ownedRun({ ...required, runId });
   if (row?.status !== 'running') return;
-  const lastSequence = await lastEventSequence({ deps: required.deps, runId });
+  const lastSequence = await required.deps.eventReads.lastSequence({ runId });
   const result = await appendEvent({ ...required, row, event: { protocolVersion: 1, eventId: required.deps.ids.next({}), runId,
-   sequence: lastSequence + 1, correlationId: required.context.correlationId, traceId: required.context.traceId, kind: 'error', payload: { code: 'unavailable' } } }, { lastSequence });
+   sequence: lastSequence + 1, correlationId: required.context.correlationId, traceId: required.context.traceId, kind: 'error', payload: { code: 'unavailable', ...(required.detail ? { detail: required.detail } : {}) } } }, { lastSequence });
   if (!result.ok) throw new Error('Interrupted run persistence failed');
  });
 }

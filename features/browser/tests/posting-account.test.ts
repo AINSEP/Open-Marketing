@@ -20,7 +20,7 @@ it("matches a saved handle regardless of case and @, and treats other sites as f
   }
 });
 
-it("reads the OM browser account again before the click and refuses after a switch", async () => {
+it.each(["signed-in account", "saved account"])("refuses the click if the %s changes after review", async changed => {
   const { service, driver, openTab, ref, postingAccounts } = setup();
   await postingAccounts.saveFirst({ ...site, account: alice });
   const tabId = await openTab();
@@ -30,13 +30,17 @@ it("reads the OM browser account again before the click and refuses after a swit
     label: "Post", summary: "Post the update", posting: { accountRef, destination: "Feed", content: "Exact text", media: ["photo.png"] } };
   const { posting } = value(await service.checkCommit({ context: agentContext, request }));
   expect(posting).toMatchObject({ expected: alice, observed: { handle: "@Alice" } });
+  if (changed === "saved account") {
+    vi.spyOn(postingAccounts, "get").mockResolvedValueOnce({ ok: true, value: alice })
+      .mockResolvedValue({ ok: true, value: { handle: "bob", label: "Bob" } });
+  }
   const look = driver.look.bind(driver);
   vi.spyOn(driver, "look").mockImplementation(async (query, options) => {
     const result = await look(query, options);
-    if (query.op !== "element" || query.ref !== accountRef || !result.ok || result.value.op !== "element") return result;
+    if (changed !== "signed-in account" || query.op !== "element" || query.ref !== accountRef || !result.ok || result.value.op !== "element") return result;
     return { ok: true, value: { op: "element", element: { ...result.value.element, name: "@Bob" } } };
   });
   const click = vi.spyOn(driver, "act");
-  expect(await service.commit({ context, operationId: "click", request, posting })).toMatchObject({ ok: false, error: { message: expect.stringContaining("Switch to Alice") } });
+  expect(await service.commit({ context, operationId: "click", request, posting })).toMatchObject({ ok: false, error: { message: expect.stringContaining(changed === "saved account" ? "Switch to Bob" : "Switch to Alice") } });
   expect(click).not.toHaveBeenCalled();
 });

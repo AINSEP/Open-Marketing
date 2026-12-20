@@ -12,27 +12,14 @@ import type { EgressAttempt } from './egress-lane.js';
 import type { bindAgentPluginBackends } from './agent-plugin-backends.js';
 import { formRetryPolicy } from './forms.js';
 import { localFailure } from './local-auth.js';
+import { adResults, readAdPlan } from './ad-results.js';
 import { bindReportingAccount } from './reporting-account.js';
 import { enqueueWeeklyReport, weeklyReportSlot } from '../alerts/jobs.js';
-import { accountLocalDay } from '../alerts/rules.js';
+import { reportingDayStart as localDayStart } from './local-calendar.js';
+
+export { reportingDayStart as localDayStart } from './local-calendar.js';
 
 const enqueueSchema = z.strictObject({ context: callContextSchema, request: metricSyncRequestSchema.extend({ syncId: metricSyncRequestSchema.shape.syncId.optional() }) });
-
-/** First instant whose account-local date is `day`, to the millisecond, including DST.
- * Bisects [day 00:00Z - 15h, + 13h], which spans every UTC offset; invalid timezones return null.
- * @example localDayStart({ day: '2026-03-09', timezone: 'America/Los_Angeles' }) // Date.parse('2026-03-09T07:00:00Z')
- * @complexity O(log 28h) Intl formats, O(1) space, no I/O.
- */
-export function localDayStart(required: { day: string; timezone: string }): number | null {
-    let low = Date.parse(required.day) - 15 * 3600000, high = Date.parse(required.day) + 13 * 3600000;
-    if (accountLocalDay({ timezone: required.timezone, now: low }) === null) return null;
-    while (high - low > 1) {
-        const middle = Math.floor((low + high) / 2);
-        if ((accountLocalDay({ timezone: required.timezone, now: middle }) ?? '') >= required.day) high = middle;
-        else low = middle;
-    }
-    return high;
-}
 
 /** Frozen attribution counted by creation time in the account's local days, through one leads-owned
  * SQL aggregate: spam excluded, erased/disqualified counted, workspace-wide unattributed bucket.
@@ -100,11 +87,11 @@ export function bindReporting(required: {
         repo,
         defaultAccount: optional?.accounts && bindReportingAccount({ ...optional.accounts, ids: required.ids }),
         /** Interactive callers check the worker's eligibility before a card or outbox enqueue. */
-        preflight(input: { context: CallContext; query: CampaignResultsQuery }, options?: CallOptions): Promise<Outcome<void>> {
+        preflight(input: { context: CallContext; query: CampaignResultsQuery; grain?: 'campaign' | 'ad' }, options?: CallOptions): Promise<Outcome<void>> {
             if (!required.host) return Promise.resolve(localFailure({ code: 'unavailable', message: 'Reporting host unavailable' }));
             const { pluginId, connectionId, accountId, days } = input.query;
             return required.host.preflightCapability({ context: input.context, pluginId, capabilityId: 'report.metrics.v1',
-                connection: { connectionId, accountId }, input: { grain: 'campaign', days } }, options);
+                connection: { connectionId, accountId }, input: { grain: input.grain ?? 'campaign', days } }, options);
         },
         /** Join persisted vendor evidence with the bounded creation-date cohort.
          * @example reporting.results({ context, query }) */
@@ -113,6 +100,9 @@ export function bindReporting(required: {
                 cohort: (query, callOptions) => leadCohort({ query, leads: optional?.leads }, callOptions),
             } }, { ...options, observer: required.observer });
         },
+        adResults(input: Pick<Parameters<typeof adResults>[0], 'context' | 'query'>, options?: CallOptions) {
+            return adResults({ ...input, repo, lookup: (key, callOptions) => readAdPlan({ ...key, unit: required.unit }, callOptions) }, options);
+        },
         /** Validate before constructing durable identity; absent syncId coalesces one five-minute
          * refresh slot using the injected clock. Explicit scheduled sync IDs keep their replay/conflict rules. */
         async enqueue(input: { context: CallContext; request: Omit<MetricSyncRequest, 'syncId'> & { syncId?: string } }, options?: CallOptions): Promise<Outcome<JobReceipt>> {
@@ -120,7 +110,7 @@ export function bindReporting(required: {
             if (!parsed.ok) return parsed;
             const request = parsed.value.request;
             const syncId = request.syncId ?? createHash('sha256').update(JSON.stringify([request.pluginId,
-                request.connectionId, request.accountId, request.input.days.start, request.input.days.end,
+                request.connectionId, request.accountId, ...(request.input.grain === 'campaign' ? [] : [request.input.grain]), request.input.days.start, request.input.days.end,
                 Math.floor(required.clock.now({}) / 300000)])).digest('hex');
             return jobs.enqueue({ context: parsed.value.context, job: reportingJob({ context: parsed.value.context, request: { ...request, syncId } }) }, options);
         },

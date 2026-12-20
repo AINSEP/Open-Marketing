@@ -24,13 +24,21 @@ export function brandDefinitions(required: { brand?: OmFeatureServices['brand'] 
             : localFailure({ code: 'conflict', message: 'Brand revision changed' });
     };
     return [
-        serviceDefinition({ name: 'om_brand_get', capability: 'Latest or exact brand revision', policy: 'read', schema: z.strictObject({ revision: revision.optional() }), outputSchema: brandRevisionSchema.nullable(),
+        { ...serviceDefinition({ name: 'om_brand_get', capability: 'Show your latest or a specified version of the brand profile', policy: 'read', schema: z.strictObject({ revision: revision.optional() }), outputSchema: brandRevisionSchema.nullable(),
             invoke: ({ context, value, signal }) => getBrandRevision({ context, repo: brand.repo, ...value }, { signal }) }),
-        serviceDefinition({ name: 'om_brand_confirmed', capability: 'Last confirmed brand facts and offers', policy: 'read', schema: z.strictObject({}), outputSchema: brandRevisionSchema.nullable(),
+            search: { keywords: ['brand profile', 'brand guidelines', 'revision'],
+                queries: ['What are my current brand guidelines?', 'Can you show me the previous version of our brand?'] } },
+        { ...serviceDefinition({ name: 'om_brand_confirmed', capability: 'Show the last approved brand facts and offers', policy: 'read', schema: z.strictObject({}), outputSchema: brandRevisionSchema.nullable(),
             invoke: ({ context, signal }) => getConfirmedBrand({ context, repo: brand.repo }, { signal }) }),
-        { ...serviceDefinition({ name: 'om_brand_save_draft', capability: 'Save a complete brand draft with the loaded expectedRevision', policy: 'write', schema: draft, outputSchema: brandRevisionSchema,
-            invoke: ({ context, value, signal }) => saveBrandDraft({ ...brand, context, ...value }, { signal }) }), preflight },
-        serviceDefinition({ name: 'om_brand_confirm', capability: 'Confirm the exact current brand draft', policy: 'write', schema: z.strictObject({ revision }), outputSchema: brandRevisionSchema,
+            search: { keywords: ['confirmed brand', 'approved facts', 'current offer'],
+                queries: ['What offers have I approved?', 'What facts about the brand are confirmed?'] } },
+        { ...serviceDefinition({ name: 'om_brand_save_draft', capability: 'Save a complete brand draft. Use the loaded expectedRevision', policy: 'write', schema: draft, outputSchema: brandRevisionSchema,
+            invoke: ({ context, value, signal }) => saveBrandDraft({ ...brand, context, ...value }, { signal }) }),
+            search: { keywords: ['brand draft', 'change guidelines', 'save voice'],
+                queries: ['Can you save these brand guidelines as a draft?', 'Save this new brand voice for review.'] }, preflight },
+        { ...serviceDefinition({ name: 'om_brand_confirm', capability: 'Approve the current draft of your brand profile', policy: 'write', schema: z.strictObject({ revision }), outputSchema: brandRevisionSchema,
             invoke: ({ context, value, signal }) => confirmBrandRevision({ ...brand, context, ...value }, { signal }) }),
+            search: { keywords: ['confirm brand', 'approve guidelines'],
+                queries: ['Can you confirm this version of the brand profile?', 'Approve the current brand draft.'] } },
     ];
 }

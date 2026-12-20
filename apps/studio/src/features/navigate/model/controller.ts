@@ -20,10 +20,13 @@ interface Pending { target: StudioNavigationTarget; actionId: string; handle: un
 function failed(required: { actionId: string; code: "unavailable" | "invalid_input" | "conflict" | "limit_exceeded"; message: string }): NavigationResult {
   return { status: "failed", actionId: required.actionId, error: { code: required.code, message: required.message, retryable: false } };
 }
-/** Section parameters are UI state; only the allowlisted route reaches navigation. */
+const DEFAULT_TARGET = "workspaces";
+
+/** The empty hash is Dashboard. Section parameters are UI state. */
 function readBrowserTarget(required: { browser: BrowserRoutePort | null }) {
   const value = required.browser?.read({});
-  return studioNavigationTargetSchema.safeParse(typeof value === 'string' ? value.split('?')[0] : value);
+  const route = value === "" ? DEFAULT_TARGET : value;
+  return studioNavigationTargetSchema.safeParse(typeof route === 'string' ? route.split('?')[0] : route);
 }
 /** A completed result requires a committed React canvas. Missing browser and deadlines fail honestly.
  * The bounded per-instance action cache prevents duplicate native navigation effects.
@@ -32,7 +35,7 @@ function readBrowserTarget(required: { browser: BrowserRoutePort | null }) {
  */
 export function createNavigationController(required: { browser: BrowserRoutePort | null; timers: TimerPort; timeoutMs: number; track?: StudioTrack }): NavigationController {
   const initial = readBrowserTarget(required);
-  let target: StudioNavigationTarget = initial.success ? initial.data : "workspaces";
+  let target: StudioNavigationTarget = initial.success ? initial.data : DEFAULT_TARGET;
   let pending: Pending | null = null;
   let disposed = false;
   let renderedTarget: StudioNavigationTarget | undefined;

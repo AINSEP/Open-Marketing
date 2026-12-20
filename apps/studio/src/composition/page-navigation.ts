@@ -130,6 +130,8 @@ export function studioPageDestinations(host: Host) {
   const lookup = entityLookup({ api: host.api });
   const destinations = new Map((Object.keys(ROUTES) as StudioNavigationTarget[]).map(page => [page, studioDestination({ host, page, lookup })]));
   const pages = Object.fromEntries([...destinations].map(([id, target]) => [id, target.dom]));
+  // The tool accepts the Reports handle while the route keeps its slash-prefixed ID.
+  pages.reports = pages['/reports'];
   const ports: NavigationPorts = {
     listPages() {
       liveRun(host);

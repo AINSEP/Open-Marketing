@@ -1,3 +1,4 @@
+export { canonicalJson } from "@jini-ai/core/records";
 /** Pure OM protocol/value public API. */
 export { studioContributionsSchema, type StudioContribution } from './studio-contributions.js';
 export { memoryPath, memoryMetricSchema, memoryMetricsSchema, memoryProcessSchema, memoryGroupSchema, memorySnapshotSchema } from './diagnostics/index.js';
@@ -73,7 +74,7 @@ export { cliRuntimeSchema, cliInventorySchema, cliLaunchSchema, cliLaunchAuditSc
 export type { CliRuntime, CliInventory, CliLaunch, CliLaunchAudit } from './api/index.js';
 export { cliDeclarationSchema } from './addons/index.js';
 export type { CliDeclaration } from './addons/index.js';
-export { cliFailureSchema, reportedUsageSchema } from './agent/index.js';
+export { assistantFailureDetailMaxChars, assistantFailureDetailSchema, cliFailureSchema, modelFailureSchema, reportedUsageSchema } from './agent/index.js';
 export type { CliFailure } from './agent/index.js';
 
 export { cliHostEnvironmentSchema } from './agent/index.js';

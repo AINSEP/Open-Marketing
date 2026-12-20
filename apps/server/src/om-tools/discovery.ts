@@ -34,9 +34,15 @@ function searchText({ text }: { text: string }): string { return text.toLowerCas
 /** Exact installed package names and availability are OM presentation rules. Jini ranks within each group. */
 function searchCatalog(input: CatalogInput & { query: string; limit: number }) {
     const query = searchText({ text: input.query });
-    const hits = catalogSnapshot(input).search({ query }, { limit: input.definitions.length });
-    // The owner API keeps its all-terms filter. Jini's memory store scores the number of matched terms.
-    const matched = hits.filter(({ score }) => score === query.split(' ').length);
+    const catalog = catalogSnapshot(input);
+    const options = { limit: input.definitions.length };
+    const hits = catalog.search({ query }, options);
+    const terms = [...new Set(query.split(' '))];
+    // The owner API requires every term. Jini's weighted scores only determine rank.
+    const matchesByTerm = terms.length > 1
+        ? terms.map(term => new Set(catalog.search({ query: term }, options).map(hit => hit.id)))
+        : [];
+    const matched = hits.filter(({ id }) => matchesByTerm.every(ids => ids.has(id)));
     const byId = new Map(input.definitions.map(tool => [tool.name, tool]));
     return matched.map(hit => {
         const definition = byId.get(hit.id)!;

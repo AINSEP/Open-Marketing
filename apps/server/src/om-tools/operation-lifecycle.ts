@@ -1,13 +1,15 @@
-import type { CallContext, ClockPort, Outcome, ToolOperation } from '@open-marketing/contracts';
+import type { CallContext, ClockPort, ObserverPort, Outcome, ToolOperation } from '@open-marketing/contracts';
 import type { ConfirmationExchangePort } from '@open-marketing/safety';
 import { localFailure } from '../composition/local-auth.js';
 import type { StoredToolOperation as Operation } from '../om-tool-types.js';
 import { compactToolOperation } from '../tool-operations.js';
 import type { ToolOperationStore } from '../tool-operations.js';
 import { operationKey, sameRun, unknownState } from './dispatch-operation.js';
+import { observeOperationFailure } from './operation-observation.js';
 
 export function createOperationLifecycle(required: {
     store?: ToolOperationStore;
+    observer: ObserverPort;
     confirmations: ConfirmationExchangePort;
     clock: ClockPort;
     authorize(input: { context: CallContext }): Outcome<void>;
@@ -25,11 +27,14 @@ export function createOperationLifecycle(required: {
     }
     let restored = false;
 
-    async function save(input: { operation: Operation; store: ToolOperationStore }): Promise<boolean> {
+    async function save({ operation, store }: { operation: Operation; store: ToolOperationStore }): Promise<boolean> {
         try {
-            const saved = await input.store.save({ context: input.operation.context, operation: input.operation });
-            return saved.ok;
-        } catch { /* Storage implementations are isolated here; no effect follows failed persistence. */ }
+            const saved = await store.save({ context: operation.context, operation });
+            if (saved.ok) return true;
+            observeOperationFailure({ observer: required.observer, operation, name: 'om.tools.operation.save', failure: { code: saved.error.code } });
+        } catch (thrown) {
+            observeOperationFailure({ observer: required.observer, operation, name: 'om.tools.operation.save', failure: { thrown } });
+        }
         return false;
     }
     /** An invocation can retry its terminal snapshot once. This never calls the tool again. A

@@ -16,7 +16,7 @@ export function creativeDefinitions(required: { creative?: CreativeToolBinding }
     if (!binding) return [];
     const generationId = z.strictObject({ generationId: idSchema });
     return [
-        { name: 'om_creative_generate', capability: 'Creative generation', description: 'Queue a zero-cost sandbox image preview. Use model sandbox and surface image, then check om_creative_status for the saved Media asset. This is not live vendor rendering.',
+        { name: 'om_creative_generate', capability: 'Creative generation', description: 'Make a free test image in the sandbox. Use model sandbox and surface image, then check om_creative_status for the saved Media asset. This is not live vendor rendering.',
             effects: ['write'], policy: 'write', revision: '2', inputSchema: toolInputSchema({ schema: creativeToolInputSchema }),
             parse: input => parseBoundary({ schema: creativeToolInputSchema, input: input.input }),
             async invoke({ context, input, operationId }) {
@@ -25,11 +25,18 @@ export function creativeDefinitions(required: { creative?: CreativeToolBinding }
                 if (!parsed.ok) return parsed;
                 const outcome = await binding.generate({ context, input: parsed.value, operationId });
                 return outcome.ok ? sandboxReceipt({ value: outcome.value }) : redactAddonOutcome({ outcome });
-            } },
-        serviceDefinition({ name: 'om_creative_status', capability: 'Creative status', policy: 'read', schema: generationId,
+            },
+            search: { keywords: ['mockup', 'make test image', 'sandbox preview'],
+                queries: ['Can you make a free test image for this ad?', 'Generate a sandbox creative preview.'] },
+        },
+        { ...serviceDefinition({ name: 'om_creative_status', capability: 'Check whether your image preview is ready', policy: 'read', schema: generationId,
             invoke: async ({ context, value, signal }) => creativeStatusOutput({ outcome: await binding.service.refreshJob({ context, ...value }, { signal }) }) }),
-        serviceDefinition({ name: 'om_creative_cancel', sideEffects: 'local', capability: 'Creative cancellation', policy: 'write', schema: generationId,
+            search: { keywords: ['image progress', 'status', 'generated asset'],
+                queries: ['Is my image ready yet?', 'Where is the sandbox picture?'] } },
+        { ...serviceDefinition({ name: 'om_creative_cancel', sideEffects: 'local', capability: 'Cancel an image generation job', policy: 'write', schema: generationId,
             invoke: async ({ context, value, signal }) => creativeStatusOutput({ outcome: await binding.service.cancelGeneration({ context, ...value }, { signal }) }) }),
+            search: { keywords: ['stop generation', 'cancel image'],
+                queries: ['Cancel that image generation.', 'Can you stop the preview job?'] } },
     ];
 }
 

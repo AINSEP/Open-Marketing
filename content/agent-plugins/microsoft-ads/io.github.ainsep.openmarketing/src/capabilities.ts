@@ -1,3 +1,4 @@
+import { createDeadlineSignal } from "@jini-ai/platform/fetch-with-timeout";
 import { unzipSync } from "fflate";
 import { z } from "zod";
 import { callContextSchema, pluginConfigurationSchema, reportMetricsInputSchema, serviceContextSchema } from "@open-marketing/contracts";
@@ -45,7 +46,7 @@ function prepareMetrics(required: { dependencies: PluginCapabilityDependencies; 
  * @complexity One account lookup plus <=7 report RPCs; O(b+n), <=8MiB and 5,000 rows.
  */
 async function reportMetrics(required: { dependencies: PluginCapabilityDependencies; call: MetricsCall }, optional?: CallOptions): Promise<Outcome<MetricBatch>> {
-  const signal = AbortSignal.any([AbortSignal.timeout(25000), ...(optional?.signal ? [optional.signal] : [])]);
+  const { signal, dispose } = createDeadlineSignal({ waitMs: 25000 }, { signal: optional?.signal });
   try {
     if (signal.aborted) return failure({ code: "cancelled" });
     const prepared = prepareMetrics(required);
@@ -68,6 +69,7 @@ async function reportMetrics(required: { dependencies: PluginCapabilityDependenc
     if (signal.aborted) return failure({ code: interruption({ signal, caller: optional?.signal }) });
     return result;
   } catch { return failure({ code: interruption({ signal, caller: optional?.signal }) }); }
+  finally { dispose(); }
 }
 
 /** Static error classification never inspects a thrown provider or credential value. */
@@ -110,7 +112,7 @@ async function resolveCanonicalCredential(required: { dependencies: PluginCapabi
 async function downloadReport(required: { dependencies: PluginCapabilityDependencies; url: string; maxBytes: number; signal: AbortSignal }): Promise<Outcome<Uint8Array>> {
   const response = await required.dependencies.fetch(required.url, { method: "GET", redirect: "error", signal: required.signal });
   if (response.status !== 200) { await response.body?.cancel(); return failure({ code: "unavailable" }); }
-  return readBounded({ response, maxBytes: required.maxBytes });
+  return readBounded({ response, maxBytes: required.maxBytes, signal: required.signal });
 }
 
 /** Single-entry ZIP adapter for the existing archive port. fflate's filter runs before inflate;

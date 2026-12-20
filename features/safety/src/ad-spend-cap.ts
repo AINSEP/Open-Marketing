@@ -1,5 +1,6 @@
 import type { EffectEnvelope, Money, Outcome } from "@open-marketing/contracts";
 import type { AdSpendCap, AdSpendCapView } from "./types.js";
+import type { SafetyCalendarPort } from "./ports.js";
 import type { ReservationRecord } from "./state.js";
 import { localDay, validTimezone } from "./state.js";
 import { failure, success } from "./rules.js";
@@ -8,14 +9,15 @@ const DAY_MS = 86_400_000;
 const LAST_DATE_MS = 8_640_000_000_000_000;
 type Exposure = NonNullable<EffectEnvelope["moneyExposure"]>;
 type Reservations = readonly (Pick<ReservationRecord, "amount" | "window"> & Partial<Pick<ReservationRecord, "request">>)[];
-type Accounting = { reservations: Reservations; timezone: string; now: number };
+type Calendar = { timezone: string; calendar?: SafetyCalendarPort };
+type Accounting = Calendar & { reservations: Reservations; now: number };
 type DayRange = { first: number; last: number };
 type Flight = DayRange & { share: bigint; ceiling?: bigint; currency: string };
 type Period = "daily" | "monthly";
 type Denial = { allowed: false; period: Period; remaining: number; needed: number; message: string };
 
 /** Project onto local date ordinals so DST hours do not change the count of calendar days. */
-function dayAt(required: { now: number; timezone: string }): number {
+function dayAt(required: Calendar & { now: number }): number {
  const [year, month, day] = localDay(required).slice(required.timezone.length + 1).split("-").map(Number);
  return Date.UTC(year, month - 1, day) / DAY_MS;
 }
@@ -27,22 +29,22 @@ function monthAt(required: { day: number }): DayRange {
 }
 
 /** Flights are half-open. Use an evidenced daily ceiling when present, or the legacy elapsed-day share. */
-function flightFor(required: { exposure: Exposure; timezone: string }): Flight | null {
+function flightFor(required: Calendar & { exposure: Exposure }): Flight | null {
  const { start, end } = required.exposure.window;
  if (start < 0 || end <= start || end - 1 > LAST_DATE_MS) return null;
- const first = dayAt({ now: start, timezone: required.timezone });
- const last = dayAt({ now: end - 1, timezone: required.timezone });
+ const first = dayAt({ ...required, now: start });
+ const last = dayAt({ ...required, now: end - 1 });
  if (!Number.isFinite(first) || !Number.isFinite(last)) return null;
  const days = Math.max(1, Math.ceil((end - start) / DAY_MS));
  return { first: Math.min(first, last), last: Math.max(first, last), share: BigInt(required.exposure.dailyCeiling?.minorUnits ?? Math.ceil(required.exposure.amount.minorUnits / days)),
   ceiling: required.exposure.dailyCeiling && BigInt(required.exposure.amount.minorUnits), currency: required.exposure.amount.currency };
 }
 
-function reservedFlights(required: { reservations: Reservations; timezone: string }): Flight[] | null {
+function reservedFlights(required: Calendar & { reservations: Reservations }): Flight[] | null {
  const flights: Flight[] = [];
  for (const { amount, window, request } of required.reservations) {
   if (!amount || !window) continue;
-  const flight = flightFor({ exposure: { amount, window, dailyCeiling: request?.envelope.moneyExposure?.dailyCeiling }, timezone: required.timezone });
+  const flight = flightFor({ timezone: required.timezone, calendar: required.calendar, exposure: { amount, window, dailyCeiling: request?.envelope.moneyExposure?.dailyCeiling } });
   if (!flight) return null;
   flights.push(flight);
  }
@@ -101,9 +103,9 @@ export function capDecision(required: Accounting & { cap: AdSpendCap | null; can
  const denied = { allowed: false, period: "daily", remaining: 0, needed: candidate.amount.minorUnits } as const;
  const prefix = "Workspace daily ad-spend cap";
  if (candidate.amount.currency !== cap.daily.currency || cap.daily.currency !== cap.monthly.currency) return { ...denied, message: `${prefix}: currency mismatch` };
- if (!validTimezone({ timezone })) return { ...denied, message: `${prefix}: invalid owner timezone` };
+ if (!validTimezone(required)) return { ...denied, message: `${prefix}: invalid owner timezone` };
  if (candidate.window.end - candidate.window.start > 400 * DAY_MS) return { ...denied, message: `${prefix}: flight exceeds 400 days` };
- const flight = flightFor({ exposure: candidate, timezone });
+ const flight = flightFor({ exposure: candidate, timezone, calendar: required.calendar });
  const flights = reservedFlights(required);
  if (!flight || !flights) return { ...denied, message: `${prefix}: invalid flight window` };
  return checkFlight({ cap, flight, flights });
@@ -125,10 +127,10 @@ function checkFlight(required: { cap: AdSpendCap; flight: Flight; flights: reado
 }
 
 export function adSpendCapView(required: Accounting & { cap: AdSpendCap | null }): Outcome<AdSpendCapView | null> {
- const { cap, timezone, now } = required;
+ const { cap, now } = required;
  if (!cap) return success({ value: null });
- if (!validTimezone({ timezone }) || !Number.isFinite(new Date(now).getTime())) return failure({ code: "unavailable", message: "Ad-spend calendar unavailable" });
- const day = dayAt({ now, timezone });
+ if (!validTimezone(required) || !Number.isFinite(new Date(now).getTime())) return failure({ code: "unavailable", message: "Ad-spend calendar unavailable" });
+ const day = dayAt(required);
  const flights = reservedFlights(required);
  if (!flights || !Number.isFinite(day)) return failure({ code: "unavailable", message: "Ad-spend calendar unavailable" });
  const currency = cap.daily.currency;
