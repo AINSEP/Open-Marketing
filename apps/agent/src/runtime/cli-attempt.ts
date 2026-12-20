@@ -7,6 +7,7 @@ import { nativeAttemptEvidence, nativeUsage } from './cli-session.js';
 import { nativeErrorText, redactCliDetail, type Failed, type Failure } from './cli-failure.js';
 
 type Input = Parameters<CliTurnRunner['run']>[0];
+type NativeDisplay = ReturnType<typeof nativeCommandDisplay>;
 type Evidence = ReturnType<typeof nativeAttemptEvidence>;
 type Identity = Pick<CliSession, 'sessionKey' | 'systemDigest' | 'screenDigest'>;
 export type CliProgress = 'bridge_ready' | 'bridge_failed' | 'bridge_closed' | 'tool_started' | 'tool_completed'
@@ -21,7 +22,7 @@ type Result = { retry: true; detail?: string } | { retry: false; session?: CliSe
 const cliFailed = { code: 'unavailable', category: 'cli_failed' } as const;
 
 /** Native tool receipts cannot authorize OM effects, but mark an attempt unsafe to replay. */
-function nativeEvent(required: { event: unknown; input: Input; evidence: Evidence; failed: Failed; bridgeToken: string }): void {
+function nativeEvent(required: { event: unknown; input: Input; evidence: Evidence; failed: Failed; bridgeToken: string; display: NativeDisplay }): void {
  const { evidence, input, failed } = required;
  const envelope = z.object({ kind: z.string(), payload: z.unknown() }).safeParse(required.event);
  if (!envelope.success) return failed(cliFailed);
@@ -33,6 +34,7 @@ function nativeEvent(required: { event: unknown; input: Input; evidence: Evidenc
  if (isNativeStepBoundary(data.data)) return input.onTextBoundary();
  if (['tool_use', 'tool_result', 'a2ui', 'mcp-ui'].includes(data.data.type)) {
   input.onTextBoundary();
+  required.display({ payload: data.data });
   return evidence.observeTool();
  }
  if (data.data.type !== 'text_delta' || input.signal.aborted) return;
@@ -40,6 +42,33 @@ function nativeEvent(required: { event: unknown; input: Input; evidence: Evidenc
  if (!text.success) return failed(cliFailed);
  evidence.observeText({ text: text.data.delta });
  input.onText({ text: text.data.delta.replaceAll(required.bridgeToken, '[redacted]') });
+}
+
+const commandStart = z.object({ type: z.literal('tool_use'), id: z.string().min(1).max(256),
+ name: z.enum(['Bash', 'bash', 'Shell', 'shell_command', 'exec_command', 'run_shell_command']),
+ input: z.object({ command: z.string().max(65536).optional() }) });
+const commandEnd = z.object({ type: z.literal('tool_result'), toolUseId: z.string().min(1).max(256), isError: z.boolean() });
+
+function nativeCommandDisplay({ input, exactSecrets }: { input: Input; exactSecrets: readonly (string | undefined)[] }) {
+ const ids = new Map<string, string>();
+ const completed = new Set<string>();
+ return ({ payload }: { payload: unknown }): void => {
+  if (!input.onNativeCommand || input.signal.aborted) return;
+  const start = commandStart.safeParse(payload).data;
+  if (start && !ids.has(start.id) && ids.size < 100) {
+   const id = 'native-command-' + (ids.size + 1);
+   const command = redactCliDetail({ text: start.input.command, exactSecrets })?.slice(0, 1024);
+   ids.set(start.id, id);
+   input.onNativeCommand({ type: 'native_command', id, state: 'started', ...(command ? { command } : {}) });
+   return;
+  }
+  const end = commandEnd.safeParse(payload).data;
+  const id = end && ids.get(end.toolUseId);
+  if (id && !completed.has(id)) {
+   completed.add(id);
+   input.onNativeCommand({ type: 'native_command', id, state: end.isError ? 'failed' : 'completed' });
+  }
+ };
 }
 
 /** Match Jini's normalized step markers, leaving in-step status and text chunks alone. */
@@ -81,6 +110,7 @@ async function prepareAttemptBridge(required: Attempt, options: { signal: AbortS
 
 async function subscribeAttempt(required: Attempt, options: { evidence: Evidence; failed: Failed; remember: Failed; bridgeToken: string }) {
  let streamError = false;
+ const display = nativeCommandDisplay({ input: required.input, exactSecrets: [...required.exactSecrets, options.bridgeToken] });
  const subscription = await required.lifecycle.stream({ runId: required.runId, onEvent: event => {
   // Let a failed resume finish and clean up before starting another native process.
   if (event.kind === 'error') {
@@ -89,7 +119,7 @@ async function subscribeAttempt(required: Attempt, options: { evidence: Evidence
     exactSecrets: [...required.exactSecrets, options.bridgeToken] }) };
    return required.resume ? options.remember(failure) : options.failed(failure);
   }
-  try { nativeEvent({ ...options, event, input: required.input }); }
+  try { nativeEvent({ ...options, event, input: required.input, display }); }
   catch { options.failed(cliFailed); }
  } });
  if (subscription.kind !== 'ok') throw cliFailed;

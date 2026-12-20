@@ -2,7 +2,7 @@ import { z } from 'zod';
 import { createAiTraceRecorder, type AiTraceSink } from '@jini-ai/core/contracts/ai-trace';
 import type { ObservabilityPort } from '@jini-ai/core/contracts/observability';
 import { endOnce, startOperation, type ErrorReporter } from '@jini-ai/core/errors/reporter';
-import { assistantFailureDetailMaxChars, cliFailureSchema, modelFailureSchema, toolRequestedPayloadSchema, toolResultPayloadSchema } from '@open-marketing/contracts';
+import { nativeCommandPayloadSchema, assistantFailureDetailMaxChars, cliFailureSchema, modelFailureSchema, toolRequestedPayloadSchema, toolResultPayloadSchema } from '@open-marketing/contracts';
 import type { CallContext, ClockPort, RunEvent } from '@open-marketing/contracts';
 import type { ModelTrace } from '../inbound/model.js';
 import { redactFailureText } from '../failure-detail.js';
@@ -33,10 +33,19 @@ function traceToolResult({ payload }: { payload: RunEvent['payload'] }) {
     return { type: 'tool_result', toolUseId: operationId, content: JSON.stringify(result), isError: result.status !== 'completed' };
 }
 
+function traceNativeCommand({ payload }: { payload: RunEvent['payload'] }) {
+    const command = nativeCommandPayloadSchema.safeParse(payload).data;
+    if (!command) return;
+    return command.state === 'started'
+        ? { type: 'tool_use', id: command.id, name: 'Bash', input: command.command ? { command: command.command } : {} }
+        : { type: 'tool_result', toolUseId: command.id, isError: command.state === 'failed', content: '' };
+}
+
 /** Use the server's validated run events so the sandbox never needs filesystem access. */
 function assistantSignal({ kind, payload }: RunEvent) {
     switch (kind) {
         case 'tool_requested': return traceToolRequest({ payload });
+        case 'native_command': return traceNativeCommand({ payload });
         case 'tool_result': return traceToolResult({ payload });
         case 'delta': return { type: 'text_delta', delta: deltaPayload.parse(payload).text };
         case 'ended': return { type: 'end', reason: 'stop' };

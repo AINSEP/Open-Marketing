@@ -38,7 +38,7 @@ export type StudioPayload = A2uiSurfacePayload
   | { readonly type: "navigation"; readonly action: NavigationAction }
   | { readonly type: "status"; readonly text: string }
   | { readonly type: "text_delta"; readonly text: string }
-  | AgentPluginsPayload | ToolRequestedPayload | ToolResultPayload | ApprovalPayload;
+  | import('@open-marketing/contracts').NativeCommandPayload | AgentPluginsPayload | ToolRequestedPayload | ToolResultPayload | ApprovalPayload;
 /** Diagnostic context is supplied by the composition decorator, never used as authority. */
 export interface StudioTrace { readonly correlationId: string; readonly traceId: string }
 type BrowserEvent = Exclude<CaptureEvent, { kind: 'trace' }>;

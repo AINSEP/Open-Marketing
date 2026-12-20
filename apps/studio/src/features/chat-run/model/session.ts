@@ -4,7 +4,7 @@ import { redactUserText } from "@jini-ai/chat";
 import { holdsOpaqueToken, mayHoldToken, redactKeepingSafeIds, tokenPasteSchema, mcpUiSurfaceFrameSchema, postGuardName, browserHandoffStateSchema } from "@open-marketing/contracts";
 import type { ChatTextRedactor, McpUiSurfaceFrame } from "@open-marketing/contracts";
 import type { AgentEvent, ChatTransport, RunHandlers, ChatRunStatus } from "@jini-ai/chat";
-import type { A2uiSurfacePayload } from '@open-marketing/contracts';
+import type { A2uiSurfacePayload, NativeCommandPayload } from '@open-marketing/contracts';
 import { a2uiSlotName, surfaceSlotData } from './a2ui-slot.js';
 import { excludedAgentPluginLimit, cliFailureSchema, modelFailureSchema, a2uiSurfacePayloadSchema, confirmationCardSchema, assistantSettingsStatusSchema, assistantUsageSchema, chatAttachmentsSchema, chatMaxImages, conversationListSchema, conversationSchema, conversationSummarySchema, chatMessageSchema, idSchema, epochSchema, parseBoundary } from "@open-marketing/contracts";
 import type { ChatAttachmentRef, AssistantSettings, AssistantSettingsStatus, ConversationSummary, Conversation, ChatMessage, ConfirmationCard, NavigationAction, NavigationResult, ObserverPort, Outcome } from "@open-marketing/contracts";
@@ -343,6 +343,7 @@ export function createChatSession(required: Dependencies): ChatSession {
       case "confirmation_resolved": update({ cards: state.cards.filter(card => card.cardId !== payload.cardId),
         tools: state.tools.map(tool => tool.operationId === payload.operationId
           ? { ...tool, status: payload.status === 'interrupted' ? 'cancelled' : payload.status } : tool) }); return;
+      case "native_command":
       case "agent_plugins": return;
       case "status": return; // Status copy is derived from lifecycle, not untrusted agent claims.
       case "navigation": {
@@ -1029,12 +1030,19 @@ export function displayPayload(required: { payload: StudioPayload; state: ChatSt
     case 'tool_requested': return displayToolRequest(p);
     case 'tool_result': return displayToolResult(p);
     case 'confirmation_resolved': return p.status === 'cancelled' ? { kind: 'tool_result', toolUseId: p.operationId, content: 'Cancelled', isError: true } : null;
+    case 'native_command': return displayNativeCommand(p);
     case 'agent_plugins': return pluginUsageEvent({ payload: p, expectedConversation: required.state.conversationId });
     default:
       void (p satisfies Extract<StudioPayload, { type: 'confirmation' | 'a2ui' | 'navigation' | 'status' }>);
       return null;
   }
 }
+export function displayNativeCommand(command: NativeCommandPayload): AgentEvent {
+  return command.state === 'started'
+    ? { kind: 'tool_use', id: command.id, name: 'Bash', input: command.command ? { command: command.command } : {} }
+    : { kind: 'tool_result', toolUseId: command.id, content: '', isError: command.state === 'failed' };
+}
+
 function displayAssistantMessage({ message, messages }: { message: ChatMessage; messages: ChatState['messages'] }): AgentEvent | null {
   if (message.role !== 'assistant') return null;
   const previous = messages.find(entry => entry.id === message.id);

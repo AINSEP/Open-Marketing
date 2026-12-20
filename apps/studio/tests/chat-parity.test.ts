@@ -531,6 +531,52 @@ function serverUsageFixture(required: { usage: AssistantUsage; cancelled: boolea
   return { ...host, completion, usageRequests };
 }
 
+const csvCommandEvents = [
+  { type: 'native_command', id: 'command', state: 'started', command: 'wc -l totals.csv' },
+  { type: 'native_command', id: 'command', state: 'completed' },
+] as const;
+
+async function expectCsvCommand() {
+  await screen.findByText('Read the CSV.');
+  fireEvent.click(await screen.findByRole('button', { name: /Used 1 tool/ }));
+  fireEvent.click(await screen.findByText('Bash', { exact: true }));
+  expect(await screen.findByText('wc -l totals.csv', { exact: true })).toBeDefined();
+}
+
+it('shows native command activity in a completed assistant turn', async () => {
+  const host = serverUsageFixture({ usage: { kind: 'usage', costBasis: 'unavailable', complete: false }, cancelled: false });
+  host.props.api.events = async function* (): AsyncGenerator<{ ok: true; value: RunEvent }> {
+    const base = { protocolVersion: 1, runId: 'server-run', correlationId: 'correlation', traceId: 'trace' } as const;
+    yield { ok: true, value: { ...base, eventId: 'native-start', sequence: 1, kind: 'native_command',
+      payload: csvCommandEvents[0] } };
+    yield { ok: true, value: { ...base, eventId: 'native-end', sequence: 2, kind: 'native_command',
+      payload: csvCommandEvents[1] } };
+    yield { ok: true, value: { ...base, eventId: 'server-text', sequence: 3, kind: 'delta', payload: { text: 'Read the CSV.' } } };
+    yield { ok: true, value: { ...base, eventId: 'server-end', sequence: 4, kind: 'ended', payload: {} } };
+  };
+  try {
+    await host.props.session.refresh();
+    render(createElement(OMChatPane, { ...host.props, sample: false, available: true, open: true, toggle() {} }), { wrapper: TestChatProviders });
+    fireEvent.change(screen.getByPlaceholderText('Ask the assistant to do something…'), { target: { value: 'Count the CSV rows' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Send' }));
+    await expectCsvCommand();
+  } finally { host.dispose(); }
+});
+
+it('restores native command activity when reopening a saved assistant turn', async () => {
+  const host = testStudio();
+  host.props.api.conversation = async () => ({ ok: true, value: {
+    conversation: { conversationId: 'restored', title: 'CSV review', createdAt: 100, updatedAt: 100 },
+    messages: [{ id: 'saved-command', role: 'assistant', text: 'Read the CSV.', runStatus: 'succeeded',
+      nativeCommands: [...csvCommandEvents] }], cursor: null,
+  } });
+  try {
+    await host.props.session.selectConversation({ conversationId: 'restored' });
+    render(createElement(OMChatPane, { ...host.props, sample: false, available: true, open: true, toggle() {} }), { wrapper: TestChatProviders });
+    await expectCsvCommand();
+  } finally { host.dispose(); }
+});
+
 it.each([
   { name: 'estimated completion', cancelled: false, durationMs: 13000, costBasis: 'estimated', costUsdMicros: '230000', complete: true, line: 'Done · 13s · $0.23 · total $0.23' },
   { name: 'reported cost', cancelled: false, durationMs: 31000, costBasis: 'reported', costUsdMicros: '190000', complete: true, line: 'Done · 31s · $0.19 · total $0.19' },

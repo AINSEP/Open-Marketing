@@ -18,10 +18,11 @@ interface ModelRun {
     terminal: boolean; settled: boolean; bytes: number; tools: readonly ToolDescriptor[]; publications: Promise<void>; work?: Promise<void>; releaseDeadline(): void;
 }
 /** Native adapter shares OM's event owner and tool continuation; it owns only CLI transport. */
+type NativeCommandPayload = import('@open-marketing/contracts').NativeCommandPayload;
 export interface CliTurnRunner {
  run(required: { run: StartRunRequest; context: AssistantContext; documents?: readonly RunDocument[]; tools: readonly ToolDescriptor[]; signal: AbortSignal;
   executeTool(required: { call: ProviderToolCall; signal?: AbortSignal }): Promise<ProviderToolResult>; onText(required: { text: string }): void;
-  onTextBoundary(): void; onUsage(required: NonNullable<ModelRun['usage']>): void }): Promise<CliSession | void>;
+  onNativeCommand?(payload: NativeCommandPayload): void; onTextBoundary(): void; onUsage(required: NonNullable<ModelRun['usage']>): void }): Promise<CliSession | void>;
 }
 export type ExternalDriverTurn = Pick<Parameters<CliTurnRunner['run']>[0], 'tools' | 'signal' | 'executeTool' | 'onText'>
  & { runId: string; system?: string; prompt: string };
@@ -162,6 +163,7 @@ async function performCliTurn(required: Turn): Promise<CliSession | void> {
  if (!required.deps.cli) throw new Error('CLI adapter unavailable');
  const session = await required.deps.cli.run({ run: required.state.request, context: required.context, documents: required.documents, tools: required.state.tools, signal: required.state.signal,
   executeTool: input => callOmTool({ ...required, ...input }), onUsage: usage => { required.state.usage = usage; }, onText: input => providerEvent({ ...required, event: { type: 'text_delta', delta: input.text } }),
+  onNativeCommand: payload => { if (active(required)) append({ ...required, kind: 'native_command', payload }); },
   onTextBoundary: () => { required.state.reply.breakBeforeText = required.state.reply.started; } });
  if (!active(required)) throw new Error('CLI run interrupted');
  return session;

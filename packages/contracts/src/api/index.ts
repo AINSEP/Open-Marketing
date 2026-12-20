@@ -1,3 +1,4 @@
+import { nativeCommandPayloadSchema } from '../values/native-command.js';
 import { themePackCapability } from './theme-packs.js';
 import { z } from "zod";
 import { appErrorSchema, digestSchema, epochSchema, idSchema, localeSchema } from "../values/index.js";
@@ -95,7 +96,8 @@ export type MediaItem = z.infer<typeof mediaItemSchema>;
 export type MediaPage = z.infer<typeof mediaPageSchema>;
 export type MediaDetails = z.infer<typeof mediaDetailsSchema>;
 export const chatMessageSchema = z.strictObject({ id: idSchema, role: z.enum(["user", "assistant"]), text: z.string().max(65536), attachments: chatAttachmentsSchema.optional(), usage: assistantUsageSchema.optional(), createdAt: epochSchema.optional(), startedAt: epochSchema.optional(), endedAt: epochSchema.optional(),
- runId: idSchema.optional(), runStatus: z.enum(['queued', 'running', 'succeeded', 'failed', 'canceled']).optional() });
+ runId: idSchema.optional(), runStatus: z.enum(['queued', 'running', 'succeeded', 'failed', 'canceled']).optional(),
+ nativeCommands: z.array(nativeCommandPayloadSchema).max(200).optional() });
 export type ChatMessage = z.infer<typeof chatMessageSchema>;
 
 

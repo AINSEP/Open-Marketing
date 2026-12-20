@@ -16,6 +16,26 @@ function expectStoppedProcessTree(required: { stopped: readonly number[][] }): v
  expect(groups).toContainEqual([123456, 123457]);
 }
 
+it('publishes redacted shell activity as display events without forwarding command output or unmatched receipts', async () => {
+ const f = await cliFixture({ adapter: 'structural' });
+ try {
+  await f.runtime.startRun(f.request); await f.entered;
+  await f.nativeReceipt();
+  await f.emitNative({ event: 'agent', data: { type: 'tool_use', id: 'read-csv', name: 'Bash',
+   input: { command: 'wc -l totals.csv ' + f.request.runBearer } } });
+  await f.emitNative({ event: 'agent', data: { type: 'tool_result', toolUseId: 'read-csv', content: 'private output', isError: false } });
+  await f.emitText({ text: 'Read the CSV.' }); await f.finish();
+  await f.ended;
+  const activity = f.publications.filter(event => event.kind === 'native_command');
+  expect(activity.map(event => event.payload)).toEqual([
+   { type: 'native_command', id: 'native-command-1', state: 'started', command: expect.stringContaining('wc -l totals.csv') },
+   { type: 'native_command', id: 'native-command-1', state: 'completed' },
+  ]);
+  expect(JSON.stringify(activity)).not.toContain(f.request.runBearer);
+  expect(JSON.stringify(activity)).not.toContain('private output');
+ } finally { await f.close(); }
+});
+
 for (const adapter of ['structural', 'jini'] as const) describe('CLI run contract / ' + adapter, () => {
  it('accepts canonical lifecycle start/chunk envelopes without cancelling the CLI', async () => {
   const f = await cliFixture({ adapter });

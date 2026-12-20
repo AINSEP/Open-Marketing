@@ -13,7 +13,7 @@ import { failure, routes, type HttpRuntime } from '../cli/http.js';
 import type { AssistantRuns } from '../runs.js';
 import type { OwnerRunPort } from '../ports.js';
 import { runDeadlineMs } from '../run-limits.js';
-import { agentPluginsPayloadSchema, toolRequestedPayloadSchema, toolResultPayloadSchema, approvalPayloadSchema, cliFailureSchema, cliHostEnvironmentSchema, cliProviderEnvAllowed, cliProviderEnvValue, cliSessionSchema, modelFailureSchema, reportedUsageSchema } from '@open-marketing/contracts';
+import { nativeCommandPayloadSchema, agentPluginsPayloadSchema, toolRequestedPayloadSchema, toolResultPayloadSchema, approvalPayloadSchema, cliFailureSchema, cliHostEnvironmentSchema, cliProviderEnvAllowed, cliProviderEnvValue, cliSessionSchema, modelFailureSchema, reportedUsageSchema } from '@open-marketing/contracts';
 import { publicAssistantEvent } from '../conversation-cli-sessions.js';
 import type { RunGrantVerifierPort, SandboxCallbacks } from '../inbound/om.js';
 import type { FrontendSessions } from '../inbound/frontend.js';
@@ -184,6 +184,7 @@ const cliEndedPayloadSchema = modelEndedPayloadSchema.extend({ cliSession: cliSe
 function validModelPayload(required: { event: RunEvent; run: LocalRun }): boolean {
     const { kind, payload } = required.event;
     switch (kind) {
+        case 'native_command': return required.run.mode === 'cli' && nativeCommandPayloadSchema.safeParse(payload).success;
         case 'agent_plugins': return agentPluginsPayloadSchema.safeParse(payload).data?.conversationId === required.run.grant.conversationId;
         case 'delta': return z.strictObject({ text: z.string().max(65536) }).safeParse(payload).success;
         case 'ended': return (required.run.mode === 'cli' ? cliEndedPayloadSchema : modelEndedPayloadSchema).safeParse(payload).success;

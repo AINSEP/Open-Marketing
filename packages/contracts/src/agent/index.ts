@@ -21,7 +21,7 @@ export type StartRunRequest = z.infer<typeof startRunSchema>;
 export const cancelRunSchema = z.strictObject({ protocolVersion: z.literal(1), runId: idSchema, reason: z.enum(["owner", "expired", "revoked", "shutdown"]) });
 export type CancelRunRequest = z.infer<typeof cancelRunSchema>;
 export const eventCursorSchema = epochSchema;
-export const runEventSchema = z.strictObject({ protocolVersion: z.literal(1), eventId: idSchema, runId: idSchema, sequence: eventCursorSchema, correlationId: idSchema, traceId: idSchema, kind: z.enum(["started", "delta", "tool_requested", "tool_result", "agent_plugins", "cancelled", "ended", "error"]), operationId: idSchema.optional(), argumentsDigest: digestSchema.optional(), incidentId: z.string().regex(/^ERR-(?:[A-F0-9]{4}-){3}[A-F0-9]{4}$/).optional(), payload: z.json() });
+export const runEventSchema = z.strictObject({ protocolVersion: z.literal(1), eventId: idSchema, runId: idSchema, sequence: eventCursorSchema, correlationId: idSchema, traceId: idSchema, kind: z.enum(["started", "delta", "tool_requested", "tool_result", "native_command", "agent_plugins", "cancelled", "ended", "error"]), operationId: idSchema.optional(), argumentsDigest: digestSchema.optional(), incidentId: z.string().regex(/^ERR-(?:[A-F0-9]{4}-){3}[A-F0-9]{4}$/).optional(), payload: z.json() });
 export type RunEvent = z.infer<typeof runEventSchema>;
 export const eventSubscriptionSchema = z.strictObject({ runId: idSchema, after: eventCursorSchema, limit: z.number().int().min(1).max(1000) });
 export type EventSubscription = z.infer<typeof eventSubscriptionSchema>;
@@ -44,6 +44,8 @@ export const toolResultPayloadSchema = z.strictObject({
  })]),
 });
 export type ToolResultPayload = z.infer<typeof toolResultPayloadSchema>;
+export { nativeCommandPayloadSchema } from '../values/native-command.js';
+export type { NativeCommandPayload } from '../values/native-command.js';
 export const approvalPayloadSchema = z.discriminatedUnion("type", [
  z.strictObject({ type: z.literal("confirmation"), card: confirmationCardSchema.refine(card => boundedJsonSchema.safeParse(card.arguments).success, "Confirmation arguments exceed JSON limits") }),
  z.strictObject({ type: z.literal("confirmation_resolved"), cardId: idSchema, operationId: idSchema, status: z.enum(["completed", "cancelled", "interrupted", "unknown"]) }),
