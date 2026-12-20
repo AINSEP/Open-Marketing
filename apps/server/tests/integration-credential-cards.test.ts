@@ -45,13 +45,18 @@ it.each([
     { cards: [{ ...card, usedFor: Array(9).fill('Read campaigns') }] },
     { cards: [{ ...card, usedFor: ['x'.repeat(121)] }] },
     { cards: [{ ...card, fields: [{ name: 'token', label: 'Duplicate secret' }] }] },
-    { cards: [{ ...card, secretFields: [{ name: 'token', label: 'Token', required: true, value: 'fixture-secret' }] }] },
     { cards: [{ ...card, saveTarget: 'other-plugin' }] },
     { assets: { '../secret.png': digest } },
 ])('rejects unsafe declarations without reflecting input: %j', input => {
     const result = parseCredentialCardManifest({ raw: raw(input), pluginId: 'fixture-plugin' });
     expect(result).toMatchObject({ ok: false, error: { code: 'invalid_input' } });
     expect(JSON.stringify(result)).not.toContain('fixture-secret');
+});
+it('strips unknown fields from credential-card declarations without returning their raw values', () => {
+    const parsed = value(parseCredentialCardManifest({ raw: raw({ cards: [{ ...card, secretFields: [{ ...card.secretFields[0], value: 'fixture-secret' }] }] }),
+        pluginId: 'fixture-plugin' }));
+    expect(parsed.credentialCards).toHaveLength(1);
+    expect(JSON.stringify(parsed)).not.toContain('fixture-secret');
 });
 it.each([ns + '/assets/../secret.svg', ns + '/assets/%2e%2e.svg'])('drops unsafe icon path %s while preserving the credential card', icon => {
     const parsed = value(parseCredentialCardManifest({ raw: raw({ cards: [{ ...card, icon }], assets: { [icon]: digest } }), pluginId: 'fixture-plugin' }));

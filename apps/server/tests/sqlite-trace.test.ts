@@ -197,7 +197,10 @@ const accounts = [{ pageId: '123', pageName: personal, igUserId: '456' }];
 async function traceRunClient({ studioUrl, stateRoot }: { studioUrl: string; stateRoot: string }) {
     const owner = value({ result: await readLocalOwner({ fs, stateRoot }) });
     const origin = new URL(studioUrl).origin;
-    const headers = { authorization: 'Bearer ' + owner.token, 'content-type': 'application/json',
+    const bootstrap = await fetch(studioUrl, { redirect: 'manual' });
+    const cookie = bootstrap.headers.get('set-cookie')?.split(';')[0];
+    if (!cookie) throw new Error('Missing Studio bootstrap cookie');
+    const headers = { cookie, origin, 'content-type': 'application/json',
         'x-correlation-id': traceIdentity['om.correlation_id'], 'x-trace-id': traceIdentity['om.trace_id'] };
     async function post({ path, body }: { path: string; body: unknown }) {
         const response = await fetch(origin + path, { method: 'POST', headers, body: JSON.stringify(body) });

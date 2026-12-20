@@ -21,7 +21,7 @@ Arguments: Provide real provenance and rights evidence. Let the host assign the 
 Returns: An object containing media and asset. Use media.id to refer to the saved item.
 Side effects: Imports the file and stores its provenance and any supplied editorial details. It does not publish the image.
 Fails when: The URL or provenance is invalid (invalid_input), or imported media is outside the workspace (forbidden)`, policy: 'write',
-            schema: z.strictObject({ url: assetImportRequestSchema.shape.sourceUrl, allowLocal: z.boolean().optional(), operationId: idSchema.describe('Stable identifier bound by the host for assistant imports.'), provenance: assetImportRequestSchema.shape.provenance.partial({ operationId: true }).describe('Documented source and rights for importing and using this image.'),
+            schema: z.strictObject({ url: assetImportRequestSchema.shape.sourceUrl, allowLocal: assetImportRequestSchema.shape.allowLocal, operationId: idSchema.describe('Stable identifier bound by the host for assistant imports.'), provenance: assetImportRequestSchema.shape.provenance.partial({ operationId: true }).describe('Documented source and rights for importing and using this image.'),
                 filename: z.string().max(256).optional().describe('Optional title for the imported image.'), alt: z.string().max(2000).optional().describe('Optional accessibility description.'), caption: z.string().max(2000).optional().describe('Optional display caption.'), credit: z.string().max(2000).optional().describe('Optional attribution text.') }),
             invoke: async ({ context, value, signal }) => {
                 const provenance = { ...value.provenance, operationId: context.principal.kind === 'agent'

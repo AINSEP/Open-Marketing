@@ -24,7 +24,11 @@ const importUrlSchema = z.url().max(2048).refine(raw => {
   try { parseImportUrl({ raw }); return true; }
   catch { return false; }
 }, 'Image source must use HTTPS or local HTTP without embedded credentials');
-export const importSchema = z.strictObject({ sourceUrl: importUrlSchema, allowLocal: z.boolean().optional(), operationId: idSchema, expectedDigest: digestSchema.optional(), provenance: provenanceSchema })
+export const importSchema = z.strictObject({ sourceUrl: importUrlSchema.describe('URL of the image to import.'),
+  allowLocal: z.boolean().optional().describe('Allow the owner to import from the local network.'),
+  operationId: idSchema.describe('Stable operation ID for this import.'),
+  expectedDigest: digestSchema.optional().describe('Expected SHA-256 digest of the downloaded image.'),
+  provenance: provenanceSchema.describe('Source and rights information for the image.') })
   .refine(value => value.operationId === value.provenance.operationId && (!/^http:/i.test(value.sourceUrl.trim()) || value.allowLocal === true));
 const isoSchema = z.iso.datetime({ offset: true });
 const pixelsSchema = z.number().int().positive().max(8000).nullable();

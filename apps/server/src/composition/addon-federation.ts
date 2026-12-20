@@ -271,7 +271,7 @@ async function discoveredDefinitions(required: Parameters<typeof bindingDefiniti
   const sourcePackage = pluginId ? { id: pluginId, name: displayName || pluginId } : undefined;
   const packageLabel = pluginId && (displayName && displayName !== pluginId ? displayName + ' (' + pluginId + ')' : pluginId);
   const definitions = required.tools.flatMap(tool => {
-    const effects = addonToolEffectsSchema.parse(mcpEffects({ tool, declared: server?.riskHints?.[tool.name] ?? state?.effects }));
+    const effects = addonToolEffectsSchema.parse(mcpEffects({ tool, declared: server?.riskHints?.[tool.name] ?? (tool.annotations?.readOnlyHint ? undefined : state?.effects) }));
     return compilableDefinition({ ...required, binding, tool, packageLabel, sourcePackage, effects,
       unavailable: server?.unavailableTools?.[tool.name], constraint: server?.argumentConstraints?.[tool.name], generation: server?.generations?.[tool.name] });
   });
@@ -323,7 +323,7 @@ function mcpDefinition(required: McpInput): OmToolDefinition {
     ? `Package ${required.packageLabel}. Tool ${tool.name}. ${advertisedDescription ?? ''}`.trim()
     : advertisedDescription || tool.name;
   const description = attachmentAware(tool)
-    ? label + ' For a workspace file, pass attachment:<file ID> as jiniAttachmentId.' : label;
+    ? label.replace('\nArguments:', '\nArguments: For a workspace file, pass attachment:<file ID> as jiniAttachmentId.') : label;
   const definition: OmToolDefinition = { name, description, sourcePackage: required.sourcePackage, inputSchema: toolDescriptorSchema.shape.inputSchema.parse(inputSchema), effects, policy, bindOperationId: true,
     capability: 'External MCP ' + tool.name, revision: binding.connection.revision + ':' + sha({ value: constraint ? { ...tool, inputSchema: argumentSchema } : tool })
       + (host ? ':' + sha({ value: required.generation }).slice(0, 16) : ''),

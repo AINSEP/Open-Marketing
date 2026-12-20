@@ -8,7 +8,10 @@ import type { bindManualLeads } from './manual-leads.js';
 import { bindBrowserLeadImport, importRow } from './browser-lead-import.js';
 import { localFailure } from './local-auth.js';
 
-export const leadImportSchema = z.strictObject({ attachmentId: idSchema.optional(), attachmentName: z.string().min(1).max(255).optional(), sheet: z.number().int().nonnegative().optional(), cursor: z.string().regex(/^(0|[1-9][0-9]{0,8})$/).optional() })
+export const leadImportSchema = z.strictObject({ attachmentId: idSchema.optional().describe('Attachment or Library asset ID for the lead file.'),
+    attachmentName: z.string().min(1).max(255).optional().describe('Exact filename to search for when the ID is unavailable.'),
+    sheet: z.number().int().nonnegative().optional().describe('Zero-based Excel sheet index.'),
+    cursor: z.string().regex(/^(0|[1-9][0-9]{0,8})$/).optional().describe('Cursor returned with the previous page.') })
     .refine(value => value.attachmentId !== undefined || value.attachmentName !== undefined, { message: 'Pass attachmentId, or attachmentName for a file attached in chat' });
 type Request = Omit<z.infer<typeof leadImportSchema>, 'attachmentId'> & { context: CallContext; attachmentId: string };
 type Table = { header: readonly string[]; rows: readonly (readonly string[])[]; nextCursor?: string };

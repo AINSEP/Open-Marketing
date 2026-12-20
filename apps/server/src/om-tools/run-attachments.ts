@@ -38,5 +38,5 @@ Side effects: None; read-only.
 Fails when: The file is outside this workspace's access (forbidden), exceeds the input bound (limit_exceeded), or cannot be parsed (invalid_input)`,
         invoke: ({ context, value, signal }) => read({ ...value, context, signal }) }),
         search: { keywords: ['analyze my CSV', 'read my file', 'upload', 'spreadsheet', 'Excel', 'PDF', 'read my file or attachement', 'pull the rows from the Excel file'],
-            queries: ['Can you analyze my CSV?', 'What columns are in the spreadsheet I just uploaded?', 'Can you read my attachement?'] } };
+            queries: ['Can you analyze my CSV?', 'What columns are in the spreadsheet I just uploaded?', 'Can you read my attachement?', "What's in this PDF I added to the chat?"] } };
 }

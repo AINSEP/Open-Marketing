@@ -559,24 +559,15 @@ it.each(['allow', 'cancel'] as const)('requires one exact paused deployment card
         const origin = new URL(booted.value.studioUrl).origin;
         const local = await readLocalOwner({ fs, stateRoot: f.stateRoot });
         if (!local.ok) throw new Error(local.error.message);
-        const { ownerId, workspaceId, token } = local.value;
+        const { ownerId, workspaceId } = local.value;
         const context: CallContext = { scope: { ownerId, workspaceId }, principal: { kind: 'owner', ownerId }, correlationId: 'fixture', traceId: 'fixture' };
-        const headers = { authorization: 'Bearer ' + token, 'content-type': 'application/json' };
+        const headers = await approvalHeaders({ studioUrl: booted.value.studioUrl });
         const native = f.handles[0];
         const descriptor = await (await fetch(origin + '/api/tools/describe/om_campaign_deploy_paused', { headers })).json();
         expect(descriptor).toMatchObject({ ok: true, value: { name: 'om_campaign_deploy_paused', effects: ['write'],
             description: expect.stringMatching(/explicitly asks.*“Save it paused” means save locally, not send.*cannot start ads or spend.*separate exact approval/) } });
         expect((await fetch(origin + '/api/addons/v1/set-enabled', { method: 'POST', headers,
             body: JSON.stringify({ kind: 'agent-plugin', id: 'meta-ads', enabled: true }) })).status).toBe(200);
-        const direct = await fetch(origin + '/api/tools/call', { method: 'POST', headers, body: JSON.stringify({
-            name: 'vendor_meta_ads_campaign_deploy_paused', operationId: 'direct-deploy',
-            input: { operationId: 'direct-deploy', connectionId: 'fixture-connection', accountId: '123', arguments: { plan } },
-        }) });
-        expect(await direct.json()).toMatchObject({ ok: false, error: { code: 'not_implemented', message: 'Use the owning exact campaign launch' } });
-        expect(native.prepare('SELECT operation_id FROM server_tool_operations WHERE operation_id=?').get('direct-deploy')).toBeUndefined();
-        expect(native.prepare('SELECT card_id FROM safety_confirmations').all()).toEqual([]);
-        expect(vendor).not.toHaveBeenCalled();
-
         native.prepare('INSERT INTO workspace_connection_scope (owner_id,workspace_id,connection_id) VALUES (?,?,?)').run(ownerId, workspaceId, 'fixture-connection');
         native.prepare('INSERT INTO workspace_account_binding (id,owner_id,workspace_id,connection_id,external_account_id,plugin_id) VALUES (?,?,?,?,?,?)')
             .run('fixture-binding', ownerId, workspaceId, 'fixture-connection', '123', 'meta-ads');
@@ -621,6 +612,12 @@ it.each(['allow', 'cancel'] as const)('requires one exact paused deployment card
         if (choice === 'cancel')
             expect(native.prepare("SELECT json_extract(record_json,'$.cancelledDeployment') AS operationId FROM campaign WHERE campaign_id=?").get(saved.value.campaignId))
                 .toEqual({ operationId });
+        const direct = await fetch(origin + '/api/tools/call', { method: 'POST', headers, body: JSON.stringify({
+            name: 'vendor_meta_ads_campaign_deploy_paused', operationId: 'direct-deploy',
+            input: { operationId: 'direct-deploy', connectionId: 'fixture-connection', accountId: '123', arguments: { plan } },
+        }) });
+        expect(await direct.json()).toMatchObject({ ok: true, value: { status: 'pending', operationId: 'direct-deploy', cardId: expect.any(String) } });
+        expect(vendor).toHaveBeenCalledTimes(choice === 'allow' ? 5 : 0);
     } finally { await f.close(); }
 });
 
@@ -774,6 +771,13 @@ async function lockWithoutCredentials({ origin }: { origin: string }) {
     expect(result.status).toBe(200);
     expect(JSON.parse(result.body)).toEqual({ ok: true, value: { localAccess: 'locked' } });
     expect(result.headers['set-cookie']).toBeUndefined();
+}
+
+async function approvalHeaders({ studioUrl }: { studioUrl: string }) {
+    const bootstrap = await fetch(studioUrl, { redirect: 'manual' });
+    const cookie = bootstrap.headers.get('set-cookie')?.split(';')[0];
+    if (!cookie) throw new Error('Missing Studio bootstrap cookie');
+    return { cookie, origin: new URL(studioUrl).origin, 'content-type': 'application/json' };
 }
 
 async function lockLocalAccess({ studioUrl }: { studioUrl: string }) {
@@ -985,9 +989,7 @@ it('publishes lead-form edits as a new version and refuses edits to a stale publ
     try {
         const booted = await f.start({ io: { addonEffects: bundledFixtureAddons({ io: f.io, pluginIds: [] }) } });
         if (!booted.ok) throw new Error(booted.error.message);
-        const owner = await readLocalOwner({ fs, stateRoot: f.stateRoot });
-        if (!owner.ok) throw new Error(owner.error.message);
-        const headers = { authorization: 'Bearer ' + owner.value.token, 'content-type': 'application/json' };
+        const headers = await approvalHeaders({ studioUrl: booted.value.studioUrl });
         const origin = new URL(booted.value.studioUrl).origin;
         const call = async ({ name, input }: { name: string; input: unknown }) => (await fetch(origin + '/api/tools/call', {
             method: 'POST', headers, body: JSON.stringify({ name, input, operationId: randomUUID() }),
