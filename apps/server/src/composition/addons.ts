@@ -321,7 +321,7 @@ export function bindServerAddons(required: { context: CallContext; db: Credentia
                 if (row.kind !== 'agent-plugin') return summary;
                 const display = await agentCatalogDisplay({ pluginId: row.id, catalog: row }).catch(() => undefined);
                 return { ...summary, admitted: display?.admitted ?? false, hasCredentialCards: display?.hasCredentialCards ?? false,
-                    ...(row.enabled && (!display || failedCatalogs.has(row.id)) ? { catalogFailed: true } : {}),
+                    ...(row.enabled && (!display || failedCatalogs.has(row.id)) ? { catalogFailed: true as const } : {}),
                     ...(display?.accountKinds.length ? { accountKinds: display.accountKinds } : {}) };
             }));
             return { ok: true, value: { ...page.value, items } };
