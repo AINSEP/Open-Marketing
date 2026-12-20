@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { once } from 'node:events';
 import { spawn } from 'node:child_process';
 import { openSync, closeSync } from 'node:fs';
-import { chmod, mkdir, mkdtemp, readFile, readdir, realpath, rm, symlink } from 'node:fs/promises';
+import { chmod, lstat, mkdir, mkdtemp, readFile, readdir, realpath, rename, rm, symlink } from 'node:fs/promises';
 import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { delimiter, join, resolve } from 'node:path';
@@ -94,7 +94,7 @@ async function stopGroup({ child, exited }) {
   const timeout = AbortSignal.timeout(8_000);
   const done = await Promise.race([exited, once(timeout, 'abort').then(() => null)]);
   signalGroup({ child, signal: 'SIGKILL' });
-  if (!done) await exited;
+  return done ?? await exited;
 }
 
 export async function requireFreePort({ port }) {
@@ -113,6 +113,16 @@ export function paths({ state }) {
     witness: join(state, 'e2e-server.json'), capture: join(state, 'e2e-model.jsonl'), faults: join(state, 'e2e-faults.jsonl') };
 }
 
+export async function rotateState({ base, state, log }) {
+  paths({ state });
+  assert(state === join(base, 'state') && await realpath(state) === state, 'Reset requires the original scratch state');
+  const previous = join(base, 'previous-state');
+  await rename(state, previous);
+  await mkdir(state, { mode: 0o700 });
+  await removeTree({ path: previous });
+  await rm(log, { force: true });
+}
+
 // Infrastructure failures keep their cause: the report redacts secrets, never the reason.
 export function infra({ message, cause }) {
   const reason = cause === undefined ? '' : ': ' + String(cause?.message ?? cause);
@@ -122,6 +132,11 @@ export function infra({ message, cause }) {
 // OM installs add-on packages read-only; make the scratch tree writable before deleting it.
 async function removeTree({ path }) {
   const entries = await readdir(path, { recursive: true }).catch(() => []);
-  await Promise.all([path, ...entries.map(entry => join(path, entry))].map(item => chmod(item, 0o700).catch(() => undefined)));
+  await Promise.all([path, ...entries.map(entry => join(path, entry))].map(item => allowRemoval({ path: item })));
   await rm(path, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+}
+
+async function allowRemoval({ path }) {
+  const info = await lstat(path).catch(() => undefined);
+  if (info?.isDirectory()) await chmod(path, 0o700).catch(() => undefined);
 }

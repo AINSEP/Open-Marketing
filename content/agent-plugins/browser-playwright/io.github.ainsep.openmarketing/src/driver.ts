@@ -201,8 +201,13 @@ export function createBrowserBackend(required: { openCdpRelay: OpenCdpRelay; pro
       interrupt = Promise.withResolvers<void>();
       const live = await connection.peek();
       await live?.cancel();
-      const settled = Promise.allSettled([...inFlight]);
-      void Promise.race([settled, delay({ ms: stopResumeMs })]).then(() => live?.resume());
+      const settled = Promise.allSettled(inFlight);
+      const deadline = Promise.withResolvers<void>();
+      const deadlineTimer = setTimeout(deadline.resolve, stopResumeMs);
+      void Promise.race([settled, deadline.promise]).then(() => {
+        clearTimeout(deadlineTimer);
+        live?.resume();
+      });
       for (const tab of live?.tabs.values() ?? []) stale({ tab });
       return ok({ value: undefined });
     },
