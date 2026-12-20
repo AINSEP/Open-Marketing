@@ -356,3 +356,38 @@ it.each([400, 500])("preserves certainty and paused IDs when the ad create is th
   expect(attempts).toBe(1);
   expect(JSON.stringify(result)).not.toContain("synthetic-secret");
 });
+
+const multiPlan = {
+  campaign: plan.campaign, adset: plan.adset,
+  ads: [plan.ad, { ...plan.ad, name: "Traffic B" }, { ...plan.ad, name: "Traffic C" }],
+};
+
+it("creates and reads each ad as paused under the same ad set", async () => {
+  const f = fixture();
+  f.input.plan = multiPlan;
+  expect(await deployCampaignPaused(f.input)).toMatchObject({ ok: true, value: {
+    status: "acknowledged", entityIds: ["201", "202", "203", "204", "205"],
+    ads: multiPlan.ads.map(({ name }, index) => ({ index, name, id: String(203 + index), status: "paused" })),
+  } });
+  const writes = f.calls.filter(call => call.method === "POST" && call.url.endsWith("/ads"));
+  expect(writes.map(({ body }) => [body.name, body.adset_id, body.status])).toEqual(
+    multiPlan.ads.map(({ name }) => [name, "202", "PAUSED"]));
+  for (const id of ["203", "204", "205"]) {
+    expect(f.calls.some(call => call.method === "GET" && new URL(call.url).pathname.endsWith("/" + id))).toBe(true);
+  }
+});
+
+it("keeps readback of created ads and distinguishes an uncertain write from an unattempted ad", async () => {
+  const f = fixture({ failPost: 4 });
+  f.input.plan = multiPlan;
+  expect(await deployCampaignPaused(f.input)).toMatchObject({ ok: true, value: {
+    state: "paused", status: "unknown", entityIds: ["201", "202", "203"],
+    ads: [
+      { index: 0, name: "Traffic", id: "203", status: "paused" },
+      { index: 1, name: "Traffic B", status: "unknown" },
+      { index: 2, name: "Traffic C", status: "not_created" },
+    ],
+  } });
+  expect(f.counts().posts).toBe(4);
+  expect(f.calls.filter(call => call.method === "POST").every(({ body }) => body.status === "PAUSED")).toBe(true);
+});

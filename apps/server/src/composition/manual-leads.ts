@@ -1,9 +1,10 @@
 import { createHash, createHmac } from 'node:crypto';
 import { normalizeEmail, normalizePhoneE164, createSqlContactRepo, type IdentifierInput } from '@open-marketing/contacts';
 import { manualLeadAddSchema, parseBoundary, type CallContext, type CallOptions, type ManualLeadAdd, type Outcome, type SqlSession } from '@open-marketing/contracts';
-import { createLeadsService, createSqlLeadsRepo, hasLeadForSubjects, type Lead } from '@open-marketing/leads';
+import { createSqlLeadsRepo, hasLeadForSubjects, type Lead } from '@open-marketing/leads';
 import { bindIdentity, processingAllowed } from './identity.js';
 import { findLeadSubjects } from './lead-identities.js';
+import { captureLeadWithAlert } from './forms.js';
 import { localFailure } from './local-auth.js';
 
 type Dependencies = Parameters<typeof bindIdentity>[0] & { reads: Parameters<typeof bindIdentity>[0]['unit'] };
@@ -103,12 +104,12 @@ async function captureNew(input: Capture, options?: CallOptions): Promise<Outcom
     if (!allowed.value) return localFailure({ code: 'forbidden', message: 'Contact processing is blocked.' });
     const { name, source, consent } = input.row;
     const ref = createHash('sha256').update(input.sourceId).digest('hex');
-    const leads = createLeadsService({ repo: createSqlLeadsRepo({ unitOfWork: session }), clock: deps.clock, ids: deps.ids });
-    const result = await leads.capture({ context, subjectId, source: { kind: 'manual', ref }, occurredAt: deps.clock.now({}),
-        attribution: unattributed, manual: { name, source, consent } }, options);
+    const result = await captureLeadWithAlert({ ...deps, session, capture: { context, subjectId,
+        source: { kind: 'manual', ref }, occurredAt: deps.clock.now({}), attribution: unattributed, manual: { name, source, consent },
+    } }, options);
     if (!result.ok) return result;
     if (input.tag) {
-        const tagged = await leads.changeTag({ context, leadIds: [result.value.leadId], tag: input.tag, changeId: ref, present: true }, options);
+        const tagged = await createSqlLeadsRepo({ unitOfWork: session }).changeTag({ context, leadIds: [result.value.leadId], tag: input.tag, changeId: ref, present: true }, options);
         if (!tagged.ok) return tagged;
     }
     return { ok: true, value: { lead: result.value } };
