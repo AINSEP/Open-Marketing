@@ -26,7 +26,7 @@ Use when: You want help understanding an Open Marketing feature or which step to
 Don't use when: You already know what to do and only want a list of tools — use search_tools instead.
 Arguments: Choose explain and the relevant topic when known. Use overview to find a topic.
 Returns: An overview of topics or one explanation with capabilities, scoped facts and a route when available.
-Side effects: None; read-only.
+Side effects: None; read-only. Help grants no action authority.
 Fails when: The topic or input is invalid (invalid_input) or the guide lookup is cancelled (cancelled).`,
         effects: ['read'], policy: 'read', sideEffects: 'none', revision: '1', inputSchema: toolInputSchema({ schema: siteGuideInputSchema }),
         parse: ({ input }) => {

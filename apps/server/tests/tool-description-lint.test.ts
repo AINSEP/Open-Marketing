@@ -78,7 +78,7 @@ function catalogIssues({ commands }: { commands: readonly SurfaceCommand[] }) {
 }
 
 it('lints descriptions and argument documentation in the registered catalog', async () => {
-    await withToolDescriptionCatalog({ check(commands) {
+    await withToolDescriptionCatalog({ check({ commands }) {
         const errors = catalogIssues({ commands });
         console.info('Tool description lint: %d/%d', commands.length - errors.size, commands.length);
         const deferred = new Set(deferredCommandIds);

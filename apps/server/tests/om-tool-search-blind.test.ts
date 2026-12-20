@@ -18,9 +18,9 @@ const mainRates = { singleTop3: 69 / 97, sibling: 12 / 17 };
 
 const searchLimits = { single: 3, sibling: 25, none: 1 } as const;
 const questions = JSON.parse(readFileSync(new URL('./fixtures/tool-search-blind-dev.json', import.meta.url), 'utf8')) as Question[];
-const tokens = (value: string) => value.normalize('NFKC').toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? [];
+const tokens = ({ value }: { value: string }) => value.normalize('NFKC').toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? [];
 
-function catalogText(commands: readonly SurfaceCommand[]): Text[] {
+function catalogText({ commands }: { commands: readonly SurfaceCommand[] }): Text[] {
     const descriptors = withPluginSearch({ descriptors: commands.map(command => ({
         id: command.id,
         description: command.description,
@@ -32,8 +32,8 @@ function catalogText(commands: readonly SurfaceCommand[]): Text[] {
         const lines = description.split(/\r?\n/u).map(line => line.replace(/^[^:]+:\s/u, ''));
         const values = new Set([description, ...lines, ...lines.flatMap(line => line.split(/(?<=[.!?])\s+/u)), ...metadata?.search?.queries ?? []]);
         return [
-            ...Array.from(values, value => ({ id, value, words: tokens(value) })),
-            { id, value: keywordText, words: tokens(keywordText), joinedKeywords: true },
+            ...Array.from(values, value => ({ id, value, words: tokens({ value }) })),
+            { id, value: keywordText, words: tokens({ value: keywordText }), joinedKeywords: true },
         ];
     });
 }
@@ -123,13 +123,13 @@ function summarize({ results }: { results: Result[] }) {
 }
 
 it('measures ranking against frozen development questions and screens for copied language', async () => {
-    await withToolDescriptionCatalog({ async check(commands) {
+    await withToolDescriptionCatalog({ async check({ commands }) {
         const { results, missing } = await measure({ commands });
         const report = summarize({ results });
         console.info(JSON.stringify({ ...report, missing }, null, 2));
-        const vocabulary = catalogText(commands);
+        const vocabulary = catalogText({ commands });
         const leaks = questions.flatMap(({ q }) => {
-            const question = new Set(tokens(q));
+            const question = new Set(tokens({ value: q }));
             return vocabulary.filter(text => leaksQuestion({ question, text })).map(({ id, value }) => ({ q, id, value }));
         });
         expect(leaks).toEqual([]);

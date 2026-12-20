@@ -8,7 +8,7 @@ import type { SurfaceCommand } from '../src/composition/om-command-surface.js';
 import { createNodeBootIo } from '../src/composition/serve.js';
 
 export async function withToolDescriptionCatalog({ check }: {
-    check(commands: readonly SurfaceCommand[]): Promise<void> | void;
+    check(input: { commands: readonly SurfaceCommand[] }): Promise<void> | void;
 }): Promise<void> {
     const root = await mkdtemp(join(tmpdir(), 'om-tool-descriptions-'));
     try {
@@ -26,7 +26,7 @@ export async function withToolDescriptionCatalog({ check }: {
         if (!running.ok) throw new Error(running.error.message);
         try {
             if (commands.length === 0) throw new Error('The boot catalog contained no commands');
-            await check(commands);
+            await check({ commands });
         } finally {
             await running.value.stop({});
         }
