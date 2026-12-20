@@ -184,10 +184,8 @@
           ]
         },
         "result": {
-          "status": "completed",
-          "output": {
-            "status": "rendered"
-          }
+          "status": "failed",
+          "error": {"code": "unavailable"}
         }
       },
       {
@@ -225,10 +223,8 @@
           ]
         },
         "result": {
-          "status": "completed",
-          "output": {
-            "status": "rendered"
-          }
+          "status": "failed",
+          "error": {"code": "unavailable"}
         }
       },
       {

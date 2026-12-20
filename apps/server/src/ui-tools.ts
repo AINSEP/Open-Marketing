@@ -202,9 +202,14 @@ async function replaceTargetChart(required: { frontend: UiFrontendPort; context:
 
 export function confirmChartRender<T>({ result }: { result: Outcome<T> }): Outcome<T> {
     if (!result.ok) return result;
-    const receipt = surfaceAcknowledgementSchema.safeParse(result.value);
+    const value = result.value;
+    const receipt = surfaceAcknowledgementSchema.safeParse(
+        typeof value === 'object' && value !== null && 'revision' in value
+            ? (({ revision: _revision, ...acknowledgement }) => acknowledgement)(value)
+            : value,
+    );
     if (receipt.success && receipt.data.status === 'rendered' && receipt.data.charts?.some(chart => chart.renderer === 'table fallback'))
-        return localFailure({ code: 'unavailable', message: 'The chart could not be rendered. Studio displays its data as a table.' });
+        return localFailure({ code: 'unavailable', message: 'The chart could not be rendered. Studio displays its data as a table fallback.' });
     return result;
 }
 
