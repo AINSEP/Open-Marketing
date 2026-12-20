@@ -1,6 +1,5 @@
 {
   "hostedMcp": true,
-  "admitted": true,
   "capabilities": [],
   "oauth": {
     "provider": {
@@ -30,6 +29,9 @@
     "generate_video": [
       "write",
       "generation"
+    ],
+    "job_status": [
+      "read"
     ],
     "estimate_image_cost": [
       "read"

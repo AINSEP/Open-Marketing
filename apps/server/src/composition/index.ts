@@ -578,11 +578,14 @@ export async function bootServer(required: {
                 const value = [...base.value, bindAccountTool({ ...required, context: context!, repo: catalogScope.accountBindings, plugins: pluginBackends })];
                 if (resources.addons) value.push(createIntegrationConnectionCard({ ids: required.ids, integrations, addons: resources.addons.addons,
                     readCredentialCards: resources.addons.readCredentialCards, frontend: resources.frontend!, surfaceExchanges }));
-                const extra = await bootExtraDefinitions({ sources: [pluginBackends, resources.addons?.federation, calendar], input });
-                if (!extra.ok) return extra;
-                if (extra.value.some(tool => tool.name === savedResultsToolName))
+                const extra = await bootExtraDefinitions({ sources: [
+                    { operation: 'tool.catalog.backends', source: pluginBackends },
+                    { operation: 'tool.catalog.federation', source: resources.addons?.federation },
+                    { operation: 'tool.catalog.calendar', source: calendar },
+                ], input, observer: required.observer });
+                if (extra.some(tool => tool.name === savedResultsToolName))
                     return localFailure({ code: 'conflict', message: 'Tool catalog contains the reserved saved-results name' });
-                value.push(...extra.value.map(tool => tool.name.startsWith('vendor_') && tool.name.endsWith('_' + deploymentName)
+                value.push(...extra.map(tool => tool.name.startsWith('vendor_') && tool.name.endsWith('_' + deploymentName)
                     ? { ...tool, unavailableReason: deploymentRedirect } : tool));
                 return { ok: true, value };
             };
@@ -848,7 +851,7 @@ export function bindModelCredentials(required: { integrations: Pick<Integrations
   if (!settings.connectionId || !settings.provider) return localFailure({ code: 'forbidden', message: 'Run credential was not frozen' });
   const provider = settings.provider;
   const state = await required.addons?.agentPluginState({ context, pluginId: provider });
-  if (!state?.enabled || !state.admitted) return localFailure({ code: 'forbidden', message: 'Model provider unavailable' });
+  if (!state?.enabled) return localFailure({ code: 'forbidden', message: 'Model provider unavailable' });
   const declaration = modelProviderSchema.safeParse(state.metadata.modelProvider);
   if (!declaration.success) return localFailure({ code: 'forbidden', message: 'Model declaration unavailable' });
   const selection = selectedModel({ settings, providers: [{ id: provider, declaration: declaration.data }] });
@@ -963,7 +966,7 @@ function bindBootAddons(required: { io: ServerBootIo; context: CallContext; db: 
     binding = bindServerAddons({ ...required, projectRoot: required.io.projectRoot,
         readChoices: readSqlAddonChoices(required),
         effects: required.io.addonEffects({ clock: required.clock, ids: required.ids }), yamlReader: required.io.addonYaml,
-        sessions: federation ?? unavailableAddonSessions(),
+        sessions: federation ?? unavailableAddonSessions(), hasFederationCatalogFailure: federation?.hasCatalogFailure,
         audit: { async record(input) {
             const digest = digestArguments({ arguments: { operation: input.operation, pluginId: input.pluginId } });
             if (!digest.ok) return digest;
@@ -980,15 +983,28 @@ function agentCliInventory(required: { agent?: ReturnType<typeof createLocalAgen
  return required.agent?.inventory({ refresh: required.refresh, providerEnv: required.providerEnv }) ?? Promise.resolve(localFailure({ message: 'Local CLI inventory unavailable.' }));
 }
 
-/** Optional admitted catalogs preserve source order and fail on the first refusal. */
-async function bootExtraDefinitions(required: { sources: readonly ({ definitions: Parameters<typeof createOmTools>[0]['definitions'] } | undefined)[]; input: Parameters<Parameters<typeof createOmTools>[0]['definitions']>[0] }): Promise<Outcome<readonly OmToolDefinition[]>> {
+type ExtraCatalog = { definitions: Parameters<typeof createOmTools>[0]['definitions'] };
+type ExtraCatalogInput = Parameters<ExtraCatalog['definitions']>[0];
+
+/** Preserve source order and keep healthy optional catalogs available if another source fails. */
+async function bootExtraDefinitions(required: { sources: readonly { operation: string; source?: ExtraCatalog }[];
+    input: ExtraCatalogInput; observer: ObserverPort }): Promise<readonly OmToolDefinition[]> {
     const value: OmToolDefinition[] = [];
-    for (const source of required.sources) {
-        const extra = await source?.definitions(required.input);
-        if (extra && !extra.ok) return extra;
-        value.push(...(extra?.value ?? []));
+    for (const { operation, source } of required.sources) {
+        if (!source) continue;
+        const extra = await readExtraCatalog({ source, input: required.input });
+        if (extra.ok) value.push(...extra.value);
+        else {
+            const { correlationId, traceId } = required.input.context;
+            required.observer.observe({ operation, outcome: extra.error.code, correlationId, traceId });
+        }
     }
-    return { ok: true, value };
+    return value;
+}
+
+async function readExtraCatalog({ source, input }: { source: ExtraCatalog; input: ExtraCatalogInput }) {
+    try { return await source.definitions(input); }
+    catch { return localFailure<readonly OmToolDefinition[]>({ message: 'Optional tool catalog unavailable' }); }
 }
 
 /** Activate through the existing lifecycle, which reloads all of this plugin's MCP bindings. */
@@ -1004,7 +1020,7 @@ export function desktopPid({ env }: { env: Readonly<Record<string, string | unde
 }
 
 /** Bind the Jini Calendar when serve.ts supplies it: its tools join the catalog as an extra definition
- * source, so an invalid plugin manifest fails catalog projection with the calendar's own error.
+ * source with its own failure status.
  * Tools and page appear only while the add-on catalog trusts the bundled Calendar package (switched on,
  * active, shipped digest), so turning the add-on off removes both on the next request.
  * @complexity O(calendar tools) once at boot; one trusted-package lookup per catalog or page request. */
@@ -1012,7 +1028,9 @@ function bootCalendar(required: { calendar: ServerBootIo['calendar']; addons: Bo
     const addons = required.addons;
     if (!required.calendar || !addons) return undefined;
     const tools = bindCalendarTools({ plugin: required.calendar.plugin, db: required.native, unit: required.unit, timeZone: required.timeZone });
-    const findVerdict = (input: { context: CallContext }) => addons.findTrustedPage({ context: input.context, pluginId: calendarPluginId });
+    const pluginId = calendarPluginId;
+    if (!tools.ok) addons.markCatalogFailed({ pluginId });
+    const findVerdict = (input: { context: CallContext }) => addons.findTrustedPage({ context: input.context, pluginId });
     const reader = required.calendar.page;
     const page = reader ? createCalendarPage({ reader: { ...reader, findVerdict }, timeZone: required.timeZone }) : undefined;
     return {

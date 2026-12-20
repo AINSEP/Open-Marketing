@@ -17,8 +17,8 @@ const context: CallContext = { scope: { ownerId: 'owner', workspaceId: 'workspac
 const key = { pluginId: 'fixture-ads', accountId: 'account', vendorCampaignId: 'campaign' };
 const binding = { id: 'binding', scope: context.scope, connectionId: 'connection', externalAccountId: key.accountId };
 
-it.each(['observed', 'unadmitted', 'disabled', 'unbound', 'foreign-owner', 'foreign-workspace', 'unobserved'])(
-    'projects a ck1 claim only with current admission, scoped binding and observation: %s', async scenario => {
+it.each(['observed', 'legacy-admission-false', 'disabled', 'unbound', 'foreign-owner', 'foreign-workspace', 'unobserved'])(
+    'projects a ck1 claim only with an enabled plugin, scoped binding and observation: %s', async scenario => {
         const native = new Database(':memory:');
         native.exec(readFileSync(new URL('../../../features/web-events/migrations/0001_web_events.sql', import.meta.url), 'utf8'));
         const clock = { now: () => 1000 }, ids = { next: () => 'touch' }, observer = { observe() {} };
@@ -26,7 +26,7 @@ it.each(['observed', 'unadmitted', 'disabled', 'unbound', 'foreign-owner', 'fore
         const observedCampaigns = vi.fn(async () => ({ ok: true as const, value: scenario === 'unobserved' ? [] : [key] }));
         const accounts = { find: vi.fn(async () => ({ ok: true as const, value: scenario === 'unbound' ? null : { ...binding,
             scope: { ownerId: scenario === 'foreign-owner' ? 'foreign' : context.scope.ownerId, workspaceId: scenario === 'foreign-workspace' ? 'foreign' : context.scope.workspaceId } } })) };
-        const state = vi.fn(async () => ({ admitted: scenario !== 'unadmitted', enabled: scenario !== 'disabled' }));
+        const state = vi.fn(async () => ({ admitted: scenario !== 'legacy-admission-false', enabled: scenario !== 'disabled' }));
         const membership = observedCampaignMembership({ metrics: { observedCampaigns }, accounts, state });
         const identity = bindIdentity({ unit: database.unit, clock, ids, observer, digestKey: new Uint8Array(32),
             tokens: { async verify() { throw new Error('No visit binding in this test'); } },
@@ -37,8 +37,9 @@ it.each(['observed', 'unadmitted', 'disabled', 'unbound', 'foreign-owner', 'fore
             const result = await identity.webEvents.recordTouch({ context, event: { eventId: 'landing', schema: 'om.web.landing', version: 1,
                 source: 'first-party', anonymousId: 'visit', name: 'landing', properties: { campaignId: encoded.value, gclid: 'click' }, occurredAt: 100,
                 receivedAt: 0, cursor: 0, traceId: 'trace' } });
-            expect(result).toMatchObject({ ok: true, value: { campaignId: scenario === 'observed' ? encoded.value : null, clickIdentifiers: { gclid: 'click' } } });
-            expect(observedCampaigns).toHaveBeenCalledTimes(['observed', 'unobserved'].includes(scenario) ? 1 : 0);
+            const observed = ['observed', 'legacy-admission-false'].includes(scenario);
+            expect(result).toMatchObject({ ok: true, value: { campaignId: observed ? encoded.value : null, clickIdentifiers: { gclid: 'click' } } });
+            expect(observedCampaigns).toHaveBeenCalledTimes(observed || scenario === 'unobserved' ? 1 : 0);
             // The adapter has no credential port; any identity/subject access above throws.
         } finally { native.close(); }
     });
@@ -47,7 +48,7 @@ it('filters a mixed membership batch before SQL and propagates cancellation', as
     const other = { ...key, pluginId: 'disabled-plugin' };
     const metrics = { observedCampaigns: vi.fn(async () => ({ ok: true as const, value: [key] })) };
     const accounts = { async find() { return { ok: true as const, value: binding }; } };
-    const membership = observedCampaignMembership({ metrics, accounts, state: async input => ({ enabled: true, admitted: input.pluginId === key.pluginId }) });
+    const membership = observedCampaignMembership({ metrics, accounts, state: async input => ({ enabled: input.pluginId === key.pluginId }) });
     const options = { signal: new AbortController().signal };
     expect(await membership.observed({ context, keys: [other, key] }, options)).toEqual({ ok: true, value: [key] });
     expect(metrics.observedCampaigns).toHaveBeenCalledWith({ context, keys: [key] }, options);

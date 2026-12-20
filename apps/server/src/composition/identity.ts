@@ -115,7 +115,7 @@ export async function withWebsiteContext(required: { webEvents: Pick<WebEventSer
 }
 
 type MembershipDependencies = { metrics: Pick<MetricsRepoPort, 'observedCampaigns'>; accounts: AccountBindingLookupPort;
-    state(input: { context: CallContext; pluginId: string }): Promise<Pick<AgentPluginState, 'admitted' | 'enabled'> | null> };
+    state(input: { context: CallContext; pluginId: string }): Promise<Pick<AgentPluginState, 'enabled'> | null> };
 
 /** Current admission and scoped account ownership precede historical membership; no credentials.
  * @example observedCampaignMembership({ metrics: reporting.repo, state, accounts }).observed({ context, keys })
@@ -137,7 +137,7 @@ export function observedCampaignMembership(required: MembershipDependencies): Ob
 /** Missing/foreign bindings and disabled plugins cannot turn visitor claims into attribution. */
 async function admittedCampaign(required: MembershipDependencies & { context: CallContext; key: CampaignKey }, options?: CallOptions): Promise<Outcome<boolean>> {
     const state = await required.state({ context: required.context, pluginId: required.key.pluginId });
-    if (!state?.admitted || !state.enabled) return { ok: true, value: false };
+    if (!state?.enabled) return { ok: true, value: false };
     // Boot supplies the public service's fixed scope, already checked by the installed-state reader.
     // Borrow its owner identity for this qualified lookup only.
     const { context } = required;

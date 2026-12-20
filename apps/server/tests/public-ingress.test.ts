@@ -143,10 +143,10 @@ describe('landing collection', () => {
         expect(find).toHaveBeenCalledWith({ context: { ...scoped, principal: { kind: 'owner', ownerId: scope.ownerId } },
             pluginId: key.pluginId, externalAccountId: key.accountId }, undefined);
         expect(observedCampaigns).toHaveBeenCalledWith({ context: scoped, keys: [key] }, undefined);
+        state.mockResolvedValueOnce({ admitted: true, enabled: false });
+        await send({ id: 'disabled', expected: null });
         await send({ id: 'unbound', expected: null, properties: { ...properties, om_a: 'unbound' } });
         await send({ id: 'noncanonical', expected: null, properties: { ...properties, utm_medium: 'paid_social' } });
-        state.mockResolvedValueOnce({ admitted: false, enabled: true });
-        await send({ id: 'unadmitted', expected: null });
         expect(observedCampaigns).toHaveBeenCalledTimes(1);
         observedCampaigns.mockResolvedValueOnce(ok({ value: [] }));
         await send({ id: 'unobserved', expected: null });
