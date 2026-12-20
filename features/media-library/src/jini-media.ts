@@ -1,7 +1,7 @@
 import { getMediaById, listMedia, parseMediaHtmlAttributes, purgeMedia, sniffContentType, trashMedia, updateMediaMetadata } from '@jini-ai/cms/media';
 import type { MediaRecord } from '@jini-ai/cms/media';
 import { z } from 'zod';
-import { chatDocumentMaxBytes, chatImageMaxBytes, digestSchema, idSchema, parseBoundary } from '@open-marketing/contracts';
+import { chatDocumentMaxBytes, chatDocumentMaxBytes, digestSchema, idSchema, parseBoundary } from '@open-marketing/contracts';
 import type { CallContext, CallOptions, Outcome, Scope, ObserverPort } from '@open-marketing/contracts';
 import type { Asset, AssetPage, AssetQuery } from './types.js';
 import type { JiniMediaDependencies, JiniMediaPort } from './ports.js';
@@ -29,7 +29,7 @@ export function createJiniMediaAdapter(required: { scope: Scope; dependencies: J
      * @complexity O(bytes), with a 25 MiB image cap and 10 MiB document cap.
      */
     async read(input, options) {
-      const parsed = parseBoundary({ schema: z.object({ assetId: idSchema, maxBytes: z.number().int().positive().max(chatImageMaxBytes) }), input });
+      const parsed = parseBoundary({ schema: z.object({ assetId: idSchema, maxBytes: z.number().int().positive().max(chatDocumentMaxBytes) }), input });
       if (!parsed.ok) return parsed;
       const media = createJiniMediaAdapter(required, optional);
       const asset = await media.get({ context: input.context, assetId: parsed.value.assetId }, options);
