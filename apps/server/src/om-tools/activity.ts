@@ -8,22 +8,28 @@ import { routes } from '../cli/http.js';
 export function auditDefinitions({ services }: { services: Pick<OmFeatureServices, 'audit'> }) {
     if (!services.audit) return [];
     return [
-        serviceDefinition({ name: 'om_audit_list', capability: 'Audit list', policy: 'read', schema: pageQuerySchema.extend({ operationId: idSchema.optional() }),
+        { ...serviceDefinition({ name: 'om_audit_list', capability: 'See the activity log for workspace changes', policy: 'read', schema: pageQuerySchema.extend({ operationId: idSchema.optional() }),
             invoke: ({ context, value: query, signal }) => services.audit!.list({ context, query }, { signal }) }),
+            search: { keywords: ['audit trail', 'change log', 'who changed'],
+                queries: ['Who changed this campaign?', 'Show what happened during that operation.'] } },
     ];
 }
 
 export function alertDefinitions({ services }: { services: Pick<OmFeatureServices, 'alerts'> }) {
     if (!services.alerts) return [];
     return [
-        serviceDefinition({ name: 'om_alerts_list', capability: 'Alert feed', policy: 'read', schema: alertQuerySchema,
+        { ...serviceDefinition({ name: 'om_alerts_list', capability: 'See alerts for this workspace', policy: 'read', schema: alertQuerySchema,
             invoke: ({ context, value: query }) => services.alerts!.list({ context, query }) }),
-        serviceDefinition({ name: 'om_alerts_acknowledge', capability: 'Acknowledge alert', policy: 'write', ownerRoute: 'acknowledgeAlert',
+            search: { keywords: ['warnings', 'notifications', 'alerts'],
+                queries: ['Are there any warnings I should see?', 'What\'s in my alert feed?'] } },
+        { ...serviceDefinition({ name: 'om_alerts_acknowledge', capability: 'Mark an alert as seen', policy: 'write', ownerRoute: 'acknowledgeAlert',
             schema: z.strictObject({ noticeId: idSchema }), outputSchema: routes.acknowledgeAlert.schema,
             invoke: async ({ context, value }) => {
                 const result = await services.alerts!.acknowledge({ context, ...value });
                 return result.ok ? { ok: true, value: { status: 'acknowledged' } } : result;
             } }),
+            search: { keywords: ['dismiss', 'mark read', 'acknowledge notification'],
+                queries: ['Can you mark this warning as read?', 'Clear this alert from my unread list.'] } },
     ];
 }
 
@@ -31,11 +37,17 @@ export function jobDefinitions({ services }: { services: Pick<OmFeatureServices,
     const jobId = z.strictObject({ jobId: idSchema });
     if (!services.jobs) return [];
     return [
-        serviceDefinition({ name: "om_jobs_get", capability: "Job get", policy: "read", schema: jobId,
+        { ...serviceDefinition({ name: "om_jobs_get", capability: 'Check the status of one background job', policy: "read", schema: jobId,
             invoke: ({ context, value, signal }) => services.jobs!.get({ context, ...value }, { signal }) }),
-        serviceDefinition({ name: "om_jobs_list", capability: "Job list", policy: "read", schema: pageQuerySchema,
+            search: { keywords: ['job progress', 'finished', 'task status'],
+                queries: ['Did that background task finish?', 'Can you check on this job?'] } },
+        { ...serviceDefinition({ name: "om_jobs_list", capability: 'See recent background jobs', policy: "read", schema: pageQuerySchema,
             invoke: ({ context, value: query, signal }) => services.jobs!.list({ context, query }, { signal }) }),
-        serviceDefinition({ name: "om_jobs_cancel", capability: "Job cancel", policy: "write", schema: jobId,
+            search: { keywords: ['queue', 'background tasks', 'pending jobs'],
+                queries: ['What\'s running in the background?', 'Show me the recent jobs.'] } },
+        { ...serviceDefinition({ name: "om_jobs_cancel", capability: 'Cancel a queued background job', policy: "write", schema: jobId,
             invoke: ({ context, value, signal }) => services.jobs!.cancel({ context, ...value }, { signal }) }),
+            search: { keywords: ['stop task', 'cancel job', 'pending'],
+                queries: ['Can you cancel the job I just queued?', 'Take that task out of the job queue.'] } },
     ];
 }

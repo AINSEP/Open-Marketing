@@ -62,6 +62,13 @@ export function createNodeAddonEffects(required: { clock: ClockPort; ids: IdPort
 export type AddonEffects = ReturnType<typeof createNodeAddonEffects>;
 export type SyncAddonOAuth = (required: { context: CallContext; pluginId: string; removed?: true }) => Promise<void>;
 
+function agentDiscovery({ manifest }: { manifest: unknown }): AddonDescription['discovery'] {
+    const parsed = parseAgentPluginManifest({ value: manifest }, { identityNamespace: 'io.github.ainsep.openmarketing' });
+    if (!parsed.ok) return undefined;
+    const { keywords, provides: capabilities, toolKeywords } = parsed.manifest;
+    return { keywords, capabilities, toolKeywords };
+}
+
 type CatalogPackageLookup = { pluginId: string; catalog?: AddonSummary };
 type PackageIdentity = Pick<InstalledAgentPlugin, 'archiveDigest' | 'pluginId' | 'packageRoot'>;
 type PackageFiles = PackageIdentity & Pick<InstalledAgentPlugin, 'files'>;
@@ -680,7 +687,7 @@ export function bindServerAddons(required: { context: CallContext; db: Credentia
                 const manifest = JSON.parse(await lifecycle.readTrustedPluginFile({ plugin, filename: 'plugin.json' }));
                 const effects = await agentEffects({ plugin, manifest });
                 const skills = plugin.skills.map(skill => ({ name: skill.name, description: 'Load instructions for ' + skill.name }));
-                if (!input.skill) return { effects, skills };
+                if (!input.skill) return { effects, skills, discovery: agentDiscovery({ manifest }) };
                 const skill = plugin.skills.find(row => row.name === input.skill);
                 if (!skill) throw new Error('Skill missing');
                 if (input.file) return agentReference({ plugin, skillPath: skill.skillPath, file: input.file, effects });

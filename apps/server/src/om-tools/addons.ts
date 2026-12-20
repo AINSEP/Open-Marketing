@@ -1,32 +1,42 @@
 import { oauthClientStatusSchema, pluginSecretStatusSchema, parseBoundary, toolDescriptorSchema, addonToolEffectsSchema, type CallContext, type Outcome, conversionSettingsStatusSchema, setConversionSettingsSchema, mailProviderSelectionSchema, mailProviderSettingsSchema } from '@open-marketing/contracts';
 import { z } from 'zod';
+import type { AddonDiscovery } from '@open-marketing/plugins';
 import { preflightPackage, addonGuidanceInput, addonManagementTools, addonToolSchemas, integrationOAuthTools, loadAddonToolSources, invokeAddonManagementTool, invokeAddonTool, type AddonToolDependencies } from '../addon-tools.js';
 import { toolPolicy, type OmToolDefinition } from '../om-tool-types.js';
 import { redactAddonOutcome } from './addon-errors.js';
 import { readMailProviderSummary, putMailProviderSettings, type ProviderReaders } from '../alerts/provider-settings.js';
 import { serviceDefinition } from './service-definition.js';
 
+export type AddonGuideDefinition = OmToolDefinition & { readonly pluginDiscovery?: AddonDiscovery };
+
 const guidanceUnavailable = 'Could not read this add-on’s instructions. Check whether it is enabled in Add-ons.';
 
 export async function appendAddonDefinitions(required: { context: CallContext; addons: AddonToolDependencies; definitions: OmToolDefinition[] }): Promise<Outcome<readonly OmToolDefinition[]>> {
     const { definitions } = required;
     const unavailableSources = new Set<string>();
+    const pluginSources = new Map<string, AddonDiscovery>();
     const dependencies = { ...required.addons, addons: { ...required.addons.addons, async describe(input: Parameters<AddonToolDependencies['addons']['describe']>[0]) {
         const described = await required.addons!.addons.describe(input);
-        if (described.ok) return described;
+        if (described.ok) {
+            if (input.kind === 'agent-plugin' && described.value.discovery) pluginSources.set(input.id, described.value.discovery);
+            return described;
+        }
         unavailableSources.add(input.kind + ':' + input.id);
         return { ok: true as const, value: { effects: ['write'] } };
     } } };
     const loaded = await loadAddonToolSources({ context: required.context, dependencies });
     if (!loaded.ok) return redactAddonOutcome({ outcome: loaded });
     definitions.push(...addonDefinitions({ dependencies: required.addons }));
-    for (const source of loaded.value) definitions.push({ ...source, capability: 'Installed ' + source.kind + ': ' + source.addonId,
+    const guides = loaded.value.map<AddonGuideDefinition>(source => ({
+        ...source, capability: 'Installed ' + source.kind + ': ' + source.addonId,
+        pluginDiscovery: source.kind === 'agent-plugin' ? pluginSources.get(source.addonId) : undefined,
         policy: 'read',
         unavailableReason: unavailableSources.has(source.kind + ':' + source.addonId) ? guidanceUnavailable
             : undefined, parse: input => parseBoundary({ schema: addonGuidanceInput, input: input.input }),
         invoke: async input => redactAddonOutcome({
             outcome: await invokeAddonTool({ ...input, sourceId: source.id, revision: source.revision, dependencies: required.addons }, { signal: input.signal }),
-        }, { message: guidanceUnavailable }) });
+        }, { message: guidanceUnavailable }) }));
+    definitions.push(...guides);
     return { ok: true, value: definitions };
 }
 
@@ -78,12 +88,16 @@ export function mailProviderDefinitions(required: { readers?: ProviderReaders })
     const readers = required.readers;
     if (!readers) return [];
     return [
-        serviceDefinition({ name: 'om_mail_provider_get', capability: 'Read non-secret mail setup status and the selected sender. Connected means one saved connection, not verified sending or consent. For an unsent email use om_email_draft_save. Open the provider’s secure Connect control when setup is missing', policy: 'read', schema: z.strictObject({}),
+        { ...serviceDefinition({ name: 'om_mail_provider_get', capability: 'See your email setup and selected sender. Connected means one saved connection, not verified sending or consent. For an unsent email use om_email_draft_save. Open the provider’s secure Connect control when setup is missing', policy: 'read', schema: z.strictObject({}),
             ownerRoute: 'mailProvider', outputSchema: mailProviderSettingsSchema,
             invoke: ({ context }) => readMailProviderSummary({ ...readers, context }) }),
-        serviceDefinition({ name: 'om_mail_provider_set', capability: 'Mail provider selection', policy: 'write', schema: mailProviderSelectionSchema,
+            search: { keywords: ['email setup', 'mail connection', 'sender'],
+                queries: ['Which email service is connected?', 'What sender am I currently using?'] } },
+        { ...serviceDefinition({ name: 'om_mail_provider_set', capability: 'Choose which connected mail service to use', policy: 'write', schema: mailProviderSelectionSchema,
             ownerRoute: 'setMailProvider', outputSchema: mailProviderSelectionSchema,
             invoke: ({ context, value }) => putMailProviderSettings({ ...readers, context, ...value }) }),
+            search: { keywords: ['change email provider', 'mail sender', 'connection'],
+                queries: ['Can you switch my email provider?', 'Use this mail connection for my workspace.'] } },
     ];
 }
 
