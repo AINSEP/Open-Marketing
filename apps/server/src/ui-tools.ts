@@ -132,7 +132,13 @@ Fails when: The component query or result limit fails validation (invalid_input)
                 return { ok: true, value: [...catalog.components.keys()].map(id => componentSummary({ id }))
                     .filter(item => JSON.stringify(item).toLowerCase().includes(query.query.toLowerCase())).slice(0, query.limit) };
             } }),
-        definition({ name: describeComponentTool.name, description: describeComponentTool.description, schema: describeSchema, policy: 'read',
+        definition({ name: describeComponentTool.name, description: `Read the property schema for one chat display component.
+Use when: You need the exact properties for a component you found in Studio.
+Don't use when: You need to discover components by purpose — use search_components instead.
+Arguments: Use the exact id from search_components.
+Returns: The component summary and propsSchema. Use propsSchema to build an instance for rendering.
+Side effects: None; read-only.
+Fails when: The component ID is unknown or its description cannot be represented within the result schema (invalid_input).`, schema: describeSchema, policy: 'read',
             invoke: async input => {
                 const { id } = describeSchema.parse(input.input);
                 const component = catalog.components.get(id);
