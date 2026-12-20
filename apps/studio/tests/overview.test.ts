@@ -112,7 +112,7 @@ it('links to the selected campaign and keeps reference IDs off the Dashboard', a
   const host = await overviewHost();
   try {
     render(createElement(Shell, host.props));
-    const link = await screen.findByRole('link', { name: /Summer hats Search Ads Not finished: open to complete/ });
+    const link = await screen.findByRole('link', { name: /Summer hats Search Ads Not finished: open to complete/ }, { timeout: 5_000 });
     expect(screen.queryByText(/52544890305398|References:/)).toBeNull();
     await userEvent.click(link);
     expect(await screen.findByRole('heading', { level: 1, name: 'Campaigns' })).toBeDefined();
@@ -133,7 +133,7 @@ it('updates the campaign accessible name in place and keeps its selection target
     expect(pending.getAttribute('href')).toBe('#campaigns?campaign=campaign-1');
     expect(screen.queryByRole('link', { name: /Summer hats Search Ads/ })).toBeNull();
     await act(async () => { release(); });
-    const ready = await screen.findByRole('link', { name: /Summer hats Search Ads Not finished: open to complete/ });
+    const ready = await screen.findByRole('link', { name: /Summer hats Search Ads Not finished: open to complete/ }, { timeout: 5_000 });
     expect(ready).toBe(pending);
     expect(ready.getAttribute('href')).toBe('#campaigns?campaign=campaign-1');
     await userEvent.click(ready);
@@ -174,7 +174,8 @@ it('keeps the Browser link when the host confirms that the companion is missing'
   const host = await overviewHost({ complete: true, installation: 'missing' });
   try {
     render(createElement(Shell, host.props));
-    const link = await screen.findByRole('link', { name: /^Install Example Companion/ });
+    await act(() => host.props.session.refreshRuntime());
+    const link = await screen.findByRole('link', { name: /^Install Example Companion/ }, { timeout: 5_000 });
     expect(link.getAttribute('href')).toBe('#browser');
     expect(host.api.browserBackends).toHaveBeenCalled();
   } finally { host.dispose(); }

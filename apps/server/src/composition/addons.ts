@@ -1005,7 +1005,7 @@ async function readBundledPackage(required: { effects: AddonEffects; sourceDir: 
     const decoded = checked({ result: await decodeAddonUpload({ archiveReader: required.effects.archiveReader, upload: { kind: 'files',
         files: [...scan.files].map(([path, content]) => ({ path, base64: Buffer.from(content).toString('base64') })) } }) });
     return { ...decoded, pluginId: manifest.manifest.name, enabled: true,
-        registryStdio: stdioEntry ? { sourceDir, entry: stdioEntry } : undefined };
+        registryStdio: registry?.stdioRuntime };
 }
 
 async function resolveRegistryBundle({ effects, path, valid }: { effects: AddonEffects; path: string; valid: boolean }) {
@@ -1018,7 +1018,7 @@ async function resolveRegistryBundle({ effects, path, valid }: { effects: AddonE
     z.literal('plugin.json').parse(basename(manifestPath));
     const sourceDir = dirname(await effects.filesystem.realpath(manifestPath));
     const entries = await effects.filesystem.readdir(sourceDir, { withFileTypes: true });
-    return { sourceDir, entries, pages, stdioEntry };
+    return { sourceDir, entries, pages, stdioEntry, stdioRuntime: stdioEntry ? { sourceDir, entry: stdioEntry } : undefined };
 }
 
 /** Only validated, package-relative binding paths are copied; caches cannot be declared back in. */

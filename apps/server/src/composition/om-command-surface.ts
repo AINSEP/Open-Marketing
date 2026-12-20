@@ -59,13 +59,13 @@ function rankedCommandCatalog({ commands }: Pick<CommandSurfaceHost<Caller>, 'co
 
 export function createOmCommandBinding(required: Dependencies): OmTools['model'] {
     const pages = required.pages ?? createResultPages({});
-    const bind = (commands: readonly SurfaceCommand[]) => bindOmCommandSurface({
+    const bind = ({ commands }: { commands: readonly SurfaceCommand[] }) => bindOmCommandSurface({
         commands,
         dispatch: (call, context) => call.toolId === pages.command.id
             ? pages.read({ owner: pages.owner(context.callContext), input: call.input })
             : dispatchCommand({ ...required, context, call }),
     });
-    const empty = bind([]);
+    const empty = bind({ commands: [] });
     const catalogs = new Map([['[]', empty]]);
     return { tools: empty.tools, async call({ callContext, operationId, ...request }: Request) {
         const found = await required.catalog({ context: callContext, signal: request.signal });
@@ -76,7 +76,7 @@ export function createOmCommandBinding(required: Dependencies): OmTools['model']
         const owner = pages.owner(callContext);
         const commands = [...found.value.map(toOmCommand), ...(pages.has({ owner }) ? [pages.command] : [])];
         const key = JSON.stringify(commands);
-        const entry = catalogs.get(key) ?? bind(commands);
+        const entry = catalogs.get(key) ?? bind({ commands });
         catalogs.delete(key);
         catalogs.set(key, entry);
         const oldest = catalogs.keys().next().value;
