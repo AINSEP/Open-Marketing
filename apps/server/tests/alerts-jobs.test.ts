@@ -878,3 +878,18 @@ it('denies email preparation on storage failure, malformed input or a notice out
         expect(await enqueueAlertEmail({ ...f, noticeId, definitionDigest })).toEqual({ ok: true, value: undefined });
     } finally { f.close(); }
 });
+
+it('persists the owner-local reservation ordinal after a timezone edit without reauthorizing the notice', async () => {
+    const f = fixture({});
+    try {
+        value({ result: await appendAlerts({ ...f, candidates: candidates({ cardIds: ['before-zone-edit', 'after-zone-edit'] }) }) });
+        const [before, after] = value({ result: await listAlerts({ ...f, query: { limit: 2 } }) }).items;
+        expect(await reserveAlertEmail({ ...f, timezone: 'Pacific/Kiritimati', noticeId: before!.noticeId })).toEqual({ ok: true, value: 'reserved' });
+        expect(await reserveAlertEmail({ ...f, timezone: 'UTC', noticeId: before!.noticeId })).toEqual({ ok: true, value: 'existing' });
+        expect(await reserveAlertEmail({ ...f, timezone: 'UTC', noticeId: after!.noticeId })).toEqual({ ok: true, value: 'reserved' });
+        expect(f.native.prepare('SELECT local_day, daily_slot FROM server_alert_email_reservation ORDER BY local_day').all()).toEqual([
+            { local_day: Date.parse('2026-10-03') / 86400000, daily_slot: 1 },
+            { local_day: Date.parse('2026-10-04') / 86400000, daily_slot: 1 },
+        ]);
+    } finally { f.close(); }
+});

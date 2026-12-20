@@ -89,6 +89,7 @@ export async function requestLineAds(required: { dependencies: LineAdsDependenci
     const request = "kind" in required.request ? encodeCommand({ command: required.request, accountId: prepared.configuration.accountId, groupId: bundle.value.groupId }) : required.request;
     if (!current(required)) return failure({ code: "forbidden" });
     const deadline = dependencies.createDeadline({ timeoutMs: 15000 });
+    // JINI gap: this deadline port injects an AbortSignal, while createDeadlineSignal takes a cancellable wait.
     const signal = optional?.signal ? AbortSignal.any([deadline, optional.signal]) : deadline;
     const result = await requestLineRead({ dependencies, request, bundle: bundle.value }, { ...optional, signal });
     // Only the caller's abort is a cancellation; the injected 15s deadline is an unavailable transport.

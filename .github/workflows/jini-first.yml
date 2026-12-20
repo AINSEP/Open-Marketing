@@ -1,0 +1,30 @@
+# Jini-first guard (owner 2026-12-19): OM core must not name plugins (load them through Jini manifests),
+# and every pull request states what Jini already offers for the change. No install, so it runs in seconds.
+# Its own workflow so editing a PR body re-runs only this, not the test suites.
+name: jini-first
+on:
+  push:
+    branches: [main]
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review, edited]
+permissions:
+  contents: read
+concurrency:
+  group: ${{ github.workflow }}-${{ github.head_ref || github.ref_name }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+jobs:
+  jini-first:
+    if: github.event.pull_request.draft != true
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24.2.0
+      - name: Jini-first guard
+        env:
+          OM_PR_NUMBER: ${{ github.event.pull_request.number }}
+          OM_PR_BODY: ${{ github.event.pull_request.body }}
+          OM_PR_AUTHOR: ${{ github.event.pull_request.user.login }}
+        run: node development/scripts/jini-first.mjs

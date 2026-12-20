@@ -1,3 +1,4 @@
+import { bindAssistantEventReads } from '../src/assistant-event-reads.js';
 import { createPackageInspection } from '../src/addon-package-files.js';
 import { readPluginPackageFiles } from '@jini-ai/plugins/host/node';
 /** D2 written-only fixtures: native SQLite and published Jini hosts; no vendors or real credentials. */
@@ -434,7 +435,7 @@ it('reads the installed catalog once for each assistant settings request and obs
         const db = { query };
         const addons = bindServerAddons({ ...f.dependencies, db });
         const { kernel } = bindServerDatabase({ ...f.dependencies, native: f.native });
-        const conversations = createConversations({ addons, db, kernel, ids: { next: () => 'unused' }, observer: f.dependencies.observer,
+        const conversations = createConversations({ eventReads: bindAssistantEventReads({ kernel }), addons, db, kernel, ids: { next: () => 'unused' }, observer: f.dependencies.observer,
             stores() { throw new Error('Settings do not need chat storage'); },
             integrations: { async list() { return { ok: true, value: { items: [], cursor: null } }; } } });
         const services = { conversations } as OwnerServices;
@@ -493,7 +494,7 @@ it('serves metadata-only settings, Browser and inventory with 30 gated plugin pa
             declarations: declarationReads.mock.calls.filter(([input]) => input.path.endsWith('/plugin.json')).length });
         const addons = bindServerAddons({ ...f.dependencies, db, effects: { ...f.dependencies.effects, filesystem, skillFilesystem } });
         const { kernel } = bindServerDatabase({ ...f.dependencies, native: f.native });
-        const conversations = createConversations({ addons, db, kernel, observer: f.dependencies.observer,
+        const conversations = createConversations({ eventReads: bindAssistantEventReads({ kernel }), addons, db, kernel, observer: f.dependencies.observer,
             ids: { next: () => 'unused' }, stores() { throw new Error('Settings do not need chat storage'); },
             integrations: { async list() { return { ok: true, value: { items: [], cursor: null } }; } } });
         const browser = fixtureBrowser({ fixture: f, addons });
@@ -1241,7 +1242,11 @@ it('seeds a declared registry package unchanged and retains activation on restar
         }
         const described = value({ result: await binding.addons.describe({ context, kind: 'agent-plugin', id: row.id, revision: row.revision, skill: 'higgsfield-media' }) });
         expect(described.instructions).toContain('OM host guidance:');
-        expect(f.sessionEvents).toContain('reload:agent-plugin:higgsfield-media:higgsfield');
+        const connections = value({ result: await binding.externalMcp.list({ context, pluginId: row.id }) });
+        expect(connections.map(connection => connection.connectionId)).toEqual(['agent-plugin:higgsfield-media:higgsfield']);
+        expect(f.sessionEvents.filter(event => event.startsWith('reload:agent-plugin:higgsfield-media:'))).toEqual([
+            'reload:agent-plugin:higgsfield-media:higgsfield',
+        ]);
         value({ result: await binding.dispose() });
         binding = bindServerAddons(dependencies);
         value({ result: await binding.start() });

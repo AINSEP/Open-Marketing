@@ -427,6 +427,23 @@ it('reads a hosted tool catalog larger than 256 KiB', async () => {
   expect(response.text).toBe(catalog);
 });
 
+it('cancels a stalled MCP response body after fetch has returned', async () => {
+  const abort = new AbortController();
+  const reading = Promise.withResolvers<void>();
+  const cancelled = Promise.withResolvers<unknown>();
+  const stream = new ReadableStream<Uint8Array>({
+    pull() { reading.resolve(); },
+    cancel(reason) { cancelled.resolve(reason); },
+  }, { highWaterMark: 0 });
+  const effects = createNodeFederationEffects({ fetch: async () => new Response(stream), stdio() { throw new Error('HTTP must not spawn'); } });
+  const response = effects.exchange.send({ url: 'https://fixture.invalid', method: 'POST', headers: {} }, { signal: abort.signal });
+  await reading.promise;
+  const reason = new Error('fixture cancelled');
+  abort.abort(reason);
+  await expect(response).rejects.toBe(reason);
+  await expect(cancelled.promise).resolves.toBe(reason);
+});
+
 it('disabling while credential lookup is pending fences late session initialization', async () => {
   const f = federationFixture();
   const entered = Promise.withResolvers<void>();

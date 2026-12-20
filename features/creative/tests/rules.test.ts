@@ -37,3 +37,8 @@ describe("Reviewed generation argument boundaries", () => {
     expect(validateQuote({ request, quote: quoteFor({ request, unknown: true }), now: NOW })).toMatchObject({ ok: true, value: { status: "unknown", estimated: null } });
   });
 });
+
+it("retains the reviewed generation digest for numeric keys, Unicode keys and ordered arrays", () => {
+    const request = generationRequest({ parameters: { "10": "ten", "2": "two", "\ue000": "bmp", "🧪": "astral", a: [2, 1] } });
+    expect(request.argumentsDigest).toBe("2bc391db984c5451a21772497ede8bd814bbf19f562fd477d3e39c7ca3e1158d");
+});

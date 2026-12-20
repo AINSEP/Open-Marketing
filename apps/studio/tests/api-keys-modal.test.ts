@@ -356,3 +356,92 @@ it('closes dashboard API setup without opening chat settings', async () => {
     expect(screen.queryByRole('dialog', { name: 'Chat settings' })).toBeNull();
   } finally { host.dispose(); }
 });
+
+it('shows a coded failure for a named plugin while its sibling status is still loading', async () => {
+  const host = testStudio();
+  stubNativeDialog();
+  const addons = host.props.api.addons!;
+  const slow = Promise.withResolvers<void>();
+  const oauthStatus: typeof addons.oauthStatus = async ({ query }) => {
+    const id = 'pluginId' in query ? query.pluginId : 'slow-key';
+    if (id === 'failed-key') return { ok: false, error: { code: 'forbidden', message: 'Internal fixture details', retryable: false } };
+    await slow.promise;
+    return { ok: true, value: { configured: false, connections: [], connectionsCursor: null,
+      credentialCards: [card({ id, kind: 'api-key' })] } };
+  };
+  const api: StudioApiPort = { ...host.props.api, addons: { ...addons, oauthStatus,
+    list: async () => ({ ok: true, value: { cursor: null, items: [
+      plugin({ id: 'failed-key', name: 'Failed account' }),
+      plugin({ id: 'slow-key', name: 'Later account' }),
+    ] } }),
+  } };
+  try {
+    render(createElement(OMChatPane, { ...host.props, api, sample: true, available: true, open: true, setupRequest: 1, toggle: vi.fn() }));
+    const dialog = within(await screen.findByRole('dialog', { name: 'API keys' }));
+    await dialog.findByText('Credential status could not be loaded.');
+    const failedRow = dialog.getByRole('heading', { name: 'Failed account' }).closest('li')!;
+    expect(within(failedRow).getByText('Credential status could not be loaded.')).toBeTruthy();
+    expect(within(failedRow).getByText('forbidden')).toBeTruthy();
+    expect(failedRow.hasAttribute('aria-busy')).toBe(false);
+    expect(failedRow.textContent).not.toContain('Internal fixture details');
+    expect(dialog.getByRole('heading', { name: 'Later account' }).closest('li')?.getAttribute('aria-busy')).toBe('true');
+
+    await act(async () => slow.resolve());
+    expect((await dialog.findByLabelText('Access key')).closest('li')?.textContent).toContain('Later account');
+    expect(dialog.getByRole<HTMLButtonElement>('button', { name: 'Save' }).matches(':disabled')).toBe(false);
+    expect(dialog.getByRole('heading', { name: 'Failed account' }).closest('li')).toBe(failedRow);
+    expect(dialog.queryByText('API keys could not be loaded.')).toBeNull();
+  } finally { slow.resolve(); host.dispose(); }
+});
+
+it('shows the catalog error when listing plugins fails before any status read', async () => {
+  const host = testStudio();
+  stubNativeDialog();
+  const addons = host.props.api.addons!;
+  const oauthStatus = vi.fn<typeof addons.oauthStatus>();
+  const api: StudioApiPort = { ...host.props.api, addons: { ...addons, oauthStatus,
+    list: async () => ({ ok: false, error: { code: 'unavailable', message: 'Internal fixture details', retryable: false } }),
+  } };
+  try {
+    render(createElement(OMChatPane, { ...host.props, api, sample: true, available: true, open: true, setupRequest: 1, toggle: vi.fn() }));
+    const dialog = within(await screen.findByRole('dialog', { name: 'API keys' }));
+    expect(await dialog.findByText('API keys could not be loaded.')).toBeTruthy();
+    expect(dialog.queryByRole('heading', { level: 3 })).toBeNull();
+    expect(dialog.queryByText('Internal fixture details')).toBeNull();
+    expect(oauthStatus).not.toHaveBeenCalled();
+  } finally { host.dispose(); }
+});
+
+it('aborts an outstanding status when closing and keeps its late failure out of the reopened dialog', async () => {
+  const host = testStudio();
+  stubNativeDialog();
+  const addons = host.props.api.addons!;
+  const late = Promise.withResolvers<Awaited<ReturnType<typeof addons.oauthStatus>>>();
+  const oauthStatus = vi.fn<typeof addons.oauthStatus>().mockReturnValueOnce(late.promise).mockResolvedValue({
+    ok: true, value: { configured: false, connections: [], connectionsCursor: null,
+      credentialCards: [card({ id: 'pending-key', kind: 'api-key' })] },
+  });
+  const api: StudioApiPort = { ...host.props.api, addons: { ...addons, oauthStatus,
+    list: async () => ({ ok: true, value: { cursor: null, items: [plugin({ id: 'pending-key', name: 'Pending account' })] } }),
+  } };
+  try {
+    render(createElement(OMChatPane, { ...host.props, api, sample: true, available: true, open: true, toggle: vi.fn() }));
+    openChatSettings();
+    fireEvent.click(screen.getByRole('button', { name: 'API keys' }));
+    const dialog = within(screen.getByRole('dialog', { name: 'API keys' }));
+    expect((await dialog.findByRole('heading', { name: 'Pending account' })).closest('li')?.getAttribute('aria-busy')).toBe('true');
+    const signal = oauthStatus.mock.calls[0][0].signal;
+    fireEvent.click(dialog.getByRole('button', { name: 'Close API keys' }));
+    expect(signal?.aborted).toBe(true);
+    fireEvent.click(screen.getByRole('button', { name: 'API keys' }));
+    const reopened = within(screen.getByRole('dialog', { name: 'API keys' }));
+    expect(await reopened.findByLabelText('Access key')).toBeTruthy();
+    await act(async () => late.resolve({ ok: false, error: { code: 'unavailable', message: 'Late status', retryable: false } }));
+    expect(reopened.getByLabelText('Access key')).toBeTruthy();
+    expect(reopened.queryByText('Credential status could not be loaded.')).toBeNull();
+    expect(reopened.queryByText('API keys could not be loaded.')).toBeNull();
+  } finally {
+    late.resolve({ ok: false, error: { code: 'unavailable', message: 'Late status', retryable: false } });
+    host.dispose();
+  }
+});

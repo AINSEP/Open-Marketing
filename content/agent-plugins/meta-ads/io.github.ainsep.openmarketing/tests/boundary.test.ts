@@ -1,4 +1,6 @@
 import { describe, expect, it } from "vitest";
+import { createHash } from "node:crypto";
+import { uploadAdImage } from "../src/ad-image.js";
 import { boundedJson, digest } from "../src/boundary.js";
 import { verifyBinding } from "../src/evidence.js";
 import { binding, now, pluginDigest, request } from "./fixtures.js";
@@ -25,4 +27,19 @@ describe("Meta boundary and evidence integrity", () => {
     expect(verifyBinding({ input: incomplete, request: invocation, claim: "paused-creation", pluginDigest, now }).ok).toBe(false);
     expect(verifyBinding({ input: { ...captured, toolName: "other-plugin.ads_create_campaign" }, request: invocation, claim: "paused-creation", pluginDigest, now }).ok).toBe(false);
   });
+});
+
+it("releases the ad image deadline after an asset validation refusal", async () => {
+  const caller = new AbortController();
+  const signals: (AbortSignal | undefined)[] = [];
+  const bytes = new Uint8Array([0, 1, 2]);
+  const result = await uploadAdImage({ assetId: "asset", digest: createHash("sha256").update(bytes).digest("hex"), job: {
+    assets: { async readImage(_input, options) {
+      signals.push(options?.signal);
+      return { ok: true, value: { bytes } };
+    } },
+  } as Parameters<typeof uploadAdImage>[0]["job"] }, { signal: caller.signal });
+  expect(result).toMatchObject({ ok: false, error: { code: "invalid_input", message: "Meta ad images must be JPEG or PNG" } });
+  caller.abort();
+  expect(signals.map(signal => signal?.aborted)).toEqual([false]);
 });
