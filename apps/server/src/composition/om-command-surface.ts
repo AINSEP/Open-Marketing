@@ -1,4 +1,6 @@
-import { CommandRefusal, createCommandSurface, errorResult, META_TOOLS, type CommandSurfaceHost } from '@jini-ai/mcp';
+import { CommandRefusal, createCommandSurface, errorResult, META_TOOLS, type CommandSurfaceHost, type ToolCatalogBinding } from '@jini-ai/mcp';
+import { createSearchEnricher } from '@jini-ai/core/tool-catalog-memory';
+import { buildToolCatalogQuery, createMemoryCatalogStoreFactory } from '@jini-ai/registry/tool-catalog-builder';
 import { EMPTY_COMMAND_INPUT_SCHEMA } from '@jini-ai/core/tool-command-validation';
 import type { DelegatedOperationReceipt } from '@jini-ai/protocol';
 import { boundedJsonSchema, type CallContext, type Outcome } from '@open-marketing/contracts';
@@ -19,9 +21,42 @@ type Dependencies = Pick<OmTools, 'dispatch'> & {
 export function bindOmCommandSurface(required: CommandSurfaceHost<Caller>) {
     return createCommandSurface<Caller>({
         commands: required.commands,
+        catalog: required.catalog ?? rankedCommandCatalog({ commands: required.commands }),
         admit: required.admit,
         dispatch: required.dispatch,
     });
+}
+
+// Search-only vocabulary for OM workflows. Jini keeps it out of the authored descriptions.
+const commandSearch = createSearchEnricher({
+    marker: ' [[OM search]] ',
+    keywords: {
+        om_leads_list: 'show saved leads lead inbox enquiries',
+        om_measure_results: 'how campaigns are doing campaign performance results metrics',
+        om_campaign_propose_launch: 'launch a campaign proposal flight dates expected spend',
+        om_reports_export_csv: 'export a report as CSV download comma-separated data',
+        assistant_render_ui: 'make a chart from spreadsheet rows visualize data',
+        om_browser_commit: 'post to instagram post to social media publish to a website',
+    },
+    questions: {},
+});
+
+function rankedCommandCatalog({ commands }: Pick<CommandSurfaceHost<Caller>, 'commands'>): ToolCatalogBinding | undefined {
+    // OM binds immutable caller snapshots. Jini owns revision recovery for other command sources.
+    if (!Array.isArray(commands) || !commands.some((command: SurfaceCommand) => 'input' in command)) return undefined;
+    const snapshot: readonly SurfaceCommand[] = commands;
+    const query = buildToolCatalogQuery({
+        source: { list: () => snapshot.map(command => 'input' in command
+            ? { id: command.id, description: command.description, inputSchema: command.input, readOnly: command.readOnly }
+            : command) },
+        storeFactory: createMemoryCatalogStoreFactory({}),
+        enricher: commandSearch,
+        classifier: { classify: () => 'command' },
+        // The in-memory store has no timestamped state.
+        clock: { nowMs: () => 0 },
+    });
+    return { describe: query.describe, search: (request, options) =>
+        /[\p{L}\p{N}]/u.test(request.query) ? query.search(request, options) : [] };
 }
 
 export function createOmCommandBinding(required: Dependencies): OmTools['model'] {
@@ -79,14 +114,12 @@ function preserveUnavailableCode({ request, definitions, reply }: {
 /** Unavailable owner/integration bindings keep their authored diagnostic. Available commands use
  * Jini structural inputs and Jini's schema/example validation, not OM argument synthesis. */
 export function toOmCommand(definition: OmToolDefinition): SurfaceCommand {
-    const { name: id, revision, description, inputSchema, modelInputSchema, inputExample, sourcePackage, unavailableReason, bindOperationId } = definition;
+    const { name: id, revision, description, inputSchema, modelInputSchema, inputExample, unavailableReason, bindOperationId } = definition;
     const input = modelInput({ inputSchema: modelInputSchema ?? inputSchema, bindOperationId });
     const readOnly = definition.policy === 'read';
-    const keywords = sourcePackage ? [sourcePackage.id, sourcePackage.name] : undefined;
-    if (unavailableReason) return { id, description, inputSchema: input, readOnly, unavailableReason,
-        metadata: keywords && { search: { keywords: keywords.join(' ') } } };
+    if (unavailableReason) return { id, description, inputSchema: input, readOnly, unavailableReason };
     const example = inputExample ?? (Object.hasOwn(omInputExamples, id) ? omInputExamples[id] : undefined);
-    return { id, description, input, readOnly, example, keywords, bindOperationId, revision,
+    return { id, description, input, readOnly, example, bindOperationId, revision,
         usageNotes: example || modelInputSchema ? 'Illustrative only. Replace sample identifiers, values and dates with verified workspace data.' : undefined };
 }
 
