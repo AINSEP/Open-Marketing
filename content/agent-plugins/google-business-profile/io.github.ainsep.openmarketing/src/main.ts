@@ -52,6 +52,7 @@ function standaloneDependencies({ mode, context }: { mode: "fixture" | "unavaila
   return {
     binding: { scope: context.scope, connectionId: "fixture-connection", accountName: "accounts/100", locationName: "locations/200" },
     clock: { now: () => 1790899200000 }, observer: { observe() {} },
+    // JINI gap: the standalone deadline port returns a bare signal with no disposal hook.
     deadline: { signal({ timeoutMs, signal }) { const timeout = AbortSignal.timeout(timeoutMs); return signal ? AbortSignal.any([signal, timeout]) : timeout; } },
     credentials: { async access() {
       if (mode === "unavailable") return failure({ code: "unavailable", message: "Server GBP binding and OAuth are not configured" });

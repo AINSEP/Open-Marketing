@@ -35,7 +35,9 @@ export const operationSchema = z.strictObject({
   maxAttempts: z.number().int().min(1).max(120), deadlineAt: epochSchema, nextPollAt: epochSchema,
   leaseOwner: idSchema.nullable(), leaseExpiresAt: epochSchema.nullable(),
   state: z.strictObject({ jobId: idSchema.optional() }).nullable(), result: resultSchema.nullable(),
-  error: z.strictObject({ message: z.string().max(4096), status: z.number().int().optional(), code: z.string().max(256).optional() }).nullable(),
+  // Jini's diagnostic envelope is opaque to Creative and does not enter its durable projection.
+  error: z.strictObject({ message: z.string().max(4096), status: z.number().int().optional(), code: z.string().max(256).optional(),
+    failure: z.unknown().optional() }).transform(({ failure: _failure, ...error }) => error).nullable(),
   createdAt: epochSchema, updatedAt: epochSchema,
 });
 /** Durable projection schema; a generation holds at most 100 observations and 16 assets. */
@@ -88,6 +90,7 @@ function encodeScalar(required: { value: unknown; budget: JsonBudget }): string 
 /** Canonical JSON walk. Bounds precede recursion and hashing; rejects cycles, functions and exotic objects.
  * @complexity O(n log n), O(n) space, at most 8192 nodes, 16 levels and 64KiB text.
  */
+// JINI gap: generation approvals pin UTF-16 ordering, synchronous hashing and the existing traversal budget.
 function encodeJson(required: { value: unknown; depth: number; budget: JsonBudget }): string | null {
   required.budget.nodes += 1;
   if (required.depth > 16 || required.budget.nodes > 8192) return null;

@@ -1,6 +1,6 @@
 import type { CallContext, GenerationCostQuote, Outcome, Money } from "@open-marketing/contracts";
 import { idSchema, moneyExposureSchema } from "@open-marketing/contracts";
-import type { SafetyRepoPort } from "./ports.js";
+import type { SafetyRepoPort, SafetyCalendarPort } from "./ports.js";
 import type { AdSpendCap, CutMandate, DispatchPermit, DispatchAdmission, EffectRequest, FrozenDispatchRequest, FrozenGenerationRequest, GenerationReservation, SafetySnapshot } from "./types.js";
 import type { RepositoryDependencies, ReservationRecord, SafetyState, StateStore } from "./state.js";
 import { activeCycle, appendJournal, assessInState, generationUsage, recordKey, sameGeneration, settleInState, validTimezone } from "./state.js";
@@ -52,7 +52,7 @@ function reserveInState(required: { state: SafetyState; request: FrozenDispatchR
  if (prior && !prior.ok) return prior;
  const commitment = accountCommitment({ ...required, existing });
  if (!fitsAdmission({ commitment, admission: required.admission })) return failure({ code: "limit_exceeded", message: "Reserved exposure exceeds verified authority" });
- const cap = assessSpendInState({ state: required.state, exposure: request.envelope.moneyExposure, timezone: required.dependencies.ownerTimezone, now, existing });
+ const cap = assessSpendInState({ state: required.state, exposure: request.envelope.moneyExposure, timezone: required.dependencies.ownerTimezone, calendar: required.dependencies.calendar, now, existing });
  if (!cap.ok) return cap;
  const accounted = required.admission.cumulativePluginId ? { accountCommitmentMinor: commitment } : {};
  if (prior) return success({ value: { ...prior.value, ...accounted } });
@@ -61,9 +61,9 @@ function reserveInState(required: { state: SafetyState; request: FrozenDispatchR
  return success({ value: { ...permit, ...accounted } });
 }
 /** Card preparation and atomic admission share the same cap decision. A retry counts its reservation once. */
-function assessSpendInState(required: { state: SafetyState; exposure: FrozenDispatchRequest["envelope"]["moneyExposure"]; timezone: string; now: number; existing?: ReservationRecord }): Outcome<void> {
+function assessSpendInState(required: { state: SafetyState; exposure: FrozenDispatchRequest["envelope"]["moneyExposure"]; timezone: string; now: number; calendar?: SafetyCalendarPort; existing?: ReservationRecord }): Outcome<void> {
  const { state, exposure, timezone, now, existing } = required;
- const decision = capDecision({ cap: state.adSpendCap, candidate: exposure, timezone, now,
+ const decision = capDecision({ cap: state.adSpendCap, candidate: exposure, timezone, now, calendar: required.calendar,
   reservations: state.adSpendCap && exposure ? Object.values(state.reservations).filter(record => record !== existing) : [] });
  return decision.allowed ? success({ value: undefined }) : failure({ code: "limit_exceeded", message: decision.message });
 }
@@ -77,7 +77,7 @@ function existingPermit(required: { existing: ReservationRecord; request: Frozen
 /** Recheck allowance atomically at reservation, including settings and quote changes. @complexity O(g), O(g) scan. */
 function reserveGenerationInState(required: { state: SafetyState; request: FrozenGenerationRequest; quote: Parameters<SafetyRepoPort["reserveGeneration"]>[0]["quote"]; expectedKind: "normal_write" | "exact_spend"; expectedRevision: number; dependencies: RepoDependencies }): Outcome<GenerationReservation> {
  if (required.quote.expiresAt <= required.dependencies.clock.now({})) return failure({ code: "expired", message: "Pricing evidence expired before dispatch" });
- const assessment = assessInState({ ...required, now: required.dependencies.clock.now({}) });
+ const assessment = assessInState({ ...required, calendar: required.dependencies.calendar, now: required.dependencies.clock.now({}) });
  if (assessment.kind === "denied" || assessment.kind !== required.expectedKind || assessment.allowanceRevision !== required.expectedRevision) return failure({ code: "conflict", message: "Allowance authority changed before reservation" });
  const bound = enforceableBound(required);
  if (!bound) return failure({ message: "No enforceable USD upper bound" });
@@ -106,7 +106,7 @@ export function createSafetyRepository(required: RepoDependencies): SafetyRepoPo
   async getGenerationAllowanceView(input, options) {
    if (!validContext(input)) return failure({ code: "invalid_input", message: "Invalid context" });
    if (options?.signal?.aborted) return failure({ code: "cancelled", message: "Allowance read cancelled" });
-   return required.store.read({ context: input.context, change: ({ state }) => allowanceView({ state, now: required.clock.now({}) }) });
+   return required.store.read({ context: input.context, change: ({ state }) => allowanceView({ state, calendar: required.calendar, now: required.clock.now({}) }) });
   },
   async snapshot(input) {
    if (!validContext(input)) return failure({ code: "invalid_input", message: "Invalid context" });
@@ -151,7 +151,7 @@ export function createSafetyRepository(required: RepoDependencies): SafetyRepoPo
    if (!validContext(input)) return failure({ code: "invalid_input", message: "Invalid context" });
    if (options?.signal?.aborted) return failure({ code: "cancelled", message: "Ad-spend cap read cancelled" });
    return required.store.read({ context: input.context, change: ({ state }) => adSpendCapView({ cap: state.adSpendCap,
-    reservations: Object.values(state.reservations), timezone: required.ownerTimezone, now: required.clock.now({}) }) });
+    reservations: Object.values(state.reservations), timezone: required.ownerTimezone, calendar: required.calendar, now: required.clock.now({}) }) });
   },
   async setAdSpendCap(input, options) { return editAdSpendCap({ input, dependencies: required }, options); },
   async assessAdSpend(input, options) {
@@ -162,7 +162,7 @@ export function createSafetyRepository(required: RepoDependencies): SafetyRepoPo
     const { activation } = input;
     if (activation && !fitsAdmission({ commitment: accountCommitment({ state, ...activation }), admission: activation.admission }))
      return failure({ code: "limit_exceeded", message: "Reserved exposure exceeds verified authority" });
-    return assessSpendInState({ state, exposure: exposure.data, timezone: required.ownerTimezone, now: required.clock.now({}) });
+    return assessSpendInState({ state, exposure: exposure.data, timezone: required.ownerTimezone, calendar: required.calendar, now: required.clock.now({}) });
    } });
   },
   async getGenerationAllowance(input) {
@@ -172,7 +172,7 @@ export function createSafetyRepository(required: RepoDependencies): SafetyRepoPo
   async setGenerationAllowance(input) { return editAllowance({ input, dependencies: required }); },
   async assessGeneration(input) {
    if (!generationAssessmentSchema.safeParse(input).success || !validContext(input)) return failure({ code: "invalid_input", message: "Invalid generation request" });
-   return required.store.transact({ context: input.context, change: ({ state }) => success({ value: assessInState({ ...input, state, now: required.clock.now({}) }) }) });
+   return required.store.transact({ context: input.context, change: ({ state }) => success({ value: assessInState({ ...input, state, calendar: required.calendar, now: required.clock.now({}) }) }) });
   },
   async reserveGeneration(input) {
    if (!validContext(input) || !generationAssessmentSchema.safeParse({ context: input.context, request: input.request, quote: input.quote }).success) return failure({ code: "invalid_input", message: "Invalid reservation" });
@@ -256,7 +256,7 @@ async function editAdSpendCap(required: { input: Parameters<SafetyRepoPort["setA
  * incomparable totals or disputed charges fail closed rather than display a fictional balance.
  * @complexity O(g) scan, g <=10,000; local rollover is O(log 48h), no writes.
  */
-function allowanceView(required: { state: SafetyState; now: number }): Outcome<{ daily: Money; remaining: Money; timezone: string }> {
+function allowanceView(required: { state: SafetyState; now: number; calendar?: SafetyCalendarPort }): Outcome<{ daily: Money; remaining: Money; timezone: string }> {
  const cycle = activeCycle(required);
  const usage = generationUsage({ state: required.state, day: cycle.day });
  if (required.state.discrepancy || !Number.isSafeInteger(usage)) return failure({ code: "unavailable", message: "Allowance requires cost reconciliation" });
@@ -267,10 +267,10 @@ function allowanceView(required: { state: SafetyState; now: number }): Outcome<{
 async function editAllowance(required: { input: Parameters<SafetyRepoPort["setGenerationAllowance"]>[0]; dependencies: RepoDependencies }): Promise<Outcome<Parameters<SafetyRepoPort["setGenerationAllowance"]>[0]["settings"]>> {
  const input = required.input;
  if (!allowanceEditSchema.safeParse(input).success || !validContext({ context: input.context, ownerOnly: true })) return failure({ code: "forbidden", message: "Allowance setting requires scoped owner" });
- if (input.settings.amount.currency !== "USD" || !validTimezone({ timezone: input.settings.dayTimezone })) return failure({ code: "invalid_input", message: "USD and a valid owner timezone are required" });
+ if (input.settings.amount.currency !== "USD" || !validTimezone({ timezone: input.settings.dayTimezone, calendar: required.dependencies.calendar })) return failure({ code: "invalid_input", message: "USD and a valid owner timezone are required" });
  return required.dependencies.store.transact({ context: input.context, change: ({ state }) => {
   if (input.settings.revision !== state.settings.revision) return failure({ code: "conflict", message: "Stale allowance setting revision" });
-  activeCycle({ state, now: required.dependencies.clock.now({}) });
+  activeCycle({ state, calendar: required.dependencies.calendar, now: required.dependencies.clock.now({}) });
   const before = structuredClone(state.settings);
   state.settings = { ...structuredClone(input.settings), revision: state.settings.revision + 1 };
   appendJournal({ state, context: input.context, clock: required.dependencies.clock, kind: "allowance_setting_changed", operationId: `allowance:${state.settings.revision}`, value: { before, after: state.settings } });

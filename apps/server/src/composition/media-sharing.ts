@@ -1,7 +1,7 @@
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { withSha256Lock } from '@jini-ai/cms/media';
-import { readFetchResponseText } from '@jini-ai/platform/fetch-with-timeout';
+import { createDeadlineSignal, readFetchResponseText } from '@jini-ai/platform/fetch-with-timeout';
 import { idSchema, type CallContext, type ClockPort, type IdPort, type SqlSession, type UnitOfWork } from '@open-marketing/contracts';
 import { z } from 'zod';
 import { pluginBackendCredentialServiceId, type Integrations } from '../integrations.js';
@@ -22,7 +22,7 @@ const metadata = z.object({ id: idSchema, label: z.string().min(1).max(100), exp
 const envNames = z.strictObject({ clientId: z.string().regex(/^[A-Z][A-Z0-9_]{1,100}$/), clientSecret: z.string().regex(/^[A-Z][A-Z0-9_]{1,100}$/).optional() });
 type RegistryJson = (input: { path: string }) => unknown;
 const factory = z.object({
-    createMediaShareProvider: z.custom<(input: { fetch: typeof fetch; json: typeof providerJson }) => unknown>(value => typeof value === 'function'),
+    createMediaShareProvider: z.custom<(input: { fetch: typeof fetch; json: typeof providerJson; createDeadlineSignal: typeof createDeadlineSignal }) => unknown>(value => typeof value === 'function'),
     oauth: z.custom<(input: { registryJson: RegistryJson }) => unknown>(value => typeof value === 'function').optional(),
 });
 
@@ -38,7 +38,7 @@ export async function loadMediaSharePlugins(input: { projectRoot: string; env: R
         const path = join(root, id, 'io.github.ainsep.openmarketing');
         const module = await readProvider({ ...input, path });
         if (!module) continue;
-        const provider = metadata.parse(module.createMediaShareProvider({ fetch: input.fetch, json: providerJson }));
+        const provider = metadata.parse(module.createMediaShareProvider({ fetch: input.fetch, json: providerJson, createDeadlineSignal }));
         if (provider.id !== id || providers.length >= 10) throw new Error('Invalid bundled sharing providers');
         providers.push(provider);
         if (module.oauth) oauth.set(id, module.oauth({ registryJson: input.registryJson }));
@@ -66,12 +66,13 @@ async function configuredClient(input: { path: string; read(input: { path: strin
     if (!clientId) return undefined;
     return { clientId, clientSecret: config.clientSecret ? input.env[config.clientSecret] : undefined };
 }
-async function providerJson({ response, acceptedStatus }: { response: Response; acceptedStatus?: number }): Promise<unknown> {
+async function providerJson({ response, acceptedStatus, signal }: { response: Response; acceptedStatus?: number; signal?: AbortSignal }): Promise<unknown> {
     if (!response.ok && response.status !== acceptedStatus) {
         void response.body?.cancel().catch(() => undefined);
         throw new Error('Sharing provider refused the request');
     }
-    return JSON.parse(await readFetchResponseText({ response }, { maxResponseBytes: 65_536, strictUtf8: true }));
+    const { text } = await readFetchResponseText({ response, maxResponseBytes: 65_536, strictUtf8: true, result: "details", signal });
+    return JSON.parse(text);
 }
 
 /** Reuse sealed account records and freeze the selected connection in the exact review. */
