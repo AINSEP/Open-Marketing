@@ -249,8 +249,12 @@ it('hosted reads report safe failures and deferred video stays unavailable', asy
     const video = definitions.find(tool => tool.name.endsWith('_generate_video'))!;
     const read = definitions.find(tool => tool.name.endsWith('_job_status'))!;
     expect(video.unavailableReason).toContain('Video generation is deferred');
+    const image = definitions.find(tool => tool.name.endsWith('_generate_image'))!;
     const diagnostic = { name: video.name, description: expect.stringContaining(video.unavailableReason!) };
-    expect(await f.tools.list({ context: f.agent, query: 'generate_video', limit: 5 })).toMatchObject({ ok: true, value: { items: [diagnostic], cursor: null } });
+    const imageDiagnostic = { name: image.name, description: expect.stringContaining('Unavailable — MCP tool requires a verified financial quote') };
+    expect(await f.tools.list({ context: f.agent, query: 'generate_video', limit: 5 })).toMatchObject({
+      ok: true, value: { items: [diagnostic, imageDiagnostic], cursor: null },
+    });
     expect(await f.tools.describe({ context: f.agent, name: video.name })).toMatchObject({ ok: true, value: diagnostic });
     expect(await f.tools.dispatch({ context: f.context, call: { name: video.name, operationId: 'video', input: { operationId: 'video', arguments: {} } } }))
       .toMatchObject({ ok: false, error: { code: 'not_implemented', message: video.unavailableReason } });

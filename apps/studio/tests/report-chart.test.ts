@@ -39,8 +39,8 @@ it.each(['bar', 'combo'])('mounts the provider for a %s spec and shows exactly o
     expect(totals).toEqual(['Total$416.16772']);
 });
 
-const accepted = ['kind', 'provider', 'title', 'description', 'data', 'categoryKey', 'series', 'axes', 'format'];
-/** Mirrors the committed bundles: a strict schema from before Jini added `totals`. */
+const accepted = ['schemaVersion', 'kind', 'provider', 'title', 'description', 'data', 'categoryKey', 'series', 'axes', 'format'];
+/** Keep a strict provider fixture that rejects host-only totals and unknown keys. */
 function strictMount(input: { element: HTMLElement; spec: Record<string, unknown> }) {
     const unknown = Object.keys(input.spec).filter(key => !accepted.includes(key));
     if (unknown.length) throw Object.assign(new Error('invalid_spec'), { details: { code: 'invalid_spec', cause: { issues: [{ keys: unknown }] } } });
@@ -69,7 +69,7 @@ it('names the rejected key in a console warning when a provider refuses a spec',
         dependencies: { signal: new AbortController().signal, loadStylesheet: async () => () => {} } });
     if (!loaded.ok) throw new Error(loaded.error.code);
     const provider = await loaded.value.list()[0].load({});
-    expect(() => provider.mount({ element: document.createElement('div'), spec: { ...demoSpec, mystery: 1 } as never, theme: {} as never, applyTheme: () => {} } as never, {})).toThrow();
+    expect(() => provider.mount({ element: document.createElement('div'), spec: { ...demoSpec, mystery: 1 } as never, theme: {} as never, applyTheme: () => {} } as never, { onError: vi.fn() })).toThrow();
     expect(warn.mock.calls[0][0]).toContain('mystery');
     warn.mockRestore();
 });

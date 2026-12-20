@@ -864,8 +864,9 @@ it('returns a redacted Jini CSV table only for the attachment selected for this 
         };
         const name = 'read_file';
         const call = ({ assetId, operationId }: { assetId: string; operationId: string }) => rpc({ name: 'execute_readonly_delegated_tool', input: { toolId: name, input: { attachmentId: assetId } }, id: operationId });
-        expect(await rpc({ name: 'search_tools', input: { query: name, limit: 5 }, id: 'discover' }))
-            .toMatchObject([expect.objectContaining({ id: name, readOnly: true })]);
+        const search = await rpc({ name: 'search_tools', input: { query: name, limit: 5 }, id: 'discover' });
+        expect(search).toHaveLength(5);
+        expect(search[0]).toMatchObject({ id: name, readOnly: true });
         const selected = await call({ assetId: attached.path, operationId: 'selected' });
         expect(selected).toMatchObject({ status: 'completed', output: { name: 'pat.csv', untrusted: true,
             content: { kind: 'csv', header: ['id', 'name', 'email'], rows: [['AC-880', 'Pat', expect.any(String)]] } } });
