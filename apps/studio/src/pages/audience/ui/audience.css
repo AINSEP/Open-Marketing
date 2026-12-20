@@ -1,0 +1,14 @@
+/* Owner 12-20: the people list must read as a real table; no card outline; names are links, not boxed buttons. */
+.settings-card.audience-page { background:transparent; border:0; box-shadow:none; padding:0; display:grid; gap:var(--jini-space-6, 24px) }
+.audience-page .audience-filters { display:flex; flex-wrap:wrap; align-items:flex-end; gap:var(--jini-space-3, 12px) }
+.audience-page .audience-filters label { display:grid; gap:var(--jini-space-2, 8px); flex:1 1 240px; margin:0 }
+.audience-page .measure-table-scroll { max-width:100%; overflow-x:auto; border:var(--jini-border-width, 1px) solid var(--jini-border); border-radius:var(--jini-radius-md, 10px); background:var(--jini-bg, #fff) }
+.audience-page .measure-table { width:100%; border-collapse:collapse; text-align:left; font-size:var(--jini-font-size-sm) }
+.audience-page .measure-table th, .audience-page .measure-table td { padding:var(--jini-space-3, 12px) var(--jini-space-4, 16px); border-bottom:var(--jini-border-width, 1px) solid var(--jini-border); white-space:nowrap; vertical-align:middle }
+.audience-page .measure-table thead th { font-weight:var(--jini-font-weight-medium, 500); color:var(--jini-muted); font-size:var(--jini-font-size-xs, 12px); text-transform:uppercase; letter-spacing:.04em }
+.audience-page .measure-table tbody tr:last-child > * { border-bottom:0 }
+.audience-page .measure-table tbody tr:hover { background:var(--jini-bg-subtle) }
+.audience-page .measure-table tbody th { font-weight:var(--jini-font-weight-medium, 500) }
+.audience-page .link-button { all:unset; cursor:pointer; color:var(--jini-text); font-weight:inherit }
+.audience-page .link-button:hover { color:var(--jini-accent); text-decoration:underline }
+.audience-page .link-button:focus-visible { outline:2px solid var(--jini-accent); outline-offset:2px; border-radius:2px }
