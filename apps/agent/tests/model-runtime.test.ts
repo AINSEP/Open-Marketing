@@ -5,7 +5,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { providerTurnAdapters } from '@jini-ai/agent-runtime/providers/tool-turn';
 import type { ProviderTurnAdapters } from '@jini-ai/agent-runtime/providers/tool-turn';
 import type { Locale, Outcome, RunEvent, StartRunRequest } from '@open-marketing/contracts';
-import { modelBrokerMaxBytes, toolRequestedPayloadSchema, toolResultPayloadSchema } from '@open-marketing/contracts';
+import { modelBrokerMaxBytes, toolRequestedPayloadSchema, toolResultPayloadSchema, toolResultPayloadSchema } from '@open-marketing/contracts';
 import { createModelRuntime, type ModelClient } from '../src/runtime/model.js';
 import { createOmModelClient } from '../src/om-client/index.js';
 import { pluginToolCall, pluginToolClient, pluginToolDescriptor, toolPlugin } from './support/plugin-tool.js';
@@ -248,7 +248,7 @@ it('refuses model context without a protocol before any model egress', async () 
 
 it('a refused OM tool retains one terminal result and the model turn continues', async () => {
     const f = await fixture({ transport: 'memory' });
-    const refusal = { code: 'forbidden', message: 'Workspace denies fixture writes', retryable: false } as const;
+    const refusal = { code: 'forbidden', message: 'Private fixture token secret-fixture-token', retryable: false } as const;
     f.client.executeTool = async () => ({ ok: false, error: refusal });
     try {
         value({ result: await f.runtime.startRun(run({})) });
@@ -257,12 +257,39 @@ it('a refused OM tool retains one terminal result and the model turn continues',
         const request = toolRequestedPayloadSchema.parse(events.find(event => event.kind === 'tool_requested')?.payload);
         expect(events.filter(event => event.kind === 'tool_result').map(event => event.payload)).toEqual([
             { type: 'tool_result', operationId: request.call.operationId,
-                result: { status: 'failed', error: { code: 'forbidden', message: 'OM tool call failed.' } } },
+                result: { status: 'failed', error: { code: 'forbidden', message: 'This tool call was denied.' } } },
         ]);
         expect(f.published).toEqual(events);
         expect(f.upstreamRequests).toHaveLength(2);
         expect(JSON.parse(f.upstreamRequests[1].body).messages.at(-1).content).toEqual([
-            { type: 'tool_result', tool_use_id: 'provider-call', content: JSON.stringify(refusal), is_error: true },
+            { type: 'tool_result', tool_use_id: 'provider-call', content: JSON.stringify({ code: 'forbidden', message: 'This tool call was denied.' }), is_error: true },
+        ]);
+    } finally { await f.dispose(); }
+});
+
+it('replaces one rejected tool result and continues without a sequence gap', async () => {
+    const f = await fixture({ transport: 'memory' });
+    const publish = f.client.publish;
+    f.client.publish = async input => {
+        const payload = toolResultPayloadSchema.safeParse(input.event.payload);
+        if (payload.data?.result.status === 'completed') {
+            return { ok: false, error: { code: 'limit_exceeded', message: 'Fixture rejection', retryable: false } };
+        }
+        return publish(input);
+    };
+    try {
+        value({ result: await f.runtime.startRun(run({})) });
+        await vi.waitFor(() => expect(f.published.at(-1)?.kind).toBe('ended'));
+        const events = await f.events();
+        const request = toolRequestedPayloadSchema.parse(events.find(event => event.kind === 'tool_requested')?.payload);
+        expect(events.filter(event => event.kind === 'tool_result').map(event => event.payload)).toEqual([
+            { type: 'tool_result', operationId: request.call.operationId,
+                result: { status: 'failed', error: { code: 'limit_exceeded', message: 'Open Marketing could not record the tool result.' } } },
+        ]);
+        expect(f.published).toEqual(events);
+        expect(f.upstreamRequests).toHaveLength(2);
+        expect(JSON.parse(f.upstreamRequests[1].body).messages.at(-1).content).toEqual([
+            { type: 'tool_result', tool_use_id: 'provider-call', content: JSON.stringify({ code: 'limit_exceeded', message: 'Open Marketing could not record the tool result.' }), is_error: true },
         ]);
     } finally { await f.dispose(); }
 });
