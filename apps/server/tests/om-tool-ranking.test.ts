@@ -90,16 +90,15 @@ it('ranks the intended built-in commands in the top three of the boot catalog', 
     try {
         if (!running.ok) throw new Error(running.error.message);
         expect(commands.some(({ id }) => id.startsWith('vendor_'))).toBe(true);
-        const visible = new Set(commands.map(({ id }) => id));
-        expect([...visible]).toEqual(expect.arrayContaining(queries.map(([, id]) => id)));
+        expect(commands.map(({ id }) => id)).toEqual(expect.arrayContaining(queries.map(([, id]) => id)));
         const callContext: CallContext = {
             scope: { ownerId: 'owner', workspaceId: 'workspace' },
             principal: { kind: 'owner', ownerId: 'owner' },
             runId: 'run', traceId: 'trace', correlationId: 'correlation',
         };
-        const context = { callContext, operationId: 'ranking', visible };
+        const context = { callContext, operationId: 'ranking' };
         const surface = bindOmCommandSurface({
-            commands, admit: ({ toolId, context: caller }) => caller.visible.has(toolId),
+            commands,
             dispatch() { throw new Error('Discovery must not dispatch'); },
         });
         let passed = 0;

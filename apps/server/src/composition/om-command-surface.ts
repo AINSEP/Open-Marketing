@@ -11,13 +11,11 @@ import { omInputExamples } from '../om-tools/input-examples.js';
 import type { OmToolDefinition, OmTools } from '../om-tool-types.js';
 import { createResultPages } from './om-result-pages.js';
 
-type Caller = { callContext: CallContext; operationId: string; visible: ReadonlySet<string> };
+type Caller = { callContext: CallContext; operationId: string };
 type Request = Parameters<OmTools['model']['call']>[0];
-type Admission = NonNullable<CommandSurfaceHost<Caller>['admit']>;
-export type SurfaceCommand = Parameters<Admission>[0]['command'];
+export type SurfaceCommand = Parameters<CommandSurfaceHost<Caller>['dispatch']>[0]['command'];
 type Dependencies = Pick<OmTools, 'dispatch'> & {
     catalog(required: { context: CallContext; signal?: AbortSignal }): Promise<Outcome<readonly OmToolDefinition[]>>;
-    admitted(required: { context: CallContext; signal?: AbortSignal }): Outcome<void>;
     pages?: ReturnType<typeof createResultPages>;
 };
 
@@ -25,7 +23,6 @@ export function bindOmCommandSurface(required: CommandSurfaceHost<Caller>) {
     return createCommandSurface<Caller>({
         commands: required.commands,
         catalog: required.catalog ?? rankedCommandCatalog({ commands: required.commands }),
-        admit: required.admit,
         dispatch: required.dispatch,
     });
 }
@@ -62,22 +59,16 @@ function rankedCommandCatalog({ commands }: Pick<CommandSurfaceHost<Caller>, 'co
 }
 
 export function createOmCommandBinding(required: Dependencies): OmTools['model'] {
-    const admit: Admission = ({ toolId, context, signal }) =>
-        context.visible.has(toolId) && required.admitted({ context: context.callContext, signal }).ok;
     const pages = required.pages ?? createResultPages({});
-    const bind = (input: { commands: readonly SurfaceCommand[] }) => ({
-        surface: bindOmCommandSurface({
-            commands: input.commands,
-            admit,
-            dispatch: (call, context) => call.toolId === pages.command.id
-                ? pages.read({ owner: pages.owner(context.callContext), input: call.input })
-                : dispatchCommand({ ...required, context, call }),
-        }),
-        visible: new Set(input.commands.map(command => command.id)),
+    const bind = ({ commands }: { commands: readonly SurfaceCommand[] }) => bindOmCommandSurface({
+        commands,
+        dispatch: (call, context) => call.toolId === pages.command.id
+            ? pages.read({ owner: pages.owner(context.callContext), input: call.input })
+            : dispatchCommand({ ...required, context, call }),
     });
     const empty = bind({ commands: [] });
     const catalogs = new Map([['[]', empty]]);
-    return { tools: empty.surface.tools, async call({ callContext, operationId, ...request }: Request) {
+    return { tools: empty.tools, async call({ callContext, operationId, ...request }: Request) {
         const found = await required.catalog({ context: callContext, signal: request.signal });
         if (!found.ok) {
             const { code, message } = found.error;
@@ -91,10 +82,10 @@ export function createOmCommandBinding(required: Dependencies): OmTools['model']
         catalogs.set(key, entry);
         const oldest = catalogs.keys().next().value;
         if (catalogs.size > 8 && oldest !== undefined) catalogs.delete(oldest);
-        const reply = await entry.surface.call(request, { context: { callContext, operationId, visible: entry.visible } });
+        const reply = await entry.call(request, { context: { callContext, operationId } });
         const definitions = found.value;
         const attributed = withToolPlugin({ request, callContext, definitions, reply });
-        return pages.project({ owner, name: request.name, reply: preserveUnavailableCode({ request, definitions, reply: attributed }) });
+        return pages.project({ owner, name: request.name, reply: attributed });
     } };
 }
 
@@ -113,23 +104,6 @@ function withToolPlugin({ request, callContext, definitions, reply }: {
     if (!definition || 'addonId' in definition) return reply;
     const plugin = agentPluginUsageItemSchema.safeParse(definition.sourcePackage);
     return plugin.success ? { ...reply, _meta: { ...reply._meta, 'io.github.ainsep.openmarketing/toolPlugin': plugin.data } } : reply;
-}
-
-/** Jini refuses unavailable commands before dispatch. Preserve the OM code only if Jini
- * returned that command's authored reason, not an admission or validation error. */
-function preserveUnavailableCode({ request, definitions, reply }: {
-    request: Omit<Request, 'callContext' | 'operationId'>;
-    definitions: readonly OmToolDefinition[];
-    reply: Awaited<ReturnType<OmTools['model']['call']>>;
-}) {
-    if (request.name !== META_TOOLS.execute && request.name !== META_TOOLS.executeReadonly) return reply;
-    if (!reply.isError || reply.structuredContent !== undefined) return reply;
-    const input = request.input;
-    if (!input || typeof input !== 'object' || !('toolId' in input)) return reply;
-    const reason = definitions.find(({ name }) => name === input.toolId)?.unavailableReason;
-    const [block] = reply.content;
-    if (!reason || block?.type !== 'text' || block.text !== reason) return reply;
-    return { ...reply, structuredContent: { code: 'not_implemented', message: reason } };
 }
 
 /** Unavailable owner/integration bindings keep their authored diagnostic. Available commands use

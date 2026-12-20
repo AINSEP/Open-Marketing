@@ -18,7 +18,7 @@ const callContext: CallContext = {
     principal: { kind: 'agent', runId: 'run', agentInstanceId: 'agent' },
     runId: 'run', correlationId: 'correlation', traceId: 'trace',
 };
-const context = { callContext, operationId: 'trusted-operation', visible: new Set<string>() as ReadonlySet<string> };
+const context = { callContext, operationId: 'trusted-operation' };
 
 it('runs Jini conformance through the OM surface with the original context and host operation ID', async () => {
     const fixture = createCommandSurfaceFixture({ context });
@@ -56,8 +56,7 @@ it('serves a later plugin command without an example and checks its input before
 });
 
 
-it('rejects shapes and revoked commands before calling OM and binds the original host operation', async () => {
-    let allowed = true;
+it('rejects invalid shapes and absent commands before calling OM and binds the original host operation', async () => {
     let exists = true;
     const dispatches: Parameters<Parameters<typeof createOmCommandBinding>[0]['dispatch']>[0][] = [];
     const definition: OmToolDefinition = { name: 'fixture_write', description: 'Save a record', capability: 'Save a record',
@@ -69,8 +68,6 @@ it('rejects shapes and revoked commands before calling OM and binds the original
     };
     const binding = createOmCommandBinding({
         async catalog() { return { ok: true, value: exists ? [definition] : [] }; },
-        admitted: () => allowed ? { ok: true, value: undefined } :
-            { ok: false, error: { code: 'forbidden', message: 'Revoked', retryable: false } },
         async dispatch(input) {
             dispatches.push(input);
             return { ok: true, value: { status: 'completed', output: { ok: false } } };
@@ -85,15 +82,8 @@ it('rejects shapes and revoked commands before calling OM and binds the original
     });
     expect(await binding.call({ ...host, ...scriptedCall(definition.name, { value: 2, operationId: 'forged' }) }))
         .toMatchObject({ isError: true });
-    allowed = false;
     const request = scriptedCall(definition.name, { value: 2 });
-    for (const call of [request, { name: META_TOOLS.describe, input: { id: definition.name } }]) {
-        expect(await binding.call({ ...host, ...call })).toMatchObject({ isError: true });
-    }
-    const deniedSearch = await binding.call({ ...host, name: META_TOOLS.search, input: { query: definition.name } });
-    expect(JSON.stringify(deniedSearch)).not.toContain(definition.name);
     expect(dispatches).toEqual([]);
-    allowed = true;
     const reply = await binding.call({ ...host, ...request });
     expect(reply.isError).not.toBe(true);
     expect(dispatches[0].context).toBe(callContext);
@@ -115,7 +105,6 @@ it('returns catalog ownership as MCP metadata only when a plugin command runs', 
     const core = scopedCommand({ name: 'fixture_core_lookup' });
     const binding = createOmCommandBinding({
         catalog: async () => ({ ok: true, value: [plugin, guidance, core] }),
-        admitted: () => ({ ok: true, value: undefined }),
         dispatch: async () => ({ ok: true, value: { status: 'completed', output: { count: 3 } } }),
     });
     const host = { callContext, operationId: context.operationId };
@@ -129,23 +118,16 @@ it('returns catalog ownership as MCP metadata only when a plugin command runs', 
     }
 });
 
-it('preserves the typed OM refusal for an unavailable command without dispatching it', async () => {
+it('preserves the typed refusal from OM dispatch for an unavailable command', async () => {
     const unavailableReason = 'This command requires a verified financial quote.';
     const tool = { ...scopedCommand({ name: 'fixture_unavailable' }), unavailableReason, policy: 'generation' as const };
-    let admitted = true;
     const binding = createOmCommandBinding({
         async catalog() { return { ok: true, value: [tool] }; },
-        admitted: () => admitted ? { ok: true, value: undefined } :
-            { ok: false, error: { code: 'forbidden', message: 'Revoked', retryable: false } },
-        async dispatch() { throw new Error('Unavailable commands must not dispatch'); },
+        async dispatch() { return { ok: false, error: { code: 'not_implemented', message: unavailableReason, retryable: false } }; },
     });
     const request = { callContext, operationId: context.operationId, ...scriptedCall(tool.name, {}) };
     expect(await binding.call(request)).toMatchObject({ isError: true, structuredContent: { code: 'not_implemented', message: unavailableReason } });
     expect(await binding.call({ ...request, name: META_TOOLS.executeReadonly })).not.toHaveProperty('structuredContent');
-    admitted = false;
-    const hidden = await binding.call(request);
-    expect(hidden).not.toHaveProperty('structuredContent');
-    expect(JSON.stringify(hidden)).not.toContain(unavailableReason);
 });
 
 it('keeps concurrent caller catalogs isolated across search and describe', async () => {
@@ -158,7 +140,6 @@ it('keeps concurrent caller catalogs isolated across search and describe', async
             await release.promise;
             return { ok: true, value: [caller.principal.kind === 'agent' ? agentTool : ownerTool] };
         },
-        admitted: () => ({ ok: true, value: undefined }),
         async dispatch() { throw new Error('Discovery must not dispatch'); },
     });
     const search = { operationId: context.operationId, name: META_TOOLS.search, input: { query: 'scope witness' } };
@@ -181,7 +162,6 @@ it('returns a failed catalog read as a refusal without displacing the healthy ca
     let fail = false;
     const binding = createOmCommandBinding({
         async catalog() { return fail ? { ok: false, error: failure } : { ok: true, value: [tool] }; },
-        admitted: () => ({ ok: true, value: undefined }),
         async dispatch() { throw new Error('Discovery must not dispatch'); },
     });
     const describe = { callContext, operationId: context.operationId, name: META_TOOLS.describe, input: { id: tool.name } };
@@ -246,7 +226,6 @@ it('pages a 300 KiB tool schema through describe_tool so no schema is cut and no
     expect(JSON.stringify(definition.inputSchema).length).toBeGreaterThan(300 * 1024);
     const binding = createOmCommandBinding({
         async catalog() { return { ok: true, value: [definition] }; },
-        admitted: () => ({ ok: true, value: undefined }),
         async dispatch() { return { ok: true, value: { status: 'completed', output: {} } }; },
     });
     const host = { callContext, operationId: context.operationId };

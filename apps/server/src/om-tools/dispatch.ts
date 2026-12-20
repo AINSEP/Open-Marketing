@@ -212,7 +212,7 @@ export function createOmTools(required: Dependencies): OmTools {
             const definitions = result.value.filter(tool => !names || names.includes(tool.name));
             return listOmTools({ ...input, definitions, clock: required.clock });
         } }),
-        model: createOmCommandBinding({ catalog, admitted, dispatch: input =>
+        model: createOmCommandBinding({ catalog, dispatch: input =>
             boundary({ ...input, operation: 'om.tools.dispatch', run: () => executeWithReceipt(input) }) }),
         describe: input => boundary({ ...input, operation: 'om.tools.describe', run: async () => {
             const result = await catalog(input);

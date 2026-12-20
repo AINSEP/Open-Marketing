@@ -195,14 +195,15 @@ function fixtureCreativeRenderer() {
 async function guardBundledStdio({ io, stateRoot, fault }) {
   const require = createRequire(join(root, 'apps/server/package.json'));
   const entry = 'runtime/server.cjs';
-  const expected = await readFile(require.resolve('@jini-ai/agent-plugins/spreadsheets/' + entry));
+  const registryEntry = await realpath(require.resolve('@jini-ai/agent-plugins/spreadsheets/' + entry));
+  const expected = await readFile(registryEntry);
   const open = io.addonFederation.openStdio;
   const addons = await realpath(stateRoot).then(path => join(path, 'addons'));
   io.addonFederation.openStdio = async ({ server, signal }) => {
     if (server.command !== 'node' || server.args?.length !== 1 || server.env)
       throw fault({ message: 'External MCP subprocess refused in the fixture lane' });
     const path = await realpath(server.args[0]).catch(() => undefined);
-    if (!path || !/^[a-z0-9.-]+\/agent-plugins\/ws\/[a-z0-9.-]+\/spreadsheets\/package\/sha256\/[a-f0-9]{64}\/runtime\/server\.cjs$/.test(relative(addons, path).replaceAll('\\', '/')))
+    if (path !== registryEntry && (!path || !/^[a-z0-9.-]+\/agent-plugins\/ws\/[a-z0-9.-]+\/spreadsheets\/package\/sha256\/[a-f0-9]{64}\/runtime\/server\.cjs$/.test(relative(addons, path).replaceAll('\\', '/'))))
       throw fault({ message: 'External MCP subprocess refused in the fixture lane' });
     const actual = await readFile(path);
     if (!actual.equals(expected)) throw fault({ message: 'Bundled MCP subprocess bytes differ from the fixture package' });
