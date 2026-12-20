@@ -1,4 +1,5 @@
 /** Connection-bound owner mail through a host-owned, guarded sender; one lifetime reservation. */
+import { calendarParts } from '../composition/local-calendar.js';
 import { createHash } from 'node:crypto';
 import { z } from 'zod';
 import type { MailerSendResult, OutboundEmail } from '@jini-ai/platform/mail';
@@ -134,10 +135,8 @@ export async function enqueueAlertEmail(required: {
  */
 function emailDay(required: { now: number; timezone: string }): Outcome<number> {
     try {
-        const parts = new Intl.DateTimeFormat('en-US', { timeZone: required.timezone,
-            year: 'numeric', month: '2-digit', day: '2-digit' }).formatToParts(required.now);
-        const fields = Object.fromEntries(parts.map(part => [part.type, part.value]));
-        return parseBoundary({ schema: epochSchema, input: Date.UTC(Number(fields.year), Number(fields.month) - 1, Number(fields.day)) / 86400000 });
+        const { year, month, day } = calendarParts(required);
+        return parseBoundary({ schema: epochSchema, input: Date.UTC(year, month - 1, day) / 86400000 });
     } catch { return alertFailure({ code: 'invalid_input', message: 'Invalid alert email timezone or date' }); }
 }
 

@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import Database from 'better-sqlite3';
 import { afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { createSqliteChatStore, type ChatDatabase } from '@jini-ai/chat/store/sqlite';
+import { createKernelSqliteEventLog, type SqliteEventLogDatabase } from '../src/composition/assistant-event-log.js';
 import type { KyselyKernel } from '@jini-ai/db/kernel';
 import type { CallContext } from '@open-marketing/contracts';
 import { bindServerDatabase } from '../src/composition/database.js';
@@ -84,7 +85,7 @@ describe('server migration runner', () => {
 
         const upgraded = openDatabase({ filename });
         const reversed = [...migrations].reverse();
-        expect(await runMigrations({ pool: upgraded.pool, migrations: reversed })).toEqual({ appliedVersions: [30, 31, 32, 33, 34, 35, 36, 37, 38, 39] });
+        expect(await runMigrations({ pool: upgraded.pool, migrations: reversed })).toEqual({ appliedVersions: [30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40] });
         upgraded.native.prepare("UPDATE ai_chats SET pinned_at = ? WHERE id = 'old-chat'").run(300);
         upgraded.native.close();
 
@@ -100,9 +101,9 @@ describe('server migration runner', () => {
             runMigrations({ pool, migrations }),
             runMigrations({ pool, migrations }),
         ]);
-        expect(results).toEqual(expect.arrayContaining([{ appliedVersions: [30, 31, 32, 33, 34, 35, 36, 37, 38, 39] }, { appliedVersions: [] }]));
+        expect(results).toEqual(expect.arrayContaining([{ appliedVersions: [30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40] }, { appliedVersions: [] }]));
         expect(native.prepare('SELECT version FROM om_schema_migrations WHERE version >= 30 ORDER BY version').all())
-            .toEqual([{ version: 30 }, { version: 31 }, { version: 32 }, { version: 33 }, { version: 34 }, { version: 35 }, { version: 36 }, { version: 37 }, { version: 38 }, { version: 39 }]);
+            .toEqual([{ version: 30 }, { version: 31 }, { version: 32 }, { version: 33 }, { version: 34 }, { version: 35 }, { version: 36 }, { version: 37 }, { version: 38 }, { version: 39 }, { version: 40 }]);
     });
 
     it('rolls back a failed upgrade and retries it without losing legacy data', async () => {
@@ -115,9 +116,9 @@ describe('server migration runner', () => {
         expect(() => native.prepare("DELETE FROM ai_chats WHERE id = 'old-chat'").run())
             .toThrow(expect.objectContaining({ code: 'SQLITE_CONSTRAINT_FOREIGNKEY' }));
 
-        expect(await runMigrations({ pool, migrations })).toEqual({ appliedVersions: [30, 31, 32, 33, 34, 35, 36, 37, 38, 39] });
+        expect(await runMigrations({ pool, migrations })).toEqual({ appliedVersions: [30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40] });
         expect(native.prepare("SELECT pinned_at FROM ai_chats WHERE id = 'old-chat'").get()).toEqual({ pinned_at: null });
-        expect(native.prepare("SELECT event_id FROM om_assistant_events WHERE run_id = 'old-run'").all())
+        expect(native.prepare("SELECT dedupe_key AS event_id FROM jini_event_log_entries WHERE run_id = 'old-run'").all())
             .toEqual([{ event_id: 'old-event' }]);
     });
 });
@@ -177,7 +178,7 @@ describe('server migrations 30–32', () => {
         const { native, kernel, pool } = await openOlderDatabase({ version: 30 });
         seedLegacyTranscript({ native });
 
-        expect(await runMigrations({ pool, migrations })).toEqual({ appliedVersions: [31, 32, 33, 34, 35, 36, 37, 38, 39] });
+        expect(await runMigrations({ pool, migrations })).toEqual({ appliedVersions: [31, 32, 33, 34, 35, 36, 37, 38, 39, 40] });
         const pinnedAt = 1_796_160_000_000;
         const store = createSqliteChatStore({
             kernel: kernel as unknown as KyselyKernel<ChatDatabase>,
@@ -200,7 +201,7 @@ describe('server migrations 30–32', () => {
         const { native, pool } = await openOlderDatabase({ version: 31 });
         seedLegacyRun({ native });
 
-        expect(await runMigrations({ pool, migrations })).toEqual({ appliedVersions: [32, 33, 34, 35, 36, 37, 38, 39] });
+        expect(await runMigrations({ pool, migrations })).toEqual({ appliedVersions: [32, 33, 34, 35, 36, 37, 38, 39, 40] });
         expect(native.prepare("DELETE FROM ai_chats WHERE id = 'old-chat'").run().changes).toBe(1);
         expect(native.prepare("SELECT id FROM ai_chat_messages WHERE conversation_id = 'old-chat'").all()).toEqual([]);
         expect(native.prepare(`
@@ -209,7 +210,7 @@ describe('server migrations 30–32', () => {
         `).get()).toEqual({
             conversation_id: 'old-chat', message_id: 'old-message', status: 'completed', expires_at: 900, retained_bytes: 42,
         });
-        expect(native.prepare("SELECT sequence, event_id, event_json FROM om_assistant_events WHERE run_id = 'old-run'").all())
+        expect(native.prepare("SELECT cursor AS sequence, dedupe_key AS event_id, data AS event_json FROM jini_event_log_entries WHERE run_id = 'old-run'").all())
             .toEqual([{ sequence: 1, event_id: 'old-event', event_json: '{"kind":"ended"}' }]);
         expect(native.prepare(`
             SELECT kind, recorded_at, input_tokens, output_tokens, cost_usd, evidence_json
@@ -226,7 +227,7 @@ describe('server migrations 30–32', () => {
         seedLegacyRun({ native });
         await runMigrations({ pool, migrations });
 
-        native.prepare("DELETE FROM om_assistant_events WHERE run_id = 'old-run'").run();
+        native.prepare("DELETE FROM jini_event_log_entries WHERE run_id = 'old-run'").run();
         expect(() => native.prepare("DELETE FROM om_assistant_runs WHERE run_id = 'old-run'").run())
             .toThrow(expect.objectContaining({ code: 'SQLITE_CONSTRAINT_FOREIGNKEY' }));
         expect(native.prepare("SELECT status FROM om_assistant_runs WHERE run_id = 'old-run'").get())
@@ -237,7 +238,7 @@ describe('server migrations 30–32', () => {
 it('refuses to open a newer database with an older valid release and leaves the newer schema usable', async () => {
     const { native, pool } = await openOlderDatabase({ version: 31 });
     seedLegacyRun({ native });
-    expect(await runMigrations({ pool, migrations })).toEqual({ appliedVersions: [32, 33, 34, 35, 36, 37, 38, 39] });
+    expect(await runMigrations({ pool, migrations })).toEqual({ appliedVersions: [32, 33, 34, 35, 36, 37, 38, 39, 40] });
 
     const olderRelease = migrations.filter(({ version }) => version <= 31);
     await expect(runMigrations({ pool, migrations: olderRelease })).rejects.toMatchObject({
@@ -246,6 +247,27 @@ it('refuses to open a newer database with an older valid release and leaves the 
 
     expect(await runMigrations({ pool, migrations })).toEqual({ appliedVersions: [] });
     expect(native.prepare("DELETE FROM ai_chats WHERE id = 'old-chat'").run().changes).toBe(1);
-    expect(native.prepare("SELECT event_id FROM om_assistant_events WHERE run_id = 'old-run'").all())
+    expect(native.prepare("SELECT dedupe_key AS event_id FROM jini_event_log_entries WHERE run_id = 'old-run'").all())
         .toEqual([{ event_id: 'old-event' }]);
+});
+
+it('replays migrated assistant evidence and continues allocating durable cursors', async () => {
+    const { native, kernel, pool } = await openOlderDatabase({ version: 39 });
+    seedLegacyRun({ native });
+    expect(await runMigrations({ pool, migrations })).toEqual({ appliedVersions: [40] });
+    const log = await createKernelSqliteEventLog({
+        kernel: kernel as unknown as KyselyKernel<SqliteEventLogDatabase>, clock: { nowMs: () => 500 },
+    }, { schemaSetup: 'host' });
+
+    expect(await log.replay({ runId: 'old-run', afterCursor: null })).toEqual({
+        kind: 'ok', entries: [{ id: '1', event: 'ended', data: { kind: 'ended' }, recordedAt: 0 }],
+    });
+    expect(await log.appendWithResult({ runId: 'old-run', event: 'ended', data: { kind: 'ended' } },
+        { dedupeKey: 'old-event', detectConflicts: true })).toEqual({
+        kind: 'existing', entry: { id: '1', event: 'ended', data: { kind: 'ended' }, recordedAt: 0 },
+    });
+    expect(await log.append({ runId: 'old-run', event: 'ended', data: { kind: 'ended' } })).toEqual({
+        id: '2', event: 'ended', data: { kind: 'ended' }, recordedAt: 500,
+    });
+    expect(native.prepare("SELECT name FROM sqlite_master WHERE name = 'om_assistant_events'").all()).toEqual([]);
 });

@@ -288,7 +288,7 @@
     ],
     "db": [
       {
-        "sql": "SELECT COUNT(*) AS receipts, COUNT(DISTINCT json_extract(event_json, '$.payload.result.output.surfaceId')) AS surface_ids FROM om_assistant_events WHERE json_extract(event_json, '$.payload.type')='tool_result' AND json_extract(event_json, '$.payload.result.output.status')='rendered' AND json_extract(event_json, '$.payload.result.output.placement')='playground'",
+        "sql": "SELECT COUNT(*) AS receipts, COUNT(DISTINCT json_extract(data, '$.payload.result.output.surfaceId')) AS surface_ids FROM jini_event_log_entries WHERE json_extract(data, '$.payload.type')='tool_result' AND json_extract(data, '$.payload.result.output.status')='rendered' AND json_extract(data, '$.payload.result.output.placement')='playground'",
         "rows": [
           {
             "receipts": 2,

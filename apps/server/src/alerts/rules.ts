@@ -1,6 +1,7 @@
 /** Server-local alert decisions. Reporting supplies normalized evidence; no vendor I/O. */
 import { createHash } from 'node:crypto';
 import { z } from 'zod';
+import { calendarParts, dayKey } from '../composition/local-calendar.js';
 import { campaignKeySchema, campaignStatusOutputSchema, epochSchema, idSchema, parseBoundary } from '@open-marketing/contracts';
 import type { AppError, CallContext, CampaignKey, CampaignStatusOutput, Outcome } from '@open-marketing/contracts';
 import { leadSourceSchema, type Lead } from '@open-marketing/leads';
@@ -102,10 +103,7 @@ function comparable(required: { spend: z.infer<typeof spend> | null; currency: s
  */
 export function accountLocalDay(required: { timezone: string; now: number }): string | null {
     try {
-        const parts = new Intl.DateTimeFormat('en-US', { timeZone: required.timezone,
-            year: 'numeric', month: '2-digit', day: '2-digit' }).formatToParts(new Date(required.now));
-        const fields = Object.fromEntries(parts.map(part => [part.type, part.value]));
-        return `${fields.year}-${fields.month}-${fields.day}`;
+        return dayKey(calendarParts(required));
     } catch { return null; }
 }
 

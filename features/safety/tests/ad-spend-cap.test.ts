@@ -66,3 +66,21 @@ it("ignores reservations without an amount or window and retains completed days 
  expect(capDecision({ ...input, reservations: [{ amount: null, window: past.window }, { amount: past.amount, window: null }] })).toEqual({ allowed: true });
  expect(capDecision({ ...input, reservations: [past] })).toMatchObject({ allowed: false, period: "monthly", remaining: 5999 });
 });
+
+it("uses the bound owner calendar when partitioning a half-open spend window", () => {
+ const timezone = "Fixture/Owner";
+ const calendar = {
+  isValidTimezone: (input: { timezone: string }) => input.timezone === timezone,
+  dayParts(input: { timezone: string; now: number }) {
+   expect(input.timezone).toBe(timezone);
+   return { year: 2026, month: 12, day: input.now < NOW + DAY_MS ? 3 : 4 };
+  },
+  nextDayStart: () => NOW + DAY_MS,
+ };
+ const input = { ...base, timezone, calendar, cap: cap({ daily: 6001, monthly: 6001 }) };
+ expect(capDecision({ ...input, candidate: exposure({ amount: 6000 }) })).toEqual({ allowed: true });
+ expect(capDecision({ ...input, candidate: exposure({ amount: 6001, end: NOW + DAY_MS + 1 }) })).toEqual({
+  allowed: false, period: "monthly", remaining: 6001, needed: 6002,
+  message: "Workspace monthly ad-spend cap: 60.01 USD left on 2026-12; this needs 60.02 USD",
+ });
+});

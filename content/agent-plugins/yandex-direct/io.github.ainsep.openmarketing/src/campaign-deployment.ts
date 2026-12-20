@@ -167,6 +167,7 @@ async function send(required: { input: Checked; service: string; method: "add" |
     if (!credential.ok) return credential;
     if (credential.value.clientLogin !== required.input.plan.clientLogin) return failure({ code: "forbidden" });
     const deadline = dependencies.createDeadline({ milliseconds: 15000 });
+    // JINI gap: this deadline port injects an AbortSignal, while createDeadlineSignal takes a cancellable wait.
     const signal = AbortSignal.any([deadline, optional?.signal ?? deadline]);
     const response = await dependencies.fetch("https://api.direct.yandex.com/json/v501/" + required.service, { method: "POST", redirect: "error", signal,
       headers: { "Content-Type": "application/json; charset=utf-8", "Accept-Language": "en", "Client-Login": credential.value.clientLogin, Authorization: "Bearer " + credential.value.accessToken }, body: JSON.stringify({ method: required.method, params: required.params }) });
