@@ -11,7 +11,8 @@ const screen = { page: 'media-library', tab: 'library' } as const;
 type Fixture = Awaited<ReturnType<typeof cliFixture>>;
 
 function receipt(required: { fixture: Fixture }) {
- return cliSessionSchema.parse((required.fixture.publications.at(-1)?.payload as { cliSession?: unknown }).cliSession);
+ const payload = required.fixture.publications.at(-1)?.payload as { cliSession?: unknown } | undefined;
+ return cliSessionSchema.parse(payload?.cliSession);
 }
 
 async function priorSession(required: { runtimeId?: string; cumulativeCostUsd?: number } = {}) {
@@ -140,6 +141,20 @@ describe('native resume', () => {
    await f.finish({ runId, sessionRef: 'replacement-thread' }); await f.ended;
    expect(f.publications.map(event => event.kind)).toEqual(['started', 'agent_plugins', 'delta', 'ended']);
    expect(f.publications.at(-1)?.payload).toMatchObject({ cliSession: { sessionRef: 'replacement-thread' } });
+  } finally { await f.close(); }
+ });
+
+ it('keeps the first native error when a quiet resume and its fresh retry both fail', async () => {
+  const f = await cliFixture({ adapter: 'structural' });
+  try {
+   Object.assign(f.context, { cliSession: await priorSession() });
+   await f.runtime.startRun(f.request); await f.entered;
+   await f.emitNative({ event: 'error', data: { message: 'Saved thread unavailable' } });
+   await f.finish({ code: 1 });
+   await vi.waitFor(() => expect(f.prompts).toHaveLength(2));
+   await f.finish({ runId: f.request.runId + ':fresh', code: 2 }); await f.ended;
+   expect(f.publications.at(-1)).toMatchObject({ kind: 'error', payload: { code: 'unavailable', category: 'cli_failed',
+    detail: 'Saved thread unavailable' } });
   } finally { await f.close(); }
  });
 

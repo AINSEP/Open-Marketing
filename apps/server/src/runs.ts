@@ -18,6 +18,7 @@ import { localFailure } from './composition/local-auth.js';
 import { createRunFileReader, runFileResult, type ReadRunAttachmentFile } from './om-tools/run-attachments.js';
 import type { OwnerRunPort } from './ports.js';
 import { assistantEventLimit, runDeadlineMs } from './run-limits.js';
+import { redactFailureText } from './failure-detail.js';
 import { chatAttachmentLockKey, type ChatMedia } from './composition/catalog.js';
 
 /** Extra tables belong to the server; Jini borrows the same host-owned kernel. */
@@ -37,7 +38,7 @@ export interface AssistantRuns {
  document?(required: { grant: RunGrantMetadata; assetId: string; signal?: AbortSignal }): Promise<Outcome<{ bytes: Uint8Array; contentType: string }>>;
  initialize(required: { context: CallContext }): Promise<Outcome<void>>;
 }
-interface Dependencies { eventReads: AssistantEventReads; eventLog: Pick<SqliteEventLogWithReceipts, 'appendWithResult'>; media: Pick<MediaLibrary, 'readImage'> & Partial<Pick<ChatMedia, 'readAttachment' | 'packageAttachment'>>; kernel: KyselyKernel<AssistantDatabase>; durable: DurableRunStore; ledger: ChatRunLedger; conversations: Conversations; clock: ClockPort; ids: IdPort; observer: ObserverPort }
+interface Dependencies { eventReads: AssistantEventReads; eventLog: Pick<SqliteEventLogWithReceipts, 'appendWithResult'>; media: Pick<MediaLibrary, 'readImage'> & Partial<Pick<ChatMedia, 'readAttachment' | 'packageAttachment'>>; kernel: KyselyKernel<AssistantDatabase>; durable: DurableRunStore; ledger: ChatRunLedger; conversations: Conversations; clock: ClockPort; ids: IdPort; observer: ObserverPort; exactSecrets?: readonly string[] }
 type RunRow = AssistantDatabase['om_assistant_runs'];
 type EventInput = { deps: Dependencies; context: CallContext; event: RunEvent };
 
@@ -216,8 +217,10 @@ async function startAssistantRun(required: { deps: Dependencies } & Parameters<A
  const receipt = await required.launch(dispatch);
  void nameAcceptedConversation({ ...required, conversationId: dispatch.conversationId }).catch(() => required.deps.observer.observe({
   operation: 'conversations.name', outcome: 'failed', correlationId: required.context.correlationId, traceId: required.context.traceId, runId: dispatch.runId }));
- if (!receipt.ok) await interruptRun({ deps: required.deps, context: required.context, runId: dispatch.runId });
- return receipt;
+ if (receipt.ok) return receipt;
+ const detail = redactFailureText({ text: receipt.error.message, exactSecrets: required.deps.exactSecrets });
+ await interruptRun({ deps: required.deps, context: required.context, runId: dispatch.runId, detail });
+ return { ...receipt, error: { ...receipt.error, message: detail || 'Run could not be started.' } };
 }
 
 async function nameAcceptedConversation(required: { deps: Dependencies; context: CallContext; conversationId: string; prompt: string }): Promise<void> {
@@ -437,7 +440,7 @@ function deltaText(required: { event: RunEvent }): string {
  if (required.event.kind !== 'delta') return '';
  return typeof payload === 'object' && payload !== null && !Array.isArray(payload) && typeof payload.text === 'string' ? payload.text : '';
 }
-async function interruptRun(required: { deps: Dependencies; context: CallContext; runId: string }): Promise<void> {
+async function interruptRun(required: { deps: Dependencies; context: CallContext; runId: string; detail?: string }): Promise<void> {
  const { runId } = required;
  await required.deps.kernel.transaction(async () => {
   await required.deps.kernel.lockKey('om-run:' + runId);
@@ -445,7 +448,7 @@ async function interruptRun(required: { deps: Dependencies; context: CallContext
   if (row?.status !== 'running') return;
   const lastSequence = await required.deps.eventReads.lastSequence({ runId });
   const result = await appendEvent({ ...required, row, event: { protocolVersion: 1, eventId: required.deps.ids.next({}), runId,
-   sequence: lastSequence + 1, correlationId: required.context.correlationId, traceId: required.context.traceId, kind: 'error', payload: { code: 'unavailable' } } }, { lastSequence });
+   sequence: lastSequence + 1, correlationId: required.context.correlationId, traceId: required.context.traceId, kind: 'error', payload: { code: 'unavailable', ...(required.detail ? { detail: required.detail } : {}) } } }, { lastSequence });
   if (!result.ok) throw new Error('Interrupted run persistence failed');
  });
 }

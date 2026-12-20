@@ -271,3 +271,9 @@ it('round-trips the inventory provider env query and rejects anything malformed'
  for (const value of ['opencode', 'opencode:OPENAI_API_KEY', 'a:B_KEY:c', ':SUBQ_API_KEY', Array.from({ length: 65 }, (_, index) => 'r' + index + ':SUBQ_API_KEY').join(',')])
   expect(parseCliProviderEnvQuery({ value }), value).toBeUndefined();
 });
+
+it('accepts a bounded CLI failure detail alongside the existing category and usage', () => {
+ const payload = { code: 'unavailable', category: 'cli_failed', detail: 'Free usage limit reached', usage: { inputTokens: 1 } };
+ expect(cliFailureSchema.parse(payload)).toEqual(payload);
+ expect(cliFailureSchema.safeParse({ ...payload, detail: 'x'.repeat(501) }).success).toBe(false);
+});

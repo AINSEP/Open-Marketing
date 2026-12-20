@@ -6,7 +6,7 @@ import type { ChatTextRedactor, McpUiSurfaceFrame } from "@open-marketing/contra
 import type { AgentEvent, ChatTransport, RunHandlers, ChatRunStatus } from "@jini-ai/chat";
 import type { A2uiSurfacePayload } from '@open-marketing/contracts';
 import { a2uiSlotName, surfaceSlotData } from './a2ui-slot.js';
-import { excludedAgentPluginLimit, cliFailureSchema, a2uiSurfacePayloadSchema, confirmationCardSchema, assistantSettingsStatusSchema, assistantUsageSchema, chatAttachmentsSchema, chatMaxImages, conversationListSchema, conversationSchema, conversationSummarySchema, chatMessageSchema, idSchema, epochSchema, parseBoundary } from "@open-marketing/contracts";
+import { excludedAgentPluginLimit, cliFailureSchema, modelFailureSchema, a2uiSurfacePayloadSchema, confirmationCardSchema, assistantSettingsStatusSchema, assistantUsageSchema, chatAttachmentsSchema, chatMaxImages, conversationListSchema, conversationSchema, conversationSummarySchema, chatMessageSchema, idSchema, epochSchema, parseBoundary } from "@open-marketing/contracts";
 import type { ChatAttachmentRef, AssistantSettings, AssistantSettingsStatus, ConversationSummary, Conversation, ChatMessage, ConfirmationCard, NavigationAction, NavigationResult, ObserverPort, Outcome } from "@open-marketing/contracts";
 import type { StudioApiPort, StudioPayload, StudioRun } from "../../../shared/api/index.js";
 import { parseStudioEvent, parseStudioSnapshot, isSafeUiValue } from "../../../shared/api/index.js";
@@ -15,7 +15,7 @@ import type { StudioRuntime } from "../../../shared/api/index.js";
 import { usageEvents, sampleReplyUsage } from './usage.js';
 import { postWithFrontendRecovery, type ReattachFrontend } from './frontend-start.js';
 import { composerPrompt } from './composer-context.js';
-import { unconfirmedStartNotice } from './localized-transport.js';
+import { failureDetailSeparator, unconfirmedStartNotice } from './localized-transport.js';
 import { runtimeSettings } from './runtime-selection.js';
 import { retainConversationNavigation, type ConversationNavigation } from './conversation-navigation.js';
 import type { AssistantProvider } from '@open-marketing/contracts';
@@ -205,9 +205,8 @@ export function createChatSession(required: Dependencies): ChatSession {
     if (!display || !lastRun || !status || status === 'running') return;
     const handlers = display.handlers; display.release();
     handlers.onCheckpoint?.({ id: lastRun.receipt.runId + '-reply', role: 'assistant', content: '', runId: lastRun.receipt.runId, runStatus: status, events: displayEvents });
-    // Show a confirmed interruption once, in Studio's footer. Jini's transcript
-    // error may be absent on tool-only turns.
-    if (status === 'failed' && !footerOnly) {
+    // Detailed failures use Studio's footer so they also appear on tool-only turns.
+    if (status === 'failed' && !footerOnly && !state.notice.includes(failureDetailSeparator)) {
       update({ transcriptNotice: state.notice === runInterruptedNotice ? undefined : state.notice });
       handlers.onError(new Error(state.notice));
     }
@@ -1086,10 +1085,9 @@ export function safeFailureCode(required: { error: unknown }): string {
  return /^[A-Za-z]{1,40}$/.test(required.error.name) ? required.error.name : 'error';
 }
 
-/** The shared native failure schema also admits usage. Only the category supplies display copy. */
+/** Keep the existing guidance and append the bounded diagnostic from the terminal event. */
 export function failureNotice(required: { payload: unknown }): string {
  const failure = cliFailureSchema.safeParse(required.payload);
- if (!failure.success) return runInterruptedNotice;
  const notices = {
   missing_executable: 'The selected CLI executable is unavailable. Rescan runtimes after installing it.',
   login_required: 'The selected CLI needs sign-in. Sign in with that CLI in your terminal.',
@@ -1100,5 +1098,7 @@ export function failureNotice(required: { payload: unknown }): string {
   cancelled: 'The CLI run was cancelled.',
   cli_failed: 'The selected CLI stopped before finishing. Check Activity before trying again. No other runtime was used.',
  };
- return notices[failure.data.category];
+ const sentence = failure.success ? notices[failure.data.category] : runInterruptedNotice;
+ const detail = failure.success ? failure.data.detail : modelFailureSchema.safeParse(required.payload).data?.detail;
+ return detail ? sentence + failureDetailSeparator + detail : sentence;
 }
