@@ -5,6 +5,7 @@ import { createRunAcceptance } from '@jini-ai/chat/server/durable-runs';
 import type { DurableRunStore } from '@jini-ai/chat/server/durable-runs';
 import type { ChatRunLedger, ChatDatabase as JiniDatabase } from '@jini-ai/chat/store/runtime';
 import type { KyselyKernel } from '@jini-ai/db/kernel';
+import { chatDocumentMaxBytes } from "@open-marketing/contracts";
 import { DOCUMENT_CONTENT_TYPES, decodeDocumentUtf8, DOCUMENT_EXTRACTION_LIMITS, sniffContentType, withSha256Lock } from '@jini-ai/cms/media';
 import { createUnpdfDocumentTextExtractor } from '@jini-ai/cms/media/plugins/document-text/unpdf';
 import { sql } from 'kysely';
@@ -294,7 +295,7 @@ function canonicalImageName(required: { record: { originalFilename?: string | nu
  */
 async function readRunAttachment(required: { deps: Dependencies; context: CallContext; ref: ChatAttachmentRef; signal?: AbortSignal; maxBytes?: number }): Promise<Outcome<{ ref: ChatAttachmentRef; bytes: Uint8Array; contentType: string }>> {
  const reader = required.deps.media.readAttachment ?? required.deps.media.readImage;
- const attachment = { context: required.context, assetId: required.ref.path, maxBytes: required.maxBytes ?? chatImageMaxBytes };
+ const attachment = { context: required.context, assetId: required.ref.path, maxBytes: required.maxBytes ?? (required.ref.kind === 'file' ? chatDocumentMaxBytes : chatImageMaxBytes) };
  const read = await reader(attachment, { signal: required.signal });
  if (!read.ok) return read;
  const { asset, bytes } = read.value;
@@ -354,7 +355,7 @@ function unavailableDocument() {
 /** Use the exact attachment accepted for this turn, not a path or an arbitrary Library ID. */
 async function loadRunDocument(required: { deps: Dependencies; context: CallContext; frozen: AssistantContext; assetId: string; signal?: AbortSignal; maxBytes?: number }) {
  const ref = required.frozen.attachments?.find(item => item.kind === 'file' && !addonZipExtension.test(item.name) && item.path === required.assetId);
- if (!ref || ref.size > (required.maxBytes ?? chatImageMaxBytes)) return unavailableDocument();
+ if (!ref || ref.size > (required.maxBytes ?? chatDocumentMaxBytes)) return unavailableDocument();
  const loaded = await readRunAttachment({ ...required, ref });
  if (!loaded.ok || loaded.value.ref.kind !== 'file' || loaded.value.ref.size !== ref.size) return unavailableDocument();
  return loaded;

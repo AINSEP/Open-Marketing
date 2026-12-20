@@ -67,12 +67,12 @@ export const addonPackageMaxBytes = 32 * 1024 * 1024;
 export const addonZipExtension = /\.zip$/i;
 export const addonAttachmentNameSchema = z.string().min(1).max(255).regex(/^[^\u0000-\u001f\u007f/\\]+$/);
 export const chatImageMaxBytes = 25 * 1024 * 1024;
-export const chatDocumentMaxBytes = 10 * 1024 * 1024;
+export const chatDocumentMaxBytes = 100 * 1024 * 1024;
 export const chatMaxImages = 4;
 export const chatMaxAttachments = 10;
 export const chatMaxAttachmentBytes = chatMaxImages * chatImageMaxBytes + (chatMaxAttachments - chatMaxImages) * chatDocumentMaxBytes;
 export const modelBrokerMaxBytes = 8 * 1024 * 1024;
-export const chatDocumentExtension = /\.(pdf|csv|xlsx|txt|md|markdown|json)$/i;
+export const chatDocumentExtension = /\.(pdf|csv|tsv|xls|xlsx|docx|pptx|txt|md|markdown|json)$/i;
 export function chatUploadKind(required: { name: string; kind?: string }): 'media' | 'document' | 'zip' {
  if (addonZipExtension.test(required.name)) return 'zip';
  return required.kind === 'document' || chatDocumentExtension.test(required.name) ? 'document' : 'media';
