@@ -132,6 +132,32 @@ it('saves explicit backend settings offline, probes live switches, and only retu
     } finally { await browser.dispose(); }
 });
 
+it.each([
+    { installation: 'installed', saved: false, expected: 'ainsep-browser', reason: 'AINSEP' },
+    { installation: 'unavailable', saved: false, expected: 'browser-playwright', reason: 'fallback' },
+    { installation: 'installed', saved: true, expected: 'browser-playwright', reason: 'owner' },
+])('reports $expected when the companion is $installation and the owner choice is $saved', async ({ installation, saved, expected, reason }) => {
+    const db = ownerSettingsDb();
+    const context: CallContext = { scope: { ownerId: 'owner', workspaceId: 'workspace' }, principal: { kind: 'owner', ownerId: 'owner' }, correlationId: 'browser', traceId: 'browser' };
+    const agent: CallContext = { ...context, runId: 'run', principal: { kind: 'agent', agentInstanceId: 'instance', runId: 'run' } };
+    const unavailable = async () => ({ ok: false as const, error: { code: 'unavailable' as const, message: 'Fixture port', retryable: false } });
+    const create = () => ({ tabs: async () => ({ ok: true, value: { tabs: [] } }), capabilities() {}, stop: unavailable,
+        look: unavailable, act: unavailable, handoff: unavailable, async dispose() {} });
+    const browser = bindBrowser({ db, stateRoot: '/unused', env: {}, ids: { next: () => 'id' }, audit: { record: unavailable },
+        media: { uploadImage: unavailable, readImage: unavailable }, agentTask: () => ({ ok: true, value: 'conversation' }),
+        plugins: { browserDriver: async ({ pluginId }) => ({ ok: true, value: { revision: 'fixture', create,
+            descriptor: { ...descriptor, settings: { fields: [] } },
+            ...(pluginId === 'ainsep-browser' && { probe: () => installation }) } }) } });
+    try {
+        if (saved) expect(await browser.handleRequest({ context, request: { method: 'POST', path: '/api/browser/backend',
+            body: { backendPluginId: 'browser-playwright', values: {} } } })).toMatchObject({ status: 200 });
+        const definitions = await browserToolDefinitions({ context: agent, browser: browser.tools });
+        const state = definitions.find(definition => definition.name === 'om_browser_state')!;
+        expect(await state.invoke({ context: agent, input: {} })).toMatchObject({ ok: true,
+            value: { effectiveBackend: { backendPluginId: expected, reason: expect.stringContaining(reason) } } });
+    } finally { await browser.dispose(); }
+});
+
 it('rejects non-owner browser ingress as forbidden browser.owner_only', async () => {
     const db = ownerSettingsDb();
     const unavailable = async () => ({ ok: false as const, error: { code: 'unavailable' as const, message: 'Fixture port', retryable: false } });
