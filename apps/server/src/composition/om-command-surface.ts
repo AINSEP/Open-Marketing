@@ -36,7 +36,7 @@ const commandSearch = createSearchEnricher({
         om_campaign_propose_launch: 'launch a campaign proposal flight dates expected spend',
         om_reports_export_csv: 'export a report as CSV download comma-separated data',
         assistant_render_ui: 'make a chart from spreadsheet rows visualize data',
-        om_browser_commit: 'post to social media publish to a website',
+        om_browser_commit: 'post to instagram post to social media publish to a website',
     },
     questions: {},
 });
