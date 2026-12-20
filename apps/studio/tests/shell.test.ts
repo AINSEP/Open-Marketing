@@ -281,7 +281,7 @@ it("offers one Appearance picker with live theme previews and keyboard-operated 
     expect(await screen.findAllByRole("group", { name: "Theme" })).toHaveLength(1);
     expect(screen.getAllByRole("group", { name: "Accent" })).toHaveLength(1);
     expect(screen.queryByRole("radio", { name: "Quiet" })).toBeNull();
-    for (const [label, id] of [["Modern", "modernist"], ["Glass", "glass"], ["Neumorphic", "neumorphic"], ["Modern Premium", "modern-premium"], ["Mono", "mono"], ["OM Ink", "om-ink"]]) {
+    for (const { label, id } of THEMES) {
       await user.click(screen.getByRole("radio", { name: label }));
       expect(root.getAttribute("data-admin-theme")).toBe(id); expect(values.get("om.admin-theme.v1") ?? "modernist").toBe(id);
       expect(screen.getByRole("radio", { name: label }).getAttribute("data-agent-element")).toBe("appearance-theme-" + id);
@@ -296,7 +296,7 @@ it("offers one Appearance picker with live theme previews and keyboard-operated 
     await user.click(screen.getByRole("radio", { name: "Mono" })); expect(root.hasAttribute("data-accent")).toBe(false);
     await user.click(screen.getByRole("radio", { name: "Glass" })); expect(root.getAttribute("data-accent")).toBe("violet");
     await user.click(screen.getByRole("radio", { name: "Theme default" })); expect(root.hasAttribute("data-accent")).toBe(false);
-    expect(view.container.querySelectorAll('[data-theme-preview]')).toHaveLength(6);
+    expect(view.container.querySelectorAll('[data-theme-preview]')).toHaveLength(THEMES.length);
   } finally { host.dispose(); }
 }, 20000);
 

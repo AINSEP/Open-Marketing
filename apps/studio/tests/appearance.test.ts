@@ -114,7 +114,7 @@ it("persists only known per-theme choices and restores them on remount", () => {
   act(() => view.result.current.changeTheme(change({ value: "neumorphic" })));
   expect(view.result.current.accent).toBe("default");
   act(() => view.result.current.changeAccent({ currentTarget: { value: "violet" } } as ChangeEvent<HTMLInputElement>));
-  expect(JSON.parse(values.get("om.admin-accents.v1")!)).toEqual({ modernist: "green", glass: "default", neumorphic: "violet", "modern-premium": "default", mono: "default", "om-ink": "default" });
+  expect(JSON.parse(values.get("om.admin-accents.v1")!)).toEqual({ modernist: "green", glass: "default", neumorphic: "violet", "modern-premium": "default", mono: "default", "om-ink": "default", graphite: "default", daybreak: "default" });
   view.unmount(); const restored = renderHook(() => useAppearance(host));
   expect(restored.result.current).toMatchObject({ theme: "neumorphic", accent: "violet" });
   act(() => restored.result.current.changeTheme(change({ value: "modernist" }))); expect(restored.result.current.accent).toBe("green");
@@ -171,5 +171,19 @@ it.each(["light", "dark"] as const)("Modern keeps every %s accent AA on buttons,
     for (const background of [bg, theme[`--jini-theme-${scheme}-surface`]!, theme["--jini-panel-bg"]!.replace("var(--jini-bg)", bg)]) {
       expect(contrast({ foreground: link, background }), `${accent.id} link on ${background}`).toBeGreaterThanOrEqual(4.5);
     }
+  }
+});
+
+it.each(['graphite', 'daybreak'] as const)('ships %s with AA text in both schemes', id => {
+  expect(THEMES.some(theme => String(theme.id) === id)).toBe(true);
+  for (const scheme of ['light', 'dark'] as const) {
+    const tokens = cssTokens({ file: id, selector: `:root[data-admin-theme="${id}"][data-color-scheme="${scheme}"]` });
+    const palette = `--jini-theme-${scheme}-`;
+    for (const background of [tokens[palette + 'bg']!, tokens[palette + 'surface']!]) {
+      for (const foreground of [tokens[palette + 'text']!, tokens[palette + 'muted']!, tokens[palette + 'primary']!]) {
+        expect(contrast({ foreground, background })).toBeGreaterThanOrEqual(4.5);
+      }
+    }
+    expect(contrast({ foreground: tokens[palette + 'primary-ink']!, background: tokens[palette + 'primary']! })).toBeGreaterThanOrEqual(4.5);
   }
 });

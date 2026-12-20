@@ -1,0 +1,48 @@
+:root[data-admin-theme="graphite"][data-color-scheme="light"] {
+  --jini-theme-light-bg: #f5f5f6;
+  --jini-theme-light-surface: #ececef;
+  --jini-theme-light-text: #202023;
+  --jini-theme-light-muted: #53535b;
+  --jini-theme-light-border: #c4c4cc;
+  --jini-theme-light-primary: #6544bd;
+  --jini-theme-light-primary-ink: #ffffff;
+  --jini-theme-light-danger: #a92236;
+  --jini-theme-light-success: #1c6447;
+  --jini-theme-light-warning: #785018;
+  --jini-app-bg: var(--jini-bg);
+  --jini-panel-bg: #ffffff;
+}
+
+:root[data-admin-theme="graphite"][data-color-scheme="dark"] {
+  --jini-theme-dark-bg: #171719;
+  --jini-theme-dark-surface: #27272b;
+  --jini-theme-dark-text: #efeff1;
+  --jini-theme-dark-muted: #b3b3be;
+  --jini-theme-dark-border: #515159;
+  --jini-theme-dark-primary: #bda8ff;
+  --jini-theme-dark-primary-ink: #211638;
+  --jini-theme-dark-danger: #ffa1ac;
+  --jini-theme-dark-success: #8dd7b4;
+  --jini-theme-dark-warning: #efc279;
+  --jini-app-bg: var(--jini-bg);
+  --jini-panel-bg: #1f1f22;
+}
+
+:root[data-admin-theme="graphite"] {
+  --jini-font-body: system-ui, sans-serif;
+  --jini-font-heading: var(--jini-font-body);
+  --jini-density: .8;
+  --jini-space-gutter: 24px;
+  --jini-space-panel: 16px;
+  --jini-border-width: 1px;
+  --jini-control-border: var(--jini-border);
+  --jini-radius: 6px;
+  --jini-radius-sm: 4px;
+  --jini-radius-lg: 8px;
+  --jini-radius-nav: 4px;
+  --jini-panel-shadow: none;
+  --jini-control-shadow: none;
+  --jini-accent-hover: var(--jini-primary);
+  --jini-accent-strong: var(--jini-primary);
+  --jini-link: var(--jini-accent-strong);
+}
