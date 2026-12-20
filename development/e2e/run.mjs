@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { constants } from 'node:fs';
-import { access, appendFile, mkdir, readFile, readdir, copyFile, rm, stat, writeFile } from 'node:fs/promises';
+import { access, appendFile, mkdir, readFile, readdir, realpath, copyFile, rm, stat, writeFile } from 'node:fs/promises';
 import { randomUUID } from 'node:crypto';
 import { createRequire } from 'node:module';
 import { dirname, isAbsolute, join, resolve } from 'node:path';
@@ -19,6 +19,7 @@ import { executeScenario, loadScenarios, studioLandmark } from './scenario.mjs';
 import { openBatchWeb, openWeb, restrictPages } from './web.mjs';
 import { verifyCoverageList } from './coverage.mjs';
 import { configureCli, stageCli, verifyCliLaunches } from './live-cli.mjs';
+import { driverPrerequisite } from './external-driver.mjs';
 import { cliSelection, runtimeName } from './cli-runtimes.mjs';
 import { parseShard, shardCases } from './shard.mjs';
 
@@ -26,7 +27,7 @@ const directory = join(root, 'development/e2e');
 const surfaces = ['web', 'desktop'];
 const maxDefault = 15;
 const summaryRows = [];
-const externalDriverPrerequisite = 'JINI_EXTERNAL_DRIVER=1 requires the published Jini external-driver runtime and jini-driver integration';
+const externalDriverPrerequisite = 'JINI_EXTERNAL_DRIVER=1 requires the published Jini external-driver runtime and jini-driver CLI, and an empty private JINI_DRIVER_DIR outside the checkout';
 const replaySchema = z.object({ scenario: z.string(), surface: z.enum(['web', 'desktop']),
   model: z.object({ provider: z.string(), model: z.string(), effort: z.string().optional() }),
   turns: z.array(z.object({ digest: z.string().regex(/^[a-f0-9]{64}$/), stream: z.string().max(2_097_152) })).min(1).max(80) });
@@ -36,8 +37,6 @@ function readJson({ path }) {
 }
 
 async function flags({ argv }) {
-  // TODO(Jini external-driver release): select the published runtime in Studio with loopback and a per-run token.
-  assert(process.env.JINI_EXTERNAL_DRIVER !== '1', externalDriverPrerequisite);
   const { values: { 'live-cli': legacyCli, runtime, ...values } } = parseArgs({ args: argv, options: { scenario: { type: 'string' },
     surface: { type: 'string' }, headed: { type: 'boolean' }, live: { type: 'boolean' }, 'live-cli': { type: 'boolean' },
     attempts: { type: 'string' }, replay: { type: 'string' }, runtime: { type: 'string' }, trace: { type: 'string' }, shard: { type: 'string' },
@@ -46,14 +45,31 @@ async function flags({ argv }) {
   const liveCli = !!selectedRuntime;
   const batchCases = namedCases({ values }, { liveCli });
   validateLaneFlags({ values, liveCli });
+  const externalDriverDirectory = await externalDriverBatch({ batchCases });
   const trace = z.string().trim().min(1).max(4096).transform(path => resolve(path)).optional().parse(values.trace);
   const shard = parseShard({ value: values.shard });
   assert(!shard || !(values.live || liveCli || values.replay || values.scenario), 'Shard only a whole scripted lane');
-  if (!values.replay) return { ...values, trace, liveCli, runtime: selectedRuntime, shard, batchCases };
+  if (!values.replay) return { ...values, trace, liveCli, runtime: selectedRuntime, shard, batchCases, externalDriverDirectory };
   const replay = replaySchema.parse(await readJson({ path: values.replay }));
   assert(!values.scenario || values.scenario === replay.scenario, 'Replay targets a different scenario');
   assert(!values.surface || values.surface === replay.surface, 'Replay targets a different surface');
   return { ...values, trace, liveCli, scenario: replay.scenario, surface: replay.surface, replay: replay.turns, replayModel: replay.model };
+}
+
+async function externalDriverBatch({ batchCases }) {
+  if (process.env.JINI_EXTERNAL_DRIVER !== '1') return undefined;
+  assert(batchCases, 'JINI_EXTERNAL_DRIVER=1 requires a named web batch');
+  const directory = process.env.JINI_DRIVER_DIR;
+  try {
+    await driverPrerequisite({ directory });
+    const canonical = await realpath(directory);
+    const checkout = await realpath(root);
+    assert(canonical !== checkout && !canonical.startsWith(checkout + '/'));
+    assert((await readdir(directory)).length === 0);
+  } catch {
+    throw new Error(externalDriverPrerequisite);
+  }
+  return directory;
 }
 
 function validateLaneFlags({ values, liveCli }) {
@@ -150,12 +166,12 @@ function ownerApi({ ctx }) {
 async function setup({ pair, options, config, plugins, isolated, sites, dates }, { shared } = {}) {
   const files = paths(isolated);
   const values = { ...dates, fixture: sites.origin, fixtureHttps: sites.landing ?? sites.origin.replace('http:', 'https:'), northstar: sites.northstar ?? sites.origin };
-  const ctx = { ...isolated, files, values, sites, scenario: pair.scenario, live: !!(options.live || options.liveCli), manifests: plugins };
+  const ctx = { ...isolated, files, values, sites, scenario: pair.scenario, live: !!(options.live || options.liveCli), manifests: plugins, externalDriver: Boolean(options.externalDriverDirectory) };
   const discovery = join(ctx.env.HOME, '.local', 'share', 'ainsep');
   if (allowsCompanion({ pair, options })) await stageCompanion({ ctx, discovery });
   else if (shared) await rm(join(discovery, 'companion.json'), { force: true });
   await writeFile(files.config, JSON.stringify({ ...config, values, fixtureOrigin: sites.origin, northstar: sites.northstar,
-    landing: sites.landing, fixture: pair.scenario.hardFixture, scenario: pair.scenario.id, turns: options.liveCli ? [] : pair.scenario.modelTurns, replay: options.replay,
+    landing: sites.landing, fixture: pair.scenario.hardFixture, scenario: pair.scenario.id, turns: options.liveCli || ctx.externalDriver ? [] : pair.scenario.modelTurns, replay: options.replay,
     live: !!options.live, liveCli: !!options.liveCli }), { mode: 0o600 });
   ctx.launch = shared?.web.open ?? (({ deferBootstrap = false } = {}) => pair.surface === 'desktop' ? openDesktop(isolated)
     : openWeb({ ...isolated, headed: options.liveCli || options.headed, deferBootstrap, timeStartup: pair.scenario.id === '59' }));
@@ -180,7 +196,7 @@ async function stageCompanion({ ctx, discovery }) {
 }
 
 async function configureModel({ ctx, config, options }) {
-  if (!ctx.scenario.modelTurns.length && !options.live && !options.replay) return;
+  if (!ctx.scenario.modelTurns.length && !options.live && !options.replay && !ctx.externalDriver) return;
   const { provider, model, effort } = config.model;
   const connectionId = 'fixture-model';
   await ctx.api({ path: '/api/addons/v1/integrations/token',
@@ -269,7 +285,7 @@ function judgeAttempt({ options, config, scenario, capture, faults, spend, failu
 
 function consumedCapture({ options, scenario, capture }) {
   if (options.live) return true;
-  if (options.liveCli) return capture.length === 0;
+  if (options.liveCli || options.externalDriverDirectory) return capture.length === 0;
   return capture.length === (options.replay?.length ?? scenario.modelTurns.length);
 }
 
@@ -297,6 +313,7 @@ async function attemptScratch({ options }) {
   const isolated = await scratch();
   try {
     if (executable) isolated.env.OM_E2E_CHROMIUM = executable;
+    if (options.externalDriverDirectory) isolated.env.JINI_DRIVER_DIR = options.externalDriverDirectory;
     if (options.liveCli) await stageCli({ isolated, runtime: options.runtime });
     return isolated;
   } catch (error) {

@@ -13,6 +13,7 @@ import { backupOriginalOnce, withFileLock, writeFileAtomicAsync, writeJsonFileAt
 import { listProcessSnapshots, stopProcesses, waitForProcessExit } from '@jini-ai/platform/process';
 import { readLoginShellEnvironment } from '@jini-ai/platform/child-environment';
 import { installOwnedJsonAgent, startMcpHttpToolServer } from '@jini-ai/mcp';
+import { createExternalDriverTurn } from './external-driver.js';
 import { createCliRuntime } from '../runtime/cli.js';
 import { prepareCliBridge } from '../runtime/cli-bridge.js';
 import { createCliStdioRegistration } from '../runtime/cli-stdio-registration.js';
@@ -33,6 +34,7 @@ const environmentSchema = z.strictObject({
     OM_MODE: z.literal('local-sandbox'), OM_AGENT_CONTROL_TOKEN: z.string().regex(/^[a-f0-9]{64}$/),
     OM_AGENT_GRANT_KEY: z.string().regex(/^[a-f0-9]{64}$/), OM_AGENT_INSTANCE_ID: z.uuid(),
     OM_AGENT_CODEX_STORE: z.string().max(4096).refine(isAbsolute).refine(value => !value.includes('\0')),
+    OM_AGENT_EXTERNAL_DRIVER_DIR: z.string().max(4096).refine(isAbsolute).refine(value => !value.includes('\0')).optional(),
     OM_AGENT_SERVER_URL: z.url().refine(value => { const url = new URL(value); return url.protocol === 'http:' && url.hostname === '127.0.0.1' && url.pathname === '/' && !url.username && !url.password && !url.search && !url.hash; }),
 });
 type Configuration = z.infer<typeof environmentSchema>;
@@ -95,7 +97,17 @@ async function main(): Promise<void> {
     const sandbox = createSandboxRuntime({ clock, ids: { next: () => randomUUID() }, contextClient: createContextClient({ config: config.value, fetch, observer }) });
     const providerEnvSource = takeProviderEnvironment({ env: process.env });
     const hostEnv = cliHostEnvironmentSchema.parse(Object.fromEntries(Object.keys(cliHostEnvironmentSchema.shape).map(key => [key, process.env[key]])));
-    const native = createNativeAgentRuntime({ env: hostEnv }, { codexSessionStoreDir: config.value.OM_AGENT_CODEX_STORE });
+    const driverDirectory = config.value.OM_AGENT_EXTERNAL_DRIVER_DIR;
+    const driverEnv = driverDirectory ? { JINI_EXTERNAL_DRIVER: '1', JINI_DRIVER_DIR: driverDirectory } : {};
+    const native = createNativeAgentRuntime({ env: { ...hostEnv, ...driverEnv } }, {
+        codexSessionStoreDir: config.value.OM_AGENT_CODEX_STORE,
+        allowExternalDriver: Boolean(driverDirectory),
+        isPackaged: Boolean(process.versions.electron),
+        externalDriverTimeoutMs: 300_000,
+    });
+    const agentRuntime = createAgentRuntimeBindings({ runtime: native });
+    if (driverDirectory && (!native.getAgentDef({ id: 'external-driver' }) || !agentRuntime.externalDriver)) throw new Error('Jini external driver unavailable');
+    const externalDriver = agentRuntime.externalDriver && createExternalDriverTurn({ driver: agentRuntime.externalDriver });
     native.state.discoveryDeps = { ...getRuntimeModelDiscoveryDeps({ state: native.state }), clock: { now: () => clock.now({}) } };
     const eventLog = createInMemoryEventLog({}, { now: () => clock.now({}), maxRuns: 32, maxEntriesPerRun: 8192, terminalRetentionMs: 1000 });
     const lifecycle = createRunLifecycle({ eventLog }, { maxTerminalRuns: 32, terminalRetentionMs: 1000, slowRunThresholdMs: null, dropEventsOnEviction: true, onInternalError() {} });
@@ -108,13 +120,13 @@ async function main(): Promise<void> {
         observer, exitDeadline: modelClient.deadline,
         loginEnvironment: ({ env }) => readLoginShellEnvironment({ baseEnv: env, excludedPrefixes: ['OM_', 'JINI_'], excludedKeys: ['DATABASE_URL'], excludedSuffixes: ['_ROOT_KEY'] }),
         providerEnvSource,
-        agentRuntime: createAgentRuntimeBindings({ runtime: native }),
+        agentRuntime,
         executorRuntime,
         stdioRegistration: createCliStdioRegistration({ profileRoot: dirname(config.value.OM_AGENT_CODEX_STORE), home: homedir(), platform: process.platform,
             command: process.execPath, entry: fileURLToPath(new URL('./cli-stdio-entry.js', import.meta.url)), electron: Boolean(process.versions.electron),
             install: installOwnedJsonAgent, files: { fileLock: executorRuntime.fileLock, writer: executorRuntime.writer } }),
         prepareBridge: input => prepareCliBridge({ ...input, startHttp: startMcpHttpToolServer, fetch }) });
-    const model = createModelRuntime({ clock, ids: { next: () => randomUUID() }, client: modelClient, adapters: providerTurnAdapters, cli });
+    const model = createModelRuntime({ clock, ids: { next: () => randomUUID() }, client: modelClient, adapters: providerTurnAdapters, cli, externalDriver });
     const runtimes = new Map<string, typeof sandbox | typeof model>();
     const runtime = {
         async startRun(run: StartRunRequest) {

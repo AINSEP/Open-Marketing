@@ -27,9 +27,9 @@
     }
   ],
   "integrity": {
-    "client/provider.js": "sha256-4526abe30a75fb4ef229239ee6e8965ec19a08c24a98f978292ca6f827fce5cb",
+    "client/provider.js": "sha256-4280c39002617d0fa805bff96ecd9d9e786bd35c80b32724be0c27740b7f165c",
     "client/styles.css": "sha256-fab97f84dddabe5f7d1665829280893a3e2ade7baa1cf2cef1adf002b8cd1e91",
     "server/index.mjs": "sha256-f0417178b69fc2e0462e15e28fc1750e86c7ea77c3fe28fe91ed006ed1bbf6b2",
-    "NOTICE": "sha256-a64123b451022e762cf1e534f17cab113a82c3ff3da47006782dceb583a5a247"
+    "NOTICE": "sha256-0c44661e06a13acedf799203a072b28f36c64c9cd5e0d90a0b45d92580a9018c"
   }
 }
