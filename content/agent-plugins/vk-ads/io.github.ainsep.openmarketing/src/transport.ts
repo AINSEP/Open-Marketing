@@ -29,6 +29,7 @@ export function createVkAdsAdapter(required: VkDependencies): VkAdsAdapter {
     let result: Outcome<VkResult>;
     try {
       deadline = required.deadline({ timeoutMs: 15000 });
+      // JINI gap: this deadline port injects an AbortSignal, while createDeadlineSignal takes a cancellable wait.
       const signal = options?.signal ? AbortSignal.any([options.signal, deadline]) : deadline;
       const token = await resolveToken(runtime, { signal });
       result = token.ok ? await read(runtime, { signal, token: token.value }) : token;

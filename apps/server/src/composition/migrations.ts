@@ -42,6 +42,7 @@ export const migrationManifest = [
     { version: 37, feature: 'server', local: 11, path: 'apps/server/migrations/0011_email_drafts.sql' },
     { version: 38, feature: 'server', local: 12, path: 'apps/server/migrations/0012_collections.sql' },
     { version: 39, feature: 'server', local: 13, path: 'apps/server/migrations/0013_reports_audience.sql' },
+    { version: 40, feature: 'server', local: 14, path: 'apps/server/migrations/0014_assistant_event_log.sql' },
 ] as const;
 
 /** Load trusted scripts through injected filesystem access; validate the full batch before execution.

@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import { z } from "zod";
+import { createDeadlineSignal, readFetchResponseText, ResponseLimitExceededError } from "@jini-ai/platform/fetch-with-timeout";
 import type { CallContext, CallOptions, ClockPort, ObserverPort, Outcome, PluginCapabilityDependencies, ServiceContext } from "@open-marketing/contracts";
 import { callContextSchema, metricBatchSchema, parseBoundary, parseExactIntegerJson, pluginConfigurationSchema, serviceContextSchema } from "@open-marketing/contracts";
 import { failure, parse, success, id, numericId, object, text } from "./schema.ts";
@@ -31,7 +32,8 @@ export function createCallTransport(required: { dependencies: PluginCapabilityDe
   if (!limit.ok) return limit;
   const { scope, connectionId, accountId } = configuration.value;
   const binding = { scope, connectionId, customerId: accountId };
-  const signal = readSignal({ signal: optional?.signal });
+  // JINI gap: this factory returns a reusable transport without an invocation-end disposal hook.
+  const signal = AbortSignal.any([AbortSignal.timeout(30000), ...(optional?.signal ? [optional.signal] : [])]);
   const transport = createGoogleRestTransport({ binding,
     credentials: { access: async () => {
       const credential = await dependencies.credentials.access({ connectionId, accountId }, { ...optional, signal });
@@ -42,13 +44,10 @@ export function createCallTransport(required: { dependencies: PluginCapabilityDe
         ...(developerToken === undefined ? {} : { developerToken }), ...(loginCustomerId === undefined ? {} : { loginCustomerId }) } });
     } },
     pacing: { ...dependencies, dailyOperationsLimit: limit.value },
-    http: createHttpAdapter({ fetch: dependencies.fetch, pacedFetch: dependencies.pace?.fetch, observer: dependencies.observer, signal }),
+    http: createHttpAdapter({ fetch: dependencies.fetch, pacedFetch: dependencies.pace?.fetch,
+      observer: dependencies.observer, signal, retainCallerSignal: true }),
   });
   return success({ value: { binding, transport, configuration: configuration.value } });
-}
-/** Caller cancellation can only shorten the shared 30s call deadline. O(1), no I/O. */
-export function readSignal({ signal }: { signal?: AbortSignal }): AbortSignal {
-  return AbortSignal.any([AbortSignal.timeout(30000), ...(signal ? [signal] : [])]);
 }
 /** OAuth credentials remain in the server/plugin path. Fixed Search and Data Manager
  * endpoints, per-advertiser credential lookup, no retries or legacy upload.
@@ -215,7 +214,9 @@ function endpoint(required: { binding: Pick<AccountBinding, "scope" | "connectio
  * are disabled. Both methods combine cancellation with 15s/1MiB ceilings and emit sanitized observations.
  * @complexity O(b), b<=1MiB time/space; one request, no polling.
  * @example createHttpAdapter({ fetch: hostFetch, observer }) */
-type HttpDependencies = { fetch: typeof fetch; pacedFetch?: NonNullable<AdsPacing["pace"]>["fetch"]; observer: ObserverPort; signal?: AbortSignal };
+type HttpDependencies = { fetch: typeof fetch; pacedFetch?: NonNullable<AdsPacing["pace"]>["fetch"];
+  observer: ObserverPort; signal?: AbortSignal; retainCallerSignal?: boolean };
+type HttpReply = { status: number; body: unknown; requestId?: string };
 
 export function createHttpAdapter(required: HttpDependencies): HttpPort {
   return {
@@ -232,63 +233,61 @@ function permittedDestination(required: { url: string; method: "POST" | "GET" })
   return parse({ schema: id, input: url.searchParams.get("requestId") }).ok;
 }
 /** Catch fetch/JSON failures only at the real adapter edge, preserving typed errors. */
-async function httpRequest(required: HttpDependencies & { input: HttpRequest & { body?: string } }, optional: { method: "POST" | "GET" }): Promise<Outcome<{ status: number; body: unknown; requestId?: string }>> {
+async function httpRequest(required: HttpDependencies & { input: HttpRequest & { body?: string } }, optional: { method: "POST" | "GET" }): Promise<Outcome<HttpReply>> {
   const { input } = required;
   if (!permittedDestination({ url: input.url, method: optional.method })) return failure({ code: "forbidden", message: "HTTP destination is outside Google plugin scope" });
   const maxBytes = Math.min(input.maxBytes, 1048576);
   if (Buffer.byteLength(input.body ?? "") > maxBytes) return failure({ code: "limit_exceeded", message: "Vendor request exceeds payload bound" });
-  let outcome: Outcome<{ status: number; body: unknown; requestId?: string }>;
+  let outcome: Outcome<HttpReply>;
+  const deadline = createDeadlineSignal({ waitMs: Math.min(input.timeoutMs, 15000) }, { signal: required.signal });
+  // JINI gap: disposing the HTTP deadline detaches its parent. The canonical host keeps observing caller cancellation.
+  const signal = required.retainCallerSignal && required.signal ? AbortSignal.any([deadline.signal, required.signal]) : deadline.signal;
   try {
-    const timeout = AbortSignal.timeout(Math.min(input.timeoutMs, 15000));
-    const signal = required.signal ? AbortSignal.any([required.signal, timeout]) : timeout;
-    const reply = await fetchAdmitted({ ...required, url: input.url, admit: input.admit,
+    outcome = await fetchAdmitted({ ...required, url: input.url, admit: input.admit, maxBytes,
       init: { method: optional.method, headers: input.headers, body: input.body, redirect: "error", signal } });
-    outcome = reply.ok ? await decodeReply({ response: reply.value, url: input.url, maxBytes }) : reply;
   } catch { outcome = failure({ code: "unavailable", message: "Google transport outcome is unknown" }); }
+  finally { deadline.dispose(); }
   observe({ observer: required.observer, input, outcome: outcome.ok ? "received" : outcome.error.code });
   return outcome;
 }
 async function fetchAdmitted(required: Pick<HttpDependencies, "fetch" | "pacedFetch"> & {
-  url: string; init: RequestInit & { signal: AbortSignal }; admit?: HttpRequest["admit"];
-}): Promise<Outcome<Response>> {
-  const { url, init, admit, pacedFetch } = required;
+  url: string; init: RequestInit & { signal: AbortSignal }; admit?: HttpRequest["admit"]; maxBytes: number;
+}): Promise<Outcome<HttpReply>> {
+  const { url, init, admit, pacedFetch, maxBytes } = required;
+  const classify = ({ response }: { response: Response }) => decodeReply({ response, url, maxBytes, signal: init.signal });
   if (!admit || !pacedFetch) {
     const admission = admit?.({});
     if (admission && !admission.ok) return admission;
-    return success({ value: await required.fetch(url, init) });
+    return classify({ response: await required.fetch(url, init) });
   }
   let admission: Outcome<void> | undefined;
   try {
-    return success({ value: await pacedFetch({ url, init, admit: () => (admission = admit({})),
-      classify: async ({ response }) => response }) });
+    return await pacedFetch({ url, init, admit: () => (admission = admit({})), classify });
   } catch (error) {
     if (admission && !admission.ok) return admission;
     throw error;
   }
 }
 
-async function decodeReply(required: { response: Response; url: string; maxBytes: number }): Promise<Outcome<{ status: number; body: unknown; requestId?: string }>> {
-  const { response, url, maxBytes } = required;
-  const body = await readBody({ response, maxBytes });
+async function decodeReply(required: { response: Response; url: string; maxBytes: number; signal: AbortSignal }): Promise<Outcome<HttpReply>> {
+  const { response, url, maxBytes, signal } = required;
+  const body = await readBody({ response, maxBytes, signal });
   // HTTP 429 is sufficient quota evidence even when the Ads error body cannot be decoded.
   if (!body.ok && response.status === 429 && url.startsWith("https://googleads.googleapis.com/")) return success({ value: { status: 429, body: null } });
   if (!body.ok) return body;
   return success({ value: { status: response.status, body: body.value, ...requestId({ value: response.headers.get("request-id") }) } });
 }
 
-async function readBody(required: { response: Response; maxBytes: number }): Promise<Outcome<unknown>> {
-  if (!required.response.body) return failure({ code: "invalid_input", message: "Empty Google response" });
-  const reader = required.response.body.getReader();
-  const chunks: Uint8Array[] = [];
-  let size = 0;
-  while (true) {
-    const chunk = await reader.read();
-    if (chunk.done) break;
-    size += chunk.value.byteLength;
-    if (size > required.maxBytes) { await reader.cancel(); return failure({ code: "limit_exceeded", message: "Google response exceeds payload bound" }); }
-    chunks.push(chunk.value);
+async function readBody(required: { response: Response; maxBytes: number; signal: AbortSignal }): Promise<Outcome<unknown>> {
+  const { response, maxBytes, signal } = required;
+  if (!response.body) return failure({ code: "invalid_input", message: "Empty Google response" });
+  try {
+    const { text } = await readFetchResponseText({ response, maxResponseBytes: maxBytes, signal, result: "details" });
+    return parseExactIntegerJson({ text }, { numericTextKeys: ["conversions", "conversionsValue"] });
+  } catch (error) {
+    if (error instanceof ResponseLimitExceededError) return failure({ code: "limit_exceeded", message: "Google response exceeds payload bound" });
+    throw error;
   }
-  return parseExactIntegerJson({ text: Buffer.concat(chunks).toString("utf8") }, { numericTextKeys: ["conversions", "conversionsValue"] });
 }
 function requestId(required: { value: string | null }): { requestId?: string } {
   const parsed = parse<string>({ schema: id, input: required.value });
@@ -328,7 +327,7 @@ export async function readAccount(required: { dependencies: ReadDependencies; co
 export async function search(required: { dependencies: ReadDependencies; context: CallContext; query: string }, optional?: CallOptions): Promise<ReturnType<typeof metricSearchRows>> {
   if (optional?.signal?.aborted) return failure({ code: "cancelled", message: "Google read cancelled" });
   const result = await required.dependencies.transport.request({ method: "search", context: required.context, operationId: required.context.correlationId, body: { query: required.query } });
-  if (!result.ok) return result;
   if (optional?.signal?.aborted) return failure({ code: "cancelled", message: "Google read cancelled" });
+  if (!result.ok) return result;
   return metricSearchRows({ value: result.value });
 }

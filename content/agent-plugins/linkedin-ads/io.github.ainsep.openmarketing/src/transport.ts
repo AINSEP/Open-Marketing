@@ -184,6 +184,7 @@ export async function requestLinkedIn(required: { fetch: typeof fetch; request: 
   if (optional?.signal?.aborted) return failure({ code: "cancelled" });
   if (Buffer.byteLength(required.request.body ?? "") > 65536) return failure({ code: "limit_exceeded" });
   const deadline = AbortSignal.timeout(15000);
+  // JINI gap: this deadline port injects an AbortSignal, while createDeadlineSignal takes a cancellable wait.
   const signal = AbortSignal.any([deadline, optional?.signal ?? deadline]);
   try {
     const response = await required.fetch(required.request.url, {

@@ -41,13 +41,13 @@ export async function loadAddonModule(required: { moduleUrl: string }): Promise<
  * Paths are supplied by composition, independent of cwd; no resource is opened by this factory.
  * @example const io = createNodeBootIo({ projectRoot, studioRoot, ready });
  */
-export function createNodeBootIo(required: { projectRoot: string; studioRoot: string; ready: ServerBootIo['ready'] }, optional: { studioDevUrl?: string } = {}): ServerBootIo {
+export function createNodeBootIo(required: { projectRoot: string; studioRoot: string; ready: ServerBootIo['ready'] }, optional: { studioDevUrl?: string; mediaShareFetch?: typeof fetch } = {}): ServerBootIo {
     const require = createRequire(import.meta.url);
     return { ...required, fs, ...(optional.studioDevUrl ? { studioAsset: createStudioDevProxy({ devUrl: optional.studioDevUrl, fetch }) } : {}), createNodeListener, openSqlite: ({ path }) => new Database(path), loadPluginModule,
         randomToken: () => randomBytes(32).toString('hex'),
         addonEffects: input => createNodeAddonEffects({ ...input, loadModule: loadAddonModule }),
         addonYaml: { read: readAddonYaml }, oauth: createOAuthHttp({}),
-        mediaSharePlugins: ({ env }) => loadMediaSharePlugins({ ...required, env, fetch,
+        mediaSharePlugins: ({ env }) => loadMediaSharePlugins({ ...required, env, fetch: optional.mediaShareFetch ?? fetch,
             entries: ({ path }) => fs.readdir(path), read: async ({ path }) => Buffer.from(await readLocalFile({ fs, path, maxBytes: 4096 })).toString('utf8'),
             registryJson: ({ path }) => require(path) as unknown, load: loadPluginModule }),
         addonFederation: createNodeFederationEffects({ fetch, stdio: input => new StdioClientTransport(input) }),

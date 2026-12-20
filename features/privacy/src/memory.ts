@@ -35,6 +35,7 @@ export function createMemoryPrivacyRepo(_required: Record<string, never>): Priva
       const key = scopeKey({ scope: input.context.scope, id: parsed.value.requestId });
       const previous = requests.get(key);
       if (!previous) return failure({ code: "unavailable", message: "Erasure request missing" });
+      if (input.expectedPhase !== undefined && (previous.phase !== input.expectedPhase || previous.status === "complete")) return failure({ code: "conflict", message: "Erasure phase already advanced" });
       const denied = checkTransition({ previous, next: parsed.value });
       if (denied) return denied;
       requests.set(key, parsed.value);
