@@ -266,6 +266,20 @@ it('Jini commits acceptance before launch; exact duplicates persist once, change
    .toEqual([{ cursor: 1, event: 'started', data: JSON.stringify(first), dedupe_key: first.eventId }]);
  } finally { f.close(); }
 });
+it('persists the redacted launch refusal on the accepted run', async () => {
+ const f = await fixture();
+ const refusal = { ok: false, error: { code: 'unavailable', message: 'Agent launch failed. token=fixture-secret', retryable: false } } as const;
+ let runId = '';
+ try {
+  const started = await f.runs.start({ context, prompt: 'question', async launch(input) { runId = input.runId; return refusal; } });
+  const detail = 'Agent launch failed. token=[REDACTED:labeled_secret]';
+  expect(started).toEqual({ ...refusal, error: { ...refusal.error, message: detail } });
+  const page = value({ result: await f.runs.events({ context, runId, after: 0 }) });
+  expect(page.status).toBe('interrupted');
+  expect(page.events).toMatchObject([{ kind: 'error', sequence: 1,
+   payload: { code: 'unavailable', detail } }]);
+ } finally { f.close(); }
+});
 it('a run still runs past the old five minute limit and is interrupted at its one real deadline', async () => {
  const f = await fixture();
  try {

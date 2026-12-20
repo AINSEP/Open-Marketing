@@ -3,6 +3,7 @@ import type { I18nContextValue } from '@jini-ai/ui';
 import { assistantRunFieldMessage } from '@open-marketing/contracts';
 
 type Text = I18nContextValue['t'];
+export const failureDetailSeparator = '\nDetails: ';
 export const unconfirmedStartNotice = "We couldn't confirm your message. Check saved chat before sending again.";
 
 /** Translate presentation strings as they cross into Jini, preserving stored and live run data. */
@@ -33,6 +34,10 @@ function translatedError({ error, t }: { error: Error; t: Text }): Error {
 
 /** Translate the stable run rejection copy with its wire field kept searchable. */
 export function localizeChatRunNotice({ message, t }: { message: string; t: Text }): string {
+  const detailAt = message.indexOf(failureDetailSeparator);
+  if (detailAt >= 0) return t(message.slice(0, detailAt)) + '\n' + t('Details: {detail}', {
+    detail: message.slice(detailAt + failureDetailSeparator.length),
+  });
   const recoveryPrefix = unconfirmedStartNotice + ' ';
   if (message.startsWith(recoveryPrefix)) return t(unconfirmedStartNotice) + ' ' + message.slice(recoveryPrefix.length);
   const field = /\(([a-z][A-Za-z0-9.]{0,79})\)/.exec(message)?.[1];

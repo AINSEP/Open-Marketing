@@ -66,7 +66,9 @@ export interface CallOptions { readonly signal?: AbortSignal }
 export interface ClockPort { now(required: Record<string, never>): number }
 export interface IdPort { next(required: Record<string, never>): string }
 export interface ObserverEvent { readonly operation: string; readonly outcome: string; readonly correlationId: string; readonly traceId: string; readonly runId?: string;
- readonly operationId?: OperationId; readonly argumentsDigest?: string; readonly initiator?: Principal['kind'] }
+ readonly operationId?: OperationId; readonly argumentsDigest?: string; readonly initiator?: Principal['kind'];
+ /** Upstream HTTP status and redacted diagnostic from the server model broker. */
+ readonly status?: number; readonly vendorMessage?: string }
 export interface ObserverPort { observe(required: ObserverEvent): void }
 export const pageQuerySchema = z.strictObject({ limit: z.number().int().min(1).max(100).describe('Maximum records to return in this page.'), cursor: idSchema.optional().describe('Continuation cursor returned by the previous page. Omit for the first page.') });
 export type PageQuery = z.infer<typeof pageQuerySchema>;

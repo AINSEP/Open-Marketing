@@ -108,6 +108,27 @@ function scopedCommand({ name }: { name: string }): OmToolDefinition {
         inputSchema: { type: 'object' }, parse: () => ({ ok: true, value: {} }), invoke: async () => ({ ok: true, value: {} }) };
 }
 
+it('returns catalog ownership as MCP metadata only when a plugin command runs', async () => {
+    const sourcePackage = { id: 'fixture-plugin', name: 'Fixture Plugin' };
+    const plugin = { ...scopedCommand({ name: 'fixture_lookup' }), sourcePackage };
+    const guidance = { ...scopedCommand({ name: 'fixture_guidance' }), sourcePackage, addonId: sourcePackage.id };
+    const core = scopedCommand({ name: 'fixture_core_lookup' });
+    const binding = createOmCommandBinding({
+        catalog: async () => ({ ok: true, value: [plugin, guidance, core] }),
+        admitted: () => ({ ok: true, value: undefined }),
+        dispatch: async () => ({ ok: true, value: { status: 'completed', output: { count: 3 } } }),
+    });
+    const host = { callContext, operationId: context.operationId };
+    const reply = await binding.call({ ...host, ...scriptedCall(plugin.name, {}) });
+    expect(reply._meta).toMatchObject({ 'io.github.ainsep.openmarketing/toolPlugin': sourcePackage });
+    expect(reply.content).toEqual([{ type: 'text', text: '{"status":"completed","output":{"count":3}}' }]);
+    for (const call of [scriptedCall(guidance.name, {}), scriptedCall(core.name, {}),
+        { name: META_TOOLS.describe, input: { id: plugin.name } }]) {
+        const untouched = await binding.call({ ...host, ...call });
+        expect(untouched._meta).toBeUndefined();
+    }
+});
+
 it('preserves the typed OM refusal for an unavailable command without dispatching it', async () => {
     const unavailableReason = 'This command requires a verified financial quote.';
     const tool = { ...scopedCommand({ name: 'fixture_unavailable' }), unavailableReason, policy: 'generation' as const };

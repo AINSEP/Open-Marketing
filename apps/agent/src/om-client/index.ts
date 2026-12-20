@@ -3,7 +3,7 @@ import { addonZipExtension } from '@open-marketing/contracts';
 import { z } from 'zod';
 import { readFetchResponseText } from '@jini-ai/platform/fetch-with-timeout';
 import { readDelegatedOperationReceipt } from '@jini-ai/protocol';
-import { assistantContextSchema, appErrorSchema, boundedJsonSchema, chatDocumentMaxBytes, chatImageMaxBytes, chatMaxImages, confirmationCardSchema, idSchema, parseBoundary, toolDescriptorSchema, toolOperationSchema, toolResultSchema } from "@open-marketing/contracts";
+import { agentPluginUsageItemSchema, assistantContextSchema, appErrorSchema, boundedJsonSchema, chatDocumentMaxBytes, chatImageMaxBytes, chatMaxImages, confirmationCardSchema, idSchema, parseBoundary, toolDescriptorSchema, toolOperationSchema, toolResultSchema } from "@open-marketing/contracts";
 import type { AppError, Outcome, ObserverPort, StartRunRequest, ToolCall, ToolResult } from "@open-marketing/contracts";
 import type { ModelToolReply, RunDocument } from '../ports.js';
 /** All tool traffic uses fixed OM routes and the same bounded callback adapter. */
@@ -24,7 +24,8 @@ const rpcToolsSchema = z.object({ jsonrpc: z.literal('2.0'), id: idSchema,
   inputSchema: boundedJsonSchema.pipe(z.record(z.string(), z.json())), annotations: z.object({ readOnlyHint: z.boolean().optional() }).optional() })).max(100) }) });
 const rpcCallSchema = z.object({ jsonrpc: z.literal('2.0'), id: idSchema,
  result: z.object({ content: z.array(z.object({ type: z.literal('text'), text: z.string().max(131072) })).min(1).max(8),
-  isError: z.boolean().optional(), structuredContent: boundedJsonSchema.optional() }) });
+  isError: z.boolean().optional(), structuredContent: boundedJsonSchema.optional(),
+  _meta: z.object({ 'io.github.ainsep.openmarketing/toolPlugin': agentPluginUsageItemSchema.optional().catch(undefined) }).optional() }) });
 
 /** Discover the run's model and CLI tools from the authoritative server. */
 async function modelTools(required: ModelTransport): Promise<Outcome<readonly import('@open-marketing/contracts').ToolDescriptor[]>> {
@@ -42,7 +43,9 @@ async function modelToolCall(required: ModelTransport & { call: ToolCall }): Pro
   method: 'tools/call', params: { name: required.call.name, arguments: required.call.input } }, schema: rpcCallSchema });
  if (!reply.ok) return recoverDelegatedReply({ ...required, error: reply.error });
  if (reply.value.id !== required.call.operationId) return { ok: false, error: { code: 'protocol_mismatch', message: 'MCP response identity differs', retryable: false } };
- return modelToolResult({ call: required.call, result: reply.value.result });
+ const result = modelToolResult({ call: required.call, result: reply.value.result });
+ const toolPlugin = reply.value.result._meta?.['io.github.ainsep.openmarketing/toolPlugin'];
+ return result.ok && toolPlugin ? { ...result, toolPlugin } : result;
 }
 
 function modelToolResult({ call, result }: { call: ToolCall; result: z.infer<typeof rpcCallSchema>['result'] }): ModelToolReply {
