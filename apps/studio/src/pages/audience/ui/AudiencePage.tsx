@@ -27,6 +27,7 @@ export function AudiencePage(props: AudienceProps) {
         <th scope="col">{t('Full name')}</th><th scope="col">{t('Source')}</th><th scope="col">{t('Stage')}</th><th scope="col">{t('Tags')}</th><th scope="col">{t('Added')}</th>
       </tr></thead><tbody>{audience.rows.map(renderRow)}</tbody></table>
     </div>
+    {audience.contact && <ContactDetail contact={audience.contact} />}
     {audience.detail && <Detail detail={audience.detail} busy={audience.busy} />}
   </section>;
 }
@@ -49,11 +50,19 @@ function Row({ row }: { row: AudienceRowView }) {
   const { t, locale } = useI18n();
   const added = row.added ? new Intl.DateTimeFormat(locale, { dateStyle: 'medium' }).format(row.added) : '';
   const name = row.kind === 'contact' ? t('Contact without a lead') : row.name ?? t('Unnamed lead');
-  return <tr data-agent-selection="row" data-agent-selection-id={row.id}>
-    <th scope="row">{row.onSelect ? <button type="button" className="link-button" onClick={row.onSelect}
-      {...agentHandle({ handle: 'audience-row-' + agentHandleSegment({ value: row.id }) }, { label: name, role: 'button' })}>{name}</button> : name}</th>
+  return <tr className="audience-person" onClick={row.onSelect} data-agent-selection="row" data-agent-selection-id={row.id}>
+    <th scope="row"><button type="button" className="link-button"
+      {...agentHandle({ handle: 'audience-row-' + agentHandleSegment({ value: row.id }) }, { label: name, role: 'button' })}>{name}</button></th>
     <td>{row.source}</td><td>{row.stage ? t(row.stage) : ''}</td><td>{row.tags}</td><td>{added}</td>
   </tr>;
+}
+
+function ContactDetail({ contact }: { contact: NonNullable<Audience['contact']> }) {
+  const { t, locale } = useI18n();
+  return <aside className="audience-detail" aria-label={t('Details')}>
+    <h3>{t('Contact without a lead')}</h3>
+    {contact.createdAt > 0 && <p>{t('Added')}: {new Intl.DateTimeFormat(locale, { dateStyle: 'medium' }).format(contact.createdAt)}</p>}
+  </aside>;
 }
 
 function Detail({ detail, busy }: { detail: NonNullable<Audience['detail']>; busy: boolean }) {

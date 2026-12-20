@@ -65,10 +65,12 @@ const stageCopy = { new: 'New', qualified: 'Qualified', won: 'Won', disqualified
 
 /** Display rows with bound handlers; the page renders them without defining functions. */
 function rowView({ row, select }: { row: AudienceRow; select: (input: { id: string }) => void }) {
-  if (row.kind === 'contact') return { key: 'contact:' + row.id, id: row.id, kind: row.kind, name: null, source: '', stage: null, tags: '', added: row.createdAt, onSelect: undefined };
+  const key = row.kind + ':' + row.id;
+  const onSelect = () => select({ id: key });
+  if (row.kind === 'contact') return { key, id: row.id, kind: row.kind, name: null, source: '', stage: null, tags: '', added: row.createdAt, onSelect };
   const { lead } = row;
-  return { key: 'lead:' + row.id, id: row.id, kind: row.kind, name: lead.manual?.name ?? null, source: lead.manual?.source ?? '', stage: stageCopy[lead.stage],
-    tags: (lead.tags ?? []).join(', '), added: lead.createdAt, onSelect: () => select({ id: row.id }) };
+  return { key, id: row.id, kind: row.kind, name: lead.manual?.name ?? null, source: lead.manual?.source ?? '', stage: stageCopy[lead.stage],
+    tags: (lead.tags ?? []).join(', '), added: lead.createdAt, onSelect };
 }
 export type AudienceRowView = ReturnType<typeof rowView>;
 
@@ -138,12 +140,12 @@ export function useAudience(required: AudienceProps) {
   }
   const rows = audienceRows({ snapshot, filtered: Boolean(filters.query || filters.segmentId) });
   const segment = snapshot.segments.find(item => item.segmentId === filters.segmentId) ?? null;
-  const chosen = rows.find(row => row.id === selected);
+  const chosen = rows.find(row => row.kind + ':' + row.id === selected);
   const lead = chosen?.kind === 'lead' ? chosen.lead : null;
   const detail = lead && { name: lead.manual?.name ?? null, source: lead.manual?.source ?? null,
     tags: (lead.tags ?? []).map(tag => ({ tag, onRemove: () => void changeTag({ lead, tag, present: false }) })),
     onAddTag: (event: FormEvent<HTMLFormElement>) => addTag({ event, lead }) };
   const actions = segment && { name: segment.name, onSend: (event: FormEvent<HTMLFormElement>) => void send({ event, segment }), onDelete: () => void removeSegment({ segment }) };
-  return { rows: rows.map(row => rowView({ row, select: ({ id }) => setSelected(id) })), segments: snapshot.segments, actions, detail, filters,
+  return { rows: rows.map(row => rowView({ row, select: ({ id }) => setSelected(id) })), segments: snapshot.segments, actions, detail, contact: chosen?.kind === 'contact' ? chosen : null, filters,
     busy: busy || operation.waiting, error, notice, search, chooseSegment };
 }

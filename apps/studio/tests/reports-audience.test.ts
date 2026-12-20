@@ -96,7 +96,8 @@ it('lists leads and lead-less contacts in one table, searches, filters by segmen
     render(createElement(AudiencePage, { api: f.api, runtime: f.runtime }));
     const people = await screen.findByRole('region', { name: 'People' });
     await within(people).findByRole('button', { name: 'Ada' });
-    expect(within(people).getByText('Contact without a lead')).toBeTruthy();
+    fireEvent.click(within(people).getByRole('row', { name: /Contact without a lead/ }));
+    expect(within(await screen.findByRole('complementary', { name: 'Details' })).getByRole('heading', { name: 'Contact without a lead' })).toBeTruthy();
     expect(within(people).getAllByRole('row')).toHaveLength(4);
     fireEvent.change(screen.getByLabelText('Search by name or source'), { target: { value: 'ada' } });
     fireEvent.click(screen.getByRole('button', { name: 'Search' }));
@@ -104,7 +105,7 @@ it('lists leads and lead-less contacts in one table, searches, filters by segmen
     await waitFor(() => expect(within(people).queryByText('Contact without a lead')).toBeNull());
     fireEvent.change(screen.getByLabelText('Segment'), { target: { value: 'seg' } });
     await waitFor(() => expect(within(people).queryByRole('button', { name: 'Bo' })).toBeNull());
-    fireEvent.click(within(people).getByRole('button', { name: 'Ada' }));
+    fireEvent.click(within(people).getByRole('row', { name: /Ada/ }));
     const detail = await screen.findByRole('complementary', { name: 'Details' });
     fireEvent.change(within(detail).getByLabelText('New tag'), { target: { value: 'VIP' } });
     fireEvent.click(within(detail).getByRole('button', { name: 'Add tag' }));
