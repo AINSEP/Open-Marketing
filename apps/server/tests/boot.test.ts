@@ -12,6 +12,7 @@ import Database from 'better-sqlite3';
 import * as fs from 'node:fs/promises';
 import { randomUUID } from 'node:crypto';
 import { tmpdir } from 'node:os';
+import { bundledFixtureAddons } from './addon-roster.js';
 import { removeStateRoot } from './state-root.js';
 import { fileURLToPath } from 'node:url';
 import { join } from 'node:path';
@@ -954,7 +955,7 @@ it('local access rejects cross-site OAuth navigation and presents a same-origin 
 it('publishes lead-form edits as a new version and refuses edits to a stale publication', async () => {
     const f = await createFixture({});
     try {
-        const booted = await f.start({});
+        const booted = await f.start({ io: { addonEffects: bundledFixtureAddons({ io: f.io, pluginIds: [] }) } });
         if (!booted.ok) throw new Error(booted.error.message);
         const owner = await readLocalOwner({ fs, stateRoot: f.stateRoot });
         if (!owner.ok) throw new Error(owner.error.message);
