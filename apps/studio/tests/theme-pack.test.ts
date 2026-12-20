@@ -90,8 +90,8 @@ it.each([...themeIds, "accents"])("keeps %s scoped, token-only and within the CS
     expect(block.body.split(";").map(part => part.trim()).filter(Boolean).every(part => /^--jini-[\w-]+:/.test(part))).toBe(true);
   }
 });
-it("imports all six themes once, with accents last and no missing Quiet import", () => {
-  expect(readCss({ name: "index" }).trim().split("\n")).toEqual(["modernist", ...themeIds, "accents"].map(id => `@import "./${id}.css";`));
+it("imports every built-in theme and its shared tokens once, with accents last", () => {
+  expect(readCss({ name: "index" }).trim().split("\n")).toEqual(["modernist", ...themeIds, "palette-defaults", "graphite", "daybreak", "accents"].map(id => `@import "./${id}.css";`));
 });
 it.each(states)("ships material roles and AA pairs for $id/$scheme", state => {
   const authored = palette(state);
