@@ -39,7 +39,7 @@ import type { OmTools, OmToolDefinition } from '../om-tools.js';
 import type { YamlReaderPort } from '@jini-ai/agentic/skills/install';
 import type { ExternalMcpSessions } from '../external-mcp.js';
 import { bindAddonFederationSessions } from './addon-federation.js';
-import { bindAgentPluginBackends, bindAgentPluginJobs, countAddonJobs, deploymentName, deploymentRedirect } from './agent-plugin-backends.js';
+import { bindAgentPluginBackends, bindAgentPluginJobs, countAddonJobs } from './agent-plugin-backends.js';
 import type { AgentPluginEffects } from './agent-plugin-backends.js';
 import type { AddonFederationEffects } from './addon-federation.js';
 /** Sole server resource composition. Imports and factories are inert; boot is explicitly effectful. */
@@ -585,8 +585,7 @@ export async function bootServer(required: {
                 ], input, observer: required.observer });
                 if (extra.some(tool => tool.name === savedResultsToolName))
                     return localFailure({ code: 'conflict', message: 'Tool catalog contains the reserved saved-results name' });
-                value.push(...extra.map(tool => tool.name.startsWith('vendor_') && tool.name.endsWith('_' + deploymentName)
-                    ? { ...tool, unavailableReason: deploymentRedirect } : tool));
+                value.push(...extra);
                 return { ok: true, value };
             };
         services.tracking = bindTracking({ host: pluginBackends, accounts: services.accountBindings!, webEvents: identity.webEvents, forms: forms.forms, publicOrigin: config.value.publicOrigin });

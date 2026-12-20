@@ -75,7 +75,6 @@ type WebhookEntry = (input: { dependencies: PluginCapabilityDependencies; rawBod
     headers: Readonly<Record<string, string | undefined>>; path: string }, options?: CallOptions) => Promise<Outcome<{ events: readonly unknown[] }>>;
 type DeploymentCheckpoint = (input: { step: string; phase: string; references?: unknown; record?: unknown }) => Promise<Outcome<void>>;
 export const deploymentName = 'campaign_deploy_paused';
-export const deploymentRedirect = 'Use the owning exact campaign launch';
 
 /** Read enabled installed modules on catalog discovery; namespaces contain no retained credentials.
  * Each call resolves lifecycle/account state again. A broken plugin contributes only an unavailable
@@ -996,7 +995,7 @@ function deploymentContribution(required: { module: Namespace }): Contribution[]
         || typeof required.module.readCampaignDeployment !== 'function') return [];
     const plan = z.toJSONSchema(schema, { io: 'input' });
     if (plan.not && Object.keys(plan.not).length === 0) return []; // A reject-all placeholder is not a deployment command.
-    return [{ name: deploymentName, description: 'Fixed PAUSED/DRAFT creation sequence through the owning campaign workflow', effects: ['write'],
+    return [{ name: deploymentName, description: 'Create a PAUSED/DRAFT campaign after exact owner approval', effects: ['write'],
         inputSchema: { type: 'object', properties: { plan }, required: ['plan'], additionalProperties: false },
         parse: input => { const parsed = z.strictObject({ plan: boundedJsonSchema }).safeParse(input.input);
             if (!parsed.success) return localFailure({ code: 'invalid_input', message: 'Invalid deployment plan' });
@@ -1433,6 +1432,7 @@ function definition(required: Omit<Execution, 'input' | 'signal'>): OmToolDefini
     return { name, description: contribution.description, sourcePackage: { id: pluginId, name: pluginId }, capability: pluginId + ': ' + contribution.name,
         effects, policy, revision: state.revision, bindOperationId: true, inputSchema: toolDescriptorSchema.shape.inputSchema.parse(inputSchema), unavailableReason,
         modelInputSchema: toolDescriptorSchema.shape.inputSchema.safeParse(modelSelectionInput({ inputSchema, metadata: state.metadata, name: contribution.name })).data,
+        ...(contribution.name === deploymentName ? { exactApproval: true as const } : {}),
         safety: dependencies.safety, ownerOnly: contribution.ownerOnly, connectionOnly: contribution.connectionOnly, typedCapability: contribution.capability?.capabilityId,
         parse: input => parseSelection({ contribution, input: input.input }),
         prepareEffect: async input => {
@@ -1626,18 +1626,29 @@ async function invoke(required: Omit<Execution, 'input' | 'signal'> & { invocati
         if (!await bindingCurrent(execution)) return localFailure({ message: 'Plugin unadmitted, disabled or account binding unavailable' });
         const allowed = invocationAllowed(execution);
         if (!allowed.ok) return allowed;
+        if (required.contribution.name === deploymentName && !required.invocation.reviewed)
+            return localFailure({ code: 'forbidden', message: 'Campaign deployment requires exact approval' });
         const execute = () => executePlugin(execution);
         if (read) return await execute();
-        const dispatch = () => required.dependencies.jobs.dispatch({ context: execution.context, pluginId: required.pluginId, input: parsed.value, execute });
+        const dispatch = () => required.dependencies.jobs.dispatch({ context: execution.context, pluginId: required.pluginId, input: parsed.value,
+            execute: ({ jobId }) => required.contribution.name === deploymentName
+                ? dispatchReviewedDeployment({ execution, jobId, reviewed: required.invocation.reviewed }) : execute() });
         if (required.invocation.permit && required.invocation.authorization?.campaignApproval) return await execute();
         return await writeWithBarrier({ execution, execute: dispatch });
     } catch { return localFailure({ message: 'Plugin binding failed; reconcile any submitted operation' }); }
 }
+function dispatchReviewedDeployment({ execution, jobId, reviewed }: { execution: Execution; jobId: string; reviewed: Invocation['reviewed'] }): Promise<Outcome<unknown>> {
+    if (!reviewed) return Promise.resolve(localFailure({ code: 'forbidden', message: 'Campaign deployment requires exact approval' }));
+    const { context, dependencies, input } = execution;
+    return dispatchPausedCampaign({ ...execution, campaignHandoff: { writeStarted: false },
+        checkpoint: evidence => dependencies.jobs.checkpoint({ context, jobId, event: 'campaign_step.' + input.operationId + '.' + evidence.step,
+            evidence: { ...evidence, operationId: input.operationId } }) });
+}
+
 /** Pure execution eligibility; stop/conversion authority never comes from a generic tool. */
 function invocationAllowed(required: Execution): Outcome<void> {
     const policy = toolPolicy({ effects: required.contribution.effects });
     if (policy === 'internal') return localFailure({ code: 'forbidden', message: 'Capability authority unavailable' });
-    if (required.contribution.name === deploymentName) return localFailure({ code: 'forbidden', message: deploymentRedirect });
     const reason = required.contribution.unavailableReason ?? unavailable({ ...required, policy });
     if (reason) return localFailure({ message: reason });
     return { ok: true, value: undefined };
