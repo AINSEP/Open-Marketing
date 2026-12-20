@@ -20,7 +20,7 @@ export async function readModelProviders(required: { context: CallContext; addon
 export async function readProvider(required: { discovery: Pick<AgentPluginDiscovery, 'state'>; pluginId: string }): Promise<Provider | undefined> {
  try {
   const state = await required.discovery.state(required);
-  if (!state?.enabled || !state.admitted || !Array.isArray(state.metadata.provides) || !state.metadata.provides.includes('model')) return undefined;
+  if (!state?.enabled || !Array.isArray(state.metadata.provides) || !state.metadata.provides.includes('model')) return undefined;
   const declaration = modelProviderSchema.safeParse(state.metadata.modelProvider);
   return declaration.success ? { id: required.pluginId, declaration: declaration.data } : undefined;
  } catch { return undefined; }

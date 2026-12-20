@@ -304,16 +304,21 @@ async function executeNative(required: NativeTurn): Promise<CliSession | undefin
   };
   const first = await runAttempt({ runId: input.run.runId, resume });
   if (!first.retry) return first.session;
-  try {
-   const fresh = await runAttempt({ runId: input.run.runId + ':fresh' });
-   return fresh.retry ? undefined : fresh.session;
-  } catch (error) {
-   const failure = cliFailureSchema.safeParse(error);
-   if (!first.detail) throw error;
-   throw { code: 'unavailable', category: 'cli_failed', ...failure.data, detail: first.detail };
-  }
+  return await retryNative({ runAttempt, runId: input.run.runId, detail: first.detail });
  } finally { await attachments?.close(); }
 }
+
+async function retryNative({ runAttempt, runId, detail }: { runAttempt: (input: { runId: string; resume?: CliSession }) => ReturnType<typeof executeNativeAttempt>; runId: string; detail?: string }): Promise<CliSession | undefined> {
+ try {
+  const fresh = await runAttempt({ runId: runId + ':fresh' });
+  return fresh.retry ? undefined : fresh.session;
+ } catch (error) {
+  if (!detail) throw error;
+  const failure = cliFailureSchema.safeParse(error);
+  throw { code: 'unavailable', category: 'cli_failed', ...failure.data, detail };
+ }
+}
+
 /** Reuse the existing private, read-only CLI working directory for both attachment types. */
 async function prepareCliAttachments(required: { deps: Dependencies; input: CliInput; cwd: string }) {
  const { deps, input } = required;
@@ -476,7 +481,7 @@ function boundNativeOutput(required: { child: ChildProcess; failed: Failed; stde
   if (bytes <= 2097152) return;
   required.child.stdout?.destroy(); required.child.stderr?.destroy(); required.failed({ category: 'cli_failed' });
  };
- const stderr = (chunk: Buffer | string): void => { required.stderr({ chunk }); data(chunk); };
+ const stderr: typeof data = (chunk: Buffer | string): void => { required.stderr({ chunk }); data(chunk); };
  const cleanup = (): void => { required.child.stdout?.off('data', data); required.child.stderr?.off('data', stderr); };
  required.child.stdout?.on('data', data); required.child.stderr?.on('data', stderr); required.child.once('close', cleanup);
 }

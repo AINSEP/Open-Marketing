@@ -25,7 +25,7 @@ function isScopedOwner(required: { context: CallContext }): boolean {
 /** A declaration is discovery metadata, never authority to load or send. O(descriptors), <=16. */
 function mailCandidate(required: { state: AgentPluginState | null }): required is { state: AgentPluginState } {
     const state = required.state;
-    if (!state?.enabled || !state.admitted) return false;
+    if (!state?.enabled) return false;
     const metadata = mailManifestExtensionSchema.safeParse(state.metadata);
     return metadata.success && (metadata.data.mailAdapters?.length ?? 0) > 0;
 }

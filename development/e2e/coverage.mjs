@@ -97,6 +97,9 @@ const routeChecks = {
     await scope.getByRole('button', { name: 'Resume browser actions', exact: true }).click();
     await scope.getByRole('heading', { name: 'Running', exact: true }).waitFor();
   },
+  '/settings/brand': ({ scope }) => scope.getByRole('region', { name: 'Brand profile', exact: true }).waitFor(),
+  '/settings/forms': ({ scope }) => scope.getByRole('region', { name: 'Published lead forms', exact: true }).waitFor(),
+  '/settings/messaging': ({ scope }) => scope.getByRole('heading', { name: 'Email sender', exact: true }).waitFor(),
   async appearance({ scope, page }) {
     const appearance = locator({ scope, handle: 'appearance-mode' });
     await appearanceChoices({ scope, page });

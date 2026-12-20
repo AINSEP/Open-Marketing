@@ -6,3 +6,4 @@ export { conversionGrantDictionaries } from './conversion-grants-i18n.js';
 export { messagingDictionaries } from './messaging-i18n.js';
 
 export { InstalledAgentAddons } from './ui/PackagePages.js';
+export { MessagingSettings } from './ui/MessagingSettings.js';

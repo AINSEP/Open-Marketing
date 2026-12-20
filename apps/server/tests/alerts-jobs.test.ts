@@ -547,7 +547,7 @@ it('preserves sender_not_bound and leaves the notice reservable when boot has no
     } finally { f.close(); }
 });
 
-it.each(['unselected', 'unconnected', 'two-connections', 'disabled', 'unadmitted', 'mismatched-connection'] as const)(
+it.each(['unselected', 'unconnected', 'two-connections', 'disabled', 'mismatched-connection'] as const)(
     'refuses %s without calling mail or reserving quota', async mode => {
         const f = fixture({});
         const mail = mailFixture({ fixture: f });
@@ -556,7 +556,6 @@ it.each(['unselected', 'unconnected', 'two-connections', 'disabled', 'unadmitted
             if (mode === 'unconnected') f.native.prepare("UPDATE om_credential_connection SET status='reconnect_required'").run();
             if (mode === 'two-connections') mail.connect({ connectionId: 'sender-b' });
             if (mode === 'disabled') mail.state.enabled = false;
-            if (mode === 'unadmitted') mail.state.admitted = false;
             const payload = { noticeId: 'notice', definitionDigest: ALERT_EMAIL_DEFINITION_DIGEST,
                 senderConnectionId: mode === 'mismatched-connection' ? 'old-sender' : f.senderConnectionId };
             const worker = createFormWorkers({ ...f, alertEmail: mail.alertEmail, forms: { async accept() { throw new Error('Unexpected forms'); } },

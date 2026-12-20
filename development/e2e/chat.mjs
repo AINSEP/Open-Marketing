@@ -109,7 +109,8 @@ async function answerCard({ page, card, approvalInCanvas, choice }) {
     .filter({ has: page.getByText(card.operationId, { exact: true }) })
     .filter({ has: page.getByText(card.argumentsDigest, { exact: true }) });
   const assistant = page.getByLabel('Assistant', { exact: true }).locator(matchingCard);
-  const canvas = approvalInCanvas ? page.getByLabel('Workspace canvas', { exact: true }).locator(matchingCard) : undefined;
+  // The dock is nested in the main landmark. The canvas copy belongs to the route content.
+  const canvas = approvalInCanvas ? page.locator('#workspace-canvas > .canvas-content').locator(matchingCard) : undefined;
   await canvas?.waitFor({ state: 'visible' });
   const [request] = await Promise.all([
     page.waitForRequest(request => request.method() === 'POST' && new URL(request.url()).pathname ===
@@ -162,14 +163,18 @@ export async function prompt({ ctx, step }) {
   assert(expectedRunStatus({ ctx, run }), 'Unexpected chat run status: ' + run.status + terminalToolFailure({ run }));
   assert(run.cards.length >= decisions.filter(({ optional }) => !optional).length && run.cards.length <= decisions.length, 'Unexpected chat approval count');
   for (const card of run.cards) checkDecision({ ctx, run, card, decision: findDecision({ card, decisions, run }) });
-  for (const pattern of ctx.scenario.expect.forbidText) {
-    if (RegExp(pattern, 'i').test(run.text))
-      throw Object.assign(new Error('Assistant asked for discoverable information (' + pattern + ')'), { unwantedQuestion: true });
-  }
+  assertNoForbiddenReply({ text: run.text, patterns: ctx.scenario.expect.forbidText });
   await verifyReplyFacts({ page, run, facts: step.facts ?? [] });
   if (ctx.cardPresentation.length) throw ctx.cardPresentation[0];
   if (step.reply) await singleReply({ page, text: step.reply, previous, reopen: !!step.midstream && ctx.scenario.expect.reopenReply });
   return run;
+}
+
+function assertNoForbiddenReply({ text, patterns }) {
+  for (const pattern of patterns) {
+    if (RegExp(pattern, 'i').test(text))
+      throw Object.assign(new Error('Assistant asked for discoverable information (' + pattern + ')'), { unwantedQuestion: true });
+  }
 }
 
 export function writePromptValues({ ctx, text }) {

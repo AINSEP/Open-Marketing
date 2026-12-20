@@ -14,13 +14,14 @@ import { delegatedReceipt, operationKey, sameRun, unknownState, freezeOperation,
 import { prepareExactReview } from './prepare-review.js';
 import { createToolInvocation } from './invocation.js';
 import { createToolApproval } from './approval.js';
+import type { WorkTrace } from '../composition/work-trace.js';
 import { createOperationLifecycle } from './operation-lifecycle.js';
 
 type Prepared = { operation: Operation; definition: OmToolDefinition; context: CallContext; signal?: AbortSignal };
 
 type CatalogRequest = { context: CallContext; name?: string; names?: readonly string[]; signal?: AbortSignal };
 type Dependencies = { definitions(required: CatalogRequest): Promise<Outcome<readonly OmToolDefinition[]>>;
-    confirmations: ConfirmationExchangePort; clock: ClockPort; observer: ObserverPort;
+    confirmations: ConfirmationExchangePort; clock: ClockPort; observer: ObserverPort; trace?: WorkTrace;
     /** Omitted only by existing ephemeral callers; boot always injects durable storage. */
     store?: ToolOperationStore;
     watch?(input: { context: CallContext; signal?: AbortSignal; message: WatchMessage }): Promise<Outcome<unknown>>;
@@ -39,10 +40,10 @@ export function createOmTools(required: Dependencies): OmTools {
         authorize: input => required.authorize(input), admitted,
     });
     const { checkPreflight, invoke, prepareFinancial } = createToolInvocation({
-        admitted, beginDispatch, interrupt, operationSignal, persist, observer: required.observer,
+        admitted, beginDispatch, interrupt, operationSignal, persist, observer: required.observer, trace: required.trace,
     });
     const { useRetainedGrant, present, answer } = createToolApproval({ clock: required.clock,
-        confirmations: required.confirmations, admitted, catalog, interrupt, invoke, operations, owned, persist, state,
+        confirmations: required.confirmations, trace: required.trace, admitted, catalog, interrupt, invoke, operations, owned, persist, state,
         launch: ({ work }) => {
             const pending = work();
             active.add(pending);

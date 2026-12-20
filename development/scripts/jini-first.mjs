@@ -20,12 +20,16 @@ export function pluginIds({ root }) {
   for (const name of readdirSync(dir)) {
     if (!statSync(join(dir, name)).isDirectory()) continue;
     ids.add(name);
-    const manifest = join(dir, name, 'jini.plugin.json');
-    if (existsSync(manifest)) {
-      try { const id = JSON.parse(readFileSync(manifest, 'utf8')).id; if (typeof id === 'string') ids.add(id); } catch { /* a bad manifest is the plugin checks' job */ }
-    }
+    const id = declaredPluginId({ manifest: join(dir, name, 'jini.plugin.json') });
+    if (typeof id === 'string') ids.add(id);
   }
   return [...ids].sort();
+}
+
+function declaredPluginId({ manifest }) {
+  if (!existsSync(manifest)) return undefined;
+  try { return JSON.parse(readFileSync(manifest, 'utf8')).id; }
+  catch { return undefined; /* A bad manifest is the plugin checks' job. */ }
 }
 
 function walk({ dir, out }) {
@@ -40,21 +44,23 @@ function walk({ dir, out }) {
 
 // Libraries and patterns Jini already wraps. Using them directly in core means rebuilding a Jini capability.
 // Key: what to use instead. Extend this list as Jini ships capabilities.
-const fromModule = name => new RegExp(`(?:from\\s*|import\\(\\s*|require\\(\\s*)['"\`](?:${name})(?:/[^'"\`]*)?['"\`]`, 'g');
+const fromModule = ({ name }) => new RegExp(`(?:from\\s*|import\\(\\s*|require\\(\\s*)['"\`](?:${name})(?:/[^'"\`]*)?['"\`]`, 'g');
 const wrappedRules = [
-  ['use @jini-ai/file-processor (CSV/XLSX/PDF/DOCX reading)', fromModule('papaparse|csv-parse|csv-parser|xlsx|exceljs|mammoth|unpdf|pdf-parse')],
+  ['use @jini-ai/file-processor (CSV/XLSX/PDF/DOCX reading)', fromModule({ name: 'papaparse|csv-parse|csv-parser|xlsx|exceljs|mammoth|unpdf|pdf-parse' })],
   ['use the Jini scheduler plugin / @jini-ai/daemon/scheduler (timers, cron)', /\bsetInterval\s*\(|(?:from\s*|import\(\s*|require\(\s*)['"`](?:node-cron|cron|croner|node-schedule|cron-parser)['"`]/g],
   ['use a plugin or @jini-ai/integrations/webhooks (vendor endpoints in core)', /['"`][^'"`\n]*(?:hooks\.slack\.com|slack\.com\/api|discord(?:app)?\.com\/api\/webhooks|api\.hubapi\.com|graph\.facebook\.com|api\.twilio\.com|api\.resend\.com)[^'"`\n]*['"`]|(?:from\s*|import\(\s*|require\(\s*)['"`]@slack\//g],
   ['use @jini-ai/voice (speech capture)', /\bnew\s+(?:webkitSpeechRecognition|SpeechRecognition|MediaRecorder)\s*\(/g],
 ];
 
-function escapeRegExp(text) { return text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'); }
+function escapeRegExp({ text }) { return text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'); }
 
 /** Count quoted plugin-id literals per file, e.g. 'calendar' or "ainsep-browser". */
 export function pluginIdHits({ source, ids }) {
   const hits = {};
   if (ids.length) {
-    const pattern = new RegExp(`(['"\`])(${ids.map(escapeRegExp).join('|')})\\1`, 'g');
+    const names = [];
+    for (const id of ids) names.push(escapeRegExp({ text: id }));
+    const pattern = new RegExp(`(['"\`])(${names.join('|')})\\1`, 'g');
     for (const match of source.matchAll(pattern)) hits[match[2]] = (hits[match[2]] ?? 0) + 1;
   }
   // Reading a plugin's files by repo path bypasses its manifest. Importing @jini-ai/agent-plugins/<x> is the right way and is not counted.
@@ -69,6 +75,13 @@ export function pluginIdHits({ source, ids }) {
 
 export function scanCore({ root }) {
   const ids = pluginIds({ root });
+  return Object.fromEntries(coreSourceFiles({ root }).flatMap(file => {
+    const hits = pluginIdHits({ source: readFileSync(file, 'utf8'), ids });
+    return Object.keys(hits).length ? [[relative(root, file), hits]] : [];
+  }));
+}
+
+function coreSourceFiles({ root }) {
   const files = [];
   for (const top of coreRoots) {
     const base = join(root, top);
@@ -78,28 +91,29 @@ export function scanCore({ root }) {
       if (existsSync(src)) walk({ dir: src, out: files });
     }
   }
-  const found = {};
-  for (const file of files) {
-    const hits = pluginIdHits({ source: readFileSync(file, 'utf8'), ids });
-    if (Object.keys(hits).length) found[relative(root, file)] = hits;
-  }
-  return found;
+  return files;
 }
 
 /** New or grown hits fail; shrunk hits fail too, so the baseline is trimmed in the same PR. */
 export function compareBaseline({ found, baseline }) {
-  const errors = [];
-  for (const [file, hits] of Object.entries(found)) {
-    for (const [id, count] of Object.entries(hits)) {
-      const allowed = baseline[file]?.ids?.[id] ?? 0;
-      if (count > allowed) errors.push(id.startsWith('use ') ? `${file}: ${count}x where Jini already has it (baseline ${allowed}): ${id}. Use Jini, or file a Jini ask in Jini/ADS-memory/shared-lessons/inbox.md.` : `${file}: names plugin '${id}' ${count}x (baseline ${allowed}). Core must not name plugins: declare it in the plugin's jini.plugin.json and load it through Jini, or ask Jini for the missing capability.`);
-    }
-  }
+  const errors = Object.entries(found).flatMap(([file, hits]) => growthErrors({ file, hits, baseline: baseline[file]?.ids ?? {} }));
   for (const [file, entry] of Object.entries(baseline)) {
     for (const [id, allowed] of Object.entries(entry.ids ?? {})) {
       const count = found[file]?.[id] ?? 0;
       if (count < allowed) errors.push(`${file}: '${id}' is down to ${count} (baseline ${allowed}). Lower development/jini-first-baseline.json in this PR.`);
     }
+  }
+  return errors;
+}
+
+function growthErrors({ file, hits, baseline }) {
+  const errors = [];
+  for (const [id, count] of Object.entries(hits)) {
+    const allowed = baseline[id] ?? 0;
+    if (count <= allowed) continue;
+    errors.push(id.startsWith('use ')
+      ? `${file}: ${count}x where Jini already has it (baseline ${allowed}): ${id}. Use Jini, or file a Jini ask in Jini/ADS-memory/shared-lessons/inbox.md.`
+      : `${file}: names plugin '${id}' ${count}x (baseline ${allowed}). Core must not name plugins: declare it in the plugin's jini.plugin.json and load it through Jini, or ask Jini for the missing capability.`);
   }
   return errors;
 }

@@ -102,7 +102,7 @@ it.each(['Codex CLI', 'Fixture provider'])('starts a fresh focused draft for %s 
   expect(session.getSnapshot().messages).toEqual([]);
   expect(session.getSnapshot().settings?.settings.model).toBe(model.id);
   expect(session.getSnapshot().settings?.settings.mode).toBe(runtime.mode);
-  expect(within(chat).getByRole('button', { name: 'Choose AI runtime' }).textContent).toContain(name);
+  expect(within(chat).getByRole('button', { name: 'Choose an assistant' }).textContent).toContain(name);
   expect(setSettings).toHaveBeenCalledTimes(1);
   window.history.back();
   await screen.findByRole('heading', { name: 'AI Agents', level: 1 });
@@ -145,7 +145,7 @@ it('keeps sample selection local when opening chat', async () => {
   fireEvent.click(await screen.findByText('Sample provider B', { exact: true }));
   fireEvent.click(screen.getByRole('button', { name: 'Start chat' }));
   const chat = await screen.findByRole('complementary', { name: 'Assistant' });
-  expect(within(chat).getByRole('button', { name: 'Choose AI runtime' }).textContent).toContain('Sample');
+  expect(within(chat).getByRole('button', { name: 'Choose an assistant' }).textContent).toContain('Sample');
   expect(settings).not.toHaveBeenCalled();
   expect(setSettings).not.toHaveBeenCalled();
 });

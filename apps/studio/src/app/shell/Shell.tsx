@@ -3,8 +3,8 @@ import { agentHandle } from '@jini-ai/core/agent-handles';
 import { TooltipLayer, useT } from '@jini-ai/ui';
 import { OMChatPane } from "../../widgets/om-chat/index.js";
 import type { StudioApiPort } from "../../shared/api/index.js";
-import { WorkspaceCanvas, AlertsFeed, GenerationLimit, PaidSendingCard, PaidSendingLimit, PauseAllAds, Overview } from "../../widgets/workspace-canvas/index.js";
-import { PluginsPage, AgentPluginsPage, SkillsPage, InstalledAgentAddons } from "../../pages/addons/index.js";
+import { WorkspaceCanvas, AlertsFeed, GenerationLimit, PaidSendingCard, PaidSendingLimit, PauseAllAds, Overview, BrandProfile } from "../../widgets/workspace-canvas/index.js";
+import { PluginsPage, AgentPluginsPage, SkillsPage, InstalledAgentAddons, MessagingSettings } from "../../pages/addons/index.js";
 import { MarketplacePage, MarketplaceLink } from "../../pages/marketplace/index.js";
 import { AgentRuntimes } from "../../pages/ai-agents/index.js";
 import { PlannedPage } from "../../pages/planned/index.js";
@@ -20,6 +20,7 @@ import { TopBar } from "./TopBar.js";
 import { useToggleSlot } from "./TopBar.hooks.js";
 import { LocalAccessSettings } from './LocalAccessSettings.js';
 import { Events } from "./Events.js";
+import { FormsSettings } from '../../pages/workspace-settings/index.js';
 import { AppearancePicker } from "./AppearancePicker.js";
 import { ChartProviderPicker } from './ChartProviderPicker.js';
 import { useChartProviderPreference } from '../../features/chart-providers/index.js';
@@ -51,6 +52,7 @@ export function Shell(props: ShellProps) {
         {shell.error && <p role="alert" className="error-notice">{shell.error}</p>}
         {review.unconfirmedId && <p role="status">{t('We couldn’t confirm the last action. Check its status before trying again.')}</p>}
         {shell.target === "appearance" && <AppearancePicker appearance={shell.appearance} />}
+        <DedicatedSettings shell={shell} host={props} />
         {shell.target === "browser" && <BrowserPage api={props.api} runtime={props.runtime} handoffOperationId={shell.handoffOperationId} />}
         {shell.target === "playground" && <Playground onOpenAssistant={shell.focusAssistant} onPrompt={shell.openPrompt} />}
         {shell.target === "settings" && <LocalAccessSettings api={props.api} runtime={props.runtime} />}
@@ -74,6 +76,18 @@ export function Shell(props: ShellProps) {
     </dialog>
   </div>;
 }
+function DedicatedSettings({ shell, host }: { shell: ReturnType<typeof useShell>; host: ShellProps }) {
+  const t = useT();
+  const props = { api: host.api, runtime: host.runtime };
+  const sample = shell.mode === 'sample';
+  switch (shell.target) {
+    case '/settings/brand': return <BrandProfile {...props} editVisuals watch={host.watch} sample={sample} onOpenChat={shell.openChat} />;
+    case '/settings/forms': return sample ? <p>{t('Connect to your workspace server to edit your lead forms.')}</p> : <FormsSettings {...props} />;
+    case '/settings/messaging': return sample ? <p>{t('Connect to your workspace server to manage your senders.')}</p> : <MessagingSettings {...props} />;
+    default: return null;
+  }
+}
+
 function ShellSettings({ shell, host }: { shell: ReturnType<typeof useShell>; host: ShellProps }) {
   const t = useT();
   const limits = shell.mode === 'connected' && host.api.tool;
