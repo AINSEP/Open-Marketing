@@ -32,6 +32,20 @@ const tabExample = 'Use navigation.open({page:"activity",tab:"leads"}) for a tab
 const entityExample = 'For an entity, use page.navigate({page:"media-library",entity:{type:"media",id:"<asset-id>"}}) or navigation.open({page:"media-library",tab:"library",item:"<asset-id>"}).';
 const selectionAdvice = 'If selection is unconfirmed, check page.context and offer to open the item from the visible list if it is not already open.';
 const descriptions: Readonly<Record<string, string>> = {
+    'page.scroll_to': `
+Use when: A published Studio control is offscreen and you want it brought into view.
+Don't use when: You only want to move the viewport without targeting a control — use page.scroll instead.
+Arguments: Use the published handle from page.find_elements.
+Returns: scrolledTo identifies the target handle the driver brought into view.
+Side effects: Moves the viewport. The target control is left untouched.
+Fails when: The scroll request has invalid fields (invalid_input) or the live frontend is missing (unavailable).`,
+    'page.go_back': `
+Use when: You want to return to the previous entry in Studio's own history.
+Don't use when: You want to open a particular page or tab — use navigation.open instead.
+Arguments: The frontend checks the previous entry in app history.
+Returns: wentBack is true after the driver completes. Use page.context to check the new view.
+Side effects: Changes the route of the live frontend. It does not edit the records on either page.
+Fails when: The run has no active frontend for history navigation (unavailable), or the empty input has unexpected fields (invalid_input).`,
     'page.navigate': 'Do not pass query.tab. ' + tabExample + ' ' + entityExample + ' ' + selectionAdvice,
     'navigation.open': 'Open a tab with {page:"activity",tab:"leads"}. ' + entityExample + ' ' + selectionAdvice,
     'page.fill': `In an open Studio chat, handle ${chatDisplayActionHandle} saves device-local display preferences. Pass text as JSON with tools (${chatDisplaySchema.shape.tools.options.join(', ')}), done (boolean) and thinking (boolean). For “Let me watch you work” or “Work in the background”, use ${chatWatchPreferenceHandle} with text ${watchPreferenceSchema.options.join(', ')}. The returned field confirms the saved preference for subsequent turns. For an owner-only generation allowance change, first read om_allowance_get and open Settings → Allowance with navigation.open. Then use ${allowanceHandoff} with text '{"minorUnits":400,"revision":0}', replacing the example amount and revision with the requested USD cents and the read revision. This opens a proposal only. Ask the owner to select Save limit, and read om_allowance_get after they confirm. Offer a separate owner proposal to undo, using the verified new revision. Never fill or click the owner Save control yourself.`,
