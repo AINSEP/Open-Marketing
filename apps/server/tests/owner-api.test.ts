@@ -852,8 +852,9 @@ it('returns a redacted Jini CSV table for a published attachment within the work
         const attached = value<ChatAttachmentRef>({ result: await (await f.postFile({ filename: 'pat.csv', bytes, batch: 'selected' })).json() });
         const hidden = value<ChatAttachmentRef>({ result: await (await f.postFile({ filename: 'hidden.csv', bytes, batch: 'unselected' })).json() });
         const receipt = value({ result: await f.runs.start({ context: f.context, prompt: 'Read Pat’s CSV', attachments: [attached], launch: f.launch }) });
+        const next = value({ result: await f.runs.start({ context: f.context, prompt: 'Read the earlier CSV', conversationId: receipt.conversationId, launch: f.launch }) });
         const grant: RunGrantMetadata = { protocolVersion: 1, grantId: 'grant', agentInstanceId: 'agent', scope: f.context.scope,
-            conversationId: receipt.conversationId!, runId: receipt.runId, capabilities: ['context', 'cli', 'tools'], authenticationEpoch: 1000, expiresAt: 10000, revoked: false };
+            conversationId: next.conversationId!, runId: next.runId, capabilities: ['context', 'cli', 'tools'], authenticationEpoch: 1000, expiresAt: 10000, revoked: false };
         const rpc = async ({ name, input, id }: { name: string; input: unknown; id: string }) => {
             const response = await handleOmRequest({ request: { method: 'POST', path: '/api/agent/v1/mcp', authorization: 'Bearer fixture',
                 body: { jsonrpc: '2.0', id, method: 'tools/call', params: { name, arguments: input } } },
@@ -875,7 +876,7 @@ it('returns a redacted Jini CSV table for a published attachment within the work
         expect(await rpc({ name: 'execute_readonly_delegated_tool', input: { toolId: name, input: { root: 'project', path: 'private.csv' } }, id: 'root' }))
             .toMatch(/invalid_command_arguments/);
         expect(await call({ assetId: hidden.path, operationId: 'hidden' })).toMatch(/not available|unavailable|not selected|not attached|not accessible/i);
-        f.native.prepare("UPDATE om_assistant_runs SET status='cancelled' WHERE run_id=?").run(receipt.runId);
+        f.native.prepare("UPDATE om_assistant_runs SET status='cancelled' WHERE run_id=?").run(next.runId);
         expect(await call({ assetId: attached.path, operationId: 'cancelled' })).toMatch(/not available|unavailable|not selected|not attached|not accessible/i);
     } finally { await tools.dispose({}); await f.close(); }
 });
