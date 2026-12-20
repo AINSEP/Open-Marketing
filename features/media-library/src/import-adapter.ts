@@ -140,7 +140,7 @@ function fetchCanonicalImage(required: ImportCall) {
     if (!bytes) throw new MediaImportValidationError({ message: 'Local image response did not contain bytes' });
     const contentType = validateImageBytes({ source: url, bytes, maxBytes: required.maxBytes,
       bytesTruncated: reply.bodyBytesTruncated ?? reply.bodyTruncated === true, allowedContentTypes, sniffer });
-    return { bytes, contentType, url };
+    return { bytes, contentType, url: new URL(url.origin + url.pathname) };
   });
 }
 

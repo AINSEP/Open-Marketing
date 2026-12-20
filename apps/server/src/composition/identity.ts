@@ -76,10 +76,14 @@ export function bindIdentity(required: { unit: UnitOfWork; clock: ClockPort; ids
         digest: { activeKeyVersion: 'local-v1', keys: { 'local-v1': required.digestKey } },
         suppression: { async assess(input, options) {
             if (input.purpose !== 'custom_audience') return { ok: true, value: { allowed: false } };
-            const snapshot = await policy.snapshot({ context: 'principal' in input.context ? input.context : { ...input.context, principal: { kind: 'service', serviceId: input.context.serviceId } }, subjectId: input.subjectId }, options);
+            const { scope, correlationId, traceId } = input.context;
+            const context: CallContext = 'principal' in input.context ? input.context :
+                { scope, correlationId, traceId, principal: { kind: 'service', serviceId: input.context.serviceId } };
+            const snapshot = await policy.snapshot({ context, subjectId: input.subjectId }, options);
             if (!snapshot.ok) return snapshot;
-            return { ok: true, value: audienceShareability({ subject: snapshot.value, destination: { id: input.destination, intent: 'audience' },
-                purpose: input.purpose, now: required.clock.now({}) }) };
+            const { allowed } = audienceShareability({ subject: snapshot.value, destination: { id: input.destination, intent: 'audience' },
+                purpose: input.purpose, now: required.clock.now({}) });
+            return { ok: true, value: { allowed } };
         } } });
     const webRepo = createSqlWebEventRepo({ pool: required.unit, clock: required.clock });
     const webEvents = createWebEventService({ repo: webRepo, clock: required.clock, ids: required.ids, tokens: required.tokens,
