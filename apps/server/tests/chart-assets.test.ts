@@ -12,7 +12,7 @@ import type { CallContext, ToolCall } from '@open-marketing/contracts';
 import { createChartAssets, handleChartAssetRequest } from '../src/inbound/chart-assets.js';
 import type { ExecutablePluginHostDependencies } from '../src/plugin-host.js';
 import { createExecutablePluginHost, executablePackageRoot, retainOmChartProviders } from '../src/plugin-host.js';
-import { executableHostPorts, bindServerAddons, createNodeAddonEffects } from '../src/composition/addons.js';
+import { addonStartFailure, executableHostPorts, bindServerAddons, createNodeAddonEffects } from '../src/composition/addons.js';
 import { bindServerDatabase } from '../src/composition/database.js';
 import Database from 'better-sqlite3';
 import { bootServer, type BootedServer } from '../src/composition/index.js';
@@ -317,6 +317,38 @@ it('seeds all three chart plugins enabled and preserves revisions and owner disa
         expect(binding.charts.list({})).toEqual({ providers: providers.filter(provider => provider.id !== 'plugin.recharts') });
         expect((await binding.handleChartRequest({ context, request: { method: 'GET', path: asset } })).status).toBe(404);
     } finally { await binding?.dispose(); native.close(); await removeStateRoot({ path: root }); }
+});
+
+// A Windows runner installs under C:\Users\RUNNER~1, which realpath expands to the long name; a linked
+// project root is the POSIX form of the same non-canonical install path.
+it('seeds bundled charts when the project root is reached through a link', async () => {
+    const root = await fs.realpath(await fs.mkdtemp(join(tmpdir(), 'om-chart-link-')));
+    const native = new Database(':memory:');
+    let binding: ReturnType<typeof bindServerAddons> | undefined;
+    try {
+        native.exec(await fs.readFile(new URL('../migrations/0002_addons.sql', import.meta.url), 'utf8'));
+        const { workspace: db, unit } = bindServerDatabase({ native, context, observer });
+        const clock = { now: () => 1000 };
+        const effects = createNodeAddonEffects({ clock, ids: { next: () => 'fixture-id' }, async loadModule() { return { definition: { setup() {} } }; } });
+        await fs.mkdir(join(root, 'state'));
+        await fs.mkdir(join(root, 'install/content/plugins'), { recursive: true });
+        await fs.cp(new URL('../../../content/plugins/charts-echarts/0.1.0/', import.meta.url), join(root, 'install/content/plugins/charts-echarts/0.1.0'), { recursive: true });
+        await fs.symlink(join(root, 'install'), join(root, 'alias'), 'dir');
+        binding = bindServerAddons({ context, db, unit, stateRoot: join(root, 'state'), projectRoot: join(root, 'alias'), clock, effects, observer,
+            audit: { async record() { return { ok: true as const, value: undefined }; } },
+            async runningJobs() { return { ok: true as const, value: 0 }; },
+            yamlReader: { read({ yaml }: { yaml: string }) { return JSON.parse(yaml); } }, sessions: { async reload() {}, async close() {} } });
+        expect(await binding.start()).toEqual({ ok: true, value: undefined });
+        expect(binding.charts.list({}).providers.map(provider => provider.id)).toEqual(['plugin.echarts']);
+    } finally { await binding?.dispose(); native.close(); await removeStateRoot({ path: root }); }
+});
+
+it('names the failed add-on start step and error kind without the message', () => {
+    const cause = Object.assign(new Error('token sk-fixture-secret'), { code: 'EPERM' });
+    expect(addonStartFailure({ step: 'chart seeding', cause })).toBe('Add-on startup failed during chart seeding (Error EPERM)');
+    expect(addonStartFailure({ step: 'add-on restore', cause: new TypeError('x') })).toBe('Add-on startup failed during add-on restore (TypeError)');
+    expect(addonStartFailure({ step: 'update reconcile', cause: 'text' })).toBe('Add-on startup failed during update reconcile (string)');
+    expect(addonStartFailure({ step: 'update reconcile', cause: Object.assign(new Error('x'), { code: 'bad code\n' }) })).not.toContain('bad');
 });
 
 it('dispatches chart inventory/assets through real boot owner authentication and enable/disable', async () => {
