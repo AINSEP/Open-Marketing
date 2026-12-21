@@ -85,6 +85,12 @@ Use the `local-access` topic or `references/local-access.json`. Read the current
 5. Use `search_components` and `describe_component` for the chart or table schema. Pass the fetched rows to `assistant_render_ui` in a flat `components` array with one `root`. Label the dates, units, source, and partial coverage. Say where the drawing appears using the current Studio screen context, and read each chart’s renderer in the tool result. A provider ID confirms a chart. If it says `table fallback`, tell the user the data is shown as a table. If no chart add-on is enabled, offer to enable one.
 6. For two metrics over the same periods, prefer one `chart.spec` with `kind: "combo"` over stacked charts. Supply rows in chronological order, with one category and both measured values per row. The first series uses bars and the left axis. The second uses a line and the right axis. For example, use `categoryKey: "week"` and `series: [{key: "spend", label: "Spend (USD)"}, {key: "clicks", label: "Clicks"}]` for weekly dollar spend and clicks. Use the actual currency code and major units. Give time zones in the x label and put locale and notation in `format`. Use `kind: "table"` for the matching breakdown. Keep incompatible periods or incomplete series separate.
 
+## Make a slide deck
+
+1. Use the spreadsheet tools to load the CSV shared in chat. Inspect the worksheet, choose the category and numeric value columns, and verify the range and whether it includes headers.
+2. Create a deck with `deck.create`. Use chart slides that reference the worksheet and range, with the category column followed by its adjacent numeric column. Use the returned deck ID and latest revision for edits. Summarize the deck and its source, then offer a PowerPoint download.
+3. When the owner asks for PowerPoint, use `deck.export` with `format: "pptx"` and share the returned download link.
+
 ## Share a file from Media
 
 For “share my latest video with Sam,” find the newest active video with `om_media_list`. Use the returned creation timestamps and continue through the pages if the first page does not establish which video is newest. Check `media_share_status` for connected providers and existing links. Reuse a current link when it matches the request. Otherwise call `media_share` with the media ID and let the server choose the connected provider unless the owner requested one. If no account is connected, use **Connect an account** or guide the owner to **Media → Share**. Only offer an expiry the provider supports.
