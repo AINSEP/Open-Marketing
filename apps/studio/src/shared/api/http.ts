@@ -287,6 +287,8 @@ export function createHttpStudioApi(required: Dependencies): StudioApiPort {
             get: ({ id, signal }) => request({ dependencies: required, origin, method: 'GET', path: '/api/campaigns/' + encodeURIComponent(id), signal,
                 parse: value => parseBoundary({ schema: campaignDetailSchema.refine(item => item.id === id), input: value.input }) }),
         },
+        approvalSession: ({ signal }) => request({ dependencies: required, origin, path: '/api/safety/approval-session',
+            method: 'GET', signal, parse: value => parseBoundary({ schema: z.strictObject({ signedIn: z.boolean() }), input: value.input }) }),
         async approve(input) {
             const response = parseBoundary({ schema: approvalResponseSchema, input: input.response });
             if (!response.ok) return response;

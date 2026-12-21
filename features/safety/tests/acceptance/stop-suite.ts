@@ -1,10 +1,26 @@
 import { describe, expect, it } from "vitest";
 import { digestArguments } from "../../index.js";
 import type { HaltStopRequest } from "@open-marketing/contracts";
-import { context, createHarness, pluginDigest, unwrap } from "../fixtures.js";
+import { agentContext, context, createHarness, pluginDigest, unwrap } from "../fixtures.js";
 /** Typed halt-stop capability cannot inflate into arbitrary mutations. */
 export function stopSuite(required: { backend: "memory" | "sql" }) {
  describe(`${required.backend} halt-stop acceptance`, () => {
+  it("resumes only the reviewed halt epoch as the scoped owner", async () => {
+   const harness = createHarness(required);
+   const service = harness.service();
+   const account = { context, adAccountId: "account" };
+   const first = unwrap({ outcome: await service.haltAccount(account) });
+   const resume = { ...account, haltEpoch: first.epoch };
+   expect(await service.resumeAccount({ ...resume, context: agentContext })).toMatchObject({ ok: false });
+   expect(await service.resumeAccount(resume)).toMatchObject({ ok: true });
+   expect(await harness.repo.snapshot({ context, accountId: account.adAccountId })).toMatchObject({ ok: true, value: { halted: false } });
+   const second = unwrap({ outcome: await service.haltAccount(account) });
+   expect(second.epoch).toBeGreaterThan(first.epoch);
+   expect(await service.resumeAccount(resume)).toMatchObject({ ok: false, error: { code: "conflict" } });
+   expect(await harness.repo.snapshot({ context, accountId: account.adAccountId })).toMatchObject({ ok: true, value: { halted: true } });
+   harness.close();
+  });
+
   it.each(["pause", "stop"] as const)("allows verified backend %s of existing scoped entities after halt", async action => {
    const harness = createHarness(required);
    const halt = unwrap({ outcome: await harness.service().haltAccount({ context, adAccountId: "account" }) });

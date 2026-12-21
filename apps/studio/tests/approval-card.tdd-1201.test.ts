@@ -178,6 +178,15 @@ it('records exactly one Cancel when both controls are pressed and reports previe
   expect(decisionStatus()).toBe('Choice recorded in preview · no external call ran');
 });
 
+it('offers sign-in when the browser has no owner session', async () => {
+  const f = controlledApproval();
+  const approvalSession = vi.fn(async () => ({ ok: true as const, value: { signedIn: false } }));
+  render(createElement(ApprovalCard, { ...f.props, api: { ...f.api, approvalSession } }));
+  expect(await screen.findByText("This browser isn't signed in to approve")).toBeDefined();
+  expect(screen.getByRole('link', { name: 'Sign in' }).getAttribute('href')).toBe('/signin');
+  expect(f.receipts).toEqual([]);
+});
+
 it('keeps an unconfirmed card locked and accepts a deliberate decision on a fresh server card', async () => {
   const f = controlledApproval();
   const fresh = { ...f.card, cardId: 'fresh-card', operationId: 'fresh-operation', argumentsDigest: 'c'.repeat(64) };

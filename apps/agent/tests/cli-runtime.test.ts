@@ -91,12 +91,12 @@ for (const adapter of ['structural', 'jini'] as const) describe('CLI run contrac
    expect(f.prepared()).toBe(1);
   } finally { await f.close(); }
  });
- it('bridge preparation failure has zero executor/inference spawns and a closed notice', async () => {
+ it('bridge preparation failure has zero inference spawns and a closed notice', async () => {
   const f = await cliFixture({ adapter, bridgeFails: true });
   try {
    await f.runtime.startRun(f.request);
    await vi.waitFor(async () => expect(await f.runtime.events({ runId: 'run', after: 0, limit: 100 })).toMatchObject({ ok: true, value: [{ kind: 'started' }, { kind: 'agent_plugins' }, { kind: 'error', payload: { code: 'unavailable', category: 'bridge_failed' } }] }));
-   expect(f.factories()).toBe(0); expect(f.launches).toEqual([]);
+   expect(f.factories()).toBe(1); expect(f.launches).toEqual([]);
   } finally { await f.close(); }
  });
  it('publishes the Jini error detail and cancels the failed native attempt exactly once', async () => {
@@ -126,7 +126,7 @@ for (const adapter of ['structural', 'jini'] as const) describe('CLI run contrac
    Object.assign(f.context.settings, { effort: 'invented-effort' });
    await f.runtime.startRun(f.request);
    await vi.waitFor(async () => expect(await f.runtime.events({ runId: 'run', after: 0, limit: 100 })).toMatchObject({ ok: true, value: [{ kind: 'started' }, { kind: 'agent_plugins' }, { kind: 'error', payload: { category: 'unsupported_model' } }] }));
-   expect(f.prepared()).toBe(0); expect(f.factories()).toBe(0); expect(f.launches).toEqual([]);
+   expect(f.prepared()).toBe(0); expect(f.factories()).toBe(1); expect(f.launches).toEqual([]);
   } finally { await f.close(); }
  });
  it('stop while launch discovery is pending prevents bridge and inference admission', async () => {
@@ -382,7 +382,7 @@ it('cold discovery returns pending facts immediately and a failed rescan cannot 
   f.native.detectAgents = async () => { throw new Error('private discovery failure'); };
   await f.runtime.startRun(f.request);
   await vi.waitFor(async () => expect(await f.runtime.events({ runId: 'run', after: 0, limit: 100 })).toMatchObject({ ok: true, value: [{ kind: 'started' }, { kind: 'agent_plugins' }, { kind: 'error' }] }));
-  expect(f.factories()).toBe(0);
+  expect(f.factories()).toBe(1);
   const rescan = Promise.withResolvers<typeof f.detection[]>();
   f.native.detectAgents = () => rescan.promise;
   expect(await f.cli.inventory({ refresh: true })).toMatchObject({ ok: true, value: { runtimes: [expect.objectContaining({ discoveryPending: true })] } });
@@ -971,4 +971,47 @@ describe('owner-selected provider keys', () => {
    expect(f.launchEnvs[0]).toMatchObject({ SUBQ_API_KEY: fake, PATH: '/offline' });
   } finally { await f.close(); }
  });
+});
+
+it('routes owner turns through the same executor with stable, conversation-scoped live chat identity', async () => {
+ const f = await cliFixture({ adapter: 'structural', runtimeId: 'claude' });
+ try {
+  for (const [index, [runId, conversationId]] of [['first', 'chat'], ['second', 'chat'], ['third', 'other']].entries()) {
+   const run = cliRequest({ runId, conversationId });
+   const turn = f.cli.run({ run, context: f.context, tools: f.client.tools, signal: f.deadlineController.signal,
+    executeTool: async () => ({ content: 'ok' }), onText() {}, onTextBoundary() {}, onUsage() {} });
+   await vi.waitFor(() => expect(f.executorRuns).toHaveLength(index + 1));
+   await f.lifecycle.emit({ runId, input: { event: 'agent', data: { type: 'text_delta', delta: 'reply' } } });
+   await f.finish({ runId });
+   await turn;
+  }
+  const [{ factory }] = f.executorRuns;
+  expect(f.executorRuns).toEqual(['chat', 'chat', 'other'].map(chatId => ({
+   factory, liveChat: { chatId, workspaceId: 'workspace', principalId: 'owner' },
+  })));
+ } finally { await f.close(); }
+});
+
+it('keeps one Claude child per conversation and rebinds the bridge for each owner turn', async () => {
+ let bridge = 0;
+ const f = await cliFixture({ adapter: 'jini', runtimeId: 'claude', live: true, async prepareBridge() {
+  bridge++;
+  return { url: 'http://127.0.0.1:' + (39000 + bridge) + '/mcp', token: 'turn-' + bridge, async close() {} };
+ } });
+ try {
+  for (const [runId, conversationId] of [['first', 'chat'], ['second', 'chat'], ['third', 'other']]) {
+   const onText = vi.fn();
+   await f.cli.run({ run: cliRequest({ runId, conversationId }), context: f.context, tools: f.client.tools,
+    signal: f.deadlineController.signal, executeTool: async () => ({ content: 'ok' }), onText, onTextBoundary() {}, onUsage() {} });
+   expect(onText).toHaveBeenCalledWith({ text: 'Live reply' });
+  }
+  expect(f.launches).toHaveLength(2);
+  expect(f.mcp).toEqual([1, 2, 3].map(turn => expect.objectContaining({
+   url: 'http://127.0.0.1:' + (39000 + turn) + '/mcp', headers: { Authorization: 'Bearer turn-' + turn },
+  })));
+  await f.executors.closeLiveChats({ chatId: 'chat' });
+  expect(f.stopped.map(pids => pids.toSorted())).toEqual([[123456, 123457]]);
+  await f.executors.closeLiveChats({ shutdown: true });
+  expect(f.stopped.map(pids => pids.toSorted())).toEqual([[123456, 123457], [123458, 123459]]);
+ } finally { await f.close(); }
 });

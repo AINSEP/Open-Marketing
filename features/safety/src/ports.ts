@@ -1,5 +1,5 @@
 import type { ApproverContext, ApproverRef, Outcome, CallContext, CallOptions, ConfirmationCard, ApprovalResponse, EffectEnvelope, GenerationAllowanceSettings, GenerationCostQuote, GenerationApprovalRequirement, HaltStopRequest, ServiceContext, Page, PageQuery, Money } from "@open-marketing/contracts";
-import type { EffectRequest, FrozenDispatchRequest, DispatchPermit, HaltReceipt, FrozenGenerationRequest, PlatformLimitEvidence, ActivationLimitEvidence, SafetySnapshot, DispatchAdmission, GenerationReservation, GenerationSettlement, AdSpendCap, AdSpendCapSettings, AdSpendCapView, CutMandate } from "./types.js";
+import type { EffectRequest, FrozenDispatchRequest, DispatchPermit, HaltReceipt, ResumeAccount, ResumeReceipt, FrozenGenerationRequest, PlatformLimitEvidence, ActivationLimitEvidence, SafetySnapshot, DispatchAdmission, GenerationReservation, GenerationSettlement, AdSpendCap, AdSpendCapSettings, AdSpendCapView, CutMandate } from "./types.js";
 /** The host binds timezone validation and owner-local reservation boundaries. */
 export interface SafetyCalendarPort {
  isValidTimezone(required: { timezone: string }): boolean;
@@ -13,6 +13,7 @@ export interface SafetyRepoPort {
  snapshot(required: { context: CallContext; accountId: string }, optional?: CallOptions): Promise<Outcome<SafetySnapshot>>;
  reserve(required: { context: CallContext; request: FrozenDispatchRequest; admission?: DispatchAdmission }, optional?: CallOptions): Promise<Outcome<DispatchPermit>>;
  halt(required: { context: CallContext; adAccountId: string }, optional?: CallOptions): Promise<Outcome<HaltReceipt>>;
+ resume(required: ResumeAccount, optional?: CallOptions): Promise<Outcome<ResumeReceipt>>;
  getHalt(required: { context: CallContext; accountId: string }, optional?: CallOptions): Promise<Outcome<HaltReceipt>>;
  setCutMandate(required: { context: CallContext; connectionId: string; accountId: string; granted: boolean }, optional?: CallOptions): Promise<Outcome<void>>;
  listCutMandates(required: { context: CallContext }, optional?: CallOptions): Promise<Outcome<readonly CutMandate[]>>;

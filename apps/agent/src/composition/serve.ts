@@ -14,7 +14,7 @@ import { listProcessSnapshots, stopProcesses, waitForProcessExit } from '@jini-a
 import { readLoginShellEnvironment } from '@jini-ai/platform/child-environment';
 import { installOwnedJsonAgent, startMcpHttpToolServer } from '@jini-ai/mcp';
 import { createExternalDriverTurn } from './external-driver.js';
-import { createCliRuntime } from '../runtime/cli.js';
+import { createCliExecutors, createCliRuntime } from '../runtime/cli.js';
 import { prepareCliBridge } from '../runtime/cli-bridge.js';
 import { createCliStdioRegistration } from '../runtime/cli-stdio-registration.js';
 import { providerTurnAdapters } from '@jini-ai/agent-runtime/providers/tool-turn';
@@ -116,15 +116,14 @@ async function main(): Promise<void> {
         deadline({ timeoutMs }) { const controller = new AbortController(); const timer = setTimeout(() => controller.abort(), timeoutMs);
             return { signal: controller.signal, dispose: () => clearTimeout(timer) }; } });
     const executorRuntime = createNodeCliExecutorPorts({ hostEnv: native.hostEnv });
-    const cli = createCliRuntime({ native, lifecycle, attachmentFiles: files, cwd: join(dirname(config.value.OM_AGENT_CODEX_STORE), 'cli-workspaces'), system: modelClient.system, createExecutor: createAgentExecutor,
-        observer, exitDeadline: modelClient.deadline,
+    const stdioRegistration = createCliStdioRegistration({ profileRoot: dirname(config.value.OM_AGENT_CODEX_STORE), home: homedir(), platform: process.platform,
+        command: process.execPath, entry: fileURLToPath(new URL('./cli-stdio-entry.js', import.meta.url)), electron: Boolean(process.versions.electron),
+        install: installOwnedJsonAgent, files: { fileLock: executorRuntime.fileLock, writer: executorRuntime.writer } });
+    const executors = createCliExecutors({ native, lifecycle, createExecutor: createAgentExecutor, agentRuntime, executorRuntime, stdioRegistration });
+    const cli = createCliRuntime({ native, lifecycle, attachmentFiles: files, cwd: join(dirname(config.value.OM_AGENT_CODEX_STORE), 'cli-workspaces'), system: modelClient.system,
+        observer, exitDeadline: modelClient.deadline, executors, stdioRegistration,
         loginEnvironment: ({ env }) => readLoginShellEnvironment({ baseEnv: env, excludedPrefixes: ['OM_', 'JINI_'], excludedKeys: ['DATABASE_URL'], excludedSuffixes: ['_ROOT_KEY'] }),
         providerEnvSource,
-        agentRuntime,
-        executorRuntime,
-        stdioRegistration: createCliStdioRegistration({ profileRoot: dirname(config.value.OM_AGENT_CODEX_STORE), home: homedir(), platform: process.platform,
-            command: process.execPath, entry: fileURLToPath(new URL('./cli-stdio-entry.js', import.meta.url)), electron: Boolean(process.versions.electron),
-            install: installOwnedJsonAgent, files: { fileLock: executorRuntime.fileLock, writer: executorRuntime.writer } }),
         prepareBridge: input => prepareCliBridge({ ...input, startHttp: startMcpHttpToolServer, fetch }) });
     const model = createModelRuntime({ clock, ids: { next: () => randomUUID() }, client: modelClient, adapters: providerTurnAdapters, cli, externalDriver });
     const runtimes = new Map<string, typeof sandbox | typeof model>();
@@ -137,13 +136,21 @@ async function main(): Promise<void> {
         },
         cancelRun(input: Parameters<typeof sandbox.cancelRun>[0]) { return (runtimes.get(input.runId) ?? sandbox).cancelRun(input); },
         events(input: Parameters<typeof sandbox.events>[0]) { return (runtimes.get(input.runId) ?? sandbox).events(input); },
-        async dispose(_input: Record<string, never>) { await Promise.all([sandbox.dispose({}), model.dispose({})]); await native.dispose({}); runtimes.clear(); },
+        async dispose(_input: Record<string, never>) { try { await Promise.all([sandbox.dispose({}), model.dispose({})]); }
+            finally {
+                try { await executors.closeLiveChats({ shutdown: true }); }
+                finally { await native.dispose({}); runtimes.clear(); }
+            } },
     };
     const listener = createAgentHttpListener({ createServer, token: config.value.OM_AGENT_CONTROL_TOKEN });
     const credential = { kind: 'service-control' as const, bearer: config.value.OM_AGENT_CONTROL_TOKEN };
     const app = createAgentApp({ listener, runtime: {
         startRun: run => run.agentInstanceId === config.value.OM_AGENT_INSTANCE_ID ? runtime.startRun(run) : Promise.resolve({ ok: false, error: { code: 'forbidden', message: 'Agent instance mismatch', retryable: false } }),
         inventory: input => cli.inventory(input),
+        async closeLiveChat(input) {
+            await executors.closeLiveChats(input);
+            return { ok: true, value: { closed: true } };
+        },
         cancelRun: input => runtime.cancelRun(input), events: input => runtime.events(input),
     }, credential, runtimeAvailable: true, auth: { verify({ supplied }) {
         const value = Buffer.from(supplied ?? ''); const expected = Buffer.from('Bearer ' + credential.bearer);
@@ -152,7 +159,13 @@ async function main(): Promise<void> {
     } } });
     let stopping: Promise<void> | undefined;
     function stop() {
-        stopping ??= (async () => { await runtime.dispose({}); await app.stop({}); process.off('SIGTERM', stop); process.off('SIGINT', stop); })();
+        stopping ??= (async () => {
+            try { await runtime.dispose({}); }
+            finally {
+                process.off('SIGTERM', stop); process.off('SIGINT', stop);
+                await app.stop({});
+            }
+        })();
     }
     process.on('SIGTERM', stop); process.on('SIGINT', stop);
     const started = await app.start({});

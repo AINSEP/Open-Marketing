@@ -348,6 +348,22 @@ it('rejects bad configuration, unavailable assets and failed migrations without 
     } finally { await fixture.close(); }
 });
 
+it('starts the three-minute sign-in window at readiness after slow boot', async () => {
+    const fixture = await createFixture({});
+    try {
+        const result = await fixture.start({ io: { catalogEvidence: async () => { fixture.advance({ milliseconds: 80000 }); } } });
+        if (!result.ok) throw new Error(result.error.message);
+        fixture.advance({ milliseconds: 179999 });
+        expect((await fetch(result.value.studioUrl, { redirect: 'manual' })).status).toBe(303);
+        expect((await fetch(result.value.studioUrl, { redirect: 'manual' })).status).toBe(401);
+        await result.value.stop({});
+        const unused = await fixture.start({});
+        if (!unused.ok) throw new Error(unused.error.message);
+        fixture.advance({ milliseconds: 180000 });
+        expect((await fetch(unused.value.studioUrl, { redirect: 'manual' })).status).toBe(401);
+    } finally { await fixture.close(); }
+});
+
 it('shows sign-in recovery in a second browser without issuing an owner cookie', async () => {
     const fixture = await createFixture({});
     try {
@@ -361,7 +377,11 @@ it('shows sign-in recovery in a second browser without issuing an owner cookie',
         expect(first.status).toBe(303);
         const cookie = first.headers.get('set-cookie')!.split(';')[0];
 
-        for (const url of [studioUrl, origin + '/']) {
+        const sessionUrl = origin + '/api/safety/approval-session';
+        expect(await (await fetch(sessionUrl)).json()).toEqual({ ok: true, value: { signedIn: false } });
+        expect(await (await fetch(sessionUrl, { headers: { cookie } })).json()).toEqual({ ok: true, value: { signedIn: true } });
+        expect((await fetch(origin + '/signin', { headers: { ...navigation, cookie }, redirect: 'manual' })).status).toBe(303);
+        for (const url of [studioUrl, origin + '/', origin + '/signin']) {
             const recovery = await fetch(url, { headers: navigation, redirect: 'manual' });
             expect(recovery.status).toBe(401);
             expect(recovery.headers.get('content-type')).toContain('text/html');
@@ -369,7 +389,8 @@ it('shows sign-in recovery in a second browser without issuing an owner cookie',
             expect(recovery.headers.get('set-cookie')).toBeNull();
             const body = await recovery.text();
             expect(body).toContain('Get a new sign-in link');
-            expect(body).toContain('npm run dev -- --no-open');
+            expect(body).toContain('npm run desktop:dev -- --browser --no-open');
+            expect(body).toContain('var(--jini-text)');
             expect(body).not.toContain(new URL(studioUrl).searchParams.get('token'));
         }
 

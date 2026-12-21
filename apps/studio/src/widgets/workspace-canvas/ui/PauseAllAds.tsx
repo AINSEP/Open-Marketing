@@ -1,14 +1,25 @@
+import { useId } from 'react';
 import { useT } from '@jini-ai/ui';
-import { Button, TextField } from '@jini-ai/ui-kit/react';
+import { Badge, Button, TextField } from '@jini-ai/ui-kit/react';
 import { usePauseAllAds, type PauseAllAdsProps } from './PauseAllAds.hooks.js';
 
-/** Owner control on Campaign safety; it calls the same halt service as the assistant tool. */
+/** Owner controls on Campaign safety use the same account safety service as chat. */
 export function PauseAllAds(props: PauseAllAdsProps) {
   const t = useT();
-  const halt = usePauseAllAds(props);
-  return <form onSubmit={halt.submit}>
-    <TextField label={t('Ad account ID')} value={halt.account} onValueChange={halt.change} disabled={halt.pending} />
-    <Button type="submit" variant="primary" pending={halt.pending} disabled={!halt.canHalt}>{t('Pause all ads')}</Button>
-    {halt.message && <p role="status">{t(halt.message)}</p>}
+  const control = usePauseAllAds(props);
+  const reasonId = useId();
+  const time = control.halt?.at == null ? undefined : new Date(control.halt.at);
+  return <form onSubmit={control.submit}>
+    <TextField label={t('Ad account ID')} value={control.account} onValueChange={control.change} disabled={control.pending} />
+    {control.halted && <div>
+      <Badge tone="warning">{t('Halted')}</Badge>
+      {time && <> <time dateTime={time.toISOString()}>{time.toLocaleString()}</time></>}
+      <p id={reasonId}>{t('Account dispatch is halted by the owner.')}</p>
+    </div>}
+    <Button type="submit" variant="primary" pending={control.pending} disabled={!control.canHalt}
+      attrs={{ 'aria-describedby': control.halted ? reasonId : undefined }}>{t('Pause all ads')}</Button>
+    {control.halted && control.halt && <Button type="button" variant="primary" pending={control.pending}
+      agentHandle={false} attrs={{ 'data-agent-private': true }} onPress={control.resume}>{t('Resume ads')}</Button>}
+    {control.message && <p role="status">{t(control.message)}</p>}
   </form>;
 }

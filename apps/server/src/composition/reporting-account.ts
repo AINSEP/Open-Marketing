@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { idSchema, parseBoundary, type CallContext, type CallOptions, type IdPort } from '@open-marketing/contracts';
-import type { AccountBindingListPort } from '@open-marketing/workspaces';
+import type { AccountBindingListPort, AccountBindingLookupPort } from '@open-marketing/workspaces';
 import type { bindAgentPluginBackends } from './agent-plugin-backends.js';
 import { accountDiscoveryDefinition } from './account-binding.js';
 
@@ -20,6 +20,18 @@ export function bindReportingAccount({ bindings, host, ids }: { bindings: Accoun
             connectionId: account.connectionId }, options);
     };
 }
+/** Resolve a review label through the existing scoped account discovery. */
+export function bindAccountLabel({ bindings, host, ids }: { bindings: Pick<AccountBindingLookupPort, 'find'>; host?: Host; ids: IdPort }) {
+    return async ({ context, accountId }: { context: CallContext; accountId: string }, optional?: CallOptions) => {
+        if (!host) return { ok: true as const, value: accountId };
+        const binding = await bindings.find({ context, externalAccountId: accountId }, optional);
+        if (!binding.ok) return binding;
+        if (!binding.value?.pluginId) return { ok: true as const, value: accountId };
+        const result = await confirmed({ context, host, ids, accountId, pluginId: binding.value.pluginId, connectionId: binding.value.connectionId }, optional);
+        return result.ok ? { ok: true as const, value: result.value.account?.label ?? accountId } : result;
+    };
+}
+
 async function confirmed(input: { context: CallContext; host: Host; ids: IdPort; pluginId: string; accountId: string; connectionId: string }, options?: CallOptions) {
     const { context, pluginId, connectionId, accountId } = input;
     const defs = await input.host.definitions({ context });
