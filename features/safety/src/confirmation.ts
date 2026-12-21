@@ -12,7 +12,8 @@ export type ApprovalAnswer = z.infer<typeof approvalAnswerSchema>;
 export const storedCardSchema = z.strictObject({ context: callContextSchema, request: effectRequestSchema, card: confirmationCardSchema, revision: z.number().int().nonnegative(), answer: approvalAnswerSchema.nullable() });
 export type StoredCard = Omit<z.infer<typeof storedCardSchema>, "request"> & { request: EffectRequest };
 /** Shared scoped read/revocation boundary. */
-export const cardReadSchema = z.strictObject({ context: callContextSchema, cardId: idSchema });
+export const cardReadSchema = z.strictObject({ context: callContextSchema, cardId: idSchema, includeDecision: z.boolean().optional() });
+export const cardRevokeSchema = cardReadSchema.omit({ includeDecision: true }).extend({ retainDecision: z.boolean().optional() });
 /** Shared bounded owner pagination boundary. */
 export const cardListSchema = z.strictObject({ context: callContextSchema, query: pageQuerySchema });
 export type MemoryConfirmationExchange = ConfirmationExchangePort & { reset(required: Record<string, never>): void };
@@ -34,9 +35,10 @@ export function makeAnswer(required: { response: ApprovalResponse; approver: App
  return parseBoundary({ schema: approvalAnswerSchema, input: required });
 }
 /** Older cards may retain obsolete offers. Never add choices or change the arguments or digest. */
-export function currentConfirmationCard({ card, request }: { card: ConfirmationCard; request: EffectRequest }): ConfirmationCard {
+export function currentConfirmationCard({ card, request, answer }: Pick<StoredCard, 'card' | 'request' | 'answer'>, optional?: { includeDecision?: boolean }): ConfirmationCard {
  const allowed = choices({ classification: card.classification, request });
- return { ...card, allowedChoices: card.allowedChoices.filter(choice => allowed.includes(choice)) };
+ const decision = optional?.includeDecision && answer ? answer.response.choice === 'cancel' ? 'denied' : 'approved' : undefined;
+ return { ...card, allowedChoices: card.allowedChoices.filter(choice => allowed.includes(choice)), ...(decision ? { decision } : {}) };
 }
 /** Validate exact reviewed values before either adapter creates a card. @complexity O(n log n), n <=64KiB. */
 export function makeCard(required: { context: CallContext; request: EffectRequest; policyRevision?: number; classification?: ConfirmationCard["classification"]; clock: ClockPort; ids: IdPort; ttlMs?: number }): Outcome<StoredCard> {
@@ -180,7 +182,7 @@ export function createMemoryConfirmationExchange(required: { clock: ClockPort; i
    if (options?.signal?.aborted) return failure({ code: "cancelled", message: "Card read cancelled" });
    const stored = cards.get(parsed.value.cardId);
    const inScope = stored && scopeKey({ context: stored.context }) === scopeKey({ context: parsed.value.context });
-   return success({ value: inScope ? structuredClone(stored.card) : null });
+   return success({ value: inScope ? structuredClone(currentConfirmationCard(stored, parsed.value)) : null });
   },
   async present(input) {
    if (cards.size >= 10_000) return failure({ code: "limit_exceeded", message: "Confirmation capacity reached" });
@@ -215,9 +217,13 @@ export function createMemoryConfirmationExchange(required: { clock: ClockPort; i
    return validateAuthority({ ...input, stored: cards.get(input.request.approvalId), now: required.clock.now({}), allowTestAnswer: required.testSpendBudget !== undefined });
   },
   async revoke(input) {
+   const parsed = parseBoundary({ schema: cardRevokeSchema, input });
+   if (!parsed.ok) return parsed;
    if (!validContext(input)) return failure({ message: "Revocation requires scoped authority" });
    const stored = cards.get(input.cardId);
-   if (stored && scopeKey({ context: stored.context }) === scopeKey(input)) cards.delete(input.cardId);
+   if (!stored || scopeKey({ context: stored.context }) !== scopeKey(input)) return success({ value: undefined });
+   if (input.retainDecision && stored.answer) stored.card = { ...stored.card, expiresAt: 0 };
+   else cards.delete(input.cardId);
    return success({ value: undefined });
   },
   reset() { cards.clear(); },

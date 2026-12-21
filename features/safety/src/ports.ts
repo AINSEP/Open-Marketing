@@ -33,10 +33,10 @@ export interface SpendPolicyPort {
 /** Confirmation is explicit and owner-only; presentation alone never creates authority. */
 export interface ConfirmationExchangePort {
  /** Revoke only within the authenticated scope; durable adapters await deletion. */
- revoke(required: { context: CallContext; cardId: string }, optional?: CallOptions): Promise<Outcome<void>>;
+ revoke(required: { context: CallContext; cardId: string; retainDecision?: boolean }, optional?: CallOptions): Promise<Outcome<void>>;
  /** Scoped card reads expose pending, unexpired cards only; get retains exact answered cards. */
  list(required: { context: CallContext; query: PageQuery }, optional?: CallOptions): Promise<Outcome<Page<ConfirmationCard>>>;
- get(required: { context: CallContext; cardId: string }, optional?: CallOptions): Promise<Outcome<ConfirmationCard | null>>;
+ get(required: { context: CallContext; cardId: string; includeDecision?: boolean }, optional?: CallOptions): Promise<Outcome<ConfirmationCard | null>>;
  present(required: { context: CallContext; request: EffectRequest; policyRevision?: number; classification?: ConfirmationCard["classification"] }, optional?: CallOptions): Promise<Outcome<ConfirmationCard>>;
  /** Trusted callers resolve team membership and settings for each answer. Success includes answer audit. */
  confirm(required: { context: CallContext; response: ApprovalResponse; approver: ApproverRef; team?: ApproverContext }, optional?: CallOptions): Promise<Outcome<void>>;

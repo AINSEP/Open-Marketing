@@ -2752,6 +2752,32 @@ it('discovers and calls the new scoped tools through the agent MCP surface', asy
     } finally { await f.close(); }
 });
 
+it.each(['allow', 'cancel'] as const)('keeps the conversation approval reference and its recorded %s decision after the run', async choice => {
+    const f = await at1Fixture();
+    try {
+        const { conversationId } = value({ result: await f.conversations.create({ context: owner }) });
+        const target = value({ result: await f.conversations.create({ context: owner }) });
+        const run = value({ result: await f.persistence.start({ context: owner, conversationId, prompt: 'Delete a test conversation',
+            async launch(input) { return { ok: true, value: { ...input, status: 'pending' } }; } }) });
+        const name = 'om_conversations_delete';
+        const input = { conversationId: target.conversationId };
+        await f.call({ context: owner, name, input });
+        const card = value({ result: await f.tools.card({ context: owner, operationId: name }) })!;
+        const identity = { protocolVersion: 1 as const, runId: run.runId, correlationId: owner.correlationId, traceId: owner.traceId };
+        value({ result: await f.persistence.record({ context: owner, event: { ...identity, eventId: 'start', sequence: 1, kind: 'started', payload: {} } }) });
+        value({ result: await f.persistence.record({ context: owner, event: { ...identity, eventId: 'card', sequence: 2, kind: 'tool_requested',
+            payload: { type: 'confirmation', card } } }) });
+        await f.approve({ context: owner, name, input, choice });
+        value({ result: await f.persistence.record({ context: owner, event: { ...identity, eventId: 'end', sequence: 3, kind: 'ended', payload: {} } }) });
+        const history = await f.conversations.read({ context: owner, conversationId, query: { limit: 10 } });
+        expect.soft(history).toMatchObject({ ok: true, value: { messages: expect.arrayContaining([
+            expect.objectContaining({ role: 'assistant', approvalCardIds: [card.cardId] }),
+        ]) } });
+        const receipt = await handleOwnerRequest({ context: owner, services: f.services, request: { method: 'GET', path: '/api/safety/approvals/' + card.cardId } });
+        expect(receipt).toMatchObject({ status: 200, body: { ok: true, value: { cardId: card.cardId, decision: choice === 'allow' ? 'approved' : 'denied' } } });
+    } finally { await f.close(); }
+});
+
 it('rechecks whether a chat became active after its deletion card was issued', async () => {
     const f = await at1Fixture();
     try {

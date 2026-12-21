@@ -3,7 +3,7 @@ import type { CallContext, CallOptions, ClockPort, IdPort, Outcome, Confirmation
 import { parseBoundary } from "@open-marketing/contracts";
 import type { ConfirmationExchangePort } from "./ports.js";
 import type { SafetySqlDatabase, SafetySqlSession } from "./sql.js";
-import { cardListSchema, cardReadSchema, confirmInputSchema, currentConfirmationCard, makeAnswer, makeCard, storedCardSchema, validateAnswer, testApprovalCost, validateAuthority } from "./confirmation.js";
+import { cardListSchema, cardReadSchema, cardRevokeSchema, confirmInputSchema, currentConfirmationCard, makeAnswer, makeCard, storedCardSchema, validateAnswer, testApprovalCost, validateAuthority } from "./confirmation.js";
 import type { ApprovalAnswer, StoredCard } from "./confirmation.js";
 import { failure, success, validContext } from "./rules.js";
 import { z } from "zod";
@@ -68,7 +68,7 @@ export function createSqlConfirmationExchange(required: { db: SafetySqlDatabase;
    if (!parsed.ok) return parsed;
    return transact<ConfirmationCard | null>({ context: input.context, ownerOnly: true, execute: async ({ session }) => {
     const stored = await loadCard({ ...input, session });
-    return success({ value: stored ? currentConfirmationCard(stored) : null });
+    return success({ value: stored ? currentConfirmationCard(stored, parsed.value) : null });
    } }, options);
   },
   async present(input, options) {
@@ -112,13 +112,14 @@ export function createSqlConfirmationExchange(required: { db: SafetySqlDatabase;
    return validateAuthority({ ...input, stored, now: required.clock.now({}), allowTestAnswer: required.testSpendBudget !== undefined });
   } }, options),
   revoke: (input, options) => transact<void>({ context: input.context, execute: async ({ session }) => {
-   const parsed = parseBoundary({ schema: cardReadSchema, input });
+   const parsed = parseBoundary({ schema: cardRevokeSchema, input });
    if (!parsed.ok) return parsed;
-   const values = [input.context.scope.ownerId, input.context.scope.workspaceId, input.cardId];
+   const values = [input.context.scope.ownerId, input.context.scope.workspaceId, input.cardId, input.retainDecision ? 1 : 0];
    await session.query({ text: `UPDATE safety_confirmations SET expires_at=0, payload=json_set(payload,'$.card.expiresAt',0)
-    WHERE owner_id=$1 AND workspace_id=$2 AND card_id=$3 AND json_extract(payload,'$.answer.approver.kind')='test_agent'`, values });
+    WHERE owner_id=$1 AND workspace_id=$2 AND card_id=$3 AND (json_extract(payload,'$.answer.approver.kind')='test_agent'
+     OR ($4=1 AND status='answered'))`, values });
    await session.query({ text: `DELETE FROM safety_confirmations WHERE owner_id=$1 AND workspace_id=$2 AND card_id=$3
-    AND coalesce(json_extract(payload,'$.answer.approver.kind'),'')<>'test_agent'`, values });
+    AND coalesce(json_extract(payload,'$.answer.approver.kind'),'')<>'test_agent' AND ($4=0 OR status<>'answered')`, values });
    return success({ value: undefined });
   } }, options),
  };
