@@ -259,15 +259,16 @@ function missingStudioFile({ error }: { error: unknown }): boolean {
     return error instanceof Error && 'code' in error && (error.code === 'ENOENT' || error.code === 'ENOTDIR');
 }
 
-async function resolveStudioFile({ fs, studioRoot, path }: { fs: LocalFilesystem; studioRoot: string; path: string }) {
+async function resolveStudioFile({ fs, studioRoot, path, acceptHtml }: { fs: LocalFilesystem; studioRoot: string; path: string; acceptHtml: boolean }) {
     const index = { file: join(studioRoot, 'index.html'), type: contentTypes['.html']! };
-    const type = contentTypes[extname(path)];
-    const asset = path.startsWith('/assets/');
-    if (!type) return asset ? null : { ...index, file: await fs.realpath(index.file) };
+    const extension = extname(path);
+    const type = contentTypes[extension];
+    const staticOnly = path.startsWith('/assets/') || (extension !== '' && !acceptHtml);
+    if (!type) return staticOnly ? null : { ...index, file: await fs.realpath(index.file) };
     try {
         return { file: await fs.realpath(resolve(studioRoot, path.slice(1))), type };
     } catch (error) {
-        if (asset || !missingStudioFile({ error })) throw error;
+        if (staticOnly || !missingStudioFile({ error })) throw error;
         return { ...index, file: await fs.realpath(index.file) };
     }
 }
@@ -283,7 +284,8 @@ export async function serveStudioAsset(required: { request: HttpRequest; fs: Loc
         if (path.includes('\0') || path.includes('\\') || path.split('/').some(segment => segment === '..' || segment === '.')) {
             return { status: 400, body: localFailure({ code: 'invalid_input', message: 'Invalid static path' }) };
         }
-        const asset = await resolveStudioFile({ ...required, path });
+        const acceptHtml = required.request.headers?.accept?.includes('text/html') ?? false;
+        const asset = await resolveStudioFile({ ...required, path, acceptHtml });
         if (!asset) return { status: 404, body: localFailure({ code: 'invalid_input', message: 'Asset not found' }) };
         const { file, type } = asset;
         const containment = relative(required.studioRoot, file);

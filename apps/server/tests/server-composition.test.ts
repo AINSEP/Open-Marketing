@@ -261,7 +261,7 @@ it('serves Studio for deep links and keeps API misses out of the SPA', async () 
             if (!owner.ok) throw new Error(owner.error.message);
             const headers = { authorization: 'Bearer ' + owner.value.token };
             for (const path of ['/chat', '/audience?tab=contacts', '/unknown/deep-path', '/unknown/route.v2', '/unknown/route.html']) {
-                const response = await fetch(origin + path, { headers });
+                const response = await fetch(origin + path, { headers: { ...headers, accept: 'text/html' } });
                 expect(response.status).toBe(200);
                 expect(await response.text()).toBe(configuredHtml);
             }
