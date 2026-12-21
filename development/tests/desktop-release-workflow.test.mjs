@@ -11,8 +11,8 @@ const { build, publish } = workflow.jobs;
 const runs = ({ steps }) => steps.flatMap(({ run }) => run ? [run] : []);
 // The build matrix comes from the plan job's shell rows, so a manual dispatch can build macOS only.
 const planScript = workflow.jobs.plan.steps.find(({ id }) => id === 'matrix').run;
-const planRows = name => JSON.parse(`[${planScript.match(new RegExp(`^\\s*${name}='(.*)'$`, 'm'))[1]}]`);
-const include = [...planRows('mac'), ...planRows('win')];
+const planRows = ({ name }) => JSON.parse(`[${planScript.match(new RegExp(`^\\s*${name}='(.*)'$`, 'm'))[1]}]`);
+const include = [...planRows({ name: 'mac' }), ...planRows({ name: 'win' })];
 
 it('runs on desktop-v tags and manual dispatch only', () => {
  expect(Object.keys(workflow.on).sort()).toEqual(['push', 'workflow_dispatch']);
@@ -29,7 +29,7 @@ it('builds the three installers on their own runners, with fixed asset names', (
 
 it('builds only the macOS rows when platforms is mac', () => {
  expect(planScript).toContain('if [ "$PLATFORMS" = "mac" ]; then echo "matrix=[$mac]"');
- expect(planRows('mac').map(({ name }) => name)).toEqual(['mac-arm64', 'mac-x64']);
+ expect(planRows({ name: 'mac' }).map(({ name }) => name)).toEqual(['mac-arm64', 'mac-x64']);
 });
 
 it('builds the desktop snapshot the way desktop-build.yml does, then packages and smoke-tests', () => {
