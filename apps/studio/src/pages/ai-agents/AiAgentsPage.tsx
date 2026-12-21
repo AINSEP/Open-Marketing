@@ -74,7 +74,7 @@ function ModelRuntime({ runtime, page, sample }: { runtime: Runtime; page: Runti
   const connecting = runtime.authStatus === 'missing';
   return <li className="ai-runtime-row ai-model-row">
     {runtime.available ? <button type="button" className="ai-model-name" aria-pressed={selected} onClick={select}>{name}</button> : <strong>{name}</strong>}
-    <Badge>{modelStatusLabel({ runtime, t })}</Badge>
+    <Badge className="row-status ai-model-status">{modelStatusLabel({ runtime, t })}</Badge>
     {!sample && <a className="ai-model-action" href={pluginSetupHref({ id: runtime.id })}>
       <RemixIcon name={connecting ? 'plug-line' : 'settings-3-line'} size={16} />
       {connecting ? t('Connect {name}', { name: runtime.name }) : t('Manage')}
