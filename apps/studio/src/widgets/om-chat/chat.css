@@ -215,3 +215,8 @@ body:has(.om-jini-chat) .jini-runtime-agent__status { flex:1 1 0; min-width:0; p
 .om-jini-chat .jini-composer-footer-trailing .jini-composer-footer-accessories { min-width: 0; flex: 0 1 auto; overflow: hidden; }
 /* Jini 0.7.33 hides the composer's native attach input only in reference.css, which OM does not load, so "Choose Files" painted over the sidebar logo. Hide it the same way; drop when Jini 0.7.34 ships the rule in chat.css. */
 .jini-composer-file-input { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; border: 0; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; }
+/* Text and CSV previews: the "truncated" note sits above the file, and the file fills a large dialog with one row per line. */
+body:has(.om-jini-chat) .jini-attachment-preview-dialog:has(.jini-attachment-preview-text) { width: min(96vw, 1400px); height: 90vh; max-height: 90vh }
+body:has(.om-jini-chat) .jini-attachment-preview-body:has(.jini-attachment-preview-text) { flex-direction: column; align-items: stretch; justify-content: flex-start; gap: var(--jini-space-2) }
+body:has(.om-jini-chat) .jini-attachment-preview-body .jini-attachment-preview-truncated { order: -1; margin: 0; text-align: start }
+body:has(.om-jini-chat) .jini-attachment-preview-body .jini-attachment-preview-text { flex: 1; min-height: 0; max-height: none; white-space: pre; word-break: normal }
