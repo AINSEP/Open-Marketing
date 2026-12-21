@@ -28,8 +28,8 @@ export function TopBar(props: TopBarProps) {
   const toast = useConnectionToast(props.connection);
   return <div className="topbar" role="group" aria-label={t('Top bar')}>
     <div className="history-nav" role="group" aria-label={t('History')}>
-      <button className="topbar-button history-button" type="button" onClick={props.history.back} disabled={!props.history.canBack} aria-label={t('Back')} title={t('Back')} data-agent-element={HISTORY_BACK_HANDLE} data-agent-label={t('Back')} data-agent-role="button"><TopBarIcon markup={NAV_ICONS.back} /></button>
-      <button className="topbar-button history-button" type="button" onClick={props.history.forward} disabled={!props.history.canForward} aria-label={t('Forward')} title={t('Forward')} data-agent-element={HISTORY_FORWARD_HANDLE} data-agent-label={t('Forward')} data-agent-role="button"><TopBarIcon markup={NAV_ICONS.forward} /></button>
+      <button className="topbar-button history-button" type="button" onClick={props.history.back} disabled={!props.history.canBack} aria-label={t('Back')} data-agent-element={HISTORY_BACK_HANDLE} data-agent-label={t('Back')} data-agent-role="button"><TopBarIcon markup={NAV_ICONS.back} /></button>
+      <button className="topbar-button history-button" type="button" onClick={props.history.forward} disabled={!props.history.canForward} aria-label={t('Forward')} data-agent-element={HISTORY_FORWARD_HANDLE} data-agent-label={t('Forward')} data-agent-role="button"><TopBarIcon markup={NAV_ICONS.forward} /></button>
     </div>
     <header className="page-heading"><h1 tabIndex={-1} ref={props.heading.ref}>{props.heading.label}</h1>{props.heading.description && <p>{props.heading.description}</p>}</header>
     <div className="topbar-actions">

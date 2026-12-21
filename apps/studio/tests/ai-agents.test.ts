@@ -173,12 +173,14 @@ it.each(['Codex CLI', 'Fixture provider'])('shares the installed catalog and dis
   disposed.push(stubStudioDialogs());
   const start = vi.fn<StudioApiPort['start']>(async () => ({ ok: false, error: { code: 'unavailable', message: 'Fixture stop', retryable: false } }));
   const { changeSkill, list } = mount({ start });
+  fireEvent.click(await screen.findByRole('tab', { name: 'Installed add-ons' }));
   const addon = await screen.findByRole('listitem', { name: 'Fixture plugin' });
   expect(screen.getAllByRole('listitem', { name: 'Fixture skill' })).toHaveLength(1);
   expect(screen.queryByText('bundled-example')).toBeNull();
   fireEvent.click(within(addon).getByRole('button', { name: 'Inspect package files — Fixture plugin' }));
   expect(await screen.findByText('bundled-example', { selector: 'li' })).toBeDefined();
   fireEvent.click(screen.getByRole('button', { name: 'Close' }));
+  fireEvent.click(screen.getByRole('tab', { name: 'CLI' }));
   fireEvent.click(await screen.findByText(name, { exact: true }));
   fireEvent.click(screen.getByRole('button', { name: 'Start chat' }));
   fireEvent.click(await screen.findByRole('button', { name: 'Add context' }));
@@ -193,6 +195,7 @@ it.each(['Codex CLI', 'Fixture provider'])('shares the installed catalog and dis
   expect(list).toHaveBeenCalledTimes(2);
   fireEvent.click(screen.getByRole('link', { name: 'AI Agents' }));
   changeSkill();
+  fireEvent.click(await screen.findByRole('tab', { name: 'Installed add-ons' }));
   const updated = await screen.findByRole('listitem', { name: 'Fixture skill' });
   await within(updated).findByText('Disabled');
   fireEvent.click(screen.getByRole('link', { name: 'Chat' }));

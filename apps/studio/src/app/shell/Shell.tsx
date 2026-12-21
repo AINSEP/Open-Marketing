@@ -127,11 +127,9 @@ function WorkspacePage({ shell, host }: { shell: ReturnType<typeof useShell>; ho
 function AiAgents({ shell, host }: { shell: ReturnType<typeof useShell>; host: ShellProps }) {
   const t = useT();
   if (!shell.snapshot) return shell.error ? null : <p role="status">{t('Opening your workspace…')}</p>;
-  return <>
-    <AgentRuntimes session={host.session} state={shell.session} inventory={shell.inventory} available={shell.chatAvailable}
-      sample={shell.mode === 'sample'} sampleSelection={shell.chatRoute.sampleSelection} openChat={shell.chatRoute.openChat} isCurrent={shell.chatRoute.isCurrent} />
-    <InstalledAgentAddons api={host.api} runtime={host.runtime} catalog={shell.installedAddons} revision={host.addonRevision ?? host.reconnectVersion} />
-  </>;
+  return <AgentRuntimes session={host.session} state={shell.session} inventory={shell.inventory} available={shell.chatAvailable}
+    sample={shell.mode === 'sample'} sampleSelection={shell.chatRoute.sampleSelection} openChat={shell.chatRoute.openChat} isCurrent={shell.chatRoute.isCurrent}
+    addons={<InstalledAgentAddons api={host.api} runtime={host.runtime} catalog={shell.installedAddons} revision={host.addonRevision ?? host.reconnectVersion} />} />;
 }
 /** Local shell chrome follows Tovu's grouped sidebar without taking over OM routing. */
 function Sidebar(props: { shell: ReturnType<typeof useShell>; api: StudioApiPort }) {

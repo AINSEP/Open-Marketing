@@ -10,10 +10,11 @@
 }
 .om-jini-chat.chat-page { flex:1 1 0; outline-offset:-4px; }
 /* Full-page chat: text uses the page, the assistant's from the left and the owner's from the right, each up to 80%.
-   Tool rows, charts and tables stay compact; wide tables scroll instead of squeezing. */
+   Tool rows and charts stay compact. A table fills its message, in the page and the dock alike; Jini's wrap scrolls wide ones. */
 .om-jini-chat.chat-page :is(.jini-message-assistant, .jini-message-user) > .jini-message-content { max-inline-size:80%; }
 .om-jini-chat.chat-page :is(.jini-message-tools, .jini-tool-group, .jini-message-ext-events) { max-inline-size:600px; }
-.om-jini-chat.chat-page .jini-message-content table { display:block; max-inline-size:600px; overflow-x:auto; }
+.om-jini-chat .jini-message-content > .jini-md-table-block { align-self:stretch; inline-size:100%; }
+.om-jini-chat .jini-md-table-block table { min-inline-size:100%; }
 .om-jini-chat.chat-panel[hidden] { display:none; }
 .chat-fab {
   position:fixed;

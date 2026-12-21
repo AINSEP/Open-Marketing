@@ -437,7 +437,7 @@ it('uses frontend page calls to switch mounted tabs and operate the sidebar', as
     fireEvent.click(el({ handle: 'settings-developer' }));
     expect(await call({ capabilityId: 'page.find_elements', input: { query: 'events-refresh' } })).toMatchObject({ ok: true, output: { elements: [expect.objectContaining({ handle: 'events-refresh' })] } });
     expect(await call({ handle: 'events-refresh', capabilityId: 'page.highlight' })).toMatchObject({ ok: true });
-    expect(await call({ handle: 'settings-tab-allowance' })).toMatchObject({ ok: true }); expect(el({ handle: 'settings-developer' }).parentElement?.hasAttribute('open')).toBe(true);
+    expect(await call({ handle: 'settings-tab-allowance' })).toMatchObject({ ok: true });
     for (const handle of ['settings-panel-allowance', 'unknown-tab', 'addons-agent-plugins-tab-advanced']) expect(await call({ handle })).toMatchObject({ ok: false });
     expect(f.tool).not.toHaveBeenCalled(); expect(f.mediaWrite).not.toHaveBeenCalled();
     for (const route of ['creative', 'media-library', 'measure', 'settings', 'activity', '/addons/plugins', '/addons/skills', '/addons/agent-plugins', '/marketplace/plugins', '/marketplace/creators', '/marketplace/sponsorships', '/marketplace/freelancers']) {

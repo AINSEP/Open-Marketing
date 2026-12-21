@@ -1,21 +1,42 @@
-.ai-agents { display: grid; gap: 1rem; }
+.ai-agents { display: grid; gap: 1rem; min-width: 0; }
 .ai-agents .jini-local-cli { min-width: 0; }
-.ai-agents h2 { margin: 0; }
-.ai-runtime-list { display: grid; gap: .5rem; margin: .75rem 0 0; padding: 0; list-style: none; }
+.ai-agents-panel { display: grid; gap: 1rem; padding-block-start: 1rem; }
+.ai-agents-panel > .muted { margin: 0; }
+.ai-runtime-list { display: grid; gap: .5rem; margin: 0; padding: 0; list-style: none; }
 .ai-runtime-row {
-  display: flex;
-  flex-wrap: wrap;
+  display: grid;
+  grid-template-columns: minmax(8rem, 12rem) minmax(0, 1fr) auto;
   align-items: center;
-  gap: .75rem;
-  padding: .65rem .75rem;
+  gap: .75rem 1rem;
+  padding: .75rem 1rem;
   border: 1px solid var(--jini-panel-border);
   border-radius: var(--jini-radius-md);
+  background: var(--jini-panel-bg);
 }
-.ai-runtime-row [aria-pressed="true"] { border-color: var(--jini-accent-strong); }
-.ai-runtime-row > .jini-field { flex-direction: row; align-items: center; }
+.ai-runtime-row > button[aria-pressed] {
+  justify-self: start;
+  font-weight: 600;
+  border-color: transparent;
+  background: none;
+  border-radius: var(--jini-radius-sm);
+}
+.ai-runtime-row > button[aria-pressed]:disabled { color: var(--jini-muted); }
+.ai-runtime-row > button[aria-pressed="true"] { border-color: var(--jini-accent-strong); }
+.ai-runtime-status { color: var(--jini-muted); font-size: .925em; }
+.ai-runtime-status[data-ready="true"] { color: var(--jini-text); }
+.ai-runtime-action {
+  justify-self: end;
+  padding: .4rem .8rem;
+  border: 1px solid var(--jini-panel-border);
+  border-radius: var(--jini-radius-sm);
+  color: var(--jini-accent-strong);
+  text-decoration: none;
+  white-space: nowrap;
+}
+.ai-runtime-action:hover { background: var(--jini-surface); }
+.ai-runtime-row > .jini-field { grid-column: 1 / -1; flex-direction: row; align-items: center; }
 .ai-runtime-row > .jini-field > .jini-field-label { font: inherit; color: inherit; }
 .ai-runtime-row > .jini-field > select { width: auto; }
-.ai-runtime-row a { margin-inline-start: auto; }
 .ai-agents-actions { display: flex; align-items: center; justify-content: flex-end; gap: .75rem; }
 .settings-card .ai-runtime-list > .ai-model-row { gap:var(--jini-space-3); padding:var(--jini-space-3) var(--jini-space-4) }
 .settings-card .ai-model-row .ai-model-name { background:none; border:0; color:var(--jini-text); padding:0; margin:0; font:inherit; font-weight:var(--jini-font-weight-semibold); min-height:var(--jini-space-8) }

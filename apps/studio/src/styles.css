@@ -199,6 +199,18 @@ select.jini-select.jini-input {
   border:1px solid var(--jini-border)
 }
 .settings-card.appearance-card p { font-size:var(--jini-font-size-sm); margin-top:var(--jini-space-3); line-height:var(--jini-line-normal) }
+/* Owner 12-21: one rhythm for the Appearance card: mode, theme, accent, then theme packs. */
+.appearance-card { display:grid; gap:var(--jini-space-5) }
+.appearance-card > .appearance-control { margin-top:0 }
+.appearance-card legend, .appearance-control > .jini-field > .jini-field-label { margin:0 0 var(--jini-space-3); padding:0; font-size:var(--jini-font-size-sm); font-weight:600; color:var(--jini-text) }
+.appearance-control > .jini-field > .jini-field-label { margin:0 }
+.appearance-accents { display:flex; flex-wrap:wrap; gap:var(--jini-space-4); border:0; padding:0; margin:0; min-width:0 }
+.settings-card .appearance-accent { flex-direction:row; display:flex; align-items:center; gap:var(--jini-space-2); min-height:var(--jini-space-8); cursor:pointer; font-size:var(--jini-font-size-sm); color:var(--jini-text) }
+.appearance-accent > span { inline-size:16px; block-size:16px; flex:none }
+.appearance-pack { padding-top:var(--jini-space-5); border-top:var(--jini-border-width) solid var(--jini-panel-border) }
+.settings-card .appearance-pack > label.jini-btn { flex-direction:row; min-height:var(--jini-space-8); padding:0 var(--jini-space-3); display:inline-flex; align-items:center; gap:var(--jini-space-2); cursor:pointer }
+.appearance-pack > input:focus-visible + label { outline:2px solid var(--jini-accent-strong); outline-offset:2px }
+.appearance-theme-grid { margin:0 }
 /* Shared page surfaces consume the theme; grid sizes remain layout decisions. */
 .preview-notice {
   display:flex;
@@ -968,7 +980,7 @@ select:not([multiple]):not([size]) {
 }
 select:not([multiple]):not([size]):dir(rtl) { background-position:13px 50%, 18px 50% }
 /* Account controls: one form row, labels above, every control on the same baseline and height. */
-.account-controls { align-items:flex-end; gap:var(--jini-space-3) }
+.account-controls { align-items:flex-end; gap:var(--jini-space-3); margin-block-end:var(--jini-space-6); padding-block-end:var(--jini-space-5); border-block-end:var(--jini-border-width) solid var(--jini-panel-border) }
 .account-controls > form { display:flex; flex-wrap:wrap; flex:0 1 auto; align-items:flex-end; gap:var(--jini-space-3) }
 .account-controls > form > .jini-field { inline-size:16rem; max-inline-size:100%; margin:0 }
 .account-controls :is(.jini-input, .jini-btn) { box-sizing:border-box; block-size:var(--jini-space-8); min-height:0; margin:0 }
