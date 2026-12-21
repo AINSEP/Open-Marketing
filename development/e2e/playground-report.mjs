@@ -36,7 +36,7 @@ export async function playgroundReport({ ctx }) {
   await page.emulateMedia({ reducedMotion: 'reduce' });
   if (page.viewportSize()) await page.setViewportSize({ ...page.viewportSize(), height: 1320 });
   if (process.env.OM_E2E_DARK_REPORT === '1') {
-    await page.goto(ctx.session.origin + '/#appearance');
+    await page.goto(ctx.session.origin + '/appearance');
     await page.locator('[data-agent-element=appearance-mode]').selectOption('dark');
     await page.locator('.nav-top').getByRole('link', { name: 'Playground' }).click();
   }

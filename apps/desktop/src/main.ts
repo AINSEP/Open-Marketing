@@ -94,8 +94,8 @@ function onStudioWindowCreated({ window }: { window: BrowserWindow }): void {
 function openSettings(): void {
  if (!primaryWindow || primaryWindow.isDestroyed()) return;
  focusPrimaryWindow();
- // Studio routes by hash; this only changes the page the already-loaded Studio shows.
- void primaryWindow.webContents.executeJavaScript('location.hash = "settings"', true).catch(() => {});
+ // Keep the loaded Studio and its active conversation in the primary window.
+ void primaryWindow.webContents.executeJavaScript('if (location.pathname !== "/settings") { history.pushState(null, "", "/settings"); dispatchEvent(new PopStateEvent("popstate")); }', true).catch(() => {});
 }
 
 /** Native quit waits for bounded owned-child cleanup; cleanup errors are shown explicitly. */

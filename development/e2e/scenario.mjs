@@ -182,6 +182,15 @@ async function uploadScenarioFile({ ctx, target, step }) {
   return input.setInputFiles(path);
 }
 
+export async function navigateStudio({ page, route }) {
+  const path = route.startsWith('/') ? route : '/' + route;
+  await page.evaluate(href => {
+    if (location.pathname + location.search + location.hash === href) return;
+    history.pushState(null, '', href);
+    dispatchEvent(new PopStateEvent('popstate'));
+  }, path);
+}
+
 export async function perform({ ctx, step: raw }) {
   assertWithinClocks();
   const step = substitute({ value: raw, lookup: ({ key }) => valueOf({ ctx, key }) });
@@ -195,7 +204,7 @@ export async function perform({ ctx, step: raw }) {
     case 'viewport': return page.setViewportSize({ width: step.width, height: 900 });
     case 'saveSelection': return saveSelection({ ctx, step, target });
     case 'visible': return target.waitFor();
-    case 'navigate': return page.goto(new URL('#' + step.route, page.url()).href);
+    case 'navigate': return navigateStudio({ page, route: step.route });
     case 'focused': return until({ label: 'composer focus', check: () => target.evaluate(element => element === element.ownerDocument.activeElement) });
     case 'hidden': return target.waitFor({ state: 'hidden' });
     case 'decodeImage': return target.evaluate(/** @param {HTMLImageElement} image */ async image => { await image.decode(); });
