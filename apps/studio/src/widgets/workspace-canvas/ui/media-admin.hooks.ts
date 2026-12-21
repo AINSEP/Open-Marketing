@@ -88,10 +88,10 @@ function MediaButton(props: ButtonProps) {
 }
 
 function MediaBadge(props: BadgeProps) {
-  const t = useT();
   if (props.attrs?.['data-jini-part'] !== 'media.status') return createElement(Badge, props);
-  if (props.children === 'active') return null;
-  return createElement(Badge, { ...props, children: props.children === 'trashed' ? t('Trash') : props.children });
+  // The Library and Trash tabs already say where an item is, so a status chip only repeats it.
+  if (props.children === 'active' || props.children === 'trashed') return null;
+  return createElement(Badge, props);
 }
 
 // Jini owns the sort choices and change handler. Studio supplies the toolbar slot.
@@ -105,7 +105,8 @@ function MediaSelect(props: SelectProps) {
 
 function MediaMenu(props: MenuProps) {
   const t = useT();
-  return createElement(Menu, { ...props, items: props.items.map(item => ({
+  // The trigger is a bare icon, so its label doubles as the tooltip.
+  return createElement(Menu, { ...props, attrs: { ...props.attrs, 'data-tooltip': props.label }, items: props.items.map(item => ({
     ...item, label: item.id === 'edit' ? t('Edit details') : item.label, attrs: { ...item.attrs, 'data-om-media-action': item.id },
   })) });
 }

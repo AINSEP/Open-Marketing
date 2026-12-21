@@ -1,0 +1,10 @@
+/* Bare icon buttons: no box until hover, the shared focus ring stays. Row menus (⋯) and OM's ghost icon buttons share it. */
+.jini-row-menu-trigger, .om-icon-button {
+  display:inline-grid; place-items:center; box-sizing:border-box; inline-size:var(--jini-space-8); block-size:var(--jini-space-8); min-height:0; padding:0;
+  border:0; border-radius:var(--jini-radius-md); background:transparent; color:var(--jini-text-muted); box-shadow:none;
+}
+.jini-row-menu-trigger:hover:enabled, .jini-row-menu-trigger[aria-expanded="true"], .om-icon-button:hover:enabled {
+  background:var(--jini-surface-hover, var(--jini-surface)); color:var(--jini-text);
+}
+.jini-row-menu-trigger:disabled, .om-icon-button:disabled { opacity:.4; cursor:default }
+.jini-row-menu-trigger .jini-icon { inline-size:var(--jini-space-4); block-size:var(--jini-space-4) }

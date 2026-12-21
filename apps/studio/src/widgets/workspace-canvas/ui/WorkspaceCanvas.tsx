@@ -12,11 +12,12 @@ import { BrandProfile } from "./BrandProfile.js";
 import { NewGeneration } from "./NewGeneration.js";
 import { JobControls } from "./JobControls.js";
 import { MediaSharing } from "./MediaSharing.js";
-import { useI18n, useT } from '@jini-ai/ui';
+import { RemixIcon, useI18n, useT } from '@jini-ai/ui';
 import { PageTabs, PageTabIcon } from '../../../shared/ui/index.js';
 import { CampaignDetail } from './CampaignDetail.js';
 import { campaignDates, campaignHref, campaignsHref, dailyAmount, objectives } from './CampaignDetail.rules.js';
 import { useCampaignCardActions } from './campaign-card.hooks.js';
+import { campaignSummary } from './campaign-card.rules.js';
 import { studioAdminKit } from '../../../shared/ui/admin-kit.js';
 import { ListFilter } from '../../../shared/ui/ListFilter.js';
 import { useListFilter } from '../../../shared/ui/list-filter.hooks.js';
@@ -141,24 +142,27 @@ function renderRows({ rows, campaign, media }: { rows: readonly StudioRow[]; cam
   return cards;
 }
 
-const { Button } = studioAdminKit.components;
+const { IconButton } = studioAdminKit.components;
 
 function CampaignListCard({ row, media }: { row: StudioRow; media?: StudioApiPort["media"] }) {
   const { t, locale } = useI18n();
   const actions = useCampaignCardActions({ row });
+  const { summary, references } = campaignSummary({ detail: row.detail });
+  const objective = row.objective ? t(objectives[row.objective]) : summary;
+  const budget = row.dailySpendCap ? t('{amount} per day', { amount: dailyAmount({ cap: row.dailySpendCap, locale }) }) : t('No daily budget');
+  const dates = row.schedule ? campaignDates({ schedule: row.schedule, locale }) : t('No dates');
   return <article aria-label={row.title} className="canvas-card campaign-card" data-agent-selection="row" data-agent-selection-id={row.id}>
     {row.thumbnailId && media && <img className="campaign-card-thumb" src={media.contentUrl({ id: row.thumbnailId })} alt="" />}
+    <div className="campaign-card-tools">
+      <IconButton variant="ghost" className="om-icon-button" label={t('View {title}', { title: row.title })} attrs={{ 'data-tooltip': t('View') }} onPress={actions.view}><RemixIcon name="eye-line" size={16} /></IconButton>
+      {actions.editable && <IconButton variant="ghost" className="om-icon-button" label={t('Edit {title}', { title: row.title })} attrs={{ 'data-tooltip': t('Edit') }} onPress={actions.edit}><RemixIcon name="edit-line" size={16} /></IconButton>}
+    </div>
     <div className="canvas-card-body"><CampaignStatus status={row.status} deployed={!!row.deploymentOperationId} />
       <h3><a href={campaignHref(row)} className="campaign-card-title">{row.title}</a></h3>
       {row.headline && <p className="campaign-card-headline">{row.headline}</p>}
-      <p>{row.objective ? t(objectives[row.objective]) : row.detail}</p>
-      {row.objective && row.detail !== row.objective && <p>{row.detail}</p>}
-      <p>{row.dailySpendCap ? t('{amount} per day', { amount: dailyAmount({ cap: row.dailySpendCap, locale }) }) : t('Not set')}</p>
-      <p>{row.schedule ? campaignDates({ schedule: row.schedule, locale }) : t('Not set')}</p>
-      <div className="integration-actions campaign-card-actions">
-        <Button variant="primary" onPress={actions.view} attrs={{ 'aria-label': t('View {title}', { title: row.title }) }}>{t('View')}</Button>
-        {actions.editable && <Button variant="secondary" onPress={actions.edit} attrs={{ 'aria-label': t('Edit {title}', { title: row.title }) }}>{t('Edit')}</Button>}
-      </div>
+      <p className="campaign-card-facts">{objective && <span>{objective}</span>}<span>{budget}</span><span>{dates}</span></p>
+      {row.objective && summary && summary !== row.objective && <p className="campaign-card-note">{summary}</p>}
+      {references && <details className="campaign-card-refs"><summary>{t('Ad platform IDs')}</summary><code>{references}</code></details>}
     </div>
   </article>;
 }

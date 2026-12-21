@@ -9,7 +9,7 @@ import { testStudio } from './support/studio.js';
 
 afterEach(cleanup);
 
-it('holds history, status, assistant and settings in one top bar and drops the floating button', async () => {
+it('holds history, assistant and one settings menu in the top bar and drops the floating button', async () => {
   const host = testStudio({ hashRoutes: true });
   try {
     const user = userEvent.setup();
@@ -23,17 +23,22 @@ it('holds history, status, assistant and settings in one top bar and drops the f
     expect(chat.getAttribute('aria-expanded')).toBe('false');
     await user.click(chat);
     expect(within(bar).getByRole('button', { name: 'Close assistant' }).getAttribute('aria-expanded')).toBe('true');
-    const gear = within(bar).getByRole('button', { name: 'Workspace menu' });
+    expect(within(bar).queryByRole('button', { name: 'Workspace menu' })).toBeNull();
+    const gear = within(bar).getByRole('button', { name: 'Settings' });
     expect(gear.getAttribute('aria-expanded')).toBe('false');
     await user.click(gear);
-    expect(within(bar).getByRole('menuitem', { name: 'Open settings' }).getAttribute('href')).toBe('#settings');
+    expect(within(bar).getByRole('menuitem', { name: 'Go to settings' })).toBeDefined();
+    const dark = within(bar).getByRole('menuitemcheckbox', { name: 'Dark mode' });
+    expect(dark.getAttribute('aria-checked')).toBe('false');
+    await user.click(dark);
+    expect(dark.getAttribute('aria-checked')).toBe('true');
     expect(screen.queryByRole('navigation', { name: 'Features' })?.querySelector('.memory-chip')).toBeNull();
     expect(await within(bar).findByRole('status')).toBeDefined();
     expect(bar.closest('.workspace-main')).not.toBeNull();
   } finally { host.dispose(); }
 });
 
-it('opens Settings directly from its labelled shortcut and restores focus on exit', async () => {
+it('opens Settings from the gear menu and restores focus on exit', async () => {
   const host = testStudio({ hashRoutes: true });
   try {
     const user = userEvent.setup();
@@ -42,6 +47,7 @@ it('opens Settings directly from its labelled shortcut and restores focus on exi
     const settings = within(bar).getByRole('button', { name: 'Settings' });
     expect(settings.dataset.tooltip).toBe('Settings');
     await user.click(settings);
+    await user.click(within(bar).getByRole('menuitem', { name: 'Go to settings' }));
     const heading = await screen.findByRole('heading', { level: 1, name: 'Settings' });
     expect(document.activeElement).toBe(heading);
     const back = within(bar).getByRole<HTMLButtonElement>('button', { name: 'Back' });

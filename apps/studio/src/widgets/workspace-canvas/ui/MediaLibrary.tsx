@@ -57,7 +57,7 @@ function MediaLibraryContent(props: MediaLibraryProps) {
           { id: 'library', label: t('Library'), icon: <RemixIcon name="image-line" />, content:
             <><MediaBatchSelection batch={batch} /><MediaPanel status="active" rows={rows} search={search} permissions={libraryPermissions} sortTarget={sortTarget} upload={upload} /></> },
           { id: 'trash', label: t('Trash'), icon: <RemixIcon name="delete-bin-line" />, content:
-            <>{batch.available && <Button variant="secondary" disabled={batch.busy} onPress={batch.empty}>{t('Empty Trash')}</Button>}
+            <>{batch.available && <div className="media-batch-toolbar"><Button variant="secondary" disabled={batch.busy} onPress={batch.empty}>{t('Empty Trash')}</Button></div>}
               <MediaPanel status="trashed" rows={rows} search={search} permissions={trashPermissions} sortTarget={sortTarget} /></> },
         ]} />
       </MediaProvider>
@@ -68,7 +68,7 @@ function MediaLibraryContent(props: MediaLibraryProps) {
 function MediaBatchSelection({ batch }: { batch: ReturnType<typeof useMediaLibrary>['batch'] }) {
   const t = useT();
   if (!batch.available) return null;
-  if (!batch.selecting) return <Button variant="secondary" onPress={batch.toggle}>{t('Select items')}</Button>;
+  if (!batch.selecting) return <div className="media-batch-toolbar"><Button variant="secondary" onPress={batch.toggle}>{t('Select items')}</Button></div>;
   return <fieldset className="media-batch-selection">
     <legend>{t('Select items')}</legend>
     {batch.loading && <p role="status">{t('Loading media…')}</p>}

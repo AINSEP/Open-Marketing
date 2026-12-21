@@ -48,13 +48,13 @@ it('shows a memory chip and opens a breakdown by App, Server and Agent with warn
   } finally { host.dispose(); restore(); }
 });
 
-it('omits memory diagnostics from the Workspace menu when sampling is unavailable', async () => {
+it('omits memory diagnostics from the settings menu when sampling is unavailable', async () => {
   const { host, props } = hostWith({ status: 'unavailable', sampledAt: 1, pollIntervalMs: 60_000, groups: [],
     total: { rssBytes: null, memoryMetric: 'rss', cpuPercent: null, memoryWarning: false, cpuWarning: false } });
   try {
     render(createElement(Shell, props));
-    await userEvent.setup().click(screen.getByRole('button', { name: 'Workspace menu' }));
-    expect(screen.getByRole('menuitem', { name: 'Open settings' })).toBeTruthy();
+    await userEvent.setup().click(screen.getByRole('button', { name: 'Settings' }));
+    expect(screen.getByRole('menuitem', { name: 'Go to settings' })).toBeTruthy();
     expect(screen.queryByRole('menuitem', { name: /Memory/ })).toBeNull();
   } finally { host.dispose(); }
 });
