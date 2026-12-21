@@ -113,5 +113,5 @@ it('captures initial and committed screen views, ignoring stale/duplicate acknow
 
 it('shows Slides under Office in the default navigation', () => {
   const office = navigationGroups({ contributions: [] }).find(group => group.label === 'OFFICE');
-  expect(office?.targets).toContain('/slides');
+  expect(office).toMatchObject({ targets: expect.arrayContaining(['/slides']) });
 });
