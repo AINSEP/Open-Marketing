@@ -7,15 +7,15 @@ import { expect, it } from 'vitest';
 const root = fileURLToPath(new URL('..', import.meta.url));
 const executablePath = process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH ?? chromium.executablePath();
 
-function luminance(color: string): number {
+function luminance({ color }: { color: string }): number {
   const channels = color.match(/[\d.]+/g)!.slice(0, 3).map(value => Number(value) / 255);
   const linear = channels.map(value => value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4);
   return linear[0]! * 0.2126 + linear[1]! * 0.7152 + linear[2]! * 0.0722;
 }
 
 function contrast({ foreground, background }: { foreground: string; background: string }): number {
-  const a = luminance(foreground);
-  const b = luminance(background);
+  const a = luminance({ color: foreground });
+  const b = luminance({ color: background });
   return (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
 }
 
