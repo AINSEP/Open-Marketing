@@ -11,7 +11,7 @@ import { completedTool } from './support/addon-calls.js';
 import { renderWithStudioUi as render } from './support/render.js';
 import { testRuntime } from './support/runtime.js';
 import { TestStudioUi } from './support/studio.js';
-import { currentRoute } from '../src/shared/navigation/route-location.js';
+import { currentRoute } from '../src/shared/ui/route-location.js';
 
 /** The copy the assistant drafted, parsed through the same wire schema the owner API answers with. */
 const campaign = campaignDetailSchema.parse({

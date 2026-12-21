@@ -11,7 +11,7 @@ import { Shell } from '../src/app/shell/Shell.js';
 import { ROUTES, SOON_TARGETS } from '../src/shared/navigation/index.js';
 import { renderWithStudioUi as render } from './support/render.js';
 import { testStudio } from './support/studio.js';
-import { currentRoute } from '../src/shared/navigation/route-location.js';
+import { currentRoute } from '../src/shared/ui/route-location.js';
 
 afterEach(() => { cleanup(); window.location.hash = ''; });
 

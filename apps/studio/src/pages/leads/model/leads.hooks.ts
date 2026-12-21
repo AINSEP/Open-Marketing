@@ -8,7 +8,7 @@ import { leadDisplaySchema, leadStageRequestSchema } from '../../../shared/api/v
 import { tagLink, useInboxFilters } from './inbox-filters.js';
 import { readLeadEntry } from './lead-entry.js';
 import type { LeadDisplay } from '../../../shared/api/validation.js';
-import { goToRoute } from '../../../shared/navigation/route-location.js';
+import { goToRoute } from '../../../shared/ui/route-location.js';
 
 export type LeadsProps = { api: StudioApiPort; runtime: StudioRuntime };
 const taggedLead = leadDisplaySchema.extend({ tags: z.array(z.string().min(1).max(64)).max(32).optional() });

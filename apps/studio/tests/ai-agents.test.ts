@@ -11,7 +11,7 @@ import { createSampleStudioApi, type StudioApiPort } from '../src/shared/api/ind
 import { renderWithStudioUi as render } from './support/render.js';
 import { stubStudioDialogs } from './support/studio.js';
 import { testRuntime } from './support/runtime.js';
-import { currentRoute } from '../src/shared/navigation/route-location.js';
+import { currentRoute } from '../src/shared/ui/route-location.js';
 
 type Runtime = NonNullable<AssistantSettingsStatus['runtimes']>[number];
 const model = { id: 'fixture-model', label: 'Fixture model' };

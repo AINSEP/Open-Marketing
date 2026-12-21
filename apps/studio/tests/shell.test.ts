@@ -18,7 +18,7 @@ import { createNavigationController } from "../src/features/navigate/index.js";
 import { createSampleStudioApi } from "../src/shared/api/index.js";
 import { testRuntime } from "./support/runtime.js";
 import { THEMES, ACCENTS } from "../src/themes/registry.js";
-import { currentRoute } from '../src/shared/navigation/route-location.js';
+import { currentRoute } from '../src/shared/ui/route-location.js';
 
 // jsdom 27.2.0 has no CSS.escape; user-event radio arrow-key navigation needs it. Test-env shim only.
 if (!(window as unknown as { CSS?: { escape?: unknown } }).CSS?.escape) {

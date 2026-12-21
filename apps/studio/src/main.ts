@@ -8,7 +8,7 @@ import { createBrowserChartHost } from './features/chart-providers/index.js';
 import { createBrowserCalendarHost } from './pages/calendar/index.js';
 import { createHttpStudioApi, createStudioToolOperations } from "./shared/api/index.js";
 import { faviconSvg } from "./shared/ui/index.js";
-import { installCleanRoutes } from "./shared/navigation/route-location.js";
+import { installCleanRoutes } from "./shared/ui/route-location.js";
 import "@fontsource-variable/space-grotesk";
 import "@fontsource-variable/dm-sans";
 import "./styles.css";

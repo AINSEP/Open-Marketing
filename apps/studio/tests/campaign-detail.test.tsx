@@ -10,7 +10,7 @@ import { errorMessage, imageOptions, useCampaignDetail, useCampaignDiscard } fro
 import { completedTool } from './support/addon-calls.js';
 import { testRuntime } from './support/runtime.js';
 import { TestStudioUi } from './support/studio.js';
-import { currentRoute } from '../src/shared/navigation/route-location.js';
+import { currentRoute } from '../src/shared/ui/route-location.js';
 
 const campaign = campaignDetailSchema.parse({
   id: 'spring & summer', title: 'Spring campaign', status: 'draft', detail: 'Fixture campaign',

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { currentRoute, routeReplacedEvent } from '../../shared/navigation/route-location.js';
+import { currentRoute, routeReplacedEvent } from '../../shared/ui/route-location.js';
 
 export interface HistoryNav { readonly canBack: boolean; readonly canForward: boolean; readonly back: () => void; readonly forward: () => void }
 type HistoryHost = Pick<Window, 'history' | 'location' | 'addEventListener' | 'removeEventListener'>;

@@ -12,7 +12,7 @@ import type { StudioApiPort } from '../src/shared/api/index.js';
 import { testRuntime } from './support/runtime.js';
 import { stubStudioDialogs, testStudio } from './support/studio.js';
 import { renderWithStudioUi as render } from './support/render.js';
-import { currentRoute } from '../src/shared/navigation/route-location.js';
+import { currentRoute } from '../src/shared/ui/route-location.js';
 
 type Addons = NonNullable<StudioApiPort['addons']>;
 type List = Addons['list'];

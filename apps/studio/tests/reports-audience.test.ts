@@ -11,7 +11,7 @@ import type { StudioApiPort } from '../src/shared/api/index.js';
 import { renderWithStudioUi as render } from './support/render.js';
 import { testRuntime } from './support/runtime.js';
 import { testStudio } from './support/studio.js';
-import { currentRoute } from '../src/shared/navigation/route-location.js';
+import { currentRoute } from '../src/shared/ui/route-location.js';
 
 afterEach(cleanup);
 

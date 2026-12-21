@@ -7,7 +7,7 @@ import type { AssistantDockBinding } from '@jini-ai/admin/shell/components/Assis
 import { connectAccountItem } from './dock-addons.hooks.js';
 import { useDockHost } from './dock-host.hooks.js';
 import { useDockChatI18n } from './dock-chrome.hooks.js';
-import { goToRoute } from '../../shared/navigation/route-location.js';
+import { goToRoute } from '../../shared/ui/route-location.js';
 
 type Hooks = AssistantDockBinding['state']['hooks'];
 const addOnsRoute = '#/addons/agent-plugins';

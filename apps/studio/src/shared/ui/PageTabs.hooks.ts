@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { useTabBarKeyboard } from '@jini-ai/ui/tab-strip';
 import type { MouseEvent } from 'react';
 import type { PageTabsProps } from './page-tabs.types.js';
-import { currentRoute, goToRoute } from '../navigation/route-location.js';
+import { currentRoute, goToRoute } from './route-location.js';
 
 function savedTab(required: { page: string }): string | null {
   try { return window.sessionStorage.getItem('om-page-tab:' + required.page); }

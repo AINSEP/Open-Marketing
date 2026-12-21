@@ -9,7 +9,7 @@ import { parseStudioSnapshot } from "../src/shared/api/index.js";
 import { sampleSnapshot } from "../src/shared/api/sample-data.js";
 import { navigationGroups } from "../src/shared/navigation/index.js";
 import { testRuntime } from "./support/runtime.js";
-import { currentRoute } from '../src/shared/navigation/route-location.js';
+import { currentRoute } from '../src/shared/ui/route-location.js';
 
 it("structured navigation completes after render and replay does not write twice", async () => {
   const timer = testRuntime(); const paths: string[] = [];

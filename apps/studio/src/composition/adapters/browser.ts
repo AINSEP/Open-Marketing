@@ -3,7 +3,7 @@ import { studioNavigationTargetSchema } from "@open-marketing/contracts";
 import type { BrowserRoutePort } from "../../features/navigate/index.js";
 import type { StudioRuntime, TimerPort } from "../../shared/api/index.js";
 import { browserVoiceInput } from "./browser-speech.js";
-import { currentRoute, goToRoute } from "../../shared/navigation/route-location.js";
+import { currentRoute, goToRoute } from "../../shared/ui/route-location.js";
 
 /** Access may itself throw in restricted browser contexts; appearance then uses System. */
 export function browserStorage(required: { host: Window }): Storage | null {

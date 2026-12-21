@@ -8,7 +8,7 @@ import { useAddonOperation } from '../../../shared/api/addon-operation.hooks.js'
 import type { StudioApiPort, StudioRow, StudioRuntime } from '../../../shared/api/index.js';
 import { campaignHref, campaignsHref, editFields, objectives, updateInput, type EditFields } from './CampaignDetail.rules.js';
 import { knownCallToAction } from './ad-preview.rules.js';
-import { currentRoute, goToRoute } from '../../../shared/navigation/route-location.js';
+import { currentRoute, goToRoute } from '../../../shared/ui/route-location.js';
 
 type Props = { row: StudioRow; api: StudioApiPort; runtime: StudioRuntime; refresh(): void; startEditing?: boolean };
 type Editor = { row: StudioRow; original: EditFields; fields: EditFields };

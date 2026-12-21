@@ -4,7 +4,7 @@ import { cleanup, render, screen, within } from '@testing-library/react';
 import { userEvent } from '@testing-library/user-event';
 import { afterEach, expect, it } from 'vitest';
 import { ActivitySections, MeasureSections, SettingsSections } from '../src/pages/sections/ui/SectionPages.js';
-import { currentRoute } from '../src/shared/navigation/route-location.js';
+import { currentRoute } from '../src/shared/ui/route-location.js';
 
 afterEach(() => { cleanup(); sessionStorage.clear(); window.history.replaceState(null, '', '/'); });
 function activePanel({ name, content }: { name: string; content: string }) {

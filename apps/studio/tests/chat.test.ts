@@ -13,7 +13,7 @@ import { testStudio, TestChatProviders } from "./support/studio.js";
 import { createHttpStudioApi } from '../src/shared/api/index.js';
 import { rememberChatHistory, restoreChatHistory } from '../src/app/shell/chat-history.js';
 import { testRuntime } from './support/runtime.js';
-import { currentRoute } from '../src/shared/navigation/route-location.js';
+import { currentRoute } from '../src/shared/ui/route-location.js';
 
 afterEach(() => { cleanup(); localStorage.clear(); });
 it('mounts the connected Studio shell with the assistant closed', async () => {
