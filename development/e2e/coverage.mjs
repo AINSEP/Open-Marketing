@@ -173,10 +173,14 @@ async function mountTab({ scope, id }) {
   return panel;
 }
 
+function routeLandmark({ scope, route }) {
+  return route === '/chat' ? scope.locator('#om-chat') : scope.getByRole('heading', { level: 1 });
+}
+
 async function routeCoverage({ session: { page, origin }, audit, capture }, { route, tabs }) {
   const scope = page.locator('main[data-agent-page=' + JSON.stringify(aliases[route] ?? route) + ']');
   await page.goto(origin + '/#' + route);
-  await scope.getByRole('heading', { level: 1 }).waitFor();
+  await routeLandmark({ scope, route }).waitFor();
   await loadedTabs({ scope, expected: Object.keys(tabs) });
   if (audit) await audit({ scope, label: route });
   if (capture) await capture({ scope, label: route });
