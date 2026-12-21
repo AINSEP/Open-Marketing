@@ -33,6 +33,7 @@ jobs:
       LINT_DIRS: ${{ needs.changes.outputs.lint_dirs }}
       UNIT_DIRS: ${{ needs.changes.outputs.unit_dirs }}
       TOOLING: ${{ needs.changes.outputs.tooling }}
+      SOURCE_CHECKS: ${{ needs.changes.outputs.unit_dirs != '[]' || needs.changes.outputs.tooling == 'true' || needs.changes.outputs.plugins == 'true' || needs.changes.outputs.chart_dirs != '[]' }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -58,8 +59,11 @@ jobs:
       - name: Lint
         if: env.FULL == 'true'
         run: pnpm om:lint 2>&1 | tee lint.log
+      - name: Source integrity and complexity
+        if: ${{ !cancelled() && env.FULL != 'true' && env.SOURCE_CHECKS == 'true' }}
+        run: node --max-old-space-size=8192 development/scripts/lint.mjs 2>&1 | tee integrity.log
       - name: Boundaries
-        if: ${{ !cancelled() && env.FULL == 'true' }}
+        if: ${{ !cancelled() && (env.FULL == 'true' || env.SOURCE_CHECKS == 'true') }}
         env:
           OM_PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
         run: |
@@ -272,11 +276,17 @@ jobs:
 
   charts:
     needs: changes
-    if: ${{ !cancelled() && !github.event.pull_request.draft && ((github.event_name == 'push' || needs.changes.outputs.full == 'true') || needs.changes.outputs.charts == 'true') }}
+    if: ${{ !cancelled() && !github.event.pull_request.draft && ((github.event_name == 'push' || needs.changes.outputs.full == 'true') || (needs.changes.outputs.chart_dirs != '' && needs.changes.outputs.chart_dirs != '[]')) }}
     runs-on: ubuntu-latest
     timeout-minutes: 25
+    env:
+      FULL: ${{ github.event_name == 'push' || needs.changes.outputs.full == 'true' }}
+      BASE: ${{ github.event.pull_request.base.sha }}
+      CHART_DIRS: ${{ needs.changes.outputs.chart_dirs }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
       - uses: actions/setup-node@v4
         with:
           node-version: 24.2.0
@@ -286,10 +296,17 @@ jobs:
       - name: Chart provider tests
         run: |
           status=0
-          for directory in content/plugins/charts-echarts content/plugins/charts-chartjs; do
+          related=()
+          directories=(content/plugins/charts-echarts content/plugins/charts-chartjs)
+          if [[ "$FULL" != true ]]; then
+            related=(--changed="$BASE" --passWithNoTests)
+            mapfile -t directories < <(jq -r '.[]' <<< "$CHART_DIRS")
+          fi
+          for directory in "${directories[@]}"; do
+            if [[ ! -f "$directory/package.json" ]]; then continue; fi
             echo "::group::$directory"
             pnpm --dir "$directory" typecheck || status=1
-            pnpm --dir "$directory" test || status=1
+            pnpm --dir "$directory" test "${related[@]}" || status=1
             echo "::endgroup::"
           done
           exit "$status"

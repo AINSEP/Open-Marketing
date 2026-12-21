@@ -18,8 +18,8 @@ on:
         value: ${{ jobs.diff.outputs.packages }}
       plugins:
         value: ${{ jobs.diff.outputs.plugins }}
-      charts:
-        value: ${{ jobs.diff.outputs.charts }}
+      chart_dirs:
+        value: ${{ jobs.diff.outputs.chart_dirs }}
       e2e:
         value: ${{ jobs.diff.outputs.e2e }}
       desktop_build:
@@ -47,7 +47,7 @@ jobs:
       features: ${{ steps.paths.outputs.features }}
       packages: ${{ steps.paths.outputs.packages }}
       plugins: ${{ steps.paths.outputs.plugins }}
-      charts: ${{ steps.paths.outputs.charts }}
+      chart_dirs: ${{ steps.paths.outputs.chart_dirs }}
       e2e: ${{ steps.paths.outputs.e2e }}
       desktop_build: ${{ steps.paths.outputs.desktop_build }}
       tooling: ${{ steps.paths.outputs.tooling }}
@@ -80,7 +80,7 @@ jobs:
           const outputs = {
             full: files.some(path => /^(\.github\/workflows\/|packages\/(contracts|campaign-wire)\/)/.test(path)
               || /(?:^|\/)(?:pnpm-lock\.yaml|package-lock\.json|yarn\.lock)$/.test(path)
-              || /^(?:\.[^/]+rc(?:\.[^/]+)?|\.node-version|[^/]+\.(?:json|[cm]?[jt]s|ya?ml|toml|lock))$/.test(path)),
+              || /^(?:\.[^/]+rc(?:\.[^/]+)?|\.(?:node-version|gitignore|gitattributes|editorconfig)|[^/]+\.(?:json|[cm]?[jt]s|ya?ml|toml|lock))$/.test(path)),
             studio: has('apps/studio/'),
             server: has('apps/server/'),
             agent: has('apps/agent/'),
@@ -88,7 +88,7 @@ jobs:
             features: has('features/'),
             packages: has('packages/'),
             plugins: has('content/agent-plugins/'),
-            charts: has('content/plugins/'),
+            chart_dirs: JSON.stringify(dirs(unitFiles.filter(path => path.startsWith('content/plugins/')), 3)),
             e2e: files.some(path => source.test(path) && /^(apps\/(studio|server)\/|features\/|content\/agent-plugins\/|development\/e2e\/)/.test(path)),
             desktop_build: files.some(path => /^(apps\/desktop\/|packaging\/|development\/(packaging\/|scripts\/package-desktop\.mjs$))/.test(path)),
             tooling: has('development/'),
