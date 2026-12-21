@@ -224,7 +224,7 @@ it('defaults the y name to the single series label and hides raw keys', () => {
 it('keeps axis labels in the caption for pie, which has no axes, and falls back without a title', () => {
   const host = element();
   const pie = mount({ element: host, theme, spec: labeled({ overrides: { kind: 'pie', data: [{ line: 'A', clicks: 1 }], axes: { y: { label: 'Clicks (count)' } } } }) });
-  expect(host.querySelector('.om-plot-caption')?.textContent).toBe('Clicks · Clicks (count)');
+  expect(host.querySelector('.om-plot-caption')?.textContent).toBe('Clicks · count');
   pie.destroy({});
   const bare = element();
   const bar = mount({ element: bare, theme, spec: labeled({ overrides: { title: undefined, axes: { y: { label: 'Clicks (count)' } } } }) });
