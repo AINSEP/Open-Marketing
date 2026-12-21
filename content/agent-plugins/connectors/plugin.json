@@ -2,6 +2,6 @@
   "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
   "name": "connectors",
   "version": "0.7.41",
-  "description": "Find and connect MCP servers with owner selection.",
+  "description": "Find and connect MCP servers with owner selection.\nUse when: The owner wants to discover or install an MCP connector.\nReturns: Guidance for finding a connector, getting the owner’s choice, and completing sign-in.\nFails when: The requested skill is unavailable or the installed plugin revision has changed.",
   "license": "Apache-2.0"
 }

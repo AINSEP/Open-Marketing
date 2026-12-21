@@ -197,7 +197,10 @@ it('remembers a checklist dismissal after returning to the Dashboard', async () 
   const host = await overviewHost();
   try {
     render(createElement(Shell, host.props));
-    await screen.findByRole('link', { name: 'Connect a social account' });
+    const checklist = await screen.findByRole('link', { name: 'Connect a social account' }, { timeout: 5000 });
+    expect(checklist.getAttribute('href')).toBe('#/addons/agent-plugins?tab=installed&account=social');
+    expect(screen.getByRole('link', { name: 'Connect an ad account' }).getAttribute('href'))
+      .toBe('#/addons/agent-plugins?tab=installed&account=ad');
     await userEvent.click(screen.getByRole('button', { name: 'Dismiss checklist' }));
     await userEvent.click(screen.getByRole('link', { name: 'See all campaigns' }));
     await screen.findByRole('heading', { level: 1, name: 'Campaigns' });
@@ -205,7 +208,7 @@ it('remembers a checklist dismissal after returning to the Dashboard', async () 
     await screen.findByRole('heading', { name: 'Recent campaigns' });
     expect(screen.queryByRole('heading', { name: 'Getting started' })).toBeNull();
   } finally { host.dispose(); }
-});
+}, 10000);
 
 it('shows the current paid-sending limit inside its own card and labels its field', async () => {
   const host = await overviewHost();

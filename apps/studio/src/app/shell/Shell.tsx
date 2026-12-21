@@ -65,7 +65,7 @@ export function Shell(props: ShellProps) {
         {shell.target === "/audience" && <AudiencePage api={props.api} runtime={props.runtime} />}
         {shell.target === "/reports" && <ReportsPage api={props.api} runtime={props.runtime} charts={props.charts} siteProvider={chartPreference.provider} />}
         {shell.target === "/calendar" && <CalendarPage api={props.api} runtime={props.runtime} session={props.session} host={props.calendar} revision={props.addonRevision ?? props.reconnectVersion} />}
-        <WorkspacePage shell={shell} host={props} />
+        <WorkspaceRoute shell={shell} host={props} />
       </div>
       {props.connectorSignIn && <aside className="connector-sign-in-notice" role="status">
         <a href={props.connectorSignIn} target="_blank" rel="noreferrer">{t('Sign in to your connector')}</a>
@@ -106,10 +106,14 @@ function ShellSettings({ shell, host }: { shell: ReturnType<typeof useShell>; ho
     developer={<Events api={host.api} runtime={host.runtime} server={shell.server} />} />;
 }
 
+function WorkspaceRoute({ shell, host }: { shell: ReturnType<typeof useShell>; host: ShellProps }) {
+  if (shell.connectorTarget) return <WorkspaceConnectorsPage ports={host.connectorPorts} host={host} />;
+  return <WorkspacePage shell={shell} host={host} />;
+}
+
 function WorkspacePage({ shell, host }: { shell: ReturnType<typeof useShell>; host: ShellProps }) {
   const t = useT();
   if (shell.target === '/ai-agents') return <AiAgents shell={shell} host={host} />;
-  if (shell.connectorTarget) return <WorkspaceConnectorsPage ports={host.connectorPorts} host={host} />;
   if (shell.addonTarget) return <AddonPage onOpenChat={shell.openChat} target={shell.addonTarget} api={host.api} runtime={host.runtime} reconnectVersion={host.addonRevision ?? host.reconnectVersion} />;
   if (!shell.canvasTarget || ['measure', 'settings', 'activity'].includes(shell.canvasTarget)) return null;
   if (!shell.snapshot) return shell.error ? null : <p role="status">{t('Opening your workspace…')}</p>;

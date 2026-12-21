@@ -66,6 +66,6 @@ export function useWorkspaceConnectors({ ports, t, host }: { ports?: ConnectorPo
 }
 
 
-function onInstallerFailure(_error: unknown): void {
+function onInstallerFailure(): void {
   // Jini stores the failure in the installer hook and exposes it back to the owner.
 }

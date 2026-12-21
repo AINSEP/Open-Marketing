@@ -83,7 +83,12 @@ function installerDefinitions({ hosted, catalog, deliverAuthUrl }: ConnectorInte
     const { installer } = hosted;
     const install = serviceDefinition({
         name: metadata.name, schema: target, policy: 'write',
-        capability: metadata.description + '\nOnly connect the entry selected by the owner.',
+        capability: `Connect an MCP server selected by the owner.
+Use when: The owner selected a matching catalog entry or provided a specific HTTPS MCP endpoint.
+Arguments: Supply exactly one catalog ID or HTTPS endpoint URL.
+Returns: The saved connection ID and status. If authentication is required, the owner receives the sign-in link.
+Side effects: Saves a workspace connector after the owner approves the exact target.
+Fails when: The choice is missing or stale, approval is declined, or installation or OAuth returns a coded error`,
         async prepareReview({ context, value }) {
             try {
                 const listing = value.id ? await catalog.find({ id: value.id }) : undefined;

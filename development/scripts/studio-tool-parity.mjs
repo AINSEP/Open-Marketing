@@ -12,6 +12,10 @@ const ingress = new Map([
   ['POST /api/safety/approvals/:id/answer', ['approve']],
   ['POST /api/addons/v1/integrations/token', ['connect']], ['POST /api/addons/v1/integrations/token-paste', ['tokenPaste']],
 ]);
+const connectorTools = new Map([
+  ['POST /api/connectors/connect', 'connect_connector'],
+  ['POST /api/connectors/disconnect', 'om_connector_disconnect'],
+]);
 const credentialSaves = new Map([
   ['POST /api/addons/v1/integrations/plugin-secret', { schema: 'pluginSecretSaveSchema', source: '@open-marketing/contracts' }],
   ['POST /api/addons/v1/integrations/oauth/client', { schema: 'oauthClientSetSchema', source: './validation.js' }],
@@ -156,7 +160,8 @@ export function studioWriteOccurrences({ file, source }) {
     if (ts.isCallExpression(node)) {
       const call = requestAliases.get(node.expression.getText()) ?? node.expression.getText();
       const routes = file === adapter ? routeKeys({ node, constants, call }) : [];
-      const exception = callbackKind({ node, file, constants }) ?? toolTransport({ node, file, routes }) ?? ingressKind({ node, file, routes });
+      const exception = callbackKind({ node, file, constants }) ?? toolTransport({ node, file, routes })
+        ?? connectorTransport({ node, file, routes }) ?? ingressKind({ node, file, routes });
       if (exception && !exempted.has(exception)) exempted.add(exception);
       else recordWrites({ ast, node, file, constants, occurrences, fetchAliases, routes });
     }
@@ -223,6 +228,15 @@ function toolTransport({ node, file, routes }) {
   const method = ts.findAncestor(node, ts.isMethodDeclaration);
   if (method?.name.getText() === 'tool' && ts.isObjectLiteralExpression(method.parent)
       && ts.isVariableDeclaration(method.parent.parent) && method.parent.parent.name.getText() === 'api') return 'catalog-transport';
+}
+
+// The server routes dispatch these exact tool IDs through the shared tool service.
+function connectorTransport({ node, file, routes }) {
+  if (file !== adapter || routes.length !== 1 || node.expression.getText() !== 'request') return;
+  const tool = connectorTools.get(routes[0]);
+  if (!tool || !withinDeclaration({ node, name: 'requestConnectorTool' })) return;
+  const branch = ts.findAncestor(node, ts.isCaseClause);
+  if (branch && literalIs({ node: branch.expression, value: tool })) return routes[0] + ' connector tool';
 }
 
 function callbackKind({ node, file, constants }) {

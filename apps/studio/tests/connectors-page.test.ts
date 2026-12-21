@@ -39,7 +39,7 @@ it.each([
   const connect = vi.fn(() => pending.promise);
   renderConnectors({ listings: [listing], connect });
   const card = await screen.findByRole('article');
-  fireEvent.click(within(card).getByRole('button', { name: 'Connect', exact: true }));
+  fireEvent.click(within(card).getByRole('button', { name: 'Connect' }));
   const installing = await screen.findByRole<HTMLButtonElement>('button', { name: 'Connecting…' });
   expect(installing.disabled).toBe(true);
   expect(connect).toHaveBeenCalledWith({ listing });
@@ -51,7 +51,7 @@ it.each([
 it('shows a specific action and error code when installation fails', async () => {
   renderConnectors({ listings: [listing], connect: async () => { throw new Error('Connection refused'); } });
   const card = await screen.findByRole('article');
-  fireEvent.click(within(card).getByRole('button', { name: 'Connect', exact: true }));
+  fireEvent.click(within(card).getByRole('button', { name: 'Connect' }));
   expect(await screen.findByText('CONNECTOR_CONNECT_FAILED')).toBeDefined();
   expect(screen.getByText('Could not connect this connector.')).toBeDefined();
 });

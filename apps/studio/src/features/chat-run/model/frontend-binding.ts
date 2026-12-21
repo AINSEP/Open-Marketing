@@ -79,9 +79,7 @@ export function bindPageActions(required: {
                 }
                 if (accepted.type === 'bound') required.onBound(accepted.binding);
                 if (accepted.type === 'voided') required.onVoided(accepted.binding);
-                if (accepted.type === 'addons-changed') { event.stopImmediatePropagation(); required.onAddonsChanged?.(); return; }
-                if (accepted.type === 'connector-sign-in') { event.stopImmediatePropagation(); required.onConnectorSignIn?.(accepted); return; }
-                if (accepted.type === 'projection-changed') { event.stopImmediatePropagation(); required.onProjectionChanged?.(accepted); return; }
+                if (handleFrontendNotification({ accepted, required, event })) return;
                 if (accepted.type === 'surface') required.onSurface({ input: frame });
                 if (mcpUiSurfaceFrameSchema.safeParse(frame).success) event.stopImmediatePropagation();
             } catch { event.stopImmediatePropagation(); required.onError({ error: new Error('Invalid frontend frame') }); }
@@ -149,6 +147,18 @@ type FrontendFrame = { ok: true; type: 'attached'; sessionId: string }
     | { ok: true; type: 'connector-sign-in'; href: string }
     | { ok: true; type: 'projection-changed'; projection: WorkspaceProjection }
     | { ok: true; type: 'surface' | 'invocation' | 'addons-changed' } | { ok: false; reason: string };
+function handleFrontendNotification({ accepted, required, event }: {
+    accepted: Extract<FrontendFrame, { ok: true }>; required: Parameters<typeof bindPageActions>[0];
+    event: Pick<Event, 'stopImmediatePropagation'>;
+}): boolean {
+    switch (accepted.type) {
+        case 'addons-changed': event.stopImmediatePropagation(); required.onAddonsChanged?.(); return true;
+        case 'connector-sign-in': event.stopImmediatePropagation(); required.onConnectorSignIn?.(accepted); return true;
+        case 'projection-changed': event.stopImmediatePropagation(); required.onProjectionChanged?.(accepted); return true;
+        default: return false;
+    }
+}
+
 const frontendControlSchema = z.discriminatedUnion('type', [
     z.strictObject({ type: z.literal('attached'), sessionId: idSchema, bindToken: z.string().min(1).max(8192) }),
     z.strictObject({ type: z.literal('connector-sign-in'), frontendSessionId: idSchema,
