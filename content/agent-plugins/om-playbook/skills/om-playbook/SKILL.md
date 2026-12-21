@@ -3,9 +3,13 @@ name: om-playbook
 description: Find the Open Marketing page, relevant tools, approval rules and current limitations.
 ---
 
-For a clear question about a page or workflow, call `site_guide` with `{"operation":"explain","topic":"<id>"}`, or read the one relevant Playbook reference. Do not do both. For a reference, search `om-playbook` and call its package through `execute_readonly_delegated_tool` with `{"skill":"om-playbook","file":"references/<route>.json"}`. Use the published route without its initial slash or item ID. For example, use `references/media-library.json` for Media or `references/measure.json` for Measure. Calendar, Audience and Reports are available pages with individual references. The legacy `/connect` route opens Add-ons → Agent Plugins. Inbox and Automations are placeholders.
+For a clear question about a page or workflow, call `site_guide` with `{"operation":"explain","topic":"<id>"}`, or read the one relevant Playbook reference. Do not do both. For a reference, search `om-playbook` and call its package through `execute_readonly_delegated_tool` with `{"skill":"om-playbook","file":"references/<route>.json"}`. Use the published route without its initial slash or item ID. For example, use `references/media-library.json` for Media or `references/measure.json` for Measure. Calendar, Audience and Reports are available pages with individual references. The `/connect` route opens the connector catalog, which links to Agent Plugins for ad or social account setup. Inbox and Automations are placeholders.
 
 Search for the actual action with a descriptive phrase. `search_tools` returns tool IDs and argument signatures. On `matched: false`, treat `nearest` as alternatives, not matches. If none fits, stop searching and tell the user the capability is unavailable here. Do not run a different action as a substitute. Use `describe_tool` for exact input schemas, then use the delegated gateway indicated by the command. Use `site_guide` with `{"operation":"overview"}` only when the relevant topic is unclear. The overview is also at `jini://site-guide`. Missing, unavailable and empty are different. Catalog membership is not proof of vendor readiness. Help never authorizes an action or answers a card. The human answers exact spend, post, send and delete cards.
+
+## Find an MCP connector
+
+Use `find_connector` with the app or task name. Present the matching catalog entries with their publisher and verification status and ask the owner which one to use. Wait for the choice, including when only one match is available. The catalog lists options and makes no selection.
 
 ## Use one relevant workflow
 

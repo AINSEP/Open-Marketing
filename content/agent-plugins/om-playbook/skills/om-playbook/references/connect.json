@@ -2,6 +2,6 @@
   "id": "connect",
   "title": "Connectors (MCP)",
   "explanation": "Open the MCP connector catalog. For ad or social account setup, use Connect an ad or social account to open Agent Plugins.",
-  "tools": [],
+  "tools": ["find_connector"],
   "approval": "Agent Plugins actions follow the server approval policy."
 }

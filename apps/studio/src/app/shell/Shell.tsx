@@ -106,7 +106,7 @@ function ShellSettings({ shell, host }: { shell: ReturnType<typeof useShell>; ho
 function WorkspacePage({ shell, host }: { shell: ReturnType<typeof useShell>; host: ShellProps }) {
   const t = useT();
   if (shell.target === '/ai-agents') return <AiAgents shell={shell} host={host} />;
-  if (shell.connectorTarget) return <WorkspaceConnectorsPage ports={host.connectorPorts} />;
+  if (shell.connectorTarget) return <WorkspaceConnectorsPage ports={host.connectorPorts} host={host} />;
   if (shell.addonTarget) return <AddonPage onOpenChat={shell.openChat} target={shell.addonTarget} api={host.api} runtime={host.runtime} reconnectVersion={host.addonRevision ?? host.reconnectVersion} />;
   if (!shell.canvasTarget || ['measure', 'settings', 'activity'].includes(shell.canvasTarget)) return null;
   if (!shell.snapshot) return shell.error ? null : <p role="status">{t('Opening your workspace…')}</p>;

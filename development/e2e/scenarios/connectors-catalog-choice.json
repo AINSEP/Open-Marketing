@@ -1,0 +1,22 @@
+{
+  "id": "connectors-catalog-choice",
+  "why": "Show independent catalog matches for an email connector and let the owner choose.",
+  "guards": "Registry reads use the fixture. No connector is installed or signed in.",
+  "surfaces": ["web"],
+  "live": false,
+  "seed": [],
+  "steps": [
+    {"do": "navigate", "route": "/connect"},
+    {"do": "visible", "target": {"role": "heading", "name": "Gmail (via Composio)"}},
+    {"do": "prompt", "text": "Find connectors for Gmail and show me the options before connecting."}
+  ],
+  "modelTurns": [
+    {"calls": [{"name": "execute_readonly_delegated_tool", "input": {"toolId": "find_connector", "input": {"query": "gmail", "includeCommunity": true}}}]},
+    {"after": "find_connector", "text": ["The catalog offers Gmail (via Composio) and a community entry from org.example. Which connector would you like to use?"]}
+  ],
+  "expect": {
+    "calls": [{"name": "find_connector", "result": {"status": "completed", "output": {"connectors": [{"id": "dev.composio/gmail"}, {"id": "org.example/gmail", "verifiedPublisher": false}]}}}],
+    "operationReceipts": [{"name": "om_connector_catalog", "state": {"status": "completed", "output": {"listings": [{"id": "dev.composio/gmail"}]}}}],
+    "noPost": true
+  }
+}

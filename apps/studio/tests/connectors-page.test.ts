@@ -5,6 +5,8 @@ import { cleanup, fireEvent, screen, within } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 import { WorkspaceConnectorsPage } from '../src/pages/addons/index.js';
 import { renderWithStudioUi as render } from './support/render.js';
+import { testRuntime } from "./support/runtime.js";
+import { createSampleStudioApi } from "../src/shared/api/index.js";
 
 const listing: ConnectorListing = {
   id: 'example.org/mail', name: 'example.org/mail', publisher: 'example.org',
@@ -52,4 +54,16 @@ it('shows a specific action and error code when installation fails', async () =>
   fireEvent.click(within(card).getByRole('button', { name: 'Connect', exact: true }));
   expect(await screen.findByText('CONNECTOR_CONNECT_FAILED')).toBeDefined();
   expect(screen.getByText('Could not connect this connector.')).toBeDefined();
+});
+
+it('loads the catalog through the Studio tool API and displays a coded server error', async () => {
+  const { runtime } = testRuntime();
+  const tool = vi.fn(async () => ({
+    ok: false as const,
+    error: { code: 'unavailable' as const, retryable: true, message: 'CONNECTOR_REGISTRY_TIMEOUT: Registry did not respond.' },
+  }));
+  const api = { ...createSampleStudioApi({ runtime }), tool };
+  render(createElement(WorkspaceConnectorsPage, { host: { api, runtime } }));
+  expect(await screen.findByText('CONNECTOR_REGISTRY_TIMEOUT: Registry did not respond.')).toBeDefined();
+  expect(tool).toHaveBeenCalledWith(expect.objectContaining({ call: expect.objectContaining({ name: 'om_connector_catalog' }) }));
 });

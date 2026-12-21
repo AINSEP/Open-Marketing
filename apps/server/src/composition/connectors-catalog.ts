@@ -27,3 +27,21 @@ export function bindConnectorCatalog(required: RegistryPorts): ConnectorCatalogP
         },
     };
 }
+
+/** Keep at most 32 registry query pages per boot. The registry client owns their TTL. */
+export function createConnectorListingCache(_required: Record<string, never>): ListingCache {
+    const entries = new Map<string, { value: string; expiresAtMs: number }>();
+    return {
+        get({ key, nowMs }) {
+            const entry = entries.get(key);
+            if (entry && entry.expiresAtMs > nowMs) return entry.value;
+            entries.delete(key);
+        },
+        set({ key, value, expiresAtMs }) {
+            entries.delete(key);
+            entries.set(key, { value, expiresAtMs });
+            const oldest = entries.keys().next().value;
+            if (entries.size > 32 && oldest !== undefined) entries.delete(oldest);
+        },
+    };
+}

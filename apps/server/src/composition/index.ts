@@ -1,3 +1,6 @@
+import { bindConnectorCatalog, createConnectorListingCache } from './connectors-catalog.js';
+import { connectorCatalogDefinitions } from '../om-tools/connectors.js';
+import type { RegistryFetch } from '@jini-ai/connectors/ports';
 import { bindAssistantEventReads } from '../assistant-event-reads.js';
 import { createKernelSqliteEventLog } from './assistant-event-log.js';
 import { safetyCalendar } from './local-calendar.js';
@@ -156,6 +159,7 @@ export interface ServerBootIo extends HttpEffects {
      * serve.ts supplies it when the installed @jini-ai/agent-plugins ships the calendar. Trust is not
      * supplied here: tools and page both follow the add-on catalog's verdict for the bundled package. */
     readonly calendar?: { plugin: CalendarPlugin; page?: Omit<CalendarPageReader, 'findVerdict'> };
+    readonly connectorRegistryFetch?: RegistryFetch;
     readonly oauth?: OAuthHttpPorts & { pluginExchangeGet?: OAuthHttpPorts['fetchFn'] };
     readonly loadCredentialMaster?: (required: { configuration: KeyringConfiguration; masterHex?: string }) => Promise<Outcome<Uint8Array>>;
     /** Development only (desktop:dev): serve Studio from Vite instead of studioRoot, behind the same owner auth. */
@@ -578,7 +582,13 @@ export async function bootServer(required: {
         const siteGuide = siteGuideDefinition({ invoke: input => runOmSiteGuide({ ...input, readCatalog: ({ topic }) => readSiteGuideReferences({ topic,
             read: async ({ path }) => (await readLocalFile({ fs: required.io.fs, path: join(required.io.projectRoot, path), maxBytes: 8192 })).toString('utf8') }),
             tools: resources.tools!, ids: required.ids, definitions, authorize }, { signal: input.signal }) });
+        const connectorDefinitions = required.io.connectorRegistryFetch ? connectorCatalogDefinitions({
+            catalog: bindConnectorCatalog({ fetch: required.io.connectorRegistryFetch, cache: createConnectorListingCache({}),
+                clock: { nowMs: () => required.clock.now({}) } }),
+        }) : [];
         const definitions: Parameters<typeof createOmTools>[0]['definitions'] = async input => {
+                const connector = connectorDefinitions.find(tool => tool.name === input.name);
+                if (connector) return { ok: true, value: [connector] };
                 if (targetsAssistantUi(input))
                     return { ok: true, value: buildUiToolDefinitions({ runtime: services.ui?.runtime ?? null, frontend: services.ui?.frontend }) };
                 // Saved results require only persisted reporting data, even while discovery is in flight.
@@ -593,7 +603,7 @@ export async function bootServer(required: {
                     addons: services.addons ? { addons: services.addons, integrations, observer: required.observer, verifyOAuth: resources.addons?.federation?.verifyOAuth,
                         packageFiles: services.addons.packageFiles, packages: media.packageAttachment, hasRunPackage: persistence.hasRunPackage } : undefined });
                 if (!base.ok) return base;
-                const value = [...base.value, bindAccountTool({ ...required, context: context!, repo: catalogScope.accountBindings, plugins: pluginBackends })];
+                const value = [...base.value, ...connectorDefinitions, bindAccountTool({ ...required, context: context!, repo: catalogScope.accountBindings, plugins: pluginBackends })];
                 if (resources.addons) value.push(createIntegrationConnectionCard({ ids: required.ids, integrations, addons: resources.addons.addons,
                     readCredentialCards: resources.addons.readCredentialCards, frontend: resources.frontend!, surfaceExchanges }));
                 const extra = await bootExtraDefinitions({ sources: [

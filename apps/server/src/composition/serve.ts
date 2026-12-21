@@ -47,6 +47,7 @@ export function createNodeBootIo(required: { projectRoot: string; studioRoot: st
         randomToken: () => randomBytes(32).toString('hex'),
         addonEffects: input => createNodeAddonEffects({ ...input, loadModule: loadAddonModule }),
         addonYaml: { read: readAddonYaml }, oauth: createOAuthHttp({}),
+        connectorRegistryFetch: ({ url, signal }) => fetch(url, { signal, redirect: 'error' }),
         mediaSharePlugins: ({ env }) => loadMediaSharePlugins({ ...required, env, fetch: optional.mediaShareFetch ?? fetch,
             entries: ({ path }) => fs.readdir(path), read: async ({ path }) => Buffer.from(await readLocalFile({ fs, path, maxBytes: 4096 })).toString('utf8'),
             registryJson: ({ path }) => require(path) as unknown, load: loadPluginModule }),

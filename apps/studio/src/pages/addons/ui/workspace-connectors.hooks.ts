@@ -1,6 +1,8 @@
 import { useMemo } from 'react';
 import type { useT } from '@jini-ai/ui';
-import type { ConnectorUiPorts } from '@jini-ai/connectors/react';
+import { useConnectorCatalog, type ConnectorUiPorts } from '@jini-ai/connectors/react';
+import type { StudioApiPort, StudioRuntime } from '../../../shared/api/index.js';
+import { bindStudioConnectorCatalog } from './connector-catalog-api.js';
 
 type ConnectorPorts = Pick<ConnectorUiPorts, 'catalog' | 'installer'>;
 
@@ -14,9 +16,15 @@ const unavailablePorts: ConnectorPorts = {
 };
 
 /** Keep the Jini page mounted while reporting an unavailable server capability. */
-export function useWorkspaceConnectors({ ports, t }: { ports?: ConnectorPorts; t: ReturnType<typeof useT> }): ConnectorUiPorts {
-  return useMemo(() => ({
-    ...(ports ?? unavailablePorts),
+export function useWorkspaceConnectors({ ports, t, host }: { ports?: ConnectorPorts; t: ReturnType<typeof useT>; host?: { api: StudioApiPort; runtime: StudioRuntime } }) {
+  const api = host?.api;
+  const runtime = host?.runtime;
+  const catalogPort = useMemo(() => ports?.catalog ?? (api && runtime ? bindStudioConnectorCatalog({ api, runtime }) : unavailablePorts.catalog),
+    [api, runtime, ports?.catalog]);
+  const catalog = useConnectorCatalog({ catalog: catalogPort });
+  const uiPorts: ConnectorUiPorts = {
+    catalog: catalogPort,
+    installer: ports?.installer ?? unavailablePorts.installer,
     copy: {
       pageTitle: t('MCP connector catalog'),
       settingsLink: '#/addons/agent-plugins',
@@ -34,10 +42,11 @@ export function useWorkspaceConnectors({ ports, t }: { ports?: ConnectorPorts; t
       communityBadge: t('Community publisher'),
       emptyState: t('No connectors found.'),
       loadingState: t('Loading connectors…'),
-      errorState: t('The connector catalog is unavailable.'),
+      errorState: catalog.error?.message ?? t('The connector catalog is unavailable.'),
       invalidUrl: t('Enter a valid HTTPS MCP server URL.'),
       retryAction: t('Retry'),
       checkSignInAction: t('Check sign-in status'),
     },
-  }), [ports, t]);
+  };
+  return { uiPorts, useCatalog: () => catalog };
 }

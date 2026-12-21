@@ -265,6 +265,10 @@ async function main() {
     alertEvaluationIntervalMs: alertIntervalMs({ now: Date.now() }),
     calendar: await bundledCalendar({ projectRoot: root }),
     ...(config.fixture === 'hard3-creative' ? { renderSandboxImage: fixtureCreativeRenderer() } : {}) };
+  io.connectorRegistryFetch = async () => Response.json({ servers: config.scenario === 'connectors-catalog-choice' ? [{ server: {
+    name: 'org.example/gmail', version: '1.0.0', description: 'Fixture email service',
+    remotes: [{ type: 'streamable-http', url: 'https://mcp.example.org/mail' }],
+  } }] : [] });
   if (['59', '76'].includes(config.scenario)) await writeFile(join(env.OM_STATE_ROOT, 'picker-codex'), '', { mode: 0o600 });
   configureAgentEffects({ io, env, config });
   configureMediaFixtures({ io, config, fault });
