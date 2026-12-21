@@ -160,6 +160,7 @@ it('switches the shell, page heading, settings tabs and appearance names in plac
   expect(screen.getByRole('tab', { name: 'Plafond de dépenses' })).toBeTruthy();
   expect(screen.getByRole('tablist', { name: 'Sections de la page' })).toBeTruthy();
   expect(screen.getByRole('link', { name: 'Extensions d’agent' })).toBeTruthy();
+  fireEvent.click(screen.getByRole('tab', { name: 'Plafond de dépenses' }));
   expect(await screen.findByRole('heading', { name: 'Plafond de génération d’images' })).toBeTruthy();
 
   fireEvent.click(screen.getByRole('tab', { name: 'Développeur' }));
@@ -172,15 +173,18 @@ it('switches the shell, page heading, settings tabs and appearance names in plac
   studio.dispose();
 });
 
-it('keeps the local access settings visible while changing Settings tabs', { timeout: 15_000 }, async () => {
+it('keeps local access in its own Settings tab', { timeout: 15_000 }, async () => {
   const studio = testStudio();
   const navigation = createNavigationController({ browser: browserRoutes({ host: window }), timers: studio.timer.runtime.timers, timeoutMs: 5000 });
   navigation.select({ target: 'settings' });
   render(localized({ locale: 'en', children: createElement(Shell, { ...studio.props, navigation }) }));
-  expect(await screen.findByRole('heading', { name: 'Local access' })).toBeTruthy();
+  expect(await screen.findByRole('tab', { name: 'Local access', selected: true })).toBeTruthy();
+  expect(screen.getByRole('heading', { name: 'Local access' })).toBeTruthy();
   expect(screen.getByText('Open: apps on this computer can use Open Marketing')).toBeTruthy();
   expect(screen.getByText('Locked: only this window and tools you give the token to')).toBeTruthy();
   fireEvent.click(await screen.findByRole('tab', { name: 'Developer' }));
+  expect(screen.queryByRole('heading', { name: 'Local access' })).toBeNull();
+  fireEvent.click(screen.getByRole('tab', { name: 'Local access' }));
   expect(screen.getByRole('heading', { name: 'Local access' })).toBeTruthy();
   navigation.dispose();
   studio.dispose();

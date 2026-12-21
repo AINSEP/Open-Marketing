@@ -93,6 +93,10 @@
 .om-jini-chat :is(.jini-conv-item-select,.jini-conv-item-pin,.jini-conv-item-rename,.jini-conv-item-delete) { padding:var(--jini-space-1); color:var(--jini-text); background:transparent; border-color:transparent; box-shadow:none; }
 .om-jini-chat .jini-conv-empty { margin:var(--jini-space-3); color:var(--jini-muted); text-align:center; }
 .jini-dock-settings-menu { min-width:12rem; max-width:calc(100vw - 16px); overflow:auto; padding:var(--jini-space-2); }
+:root[data-color-scheme="dark"] .jini-dock-settings-menu {
+  --jini-chat-text: var(--jini-text);
+  --jini-chat-subtle: var(--jini-surface);
+}
 .jini-dock-settings-menu :is(.jini-dock-settings-menu-row,.jini-dock-settings-menu-heading-row) { display:flex; align-items:center; gap:var(--jini-space-2); }
 .jini-dock-settings-menu .jini-dock-settings-menu-heading { font-weight:var(--jini-font-weight-semibold); }
 .jini-dock-settings-menu .jini-row-menu-item { display:flex; gap:var(--jini-space-2); align-items:center; flex:1; text-align:start; background:transparent; color:var(--jini-text); border-color:transparent; box-shadow:none; }
