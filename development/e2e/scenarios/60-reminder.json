@@ -1,5 +1,5 @@
 {
-  "id": "60-relative-reminder",
+  "id": "60-reminder",
   "why": "A reminder for tomorrow at 8am uses the workspace's next local day.",
   "guards": "Creates one local calendar event in a disposable workspace. No notification, post or send.",
   "surfaces": ["web"],

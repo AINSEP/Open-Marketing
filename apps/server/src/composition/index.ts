@@ -683,7 +683,7 @@ export function parseBootEnvironment(required: { env: Readonly<Record<string, st
     const appDb = join(config.value.stateRoot, 'om.sqlite');
     const trace = traceConfiguration({ env: required.env, appDb });
     return trace.ok
-        ? { ok: true as const, value: { ...config.value, ownerEmail: ownerEmail.data, publicOrigin: publicOrigin.data, appDb, trace: trace.value, toolFaults: faults.value } }
+        ? { ok: true as const, value: { ...config.value, ownerEmail: ownerEmail.data, publicOrigin: publicOrigin.data, appDb, trace: trace.value, ...(faults.value ? { toolFaults: faults.value } : {}) } }
         : trace;
 }
 

@@ -425,7 +425,12 @@ it('passes the current bind token and shows surface spend approvals in the exist
     expect(f.starts).toEqual([expect.objectContaining({ frontendSessionId: 'frontend', frontendBindToken: 'fixture-current-token' })]);
     expect(f.session.getSnapshot().cards).toHaveLength(1); expect(screen.getByRole('heading', { name: 'Exact spend approval' })).toBeTruthy();
     expect(screen.queryByText('Always allow')).toBeNull(); expect(screen.queryByText('Allow for this chat')).toBeNull();
-    await act(async () => { await f.stop(); }); expect(f.session.getSnapshot().cards).toEqual([]); expect(screen.queryByText('Exact spend approval')).toBeNull(); view.unmount();
+    f.api.approvalCard = async () => ({ ok: true, value: { ...card, allowedChoices: [...card.allowedChoices], decision: 'denied' } });
+    await act(async () => { await f.stop(); });
+    expect(f.session.getSnapshot().cards).toEqual([]);
+    expect(await screen.findByText('Denied · Exact spend approval')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Allow once' })).toBeNull();
+    view.unmount();
 });
 it('does not insert a different card or dispatch actions from a cancelled surface', async () => {
     const f = browserFixture(); const inserted = vi.fn(); const tool = vi.fn<NonNullable<StudioApiPort['tool']>>(async () => ({ ok: true, value: { status: 'pending', operationId: 'op', cardId: 'card' } }));

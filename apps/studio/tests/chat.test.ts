@@ -385,8 +385,8 @@ it('keeps last-active conversations and unsent drafts independent across workspa
   const a = testStudio(), b = testStudio();
   const workspaceA = { session: a.props.session, storage, workspace: 'workspace-a' };
   const workspaceB = { session: b.props.session, storage, workspace: 'workspace-b' };
-  const select = (id: string) => ({ ok: true as const, value: { conversation: { conversationId: id, title: id, createdAt: 1, updatedAt: 1 }, messages: [], cursor: null } });
-  a.props.api.conversation = async ({ conversationId }) => select(conversationId);
+  const select = ({ id }: { id: string }) => ({ ok: true as const, value: { conversation: { conversationId: id, title: id, createdAt: 1, updatedAt: 1 }, messages: [], cursor: null } });
+  a.props.api.conversation = async ({ conversationId }) => select({ id: conversationId });
   b.props.api.conversation = a.props.api.conversation;
   const rememberA = rememberChatHistory(workspaceA), rememberB = rememberChatHistory(workspaceB);
   try {

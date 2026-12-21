@@ -71,7 +71,7 @@ function BrandOffer({ offer }: { offer: BrandOfferProps }): ReactElement {
   </fieldset>;
 }
 
-function renderSwatch({ hex, role }: ReturnType<typeof useBrandProfile>['swatches'][number], index: number) {
+function renderSwatch({ hex, role, index }: ReturnType<typeof useBrandProfile>['swatches'][number]) {
   return <span key={index} className="brand-swatch" role="img" aria-label={(role + ' ' + hex).trim()} title={(role + ' ' + hex).trim()} style={{ backgroundColor: hex }} />;
 }
 

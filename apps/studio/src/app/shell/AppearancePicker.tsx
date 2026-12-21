@@ -17,7 +17,7 @@ export function AppearancePicker(props: { appearance: Appearance }) {
     <div className="appearance-control">
       <label htmlFor="appearance-pack-file">{t('Install theme pack')}</label>
       <input id="appearance-pack-file" type="file" accept=".json,application/json" aria-describedby="appearance-pack-format" onChange={props.appearance.uploadPack} />
-      <span className="muted" id="appearance-pack-format">{t('Choose a JSON theme pack.')}</span>
+      <span className="muted" id="appearance-pack-format">JSON (.json)</span>
     </div>
     {props.appearance.packError && <p role="alert">{t(props.appearance.packError)}</p>}
     <div className="appearance-control">

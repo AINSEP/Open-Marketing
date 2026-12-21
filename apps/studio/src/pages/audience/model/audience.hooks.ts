@@ -70,7 +70,7 @@ function rowView({ row, select }: { row: AudienceRow; select: (input: { id: stri
   if (row.kind === 'contact') return { key, id: row.id, kind: row.kind, name: null, source: '', stage: null, tags: [], added: row.createdAt, onSelect };
   const { lead } = row;
   return { key, id: row.id, kind: row.kind, name: lead.manual?.name ?? null, source: lead.manual?.source ?? '', stage: stageCopy[lead.stage],
-    tags: lead.tags ?? [], added: lead.createdAt, onSelect };
+    tags: (lead.tags ?? []).map(tag => ({ tag })), added: lead.createdAt, onSelect };
 }
 export type AudienceRowView = ReturnType<typeof rowView>;
 

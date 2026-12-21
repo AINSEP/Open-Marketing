@@ -639,7 +639,10 @@ it.each(['allow', 'cancel'] as const)('requires one exact paused deployment card
             .toMatchObject({ ok: true, value: expected });
         expect(vendor.mock.calls.map(([url]) => new URL(String(url)).pathname))
             .toEqual(choice === 'allow' ? ['/readiness', '/media', '/campaign', '/ad-set', '/ad'] : []);
-        expect(native.prepare('SELECT card_id FROM safety_confirmations').all()).toEqual(choice === 'allow' ? [{ card_id: cardId }] : []);
+        expect(native.prepare('SELECT card_id FROM safety_confirmations').all()).toEqual([{ card_id: cardId }]);
+        expect(await (await fetch(cardUrl, { headers })).json()).toMatchObject({
+            ok: true, value: { cardId, decision: choice === 'allow' ? 'approved' : 'denied' },
+        });
         if (choice === 'cancel')
             expect(native.prepare("SELECT json_extract(record_json,'$.cancelledDeployment') AS operationId FROM campaign WHERE campaign_id=?").get(saved.value.campaignId))
                 .toEqual({ operationId });

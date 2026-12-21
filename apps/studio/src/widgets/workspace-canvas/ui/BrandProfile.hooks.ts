@@ -283,7 +283,7 @@ export function useBrandProfile(required: BrandProfileProps) {
     logos: { value: form.logos, onValueChange: setText({ field: 'logos' }) },
     colours: { value: form.colours, onValueChange: setText({ field: 'colours' }) },
     fonts: { value: form.fonts, onValueChange: setText({ field: 'fonts' }) },
-    swatches: brandSwatches({ text: form.colours }) };
+    swatches: brandSwatches({ text: form.colours }).map((swatch, index) => ({ ...swatch, index })) };
 }
 
 /** Offer controls bind through hook-prepared callbacks; no closures in the TSX row. */

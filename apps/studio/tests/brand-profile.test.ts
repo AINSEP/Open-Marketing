@@ -322,7 +322,7 @@ it('issues exactly two reads on explicit sample refresh and reads the editable b
   expect(f.tool.mock.calls.map(([input]) => input.call.name)).toEqual(['om_brand_get', 'om_brand_confirmed']);
   expect(f.operation).not.toHaveBeenCalled();
   expect(result.current.latest).toEqual(f.latest());
-  expect(result.current.swatches).toEqual(kit.colours);
+  expect(result.current.swatches).toMatchObject(kit.colours);
   expect(result.current.fonts.value).toBe('Fixture font | body');
 });
 

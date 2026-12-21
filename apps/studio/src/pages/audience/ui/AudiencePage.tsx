@@ -46,7 +46,7 @@ const renderSegment = ((segment: Segment) => <option key={segment.segmentId} val
 const renderRow = ((row: AudienceRowView) => <Row key={row.key} row={row} />) satisfies Parameters<AudienceRowView[]['map']>[0];
 const renderTag = ((item: NonNullable<Audience['detail']>['tags'][number]) => <TagItem key={item.tag} item={item} />) satisfies Parameters<NonNullable<Audience['detail']>['tags']['map']>[0];
 
-function renderRowTag(tag: string) {
+function renderRowTag({ tag }: { tag: string }) {
   return <span className="audience-tag" key={tag}>{tag}</span>;
 }
 

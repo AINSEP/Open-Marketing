@@ -176,7 +176,7 @@ function ApprovalRecord({ active, cardId, host }: { active?: ConfirmationCard; c
     return () => controller.abort();
   }, [active, cardId, host.sample, host.api, host.runtime, revision]);
   const card = saved?.decision ? saved : active ?? saved;
-  if (!card) return missing ? createElement('p', { role: 'status' }, t('Approval record unavailable.')) : null;
+  if (!card) return missing ? createElement('p', { role: 'status' }, t('Approval unavailable')) : null;
   return createElement(ChatApproval, {
     card, api: host.api, runtime: host.runtime, sample: host.sample, resolveName: host.resolveName,
     humanOnly: ['om_brand_save_draft', 'om_media_trash'].includes(String(card.arguments.tool)),
