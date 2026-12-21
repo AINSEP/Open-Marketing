@@ -1,3 +1,4 @@
+/** @vitest-environment jsdom */
 import { it, expect, vi } from "vitest";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
@@ -113,10 +114,10 @@ it('captures initial and committed screen views, ignoring stale/duplicate acknow
 
 it('writes the browser pathname so an assistant navigation survives reload', async () => {
   const { browserRoutes } = await import('../src/composition/adapters/browser.js');
-  const { JSDOM } = await import('jsdom');
-  const host = new JSDOM('', { url: 'https://studio.example/browser#browser' }).window;
+  const host = window;
+  host.history.replaceState(null, '', '/browser#browser');
   const { runtime } = testRuntime();
-  const route = createNavigationController({ browser: browserRoutes({ host: host as unknown as Window }), timers: runtime.timers, timeoutMs: 5000 });
+  const route = createNavigationController({ browser: browserRoutes({ host }), timers: runtime.timers, timeoutMs: 5000 });
   try {
     const action = route.apply({ input: { kind: 'navigate', actionId: 'open-audience', target: '/audience' } });
     route.rendered({ target: '/audience' });
@@ -129,5 +130,5 @@ it('writes the browser pathname so an assistant navigation survives reload', asy
     await back.promise;
     expect(host.location.pathname).toBe('/browser');
     expect(route.getSnapshot()).toBe('browser');
-  } finally { route.dispose(); host.close(); }
+  } finally { route.dispose(); host.history.replaceState(null, '', '/'); }
 });

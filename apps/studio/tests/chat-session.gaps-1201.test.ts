@@ -639,8 +639,9 @@ it('projects friendly running tool titles with their original operation IDs', as
   const onEvent = vi.fn();
   api.start = async () => ({ ok: true, value: receipt({ runId }) });
   api.events = async function* () {
-    yield { ok: true, value: { ...runEvent({ sequence: 1 }), kind: 'tool_requested',
-      payload: { type: 'tool_requested', call: { name: 'om_contacts_resolve', operationId: 'contacts', input: {} } } } };
+    const contacts: RunEvent = { ...runEvent({ sequence: 1 }), kind: 'tool_requested',
+      payload: { type: 'tool_requested', call: { name: 'om_contacts_resolve', operationId: 'contacts', input: {} } } };
+    yield { ok: true, value: contacts };
     yield { ok: true, value: { ...runEvent({ sequence: 2 }), kind: 'tool_requested',
       payload: { type: 'tool_requested', displayName: 'Image generation', call: { name: 'mcp_aabb_generate_image', operationId: 'image', input: {} } } } };
     yield { ok: true, value: runEvent({ sequence: 3 }) };

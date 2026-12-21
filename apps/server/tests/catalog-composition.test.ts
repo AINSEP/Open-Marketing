@@ -1055,7 +1055,7 @@ it('remembers a workspace fact in OM and reads it back', async () => {
     try {
         const saved = await f.call({ name: 'om_memory_save', input: { name: 'Plum launch', fact: 'Launch on January 10.' } });
         expect(saved).toMatchObject({ status: 'completed', output: { id: expect.any(String), name: 'Plum launch' } });
-        const { id } = (saved as { output: { id: string } }).output;
+        const { id } = z.object({ id: z.string() }).parse(saved.status === 'completed' ? saved.output : undefined);
         expect(await f.call({ name: 'om_memory_get', input: { id } })).toMatchObject({
             status: 'completed', output: { id, name: 'Plum launch', body: expect.stringMatching(/^Launch on January 10\.\s*$/) },
         });
