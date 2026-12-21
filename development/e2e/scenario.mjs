@@ -65,6 +65,7 @@ const action = z.discriminatedUnion('do', [
   z.object({ do: z.literal('value'), target: selector, value: text }),
   z.object({ do: z.literal('deviceValue'), key: z.enum(['om.chat-display.v1', 'om.appearance.v1']), value: text }),
   z.object({ do: z.literal('upload'), target: selector, name: text, fixture: z.enum(['e2e-video.mp4', 'alternate-image', 'invalid-pdf', 'damaged-pdf', 'oversized-pdf', 'receipt-pdf']).optional() }),
+  z.object({ do: z.literal('fixtureLocalImage') }),
   z.object({ do: z.literal('fixtureUpload'), save: text, name: text.optional(), alternate: z.boolean().optional() }),
   z.object({ do: z.literal('api'), path: text, body: z.json().optional(), expect: z.json().optional(), save: text.optional() }),
   z.object({ do: z.literal('backgroundPrompt'), text, save: text }),
@@ -207,6 +208,12 @@ export async function perform({ ctx, step: raw }) {
     case 'value': return until({ check: async () => await target.inputValue() === step.value, label: 'saved form value' });
     case 'deviceValue': return until({ check: async () => await page.evaluate(key => localStorage.getItem(key), step.key) === step.value, label: 'saved device setting' });
     case 'upload': return uploadScenarioFile({ ctx, target, step });
+    case 'fixtureLocalImage': {
+      const path = join(ctx.state, 'fixture-local-image.png');
+      await writeFile(path, png, { mode: 0o600 });
+      ctx.values.localImage = path;
+      return;
+    }
     case 'fixtureUpload': ctx.values[step.save] = await ctx.api({ path: '/api/attachments?name=' + encodeURIComponent(step.name ?? 'e2e-draft.png'), body: step.alternate ? alternateImage : png }); return;
     case 'api': return apiStep({ ctx, step });
     case 'backgroundPrompt': return startBackgroundPrompt({ ctx, step });
