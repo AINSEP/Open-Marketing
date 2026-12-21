@@ -89,9 +89,10 @@ export function useOMChatPane(required: OMChatPaneProps & { providers?: ChartPro
     }
   }, [quota]);
   const [folderLimit, setFolderLimit] = useState(false);
+  const { composerCapabilities, refreshAddons, resolveName } = useDockAddons(required);
   const renderedMessages = useRef<StudioChatBinding['renderedMessages']['current']>([]);
   const binding: StudioChatBinding = {
-    session: required.session, renderedMessages, setFolderLimit, draftStorage: required.available ? required.runtime.draftStorage : undefined, workspace: required.workspace, sample: required.sample,
+    session: required.session, renderedMessages, setFolderLimit, resolveName, draftStorage: required.available ? required.runtime.draftStorage : undefined, workspace: required.workspace, sample: required.sample,
     releaseQueuedAttachments(input) {
       releaseAttachments(input);
       setOverLimit(null);
@@ -195,13 +196,12 @@ export function useOMChatPane(required: OMChatPaneProps & { providers?: ChartPro
     }
     tokenPaste.click(event);
   };
-  const { composerCapabilities, refreshAddons } = useDockAddons(required);
   const reply = useDockReplyPreferences(required);
   const { keys, settings } = useDockDialogs({ open: required.open, panelRef, setupRequest: required.setupRequest });
   useRefreshAfterKeys({ keysOpen: keys.open, session: required.session, sample: required.sample });
   const watch = useWatchControls(required);
   const display = useChatDisplay({ storage: required.storage, store: required.display });
-  const registry = useDockRegistry(required);
+  const registry = useDockRegistry({ ...required, resolveName });
   useEffect(() => {
     if (required.open) {
       setOpened(true);
@@ -213,7 +213,7 @@ export function useOMChatPane(required: OMChatPaneProps & { providers?: ChartPro
   }, [required.open]);
   const running = ['starting', 'running', 'cancelling'].includes(state.status);
   const busy = state.settingsPending || running;
-  const runtime = useOMChatRuntime({ ...required, state, busy: running });
+  const runtime = useOMChatRuntime({ ...required, state, busy: running, resolveName });
   useLayoutEffect(() => { sendGate.current = { blocked: !runtime.ready && !runtime.checking, notice: runtime.notice }; }, [runtime.ready, runtime.checking, runtime.notice]);
   const history = useOMChatHistory({ state, session: required.session, busy, open: required.open, loading: required.available && !required.sample });
   const keyDown = (event: KeyboardEvent<HTMLElement>): void => {

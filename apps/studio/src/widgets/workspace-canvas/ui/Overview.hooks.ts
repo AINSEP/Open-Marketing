@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { useI18n } from '@jini-ai/ui';
 import { useFetchQuery } from '@jini-ai/ui/fetch-query';
 import type { AssistantSettingsStatus } from '@open-marketing/contracts';
+import { displayName } from '../../../shared/api/addon-display-name.js';
 import type { StudioRow } from '../../../shared/api/index.js';
 import { useBrowserBackends } from '../../../shared/api/browser-backends.hooks.js';
 import { browserCompanion } from '../../../shared/ui/browser-onboarding.rules.js';
@@ -109,7 +110,7 @@ export function useOverview(props: OverviewProps) {
   const { api, snapshot, onPrompt } = props;
   const checklist = useChecklistDismissal({ storage: props.storage, workspace: snapshot.workspace });
   const { steps, packages, recentMedia } = useSetupReads({ ...props, dismissed: checklist.dismissed });
-  const names = new Map(packages.data?.map(addon => [addon.id, addon.name]));
+  const names = new Map(packages.data?.map(addon => [addon.id, displayName(addon)]));
   const legacyRows = snapshot.rows.campaigns ?? [];
   const campaigns = (snapshot.mode === 'sample' ? legacyRows : snapshot.rows.workspaces ?? legacyRows).slice(0, 5).map(row => ({
     id: row.id, title: row.title, href: '#campaigns?campaign=' + encodeURIComponent(row.id),

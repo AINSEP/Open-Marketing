@@ -1,8 +1,9 @@
-import { useMemo } from 'react';
+import { useCallback, useMemo } from 'react';
 import { useT } from '@jini-ai/ui';
 import type { AddonSummary } from '@open-marketing/contracts';
 import type { ComposerCapability, ComposerCapabilityProjection } from '@jini-ai/admin/screens/plugins/composer-capabilities';
 import type { StudioApiPort, StudioRuntime } from '../../shared/api/index.js';
+import { displayName, type ResolveAddonName } from '../../shared/api/addon-display-name.js';
 import { useInstalledAddons, type InstalledAddons } from '../../shared/api/installed-addons.hooks.js';
 
 export const connectAccountItem = { id: 'om-connect-account', label: 'Connect an account', insertText: '' };
@@ -11,6 +12,7 @@ export function useDockAddons({ api, runtime, available, addonRevision, installe
   const t = useT();
   const fallback = useInstalledAddons({ api, runtime, addonRevision, enabled: available && !installedAddons });
   const { items, refresh: refreshAddons } = installedAddons ?? fallback;
+  const resolveName = useCallback<ResolveAddonName>(input => displayName({ ...input, catalog: items }), [items]);
   const composerCapabilities = useMemo((): ComposerCapabilityProjection => {
     const groupLabel = t('Enabled add-ons');
     const rows = items.filter(addon => addon.enabled).map(addon => addonCapability({ addon, groupLabel }));
@@ -23,12 +25,12 @@ export function useDockAddons({ api, runtime, available, addonRevision, installe
       ],
     };
   }, [items, t]);
-  return { composerCapabilities, refreshAddons };
+  return { composerCapabilities, refreshAddons, resolveName };
 }
 
 function addonCapability({ addon, groupLabel }: { addon: AddonSummary; groupLabel: string }): ComposerCapability {
   const row = {
-    item: { id: addon.id, label: addon.name, insertText: '', kind: addon.kind, description: addon.description },
+    item: { id: addon.id, label: displayName(addon), insertText: '', kind: addon.kind, description: addon.description },
     groupId: 'addons', groupLabel,
   };
   return addon.kind === 'skill'

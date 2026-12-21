@@ -32,7 +32,7 @@ export function useApprovalCard(required: ApprovalCardProps) {
   const [now, setNow] = useState(required.runtime.clock.now({}));
   const exposure = useApprovalExposure({ ...required, parsed, now, locked });
   useEffect(() => {
-    if (!parsed.ok) return;
+    if (!parsed.ok || parsed.value.decision) return;
     const handle = required.runtime.timers.schedule({ delayMs: Math.max(0, parsed.value.expiresAt - required.runtime.clock.now({})), callback: () => setNow(required.runtime.clock.now({})) });
     return () => required.runtime.timers.cancel({ handle });
   }, [parsed, required.runtime]);

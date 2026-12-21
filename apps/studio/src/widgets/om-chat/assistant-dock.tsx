@@ -181,7 +181,7 @@ function StudioStatus() {
       {state.secureNotice && <p role={state.secureRefused ? 'alert' : undefined} className={state.secureRefused ? 'om-chat-refusal' : undefined}>{secureText}</p>}
       {blocked && <p className="om-chat-setup">{t('No AI connected.')} <button type="button" className="om-chat-setup-link" onClick={chooseAnother} data-agent-element="chat-choose-another-ai" data-agent-label={t('Set up AI')} data-agent-role="button">{t('Set up AI')}</button></p>}
       {runtime.scanNotice && <p role="alert">{runtime.scanNotice}</p>}
-      {modeText && !blocked && !runtime.scanNotice && <span>{modeText}</span>}{navigationText && <p>{navigationText}</p>}{statusNotice && <p className="om-chat-run-notice">{statusNotice}</p>}
+      {modeText && !blocked && !runtime.checking && !runtime.scanNotice && <span>{modeText}</span>}{navigationText && <p>{navigationText}</p>}{statusNotice && <p className="om-chat-run-notice">{statusNotice}</p>}
     </div>
   </>;
 }

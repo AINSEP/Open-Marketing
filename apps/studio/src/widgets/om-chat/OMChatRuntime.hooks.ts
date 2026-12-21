@@ -1,4 +1,5 @@
 import { useT } from '@jini-ai/ui';
+import type { ResolveAddonName } from '../../shared/api/addon-display-name.js';
 import { useEffect, useState } from 'react';
 import { useStudioRuntimeInventory } from './runtime-inventory.hooks.js';
 import type { ChatPaneAgentSelection, ChatPaneProps } from '@jini-ai/chat/react/chat-pane';
@@ -8,7 +9,7 @@ import { chatRecovery, defaultRuntimeTarget, localRuntimeTarget, pickerAgents, p
 /** Controlled Jini selections; preview changes stay local, real changes use the session's server write.
  * @complexity O(r*m), bounded by the validated catalogue. No vendor/network effect in preview.
  */
-export function useOMChatRuntime(required: { sample: boolean; state: ChatState; session: ChatSession; busy: boolean; available: boolean; inventory?: ReturnType<typeof useStudioRuntimeInventory>; deferDefault?: boolean; sampleSelection?: ChatPaneAgentSelection; onSampleSelection?: (selection: ChatPaneAgentSelection) => void }) {
+export function useOMChatRuntime(required: { sample: boolean; state: ChatState; session: ChatSession; busy: boolean; available: boolean; inventory?: ReturnType<typeof useStudioRuntimeInventory>; resolveName?: ResolveAddonName; deferDefault?: boolean; sampleSelection?: ChatPaneAgentSelection; onSampleSelection?: (selection: ChatPaneAgentSelection) => void }) {
   const t = useT();
   const runtimes = runtimeInventory({ sample: required.sample, settings: required.state.settings });
   useEffect(() => {
@@ -63,7 +64,7 @@ export function useOMChatRuntime(required: { sample: boolean; state: ChatState; 
   const scanNotice = !inventory.scanningAgents && (inventory.runtimeInventoryError || inventory.catalogStalled)
     ? t('Could not check local AI tools. Rescan to try again.') : '';
   const [dismissedOutcome, setDismissedOutcome] = useState<ChatState['turnOutcome']>();
-  const recovery = chatRecovery({ outcome: required.state.turnOutcome, sample: required.sample, runtimes, selection, settings: required.state.settings?.settings, busy: required.busy, t,
+  const recovery = chatRecovery({ outcome: required.state.turnOutcome, sample: required.sample, runtimes, selection, settings: required.state.settings?.settings, busy: required.busy, t, resolveName: required.resolveName,
     lastPrompt: required.state.messages.findLast(message => message.role === 'user')?.text,
     retry: ({ choice, text }) => { void retryWithAnotherRuntime({ session: required.session, choice, text }); } });
   const dismissRecovery = () => setDismissedOutcome(required.state.turnOutcome);
