@@ -19,7 +19,7 @@ export function CreativeMediaCanvas(props: { readonly model: CreativeMediaModel;
       <div className="canvas-grid">{props.model.assets.map(renderAsset)}</div>
       {props.model.assets.length === 0 && <p>{t("Your images and videos will appear here. Ask the assistant to create your first asset.")}</p>}
     </>}
-    <p className="domain-note"><InlineCopy template={t("Missing a capability? {plugins} and {account}.")} values={{ "{plugins}": <a href="#plugins">{t("Inspect plugins")}</a>, "{account}": <a href="#connections">{t("connect or reauthenticate an account")}</a> }} /></p>
+    <p className="domain-note"><InlineCopy template={t("Missing a capability? {plugins} and {account}.")} values={{ "{plugins}": <a href="/plugins">{t("Inspect plugins")}</a>, "{account}": <a href="/connections">{t("connect or reauthenticate an account")}</a> }} /></p>
   </>;
 }
 function GenerationCard(props: { readonly item: GenerationView }): ReactElement {

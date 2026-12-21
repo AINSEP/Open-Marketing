@@ -2,7 +2,7 @@ import { expect, it, vi } from "vitest";
 import { createNavigationController, type BrowserRoutePort } from "../src/features/navigate/index.js";
 import { testRuntime } from "./support/runtime.js";
 
-it("publishes Dashboard again when browser history returns to the empty hash", () => {
+it("publishes Dashboard again when browser history returns to the root path", () => {
   const { runtime } = testRuntime();
   let value = "";
   let onHistoryChange: (() => void) | undefined;

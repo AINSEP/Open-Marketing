@@ -146,7 +146,7 @@ it('opens from chat, lists enabled credentials, validates and saves through toke
     expect(oauthStatus).not.toHaveBeenCalledWith(expect.objectContaining({ query: { pluginId: 'no-credentials' } }));
     expect(integrations).not.toHaveBeenCalled();
     expect(modal.getByText('Sign-in saved, not verified')).toBeTruthy();
-    expect(modal.getByRole('link', { name: 'Open Plugins' }).getAttribute('href')).toBe('#/addons/agent-plugins');
+    expect(modal.getByRole('link', { name: 'Open Plugins' }).getAttribute('href')).toBe('/addons/agent-plugins');
 
     const input = modal.getByLabelText<HTMLInputElement>('Access key');
     const save = modal.getByRole('button', { name: 'Save' });

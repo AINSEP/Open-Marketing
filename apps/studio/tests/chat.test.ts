@@ -449,12 +449,12 @@ it('offers Connect an account in the + menu, not the composer row, regardless of
   await user.click(await screen.findByRole('button', { name: 'Add context' }));
   expect(screen.queryByRole('button', { name: 'Connect an account' })).toBeNull();
   await user.click(screen.getByRole('menuitem', { name: 'Connect an account' }));
-  expect(window.location.hash).toBe('#/addons/agent-plugins');
-  window.location.hash = '';
+  expect((window.location.pathname + window.location.search)).toBe('/addons/agent-plugins');
+  window.history.replaceState(null, '', '/');
   const input = screen.getByRole('textbox');
   await user.type(input, '/connect');
   await user.click(await screen.findByRole('option', { name: /Connect an account/ }));
-  expect(window.location.hash).toBe('#/addons/agent-plugins');
+  expect((window.location.pathname + window.location.search)).toBe('/addons/agent-plugins');
   await waitFor(() => expect((input as HTMLTextAreaElement).value).toBe(''));
  } finally { host.dispose(); }
 });

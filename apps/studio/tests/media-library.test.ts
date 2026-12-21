@@ -19,7 +19,7 @@ import { createProjectionRevisions } from '../src/shared/api/projections.js';
 let restoreDialogs: () => void;
 beforeEach(() => {
   restoreDialogs = stubStudioDialogs();
-  window.history.replaceState(null, '', '#media-library?tab=library');
+  window.history.replaceState(null, '', '/media-library?tab=library');
 });
 afterEach(() => { cleanup(); restoreDialogs(); });
 const item = (input: Partial<MediaItem> & { id: string }): MediaItem => ({ title: input.id, alt: '', caption: '', credit: '', filename: input.id + '.png', contentType: 'image/png',
@@ -68,7 +68,7 @@ it('shows pictures from the server and tells the owner when there are none', asy
   fireEvent.click(screen.getByRole('tab', { name: 'Trash' }));
   expect(await within(screen.getByRole('tabpanel')).findByText('No media found')).toBeTruthy();
   cleanup();
-  window.history.replaceState(null, '', '#media-library?tab=library');
+  window.history.replaceState(null, '', '/media-library?tab=library');
   const filled = host({ items: [item({ id: 'a', alt: 'A poster', filename: 'launch.png', caption: 'Launch day' }), item({ id: 'b', alt: 'B poster' })] });
   render(createElement(MediaLibrary, filled.props));
   expect((await screen.findByRole('img', { name: 'A poster' })).getAttribute('src')).toBe('/api/media/a/content');

@@ -44,7 +44,7 @@ it("shows unavailable costs and preserves pending, failed and unknown generation
   expect(failed.getAllByText("$0.80")).toHaveLength(3);
   expect(failed.getByText("Generation failed after a recorded charge. No refund confirmed.")).toBeDefined();
   expect(within(screen.getByRole("article", { name: "Small details, big difference" })).getByText("Outcome: pending")).toBeDefined();
-  expect(screen.getByRole("link", { name: "Inspect plugins" }).getAttribute("href")).toBe("#plugins");
+  expect(screen.getByRole("link", { name: "Inspect plugins" }).getAttribute("href")).toBe("/plugins");
 });
 it("shows the associated generation card choices without calculating allowance eligibility", async () => {
   const host = await domainHost(); show({ host, target: "creative" });
@@ -86,7 +86,7 @@ it("distinguishes local pause, platform pause and active campaigns from snapshot
   expect(screen.getByText("Paused · at ad platform")).toBeDefined();
   expect(screen.getByText("Active")).toBeDefined();
   expect(screen.queryByRole("button", { name: "Review launch" })).toBeNull();
-  expect(screen.getByRole("link", { name: /Trail Mug local/ }).getAttribute("href")).toBe("#campaigns?campaign=local");
+  expect(screen.getByRole("link", { name: /Trail Mug local/ }).getAttribute("href")).toBe("/campaigns?campaign=local");
   expect(screen.getByText("traffic · References: 8002, 8003, 8004")).toBeDefined();
   expect(screen.queryByRole("article", { name: "Get started" })).toBeNull();
 });
@@ -217,7 +217,7 @@ it.each(missingDomainCases)("guides $target without inventing domain evidence fo
   show({ host: { ...host, onOpenChat }, target, snapshot });
   const empty = within(screen.getByRole("article", { name: "Get started" }));
   expect(empty.getByRole("status").textContent).toBe(message);
-  expect(empty.getByRole("link").getAttribute("href")).toBe("#/addons/integrations");
+  expect(empty.getByRole("link").getAttribute("href")).toBe("/addons/integrations");
   expect(screen.queryByText("Domain details unavailable")).toBeNull();
   expect(screen.queryByRole("button", { name: /^Allow$/ })).toBeNull();
   await userEvent.setup().click(empty.getByRole("button", { name: button }));
@@ -245,7 +245,7 @@ it.each(emptyCanvasCases)("guides first use on $target when optional page data i
   const onOpenChat = vi.fn();
   show({ host: { ...host, onOpenChat }, target, snapshot: { ...snapshot, rows: { ...snapshot.rows, [target]: [] } } });
   expect(screen.getByRole("status").textContent).toBe(message);
-  expect(screen.getByRole("link", { name: link }).getAttribute("href")).toBe("#/addons/integrations");
+  expect(screen.getByRole("link", { name: link }).getAttribute("href")).toBe("/addons/integrations");
   expect(screen.queryByText("Domain details unavailable")).toBeNull();
   expect(screen.queryByRole("button", { name: /^Allow$/ })).toBeNull();
   expect(onOpenChat).not.toHaveBeenCalled();
@@ -264,7 +264,7 @@ it.each(emptyCanvasCases)("guides first use on $target when the API supplies emp
   const onOpenChat = vi.fn();
   show({ host: { ...host, onOpenChat }, target, snapshot: { ...snapshot, rows: { ...snapshot.rows, [target]: [] } } });
   expect(screen.getByRole("status").textContent).toBe(message);
-  expect(screen.getByRole("link", { name: link }).getAttribute("href")).toBe("#/addons/integrations");
+  expect(screen.getByRole("link", { name: link }).getAttribute("href")).toBe("/addons/integrations");
   expect(screen.queryByRole("button", { name: /^Allow$/ })).toBeNull();
   await userEvent.setup().click(screen.getByRole("button", { name: button }));
   expect(onOpenChat).toHaveBeenCalledOnce();

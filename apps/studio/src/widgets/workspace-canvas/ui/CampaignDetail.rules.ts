@@ -3,7 +3,7 @@ import type { Money } from '@open-marketing/contracts';
 import { updateCampaignSchema } from '@open-marketing/campaign-wire';
 import type { StudioRow } from '../../../shared/api/index.js';
 
-export const campaignsHref = '#campaigns';
+export const campaignsHref = '/campaigns';
 export const campaignHref = ({ id }: { id: string }) => campaignsHref + '?campaign=' + encodeURIComponent(id);
 /** Opens the campaign with its editor already open; the detail page drops the flag once it has read it. */
 export const campaignEditHref = ({ id }: { id: string }) => campaignHref({ id }) + '&edit=1';

@@ -14,7 +14,7 @@ export function ShareConnection(input: ShareConnectionInput) {
         </a>}
         {flow.configured === false && flow.requiresClient && <p>
             {t('Client configuration required')}{' '}
-            <a href="#/addons/agent-plugins" onClick={input.close}>{t('Agent Plugins')}</a>
+            <a href="/addons/agent-plugins" onClick={input.close}>{t('Agent Plugins')}</a>
         </p>}
         {flow.notice && <p role="status">{t(flow.notice)}</p>}
         {flow.browserError && <p role="alert">{t('Could not open sign-in')}</p>}

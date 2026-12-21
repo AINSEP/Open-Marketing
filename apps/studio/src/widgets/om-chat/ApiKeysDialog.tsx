@@ -30,7 +30,7 @@ export function ApiKeysDialog(props: KeysHost & { close(): void; leave(): void }
           {dialog.pending.map(renderPendingRow)}
         </ul>
       </div> }]} />
-    <footer><a href="#/addons/agent-plugins" onClick={props.leave}>{t('Open Plugins')}</a></footer>
+    <footer><a href="/addons/agent-plugins" onClick={props.leave}>{t('Open Plugins')}</a></footer>
   </dialog>;
 }
 

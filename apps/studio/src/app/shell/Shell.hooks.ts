@@ -1,3 +1,4 @@
+import { routeHref, studioBrowserNavigation } from '../../shared/navigation/browser-route.js';
 import type { ChatPaneAgentSelection } from '@jini-ai/chat/react/chat-pane';
 import { pickerSelection, runtimeInventory, useStudioRuntimeInventory } from '../../widgets/om-chat/index.js';
 import { useInstalledAddons } from '../../shared/api/installed-addons.hooks.js';
@@ -64,7 +65,7 @@ export function useShell(required: ShellProps) {
   const originalTarget = usePortSnapshot(required.navigation);
   const target = addonDestination({ target: originalTarget });
   useEffect(() => {
-    if (originalTarget !== target && required.doc?.defaultView) required.doc.defaultView.location.hash = target;
+    if (originalTarget !== target && required.doc?.defaultView) studioBrowserNavigation({ host: required.doc.defaultView }).navigate({ route: routeHref({ route: target }) + required.doc.defaultView.location.search }, { replace: true });
   }, [originalTarget, target, required.doc]);
   const history = useHistoryNav({ host: required.doc?.defaultView, doc: required.doc });
   const session: ChatState = usePortSnapshot(required.session);
@@ -167,7 +168,7 @@ function useChatEntry({ available, setChatOpen }: { available: boolean; setChatO
   const setup = useHashSelection({ page: 'workspaces', key: 'setup' });
   useEffect(() => {
     if (!available || setup !== 'ai') return;
-    window.history.replaceState(window.history.state, '', '#workspaces');
+    studioBrowserNavigation({ host: window }).navigate({ route: '/workspaces' }, { replace: true });
     setChatOpen(true);
     setSetupRequest(value => value + 1);
   }, [available, setup, setChatOpen]);

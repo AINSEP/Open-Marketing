@@ -12,7 +12,7 @@ import { ROUTES, SOON_TARGETS } from '../src/shared/navigation/index.js';
 import { renderWithStudioUi as render } from './support/render.js';
 import { testStudio } from './support/studio.js';
 
-afterEach(() => { cleanup(); window.location.hash = ''; });
+afterEach(() => { cleanup(); window.history.replaceState(null, '', '/'); });
 
 /** Legacy dead ends now open the Add-ons page that owns the real controls.
  * The campaign allowance note is removed by the Campaigns batch (CampaignSafetyCanvas); until that
@@ -27,23 +27,23 @@ const staleCopy = /await(?:s)? server integration/i;
 
 it('opens Connections as a real Add-ons page, not a Soon placeholder', async () => {
   expect(SOON_TARGETS.has('/connect')).toBe(false);
-  const host = testStudio({ hashRoutes: true });
+  const host = testStudio({ pathRoutes: true });
   try {
     const user = userEvent.setup();
     render(createElement(Shell, { ...host.props, doc: document }));
     await user.click(await screen.findByRole('link', { name: 'Connections' }));
-    await waitFor(() => expect(window.location.hash.split('?')[0]).toBe('#/addons/agent-plugins'));
+    await waitFor(() => expect(window.location.pathname).toBe('/addons/agent-plugins'));
     expect(screen.getByRole('main', { name: 'Workspace canvas' }).querySelector('[data-planned-sketch]')).toBeNull();
   } finally { host.dispose(); }
 });
 
 it('renders no stale server-integration copy on any Studio route', async () => {
-  const host = testStudio({ hashRoutes: true });
+  const host = testStudio({ pathRoutes: true });
   try {
     render(createElement(Shell, { ...host.props, doc: document }));
     const stale: string[] = [];
     for (const route of Object.keys(ROUTES) as StudioNavigationTarget[]) {
-      window.location.hash = route;
+      window.history.pushState(null, '', route.startsWith('/') ? route : '/' + route); window.dispatchEvent(new PopStateEvent('popstate'));
       await waitFor(() => expect(document.querySelector('main')?.getAttribute('data-agent-page')).toBe(addonDestinations[route] ?? route));
       if (staleCopy.test(document.querySelector('main')?.textContent ?? '')) stale.push(route);
     }

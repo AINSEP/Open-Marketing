@@ -8,7 +8,7 @@ import { useHashSelection } from '../../../shared/navigation/hash-selection.hook
 export interface NewGenerationProps { readonly api: StudioApiPort; readonly runtime: StudioRuntime; readonly sample: boolean }
 
 /** The Dashboard tile deep link that opens this form on Creative -> Generations. */
-export const newImageHref = '#creative?tab=generations&new=image';
+export const newImageHref = '/creative?tab=generations&new=image';
 const generationLifetimeMs = 900_000;
 const money = z.object({ minorUnits: z.number().int(), currency: z.string() });
 const receiptSchema = z.object({ generationId: z.string().min(1), status: z.string() });

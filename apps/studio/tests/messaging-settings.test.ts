@@ -27,5 +27,5 @@ it('shows the connected email sender and the separate opt-out setup for SMS and 
   expect(within(sms).getByText('https://forms.example.test/stop').textContent).toBe('https://forms.example.test/stop');
   const chat = screen.getByRole('region', { name: 'WhatsApp chat-sender' });
   expect(within(chat).getByText('No opt-out address is available for this sender.').textContent).toBe('No opt-out address is available for this sender.');
-  expect(screen.getByRole('link', { name: 'Open Forms' }).getAttribute('href')).toBe('#/settings/forms');
+  expect(screen.getByRole('link', { name: 'Open Forms' }).getAttribute('href')).toBe('/settings/forms');
 });

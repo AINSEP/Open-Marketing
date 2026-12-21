@@ -53,7 +53,7 @@ const springFlight: StudioRow = {
 
 function campaignCard({ row }: { row: StudioRow }) {
   const card = within(screen.getByRole('article', { name: row.title }));
-  expect(card.getByRole('link', { name: row.title }).getAttribute('href')).toBe('#campaigns?campaign=' + row.id);
+  expect(card.getByRole('link', { name: row.title }).getAttribute('href')).toBe('/campaigns?campaign=' + row.id);
   expect(card.getByRole('heading', { name: row.title })).toBeTruthy();
   return card;
 }
@@ -136,7 +136,7 @@ describe('Measure', () => {
     render(createElement(MeasurePage, { api: { ...api, tool }, runtime }));
 
     const setup = await screen.findByRole('link', { name: 'Open Agent Plugins' });
-    expect(setup.getAttribute('href')).toBe('#/addons/agent-plugins');
+    expect(setup.getAttribute('href')).toBe('/addons/agent-plugins');
     const picker = screen.getByRole('combobox', { name: 'Connection' });
     fireEvent.click(picker);
     const options = within(await screen.findByRole('listbox'));
@@ -267,7 +267,7 @@ describe('Overview', () => {
 
     expect(screen.getByText('No campaigns yet')).toBeTruthy();
     expect(screen.getByText('AI images and videos: $7.60 left today')).toBeTruthy();
-    expect(screen.getByRole('link', { name: 'Change limit' }).getAttribute('href')).toBe('#settings?tab=allowance');
+    expect(screen.getByRole('link', { name: 'Change limit' }).getAttribute('href')).toBe('/settings?tab=allowance');
     expect(screen.queryByText(/recorded campaigns|reservations/i)).toBeNull();
   });
 

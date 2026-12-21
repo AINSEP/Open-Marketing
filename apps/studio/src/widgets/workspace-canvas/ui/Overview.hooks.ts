@@ -12,8 +12,8 @@ import { readBrandRevision } from './BrandProfile.hooks.js';
 import { readOverviewAddons, readOverviewMedia, readSavedConnections } from './overview-reads.js';
 import { newImageHref } from './NewGeneration.hooks.js';
 
-const accountSetup = '#/addons/agent-plugins?tab=installed';
-export const mediaLibraryHref = '#media-library?tab=library';
+const accountSetup = '/addons/agent-plugins?tab=installed';
+export const mediaLibraryHref = '/media-library?tab=library';
 const actions = [
   { icon: 'megaphone-line', label: 'Make an ad', hint: 'Start a campaign with help from AI.',
     prompt: 'Help me draft a new ad campaign. Ask me what I want to promote and who I want to reach.' },
@@ -53,9 +53,9 @@ function setupSteps({ ad, social, ai, companion, brand, media }: Record<'ad' | '
   return [
     { complete: ad, label: 'Connect an ad account', href: accountSetup + '&account=ad' },
     { complete: social, label: 'Connect a social account', href: accountSetup + '&account=social' },
-    { complete: ai, label: 'Set up AI', hint: 'Sign in or add an API key.', href: '#workspaces?setup=ai' },
-    { complete: !companion, label: 'Install {name}', name: companion, hint: 'Let the assistant use sites you’re already signed in to in your browser.', href: '#browser' },
-    { complete: brand, label: 'Add your brand details', href: '#creative?tab=brand-profile' },
+    { complete: ai, label: 'Set up AI', hint: 'Sign in or add an API key.', href: '/workspaces?setup=ai' },
+    { complete: !companion, label: 'Install {name}', name: companion, hint: 'Let the assistant use sites you’re already signed in to in your browser.', href: '/browser' },
+    { complete: brand, label: 'Add your brand details', href: '/creative?tab=brand-profile' },
     { complete: media, label: 'Upload your first media', href: mediaLibraryHref },
   ].filter(step => step.complete === false);
 }
@@ -113,7 +113,7 @@ export function useOverview(props: OverviewProps) {
   const names = new Map(packages.data?.map(addon => [addon.id, displayName(addon)]));
   const legacyRows = snapshot.rows.campaigns ?? [];
   const campaigns = (snapshot.mode === 'sample' ? legacyRows : snapshot.rows.workspaces ?? legacyRows).slice(0, 5).map(row => ({
-    id: row.id, title: row.title, href: '#campaigns?campaign=' + encodeURIComponent(row.id),
+    id: row.id, title: row.title, href: '/campaigns?campaign=' + encodeURIComponent(row.id),
     channel: channelName({ row, names, fallback: t('Channel unavailable') }),
     status: t(statusLabels.get(row.status.toLowerCase()) ?? 'Needs a check'),
   }));

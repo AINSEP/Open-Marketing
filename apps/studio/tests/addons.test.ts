@@ -356,7 +356,7 @@ it.each(['plugin', 'agent-plugin'] as const)('refreshes a stale %s switch on tab
   const visibility = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('hidden');
   const href = window.location.href;
   try {
-    window.history.replaceState(null, '', kind === 'plugin' ? '#/addons/plugins?tab=installed' : '#/addons/agent-plugins?tab=installed');
+    window.history.replaceState(null, '', kind === 'plugin' ? '/addons/plugins?tab=installed' : '/addons/agent-plugins?tab=installed');
     render(createElement(page, { api, runtime: host.runtime }));
     const toggle = await screen.findByRole('switch', { name: 'Enable ' + name, checked: false }) as HTMLButtonElement;
     const readsOnMount = list.mock.calls.length;
@@ -397,7 +397,7 @@ it('reports enabled status from the returned add-on installation', async () => {
   api.tool = install;
   const href = window.location.href;
   try {
-    window.history.replaceState(null, '', '#/addons/plugins?tab=add');
+    window.history.replaceState(null, '', '/addons/plugins?tab=add');
     render(createElement(PluginsPage, { api, runtime: host.runtime }));
     const zip = { name: 'fixture.zip', size: 2, webkitRelativePath: '', async arrayBuffer() { return Uint8Array.from([80, 75]).buffer; } };
     await waitFor(() => expect((screen.getByLabelText('Upload ZIP') as HTMLInputElement).disabled).toBe(false));
@@ -466,9 +466,9 @@ it.each([
   { route: '/addons/plugins', label: 'Plugins', kind: 'plugin' },
   { route: '/addons/agent-plugins', label: 'Agent Plugins', kind: 'agent-plugin' },
   { route: '/addons/skills', label: 'Skills', kind: 'skill' },
-])('mounts $label from an ADD-ONS link and restores the hash route', async ({ route, label, kind }) => {
+])('mounts $label from an ADD-ONS link and restores the path', async ({ route, label, kind }) => {
   const host = testStudio();
-  window.location.hash = '/addons/plugins';
+  window.history.replaceState(null, '', '/addons/plugins');
   const navigation = createNavigationController({ browser: browserRoutes({ host: window }), timers: host.timer.runtime.timers, timeoutMs: 5000 });
   try {
     const view = render(createElement(Shell, { ...host.props, navigation }));
@@ -476,8 +476,8 @@ it.each([
     const link = await within(group).findByRole('link', { name: label });
     expect(group.querySelectorAll('a')).toHaveLength(4);
     expect(screen.queryByRole('link', { name: 'Integrations' })).toBeNull();
-    expect(screen.getByRole('link', { name: 'Connections' }).getAttribute('href')).toBe('#/connect');
-    expect(link.getAttribute('href')).toBe('#' + route);
+    expect(screen.getByRole('link', { name: 'Connections' }).getAttribute('href')).toBe('/connect');
+    expect(link.getAttribute('href')).toBe(route);
     fireEvent.click(link);
     await waitFor(() => expect(navigation.getSnapshot()).toBe(route));
     expect(await screen.findByRole('heading', { level: 1, name: label })).toBeDefined();
@@ -488,7 +488,7 @@ it.each([
     expect(restored.getSnapshot()).toBe(route); restored.dispose();
     fireEvent.click(screen.getByRole('link', { name: 'Settings' }));
     expect(await screen.findByRole('heading', { level: 1, name: 'Settings' })).toBeDefined();
-  } finally { navigation.dispose(); host.dispose(); window.location.hash = ''; }
+  } finally { navigation.dispose(); host.dispose(); window.history.replaceState(null, '', '/'); }
 });
 
 it('renders declared package display names verbatim and finds them by name or package ID', async () => {
@@ -516,14 +516,14 @@ it('renders declared package display names verbatim and finds them by name or pa
 });
 
 it.each(['connections', '/connect', '/addons/integrations'])('redirects the legacy %s link to Agent Plugins', async route => {
-  const host = testStudio(); window.location.hash = route;
+  const host = testStudio(); window.history.pushState(null, '', route.startsWith('/') ? route : '/' + route); window.dispatchEvent(new PopStateEvent('popstate'));
   const navigation = createNavigationController({ browser: browserRoutes({ host: window }), timers: host.timer.runtime.timers, timeoutMs: 5000 });
   try {
     render(createElement(Shell, { ...host.props, navigation, doc: document }));
     expect(await screen.findByRole('heading', { level: 1, name: 'Agent Plugins' })).toBeDefined();
     await waitFor(() => expect(navigation.getSnapshot()).toBe('/addons/agent-plugins'));
     expect(screen.getByRole('link', { name: 'Agent Plugins' }).getAttribute('aria-current')).toBe('page');
-  } finally { navigation.dispose(); host.dispose(); window.location.hash = ''; }
+  } finally { navigation.dispose(); host.dispose(); window.history.replaceState(null, '', '/'); }
 });
 
 it('accepts optional add-on snapshot rows while rejecting missing legacy or unknown rows', async () => {

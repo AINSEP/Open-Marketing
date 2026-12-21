@@ -47,6 +47,6 @@ export function GenerationAllowanceLink({ allowance }: { allowance: string }) {
   const t = useT();
   return <div className="overview-limit">
     <span>{t('AI images and videos: {amount} left today', { amount: allowance })}</span>
-    <a href="#settings?tab=allowance">{t('Change limit')}</a>
+    <a href="/settings?tab=allowance">{t('Change limit')}</a>
   </div>;
 }

@@ -61,17 +61,17 @@ it('counts each completed calendar write once and never a read or an unfinished 
 
 it('opens Calendar as a real page, not a Soon placeholder, and sends the owner to Agent Plugins when it cannot open', async () => {
   expect(SOON_TARGETS.has('/calendar')).toBe(false);
-  const host = testStudio({ hashRoutes: true });
+  const host = testStudio({ pathRoutes: true });
   try {
     const user = userEvent.setup();
     render(createElement(Shell, host.props));
     await user.click(await screen.findByRole('link', { name: 'Calendar' }));
-    expect(window.location.hash).toBe('#/calendar');
+    expect((window.location.pathname + window.location.search)).toBe('/calendar');
     const main = screen.getByRole('main', { name: 'Workspace canvas' });
     const note = await within(main).findByRole('note');
     expect(note.textContent).toContain('Turn on the Calendar agent plugin to plan posts here.');
     expect(note.textContent).toContain('unavailable');
-    expect(within(note).getByRole('link', { name: 'Open Agent Plugins' }).getAttribute('href')).toBe('#/addons/agent-plugins');
+    expect(within(note).getByRole('link', { name: 'Open Agent Plugins' }).getAttribute('href')).toBe('/addons/agent-plugins');
     expect(main.querySelector('[data-planned-sketch]')).toBeNull();
   } finally { host.dispose(); }
 });

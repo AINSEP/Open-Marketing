@@ -188,7 +188,7 @@ it.skipIf(!existsSync(binary))('captures visible canvas context at send even whe
     { markup: addons + dialog.replace('aria-modal', 'data-agent-private aria-modal'), focus: true },
   ];
   await browserJourney({ run: async page => {
-    await page.evaluate(() => { location.hash = '#media-library?tab=library'; });
+    await page.evaluate(() => { history.pushState(null, '', '/media-library?tab=library'); window.dispatchEvent(new PopStateEvent('popstate')); });
     for (const fixture of cases) {
       const canvas = page.locator('[data-agent-page="media-library"]');
       await canvas.getByRole('tab', { name: 'Library', selected: true }).waitFor();

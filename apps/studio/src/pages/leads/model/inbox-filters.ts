@@ -19,5 +19,5 @@ export function useInboxFilters() {
     key: JSON.stringify([lead, tag, campaign, createdAt]) };
 }
 export function tagLink({ tag }: { tag: string }) {
-  return '#activity?' + new URLSearchParams({ tab: 'leads', tag }).toString();
+  return '/activity?' + new URLSearchParams({ tab: 'leads', tag }).toString();
 }

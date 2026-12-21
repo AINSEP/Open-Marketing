@@ -19,12 +19,12 @@ export function LeadsPage(props: LeadsProps) {
   return <section className="settings-card" aria-label={t("Lead inbox")}>
     <h2>{t("Lead inbox")}</h2>
     <p>{t("First 50 enquiries. Attribution uses the last observed paid touch within 30 days.")}</p>
-    <p><a href="#/audience">{t("Open Audience to search, segment and tag")}</a></p>
+    <p><a href="/audience">{t("Open Audience to search, segment and tag")}</a></p>
     <ListFilter filter={filter} />
     <form onSubmit={inbox.filterTag}>
       <label>{t('Filter by tag')} <input key={inbox.tag ?? ''} className="jini-input" name="tag" maxLength={64} defaultValue={inbox.tag} /></label>
       <button type="submit">{t('Filter')}</button>
-      {inbox.scoped && <a href="#activity?tab=leads">{t('View all leads')}</a>}
+      {inbox.scoped && <a href="/activity?tab=leads">{t('View all leads')}</a>}
     </form>
     {!inbox.scoped && <LeadEntryForm busy={inbox.busy} onSubmit={inbox.add} />}
     {inbox.busy && <p role="status">{t("Loading leads…")}</p>}

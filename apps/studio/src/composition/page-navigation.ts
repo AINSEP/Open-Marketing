@@ -1,3 +1,4 @@
+import { routeHref } from '../shared/navigation/browser-route.js';
 import { createNavigationTools, resolvePageNavigation, type NavigationPorts, type NavigationTarget, type PageContext } from '@jini-ai/agentic/core';
 import type { AgentNavigationScreen, PageEntityLookup, ResolvedPageEntity } from '@jini-ai/core/contracts/site/agentic';
 import type { AcknowledgePageSelection, PageNavigationInput } from '@jini-ai/core/contracts/site/agentic-dom';
@@ -21,7 +22,7 @@ type Host = {
 type SelectionEffect = NonNullable<ReturnType<Host['currentRun']>>;
 
 function publishedScreen({ page }: { page: StudioNavigationTarget }): AgentNavigationScreen {
-  const path = page.startsWith('/') ? page : '/' + page;
+  const path = routeHref({ route: page });
   const type = page === 'campaigns' ? 'campaign' : page === 'media-library' ? 'media' : undefined;
   const tabs = studioPageTabs({ page });
   const entityQuery: AgentNavigationScreen['allowedQueryParams'] = type === 'campaign' ? { campaign: null } : type === 'media' ? { item: null } : {};

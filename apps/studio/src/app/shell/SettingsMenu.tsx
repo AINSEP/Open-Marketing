@@ -13,7 +13,7 @@ export function SettingsMenu(props: { api: StudioApiPort; active: boolean }) {
       <TopBarIcon markup={'<circle cx="5" cy="12" r="1" /><circle cx="12" cy="12" r="1" /><circle cx="19" cy="12" r="1" />'} />
     </button>
     <div id="topbar-menu-list" className="topbar-menu-list" role="menu" hidden={!menu.open}>
-      <a role="menuitem" href="#settings" onClick={menu.close} aria-current={props.active ? 'page' : undefined}>{t('Open settings')}</a>
+      <a role="menuitem" href="/settings" onClick={menu.close} aria-current={props.active ? 'page' : undefined}>{t('Open settings')}</a>
       <MemoryMonitor api={props.api} />
     </div>
   </div>;

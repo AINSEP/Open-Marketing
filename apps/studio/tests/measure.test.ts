@@ -92,7 +92,7 @@ it('uses integrations readiness for reconnect guidance', async () => {
   const f = fixture({ reconnect: true });
   render(createElement(MeasurePage, { api: f.api, runtime: f.runtime }));
   await screen.findByText(/Reconnect required/);
-  expect(screen.getByRole('link', { name: 'Open Agent Plugins' }).getAttribute('href')).toBe('#/addons/agent-plugins');
+  expect(screen.getByRole('link', { name: 'Open Agent Plugins' }).getAttribute('href')).toBe('/addons/agent-plugins');
   expect(f.tool).not.toHaveBeenCalled();
 });
 
@@ -229,7 +229,7 @@ it('keeps the connection setup link after Load validates an empty workspace', as
   await screen.findByRole('link', { name: 'Open Agent Plugins' });
   fireEvent.click(screen.getByRole('button', { name: 'Load' }));
   expect((await screen.findByRole('alert')).textContent).toContain('Choose a connection');
-  expect(screen.getByRole('link', { name: 'Open Agent Plugins' }).getAttribute('href')).toBe('#/addons/agent-plugins');
+  expect(screen.getByRole('link', { name: 'Open Agent Plugins' }).getAttribute('href')).toBe('/addons/agent-plugins');
   expect(f.tool).not.toHaveBeenCalled();
 });
 

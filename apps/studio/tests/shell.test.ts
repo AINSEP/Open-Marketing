@@ -52,7 +52,7 @@ it("left navigation changes the center canvas and labels every route as sample d
     expect([rail.dataset.agentElement, rail.dataset.agentRole, rail.dataset.agentLabel]).toEqual(["sidebar-rail-toggle", "button", "Collapse sidebar"]);
     for (const label of ["Creative", "Media", "Campaigns", "Measure", "Activity", "Settings"]) expect(screen.getByRole("link", { name: label })).toBeDefined();
     for (const label of ["Agent Plugins", "Skills", "Plugins"]) expect(within(screen.getByRole("region", { name: "ADD-ONS" })).getByRole("link", { name: label })).toBeDefined();
-    expect(screen.getByRole("link", { name: "Connections" }).getAttribute("href")).toBe("#/connect");
+    expect(screen.getByRole("link", { name: "Connections" }).getAttribute("href")).toBe("/connect");
     expect(screen.queryByRole("link", { name: "Integrations" })).toBeNull();
     await user.click(screen.getByRole("link", { name: "Campaigns" }));
     const heading = screen.getByRole("heading", { name: "Campaigns", level: 1 });
@@ -64,7 +64,7 @@ it("left navigation changes the center canvas and labels every route as sample d
   } finally { host.dispose(); }
 });
 it("renders Agent Plugins and opens chat with the published Jini surfaces", async () => {
-  const host = testStudio({ hashRoutes: true });
+  const host = testStudio({ pathRoutes: true });
   try {
     const user = userEvent.setup();
     render(createElement(Shell, host.props));
@@ -74,7 +74,7 @@ it("renders Agent Plugins and opens chat with the published Jini surfaces", asyn
     expect(await screen.findByRole("heading", { name: "Agent Plugins", level: 1 })).toBeDefined();
     await user.click(screen.getByRole("button", { name: "Open assistant" }));
     expect(screen.getByRole("complementary", { name: "Assistant" })).toBeDefined();
-  } finally { host.dispose(); window.location.hash = ''; }
+  } finally { host.dispose(); window.history.replaceState(null, '', '/'); }
 });
 
 
@@ -254,7 +254,7 @@ it("rejects malformed snapshot data instead of claiming a connection", async () 
 });
 
 it("keeps the Appearance page usable before workspace data arrives", async () => {
-  const host = testStudio({ hashRoutes: true });
+  const host = testStudio({ pathRoutes: true });
   const root = document.createElement("div");
   const storage = { getItem: vi.fn(() => null), setItem: vi.fn() };
   const api = { ...host.props.api, snapshot: () => new Promise<never>(() => {}) };
@@ -272,7 +272,7 @@ it("keeps the Appearance page usable before workspace data arrives", async () =>
 });
 
 it("offers one Appearance picker with live theme previews and keyboard-operated accents", async () => {
-  const host = testStudio({ hashRoutes: true }); const root = document.createElement("div");
+  const host = testStudio({ pathRoutes: true }); const root = document.createElement("div");
   const values = new Map<string, string>();
   const storage: Pick<Storage, 'getItem' | 'setItem'> = { getItem: (key: string) => values.get(key) ?? null, setItem: (key: string, value: string) => { values.set(key, value); } };
   try {
@@ -329,7 +329,7 @@ async function composedAppearanceFixture() {
         request: async input => { responses.push(JSON.parse(String(input.init.body))); return new Response("{}", { status: 200 }); } } },
   });
   function frame(required: { input: unknown }) { source.dispatchEvent(new MessageEvent("message", { data: JSON.stringify(required.input) })); }
-  window.history.replaceState(null, '', '#appearance');
+  window.history.replaceState(null, '', '/appearance');
   await act(async () => { app.start(); frame({ input: { type: "attached", sessionId: "appearance-frontend", bindToken: "fixture-token" } }); });
   return { container, root: appearanceRoot, values, storage, now, responses, tool, mediaWrite, scroll,
     async startRun() {
@@ -366,7 +366,7 @@ it('lists Studio destinations and acknowledges the rendered campaign selected by
       output: expect.arrayContaining([expect.objectContaining({ id: 'campaigns' })]) });
     expect(await call({ capabilityId: 'navigation.open', input: { page: 'campaigns', item: 'absent' } })).toMatchObject({ ok: true,
       output: { ok: false, error: { code: 'unknown_item' } } });
-    expect(window.location.hash).toBe('#appearance');
+    expect((window.location.pathname + window.location.search)).toBe('/appearance');
     expect(await call({ capabilityId: 'navigation.open', input: { page: 'campaigns', item: 'spring' } })).toMatchObject({ ok: true,
       output: { ok: true, page: 'campaigns', item: 'spring', selection: 'confirmed' } });
     expect(await call({ capabilityId: 'page.context', input: {} })).toMatchObject({ ok: true,
@@ -401,7 +401,7 @@ it('scrolls the actual Studio canvas when it is the desktop viewport', async () 
 it('uses frontend page calls to switch mounted tabs and operate the sidebar', async () => {
   const f = await composedAppearanceFixture();
   const call = async ({ handle = '', capabilityId, input }: { handle?: string; capabilityId?: string; input?: object }) => f.response({ invocationId: await f.invoke({ handle, capabilityId, input }) });
-  const go = async ({ route }: { route: string }) => { window.location.hash = route; await waitFor(() => expect(f.container.querySelector('main')?.dataset.agentPage).toBe(route.split('?')[0])); };
+  const go = async ({ route }: { route: string }) => { window.history.pushState(null, '', route.startsWith('/') ? route : '/' + route); window.dispatchEvent(new PopStateEvent('popstate')); await waitFor(() => expect(f.container.querySelector('main')?.dataset.agentPage).toBe(route.split('?')[0])); };
   const el = ({ handle }: { handle: string }) => f.container.querySelector<HTMLElement>(`[data-agent-element="${handle}"]`)!;
   // jsdom ignores media queries. Apply the production desktop rail rule in this fixture.
   const css = document.createElement('style'); css.textContent = '[data-rail=true] .group-toggle { display:none }'; document.head.append(css);
@@ -426,7 +426,7 @@ it('uses frontend page calls to switch mounted tabs and operate the sidebar', as
       expect([button.dataset.agentRole, button.dataset.agentLabel]).toEqual(['button', label]);
       expect([panel.dataset.agentRole, panel.dataset.agentLabel, panel.getAttribute('aria-labelledby')]).toEqual(['region', label, button.id]);
       expect(await call({ handle })).toMatchObject({ ok: true });
-      expect(el({ handle }).getAttribute('aria-selected')).toBe('true'); expect(window.location.hash).toBe(`#media-library?tab=${tab}`);
+      expect(el({ handle }).getAttribute('aria-selected')).toBe('true'); expect((window.location.pathname + window.location.search)).toBe(`/media-library?tab=${tab}`);
     }
     await go({ route: 'settings?tab=allowance' });
     f.scroll.mockClear();
@@ -449,7 +449,7 @@ it('uses frontend page calls to switch mounted tabs and operate the sidebar', as
     await go({ route: '/addons/agent-plugins?tab=installed' });
     fireEvent.change(screen.getByRole('searchbox', { name: 'Search add-ons' }), { target: { value: 'preserved' } });
     await screen.findByRole('tab', { name: 'Advanced' });
-    expect(await call({ handle: 'addons-agent-plugins-tab-advanced' })).toMatchObject({ ok: true }); expect(window.location.hash).toBe('#/addons/agent-plugins?tab=advanced');
+    expect(await call({ handle: 'addons-agent-plugins-tab-advanced' })).toMatchObject({ ok: true }); expect((window.location.pathname + window.location.search)).toBe('/addons/agent-plugins?tab=advanced');
     expect(await call({ handle: 'addons-agent-plugins-tab-installed' })).toMatchObject({ ok: true });
     expect(screen.getByRole<HTMLInputElement>('searchbox', { name: 'Search add-ons' }).value).toBe('preserved');
   } finally { css.remove(); sessionStorage.clear(); await f.dispose(); }
@@ -599,7 +599,7 @@ it("collapses each group with the keyboard and keeps Creative navigable", async 
     group.focus(); await user.keyboard("{Enter}");
     expect(group.getAttribute("aria-expanded")).toBe("false");
     expect(screen.queryByRole("link", { name: "Creative" })).toBeNull();
-    expect(screen.getByRole("link", { name: "Dashboard" }).getAttribute("href")).toBe("#workspaces");
+    expect(screen.getByRole("link", { name: "Dashboard" }).getAttribute("href")).toBe("/workspaces");
     await user.keyboard(" "); expect(group.getAttribute("aria-expanded")).toBe("true");
     const creative = screen.getByRole("link", { name: "Creative" });
     expect(creative.textContent).not.toContain("Soon"); expect(creative.querySelector("svg")?.getAttribute("stroke-width")).toBe("1.75");

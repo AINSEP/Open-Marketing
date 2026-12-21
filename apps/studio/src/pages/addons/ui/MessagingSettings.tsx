@@ -14,12 +14,12 @@ export function MessagingSettings(props: IntegrationsPageProps) {
       <h2>{t('Email sender')}</h2>
       <p>{t('Choose the address that sends your workspace emails.')}</p>
       <MailProviderCard mail={mail} showEmpty />
-      <a href="#/addons/agent-plugins">{t('Manage sender connections')}</a>
+      <a href="/addons/agent-plugins">{t('Manage sender connections')}</a>
     </section>
     <section className="settings-card" aria-label={t('Consent and opt-outs')}>
       <h2>{t('Consent and opt-outs')}</h2>
       <p>{t('Ask each person if they want marketing messages on that channel. Open Marketing checks their saved permission before sending SMS or WhatsApp messages and blocks messages when someone opts out.')}</p>
-      <a href="#/settings/forms">{t('Open Forms')}</a>
+      <a href="/settings/forms">{t('Open Forms')}</a>
     </section>
     <section className="settings-card" aria-label={t('SMS and WhatsApp senders')}>
       <h2>{t('SMS and WhatsApp senders')}</h2>

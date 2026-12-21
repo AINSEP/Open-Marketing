@@ -1,3 +1,4 @@
+import { studioBrowserNavigation } from '../../shared/navigation/browser-route.js';
 import { useCallback, useRef } from 'react';
 import { useComposerDiscoverySelect } from '@jini-ai/admin/shell/components/AssistantDock/hooks/composer-discovery.hooks';
 import { useRunContext } from '@jini-ai/admin/shell/components/AssistantDock/hooks/run-context.hooks';
@@ -9,11 +10,11 @@ import { useDockHost } from './dock-host.hooks.js';
 import { useDockChatI18n } from './dock-chrome.hooks.js';
 
 type Hooks = AssistantDockBinding['state']['hooks'];
-const addOnsRoute = '#/addons/agent-plugins';
+const addOnsRoute = '/addons/agent-plugins';
 
 export const useDockDiscovery: Hooks['useDiscoverySelect'] = input => useComposerDiscoverySelect({
   ...input,
-  navigate: route => { window.location.hash = route; },
+  navigate: route => { studioBrowserNavigation({ host: window }).navigate({ route: route }); },
   resolveRoute: ({ itemId }) => itemId === connectAccountItem.id ? addOnsRoute : null,
   // The assistant loads the enabled skill through the server's scoped add-on catalog.
   loadSkillDraft: async ({ toolId }) => 'Use the enabled skill with ID ' + toolId + ' from the add-on catalog.\n\n',

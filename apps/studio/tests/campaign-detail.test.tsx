@@ -16,9 +16,9 @@ const campaign = campaignDetailSchema.parse({
   localState: 'draft', revision: 7, objective: 'traffic', missing: ['image', 'ad account'],
   ads: [{ creativeId: 'photo-one', destinationUrl: 'https://example.test/spring' }],
 });
-const currentHash = '#campaigns?campaign=spring%20%26%20summer';
+const currentHash = '/campaigns?campaign=spring%20%26%20summer';
 const duplicateId = 'spring copy & review';
-const duplicateHash = '#campaigns?campaign=spring%20copy%20%26%20review';
+const duplicateHash = '/campaigns?campaign=spring%20copy%20%26%20review';
 const media = mediaItemSchema.parse({
   id: 'photo-one', title: 'Spring photo', alt: 'Photo', caption: '', credit: '', status: 'active',
   origin: 'upload', filename: 'photo.png', contentType: 'image/png', width: 64, height: 64,
@@ -126,7 +126,7 @@ it('does not enqueue another save or command while a write is busy', async () =>
   expect(f.result.current.busy).toBe(false);
   expect(f.result.current.editor).toBeNull();
   expect(f.refresh).toHaveBeenCalledTimes(1);
-  expect(window.location.hash).toBe(currentHash);
+  expect((window.location.pathname + window.location.search)).toBe(currentHash);
 });
 
 it('blocks a dirty editor from saving against a changed revision', async () => {
@@ -160,12 +160,12 @@ it('shows a command refusal and keeps the typed draft and route', async () => {
   expect(f.result.current.editor?.fields.name).toBe('Unsaved name');
   expect(f.result.current.busy).toBe(false);
   expect(f.refresh).not.toHaveBeenCalled();
-  expect(window.location.hash).toBe(currentHash);
+  expect((window.location.pathname + window.location.search)).toBe(currentHash);
 });
 
 it.each([
   { id: 'duplicate', tool: 'om_campaign_duplicate', input: { campaignId: campaign.id }, destination: duplicateHash },
-  { id: 'delete', tool: 'om_campaign_delete', input: { campaignId: campaign.id, expectedRevision: 7 }, destination: '#campaigns' },
+  { id: 'delete', tool: 'om_campaign_delete', input: { campaignId: campaign.id, expectedRevision: 7 }, destination: '/campaigns' },
 ])('closes and refreshes on $id and navigates from the current campaign', async ({ id, tool, input, destination }) => {
   const f = fixture();
   await act(flushAction.bind(null, { work: f.result.current.edit }));
@@ -174,7 +174,7 @@ it.each([
   expect(f.tool.mock.calls[0][0].call).toStrictEqual({ name: tool, operationId: 'test-1', input });
   expect(f.result.current.editor).toBeNull();
   expect(f.refresh).toHaveBeenCalledTimes(1);
-  expect(window.location.hash).toBe(destination);
+  expect((window.location.pathname + window.location.search)).toBe(destination);
 });
 
 it.each(['duplicate', 'delete'])('still refreshes after %s when navigation overtakes the write', async id => {
@@ -184,11 +184,11 @@ it.each(['duplicate', 'delete'])('still refreshes after %s when navigation overt
   await act(flushAction.bind(null, { work: f.result.current.edit }));
   await command({ ...f, id });
   expect(f.result.current.busy).toBe(true);
-  act(route.bind(null, { hash: '#creative' }));
+  act(route.bind(null, { hash: '/creative' }));
   await act(flushAction.bind(null, { work: receipt.resolve.bind(null, editReceipt({ id: duplicateId })) }));
   expect(f.result.current.editor).toBeNull();
   expect(f.refresh).toHaveBeenCalledTimes(1);
-  expect(window.location.hash).toBe('#creative');
+  expect((window.location.pathname + window.location.search)).toBe('/creative');
 });
 
 const emptyAd = () => ({});
@@ -300,59 +300,59 @@ async function link({ hash, mouse }: { hash: string; mouse?: MouseEventInit }) {
   }
 }
 
-it('intercepts a dirty editor’s primary link and can keep editing without changing the hash', async () => {
+it('intercepts a dirty editor’s primary link and can keep editing without changing the route', async () => {
   const { result, close } = discard({ dirty: true, busy: false });
-  expect(await link({ hash: '#creative' })).not.toHaveBeenCalled();
+  expect(await link({ hash: '/creative' })).not.toHaveBeenCalled();
   expect(result.current.open).toBe(true);
   act(result.current.keep);
   expect(result.current.open).toBe(false);
-  expect(window.location.hash).toBe(currentHash);
+  expect((window.location.pathname + window.location.search)).toBe(currentHash);
   expect(close).not.toHaveBeenCalled();
 });
 
 it('lets modified, non-primary, same-route and clean clicks pass through in the DOM', async () => {
   const { result, props, rerender } = discard({ dirty: true, busy: false });
-  expect(await link({ hash: '#creative', mouse: { ctrlKey: true } })).toHaveBeenCalledTimes(1);
-  expect(await link({ hash: '#creative', mouse: { button: 1 } })).toHaveBeenCalledTimes(1);
+  expect(await link({ hash: '/creative', mouse: { ctrlKey: true } })).toHaveBeenCalledTimes(1);
+  expect(await link({ hash: '/creative', mouse: { button: 1 } })).toHaveBeenCalledTimes(1);
   expect(await link({ hash: currentHash })).toHaveBeenCalledTimes(1);
   expect(result.current.open).toBe(false);
   rerender({ ...props, dirty: false, busy: false });
-  expect(await link({ hash: '#creative' })).toHaveBeenCalledTimes(1);
+  expect(await link({ hash: '/creative' })).toHaveBeenCalledTimes(1);
   expect(result.current.open).toBe(false);
 });
 
-function hashChange({ hash }: { hash: string }) {
+function routeChange({ hash }: { hash: string }) {
   route({ hash });
-  window.dispatchEvent(new HashChangeEvent('hashchange'));
+  window.dispatchEvent(new Event('jini:admin-navigate'));
 }
 
 function expectHashChange({ reached }: { reached: ReturnType<typeof vi.fn> }) {
   expect(reached).toHaveBeenCalledTimes(1);
 }
 
-it('blocks link and hash navigation without opening discard while the editor is busy', async () => {
+it('blocks link and programmatic navigation without opening discard while the editor is busy', async () => {
   const { result } = discard({ dirty: true, busy: true });
-  expect(await link({ hash: '#creative' })).not.toHaveBeenCalled();
-  act(hashChange.bind(null, { hash: '#creative' }));
-  expect(window.location.hash).toBe(currentHash);
+  expect(await link({ hash: '/creative' })).not.toHaveBeenCalled();
+  act(routeChange.bind(null, { hash: '/creative' }));
+  expect((window.location.pathname + window.location.search)).toBe(currentHash);
   expect(result.current.open).toBe(false);
 });
 
-it('restores the editor hash and passes through the confirmed destination on the ensuing hash change', async () => {
+it('restores the editor route and passes through the confirmed destination on the ensuing route change', async () => {
   const { result, close } = discard({ dirty: true, busy: false });
   const reached = vi.fn();
-  window.addEventListener('hashchange', reached);
+  window.addEventListener('jini:admin-navigate', reached);
   try {
-    act(hashChange.bind(null, { hash: '#creative' }));
+    act(routeChange.bind(null, { hash: '/creative' }));
     expect(reached).not.toHaveBeenCalled();
-    expect(window.location.hash).toBe(currentHash);
+    expect((window.location.pathname + window.location.search)).toBe(currentHash);
     expect(result.current.open).toBe(true);
     act(result.current.confirm);
     expect(close).toHaveBeenCalledTimes(1);
-    expect(window.location.hash).toBe('#creative');
+    expect((window.location.pathname + window.location.search)).toBe('/creative');
     await vi.waitFor(expectHashChange.bind(null, { reached }));
     expect(result.current.open).toBe(false);
-  } finally { window.removeEventListener('hashchange', reached); }
+  } finally { window.removeEventListener('jini:admin-navigate', reached); }
 });
 
 it('cancels a clean editor directly and asks before closing a dirty editor without navigating', () => {
@@ -367,5 +367,5 @@ it('cancels a clean editor directly and asks before closing a dirty editor witho
   act(result.current.confirm);
   expect(close).toHaveBeenCalledTimes(2);
   expect(result.current.open).toBe(false);
-  expect(window.location.hash).toBe(currentHash);
+  expect((window.location.pathname + window.location.search)).toBe(currentHash);
 });

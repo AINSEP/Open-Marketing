@@ -1,3 +1,4 @@
+import { routeHref } from '../../shared/navigation/browser-route.js';
 import { useStudioTooltips } from './Tooltips.hooks.js';
 import { agentHandle } from '@jini-ai/core/agent-handles';
 import { TooltipLayer, useT } from '@jini-ai/ui';
@@ -131,7 +132,7 @@ function AiAgents({ shell, host }: { shell: ReturnType<typeof useShell>; host: S
 function Sidebar(props: { shell: ReturnType<typeof useShell>; api: StudioApiPort }) {
   const t = useT();
   return <nav id="studio-sidebar" className="sidebar" aria-label={t('Features')} data-connection-state={props.shell.connection.state}><div className="sidebar-inner">
-    <a className="brand" href="#workspaces" aria-label={t('{brand} dashboard', { brand: 'Open Marketing' })}><span className="brand-mark" aria-hidden="true"><BrandMark /></span><span className="brand-label">Open Marketing</span></a>
+    <a className="brand" href="/workspaces" aria-label={t('{brand} dashboard', { brand: 'Open Marketing' })}><span className="brand-mark" aria-hidden="true"><BrandMark /></span><span className="brand-label">Open Marketing</span></a>
     <div className="nav-groups"><ul className="nav-links nav-top" data-dashboard-navigation>{props.shell.sidebar.primary.map(renderPrimaryLink)}</ul>{props.shell.sidebar.groups.map(renderNavGroup)}</div>
     <div className="sidebar-footer">{props.shell.connection.state !== "connected" && <div className="connection" data-state={props.shell.connection.state}><span className="status-dot" aria-hidden="true" /><span>{props.shell.connection.sidebar}</span></div>}
       <button className="rail-toggle" type="button" onClick={props.shell.sidebar.toggleRail} aria-controls="studio-sidebar" aria-expanded={!props.shell.sidebar.rail} aria-label={props.shell.sidebar.toggleLabel} title={props.shell.sidebar.toggleLabel} {...agentHandle({ handle: SIDEBAR_RAIL_HANDLE }, { label: props.shell.sidebar.toggleLabel, role: "button" })}><NavIcon markup={NAV_ICONS.rail} /></button>
@@ -147,7 +148,7 @@ function renderNavGroup(group: NavGroup) {
 }
 /** The tooltip labels collapsed sidebar icons only; React drops data-tooltip when the sidebar expands. */
 function renderNavLink(link: NavLink) {
-  return <a key={link.target} className="nav-link" href={"#" + link.target} aria-label={link.label} data-tooltip={link.title} aria-current={link.active ? "page" : undefined} data-soon={link.soon ? "true" : undefined} onClick={link.onClick} data-action="navigate" data-target={link.target}>
+  return <a key={link.target} className="nav-link" href={routeHref({ route: link.target })} aria-label={link.label} data-tooltip={link.title} aria-current={link.active ? "page" : undefined} data-soon={link.soon ? "true" : undefined} onClick={link.onClick} data-action="navigate" data-target={link.target}>
     <NavIcon markup={link.icon} /><span className="nav-label">{link.label}</span>{link.soon && <span className="nav-soon" aria-hidden="true">{link.soon}</span>}
   </a>;
 }

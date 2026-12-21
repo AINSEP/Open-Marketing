@@ -13,7 +13,7 @@ import { createSampleStudioApi } from '../src/shared/api/index.js';
 import type { StudioApiPort } from '../src/shared/api/index.js';
 import { testRuntime } from './support/runtime.js';
 
-afterEach(() => { cleanup(); window.location.hash = ''; });
+afterEach(() => { cleanup(); window.history.replaceState(null, '', '/'); });
 
 type Reply = (input: { call: ToolCall }) => JSONType | Error;
 /** Every hand control goes through the same owner tool call as chat; replies are scripted per tool name. */
@@ -82,7 +82,7 @@ it('keeps the form inert in the preview workspace', () => {
 
 it('focuses the form when the Dashboard tile deep link opens Creative -> Generations', () => {
   const f = fixture({ replies: {} });
-  window.location.hash = newImageHref.slice(1);
+  window.history.replaceState(null, '', newImageHref);
   render(createElement(NewGeneration, { api: f.api, runtime: f.runtime, sample: false }));
   expect(document.activeElement).toBe(screen.getByRole('textbox', { name: 'Describe the image' }));
 });
@@ -153,7 +153,7 @@ it('mounts New image on Creative -> Generations and Background jobs on connected
   const f = fixture({ replies: { om_jobs_list: () => ({ cursor: null, items: [] }) } });
   const snapshot = await f.api.snapshot({});
   if (!snapshot.ok) throw new Error('Fixture snapshot failed');
-  window.location.hash = 'creative?tab=generations';
+  window.history.replaceState(null, '', '/creative?tab=generations');
   const view = render(createElement(WorkspaceCanvas, { target: 'creative', snapshot: snapshot.value, api: f.api, runtime: f.runtime, onOpenChat: vi.fn() }));
   const generation = await screen.findByRole('region', { name: 'New image' });
   expect(generation).toBeDefined();

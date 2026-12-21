@@ -27,7 +27,7 @@ function OverviewContent(props: OverviewProps) {
     </section>
     {view.checklist.steps.length > 0 && <GettingStarted checklist={view.checklist} />}
     <section aria-labelledby="overview-campaigns">
-      <header className="overview-section-heading"><h2 id="overview-campaigns">{t('Recent campaigns')}</h2><a href="#campaigns">{t('See all campaigns')}</a></header>
+      <header className="overview-section-heading"><h2 id="overview-campaigns">{t('Recent campaigns')}</h2><a href="/campaigns">{t('See all campaigns')}</a></header>
       {view.campaigns.length ? <ul className="overview-campaigns">{view.campaigns.map(renderCampaign)}</ul> :
         <ViewerEmptyState><p>{t('No campaigns yet')}</p><Button onPress={view.actions[0]?.press}>{t('Make an ad')}</Button></ViewerEmptyState>}
     </section>

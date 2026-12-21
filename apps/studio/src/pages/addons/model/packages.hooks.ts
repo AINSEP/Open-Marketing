@@ -1,3 +1,4 @@
+import { studioBrowserNavigation } from '../../../shared/navigation/browser-route.js';
 /** Package page state and native upload boundary; components contain markup only. */
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { packageTree } from './package-tree.rules.js';
@@ -128,7 +129,7 @@ export function usePackages(required: PackagePageProps) {
     return result;
   } }); };
   const clearStage = (): void => { if (!lock.current) setStaged([]); };
-  const addSkill = (): void => { window.location.hash = '/addons/skills?tab=add'; };
+  const addSkill = (): void => { studioBrowserNavigation({ host: window }).navigate({ route: '/addons/skills?tab=add' }); };
   const setEnabled = (input: { addon: AddonSummary }): Promise<void> => mutate({ message: ({ value }) => value.enabled ? 'Enabled.' : 'Disabled.', run: () => operation.run({ name: 'addons_set_enabled', input: { kind: required.kind, id: input.addon.id, enabled: !input.addon.enabled }, schema: addonSummarySchema }) });
   const uninstall = (input: { addon: AddonSummary }): Promise<void> => mutate({ message: () => 'Uninstalled.', run: () => operation.run({ name: 'addons_uninstall', input: { kind: required.kind, id: input.addon.id }, schema: addonUninstallReceiptSchema }) });
   const refresh = (): void => { setError(''); void load(); required.integrations?.refresh(); };

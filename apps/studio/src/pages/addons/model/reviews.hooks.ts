@@ -116,7 +116,7 @@ export function useDraftsAndReviews(props: Props) {
 
 /** Opt into the existing private credential control only when the link identifies this exact plugin. */
 export function credentialSetupHref({ pluginId }: { pluginId: string }) {
-  return '#/addons/agent-plugins?tab=installed&setup=' + encodeURIComponent(pluginId);
+  return '/addons/agent-plugins?tab=installed&setup=' + encodeURIComponent(pluginId);
 }
 
 export function findReviewCard({ cards, id }: { cards: readonly ConfirmationCard[]; id?: string }) {

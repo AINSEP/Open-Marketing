@@ -22,7 +22,7 @@ const snapshot: MemorySnapshot = { status: 'available', sampledAt: 1, pollInterv
 ] };
 
 function hostWith(memory: MemorySnapshot) {
-  const host = testStudio({ hashRoutes: true });
+  const host = testStudio({ pathRoutes: true });
   const calls: boolean[] = [];
   const api = { ...host.props.api, memory: async (input: { panelOpen: boolean }) => { calls.push(input.panelOpen); return { ok: true as const, value: memory }; } };
   return { host, calls, props: { ...host.props, api } };
@@ -61,7 +61,7 @@ it('says unavailable, never zero, when the server cannot read memory', async () 
 });
 
 it('has no chip when the connected API cannot report memory', () => {
-  const host = testStudio({ hashRoutes: true });
+  const host = testStudio({ pathRoutes: true });
   try {
     render(createElement(Shell, host.props));
     expect(screen.queryByRole('menuitem', { name: /Memory/, hidden: true })).toBeNull();

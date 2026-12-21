@@ -22,7 +22,7 @@ function failed(required: { actionId: string; code: "unavailable" | "invalid_inp
 }
 const DEFAULT_TARGET = "workspaces";
 
-/** The empty hash is Dashboard. Section parameters are UI state. */
+/** The root URL is Dashboard. Section parameters are UI state. */
 function readBrowserTarget(required: { browser: BrowserRoutePort | null }) {
   const value = required.browser?.read({});
   const route = value === "" ? DEFAULT_TARGET : value;

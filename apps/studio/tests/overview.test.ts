@@ -29,7 +29,7 @@ function ok<T>({ value }: { value: T }): Outcome<T> { return { ok: true, value }
 async function overviewHost({ complete = false, assistant = ready, installation = 'missing' }: {
   complete?: boolean; assistant?: AssistantSettingsStatus; installation?: 'installed' | 'missing' | 'unavailable';
 } = {}) {
-  const host = testStudio({ hashRoutes: true });
+  const host = testStudio({ pathRoutes: true });
   const { api: base, navigation, runtime } = host.props;
   const initial = await base.snapshot({});
   if (!initial.ok) throw new Error('Sample snapshot unavailable');
@@ -88,7 +88,7 @@ it('opens the New image form from Create an image instead of prefilling chat', a
     render(createElement(Shell, host.props));
     const tiles = await screen.findByRole('region', { name: 'What do you want to do?' });
     const tile = within(tiles).getByRole('link', { name: /^Create an image(?! or video)/ });
-    expect(tile.getAttribute('href')).toBe('#creative?tab=generations&new=image');
+    expect(tile.getAttribute('href')).toBe('/creative?tab=generations&new=image');
     expect(within(tiles).queryByRole('button', { name: /^Create an image/ })).toBeNull();
     expect(host.api.start).not.toHaveBeenCalled();
   } finally { host.dispose(); }
@@ -130,12 +130,12 @@ it('updates the campaign accessible name in place and keeps its selection target
   try {
     render(createElement(Shell, host.props));
     const pending = await screen.findByRole('link', { name: /Summer hats Channel unavailable Not finished: open to complete/ });
-    expect(pending.getAttribute('href')).toBe('#campaigns?campaign=campaign-1');
+    expect(pending.getAttribute('href')).toBe('/campaigns?campaign=campaign-1');
     expect(screen.queryByRole('link', { name: /Summer hats Search Ads/ })).toBeNull();
     await act(async () => { release(); });
     const ready = await screen.findByRole('link', { name: /Summer hats Search Ads Not finished: open to complete/ }, { timeout: 5_000 });
     expect(ready).toBe(pending);
-    expect(ready.getAttribute('href')).toBe('#campaigns?campaign=campaign-1');
+    expect(ready.getAttribute('href')).toBe('/campaigns?campaign=campaign-1');
     await userEvent.click(ready);
     expect(await screen.findByRole('heading', { level: 1, name: 'Campaigns' })).toBeDefined();
     const selected = await screen.findByRole('heading', { name: 'Summer hats' });
@@ -176,7 +176,7 @@ it('keeps the Browser link when the host confirms that the companion is missing'
     render(createElement(Shell, host.props));
     await act(() => host.props.session.refreshRuntime());
     const link = await screen.findByRole('link', { name: /^Install Example Companion/ }, { timeout: 5_000 });
-    expect(link.getAttribute('href')).toBe('#browser');
+    expect(link.getAttribute('href')).toBe('/browser');
     expect(host.api.browserBackends).toHaveBeenCalled();
   } finally { host.dispose(); }
 });

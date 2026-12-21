@@ -10,7 +10,7 @@ import { testStudio } from './support/studio.js';
 afterEach(cleanup);
 
 it('holds history, status, assistant and settings in one top bar and drops the floating button', async () => {
-  const host = testStudio({ hashRoutes: true });
+  const host = testStudio({ pathRoutes: true });
   try {
     const user = userEvent.setup();
     const { container } = render(createElement(Shell, host.props));
@@ -26,7 +26,7 @@ it('holds history, status, assistant and settings in one top bar and drops the f
     const gear = within(bar).getByRole('button', { name: 'Workspace menu' });
     expect(gear.getAttribute('aria-expanded')).toBe('false');
     await user.click(gear);
-    expect(within(bar).getByRole('menuitem', { name: 'Open settings' }).getAttribute('href')).toBe('#settings');
+    expect(within(bar).getByRole('menuitem', { name: 'Open settings' }).getAttribute('href')).toBe('/settings');
     expect(screen.queryByRole('navigation', { name: 'Features' })?.querySelector('.memory-chip')).toBeNull();
     expect(await within(bar).findByRole('status')).toBeDefined();
     expect(bar.closest('.workspace-main')).not.toBeNull();
@@ -34,7 +34,7 @@ it('holds history, status, assistant and settings in one top bar and drops the f
 });
 
 it('opens Settings directly from its labelled shortcut and restores focus on exit', async () => {
-  const host = testStudio({ hashRoutes: true });
+  const host = testStudio({ pathRoutes: true });
   try {
     const user = userEvent.setup();
     render(createElement(Shell, host.props));

@@ -35,7 +35,7 @@ function mountWorkspace({ locale }: { locale: Locale }) {
   const write = vi.fn(api.setWorkspaceLanguage!);
   const root = document.createElement('div');
   document.body.append(root);
-  window.location.hash = '#settings?tab=language';
+  window.history.replaceState(null, '', '/settings?tab=language');
   const app = createStudioApp({ root: createRoot(root), api: { ...api, setWorkspaceLanguage: write }, runtime, browser: browserRoutes({ host: window }), doc: document });
   return {
     api, write, root, runtime,
@@ -111,7 +111,7 @@ it('shows the French sidebar Settings link at its final position once workspace 
     expect(document.querySelector('[data-agent-element="topbar-settings"]')).not.toBeNull();
     await act(async () => pending.resolve({ ok: true, value: { ...original.value, contributions: [{ kind: 'admin', id: '/addons/plugins' }] } }));
     const settings = screen.getByRole('link', { name: /^Paramètres$/ });
-    expect(document.querySelector('#studio-sidebar a[href="#/addons/plugins"]')).not.toBeNull();
+    expect(document.querySelector('#studio-sidebar a[href="/addons/plugins"]')).not.toBeNull();
     fireEvent.click(settings);
     expect(await screen.findByRole('tab', { name: /^Langue$/ })).toBeDefined();
   } finally { await act(async () => app.stop()); root.remove(); }

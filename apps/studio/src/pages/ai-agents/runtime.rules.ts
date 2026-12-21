@@ -55,5 +55,5 @@ export function modelCredentialLabel({ runtime, t }: RuntimeLabels) {
 }
 
 export function pluginSetupHref({ id }: { id: string }) {
-  return '#/addons/agent-plugins?tab=installed&setup=' + encodeURIComponent(id);
+  return '/addons/agent-plugins?tab=installed&setup=' + encodeURIComponent(id);
 }

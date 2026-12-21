@@ -1,3 +1,4 @@
+import { migrateStudioBookmark, routeHref, routeTarget, studioBrowserNavigation } from '../../shared/navigation/browser-route.js';
 import type { Outcome, StudioNavigationTarget, ObserverPort } from "@open-marketing/contracts";
 import { studioNavigationTargetSchema } from "@open-marketing/contracts";
 import type { BrowserRoutePort } from "../../features/navigate/index.js";
@@ -35,17 +36,33 @@ function browserTimers(required: { host: Window }): TimerPort {
     },
   };
 }
-/** Same-document hash routes are allowlisted before browser history is touched. */
+/** Validate Studio targets before passing them to Jini’s History API adapter. */
 export function browserRoutes(required: { host: Window }): BrowserRoutePort {
+  const { host } = required;
+  migrateStudioBookmark({ host });
+  const router = studioBrowserNavigation({ host });
   return {
-    read() { return required.host.location.hash.slice(1); },
+    read() {
+      const { pathname, search } = host.location;
+      const target = routeTarget({ pathname });
+      return target.success ? target.data + search : "";
+    },
     write(input): Outcome<StudioNavigationTarget> {
       const parsed = studioNavigationTargetSchema.safeParse(input.target);
       if (!parsed.success) return { ok: false, error: { code: "invalid_input", message: "Unsupported browser route", retryable: false } };
-      try { required.host.location.hash = parsed.data + (input.query ? '?' + input.query : ''); return { ok: true, value: parsed.data }; }
-      catch { return { ok: false, error: { code: "unavailable", message: "Browser route update failed", retryable: false } }; }
+      try {
+        const route = routeHref({ route: parsed.data }) + (input.query ? '?' + input.query : '');
+        router.navigate({ route });
+        if (routeTarget({ pathname: host.location.pathname }).data === parsed.data) return { ok: true, value: parsed.data };
+      }
+      catch { /* History can reject a write in a restricted browser context. */ }
+      return { ok: false, error: { code: "unavailable", message: "Browser route update failed", retryable: false } };
     },
-    listen(input) { required.host.addEventListener("hashchange", input.listener); return () => required.host.removeEventListener("hashchange", input.listener); },
+    listen(input) {
+      const unlisten = router.listen(input);
+      const uninstall = router.installLinks();
+      return () => { unlisten(); uninstall(); };
+    },
   };
 }
 

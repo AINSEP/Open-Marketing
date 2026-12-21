@@ -31,14 +31,14 @@ const disposed: (() => void)[] = [];
 afterEach(() => {
   cleanup();
   for (const dispose of disposed.splice(0)) dispose();
-  window.history.replaceState(null, '', '#workspaces');
+  window.history.replaceState(null, '', '/workspaces');
 });
 
 const skill = { id: 'fixture-skill', kind: 'skill', name: 'Fixture skill', version: '1', revision: 'one', enabled: true, description: '' } satisfies AddonSummary;
 const plugin = { ...skill, kind: 'agent-plugin', name: 'Fixture plugin', id: 'fixture-plugin' } satisfies AddonSummary;
 
 function mount({ sample = false, failSave = false, failRescan = false, start }: { sample?: boolean; failSave?: boolean; failRescan?: boolean; start?: StudioApiPort['start'] } = {}) {
-  window.history.replaceState(null, '', '#/ai-agents');
+  window.history.replaceState(null, '', '/ai-agents');
   const { runtime } = testRuntime();
   const sampleApi = createSampleStudioApi({ runtime });
   let status: AssistantSettingsStatus = { settings: { mode: 'model', model: model.id, provider: 'fixture-provider', connectionId: 'fixture', fullCliAccess: false }, ready: true, status: 'ready', runtimes };
@@ -97,7 +97,7 @@ it.each(['Codex CLI', 'Fixture provider'])('starts a fresh focused draft for %s 
   const start = screen.getByRole('button', { name: 'Start chat' });
   await act(async () => { start.click(); start.click(); });
   const chat = await screen.findByRole('complementary', { name: 'Assistant' });
-  expect(window.location.hash).toBe('#/chat');
+  expect((window.location.pathname + window.location.search)).toBe('/chat');
   expect(document.activeElement).toBe(within(chat).getByRole('textbox'));
   expect(session.getSnapshot().messages).toEqual([]);
   expect(session.getSnapshot().settings?.settings.model).toBe(model.id);
@@ -135,7 +135,7 @@ it('preserves the current draft when the settings write is rejected', async () =
   expect(await screen.findByText('Assistant selection could not be saved.')).toBeDefined();
   expect(setSettings).toHaveBeenCalledTimes(1);
   expect(session.getSnapshot().transcriptVersion).toBe(before);
-  expect(window.location.hash).toBe('#/ai-agents');
+  expect((window.location.pathname + window.location.search)).toBe('/ai-agents');
   fireEvent.click(screen.getByRole('link', { name: 'Chat' }));
   expect(draft).toHaveProperty('value', 'Keep this draft');
 });
@@ -161,7 +161,7 @@ it('keeps the existing chat during an active run', async () => {
   fireEvent.click(screen.getByText('Codex CLI', { exact: true }));
   expect(screen.getByRole('button', { name: 'Start chat' })).toHaveProperty('disabled', true);
   expect(setSettings).not.toHaveBeenCalled();
-  expect(window.location.hash).toBe('#/ai-agents');
+  expect((window.location.pathname + window.location.search)).toBe('/ai-agents');
   await act(async () => {
     await session.cancel();
     pending.resolve({ ok: false, error: { code: 'unavailable', message: 'Fixture stopped', retryable: true } });

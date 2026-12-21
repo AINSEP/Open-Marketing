@@ -1,3 +1,4 @@
+import { studioBrowserNavigation } from '../../../shared/navigation/browser-route.js';
 import { useEffect, useRef, useState, type ChangeEvent, type FormEvent } from 'react';
 import { useT } from '@jini-ai/ui';
 import { z } from 'zod';
@@ -75,8 +76,8 @@ export function useCampaignDetail({ row, api, runtime, refresh, startEditing }: 
     if (!result.ok) { setNotice(errorMessage({ code: result.error.code, message: result.error.message })); return; }
     close();
     refresh();
-    if (name === 'om_campaign_duplicate' && window.location.hash === campaignHref(row)) window.location.hash = campaignHref({ id: result.value.campaignId });
-    if (name === 'om_campaign_delete' && window.location.hash === campaignHref(row)) window.location.hash = campaignsHref;
+    if (name === 'om_campaign_duplicate' && currentCampaignRoute() === campaignHref(row)) studioBrowserNavigation({ host: window }).navigate({ route: campaignHref({ id: result.value.campaignId }) });
+    if (name === 'om_campaign_delete' && currentCampaignRoute() === campaignHref(row)) studioBrowserNavigation({ host: window }).navigate({ route: campaignsHref });
   }
   function save(event: FormEvent) {
     event.preventDefault();
@@ -126,33 +127,39 @@ function useCampaignImages({ api, runtime, editing }: Omit<Props, 'row' | 'refre
   return items;
 }
 
-/** Guard in-app hash navigation with one discard dialog. The Jini dirty guard owns browser unload. */
+function currentCampaignRoute(): string {
+  return window.location.pathname + window.location.search;
+}
+
+/** Guard in-app path navigation with one discard dialog. The Jini dirty guard owns browser unload. */
 export function useCampaignDiscard({ dirty, busy, id, close }: { dirty: boolean; busy: boolean; id: string; close(): void }) {
   const [destination, setDestination] = useState<string | null>(null);
   const here = campaignHref({ id });
-  const confirmedHash = useRef<string | null>(null);
+  const confirmedRoute = useRef<string | null>(null);
   useEffect(() => {
     if (!dirty) return;
     function linked(event: MouseEvent) {
       if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
-      const href = event.target instanceof Element ? event.target.closest('a[href^="#"]')?.getAttribute('href') : undefined;
+      const href = event.target instanceof Element ? event.target.closest('a[href^="/"]:not([href^="//"]):not([download])')?.getAttribute('href') : undefined;
       if (!href || href === here) return;
       event.preventDefault();
       event.stopPropagation();
       if (!busy) setDestination(href);
     }
-    function changed(event: HashChangeEvent) {
-      const next = window.location.hash;
-      if (next === here || next === confirmedHash.current) return;
+    function changed(event: Event) {
+      const next = currentCampaignRoute();
+      if (next === here || next === confirmedRoute.current) return;
       window.history.replaceState(window.history.state, '', here);
       event.stopImmediatePropagation();
       if (!busy) setDestination(next || campaignsHref);
     }
-    window.addEventListener('hashchange', changed, true);
+    window.addEventListener('popstate', changed, true);
+    window.addEventListener('jini:admin-navigate', changed, true);
     document.addEventListener('click', linked, true);
     return () => {
       document.removeEventListener('click', linked, true);
-      window.removeEventListener('hashchange', changed, true);
+      window.removeEventListener('popstate', changed, true);
+      window.removeEventListener('jini:admin-navigate', changed, true);
     };
   }, [busy, dirty, here]);
 
@@ -161,7 +168,7 @@ export function useCampaignDiscard({ dirty, busy, id, close }: { dirty: boolean;
   function confirm() {
     close();
     keep();
-    if (destination) { confirmedHash.current = destination; window.location.hash = destination; }
+    if (destination) { confirmedRoute.current = destination; studioBrowserNavigation({ host: window }).navigate({ route: destination }); }
   }
   return { open: destination !== null, cancel, keep, confirm };
 }

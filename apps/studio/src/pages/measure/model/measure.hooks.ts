@@ -55,7 +55,7 @@ function detailedLeadCount({ value }: { value: z.infer<typeof leadSchema> }) {
 /** Localized display of persisted evidence, bounded by the results schema. */
 function verifiedLeadHref({ row, report }: { row: z.infer<typeof resultsSchema>['campaigns'][number]; report: z.infer<typeof resultsSchema> }) {
   if (!report.leadWindow || row.verifiedLeads.status !== 'available' || row.verifiedLeads.count === 0) return;
-  return '#activity?' + new URLSearchParams({ tab: 'leads', campaign: JSON.stringify(row.campaign), createdAt: JSON.stringify(report.leadWindow) }).toString();
+  return '/activity?' + new URLSearchParams({ tab: 'leads', campaign: JSON.stringify(row.campaign), createdAt: JSON.stringify(report.leadWindow) }).toString();
 }
 function resultsDisplay({ report, ...copy }: Copy & { report: z.infer<typeof resultsSchema> }) {
   const { t } = copy;

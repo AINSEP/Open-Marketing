@@ -80,7 +80,7 @@ function HaltCard(props: { readonly item: CampaignSafetyModel["halts"][number] }
   const t = useT();
   return <article className="canvas-card" aria-label={props.item.account}><div className="canvas-card-body measure-panel"><h3>{props.item.account}</h3>
     <dl className="domain-facts"><div><dt>{t("New actions in Open Marketing")}</dt><dd>{t(barrierStatuses[props.item.localBarrier])}</dd></div><div><dt>{t("Remote stop")}</dt><dd data-remote-stop={props.item.remoteStop}>{t(stopStatuses[props.item.remoteStop])}</dd></div></dl><p className="measure-notice">{props.item.detail}</p>
-    <details><summary>{t("Operation and audit evidence")}</summary><code>{t('Operation: {id}', { id: props.item.operationId })}</code><code>{t('Audit: {id}', { id: props.item.auditId })}</code><a href="#activity">{t("Inspect correlated activity")}</a></details>
+    <details><summary>{t("Operation and audit evidence")}</summary><code>{t('Operation: {id}', { id: props.item.operationId })}</code><code>{t('Audit: {id}', { id: props.item.auditId })}</code><a href="/activity">{t("Inspect correlated activity")}</a></details>
   </div></article>;
 }
 function AllowanceCard(props: { readonly item: AllowanceView; readonly action?: ReactNode }): ReactElement {

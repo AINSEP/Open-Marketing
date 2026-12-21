@@ -1,3 +1,4 @@
+import { studioBrowserNavigation } from '../../../shared/navigation/browser-route.js';
 import { useT } from '@jini-ai/ui';
 import { useEffect, useRef, useState } from 'react';
 import type { FormEvent } from 'react';
@@ -95,7 +96,7 @@ export function useLeads(required: LeadsProps) {
   function filterTag(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const tag = String(new FormData(event.currentTarget).get('tag') ?? '').trim();
-    window.location.hash = tag ? tagLink({ tag }) : '#activity?tab=leads';
+    studioBrowserNavigation({ host: window }).navigate({ route: tag ? tagLink({ tag }) : '/activity?tab=leads' });
   }
   const rows = items.map(lead => ({ lead, tagLinks: (lead.tags ?? []).map(tag => ({ tag, href: tagLink({ tag }) })), disabled: busy || lead.erased,
     onChange: ({ value }: { value: string }) => { void change({ lead, to: value }); } }));

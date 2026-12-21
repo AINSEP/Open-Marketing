@@ -43,7 +43,7 @@ type PackagePanelProps = { page: ReturnType<typeof usePackages>; kind: PackagePa
 function InstalledPackages({ page, kind, integrations, onOpenChat }: PackagePanelProps) {
   const t = useT();
   return <section className="package-panel" aria-label={t('Installed add-ons list')}>
-    {page.accountSetup && <div className="section-heading"><h2>{t(page.accountSetup.label)}</h2><a href="#/addons/agent-plugins?tab=installed">{t('Show all add-ons')}</a></div>}
+    {page.accountSetup && <div className="section-heading"><h2>{t(page.accountSetup.label)}</h2><a href="/addons/agent-plugins?tab=installed">{t('Show all add-ons')}</a></div>}
     <div className="package-toolbar"><label>{t('Search add-ons')}<input type="search" value={page.search} onChange={page.changeSearch} placeholder={t('Search by name, description, or package ID')} data-agent-element="addons-search" /></label><button type="button" onClick={page.refresh} disabled={page.busy} data-action="addons_list">{t('Refresh')}</button>{kind === 'agent-plugin' && <button type="button" onClick={onOpenChat} disabled={!onOpenChat} data-agent-element="integrations-ask-connect">{t('Ask the assistant to connect')}</button>}</div>
     {kind === 'plugin' && <p className="muted">{t('Charts are available only while their provider plugin is enabled.')}</p>}
     {page.accountSetup && !page.accountItems.length && !page.loading && !page.cursor && <p>{t('No accounts of this type are available.')}</p>}
@@ -153,7 +153,7 @@ function renderInstalledAgentAddons({ catalog, inspect }: { catalog: InstalledAd
   const rows = [];
   for (const addon of catalog.items) {
     if (addon.kind === 'plugin') continue;
-    const manageHref = addon.kind === 'skill' ? '#/addons/skills?tab=installed' : '#/addons/agent-plugins?tab=installed&setup=' + encodeURIComponent(addon.id);
+    const manageHref = addon.kind === 'skill' ? '/addons/skills?tab=installed' : '/addons/agent-plugins?tab=installed&setup=' + encodeURIComponent(addon.id);
     rows.push(<PackageRow key={addon.kind + ':' + addon.id} addon={{ ...addon, name: addonName(addon) }}
       busy={catalog.loading} inspect={inspect} manageHref={manageHref} />);
   }

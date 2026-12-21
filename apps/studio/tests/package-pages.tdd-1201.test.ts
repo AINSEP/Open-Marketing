@@ -61,13 +61,13 @@ it('P1 announces loading, shows the registry error and returns to empty guidance
 });
 
 it('P2 moves from the empty Skills panel into Add and stages and clears the selected ZIP', async () => {
-  window.history.replaceState(null, '', '#/addons/skills');
+  window.history.replaceState(null, '', '/addons/skills');
   const user = userEvent.setup();
   render(createElement(SkillsPage, { ...fixture() }));
   expect((await screen.findByRole('heading', { name: 'No skills installed' })).textContent).toBe('No skills installed');
   await user.click(screen.getByRole('button', { name: 'Add a skill' }));
   const panel = within(await screen.findByRole('tabpanel', { name: 'Add' }));
-  expect(window.location.hash).toBe('#/addons/skills?tab=add');
+  expect((window.location.pathname + window.location.search)).toBe('/addons/skills?tab=add');
   const install = panel.getByRole('button', { name: 'Install' });
   expect(install.matches(':disabled')).toBe(true);
   const zip = new File(['sample'], 'owner-skill.zip', { type: 'application/zip' });
@@ -190,7 +190,7 @@ it('P6b lists every file with no hidden-files note and reports a secret-shaped f
 
 it('P7 stages the ZIP once per intent, preserves the selection on Cancel and installs on Allow', async () => {
   const sample = fixture();
-  const studio = testStudio({ hashRoutes: true });
+  const studio = testStudio({ pathRoutes: true });
   const toolOperations = createStudioToolOperations();
   const zip = new File([new Uint8Array(70000)], 'owner.zip', { type: 'application/zip' });
   const upload = vi.fn(sample.api.attachments!.upload);

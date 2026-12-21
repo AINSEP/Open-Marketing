@@ -80,7 +80,7 @@ function BrandVisualFields({ logos, colours, fonts, swatches }: Pick<ReturnType<
   return <fieldset>
     <legend>{t('Logo and colours')}</legend>
     <TextArea label={t('Logo asset IDs')} rows={2} {...logos} />
-    <p>{t('Open Media to find the ID of a logo you uploaded. Enter one ID per line.')} <a href="#media-library">{t('Open Media')}</a></p>
+    <p>{t('Open Media to find the ID of a logo you uploaded. Enter one ID per line.')} <a href="/media-library">{t('Open Media')}</a></p>
     <TextArea label={t('Brand colours')} rows={3} placeholder="#123456 Primary" {...colours} />
     <div className="brand-swatches">{swatches.map(renderSwatch)}</div>
     <p>{t('Enter one colour per line. Start with its hex code, then say where to use it.')}</p>

@@ -32,13 +32,13 @@ const report = { reportId: 'report-1', revision: 1, name: 'Spend by campaign', u
   source: { kind: 'campaign_results', pluginId: 'example-ads', connectionId: 'c', accountId: 'a', lastDays: 7 } };
 
 it('opens Audience and Reports as real pages from the sidebar', async () => {
-  const host = testStudio({ hashRoutes: true });
+  const host = testStudio({ pathRoutes: true });
   try {
     const user = userEvent.setup();
     render(createElement(Shell, host.props));
-    for (const [label, hash] of [['Audience', '#/audience'], ['Reports', '#/reports']] as const) {
+    for (const [label, hash] of [['Audience', '/audience'], ['Reports', '/reports']] as const) {
       await user.click(await screen.findByRole('link', { name: label }));
-      expect(window.location.hash).toBe(hash);
+      expect((window.location.pathname + window.location.search)).toBe(hash);
       const main = screen.getByRole('main', { name: 'Workspace canvas' });
       expect(main.querySelector('[data-planned-sketch]')).toBeNull();
     }

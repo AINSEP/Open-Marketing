@@ -215,7 +215,7 @@ function BrowserHandoffLink({ data }: { data: unknown }) {
   const handoff = browserHandoffStateSchema.safeParse(data).data;
   if (!handoff) return null;
   return createElement('p', null, t('Waiting for you in Browser'), ' · ',
-    createElement('a', { href: '#browser?handoff=' + encodeURIComponent(handoff.tabId) }, handoff.title ?? t('Open Browser')));
+    createElement('a', { href: '/browser?handoff=' + encodeURIComponent(handoff.tabId) }, handoff.title ?? t('Open Browser')));
 }
 
 const mcpUiAnswerPath = '/api/frontend-sessions/mcp-ui/tool-calls';

@@ -23,6 +23,6 @@ function CalendarProblem({ error, off }: { error: AppError; off: boolean }) {
   return <section className="settings-card om-calendar__problem" role="note">
     <p>{off ? t('Turn on the Calendar agent plugin to plan posts here.') : t('The calendar could not open.')}</p>
     <p className="om-calendar__detail"><code>{error.code}</code> {error.message}</p>
-    {off && <a href="#/addons/agent-plugins">{t('Open Agent Plugins')}</a>}
+    {off && <a href="/addons/agent-plugins">{t('Open Agent Plugins')}</a>}
   </section>;
 }
