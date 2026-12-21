@@ -32,7 +32,7 @@ async function releaseHandedTab({ ctx }) {
       return false;
     });
   // The titled link must lead to the handed-over tab in Browser, not just name it.
-  if (titled) assert.match(await link.getAttribute('href') ?? '', /^#browser\?handoff=./, 'Titled link does not open the handed-over tab');
+  if (titled) assert.match(await link.getAttribute('href') ?? '', /^\/browser\?handoff=./, 'Titled link does not open the handed-over tab');
   await ownerHandoff({ ctx, path: '/sign-in' });
   return titled;
 }

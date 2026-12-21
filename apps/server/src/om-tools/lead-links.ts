@@ -8,5 +8,5 @@ export function leadInboxHref({ leadId, tag, campaign, createdAt }: InboxFilters
     if (tag) params.set('tag', tag);
     if (campaign) params.set('campaign', JSON.stringify(campaign));
     if (createdAt) params.set('createdAt', JSON.stringify(createdAt));
-    return '#activity?' + params.toString();
+    return '/activity?' + params.toString();
 }

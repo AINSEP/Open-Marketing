@@ -109,7 +109,7 @@
     {
       "do": "press",
       "target": {
-        "css": "a[href=\"#campaigns?campaign={{winter.campaignId}}\"]"
+        "css": "a[href=\"/campaigns?campaign={{winter.campaignId}}\"]"
       },
       "key": "Enter"
     },

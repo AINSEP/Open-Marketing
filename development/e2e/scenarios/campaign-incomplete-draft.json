@@ -112,7 +112,7 @@
     {
       "do": "click",
       "target": {
-        "css": "a[href=\"#campaigns?campaign={{draft.campaignId}}\"]"
+        "css": "a[href=\"/campaigns?campaign={{draft.campaignId}}\"]"
       }
     },
     {
@@ -131,7 +131,7 @@
     {
       "do": "click",
       "target": {
-        "css": "a[href=\"#campaigns?campaign={{paused.campaignId}}\"]"
+        "css": "a[href=\"/campaigns?campaign={{paused.campaignId}}\"]"
       }
     },
     {
