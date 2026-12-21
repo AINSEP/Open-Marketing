@@ -35,7 +35,7 @@ export function makeAnswer(required: { response: ApprovalResponse; approver: App
  return parseBoundary({ schema: approvalAnswerSchema, input: required });
 }
 /** Older cards may retain obsolete offers. Never add choices or change the arguments or digest. */
-export function currentConfirmationCard({ card, request, answer }: Pick<StoredCard, 'card' | 'request' | 'answer'>, optional?: { includeDecision?: boolean }): ConfirmationCard {
+export function currentConfirmationCard({ card, request, answer }: Pick<StoredCard, 'card' | 'request'> & Partial<Pick<StoredCard, 'answer'>>, optional?: { includeDecision?: boolean }): ConfirmationCard {
  const allowed = choices({ classification: card.classification, request });
  const decision = optional?.includeDecision && answer ? answer.response.choice === 'cancel' ? 'denied' : 'approved' : undefined;
  return { ...card, allowedChoices: card.allowedChoices.filter(choice => allowed.includes(choice)), ...(decision ? { decision } : {}) };

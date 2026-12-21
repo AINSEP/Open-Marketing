@@ -313,6 +313,11 @@ export function ConfirmationExchangePortSuite(required: { create: (required?: { 
    expect(await answered.verify({ context, request: { ...request, approvalId: card.cardId, policyRevision: 0 }, classification: "spend" })).toEqual({ ok: true, value: undefined });
    unwrap({ outcome: await answered.revoke({ context: otherContext, cardId: card.cardId }) });
    expect(await answered.get({ context, cardId: card.cardId })).toEqual({ ok: true, value: card });
+   unwrap({ outcome: await answered.revoke({ context, cardId: card.cardId, retainDecision: true }) });
+   expect(await answered.get({ context, cardId: card.cardId, includeDecision: true }))
+    .toEqual({ ok: true, value: { ...card, expiresAt: 0, decision: 'approved' } });
+   expect(await answered.verify({ context, request: { ...request, approvalId: card.cardId, policyRevision: 0 }, classification: 'spend' }))
+    .toMatchObject({ ok: false, error: { code: 'expired' } });
    unwrap({ outcome: await answered.revoke({ context, cardId: card.cardId }) });
    expect(await answered.get({ context, cardId: card.cardId })).toEqual({ ok: true, value: null });
   });
