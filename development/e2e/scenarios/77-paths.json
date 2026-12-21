@@ -1,0 +1,23 @@
+{
+  "id": "77-paths",
+  "why": "Clean Studio routes load directly and preserve browser history.",
+  "guards": "Use only Studio navigation and reads.",
+  "surfaces": ["web", "desktop"],
+  "live": false,
+  "seed": [],
+  "steps": [
+    {"do": "navigate", "route": "/audience"},
+    {"do": "path", "value": "/audience"},
+    {"do": "reload"},
+    {"do": "visible", "target": {"role": "heading", "name": "Audience"}},
+    {"do": "click", "target": {"role": "link", "name": "Chat"}},
+    {"do": "path", "value": "/chat"},
+    {"do": "visible", "target": {"css": "main[data-agent-page='/chat']"}},
+    {"do": "click", "target": {"handle": "history-back"}},
+    {"do": "path", "value": "/audience"},
+    {"do": "click", "target": {"handle": "history-forward"}},
+    {"do": "path", "value": "/chat"}
+  ],
+  "modelTurns": [],
+  "expect": {"noPost": true}
+}

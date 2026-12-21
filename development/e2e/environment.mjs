@@ -54,6 +54,16 @@ export function loopback({ address, port }) {
   return url;
 }
 
+/** Navigate inside the loaded Studio so the frontend session and chat stay mounted. */
+export async function navigateStudio({ page, route }) {
+  const path = route.startsWith('/') ? route : '/' + route;
+  await page.evaluate(({ href }) => {
+    if (location.pathname + location.search + location.hash === href) return;
+    history.pushState(null, '', href);
+    dispatchEvent(new PopStateEvent('popstate'));
+  }, { href: path });
+}
+
 export async function until({ check, label, timeout = 15_000 }) {
   const end = performance.now() + timeout;
   while (performance.now() < end) {

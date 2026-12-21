@@ -1,3 +1,4 @@
+import { navigateStudio } from './environment.mjs';
 import assert from 'node:assert/strict';
 import { join } from 'node:path';
 import { prompt } from './chat.mjs';
@@ -36,7 +37,7 @@ export async function playgroundReport({ ctx }) {
   await page.emulateMedia({ reducedMotion: 'reduce' });
   if (page.viewportSize()) await page.setViewportSize({ ...page.viewportSize(), height: 1320 });
   if (process.env.OM_E2E_DARK_REPORT === '1') {
-    await page.goto(ctx.session.origin + '/appearance');
+    await navigateStudio({ page, route: '/appearance' });
     await page.locator('[data-agent-element=appearance-mode]').selectOption('dark');
     await page.locator('.nav-top').getByRole('link', { name: 'Playground' }).click();
   }

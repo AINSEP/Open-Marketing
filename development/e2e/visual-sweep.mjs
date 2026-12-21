@@ -1,3 +1,4 @@
+import { navigateStudio } from './environment.mjs';
 import assert from 'node:assert/strict';
 import { writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -74,11 +75,11 @@ async function dialogReachability({ page }) {
 }
 
 export async function visualSweep({ ctx, dark }) {
-  const { page, origin } = ctx.session;
+  const { page } = ctx.session;
   const findings = [];
   await page.setViewportSize(dark ? { width: 1024, height: 768 } : { width: 1440, height: 900 });
   await page.emulateMedia({ colorScheme: dark ? 'dark' : 'light', reducedMotion: 'reduce' });
-  await page.goto(origin + '/appearance');
+  await navigateStudio({ page, route: '/appearance' });
   await page.locator('[data-agent-element="appearance-mode"]').selectOption(dark ? 'dark' : 'light');
   await page.locator('html[data-color-scheme=' + (dark ? 'dark' : 'light') + ']').waitFor();
   await page.evaluate(async () => { await document.fonts.ready; });

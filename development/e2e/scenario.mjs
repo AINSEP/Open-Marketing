@@ -8,7 +8,7 @@ import { chatDocumentMaxBytes, studioNavigationTargetSchema } from '@open-market
 import { prompt, writePromptValues } from './chat.mjs';
 import { assertWithinClocks } from './budget.mjs';
 import { desktopLifecycle } from './desktop.mjs';
-import { until } from './environment.mjs';
+import { navigateStudio, until } from './environment.mjs';
 import { assertCalls, dig, matches, query, runRecords } from './evidence.mjs';
 import { alternateImage, png } from './fake-services/sites.mjs';
 import { substitute } from './model.mjs';
@@ -54,6 +54,7 @@ const action = z.discriminatedUnion('do', [
   z.object({ do: z.literal('saveSelection'), target: selector, save: text }),
   z.object({ do: z.literal('visible'), target: selector }),
   z.object({ do: z.literal('navigate'), route: studioNavigationTargetSchema }),
+  z.object({ do: z.literal('path'), value: text }),
   z.object({ do: z.literal('focused'), target: selector }),
   z.object({ do: z.literal('hidden'), target: selector }),
   z.object({ do: z.literal('decodeImage'), target: selector }),
@@ -182,15 +183,6 @@ async function uploadScenarioFile({ ctx, target, step }) {
   return input.setInputFiles(path);
 }
 
-async function navigateStudio({ page, route }) {
-  const path = route.startsWith('/') ? route : '/' + route;
-  await page.evaluate(({ href }) => {
-    if (location.pathname + location.search + location.hash === href) return;
-    history.pushState(null, '', href);
-    dispatchEvent(new PopStateEvent('popstate'));
-  }, { href: path });
-}
-
 export async function perform({ ctx, step: raw }) {
   assertWithinClocks();
   const step = substitute({ value: raw, lookup: ({ key }) => valueOf({ ctx, key }) });
@@ -205,6 +197,7 @@ export async function perform({ ctx, step: raw }) {
     case 'saveSelection': return saveSelection({ ctx, step, target });
     case 'visible': return target.waitFor();
     case 'navigate': return navigateStudio({ page, route: step.route });
+    case 'path': return page.waitForURL(new URL(step.value, ctx.session.origin).href);
     case 'focused': return until({ label: 'composer focus', check: () => target.evaluate(element => element === element.ownerDocument.activeElement) });
     case 'hidden': return target.waitFor({ state: 'hidden' });
     case 'decodeImage': return target.evaluate(/** @param {HTMLImageElement} image */ async image => { await image.decode(); });

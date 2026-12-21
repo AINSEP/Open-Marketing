@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import ts from 'typescript';
-import { until } from './environment.mjs';
+import { navigateStudio, until } from './environment.mjs';
 import { openChat } from './chat.mjs';
 import { coverage } from './coverage-list.mjs';
 import { captureStudioActions } from './tool-coverage/om-evidence.mjs';
@@ -173,9 +173,9 @@ async function mountTab({ scope, id }) {
   return panel;
 }
 
-async function routeCoverage({ session: { page, origin }, audit, capture }, { route, tabs }) {
+async function routeCoverage({ session: { page }, audit, capture }, { route, tabs }) {
   const scope = page.locator('main[data-agent-page=' + JSON.stringify(aliases[route] ?? route) + ']');
-  await page.goto(new URL(route, origin).href);
+  await navigateStudio({ page, route });
   await scope.getByRole('heading', { level: 1 }).waitFor();
   await loadedTabs({ scope, expected: Object.keys(tabs) });
   if (audit) await audit({ scope, label: route });
@@ -195,10 +195,10 @@ async function coverTab({ scope, id, behavior, route, audit, capture }) {
 
 // The sidebar's Back and Forward walk browser history without reloading the page, so the chat dock stays mounted.
 async function historyButtons({ ctx }) {
-  const { page, origin } = ctx.session;
+  const { page } = ctx.session;
   const back = locator({ scope: page, handle: 'history-back' });
   const forward = locator({ scope: page, handle: 'history-forward' });
-  await page.goto(origin + '/calendar');
+  await navigateStudio({ page, route: '/calendar' });
   await page.getByRole('link', { name: 'Inbox', exact: true }).click();
   await page.locator('main[data-agent-page="/inbox"]').waitFor();
   await page.evaluate(() => { window.__historyNavMarker = true; });
@@ -219,8 +219,8 @@ export async function visitCoverage({ ctx, audit, capture }) {
 export async function exerciseCoverage({ ctx }) {
   await visitCoverage({ ctx, capture: ({ scope, label }) => captureStudioActions({ ctx, scope, label }) });
   for (const [route, tab] of [['/addons/plugins', 'plugins'], ['/addons/agent-plugins', 'agent-plugins']]) {
-    const { page, origin } = ctx.session;
-    await page.goto(new URL(route, origin).href);
+    const { page } = ctx.session;
+    await navigateStudio({ page, route });
     await page.getByRole('link', { name: 'Browse the marketplace', exact: true }).click();
     await page.locator('main[data-agent-page="/marketplace/plugins"] [data-tab-id=' + JSON.stringify(tab) + '][aria-selected=true]').waitFor();
     await soon({ scope: page.getByRole('tabpanel') });
