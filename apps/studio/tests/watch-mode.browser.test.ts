@@ -11,15 +11,16 @@ const binary = process.env.OM_STUDIO_WATCH_BROWSER ?? chromium.executablePath();
 const root = fileURLToPath(new URL('..', import.meta.url));
 const html = '<!doctype html><div id="root"></div><script type="module" src="/tests/support/watch-browser.ts"></script>';
 
-async function browserJourney({ run }: { run(page: Page): Promise<void> }): Promise<void> {
+async function browserJourney({ run }: { run(page: Page): Promise<void> }, { path = 'watch-fixture' }: { path?: string } = {}): Promise<void> {
   const server = await createServer({ root, server: { host: '127.0.0.1', port: 0 }, configFile: false });
   try {
     await server.listen();
     const browser = await chromium.launch({ executablePath: binary });
     try {
       const page = await browser.newPage();
-      await page.route('**/watch-fixture', route => route.fulfill({ contentType: 'text/html', body: html }));
-      await page.goto(server.resolvedUrls!.local[0] + 'watch-fixture');
+      const url = new URL(path, server.resolvedUrls!.local[0]);
+      await page.route(candidate => candidate.href === url.href, route => route.fulfill({ contentType: 'text/html', body: html }));
+      await page.goto(url.href);
       await page.bringToFront();
       await run(page);
     } finally { await browser.close(); }
@@ -188,7 +189,6 @@ it.skipIf(!existsSync(binary))('captures visible canvas context at send even whe
     { markup: addons + dialog.replace('aria-modal', 'data-agent-private aria-modal'), focus: true },
   ];
   await browserJourney({ run: async page => {
-    await page.evaluate(() => { history.pushState(null, '', '/media-library?tab=library'); window.dispatchEvent(new PopStateEvent('popstate')); });
     for (const fixture of cases) {
       const canvas = page.locator('[data-agent-page="media-library"]');
       await canvas.getByRole('tab', { name: 'Library', selected: true }).waitFor();
@@ -202,5 +202,5 @@ it.skipIf(!existsSync(binary))('captures visible canvas context at send even whe
       expect((await page.evaluate(() => window.watchFixture.requestedScreen()))?.selection).toEqual(fixture.selection);
       await page.reload();
     }
-  } });
+  } }, { path: 'media-library?tab=library' });
 }, 45000);
