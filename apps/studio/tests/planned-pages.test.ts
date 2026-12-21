@@ -8,6 +8,7 @@ import { Shell } from '../src/app/shell/Shell.js';
 import { NAV_GROUPS, ROUTES, SOON_TARGETS } from '../src/shared/navigation/index.js';
 import { renderWithStudioUi as render } from './support/render.js';
 import { testStudio } from './support/studio.js';
+import { currentRoute } from '../src/shared/ui/route-location.js';
 
 afterEach(cleanup);
 
@@ -38,7 +39,7 @@ it('opens every planned page with its sentence, a layout sketch and an inert Soo
     for (const { target, label, description } of pages) {
       await user.click(await screen.findByRole('link', { name: label }));
       expect(await screen.findByRole('heading', { level: 1, name: label })).toBeDefined();
-      expect(window.location.hash).toBe('#' + target);
+      expect(currentRoute()).toBe('#' + target);
       const main = screen.getByRole('main', { name: 'Workspace canvas' });
       expect(within(main).getByText(description)).toBeDefined();
       expect(within(main).getByRole('note').textContent).toBe('Soon This page is not open yet.');

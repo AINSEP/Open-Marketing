@@ -13,6 +13,7 @@ import { testStudio, TestChatProviders } from "./support/studio.js";
 import { createHttpStudioApi } from '../src/shared/api/index.js';
 import { rememberChatHistory, restoreChatHistory } from '../src/app/shell/chat-history.js';
 import { testRuntime } from './support/runtime.js';
+import { currentRoute } from '../src/shared/ui/route-location.js';
 
 afterEach(() => { cleanup(); localStorage.clear(); });
 it('mounts the connected Studio shell with the assistant closed', async () => {
@@ -460,12 +461,12 @@ it('offers Connect an account in the + menu, not the composer row, regardless of
   await user.click(await screen.findByRole('button', { name: 'Add context' }));
   expect(screen.queryByRole('button', { name: 'Connect an account' })).toBeNull();
   await user.click(screen.getByRole('menuitem', { name: 'Connect an account' }));
-  expect(window.location.hash).toBe('#/addons/agent-plugins');
+  expect(currentRoute()).toBe('#/addons/agent-plugins');
   window.location.hash = '';
   const input = screen.getByRole('textbox');
   await user.type(input, '/connect');
   await user.click(await screen.findByRole('option', { name: /Connect an account/ }));
-  expect(window.location.hash).toBe('#/addons/agent-plugins');
+  expect(currentRoute()).toBe('#/addons/agent-plugins');
   await waitFor(() => expect((input as HTMLTextAreaElement).value).toBe(''));
  } finally { host.dispose(); }
 });

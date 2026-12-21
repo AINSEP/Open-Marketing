@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from 'react';
 import type { ChangeEvent, FormEvent } from 'react';
 import type { BrowserBackendForm, BrowserDriverSettingField, BrowserOwnerState } from '@open-marketing/contracts';
 import type { BrowserCommand, StudioApiPort, StudioRuntime } from '../../../shared/api/index.js';
-import { useHashSelection } from '../../../shared/navigation/hash-selection.hooks.js';
+import { useHashSelection } from '../../../shared/ui/hash-selection.hooks.js';
 import { useBrowserBackends } from '../../../shared/api/browser-backends.hooks.js';
 
 export type BrowserPageProps = { api: StudioApiPort; runtime: StudioRuntime; handoffOperationId?: string };

@@ -64,8 +64,14 @@ describe("AINSEP backend specifics", () => {
     const receipt = value(await driver.act({ tabId, action: { kind: "download", url: url + "report.csv", pdf: false } }));
     expect(receipt).toEqual({ status: "sent", observed: { navigated: false, download: { name: "report.csv", bytes: 42 } } });
   });
-  it("asks the user to share a site that is not shared yet", async () => {
+  it("opens and shares a page on a site that is not shared yet in Chrome", async () => {
     const { companion, driver } = setup();
+    const opened = value(await driver.tabs({ op: "open", url: "https://other.test/" }));
+    expect(companion.calls.map(call => call.name)).toContain("browser_open");
+    expect(opened.tabs.find(tab => tab.active)?.url).toBe("https://other.test/");
+  });
+  it("asks the user to share a site that is not shared yet in Firefox", async () => {
+    const { companion, driver } = setup({ browser: "firefox" });
     expect(failure(await driver.tabs({ op: "open", url: "https://other.test/" }))).toMatch(/^browser\.needs_user: share a tab on https:\/\/other\.test/);
     expect(companion.calls.at(-1)?.name).toBe("browser_request_tab");
     const tabId = await firstTab({ driver });

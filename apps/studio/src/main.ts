@@ -8,6 +8,7 @@ import { createBrowserChartHost } from './features/chart-providers/index.js';
 import { createBrowserCalendarHost } from './pages/calendar/index.js';
 import { createHttpStudioApi, createStudioToolOperations } from "./shared/api/index.js";
 import { faviconSvg } from "./shared/ui/index.js";
+import { installCleanRoutes } from "./shared/ui/route-location.js";
 import "@fontsource-variable/space-grotesk";
 import "@fontsource-variable/dm-sans";
 import "./styles.css";
@@ -27,6 +28,7 @@ document.head.appendChild(icon);
 /** Explicit browser entry; all DOM/time/ID effects are injected at the host boundary. */
 const element = document.getElementById("root");
 if (element) {
+  installCleanRoutes();
   const runtime = browserRuntime({ host: window, now: () => Date.now(), nextId: () => crypto.randomUUID() });
   const configured = document.querySelector<HTMLMetaElement>('meta[name="om-server-url"]')?.content;
   const browserFetch = window.fetch.bind(window);

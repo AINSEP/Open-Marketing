@@ -1,4 +1,4 @@
-import { useT } from '@jini-ai/ui';
+import { RemixIcon, useT } from '@jini-ai/ui';
 import { ComingSoonPanel } from '@jini-ai/ui/admin-widgets';
 import type { MarketplaceNavigationTarget } from '@open-marketing/contracts';
 import { PageTabs, PageTabIcon } from '../../../shared/ui/index.js';
@@ -42,5 +42,5 @@ function ComingSoon(props: { readonly lead?: string }) {
 /** Add-ons pages link to the matching marketplace tab, so either menu reaches it. */
 export function MarketplaceLink(props: { readonly tab: 'plugins' | 'agent-plugins' }) {
   const t = useT();
-  return <p className="om-marketplace-link"><a href={'#/marketplace/plugins?tab=' + props.tab}>{t('Browse the marketplace')}</a></p>;
+  return <p className="om-marketplace-link"><a href={'#/marketplace/plugins?tab=' + props.tab}>{t('Browse the marketplace')}<RemixIcon name="arrow-right-line" size={16} /></a></p>;
 }

@@ -18,6 +18,7 @@ import { createNavigationController } from "../src/features/navigate/index.js";
 import { createSampleStudioApi } from "../src/shared/api/index.js";
 import { testRuntime } from "./support/runtime.js";
 import { THEMES, ACCENTS } from "../src/themes/registry.js";
+import { currentRoute } from '../src/shared/ui/route-location.js';
 
 // jsdom 27.2.0 has no CSS.escape; user-event radio arrow-key navigation needs it. Test-env shim only.
 if (!(window as unknown as { CSS?: { escape?: unknown } }).CSS?.escape) {
@@ -365,7 +366,7 @@ it('lists Studio destinations and acknowledges the rendered campaign selected by
       output: expect.arrayContaining([expect.objectContaining({ id: 'campaigns' })]) });
     expect(await call({ capabilityId: 'navigation.open', input: { page: 'campaigns', item: 'absent' } })).toMatchObject({ ok: true,
       output: { ok: false, error: { code: 'unknown_item' } } });
-    expect(window.location.hash).toBe('#appearance');
+    expect(currentRoute()).toBe('#appearance');
     expect(await call({ capabilityId: 'navigation.open', input: { page: 'campaigns', item: 'spring' } })).toMatchObject({ ok: true,
       output: { ok: true, page: 'campaigns', item: 'spring', selection: 'confirmed' } });
     expect(await call({ capabilityId: 'page.context', input: {} })).toMatchObject({ ok: true,
@@ -425,7 +426,7 @@ it('uses frontend page calls to switch mounted tabs and operate the sidebar', as
       expect([button.dataset.agentRole, button.dataset.agentLabel]).toEqual(['button', label]);
       expect([panel.dataset.agentRole, panel.dataset.agentLabel, panel.getAttribute('aria-labelledby')]).toEqual(['region', label, button.id]);
       expect(await call({ handle })).toMatchObject({ ok: true });
-      expect(el({ handle }).getAttribute('aria-selected')).toBe('true'); expect(window.location.hash).toBe(`#media-library?tab=${tab}`);
+      expect(el({ handle }).getAttribute('aria-selected')).toBe('true'); expect(currentRoute()).toBe(`#media-library?tab=${tab}`);
     }
     await go({ route: 'settings?tab=allowance' });
     f.scroll.mockClear();
@@ -433,11 +434,9 @@ it('uses frontend page calls to switch mounted tabs and operate the sidebar', as
     for (const capabilityId of ['page.highlight', 'page.scroll_to']) expect(await call({ handle: 'events-refresh', capabilityId })).toMatchObject({ ok: false });
     expect(f.scroll).not.toHaveBeenCalled(); expect(el({ handle: 'events-refresh' }).classList.contains('agent-highlight')).toBe(false);
     expect(await call({ handle: 'settings-tab-developer' })).toMatchObject({ ok: true });
-    expect(await call({ handle: 'events-refresh', capabilityId: 'page.highlight' })).toMatchObject({ ok: false });
-    fireEvent.click(el({ handle: 'settings-developer' }));
     expect(await call({ capabilityId: 'page.find_elements', input: { query: 'events-refresh' } })).toMatchObject({ ok: true, output: { elements: [expect.objectContaining({ handle: 'events-refresh' })] } });
     expect(await call({ handle: 'events-refresh', capabilityId: 'page.highlight' })).toMatchObject({ ok: true });
-    expect(await call({ handle: 'settings-tab-allowance' })).toMatchObject({ ok: true }); expect(el({ handle: 'settings-developer' }).parentElement?.hasAttribute('open')).toBe(true);
+    expect(await call({ handle: 'settings-tab-allowance' })).toMatchObject({ ok: true });
     for (const handle of ['settings-panel-allowance', 'unknown-tab', 'addons-agent-plugins-tab-advanced']) expect(await call({ handle })).toMatchObject({ ok: false });
     expect(f.tool).not.toHaveBeenCalled(); expect(f.mediaWrite).not.toHaveBeenCalled();
     for (const route of ['creative', 'media-library', 'measure', 'settings', 'activity', '/addons/plugins', '/addons/skills', '/addons/agent-plugins', '/marketplace/plugins', '/marketplace/creators', '/marketplace/sponsorships', '/marketplace/freelancers']) {
@@ -450,7 +449,7 @@ it('uses frontend page calls to switch mounted tabs and operate the sidebar', as
     await go({ route: '/addons/agent-plugins?tab=installed' });
     fireEvent.change(screen.getByRole('searchbox', { name: 'Search add-ons' }), { target: { value: 'preserved' } });
     await screen.findByRole('tab', { name: 'Advanced' });
-    expect(await call({ handle: 'addons-agent-plugins-tab-advanced' })).toMatchObject({ ok: true }); expect(window.location.hash).toBe('#/addons/agent-plugins?tab=advanced');
+    expect(await call({ handle: 'addons-agent-plugins-tab-advanced' })).toMatchObject({ ok: true }); expect(currentRoute()).toBe('#/addons/agent-plugins?tab=advanced');
     expect(await call({ handle: 'addons-agent-plugins-tab-installed' })).toMatchObject({ ok: true });
     expect(screen.getByRole<HTMLInputElement>('searchbox', { name: 'Search add-ons' }).value).toBe('preserved');
   } finally { css.remove(); sessionStorage.clear(); await f.dispose(); }

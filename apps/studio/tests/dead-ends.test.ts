@@ -11,6 +11,7 @@ import { Shell } from '../src/app/shell/Shell.js';
 import { ROUTES, SOON_TARGETS } from '../src/shared/navigation/index.js';
 import { renderWithStudioUi as render } from './support/render.js';
 import { testStudio } from './support/studio.js';
+import { currentRoute } from '../src/shared/ui/route-location.js';
 
 afterEach(() => { cleanup(); window.location.hash = ''; });
 
@@ -32,7 +33,7 @@ it('opens Connections as a real Add-ons page, not a Soon placeholder', async () 
     const user = userEvent.setup();
     render(createElement(Shell, { ...host.props, doc: document }));
     await user.click(await screen.findByRole('link', { name: 'Connections' }));
-    await waitFor(() => expect(window.location.hash.split('?')[0]).toBe('#/addons/agent-plugins'));
+    await waitFor(() => expect(currentRoute().split('?')[0]).toBe('#/addons/agent-plugins'));
     expect(screen.getByRole('main', { name: 'Workspace canvas' }).querySelector('[data-planned-sketch]')).toBeNull();
   } finally { host.dispose(); }
 });

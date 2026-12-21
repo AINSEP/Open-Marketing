@@ -1,7 +1,7 @@
 import { Button, Select, TextField } from '@jini-ai/ui-kit/react';
 import type { RefCallback } from 'react';
 import { useT } from '@jini-ai/ui';
-import { useHashSelection } from '../../../shared/navigation/hash-selection.hooks.js';
+import { useHashSelection } from '../../../shared/ui/hash-selection.hooks.js';
 import { agentHandle, agentHandleSegment } from '@jini-ai/core/agent-handles';
 /** Owner-only manifest forms; private credentials go directly to the authenticated server API. */
 import { useIntegrations, useConnectionRow, useOAuthVendor, usePluginSecret, useMailProvider } from '../model/integrations.hooks.js';

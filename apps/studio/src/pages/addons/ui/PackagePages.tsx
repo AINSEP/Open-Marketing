@@ -4,7 +4,7 @@ import { bundledSkillPaths, type PackageFileNode } from '../model/package-tree.r
 import { Badge } from '@jini-ai/ui-kit/react';
 import { CodeWrapToggle, RemixIcon, useT } from '@jini-ai/ui';
 import { PageTabs, PageTabIcon, PluginLogo } from '../../../shared/ui/index.js';
-import { useHashSelection } from '../../../shared/navigation/hash-selection.hooks.js';
+import { useHashSelection } from '../../../shared/ui/hash-selection.hooks.js';
 import { PreviewModalShell } from '@jini-ai/ui/preview-modal-shell';
 /** Three named routes share the owner package list and upload controls. */
 import { usePackages, usePackageRow, usePackageModal, usePackageInspection } from '../model/packages.hooks.js';

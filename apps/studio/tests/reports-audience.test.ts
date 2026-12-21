@@ -11,6 +11,7 @@ import type { StudioApiPort } from '../src/shared/api/index.js';
 import { renderWithStudioUi as render } from './support/render.js';
 import { testRuntime } from './support/runtime.js';
 import { testStudio } from './support/studio.js';
+import { currentRoute } from '../src/shared/ui/route-location.js';
 
 afterEach(cleanup);
 
@@ -38,7 +39,7 @@ it('opens Audience and Reports as real pages from the sidebar', async () => {
     render(createElement(Shell, host.props));
     for (const [label, hash] of [['Audience', '#/audience'], ['Reports', '#/reports']] as const) {
       await user.click(await screen.findByRole('link', { name: label }));
-      expect(window.location.hash).toBe(hash);
+      expect(currentRoute()).toBe(hash);
       const main = screen.getByRole('main', { name: 'Workspace canvas' });
       expect(main.querySelector('[data-planned-sketch]')).toBeNull();
     }
