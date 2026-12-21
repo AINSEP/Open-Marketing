@@ -1,5 +1,6 @@
 import { createContext, use } from 'react';
-import { useI18n, useT } from '@jini-ai/ui';
+import { IconButton } from '@jini-ai/ui-kit/react';
+import { RemixIcon, useI18n, useT } from '@jini-ai/ui';
 import type { ChartProviderRegistry } from '@jini-ai/ui/charts';
 import { agentHandle, agentHandleSegment } from '@jini-ai/core/agent-handles';
 import { SavedReportChart, defaultSiteChartProvider, useStudioChartProviders } from '../../../features/chart-providers/index.js';
@@ -46,13 +47,14 @@ function ReportCard({ card }: { card: Card }) {
   const handle = 'report-' + agentHandleSegment({ value: report.reportId });
   const updated = new Intl.DateTimeFormat(locale, { dateStyle: 'medium', timeStyle: 'short' }).format(report.refreshedAt ?? report.updatedAt);
   return <li className="report-card" data-agent-selection="row" data-agent-selection-id={report.reportId} {...agentHandle({ handle }, { label: report.name, role: 'region' })}>
-    <h3>{report.name}</h3>
-    <p className="measure-help">{t('Updated {date}', { date: updated })}</p>
+    <header className="report-header">
+      <div><h3>{report.name}</h3><p className="measure-help">{t('Updated {date}', { date: updated })}</p></div>
+      <div className="report-actions">
+        {report.source && <IconButton variant="ghost" className="om-icon-button" label={t('Refresh')} disabled={busy} onPress={card.onRefresh} agentHandle={handle + '-refresh'}><RemixIcon name="refresh-line" size={18} /></IconButton>}
+        <IconButton variant="ghost" className="om-icon-button" label={t('Export CSV')} disabled={busy} onPress={card.onExport} agentHandle={handle + '-csv'}><RemixIcon name="download-line" size={18} /></IconButton>
+        <IconButton variant="ghost" className="om-icon-button" label={t('Delete report')} disabled={busy} onPress={card.onDelete} agentHandle={handle + '-delete'}><RemixIcon name="delete-bin-line" size={18} /></IconButton>
+      </div>
+    </header>
     {card.spec ? <SavedReportChart spec={card.spec} {...charts} /> : <p role="alert">{t('Reports unavailable.')}</p>}
-    <div className="report-actions">
-      {report.source && <button type="button" disabled={busy} onClick={card.onRefresh} data-agent-element={handle + '-refresh'}>{t('Refresh')}</button>}
-      <button type="button" disabled={busy} onClick={card.onExport} data-agent-element={handle + '-csv'}>{t('Export CSV')}</button>
-      <button type="button" disabled={busy} onClick={card.onDelete} data-agent-element={handle + '-delete'}>{t('Delete report')}</button>
-    </div>
   </li>;
 }

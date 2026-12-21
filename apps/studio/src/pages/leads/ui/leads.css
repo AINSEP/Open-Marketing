@@ -1,0 +1,6 @@
+.leads-audience-link, .leads-tag-filter a { color:var(--jini-accent-strong); text-decoration:underline; text-underline-offset:var(--jini-space-1) }
+.leads-tag-filter, .leads-tag-filter label { display:flex; flex-wrap:wrap; align-items:center; gap:var(--jini-space-2) }
+.leads-tag-filter label, .leads-tag-filter button { margin:0 }
+.leads-tag-filter :is(input,button) { min-block-size:var(--jini-space-8) }
+.leads-tag-filter input { width:15ch }
+.leads-tag-filter button { display:inline-flex; align-items:center; gap:var(--jini-space-2) }

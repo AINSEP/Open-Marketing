@@ -1,5 +1,5 @@
-import { Button, TextArea } from '@jini-ai/ui-kit/react';
-import { useI18n, useT } from '@jini-ai/ui';
+import { IconButton, TextArea } from '@jini-ai/ui-kit/react';
+import { RemixIcon, useI18n, useT } from '@jini-ai/ui';
 import { agentHandle } from '@jini-ai/core/agent-handles';
 import type { ReactElement } from 'react';
 import { ApprovalCard } from '../../../features/approve/index.js';
@@ -21,9 +21,12 @@ function BrandProfileEditor(props: BrandProfileProps): ReactElement {
   const brand = useBrandProfile(props);
   return <section className="canvas-card brand-profile" aria-label={t("Brand profile")}>
     <div className="canvas-card-body">
-      <div className="section-heading"><Button onPress={brand.refresh} disabled={brand.busy || !!brand.watchedCard}>{t("Refresh")}</Button></div>
-      <section aria-label={t("Latest brand revision")}><h3>{t("Latest revision")}</h3><p>{brand.latest ? t('Revision {revision} · {status} · {date}', { revision: numbers.format(brand.latest.revision), status: t(brand.latest.status === 'draft' ? 'draft' : 'confirmed'), date: new Intl.DateTimeFormat(locale, { year: 'numeric', month: 'numeric', day: 'numeric', hour: 'numeric', minute: 'numeric', second: 'numeric' }).format(brand.latest.at) }) : t('No revision loaded')}</p></section>
-      <section aria-label={t("Confirmed brand revision")}><h3>{t("Confirmed revision")}</h3><p>{brand.confirmed ? t('Revision {revision} · {name}', { revision: numbers.format(brand.confirmed.revision), name: brand.confirmed.kit.business.name }) : t('No confirmed profile')}</p>
+      <header className="section-heading">
+        <h2>{t('Brand profile')}</h2>
+        <IconButton variant="ghost" className="om-icon-button" label={t('Refresh')} onPress={brand.refresh} disabled={brand.busy || !!brand.watchedCard}><RemixIcon name="refresh-line" size={18} /></IconButton>
+      </header>
+      <section aria-label={t("Latest brand revision")}><h3>{t("Latest revision")}</h3><p>{brand.latest ? t('Revision {revision} · {status} · {date}', { revision: numbers.format(brand.latest.revision), status: t(brand.latest.status === 'draft' ? 'draft' : 'confirmed'), date: new Intl.DateTimeFormat(locale, { year: 'numeric', month: 'numeric', day: 'numeric', hour: 'numeric', minute: 'numeric', second: 'numeric' }).format(brand.latest.at) }) : t('No draft yet')}</p></section>
+      <section aria-label={t("Confirmed brand revision")}><h3>{t("Confirmed revision")}</h3><p>{brand.confirmed ? t('Revision {revision} · {name}', { revision: numbers.format(brand.confirmed.revision), name: brand.confirmed.kit.business.name }) : t('No brand profile yet')}</p>
       </section>
       <form onSubmit={brand.save}>
         <fieldset disabled={brand.disabled}>

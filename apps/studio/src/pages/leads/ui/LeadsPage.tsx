@@ -1,4 +1,4 @@
-import { useI18n, useT } from '@jini-ai/ui';
+import { RemixIcon, useI18n, useT } from '@jini-ai/ui';
 import { Select } from '@jini-ai/ui-kit/react';
 import { agentHandle, agentHandleSegment } from '@jini-ai/core/agent-handles';
 import { LeadEntryForm } from './LeadEntryForm.js';
@@ -8,6 +8,7 @@ import { ListFilter } from '../../../shared/ui/ListFilter.js';
 import { useListFilter } from '../../../shared/ui/list-filter.hooks.js';
 import type { FilterableItem } from '../../../shared/ui/list-filter.rules.js';
 import type { LeadRowProps, LeadsProps } from '../model/leads.hooks.js';
+import './leads.css';
 
 const sourceKinds = { form: "Form submission", call: "Phone enquiry", booking: "Booking enquiry", manual: "Manual lead" };
 
@@ -19,11 +20,11 @@ export function LeadsPage(props: LeadsProps) {
   return <section className="settings-card" aria-label={t("Lead inbox")}>
     <h2>{t("Lead inbox")}</h2>
     <p>{t("First 50 enquiries. Attribution uses the last observed paid touch within 30 days.")}</p>
-    <p><a href="#/audience">{t("Open Audience to search, segment and tag")}</a></p>
+    <p><a className="leads-audience-link" href="#/audience">{t("Open Audience to search, segment and tag")}</a></p>
     <ListFilter filter={filter} />
-    <form onSubmit={inbox.filterTag}>
+    <form className="leads-tag-filter" onSubmit={inbox.filterTag}>
       <label>{t('Filter by tag')} <input key={inbox.tag ?? ''} className="jini-input" name="tag" maxLength={64} defaultValue={inbox.tag} /></label>
-      <button type="submit">{t('Filter')}</button>
+      <button type="submit"><RemixIcon name="filter-3-line" size={16} />{t('Filter')}</button>
       {inbox.scoped && <a href="#activity?tab=leads">{t('View all leads')}</a>}
     </form>
     {!inbox.scoped && <LeadEntryForm busy={inbox.busy} onSubmit={inbox.add} />}

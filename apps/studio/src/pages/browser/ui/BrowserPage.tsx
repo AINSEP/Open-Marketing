@@ -97,9 +97,10 @@ function renderPostingAccount(row: BrowserPostingAccountRow) {
 
 function PostingAccountRow({ origin, account, busy, onRemove }: BrowserPostingAccountRow) {
   const t = useT();
+  const site = URL.parse(origin)?.host || t('Unknown page');
   return <li>
-    <span><strong>{origin}</strong> <span className="om-browser-muted">{account.handle}</span></span>
-    <button type="button" onClick={onRemove} disabled={busy} aria-label={t('Remove posting account for {site}', { site: origin })}>{t('Remove')}</button>
+    <span><strong>{site}</strong> <span className="om-browser-muted">{account.handle}</span></span>
+    <button type="button" onClick={onRemove} disabled={busy} aria-label={t('Remove posting account for {site}', { site })}>{t('Remove')}</button>
   </li>;
 }
 
