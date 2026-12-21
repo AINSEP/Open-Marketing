@@ -62,6 +62,10 @@ jobs:
       - name: Source integrity and complexity
         if: ${{ !cancelled() && env.FULL != 'true' && env.SOURCE_CHECKS == 'true' }}
         run: node --max-old-space-size=8192 development/scripts/lint.mjs 2>&1 | tee integrity.log
+      - name: Plugin versions
+        env:
+          OM_PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: node development/scripts/plugin-versions.mjs
       - name: Boundaries
         if: ${{ !cancelled() && (env.FULL == 'true' || env.SOURCE_CHECKS == 'true') }}
         env:
