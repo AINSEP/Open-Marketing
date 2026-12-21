@@ -1,0 +1,7 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "connectors",
+  "version": "0.7.41",
+  "description": "Find and connect MCP servers with owner selection.",
+  "license": "Apache-2.0"
+}

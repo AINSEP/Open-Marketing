@@ -8,6 +8,9 @@ type Disposition = { kind: 'tool'; name: string; input: unknown } | { kind: 'cat
 
 // Representative tool arguments after translating path params, query and payload.
 const tools = {
+    'GET /api/connectors/installed': ['om_connectors_list', {}],
+    'POST /api/connectors/connect': ['connect_connector', { id: 'example.org/docs' }],
+    'POST /api/connectors/disconnect': ['om_connector_disconnect', { id: 'fixture' }],
     'GET /api/status': ['om_status', {}],
     'GET /api/studio/snapshot': ['om_studio_snapshot', {}],
     'GET /api/campaigns': ['om_campaigns_list', { limit: 25 }],
@@ -71,7 +74,9 @@ const tools = {
 const transport = ['GET /api/tools', 'POST /api/tools/call', 'GET /api/tools/describe/:id', 'GET /api/tools/operations/:id',
     'POST /api/mcp', 'POST /api/agent/v1/mcp', 'GET /api/agent/v1/runs/:id/operations/:operationId', 'GET /api/agent/v1/runs/:id/operations/:operationId/card'];
 const exempt = [
-    ['auth-session', 'Browser sign-in, single-use bootstrap or OAuth continuation', ['GET /bootstrap', 'GET /signin', 'GET /api/safety/approval-session',
+    ['auth-session', 'Browser sign-in, single-use bootstrap or OAuth continuation', [
+        'GET /bootstrap', 'GET /signin', 'GET /api/safety/approval-session',
+        'GET /api/connectors/oauth/start/:id', 'GET /api/connectors/oauth/callback/:id',
         'GET /api/addons/v1/integrations/oauth/callback', 'POST /api/addons/v1/integrations/oauth/callback']],
     ['streaming-transport', 'Run start, context, stream and correlated frontend acknowledgements', [
         'POST /api/runs', 'POST /api/runs/:id/surfaces', 'GET /api/frontend-sessions/stream', 'POST /api/frontend-sessions/:id/responses',

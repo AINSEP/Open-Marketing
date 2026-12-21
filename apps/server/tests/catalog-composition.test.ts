@@ -1,3 +1,6 @@
+import { bindHostedConnectors } from '../src/composition/hosted-connectors.js';
+import { connectorCatalogDefinitions } from '../src/om-tools/connectors.js';
+import { createOAuthUrlGuard } from '@jini-ai/oauth';
 import { createSurfaceExchangeStore } from '@jini-ai/daemon/surface-exchanges';
 import { createMemoryBrowserDriver } from '@open-marketing/browser';
 import { removeStateRoot } from './state-root.js';
@@ -473,7 +476,13 @@ async function parityCatalog({ fixture: f }: { fixture: Awaited<ReturnType<typeo
     const base = value({ result: await buildOmToolDefinitions({ context: f.owner, services, providerSettings, addons,
         siteGuide: siteGuideDefinition({ invoke: unavailable }) }) });
     expect(base.some(tool => tool.name === 'om_account_bind')).toBe(false);
-    const definitions = [...base, ...value({ result: await backends.definitions({ context: f.owner }) }), ...bootOnlyDefinitions({ fixture: f })];
+    const hosted = bindHostedConnectors({ kernel: f.database.kernel, workspaceId: f.owner.scope.workspaceId, principalId: f.owner.scope.ownerId,
+        clock: f.clock, observer: f.observer, origin: () => null, loadKey: async () => new Uint8Array(32),
+        http: { guard: createOAuthUrlGuard({ assertAllowed() {} }), fetchFn: async () => { throw new Error('Unexpected connector transport'); } } });
+    const connectorTools = connectorCatalogDefinitions({ hosted, catalog: {
+        list: async () => ({ listings: [], dropped: 0, stale: false, nextCursor: null }), find: async () => undefined,
+    } });
+    const definitions = [...base, ...value({ result: await backends.definitions({ context: f.owner }) }), ...bootOnlyDefinitions({ fixture: f }), ...connectorTools];
     return { services, definitions };
 }
 

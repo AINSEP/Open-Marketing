@@ -246,8 +246,9 @@ export function createHttpStudioApi(required: Dependencies): StudioApiPort {
             const call = parseBoundary({ schema: toolCallSchema, input: input.call });
             if (!call.ok) return call;
             const body = input.runId || input.frontendSessionId ? { call: call.value, runId: input.runId, frontendSessionId: input.frontendSessionId, watchToken: input.watchToken } : call.value;
-            const method = readOnlyTools.has(call.value.name) ? 'READ_POST' : 'POST';
-            return request({ dependencies: required, origin, path: '/api/tools/call', method, body, signal: input.signal, trace: input.trace,
+            const connector = !input.runId && !input.frontendSessionId ? connectorToolRoute({ name: call.value.name }) : undefined;
+            const method = connector?.method ?? (readOnlyTools.has(call.value.name) ? 'READ_POST' : 'POST');
+            return request({ dependencies: required, origin, path: connector?.path ?? '/api/tools/call', method, body: connector ? connector.method === 'GET' ? undefined : call.value.input : body, signal: input.signal, trace: input.trace,
                 parse: value => {
                     const result = parseBoundary({ schema: toolResultSchema, input: value.input });
                     return result.ok ? result : failure({ code: 'protocol_mismatch', message: 'Invalid tool response' });
@@ -483,4 +484,13 @@ function* pageDeliveries(required: { events: readonly import('@open-marketing/co
  for (const [index, event] of required.events.entries()) {
   yield index < required.events.length - 1 ? { ok: true, value: event, more: true } : { ok: true, value: event };
  }
+}
+
+
+function connectorToolRoute({ name }: { name: string }): { path: string; method: 'GET' | 'POST' } | undefined {
+    switch (name) {
+        case 'om_connectors_list': return { path: '/api/connectors/installed', method: 'GET' };
+        case 'connect_connector': return { path: '/api/connectors/connect', method: 'POST' };
+        case 'om_connector_disconnect': return { path: '/api/connectors/disconnect', method: 'POST' };
+    }
 }

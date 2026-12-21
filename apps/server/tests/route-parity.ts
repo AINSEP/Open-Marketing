@@ -25,6 +25,7 @@ const sourceFiles: RouteSource[] = [
     { file: 'inbound/messaging-webhooks.ts' }, { file: 'inbound/om.ts' },
     { file: 'inbound/frontend.ts', constants: Object.fromEntries(frontendRouteKeys.map((route, index) => ['frontendRouteKeys[' + index + ']', route])) },
     { file: 'inbound/sandbox-proxy.ts', constants: { sandboxProxyPath } },
+    { file: 'inbound/connectors.ts', map: 'connectorRoutes' },
     { file: 'inbound/addons.ts', constants: qualifiedRoutes({ name: 'addonRoutes', routes: addonRoutes }) },
     { file: 'inbound/integrations.ts', constants: qualifiedRoutes({ name: 'integrationRoutes', routes: integrationRoutes }) },
     { file: 'inbound/provider-settings.ts', constants: qualifiedRoutes({ name: 'providerRoutes', routes: providerRoutes }) },
@@ -90,7 +91,7 @@ export function mountedRouteVariants({ ownerSource, browserSource, bootSource }:
         { file: 'composition/index.ts', source: bootSource, constants: { oauthCallbackPath, localAccessPath } },
         { file: 'composition/browser.ts', source: browserSource, map: 'routes', constants: qualifiedRoutes({ name: 'browserRoutes', routes: browserRoutes }) },
     ];
-    return [...sources.flatMap(dispatchedRoutes), ...modelKeys, ...publicRouteKeys]
+    return [...sources.flatMap(dispatchedRoutes), ...modelKeys, ...publicRouteKeys, 'GET /api/connectors/oauth/start/:id', 'GET /api/connectors/oauth/callback/:id']
         .flatMap(route => routeVariants[route]?.map(variant => route + ' [' + variant + ']') ?? [route]);
 }
 

@@ -32,3 +32,15 @@
 .jini-connectors-page__error {
   color: var(--jini-danger);
 }
+
+.connector-sign-in-notice {
+  position: fixed;
+  inset-inline-end: var(--jini-space-4);
+  inset-block-end: var(--jini-space-8);
+  z-index: var(--jini-z-modal);
+  padding: var(--jini-space-3);
+  background: var(--jini-panel-bg);
+  border: var(--jini-border-width) solid var(--jini-panel-border);
+  border-radius: var(--jini-radius-md);
+  color: var(--jini-panel-text);
+}

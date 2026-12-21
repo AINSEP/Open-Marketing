@@ -1,5 +1,5 @@
 {
-  "id": "connectors-catalog-choice",
+  "id": "82-connectors",
   "why": "Show independent catalog matches for an email connector and let the owner choose.",
   "guards": "Registry reads use the fixture. No connector is installed or signed in.",
   "surfaces": ["web"],

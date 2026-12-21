@@ -1,6 +1,9 @@
 [
   {"surface":"Studio","action":"Campaigns → Account controls → Resume ads","tools":["om_safety_status","om_resume_account"]},
   {"surface":"Studio","action":"Connectors (MCP) → Browse catalog","tools":["om_connector_catalog"]},
+  {"surface":"Studio","action":"Connectors (MCP) → Installed connectors","tools":["om_connectors_list"]},
+  {"surface":"Studio","action":"Connectors (MCP) → Connect","tools":["connect_connector"]},
+  {"surface":"Studio","action":"Connectors (MCP) → Disconnect","tools":["om_connector_disconnect"]},
   {"surface":"Studio","action":"Add-ons → Installed packages → Refresh","tools":["addons_list"]},
   {"surface":"Studio","action":"Add-ons → Install package","tools":["addons_install"]},
   {"surface":"Studio","action":"Add-ons → Clear staged file selection","tools":["addons_clear_staged_selection"]},

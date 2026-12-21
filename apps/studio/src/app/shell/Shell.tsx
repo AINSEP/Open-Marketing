@@ -67,6 +67,9 @@ export function Shell(props: ShellProps) {
         {shell.target === "/calendar" && <CalendarPage api={props.api} runtime={props.runtime} session={props.session} host={props.calendar} revision={props.addonRevision ?? props.reconnectVersion} />}
         <WorkspacePage shell={shell} host={props} />
       </div>
+      {props.connectorSignIn && <aside className="connector-sign-in-notice" role="status">
+        <a href={props.connectorSignIn} target="_blank" rel="noreferrer">{t('Sign in to your connector')}</a>
+      </aside>}
       <OMChatPane workspace={shell.snapshot?.workspace} fullPage={fullPageChat} inventory={shell.inventory} deferDefault={shell.target === '/ai-agents'} installedAddons={shell.installedAddons} siteProvider={chartPreference.provider}
         focusRequest={shell.chatRoute.focusRequest} sampleSelection={shell.chatRoute.sampleSelection} onSampleSelection={shell.chatRoute.setSampleSelection} toggleSlot={toggleSlot.element} watch={props.watch} storage={props.appearance?.storage} display={props.chatDisplay} session={props.session} api={props.api} runtime={props.runtime} charts={props.charts} addonRevision={props.addonRevision} sample={shell.mode === "sample"} available={shell.chatAvailable} open={fullPageChat || shell.chatOpen} toggle={shell.toggleChat} prefill={shell.prefill} setupRequest={shell.setupRequest} />
     </main>

@@ -265,7 +265,7 @@ async function main() {
     alertEvaluationIntervalMs: alertIntervalMs({ now: Date.now() }),
     calendar: await bundledCalendar({ projectRoot: root }),
     ...(config.fixture === 'hard3-creative' ? { renderSandboxImage: fixtureCreativeRenderer() } : {}) };
-  io.connectorRegistryFetch = async () => Response.json({ servers: config.scenario === 'connectors-catalog-choice' ? [{ server: {
+  io.connectorRegistryFetch = async () => Response.json({ servers: config.scenario === '82-connectors' ? [{ server: {
     name: 'org.example/gmail', version: '1.0.0', description: 'Fixture email service',
     remotes: [{ type: 'streamable-http', url: 'https://mcp.example.org/mail' }],
   } }] : [] });
@@ -280,6 +280,7 @@ async function main() {
   const refuseOAuth = async () => { throw fault({ message: 'External OAuth request refused in the fixture lane' }); };
   io.oauth.fetchFn = refuseOAuth;
   io.oauth.pluginExchangeGet = refuseOAuth;
+  if (config.scenario === '82-gmail') (await import('./fake-services/hosted-connectors.mjs')).configureHostedConnectorFixture({ io });
   if (config.scenario === '77-callbacks') (await import('./fake-services/f7-oauth.mjs')).configureFix7OAuth({ io });
   if (config.fixture === 'higgsfield') installHiggsfieldFixture({ io, fault });
   demoHiggsfield({ io, env, config, fault });

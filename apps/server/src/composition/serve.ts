@@ -37,13 +37,24 @@ async function loadPluginModule({ moduleUrl }: { moduleUrl: string }): Promise<R
 /** Load a verified snapshot URL's default export; import errors propagate and plugin cost is unbounded. */
 export async function loadAddonModule(required: { moduleUrl: string }): Promise<unknown> { return (await loadPluginModule(required)).default; }
 
+const connectorHttpMethod = z.enum(['GET', 'POST', 'DELETE']).optional();
+
 /** Bind standard Node effects for boot and its real temporary-file integration test.
  * Paths are supplied by composition, independent of cwd; no resource is opened by this factory.
  * @example const io = createNodeBootIo({ projectRoot, studioRoot, ready });
  */
 export function createNodeBootIo(required: { projectRoot: string; studioRoot: string; ready: ServerBootIo['ready'] }, optional: { studioDevUrl?: string; mediaShareFetch?: typeof fetch } = {}): ServerBootIo {
     const require = createRequire(import.meta.url);
-    return { ...required, fs, ...(optional.studioDevUrl ? { studioAsset: createStudioDevProxy({ devUrl: optional.studioDevUrl, fetch }) } : {}), createNodeListener, openSqlite: ({ path }) => new Database(path), loadPluginModule,
+    const connectorClient = createHttpClient({ ...createNodeGuardedHttpPorts({}), userAgent: 'Open-Marketing', policy: {
+        allowedSchemes: ['https'], denyPrivateAddresses: true, devHostAllowlist: [], maxRedirects: 0,
+        connectTimeoutMs: 15000, maxResponseBytes: 4 * 1024 * 1024, maxDecompressedBytes: 4 * 1024 * 1024,
+    } });
+    const connectorExchange = createNodeFederationEffects({ stdio: input => new StdioClientTransport(input), fetch: (input, init) =>
+        guardedFetch({ client: connectorClient, url: String(input), timeoutMs: 15000 }, {
+            method: connectorHttpMethod.parse(init?.method), headers: init?.headers,
+            body: typeof init?.body === 'string' ? init.body : undefined, signal: init?.signal ?? undefined, redirect: 'error',
+        }) }).exchange;
+    return { ...required, connectorFederationExchange: connectorExchange, fs, ...(optional.studioDevUrl ? { studioAsset: createStudioDevProxy({ devUrl: optional.studioDevUrl, fetch }) } : {}), createNodeListener, openSqlite: ({ path }) => new Database(path), loadPluginModule,
         randomToken: () => randomBytes(32).toString('hex'),
         addonEffects: input => createNodeAddonEffects({ ...input, loadModule: loadAddonModule }),
         addonYaml: { read: readAddonYaml }, oauth: createOAuthHttp({}),
@@ -75,7 +86,7 @@ export function createOAuthHttp(_required: Record<string, never>): OAuthHttpPort
     const guard = createOAuthUrlGuard({ assertAllowed({ url, label }) {
         if (url.username || url.password || url.hash) throw new Error('Invalid OAuth endpoint');
         if (label === 'redirect URI') {
-            if (url.protocol !== 'http:' || url.hostname !== '127.0.0.1' || !url.port || url.pathname !== oauthCallbackPath || url.search) throw new Error('Invalid OAuth callback');
+            if (url.protocol !== 'http:' || url.hostname !== '127.0.0.1' || !url.port || !isLocalOAuthCallback({ path: url.pathname }) || url.search) throw new Error('Invalid OAuth callback');
         } else if (url.protocol !== 'https:') throw new Error('Invalid OAuth endpoint');
     } }, { allowLoopbackHttp: true });
     return { guard, async pluginExchangeGet({ url }, init = {}) {
@@ -207,8 +218,12 @@ export function readAddonYaml(required: { yaml: string }): unknown {
     return document.toJS({ maxAliasCount: 0 }) as unknown;
 }
 
-/** RFC discovery is the only generic OAuth GET; token and registration requests remain POST. */
+function isLocalOAuthCallback({ path }: { path: string }): boolean {
+    return path === oauthCallbackPath || /^\/api\/connectors\/oauth\/callback\/[A-Za-z0-9_-]{1,100}$/.test(path);
+}
+
+/** OAuth GETs are limited to discovery metadata, including path-qualified resource names. */
 function isOAuthDiscoveryRead(required: { endpoint: URL; init: RequestInit }): boolean {
     return required.init.method === 'GET' && required.init.body === undefined && required.endpoint.protocol === 'https:'
-        && !required.endpoint.search && /^\/\.well-known\/oauth-(authorization-server|protected-resource)$/.test(required.endpoint.pathname);
+        && !required.endpoint.search && /^\/\.well-known\/(?:oauth-(?:authorization-server|protected-resource)|openid-configuration)(?:\/.*)?$/.test(required.endpoint.pathname);
 }

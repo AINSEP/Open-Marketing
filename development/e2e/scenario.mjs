@@ -88,6 +88,7 @@ const action = z.discriminatedUnion('do', [
   z.object({ do: z.literal('taskTabIsolation') }),
   z.object({ do: z.literal('handoffRun') }),
   z.object({ do: z.literal('compareWatch') }),
+  z.object({ do: z.literal('connectorFixtureConsent') }),
   z.object({ do: z.literal('connectMatrix'), pluginId: text.optional(), missingClient: z.enum(['meta-ads', 'google-ads', 'linkedin-ads']).optional() }),
   z.object({ do: z.literal('keysUi') }),
   z.object({ do: z.literal('secureClear') }),
@@ -230,6 +231,7 @@ export async function perform({ ctx, step: raw }) {
     case 'taskTabIsolation': return taskTabIsolation({ ctx });
     case 'handoffRun': return handoffRun({ ctx });
     case 'compareWatch': return compareWatch({ ctx });
+    case 'connectorFixtureConsent': return (await import('./fake-services/hosted-connectors.mjs')).completeHostedConnectorFixture({ ctx });
     case 'connectMatrix': return connectMatrix({ ctx, missingClient: step.missingClient, pluginId: step.pluginId });
     case 'keysUi': return keysUi({ ctx });
     case 'secureClear': return secureClear({ ctx });

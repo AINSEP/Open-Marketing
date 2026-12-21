@@ -22,6 +22,7 @@ const responseSchema = z.discriminatedUnion('ok', [
 /** One instance per server boot; session tokens never enter URLs, run events/history or telemetry. */
 export interface FrontendSessions {
     readonly frontend: UiFrontendPort;
+    connectorSignIn(required: { context: CallContext; authUrl: string }): Promise<void>;
     addonsChanged(required: { context: CallContext }): void;
     projectionChanged(required: { context: CallContext; projection: WorkspaceProjection }): void;
     surface(required: { context: CallContext; emission: SurfaceEmission }): Promise<void>;
@@ -247,6 +248,14 @@ export function createFrontendSessions(required: {
         }
     }
     return { frontend,
+        async connectorSignIn({ context, authUrl }) {
+            const binding = context.runId ? bindings.get(context.runId) : undefined;
+            if (!binding || !sameOwner({ left: binding.context, right: context })) throw new Error('No owner frontend is bound to connector sign-in.');
+            const url = new URL(authUrl);
+            const href = url.pathname + url.search;
+            if (!/^\/api\/connectors\/oauth\/start\/[A-Za-z0-9_-]+\?signin=1$/.test(href)) throw new Error('Invalid hosted connector sign-in link.');
+            enqueue({ session: binding.session, value: { type: 'connector-sign-in', frontendSessionId: binding.session.id, href } });
+        },
         addonsChanged: input => notify({ ...input, message: { type: 'addons-changed' } }),
         projectionChanged: input => notify({ context: input.context, message: { type: 'projection-changed', projection: input.projection } }),
         async watch(input) {

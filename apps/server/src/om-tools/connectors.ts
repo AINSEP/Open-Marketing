@@ -1,8 +1,13 @@
-import { findConnectorHandler, getConnectorsAgentToolCatalog } from '@jini-ai/connectors/tools';
-import type { ConnectorCatalogPort } from '@jini-ai/connectors/ports';
-import type { AppError } from '@open-marketing/contracts';
+import { createHash } from 'node:crypto';
+import { createConnectorToolHandlers, findConnectorHandler, getConnectorsAgentToolCatalog, previewConnectorConnect } from '@jini-ai/connectors/tools';
+import type { ConnectorCatalogPort, ConnectorListing } from '@jini-ai/connectors/ports';
+import { OAuthError } from '@jini-ai/oauth';
+import { ExternalMcpValidationError } from '@jini-ai/mcp/federation/hosted';
+import type { bindHostedConnectors } from '../composition/hosted-connectors.js';
+import type { AppError, CallContext } from '@open-marketing/contracts';
 import { z } from 'zod';
 import { activePrincipalId } from '../collections/authorize.js';
+import type { OmToolDefinition } from '../om-tool-types.js';
 import { serviceDefinition } from './service-definition.js';
 
 const searchText = z.string().trim().max(160).describe('App name, task or exact registry name to search for.');
@@ -11,10 +16,13 @@ const catalogQuery = z.strictObject({ query: searchText.optional(),
 const findQuery = catalogQuery.extend({ query: searchText.min(1) });
 
 /** Studio and the agent use the same workspace catalog binding. */
-export function connectorCatalogDefinitions({ catalog }: { catalog: ConnectorCatalogPort }) {
+type ConnectorIntegration = { catalog: ConnectorCatalogPort; hosted?: ReturnType<typeof bindHostedConnectors>;
+    deliverAuthUrl?(input: { context: CallContext; authUrl: string }): Promise<void> };
+
+export function connectorCatalogDefinitions({ catalog, hosted, deliverAuthUrl }: ConnectorIntegration) {
     const metadata = getConnectorsAgentToolCatalog().find(entry => entry.name === 'find_connector');
     if (!metadata) throw new Error('The Jini connector catalog is missing find_connector');
-    const find = findConnectorHandler({ catalog, installer: { connect: noInstaller, list: noInstaller, disconnect: noInstaller } });
+    const find = findConnectorHandler({ catalog, installer: hosted?.installer ?? { connect: noInstaller, list: noInstaller, disconnect: noInstaller } });
     const discovery = serviceDefinition({
         name: metadata.name,
         capability: `Search the MCP connector catalog.
@@ -44,7 +52,7 @@ Fails when: The registry cannot return a valid page and no cached page is availa
             catch (error) { return connectorFailure({ error }); }
         },
     });
-    return [{ ...discovery, inputExample: metadata.inputExample }, { ...browse, inputExample: {} }];
+    return [{ ...discovery, inputExample: metadata.inputExample }, { ...browse, inputExample: {} }, ...(hosted ? installerDefinitions({ catalog, hosted, deliverAuthUrl }) : [])];
 }
 
 // The published read handler takes the whole tool dependency shape, including the unused installer.
@@ -53,8 +61,109 @@ async function noInstaller(): Promise<never> {
 }
 
 /** Preserve safe, package-authored diagnostics at the existing OM error boundary. */
-function connectorFailure({ error }: { error: unknown }): { ok: false; error: AppError } {
+export function connectorFailure({ error }: { error: unknown }): { ok: false; error: AppError } {
+    if (error instanceof OAuthError) return { ok: false, error: { code: 'unavailable', retryable: error.retryable, message: error.code + ': ' + error.message } };
+    if (error instanceof ExternalMcpValidationError) return { ok: false, error: { code: 'invalid_input', retryable: false, message: 'CONNECTOR_INVALID_INPUT: ' + error.message } };
     const coded = z.object({ code: z.string().regex(/^CONNECTOR_[A-Z_]+$/), message: z.string().max(850) }).safeParse(error);
     return { ok: false, error: { code: 'unavailable', retryable: true,
         message: coded.success ? coded.data.code + ': ' + coded.data.message : 'Connector catalog is unavailable.' } };
+}
+
+const target = z.strictObject({
+    id: z.string().min(1).max(256).optional().describe('The catalog ID selected by the owner.'),
+    url: z.string().max(2048).optional().describe('The HTTPS MCP endpoint supplied by the owner.'),
+}).refine(value => (value.id === undefined) !== (value.url === undefined));
+
+function installerDefinitions({ hosted, catalog, deliverAuthUrl }: ConnectorIntegration & { hosted: ReturnType<typeof bindHostedConnectors> }): OmToolDefinition[] {
+    const metadata = getConnectorsAgentToolCatalog().find(entry => entry.name === 'connect_connector')!;
+    const { installer } = hosted;
+    const install = serviceDefinition({
+        name: metadata.name, schema: target, policy: 'write',
+        capability: metadata.description + '\nOnly connect the entry selected by the owner.',
+        async prepareReview({ context, value }) {
+            try {
+                const listing = value.id ? await catalog.find({ id: value.id }) : undefined;
+                const reviewedCatalog = { ...catalog, find: async () => listing };
+                const preview = await previewConnectorConnect({ catalog: reviewedCatalog, input: value });
+                const runId = context.runId ?? (context.principal.kind === 'agent' ? context.principal.runId : undefined);
+                return { ok: true, value: { reviewTitle: preview.summary, reviewFacts: preview.facts.map(fact => ({ ...fact })),
+                    ...(runId ? { connectorRunId: runId } : {}), ...(listing ? { connectorTargetDigest: listingDigest({ listing }) } : {}) } };
+            } catch (error) { return connectorFailure({ error }); }
+        },
+        async invoke({ context, value }) {
+            // Studio invokes this after the owner has explicitly pressed Connect.
+            if (context.principal.kind !== 'owner') return connectorFailure({ error: new Error('Connector approval is required.') });
+            try {
+                const result = value.url !== undefined ? await installer.connect({ url: value.url })
+                    : await installListing({ catalog, installer, id: value.id! });
+                return { ok: true, value: result };
+            } catch (error) { return connectorFailure({ error }); }
+        },
+    });
+    const connect = { ...install, delegatedOwnerApproval: true as const, inputExample: metadata.inputExample,
+        async invoke(input: Parameters<typeof install.invoke>[0]) {
+            if (input.reviewed) return runApprovedConnector({ ...input, catalog, installer, deliverAuthUrl });
+            if (input.context.principal.kind === 'owner') return install.invoke(input);
+            return connectorFailure({ error: new Error('Connector approval is required.') });
+        },
+    };
+    const list = serviceDefinition({
+        name: 'om_connectors_list', schema: z.strictObject({}), policy: 'read', ownerOnly: true,
+        capability: 'List installed MCP connectors.\nUse when: Checking connection or sign-in status.\nReturns: Saved connector IDs and statuses.\nFails when: The workspace connector store is unavailable.',
+        async invoke() {
+            try { return { ok: true, value: await installer.list() }; }
+            catch (error) { return connectorFailure({ error }); }
+        },
+    });
+    const disconnect = serviceDefinition({
+        name: 'om_connector_disconnect', schema: z.strictObject({ id: z.string().min(1).max(128).describe('Installed connector ID.') }),
+        policy: 'write', ownerOnly: true,
+        capability: 'Disconnect an installed MCP connector.\nUse when: The owner selects Disconnect in Studio.\nReturns: A disconnect receipt.\nFails when: The installed connector is missing or its removal fails.',
+        async invoke({ value }) {
+            try { await installer.disconnect(value.id); return { ok: true, value: { disconnected: true } }; }
+            catch (error) { return connectorFailure({ error }); }
+        },
+    });
+    return [connect, { ...list, inputExample: {} }, { ...disconnect, inputExample: { id: 'fixture' } }];
+}
+
+async function installListing({ catalog, installer, id }: { catalog: ConnectorCatalogPort; installer: ReturnType<typeof bindHostedConnectors>['installer']; id: string }) {
+    const listing = await catalog.find({ id });
+    if (!listing) throw Object.assign(new Error('The requested connector could not be found.'), { code: 'CONNECTOR_NOT_FOUND' });
+    return installer.connect({ listing });
+}
+
+async function runApprovedConnector({ context, input, operationId, signal, reviewed, catalog, installer, deliverAuthUrl }: {
+    context: CallContext; input: unknown; operationId?: string; signal?: AbortSignal;
+    reviewed?: Parameters<ReturnType<typeof serviceDefinition>['invoke']>[0]['reviewed'];
+    catalog: ConnectorCatalogPort; installer: ReturnType<typeof bindHostedConnectors>['installer']; deliverAuthUrl?: ConnectorIntegration['deliverAuthUrl'];
+}) {
+    const runId = typeof reviewed?.arguments.connectorRunId === 'string' ? reviewed.arguments.connectorRunId : context.runId;
+    const handlers = createConnectorToolHandlers({
+        catalog: reviewedCatalog({ catalog, digest: reviewed?.arguments.connectorTargetDigest }), installer,
+        askHuman: async ({ description }) => JSON.stringify(reviewed?.arguments.reviewFacts) === JSON.stringify(description.facts)
+            ? { confirmed: true } : { confirmed: false, reason: 'declined' },
+        deliverAuthUrl: async ({ authUrl }) => { await deliverAuthUrl?.({ context: { ...context, runId }, authUrl }); },
+    });
+    try {
+        const value = await handlers.connect_connector!({ executionId: operationId ?? context.correlationId, operationId,
+            principal: { id: activePrincipalId(context.principal), roles: [context.principal.kind] }, run: { id: runId ?? context.correlationId },
+            input, signal: signal ?? new AbortController().signal });
+        return { ok: true as const, value };
+    } catch (error) { return connectorFailure({ error }); }
+}
+
+
+function reviewedCatalog({ catalog, digest }: { catalog: ConnectorCatalogPort; digest: unknown }): ConnectorCatalogPort {
+    return { ...catalog, async find(input) {
+        const listing = await catalog.find(input);
+        if (listing && listingDigest({ listing }) !== digest)
+            throw Object.assign(new Error('The connector target changed since approval.'), { code: 'CONNECTOR_APPROVAL_STALE' });
+        return listing;
+    } };
+}
+
+function listingDigest({ listing }: { listing: ConnectorListing }): string {
+    return createHash('sha256').update(JSON.stringify([listing.id, listing.title, listing.publisher, listing.transport,
+        listing.remoteUrl, listing.auth, listing.requiredHeaders, listing.verifiedPublisher, listing.version])).digest('hex');
 }

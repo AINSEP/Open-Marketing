@@ -1,8 +1,8 @@
-import { useMemo } from 'react';
+import { useEffect, useMemo } from 'react';
 import type { useT } from '@jini-ai/ui';
-import { useConnectorCatalog, type ConnectorUiPorts } from '@jini-ai/connectors/react';
+import { useConnectorCatalog, useConnectorInstaller, type ConnectorUiPorts } from '@jini-ai/connectors/react';
 import type { StudioApiPort, StudioRuntime } from '../../../shared/api/index.js';
-import { bindStudioConnectorCatalog } from './connector-catalog-api.js';
+import { bindStudioConnectorCatalog, bindStudioConnectorInstaller } from './connector-catalog-api.js';
 
 type ConnectorPorts = Pick<ConnectorUiPorts, 'catalog' | 'installer'>;
 
@@ -21,10 +21,19 @@ export function useWorkspaceConnectors({ ports, t, host }: { ports?: ConnectorPo
   const runtime = host?.runtime;
   const catalogPort = useMemo(() => ports?.catalog ?? (api && runtime ? bindStudioConnectorCatalog({ api, runtime }) : unavailablePorts.catalog),
     [api, runtime, ports?.catalog]);
+  const installer = useMemo(() => ports?.installer ?? (api && runtime ? bindStudioConnectorInstaller({ api, runtime }) : unavailablePorts.installer),
+    [api, runtime, ports?.installer]);
   const catalog = useConnectorCatalog({ catalog: catalogPort });
+  const installation = useConnectorInstaller({ installer });
+  const { refresh } = installation;
+  useEffect(() => {
+    window.addEventListener('focus', refresh);
+    return () => window.removeEventListener('focus', refresh);
+  }, [refresh]);
+  const codedError = /^(?:CONNECTOR|OAUTH)_[A-Z_]+: /.test(installation.error?.message ?? '') ? installation.error?.message : undefined;
   const uiPorts: ConnectorUiPorts = {
     catalog: catalogPort,
-    installer: ports?.installer ?? unavailablePorts.installer,
+    installer,
     copy: {
       pageTitle: t('MCP connector catalog'),
       settingsLink: '#/addons/agent-plugins',
@@ -48,5 +57,14 @@ export function useWorkspaceConnectors({ ports, t, host }: { ports?: ConnectorPo
       checkSignInAction: t('Check sign-in status'),
     },
   };
-  return { uiPorts, useCatalog: () => catalog };
+  const latest = installation.lastConnect?.result ?? installation.urlConnect?.result;
+  const recovery = installation.installed.filter(row => row.status === 'needs_auth' || !catalog.listings.some(listing => listing.remoteUrl === row.url))
+    .map(row => ({ ...row, remove: () => { void installation.disconnect(row.id).catch(onInstallerFailure); } }));
+  return { uiPorts, recovery, useCatalog: () => catalog, useInstaller: () => codedError ? { ...installation, failure: undefined } : installation,
+    codedError, signInReady: latest?.status === 'needs_auth' && Boolean(latest.authUrl) };
+}
+
+
+function onInstallerFailure(_error: unknown): void {
+  // Jini stores the failure in the installer hook and exposes it back to the owner.
 }

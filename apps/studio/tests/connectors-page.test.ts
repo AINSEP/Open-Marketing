@@ -58,7 +58,8 @@ it('shows a specific action and error code when installation fails', async () =>
 
 it('loads the catalog through the Studio tool API and displays a coded server error', async () => {
   const { runtime } = testRuntime();
-  const tool = vi.fn(async () => ({
+  const tool = vi.fn<NonNullable<import('../src/shared/api/index.js').StudioApiPort['tool']>>(async ({ call }) => call.name === 'om_connectors_list'
+    ? { ok: true, value: { status: 'completed', output: [] } } : ({
     ok: false as const,
     error: { code: 'unavailable' as const, retryable: true, message: 'CONNECTOR_REGISTRY_TIMEOUT: Registry did not respond.' },
   }));
