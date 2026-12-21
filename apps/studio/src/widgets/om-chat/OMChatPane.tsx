@@ -13,6 +13,7 @@ import '@jini-ai/admin/shell/components/AssistantDock/dock.css';
 import './chat.css';
 import { fixedFabPosition, useOMChatPane, usePluginOMChatPane, useQuietTitle } from './OMChatPane.hooks.js';
 import type { OMChatPaneProps, OMChatPaneModel } from './OMChatPane.hooks.js';
+import { waitingForApproval } from './dock-chrome.hooks.js';
 import { StudioChatSurface } from './assistant-dock.js';
 
 /** Only same-origin content from this workspace's Media library can load in chat. */
@@ -47,7 +48,7 @@ function ChatPaneView({ props, chat }: { props: OMChatPaneProps; chat: OMChatPan
   const t = useT();
   return <>
     {!props.fullPage && <AssistantToggle slot={props.toggleSlot} fab={chat.fab} />}
-    <aside id="om-chat" className={props.fullPage ? "chat-page om-jini-chat admin-chat-dock" : "chat-panel om-jini-chat admin-chat-dock"} hidden={!props.open} inert={!props.open} aria-label={t('Assistant')}
+    <aside id="om-chat" className={props.fullPage ? "chat-page om-jini-chat admin-chat-dock" : "chat-panel om-jini-chat admin-chat-dock"} hidden={!props.open} inert={!props.open} data-awaiting-approval={waitingForApproval(chat) || undefined} aria-label={t('Assistant')}
       tabIndex={-1} ref={chat.panelRef} onKeyDown={chat.keyDown} onKeyDownCapture={chat.keysCapture} onClickCapture={chat.click}>
       {(props.open || chat.hasOpened) && <StudioChatSurface props={props} chat={chat} />}
     </aside>

@@ -516,6 +516,8 @@ it('retains a partial answer and clears its approval when the stream port report
     const sending = session.send({ text: draft });
     await approval.promise;
     expect(session.getSnapshot().cards).toEqual([card]);
+    expect(statusNotice({ state: session.getSnapshot() })).toBe('Waiting for your approval');
+    expect(host.timer.pending()).toBe(1);
     interrupted.resolve();
     await sending;
     const state = session.getSnapshot();

@@ -252,6 +252,7 @@ export function createChatSession(required: Dependencies): ChatSession {
   function noteProgress({ run }: { run: ActiveRun }): void {
     clearProgressTimer();
     if (state.waitingForProgress) update({ waitingForProgress: false });
+    if (state.cards.some(card => run.cardIds.has(card.cardId))) return;
     progressTimer = required.runtime.timers.schedule({ delayMs: noProgressMs, callback: () => {
       progressTimer = null;
       if (active === run && state.status === 'running' && !state.cards.some(card => run.cardIds.has(card.cardId))) {
@@ -366,7 +367,6 @@ export function createChatSession(required: Dependencies): ChatSession {
     const cursor = retainEvent({ event, run: input.run });
     if (!cursor.ok) { update({ status: 'unavailable', notice: cursor.error.message }); return false; }
     if (cursor.value === 'duplicate') return true;
-    noteProgress({ run: input.run });
     const rendered = displayPayload({ payload, state });
     if (rendered) emit(rendered);
     const handoff = displayBrowserHandoff({ payload, tools: state.tools });
@@ -376,6 +376,7 @@ export function createChatSession(required: Dependencies): ChatSession {
     if (active !== input.run) return false;
     await applyPayload({ payload, run: input.run });
     if (active !== input.run) return false;
+    noteProgress({ run: input.run });
     return finishEvent({ kind: event.kind, payload: event.payload, update });
   };
   const consume = async (input: { run: ActiveRun }): Promise<void> => {
