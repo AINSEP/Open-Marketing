@@ -19,12 +19,12 @@ async function openTitle({ title }: { title: string }) {
   return { host, button };
 }
 
-it('cuts a long header title at 20 characters with an ellipsis and keeps the full title in the tooltip and rename box', async () => {
+it('makes the full title available in the header and rename box', async () => {
   const title = 'Spring launch campaign for the trail mug';
   const { host, button } = await openTitle({ title });
   try {
-    await waitFor(() => expect(button().textContent).toBe('Spring launch campa…'));
-    expect(button().getAttribute('title')).toBe(title);
+    await waitFor(() => expect(button().textContent).toBe(title));
+    expect(button().hasAttribute('title')).toBe(false);
     fireEvent.click(button());
     expect(screen.getByRole<HTMLInputElement>('textbox', { name: 'Rename chat' }).value).toBe(title);
   } finally { cleanup(); host.dispose(); }

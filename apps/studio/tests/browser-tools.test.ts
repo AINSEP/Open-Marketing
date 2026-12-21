@@ -80,7 +80,7 @@ it('removes a saved posting account from its channel in Browser settings', async
   };
   render(createElement(BrowserPage, { api, runtime }));
   expect(await screen.findByText(/@saved/)).toBeDefined();
-  fireEvent.click(screen.getByRole('button', { name: 'Remove posting account for https://social.example' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Remove posting account for social.example' }));
   await waitFor(() => expect(screen.queryByText(/@saved/)).toBeNull());
   expect(tool).toHaveBeenCalledWith(expect.objectContaining({ call: expect.objectContaining({
     name: 'om_browser_posting_account_set', input: { origin, account: null },

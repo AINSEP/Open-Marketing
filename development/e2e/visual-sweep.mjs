@@ -46,13 +46,14 @@ async function draftText({ page, next }) {
   return page.evaluate(read, { selector: next });
 }
 
-async function inspectScreen({ page, scope, dark }) {
+async function inspectScreen({ page, scope, dark, evidence }) {
   const findings = [];
   const pending = scope.getByText(settling).filter({ visible: true })
     .or(scope.locator('[aria-label]').filter({ visible: true }).and(scope.getByLabel(settling)));
   await pending.first().waitFor({ state: 'hidden', timeout: 30_000 })
     .catch(() => findings.push('Loading or checking did not settle'));
   findings.push(...await page.evaluate(inspectDom, { dark }));
+  if (evidence) await page.screenshot({ path: evidence });
   const empty = await emptyAction({ page, scope }).catch(error => 'Empty-state action failed: ' + error.message.split('\n')[0]);
   if (empty) findings.push(empty);
   return findings;
@@ -73,20 +74,36 @@ async function dialogReachability({ page }) {
   await page.getByRole('button', { name: 'Chat settings', exact: true }).and(focused).waitFor();
 }
 
+function visualScope() {
+  const selection = process.env.OM_E2E_VISUAL_ROUTES;
+  return selection ? new Set(selection.split(',')) : undefined;
+}
+
+async function auditViewport({ ctx, dark, routes, viewport, findings }) {
+  const { page } = ctx.session;
+  await page.setViewportSize(viewport);
+  await visitCoverage({ ctx, audit: async ({ scope, label }) => {
+    const filename = label.replace(/^\//, '').replaceAll(' / ', '-').replaceAll('/', '-') + '-' + viewport.width + '.png';
+    const evidence = routes ? join(ctx.destination, filename) : undefined;
+    const problems = await inspectScreen({ page, scope, dark, evidence });
+    findings.push(...problems.map(problem => label + ' (' + viewport.width + 'px) — ' + problem));
+  } }, { routes });
+}
+
 export async function visualSweep({ ctx, dark }) {
   const { page, origin } = ctx.session;
   const findings = [];
-  await page.setViewportSize(dark ? { width: 1024, height: 768 } : { width: 1440, height: 900 });
+  const routes = visualScope();
+  const viewports = routes ? [{ width: 1332, height: 874 }, { width: 1000, height: 874 }]
+    : [dark ? { width: 1024, height: 768 } : { width: 1440, height: 900 }];
+  await page.setViewportSize(viewports[0]);
   await page.emulateMedia({ colorScheme: dark ? 'dark' : 'light', reducedMotion: 'reduce' });
   await page.goto(origin + '/#appearance');
   await page.locator('[data-agent-element="appearance-mode"]').selectOption(dark ? 'dark' : 'light');
   await page.locator('html[data-color-scheme=' + (dark ? 'dark' : 'light') + ']').waitFor();
   await page.evaluate(async () => { await document.fonts.ready; });
-  await visitCoverage({ ctx, audit: async ({ scope, label }) => {
-    const problems = await inspectScreen({ page, scope, dark });
-    findings.push(...problems.map(problem => label + ' — ' + problem));
-  } });
-  if (dark) await dialogReachability({ page }).catch(error => findings.push(error.message.split('\n')[0]));
+  for (const viewport of viewports) await auditViewport({ ctx, dark, routes, viewport, findings });
+  if (dark && !routes) await dialogReachability({ page }).catch(error => findings.push(error.message.split('\n')[0]));
   await writeFile(join(ctx.destination, 'visual-audit.json'), JSON.stringify(findings, null, 2) + '\n');
   assert(findings.length === 0, findings.slice(0, 8).join(' | '));
 }

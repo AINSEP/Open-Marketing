@@ -1,9 +1,9 @@
-import { AgentDiagnosticRow, LocalCliAgentList, useT } from '@jini-ai/ui';
-import { Select } from '@jini-ai/ui-kit/react';
+import { AgentDiagnosticRow, LocalCliAgentList, RemixIcon, useT } from '@jini-ai/ui';
+import { Badge, Select } from '@jini-ai/ui-kit/react';
 import type { AssistantSettings } from '@open-marketing/contracts';
 import { pickerId, type Runtime } from '../../widgets/om-chat/index.js';
 import { useAgentRuntimes, type AgentRuntimeProps } from './ai-agents.hooks.js';
-import { cliDiagnostic, modelCredentialLabel, pluginSetupHref, readinessLabel } from './runtime.rules.js';
+import { cliDiagnostic, modelStatusLabel, pluginSetupHref, readinessLabel } from './runtime.rules.js';
 import './ai-agents.css';
 
 const idleTest = { status: 'idle' } as const;
@@ -70,11 +70,15 @@ function ModelRuntime({ runtime, page, sample }: { runtime: Runtime; page: Runti
   const selected = page.selectedModelRuntime === runtime;
   const select = page.choose.bind(null, { id });
   const options = modelOptions({ runtime, sample, t });
-  return <li className="ai-runtime-row">
-    <button type="button" aria-pressed={selected} disabled={!runtime.available} onClick={select}>{sample ? t(runtime.name) : runtime.name}</button>
-    <span>{readinessLabel({ runtime, t })}</span>
-    {!sample && <span>{modelCredentialLabel({ runtime, t })}</span>}
-    {!sample && <a href={pluginSetupHref({ id: runtime.id })}>{runtime.authStatus === 'missing' ? t('Connect {name}', { name: runtime.name }) : t('Manage')}</a>}
+  const name = sample ? t(runtime.name) : runtime.name;
+  const connecting = runtime.authStatus === 'missing';
+  return <li className="ai-runtime-row ai-model-row">
+    {runtime.available ? <button type="button" className="ai-model-name" aria-pressed={selected} onClick={select}>{name}</button> : <strong>{name}</strong>}
+    <Badge className="row-status ai-model-status">{modelStatusLabel({ runtime, t })}</Badge>
+    {!sample && <a className="ai-model-action" href={pluginSetupHref({ id: runtime.id })}>
+      <RemixIcon name={connecting ? 'plug-line' : 'settings-3-line'} size={16} />
+      {connecting ? t('Connect {name}', { name: runtime.name }) : t('Manage')}
+    </a>}
     {selected && options.length > 0 && <Select label={t('Model')} agentHandle={false} value={page.model ?? ''} onValueChange={page.changeModelSelect} options={options} />}
   </li>;
 }

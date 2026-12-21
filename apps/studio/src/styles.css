@@ -913,6 +913,8 @@ select.jini-select.jini-input {
 .workspace-main[data-agent-page="settings"] .page-heading p,.workspace-main[data-agent-page="/addons/skills"] .page-heading p { font-size:var(--jini-font-size-sm) }
 .settings-card .package-expand { display:block; text-align:left; padding:0; border:0; box-shadow:none; background:transparent; height:auto; margin:0 }
 .package-name { display:block; font-size:var(--jini-font-size-base); font-weight:var(--jini-font-weight-semibold) }
+.installed-agent-addons .package-actions .row-status { margin:0 }
+.installed-agent-addons .package-name small { font-family:inherit; color:var(--jini-text-muted) }
 .package-name small { margin-left:var(--jini-space-2); font:var(--jini-font-size-xs) var(--jini-font-mono); color:var(--jini-muted) }
 .package-description { display:block; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-size:var(--jini-font-size-sm); font-weight:var(--jini-font-weight-normal); color:var(--jini-muted); margin-top:var(--jini-space-1) }
 .package-expanded { flex:1 0 100%; min-width:0; border-top:var(--jini-border-width) solid var(--jini-panel-border); padding-top:var(--jini-space-4) }

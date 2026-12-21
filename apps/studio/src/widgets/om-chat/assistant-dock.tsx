@@ -29,7 +29,6 @@ import { isDesktopAdmin } from './dock-folders.hooks.js';
 import { skillInstallConfirmationHost } from './dock-skills.hooks.js';
 import { useStudioRunContext } from './dock-reply.hooks.js';
 import { useDockTitle } from './dock-title.hooks.js';
-import { headerTitle } from './dock-title.rules.js';
 import { StudioChatContext, useStudioChatPane } from './dock-transcript.hooks.js';
 
 type PaneBinding = AssistantDockBinding['pane'];
@@ -130,9 +129,8 @@ function StudioTitle({ title, displayTitle, onRename, disabled, report }: Compon
   const { busy } = useDockHost();
   const t = useChatT();
   const rename = useDockTitle({ onRename });
-  const { label, tooltip } = headerTitle({ title: displayTitle });
   return rename.editing ? <ConversationTitleEditor report={report} title={title} onCancel={rename.cancel} onCommit={rename.commit} />
-    : <button type="button" className="jini-conv-title-button" aria-label={t('Rename chat')} title={tooltip} disabled={busy || disabled} onClick={rename.edit}>{label}</button>;
+    : <button type="button" className="jini-conv-title-button" aria-label={t('Rename chat')} disabled={busy || disabled} onClick={rename.edit}>{displayTitle}</button>;
 }
 
 function StudioLeadingAccessory(props: ComponentProps<typeof DockLeadingAccessory>) {

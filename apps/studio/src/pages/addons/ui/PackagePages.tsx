@@ -1,6 +1,7 @@
 import { useIntegrations, useMailProvider, useOAuthVendor } from '../model/integrations.hooks.js';
 import { AddonApproval, AdvancedIntegrations, PluginConnectionDetails } from './IntegrationsPage.js';
 import { bundledSkillPaths, type PackageFileNode } from '../model/package-tree.rules.js';
+import { Badge } from '@jini-ai/ui-kit/react';
 import { CodeWrapToggle, RemixIcon, useT } from '@jini-ai/ui';
 import { PageTabs, PageTabIcon, PluginLogo } from '../../../shared/ui/index.js';
 import { useHashSelection } from '../../../shared/navigation/hash-selection.hooks.js';
@@ -39,12 +40,12 @@ function PackageErrors({ packageError, integrationError }: { packageError: strin
 const packageRoutes = { plugin: '/addons/plugins', 'agent-plugin': '/addons/agent-plugins', skill: '/addons/skills' };
 type PackagePanelProps = { page: ReturnType<typeof usePackages>; kind: PackagePageProps['kind']; integrations?: PackagePageProps['integrations']; onOpenChat?: () => void };
 
-/** Search and refresh stay beside the installed list across all package kinds. */
+/** Search and refresh stay beside the installed list when there are packages to browse. */
 function InstalledPackages({ page, kind, integrations, onOpenChat }: PackagePanelProps) {
   const t = useT();
   return <section className="package-panel" aria-label={t('Installed add-ons list')}>
     {page.accountSetup && <div className="section-heading"><h2>{t(page.accountSetup.label)}</h2><a href="#/addons/agent-plugins?tab=installed">{t('Show all add-ons')}</a></div>}
-    <div className="package-toolbar"><label>{t('Search add-ons')}<input type="search" value={page.search} onChange={page.changeSearch} placeholder={t('Search by name, description, or package ID')} data-agent-element="addons-search" /></label><button type="button" onClick={page.refresh} disabled={page.busy} data-action="addons_list">{t('Refresh')}</button>{kind === 'agent-plugin' && <button type="button" onClick={onOpenChat} disabled={!onOpenChat} data-agent-element="integrations-ask-connect">{t('Ask the assistant to connect')}</button>}</div>
+    {(kind !== 'skill' || page.items.length > 0) && <div className="package-toolbar"><label>{t('Search add-ons')}<input type="search" value={page.search} onChange={page.changeSearch} placeholder={t('Search by name, description, or package ID')} data-agent-element="addons-search" /></label><button type="button" onClick={page.refresh} disabled={page.busy} data-action="addons_list">{t('Refresh')}</button>{kind === 'agent-plugin' && <button type="button" onClick={onOpenChat} disabled={!onOpenChat} data-agent-element="integrations-ask-connect">{t('Ask the assistant to connect')}</button>}</div>}
     {kind === 'plugin' && <p className="muted">{t('Charts are available only while their provider plugin is enabled.')}</p>}
     {page.accountSetup && !page.accountItems.length && !page.loading && !page.cursor && <p>{t('No accounts of this type are available.')}</p>}
     {!page.accountSetup && !page.items.length && !page.loading && !page.error && <div className="package-empty">{kind === 'skill' ? <><h2>{t('No skills installed')}</h2><p>{t('Add a skill to give the assistant reusable instructions. Enable it, then select it from the chat composer when you need it.')}</p><button type="button" onClick={page.addSkill} data-agent-element="skills-empty-add">{t('Add a skill')}</button></> : <p>{t('Installed add-ons will appear here. Upload a ZIP or folder to add one.')}</p>}</div>}
@@ -101,7 +102,7 @@ function packageStatus({ addon }: Pick<PackageRowProps, 'addon'>) {
 function PackageActions({ props, row }: PackageRowView) {
   const t = useT();
   return <div className="package-actions">
-    <span className="package-status" data-enabled={props.addon.enabled && !props.addon.catalogFailed}>{t(packageStatus({ addon: props.addon }))}</span>
+    {props.manageHref ? <Badge className="row-status">{t(packageStatus({ addon: props.addon }))}</Badge> : <span className="package-status" data-enabled={props.addon.enabled && !props.addon.catalogFailed}>{t(packageStatus({ addon: props.addon }))}</span>}
     {props.manageHref && <a href={props.manageHref}>{t('Manage')}</a>}
     {props.setEnabled && <button type="button" role="switch" className="package-switch" aria-checked={props.addon.enabled} aria-busy={props.busy} aria-label={t('Enable {name}', { name: props.addon.name })} onClick={row.toggle} disabled={props.busy} data-action="addons_set_enabled" data-addon-id={props.addon.id} data-agent-element={'addons-toggle-' + props.addon.id}><span aria-hidden="true" /></button>}
     <button type="button" className="package-icon" aria-label={t('Inspect package files — {name}', { name: props.addon.name })} title={t('Inspect package files — {name}', { name: props.addon.name })} onClick={row.inspect} data-agent-element={'addons-inspect-' + props.addon.id}><RemixIcon name="eye-line" /></button>
@@ -139,7 +140,7 @@ export function InstalledAgentAddons({ catalog, api, runtime, revision }: Pick<P
   const t = useT();
   const inspection = usePackageInspection({ api, runtime, revision });
   const rows = renderInstalledAgentAddons({ catalog, inspect: inspection.open });
-  return <section className="settings-card package-panel" aria-label={t('Installed add-ons')}>
+  return <section className="settings-card package-panel installed-agent-addons" aria-label={t('Installed add-ons')}>
     <h2>{t('Installed add-ons')}</h2>
     {catalog.error && <p role="alert" className="error-notice">{t(catalog.error)}</p>}
     {catalog.loading && <p role="status">{t('Updating add-ons…')}</p>}

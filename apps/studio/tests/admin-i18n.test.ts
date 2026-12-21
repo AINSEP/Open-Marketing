@@ -195,7 +195,8 @@ it('keeps the English labels in add-ons when rendered without a provider', async
   render(createElement(SkillsPage, studio.props));
   expect(screen.getByRole('tab', { name: 'Installed' })).toBeTruthy();
   expect(await screen.findByRole('heading', { name: 'No skills installed' })).toBeTruthy();
-  expect(screen.getByRole('searchbox', { name: 'Search add-ons' })).toBeTruthy();
+  expect(screen.getByRole('button', { name: 'Add a skill' })).toBeTruthy();
+  expect(screen.queryByRole('searchbox', { name: 'Search add-ons' })).toBeNull();
   studio.dispose();
 });
 

@@ -51,7 +51,7 @@ export interface WorkspaceCanvasModel {
   readonly emptyState: CanvasEmptyStateModel | null; readonly launches: readonly CampaignLaunchReviewProps[];
 }
 const emptyStates = {
-  creative: { message: "Your creative generation requests will appear here.", linkLabel: "Connect an account in Integrations", href: "#/addons/integrations", assistantLabel: "Ask the assistant to create an image" },
+  creative: { message: "Your creative generation requests will appear here.", linkLabel: "Connect an account in Connectors", href: "#/addons/integrations", assistantLabel: "Ask the assistant to create an image" },
   measure: { message: "Your reports and conversion results will appear here. Connect an account to start measurement.", linkLabel: "Review connections in Integrations", href: "#/addons/integrations", assistantLabel: "Ask the assistant about measurement setup" },
   connections: { message: "Your connected accounts will appear here. Open Integrations or ask the assistant to connect one.", linkLabel: "Manage connections in Integrations", href: "#/addons/integrations", assistantLabel: "Ask the assistant to connect an account" },
   plugins: { message: "Your available tools will appear here. Ask the assistant which plugins you need.", linkLabel: "Review connections in Integrations", href: "#/addons/integrations", assistantLabel: "Ask the assistant about available plugins" },

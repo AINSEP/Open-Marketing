@@ -129,7 +129,7 @@ it('updates the campaign accessible name in place and keeps its selection target
   host.api.addons!.list = async input => { await gate; return list(input); };
   try {
     render(createElement(Shell, host.props));
-    const pending = await screen.findByRole('link', { name: /Summer hats Channel unavailable Not finished: open to complete/ });
+    const pending = await screen.findByRole('link', { name: /Summer hats Not finished: open to complete/ });
     expect(pending.getAttribute('href')).toBe('#campaigns?campaign=campaign-1');
     expect(screen.queryByRole('link', { name: /Summer hats Search Ads/ })).toBeNull();
     await act(async () => { release(); });
@@ -237,4 +237,24 @@ it('opens the allowance setting and refreshes the Dashboard after a confirmed ch
     await userEvent.click(screen.getByRole('link', { name: 'Dashboard' }));
     expect(await screen.findByText('AI images and videos: $12.30 left today')).toBeDefined();
   } finally { host.dispose(); }
+});
+
+it('shows recent media while later pages are still arriving', async () => {
+  const host = await overviewHost({ complete: true });
+  let release: () => void = () => {};
+  const pending = new Promise<void>(resolve => { release = resolve; });
+  host.api.media!.list = async ({ cursor }) => {
+    if (!cursor) return ok({ value: { items: [media], cursor: media.id } });
+    await pending;
+    return ok({ value: { items: [], cursor: null } });
+  };
+  try {
+    render(createElement(Shell, host.props));
+    const widget = within(await screen.findByRole('region', { name: 'Recent media' }));
+    expect(await widget.findByRole('link', { name: media.title })).toBeTruthy();
+    expect(widget.queryByText('Loading media…')).toBeNull();
+  } finally {
+    await act(async () => { release(); });
+    host.dispose();
+  }
 });
