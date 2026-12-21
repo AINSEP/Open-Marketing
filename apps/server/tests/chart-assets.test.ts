@@ -1,4 +1,5 @@
 /** Written-only D4 fixtures: actual Jini admission and retained-byte HTTP boundaries, no vendors. */
+import { execFileSync } from 'node:child_process';
 import * as fs from 'node:fs/promises';
 import { createHash, randomUUID } from 'node:crypto';
 import { tmpdir } from 'node:os';
@@ -274,6 +275,15 @@ it.each(['charts-echarts', 'charts-chartjs'])('%s ships a standalone bundle with
     expect([...files.keys()].sort()).toEqual(['NOTICE', 'client/provider.js', 'client/styles.css', 'jini.plugin.json', 'server/index.mjs']);
     expect(() => verifyPluginSnapshotIntegrity({ files, integrity: manifest.integrity })).not.toThrow();
     expect(Buffer.from(files.get('server/index.mjs')!).toString()).not.toContain('import');
+});
+
+it.each(['charts-chartjs', 'charts-echarts', 'charts-recharts'])('%s retains its manifest integrity after a Windows-style Git checkout', id => {
+    const read = ({ path }: { path: string }) => execFileSync('git', [
+        '-c', 'core.autocrlf=true', 'cat-file', '--filters', `HEAD:content/plugins/${id}/0.1.0/${path}`,
+    ], { cwd: new URL('../../../', import.meta.url), maxBuffer: 16777216 });
+    const manifest = JSON.parse(read({ path: 'jini.plugin.json' }).toString('utf8')) as PluginManifest;
+    const files = new Map(Object.keys(manifest.integrity).map(path => [path, read({ path })]));
+    expect(() => verifyPluginSnapshotIntegrity({ files, integrity: manifest.integrity })).not.toThrow();
 });
 
 it('seeds all three chart plugins enabled and preserves revisions and owner disables on restart', async () => {
