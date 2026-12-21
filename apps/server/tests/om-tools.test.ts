@@ -2071,7 +2071,7 @@ it.each([
         expect(events.filter(({ operation }) => operation === 'om.tools.operation.save')).toEqual([{
             operation: 'om.tools.operation.save', outcome, correlationId: owner.correlationId,
             traceId: owner.traceId, runId: owner.runId, operationId: f.call.operationId,
-            errorClass, message: '[redacted]',
+            toolName: f.call.name, errorClass, message: '[redacted]',
         }]);
     } finally { await tools.dispose({}); await f.close(); }
 });
