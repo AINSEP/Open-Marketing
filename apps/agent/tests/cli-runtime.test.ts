@@ -239,6 +239,18 @@ for (const runtimeId of ['codex', 'claude']) it(runtimeId + ' actual Jini spawn 
  } finally { await f.close(); }
 });
 
+it.each(['codex', 'claude'])('launches %s with a scoped OM workspace cwd even with native tools enabled', async runtimeId => {
+ const f = await cliFixture({ adapter: 'jini', runtimeId });
+ Object.assign(f.context.cliLaunch, { nativeToolAccess: true, permissionMode: 'bypass', cliParity: true, settingSources: undefined,
+  nativeCapabilities: Object.fromEntries(Object.keys(f.context.cliLaunch.nativeCapabilities).map(key => [key, true])) });
+ try {
+  await f.runtime.startRun(f.request); await f.entered;
+  expect.soft(f.launches[0].cwd?.startsWith(join(f.root, '.om-session-'))).toBe(true);
+  if (runtimeId === 'claude') expect(f.launches[0].argv).toEqual(expect.arrayContaining(['--strict-mcp-config', '--mcp-config']));
+  await f.emitText({ text: 'Finished' }); await f.finish(); await f.ended;
+ } finally { await f.close(); }
+});
+
 it('launches the signed-in browser alongside the strict OM bridge with only observational Chrome tools allowed', async () => {
  const f = await cliFixture({ adapter: 'jini', runtimeId: 'claude' });
  Object.assign(f.context.cliLaunch, { nativeBrowserExtension: true });

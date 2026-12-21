@@ -2,7 +2,7 @@
 /** Executable OM composition. Server-issued run grants choose sandbox or the Jini model runtime. */
 import * as files from 'node:fs/promises';
 import { homedir } from 'node:os';
-import { dirname, isAbsolute } from 'node:path';
+import { dirname, isAbsolute, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createAgentRuntimeBindings, createNativeAgentRuntime, getRuntimeModelDiscoveryDeps } from '@jini-ai/agent-runtime';
 import { createAgentExecutor, createInMemoryEventLog, createRunLifecycle } from '@jini-ai/daemon';
@@ -116,7 +116,7 @@ async function main(): Promise<void> {
         deadline({ timeoutMs }) { const controller = new AbortController(); const timer = setTimeout(() => controller.abort(), timeoutMs);
             return { signal: controller.signal, dispose: () => clearTimeout(timer) }; } });
     const executorRuntime = createNodeCliExecutorPorts({ hostEnv: native.hostEnv });
-    const cli = createCliRuntime({ native, lifecycle, attachmentFiles: files, cwd: process.cwd(), nativeCwd: homedir(), system: modelClient.system, createExecutor: createAgentExecutor,
+    const cli = createCliRuntime({ native, lifecycle, attachmentFiles: files, cwd: join(dirname(config.value.OM_AGENT_CODEX_STORE), 'cli-workspaces'), system: modelClient.system, createExecutor: createAgentExecutor,
         observer, exitDeadline: modelClient.deadline,
         loginEnvironment: ({ env }) => readLoginShellEnvironment({ baseEnv: env, excludedPrefixes: ['OM_', 'JINI_'], excludedKeys: ['DATABASE_URL'], excludedSuffixes: ['_ROOT_KEY'] }),
         providerEnvSource,
