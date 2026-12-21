@@ -1045,6 +1045,22 @@ it('imports a scoped CSV attachment into Leads without treating reported consent
     } finally { await f.close(); }
 });
 
+it('imports lead rows directly and reports invalid rows without losing the rest', async () => {
+    const f = await fixture();
+    try {
+        const call = { name: 'om_leads_import', operationId: 'lead-import-rows', input: { rows: [
+            { name: 'River', source: 'Conference', email: 'river@example.test' },
+            { name: 'Sam', source: 'Referral', email: 'invalid' },
+            { name: 'River again', source: 'Conference', email: 'river@example.test' },
+        ] } };
+        const result = await f.tools.dispatch({ context: f.owner, call });
+        expect(result).toMatchObject({ ok: true, value: { status: 'completed', output: {
+            added: 1, rejected: [{ row: 2, reason: 'invalid_input' }, { row: 3, reason: 'conflict' }], cancelled: false,
+        } } });
+        expect(await f.tools.dispatch({ context: f.owner, call })).toEqual(result);
+    } finally { await f.close(); }
+});
+
 it('imports a CSV beyond the first page with stable row positions', async () => {
     const f = await fixture();
     try {
