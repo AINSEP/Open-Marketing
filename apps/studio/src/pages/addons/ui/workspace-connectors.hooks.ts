@@ -7,7 +7,7 @@ import { bindStudioConnectorCatalog, bindStudioConnectorInstaller, connectorErro
 type ConnectorPorts = Pick<ConnectorUiPorts, 'catalog' | 'installer'>;
 
 async function unavailable(): Promise<never> {
-  throw new Error('CONNECTOR_INSTALLER_UNAVAILABLE: The workspace server has no MCP connector service.');
+  throw new Error('CONNECTOR_INSTALLER_UNAVAILABLE: The workspace server has no connector service.');
 }
 
 const unavailablePorts: ConnectorPorts = {
@@ -35,12 +35,12 @@ export function useWorkspaceConnectors({ ports, t, host }: { ports?: ConnectorPo
     catalog: catalogPort,
     installer,
     copy: {
-      pageTitle: t('MCP connector catalog'),
+      pageTitle: t('Connector catalog'),
       settingsLink: '#/addons/agent-plugins',
       settingsLabel: t('Connect an ad or social account'),
       searchPlaceholder: t('Search connectors'),
       showCommunityLabel: t('Show community connectors'),
-      pasteUrlLabel: t('MCP server URL'),
+      pasteUrlLabel: t('Connector address (URL)'),
       urlPlaceholder: 'https://example.com/mcp',
       connectAction: t('Connect'),
       connectingAction: t('Connecting…'),
@@ -53,7 +53,7 @@ export function useWorkspaceConnectors({ ports, t, host }: { ports?: ConnectorPo
       loadingState: t('Loading connectors…'),
       errorState: connectorErrorText({ message: catalog.error?.message ?? t('The connector catalog is unavailable.'),
         code: catalog.error && 'code' in catalog.error ? catalog.error.code : undefined, fallbackCode: 'CONNECTOR_REGISTRY_UNAVAILABLE' }),
-      invalidUrl: t('Enter a valid HTTPS MCP server URL.'),
+      invalidUrl: t('Enter a valid HTTPS connector address.'),
       retryAction: t('Retry'),
       checkSignInAction: t('Check sign-in status'),
     },

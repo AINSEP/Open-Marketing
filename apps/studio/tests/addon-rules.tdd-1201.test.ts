@@ -66,3 +66,8 @@ it('shows only the summary of a templated tool description on an add-on card', (
   expect(addonDescription({ description: 'Read the LINE Ads guide.\nUse when: setting up LINE Ads.\nReturns: Guide text.\nFails when: om_campaigns_list is unavailable.' }))
     .toBe('Read the LINE Ads guide.');
 });
+
+it('uses plain Studio copy for the bundled connectors plugin summary', () => {
+  expect(addonDescription({ description: 'Find and connect MCP servers with owner selection.\nUse when: The owner wants to discover or install an MCP connector.' }))
+    .toBe('Finds apps to connect and connects the one you choose.');
+});

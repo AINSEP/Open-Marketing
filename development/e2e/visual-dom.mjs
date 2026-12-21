@@ -23,7 +23,8 @@ export function inspectDom({ dark }) {
     const label = element.getAttribute('aria-label') ?? '';
     const copy = (own + ' ' + label).trim();
     if (!copy) return;
-    if (!element.closest(allow) && (jargon.test(copy) || rawId.test(copy))) problems.add('Internal copy: ' + copy.slice(0, 110));
+    // The owner approved the exact “Connectors (MCP)” label on 12-20.
+    if (!element.closest(allow) && (jargon.test(copy.replaceAll('Connectors (MCP)', ' ')) || rawId.test(copy))) problems.add('Internal copy: ' + copy.slice(0, 110));
     if (dark && own && !element.closest(':disabled, [aria-disabled="true"]')) checkContrast({ element, style, own });
     if (element.matches('a[href], button, input, select, [role=tab]')) checkControl({ element, copy });
   }
