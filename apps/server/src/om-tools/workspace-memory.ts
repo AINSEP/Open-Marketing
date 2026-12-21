@@ -35,13 +35,19 @@ Fails when: The topic or fact is invalid.`,
             search: { keywords: ['remember business fact', 'Open Marketing assistant memory', 'save workspace fact'],
                 queries: ['Remember this date for later.', 'Save this in Open Marketing memory.'] } },
         serviceDefinition({ name: 'om_memory_list', policy: 'read',
-            capability: 'Find business fact topics stored in Open Marketing workspace memory. Returns up to 100 topics to read with om_memory_get.',
+            capability: `List saved business fact topics in this Open Marketing workspace.
+Use when: You need to find the ID of a remembered fact.
+Returns: Up to 100 saved topics in this workspace.
+Fails when: The workspace note store cannot be read.`,
             schema: z.strictObject({}), async invoke({ context: { scope } }) {
                 const entries = await notes.listActiveEntries({ dataDir: workspaceRoot({ stateRoot, scope }) });
                 return { ok: true, value: { items: entries.slice(0, 100) } };
             } }),
         serviceDefinition({ name: 'om_memory_get', policy: 'read',
-            capability: 'Read a business fact from Open Marketing workspace memory by its saved note ID. List topics with om_memory_list.',
+            capability: `Read a saved business fact by its note ID.
+Use when: You have the note ID of a fact to recall. Find IDs with om_memory_list.
+Returns: The saved note, or found: false if the note is missing.
+Fails when: The note ID is invalid or the workspace note store cannot be read.`,
             schema: z.strictObject({ id: idSchema.describe('Saved OM memory note ID.') }), async invoke({ context: { scope }, value }) {
                 const note = await notes.readEntry({ dataDir: workspaceRoot({ stateRoot, scope }), id: value.id });
                 return { ok: true, value: note ?? { found: false } };
