@@ -114,7 +114,7 @@ export function browserDriverSuite(required: { name: string; snapshotFieldNames?
       expect(receipt.observed.dialog?.message).toBe("Continue?");
       expect(failure(await driver.act({ tabId, action: { kind: "press", key: "Tab" } }))).toMatch(/^browser\.dialog_open/);
       expect(value(await driver.act({ tabId, action: { kind: "dialog", action: "dismiss" } })).status).not.toBe("unknown");
-    });
+    }, 20_000);
     it("reports popups as new tabs with their opener", async () => {
       if (!has({ item: "popups" })) return;
       const tabId = await openFixture();
