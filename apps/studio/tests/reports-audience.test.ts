@@ -132,3 +132,35 @@ it('reports an unavailable audience instead of an empty one', async () => {
   expect(screen.queryByText('No people match.')).toBeNull();
   f.toolOperations.dispose();
 });
+
+it('shows only the Audience loading state on first paint', async () => {
+  const f = setup({ outputs: {} });
+  try {
+    render(createElement(AudiencePage, { api: f.api, runtime: f.runtime }));
+    expect(screen.getByRole('status').textContent).toContain('Loading audience');
+    expect(screen.queryByRole('table')).toBeNull();
+    await screen.findByRole('alert');
+  } finally { f.toolOperations.dispose(); }
+});
+
+it('scrolls the selected lead heading into view and focuses it', async () => {
+  const f = setup({ outputs: {
+    om_leads_list: () => ({ items: [lead({ id: 'a', name: 'Ada' })], cursor: null }),
+    om_contacts_list: () => ({ items: [], cursor: null }),
+    om_audience_segments_list: () => ({ items: [], cursor: null }),
+  } });
+  const scroll = vi.fn();
+  const original = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'scrollIntoView');
+  Object.defineProperty(HTMLElement.prototype, 'scrollIntoView', { configurable: true, value: scroll });
+  try {
+    render(createElement(AudiencePage, { api: f.api, runtime: f.runtime }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Ada' }));
+    const heading = within(screen.getByRole('complementary', { name: 'Details' })).getByRole('heading', { name: 'Ada' });
+    expect(document.activeElement).toBe(heading);
+    expect(scroll.mock.instances).toContain(heading);
+  } finally {
+    if (original) Object.defineProperty(HTMLElement.prototype, 'scrollIntoView', original);
+    else Reflect.deleteProperty(HTMLElement.prototype, 'scrollIntoView');
+    f.toolOperations.dispose();
+  }
+});

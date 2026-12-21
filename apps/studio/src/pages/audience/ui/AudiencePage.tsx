@@ -1,6 +1,7 @@
-import { useI18n, useT } from '@jini-ai/ui';
+import { RemixIcon, useI18n, useT } from '@jini-ai/ui';
 import { agentHandle, agentHandleSegment } from '@jini-ai/core/agent-handles';
-import { useAudience } from '../model/audience.hooks.js';
+import { IconButton } from '@jini-ai/ui-kit/react';
+import { useAudience, useDetailHeading } from '../model/audience.hooks.js';
 import type { AudienceProps, AudienceRowView, Segment } from '../model/audience.hooks.js';
 import './audience.css';
 
@@ -10,6 +11,8 @@ type Audience = ReturnType<typeof useAudience>;
 export function AudiencePage(props: AudienceProps) {
   const t = useT();
   const audience = useAudience(props);
+  const heading = useDetailHeading({ selection: audience.selection });
+  if (audience.initialLoading) return <section className="settings-card audience-page" aria-label={t('Audience')}><Status audience={audience} /></section>;
   const empty = !audience.busy && !audience.error && audience.rows.length === 0;
   return <section className="settings-card audience-page" aria-label={t('Audience')}>
     <form className="audience-filters" onSubmit={audience.search} role="search">
@@ -27,8 +30,8 @@ export function AudiencePage(props: AudienceProps) {
         <th scope="col">{t('Full name')}</th><th scope="col">{t('Source')}</th><th scope="col">{t('Stage')}</th><th scope="col">{t('Tags')}</th><th scope="col">{t('Added')}</th>
       </tr></thead><tbody>{audience.rows.map(renderRow)}</tbody></table>
     </div>
-    {audience.contact && <ContactDetail contact={audience.contact} />}
-    {audience.detail && <Detail detail={audience.detail} busy={audience.busy} />}
+    {audience.contact && <ContactDetail contact={audience.contact} heading={heading} />}
+    {audience.detail && <Detail detail={audience.detail} busy={audience.busy} heading={heading} />}
   </section>;
 }
 
@@ -61,30 +64,34 @@ function Row({ row }: { row: AudienceRowView }) {
   </tr>;
 }
 
-function ContactDetail({ contact }: { contact: NonNullable<Audience['contact']> }) {
+type DetailHeading = { heading: ReturnType<typeof useDetailHeading> };
+
+function ContactDetail({ contact, heading }: DetailHeading & { contact: NonNullable<Audience['contact']> }) {
   const { t, locale } = useI18n();
   return <aside className="audience-detail" aria-label={t('Details')}>
-    <h3>{t('Contact without a lead')}</h3>
+    <h3 ref={heading} tabIndex={-1}>{t('Contact without a lead')}</h3>
     {contact.createdAt > 0 && <p>{t('Added')}: {new Intl.DateTimeFormat(locale, { dateStyle: 'medium' }).format(contact.createdAt)}</p>}
   </aside>;
 }
 
-function Detail({ detail, busy }: { detail: NonNullable<Audience['detail']>; busy: boolean }) {
+function Detail({ detail, busy, heading }: DetailHeading & { detail: NonNullable<Audience['detail']>; busy: boolean }) {
   const t = useT();
   return <aside className="audience-detail" aria-label={t('Details')}>
-    <h3>{detail.name ?? t('Unnamed lead')}</h3>
+    <h3 ref={heading} tabIndex={-1}>{detail.name ?? t('Unnamed lead')}</h3>
     {detail.source && <p>{t('Source')}: {detail.source}</p>}
-    <ul aria-label={t('Tags')}>{detail.tags.map(renderTag)}</ul>
-    <form onSubmit={detail.onAddTag}>
-      <label>{t('New tag')} <input className="jini-input" name="tag" maxLength={64} required /></label>
-      <button type="submit" disabled={busy}>{t('Add tag')}</button>
-    </form>
+    <div className="audience-tag-editor">
+      {detail.tags.length > 0 && <ul className="audience-tags" aria-label={t('Tags')}>{detail.tags.map(renderTag)}</ul>}
+      <form onSubmit={detail.onAddTag}>
+        <input aria-label={t('New tag')} placeholder={t('New tag')} className="jini-input" name="tag" maxLength={64} required />
+        <IconButton type="submit" variant="ghost" label={t('Add tag')} disabled={busy}><RemixIcon name="add-line" size={18} /></IconButton>
+      </form>
+    </div>
   </aside>;
 }
 
 function TagItem({ item }: { item: NonNullable<Audience['detail']>['tags'][number] }) {
   const t = useT();
-  return <li>{item.tag} <button type="button" onClick={item.onRemove} aria-label={t('Remove tag {tag}', { tag: item.tag })}>{t('Remove')}</button></li>;
+  return <li className="audience-tag">{item.tag}<IconButton variant="ghost" label={t('Remove tag {tag}', { tag: item.tag })} onPress={item.onRemove}><RemixIcon name="close-line" size={16} /></IconButton></li>;
 }
 
 function SegmentActions({ actions, busy }: { actions: NonNullable<Audience['actions']>; busy: boolean }) {

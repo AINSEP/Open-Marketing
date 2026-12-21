@@ -1,6 +1,6 @@
 /** Audience: contacts and leads in one list, with search, saved segments, a detail panel with tag
  * editing, and sending a segment to an ad-platform custom audience (owner-approved on the server). */
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import type { ChangeEvent, FormEvent } from 'react';
 import { z } from 'zod';
 import { idSchema } from '@open-marketing/contracts';
@@ -74,11 +74,20 @@ function rowView({ row, select }: { row: AudienceRow; select: (input: { id: stri
 }
 export type AudienceRowView = ReturnType<typeof rowView>;
 
+export function useDetailHeading({ selection }: { selection: string }) {
+  return useCallback((heading: HTMLHeadingElement | null) => {
+    if (!heading || !selection) return;
+    heading.focus({ preventScroll: true });
+    heading.scrollIntoView?.({ block: 'nearest' });
+  }, [selection]);
+}
+
 /** @example const audience = useAudience({ api, runtime }) */
 export function useAudience(required: AudienceProps) {
   const { api, runtime } = required;
   const [filters, setFilters] = useState<Filters>({ query: '', segmentId: '' });
-  const [snapshot, setSnapshot] = useState<Snapshot>({ leads: [], contacts: [], segments: [] });
+  const [loaded, setSnapshot] = useState<Snapshot | null>(null);
+  const snapshot = loaded ?? { leads: [], contacts: [], segments: [] };
   const [selected, setSelected] = useState('');
   const [busy, setBusy] = useState(true);
   const [error, setError] = useState('');
@@ -146,6 +155,6 @@ export function useAudience(required: AudienceProps) {
     tags: (lead.tags ?? []).map(tag => ({ tag, onRemove: () => void changeTag({ lead, tag, present: false }) })),
     onAddTag: (event: FormEvent<HTMLFormElement>) => addTag({ event, lead }) };
   const actions = segment && { name: segment.name, onSend: (event: FormEvent<HTMLFormElement>) => void send({ event, segment }), onDelete: () => void removeSegment({ segment }) };
-  return { rows: rows.map(row => rowView({ row, select: ({ id }) => setSelected(id) })), segments: snapshot.segments, actions, detail, contact: chosen?.kind === 'contact' ? chosen : null, filters,
+  return { rows: rows.map(row => rowView({ row, select: ({ id }) => setSelected(id) })), segments: snapshot.segments, actions, detail, contact: chosen?.kind === 'contact' ? chosen : null, filters, initialLoading: !loaded && busy, selection: selected,
     busy: busy || operation.waiting, error, notice, search, chooseSegment };
 }
