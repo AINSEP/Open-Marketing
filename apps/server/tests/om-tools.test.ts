@@ -742,8 +742,21 @@ it('observes a thrown tool error class with a redacted message and preserves the
         expect(events.filter(({ operation }) => operation === 'om.tools.invoke')).toEqual([{
             operation: 'om.tools.invoke', outcome: 'unavailable', correlationId: agent.correlationId,
             traceId: agent.traceId, runId: agent.runId, operationId: f.call.operationId,
-            errorClass: 'TypeError', message: '[redacted]',
+            toolName: f.call.name, errorClass: 'TypeError', message: '[redacted]',
         }]);
+    } finally { await f.tools.dispose({}); }
+});
+
+it('logs the tool name and cause for a typed invocation failure', async () => {
+    const events: ObserverEvent[] = [];
+    const f = fixture({ observer: { observe(event) { events.push(event); } } });
+    f.definition.invoke = async () => ({ ok: false, error: { code: 'unavailable', message: 'Private fixture detail', retryable: false } });
+    try {
+        value({ result: await f.tools.dispatch({ context: agent, call: f.call }) });
+        await f.answer();
+        expect(events).toContainEqual(expect.objectContaining({ operation: 'om.tools.invoke',
+            toolName: f.call.name, outcome: 'unavailable', errorClass: 'AppError' }));
+        expect(JSON.stringify(events)).not.toContain('Private fixture detail');
     } finally { await f.tools.dispose({}); }
 });
 
