@@ -131,6 +131,10 @@ function watchChild(required: { child: Child; effects: ServerEffects; bootTimeou
  };
 }
 
+/** Boot readiness deadline. A real workspace restores every installed MCP add-on before OM_READY; on an Intel Mac
+ * with ~70 connectors that took ~55 s, so 60 s killed the app on every launch. Five minutes leaves room for slow disks. */
+export const DEFAULT_BOOT_TIMEOUT_MS = 300_000;
+
 type Owned = { child: Child; watch: ReturnType<typeof watchChild> };
 
 /** The child's IPC channel when it was spawned with an "ipc" stdio slot. Sends after disconnect are dropped. */
@@ -204,7 +208,7 @@ export function createServerSupervisor(required: ServerEffects & { nodeExecutabl
  async function startNow(): Promise<Outcome<ServerReady>> {
   try {
    const child = required.spawn({ nodeExecutable: required.nodeExecutable, serverEntry: required.serverEntry, env: { OM_MODE: "local-sandbox", OM_DESKTOP_PID: String(process.pid), OM_STATE_ROOT: required.stateRoot, OM_HOST: "127.0.0.1", OM_PORT: "0" } });
-   owned = { child, watch: watchChild({ child, effects: required, bootTimeoutMs: options.bootTimeoutMs ?? 60_000 }) };
+   owned = { child, watch: watchChild({ child, effects: required, bootTimeoutMs: options.bootTimeoutMs ?? DEFAULT_BOOT_TIMEOUT_MS }) };
   } catch {
    return failure({ message: "Unable to spawn the configured OM server" });
   }

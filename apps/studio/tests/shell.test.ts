@@ -603,7 +603,7 @@ it("collapses each group with the keyboard and keeps Creative navigable", async 
     expect(screen.getByRole("link", { name: "Dashboard" }).getAttribute("href")).toBe("#workspaces");
     await user.keyboard(" "); expect(group.getAttribute("aria-expanded")).toBe("true");
     const creative = screen.getByRole("link", { name: "Creative" });
-    expect(creative.textContent).not.toContain("Soon"); expect(creative.querySelector("svg")?.getAttribute("stroke-width")).toBe("1.75");
+    expect(creative.textContent).toContain("Soon"); expect(creative.querySelector("svg")?.getAttribute("stroke-width")).toBe("1.75");
     creative.focus(); await user.keyboard("{Enter}");
     expect(host.route()).toBe("creative"); expect(creative.getAttribute("aria-current")).toBe("page");
     expect(document.activeElement).toBe(screen.getByRole("heading", { name: "Creative", level: 1 }));

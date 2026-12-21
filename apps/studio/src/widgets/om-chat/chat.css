@@ -135,6 +135,11 @@ body:has(.om-jini-chat) .jini-runtime-dropup {
 }
 /* Keep room for the file name and size beside the remove button. */
 body:has(.om-jini-chat) .jini-attachment-tray .jini-attachment-chip { min-width:min(100%,160px); max-width:100%; }
+/* Text and CSV previews: the "truncated" note sits above the file, and the file fills a large dialog with one row per line. */
+body:has(.om-jini-chat) .jini-attachment-preview-dialog:has(.jini-attachment-preview-text) { width: min(96vw, 1400px); height: 90vh; max-height: 90vh }
+body:has(.om-jini-chat) .jini-attachment-preview-body:has(.jini-attachment-preview-text) { flex-direction: column; align-items: stretch; justify-content: flex-start; gap: var(--jini-space-2) }
+body:has(.om-jini-chat) .jini-attachment-preview-body .jini-attachment-preview-truncated { order: -1; margin: 0; text-align: start }
+body:has(.om-jini-chat) .jini-attachment-preview-body .jini-attachment-preview-text { flex: 1; min-height: 0; max-height: none; white-space: pre; word-break: normal }
 /* Long runtime status truncates instead of overlapping the agent name. */
 body:has(.om-jini-chat) .jini-runtime-agent__copy { flex:0 0 auto; }
 body:has(.om-jini-chat) .jini-runtime-agent__status { flex:1 1 0; min-width:0; padding-inline-start:var(--jini-space-3); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; text-align:end; }
