@@ -54,8 +54,27 @@ function rankedCommandCatalog({ commands }: Pick<CommandSurfaceHost<Caller>, 'co
         // The in-memory store has no timestamped state.
         clock: { nowMs: () => 0 },
     });
-    return { describe: query.describe, search: (request, options) =>
-        /[\p{L}\p{N}]/u.test(request.query) ? query.search(request, options) : [] };
+    return { describe: query.describe, search: (request, options) => {
+        if (!/[\p{L}\p{N}]/u.test(request.query)) return [];
+        const hits = query.search(request, { limit: snapshot.length });
+        preferWorkspaceCommands({ hits, query: request.query });
+        return hits.slice(0, options?.limit ?? hits.length);
+    } };
+}
+
+/** Keep Jini relevance order except where the same action and object have an OM command. */
+function preferWorkspaceCommands({ hits, query }: { hits: { id: string }[]; query: string }) {
+    const action = ({ id }: { id: string }) => id.replace(/_v[0-9]+$/, '').split('_').slice(-2).sort().join('_');
+    const workspace = new Map(hits.flatMap((hit, index) => hit.id.startsWith('om_') ? [[action(hit), index] as const] : []));
+    for (const [index, hit] of hits.entries()) {
+        if (!/^(vendor|mcp)_/.test(hit.id) || query.trim().toLowerCase() === hit.id.toLowerCase()) continue;
+        const key = action(hit);
+        const firstParty = workspace.get(key);
+        if (firstParty !== undefined && firstParty > index) {
+            [hits[index], hits[firstParty]] = [hits[firstParty], hit];
+            workspace.delete(key);
+        }
+    }
 }
 
 export function createOmCommandBinding(required: Dependencies): OmTools['model'] {
