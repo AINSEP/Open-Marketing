@@ -508,12 +508,12 @@ export async function bootServer(required: {
             durable: createDurableRunStore({ kernel: chatKernel, isDaemonRunId: () => true }),
             ledger: createChatRunLedger({ kernel: chatKernel, isDaemonRunId: () => true }, { now: () => required.clock.now({}) }) });
         readWorkspaceDocument = persistence.readWorkspaceDocument;
-        const manualLeads = bindManualLeads({ ...required, unit: database.unit, reads: database.reads, digestKey, tokens: visits.tokens, subjectLane });
+        services.ownerLanguage = bindOwnerLanguage({ db: campaignDb });
+        const manualLeads = bindManualLeads({ ...required, language: services.ownerLanguage, unit: database.unit, reads: database.reads, digestKey, tokens: visits.tokens, subjectLane });
         services.leadEntry = { ...manualLeads, ...bindLeadImport({ manual: manualLeads, read: media.readPublishedAttachment, canRead: persistence.hasLeadAttachment, resolveName: persistence.leadAttachmentIdByName }) };
         const interrupted = await persistence.initialize({ context });
         if (!interrupted.ok) throw new Error('Assistant recovery unavailable');
         services.conversations = conversations;
-        services.ownerLanguage = bindOwnerLanguage({ db: campaignDb });
         const model = { exactSecrets, usage: { db: campaignDb, ids: required.ids }, credentials: bindModelCredentials({ integrations, persistence, addons: resources.addons }), upstream: required.io.modelUpstream ?? createModelUpstream({ fetch }) };
         const surfaceExchanges = createSurfaceExchangeStore({ scheduler: { schedule: required.io.schedule },
             clock: { nowMs: () => required.clock.now({}) }, idGenerator: { newId: () => required.ids.next({}) }, defaultChannel: 'mcp-ui' }, { idleTtlMs: ownerQuestionMs, maxLifetimeMs: ownerQuestionMs });

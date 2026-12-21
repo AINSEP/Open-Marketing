@@ -26,6 +26,7 @@ import { bindLocalAccessSettings } from '../src/composition/local-access-setting
 import { bindServerDatabase, provisionWorkspace } from '../src/composition/database.js';
 import { migrationManifest } from '../src/composition/migrations.js';
 import { bindIdentity, createVisitTokens } from '../src/composition/identity.js';
+import { bindOwnerLanguage } from '../src/owner-language.js';
 import { bindManualLeads } from '../src/composition/manual-leads.js';
 import { bindOrganicSchedules } from '../src/composition/organic-schedules.js';
 import { bindLeadImport } from '../src/composition/lead-import.js';
@@ -117,12 +118,13 @@ async function fixture(required: { decodeWithSharp?: boolean; render?: SandboxIm
         } }, decode: required.decodeWithSharp ? nativeMediaEffects.decode : async () => ({ width: 1, height: 1, frames: 1 }) };
     const media = bindCatalogMedia({ db: campaignDb, context: owner, clock, ids, observer, audit, effects: mediaEffects });
     const creative = bindSandboxCreative({ unit: database.unit, media, safetyRepo: safety, confirmations, clock, ids, observer, audit, render: required.render });
-    const manual = bindManualLeads({ unit: database.unit, reads: database.reads, clock, ids, observer, digestKey: new Uint8Array([1, 2, 3]), tokens: visits.tokens, subjectLane });
+    const ownerLanguage = bindOwnerLanguage({ db: campaignDb });
+    const manual = bindManualLeads({ language: ownerLanguage, unit: database.unit, reads: database.reads, clock, ids, observer, digestKey: new Uint8Array([1, 2, 3]), tokens: visits.tokens, subjectLane });
     const leadEntry = { ...manual, ...bindLeadImport({ manual, read: media.readAttachment, canRead: async ({ context }) => context.principal.kind === 'owner' }) };
     const organicSchedules = bindOrganicSchedules({ unit: database.unit, clock, ids, observer, owner,
         definitions: async () => ({ ok: true, value: required.publisher ? [required.publisher] : [] }),
         dispatch: input => tools.dispatch(input), operation: input => tools.operation(input) });
-    const services: OwnerServices & OmFeatureServices = { organicSchedules, campaigns, safety, confirmations, contacts: identity.contacts, forms: forms.forms, leads: forms.leads, leadEntry, webEvents: identity.webEvents,
+    const services: OwnerServices & OmFeatureServices = { organicSchedules, campaigns, safety, confirmations, ownerLanguage, contacts: identity.contacts, forms: forms.forms, leads: forms.leads, leadEntry, webEvents: identity.webEvents,
         privacy: privacy.privacy, audit, creative, media, ...bindCatalogScope({ database, safetyDb, clock, ids, observer, timezone: 'UTC' }),
         campaignWorkflow: bindSandboxCampaigns({ unit: database.unit, repo: campaigns, safety, clock, ids, observer, audit, media }),
         measure: bindCatalogMeasure({ repo: measureRepo, links, reports: sandboxPlatformReports({ clock, ids }), clock, observer }) };
@@ -1014,6 +1016,30 @@ it('adds a named manual lead with declared consent without creating sending auth
         const policy = value({ result: await f.identity.policy.snapshot({ context: f.owner, subjectId: subject.subjectId }) });
         expect(policy.consents).toEqual([]);
         expect(JSON.stringify(added)).not.toContain(input.email);
+    } finally { await f.close(); }
+});
+
+it('normalizes national phones and keeps lead and contact records with a rejected phone', async () => {
+    const f = await fixture();
+    try {
+        expect(await f.call({ name: 'om_leads_add', input: { name: 'Pat', phone: '(415) 555-0123',
+            source: 'Conference', consent: 'unknown' } })).toMatchObject({ status: 'completed' });
+        expect(await f.call({ name: 'om_contacts_resolve', input: { identifier: { kind: 'phone', raw: '415-555-0123' } } }))
+            .toMatchObject({ status: 'completed', output: { subjectId: expect.any(String) } });
+        expect(await f.call({ name: 'om_leads_add', input: { name: 'Riley', email: 'riley@example.test', phone: '555-0102',
+            source: 'Referral', consent: 'unknown' } })).toMatchObject({ status: 'completed', output: {
+                manual: { name: 'Riley' }, warnings: [{ path: 'phone', reason: 'needs a valid number with an area code or country code' }],
+            } });
+        expect(await f.call({ name: 'om_contacts_upsert', input: { identifiers: [
+            { kind: 'email', raw: 'sam@example.test' }, { kind: 'phone', raw: '(555) 010-2222' },
+        ] } })).toMatchObject({ status: 'completed', output: { subjectId: expect.any(String),
+            warnings: [{ path: 'identifiers[1].raw', reason: 'needs a valid number with an area code or country code' }],
+        } });
+        await f.services.ownerLanguage!.write({ scope: f.owner.scope, locale: 'fr' });
+        expect(await f.call({ name: 'om_leads_add', input: { name: 'Camille', phone: '06 12 34 56 78',
+            source: 'Conference', consent: 'unknown' } })).toMatchObject({ status: 'completed' });
+        expect(await f.call({ name: 'om_contacts_resolve', input: { identifier: { kind: 'phone', raw: '+33612345678' } } }))
+            .toMatchObject({ status: 'completed', output: { subjectId: expect.any(String) } });
     } finally { await f.close(); }
 });
 

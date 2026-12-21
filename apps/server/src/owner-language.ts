@@ -1,5 +1,6 @@
-import { localeSchema, parseBoundary } from '@open-marketing/contracts';
+import { localeSchema, parseBoundary, phoneValidationReason } from '@open-marketing/contracts';
 import type { Locale, Outcome, Scope, SqlSession } from '@open-marketing/contracts';
+import { normalizePhoneE164 } from '@open-marketing/contacts';
 import { localFailure } from './composition/local-auth.js';
 
 const key = 'core.language.locale';
@@ -37,4 +38,14 @@ export function bindOwnerLanguage({ db }: Pick<ScopedSettings, 'db'>) {
   read: ({ scope }: { scope: Scope }) => readOwnerLanguage({ db, scope }),
   write: ({ scope, locale }: { scope: Scope; locale: Locale }) => writeOwnerLanguage({ db, scope, locale }),
  };
+}
+
+/** Interpret national phones with the persisted workspace language; bare English defaults to US. */
+export async function workspacePhone({ raw, path, scope, language }: { raw: string; path: string; scope: Scope;
+ language?: Pick<ReturnType<typeof bindOwnerLanguage>, 'read'> }): Promise<Outcome<string>> {
+ const locale = await language?.read({ scope });
+ if (locale && !locale.ok) return locale;
+ const country = new Intl.Locale(locale?.value ?? 'en').maximize().region ?? 'US';
+ const phone = normalizePhoneE164({ raw }, { country });
+ return phone.ok ? phone : localFailure({ code: 'invalid_input', message: path + ': ' + phoneValidationReason });
 }

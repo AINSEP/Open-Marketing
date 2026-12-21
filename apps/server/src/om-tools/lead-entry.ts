@@ -12,7 +12,7 @@ export function leadEntryDefinitions({ leadEntry }: { leadEntry?: LeadEntry }) {
     if (!leadEntry) return [];
     return [
         { ...serviceDefinition({ name: 'om_leads_add', capability: `Add one person to the lead inbox by hand.
-Use when: You have the person's name and email or international phone number to record as a new enquiry.
+Use when: You have the person's name and email or phone number to record as a new enquiry.
 Don't use when: You have an attached spreadsheet of leads — use om_leads_import instead.
 Arguments: Enter the original source and declared consent. Use unknown unless the contact's consent is known.
 Returns: The new lead with leadId and revision. Use leadId to read it or change its stage.

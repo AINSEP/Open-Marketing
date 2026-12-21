@@ -54,6 +54,8 @@ export const studioToolFailureText = {
  chartFallback: 'The chart could not be rendered. Studio displays its data as a table fallback.',
 } as const;
 
+export const phoneValidationReason = 'needs a valid number with an area code or country code';
+
 const studioToolFailureReasonSchema = z.union([
  z.literal(studioToolFailureText.chartFallback),
  z.templateLiteral(['Invalid ', z.enum(['query', 'query.tab']), studioToolFailureText.query]),
@@ -77,7 +79,7 @@ export const toolFailureDetailSchema = z.union([
   z.string().regex(/^(?=.{1,160}$)[A-Za-z_][A-Za-z0-9_]*(?:\.[A-Za-z_][A-Za-z0-9_]*|\[[0-9]{1,6}\])*$/),
   ': ',
   z.enum(['must not be empty', 'is below the minimum', 'exceeds the maximum', 'use a supported value',
-   'has the wrong type or is missing', 'has an invalid format', 'needs a country code such as +1']),
+   'has the wrong type or is missing', 'has an invalid format', phoneValidationReason]),
  ]),
  studioToolFailureReasonSchema,
  z.templateLiteral(['Missing: ', campaignMissingItemSchema, missingCampaignFields]),
