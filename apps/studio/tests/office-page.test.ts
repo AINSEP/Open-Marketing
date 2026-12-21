@@ -1,0 +1,221 @@
+/** @vitest-environment jsdom */
+import { createElement } from 'react';
+import { act, cleanup, screen, waitFor, within } from '@testing-library/react';
+import { userEvent } from '@testing-library/user-event';
+import type { OfficePage as OfficePageData, OfficeReply, Outcome } from '@open-marketing/contracts';
+import { afterEach, expect, it, vi } from 'vitest';
+import { Shell } from '../src/app/shell/Shell.js';
+import { browserRoutes } from '../src/composition/adapters/browser.js';
+import { createNavigationController } from '../src/features/navigate/index.js';
+import { SOON_TARGETS } from '../src/shared/navigation/index.js';
+import { OfficePage, createBrowserOfficeHost } from '../src/pages/office/index.js';
+import type { StudioOfficeHost } from '../src/pages/office/index.js';
+import { deckDeletion, deckWrites, officeInvoke, officeRoute } from '../src/pages/office/model/office.js';
+import { createSampleStudioApi, createStudioToolOperations } from '../src/shared/api/index.js';
+import { currentRoute, installCleanRoutes } from '../src/shared/ui/route-location.js';
+import { settledWrites } from '../src/shared/ui/plugin-page.js';
+import type { PluginPageChat } from '../src/shared/ui/plugin-page.js';
+import { renderWithStudioUi as render } from './support/render.js';
+import { testRuntime } from './support/runtime.js';
+import { testStudio } from './support/studio.js';
+
+afterEach(() => { cleanup(); window.history.replaceState(null, '', '/'); });
+
+const assets = '/api/addons/v1/office-assets';
+const page: OfficePageData = {
+  html: '<section class="jini-office" aria-label="Office"></section>',
+  assets: [assets + '/ui/office.css', assets + '/ui/office.mjs', assets + '/slides/page.mjs'],
+};
+
+it('opens Slides as a real page, not a Soon placeholder, and sends the owner to Agent Plugins when it is off', async () => {
+  expect(SOON_TARGETS.has('/slides')).toBe(false);
+  const host = testStudio({ hashRoutes: true });
+  try {
+    const user = userEvent.setup();
+    render(createElement(Shell, host.props));
+    await user.click(await screen.findByRole('link', { name: 'Slides' }));
+    expect(currentRoute()).toBe('#/slides');
+    const main = screen.getByRole('main', { name: 'Workspace canvas' });
+    const note = await within(main).findByRole('note');
+    expect(note.textContent).toContain('Turn on the Office agent plugin to make slide decks here.');
+    expect(within(note).getByRole('link', { name: 'Open Agent Plugins' }).getAttribute('href')).toBe('#/addons/agent-plugins');
+    expect(main.querySelector('[data-planned-sketch]')).toBeNull();
+  } finally { host.dispose(); }
+});
+
+it('reads the open deck and the presenter windows from the address', () => {
+  expect(officeRoute({ hash: '#/slides' })).toEqual({ piece: 'slides', view: 'list' });
+  expect(officeRoute({ hash: '#/slides/q3-report' })).toEqual({ piece: 'slides', view: 'editor', params: { ref: 'q3-report' } });
+  expect(officeRoute({ hash: '#/slides/q3-report/present/audience/s2' })).toEqual({ piece: 'slides', view: 'audience', params: { ref: 'q3-report', slideId: 's2' } });
+  expect(officeRoute({ hash: '#/slides/q3-report/present/other/s2' })).toEqual({ piece: 'slides', view: 'editor', params: { ref: 'q3-report' } });
+  expect(officeRoute({ hash: '#campaigns' })).toEqual({ piece: 'slides', view: 'list' });
+});
+
+/** One page load: the clean-path rewrite and the navigation controller main.ts starts, on the real history. */
+function loadStudio() {
+  const uninstall = installCleanRoutes();
+  const { runtime } = testRuntime();
+  const navigation = createNavigationController({ browser: browserRoutes({ host: window }), timers: runtime.timers, timeoutMs: 5000 });
+  return { navigation, close: () => { navigation.dispose(); uninstall(); } };
+}
+
+it("keeps Jini's deck address through a reload, and Back returns to the page before it", async () => {
+  window.history.pushState(null, '', '/chat');
+  const first = loadStudio();
+  expect(first.navigation.getSnapshot()).toBe('/chat');
+  window.location.hash = '#/slides/q3-report';
+  await waitFor(() => expect(first.navigation.getSnapshot()).toBe('/slides'));
+  expect(currentRoute()).toBe('#/slides/q3-report');
+  first.close();
+
+  const reloaded = loadStudio();
+  try {
+    expect(reloaded.navigation.getSnapshot()).toBe('/slides');
+    expect(officeRoute({ hash: currentRoute() })).toMatchObject({ view: 'editor', params: { ref: 'q3-report' } });
+    window.history.back();
+    await waitFor(() => expect(reloaded.navigation.getSnapshot()).toBe('/chat'));
+    expect(window.location.hash).toBe('');
+  } finally { reloaded.close(); }
+});
+
+it('goes from an open deck back to the gallery without leaving Slides', async () => {
+  window.history.pushState(null, '', '/slides');
+  const { navigation, close } = loadStudio();
+  try {
+    window.location.hash = '#/slides/q3-report';
+    await waitFor(() => expect(currentRoute()).toBe('#/slides/q3-report'));
+    window.history.back();
+    await waitFor(() => expect(currentRoute()).toBe('#/slides'));
+    expect(navigation.getSnapshot()).toBe('/slides');
+    expect(officeRoute({ hash: currentRoute() }).view).toBe('list');
+  } finally { close(); }
+});
+
+it('hands Jini plain values, picture bytes and named files, and throws the server message', async () => {
+  const signal = new AbortController().signal;
+  const officeCommand = vi.fn(async ({ name }: { name: string }): Promise<Outcome<OfficeReply>> => {
+    if (name === 'deck.list') return { ok: true, value: { kind: 'value', value: { decks: [] } } };
+    if (name === 'deck.image') return { ok: true, value: { kind: 'bytes', base64: btoa('\u0001\u00ff') } };
+    if (name === 'deck.export') return { ok: true, value: { kind: 'bytes', base64: btoa('%PDF'), name: 'Q3.pdf' } };
+    return { ok: false, error: { code: 'conflict', message: 'The deck changed. Reload it.', retryable: false } };
+  });
+  const invoke = officeInvoke({ officeCommand, signal });
+  await expect(invoke('deck.list', undefined)).resolves.toEqual({ decks: [] });
+  expect(officeCommand).toHaveBeenCalledWith({ name: 'deck.list', input: {}, signal });
+  await expect(invoke('deck.image', { id: 'i' })).resolves.toEqual(Uint8Array.of(1, 255));
+  await expect(invoke('deck.export', { id: 'd' })).resolves.toEqual({ name: 'Q3.pdf', bytes: new TextEncoder().encode('%PDF') });
+  await expect(invoke('deck.update', { id: 'd' })).rejects.toThrow('The deck changed. Reload it.');
+});
+
+it('deletes a deck through the tool with the approval card and keeps its error text', async () => {
+  const { runtime } = testRuntime();
+  const toolOperations = createStudioToolOperations();
+  const run = vi.spyOn(toolOperations, 'run').mockResolvedValueOnce({ ok: true, value: {} })
+    .mockResolvedValueOnce({ ok: false, error: { code: 'forbidden', message: 'You kept the deck', retryable: false } });
+  const remove = deckDeletion({ api: { ...createSampleStudioApi({ runtime }), toolOperations }, runtime, signal: new AbortController().signal });
+  try {
+    await remove({ deckId: 'd1', expectedRevision: 4 });
+    expect(run).toHaveBeenCalledWith(expect.objectContaining({ name: 'om_deck_delete', input: { id: 'd1', revision: 4 } }));
+    await expect(remove({ deckId: 'd1', expectedRevision: 4 })).rejects.toThrow('You kept the deck');
+  } finally { toolOperations.dispose(); }
+});
+
+it('counts each completed deck write once and never a read, an export or an unfinished call', () => {
+  const tools = [
+    { operationId: 'a', name: 'mcp__om__om_deck_add_slide', status: 'completed' },
+    { operationId: 'b', name: 'om_deck_list', status: 'completed' },
+    { operationId: 'c', name: 'om_deck_export', status: 'completed' },
+    { operationId: 'd', name: 'om_deck_update_slide', status: 'running' },
+    { operationId: 'e', name: 'om_calendar_create_event', status: 'completed' },
+  ];
+  const first = settledWrites({ changes: deckWrites, tools, seen: new Set() });
+  expect(first).toEqual({ seen: new Set(['a']), changed: true });
+  expect(settledWrites({ changes: deckWrites, tools, seen: first.seen }).changed).toBe(false);
+});
+
+function fakeChat() {
+  let tools: { operationId: string; name: string; status: string }[] = [{ operationId: 'old', name: 'om_deck_create', status: 'completed' }];
+  const listeners = new Set<() => void>();
+  const chat: PluginPageChat = { getSnapshot: () => ({ tools }), subscribe: ({ listener }) => { listeners.add(listener); return () => { listeners.delete(listener); }; } };
+  return { chat, listeners, add(tool: { operationId: string; name: string }) { tools = [...tools, { ...tool, status: 'completed' }]; for (const listener of listeners) listener(); } };
+}
+
+interface MountOptions { initial: unknown; locale?: string; disabledPieces: string[]; loaders: { slides(): Promise<{ mount(context: object): Promise<unknown> }> } }
+interface SlidesContext { library: { deleteDeck: unknown }; onChanged(required: { listener: () => void }): () => void; host: string }
+
+/** Stands in for the plugin's two modules and records what the page gives them. */
+function fakeOffice() {
+  const destroy = vi.fn();
+  const mountOffice = vi.fn((_target: { root: HTMLElement; invoke: unknown }, _options: MountOptions) => ({ ready: Promise.resolve(), destroy }));
+  const mountSlides = vi.fn(async (_context: SlidesContext) => undefined);
+  const removeStylesheet = vi.fn();
+  const host: StudioOfficeHost = {
+    render: ({ container, html }) => { container.innerHTML = html; return container.querySelector<HTMLElement>('section.jini-office') ?? undefined; },
+    loadStylesheet: vi.fn(async () => removeStylesheet),
+    importModule: vi.fn(async ({ path }: { path: string }) => path.endsWith('/office.mjs') ? { mountOffice } : { loadSlidesPage: async () => ({ mount: mountSlides }) }),
+  };
+  return { host, destroy, mountOffice, mountSlides, removeStylesheet };
+}
+
+function officeApi({ reply = { ok: true, value: page } }: { reply?: Outcome<OfficePageData> } = {}) {
+  const { runtime } = testRuntime();
+  const officeCommand = async (): Promise<Outcome<OfficeReply>> => ({ ok: true, value: { kind: 'value', value: {} } });
+  return { runtime, api: { ...createSampleStudioApi({ runtime }), officePage: async () => reply, officeCommand } };
+}
+
+it('mounts only Slides at the deck in the address, refreshes it on a chat write, and tears everything down on leave', async () => {
+  window.history.replaceState(null, '', '/slides#/slides/q3-report');
+  const office = fakeOffice();
+  const { chat, listeners, add } = fakeChat();
+  const view = render(createElement(OfficePage, { ...officeApi(), session: chat, host: office.host }));
+  await waitFor(() => expect(office.mountOffice).toHaveBeenCalledTimes(1));
+  await waitFor(() => expect(screen.queryByRole('status')).toBeNull());
+  const [target, options] = office.mountOffice.mock.calls[0];
+  expect(target.root.getAttribute('aria-label')).toBe('Office');
+  expect(options).toMatchObject({ locale: 'en', initial: { piece: 'slides', view: 'editor', params: { ref: 'q3-report' } } });
+  expect(options.disabledPieces).toEqual(['docs', 'spreadsheets', 'pdf', 'export', 'notes', 'stickies']);
+
+  await (await options.loaders.slides()).mount({ host: 'kept' });
+  const [context] = office.mountSlides.mock.calls[0];
+  expect(context.host).toBe('kept');
+  expect(context.library.deleteDeck).toBeTypeOf('function');
+  const refresh = vi.fn();
+  const stop = context.onChanged({ listener: refresh });
+  act(() => add({ operationId: 'read', name: 'om_deck_get' }));
+  expect(refresh).not.toHaveBeenCalled();
+  act(() => add({ operationId: 'write', name: 'om_deck_add_slide' }));
+  expect(refresh).toHaveBeenCalledTimes(1);
+  stop();
+  expect(listeners.size).toBe(0);
+
+  view.unmount();
+  expect(office.destroy).toHaveBeenCalledTimes(1);
+  expect(office.removeStylesheet).toHaveBeenCalledTimes(1);
+});
+
+it('keeps the server error text and code when the plugin is on but its page fails', async () => {
+  const office = fakeOffice();
+  const reply: Outcome<OfficePageData> = { ok: false, error: { code: 'protocol_mismatch', message: 'Deck store unreadable', retryable: false } };
+  render(createElement(OfficePage, { ...officeApi({ reply }), session: fakeChat().chat, host: office.host }));
+  const note = await screen.findByRole('note');
+  expect(note.textContent).toContain('Your slides could not open.');
+  expect(note.textContent).toContain('protocol_mismatch Deck store unreadable');
+  expect(within(note).queryByRole('link')).toBeNull();
+  expect(office.host.importModule).not.toHaveBeenCalled();
+});
+
+it('names a plugin module that lacks its mount function instead of asking the owner to switch the plugin on', async () => {
+  const host: StudioOfficeHost = { ...fakeOffice().host, importModule: async () => ({}) };
+  render(createElement(OfficePage, { ...officeApi(), session: fakeChat().chat, host }));
+  const note = await screen.findByRole('note');
+  expect(note.textContent).toContain('Your slides could not open.');
+  expect(note.textContent).toContain('The Office plugin module does not export mountOffice');
+});
+
+it('loads the Office modules by absolute URL so the dev server cannot add a query the asset route refuses', async () => {
+  const { runtime } = testRuntime();
+  const importModule = vi.fn(async () => ({}));
+  const host = createBrowserOfficeHost({ document, runtime, baseUrl: 'http://127.0.0.1:4310', importModule });
+  await host.importModule({ path: assets + '/slides/page.mjs' });
+  expect(importModule).toHaveBeenCalledWith({ url: 'http://127.0.0.1:4310/api/addons/v1/office-assets/slides/page.mjs' });
+});

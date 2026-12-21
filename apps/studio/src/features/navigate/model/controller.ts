@@ -22,11 +22,12 @@ function failed(required: { actionId: string; code: "unavailable" | "invalid_inp
 }
 const DEFAULT_TARGET = "workspaces";
 
-/** The empty hash is Dashboard. Section parameters are UI state. */
+/** The empty hash is Dashboard. Section parameters are UI state, and so is the open deck: the Slides page
+ * keeps it in the hash as #/slides/<deck>. */
 function readBrowserTarget(required: { browser: BrowserRoutePort | null }) {
   const value = required.browser?.read({});
   const route = value === "" ? DEFAULT_TARGET : value;
-  return studioNavigationTargetSchema.safeParse(typeof route === 'string' ? route.split('?')[0] : route);
+  return studioNavigationTargetSchema.safeParse(typeof route === 'string' ? route.split('?')[0]?.replace(/^\/slides\/.+$/u, '/slides') : route);
 }
 /** A completed result requires a committed React canvas. Missing browser and deadlines fail honestly.
  * The bounded per-instance action cache prevents duplicate native navigation effects.

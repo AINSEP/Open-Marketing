@@ -9,6 +9,7 @@ import { MarketplacePage, MarketplaceLink } from "../../pages/marketplace/index.
 import { AgentRuntimes } from "../../pages/ai-agents/index.js";
 import { PlannedPage } from "../../pages/planned/index.js";
 import { CalendarPage } from "../../pages/calendar/index.js";
+import { OfficePage } from "../../pages/office/index.js";
 import { AudiencePage } from "../../pages/audience/index.js";
 import { ReportsPage } from "../../pages/reports/index.js";
 import type { AddonNavigationTarget } from "@open-marketing/contracts";
@@ -64,6 +65,7 @@ export function Shell(props: ShellProps) {
         {shell.target === "/audience" && <AudiencePage api={props.api} runtime={props.runtime} />}
         {shell.target === "/reports" && <ReportsPage api={props.api} runtime={props.runtime} charts={props.charts} siteProvider={chartPreference.provider} />}
         {shell.target === "/calendar" && <CalendarPage api={props.api} runtime={props.runtime} session={props.session} host={props.calendar} revision={props.addonRevision ?? props.reconnectVersion} />}
+        {shell.target === "/slides" && <OfficePage api={props.api} runtime={props.runtime} session={props.session} host={props.office} revision={props.addonRevision ?? props.reconnectVersion} />}
         <WorkspacePage shell={shell} host={props} />
       </div>
       <OMChatPane workspace={shell.snapshot?.workspace} fullPage={fullPageChat} inventory={shell.inventory} deferDefault={shell.target === '/ai-agents'} installedAddons={shell.installedAddons} siteProvider={chartPreference.provider}
