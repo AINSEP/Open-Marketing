@@ -13,7 +13,7 @@ import { AudiencePage } from "../../pages/audience/index.js";
 import { ReportsPage } from "../../pages/reports/index.js";
 import type { AddonNavigationTarget } from "@open-marketing/contracts";
 import { NAV_ICONS, WORKSPACE_CANVAS_HANDLE, SIDEBAR_RAIL_HANDLE, navGroupToggleHandle } from "../../shared/navigation/index.js";
-import { BrandMark, PageTabIcon } from "../../shared/ui/index.js";
+import { BrandMark, PageTabIcon, type PageSection } from "../../shared/ui/index.js";
 import { useOperationReview, useShell } from "./Shell.hooks.js";
 import type { ShellProps, NavLink, NavGroup } from "./Shell.hooks.js";
 import { TopBar } from "./TopBar.js";
@@ -56,9 +56,7 @@ export function Shell(props: ShellProps) {
         <DedicatedSettings shell={shell} host={props} />
         {shell.target === "browser" && <BrowserPage api={props.api} runtime={props.runtime} handoffOperationId={shell.handoffOperationId} />}
         {shell.target === "playground" && <Playground onOpenAssistant={shell.focusAssistant} onPrompt={shell.openPrompt} />}
-        {shell.target === "settings" && <LocalAccessSettings api={props.api} runtime={props.runtime} />}
-        {shell.target === "appearance" && props.charts && <ChartProviderPicker charts={props.charts} preference={chartPreference} />}
-        {shell.target === "settings" && shell.settingsReady && <ShellSettings shell={shell} host={props} />}
+        {shell.target === "settings" && shell.settingsReady && <ShellSettings shell={shell} host={props} chartPreference={chartPreference} />}
         {shell.target === "measure" && <MeasureSections tracking={<TrackingPage api={props.api} runtime={props.runtime} />} results={<><MeasurePage api={props.api} runtime={props.runtime} storage={props.appearance?.storage} />{shell.snapshot && <WorkspaceCanvas target="measure" snapshot={shell.snapshot} cards={shell.session.cards} onOpenChat={shell.openChat} api={props.api} runtime={props.runtime} />}</>} />}
         {shell.target === "activity" && <ActivitySections leads={<LeadsPage api={props.api} runtime={props.runtime} />} alerts={shell.snapshot && <AlertsFeed api={props.api} runtime={props.runtime} />} activity={shell.snapshot && <WorkspaceCanvas target="activity" snapshot={shell.snapshot} cards={shell.session.cards} onOpenChat={shell.openChat} api={props.api} runtime={props.runtime} />} />}
         {shell.marketplaceTarget && <MarketplacePage target={shell.marketplaceTarget} />}
@@ -89,7 +87,9 @@ function DedicatedSettings({ shell, host }: { shell: ReturnType<typeof useShell>
   }
 }
 
-function ShellSettings({ shell, host }: { shell: ReturnType<typeof useShell>; host: ShellProps }) {
+function ShellSettings({ shell, host, chartPreference }: {
+  shell: ReturnType<typeof useShell>; host: ShellProps; chartPreference: ReturnType<typeof useChartProviderPreference>;
+}) {
   const t = useT();
   const limits = shell.mode === 'connected' && host.api.tool;
   const allowance = shell.snapshot && <>
@@ -98,8 +98,14 @@ function ShellSettings({ shell, host }: { shell: ReturnType<typeof useShell>; ho
       paidSendingAction={limits ? <PaidSendingLimit api={host.api} runtime={host.runtime} onSaved={shell.refreshSnapshot} /> : undefined}
       paidSendingCard={limits ? <PaidSendingCard api={host.api} runtime={host.runtime} onSaved={shell.refreshSnapshot} /> : undefined} />
   </>;
-  const contributions = shell.allowanceTab ? [{ id: 'allowance', label: t('Allowance'), content: allowance,
-    icon: <PageTabIcon path="M12 3v18 M17 6H9a3 3 0 0 0 0 6h6a3 3 0 0 1 0 6H6" /> }] : [];
+  const contributions: PageSection[] = [{
+    id: 'local-access', label: t('Local access'), content: <LocalAccessSettings api={host.api} runtime={host.runtime} />,
+  }];
+  if (host.charts) contributions.push({
+    id: 'chart-renderer', label: t('Chart renderer'), content: <ChartProviderPicker charts={host.charts} preference={chartPreference} />,
+  });
+  if (shell.allowanceTab) contributions.push({ id: 'allowance', label: t('Allowance'), content: allowance,
+    icon: <PageTabIcon path="M12 3v18 M17 6H9a3 3 0 0 0 0 6h6a3 3 0 0 1 0 6H6" /> });
   return <SettingsSections language={<WorkspaceLanguage {...host.language} />} contributions={contributions}
     developer={<Events api={host.api} runtime={host.runtime} server={shell.server} />} />;
 }

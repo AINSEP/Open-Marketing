@@ -105,6 +105,7 @@ it("renders the connected allowance and activity rows without optional page data
   try {
     const user = userEvent.setup(); render(createElement(Shell, { ...host.props, api }));
     await user.click(await screen.findByRole("link", { name: "Settings" }));
+    await user.click(await screen.findByRole("tab", { name: "Allowance" }));
     expect(await screen.findByRole("heading", { name: "Generation allowance" })).toBeDefined();
     const changeLimit = screen.getByRole("button", { name: "Change limit" });
     expect(changeLimit.closest('[data-generation-allowance]')?.getAttribute('data-agent-private')).toBe('');
@@ -442,7 +443,9 @@ it('uses frontend page calls to switch mounted tabs and operate the sidebar', as
     for (const route of ['creative', 'media-library', 'measure', 'settings', 'activity', '/addons/plugins', '/addons/skills', '/addons/agent-plugins', '/marketplace/plugins', '/marketplace/creators', '/marketplace/sponsorships', '/marketplace/freelancers']) {
       await go({ route });
       const prefix = route.replace(/^\//, '').replaceAll('/', '-') + '-tab-';
-      await waitFor(() => expect(screen.getAllByRole('tab').map(tab => tab.getAttribute('data-agent-element')).sort()).toEqual(pageTabWriteHandles.filter(handle => handle.startsWith(prefix)).sort()));
+      const handles = pageTabWriteHandles.filter(handle => handle.startsWith(prefix));
+      if (route === 'settings') handles.push('settings-tab-local-access');
+      await waitFor(() => expect(screen.getAllByRole('tab').map(tab => tab.getAttribute('data-agent-element')).sort()).toEqual(handles.sort()));
     }
     await go({ route: '/addons/agent-plugins?tab=installed' });
     fireEvent.change(screen.getByRole('searchbox', { name: 'Search add-ons' }), { target: { value: 'preserved' } });
@@ -743,7 +746,7 @@ it('resets the workspace scroll position when changing pages', async () => {
   } finally { host.dispose(); }
 });
 
-it('shows the chart renderer preference on Appearance', async () => {
+it('shows the chart renderer preference in its own Settings tab', async () => {
   const host = testStudio();
   const charts = { revision: 0, host: { runtime: host.props.runtime,
     async readInventory() { return { ok: true as const, value: { providers: [] } }; },
@@ -752,8 +755,12 @@ it('shows the chart renderer preference on Appearance', async () => {
   } };
   try {
     render(createElement(Shell, { ...host.props, charts }));
+    await act(async () => host.props.navigation.select({ target: 'settings' }));
+    fireEvent.click(await screen.findByRole('tab', { name: 'Chart renderer' }));
+    const panel = screen.getByRole('tabpanel', { name: 'Chart renderer' });
+    expect(within(panel).getByRole('combobox', { name: 'Chart renderer' })).toBeTruthy();
     await act(async () => host.props.navigation.select({ target: 'appearance' }));
-    expect(screen.getByRole('combobox', { name: 'Chart renderer' })).toBeTruthy();
+    expect(screen.queryByRole('combobox', { name: 'Chart renderer' })).toBeNull();
   } finally { host.dispose(); }
 });
 
