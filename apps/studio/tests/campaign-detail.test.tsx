@@ -10,6 +10,7 @@ import { errorMessage, imageOptions, useCampaignDetail, useCampaignDiscard } fro
 import { completedTool } from './support/addon-calls.js';
 import { testRuntime } from './support/runtime.js';
 import { TestStudioUi } from './support/studio.js';
+import { currentRoute } from '../src/shared/navigation/route-location.js';
 
 const campaign = campaignDetailSchema.parse({
   id: 'spring & summer', title: 'Spring campaign', status: 'draft', detail: 'Fixture campaign',
@@ -126,7 +127,7 @@ it('does not enqueue another save or command while a write is busy', async () =>
   expect(f.result.current.busy).toBe(false);
   expect(f.result.current.editor).toBeNull();
   expect(f.refresh).toHaveBeenCalledTimes(1);
-  expect(window.location.hash).toBe(currentHash);
+  expect(currentRoute()).toBe(currentHash);
 });
 
 it('blocks a dirty editor from saving against a changed revision', async () => {
@@ -160,7 +161,7 @@ it('shows a command refusal and keeps the typed draft and route', async () => {
   expect(f.result.current.editor?.fields.name).toBe('Unsaved name');
   expect(f.result.current.busy).toBe(false);
   expect(f.refresh).not.toHaveBeenCalled();
-  expect(window.location.hash).toBe(currentHash);
+  expect(currentRoute()).toBe(currentHash);
 });
 
 it.each([
@@ -174,7 +175,7 @@ it.each([
   expect(f.tool.mock.calls[0][0].call).toStrictEqual({ name: tool, operationId: 'test-1', input });
   expect(f.result.current.editor).toBeNull();
   expect(f.refresh).toHaveBeenCalledTimes(1);
-  expect(window.location.hash).toBe(destination);
+  expect(currentRoute()).toBe(destination);
 });
 
 it.each(['duplicate', 'delete'])('still refreshes after %s when navigation overtakes the write', async id => {
@@ -188,7 +189,7 @@ it.each(['duplicate', 'delete'])('still refreshes after %s when navigation overt
   await act(flushAction.bind(null, { work: receipt.resolve.bind(null, editReceipt({ id: duplicateId })) }));
   expect(f.result.current.editor).toBeNull();
   expect(f.refresh).toHaveBeenCalledTimes(1);
-  expect(window.location.hash).toBe('#creative');
+  expect(currentRoute()).toBe('#creative');
 });
 
 const emptyAd = () => ({});
@@ -306,7 +307,7 @@ it('intercepts a dirty editor’s primary link and can keep editing without chan
   expect(result.current.open).toBe(true);
   act(result.current.keep);
   expect(result.current.open).toBe(false);
-  expect(window.location.hash).toBe(currentHash);
+  expect(currentRoute()).toBe(currentHash);
   expect(close).not.toHaveBeenCalled();
 });
 
@@ -334,7 +335,7 @@ it('blocks link and hash navigation without opening discard while the editor is 
   const { result } = discard({ dirty: true, busy: true });
   expect(await link({ hash: '#creative' })).not.toHaveBeenCalled();
   act(hashChange.bind(null, { hash: '#creative' }));
-  expect(window.location.hash).toBe(currentHash);
+  expect(currentRoute()).toBe(currentHash);
   expect(result.current.open).toBe(false);
 });
 
@@ -345,11 +346,11 @@ it('restores the editor hash and passes through the confirmed destination on the
   try {
     act(hashChange.bind(null, { hash: '#creative' }));
     expect(reached).not.toHaveBeenCalled();
-    expect(window.location.hash).toBe(currentHash);
+    expect(currentRoute()).toBe(currentHash);
     expect(result.current.open).toBe(true);
     act(result.current.confirm);
     expect(close).toHaveBeenCalledTimes(1);
-    expect(window.location.hash).toBe('#creative');
+    expect(currentRoute()).toBe('#creative');
     await vi.waitFor(expectHashChange.bind(null, { reached }));
     expect(result.current.open).toBe(false);
   } finally { window.removeEventListener('hashchange', reached); }
@@ -367,5 +368,5 @@ it('cancels a clean editor directly and asks before closing a dirty editor witho
   act(result.current.confirm);
   expect(close).toHaveBeenCalledTimes(2);
   expect(result.current.open).toBe(false);
-  expect(window.location.hash).toBe(currentHash);
+  expect(currentRoute()).toBe(currentHash);
 });

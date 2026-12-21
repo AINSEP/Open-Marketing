@@ -6,6 +6,7 @@ import { afterEach, expect, it } from 'vitest';
 import { Shell } from '../src/app/shell/Shell.js';
 import { renderWithStudioUi as render } from './support/render.js';
 import { testStudio } from './support/studio.js';
+import { currentRoute } from '../src/shared/navigation/route-location.js';
 
 afterEach(cleanup);
 
@@ -22,18 +23,18 @@ it('steps back and forward through visited pages without losing the chat draft',
     expect(forward).toHaveProperty('disabled', true);
     await user.click(screen.getByRole('button', { name: 'Open assistant' }));
     fireEvent.change(screen.getByPlaceholderText(composer), { target: { value: 'Keep this draft' } });
-    const start = window.location.hash;
+    const start = currentRoute();
     await user.click(screen.getByRole('link', { name: 'Activity' }));
-    const activity = window.location.hash;
+    const activity = currentRoute();
     expect(activity).not.toBe(start);
     expect(back).toHaveProperty('disabled', false);
     expect(forward).toHaveProperty('disabled', true);
     await user.click(back);
-    await waitFor(() => expect(window.location.hash).toBe(start));
+    await waitFor(() => expect(currentRoute()).toBe(start));
     expect(back).toHaveProperty('disabled', true);
     expect(forward).toHaveProperty('disabled', false);
     await user.click(forward);
-    await waitFor(() => expect(window.location.hash).toBe(activity));
+    await waitFor(() => expect(currentRoute()).toBe(activity));
     expect((screen.getByPlaceholderText(composer) as HTMLTextAreaElement).value).toBe('Keep this draft');
   } finally { host.dispose(); }
 });
@@ -43,12 +44,12 @@ it('answers Cmd+[ and Cmd+] like the buttons', async () => {
   try {
     const user = userEvent.setup();
     render(createElement(Shell, host.props));
-    const start = window.location.hash;
+    const start = currentRoute();
     await user.click(screen.getByRole('link', { name: 'Activity' }));
-    const activity = window.location.hash;
+    const activity = currentRoute();
     fireEvent.keyDown(document, { key: '[', metaKey: true });
-    await waitFor(() => expect(window.location.hash).toBe(start));
+    await waitFor(() => expect(currentRoute()).toBe(start));
     fireEvent.keyDown(document, { key: ']', metaKey: true });
-    await waitFor(() => expect(window.location.hash).toBe(activity));
+    await waitFor(() => expect(currentRoute()).toBe(activity));
   } finally { host.dispose(); }
 });

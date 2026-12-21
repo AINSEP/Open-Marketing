@@ -4,6 +4,7 @@ import { cleanup, render, screen, within } from '@testing-library/react';
 import { userEvent } from '@testing-library/user-event';
 import { afterEach, expect, it } from 'vitest';
 import { ActivitySections, MeasureSections, SettingsSections } from '../src/pages/sections/ui/SectionPages.js';
+import { currentRoute } from '../src/shared/navigation/route-location.js';
 
 afterEach(() => { cleanup(); sessionStorage.clear(); window.history.replaceState(null, '', '/'); });
 function activePanel({ name, content }: { name: string; content: string }) {
@@ -25,10 +26,10 @@ it('S1 moves by keyboard from tracking to its separate campaign panel and record
   await user.keyboard('{ArrowRight}');
   const results = activePanel({ name: 'Campaign results', content: 'Saved platform results' });
   expect(document.activeElement).toBe(results);
-  expect(window.location.hash).toBe('#measure?tab=campaign-results');
+  expect(currentRoute()).toBe('#measure?tab=campaign-results');
   await user.keyboard('{Home}');
   expect(activePanel({ name: 'Tracking setup', content: 'Install the tracking snippet' })).toBe(tracking);
-  expect(window.location.hash).toBe('#measure?tab=tracking-setup');
+  expect(currentRoute()).toBe('#measure?tab=tracking-setup');
 });
 
 it('S2 resolves the developer deep link and switches to the real allowance panel', async () => {
@@ -39,7 +40,7 @@ it('S2 resolves the developer deep link and switches to the real allowance panel
   activePanel({ name: 'Developer', content: 'Developer controls' });
   await userEvent.setup().click(screen.getByRole('tab', { name: 'Allowance' }));
   activePanel({ name: 'Allowance', content: 'Daily generation limits' });
-  expect(window.location.hash).toBe('#settings?tab=allowance');
+  expect(currentRoute()).toBe('#settings?tab=allowance');
   expect(screen.queryByRole('tabpanel', { name: 'Developer' })).toBeNull();
   view.rerender(createElement(SettingsSections, { contributions: [], developer }));
   expect(screen.queryByRole('tab', { name: 'Allowance' })).toBeNull();
@@ -53,8 +54,8 @@ it('S3 keeps the leads, alerts and activity panels associated with their own dee
   const user = userEvent.setup();
   await user.click(screen.getByRole('tab', { name: 'Activity' }));
   activePanel({ name: 'Activity', content: 'Recent operation history' });
-  expect(window.location.hash).toBe('#activity?tab=activity');
+  expect(currentRoute()).toBe('#activity?tab=activity');
   await user.click(screen.getByRole('tab', { name: 'Leads' }));
   activePanel({ name: 'Leads', content: 'New enquiries' });
-  expect(window.location.hash).toBe('#activity?tab=leads');
+  expect(currentRoute()).toBe('#activity?tab=leads');
 });

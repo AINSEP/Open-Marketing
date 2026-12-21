@@ -7,13 +7,14 @@ import type { AssistantDockBinding } from '@jini-ai/admin/shell/components/Assis
 import { connectAccountItem } from './dock-addons.hooks.js';
 import { useDockHost } from './dock-host.hooks.js';
 import { useDockChatI18n } from './dock-chrome.hooks.js';
+import { goToRoute } from '../../shared/navigation/route-location.js';
 
 type Hooks = AssistantDockBinding['state']['hooks'];
 const addOnsRoute = '#/addons/agent-plugins';
 
 export const useDockDiscovery: Hooks['useDiscoverySelect'] = input => useComposerDiscoverySelect({
   ...input,
-  navigate: route => { window.location.hash = route; },
+  navigate: route => { goToRoute({ route }); },
   resolveRoute: ({ itemId }) => itemId === connectAccountItem.id ? addOnsRoute : null,
   // The assistant loads the enabled skill through the server's scoped add-on catalog.
   loadSkillDraft: async ({ toolId }) => 'Use the enabled skill with ID ' + toolId + ' from the add-on catalog.\n\n',

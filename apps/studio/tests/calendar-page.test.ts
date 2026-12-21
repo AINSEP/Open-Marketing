@@ -14,6 +14,7 @@ import { createSampleStudioApi, createStudioToolOperations } from '../src/shared
 import { renderWithStudioUi as render } from './support/render.js';
 import { testRuntime } from './support/runtime.js';
 import { testStudio } from './support/studio.js';
+import { currentRoute } from '../src/shared/navigation/route-location.js';
 
 afterEach(cleanup);
 
@@ -66,7 +67,7 @@ it('opens Calendar as a real page, not a Soon placeholder, and sends the owner t
     const user = userEvent.setup();
     render(createElement(Shell, host.props));
     await user.click(await screen.findByRole('link', { name: 'Calendar' }));
-    expect(window.location.hash).toBe('#/calendar');
+    expect(currentRoute()).toBe('#/calendar');
     const main = screen.getByRole('main', { name: 'Workspace canvas' });
     const note = await within(main).findByRole('note');
     expect(note.textContent).toContain('Turn on the Calendar agent plugin to plan posts here.');

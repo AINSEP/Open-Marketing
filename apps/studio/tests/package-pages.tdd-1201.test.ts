@@ -12,6 +12,7 @@ import type { StudioApiPort } from '../src/shared/api/index.js';
 import { testRuntime } from './support/runtime.js';
 import { stubStudioDialogs, testStudio } from './support/studio.js';
 import { renderWithStudioUi as render } from './support/render.js';
+import { currentRoute } from '../src/shared/navigation/route-location.js';
 
 type Addons = NonNullable<StudioApiPort['addons']>;
 type List = Addons['list'];
@@ -67,7 +68,7 @@ it('P2 moves from the empty Skills panel into Add and stages and clears the sele
   expect((await screen.findByRole('heading', { name: 'No skills installed' })).textContent).toBe('No skills installed');
   await user.click(screen.getByRole('button', { name: 'Add a skill' }));
   const panel = within(await screen.findByRole('tabpanel', { name: 'Add' }));
-  expect(window.location.hash).toBe('#/addons/skills?tab=add');
+  expect(currentRoute()).toBe('#/addons/skills?tab=add');
   const install = panel.getByRole('button', { name: 'Install' });
   expect(install.matches(':disabled')).toBe(true);
   const zip = new File(['sample'], 'owner-skill.zip', { type: 'application/zip' });

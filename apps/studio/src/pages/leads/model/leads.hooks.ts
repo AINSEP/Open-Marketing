@@ -8,6 +8,7 @@ import { leadDisplaySchema, leadStageRequestSchema } from '../../../shared/api/v
 import { tagLink, useInboxFilters } from './inbox-filters.js';
 import { readLeadEntry } from './lead-entry.js';
 import type { LeadDisplay } from '../../../shared/api/validation.js';
+import { goToRoute } from '../../../shared/navigation/route-location.js';
 
 export type LeadsProps = { api: StudioApiPort; runtime: StudioRuntime };
 const taggedLead = leadDisplaySchema.extend({ tags: z.array(z.string().min(1).max(64)).max(32).optional() });
@@ -95,7 +96,7 @@ export function useLeads(required: LeadsProps) {
   function filterTag(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const tag = String(new FormData(event.currentTarget).get('tag') ?? '').trim();
-    window.location.hash = tag ? tagLink({ tag }) : '#activity?tab=leads';
+    goToRoute({ route: tag ? tagLink({ tag }) : '#activity?tab=leads' });
   }
   const rows = items.map(lead => ({ lead, tagLinks: (lead.tags ?? []).map(tag => ({ tag, href: tagLink({ tag }) })), disabled: busy || lead.erased,
     onChange: ({ value }: { value: string }) => { void change({ lead, to: value }); } }));

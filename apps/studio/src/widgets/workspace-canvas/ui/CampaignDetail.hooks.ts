@@ -8,6 +8,7 @@ import { useAddonOperation } from '../../../shared/api/addon-operation.hooks.js'
 import type { StudioApiPort, StudioRow, StudioRuntime } from '../../../shared/api/index.js';
 import { campaignHref, campaignsHref, editFields, objectives, updateInput, type EditFields } from './CampaignDetail.rules.js';
 import { knownCallToAction } from './ad-preview.rules.js';
+import { currentRoute, goToRoute } from '../../../shared/navigation/route-location.js';
 
 type Props = { row: StudioRow; api: StudioApiPort; runtime: StudioRuntime; refresh(): void; startEditing?: boolean };
 type Editor = { row: StudioRow; original: EditFields; fields: EditFields };
@@ -39,7 +40,7 @@ export function useCampaignDetail({ row, api, runtime, refresh, startEditing }: 
   const editable = !row.deploymentOperationId && row.revision !== undefined && !!api.tool;
   useEffect(() => {
     if (!startEditing) return;
-    window.history.replaceState(window.history.state, '', campaignHref(row));
+    goToRoute({ route: campaignHref(row) }, { replace: true });
     if (editable) {
       const fields = editFields({ row });
       setEditor({ row, original: fields, fields });
@@ -75,8 +76,8 @@ export function useCampaignDetail({ row, api, runtime, refresh, startEditing }: 
     if (!result.ok) { setNotice(errorMessage({ code: result.error.code, message: result.error.message })); return; }
     close();
     refresh();
-    if (name === 'om_campaign_duplicate' && window.location.hash === campaignHref(row)) window.location.hash = campaignHref({ id: result.value.campaignId });
-    if (name === 'om_campaign_delete' && window.location.hash === campaignHref(row)) window.location.hash = campaignsHref;
+    if (name === 'om_campaign_duplicate' && currentRoute() === campaignHref(row)) goToRoute({ route: campaignHref({ id: result.value.campaignId }) });
+    if (name === 'om_campaign_delete' && currentRoute() === campaignHref(row)) goToRoute({ route: campaignsHref });
   }
   function save(event: FormEvent) {
     event.preventDefault();
@@ -142,9 +143,9 @@ export function useCampaignDiscard({ dirty, busy, id, close }: { dirty: boolean;
       if (!busy) setDestination(href);
     }
     function changed(event: HashChangeEvent) {
-      const next = window.location.hash;
+      const next = currentRoute();
       if (next === here || next === confirmedHash.current) return;
-      window.history.replaceState(window.history.state, '', here);
+      goToRoute({ route: here }, { replace: true });
       event.stopImmediatePropagation();
       if (!busy) setDestination(next || campaignsHref);
     }
@@ -161,7 +162,7 @@ export function useCampaignDiscard({ dirty, busy, id, close }: { dirty: boolean;
   function confirm() {
     close();
     keep();
-    if (destination) { confirmedHash.current = destination; window.location.hash = destination; }
+    if (destination) { confirmedHash.current = destination; goToRoute({ route: destination }); }
   }
   return { open: destination !== null, cancel, keep, confirm };
 }

@@ -3,6 +3,7 @@ import { studioNavigationTargetSchema } from "@open-marketing/contracts";
 import type { BrowserRoutePort } from "../../features/navigate/index.js";
 import type { StudioRuntime, TimerPort } from "../../shared/api/index.js";
 import { browserVoiceInput } from "./browser-speech.js";
+import { currentRoute, goToRoute } from "../../shared/navigation/route-location.js";
 
 /** Access may itself throw in restricted browser contexts; appearance then uses System. */
 export function browserStorage(required: { host: Window }): Storage | null {
@@ -35,30 +36,16 @@ function browserTimers(required: { host: Window }): TimerPort {
     },
   };
 }
-/** Studio pathnames carry the page; the existing hash carries Studio tab and selection state. */
+/** Studio URLs are clean paths: the path carries the page and the query its tab and selection. */
 export function browserRoutes(required: { host: Window }): BrowserRoutePort {
   const { host } = required;
   return {
-    read() {
-      const { hash, pathname } = host.location;
-      if (hash) return hash.slice(1);
-      const route = studioNavigationTargetSchema.safeParse(pathname);
-      return route.success ? route.data : pathname.slice(1);
-    },
+    read() { return currentRoute({ host }).slice(1); },
     write(input): Outcome<StudioNavigationTarget> {
       const parsed = studioNavigationTargetSchema.safeParse(input.target);
       if (!parsed.success) return { ok: false, error: { code: "invalid_input", message: "Unsupported browser route", retryable: false } };
       try {
-        const { pathname, search, hash } = host.location;
-        const target = '/' + parsed.data.replace(/^\//u, '');
-        const route = '#' + parsed.data + (input.query ? '?' + input.query : '');
-        if (pathname !== target || hash !== route) {
-          host.history.pushState(host.history.state, '', target + search + route);
-          // pushState does not fire hashchange. Existing tab and history consumers still observe the route.
-          const change = host.document.createEvent('Event');
-          change.initEvent('hashchange', false, false);
-          host.dispatchEvent(change);
-        }
+        goToRoute({ route: parsed.data + (input.query ? '?' + input.query : '') }, { host });
         return { ok: true, value: parsed.data };
       }
       catch { return { ok: false, error: { code: "unavailable", message: "Browser route update failed", retryable: false } }; }
