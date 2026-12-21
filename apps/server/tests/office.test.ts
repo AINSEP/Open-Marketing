@@ -101,7 +101,7 @@ describe('slide tools for the assistant', () => {
         expect(Object.fromEntries(office.definitions.map(({ name, policy }) => [name, policy]))).toEqual({
             om_deck_list: 'read', om_deck_get: 'read', om_deck_create: 'write', om_deck_add_slide: 'write', om_deck_update_slide: 'write',
             om_deck_duplicate_slide: 'write', om_deck_move_slide: 'write', om_deck_move_to: 'write', om_deck_remove_slide: 'write',
-            om_deck_rename: 'write', om_deck_set_style: 'write', om_deck_undo: 'write', om_deck_export: 'write', om_deck_delete: 'destructive' });
+            om_deck_rename: 'write', om_deck_set_style: 'write', om_deck_apply_theme: 'write', om_deck_undo: 'write', om_deck_export: 'write', om_deck_delete: 'destructive' });
         expect(office.definitions.filter(({ prepareReview }) => prepareReview).map(({ name }) => name)).toEqual(['om_deck_delete']);
         const add = office.definitions.find(({ name }) => name === 'om_deck_add_slide')!;
         expect(add.inputSchema).toMatchObject({ type: 'object', required: expect.arrayContaining(['id', 'revision', 'slide']) });
@@ -134,7 +134,7 @@ describe('slide tools for the assistant', () => {
         const target = { id: deck.id, revision: 1 };
         const attempts = [['get', { id: deck.id }], ['add_slide', { ...target, slide: reportDeck.slides[0] }], ['update_slide', { ...target, slideId, patch: { title: 'Taken' } }],
             ['duplicate_slide', { ...target, slideId }], ['move_slide', { ...target, slideId, direction: 'down' }], ['move_to', { ...target, slideId, position: 2 }],
-            ['remove_slide', { ...target, slideId }], ['rename', { ...target, title: 'Taken' }], ['set_style', { ...target, style: { footer: 'Taken' } }],
+            ['remove_slide', { ...target, slideId }], ['rename', { ...target, title: 'Taken' }], ['set_style', { ...target, style: { footer: 'Taken' } }], ['apply_theme', { ...target, theme: 'fern' }],
             ['undo', target], ['export', { ...target, format: 'pdf' }], ['delete', target]] as const;
         for (const [name, input] of attempts)
             expect(await call({ name: 'om_deck_' + name, input, context: otherWorkspace }), name).toMatchObject({ ok: false });
@@ -263,7 +263,7 @@ describe('Office page route', () => {
             expect(await send({ path: officeAssetPrefix + path }), path).toMatchObject({ status: 404 });
     });
 
-    it('runs commands as the signed-in user and returns files as base64', async () => {
+    it('runs reads as the signed-in user, returns files as base64 and refuses edits', async () => {
         const { command, run } = pageFixture();
         expect(await command({ body: { name: 'deck.list', input: {} } })).toMatchObject({ status: 200, body: { ok: true, value: { kind: 'value', value: [] } } });
         expect(run).toHaveBeenCalledWith(expect.objectContaining({ id: 'deck.list', actor: 'user', context }));
@@ -272,9 +272,10 @@ describe('Office page route', () => {
         run.mockResolvedValueOnce({ ok: true, value: { name: 'November report.pdf', bytes: new Uint8Array(png) } });
         expect(await command({ body: { name: 'deck.export', input: {} } })).toMatchObject({ body: { value: { kind: 'bytes', base64: png.toString('base64'), name: 'November report.pdf' } } });
         run.mockResolvedValueOnce({ ok: false, error: { code: 'conflict', message: 'This deck changed.', retryable: false } });
-        expect(await command({ body: { name: 'deck.rename', input: {} } })).toMatchObject({ status: 409, body: { error: { message: 'This deck changed.' } } });
+        expect(await command({ body: { name: 'deck.get', input: {} } })).toMatchObject({ status: 409, body: { error: { message: 'This deck changed.' } } });
         run.mockClear();
-        expect(await command({ body: { name: 'document.create', input: {} } })).toMatchObject({ status: 400 });
+        for (const name of ['document.create', 'deck.rename', 'deck.save_markup'])
+            expect(await command({ body: { name, input: {} } }), name).toMatchObject({ status: 400 });
         expect(run).not.toHaveBeenCalled();
     });
 

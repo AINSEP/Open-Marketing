@@ -13,8 +13,8 @@ import type { StudioOfficeHost } from '../src/pages/office/index.js';
 import { deckDeletion, deckWrites, officeInvoke, officeRoute } from '../src/pages/office/model/office.js';
 import { createSampleStudioApi, createStudioToolOperations } from '../src/shared/api/index.js';
 import { currentRoute, installCleanRoutes } from '../src/shared/ui/route-location.js';
-import { settledWrites } from '../src/shared/ui/plugin-page.js';
-import type { PluginPageChat } from '../src/shared/ui/plugin-page.js';
+import { settledWrites } from '../src/shared/api/plugin-page.js';
+import type { PluginPageChat } from '../src/shared/api/plugin-page.js';
 import { renderWithStudioUi as render } from './support/render.js';
 import { testRuntime } from './support/runtime.js';
 import { testStudio } from './support/studio.js';
@@ -99,12 +99,37 @@ it('hands Jini plain values, picture bytes and named files, and throws the serve
     if (name === 'deck.export') return { ok: true, value: { kind: 'bytes', base64: btoa('%PDF'), name: 'Q3.pdf' } };
     return { ok: false, error: { code: 'conflict', message: 'The deck changed. Reload it.', retryable: false } };
   });
-  const invoke = officeInvoke({ officeCommand, signal });
+  const { runtime } = testRuntime();
+  const invoke = officeInvoke({ api: createSampleStudioApi({ runtime }), runtime, officeCommand, signal });
   await expect(invoke('deck.list', undefined)).resolves.toEqual({ decks: [] });
   expect(officeCommand).toHaveBeenCalledWith({ name: 'deck.list', input: {}, signal });
   await expect(invoke('deck.image', { id: 'i' })).resolves.toEqual(Uint8Array.of(1, 255));
   await expect(invoke('deck.export', { id: 'd' })).resolves.toEqual({ name: 'Q3.pdf', bytes: Uint8Array.of(0x25, 0x50, 0x44, 0x46) });
-  await expect(invoke('deck.update', { id: 'd' })).rejects.toThrow('The deck changed. Reload it.');
+  await expect(invoke('deck.get', { id: 'd' })).rejects.toThrow('The deck changed. Reload it.');
+  officeCommand.mockClear();
+  await expect(invoke('deck.save_markup', { id: 'd' })).rejects.toThrow('cannot send a marked-up slide to the assistant yet');
+  await expect(invoke('deck.shuffle', {})).rejects.toThrow('no slide command named deck.shuffle');
+  expect(officeCommand).not.toHaveBeenCalled();
+});
+
+it('runs a page edit through the assistant tool, then hands Jini the whole deck', async () => {
+  const { runtime } = testRuntime();
+  const signal = new AbortController().signal;
+  const toolOperations = createStudioToolOperations();
+  const run = vi.spyOn(toolOperations, 'run').mockResolvedValueOnce({ ok: true, value: { id: 'd1', revision: 5, slides: [{ id: 's1', title: 'Leads', layout: 'html' }] } })
+    .mockResolvedValueOnce({ ok: false, error: { code: 'conflict', message: 'This deck changed.', retryable: false } });
+  const deck = { id: 'd1', revision: 5, slides: [{ id: 's1', content: { title: 'Leads', html: '<h1>Leads</h1>' } }] };
+  const officeCommand = vi.fn(async (): Promise<Outcome<OfficeReply>> => ({ ok: true, value: { kind: 'value', value: deck } }));
+  const invoke = officeInvoke({ api: { ...createSampleStudioApi({ runtime }), toolOperations }, runtime, officeCommand, signal });
+  try {
+    await expect(invoke('deck.update_slide', { id: 'd1', revision: 4, slideId: 's1', patch: { title: 'Leads', notes: undefined } })).resolves.toEqual(deck);
+    expect(run).toHaveBeenCalledWith(expect.objectContaining({ name: 'om_deck_update_slide', input: { id: 'd1', revision: 4, slideId: 's1', patch: { title: 'Leads' } } }));
+    expect(officeCommand.mock.calls).toEqual([[{ name: 'deck.get', input: { id: 'd1' }, signal }]]);
+    await expect(invoke('deck.rename', { id: 'd1', revision: 4, title: 'Lost' })).rejects.toThrow('This deck changed.');
+    await expect(invoke('deck.update_slide', { patch: { html: 'x'.repeat(70_000) } })).rejects.toThrow('This change cannot be saved: JSON exceeds 64 KiB');
+    expect(run).toHaveBeenCalledTimes(2);
+    expect(officeCommand).toHaveBeenCalledTimes(1);
+  } finally { toolOperations.dispose(); }
 });
 
 it('deletes a deck through the tool with the approval card and keeps its error text', async () => {

@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
 import type { Outcome } from '@open-marketing/contracts';
 import type { StudioApiPort, StudioRuntime } from '../../../shared/api/index.js';
-import { watchChatWrites } from '../../../shared/ui/plugin-page.js';
-import type { PluginPageChat } from '../../../shared/ui/plugin-page.js';
+import { watchChatWrites } from '../../../shared/api/plugin-page.js';
+import type { PluginPageChat } from '../../../shared/api/plugin-page.js';
 import { currentRoute } from '../../../shared/ui/route-location.js';
 import { mountSlidesPage } from './browser.js';
 import type { MountedOffice, StudioOfficeHost } from './browser.js';
@@ -58,7 +58,7 @@ async function openOffice(input: OpenInput): Promise<Outcome<MountedOffice>> {
     if (!root) return officeBroken({ message: 'The Office fragment has no Office section' });
     const mounted = await mountSlidesPage({
         host, assets, entry, slides, root, locale: input.locale, route: officeRoute({ hash: currentRoute() }),
-        invoke: officeInvoke({ officeCommand: api.officeCommand, signal }),
+        invoke: officeInvoke({ api, runtime, officeCommand: api.officeCommand, signal }),
         library: { deleteDeck: deckDeletion({ api, runtime, signal }) },
         onChanged: ({ listener }) => watchChatWrites({ session, changes: deckWrites, refresh: listener }),
     });

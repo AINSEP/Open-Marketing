@@ -7,7 +7,7 @@ import { z } from 'zod';
 import { addonPackageFilesSchema, addonPackageFilesQuerySchema, addonListRequestSchema, addonListSchema, integrationListSchema, integrationSummarySchema, connectIntegrationTokenSchema, pageQuerySchema } from '@open-marketing/contracts';
 import { chatAttachmentSchema, assistantRunRequestSchema, assistantRunRequestError, assistantSettingsSchema, assistantSettingsStatusSchema, conversationListSchema, conversationSchema, appErrorSchema, approvalResponseSchema, epochSchema, idSchema, runEventSchema, parseBoundary , mediaItemSchema, mediaPageSchema } from '@open-marketing/contracts';
 import { addonAttachmentRefSchema, addonFolderJsonMaxBytes, addonUploadSchema, chatUploadKind, browserBackendFormSchema, browserBackendListSchema, browserOwnerStateSchema, calendarPageSchema, officePageSchema, officeReplySchema } from '@open-marketing/contracts';
-import type { AppError, ObserverPort, OfficeReply, Outcome } from '@open-marketing/contracts';
+import type { AppError, ObserverPort, Outcome } from '@open-marketing/contracts';
 import type { BrowserCommand, RunEventDelivery, StudioApiPort, StudioRuntime, StudioStartResult, StudioTrace } from './types.js';
 import { withRefreshHint } from './write-error.js';
 import { createStudioToolOperations } from './tool-operation.js';
@@ -198,18 +198,6 @@ async function request<T>(required: {
 
 /** Slide pictures and exported files travel in the reply, and Chrome draws an export slide by slide. */
 const officeLimits: RequestLimits = { timeoutMs: 300_000, maxBytes: 64 * 1024 * 1024 };
-/** Slides commands that leave the deck as it is, so a failed one is not an unknown write. */
-const deckReads = /^deck\.(?:get|list|open|present|preview|capture|image|chart|export)$/;
-
-async function officeCommand({ dependencies, origin, name, input, signal }: {
-    dependencies: Dependencies; origin: Outcome<string>; name: string; input: unknown; signal?: AbortSignal;
-}): Promise<Outcome<OfficeReply>> {
-    const result = await request({ dependencies, origin, path: '/api/addons/v1/office-command', method: deckReads.test(name) ? 'READ_POST' : 'POST',
-        body: { name, input }, signal, limits: officeLimits, parse: value => parseBoundary({ schema: officeReplySchema, input: value.input }) });
-    if (result.ok || result.error.code !== 'expired') return result;
-    return failure({ code: 'expired', message: 'The slides did not answer within five minutes (' + name + '). Try again.' });
-}
-
 /** Inert owner transport; poll cursors for incremental text, activity and terminal evidence.
  * No sample fallback and no automatic write retries.
  * @example createHttpStudioApi({ baseUrl: location.origin, fetch, runtime, observer });
@@ -242,7 +230,13 @@ export function createHttpStudioApi(required: Dependencies): StudioApiPort {
             parse: value => parseBoundary({ schema: calendarPageSchema, input: value.input }) }),
         officePage: input => request({ dependencies: required, origin, path: '/api/addons/v1/office-page', method: 'GET', signal: input.signal,
             parse: value => parseBoundary({ schema: officePageSchema, input: value.input }) }),
-        officeCommand: input => officeCommand({ ...input, dependencies: required, origin }),
+        // A read sent as POST because a draft slide to preview is too long for a URL.
+        async officeCommand({ name, input, signal }) {
+            const result = await request({ dependencies: required, origin, path: '/api/addons/v1/office-command', method: 'READ_POST',
+                body: { name, input }, signal, limits: officeLimits, parse: value => parseBoundary({ schema: officeReplySchema, input: value.input }) });
+            if (result.ok || result.error.code !== 'expired') return result;
+            return failure({ code: 'expired', message: 'The slides did not answer within five minutes (' + name + '). Try again.' });
+        },
         browserBackends: input => request({ dependencies: required, origin, path: '/api/browser/backends', method: 'GET', signal: input.signal,
             parse: value => parseBoundary({ schema: browserBackendListSchema, input: value.input }) }),
         browserBackend: input => request({ dependencies: required, origin, path: '/api/browser/backend?pluginId=' + encodeURIComponent(input.pluginId), method: 'GET', signal: input.signal,

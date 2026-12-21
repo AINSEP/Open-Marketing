@@ -84,7 +84,7 @@ const exempt = [
         'GET /api/addons/v1/calendar-page', 'GET /api/addons/v1/calendar-assets/:path',
         'GET /api/addons/v1/office-page', 'GET /api/addons/v1/office-assets/:path',
         'GET /api/agent/v1/runs/:id/context/documents/:assetId', 'GET /:studioAsset']],
-    ['bytes-download', 'Slides page commands that return whole decks or file bytes; the assistant has the same commands as om_deck_* tools', ['POST /api/addons/v1/office-command']],
+    ['bytes-download', 'Slides page reads that return whole decks, drawn slides or file bytes; every edit goes through an om_deck_* tool', ['POST /api/addons/v1/office-command']],
     ['secret-once', 'Owner enters sealed credentials or receives launch credentials', [
         'POST ' + localAccessPath, 'POST /api/addons/v1/integrations/token', 'POST /api/addons/v1/integrations/token-paste',
         'POST /api/addons/v1/integrations/plugin-secret [values=object]', 'POST /api/addons/v1/integrations/oauth/client [client=object]']],

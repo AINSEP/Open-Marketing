@@ -82,7 +82,7 @@ export interface StudioApiPort {
   calendarPage?(required: { signal?: AbortSignal }): Promise<Outcome<CalendarPage>>;
   /** The Office agent plugin's trusted fragment; failures mean the same as for the Calendar page. */
   officePage?(required: { signal?: AbortSignal }): Promise<Outcome<OfficePage>>;
-  /** One command of the Slides page, run as the signed-in user. */
+  /** One read of the Slides page, run as the signed-in user. Edits run the om_deck_* tools. */
   officeCommand?(required: { name: string; input: unknown; signal?: AbortSignal }): Promise<Outcome<OfficeReply>>;
   browserBackends?(required: { signal?: AbortSignal }): Promise<Outcome<BrowserBackendList>>;
   browserBackend?(required: { pluginId: string; signal?: AbortSignal }): Promise<Outcome<BrowserBackendForm>>;

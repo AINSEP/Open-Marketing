@@ -1,5 +1,5 @@
 /** Browser effects and chat watching shared by the pages an agent plugin supplies (Calendar, Slides). */
-import type { StudioRuntime } from '../api/index.js';
+import type { StudioRuntime } from './types.js';
 
 /** The slice of the chat session a plugin page watches; the Studio ChatSession satisfies it. */
 export interface PluginPageChat {

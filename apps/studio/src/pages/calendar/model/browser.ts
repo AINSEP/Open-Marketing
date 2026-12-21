@@ -1,6 +1,6 @@
 /** Browser effects for the Calendar page; main.ts injects the document, the API origin and the module loader. */
-import { createPluginPageHost } from '../../../shared/ui/plugin-page.js';
-import type { PluginPageBrowser, PluginPageHost } from '../../../shared/ui/plugin-page.js';
+import { createPluginPageHost } from '../../../shared/api/plugin-page.js';
+import type { PluginPageBrowser, PluginPageHost } from '../../../shared/api/plugin-page.js';
 import type { calendarInvoke } from './calendar.js';
 
 /** The surface `mountCalendar` from `@jini-ai/agent-plugins/calendar/ui/calendar.mjs` returns. */

@@ -19,7 +19,7 @@ type RunInput = { id: string; actor: Actor; context: CallContext; value: unknown
 
 /** Jini's slide tools the assistant gets, as om_deck_*. The others open, present or draw the page itself. */
 const assistantTools = new Set(['list', 'get', 'create', 'add_slide', 'update_slide', 'duplicate_slide', 'move_slide', 'move_to',
-    'remove_slide', 'rename', 'set_style', 'undo', 'export'].map(name => 'deck.' + name));
+    'remove_slide', 'rename', 'set_style', 'apply_theme', 'undo', 'export'].map(name => 'deck.' + name));
 /** These read the Library through its own database calls, so they must not hold the connection lease. */
 const libraryTools = new Set(['chart', 'image', 'preview', 'capture', 'export'].map(name => 'deck.' + name));
 const storesMax = 64;

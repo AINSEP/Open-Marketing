@@ -1,5 +1,6 @@
 /** Pure Slides page rules: command bridging, the deck address in the URL and the live-refresh trigger. */
 import { z } from 'zod';
+import { boundedJsonSchema, officeCommandSchema } from '@open-marketing/contracts';
 import type { AppError, OfficeReply, Outcome } from '@open-marketing/contracts';
 import type { StudioApiPort, StudioRuntime } from '../../../shared/api/index.js';
 
@@ -21,13 +22,48 @@ export function officeRoute({ hash }: { hash: string }): OfficeRoute {
     return { piece: 'slides', view: 'editor', params: { ref } };
 }
 
-/** Run one page command as the signed-in user. Jini's page shows a thrown error's own message. */
-export function officeInvoke(required: { officeCommand: NonNullable<StudioApiPort['officeCommand']>; signal: AbortSignal }) {
-    return pluginInvoke.implementAsync(async (name, input) => {
+/** Page edits run the assistant's own tools, so an edit is checked and recorded the same way whoever makes it. */
+const deckEdits = {
+    'deck.create': 'om_deck_create', 'deck.add_slide': 'om_deck_add_slide', 'deck.update_slide': 'om_deck_update_slide',
+    'deck.duplicate_slide': 'om_deck_duplicate_slide', 'deck.move_slide': 'om_deck_move_slide', 'deck.move_to': 'om_deck_move_to',
+    'deck.remove_slide': 'om_deck_remove_slide', 'deck.rename': 'om_deck_rename', 'deck.set_style': 'om_deck_set_style',
+    'deck.apply_theme': 'om_deck_apply_theme', 'deck.undo': 'om_deck_undo',
+} as const;
+type DeckTool = typeof deckEdits[keyof typeof deckEdits] | 'om_deck_delete';
+type DeckTools = { api: StudioApiPort; runtime: StudioRuntime; signal: AbortSignal };
+const editedDeck = z.object({ id: z.string() });
+const deckEdit = z.enum(Object.keys(deckEdits) as (keyof typeof deckEdits)[]);
+
+/** Run one page command as the signed-in user. Jini's page shows a thrown error's own message.
+ * An edit tool answers with an outline, so the page gets the whole deck from a second read. */
+export function officeInvoke(required: DeckTools & { officeCommand: NonNullable<StudioApiPort['officeCommand']> }) {
+    const read = async ({ name, input }: { name: string; input: unknown }) => {
+        if (!officeCommandSchema.shape.name.safeParse(name).success) throw new Error(notConnected({ name }));
         const reply = await required.officeCommand({ name, input: input ?? {}, signal: required.signal });
         if (!reply.ok) throw new Error(reply.error.message);
         return officeValue({ reply: reply.value });
+    };
+    return pluginInvoke.implementAsync(async (name, input) => {
+        const edit = deckEdit.safeParse(name);
+        if (!edit.success) return read({ name, input });
+        const { id } = editedDeck.parse(await runDeckTool({ ...required, name: deckEdits[edit.data], input }));
+        return read({ name: 'deck.get', input: { id } });
     });
+}
+
+function notConnected({ name }: { name: string }): string {
+    return name === 'deck.save_markup' ? 'Open Marketing cannot send a marked-up slide to the assistant yet.' : 'Open Marketing has no slide command named ' + name + '.';
+}
+
+async function runDeckTool({ api, runtime, signal, name, input }: DeckTools & { name: DeckTool; input: unknown }): Promise<unknown> {
+    const operations = api.toolOperations;
+    if (!operations) throw new Error('This Studio has no connection for changing slide decks');
+    // Jini's page leaves unset fields as undefined, which a tool call's JSON cannot carry.
+    const json = boundedJsonSchema.safeParse(JSON.parse(JSON.stringify(input ?? {})));
+    if (!json.success) throw new Error('This change cannot be saved: ' + json.error.issues[0]?.message);
+    const result = await operations.run({ api, runtime, signal, name, input: json.data, schema: z.unknown(), target: runtime.ids.next({}) });
+    if (!result.ok) throw new Error(result.error.message);
+    return result.value;
 }
 
 function officeValue({ reply }: { reply: OfficeReply }): unknown {
@@ -37,13 +73,9 @@ function officeValue({ reply }: { reply: OfficeReply }): unknown {
 }
 
 /** Deleting a whole deck goes through OM's tool runner, so the owner sees the approval card. */
-export function deckDeletion(required: { api: StudioApiPort; runtime: StudioRuntime; signal: AbortSignal }) {
+export function deckDeletion(required: DeckTools) {
     return async ({ deckId, expectedRevision }: { deckId: string; expectedRevision: number }): Promise<void> => {
-        const operations = required.api.toolOperations;
-        if (!operations) throw new Error('This Studio has no connection for deleting a slide deck');
-        const result = await operations.run({ ...required, name: 'om_deck_delete', input: { id: deckId, revision: expectedRevision },
-            schema: z.unknown(), target: required.runtime.ids.next({}) });
-        if (!result.ok) throw new Error(result.error.message);
+        await runDeckTool({ ...required, name: 'om_deck_delete', input: { id: deckId, revision: expectedRevision } });
     };
 }
 

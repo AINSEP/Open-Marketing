@@ -31,8 +31,12 @@ export const officePageSchema = z.strictObject({
   assets: z.array(z.string().regex(/^\/api\/addons\/v1\/office-assets\/[A-Za-z0-9_./-]{1,300}$/).refine(path => !path.split("/").includes(".."), "Asset paths stay inside the plugin")).max(64),
 });
 export type OfficePage = z.infer<typeof officePageSchema>;
-/** One command from the Slides page. Jini owns and checks each command's input. */
-export const officeCommandSchema = z.strictObject({ name: z.string().regex(/^deck\.[a-z_]{1,40}$/), input: z.record(z.string(), z.unknown()) });
+/** One read from the Slides page: whole decks, drawn slides or file bytes. Edits run the om_deck_* tools instead.
+ * Jini owns and checks each command's input. */
+export const officeCommandSchema = z.strictObject({
+  name: z.enum(["deck.get", "deck.list", "deck.open", "deck.present", "deck.save", "deck.preview", "deck.capture", "deck.image", "deck.chart", "deck.export"]),
+  input: z.record(z.string(), z.unknown()),
+});
 export type OfficeCommand = z.infer<typeof officeCommandSchema>;
 /** A command's result: plain data, or an image or exported file as base64. */
 export const officeReplySchema = z.discriminatedUnion("kind", [

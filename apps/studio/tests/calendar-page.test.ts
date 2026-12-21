@@ -14,7 +14,7 @@ import { createSampleStudioApi, createStudioToolOperations } from '../src/shared
 import { renderWithStudioUi as render } from './support/render.js';
 import { testRuntime } from './support/runtime.js';
 import { testStudio } from './support/studio.js';
-import { settledWrites } from '../src/shared/ui/plugin-page.js';
+import { settledWrites } from '../src/shared/api/plugin-page.js';
 import { currentRoute } from '../src/shared/ui/route-location.js';
 
 afterEach(cleanup);

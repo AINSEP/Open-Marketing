@@ -2,8 +2,8 @@ import { useEffect, useRef, useState } from 'react';
 import type { Outcome } from '@open-marketing/contracts';
 import type { StudioApiPort, StudioRuntime } from '../../../shared/api/index.js';
 import type { MountedCalendar, StudioCalendarHost } from './browser.js';
-import { watchChatWrites } from '../../../shared/ui/plugin-page.js';
-import type { PluginPageChat } from '../../../shared/ui/plugin-page.js';
+import { watchChatWrites } from '../../../shared/api/plugin-page.js';
+import type { PluginPageChat } from '../../../shared/api/plugin-page.js';
 import { calendarFailure, calendarInvoke, calendarUnavailable, calendarWrites, type CalendarView } from './calendar.js';
 
 export type CalendarChat = PluginPageChat;
