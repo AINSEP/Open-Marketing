@@ -9,7 +9,11 @@
   background:var(--jini-panel-bg); box-shadow:var(--jini-panel-shadow);
 }
 .om-jini-chat.chat-page { flex:1 1 0; outline-offset:-4px; }
-.om-jini-chat.chat-page .jini-message-list > .jini-message { max-inline-size:48rem; margin-inline:auto; }
+/* Full-page chat: text uses the page, the assistant's from the left and the owner's from the right, each up to 80%.
+   Tool rows, charts and tables stay compact; wide tables scroll instead of squeezing. */
+.om-jini-chat.chat-page :is(.jini-message-assistant, .jini-message-user) > .jini-message-content { max-inline-size:80%; }
+.om-jini-chat.chat-page :is(.jini-message-tools, .jini-tool-group, .jini-message-ext-events) { max-inline-size:600px; }
+.om-jini-chat.chat-page .jini-message-content table { display:block; max-inline-size:600px; overflow-x:auto; }
 .om-jini-chat.chat-panel[hidden] { display:none; }
 .chat-fab {
   position:fixed;
@@ -143,7 +147,8 @@ body:has(.om-jini-chat) .jini-runtime-agent__status { flex:1 1 0; min-width:0; p
   border-radius:var(--jini-radius-circle);
 }
 /* Long text wraps inside its box: nothing in a message scrolls sideways or gets cut off. */
-.om-jini-chat .jini-chat-pane .jini-message-list { overflow-wrap:anywhere; }
+/* break-word, not anywhere: anywhere shrinks a short bubble's min width and split "approve" mid-word. */
+.om-jini-chat .jini-chat-pane .jini-message-list { overflow-wrap:break-word; }
 /* Native streams can include a single newline between complete messages. */
 .om-jini-chat .jini-message-assistant .jini-message-content p { white-space:pre-line; }
 .om-jini-chat .jini-chat-pane .jini-message-content pre { overflow-x:visible; white-space:pre-wrap; overflow-wrap:anywhere; }
