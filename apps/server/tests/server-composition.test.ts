@@ -243,3 +243,33 @@ async function withPackagedSharing({ plugin, fetch }: { plugin: string; fetch: t
         await run({ provider: providers[0]! });
     } finally { await fs.rm(projectRoot, { recursive: true, force: true }); }
 }
+
+
+it('serves Studio for deep links and keeps API misses out of the SPA', async () => {
+    const directory = await fs.mkdtemp(join(tmpdir(), 'om-studio-routes-'));
+    const stateRoot = join(directory, 'state');
+    const fixture = bootIo({ studioRoot: directory });
+    const { studioAsset: _unused, ...io } = fixture.io;
+    try {
+        await fs.writeFile(join(directory, 'index.html'), html);
+        const result = await bootServer({ env: { OM_STATE_ROOT: stateRoot }, io, ids: fixture.ids,
+            clock: { now: () => 1000 }, observer: { observe() {} } });
+        if (!result.ok) throw new Error(result.error.message);
+        try {
+            const origin = new URL(result.value.studioUrl).origin;
+            const owner = await readLocalOwner({ fs, stateRoot });
+            if (!owner.ok) throw new Error(owner.error.message);
+            const headers = { authorization: 'Bearer ' + owner.value.token };
+            for (const path of ['/chat', '/audience?tab=contacts', '/unknown/deep-path']) {
+                const response = await fetch(origin + path, { headers });
+                expect(response.status).toBe(200);
+                expect(await response.text()).toBe(configuredHtml);
+            }
+            for (const path of ['/api/unknown', '/api', '/assets/missing.js']) {
+                const response = await fetch(origin + path, { headers });
+                expect(response.status, path).toBeGreaterThanOrEqual(400);
+                expect(response.headers.get('content-type')).not.toContain('text/html');
+            }
+        } finally { await result.value.stop({}); }
+    } finally { await removeStateRoot({ path: directory }); }
+});

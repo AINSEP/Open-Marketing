@@ -286,6 +286,7 @@ async function handleAuthenticatedBootRequest(required: BootRequestInput & { ori
     if (matchesRoute({ request: required.request, route: 'GET ' + localAccessPath })
         || matchesRoute({ request: required.request, route: 'POST ' + localAccessPath })) return handleLocalAccessRequest(required);
     if (bearerOnly) return handleExternalMcp(required);
+    if (required.request.path === '/api') return { status: 404, body: localFailure({ code: 'invalid_input', message: 'API route not found' }) };
     if (!required.request.path.startsWith('/api/')) return configuredStudioAsset(required);
     const context = ownerContext({ request: required.request, context: required.context, ids: required.ids });
     return tracedHttp({ tracker: required.tracker, name: 'server.http.owner', userId: context.scope.ownerId, method: required.request.method,
