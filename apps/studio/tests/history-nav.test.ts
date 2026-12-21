@@ -62,7 +62,7 @@ it('keeps a new visit to Dashboard in history after Activity', async () => {
     const back = screen.getByRole('button', { name: 'Back' });
     const forward = screen.getByRole('button', { name: 'Forward' });
     fireEvent.click(screen.getByRole('link', { name: 'Activity' }));
-    fireEvent.click(screen.getByRole('link', { name: 'Dashboard', exact: true }));
+    fireEvent.click(screen.getByRole('link', { name: /^Dashboard$/ }));
     expect(back).toHaveProperty('disabled', false);
     expect(forward).toHaveProperty('disabled', true);
     fireEvent.click(back);

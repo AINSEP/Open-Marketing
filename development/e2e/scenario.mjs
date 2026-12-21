@@ -182,13 +182,13 @@ async function uploadScenarioFile({ ctx, target, step }) {
   return input.setInputFiles(path);
 }
 
-export async function navigateStudio({ page, route }) {
+async function navigateStudio({ page, route }) {
   const path = route.startsWith('/') ? route : '/' + route;
-  await page.evaluate(href => {
+  await page.evaluate(({ href }) => {
     if (location.pathname + location.search + location.hash === href) return;
     history.pushState(null, '', href);
     dispatchEvent(new PopStateEvent('popstate'));
-  }, path);
+  }, { href: path });
 }
 
 export async function perform({ ctx, step: raw }) {

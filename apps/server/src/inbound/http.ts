@@ -255,7 +255,7 @@ export async function prepareStudioAssets(required: { fs: LocalFilesystem; studi
     } catch { return localFailure({ message: 'Built studio assets are unavailable; build @open-marketing/studio first' }); }
 }
 
-function missingStudioFile(error: unknown): boolean {
+function missingStudioFile({ error }: { error: unknown }): boolean {
     return error instanceof Error && 'code' in error && (error.code === 'ENOENT' || error.code === 'ENOTDIR');
 }
 
@@ -267,7 +267,7 @@ async function resolveStudioFile({ fs, studioRoot, path }: { fs: LocalFilesystem
     try {
         return { file: await fs.realpath(resolve(studioRoot, path.slice(1))), type };
     } catch (error) {
-        if (asset || !missingStudioFile(error)) throw error;
+        if (asset || !missingStudioFile({ error })) throw error;
         return { ...index, file: await fs.realpath(index.file) };
     }
 }
