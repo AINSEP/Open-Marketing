@@ -38,6 +38,6 @@ export function migrateStudioBookmark({ host }: { host: Host }): void {
   const { pathname, hash } = host.location;
   if (pathname !== '/' || !hash || host.document.getElementById(hash.slice(1))) return;
   const destination = routeHref({ route: hash.slice(1) });
-  if (!routeTarget({ pathname: destination.split(/[?#]/, 1)[0]! }).success) return;
+  if (destination.startsWith('//') || !routeTarget({ pathname: destination.split(/[?#]/, 1)[0]! }).success) return;
   host.history.replaceState(host.history.state, '', destination);
 }

@@ -255,6 +255,23 @@ export async function prepareStudioAssets(required: { fs: LocalFilesystem; studi
     } catch { return localFailure({ message: 'Built studio assets are unavailable; build @open-marketing/studio first' }); }
 }
 
+function missingStudioFile(error: unknown): boolean {
+    return error instanceof Error && 'code' in error && (error.code === 'ENOENT' || error.code === 'ENOTDIR');
+}
+
+async function resolveStudioFile({ fs, studioRoot, path }: { fs: LocalFilesystem; studioRoot: string; path: string }) {
+    const index = { file: join(studioRoot, 'index.html'), type: contentTypes['.html']! };
+    const type = contentTypes[extname(path)];
+    const asset = path.startsWith('/assets/');
+    if (!type) return asset ? null : { ...index, file: await fs.realpath(index.file) };
+    try {
+        return { file: await fs.realpath(resolve(studioRoot, path.slice(1))), type };
+    } catch (error) {
+        if (asset || !missingStudioFile(error)) throw error;
+        return { ...index, file: await fs.realpath(index.file) };
+    }
+}
+
 /** Reject encoded traversal and sensitive extensions; resolve symlinks before containment checks.
  * SPA routes serve index.html; /assets paths must name real built files. No directory listing.
  * @returns HTML/bytes or a typed 404/400. @complexity O(b), b <=8 MiB per asset.
@@ -266,11 +283,9 @@ export async function serveStudioAsset(required: { request: HttpRequest; fs: Loc
         if (path.includes('\0') || path.includes('\\') || path.split('/').some(segment => segment === '..' || segment === '.')) {
             return { status: 400, body: localFailure({ code: 'invalid_input', message: 'Invalid static path' }) };
         }
-        const extension = extname(path);
-        const relativePath = path.startsWith('/assets/') || extension ? path.slice(1) : 'index.html';
-        const type = contentTypes[extname(relativePath)];
-        if (!type) return { status: 404, body: localFailure({ code: 'invalid_input', message: 'Asset not found' }) };
-        const file = await required.fs.realpath(resolve(required.studioRoot, relativePath));
+        const asset = await resolveStudioFile({ ...required, path });
+        if (!asset) return { status: 404, body: localFailure({ code: 'invalid_input', message: 'Asset not found' }) };
+        const { file, type } = asset;
         const containment = relative(required.studioRoot, file);
         if (isAbsolute(containment) || containment.startsWith('..')) return { status: 404, body: localFailure({ code: 'forbidden', message: 'Asset is outside studio' }) };
         const bytes = await readLocalFile({ fs: required.fs, path: file, maxBytes: 8388608 });

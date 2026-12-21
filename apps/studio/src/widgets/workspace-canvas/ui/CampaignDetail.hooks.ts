@@ -1,3 +1,4 @@
+import { NAVIGATION_EVENT } from '@jini-ai/admin/browser';
 import { studioBrowserNavigation } from '../../../shared/navigation/browser-route.js';
 import { useEffect, useRef, useState, type ChangeEvent, type FormEvent } from 'react';
 import { useT } from '@jini-ai/ui';
@@ -154,12 +155,12 @@ export function useCampaignDiscard({ dirty, busy, id, close }: { dirty: boolean;
       if (!busy) setDestination(next || campaignsHref);
     }
     window.addEventListener('popstate', changed, true);
-    window.addEventListener('jini:admin-navigate', changed, true);
+    window.addEventListener(NAVIGATION_EVENT, changed, true);
     document.addEventListener('click', linked, true);
     return () => {
       document.removeEventListener('click', linked, true);
       window.removeEventListener('popstate', changed, true);
-      window.removeEventListener('jini:admin-navigate', changed, true);
+      window.removeEventListener(NAVIGATION_EVENT, changed, true);
     };
   }, [busy, dirty, here]);
 

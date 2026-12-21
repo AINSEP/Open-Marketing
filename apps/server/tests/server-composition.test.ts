@@ -260,7 +260,7 @@ it('serves Studio for deep links and keeps API misses out of the SPA', async () 
             const owner = await readLocalOwner({ fs, stateRoot });
             if (!owner.ok) throw new Error(owner.error.message);
             const headers = { authorization: 'Bearer ' + owner.value.token };
-            for (const path of ['/chat', '/audience?tab=contacts', '/unknown/deep-path']) {
+            for (const path of ['/chat', '/audience?tab=contacts', '/unknown/deep-path', '/unknown/route.v2', '/unknown/route.html']) {
                 const response = await fetch(origin + path, { headers });
                 expect(response.status).toBe(200);
                 expect(await response.text()).toBe(configuredHtml);

@@ -1,4 +1,5 @@
 /** @vitest-environment jsdom */
+import { NAVIGATION_EVENT } from '@jini-ai/admin/browser';
 import { act, cleanup, fireEvent, render, renderHook } from '@testing-library/react';
 import { userEvent } from '@testing-library/user-event';
 import { createElement } from 'react';
@@ -323,7 +324,7 @@ it('lets modified, non-primary, same-route and clean clicks pass through in the 
 
 function routeChange({ hash }: { hash: string }) {
   route({ hash });
-  window.dispatchEvent(new Event('jini:admin-navigate'));
+  window.dispatchEvent(new Event(NAVIGATION_EVENT));
 }
 
 function expectHashChange({ reached }: { reached: ReturnType<typeof vi.fn> }) {
@@ -341,7 +342,7 @@ it('blocks link and programmatic navigation without opening discard while the ed
 it('restores the editor route and passes through the confirmed destination on the ensuing route change', async () => {
   const { result, close } = discard({ dirty: true, busy: false });
   const reached = vi.fn();
-  window.addEventListener('jini:admin-navigate', reached);
+  window.addEventListener(NAVIGATION_EVENT, reached);
   try {
     act(routeChange.bind(null, { hash: '/creative' }));
     expect(reached).not.toHaveBeenCalled();
@@ -352,7 +353,7 @@ it('restores the editor route and passes through the confirmed destination on th
     expect((window.location.pathname + window.location.search)).toBe('/creative');
     await vi.waitFor(expectHashChange.bind(null, { reached }));
     expect(result.current.open).toBe(false);
-  } finally { window.removeEventListener('jini:admin-navigate', reached); }
+  } finally { window.removeEventListener(NAVIGATION_EVENT, reached); }
 });
 
 it('cancels a clean editor directly and asks before closing a dirty editor without navigating', () => {

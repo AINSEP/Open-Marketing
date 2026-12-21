@@ -28,3 +28,9 @@ it('replaces an old bookmark in its history entry', () => {
   expect(window.location.pathname + window.location.search + window.location.hash).toBe('/audience?tab=contacts');
   expect(window.history.length).toBe(length);
 });
+
+it('leaves a fragment that resembles a network-path URL at the root', () => {
+  window.history.replaceState(null, '', '/#//chat');
+  expect(() => browserRoutes({ host: window })).not.toThrow();
+  expect(window.location.pathname + window.location.hash).toBe('/#//chat');
+});

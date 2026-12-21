@@ -55,6 +55,7 @@ it('shows a drafted campaign’s whole ad on its detail page: text, picture, sit
 
 it('shows the creative thumbnail, headline and View and Edit buttons on the campaign list card', async () => {
   const { api, runtime } = host();
+  window.history.replaceState(null, '', '/campaigns');
   const sample = await api.snapshot({});
   if (!sample.ok) throw new Error(sample.error.message);
   const deployed = { ...campaign, id: 'lumen-sent', title: 'Lumen sent', deploymentOperationId: 'deployment' };
@@ -64,13 +65,15 @@ it('shows the creative thumbnail, headline and View and Edit buttons on the camp
   expect(card.getByRole('link', { name: 'Lumen skin tint launch' }).getAttribute('href')).toBe('/campaigns?campaign=lumen-launch');
   expect(card.getByText('Dewy Skin Tint Launch')).toBeDefined();
   expect(screen.getByRole('article', { name: 'Lumen skin tint launch' }).querySelector('img')?.getAttribute('src')).toBe('/media/tint-photo');
-  fireEvent.click(card.getByRole('button', { name: 'View Lumen skin tint launch' }));
-  expect((window.location.pathname + window.location.search)).toBe('/campaigns?campaign=lumen-launch');
-  fireEvent.click(card.getByRole('button', { name: 'Edit Lumen skin tint launch' }));
-  expect((window.location.pathname + window.location.search)).toBe('/campaigns?campaign=lumen-launch&edit=1');
   const sent = within(screen.getByRole('article', { name: 'Lumen sent' }));
   expect(sent.getByRole('button', { name: 'View Lumen sent' })).toBeDefined();
   expect(sent.queryByRole('button', { name: 'Edit Lumen sent' })).toBeNull();
+  fireEvent.click(card.getByRole('button', { name: 'View Lumen skin tint launch' }));
+  expect(window.location.pathname + window.location.search).toBe('/campaigns?campaign=lumen-launch');
+  window.history.back();
+  fireEvent.click(await screen.findByRole('button', { name: 'Edit Lumen skin tint launch' }));
+  expect(await screen.findByLabelText('Campaign name')).toHaveProperty('value', campaign.title);
+  expect(window.location.pathname + window.location.search).toBe('/campaigns?campaign=lumen-launch');
 });
 
 it('opens the editor when the campaign is opened through Edit, then drops the flag from the address', () => {

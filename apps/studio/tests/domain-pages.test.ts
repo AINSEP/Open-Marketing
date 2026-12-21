@@ -1,3 +1,4 @@
+import { browserRoutes } from '../src/composition/adapters/browser.js';
 /** @vitest-environment jsdom */
 import { afterEach, it, expect, vi } from "vitest";
 import { createElement } from "react";
@@ -440,7 +441,9 @@ it('requests Review launch through the catalog and protects the shared spend but
       allowedChoices: ['allow', 'cancel'], classification: 'spend', arguments: { tool: 'om_campaign_activate' } } }));
   const approve = vi.fn(host.api.approve);
   render(createElement(WorkspaceCanvas, { ...host, snapshot, target: 'campaigns', api: { ...host.api, tool, approvalCard, approve } }));
-  await userEvent.setup().click(screen.getByRole('link', { name: 'Test campaign' }));
+  const unlisten = browserRoutes({ host: window }).listen({ listener() {} });
+  try { await userEvent.setup().click(screen.getByRole('link', { name: 'Test campaign' })); }
+  finally { unlisten(); }
   fireEvent.click(await screen.findByRole('button', { name: 'Review launch' }));
   const allow = await screen.findByRole('button', { name: 'Approve and launch' });
   expect(tool).toHaveBeenCalledWith(expect.objectContaining({ call: { name: 'om_campaign_activate',
