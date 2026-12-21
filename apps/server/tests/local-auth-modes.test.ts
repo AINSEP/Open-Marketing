@@ -17,8 +17,8 @@ it('reads a private file whose mode Windows reports as 0666, and still refuses i
         const path = join(dir, 'owner.json');
         await fs.writeFile(path, '{}', { mode: 0o644 });
         await fs.chmod(path, 0o644);
-        const read = (platform: NodeJS.Platform) => readLocalFile({ fs, path, maxBytes: 64, private: true }, { platform });
-        expect((await read('win32')).toString('utf8')).toBe('{}');
-        await expect(read('linux')).rejects.toThrow('must be 0600');
+        const file = { fs, path, maxBytes: 64, private: true as const };
+        expect((await readLocalFile(file, { platform: 'win32' })).toString('utf8')).toBe('{}');
+        await expect(readLocalFile(file, { platform: 'linux' })).rejects.toThrow('must be 0600');
     } finally { await fs.rm(dir, { recursive: true, force: true }); }
 });
