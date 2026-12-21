@@ -113,15 +113,18 @@ export function createBrowserBackend(required: { openChannel: AinsepChannelPort;
     return browserRefusal({ reason: "needs_user", detail: "share a tab" + (input.origin ? " on " + input.origin : "") + " in the AINSEP sidebar, then list tabs" });
   }
 
-  /** AINSEP opens new tabs only on a site already shared (as a child of that tab); anything else asks the user to share. */
+  /** A shared site opens new tabs as children of its tab. Chrome's AINSEP also opens and shares any other page
+   * itself (browser_open); Firefox has no browser_open, so there the user shares a tab first. */
   async function openTab(input: { url?: string }, options?: CallOptions): Promise<Outcome<BrowserTabsResult>> {
     const origin = input.url === undefined ? undefined : originOf({ url: input.url });
     if (origin === undefined) return requestShare({}, options);
     const listed = await listTabs(options);
     if (!listed.ok) return listed;
     const parent = listed.value.tabs.find(tab => originOf({ url: tab.url }) === origin);
-    if (!parent) return requestShare({ origin }, options);
-    const opened = await ask({ call: { name: "browser_tab", args: { tabId: Number(parent.tabId), action: "open", url: input.url } }, schema: openResultSchema, tabId: parent.tabId }, options);
+    if (!parent && firefox) return requestShare({ origin }, options);
+    const opened = parent
+      ? await ask({ call: { name: "browser_tab", args: { tabId: Number(parent.tabId), action: "open", url: input.url } }, schema: openResultSchema, tabId: parent.tabId }, options)
+      : await ask({ call: { name: "browser_open", args: { url: input.url } }, schema: openResultSchema }, options);
     if (!opened.ok) return opened;
     if (!opened.value.value.shared) return browserRefusal({ reason: "needs_user", detail: "share the new tab in the AINSEP sidebar" });
     const created = await listTabs(options);
