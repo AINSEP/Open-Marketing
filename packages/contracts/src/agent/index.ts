@@ -162,15 +162,19 @@ export const cliFailureSchema = z.strictObject({ code: z.literal('unavailable'),
 ]), detail: assistantFailureDetailSchema.optional(), usage: reportedUsageSchema.optional() });
 export type CliFailure = z.infer<typeof cliFailureSchema>;
 
+/** An absolute host path: POSIX `/…`, or on Windows a drive (`C:\…`, `C:/…`) or UNC (`\\server\share`) path.
+ * The agent and its server share one host, so a Windows form only reaches the schema on Windows. */
+const hostAbsolutePath = /^(?:\/|[A-Za-z]:[\\/]|\\\\[^\\/\0\r\n])[^\0\r\n]*$/;
+
 /** Allowlisted host identity only. OM/vendor server credentials cannot be projected into a CLI. */
 export const cliHostEnvironmentSchema = z.strictObject({
  PATH: z.string().min(1).max(32768).regex(/^[^\0\r\n]+$/).optional(),
- HOME: z.string().min(1).max(4096).regex(/^\/[^\0\r\n]*$/).optional(),
+ HOME: z.string().min(1).max(4096).regex(hostAbsolutePath).optional(),
  USER: z.string().min(1).max(256).regex(/^[^\0\r\n]+$/).optional(),
  LANG: z.string().max(256).optional(), LC_ALL: z.string().max(256).optional(), LC_CTYPE: z.string().max(256).optional(),
- CLAUDE_CONFIG_DIR: z.string().max(4096).regex(/^\/[^\0\r\n]*$/).optional(),
- CODEX_HOME: z.string().max(4096).regex(/^\/[^\0\r\n]*$/).optional(),
- XDG_CONFIG_HOME: z.string().max(4096).regex(/^\/[^\0\r\n]*$/).optional(),
+ CLAUDE_CONFIG_DIR: z.string().max(4096).regex(hostAbsolutePath).optional(),
+ CODEX_HOME: z.string().max(4096).regex(hostAbsolutePath).optional(),
+ XDG_CONFIG_HOME: z.string().max(4096).regex(hostAbsolutePath).optional(),
 });
 export type CliHostEnvironment = z.infer<typeof cliHostEnvironmentSchema>;
 

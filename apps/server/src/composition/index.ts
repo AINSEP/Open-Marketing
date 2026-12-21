@@ -715,10 +715,11 @@ async function failedBoot(required: { resources: BootResources; context?: CallCo
     return localFailure({ message: `Local server startup failed during ${required.phase}${cause}` });
 }
 
-/** One line of the thrown error, so a boot that fails on another machine says why, not only where. */
-function bootFailureCause(required: { cause: unknown }): string {
+/** The thrown error folded onto one line, so a boot that fails on another machine says why, not only where.
+ * Folding, not the first line: a ZodError's message is a multi-line JSON issue list whose first line is only "[". */
+export function bootFailureCause(required: { cause: unknown }): string {
     const text = required.cause instanceof Error ? `${required.cause.name}: ${required.cause.message}` : String(required.cause);
-    return (text.split('\n')[0] ?? '').slice(0, 300);
+    return text.replace(/\s+/g, ' ').trim().slice(0, 300);
 }
 
 /** Sole composition binding for credential storage, crypto, locks and operations on the owned SQLite handle.

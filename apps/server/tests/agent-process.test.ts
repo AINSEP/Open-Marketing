@@ -8,8 +8,8 @@ import { fileURLToPath } from 'node:url';
 import { join } from 'node:path';
 import type { CallContext, ClockPort, Outcome, RunEvent, StartRunRequest } from '@open-marketing/contracts';
 import { startRunSchema, parseBoundary } from '@open-marketing/contracts';
-import { createLocalAgent, createNodeAgentEffects, agentHostEnvironment, agentProviderEnvironment, type AgentEffects } from '../src/composition/agent.js';
-import { bootServer } from '../src/composition/index.js';
+import { createLocalAgent, createNodeAgentEffects, agentHostEnvironment, agentProviderEnvironment, windowsRuntimeEnvironment, type AgentEffects } from '../src/composition/agent.js';
+import { bootFailureCause, bootServer } from '../src/composition/index.js';
 import { createNodeBootIo } from '../src/composition/serve.js';
 import { createNodeHttpListener } from '../src/inbound/http.js';
 import { handleOmRequest } from '../src/inbound/om.js';
@@ -361,6 +361,30 @@ it('projects injected host PATH/HOME/USER and real login directories while strip
   OPENAI_API_KEY: 'server-openai', ANTHROPIC_API_KEY: 'server-anthropic', GOOGLE_API_KEY: 'server-google', DATABASE_URL: 'private-db', NODE_OPTIONS: '--require unsafe', CODEX_SANDBOX_MODE: 'danger-full-access' };
  expect(agentHostEnvironment({ env })).toEqual({ PATH: env.PATH, HOME: env.HOME, USER: env.USER, CLAUDE_CONFIG_DIR: env.CLAUDE_CONFIG_DIR, CODEX_HOME: env.CODEX_HOME });
  expect(() => agentHostEnvironment({ env: { ...env, PATH: '/bin\nunsafe' } })).toThrow();
+});
+
+it('accepts Windows drive and UNC login directories and still rejects relative or multi-line ones', () => {
+ const env = { PATH: 'C:\\Windows\\system32;C:\\Windows', HOME: 'C:\\Users\\RUNNER~1\\AppData\\Local\\Temp\\om-smoke-home', USER: 'runner',
+  CODEX_HOME: '\\\\server\\share\\codex', CLAUDE_CONFIG_DIR: 'D:/owner/claude' };
+ expect(agentHostEnvironment({ env })).toEqual(env);
+ expect(() => agentHostEnvironment({ env: { ...env, HOME: 'Users\\owner' } })).toThrow();
+ expect(() => agentHostEnvironment({ env: { ...env, HOME: 'C:owner' } })).toThrow();
+ expect(() => agentHostEnvironment({ env: { ...env, HOME: 'C:\\owner\nunsafe' } })).toThrow();
+});
+
+it('forwards the Windows system variables a Node child needs only on win32', () => {
+ const env = { SystemRoot: 'C:\\Windows', windir: 'C:\\Windows', TEMP: 'C:\\Temp', USERPROFILE: 'C:\\Users\\owner', COMSPEC: 'C:\\Windows\\system32\\cmd.exe',
+  OM_OWNER_TOKEN: 'owner-secret', OPENAI_API_KEY: 'server-openai', NODE_OPTIONS: '--require unsafe', TMP: 'C:\\Temp\nunsafe' };
+ expect(windowsRuntimeEnvironment({ env, platform: 'win32' })).toEqual({ SystemRoot: env.SystemRoot, windir: env.windir, TEMP: env.TEMP, USERPROFILE: env.USERPROFILE, COMSPEC: env.COMSPEC });
+ expect(windowsRuntimeEnvironment({ env, platform: 'darwin' })).toEqual({});
+ expect(windowsRuntimeEnvironment({ env, platform: 'linux' })).toEqual({});
+});
+
+it('folds a multi-line boot error onto one bounded line', () => {
+ const issues = JSON.stringify([{ code: 'invalid_format', path: ['HOME'], message: 'Invalid string' }], null, 2);
+ const zod = Object.assign(new Error(issues), { name: 'ZodError' });
+ expect(bootFailureCause({ cause: zod })).toBe('ZodError: [ { "code": "invalid_format", "path": [ "HOME" ], "message": "Invalid string" } ]');
+ expect(bootFailureCause({ cause: 'x'.repeat(400) })).toHaveLength(300);
 });
 
 it('keeps the strict host projection and copies only operator-named, valid provider env names', () => {
