@@ -83,7 +83,7 @@ function Detail({ detail, busy, heading }: DetailHeading & { detail: NonNullable
       {detail.tags.length > 0 && <ul className="audience-tags" aria-label={t('Tags')}>{detail.tags.map(renderTag)}</ul>}
       <form onSubmit={detail.onAddTag}>
         <input aria-label={t('New tag')} placeholder={t('New tag')} className="jini-input" name="tag" maxLength={64} required />
-        <IconButton type="submit" variant="ghost" label={t('Add tag')} disabled={busy}><RemixIcon name="add-line" size={18} /></IconButton>
+        <IconButton type="submit" variant="ghost" className="om-icon-button" label={t('Add tag')} disabled={busy}><RemixIcon name="add-line" size={18} /></IconButton>
       </form>
     </div>
   </aside>;
@@ -91,7 +91,7 @@ function Detail({ detail, busy, heading }: DetailHeading & { detail: NonNullable
 
 function TagItem({ item }: { item: NonNullable<Audience['detail']>['tags'][number] }) {
   const t = useT();
-  return <li className="audience-tag">{item.tag}<IconButton variant="ghost" label={t('Remove tag {tag}', { tag: item.tag })} onPress={item.onRemove}><RemixIcon name="close-line" size={16} /></IconButton></li>;
+  return <li className="audience-tag">{item.tag}<IconButton variant="ghost" className="om-icon-button" label={t('Remove tag {tag}', { tag: item.tag })} onPress={item.onRemove}><RemixIcon name="close-line" size={16} /></IconButton></li>;
 }
 
 function SegmentActions({ actions, busy }: { actions: NonNullable<Audience['actions']>; busy: boolean }) {
