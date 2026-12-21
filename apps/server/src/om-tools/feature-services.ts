@@ -7,6 +7,7 @@ import type { ContactService } from '@open-marketing/contacts';
 import type { FormSettings } from './form-settings.js';
 import type { FormsService } from '@open-marketing/forms';
 import type { bindOrganicSchedules } from '../composition/organic-schedules.js';
+import type { ReadLocalImport } from '../composition/local-import.js';
 import type { LeadEntry } from './lead-entry.js';
 import type { LeadsService } from '@open-marketing/leads';
 import type { bindTracking } from '../composition/tracking.js';
@@ -32,6 +33,7 @@ export interface OmFeatureServices {
     alerts?: Pick<ReturnType<typeof bindAlerts>, 'list' | 'acknowledge'>;
     brand?: { repo: BrandRepoPort; clock: ClockPort };
     media?: MediaLibrary;
+    readLocalImport?: ReadLocalImport;
     mediaSharing?: ReturnType<typeof createMediaSharing>;
     creative?: CreativeToolBinding;
     contacts?: ContactService;

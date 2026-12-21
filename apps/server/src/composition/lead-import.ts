@@ -6,6 +6,7 @@ import { z } from 'zod';
 import type { ChatMedia } from './catalog.js';
 import type { bindManualLeads } from './manual-leads.js';
 import { bindBrowserLeadImport, importRow } from './browser-lead-import.js';
+import { localImportPath, type ReadLocalImport } from './local-import.js';
 import { localFailure } from './local-auth.js';
 
 const leadImportRow = z.strictObject({
@@ -15,12 +16,14 @@ const leadImportRow = z.strictObject({
 });
 export const leadImportSchema = z.strictObject({ attachmentId: idSchema.optional().describe('Attachment or Library asset ID for the lead file.'),
     attachmentName: z.string().min(1).max(255).optional().describe('Exact filename to search for when the ID is unavailable.'),
+    path: localImportPath.optional(),
     rows: leadImportRow.array().min(1).max(100).optional().describe('Lead rows in their original order.'),
     sheet: z.number().int().nonnegative().optional().describe('Zero-based Excel sheet index.'),
     cursor: z.string().regex(/^(0|[1-9][0-9]{0,8})$/).optional().describe('Cursor returned with the previous page.') })
-    .refine(value => value.rows ? !(value.attachmentId || value.attachmentName || value.sheet !== undefined || value.cursor)
-        : Boolean(value.attachmentId || value.attachmentName), { message: 'Pass rows or an attachment reference.' });
-type Request = Omit<z.infer<typeof leadImportSchema>, 'attachmentId' | 'rows'> & { context: CallContext; attachmentId: string };
+    .refine(value => value.rows ? !(value.path || value.attachmentId || value.attachmentName || value.sheet !== undefined || value.cursor)
+        : value.path ? !(value.attachmentId || value.attachmentName) : Boolean(value.attachmentId || value.attachmentName),
+    { message: 'Pass rows, a path, or an attachment reference.' });
+type Request = Omit<z.infer<typeof leadImportSchema>, 'attachmentId' | 'rows' | 'path'> & { context: CallContext; attachmentId: string };
 type Table = { header: readonly string[]; rows: readonly (readonly string[])[]; nextCursor?: string };
 const limits: FileReadLimits = { maxInputBytes: 12 * 1024 * 1024, maxOutputBytes: 32 * 1024 * 1024, maxRows: 500, maxColumns: 512, maxSheets: 1000,
     maxExpandedBytes: 128 * 1024 * 1024, maxLines: 150_000, maxPages: 1 };
@@ -31,6 +34,7 @@ const csvReader = createFileReader({ roots: {} }, { limits });
 export function bindLeadImport(deps: {
     manual: ReturnType<typeof bindManualLeads>; read: ChatMedia['readAttachment'];
     canRead(input: Pick<Request, 'context' | 'attachmentId'>): Promise<boolean>;
+    readLocalImport?: ReadLocalImport;
     resolveName?(input: { context: CallContext; name: string }): Promise<string | undefined>;
 }) {
     async function importFile(named: Omit<Request, 'attachmentId'> & { attachmentId?: string }, options?: CallOptions) {
@@ -45,12 +49,22 @@ export function bindLeadImport(deps: {
         const name = asset.record.originalFilename;
         if (!name || !sheetExtension.test(name) || asset.record.kind !== 'document') return invalidFile();
         if (bytes.byteLength > limits.maxInputBytes) return localFailure<never>({ code: 'limit_exceeded', message: 'Lead files must be 12 MiB or smaller.' });
-        const file = { ...input, name, bytes };
-        const parsed = /\.xlsx$/i.test(name) ? await readWorkbook(file, options) : await readCsv(file, options);
+        const parsed = await readLeadTable({ ...input, name, bytes }, options);
         if (!parsed.ok) return parsed;
         if (!await deps.canRead(input)) return localFailure<never>({ code: 'forbidden', message: 'Lead attachment access expired.' });
         return addRows({ context, source: ['lead-import', attachmentId, input.sheet ?? 0], offset: Number(input.cursor ?? 0), firstRow: 2,
             rows: parsed.value.table.rows.map(row => rowInput({ row, header: parsed.value.header })), next: parsed.value.next, add: deps.manual.add }, options);
+    }
+    async function importPath(input: Omit<Request, 'attachmentId'> & { path: string; operationId: string }, options?: CallOptions) {
+        if (!sheetExtension.test(input.path)) return invalidFile();
+        if (!deps.readLocalImport) return localFailure<never>({ code: 'unavailable', message: 'Local file reader is unavailable.' });
+        const loaded = await deps.readLocalImport({ ...input, maxBytes: limits.maxInputBytes }, options);
+        if (!loaded.ok) return loaded;
+        const file = { ...input, ...loaded.value, attachmentId: input.operationId };
+        const parsed = await readLeadTable(file, options);
+        if (!parsed.ok) return parsed;
+        return addRows({ context: input.context, source: ['lead-import-path', input.operationId, input.sheet ?? 0], offset: Number(input.cursor ?? 0),
+            firstRow: 2, rows: parsed.value.table.rows.map(row => rowInput({ row, header: parsed.value.header })), next: parsed.value.next, add: deps.manual.add }, options);
     }
     function importRows(input: { context: CallContext; rows: readonly z.infer<typeof leadImportRow>[]; operationId: string }, options?: CallOptions) {
         return addRows({ context: input.context, source: ['lead-import-rows', input.operationId], offset: 0, firstRow: 1,
@@ -61,7 +75,11 @@ export function bindLeadImport(deps: {
                 return lead ? { ok: true, value: lead } : localFailure({ code: 'conflict', message: 'The lead already exists.' });
             } }, options);
     }
-    return { importFile, importRows, ...bindBrowserLeadImport({ manual: deps.manual }) };
+    return { importFile, importPath, importRows, ...bindBrowserLeadImport({ manual: deps.manual }) };
+}
+
+function readLeadTable(input: Request & { name: string; bytes: Uint8Array }, options?: CallOptions) {
+    return /\.xlsx$/i.test(input.name) ? readWorkbook(input, options) : readCsv(input, options);
 }
 
 async function readWorkbook(input: Request & { name: string; bytes: Uint8Array }, options?: CallOptions) {

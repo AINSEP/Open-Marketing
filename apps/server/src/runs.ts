@@ -8,6 +8,7 @@ import type { KyselyKernel } from '@jini-ai/db/kernel';
 import { DOCUMENT_CONTENT_TYPES, decodeDocumentUtf8, DOCUMENT_EXTRACTION_LIMITS, sniffContentType, withSha256Lock } from '@jini-ai/cms/media';
 import { createUnpdfDocumentTextExtractor } from '@jini-ai/cms/media/plugins/document-text/unpdf';
 import { sql } from 'kysely';
+import { z } from 'zod';
 import type { MediaLibrary } from '@open-marketing/media-library';
 import { addonZipExtension, chatDocumentMaxBytes, chatAttachmentSchema, chatAttachmentsSchema, chatImageMaxBytes, chatMaxAttachmentBytes, chatMaxImages, modelBrokerMaxBytes, assistantContextSchema, callContextSchema, idSchema, parseBoundary, runEventSchema } from '@open-marketing/contracts';
 import type { ChatAttachmentRef, AssistantContext, CallContext, CallOptions, ClockPort, IdPort, ObserverPort, Outcome, RunEvent, RunGrantMetadata } from '@open-marketing/contracts';
@@ -76,7 +77,7 @@ async function page(required: { deps: Dependencies; row: RunRow; after: number }
  */
 export type WorkspaceDocumentReader = (input: { context: CallContext; id: string; maxBytes: number }, options?: CallOptions) => Promise<{ bytes: Uint8Array; name: string; mime?: string } | undefined>;
 
-export function createAssistantRuns(required: Dependencies): AssistantRuns & { readWorkspaceDocument: WorkspaceDocumentReader; readAttachmentFile: ReadRunAttachmentFile; hasRunPackage(required: { context: CallContext; id: string; name: string }): Promise<boolean>; hasLeadAttachment(required: { context: CallContext; attachmentId: string }): Promise<boolean>; leadAttachmentIdByName(required: { context: CallContext; name: string }): Promise<string | undefined> } {
+export function createAssistantRuns(required: Dependencies): AssistantRuns & { localImportScope(required: { context: CallContext }): ReturnType<typeof localImportScope>; readWorkspaceDocument: WorkspaceDocumentReader; readAttachmentFile: ReadRunAttachmentFile; hasRunPackage(required: { context: CallContext; id: string; name: string }): Promise<boolean>; hasLeadAttachment(required: { context: CallContext; attachmentId: string }): Promise<boolean>; leadAttachmentIdByName(required: { context: CallContext; name: string }): Promise<string | undefined> } {
  const boundary = <T>(input: { context: CallContext; operation: string; work(): Promise<Outcome<T>> }) => conversationBoundary({ ...input, observer: required.observer });
  const cliSessions = conversationCliSessions(required);
  const reader = createRunFileReader({});
@@ -105,6 +106,7 @@ export function createAssistantRuns(required: Dependencies): AssistantRuns & { r
    const context = grantContext(input);
    return boundary({ context, operation: 'assistant.document.read', work: () => runDocument({ deps: required, context, ...input }) });
   },
+  localImportScope: input => localImportScope({ ...input, deps: required }),
   readWorkspaceDocument: (input, options) => workspaceDocument({ ...input, deps: required }, options),
   readAttachmentFile: input => boundary({ ...input, operation: 'assistant.document.tool', work: () => attachmentFile({ ...input, deps: required, reader }) }),
   hasRunPackage(input) {
@@ -127,6 +129,20 @@ export function createAssistantRuns(required: Dependencies): AssistantRuns & { r
    return { ok: true, value: undefined };
   } }),
  };
+}
+
+const localImportTurn = z.object({ userMessage: z.object({ role: z.literal('user'), content: z.string().max(65536) }) });
+
+/** A path outside the runtime workspace must come from the accepted user turn. */
+async function localImportScope(input: { context: CallContext; deps: Dependencies }) {
+ const { principal, scope } = input.context;
+ if (principal.kind !== 'agent') return;
+ const row = await ownedRun({ ...input, runId: principal.runId });
+ if (!row || !activeRun({ ...input, row })) return;
+ const accepted = await input.deps.durable.find({ runId: principal.runId, principalId: scope.ownerId }, {});
+ if (!accepted || accepted.conversationId !== row.conversation_id || accepted.workspaceId !== scope.workspaceId) return;
+ const turn = localImportTurn.parse(JSON.parse(accepted.request.contextRef));
+ return { conversationId: row.conversation_id, prompt: turn.userMessage.content };
 }
 
 /** File receipts frozen into the authenticated current turn. Owners use scoped storage and have none here. */

@@ -29,6 +29,8 @@ import { bindIdentity, createVisitTokens } from '../src/composition/identity.js'
 import { bindOwnerLanguage } from '../src/owner-language.js';
 import { bindManualLeads } from '../src/composition/manual-leads.js';
 import { bindOrganicSchedules } from '../src/composition/organic-schedules.js';
+import { bindLocalImport } from '../src/composition/local-import.js';
+import { createNodeGuardedReaderFilesystem } from '@jini-ai/platform/fs/guarded-reader';
 import { bindLeadImport } from '../src/composition/lead-import.js';
 import { bindForms, seedSandboxForm } from '../src/composition/forms.js';
 import { bindPrivacy } from '../src/composition/privacy.js';
@@ -120,11 +122,12 @@ async function fixture(required: { decodeWithSharp?: boolean; render?: SandboxIm
     const creative = bindSandboxCreative({ unit: database.unit, media, safetyRepo: safety, confirmations, clock, ids, observer, audit, render: required.render });
     const ownerLanguage = bindOwnerLanguage({ db: campaignDb });
     const manual = bindManualLeads({ language: ownerLanguage, unit: database.unit, reads: database.reads, clock, ids, observer, digestKey: new Uint8Array([1, 2, 3]), tokens: visits.tokens, subjectLane });
-    const leadEntry = { ...manual, ...bindLeadImport({ manual, read: media.readAttachment, canRead: async ({ context }) => context.principal.kind === 'owner' }) };
+    const readLocalImport = bindLocalImport({ stateRoot, filesystem: createNodeGuardedReaderFilesystem({}), async runScope() { return { conversationId: 'fixture-conversation', prompt: '' }; } });
+    const leadEntry = { ...manual, ...bindLeadImport({ manual, readLocalImport, read: media.readAttachment, canRead: async ({ context }) => context.principal.kind === 'owner' }) };
     const organicSchedules = bindOrganicSchedules({ unit: database.unit, clock, ids, observer, owner,
         definitions: async () => ({ ok: true, value: required.publisher ? [required.publisher] : [] }),
         dispatch: input => tools.dispatch(input), operation: input => tools.operation(input) });
-    const services: OwnerServices & OmFeatureServices = { organicSchedules, campaigns, safety, confirmations, ownerLanguage, contacts: identity.contacts, forms: forms.forms, leads: forms.leads, leadEntry, webEvents: identity.webEvents,
+    const services: OwnerServices & OmFeatureServices = { organicSchedules, campaigns, safety, confirmations, ownerLanguage, contacts: identity.contacts, forms: forms.forms, leads: forms.leads, leadEntry, readLocalImport, webEvents: identity.webEvents,
         privacy: privacy.privacy, audit, creative, media, ...bindCatalogScope({ database, safetyDb, clock, ids, observer, timezone: 'UTC' }),
         campaignWorkflow: bindSandboxCampaigns({ unit: database.unit, repo: campaigns, safety, clock, ids, observer, audit, media }),
         measure: bindCatalogMeasure({ repo: measureRepo, links, reports: sandboxPlatformReports({ clock, ids }), clock, observer }) };
@@ -148,7 +151,7 @@ async function fixture(required: { decodeWithSharp?: boolean; render?: SandboxIm
         if (result.status !== 'completed') throw new Error('Catalog call failed: ' + JSON.stringify(result));
         return { status: 'completed', output: result.output };
     }
-    return { native, database, safety, ids, observer, owner, agent, services, tools, call, visits, identity, workers, forms, clock, fetched, media,
+    return { native, database, safety, ids, observer, owner, agent, services, tools, call, visits, identity, workers, forms, clock, fetched, media, stateRoot,
         failImport(input: { reject: boolean }) { rejectImport = input.reject; },
         reopenMedia: () => bindCatalogMedia({ db: campaignDb, context: owner, clock, ids, observer, audit, effects: mediaEffects }),
         readMediaBlob: (input: { storageKey: string }) => createCatalogMediaEffects({ stateRoot, clock }).blobStore.get(input),
@@ -1084,6 +1087,27 @@ it('imports lead rows directly and reports invalid rows without losing the rest'
             added: 1, rejected: [{ row: 2, reason: 'invalid_input' }, { row: 3, reason: 'conflict' }], cancelled: false,
         } } });
         expect(await f.tools.dispatch({ context: f.owner, call })).toEqual(result);
+    } finally { await f.close(); }
+});
+
+it('imports an owner-named CSV path and a generated image into the Media library', async () => {
+    const f = await fixture();
+    try {
+        const sheet = join(f.stateRoot, 'path-leads.csv');
+        const workspaceId = createHash('sha256').update(JSON.stringify([f.agent.scope, 'fixture-conversation'])).digest('hex');
+        const workspace = join(f.stateRoot, 'cli-workspaces', '.om-session-' + workspaceId);
+        await mkdir(workspace, { recursive: true });
+        const image = join(workspace, 'generated.png');
+        await writeFile(sheet, 'name,email,source\nRiley,riley@example.test,Conference\n');
+        await writeFile(image, imageBytes);
+        expect(await f.tools.dispatch({ context: f.owner, call: { name: 'om_leads_import', operationId: 'path-leads',
+            input: { path: sheet } } })).toMatchObject({ ok: true, value: { status: 'completed', output: { added: 1 } } });
+        expect(await f.tools.dispatch({ context: f.agent, call: { name: 'media_import_file', operationId: 'path-image',
+            input: { path: image } } })).toMatchObject({ ok: true, value: { status: 'completed', output: {
+                assetId: expect.any(String), displayUrl: expect.stringMatching(/^\/api\/media\/.+\/content$/),
+            } } });
+        expect(await f.tools.dispatch({ context: f.owner, call: { name: 'om_media_list', operationId: 'path-list', input: {} } }))
+            .toMatchObject({ ok: true, value: { status: 'completed', output: { items: [expect.any(Object)] } } });
     } finally { await f.close(); }
 });
 

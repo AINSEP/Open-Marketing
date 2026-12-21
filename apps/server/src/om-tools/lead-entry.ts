@@ -26,15 +26,16 @@ Fails when: The contact already has a lead (conflict), processing is blocked (fo
         { ...serviceDefinition({ name: 'om_leads_import', capability: `Import leads from a workspace CSV, TSV or XLSX spreadsheet.
 Use when: You have lead rows or a workspace file with name, source and email or phone columns.
 Don't use when: You are reviewing rows collected from a website — use om_leads_import_preview instead.
-Arguments: Supply rows, attachmentName from the uploaded file, or its attachmentId. Excel sheet numbering starts at 0.
+Arguments: Supply rows, a local path, attachmentName from the uploaded file, or its attachmentId. Excel sheet numbering starts at 0.
 Pass the next sheet and cursor when supplied.
 Returns: A result with added, rejected and cancelled. Check rejected for row numbers and reasons.
 Side effects: Adds valid file rows locally. Importing a spreadsheet grants no marketing consent.
 Fails when: The attachment is inaccessible (forbidden), the columns are invalid (invalid_input), or the input exceeds limits (limit_exceeded)`,
-            policy: 'write', schema: leadImportSchema, async invoke({ context, value: { rows, ...attachment }, operationId, signal }) {
-                if (!rows) return leadEntry.importFile({ context, ...attachment }, { signal });
+            policy: 'write', schema: leadImportSchema, async invoke({ context, value: { rows, path, ...attachment }, operationId, signal }) {
+                if (!rows && !path) return leadEntry.importFile({ context, ...attachment }, { signal });
                 if (!operationId) return localFailure({ code: 'invalid_input', message: 'Lead operation ID is required.' });
-                return leadEntry.importRows({ context, rows, operationId }, { signal });
+                return rows ? leadEntry.importRows({ context, rows, operationId }, { signal })
+                    : leadEntry.importPath({ context, ...attachment, path: path!, operationId }, { signal });
             } }),
             search: { keywords: ['add from spreadsheet', 'import prospects', 'bulk upload CSV', 'XLSX'],
                 queries: ['Add everyone from my spreadsheet to the lead inbox.', 'Import my Excel list of prospects.'] } },

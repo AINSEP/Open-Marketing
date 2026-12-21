@@ -63,7 +63,7 @@ export async function buildOmToolDefinitions(required: { context: CallContext; n
         ...localAccessDefinitions({ settings: services.localAccess }),
         ...runDefinitions(required),
         ...attachments,
-        ...mediaDefinitions({ media: services.media }),
+        ...mediaDefinitions({ media: services.media, readLocalImport: services.readLocalImport }),
         ...mediaBatchDefinitions({ media: services.media }),
         ...mediaShareDefinitions({ sharing: services.mediaSharing }),
         ...currentWorkspaceDefinitions(required),

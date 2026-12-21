@@ -74,6 +74,8 @@ import { resolveAlertSender } from '../alerts/index.js';
 import type { AlertMailPort, ProviderReaders } from '../alerts/index.js';
 import { bindManualLeads } from './manual-leads.js';
 import { bindOrganicSchedules } from './organic-schedules.js';
+import { bindLocalImport } from './local-import.js';
+import type { GuardedReaderFilesystem } from '@jini-ai/platform/fs/guarded-reader';
 import { bindLeadImport } from './lead-import.js';
 import { bindForms, seedSandboxForm } from './forms.js';
 import { bindReporting } from './reporting.js';
@@ -131,6 +133,7 @@ export function createServerApp(required: { listener: HttpListenerPort; grants: 
  */
 export interface ServerBootIo extends HttpEffects {
     readonly fs: LocalFilesystem;
+    readonly importFiles?: GuardedReaderFilesystem;
     readonly projectRoot: string;
     readonly studioRoot: string;
     readonly openSqlite: (required: { path: string }) => Database.Database;
@@ -508,9 +511,11 @@ export async function bootServer(required: {
             durable: createDurableRunStore({ kernel: chatKernel, isDaemonRunId: () => true }),
             ledger: createChatRunLedger({ kernel: chatKernel, isDaemonRunId: () => true }, { now: () => required.clock.now({}) }) });
         readWorkspaceDocument = persistence.readWorkspaceDocument;
+        if (required.io.importFiles) services.readLocalImport = bindLocalImport({ stateRoot: config.value.stateRoot,
+            filesystem: required.io.importFiles, runScope: persistence.localImportScope });
         services.ownerLanguage = bindOwnerLanguage({ db: campaignDb });
         const manualLeads = bindManualLeads({ ...required, language: services.ownerLanguage, unit: database.unit, reads: database.reads, digestKey, tokens: visits.tokens, subjectLane });
-        services.leadEntry = { ...manualLeads, ...bindLeadImport({ manual: manualLeads, read: media.readPublishedAttachment, canRead: persistence.hasLeadAttachment, resolveName: persistence.leadAttachmentIdByName }) };
+        services.leadEntry = { ...manualLeads, ...bindLeadImport({ manual: manualLeads, read: media.readPublishedAttachment, readLocalImport: services.readLocalImport, canRead: persistence.hasLeadAttachment, resolveName: persistence.leadAttachmentIdByName }) };
         const interrupted = await persistence.initialize({ context });
         if (!interrupted.ok) throw new Error('Assistant recovery unavailable');
         services.conversations = conversations;
