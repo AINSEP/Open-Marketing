@@ -74,7 +74,9 @@ export const toolFailureDetails = {
 } as const;
 
 export const toolFailureDetailSchema = z.union([
- z.literal([...Object.values(toolFailureDetails), 'Image source blocked by outbound policy']),
+ z.literal([...Object.values(toolFailureDetails), 'Image source blocked by outbound policy',
+  'The ad account is halted.', 'A halt is pending for the ad account.',
+  'Campaign account halted before any write was sent']),
  z.templateLiteral([
   z.string().regex(/^(?=.{1,160}$)[A-Za-z_][A-Za-z0-9_]*(?:\.[A-Za-z_][A-Za-z0-9_]*|\[[0-9]{1,6}\])*$/),
   ': ',

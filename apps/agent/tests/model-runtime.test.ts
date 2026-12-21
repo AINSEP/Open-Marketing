@@ -297,6 +297,7 @@ it.each([
     { code: 'invalid_input' as const, message: 'Missing: image, link' },
     { code: 'invalid_input' as const, message: 'externalAccountId: must not be empty' },
     { code: 'forbidden' as const, message: 'Image source blocked by outbound policy' },
+    { code: 'forbidden' as const, message: 'The ad account is halted.' },
     { code: 'unavailable' as const, message: 'The requested record was not found.' },
     { code: 'unavailable' as const, message: 'This tool needs a connected account.' },
 ])('retains the public failure reason in the model reply and transcript / $message', async ({ code, message }) => {
