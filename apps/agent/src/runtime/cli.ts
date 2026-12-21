@@ -3,6 +3,7 @@ import { attachmentPrompt, studioDrawingPrompt, studioScreenPrompt } from './mod
 import { z } from 'zod';
 import { AsyncLocalStorage } from 'node:async_hooks';
 import type { ChildProcess } from 'node:child_process';
+import type { EventEmitter } from 'node:events';
 import { createHash } from 'node:crypto';
 import { basename, join } from 'node:path';
 import { cliFailureSchema, cliHostEnvironmentSchema, cliInventorySchema, cliProviderEnvAllowed, cliProviderEnvValue, cliLaunchSchema, cliLaunchAuditSchema } from '@open-marketing/contracts';
@@ -351,7 +352,8 @@ function observeNativeChild(required: ActiveAttempt & { child: ChildProcess; aud
   required.launches.push(required.audit);
   if (required.launches.length > 32) required.launches.shift();
  };
- const exited = (code: number | null, signal: NodeJS.Signals | null) => {
+ // Retain Node's event ABI at the listener boundary.
+ const exited: Parameters<EventEmitter['once']>[1] = (code: number | null, signal: NodeJS.Signals | null) => {
   required.process.exited({ code, signal });
   traceCli({ ...required, outcome: 'child_exited' });
   waitForNativeTerminal(required);

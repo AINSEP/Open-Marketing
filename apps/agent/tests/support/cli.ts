@@ -40,7 +40,7 @@ function cliChild(required: { pid: number; prompts: string[] }) {
 }
 
 function replyOnLivePipe({ child, mcp }: { child: ReturnType<typeof cliChild>; mcp: unknown[] }): void {
- const send = (frame: object) => child.stdout.write(JSON.stringify(frame) + '\n');
+ const send = (frame: Record<string, unknown>) => child.stdout.write(JSON.stringify(frame) + '\n');
  child.stdin.on('data', chunk => {
   for (const line of String(chunk).trim().split('\n')) {
    const frame = JSON.parse(line);

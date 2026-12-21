@@ -12,10 +12,12 @@ export async function handleControl(required: { request: HttpRequest; auth: Cont
 /** Closed route dispatch; event subscriptions are bounded and ordered by the runtime port. */
 async function routeControl(required: { request: HttpRequest; runtime: JiniRuntimePort; runtimeAvailable?: boolean }): Promise<HttpResponse> {
  const { request } = required;
- if (request.method === "GET" && request.path === "/internal/v1/health") return healthResponse(required);
- if (request.method === 'GET' && request.path === '/internal/v1/cli-runtimes') return inventoryControl(required);
- if (request.method === 'POST' && request.path === '/internal/v1/live-chats/close') return closeLiveChatControl(required);
- if (request.method === "POST" && request.path === "/internal/v1/runs") return startControl(required);
+ switch (request.method + ' ' + request.path) {
+  case 'GET /internal/v1/health': return healthResponse(required);
+  case 'GET /internal/v1/cli-runtimes': return inventoryControl(required);
+  case 'POST /internal/v1/live-chats/close': return closeLiveChatControl(required);
+  case 'POST /internal/v1/runs': return startControl(required);
+ }
  if (request.method === "POST" && /^\/internal\/v1\/runs\/[^/]+\/cancel$/.test(request.path)) return cancelControl(required);
  if (request.method === "GET" && /^\/internal\/v1\/runs\/[^/]+\/events$/.test(request.path)) return eventControl(required);
 
