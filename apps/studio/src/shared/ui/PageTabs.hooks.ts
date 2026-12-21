@@ -1,4 +1,5 @@
-import { routeHref, studioBrowserNavigation } from '../navigation/browser-route.js';
+import { navigate, subscribeToRoute } from '@jini-ai/admin/browser';
+import { adminHref } from '@jini-ai/admin/core';
 import { useEffect, useState } from 'react';
 import { useTabBarKeyboard } from '@jini-ai/ui/tab-strip';
 import type { MouseEvent } from 'react';
@@ -30,7 +31,7 @@ export function usePageTabs(required: PageTabsProps) {
   useEffect(() => {
     const sync = (): void => {
       const route = window.location.pathname;
-      if (route !== routeHref({ route: page })) return;
+      if (route !== adminHref({ routePath: page }, { base: '' })) return;
       const id = selectedTab({ page, tabs });
       setActiveId(id);
       rememberTab({ page, id });
@@ -39,7 +40,7 @@ export function usePageTabs(required: PageTabsProps) {
       window.history.replaceState(window.history.state, '', route + '?' + query.toString() + window.location.hash);
     };
     sync();
-    return studioBrowserNavigation({ host: window }).listen({ listener: sync });
+    return subscribeToRoute({ window, onChange: sync });
   }, [page, tabs]);
   // Jini's callback ABI receives the selected id rather than an OM argument object.
   const changeTab = (input: { id: string }): void => {
@@ -49,7 +50,7 @@ export function usePageTabs(required: PageTabsProps) {
     rememberTab({ page, id });
     const query = new URLSearchParams(window.location.search);
     query.set('tab', id);
-    studioBrowserNavigation({ host: window }).navigate({ route: routeHref({ route: page }) + '?' + query.toString() });
+    navigate({ window, routePath: page + '?' + query.toString() }, { base: '' });
   };
   const onClick = (event: MouseEvent<HTMLButtonElement>): void => { changeTab({ id: event.currentTarget.dataset.tabId! }); };
   const keyboard = useTabBarKeyboard({ tabs, activeId, onChange: id => changeTab({ id }) });
