@@ -190,16 +190,18 @@ it("reads subscription-time changes, keeps a stable subscription and releases re
 it.each([
   ["sample", "Sample data", "Local sandbox · preview"],
   ["unavailable", "Unavailable", "Server unavailable"],
-] as const)("presents %s consistently in both connection labels", async (mode, badge, sidebar) => {
+] as const)("presents %s as one dismissible connection toast", async (mode, _badge, sidebar) => {
   const host = testStudio();
   const original = await host.props.api.snapshot({});
   if (!original.ok) throw new Error("Expected sample fixture");
   const api = { ...host.props.api, snapshot: async () => ({ ok: true, value: { ...original.value, mode } } as const) };
   try {
     render(createElement(Shell, { ...host.props, api }));
-    expect(await screen.findByText(sidebar)).toBeDefined();
-    if (badge) expect(screen.getByText(badge).closest(".mode-badge")).not.toBeNull();
-    else { expect(screen.queryByText("Connected")).toBeNull(); expect(document.querySelector(".mode-badge")).toBeNull(); }
+    expect((await screen.findByText(sidebar)).closest(".connection-toast")).not.toBeNull();
+    expect(screen.queryByText("Connected")).toBeNull();
+    expect(document.querySelector(".sidebar .connection")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Dismiss" }));
+    expect(screen.queryByText(sidebar)).toBeNull();
     expect(screen.queryByText("Connection pending")).toBeNull();
     expect(screen.queryByText("Server status unconfirmed")).toBeNull();
   } finally { host.dispose(); }
@@ -222,10 +224,8 @@ it("shows Connecting only while loading and Unavailable on timeout", async () =>
   const api = { ...host.props.api, snapshot: () => new Promise<never>(() => {}) };
   try {
     render(createElement(Shell, { ...host.props, api }));
-    expect(screen.getByText("Connecting")).toBeDefined();
     expect(screen.getByText("Connecting to server")).toBeDefined();
     act(() => host.timer.advance({ ms: 10000 }));
-    expect(screen.getByText("Unavailable")).toBeDefined();
     expect(screen.getByText("Server unavailable")).toBeDefined();
     expect(screen.getByRole("alert").textContent).toContain("timed out");
   } finally { host.dispose(); }
@@ -236,8 +236,7 @@ it("shows Unavailable when a snapshot fails", async () => {
   const api = { ...host.props.api, snapshot: async () => ({ ok: false, error: { code: "unavailable", message: "fixture", retryable: false } } as const) };
   try {
     render(createElement(Shell, { ...host.props, api }));
-    expect(await screen.findByText("Unavailable")).toBeDefined();
-    expect(screen.getByText("Server unavailable")).toBeDefined();
+    expect(await screen.findByText("Server unavailable")).toBeDefined();
   } finally { host.dispose(); }
 });
 
@@ -247,8 +246,7 @@ it("rejects malformed snapshot data instead of claiming a connection", async () 
   const api = { ...host.props.api, snapshot: async () => ({ ok: true, value: { mode: "connected", workspace: "Fixture" } }) } as unknown as StudioApiPort;
   try {
     render(createElement(Shell, { ...host.props, api }));
-    expect(await screen.findByText("Unavailable")).toBeDefined();
-    expect(screen.getByText("Server unavailable")).toBeDefined();
+    expect(await screen.findByText("Server unavailable")).toBeDefined();
     expect(screen.queryByText("Connected")).toBeNull();
   } finally { host.dispose(); }
 });
@@ -784,12 +782,12 @@ it('opens each dedicated settings page from the assistant and marks its sidebar 
   } finally { await f.dispose(); }
 }, 20000);
 
-it('keeps process memory diagnostics out of the workspace menu', () => {
+it('keeps process memory diagnostics out of the settings menu when sampling is unavailable', () => {
   const host = testStudio();
   try {
     host.props.api.memory = async () => ({ ok: false, error: { code: 'unavailable', message: 'Unavailable', retryable: false } });
     render(createElement(Shell, host.props));
-    fireEvent.click(screen.getByRole('button', { name: 'Workspace menu' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Settings' }));
     expect(within(screen.getByRole('menu')).queryByText('Memory use')).toBeNull();
   } finally { host.dispose(); }
 });
