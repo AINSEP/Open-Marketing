@@ -168,10 +168,14 @@ it('connects theme-pack materials, metric colors and pill-tab text through token
   expect(shell).toContain('strokeWidth={1.75}');
 });
 
-it('caps full-page chat transcript rows and gives workspace content a token-based page inset', () => {
+it('caps full-page chat tool rows, charts and tables but not the transcript, and gives workspace content a token-based page inset', () => {
   const chat = readFileSync(new URL('../src/widgets/om-chat/chat.css', import.meta.url), 'utf8');
   const shell = readFileSync(new URL('../src/styles.css', import.meta.url), 'utf8');
-  expect(chat).toMatch(/\.om-jini-chat\.chat-page \.jini-message-list > \.jini-message\s*\{[^}]*max-inline-size:/);
+  expect(chat).not.toMatch(/\.jini-message-list > \.jini-message\s*\{[^}]*max-inline-size:/);
+  expect(chat).toMatch(/\.chat-page :is\(\.jini-message-assistant, \.jini-message-user\) > \.jini-message-content \{ max-inline-size:80%; \}/);
+  expect(chat).toMatch(/\.chat-page :is\(\.jini-message-tools, \.jini-tool-group, \.jini-message-ext-events\) \{ max-inline-size:600px; \}/);
+  expect(chat).toMatch(/\.chat-page \.jini-message-content table \{[^}]*overflow-x:auto/);
+  expect(chat).not.toMatch(/\.jini-message-list \{ overflow-wrap:anywhere/);
   expect(shell).toMatch(/\.canvas-content\s*\{[^}]*padding:var\(--jini-space-6\) var\(--jini-space-gutter\)/);
 });
 
