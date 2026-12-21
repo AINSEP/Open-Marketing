@@ -78,11 +78,11 @@ export function browserFrontendRequest(required: { fetch: typeof fetch; runtime:
   };
 }
 
-
 export function browserFrontendStream(required: { fetch: typeof fetch; onSignInRequired(): void }): FrontendSessionBridgeArgs['openStream'] {
   return input => openFetchFrontendStream({ url: input.url, headers: () => input.headers ?? {} }, {
-    fetch: async (resource, init) => {
-      const response = await required.fetch(resource, init);
+    fetch: required.fetch,
+    trackFetch: send => async (resource, init) => {
+      const response = await send(resource, init);
       if (!init?.signal?.aborted && (response.status === 401 || response.status === 403)) required.onSignInRequired();
       return response;
     },

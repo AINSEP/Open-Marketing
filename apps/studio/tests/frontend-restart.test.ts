@@ -6,7 +6,6 @@ import { createStudioApp } from '../src/index.js';
 import { testRuntime } from './support/runtime.js';
 
 it.each([401, 403])('shows sign-in recovery when the reconnect returns %s', async status => {
-  const source = Object.assign(new EventTarget(), { close: vi.fn() });
   const container = document.createElement('div');
   document.body.append(container);
   const attached = JSON.stringify({ type: 'attached', sessionId: 'original', bindToken: 'fixture' });
@@ -18,11 +17,10 @@ it.each([401, 403])('shows sign-in recovery when the reconnect returns %s', asyn
     browser: null,
     runtime: testRuntime().runtime,
     frontend: { root: container, reducedMotion: () => true, scroll: vi.fn(),
-      transport: { baseUrl: '', fetchStream: streamFetch, openStream: () => source as unknown as EventSource } },
+      transport: { baseUrl: '', fetchStream: streamFetch } },
   });
   try {
     await act(async () => { app.start(); });
-    await act(async () => { source.dispatchEvent(new Event('error')); });
     expect(await screen.findByText('Open Marketing restarted. Sign in again')).toBeDefined();
     expect(screen.getByRole('link', { name: 'Get sign-in instructions' }).getAttribute('href')).toBe('/signin');
     expect(streamFetch).toHaveBeenCalledTimes(2);
