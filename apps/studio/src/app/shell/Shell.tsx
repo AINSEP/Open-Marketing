@@ -45,9 +45,9 @@ export function Shell(props: ShellProps) {
     <TooltipLayer />
     <a className="skip-link" href="#workspace-canvas">{t('Skip to workspace canvas')}</a>
     <Sidebar shell={shell} api={props.api} />
-    <main id={WORKSPACE_CANVAS_HANDLE} className="workspace-main" tabIndex={-1} aria-label={t('Workspace canvas')}
+    <main id={WORKSPACE_CANVAS_HANDLE} className="workspace-main" inert={review.card !== null} tabIndex={-1} aria-label={t('Workspace canvas')}
       {...agentHandle({ handle: WORKSPACE_CANVAS_HANDLE }, { role: "region", page: shell.target })}>
-      <TopBar history={shell.history} connection={shell.connection} settingsActive={shell.target === "settings"} settingsRef={shell.settingsRef} openSettings={shell.openSettings} api={props.api} toggleRef={toggleSlot.ref}
+      <TopBar history={shell.history} connection={shell.connection} settingsActive={shell.target === "settings"} settingsRef={shell.settingsRef} openSettings={shell.openSettings} toggleRef={toggleSlot.ref}
         heading={{ label: shell.page.label, description: shell.page.description, ref: shell.headingRef }} />
       <div className="canvas-content">
         {shell.error && <p role="alert" className="error-notice">{shell.error}</p>}

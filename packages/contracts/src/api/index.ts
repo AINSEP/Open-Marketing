@@ -191,6 +191,7 @@ const nativeCliCapabilities = z.strictObject({ shell: z.boolean().describe("Perm
 /** Frozen server-owned launch policy; chat prompts cannot change it. */
 export const cliLaunchSchema = z.strictObject({ runtimeId: idSchema, pluginId: idSchema, pluginRevision: idSchema,
  permissionMode: z.enum(['restricted', 'bypass']), nativeToolAccess: z.boolean(), cliParity: z.boolean(),
+ nativeImageGeneration: z.literal(true).optional(),
  nativeBrowserExtension: z.boolean().optional(), browserFallbackGuidance: cliBrowserGuidanceSchema.optional(),
  nativeCapabilities: nativeCliCapabilities,
  settingSources: z.array(z.string().max(32)).max(8).optional(), allowedTools: cliAllowedToolsSchema.optional(), disallowedTools: cliDisallowedToolsSchema.optional(),

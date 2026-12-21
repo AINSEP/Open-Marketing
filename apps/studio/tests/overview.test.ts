@@ -197,8 +197,7 @@ it('remembers a checklist dismissal after returning to the Dashboard', async () 
   const host = await overviewHost();
   try {
     render(createElement(Shell, host.props));
-    await screen.findByRole('link', { name: 'Connect a social account' });
-    await userEvent.click(screen.getByRole('button', { name: 'Dismiss checklist' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Dismiss checklist' }));
     await userEvent.click(screen.getByRole('link', { name: 'See all campaigns' }));
     await screen.findByRole('heading', { level: 1, name: 'Campaigns' });
     await userEvent.click(screen.getByRole('link', { name: 'Dashboard' }));

@@ -52,7 +52,7 @@ async function publishToolRequest(required: ToolExecution & { target: ToolCall; 
 function notApproved({ status, name }: { status: 'interrupted' | 'cancelled'; name: string }): ProviderToolResult {
     if (status === 'interrupted') return { isError: true, content: postReviewInterrupted };
     if (name === postGuardName) return { content: JSON.stringify({ status: 'declined' }) };
-    return { isError: true, content: 'Open Marketing cancelled this approval request. Do not retry unless the user asks.' };
+    return { isError: true, content: 'You canceled this approval request. Do not retry unless the user asks.' };
 }
 
 const guidanceSourceSchema = z.object({

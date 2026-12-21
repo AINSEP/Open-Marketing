@@ -333,6 +333,17 @@ it('explains an empty turn and resends it on another runtime', async () => {
     await waitFor(() => expect(screen.queryByText('First CLI finished without a reply.')).toBeNull());
   } finally { view.unmount(); host.dispose(); }
 });
+it('makes the retained chat surface inert when the dock is closed', () => {
+  const host = testStudio();
+  const props = { ...host.props, sample: true, available: true, open: true, toggle() {} };
+  const view = render(createElement(OMChatPane, props), { wrapper: TestChatProviders });
+  try {
+    view.rerender(createElement(OMChatPane, { ...props, open: false }));
+    expect(view.container.querySelector('#om-chat[hidden]')).not.toBeNull();
+    expect(view.container.querySelector('#om-chat')?.hasAttribute('inert')).toBe(true);
+  } finally { view.unmount(); host.dispose(); }
+});
+
 it('owns renderer registrations per dock and unregisters them independently', () => {
   const first = testStudio(), second = testStudio();
   const one = renderHook(() => useOMChatPane({ ...first.props, sample: true, available: false, open: false, toggle() {} }), { wrapper: TestChatProviders });

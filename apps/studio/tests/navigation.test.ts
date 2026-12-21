@@ -1,3 +1,4 @@
+/** @vitest-environment jsdom */
 import { it, expect, vi } from "vitest";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
@@ -109,4 +110,25 @@ it('captures initial and committed screen views, ignoring stale/duplicate acknow
   track.mockImplementation(() => { throw new Error('capture'); }); route.select({ target: 'creative' });
   expect(() => route.rendered({ target: 'creative' })).not.toThrow(); expect(route.getSnapshot()).toBe('creative'); route.dispose();
   route.rendered({ target: 'settings' }); expect(track).toHaveBeenCalledTimes(3);
+});
+
+it('writes the browser pathname so an assistant navigation survives reload', async () => {
+  const { browserRoutes } = await import('../src/composition/adapters/browser.js');
+  const host = window;
+  host.history.replaceState(null, '', '/browser#browser');
+  const { runtime } = testRuntime();
+  const route = createNavigationController({ browser: browserRoutes({ host }), timers: runtime.timers, timeoutMs: 5000 });
+  try {
+    const action = route.apply({ input: { kind: 'navigate', actionId: 'open-audience', target: '/audience' } });
+    route.rendered({ target: '/audience' });
+    expect(await action).toMatchObject({ status: 'completed', target: '/audience' });
+    expect(host.location.pathname).toBe('/audience');
+    expect(host.location.hash).toBe('#/audience');
+    const back = Promise.withResolvers<void>();
+    host.addEventListener('hashchange', () => back.resolve(), { once: true });
+    host.history.back();
+    await back.promise;
+    expect(host.location.pathname).toBe('/browser');
+    expect(route.getSnapshot()).toBe('browser');
+  } finally { route.dispose(); host.history.replaceState(null, '', '/'); }
 });

@@ -154,10 +154,15 @@ export function useRefreshAfterKeys({ keysOpen, session, sample }: { session: Ch
   }, [keysOpen, session, sample]);
 }
 
+export function waitingForApproval({ state }: { state: ChatState }): boolean {
+  return state.status === 'running' && state.cards.some(card => !card.decision);
+}
+
 /** A run failure already sits on its reply in the transcript. */
 export function statusNotice(required: { state: ChatState }): string {
   const { status, notice, transcriptNotice, cancellationNotice } = required.state;
   if (cancellationNotice) return cancellationNotice;
+  if (waitingForApproval(required)) return 'Waiting for your approval';
   if (status === 'running' && required.state.waitingForProgress) return 'No new progress yet. You can wait or stop this response. Check Activity before trying again.';
   if (notice === 'The assistant could not switch chats. Your current chat is still open.') return notice;
   if (notice === 'Conversation could not be safely loaded.') return 'Chat history could not be loaded.';

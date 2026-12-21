@@ -2,7 +2,7 @@
 /** Executable OM composition. Server-issued run grants choose sandbox or the Jini model runtime. */
 import * as files from 'node:fs/promises';
 import { homedir } from 'node:os';
-import { dirname, isAbsolute } from 'node:path';
+import { dirname, isAbsolute, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createAgentRuntimeBindings, createNativeAgentRuntime, getRuntimeModelDiscoveryDeps } from '@jini-ai/agent-runtime';
 import { createAgentExecutor, createInMemoryEventLog, createRunLifecycle } from '@jini-ai/daemon';
@@ -120,7 +120,7 @@ async function main(): Promise<void> {
         command: process.execPath, entry: fileURLToPath(new URL('./cli-stdio-entry.js', import.meta.url)), electron: Boolean(process.versions.electron),
         install: installOwnedJsonAgent, files: { fileLock: executorRuntime.fileLock, writer: executorRuntime.writer } });
     const executors = createCliExecutors({ native, lifecycle, createExecutor: createAgentExecutor, agentRuntime, executorRuntime, stdioRegistration });
-    const cli = createCliRuntime({ native, lifecycle, attachmentFiles: files, cwd: process.cwd(), nativeCwd: homedir(), system: modelClient.system,
+    const cli = createCliRuntime({ native, lifecycle, attachmentFiles: files, cwd: join(dirname(config.value.OM_AGENT_CODEX_STORE), 'cli-workspaces'), system: modelClient.system,
         observer, exitDeadline: modelClient.deadline, executors, stdioRegistration,
         loginEnvironment: ({ env }) => readLoginShellEnvironment({ baseEnv: env, excludedPrefixes: ['OM_', 'JINI_'], excludedKeys: ['DATABASE_URL'], excludedSuffixes: ['_ROOT_KEY'] }),
         providerEnvSource,

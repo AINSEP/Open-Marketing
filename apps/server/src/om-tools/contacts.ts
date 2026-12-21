@@ -1,6 +1,7 @@
-import { idSchema, type CallContext, type Outcome, pageQuerySchema } from '@open-marketing/contracts';
+import { idSchema, phoneValidationReason, type CallContext, type Outcome, pageQuerySchema } from '@open-marketing/contracts';
 import { z } from 'zod';
-import type { ContactService, Subject } from '@open-marketing/contacts';
+import type { ContactService, IdentifierInput, Subject } from '@open-marketing/contacts';
+import { workspacePhone } from '../owner-language.js';
 import { leadTagDefinitions } from './lead-tags.js';
 import { leadEvidenceDefinitions } from './lead-evidence.js';
 import { serviceDefinition } from './service-definition.js';
@@ -11,7 +12,7 @@ import { stageSchema as leadStageInputSchema, getSchema as leadGetInputSchema, l
 const identifierInput = z.strictObject({ kind: z.enum(['email', 'phone', 'external_customer_id', 'fbclid', 'fbc', 'fbp', 'gclid', 'gbraid', 'wbraid']).describe('The kind of identifier supplied in raw.'), raw: z.string().min(1).max(2048).describe('The original email, phone number, external ID or click identifier.') });
 
 /** Bind contacts without reimplementing canonicalization, merge lineage or erasure suppression. */
-export function contactDefinitions(required: { contacts?: ContactService }) {
+export function contactDefinitions(required: { contacts?: ContactService; language?: Parameters<typeof workspacePhone>[0]['language'] }) {
     const service = required.contacts;
     if (!service) return [];
     return [
@@ -23,7 +24,9 @@ Returns: The resolved contact record, or {found:false} when there is no match. U
 Side effects: None; read-only.
 Fails when: The identifier is invalid or click-only (invalid_input), or the contact store is unavailable (unavailable)`, policy: 'read', schema: z.strictObject({ identifier: identifierInput.describe('Stable email, phone number or external customer ID to look up.') }),
             async invoke({ context, value, signal }) {
-                const outcome = await service.resolve({ context, ...value }, { signal });
+                const identifier = await toolIdentifier({ ...value, path: 'identifier.raw', context, language: required.language });
+                if (!identifier.ok) return identifier;
+                const outcome = await service.resolve({ context, identifier: identifier.value }, { signal });
                 return !outcome.ok && outcome.error.reason === 'not_found'
                     ? { ok: true, value: { found: false } } : contactOutput({ outcome });
             } }),
@@ -36,7 +39,13 @@ Arguments: Include at least one stable identifier such as email. Omit timezone t
 Returns: A contact record with subjectId for later lookup, merge or privacy requests.
 Side effects: Creates or updates a contact and saves its identifiers. Separate contacts are never merged by this call.
 Fails when: Stable identity is missing (invalid_input) or the supplied identifiers resolve to different contacts (conflict)`, policy: 'write', schema: z.strictObject({ identifiers: identifierInput.array().min(1).max(20).describe('Identifiers for one person, including at least one stable identifier.'), timezone: z.string().min(1).max(100).optional().describe('Saved time zone for the contact. Omit to retain the current value.') }),
-            invoke: async ({ context, value, signal }) => contactOutput({ outcome: await service.upsert({ context, ...value }, { signal }) }) }),
+            async invoke({ context, value, signal }) {
+                const normalized = await contactToolIdentifiers({ context, identifiers: value.identifiers, language: required.language });
+                if (!normalized.ok) return normalized;
+                const { identifiers, warnings } = normalized.value;
+                const result = contactOutput({ outcome: await service.upsert({ context, timezone: value.timezone, identifiers }, { signal }) });
+                return result.ok && warnings.length ? { ok: true, value: { ...result.value, warnings } } : result;
+            } }),
             search: { keywords: ['add person', 'update contact', 'timezone'],
                 queries: ['Can you save this person\'s phone and email?', 'Change the time zone on this contact.'] } },
         { ...serviceDefinition({ name: 'om_contacts_merge', capability: `Combine two duplicate contact records into one.
@@ -51,6 +60,30 @@ Fails when: An input ID is malformed (invalid_input) or a required contact canno
                 queries: ['Can you merge these two contacts?', 'Those profiles are the same person. Can you combine them?'] } },
     ];
 }
+type ToolPhone = { context: CallContext; language?: Parameters<typeof workspacePhone>[0]['language'] };
+async function toolIdentifier({ identifier, path, context, language }: ToolPhone & { identifier: IdentifierInput; path: string }): Promise<Outcome<IdentifierInput>> {
+    if (identifier.kind !== 'phone') return { ok: true, value: identifier };
+    const phone = await workspacePhone({ raw: identifier.raw, path, scope: context.scope, language });
+    return phone.ok ? { ok: true, value: { kind: 'phone', raw: phone.value } } : phone;
+}
+
+async function contactToolIdentifiers(input: ToolPhone & { identifiers: readonly IdentifierInput[] }) {
+    const identifiers: IdentifierInput[] = [];
+    const warnings: { path: string; reason: string }[] = [];
+    for (const [index, identifier] of input.identifiers.entries()) {
+        const path = 'identifiers[' + index + '].raw';
+        const normalized = await toolIdentifier({ ...input, identifier, path });
+        if (normalized.ok) identifiers.push(normalized.value);
+        else if (normalized.error.code === 'invalid_input') warnings.push({ path, reason: phoneValidationReason });
+        else return normalized;
+    }
+    const warning = warnings[0];
+    const hasIdentity = identifiers.some(({ kind }) => kind === 'email' || kind === 'phone' || kind === 'external_customer_id');
+    return warning && !hasIdentity
+        ? { ok: false as const, error: { code: 'invalid_input' as const, message: warning.path + ': ' + warning.reason, retryable: false } }
+        : { ok: true as const, value: { identifiers, warnings } };
+}
+
 /** Contacts' optional timezone is deliberately omitted on the wire when absent. Other invalid
  * values still fail the dispatcher's bounded JSON guard; no generic undefined stripping occurs.
  */

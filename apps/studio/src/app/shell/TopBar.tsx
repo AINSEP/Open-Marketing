@@ -1,6 +1,5 @@
 import { useT } from '@jini-ai/ui';
 import type { Ref, RefCallback } from 'react';
-import type { StudioApiPort } from '../../shared/api/index.js';
 import { SettingsMenu } from './SettingsMenu.js';
 import { TopBarIcon } from './TopBarIcon.js';
 import { HISTORY_BACK_HANDLE, HISTORY_FORWARD_HANDLE, NAV_ICONS } from '../../shared/navigation/index.js';
@@ -12,7 +11,6 @@ export interface TopBarProps {
   readonly settingsActive: boolean;
   readonly settingsRef: Ref<HTMLButtonElement>;
   readonly openSettings: () => void;
-  readonly api: StudioApiPort;
   /** The assistant toggle mounts here, so the dock owns its own button, label and focus return. */
   readonly toggleRef: RefCallback<HTMLElement>;
   /** The page title sits in the bar itself; the shell moves focus to it after each navigation. */
@@ -35,7 +33,7 @@ export function TopBar(props: TopBarProps) {
         aria-label={t('Settings')} title={t('Settings')} data-tooltip={t('Settings')} data-tooltip-placement="bottom"
         aria-current={props.settingsActive ? 'page' : undefined} data-active={props.settingsActive ? 'true' : undefined}
         data-agent-element="topbar-settings" data-agent-label={t('Settings')} data-agent-role="button"><TopBarIcon markup={NAV_ICONS.gear} /></button>
-      <SettingsMenu api={props.api} active={props.settingsActive} />
+      <SettingsMenu active={props.settingsActive} />
     </div>
   </div>;
 }

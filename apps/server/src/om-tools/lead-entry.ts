@@ -12,7 +12,7 @@ export function leadEntryDefinitions({ leadEntry }: { leadEntry?: LeadEntry }) {
     if (!leadEntry) return [];
     return [
         { ...serviceDefinition({ name: 'om_leads_add', capability: `Add one person to the lead inbox by hand.
-Use when: You have the person's name and email or international phone number to record as a new enquiry.
+Use when: You have the person's name and email or phone number to record as a new enquiry.
 Don't use when: You have an attached spreadsheet of leads — use om_leads_import instead.
 Arguments: Enter the original source and declared consent. Use unknown unless the contact's consent is known.
 Returns: The new lead with leadId and revision. Use leadId to read it or change its stage.
@@ -24,14 +24,19 @@ Fails when: The contact already has a lead (conflict), processing is blocked (fo
             search: { keywords: ['new enquiry', 'add prospect', 'manual lead'],
                 queries: ['Put this new enquiry in the lead inbox.', 'Can you add this person as a lead?'] } },
         { ...serviceDefinition({ name: 'om_leads_import', capability: `Import leads from a workspace CSV, TSV or XLSX spreadsheet.
-Use when: You have a file in this workspace with name, source and email or phone columns.
+Use when: You have lead rows or a workspace file with name, source and email or phone columns.
 Don't use when: You are reviewing rows collected from a website — use om_leads_import_preview instead.
-Arguments: Use attachmentName from the uploaded file or its attachmentId. Excel sheet numbering starts at 0.
+Arguments: Supply rows, a local path, attachmentName from the uploaded file, or its attachmentId. Excel sheet numbering starts at 0.
 Pass the next sheet and cursor when supplied.
 Returns: A result with added, rejected and cancelled. Check rejected for row numbers and reasons.
 Side effects: Adds valid file rows locally. Importing a spreadsheet grants no marketing consent.
 Fails when: The attachment is inaccessible (forbidden), the columns are invalid (invalid_input), or the input exceeds limits (limit_exceeded)`,
-            policy: 'write', schema: leadImportSchema, invoke: ({ context, value, signal }) => leadEntry.importFile({ context, ...value }, { signal }) }),
+            policy: 'write', schema: leadImportSchema, async invoke({ context, value: { rows, path, ...attachment }, operationId, signal }) {
+                if (!rows && !path) return leadEntry.importFile({ context, ...attachment }, { signal });
+                if (!operationId) return localFailure({ code: 'invalid_input', message: 'Lead operation ID is required.' });
+                return rows ? leadEntry.importRows({ context, rows, operationId }, { signal })
+                    : leadEntry.importPath({ context, ...attachment, path: path!, operationId }, { signal });
+            } }),
             search: { keywords: ['add from spreadsheet', 'import prospects', 'bulk upload CSV', 'XLSX'],
                 queries: ['Add everyone from my spreadsheet to the lead inbox.', 'Import my Excel list of prospects.'] } },
         { ...serviceDefinition({ name: 'om_leads_import_preview', capability: `Preview which browser-sourced leads can be saved to the inbox.

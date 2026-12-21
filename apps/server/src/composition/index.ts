@@ -74,6 +74,9 @@ import { resolveAlertSender } from '../alerts/index.js';
 import type { AlertMailPort, ProviderReaders } from '../alerts/index.js';
 import { bindManualLeads } from './manual-leads.js';
 import { bindOrganicSchedules } from './organic-schedules.js';
+import { createNoteStore, type NoteStoreFilesystemPort } from '@jini-ai/memory';
+import { bindLocalImport } from './local-import.js';
+import type { GuardedReaderFilesystem } from '@jini-ai/platform/fs/guarded-reader';
 import { bindLeadImport } from './lead-import.js';
 import { bindForms, seedSandboxForm } from './forms.js';
 import { bindReporting } from './reporting.js';
@@ -132,6 +135,8 @@ export function createServerApp(required: { listener: HttpListenerPort; grants: 
  */
 export interface ServerBootIo extends HttpEffects {
     readonly fs: LocalFilesystem;
+    readonly importFiles?: GuardedReaderFilesystem;
+    readonly memoryFiles?: NoteStoreFilesystemPort;
     readonly projectRoot: string;
     readonly studioRoot: string;
     readonly openSqlite: (required: { path: string }) => Database.Database;
@@ -511,12 +516,13 @@ export async function bootServer(required: {
             durable: createDurableRunStore({ kernel: chatKernel, isDaemonRunId: () => true }),
             ledger: createChatRunLedger({ kernel: chatKernel, isDaemonRunId: () => true }, { now: () => required.clock.now({}) }) });
         readWorkspaceDocument = persistence.readWorkspaceDocument;
-        const manualLeads = bindManualLeads({ ...required, unit: database.unit, reads: database.reads, digestKey, tokens: visits.tokens, subjectLane });
-        services.leadEntry = { ...manualLeads, ...bindLeadImport({ manual: manualLeads, read: media.readPublishedAttachment, canRead: persistence.hasLeadAttachment, resolveName: persistence.leadAttachmentIdByName }) };
+        bindWorkspaceFileServices({ ...required, services, stateRoot: config.value.stateRoot, runScope: persistence.localImportScope });
+        services.ownerLanguage = bindOwnerLanguage({ db: campaignDb });
+        const manualLeads = bindManualLeads({ ...required, language: services.ownerLanguage, unit: database.unit, reads: database.reads, digestKey, tokens: visits.tokens, subjectLane });
+        services.leadEntry = { ...manualLeads, ...bindLeadImport({ manual: manualLeads, read: media.readPublishedAttachment, readLocalImport: services.readLocalImport, canRead: persistence.hasLeadAttachment, resolveName: persistence.leadAttachmentIdByName }) };
         const interrupted = await persistence.initialize({ context });
         if (!interrupted.ok) throw new Error('Assistant recovery unavailable');
         services.conversations = conversations;
-        services.ownerLanguage = bindOwnerLanguage({ db: campaignDb });
         const model = { exactSecrets, usage: { db: campaignDb, ids: required.ids }, credentials: bindModelCredentials({ integrations, persistence, addons: resources.addons }), upstream: required.io.modelUpstream ?? createModelUpstream({ fetch }) };
         const surfaceExchanges = createSurfaceExchangeStore({ scheduler: { schedule: required.io.schedule },
             clock: { nowMs: () => required.clock.now({}) }, idGenerator: { newId: () => required.ids.next({}) }, defaultChannel: 'mcp-ui' }, { idleTtlMs: ownerQuestionMs, maxLifetimeMs: ownerQuestionMs });
@@ -638,6 +644,14 @@ export async function bootServer(required: {
 }
 
 /** An automatically selected port can be reused when the same workspace restarts. */
+function bindWorkspaceFileServices(required: { io: Pick<ServerBootIo, 'memoryFiles' | 'importFiles'>; stateRoot: string;
+    clock: ClockPort; ids: IdPort; services: OmFeatureServices; runScope: Parameters<typeof bindLocalImport>[0]['runScope'] }): void {
+    const { io, stateRoot, services, runScope } = required;
+    if (io.memoryFiles) services.workspaceMemory = { stateRoot, notes: createNoteStore({ validTypes: ['fact'], defaultType: 'fact' },
+        { filesystem: io.memoryFiles, now: () => required.clock.now({}), ids: () => required.ids.next({}) }) };
+    if (io.importFiles) services.readLocalImport = bindLocalImport({ stateRoot, filesystem: io.importFiles, runScope });
+}
+
 async function previousHttpPort(required: { port: number; stateRoot: string; fs: LocalFilesystem }): Promise<number | undefined> {
     if (required.port !== 0) return undefined;
     const endpoint = await readLocalEndpoint(required);

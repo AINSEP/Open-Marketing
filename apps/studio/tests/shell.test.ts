@@ -783,3 +783,13 @@ it('opens each dedicated settings page from the assistant and marks its sidebar 
     }
   } finally { await f.dispose(); }
 }, 20000);
+
+it('keeps process memory diagnostics out of the workspace menu', () => {
+  const host = testStudio();
+  try {
+    host.props.api.memory = async () => ({ ok: false, error: { code: 'unavailable', message: 'Unavailable', retryable: false } });
+    render(createElement(Shell, host.props));
+    fireEvent.click(screen.getByRole('button', { name: 'Workspace menu' }));
+    expect(within(screen.getByRole('menu')).queryByText('Memory use')).toBeNull();
+  } finally { host.dispose(); }
+});

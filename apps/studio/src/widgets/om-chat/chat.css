@@ -215,3 +215,6 @@ body:has(.om-jini-chat) .jini-runtime-agent__status { flex:1 1 0; min-width:0; p
 .om-jini-chat .jini-composer-footer-trailing .jini-composer-footer-accessories { min-width: 0; flex: 0 1 auto; overflow: hidden; }
 /* Jini 0.7.33 hides the composer's native attach input only in reference.css, which OM does not load, so "Choose Files" painted over the sidebar logo. Hide it the same way; drop when Jini 0.7.34 ships the rule in chat.css. */
 .jini-composer-file-input { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; border: 0; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; }
+
+/* Jini does not expose a host pause hook for its live activity line. */
+.om-jini-chat[data-awaiting-approval] .jini-run-activity { display: none; }

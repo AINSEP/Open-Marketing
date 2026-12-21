@@ -151,6 +151,7 @@ export function selectedCli(required: { settings: AssistantSettings; catalog: Cl
  return { ok: true, value: { runtime: ready, launch: cliLaunchSchema.parse({ ...access,
   ...browserLaunchPolicy({ ...required, runtime, declaration: declared.declaration }),
   ...providerLaunch({ settings, declaration: declared.declaration }),
+  nativeImageGeneration: declared.declaration.nativeImageGeneration,
   runtimeId: settings.runtimeId, pluginId: declared.id, pluginRevision: declared.revision, disallowedTools: declared.declaration.disallowedTools, modelArgv: declared.declaration.modelArgv, effortArgv: declared.declaration.effortArgv, settings: declared.declaration.settings }) } };
 }
 

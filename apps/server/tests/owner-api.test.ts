@@ -116,9 +116,13 @@ it('two plugins share external ID 123 across migration and scoped owner lookup',
         const services = { campaigns: f.campaigns, safety: f.safety, confirmations: f.confirmations, accountBindings: repo };
         const definitions = value({ result: await buildOmToolDefinitions({ context: f.context, services }) });
         f.services.tools = createOmTools({ ...f, authorize: () => ({ ok: true, value: undefined }), async definitions() { return { ok: true, value: definitions }; } });
-        const find = (input: { externalAccountId: string; pluginId?: string; operationId: string }) =>
+        const find = (input: { externalAccountId?: string; pluginId?: string; operationId: string }) =>
             f.post({ path: '/api/tools/call', body: { name: 'om_account_binding_get', operationId: input.operationId,
                 input: { externalAccountId: input.externalAccountId, pluginId: input.pluginId } } });
+        for (const [suffix, externalAccountId] of [['empty', ''], ['omitted', undefined]] as const) {
+            expect(await (await find({ externalAccountId, operationId: 'account-' + suffix })).json())
+                .toMatchObject({ ok: true, value: { output: null } });
+        }
         const first = { id: 'kept-id', scope: f.context.scope, connectionId: 'first', pluginId: 'first-plugin', externalAccountId: '123' };
         const second = { ...first, id: 'second-id', connectionId: 'second', pluginId: 'second-plugin' };
         expect(await (await find({ externalAccountId: '123', operationId: 'legacy' })).json()).toMatchObject({ ok: true, value: { output: first } });
