@@ -15,6 +15,7 @@ const tools = {
     'GET /api/safety/approvals': ['om_approvals_list', { limit: 25 }],
     'GET /api/safety/approvals/:id': ['om_approvals_get', { id: 'fixture' }],
     'GET /api/safety/allowance': ['om_allowance_view', {}],
+    'POST /api/safety/resume': ['om_resume_account', { accountId: 'fixture', haltEpoch: 1 }],
     'POST /api/safety/halt': ['om_halt_account', { accountId: 'fixture' }],
     'POST /api/alerts/acknowledge': ['om_alerts_acknowledge', { noticeId: 'fixture' }],
     'POST /api/leads/stage': ['om_leads_set_stage', { leadId: 'fixture', to: 'qualified', expectedRevision: 1, changeId: 'fixture' }],
@@ -70,7 +71,7 @@ const tools = {
 const transport = ['GET /api/tools', 'POST /api/tools/call', 'GET /api/tools/describe/:id', 'GET /api/tools/operations/:id',
     'POST /api/mcp', 'POST /api/agent/v1/mcp', 'GET /api/agent/v1/runs/:id/operations/:operationId', 'GET /api/agent/v1/runs/:id/operations/:operationId/card'];
 const exempt = [
-    ['auth-session', 'Single-use bootstrap or OAuth redirect/continuation', ['GET /bootstrap',
+    ['auth-session', 'Browser sign-in, single-use bootstrap or OAuth continuation', ['GET /bootstrap', 'GET /signin', 'GET /api/safety/approval-session',
         'GET /api/addons/v1/integrations/oauth/callback', 'POST /api/addons/v1/integrations/oauth/callback']],
     ['streaming-transport', 'Run start, context, stream and correlated frontend acknowledgements', [
         'POST /api/runs', 'POST /api/runs/:id/surfaces', 'GET /api/frontend-sessions/stream', 'POST /api/frontend-sessions/:id/responses',
