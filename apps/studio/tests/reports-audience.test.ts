@@ -158,6 +158,7 @@ it('scrolls the selected lead heading into view and focuses it', async () => {
     const heading = within(screen.getByRole('complementary', { name: 'Details' })).getByRole('heading', { name: 'Ada' });
     expect(document.activeElement).toBe(heading);
     expect(scroll.mock.instances).toContain(heading);
+    expect(scroll).toHaveBeenCalledWith({ block: 'start' });
     await userEvent.click(screen.getByRole('button', { name: 'Ada' }));
     expect(document.activeElement).toBe(heading);
     expect(scroll).toHaveBeenCalledTimes(2);

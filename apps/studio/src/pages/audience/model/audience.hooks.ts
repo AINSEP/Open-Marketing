@@ -81,7 +81,7 @@ export function useDetailHeading({ selection, visible }: { selection: Selection 
   useEffect(() => {
     if (!visible || !selection) return;
     heading.current?.focus({ preventScroll: true });
-    heading.current?.scrollIntoView?.({ block: 'nearest' });
+    heading.current?.scrollIntoView?.({ block: 'start' });
   }, [selection, visible]);
   return heading;
 }
