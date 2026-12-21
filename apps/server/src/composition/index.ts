@@ -74,6 +74,7 @@ import { resolveAlertSender } from '../alerts/index.js';
 import type { AlertMailPort, ProviderReaders } from '../alerts/index.js';
 import { bindManualLeads } from './manual-leads.js';
 import { bindOrganicSchedules } from './organic-schedules.js';
+import { createNoteStore, type NoteStoreFilesystemPort } from '@jini-ai/memory';
 import { bindLocalImport } from './local-import.js';
 import type { GuardedReaderFilesystem } from '@jini-ai/platform/fs/guarded-reader';
 import { bindLeadImport } from './lead-import.js';
@@ -134,6 +135,7 @@ export function createServerApp(required: { listener: HttpListenerPort; grants: 
 export interface ServerBootIo extends HttpEffects {
     readonly fs: LocalFilesystem;
     readonly importFiles?: GuardedReaderFilesystem;
+    readonly memoryFiles?: NoteStoreFilesystemPort;
     readonly projectRoot: string;
     readonly studioRoot: string;
     readonly openSqlite: (required: { path: string }) => Database.Database;
@@ -511,6 +513,9 @@ export async function bootServer(required: {
             durable: createDurableRunStore({ kernel: chatKernel, isDaemonRunId: () => true }),
             ledger: createChatRunLedger({ kernel: chatKernel, isDaemonRunId: () => true }, { now: () => required.clock.now({}) }) });
         readWorkspaceDocument = persistence.readWorkspaceDocument;
+        if (required.io.memoryFiles) services.workspaceMemory = { stateRoot: config.value.stateRoot,
+            notes: createNoteStore({ validTypes: ['fact'], defaultType: 'fact' },
+                { filesystem: required.io.memoryFiles, now: () => required.clock.now({}), ids: () => required.ids.next({}) }) };
         if (required.io.importFiles) services.readLocalImport = bindLocalImport({ stateRoot: config.value.stateRoot,
             filesystem: required.io.importFiles, runScope: persistence.localImportScope });
         services.ownerLanguage = bindOwnerLanguage({ db: campaignDb });

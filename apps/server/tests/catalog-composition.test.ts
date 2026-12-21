@@ -9,6 +9,8 @@ import sharp from 'sharp';
 import ExcelJS from 'exceljs';
 import { z } from 'zod';
 import { globSync, readFileSync } from 'node:fs';
+import * as noteFilesystem from 'node:fs/promises';
+import { createNoteStore } from '@jini-ai/memory';
 import { mkdir, mkdtemp, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -127,7 +129,9 @@ async function fixture(required: { decodeWithSharp?: boolean; render?: SandboxIm
     const organicSchedules = bindOrganicSchedules({ unit: database.unit, clock, ids, observer, owner,
         definitions: async () => ({ ok: true, value: required.publisher ? [required.publisher] : [] }),
         dispatch: input => tools.dispatch(input), operation: input => tools.operation(input) });
-    const services: OwnerServices & OmFeatureServices = { organicSchedules, campaigns, safety, confirmations, ownerLanguage, contacts: identity.contacts, forms: forms.forms, leads: forms.leads, leadEntry, readLocalImport, webEvents: identity.webEvents,
+    const workspaceMemory = { stateRoot, notes: createNoteStore({ validTypes: ['fact'], defaultType: 'fact' },
+        { filesystem: noteFilesystem, now: () => clock.now({}), ids: () => ids.next({}) }) };
+    const services: OwnerServices & OmFeatureServices = { workspaceMemory, organicSchedules, campaigns, safety, confirmations, ownerLanguage, contacts: identity.contacts, forms: forms.forms, leads: forms.leads, leadEntry, readLocalImport, webEvents: identity.webEvents,
         privacy: privacy.privacy, audit, creative, media, ...bindCatalogScope({ database, safetyDb, clock, ids, observer, timezone: 'UTC' }),
         campaignWorkflow: bindSandboxCampaigns({ unit: database.unit, repo: campaigns, safety, clock, ids, observer, audit, media }),
         measure: bindCatalogMeasure({ repo: measureRepo, links, reports: sandboxPlatformReports({ clock, ids }), clock, observer }) };
@@ -1043,6 +1047,21 @@ it('normalizes national phones and keeps lead and contact records with a rejecte
             source: 'Conference', consent: 'unknown' } })).toMatchObject({ status: 'completed' });
         expect(await f.call({ name: 'om_contacts_resolve', input: { identifier: { kind: 'phone', raw: '+33612345678' } } }))
             .toMatchObject({ status: 'completed', output: { subjectId: expect.any(String) } });
+    } finally { await f.close(); }
+});
+
+it('remembers a workspace fact in OM and reads it back', async () => {
+    const f = await fixture();
+    try {
+        const saved = await f.call({ name: 'om_memory_save', input: { name: 'Plum launch', fact: 'Launch on January 10.' } });
+        expect(saved).toMatchObject({ status: 'completed', output: { id: expect.any(String), name: 'Plum launch' } });
+        const { id } = (saved as { output: { id: string } }).output;
+        expect(await f.call({ name: 'om_memory_get', input: { id } })).toMatchObject({
+            status: 'completed', output: { id, name: 'Plum launch', body: expect.stringMatching(/^Launch on January 10\.\s*$/) },
+        });
+        expect(await f.call({ name: 'om_memory_list', input: {} })).toMatchObject({
+            status: 'completed', output: { items: [{ id, name: 'Plum launch' }] },
+        });
     } finally { await f.close(); }
 });
 
