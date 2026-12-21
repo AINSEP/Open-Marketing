@@ -258,7 +258,8 @@ export function useOMChatPane(required: OMChatPaneProps & { providers?: ChartPro
 /** Keep Jini's attachment error and retry state, with an actionable message for a rejected PDF. */
 function attachmentUploadError({ file, error, t }: { file: File; error: AppError; t: I18nContextValue['t'] }): AppError {
   if (error.code !== 'invalid_input' || !/\.pdf$/i.test(file.name)) return error;
-  return { ...error, message: t('This PDF could not be read. Choose a readable PDF and try again.') };
+  // Keep the server's real cause after the friendly lead; the lead alone hides why the PDF failed.
+  return { ...error, message: [t('This PDF could not be read. Choose a readable PDF and try again.'), error.message].filter(Boolean).join(' ') };
 }
 
 /** Check every file before the first POST. Server byte inspection remains authoritative. */

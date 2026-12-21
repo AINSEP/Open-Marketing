@@ -20,12 +20,21 @@ export async function boundary<T>(required: { context: CallContext; operation: s
 }
 /** Jini exceptions become stable OM values; unknown outcomes are never automatically retried. */
 function dependencyFailure<T>(required: { error: unknown }): Outcome<T> {
-  if (required.error instanceof MediaBoundaryFailure) return { ok: false, error: required.error.error };
-  if (required.error instanceof MediaNotFoundError) return fail({ code: 'forbidden', message: 'Asset is absent or inaccessible' });
-  if (required.error instanceof MediaConflictError) return fail({ code: 'conflict', message: 'Canonical media conflict' });
-  if (required.error instanceof MediaUploadSizeError) return fail({ code: 'limit_exceeded', message: required.error.message });
-  if (isValidationFailure(required)) return fail({ code: 'invalid_input', message: 'Invalid media operation' });
-  return fail({ code: 'unavailable', message: 'Media dependency failed; reconcile before retrying' });
+  const { error } = required;
+  if (error instanceof MediaBoundaryFailure) return { ok: false, error: error.error };
+  const message = causeMessage({ error });
+  if (error instanceof MediaNotFoundError) return fail({ code: 'forbidden', message });
+  if (error instanceof MediaConflictError) return fail({ code: 'conflict', message });
+  if (error instanceof MediaUploadSizeError) return fail({ code: 'limit_exceeded', message });
+  if (isValidationFailure(required)) return fail({ code: 'invalid_input', message });
+  return fail({ code: 'unavailable', message });
+}
+/** The real cause is the user's only clue; the stable code stays separate for callers.
+ * Bounded to the AppError message limit: an over-long cause would fail parsing and become generic again. */
+export function causeMessage(required: { error: unknown }): string {
+  const { error } = required;
+  const message = error instanceof Error ? error.message : typeof error === 'string' ? error : '';
+  return (message || 'Media dependency failed without a message').slice(0, 1024);
 }
 function isValidationFailure(required: { error: unknown }): boolean {
   return required.error instanceof MediaValidationError || required.error instanceof TransformValidationError || required.error instanceof MediaImportValidationError;
