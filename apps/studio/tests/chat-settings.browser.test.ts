@@ -22,8 +22,10 @@ function contrast({ foreground, background }: { foreground: string; background: 
 async function checkRow({ row, checked }: { row: Locator; checked: boolean }) {
   const appearance = await row.evaluate(element => {
     const tick = getComputedStyle(element.querySelector('.jini-dock-settings-menu-check')!);
-    return { foreground: getComputedStyle(element).color,
-      background: getComputedStyle(element.closest('[role=menu]')!).backgroundColor,
+    const row = getComputedStyle(element);
+    const menu = getComputedStyle(element.closest('[role=menu]')!);
+    const background = row.backgroundColor === 'rgba(0, 0, 0, 0)' ? menu.backgroundColor : row.backgroundColor;
+    return { foreground: row.color, background,
       tick: tick.color, visibility: tick.visibility };
   });
   expect(await row.getAttribute('aria-checked')).toBe(String(checked));
@@ -50,6 +52,21 @@ async function verifyToggles({ page, url, scheme }: { page: Page; url: string; s
   await page.mouse.move(0, 0);
   await checkRow({ row: done, checked: false });
   await checkRow({ row: thinking, checked: true });
+  await done.hover();
+  await checkRow({ row: done, checked: false });
+  await thinking.hover();
+  await checkRow({ row: thinking, checked: true });
+  await verifySegments({ group: menu.getByRole('group', { name: 'Tool calls' }), names: ['Show', 'Collapsed', 'Hidden'] });
+  await verifySegments({ group: menu.getByRole('group', { name: 'Reply length' }), names: ['Short', 'Normal', 'Detailed'] });
+}
+
+async function verifySegments({ group, names }: { group: Locator; names: readonly string[] }) {
+  for (const name of names) {
+    const option = group.getByRole('menuitemradio', { name });
+    await option.click();
+    expect(await group.getByRole('menuitemradio', { checked: true }).count()).toBe(1);
+    expect(await option.getAttribute('aria-checked')).toBe('true');
+  }
 }
 
 it.skipIf(!existsSync(executablePath)).each(['light', 'dark'])('keeps the %s chat menu toggles legible in both states', async scheme => {
