@@ -163,16 +163,12 @@ export async function smokeInstaller({ options, effects }) {
   effects.dumpLogs?.({ home, app });
   throw error;
  } finally {
-  try { await cleanupSmoke({ effects, app, paths: [installDir, home] }); }
-  catch (error) {
-   if (!probeFailed) throw error;
-   console.error(`Desktop smoke cleanup failed: ${error.message}`);
-  }
+  await cleanupSmoke({ effects, app, paths: [installDir, home], probeFailed });
  }
 }
 
 /** Attempt both directory removals even when a previous cleanup effect fails. */
-async function cleanupSmoke({ effects, app, paths }) {
+async function cleanupSmoke({ effects, app, paths, probeFailed }) {
  const failures = [];
  try { await effects.stopApp({ app }); }
  catch (error) { failures.push(error); }
@@ -180,7 +176,10 @@ async function cleanupSmoke({ effects, app, paths }) {
   try { effects.remove({ path }); }
   catch (error) { failures.push(error); }
  }
- if (failures.length) throw new AggregateError(failures, failures.map(error => error.message).join('\n'));
+ if (!failures.length) return;
+ const error = new AggregateError(failures, failures.map(error => error.message).join('\n'));
+ if (!probeFailed) throw error;
+ console.error(`Desktop smoke cleanup failed: ${error.message}`);
 }
 
 /** On failure, print the app's exit state and the tail of every .log file under the throwaway home. */
