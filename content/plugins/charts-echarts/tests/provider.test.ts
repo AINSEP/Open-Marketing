@@ -197,8 +197,9 @@ it('names both axes from the spec and keeps the caption free of them', () => {
   const options = vendor.setOption.mock.lastCall![0];
   expect(options.xAxis).toMatchObject({ name: 'Line item', nameLocation: 'middle' });
   expect(options.yAxis).toMatchObject({ name: 'Clicks (count)', nameLocation: 'middle' });
-  expect(options.yAxis.nameGap).toBeGreaterThan(40);
-  expect(options.grid.left).toBeGreaterThan(4);
+  expect(options.yAxis).toMatchObject({ nameMoveOverlap: true });
+  expect(options.grid).toMatchObject({ outerBoundsMode: 'same', outerBoundsContain: 'all' });
+  expect(options.grid).not.toHaveProperty('containLabel');
   expect(host.querySelector('.om-plot-caption')?.textContent).toBe('Clicks');
   instance.destroy({});
 });
@@ -208,7 +209,6 @@ it('names each side of a combo chart from its own series', () => {
     series: [{ key: 'spend', label: 'Spend (USD)' }, { key: 'clicks', label: 'Clicks' }], data: [{ week: 'A', spend: 1, clicks: 2 }] } }) });
   const options = vendor.setOption.mock.lastCall![0];
   expect(options.yAxis.map((axis: { name: string }) => axis.name)).toEqual(['Spend (USD)', 'Clicks']);
-  expect(options.grid.right).toBeGreaterThan(6);
   instance.destroy({});
 });
 
