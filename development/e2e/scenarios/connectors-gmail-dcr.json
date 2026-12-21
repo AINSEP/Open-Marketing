@@ -7,7 +7,7 @@
   "seed": [],
   "steps": [
     {"do": "prompt", "text": "Connect my Gmail and show my last 5 emails."},
-    {"do": "prompt", "text": "Use the org.example Gmail connector.", "decisions": [{"choice": "allow", "card": {"classification": "write", "arguments": {"tool": "connect_connector", "input": {"id": "org.example/gmail"}}}}]},
+    {"do": "prompt", "text": "Use the org.example Gmail connector.", "decisions": [{"choice": "allow", "exact": false, "card": {"classification": "write", "arguments": {"tool": "connect_connector", "input": {"id": "org.example/gmail"}}}}]},
     {"do": "visible", "target": {"role": "link", "name": "Sign in to your connector"}},
     {"do": "connectorFixtureConsent"},
     {"do": "prompt", "text": "I signed in. Show my last 5 emails."},

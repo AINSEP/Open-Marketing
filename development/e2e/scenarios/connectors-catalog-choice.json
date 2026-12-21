@@ -1,6 +1,6 @@
 {
   "id": "82-connectors",
-  "why": "Show independent catalog matches for an email connector and let the owner choose.",
+  "why": "Read the installed connector guidance, show independent catalog matches, and let the owner choose.",
   "guards": "Registry reads use the fixture. No connector is installed or signed in.",
   "surfaces": ["web"],
   "live": false,
@@ -8,14 +8,20 @@
   "steps": [
     {"do": "navigate", "route": "/connect"},
     {"do": "visible", "target": {"role": "heading", "name": "Gmail (via Composio)"}},
+    {"do": "prompt", "text": "Read the installed Connectors guidance before searching.", "reply": "I read the installed Connectors guidance."},
     {"do": "prompt", "text": "Find connectors for Gmail and show me the options before connecting."}
   ],
   "modelTurns": [
+    {"calls": [{"name": "execute_readonly_delegated_tool", "input": {"toolId": "addon_agent_plugin_9064fade0bec0331a2b937fa0160d575", "input": {"skill": "connectors"}}}]},
+    {"after": "addon_agent_plugin_9064fade0bec0331a2b937fa0160d575", "resultIncludes": ["name: connectors", "find_connector", "connect_connector"], "text": ["I read the installed Connectors guidance."]},
     {"calls": [{"name": "execute_readonly_delegated_tool", "input": {"toolId": "find_connector", "input": {"query": "gmail", "includeCommunity": true}}}]},
     {"after": "find_connector", "text": ["The catalog offers Gmail (via Composio) and a community entry from org.example. Which connector would you like to use?"]}
   ],
   "expect": {
-    "calls": [{"name": "find_connector", "result": {"status": "completed", "output": {"connectors": [{"id": "dev.composio/gmail"}, {"id": "org.example/gmail", "verifiedPublisher": false}]}}}],
+    "calls": [
+      {"name": "addon_agent_plugin_9064fade0bec0331a2b937fa0160d575", "input": {"skill": "connectors"}, "result": {"status": "completed", "output": {"source": {"id": "connectors", "kind": "agent-plugin"}, "skills": [{"name": "connectors"}]}}, "receipt": {"status": "completed"}},
+      {"name": "find_connector", "result": {"status": "completed", "output": {"connectors": [{"id": "dev.composio/gmail"}, {"id": "org.example/gmail", "verifiedPublisher": false}]}}}
+    ],
     "operationReceipts": [{"name": "om_connector_catalog", "state": {"status": "completed", "output": {"listings": [{"id": "dev.composio/gmail"}]}}}],
     "noPost": true
   }
