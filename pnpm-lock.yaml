@@ -205,6 +205,9 @@ importers:
       '@jini-ai/mcp':
         specifier: 0.7.42
         version: 0.7.42(@jini-ai/daemon@0.7.42(better-sqlite3@13.0.3)(express@5.2.1)(react-dom@19.2.0(react@19.2.0))(react@19.2.0)(typescript@5.9.3))(kysely@0.29.6)(react@19.2.0)(zod@4.6.7)
+      '@jini-ai/memory':
+        specifier: 0.7.42
+        version: 0.7.42
       '@jini-ai/node-adapters':
         specifier: 0.7.42
         version: 0.7.42(kysely@0.29.6)
@@ -1827,6 +1830,9 @@ packages:
         optional: true
       zod:
         optional: true
+
+  '@jini-ai/memory@0.7.42':
+    resolution: {integrity: sha512-pqLBpxTMzjwt5T1yVph+rvIt94B/9V1f+CfHrz3qPZMOhiSW6LMaH6tUuwHV5y5zNElHKJTMpNvqUCAkSPgqtQ==}
 
   '@jini-ai/node-adapters@0.7.42':
     resolution: {integrity: sha512-v974jZyvCApWEjvzil/wSrEqb5VA3m1d1HOu8ErmuDfhLnKZUXF22iH0lM1oxdJzDYWFY4A0Bn1GJmpYv5lpFA==}
@@ -6315,6 +6321,10 @@ snapshots:
       zod: 4.6.7
     transitivePeerDependencies:
       - supports-color
+
+  '@jini-ai/memory@0.7.42':
+    dependencies:
+      '@jini-ai/core': 0.7.42
 
   '@jini-ai/node-adapters@0.7.42(kysely@0.29.6)':
     dependencies:

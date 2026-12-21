@@ -9,6 +9,8 @@ import sharp from 'sharp';
 import ExcelJS from 'exceljs';
 import { z } from 'zod';
 import { globSync, readFileSync } from 'node:fs';
+import * as noteFilesystem from 'node:fs/promises';
+import { createNoteStore } from '@jini-ai/memory';
 import { mkdir, mkdtemp, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -26,8 +28,11 @@ import { bindLocalAccessSettings } from '../src/composition/local-access-setting
 import { bindServerDatabase, provisionWorkspace } from '../src/composition/database.js';
 import { migrationManifest } from '../src/composition/migrations.js';
 import { bindIdentity, createVisitTokens } from '../src/composition/identity.js';
+import { bindOwnerLanguage } from '../src/owner-language.js';
 import { bindManualLeads } from '../src/composition/manual-leads.js';
 import { bindOrganicSchedules } from '../src/composition/organic-schedules.js';
+import { bindLocalImport } from '../src/composition/local-import.js';
+import { createNodeGuardedReaderFilesystem } from '@jini-ai/platform/fs/guarded-reader';
 import { bindLeadImport } from '../src/composition/lead-import.js';
 import { bindForms, seedSandboxForm } from '../src/composition/forms.js';
 import { bindPrivacy } from '../src/composition/privacy.js';
@@ -117,12 +122,16 @@ async function fixture(required: { decodeWithSharp?: boolean; render?: SandboxIm
         } }, decode: required.decodeWithSharp ? nativeMediaEffects.decode : async () => ({ width: 1, height: 1, frames: 1 }) };
     const media = bindCatalogMedia({ db: campaignDb, context: owner, clock, ids, observer, audit, effects: mediaEffects });
     const creative = bindSandboxCreative({ unit: database.unit, media, safetyRepo: safety, confirmations, clock, ids, observer, audit, render: required.render });
-    const manual = bindManualLeads({ unit: database.unit, reads: database.reads, clock, ids, observer, digestKey: new Uint8Array([1, 2, 3]), tokens: visits.tokens, subjectLane });
-    const leadEntry = { ...manual, ...bindLeadImport({ manual, read: media.readAttachment, canRead: async ({ context }) => context.principal.kind === 'owner' }) };
+    const ownerLanguage = bindOwnerLanguage({ db: campaignDb });
+    const manual = bindManualLeads({ language: ownerLanguage, unit: database.unit, reads: database.reads, clock, ids, observer, digestKey: new Uint8Array([1, 2, 3]), tokens: visits.tokens, subjectLane });
+    const readLocalImport = bindLocalImport({ stateRoot, filesystem: createNodeGuardedReaderFilesystem({}), async runScope() { return { conversationId: 'fixture-conversation', prompt: '' }; } });
+    const leadEntry = { ...manual, ...bindLeadImport({ manual, readLocalImport, read: media.readAttachment, canRead: async ({ context }) => context.principal.kind === 'owner' }) };
     const organicSchedules = bindOrganicSchedules({ unit: database.unit, clock, ids, observer, owner,
         definitions: async () => ({ ok: true, value: required.publisher ? [required.publisher] : [] }),
         dispatch: input => tools.dispatch(input), operation: input => tools.operation(input) });
-    const services: OwnerServices & OmFeatureServices = { organicSchedules, campaigns, safety, confirmations, contacts: identity.contacts, forms: forms.forms, leads: forms.leads, leadEntry, webEvents: identity.webEvents,
+    const workspaceMemory = { stateRoot, notes: createNoteStore({ validTypes: ['fact'], defaultType: 'fact' },
+        { filesystem: noteFilesystem, now: () => clock.now({}), ids: () => ids.next({}) }) };
+    const services: OwnerServices & OmFeatureServices = { workspaceMemory, organicSchedules, campaigns, safety, confirmations, ownerLanguage, contacts: identity.contacts, forms: forms.forms, leads: forms.leads, leadEntry, readLocalImport, webEvents: identity.webEvents,
         privacy: privacy.privacy, audit, creative, media, ...bindCatalogScope({ database, safetyDb, clock, ids, observer, timezone: 'UTC' }),
         campaignWorkflow: bindSandboxCampaigns({ unit: database.unit, repo: campaigns, safety, clock, ids, observer, audit, media }),
         measure: bindCatalogMeasure({ repo: measureRepo, links, reports: sandboxPlatformReports({ clock, ids }), clock, observer }) };
@@ -146,7 +155,7 @@ async function fixture(required: { decodeWithSharp?: boolean; render?: SandboxIm
         if (result.status !== 'completed') throw new Error('Catalog call failed: ' + JSON.stringify(result));
         return { status: 'completed', output: result.output };
     }
-    return { native, database, safety, ids, observer, owner, agent, services, tools, call, visits, identity, workers, forms, clock, fetched, media,
+    return { native, database, safety, ids, observer, owner, agent, services, tools, call, visits, identity, workers, forms, clock, fetched, media, stateRoot,
         failImport(input: { reject: boolean }) { rejectImport = input.reject; },
         reopenMedia: () => bindCatalogMedia({ db: campaignDb, context: owner, clock, ids, observer, audit, effects: mediaEffects }),
         readMediaBlob: (input: { storageKey: string }) => createCatalogMediaEffects({ stateRoot, clock }).blobStore.get(input),
@@ -1041,6 +1050,45 @@ it('adds a named manual lead with declared consent without creating sending auth
     } finally { await f.close(); }
 });
 
+it('normalizes national phones and keeps lead and contact records with a rejected phone', async () => {
+    const f = await fixture();
+    try {
+        expect(await f.call({ name: 'om_leads_add', input: { name: 'Pat', phone: '(415) 555-0123',
+            source: 'Conference', consent: 'unknown' } })).toMatchObject({ status: 'completed' });
+        expect(await f.call({ name: 'om_contacts_resolve', input: { identifier: { kind: 'phone', raw: '415-555-0123' } } }))
+            .toMatchObject({ status: 'completed', output: { subjectId: expect.any(String) } });
+        expect(await f.call({ name: 'om_leads_add', input: { name: 'Riley', email: 'riley@example.test', phone: '555-0102',
+            source: 'Referral', consent: 'unknown' } })).toMatchObject({ status: 'completed', output: {
+                manual: { name: 'Riley' }, warnings: [{ path: 'phone', reason: 'needs a valid number with an area code or country code' }],
+            } });
+        expect(await f.call({ name: 'om_contacts_upsert', input: { identifiers: [
+            { kind: 'email', raw: 'sam@example.test' }, { kind: 'phone', raw: '(555) 010-2222' },
+        ] } })).toMatchObject({ status: 'completed', output: { subjectId: expect.any(String),
+            warnings: [{ path: 'identifiers[1].raw', reason: 'needs a valid number with an area code or country code' }],
+        } });
+        await f.services.ownerLanguage!.write({ scope: f.owner.scope, locale: 'fr' });
+        expect(await f.call({ name: 'om_leads_add', input: { name: 'Camille', phone: '06 12 34 56 78',
+            source: 'Conference', consent: 'unknown' } })).toMatchObject({ status: 'completed' });
+        expect(await f.call({ name: 'om_contacts_resolve', input: { identifier: { kind: 'phone', raw: '+33612345678' } } }))
+            .toMatchObject({ status: 'completed', output: { subjectId: expect.any(String) } });
+    } finally { await f.close(); }
+});
+
+it('remembers a workspace fact in OM and reads it back', async () => {
+    const f = await fixture();
+    try {
+        const saved = await f.call({ name: 'om_memory_save', input: { name: 'Plum launch', fact: 'Launch on January 10.' } });
+        expect(saved).toMatchObject({ status: 'completed', output: { id: expect.any(String), name: 'Plum launch' } });
+        const { id } = z.object({ id: z.string() }).parse(saved.status === 'completed' ? saved.output : undefined);
+        expect(await f.call({ name: 'om_memory_get', input: { id } })).toMatchObject({
+            status: 'completed', output: { id, name: 'Plum launch', body: expect.stringMatching(/^Launch on January 10\.\s*$/) },
+        });
+        expect(await f.call({ name: 'om_memory_list', input: {} })).toMatchObject({
+            status: 'completed', output: { items: [{ id, name: 'Plum launch' }] },
+        });
+    } finally { await f.close(); }
+});
+
 it('lists the scoped organic schedule without posting', async () => {
     const f = await fixture();
     try {
@@ -1066,6 +1114,43 @@ it('imports a scoped CSV attachment into Leads without treating reported consent
         const subject = value({ result: await f.identity.contacts.resolve({ context: f.owner, identifier: { kind: 'phone', raw: '+14155550123' } }) });
         const policy = value({ result: await f.identity.policy.snapshot({ context: f.owner, subjectId: subject.subjectId }) });
         expect(policy.consents).toEqual([]);
+    } finally { await f.close(); }
+});
+
+it('imports lead rows directly and reports invalid rows without losing the rest', async () => {
+    const f = await fixture();
+    try {
+        const call = { name: 'om_leads_import', operationId: 'lead-import-rows', input: { rows: [
+            { name: 'River', source: 'Conference', email: 'river@example.test' },
+            { name: 'Sam', source: 'Referral', email: 'invalid' },
+            { name: 'River again', source: 'Conference', email: 'river@example.test' },
+        ] } };
+        const result = await f.tools.dispatch({ context: f.owner, call });
+        expect(result).toMatchObject({ ok: true, value: { status: 'completed', output: {
+            added: 1, rejected: [{ row: 2, reason: 'invalid_input' }, { row: 3, reason: 'conflict' }], cancelled: false,
+        } } });
+        expect(await f.tools.dispatch({ context: f.owner, call })).toEqual(result);
+    } finally { await f.close(); }
+});
+
+it('imports an owner-named CSV path and a generated image into the Media library', async () => {
+    const f = await fixture();
+    try {
+        const sheet = join(f.stateRoot, 'path-leads.csv');
+        const workspaceId = createHash('sha256').update(JSON.stringify([f.agent.scope, 'fixture-conversation'])).digest('hex');
+        const workspace = join(f.stateRoot, 'cli-workspaces', '.om-session-' + workspaceId);
+        await mkdir(workspace, { recursive: true });
+        const image = join(workspace, 'generated.png');
+        await writeFile(sheet, 'name,email,source\nRiley,riley@example.test,Conference\n');
+        await writeFile(image, imageBytes);
+        expect(await f.tools.dispatch({ context: f.owner, call: { name: 'om_leads_import', operationId: 'path-leads',
+            input: { path: sheet } } })).toMatchObject({ ok: true, value: { status: 'completed', output: { added: 1 } } });
+        expect(await f.tools.dispatch({ context: f.agent, call: { name: 'media_import_file', operationId: 'path-image',
+            input: { path: image } } })).toMatchObject({ ok: true, value: { status: 'completed', output: {
+                assetId: expect.any(String), displayUrl: expect.stringMatching(/^\/api\/media\/.+\/content$/),
+            } } });
+        expect(await f.tools.dispatch({ context: f.owner, call: { name: 'om_media_list', operationId: 'path-list', input: {} } }))
+            .toMatchObject({ ok: true, value: { status: 'completed', output: { items: [expect.any(Object)] } } });
     } finally { await f.close(); }
 });
 

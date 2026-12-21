@@ -261,6 +261,7 @@ export const chartProviderPageSchema = chartProviderListSchema.extend({ revision
 
 /** Agent Plugins declare CLI membership and data-only launch settings; Jini owns native flags. */
 export const cliDeclarationSchema = z.object({ runtimeId: idSchema.max(128), label: z.string().min(1).max(80).optional(), fullAccessOnly: z.boolean().optional(), notice: z.string().max(500).optional(), execution: z.enum(['enabled', 'deferred']),
+ nativeImageGeneration: z.literal(true).optional(),
  nativeBrowserLabel: z.string().min(1).max(80).optional(), browserFallbackGuidance: cliBrowserGuidanceSchema.optional(),
  allowedTools: cliAllowedToolsSchema.optional(), disallowedTools: cliDisallowedToolsSchema.optional(),
  modelArgv: z.array(z.string().min(1).max(256)).min(1).max(16).optional(), effortArgv: z.array(z.string().min(1).max(256)).min(1).max(16).optional(),

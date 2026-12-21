@@ -33,6 +33,7 @@
     "@jini-ai/http-kit": "0.7.42",
     "@jini-ai/infra": "0.7.42",
     "@jini-ai/mcp": "0.7.42",
+    "@jini-ai/memory": "0.7.42",
     "@jini-ai/node-adapters": "0.7.42",
     "@jini-ai/oauth": "0.7.42",
     "@jini-ai/platform": "0.7.42",

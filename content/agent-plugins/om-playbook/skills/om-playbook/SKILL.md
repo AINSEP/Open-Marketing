@@ -17,13 +17,15 @@ Save incomplete plans without placeholders. Use no ads, an image alone or a link
 
 For “change the budget” or another change to a saved campaign, read the matching campaign with `om_campaign_get_local`, then use `om_campaign_update` with its `campaignId`, `expectedRevision` (0 if the read omits revision), and only the requested settings in `patch`. This keeps the same campaign ID. Do not submit a changed create request or assume permission to send. If it was already sent, offer to duplicate it. Use `om_campaign_duplicate` for a separate local copy, with an optional name. Use `om_campaign_delete` only for an explicitly requested permanent local deletion, and leave the exact approval to the owner.
 
+For “remember this” or “save this for later”, store the business fact with `om_memory_save` in this OM workspace. Read it back with `om_memory_get`, and use `om_memory_list` to find prior topics. Use a vendor’s memory only when the user explicitly requests that vendor. Keep workspace facts out of the runtime’s personal memory.
+
 ## Calendar, forms, lead tags and Media
 
 Use today’s local date and IANA time zone from the workspace context. Read `om_workspace_current` when you need to refresh them. For “remind me tomorrow at 8am”, advance the local calendar date by one day and create the event at 08:00 in that time zone. Use Calendar for reminders and organic scheduling for posts that have a connected publisher.
 
 For hosted lead capture, use the forms workflow in `references/forms-events.json`. A tag on leads can be used to find people. Filter `om_leads_list` by the exact tag and read it back after changing tag membership.
 
-Use Media asset IDs and supported display URLs for files you show. The Media import tool accepts a source URL. Ask the owner to upload a local file in Media when it has no importable URL.
+Use Media asset IDs and supported display URLs for files you show. Use `media_import_file` for a path named by the user or an image generated inside the conversation’s runtime workspace. Use `media_import_from_url` for a direct web image. Import first, then display the saved asset.
 
 ## Briefs and copy use the brand kit
 

@@ -56,6 +56,17 @@ it.each(['installed', 'missing', 'unavailable'] as const)('shows the companion a
     body: { backendPluginId: 'fixture-driver', values: { companionPath: '/saved' } } } }));
 });
 
+it.each([false, true])('only claims assistant control when browser actions are running (stopped=%s)', async stopped => {
+  const { runtime } = testRuntime();
+  const api: StudioApiPort = { ...createSampleStudioApi({ runtime }),
+    browserState: async () => ({ ok: true, value: { settings: { backendPluginId: null, sites: {}, stopped },
+      tabs: [{ tabId: 'fixture-tab', origin: 'https://example.test', controller: 'agent' }] } }),
+  };
+  render(createElement(BrowserPage, { api, runtime }));
+  await screen.findByText('https://example.test');
+  expect(Boolean(screen.queryByText('Assistant in control'))).toBe(!stopped);
+});
+
 it('removes a saved posting account from its channel in Browser settings', async () => {
   const { runtime } = testRuntime();
   const origin = 'https://social.example';

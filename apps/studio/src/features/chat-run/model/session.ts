@@ -1,3 +1,4 @@
+import { displayName as resolveDisplayName } from '../../../shared/api/addon-display-name.js';
 import { projectAddonInstall } from './addon-install-events.js';
 import { readAgentPluginChatState } from "@jini-ai/chat/react";
 import { redactUserText } from "@jini-ai/chat";
@@ -252,6 +253,7 @@ export function createChatSession(required: Dependencies): ChatSession {
   function noteProgress({ run }: { run: ActiveRun }): void {
     clearProgressTimer();
     if (state.waitingForProgress) update({ waitingForProgress: false });
+    if (state.cards.some(card => run.cardIds.has(card.cardId))) return;
     progressTimer = required.runtime.timers.schedule({ delayMs: noProgressMs, callback: () => {
       progressTimer = null;
       if (active === run && state.status === 'running' && !state.cards.some(card => run.cardIds.has(card.cardId))) {
@@ -366,7 +368,6 @@ export function createChatSession(required: Dependencies): ChatSession {
     const cursor = retainEvent({ event, run: input.run });
     if (!cursor.ok) { update({ status: 'unavailable', notice: cursor.error.message }); return false; }
     if (cursor.value === 'duplicate') return true;
-    noteProgress({ run: input.run });
     const rendered = displayPayload({ payload, state });
     if (rendered) emit(rendered);
     const handoff = displayBrowserHandoff({ payload, tools: state.tools });
@@ -376,6 +377,7 @@ export function createChatSession(required: Dependencies): ChatSession {
     if (active !== input.run) return false;
     await applyPayload({ payload, run: input.run });
     if (active !== input.run) return false;
+    noteProgress({ run: input.run });
     return finishEvent({ kind: event.kind, payload: event.payload, update });
   };
   const consume = async (input: { run: ActiveRun }): Promise<void> => {
@@ -1042,7 +1044,10 @@ function displayAssistantMessage({ message, messages }: { message: ChatMessage; 
 }
 
 function displayToolRequest({ call, displayName }: Extract<StudioPayload, { type: 'tool_requested' }>): AgentEvent | null {
-  return call.name === postGuardName ? null : { kind: 'tool_use', id: call.operationId, name: displayName ?? call.name, input: call.input };
+  if (call.name === postGuardName) return null;
+  const id = call.name.replace(/^(?:om_|mcp_[a-f0-9]{8,}_)/u, '');
+  const title = displayName || (id !== call.name ? resolveDisplayName({ id }) : undefined);
+  return { kind: 'tool_use', id: call.operationId, name: title ?? call.name, input: call.input, ...(title ? { title } : {}) };
 }
 
 function displayToolResult({ result, operationId }: Extract<StudioPayload, { type: 'tool_result' }>): AgentEvent | null {
