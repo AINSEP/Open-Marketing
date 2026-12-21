@@ -512,6 +512,7 @@ export async function bootServer(required: {
         readWorkspaceDocument = persistence.readWorkspaceDocument;
         const manualLeads = bindManualLeads({ ...required, unit: database.unit, reads: database.reads, digestKey, tokens: visits.tokens, subjectLane });
         services.leadEntry = { ...manualLeads, ...bindLeadImport({ manual: manualLeads, read: media.readPublishedAttachment, canRead: persistence.hasLeadAttachment, resolveName: persistence.leadAttachmentIdByName }) };
+        phase = 'assistant recovery';
         const interrupted = await persistence.initialize({ context });
         if (!interrupted.ok) throw new Error('Assistant recovery unavailable');
         services.conversations = conversations;
@@ -570,6 +571,7 @@ export async function bootServer(required: {
             dispatch: input => resources.tools!.dispatch(input), operation: input => resources.tools!.operation(input) });
         services.organicSchedules = organicSchedules;
         resources.workers = createFormWorkers({ organicSchedules, alerts, reporting, alertEmail: ownerSettings.alertEmail, unit: database.unit, forms, creative: services.creative, halt, clock: required.clock, ids: required.ids, observer: required.observer, context, schedule: required.io.schedule });
+        phase = 'alert seeding';
         await alerts.seed({ context });
         const authorize: Parameters<typeof createOmTools>[0]['authorize'] = input => input.context.principal.kind === 'owner'
                 ? scopedOwnerAuthority({ context: input.context, expected: context! })
@@ -608,7 +610,9 @@ export async function bootServer(required: {
         services.tracking = bindTracking({ host: pluginBackends, accounts: services.accountBindings!, webEvents: identity.webEvents, forms: forms.forms, publicOrigin: config.value.publicOrigin });
         resources.tools = createOmTools({ store: withProjectionInvalidation({ store: createSqlToolOperationStore({ unit: database.unit }), changed: resources.frontend.projectionChanged }), clock: required.clock, observer: required.observer,
             confirmations: resources.confirmations, testSelfApproval, authorize, definitions, trace: traceWork, watch: resources.frontend.watch });
+        phase = 'tool recovery';
         await restoreTools({ tools: resources.tools, context });
+        phase = 'HTTP listener';
         services.tools = resources.tools;
         if (resources.addons) services.tokenPaste = createTokenPaste({ ids: required.ids, integrations, addons: resources.addons.addons, readCredentialCards: resources.addons.readCredentialCards });
         const agent = resources.agent;
@@ -631,8 +635,8 @@ export async function bootServer(required: {
         required.io.ready({ studioUrl });
         observeBoot({ ...required, context, operation: 'server.boot', outcome: 'ready' });
         return { ok: true, value: { studioUrl, stop: () => stopResources({ resources }) } };
-    } catch {
-        return failedBoot({ resources, context, observer: required.observer, phase });
+    } catch (error) {
+        return failedBoot({ resources, context, observer: required.observer, phase, cause: error });
     }
 }
 
@@ -704,10 +708,17 @@ async function startBootAddons(required: { resources: BootResources }): Promise<
 }
 
 /** Failed startup releases acquired resources before reporting its phase; diagnostics are optional. */
-async function failedBoot(required: { resources: BootResources; context?: CallContext; observer: ObserverPort; phase: string }): Promise<Outcome<never>> {
+async function failedBoot(required: { resources: BootResources; context?: CallContext; observer: ObserverPort; phase: string; cause?: unknown }): Promise<Outcome<never>> {
     await stopResources(required);
     if (required.context) observeBoot({ observer: required.observer, context: required.context, operation: 'server.boot', outcome: 'failed' });
-    return localFailure({ message: `Local server startup failed during ${required.phase}` });
+    const cause = required.cause === undefined ? '' : ` (${bootFailureCause({ cause: required.cause })})`;
+    return localFailure({ message: `Local server startup failed during ${required.phase}${cause}` });
+}
+
+/** One line of the thrown error, so a boot that fails on another machine says why, not only where. */
+function bootFailureCause(required: { cause: unknown }): string {
+    const text = required.cause instanceof Error ? `${required.cause.name}: ${required.cause.message}` : String(required.cause);
+    return (text.split('\n')[0] ?? '').slice(0, 300);
 }
 
 /** Sole composition binding for credential storage, crypto, locks and operations on the owned SQLite handle.
