@@ -11,17 +11,14 @@ import type { Tracker } from '@jini-ai/core/contracts/site/diagnostics-observabi
 import Database from 'better-sqlite3';
 import * as fs from 'node:fs/promises';
 import { randomUUID } from 'node:crypto';
-import { tmpdir } from 'node:os';
 import { bundledFixtureAddons } from './addon-roster.js';
-import { removeStateRoot } from './state-root.js';
-import { fileURLToPath } from 'node:url';
+import { createFixture } from './boot-fixture.js';
 import { join } from 'node:path';
 import { confirmationCardSchema, localAccessGetTool, localAccessSetTool } from '@open-marketing/contracts';
-import type { CallContext, CampaignDeploymentRequired, ClockPort, ObserverEvent } from '@open-marketing/contracts';
+import type { CallContext, CampaignDeploymentRequired } from '@open-marketing/contracts';
 import { createSqlConfirmationExchange, digestArguments } from '@open-marketing/safety';
-import { bootServer, type BootedServer, type ServerBootIo } from '../src/composition/index.js';
+import type { ServerBootIo } from '../src/composition/index.js';
 import { createNodeAgentEffects } from '../src/composition/agent.js';
-import { createNodeBootIo } from '../src/composition/serve.js';
 import { loadCliEnvironment } from '../src/composition/cli.js';
 import { bindServerDatabase } from '../src/composition/database.js';
 import { localApprover, readLocalOwner, writeLocalEndpoint } from '../src/composition/local-auth.js';
@@ -30,41 +27,6 @@ import { createNodeHttpListener, serveStudioAsset } from '../src/inbound/http.js
 import { migrationManifest } from '../src/composition/migrations.js';
 import { createOAuthUrlGuard, type OAuthHttpPorts } from '@jini-ai/oauth';
 import { oauthCallbackPath, oauthMetadataSchema } from '../src/integration-oauth-contracts.js';
-
-/** Real native SQLite/HTTP/filesystem, owned temporary assets/state, deterministic injected time. */
-async function createFixture(_required: Record<string, never>) {
-    const directory = await fs.mkdtemp(join(tmpdir(), 'om-i1-'));
-    const stateRoot = join(directory, 'state');
-    const studioRoot = join(directory, 'studio');
-    await fs.mkdir(studioRoot);
-    await fs.mkdir(join(studioRoot, 'assets'));
-    await fs.writeFile(join(studioRoot, 'index.html'), '<!doctype html><title>OM fixture studio</title>');
-    await fs.writeFile(join(studioRoot, 'assets', 'app.js'), 'console.log("fixture")');
-    let now = 1000;
-    const clock: ClockPort = { now: () => now };
-    const handles: Database.Database[] = [];
-    const servers: BootedServer[] = [];
-    const ready: string[] = [];
-    const events: ObserverEvent[] = [];
-    const observer = { observe: (event: ObserverEvent) => { events.push(event); } };
-    const ids = { next: () => randomUUID() };
-    const nativeIo = createNodeBootIo({ projectRoot: fileURLToPath(new URL('../../../', import.meta.url)), studioRoot,
-        ready: value => { ready.push('OM_READY ' + JSON.stringify(value)); } });
-    const io: ServerBootIo = { ...nativeIo, openSqlite(input) { const native = nativeIo.openSqlite(input); handles.push(native); return native; } };
-    return { directory, stateRoot, studioRoot, handles, ready, events, ids, clock, observer, io,
-        advance({ milliseconds }: { milliseconds: number }) { now += milliseconds; },
-        async start(input: { env?: Record<string, string | undefined>; io?: Partial<ServerBootIo>; tracker?: Tracker }) {
-            const result = await bootServer({ env: { OM_STATE_ROOT: stateRoot, ...input.env }, io: { ...io, ...input.io }, clock, ids, observer }, { tracker: input.tracker });
-            if (result.ok) servers.push(result.value);
-            return result;
-        },
-        async close() {
-            for (const server of servers) await server.stop({});
-            for (const handle of handles) if (handle.open) handle.close();
-            await removeStateRoot({ path: directory });
-        },
-    };
-}
 
 it('commits owner identity and audit together through boot HTTP, rejecting agent tokens and rolling back audit/update faults', async () => {
     const f = await createFixture({});
@@ -132,37 +94,6 @@ it('commits owner identity and audit together through boot HTTP, rejecting agent
         expect(JSON.parse((f.handles[1].prepare('SELECT payload FROM safety_confirmations WHERE card_id=?').get(card.cardId) as { payload: string }).payload).answer).toEqual(stored.answer);
     } finally { await f.close(); }
 });
-
-it.each(['development', 'production'])('applies tool faults only in development (%s)', async mode => {
-    const fixture = await createFixture({});
-    try {
-        const fault = 'om_workspace_current:unavailable,om_workspace_language_set:conflict';
-        const result = await fixture.start({ env: { NODE_ENV: mode, OM_FAULT: fault } });
-        if (!result.ok) throw new Error(result.error.message);
-        const origin = new URL(result.value.studioUrl).origin;
-        const launched = await fetch(result.value.studioUrl, { redirect: 'manual' });
-        const cookie = launched.headers.get('set-cookie')!.split(';')[0];
-        const call = async ({ name, input }: { name: string; input: Record<string, unknown> }) => {
-            const response = await fetch(origin + '/api/tools/call', {
-                method: 'POST', headers: { cookie, origin, 'content-type': 'application/json' },
-                body: JSON.stringify({ name, input, operationId: randomUUID() }),
-            });
-            return response.json();
-        };
-        const workspace = await call({ name: 'om_workspace_current', input: {} });
-        const update = await call({ name: 'om_workspace_language_set', input: { locale: 'es' } });
-        const saved = await call({ name: 'om_workspace_language_get', input: {} });
-        if (mode === 'development') {
-            expect(workspace).toMatchObject({ ok: false, error: { code: 'unavailable' } });
-            expect(update).toMatchObject({ ok: false, error: { code: 'conflict' } });
-            expect(saved).toMatchObject({ ok: true, value: { status: 'completed', output: { locale: 'en' } } });
-        } else {
-            expect(workspace).toMatchObject({ ok: true, value: { status: 'completed' } });
-            expect(update).toMatchObject({ ok: true, value: { status: 'completed' } });
-            expect(saved).toMatchObject({ ok: true, value: { status: 'completed', output: { locale: 'es' } } });
-        }
-    } finally { await fixture.close(); }
-}, 60000);
 
 it('keeps other tools available and reports a failed calendar manifest in the plugin inventory', async () => {
     const fixture = await createFixture({});
