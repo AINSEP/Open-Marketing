@@ -86,10 +86,14 @@ jobs:
           node-version: 24.2.0
       - run: corepack enable
       - name: Tag matches the desktop version
+        env:
+          PUBLISH: ${{ github.event.inputs.publish }}
         run: |
           case "$RELEASE_TAG" in desktop-v[0-9]*.[0-9]*.[0-9]*) ;; *) echo "Tag must look like desktop-vX.Y.Z, got $RELEASE_TAG" >&2; exit 1 ;; esac
           version=$(node -p "require('./apps/desktop/package.json').version")
-          test "$RELEASE_TAG" = "desktop-v$version" || { echo "Tag $RELEASE_TAG does not match apps/desktop version $version" >&2; exit 1; }
+          version_tag="$RELEASE_TAG"
+          if [ "$PLATFORMS" = windows ] && [ "$PUBLISH" = false ]; then version_tag="${RELEASE_TAG%-win-test}"; fi
+          test "$version_tag" = "desktop-v$version" || { echo "Tag $RELEASE_TAG does not match apps/desktop version $version" >&2; exit 1; }
       - run: pnpm install --frozen-lockfile
       - run: pnpm --filter @open-marketing/server... --filter @open-marketing/studio... --filter @open-marketing/agent... --filter @open-marketing/desktop... build
       - run: pnpm om:build-plugins
@@ -168,7 +172,7 @@ jobs:
       # The silent NSIS install alone takes about 8 minutes on windows-2022, so 10 minutes killed the smoke test
       # before it could print the app log.
       - name: Install and launch smoke test
-        timeout-minutes: 20
+        timeout-minutes: ${{ runner.os == 'Windows' && 20 || 10 }}
         env:
           ASSET: ${{ matrix.asset }}
         run: node development/scripts/desktop-smoke.mjs --installer "apps/desktop/release/$ASSET" --timeout 240000
