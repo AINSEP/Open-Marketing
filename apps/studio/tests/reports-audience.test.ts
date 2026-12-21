@@ -96,6 +96,7 @@ it('lists leads and lead-less contacts in one table, searches, filters by segmen
     render(createElement(AudiencePage, { api: f.api, runtime: f.runtime }));
     const people = await screen.findByRole('region', { name: 'People' });
     await within(people).findByRole('button', { name: 'Ada' });
+    expect(within(people).getByText('LA').classList.contains('audience-tag')).toBe(true);
     fireEvent.click(within(people).getByRole('row', { name: /Contact without a lead/ }));
     expect(within(await screen.findByRole('complementary', { name: 'Details' })).getByRole('heading', { name: 'Contact without a lead' })).toBeTruthy();
     expect(within(people).getAllByRole('row')).toHaveLength(4);

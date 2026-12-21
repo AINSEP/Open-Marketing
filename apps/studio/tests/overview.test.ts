@@ -82,14 +82,14 @@ it.each([
   } finally { host.dispose(); }
 });
 
-it('opens the New image form from Create an image or video instead of prefilling chat', async () => {
+it('opens the New image form from Create an image instead of prefilling chat', async () => {
   const host = await overviewHost();
   try {
     render(createElement(Shell, host.props));
     const tiles = await screen.findByRole('region', { name: 'What do you want to do?' });
-    const tile = within(tiles).getByRole('link', { name: /^Create an image or video/ });
+    const tile = within(tiles).getByRole('link', { name: /^Create an image(?! or video)/ });
     expect(tile.getAttribute('href')).toBe('#creative?tab=generations&new=image');
-    expect(within(tiles).queryByRole('button', { name: /^Create an image or video/ })).toBeNull();
+    expect(within(tiles).queryByRole('button', { name: /^Create an image/ })).toBeNull();
     expect(host.api.start).not.toHaveBeenCalled();
   } finally { host.dispose(); }
 });

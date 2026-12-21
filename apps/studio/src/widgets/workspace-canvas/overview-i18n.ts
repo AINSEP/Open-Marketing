@@ -6,7 +6,7 @@ const english = {
   'Make an ad': 'Make an ad',
   'Start a campaign with help from AI.': 'Start a campaign with help from AI.',
   'Help me draft a new ad campaign. Ask me what I want to promote and who I want to reach.': 'Help me draft a new ad campaign. Ask me what I want to promote and who I want to reach.',
-  'Create an image or video': 'Create an image or video',
+  'Create an image': 'Create an image',
   'Make something for your next ad or post.': 'Make something for your next ad or post.',
   'See how my ads are doing': 'See how my ads are doing',
   'Check what you spent and what you got.': 'Check what you spent and what you got.',

@@ -46,6 +46,10 @@ const renderSegment = ((segment: Segment) => <option key={segment.segmentId} val
 const renderRow = ((row: AudienceRowView) => <Row key={row.key} row={row} />) satisfies Parameters<AudienceRowView[]['map']>[0];
 const renderTag = ((item: NonNullable<Audience['detail']>['tags'][number]) => <TagItem key={item.tag} item={item} />) satisfies Parameters<NonNullable<Audience['detail']>['tags']['map']>[0];
 
+function renderRowTag(tag: string) {
+  return <span className="audience-tag" key={tag}>{tag}</span>;
+}
+
 function Row({ row }: { row: AudienceRowView }) {
   const { t, locale } = useI18n();
   const added = row.added ? new Intl.DateTimeFormat(locale, { dateStyle: 'medium' }).format(row.added) : '';
@@ -53,7 +57,7 @@ function Row({ row }: { row: AudienceRowView }) {
   return <tr className="audience-person" onClick={row.onSelect} data-agent-selection="row" data-agent-selection-id={row.id}>
     <th scope="row"><button type="button" className="link-button"
       {...agentHandle({ handle: 'audience-row-' + agentHandleSegment({ value: row.id }) }, { label: name, role: 'button' })}>{name}</button></th>
-    <td>{row.source}</td><td>{row.stage ? t(row.stage) : ''}</td><td>{row.tags}</td><td>{added}</td>
+    <td>{row.source}</td><td>{row.stage ? t(row.stage) : ''}</td><td><div className="audience-tags">{row.tags.map(renderRowTag)}</div></td><td>{added}</td>
   </tr>;
 }
 

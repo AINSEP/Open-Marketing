@@ -181,3 +181,9 @@ it('uses the same theme fill across the whole report total row and clips month e
   expect(report).toMatch(/\.om-report tfoot :is\(th,td\) \{[^}]*background: var\(--om-chart-surface-2\)/);
   expect(calendar).toMatch(/\[data-view="month"\][^{]+\{[^}]*text-overflow: ellipsis/);
 });
+
+it('keeps appearance previews on a responsive grid with a visible selected theme', () => {
+  const styles = readFileSync(new URL('../src/styles.css', import.meta.url), 'utf8');
+  expect(styles).toMatch(/\.appearance-theme-grid \{[^}]*display:grid/);
+  expect(styles).toMatch(/\.appearance-theme-choice:has\(input:checked\) \{[^}]*outline/);
+});

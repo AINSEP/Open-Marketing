@@ -750,6 +750,7 @@ it('shows the chart renderer preference on Appearance', async () => {
   const charts = { revision: 0, host: { runtime: host.props.runtime,
     async readInventory() { return { ok: true as const, value: { providers: [] } }; },
     async importModule() { throw new Error('No chart providers in the fixture.'); },
+    async loadStylesheet() { throw new Error('No chart stylesheets in the fixture.'); },
   } };
   try {
     render(createElement(Shell, { ...host.props, charts }));
