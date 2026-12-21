@@ -188,6 +188,12 @@ export function ownerSignInRequired({ request, message }: { request: HttpRequest
 </main></html>` };
 }
 
+/** Commit a document at the listener origin before navigating with a Strict cookie. */
+function crossSiteBootstrapLanding({ request }: { request: HttpRequest }): boolean {
+    const site = request.headers?.['sec-fetch-site'];
+    return site === 'cross-site' || site === 'same-site';
+}
+
 /** The launch link is single-use. Browser and external credentials have separate audiences. */
 export function createLocalAuth(required: {
     clock: ClockPort; bootstrapToken: string; studioToken: string; mcpToken: string; mode(): 'open' | 'locked';
@@ -211,9 +217,13 @@ export function createLocalAuth(required: {
             && sameToken({ expected: bootstrap, candidate: input.request.query?.token });
         if (!valid) return ownerSignInRequired({ request: input.request, message: 'Bootstrap is invalid, expired or already used' });
         used = true;
-        return { status: 303, body: '', contentType: 'text/plain; charset=utf-8', headers: {
-            location: '/', 'set-cookie': ownerCookie(input), 'referrer-policy': 'no-referrer',
-        } };
+        const headers = { 'set-cookie': ownerCookie(input), 'referrer-policy': 'no-referrer', 'cache-control': 'no-store' };
+        if (crossSiteBootstrapLanding(input)) {
+            return { status: 200, contentType: 'text/html; charset=utf-8',
+                headers: { ...headers, 'content-security-policy': "default-src 'none'; frame-ancestors 'none'" },
+                body: '<!doctype html><html lang="en"><meta charset="utf-8"><meta http-equiv="refresh" content="0;url=/"><title>Open Marketing</title><a href="/">Continue to Open Marketing</a></html>' };
+        }
+        return { status: 303, body: '', contentType: 'text/plain; charset=utf-8', headers: { ...headers, location: '/' } };
     }
 
     return {

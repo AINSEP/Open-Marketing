@@ -167,8 +167,8 @@ jobs:
         run: |
           pnpm --filter @open-marketing/agent build
           pnpm om:build-plugins
-      - name: Install Chromium for Studio browser tests
-        if: env.SELECTED == 'true' && matrix.project.name == 'studio'
+      - name: Install Chromium for browser tests
+        if: env.SELECTED == 'true' && (matrix.project.name == 'studio' || matrix.project.name == 'server')
         run: pnpm exec playwright-core install --with-deps chromium
       - name: Test with coverage
         if: env.SELECTED == 'true'
