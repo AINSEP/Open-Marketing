@@ -21,8 +21,8 @@
 .audience-detail h3 { scroll-margin-block: var(--jini-space-6) }
 .audience-tag-editor, .audience-tag-editor form, .audience-tag-editor .audience-tag { display:flex; align-items:center; gap:var(--jini-space-2) }
 .audience-tag-editor { flex-wrap:wrap }
-.audience-tag-editor .audience-tags { margin:0; padding:0; list-style:none }
-.audience-tag-editor .audience-tag { padding-block:0; min-block-size:var(--jini-space-8) }
+.audience-page .audience-tag-editor .audience-tags { margin:0; padding:0; list-style:none }
+.audience-page .audience-tag-editor .audience-tag { padding:0 var(--jini-space-2); border:0; min-block-size:var(--jini-space-8) }
 .audience-tag-editor form { min-width:0; margin:0 }
-.audience-tag-editor form input { min-width:0; width:12ch; min-block-size:var(--jini-space-8) }
-.audience-tag-editor button { margin:0 }
+.audience-page .audience-tag-editor form input[name=tag] { min-width:0; width:12ch; min-block-size:var(--jini-space-8) }
+.audience-page .audience-tag-editor button { margin:0 }
