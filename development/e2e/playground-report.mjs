@@ -75,7 +75,7 @@ export async function playgroundReport({ ctx }) {
   });
   const checks = {
     '1 separate title and unit': heading.includes('Weekly spend') && (!unit || !title || Math.abs(unit - title) >= 16),
-    '2 fully visible axis name': heading.includes('UTC') && labels['Nov 23'] < height - 5 && (!week || week <= height - 7),
+    '2 fully visible axis name': unit !== undefined && labels['Nov 23'] < height - 5 && week <= height - 7,
     '3 formatted bar values': Object.hasOwn(labels, '$115.27'),
     '4 stable loading frame': loading?.height >= 250 && !loading.table,
     '5 padded table title': caption >= 12,
