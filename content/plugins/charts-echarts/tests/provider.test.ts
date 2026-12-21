@@ -92,8 +92,8 @@ it('updates kind, labels, format and theme; replaces old tokens', () => {
   vi.spyOn(window, 'getComputedStyle').mockReturnValue({ color: 'rgb(1, 2, 3)' } as CSSStyleDeclaration);
   instance.update({ spec: spec({ overrides: { kind: 'bar', title: 'New', format: { locale: 'de-DE' }, axes: { y: { label: 'Count' } } } }), theme: { mode: 'dark', tokens: { '--jini-chart-1': '#123456' } } });
   const options = vendor.setOption.mock.lastCall![0];
-  expect(host.querySelector('.om-plot-caption')?.textContent).toBe('New · Count');
-  expect(options.yAxis.name).toBeUndefined();
+  expect(host.querySelector('.om-plot-caption')?.textContent).toBe('New');
+  expect(options.yAxis.name).toBe('Count');
   expect(options).toMatchObject({ textStyle: { color: 'rgb(1, 2, 3)' },
     series: [expect.objectContaining({ itemStyle: { color: 'rgb(1, 2, 3)' } }), expect.objectContaining({ itemStyle: { color: 'rgb(1, 2, 3)' } })] });
   expect(options.yAxis.axisLabel.formatter(1234.5)).toBe('1.234,5');
@@ -186,4 +186,48 @@ it.each([true, false])('animates only the first paint with reduced motion set to
   instance.update(input);
   expect(vendor.setOption.mock.lastCall![0].animation).toBe(false);
   instance.destroy({});
+});
+
+const labeled = ({ overrides }: { overrides: Partial<ChartSpec> }) => spec({ overrides: { kind: 'bar', categoryKey: 'line', title: 'Clicks', series: [{ key: 'clicks', label: 'Clicks' }],
+  data: [{ line: 'A', clicks: 1200000 }, { line: 'B', clicks: 5 }], ...overrides } });
+
+it('names both axes from the spec and keeps the caption free of them', () => {
+  const host = element();
+  const instance = mount({ element: host, theme, spec: labeled({ overrides: { axes: { x: { label: 'Line item' }, y: { label: 'Clicks (count)' } } } }) });
+  const options = vendor.setOption.mock.lastCall![0];
+  expect(options.xAxis).toMatchObject({ name: 'Line item', nameLocation: 'middle' });
+  expect(options.yAxis).toMatchObject({ name: 'Clicks (count)', nameLocation: 'middle' });
+  expect(options.yAxis.nameGap).toBeGreaterThan(40);
+  expect(options.grid.left).toBeGreaterThan(4);
+  expect(host.querySelector('.om-plot-caption')?.textContent).toBe('Clicks');
+  instance.destroy({});
+});
+
+it('names each side of a combo chart from its own series', () => {
+  const instance = mount({ element: element(), theme, spec: spec({ overrides: { kind: 'combo', categoryKey: 'week', title: 'T',
+    series: [{ key: 'spend', label: 'Spend (USD)' }, { key: 'clicks', label: 'Clicks' }], data: [{ week: 'A', spend: 1, clicks: 2 }] } }) });
+  const options = vendor.setOption.mock.lastCall![0];
+  expect(options.yAxis.map((axis: { name: string }) => axis.name)).toEqual(['Spend (USD)', 'Clicks']);
+  expect(options.grid.right).toBeGreaterThan(6);
+  instance.destroy({});
+});
+
+it('defaults the y name to the single series label and hides raw keys', () => {
+  const instance = mount({ element: element(), theme, spec: labeled({ overrides: { categoryKey: 'line_item_id', data: [{ line_item_id: 'A', clicks: 1 }] } }) });
+  const options = vendor.setOption.mock.lastCall![0];
+  expect(options.yAxis.name).toBe('Clicks');
+  expect(options.xAxis.name).toBeUndefined();
+  expect(options.grid.bottom).toBeLessThan(30);
+  instance.destroy({});
+});
+
+it('keeps axis labels in the caption for pie, which has no axes, and falls back without a title', () => {
+  const host = element();
+  const pie = mount({ element: host, theme, spec: labeled({ overrides: { kind: 'pie', data: [{ line: 'A', clicks: 1 }], axes: { y: { label: 'Clicks (count)' } } } }) });
+  expect(host.querySelector('.om-plot-caption')?.textContent).toBe('Clicks · Clicks (count)');
+  pie.destroy({});
+  const bare = element();
+  const bar = mount({ element: bare, theme, spec: labeled({ overrides: { title: undefined, axes: { y: { label: 'Clicks (count)' } } } }) });
+  expect(bare.querySelector('.om-plot-caption')?.textContent).toBe('Clicks (count)');
+  bar.destroy({});
 });

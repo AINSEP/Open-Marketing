@@ -1,4 +1,5 @@
 import { formatter, metricFormat } from './metrics.js';
+import { axisNames } from './axis-names.js';
 import type { EChartsOption, TooltipComponentOption } from 'echarts';
 import type { BarSeriesOption, LineSeriesOption } from 'echarts/charts';
 import type { ChartRenderInput, ChartSpec } from '@jini-ai/core/contracts/charts';
@@ -99,22 +100,50 @@ export function chartOption(input: OptionsInput): EChartsOption {
   };
 }
 
+/** Room an axis name needs outside the tick labels; containLabel does not count names. */
+const nameReserve = 20;
+const nameFont = { fontSize: 11, fontWeight: 500 as const };
+
+type Theme = ReturnType<typeof appearance>;
+
+/** Widest formatted tick, estimated from the data extremes (+1 char for rounded-up ticks). */
+function tickWidth({ spec, index }: { spec: Spec; index: number }): number {
+  const keys = spec.kind === 'combo' ? [spec.series[index]!.key] : spec.series.map(item => item.key);
+  const values = spec.data.flatMap(row => keys.map(key => row[key])).filter((value): value is number => typeof value === 'number');
+  const format = metricFormat({ spec, index });
+  const chars = [0, ...values.length ? [Math.min(...values), Math.max(...values)] : []].map(value => format({ value }).length);
+  return (Math.max(...chars) + 1) * 6.5;
+}
+
+/** An axis name centered on its axis, truncated rather than allowed to cross the card edge. */
+function axisTitle({ name, theme, gap, limit }: { name?: string; theme: Theme; gap: number; limit: number }) {
+  if (!name) return {};
+  return { name, nameLocation: 'middle' as const, nameGap: gap,
+    nameTextStyle: { color: theme.axis, ...nameFont, width: Math.max(40, limit), overflow: 'truncate' as const } };
+}
+
 function cartesian({ input, theme, categories, top, bottom }: {
-  input: OptionsInput; theme: ReturnType<typeof appearance>; categories: string[]; top: number; bottom: number;
+  input: OptionsInput; theme: Theme; categories: string[]; top: number; bottom: number;
 }): Pick<EChartsOption, 'grid' | 'xAxis' | 'yAxis'> {
   const { spec, element } = input;
   const combo = spec.kind === 'combo';
-  const slot = Math.floor(((element.clientWidth || 360) - (combo ? 110 : 60)) / Math.max(1, categories.length));
+  const width = element.clientWidth || 360;
+  const height = element.clientHeight || 280;
+  const names = axisNames({ spec });
+  const slot = Math.floor((width - (combo ? 110 : 60)) / Math.max(1, categories.length));
   const rotate = slot < 44 && categories.length > 1 ? 35 : 0;
-  const primary = valueAxis({ spec, theme, index: 0 });
+  const yLimit = height - 110;
+  const primary = { ...valueAxis({ spec, theme, index: 0 }), ...axisTitle({ name: names.y, theme, gap: tickWidth({ spec, index: 0 }) + 16, limit: yLimit }) };
+  const secondary = combo ? { ...valueAxis({ spec, theme, index: 1 }), ...axisTitle({ name: names.y2, theme, gap: tickWidth({ spec, index: 1 }) + 16, limit: yLimit }) } : undefined;
   return {
-    grid: { top: top + 12, bottom: bottom + 4, left: 4, right: 6, containLabel: true },
-    xAxis: { type: 'category', data: categories,
+    grid: { top: top + 12, bottom: bottom + 4 + (names.x ? nameReserve : 0),
+      left: 4 + (names.y ? nameReserve : 0), right: 6 + (names.y2 ? nameReserve : 0), containLabel: true },
+    xAxis: { type: 'category', data: categories, ...axisTitle({ name: names.x, theme, gap: 12 + (rotate ? 32 : 14) + 4, limit: width - 60 }),
       axisTick: { show: false }, axisLine: { lineStyle: { color: theme.grid } },
       axisLabel: { color: theme.axis, fontSize: 10, fontWeight: 500, margin: 12,
         interval: slot < 24 ? 'auto' : 0, hideOverlap: true, rotate,
         width: Math.max(36, Math.floor(slot * 0.82)), overflow: 'truncate', lineHeight: 13 } },
-    yAxis: combo ? [primary, valueAxis({ spec, theme, index: 1 })] : primary,
+    yAxis: secondary ? [primary, secondary] : primary,
   };
 }
 
@@ -212,8 +241,12 @@ function donutTooltip({ element, formatValue, percent }: { element: HTMLElement;
 function heatmap({ spec, base, theme }: { spec: Spec; base: EChartsOption; theme: ReturnType<typeof appearance> }): EChartsOption {
   const data = spec.series.flatMap((item, y) => spec.data.map((row, x) => [x, y, row[item.key] as number]));
   const values = data.map(cell => cell[2]!);
+  const labels = spec.series.map(item => item.label ?? item.key);
+  const name = axisNames({ spec }).y;
+  const gap = (Math.max(...labels.map(label => label.length)) + 1) * 6.5 + 16;
   return { ...base,
-    yAxis: { type: 'category', data: spec.series.map(item => item.label ?? item.key), axisLabel: { color: theme.axis } },
+    yAxis: { type: 'category', data: labels, axisLabel: { color: theme.axis },
+      ...axisTitle({ name, theme, gap, limit: 200 }) },
     visualMap: { min: Math.min(0, ...values), max: Math.max(1, ...values), bottom: 0, orient: 'horizontal',
       calculable: false, textStyle: { color: theme.text }, inRange: { color: [theme.surface, theme.palette[0]!] } },
     series: [{ type: 'heatmap', data }],
