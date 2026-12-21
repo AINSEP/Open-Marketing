@@ -21,9 +21,9 @@ function sendCard(required: { operationId: string; input: ToolCall['input'] }): 
     classification: 'write', allowedChoices: ['allow', 'cancel'], expiresAt: 301000 };
 }
 
-it('shows no contact for an unknown phone and never creates one', async () => {
+it.each([completed({ output: { found: false } }), { ok: false as const, error: { code: 'unavailable' as const, message: 'Subject not found', retryable: false } }])('shows no contact for an unknown phone and never creates one (%j)', async result => {
   const host = testRuntime();
-  const tool = vi.fn<ToolFn>(async () => ({ ok: false as const, error: { code: 'unavailable' as const, message: 'Subject not found', retryable: false } }));
+  const tool = vi.fn<ToolFn>(async () => result);
   render(createElement(MessageComposer, { api: { ...createSampleStudioApi({ runtime: host.runtime }), tool }, runtime: host.runtime, connections: [connection] }));
   fireEvent.change(screen.getByLabelText('Contact phone'), { target: { value: '+15555550199' } });
   fireEvent.click(screen.getByRole('button', { name: 'Find contact' }));

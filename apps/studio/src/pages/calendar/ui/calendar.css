@@ -3,3 +3,8 @@
 .om-calendar__detail { color: var(--jini-panel-muted, var(--jini-muted)); font-size: var(--jini-font-size-xs); overflow-wrap: anywhere }
 /* Owner 12-20: no gray calendar. The plugin paints its base from --jini-surface; use the page colour here. */
 .om-calendar__plugin { --jini-surface: var(--jini-bg) }
+.om-calendar__plugin [data-view="month"] button.jini-calendar__event {
+  min-inline-size: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis;
+}
+.om-calendar__plugin [data-view="month"] .jini-calendar__resize { flex: none; padding-inline: var(--jini-space-1) }
+.om-calendar__plugin .jini-calendar__day[data-outside="true"] > button { background: transparent }

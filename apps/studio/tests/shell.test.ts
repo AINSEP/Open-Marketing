@@ -577,7 +577,7 @@ it("applies sidebar, dock and FAB placement rules to the rendered shell", async 
     // jsdom leaves the shorthand's custom properties unresolved.
     const stylesheet = document.querySelector<HTMLStyleElement>("style[data-shell-fixture]")!.sheet!;
     const canvasRule = Array.from(stylesheet.cssRules).find(rule => 'selectorText' in rule && rule.selectorText === ".canvas-content") as CSSStyleRule | undefined;
-    expect(canvasRule?.style.getPropertyValue("padding")).toBe("var(--jini-space-2) var(--jini-space-gutter) calc(var(--jini-space-8) * 3)");
+    expect(canvasRule?.style.getPropertyValue("padding")).toBe("var(--jini-space-6) var(--jini-space-gutter) calc(var(--jini-space-8) * 3)");
     expect(getComputedStyle(canvas).getPropertyValue("--jini-space-gutter")).toBe("40px");
     await user.click(screen.getByRole("link", { name: "Activity" }));
     const heading = screen.getByRole("heading", { name: "Activity", level: 1 });
@@ -602,7 +602,7 @@ it("collapses each group with the keyboard and keeps Creative navigable", async 
     expect(screen.getByRole("link", { name: "Dashboard" }).getAttribute("href")).toBe("#workspaces");
     await user.keyboard(" "); expect(group.getAttribute("aria-expanded")).toBe("true");
     const creative = screen.getByRole("link", { name: "Creative" });
-    expect(creative.textContent).toContain("Soon"); expect(creative.querySelector("svg")?.getAttribute("stroke-width")).toBe("1.75");
+    expect(creative.textContent).not.toContain("Soon"); expect(creative.querySelector("svg")?.getAttribute("stroke-width")).toBe("1.75");
     creative.focus(); await user.keyboard("{Enter}");
     expect(host.route()).toBe("creative"); expect(creative.getAttribute("aria-current")).toBe("page");
     expect(document.activeElement).toBe(screen.getByRole("heading", { name: "Creative", level: 1 }));
@@ -716,6 +716,46 @@ it("opens the full-page assistant from the collapsed sidebar and hides the dock"
     expect(view.container.firstElementChild?.getAttribute("data-chat-open")).toBe("false");
     expect(screen.queryByRole("button", { name: /^(Open|Close) assistant$/ })).toBeNull();
     expect(screen.getByRole("button", { name: "Expand sidebar" })).toBeDefined();
+  } finally { host.dispose(); }
+});
+
+it('docks the same conversation when the full-page assistant navigates away', async () => {
+  const host = testStudio();
+  try {
+    render(createElement(Shell, host.props));
+    const user = userEvent.setup();
+    await user.click(screen.getByRole('link', { name: 'Chat' }));
+    const assistant = screen.getByRole('complementary', { name: 'Assistant' });
+    fireEvent.change(within(assistant).getByRole('textbox'), { target: { value: 'A draft while navigating' } });
+    await act(async () => host.props.navigation.select({ target: 'campaigns' }));
+    expect(screen.getByRole('complementary', { name: 'Assistant' })).toBe(assistant);
+    expect(within(assistant).getByRole('textbox')).toHaveProperty('value', 'A draft while navigating');
+    expect(assistant.classList.contains('chat-panel')).toBe(true);
+  } finally { host.dispose(); }
+});
+
+it('resets the workspace scroll position when changing pages', async () => {
+  const host = testStudio();
+  try {
+    render(createElement(Shell, host.props));
+    const canvas = screen.getByRole('main', { name: 'Workspace canvas' });
+    canvas.scrollTop = 193;
+    await act(async () => host.props.navigation.select({ target: 'campaigns' }));
+    expect(canvas.scrollTop).toBe(0);
+  } finally { host.dispose(); }
+});
+
+it('shows the chart renderer preference on Appearance', async () => {
+  const host = testStudio();
+  const charts = { revision: 0, host: { runtime: host.props.runtime,
+    async readInventory() { return { ok: true as const, value: { providers: [] } }; },
+    async importModule() { throw new Error('No chart providers in the fixture.'); },
+    async loadStylesheet() { throw new Error('No chart stylesheets in the fixture.'); },
+  } };
+  try {
+    render(createElement(Shell, { ...host.props, charts }));
+    await act(async () => host.props.navigation.select({ target: 'appearance' }));
+    expect(screen.getByRole('combobox', { name: 'Chart renderer' })).toBeTruthy();
   } finally { host.dispose(); }
 });
 

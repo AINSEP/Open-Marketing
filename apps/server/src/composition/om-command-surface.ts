@@ -4,7 +4,7 @@ import { createSearchEnricher } from '@jini-ai/core/tool-catalog-memory';
 import { buildToolCatalogQuery, createMemoryCatalogStoreFactory, mergeKeywordMaps, type ToolDescriptor } from '@jini-ai/registry/tool-catalog-builder';
 import { EMPTY_COMMAND_INPUT_SCHEMA } from '@jini-ai/core/tool-command-validation';
 import type { DelegatedOperationReceipt } from '@jini-ai/protocol';
-import { agentPluginUsageItemSchema, boundedJsonSchema, toolDisplayNameSchema, type CallContext, type Outcome } from '@open-marketing/contracts';
+import { agentPluginUsageItemSchema, boundedJsonSchema, toolDisplayNameSchema, toolFailureDetails, type CallContext, type Outcome } from '@open-marketing/contracts';
 import type { AddonGuideDefinition } from '../om-tools/addons.js';
 import { withPluginSearch, type PluginSearchMetadata } from './plugin-catalog-search.js';
 import { omInputExamples } from '../om-tools/input-examples.js';
@@ -165,7 +165,11 @@ async function dispatchCommand(required: Pick<Dependencies, 'dispatch'> & {
     const result = await required.dispatch({ context: context.callContext, signal: call.signal, requireReadOnly: call.requireReadOnly,
         call: { name: call.toolId, input: checked.data, operationId: context.operationId },
         onReceipt(value) { receipt = value; } });
-    if (!result.ok) throw new CommandRefusal({ code: result.error.code, message: result.error.message });
+    if (!result.ok) {
+        const { code, reason, message } = result.error;
+        const detail = reason && reason !== 'frontend_attachment_stale' ? toolFailureDetails[reason] : message;
+        throw new CommandRefusal({ code, message: detail });
+    }
     if (!receipt) return result.value;
     return { content: [{ type: 'text' as const, text: JSON.stringify(result.value) }], structuredContent: receipt };
 }

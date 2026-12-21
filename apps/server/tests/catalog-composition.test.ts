@@ -597,6 +597,13 @@ describe('real feature catalog composition', () => {
             }
         } finally { await f.close(); }
     });
+    it('returns an empty result for an unknown contact identifier', async () => {
+        const f = await fixture();
+        try {
+            expect(await f.call({ name: 'om_contacts_resolve', input: { identifier: { kind: 'email', raw: 'absent@example.test' } } }))
+                .toMatchObject({ status: 'completed', output: { found: false } });
+        } finally { await f.close(); }
+    });
     it('reviews the exact resume epoch and ends the halt only after the owner answers', async () => {
         const f = await fixture();
         try {

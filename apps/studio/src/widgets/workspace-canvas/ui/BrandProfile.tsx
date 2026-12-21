@@ -24,7 +24,6 @@ function BrandProfileEditor(props: BrandProfileProps): ReactElement {
       <div className="section-heading"><Button onPress={brand.refresh} disabled={brand.busy || !!brand.watchedCard}>{t("Refresh")}</Button></div>
       <section aria-label={t("Latest brand revision")}><h3>{t("Latest revision")}</h3><p>{brand.latest ? t('Revision {revision} · {status} · {date}', { revision: numbers.format(brand.latest.revision), status: t(brand.latest.status === 'draft' ? 'draft' : 'confirmed'), date: new Intl.DateTimeFormat(locale, { year: 'numeric', month: 'numeric', day: 'numeric', hour: 'numeric', minute: 'numeric', second: 'numeric' }).format(brand.latest.at) }) : t('No revision loaded')}</p></section>
       <section aria-label={t("Confirmed brand revision")}><h3>{t("Confirmed revision")}</h3><p>{brand.confirmed ? t('Revision {revision} · {name}', { revision: numbers.format(brand.confirmed.revision), name: brand.confirmed.kit.business.name }) : t('No confirmed profile')}</p>
-        {brand.confirmed && <details><summary>{t("Confirmed facts and guidance")}</summary><pre>{JSON.stringify(brand.confirmed.kit, null, 2)}</pre></details>}
       </section>
       <form onSubmit={brand.save}>
         <fieldset disabled={brand.disabled}>
@@ -32,7 +31,7 @@ function BrandProfileEditor(props: BrandProfileProps): ReactElement {
           <p className="muted">{t("Enter one fact or rule per line. The assistant uses the confirmed revision.")}</p>
           <label>{t("Business name")}<input required {...brand.businessName} {...agentHandle({ handle: 'brand-business-name' }, { role: 'field', label: t('Business name') })} /></label>
           {brand.fields.map(renderField)}
-          {props.editVisuals && <BrandVisualFields logos={brand.logos} colours={brand.colours} />}
+          <BrandVisualFields logos={brand.logos} colours={brand.colours} fonts={brand.fonts} swatches={brand.swatches} />
           <fieldset {...agentHandle({ handle: 'brand-offers' }, { role: 'region', label: t('Offers / products and services') })}><legend>{t("Offers / products and services")}</legend>
             {brand.offers.map(renderOffer)}
             <button type="button" data-agent-element="brand-add-offer" data-agent-role="button" onClick={brand.addOffer} disabled={brand.offers.length >= 20}>{t("Add offer")}</button>
@@ -43,7 +42,6 @@ function BrandProfileEditor(props: BrandProfileProps): ReactElement {
         {brand.watchedCard && <ApprovalCard key={brand.watchedCard.cardId} card={brand.watchedCard} api={props.api} runtime={props.runtime}
         sample={false} humanOnly allowLabel={t('Save draft')} onDecision={brand.onWatchDecision} />}
       </form>
-      {!props.editVisuals && <details><summary>{t("Colours, fonts and asset references (read-only)")}</summary><pre>{brand.visualDetails}</pre></details>}
       {brand.card && <ApprovalCard key={brand.card.cardId} card={brand.card} api={props.api} runtime={props.runtime} sample={false} humanOnly={brand.card.arguments.tool === 'om_brand_save_draft'} />}
       {brand.error && <p role="alert">{brand.error}</p>}
       <p role="status">{brand.notice}</p>
@@ -73,13 +71,20 @@ function BrandOffer({ offer }: { offer: BrandOfferProps }): ReactElement {
   </fieldset>;
 }
 
-function BrandVisualFields({ logos, colours }: Pick<ReturnType<typeof useBrandProfile>, 'logos' | 'colours'>) {
+function renderSwatch({ hex, role, index }: ReturnType<typeof useBrandProfile>['swatches'][number]) {
+  return <span key={index} className="brand-swatch" role="img" aria-label={(role + ' ' + hex).trim()} title={(role + ' ' + hex).trim()} style={{ backgroundColor: hex }} />;
+}
+
+function BrandVisualFields({ logos, colours, fonts, swatches }: Pick<ReturnType<typeof useBrandProfile>, 'logos' | 'colours' | 'fonts' | 'swatches'>) {
   const t = useT();
   return <fieldset>
     <legend>{t('Logo and colours')}</legend>
     <TextArea label={t('Logo asset IDs')} rows={2} {...logos} />
     <p>{t('Open Media to find the ID of a logo you uploaded. Enter one ID per line.')} <a href="#media-library">{t('Open Media')}</a></p>
     <TextArea label={t('Brand colours')} rows={3} placeholder="#123456 Primary" {...colours} />
+    <div className="brand-swatches">{swatches.map(renderSwatch)}</div>
     <p>{t('Enter one colour per line. Start with its hex code, then say where to use it.')}</p>
+    <TextArea label={t('Brand fonts')} rows={3} {...fonts} />
+    <p>{t('Enter one font per line, with its family and use separated by |.')}</p>
   </fieldset>;
 }

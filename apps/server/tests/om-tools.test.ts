@@ -6,7 +6,7 @@ import { META_TOOLS, scriptedCall } from '@jini-ai/mcp';
 import type { UnitOfWork } from '@open-marketing/contracts';
 /** Written-only A3 contract/security/boot regressions. No vendor requests or credentials. */
 import Database from 'better-sqlite3';
-import { readFileSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
 import { bindServerDatabase } from '../src/composition/database.js';
 import { createSqlToolOperationStore, createMemoryToolOperationStore } from '../src/tool-operations.js';
 import type { ToolOperationStore } from '../src/tool-operations.js';
@@ -35,7 +35,7 @@ import { createFrontendSessions } from '../src/inbound/frontend.js';
 import type { OwnerServices } from '../src/inbound/owner.js';
 import { handleOmRequest } from '../src/inbound/om.js';
 import { bootServer, type BootedServer } from '../src/composition/index.js';
-import { createNodeBootIo } from '../src/composition/serve.js';
+import { bundledCalendar, createNodeBootIo } from '../src/composition/serve.js';
 import { runOmCli, type CliRuntime } from '../src/cli/index.js';
 import { createContactService, createMemoryContactRepo } from '@open-marketing/contacts';
 import type { AddonToolDependencies } from '../src/addon-tools.js';
@@ -275,7 +275,7 @@ it('tool continuation uses the same response and identity snapshot as the pendin
 });
 
 /** Existing SQLite history and public media doubles behind the production catalog/dispatcher. */
-async function at1Fixture(required: { cliInventory?: import('../src/cli-runtimes.js').CliInventoryReader } = {}) {
+async function at1Fixture(required: { cliInventory?: import('../src/cli-runtimes.js').CliInventoryReader; timeZone?: string } = {}) {
     const f = fixture({});
     const native = new Database(':memory:');
     for (const file of ['0001_assistant.sql', '0005_chat_backend.sql', '0006_alerts.sql',
@@ -289,7 +289,8 @@ async function at1Fixture(required: { cliInventory?: import('../src/cli-runtimes
         stores: ({ scope }) => createSqliteChatStore({ kernel, scope, clock: { nowMs: () => 1000 } }), integrations: addonFixture().integrations });
     const eventLog = await createKernelSqliteEventLog({ kernel, clock: { nowMs: f.clock.now } },
         { schemaSetup: 'host', maxEntriesPerRun: assistantEventLimit });
-    const persistence = createAssistantRuns({ ...f, kernel, eventLog, eventReads, conversations, media: { readImage: async () => ({ ok: false as const, error: { code: 'unavailable' as const, message: 'unused', retryable: false } }) },
+    const workspaceClock = { timeZone: required.timeZone ?? 'UTC', clock: { nowMs: () => f.clock.now() } };
+    const persistence = createAssistantRuns({ ...f, workspaceClock, kernel, eventLog, eventReads, conversations, media: { readImage: async () => ({ ok: false as const, error: { code: 'unavailable' as const, message: 'unused', retryable: false } }) },
         durable: createDurableRunStore({ kernel, isDaemonRunId: () => true }), ledger: createChatRunLedger({ kernel, isDaemonRunId: () => true }) });
     const dependencies = createMemoryJiniDependencies(f);
     const bytes = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aQx8AAAAASUVORK5CYII=', 'base64');
@@ -307,7 +308,7 @@ async function at1Fixture(required: { cliInventory?: import('../src/cli-runtimes
     const tools = createOmTools({ ...f, confirmations: f.services.confirmations, authorize: input => input.context.scope.workspaceId === owner.scope.workspaceId && input.context.scope.ownerId === owner.scope.ownerId
             ? { ok: true, value: undefined } : { ok: false, error: { code: 'forbidden', message: 'Outside fixture scope', retryable: false } },
         // The chart-provider inventory is an injected dependency; without it the tool fails closed as unavailable.
-        definitions: input => buildOmToolDefinitions({ ...input, services, chartProviders: async () => ({ ok: true, value: { providers: [] } }) }) });
+        definitions: input => buildOmToolDefinitions({ ...input, workspaceClock, services, chartProviders: async () => ({ ok: true, value: { providers: [] } }) }) });
     const provenance = { operationId: 'import', source: 'upload', prompt: null, model: null, seed: null, cost: null, vendorTerms: null,
         rights: { evidenceId: 'rights', license: 'owned', permittedUses: ['advertising'] } };
     const request = { sourceUrl, operationId: 'import', expectedDigest: createHash('sha256').update(bytes).digest('hex'), provenance };
@@ -330,6 +331,26 @@ async function at1Fixture(required: { cliInventory?: import('../src/cli-runtimes
     }
     return { ...f, services, tools, conversations, persistence, native, repo, request, imageFixtures, call, approve, database, dependencies, async close() { await tools.dispose({}); await f.tools.dispose({}); native.close(); } };
 }
+
+it('freezes the injected workspace time at run start and reports the same clock through the workspace tool', async () => {
+    const f = await at1Fixture({ timeZone: 'America/Los_Angeles' });
+    const nowIso = '2026-12-21T06:30:00.000Z';
+    const workspaceTime = { nowIso, nowEpochMs: Date.parse(nowIso), timeZone: 'America/Los_Angeles',
+        localDate: '2026-12-20', localWeekday: 'Sunday' };
+    const clock = vi.spyOn(f.clock, 'now').mockReturnValue(workspaceTime.nowEpochMs);
+    try {
+        await f.persistence.start({ context: owner, prompt: 'Remind me tomorrow at 8am to check the results',
+            async launch(input) { return { ok: true, value: { ...input, status: 'pending' } }; } });
+        const accepted = f.native.prepare('SELECT settings_json FROM om_assistant_runs').get() as { settings_json: string };
+        expect.soft(JSON.parse(accepted.settings_json)).toMatchObject({ workspaceTime });
+        expect(await f.call({ name: 'om_workspace_current', input: {} }))
+            .toMatchObject({ ok: true, value: { status: 'completed', output: { ...owner.scope, ...workspaceTime } } });
+        clock.mockReturnValue(workspaceTime.nowEpochMs + 7_200_000);
+        expect(await f.call({ name: 'om_workspace_current', operationId: 'later', input: {} }))
+            .toMatchObject({ ok: true, value: { status: 'completed', output: { localDate: '2026-12-21', localWeekday: 'Monday' } } });
+        expect(f.native.prepare('SELECT settings_json FROM om_assistant_runs').get()).toEqual(accepted);
+    } finally { await f.close(); }
+});
 
 it('refreshes detected runtimes only for the exact boolean request through catalog dispatch', async () => {
     const cliInventory = vi.fn(async (_input: { refresh?: boolean; providerEnv?: Record<string, string[]> }) => ({ ok: true as const, value: { runtimes: [], launches: [] } }));
@@ -990,6 +1011,50 @@ it('saved results Load completes while external discovery is stalled', async () 
     } finally {
         release.resolve();
         await catalog?.catch(() => undefined);
+        await server?.stop({});
+        await removeStateRoot({ path: directory });
+    }
+}, 45000);
+
+it('keeps Playbook references in sync with the composed tool catalog and Studio routes', async () => {
+    const directory = await fs.mkdtemp(join(tmpdir(), 'om-playbook-'));
+    const studioRoot = join(directory, 'studio');
+    let server: BootedServer | undefined;
+    try {
+        await fs.mkdir(studioRoot);
+        await fs.writeFile(join(studioRoot, 'index.html'), '<!doctype html><title>Playbook fixture</title>');
+        const projectRoot = fileURLToPath(new URL('../../../', import.meta.url));
+        const io = { ...createNodeBootIo({ projectRoot, studioRoot, ready() {} }), calendar: await bundledCalendar({ projectRoot }) };
+        server = value({ result: await bootServer({ env: { OM_STATE_ROOT: join(directory, 'state') }, io,
+            clock: { now: () => 1000 }, ids: { next: () => randomUUID() }, observer: { observe() {} } }) });
+        const bootstrap = await fetch(server.studioUrl, { redirect: 'manual' });
+        const origin = new URL(server.studioUrl).origin;
+        const headers = { cookie: bootstrap.headers.get('set-cookie')!.split(';')[0], origin };
+        const names = new Set<string>();
+        for (let cursor: string | null = ''; cursor !== null;) {
+            const params = new URLSearchParams({ limit: '100', ...(cursor ? { cursor } : {}) });
+            const response = await fetch(origin + '/api/tools?' + params, { headers });
+            expect(response.status).toBe(200);
+            const page = (await response.json()) as { value: { items: { name: string }[]; cursor: string | null } };
+            page.value.items.forEach(tool => names.add(tool.name));
+            cursor = page.value.cursor;
+        }
+        const references = join(projectRoot, 'content/agent-plugins/om-playbook/skills/om-playbook/references');
+        const shell = ['Shell.tsx', 'Shell.hooks.ts'].map(file => readFileSync(join(projectRoot, 'apps/studio/src/app/shell', file), 'utf8')).join('\n');
+        const discrepancies: string[] = [];
+        const files = readdirSync(references, { recursive: true, encoding: 'utf8' }).filter(file => file.endsWith('.json'));
+        for (const file of files) {
+            const raw = readFileSync(join(references, file), 'utf8');
+            const { status } = JSON.parse(raw) as { status?: string };
+            const route = '/' + file.slice(0, -5);
+            if (status && /planned|not built/i.test(status) && shell.includes(JSON.stringify(route))) {
+                discrepancies.push(file + ': ' + route + ' is routed');
+            }
+            const unknown = [...new Set(raw.match(/\bom_[a-z0-9_]+\b/g))].filter(name => !names.has(name));
+            discrepancies.push(...unknown.map(name => file + ': unknown tool ' + name));
+        }
+        expect(discrepancies).toEqual([]);
+    } finally {
         await server?.stop({});
         await removeStateRoot({ path: directory });
     }
@@ -2684,6 +2749,32 @@ it('discovers and calls the new scoped tools through the agent MCP surface', asy
         expect(await rpc({ name: META_TOOLS.executeReadonly, args: scriptedCall('om_media_list', { status: 'trash' }).input })).toMatchObject({
             status: 'completed', output: { items: [], cursor: null },
         });
+    } finally { await f.close(); }
+});
+
+it.each(['allow', 'cancel'] as const)('keeps the conversation approval reference and its recorded %s decision after the run', async choice => {
+    const f = await at1Fixture();
+    try {
+        const { conversationId } = value({ result: await f.conversations.create({ context: owner }) });
+        const target = value({ result: await f.conversations.create({ context: owner }) });
+        const run = value({ result: await f.persistence.start({ context: owner, conversationId, prompt: 'Delete a test conversation',
+            async launch(input) { return { ok: true, value: { ...input, status: 'pending' } }; } }) });
+        const name = 'om_conversations_delete';
+        const input = { conversationId: target.conversationId };
+        await f.call({ context: owner, name, input });
+        const card = value({ result: await f.tools.card({ context: owner, operationId: name }) })!;
+        const identity = { protocolVersion: 1 as const, runId: run.runId, correlationId: owner.correlationId, traceId: owner.traceId };
+        value({ result: await f.persistence.record({ context: owner, event: { ...identity, eventId: 'start', sequence: 1, kind: 'started', payload: {} } }) });
+        value({ result: await f.persistence.record({ context: owner, event: { ...identity, eventId: 'card', sequence: 2, kind: 'tool_requested',
+            payload: { type: 'confirmation', card } } }) });
+        await f.approve({ context: owner, name, input, choice });
+        value({ result: await f.persistence.record({ context: owner, event: { ...identity, eventId: 'end', sequence: 3, kind: 'ended', payload: {} } }) });
+        const history = await f.conversations.read({ context: owner, conversationId, query: { limit: 10 } });
+        expect.soft(history).toMatchObject({ ok: true, value: { messages: expect.arrayContaining([
+            expect.objectContaining({ role: 'assistant', approvalCardIds: [card.cardId] }),
+        ]) } });
+        const receipt = await handleOwnerRequest({ context: owner, services: f.services, request: { method: 'GET', path: '/api/safety/approvals/' + card.cardId } });
+        expect(receipt).toMatchObject({ status: 200, body: { ok: true, value: { cardId: card.cardId, decision: choice === 'allow' ? 'approved' : 'denied' } } });
     } finally { await f.close(); }
 });
 

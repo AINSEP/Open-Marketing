@@ -162,7 +162,7 @@ export function createOperationLifecycle(required: {
         const saved = await persist({ operation });
         let revoked: Outcome<void> = { ok: true, value: undefined };
         try {
-            if (operation.card) revoked = await required.confirmations.revoke({ context: operation.context, cardId: operation.card.cardId });
+            if (operation.card) revoked = await required.confirmations.revoke({ context: operation.context, cardId: operation.card.cardId, retainDecision: true });
         } catch { revoked = localFailure({ message: 'Card revocation failed; reconcile before retrying' }); }
         if (!saved) return { ok: false, error: { code: 'unavailable', message: 'Cancellation persistence failed; reconcile before retrying', retryable: false } };
         return revoked;

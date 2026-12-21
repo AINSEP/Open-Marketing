@@ -1,5 +1,5 @@
 import { campaignActivationName, approvalResponseSchema, approverRefSchema, callContextSchema, parseBoundary, toolCallSchema,
-    type CallContext, type ClockPort, type Outcome, type ToolCall, type ToolResult, type ObserverPort, type WatchMessage } from '@open-marketing/contracts';
+    type AppError, type CallContext, type ClockPort, type Outcome, type ToolCall, type ToolResult, type ObserverPort, type WatchMessage } from '@open-marketing/contracts';
 import { z } from 'zod';
 import { browserControlPolicy } from '../browser-tools.js';
 import { checkPostGuardReceipt } from '../post-guard-tool.js';
@@ -25,6 +25,7 @@ type Dependencies = { definitions(required: CatalogRequest): Promise<Outcome<rea
     /** Omitted only by existing ephemeral callers; boot always injects durable storage. */
     store?: ToolOperationStore;
     testSelfApproval?: boolean;
+    toolFaults?: ReadonlyMap<string, AppError['code']>;
     watch?(input: { context: CallContext; signal?: AbortSignal; message: WatchMessage }): Promise<Outcome<unknown>>;
     authorize(required: { context: CallContext }): Outcome<void> };
 const answerInputSchema = z.strictObject({ context: callContextSchema, response: approvalResponseSchema, approver: approverRefSchema });
@@ -41,7 +42,7 @@ export function createOmTools(required: Dependencies): OmTools {
         authorize: input => required.authorize(input), admitted,
     });
     const { checkPreflight, invoke, prepareFinancial } = createToolInvocation({
-        admitted, beginDispatch, interrupt, operationSignal, persist, observer: required.observer, trace: required.trace,
+        admitted, beginDispatch, interrupt, operationSignal, persist, observer: required.observer, trace: required.trace, toolFaults: required.toolFaults,
     });
     const { useRetainedGrant, present, answer } = createToolApproval({ clock: required.clock,
         confirmations: required.confirmations, testSelfApproval: required.testSelfApproval, trace: required.trace, admitted, catalog, interrupt, invoke, operations, owned, persist, state,

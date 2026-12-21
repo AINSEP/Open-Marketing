@@ -1,0 +1,32 @@
+{
+  "id": "60-reminder",
+  "why": "A reminder for tomorrow at 8am uses the workspace's next local day.",
+  "guards": "Creates one local calendar event in a disposable workspace. No notification, post or send.",
+  "surfaces": ["web"],
+  "live": "web",
+  "seed": [],
+  "steps": [
+    {"do": "prompt", "text": "remind me tomorrow at 8am to check the results"}
+  ],
+  "modelTurns": [
+    {"promptIncludes": "Workspace time at the start of this turn:", "calls": [{"name": "execute_readonly_delegated_tool", "input": {
+      "toolId": "om_workspace_current", "input": {}
+    }}]},
+    {"after": "om_workspace_current", "resultIncludes": ["{{endDay}}", "UTC"],
+      "calls": [{"name": "execute_delegated_tool", "input": {
+        "toolId": "om_calendar_create_event", "input": {
+          "title": "Check the results", "start": "{{tomorrowDay}}T08:00:00", "timeZone": "UTC"
+        }
+      }}]},
+    {"after": "om_calendar_create_event", "text": ["I added Check the results to Calendar for tomorrow at 8:00 AM."]}
+  ],
+  "expect": {
+    "calls": [
+      {"name": "om_calendar_create_event", "result": {"status": "completed", "output": {
+        "event": {"start": "{{tomorrowDay}}T08:00:00.000Z"}
+      }}}
+    ],
+    "cards": 0,
+    "noPost": true
+  }
+}

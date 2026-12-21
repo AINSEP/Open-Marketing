@@ -37,7 +37,7 @@ export interface Conversations {
 }
 interface Dependencies {
  closeLiveChat?(required: { context: CallContext; conversationId: string }): Promise<Outcome<void>>;
- eventReads: Pick<AssistantEventReads, 'usageEvidence'>; cliInventory?: CliInventoryReader; stores(required: { scope: ChatOwnerScope }): ConversationStore; db: CampaignSqlPort; kernel: Pick<KyselyKernel<unknown>, 'query' | 'transaction'>; ids: IdPort; observer: ObserverPort; integrations: Pick<Integrations, 'list'>; addons?: Parameters<typeof readModelProviders>[0]['addons'] }
+ eventReads: Pick<AssistantEventReads, 'usageEvidence' | 'approvalCardRefs'>; cliInventory?: CliInventoryReader; stores(required: { scope: ChatOwnerScope }): ConversationStore; db: CampaignSqlPort; kernel: Pick<KyselyKernel<unknown>, 'query' | 'transaction'>; ids: IdPort; observer: ObserverPort; integrations: Pick<Integrations, 'list'>; addons?: Parameters<typeof readModelProviders>[0]['addons'] }
 const defaults: AssistantSettings = { mode: 'sandbox', model: 'sandbox', connectionId: null };
 function modelChoices(required: { declaration?: ModelProvider }) {
  return (required.declaration?.models ?? []).map(model => ({ id: model.id, label: model.label.slice(0, 80), reasoning: model.efforts.map(({ id, label }) => ({ id, label: label.slice(0, 80) })) }));
@@ -177,9 +177,18 @@ export function createConversations(required: Dependencies): Conversations {
    const owned = store(input); const conversation = await owned.get({ id: input.conversationId });
    if (!conversation) return localFailure({ code: 'forbidden', message: 'Conversation unavailable in owner scope' });
    const page = await owned.pageMessages({ conversationId: input.conversationId }, input.query);
+   const runIds = page.items.flatMap(message => message.role === 'assistant' && message.runId ? [message.runId] : []);
+   const refs = await required.eventReads.approvalCardRefs({ ...input.context.scope, runIds });
+   const cardsByRun = new Map<string, string[]>();
+   for (const { runId, cardId } of [...refs].reverse()) {
+    const ids = cardsByRun.get(runId) ?? [];
+    ids.push(cardId);
+    cardsByRun.set(runId, ids);
+   }
    return parseBoundary({ schema: conversationSchema, input: { conversation: summary({ conversation }),
     messages: await Promise.all(page.items.map(async message => ({ id: message.id, role: message.role, text: message.content, attachments: message.attachments, createdAt: message.createdAt, startedAt: message.startedAt, endedAt: message.endedAt,
      runId: message.runId, runStatus: message.runStatus,
+     ...(message.runId && cardsByRun.has(message.runId) ? { approvalCardIds: cardsByRun.get(message.runId) } : {}),
      ...(message.role === 'assistant' && message.runId && message.events?.some(event => event.kind === 'usage') ? { usage: await readUsage({ eventReads: required.eventReads, runId: message.runId, ...input.context.scope }) } : {}) }))), cursor: page.nextCursor ?? null } });
   } }),
   setSettings: input => boundary({ ...input, operation: 'assistant.settings.write', work: async () => {

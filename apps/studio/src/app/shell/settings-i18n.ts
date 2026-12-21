@@ -3,6 +3,7 @@ import type { Locale } from '@open-marketing/contracts';
 /** English source text is the lookup key and the English fallback. */
 export const settingsDictionaries = {
   es: {
+    "Default": "Predeterminado",
     "Local access": "Acceso local",
     "Install theme pack": "Instalar paquete de tema",
     "Remove {name}": "Quitar {name}",
@@ -67,6 +68,7 @@ export const settingsDictionaries = {
     "Get started": "Empezar",
   },
   id: {
+    "Default": "Bawaan",
     "Local access": "Akses lokal",
     "Install theme pack": "Instal paket tema",
     "Remove {name}": "Hapus {name}",
@@ -131,6 +133,7 @@ export const settingsDictionaries = {
     "Get started": "Mulai",
   },
   de: {
+    "Default": "Standard",
     "Local access": "Lokaler Zugriff",
     "Install theme pack": "Designpaket installieren",
     "Remove {name}": "{name} entfernen",
@@ -195,6 +198,7 @@ export const settingsDictionaries = {
     "Get started": "Erste Schritte",
   },
   "zh-CN": {
+    "Default": "默认",
     "Local access": "本地访问",
     "Install theme pack": "安装主题包",
     "Remove {name}": "移除 {name}",
@@ -259,6 +263,7 @@ export const settingsDictionaries = {
     "Get started": "开始使用",
   },
   "zh-TW": {
+    "Default": "預設",
     "Local access": "本機存取",
     "Install theme pack": "安裝主題套件",
     "Remove {name}": "移除 {name}",
@@ -323,6 +328,7 @@ export const settingsDictionaries = {
     "Get started": "開始使用",
   },
   "pt-BR": {
+    "Default": "Padrão",
     "Local access": "Acesso local",
     "Install theme pack": "Instalar pacote de tema",
     "Remove {name}": "Remover {name}",
@@ -387,6 +393,7 @@ export const settingsDictionaries = {
     "Get started": "Começar",
   },
   ru: {
+    "Default": "По умолчанию",
     "Local access": "Локальный доступ",
     "Install theme pack": "Установить пакет темы",
     "Remove {name}": "Удалить {name}",
@@ -451,6 +458,7 @@ export const settingsDictionaries = {
     "Get started": "Начало работы",
   },
   fa: {
+    "Default": "پیش‌فرض",
     "Local access": "دسترسی محلی",
     "Install theme pack": "نصب بستهٔ پوسته",
     "Remove {name}": "حذف {name}",
@@ -515,6 +523,7 @@ export const settingsDictionaries = {
     "Get started": "شروع کار",
   },
   ar: {
+    "Default": "افتراضي",
     "Local access": "الوصول المحلي",
     "Install theme pack": "تثبيت حزمة المظهر",
     "Remove {name}": "إزالة {name}",
@@ -579,6 +588,7 @@ export const settingsDictionaries = {
     "Get started": "البدء",
   },
   ja: {
+    "Default": "既定",
     "Local access": "ローカルアクセス",
     "Install theme pack": "テーマパックをインストール",
     "Remove {name}": "{name} を削除",
@@ -643,6 +653,7 @@ export const settingsDictionaries = {
     "Get started": "はじめに",
   },
   ko: {
+    "Default": "기본값",
     "Local access": "로컬 액세스",
     "Install theme pack": "테마 팩 설치",
     "Remove {name}": "{name} 제거",
@@ -707,6 +718,7 @@ export const settingsDictionaries = {
     "Get started": "시작하기",
   },
   pl: {
+    "Default": "Domyślny",
     "Local access": "Dostęp lokalny",
     "Install theme pack": "Zainstaluj pakiet motywu",
     "Remove {name}": "Usuń {name}",
@@ -771,6 +783,7 @@ export const settingsDictionaries = {
     "Get started": "Pierwsze kroki",
   },
   hu: {
+    "Default": "Alapértelmezett",
     "Local access": "Helyi hozzáférés",
     "Install theme pack": "Témacsomag telepítése",
     "Remove {name}": "{name} eltávolítása",
@@ -835,6 +848,7 @@ export const settingsDictionaries = {
     "Get started": "Első lépések",
   },
   fr: {
+    "Default": "Par défaut",
     "Local access": "Accès local",
     "Install theme pack": "Installer un pack de thème",
     "Remove {name}": "Supprimer {name}",
@@ -899,6 +913,7 @@ export const settingsDictionaries = {
     "Get started": "Premiers pas",
   },
   uk: {
+    "Default": "За замовчуванням",
     "Local access": "Локальний доступ",
     "Install theme pack": "Установити пакет теми",
     "Remove {name}": "Видалити {name}",
@@ -963,6 +978,7 @@ export const settingsDictionaries = {
     "Get started": "Початок роботи",
   },
   tr: {
+    "Default": "Varsayılan",
     "Local access": "Yerel erişim",
     "Install theme pack": "Tema paketini yükle",
     "Remove {name}": "{name} paketini kaldır",
@@ -1027,6 +1043,7 @@ export const settingsDictionaries = {
     "Get started": "Başlayın",
   },
   th: {
+    "Default": "ค่าเริ่มต้น",
     "Local access": "การเข้าถึงในเครื่อง",
     "Install theme pack": "ติดตั้งแพ็กธีม",
     "Remove {name}": "นำ {name} ออก",
@@ -1091,6 +1108,7 @@ export const settingsDictionaries = {
     "Get started": "เริ่มต้นใช้งาน",
   },
   it: {
+    "Default": "Predefinito",
     "Local access": "Accesso locale",
     "Install theme pack": "Installa pacchetto tema",
     "Remove {name}": "Rimuovi {name}",
@@ -1155,6 +1173,7 @@ export const settingsDictionaries = {
     "Get started": "Per iniziare",
   },
   hi: {
+    "Default": "डिफ़ॉल्ट",
     "Local access": "स्थानीय पहुँच",
     "Install theme pack": "थीम पैक इंस्टॉल करें",
     "Remove {name}": "{name} हटाएँ",
@@ -1219,6 +1238,7 @@ export const settingsDictionaries = {
     "Get started": "शुरू करें",
   },
   ur: {
+    "Default": "طے شدہ",
     "Local access": "مقامی رسائی",
     "Install theme pack": "تھیم پیک انسٹال کریں",
     "Remove {name}": "{name} ہٹائیں",
@@ -1283,6 +1303,7 @@ export const settingsDictionaries = {
     "Get started": "شروع کریں",
   },
   bn: {
+    "Default": "ডিফল্ট",
     "Local access": "স্থানীয় অ্যাক্সেস",
     "Install theme pack": "থিম প্যাক ইনস্টল করুন",
     "Remove {name}": "{name} সরান",

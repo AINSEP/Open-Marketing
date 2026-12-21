@@ -25,16 +25,14 @@ type Edit = z.infer<typeof editForm>;
 const publishedItems = z.array(z.strictObject({ slug: idSchema, publicationId: idSchema })).max(10);
 
 async function readPublication(input: { settings: FormSettings; context: CallContext; slug: string; signal?: AbortSignal }) {
-    const found = await input.settings.publications.findBySlug(input, { signal: input.signal });
-    if (!found.ok) return found;
-    return found.value ? { ok: true as const, value: found.value }
-        : localFailure<never>({ code: 'not_implemented', message: 'Published form unavailable' });
+    return input.settings.publications.findBySlug(input, { signal: input.signal });
 }
 
 /** Keep field identity and consent evidence intact across immutable publication versions. */
 async function prepareEdit(input: { settings: FormSettings; context: CallContext; value: Edit; signal?: AbortSignal }) {
     const current = await readPublication({ ...input, slug: input.value.slug });
     if (!current.ok) return current;
+    if (!current.value) return localFailure<never>({ code: 'not_implemented', message: 'Published form unavailable' });
     if (current.value.publicationId !== input.value.expectedPublicationId)
         return localFailure<never>({ code: 'conflict', message: 'This form changed. Open it again before publishing.' });
     const changes = new Map(input.value.fields.map(field => [field.id, field]));
@@ -64,10 +62,13 @@ Fails when: The forms service receives a cancellation (cancelled) or the result 
 Use when: You have a form slug and need its field labels, required fields or consent settings.
 Don't use when: You need to discover form slugs — use om_forms_list instead.
 Arguments: Get slug from om_forms_list.
-Returns: The current publication. Use fields and publicationId to prepare an update with om_forms_edit.
+Returns: The current publication, or {found:false} when that slug has no published form. Use fields and publicationId to prepare an update with om_forms_edit.
 Side effects: None; read-only.
-Fails when: No publication exists for the slug (not_implemented) or the input is malformed (invalid_input)`, policy: 'read', schema: getForm,
-            outputSchema: publicationSchema, invoke: ({ context, value, signal }) => readPublication({ settings, context, ...value, signal }) }),
+Fails when: The input is malformed (invalid_input) or the form store cannot be read (unavailable)`, policy: 'read', schema: getForm,
+            outputSchema: z.union([publicationSchema, z.strictObject({ found: z.literal(false) })]), async invoke({ context, value, signal }) {
+                const found = await readPublication({ settings, context, ...value, signal });
+                return found.ok ? { ok: true, value: found.value ?? { found: false } } : found;
+            } }),
             search: { keywords: ['inspect form', 'published form fields', 'form consent'],
                 queries: ['Which fields are required on our enquiry form?', 'Show the live signup form settings.'] } },
         { ...serviceDefinition({ name: 'om_forms_edit', capability: `Publish updated labels and required field settings for a lead form.

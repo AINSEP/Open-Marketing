@@ -167,3 +167,27 @@ it('connects theme-pack materials, metric colors and pill-tab text through token
   const shell = readFileSync(new URL('../src/app/shell/Shell.tsx', import.meta.url), 'utf8');
   expect(shell).toContain('strokeWidth={1.75}');
 });
+
+it('caps full-page chat tool rows, charts and tables but not the transcript, and gives workspace content a token-based page inset', () => {
+  const chat = readFileSync(new URL('../src/widgets/om-chat/chat.css', import.meta.url), 'utf8');
+  const shell = readFileSync(new URL('../src/styles.css', import.meta.url), 'utf8');
+  expect(chat).not.toMatch(/\.jini-message-list > \.jini-message\s*\{[^}]*max-inline-size:/);
+  expect(chat).toMatch(/\.chat-page :is\(\.jini-message-assistant, \.jini-message-user\) > \.jini-message-content \{ max-inline-size:80%; \}/);
+  expect(chat).toMatch(/\.chat-page :is\(\.jini-message-tools, \.jini-tool-group, \.jini-message-ext-events\) \{ max-inline-size:600px; \}/);
+  expect(chat).toMatch(/\.chat-page \.jini-message-content table \{[^}]*overflow-x:auto/);
+  expect(chat).not.toMatch(/\.jini-message-list \{ overflow-wrap:anywhere/);
+  expect(shell).toMatch(/\.canvas-content\s*\{[^}]*padding:var\(--jini-space-6\) var\(--jini-space-gutter\)/);
+});
+
+it('uses the same theme fill across the whole report total row and clips month event labels instead of wrapping them', () => {
+  const report = readFileSync(new URL('../src/widgets/om-chat/A2uiSurface.css', import.meta.url), 'utf8');
+  const calendar = readFileSync(new URL('../src/pages/calendar/ui/calendar.css', import.meta.url), 'utf8');
+  expect(report).toMatch(/\.om-report tfoot :is\(th,td\) \{[^}]*background: var\(--om-chart-surface-2\)/);
+  expect(calendar).toMatch(/\[data-view="month"\][^{]+\{[^}]*text-overflow: ellipsis/);
+});
+
+it('keeps appearance previews on a responsive grid with a visible selected theme', () => {
+  const styles = readFileSync(new URL('../src/styles.css', import.meta.url), 'utf8');
+  expect(styles).toMatch(/\.appearance-theme-grid \{[^}]*display:grid/);
+  expect(styles).toMatch(/\.appearance-theme-choice:has\(input:checked\) \{[^}]*outline/);
+});

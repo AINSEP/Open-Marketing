@@ -173,6 +173,29 @@ it.each([{ locale: 'es', instruction: '\n\nReply in español unless the operator
   }
  });
 
+it('sends the frozen workspace date and instant to the model for relative reminders', async () => {
+    const f = await fixture({ transport: 'memory' });
+    const load = f.client.load;
+    f.client.load = async input => {
+        const context = await load(input);
+        if (!context.ok) return context;
+        const workspaceTime = { localDate: '2026-12-20', localWeekday: 'Sunday', timeZone: 'America/Los_Angeles',
+            nowIso: '2026-12-21T06:30:00.000Z', nowEpochMs: 1797834600000 } as const;
+        return { ok: true, value: { ...context.value, workspaceTime } };
+    };
+    try {
+        const prompt = 'Remind me tomorrow at 8am to check the results';
+        value({ result: await f.runtime.startRun({ ...run({}), prompt }) });
+        await vi.waitFor(() => expect(f.published.at(-1)?.kind).toBe('ended'));
+        const request = JSON.parse(f.upstreamRequests[0].body);
+        expect(request.system).toContain('Current date: Sunday, 2026-12-20 (time zone: America/Los_Angeles).');
+        const current = request.messages.at(-1);
+        expect(JSON.stringify(current.content)).toContain('Sunday, 2026-12-20 (America/Los_Angeles)');
+        expect(JSON.stringify(current.content)).toContain('2026-12-21T06:30:00.000Z');
+        expect(JSON.stringify(current.content)).toContain('1797834600000');
+    } finally { await f.dispose(); }
+});
+
 it('includes clearly fenced document text in the current API turn within the broker limit', async () => {
     const f = await fixture({ transport: 'http' });
     const load = f.client.load;
@@ -272,6 +295,8 @@ it.each([
     { code: 'invalid_input' as const, message: 'Invalid components[0].props. Put fields directly beside id and component.' },
     { code: 'unavailable' as const, message: 'The chart could not be rendered. Studio displays its data as a table fallback.' },
     { code: 'invalid_input' as const, message: 'Missing: image, link' },
+    { code: 'unavailable' as const, message: 'The requested record was not found.' },
+    { code: 'unavailable' as const, message: 'This tool needs a connected account.' },
 ])('retains the public failure reason in the model reply and transcript / $message', async ({ code, message }) => {
     const f = await fixture({ transport: 'memory' });
     f.client.executeTool = async () => ({ ok: false, error: { code, message, retryable: false } });

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useRef } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef } from 'react';
 import type { RefObject } from 'react';
 import type { useChatPane } from '@jini-ai/chat/react';
 import { useComposerVoiceInput } from '@jini-ai/voice/react';
@@ -133,7 +133,7 @@ function saveDraft({ storage, drafts, slot, text }: { storage: DraftStorage; dra
   writeDrafts({ storage, drafts });
 }
 
-type DraftVisit = { slot: string; text: string };
+type DraftVisit = { slot: string; text: string; storage: DraftStorage };
 
 function reattachingText({ slot, text, previous, pending }: {
   slot: string; text: string; previous: DraftVisit | null; pending?: string;
@@ -166,18 +166,27 @@ function syncDraft({ storage, slot, text, previous, setDraft }: {
   writeDrafts({ storage, drafts });
 }
 
-/** Keep safe drafts per chat in the tab. The unbound slot survives a reload that reattaches a run
+/** Keep safe drafts per chat and workspace. The unbound slot survives a reload that reattaches a run
  * before its chat ID is known, and moves into that chat once the ID arrives. */
-export function useConversationDraft({ storage, conversationId, draft, setDraft }: {
-  storage?: DraftStorage; conversationId: string | null; draft: string; setDraft: SetDraft;
+export function useConversationDraft({ storage: host, workspace, conversationId, draft, setDraft }: {
+  storage?: DraftStorage; workspace?: string; conversationId: string | null; draft: string; setDraft: SetDraft;
 }) {
+  const storage = useMemo(() => {
+    if (!host || !workspace) return host;
+    const suffix = ':' + encodeURIComponent(workspace);
+    return {
+      getItem: (key: string) => host.getItem(key + suffix),
+      setItem: (key: string, value: string) => host.setItem(key + suffix, value),
+      removeItem: (key: string) => host.removeItem(key + suffix),
+    };
+  }, [host, workspace]);
   const last = useRef<DraftVisit | null>(null);
   const slot = draftSlot({ conversationId });
   useLayoutEffect(() => {
     if (!storage || slot === undefined) return;
-    const previous = last.current;
+    const previous = last.current?.storage === storage ? last.current : null;
     if (previous?.slot === slot && previous.text === draft) return;
-    last.current = { slot, text: draft };
+    last.current = { slot, text: draft, storage };
     try { syncDraft({ storage, slot, text: draft, previous, setDraft }); }
     catch { /* The mounted composer retains its draft when storage is blocked. */ }
   }, [storage, slot, draft, setDraft]);

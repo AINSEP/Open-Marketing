@@ -269,7 +269,7 @@ async function campaign(required: OwnerInput & { id: string }): Promise<HttpResp
 }
 
 async function approval(required: OwnerInput & { id: string }): Promise<HttpResponse> {
-    const result = await required.services.confirmations.get({ context: required.context, cardId: required.id });
+    const result = await required.services.confirmations.get({ context: required.context, cardId: required.id, includeDecision: true });
     if (!result.ok) return respond({ outcome: result, schema: routes.approval.schema });
     if (!result.value) return { status: 404, body: localFailure({ code: 'forbidden', message: 'Card unavailable in scope' }) };
     const response = respond({ outcome: readCard({ input: result.value }), schema: routes.approval.schema });

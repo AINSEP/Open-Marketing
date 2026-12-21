@@ -11,7 +11,7 @@ import type { StudioApiPort, StudioRuntime } from '../../../shared/api/index.js'
 const connectionSchema = z.strictObject({ pluginId: idSchema, connectionId: idSchema, accountId: idSchema, channel: z.string().min(1).max(64),
   inboundWebhookUrl: z.url({ protocol: /^https$/ }).max(2048).nullable() });
 const connectionsSchema = z.strictObject({ items: z.array(connectionSchema).max(100) });
-const contactSchema = z.looseObject({ subjectId: idSchema });
+const contactSchema = z.union([z.looseObject({ subjectId: idSchema }), z.strictObject({ found: z.literal(false) })]);
 const previewSchema = z.strictObject({ segments: z.number().int().positive().nullable() });
 const centsSchema = z.coerce.number().int().positive().max(100000000);
 export type MessageConnection = z.infer<typeof connectionSchema>;
@@ -94,6 +94,7 @@ export function useMessageComposer(required: MessageComposerProps) {
     if (signal?.aborted) return;
     if (!result.ok && result.error.message === NO_CONTACT) { setStatus('No OM contact for this phone number.'); return; }
     if (!parsed.success) { setStatus('Contact lookup failed. Try again.'); return; }
+    if (!('subjectId' in parsed.data)) { setStatus('No OM contact for this phone number.'); return; }
     setContact({ subjectId: parsed.data.subjectId, phone: phone.trim() });
   } }); };
   const readPreview = async ({ signal }: { signal?: AbortSignal }): Promise<void> => {

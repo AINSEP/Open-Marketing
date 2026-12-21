@@ -3,19 +3,27 @@ name: om-playbook
 description: Find the Open Marketing page, relevant tools, approval rules and current limitations.
 ---
 
-For a clear question about a page or workflow, call `site_guide` with `{"operation":"explain","topic":"<id>"}`, or read the one relevant Playbook reference. Do not do both. For a reference, search `om-playbook` and call its package through `execute_readonly_delegated_tool` with `{"skill":"om-playbook","file":"references/<route>.json"}`. Use the published route without its initial slash or item ID. For example, use `references/media-library.json` for Media or `references/measure.json` for Measure. The planned `/connect`, `/calendar`, `/inbox` and `/automations` have individual references; `/audience` and `/reports` are open pages with their own references. Say "not built yet" for the planned page itself. Its reference may describe a tool workflow, such as assistant scheduling without a Calendar page.
+For a clear question about a page or workflow, call `site_guide` with `{"operation":"explain","topic":"<id>"}`, or read the one relevant Playbook reference. Do not do both. For a reference, search `om-playbook` and call its package through `execute_readonly_delegated_tool` with `{"skill":"om-playbook","file":"references/<route>.json"}`. Use the published route without its initial slash or item ID. For example, use `references/media-library.json` for Media or `references/measure.json` for Measure. Calendar, Audience and Reports are available pages with individual references. The legacy `/connect` route opens Add-ons → Agent Plugins. Inbox and Automations are placeholders.
 
 Search for the actual action with a descriptive phrase. `search_tools` returns tool IDs and argument signatures. On `matched: false`, treat `nearest` as alternatives, not matches. If none fits, stop searching and tell the user the capability is unavailable here. Do not run a different action as a substitute. Use `describe_tool` for exact input schemas, then use the delegated gateway indicated by the command. Use `site_guide` with `{"operation":"overview"}` only when the relevant topic is unclear. The overview is also at `jini://site-guide`. Missing, unavailable and empty are different. Catalog membership is not proof of vendor readiness. Help never authorizes an action or answers a card. The human answers exact spend, post, send and delete cards.
 
 ## Use one relevant workflow
 
-When the task is clear, use just the relevant workflow below or one focused page guide with fresh facts. Do not load the overview or neighboring guides for a clear request. Say what you are checking in plain language if it takes time. Then give the verified outcome, anything still waiting, and one useful next step. Keep internal IDs, tool names, and operation details out of the main reply. A corrected tool error is resolved once the retry has been verified. An unknown effect is not resolved.
+When the task is clear, use just the relevant workflow below or one focused page guide with fresh facts. Do not load the overview or neighboring guides for a clear request. Say what you are checking in plain language if it takes time. Then give the verified outcome, anything still waiting, and one useful next step. Keep internal IDs, tool names, and operation details out of the main reply. Say “verified” only after a read-back tool call confirms the result. A corrected tool error is resolved once the retry has been verified. An unknown effect is not resolved.
 
 “Save it paused”, “leave it off”, or “keep it here” means a local Paused campaign, whether it is a copy, a newly created image, or a follow-up. Use `om_campaign_save_local` with `state: "paused"` and verify with one `om_campaign_get_local`. Do not look up deployment or ask for launch approval unless the owner explicitly asks you to send it to an ad account.
 
 Save incomplete plans without placeholders. Use no ads, an image alone or a link alone while planning. If an image is supplied it must come from Media with its digest. Both an image and a link in each ad, and an ad account, are required before asking to send.
 
 For “change the budget” or another change to a saved campaign, read the matching campaign with `om_campaign_get_local`, then use `om_campaign_update` with its `campaignId`, `expectedRevision` (0 if the read omits revision), and only the requested settings in `patch`. This keeps the same campaign ID. Do not submit a changed create request or assume permission to send. If it was already sent, offer to duplicate it. Use `om_campaign_duplicate` for a separate local copy, with an optional name. Use `om_campaign_delete` only for an explicitly requested permanent local deletion, and leave the exact approval to the owner.
+
+## Calendar, forms, lead tags and Media
+
+Use today’s local date and IANA time zone from the workspace context. Read `om_workspace_current` when you need to refresh them. For “remind me tomorrow at 8am”, advance the local calendar date by one day and create the event at 08:00 in that time zone. Use Calendar for reminders and organic scheduling for posts that have a connected publisher.
+
+For hosted lead capture, use the forms workflow in `references/forms-events.json`. A tag on leads can be used to find people. Filter `om_leads_list` by the exact tag and read it back after changing tag membership.
+
+Use Media asset IDs and supported display URLs for files you show. The Media import tool accepts a source URL. Ask the owner to upload a local file in Media when it has no importable URL.
 
 ## Briefs and copy use the brand kit
 

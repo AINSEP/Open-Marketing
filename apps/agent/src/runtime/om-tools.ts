@@ -1,6 +1,6 @@
 /** Shared OM tool and approval continuation for provider turns and native CLI MCP calls. */
 import { z } from 'zod';
-import { boundedJsonSchema, idSchema, agentPluginUsageItemSchema, addonSummarySchema, confirmationCardSchema, operationPollSchema, parseBoundary, postGuardName, toolFailureDetailSchema, toolFailureReasons, toolDisplayNameSchema, toolCallSchema, toolOperationSchema, toolResultSchema } from '@open-marketing/contracts';
+import { boundedJsonSchema, idSchema, agentPluginUsageItemSchema, addonSummarySchema, confirmationCardSchema, operationPollSchema, parseBoundary, postGuardName, toolFailureDetailSchema, toolFailureDetails, toolFailureReasons, toolDisplayNameSchema, toolCallSchema, toolOperationSchema, toolResultSchema } from '@open-marketing/contracts';
 import type { AgentPluginUsageItem, AppError, ClockPort, ConfirmationCard, IdPort, RunEvent, StartRunRequest, ToolCall, ToolDescriptor, ToolOperation, ToolResult, ToolResultPayload } from '@open-marketing/contracts';
 import type { ProviderToolCall, ProviderToolResult } from '@jini-ai/agent-runtime/providers/tool-turn';
 import { META_TOOLS } from '@jini-ai/mcp';
@@ -25,7 +25,7 @@ export async function executeOmTool(required: ToolExecution & { call: ProviderTo
     const result = await required.deps.client.executeTool({ run: required.state.request, call: call.value, signal: required.state.signal });
     if (!required.isActive({})) throw new Error('Model tool unavailable');
     if (!result.ok) {
-        const reason = toolFailureDetailSchema.safeParse(result.error.message).data;
+        const reason = publicFailureDetail({ error: result.error });
         return publishToolFailure({ emit: required.emit, operationId: target.operationId, status: 'failed', code: result.error.code, failureStage: result.failureStage, reason });
     }
     const parsed = parseBoundary({ schema: toolResultSchema, input: result.value });
@@ -77,6 +77,10 @@ function deliverResult(required: ToolExecution & { call: ProviderToolCall; targe
     const plugin = source && agentPluginUsageItemSchema.safeParse({ id: source.id, name: source.name }).data;
     if (plugin) required.pluginUsed?.(plugin);
     return { content };
+}
+function publicFailureDetail({ error }: { error: AppError }) {
+    const { reason, message } = error;
+    return reason && reason !== 'frontend_attachment_stale' ? toolFailureDetails[reason] : toolFailureDetailSchema.safeParse(message).data;
 }
 /** Use the same public code and reason in the run transcript and the model tool reply. */
 function publishToolFailure(required: Pick<ToolExecution, 'emit'> & { operationId: string; status: 'failed' | 'unknown'; code: AppError['code']; failureStage?: ModelToolReply['failureStage']; reason?: z.infer<typeof toolFailureDetailSchema> | 'Plugin guidance is excluded in this conversation.' }): ProviderToolResult & { isError: true } {
@@ -136,7 +140,8 @@ async function awaitOperation(required: ToolExecution & { pending: Extract<ToolR
             case 'completed': return { status: 'completed', output: operation.output };
             case 'cancelled': return { status: 'cancelled' };
             case 'failed':
-                return publishToolFailure({ emit: required.emit, operationId: poll.operationId, status: operation.status, code: operation.error.code });
+                return publishToolFailure({ emit: required.emit, operationId: poll.operationId, status: operation.status,
+                    code: operation.error.code, reason: publicFailureDetail({ error: operation.error }) });
             case 'unknown':
                 publishToolFailure({ emit: required.emit, operationId: poll.operationId, status: operation.status, code: operation.error.code });
                 throw new Error('Approval outcome unknown');

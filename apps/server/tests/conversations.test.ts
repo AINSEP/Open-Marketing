@@ -376,7 +376,7 @@ it('composes an agent Jini turn through the REAL server broker and a fixture ups
   }
   expect(page?.value.status).toBe('completed'); expect(upstreamRequests).toHaveLength(2);
   expect(JSON.parse(upstreamRequests[1].body).messages).toEqual([{ role: 'user', content: 'fixture prompt' },
-   { role: 'assistant', content: 'Composed fixture answer.' }, { role: 'user', content: 'Continue saved chat' }]);
+   { role: 'assistant', content: 'Composed fixture answer.' }, { role: 'user', content: expect.stringMatching(/^Continue saved chat\n\nWorkspace time at the start of this turn: .*\(UTC\)/) }]);
   const reloaded = await (await fetch(origin + '/api/conversations/' + continued.value.conversationId + '?limit=100', { headers })).json();
   expect(reloaded.value.messages.map((message: { text: string }) => message.text)).toEqual(['fixture prompt', 'Composed fixture answer.', 'Continue saved chat', 'Composed fixture answer.']);
   expect(JSON.stringify(reloaded)).not.toContain('sealed-fixture-key');

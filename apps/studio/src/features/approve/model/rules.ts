@@ -24,7 +24,7 @@ export function prepareApproval(required: { card: unknown; choice: ApprovalRespo
   const parsed = readApprovalCard({ input: required.card });
   if (!parsed.ok) return parsed;
   const card = parsed.value;
-  if (required.now >= card.expiresAt || !card.allowedChoices.includes(required.choice)) return denied();
+  if (card.decision || required.now >= card.expiresAt || !card.allowedChoices.includes(required.choice)) return denied();
   return { ok: true, value: { cardId: card.cardId, operationId: card.operationId, argumentsDigest: card.argumentsDigest, choice: required.choice } };
 }
 

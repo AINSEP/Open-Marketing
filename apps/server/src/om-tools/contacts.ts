@@ -19,10 +19,14 @@ export function contactDefinitions(required: { contacts?: ContactService }) {
 Use when: You have a known identifier and need to check whether it belongs to an existing contact.
 Don't use when: You want to save the identifier on a contact — use om_contacts_upsert instead.
 Arguments: Supply the real identifier and its kind. Click identifiers cannot resolve a contact on their own.
-Returns: The resolved contact record. Use subjectId in follow-up calls.
+Returns: The resolved contact record, or {found:false} when there is no match. Use subjectId in follow-up calls.
 Side effects: None; read-only.
-Fails when: The identifier is invalid or click-only (invalid_input), or the contact cannot be found (unavailable)`, policy: 'read', schema: z.strictObject({ identifier: identifierInput.describe('Stable email, phone number or external customer ID to look up.') }),
-            invoke: async ({ context, value, signal }) => contactOutput({ outcome: await service.resolve({ context, ...value }, { signal }) }) }),
+Fails when: The identifier is invalid or click-only (invalid_input), or the contact store is unavailable (unavailable)`, policy: 'read', schema: z.strictObject({ identifier: identifierInput.describe('Stable email, phone number or external customer ID to look up.') }),
+            async invoke({ context, value, signal }) {
+                const outcome = await service.resolve({ context, ...value }, { signal });
+                return !outcome.ok && outcome.error.reason === 'not_found'
+                    ? { ok: true, value: { found: false } } : contactOutput({ outcome });
+            } }),
             search: { keywords: ['find person', 'lookup email', 'phone number'],
                 queries: ['Do we already have a contact for this email?', 'Who has this phone number?'] } },
         { ...serviceDefinition({ name: 'om_contacts_upsert', capability: `Save a new contact or add identifiers to an existing contact.

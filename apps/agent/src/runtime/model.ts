@@ -202,7 +202,7 @@ async function performModelTurn(required: Turn): Promise<void> {
  const { state, deps } = required;
  if (!required.context.protocol || !required.context.settings.provider) throw new Error('Model adapters unavailable');
     const run = state.request;
-    const current = { role: 'user' as const, content: run.prompt + studioScreenPrompt({ run }) + studioDrawingPrompt({ run }) + attachmentPrompt({ context: required.context }), ...(required.context.images?.length ? { images: required.context.images } : {}) };
+    const current = { role: 'user' as const, content: run.prompt + workspaceTimePrompt(required.context) + studioScreenPrompt({ run }) + studioDrawingPrompt({ run }) + attachmentPrompt({ context: required.context }), ...(required.context.images?.length ? { images: required.context.images } : {}) };
     const messages = [...required.context.messages.slice(-39).map(message => ({ role: message.role, content: message.text })), current];
     const tools = state.tools.map(tool => ({ id: tool.name, description: tool.description, inputSchema: tool.inputSchema }));
     const language = replyLanguage(required.context);
@@ -221,12 +221,22 @@ async function performModelTurn(required: Turn): Promise<void> {
         return;
     }
     if (!deps.adapters) throw new Error('Model adapters unavailable');
+    const { workspaceTime } = required.context;
+    const datePrompt = workspaceTime && { now: () => new Date(workspaceTime.nowEpochMs), timeZone: workspaceTime.timeZone };
     const result = await runProviderToolTurn({ protocol: required.context.protocol, adapters: deps.adapters, apiKey: state.request.runBearer!,
         model: required.context.settings.model, system, messages, tools,
         executeTool: call => callOmTool({ call, state, deps }), onEvent: event => providerEvent({ event, ...required }),
-    }, { baseUrl: deps.client.brokerBaseUrl + '/' + encodeURIComponent(required.context.settings.provider), maxTokens: 4096, maxToolTurns: agentPluginUsageLimit, signal: state.signal });
+    }, { baseUrl: deps.client.brokerBaseUrl + '/' + encodeURIComponent(required.context.settings.provider), maxTokens: 4096, maxToolTurns: agentPluginUsageLimit, signal: state.signal, datePrompt });
     if (!active(required)) throw new Error('Model run interrupted');
     if (result.stopReason !== 'stop') throw new Error('Model turn interrupted');
+}
+
+/** The host clock and zone are authoritative for relative references in both agent runtimes. */
+export function workspaceTimePrompt({ workspaceTime }: Pick<AssistantContext, 'workspaceTime'>): string {
+ if (!workspaceTime) return '';
+ const { nowIso, nowEpochMs, timeZone, localDate, localWeekday } = workspaceTime;
+ return '\n\nWorkspace time at the start of this turn: ' + localWeekday + ', ' + localDate + ' (' + timeZone + '). Current instant '
+    + nowIso + ' (' + nowEpochMs + ' epoch ms). Use this local date and time zone for relative dates and times.';
 }
 
 /** Studio identifiers are hints for finding a target through the catalog. */
