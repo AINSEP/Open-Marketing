@@ -516,11 +516,7 @@ export async function bootServer(required: {
             durable: createDurableRunStore({ kernel: chatKernel, isDaemonRunId: () => true }),
             ledger: createChatRunLedger({ kernel: chatKernel, isDaemonRunId: () => true }, { now: () => required.clock.now({}) }) });
         readWorkspaceDocument = persistence.readWorkspaceDocument;
-        if (required.io.memoryFiles) services.workspaceMemory = { stateRoot: config.value.stateRoot,
-            notes: createNoteStore({ validTypes: ['fact'], defaultType: 'fact' },
-                { filesystem: required.io.memoryFiles, now: () => required.clock.now({}), ids: () => required.ids.next({}) }) };
-        if (required.io.importFiles) services.readLocalImport = bindLocalImport({ stateRoot: config.value.stateRoot,
-            filesystem: required.io.importFiles, runScope: persistence.localImportScope });
+        bindWorkspaceFileServices({ ...required, services, stateRoot: config.value.stateRoot, runScope: persistence.localImportScope });
         services.ownerLanguage = bindOwnerLanguage({ db: campaignDb });
         const manualLeads = bindManualLeads({ ...required, language: services.ownerLanguage, unit: database.unit, reads: database.reads, digestKey, tokens: visits.tokens, subjectLane });
         services.leadEntry = { ...manualLeads, ...bindLeadImport({ manual: manualLeads, read: media.readPublishedAttachment, readLocalImport: services.readLocalImport, canRead: persistence.hasLeadAttachment, resolveName: persistence.leadAttachmentIdByName }) };
@@ -648,6 +644,14 @@ export async function bootServer(required: {
 }
 
 /** An automatically selected port can be reused when the same workspace restarts. */
+function bindWorkspaceFileServices(required: { io: Pick<ServerBootIo, 'memoryFiles' | 'importFiles'>; stateRoot: string;
+    clock: ClockPort; ids: IdPort; services: OmFeatureServices; runScope: Parameters<typeof bindLocalImport>[0]['runScope'] }): void {
+    const { io, stateRoot, services, runScope } = required;
+    if (io.memoryFiles) services.workspaceMemory = { stateRoot, notes: createNoteStore({ validTypes: ['fact'], defaultType: 'fact' },
+        { filesystem: io.memoryFiles, now: () => required.clock.now({}), ids: () => required.ids.next({}) }) };
+    if (io.importFiles) services.readLocalImport = bindLocalImport({ stateRoot, filesystem: io.importFiles, runScope });
+}
+
 async function previousHttpPort(required: { port: number; stateRoot: string; fs: LocalFilesystem }): Promise<number | undefined> {
     if (required.port !== 0) return undefined;
     const endpoint = await readLocalEndpoint(required);

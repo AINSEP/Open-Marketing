@@ -44,12 +44,12 @@ function declaredPath({ schema, parts }: { schema: unknown; parts: readonly Prop
         if (typeof part === 'number' && node?.items) {
             current = node.items;
             path += '[' + part + ']';
-        } else {
-            const properties = schemaRecord({ value: node?.properties });
-            if (typeof part !== 'string' || !properties || !Object.hasOwn(properties, part)) return '';
-            current = properties[part];
-            path = path ? path + '.' + part : part;
+            continue;
         }
+        const properties = schemaRecord({ value: node?.properties });
+        if (typeof part !== 'string' || !properties || !Object.hasOwn(properties, part)) return '';
+        current = properties[part];
+        path = path ? path + '.' + part : part;
     }
     return path;
 }
