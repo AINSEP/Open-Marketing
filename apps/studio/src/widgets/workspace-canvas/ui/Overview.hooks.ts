@@ -60,12 +60,12 @@ function setupSteps({ ad, social, ai, companion, brand, media }: Record<'ad' | '
   ].filter(step => step.complete === false);
 }
 
-function channelName({ row, names, fallback }: { row: StudioRow; names: ReadonlyMap<string, string>; fallback: string }): string {
+function channelName({ row, names }: { row: StudioRow; names: ReadonlyMap<string, string> }): string | undefined {
   const labels = row.channelIds?.flatMap(id => {
     const label = names.get(id);
     return label ? [label] : [];
   });
-  return labels?.join(', ') || fallback;
+  return labels?.join(', ') || undefined;
 }
 
 function useSetupReads({ api, runtime, snapshot, settings, dismissed }: OverviewProps & { dismissed: boolean }) {
@@ -127,7 +127,7 @@ export function useOverview(props: OverviewProps) {
   const legacyRows = snapshot.rows.campaigns ?? [];
   const campaigns = (snapshot.mode === 'sample' ? legacyRows : snapshot.rows.workspaces ?? legacyRows).slice(0, 5).map(row => ({
     id: row.id, title: row.title, href: '#campaigns?campaign=' + encodeURIComponent(row.id),
-    channel: channelName({ row, names, fallback: t('Channel unavailable') }),
+    channel: channelName({ row, names }),
     status: t(statusLabels.get(row.status.toLowerCase()) ?? 'Needs a check'),
   }));
   const media = recentMedia.recent.map(item => ({ id: item.id, title: item.title || item.filename || t('Untitled'),

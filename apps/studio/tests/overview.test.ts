@@ -129,7 +129,7 @@ it('updates the campaign accessible name in place and keeps its selection target
   host.api.addons!.list = async input => { await gate; return list(input); };
   try {
     render(createElement(Shell, host.props));
-    const pending = await screen.findByRole('link', { name: /Summer hats Channel unavailable Not finished: open to complete/ });
+    const pending = await screen.findByRole('link', { name: /Summer hats Not finished: open to complete/ });
     expect(pending.getAttribute('href')).toBe('#campaigns?campaign=campaign-1');
     expect(screen.queryByRole('link', { name: /Summer hats Search Ads/ })).toBeNull();
     await act(async () => { release(); });
