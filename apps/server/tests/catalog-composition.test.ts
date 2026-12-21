@@ -597,18 +597,26 @@ describe('real feature catalog composition', () => {
             }
         } finally { await f.close(); }
     });
-    it('reviews the exact resume epoch and names the account in the approval', async () => {
+    it('reviews the exact resume epoch and ends the halt only after the owner answers', async () => {
         const f = await fixture();
         try {
-            const services = { ...f.services, accountLabel: async () => ({ ok: true as const, value: 'Sandbox Ads' }) };
-            const definitions = value({ result: await buildOmToolDefinitions({ context: f.agent, services }) });
-            const resume = definitions.find(tool => tool.name === 'om_resume_account');
-            expect(resume).toMatchObject({ ownerOnly: true, exactApproval: true, ownerRoute: 'resume' });
-            const input = { accountId: 'sandbox-account', haltEpoch: 1 };
-            expect(resume?.parse({ input })).toMatchObject({ ok: true, value: input });
-            expect(await resume?.prepareReview?.({ context: f.agent, input })).toMatchObject({ ok: true, value: {
-                reviewTitle: 'Resume ads on Sandbox Ads. Paused campaigns stay paused until you turn them on.',
-            } });
+            f.services.accountLabel = async () => ({ ok: true, value: 'Sandbox Ads' });
+            const accountId = 'sandbox-account';
+            const halt = value({ result: await f.safety.halt({ context: f.owner, adAccountId: accountId }) });
+            const call = { name: 'om_resume_account', operationId: 'resume-fixture', input: { accountId, haltEpoch: halt.epoch } };
+            expect(await f.tools.dispatch({ context: f.agent, call })).toMatchObject({ ok: true, value: { status: 'pending' } });
+            const card = value({ result: await f.tools.card({ context: f.agent, operationId: call.operationId }) });
+            expect(card).toMatchObject({ allowedChoices: ['allow', 'cancel'], arguments: { tool: call.name, input: call.input },
+                reviewTitle: 'Resume ads on Sandbox Ads. Paused campaigns stay paused until you turn them on.' });
+            expect(await f.safety.snapshot({ context: f.owner, accountId })).toMatchObject({ ok: true, value: { halted: true } });
+            if (!card) throw new Error('Resume card missing');
+            expect(await f.tools.answer({ context: f.owner,
+                approver: { kind: 'local_token', ownerId: f.owner.scope.ownerId, deviceId: 'fixture-device', tokenId: 'fixture-token-reference' },
+                response: { cardId: card.cardId, operationId: card.operationId, argumentsDigest: card.argumentsDigest, choice: 'allow' },
+            })).toMatchObject({ ok: true });
+            await vi.waitFor(async () => expect(await f.tools.operation({ context: f.agent, operationId: call.operationId }))
+                .toMatchObject({ ok: true, value: { status: 'completed', output: { accountId, status: 'resumed' } } }));
+            expect(await f.safety.snapshot({ context: f.owner, accountId })).toMatchObject({ ok: true, value: { halted: false } });
         } finally { await f.close(); }
     });
     it('calls real contacts, form publication/preview, visitor verification and privacy services', async () => {

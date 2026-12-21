@@ -18,7 +18,8 @@ export function PauseAllAds(props: PauseAllAdsProps) {
     </div>}
     <Button type="submit" variant="primary" pending={control.pending} disabled={!control.canHalt}
       attrs={{ 'aria-describedby': control.halted ? reasonId : undefined }}>{t('Pause all ads')}</Button>
-    {control.halted && control.halt && <Button type="button" variant="primary" pending={control.pending} onPress={control.resume}>{t('Resume ads')}</Button>}
+    {control.halted && control.halt && <Button type="button" variant="primary" pending={control.pending}
+      agentHandle={false} attrs={{ 'data-agent-private': true }} onPress={control.resume}>{t('Resume ads')}</Button>}
     {control.message && <p role="status">{t(control.message)}</p>}
   </form>;
 }
