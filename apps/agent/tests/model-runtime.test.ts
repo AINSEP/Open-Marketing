@@ -300,6 +300,12 @@ it.each([
     { code: 'forbidden' as const, message: 'The ad account is halted.' },
     { code: 'unavailable' as const, message: 'The requested record was not found.' },
     { code: 'unavailable' as const, message: 'This tool needs a connected account.' },
+    { code: 'conflict' as const, message: 'browser.stale_ref' },
+    { code: 'conflict' as const, message: 'browser.stale_ref: the tab moved to another site; take a new snapshot' },
+    { code: 'forbidden' as const, message: 'browser.needs_user: payments are completed by the user' },
+    { code: 'forbidden' as const, message: 'Get approval for this exact post before clicking.' },
+    { code: 'forbidden' as const, message: 'Switch to Alice (alice) in Chrome, then tell me.' },
+    { code: 'forbidden' as const, message: 'Open the account menu on social.example so I can see which account is signed in, then tell me.' },
 ])('retains the public failure reason in the model reply and transcript / $message', async ({ code, message }) => {
     const f = await fixture({ transport: 'memory' });
     f.client.executeTool = async () => ({ ok: false, error: { code, message, retryable: false } });
