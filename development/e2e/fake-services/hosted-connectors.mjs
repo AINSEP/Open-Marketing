@@ -8,7 +8,7 @@ export function configureHostedConnectorFixture({ io }) {
     name: 'org.example/gmail', version: '1.0.0', description: 'Fixture Gmail MCP',
     remotes: [{ type: 'streamable-http-oauth', url: issuer + '/mcp' }],
   } }] });
-  io.oauth.fetchFn = async ({ url }, init) => {
+  io.oauth.fetchFn = async ({ url }, { body } = {}) => {
     const endpoint = new URL(String(url));
     assert.equal(endpoint.origin, issuer);
     if (endpoint.pathname.startsWith('/.well-known/oauth-protected-resource'))
@@ -21,17 +21,17 @@ export function configureHostedConnectorFixture({ io }) {
     });
     if (endpoint.pathname === '/register') return Response.json({ client_id: 'fixture-public-client', token_endpoint_auth_method: 'none' }, { status: 201 });
     if (endpoint.pathname === '/token') {
-      assert.match(String(init.body), /code=fixture-code/);
-      assert.match(String(init.body), /code_verifier=/);
+      assert.match(String(body), /code=fixture-code/);
+      assert.match(String(body), /code_verifier=/);
       return Response.json({ access_token: 'fixture-mail-token', token_type: 'Bearer', expires_in: 3600 });
     }
     throw new Error('Unexpected connector OAuth fixture endpoint');
   };
-  io.connectorFederationExchange = { async send(input, options) {
-    assert.equal(input.url, issuer + '/mcp');
-    assert.equal(input.headers.authorization ?? input.headers.Authorization, 'Bearer fixture-mail-token');
-    if (input.method === 'DELETE') return { status: 204, contentType: '', text: '' };
-    const request = JSON.parse(options.body);
+  io.connectorFederationExchange = { async send({ url, headers, method }, { body }) {
+    assert.equal(url, issuer + '/mcp');
+    assert.equal(headers.authorization ?? headers.Authorization, 'Bearer fixture-mail-token');
+    if (method === 'DELETE') return { status: 204, contentType: '', text: '' };
+    const request = JSON.parse(body);
     if (request.id === undefined) return { status: 202, contentType: '', text: '' };
     const result = remoteResult({ request });
     return { status: 200, contentType: 'application/json', text: JSON.stringify({ jsonrpc: '2.0', id: request.id, result }) };
