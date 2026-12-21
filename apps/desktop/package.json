@@ -1,6 +1,6 @@
 {
   "name": "@open-marketing/desktop",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "private": true,
   "type": "module",
   "main": "dist/main.js",
@@ -21,7 +21,7 @@
     "test": "vitest run tests"
   },
   "dependencies": {
-    "@jini-ai/desktop-host": "0.7.40",
+    "@jini-ai/desktop-host": "0.7.42",
     "@open-marketing/contracts": "workspace:*",
     "electron": "43.8.13",
     "electron-updater": "6.8.11",
