@@ -139,6 +139,11 @@ routeChecks['/calendar'] = async ({ scope }) => {
   await scope.locator('section.jini-calendar, .om-calendar__problem').first().waitFor();
   assert.equal(await scope.locator('[data-planned-sketch]').count(), 0, 'Calendar fell back to a planned sketch');
 };
+// Slides is Jini Office's own page: its mounted gallery, or a note that sends the owner to Agent Plugins.
+routeChecks['/slides'] = async ({ scope }) => {
+  await scope.locator('section.jini-office, .om-office__problem').first().waitFor();
+  assert.equal(await scope.locator('[data-planned-sketch]').count(), 0, 'Slides fell back to a planned sketch');
+};
 
 async function appearanceChoices({ scope, page }) {
   const themes = scope.locator('input[name="admin-theme"]');
