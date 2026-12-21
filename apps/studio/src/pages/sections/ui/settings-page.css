@@ -1,0 +1,52 @@
+.settings-page {
+  min-inline-size: 0;
+}
+
+/* Keep the existing PageTabs behavior while Studio's shared strip is being restyled. */
+.settings-page .om-tabs .om-tabs-strip {
+  padding: 0;
+  gap: var(--jini-space-3);
+  border-block-end: var(--jini-border-width) solid var(--jini-border);
+}
+
+.settings-page .om-tabs .om-tab,
+.settings-page .om-tabs .om-tabs-strip .om-tab--active {
+  flex: 0 0 auto;
+  min-inline-size: 0;
+  max-inline-size: none;
+  margin: 0;
+  padding: var(--jini-space-2) var(--jini-space-3);
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+}
+
+.settings-page .om-tabs .om-tabs-strip .om-tab--active {
+  box-shadow: inset 0 -2px var(--jini-accent-strong);
+  color: var(--jini-text);
+}
+
+.settings-page .om-tabpanel {
+  padding: var(--jini-space-5) 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+}
+
+.settings-page .settings-chart-renderer .jini-field,
+.settings-page .allowance-action form {
+  display: grid;
+  gap: var(--jini-space-2);
+  max-inline-size: 24rem;
+}
+
+.settings-page .settings-chart-renderer select.jini-input {
+  min-block-size: var(--jini-control-h);
+  padding-inline-end: var(--jini-space-7);
+}
+
+.settings-page .allowance-action .section-heading {
+  justify-content: flex-start;
+  gap: var(--jini-space-2);
+}
