@@ -49,6 +49,7 @@ export interface OwnerServices {
     readonly campaigns: CampaignRepoPort;
     campaignDeployments?: (required: { context: CallContext; drafts: readonly { campaignId: string; draftOperationId: string }[] }, optional?: CallOptions) => Promise<Outcome<CampaignDeploymentSummary[]>>;
     readonly safety: SafetyRepoPort;
+    accountLabel?(required: { context: CallContext; accountId: string }, optional?: CallOptions): Promise<Outcome<string>>;
     readonly confirmations: ConfirmationExchangePort;
     formSubjects?: FormSubjectPort;
     leads?: LeadsService;
@@ -327,6 +328,19 @@ async function halt(required: OwnerInput): Promise<HttpResponse> {
     return respond({ outcome: result.ok ? { ok: true, value: { accountId: parsed.value.accountId, status: 'pending' as const } } : result, schema: routes.halt.schema });
 }
 
+export const resumeInput = z.strictObject({ accountId: idSchema.describe('External ad account ID.'),
+    haltEpoch: z.int().positive().describe('Current halt epoch from om_safety_status.') });
+
+async function resume(required: OwnerInput): Promise<HttpResponse> {
+    const body = await requestBody(required);
+    if (!body.ok) return respond({ outcome: body, schema: routes.resume.schema });
+    const parsed = parseBoundary({ schema: resumeInput, input: body.value });
+    if (!parsed.ok) return respond({ outcome: parsed, schema: routes.resume.schema });
+    const { accountId, haltEpoch } = parsed.value;
+    const result = await required.services.safety.resume({ context: required.context, adAccountId: accountId, haltEpoch });
+    return respond({ outcome: result, schema: routes.resume.schema });
+}
+
 /** Owner acknowledgement uses the existing bound service; identity never comes from the body.
  * @complexity One bounded notice input and one local persistence call; no approval card or retry.
  */
@@ -382,6 +396,7 @@ export async function handleOwnerRequest(required: OwnerInput): Promise<HttpResp
         case 'GET /api/safety/approvals': return approvals(required);
         case 'GET /api/safety/allowance': return respond({ outcome: await required.services.safety.getGenerationAllowanceView({ context: required.context }), schema: routes.allowance.schema });
         case 'POST /api/safety/halt': return halt(required);
+        case 'POST /api/safety/resume': return resume(required);
         case 'POST /api/alerts/acknowledge': return acknowledgeAlert(required);
         case 'POST /api/attachments': return uploadAttachment(required);
         case 'DELETE /api/attachments': return rollbackAttachments(required);

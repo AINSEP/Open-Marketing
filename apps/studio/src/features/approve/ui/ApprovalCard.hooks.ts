@@ -21,7 +21,8 @@ export function useApprovalCard(required: ApprovalCardProps) {
   const allow = standardAllowLabel({ activation: activation && !capEdit.cap, share: Boolean(shareReview), custom: required.allowLabel, t, studioText });
   const labels = { allow, allow_chat: t("Allow for this chat"), always_allow: t("Always allow"), cancel: t("Cancel") };
   const parsed = useMemo(() => readApprovalCard({ input: required.card }), [required.card]);
-  const [status, setStatus] = useState<CardStatus>("pending");
+  const [status, setStatus] = useState<CardStatus | 'signed_out'>("pending");
+  const signedOut = useApprovalSession(required);
   const locked = useRef(false);
   const submission = useRef<{ controller: AbortController; handle?: unknown } | null>(null);
   useEffect(() => () => {
@@ -43,7 +44,7 @@ export function useApprovalCard(required: ApprovalCardProps) {
     finally { submission.current = null; }
   };
   const submit = async (input: { choice: ApprovalResponse["choice"] }): Promise<void> => {
-    if (locked.current || !parsed.ok) return;
+    if (locked.current || signedOut || !parsed.ok) return;
     const decidedAt = required.runtime.clock.now({});
     const response = prepareApproval({ card: parsed.value, choice: input.choice, now: decidedAt });
     if (!response.ok) { setStatus("expired"); return; }
@@ -63,7 +64,7 @@ export function useApprovalCard(required: ApprovalCardProps) {
     }
     submission.current = null;
     if (controller.signal.aborted) return;
-    setStatus(result?.ok ? "recorded" : "failed");
+    setStatus(decisionStatus({ result }));
     required.onDecision?.({ recorded: result?.ok === true });
     // An unknown write outcome is read back from the server, never blindly retried.
   };
@@ -76,10 +77,30 @@ export function useApprovalCard(required: ApprovalCardProps) {
     title: resolvedTitle({ parsed, shareReview, t }),
     classification: t(parsed.ok ? parsed.value.classification : "unavailable"), argumentsText: approvalArgumentsText({ card: parsed.ok ? parsed.value : undefined, t }),
     operationId: parsed.ok ? parsed.value.operationId : "", digest: parsed.ok ? parsed.value.argumentsDigest : "",
-    disabled: expired || status !== "pending" || capEdit.disableApproval, statusText: statusText({ status, expired, sample: required.sample, t }),
+    disabled: expired || signedOut || status !== "pending" || capEdit.disableApproval,
+    needsSignIn: signedOut || status === 'signed_out',
+    statusText: statusText({ status, expired, sample: required.sample, t }),
   };
 }
-function statusText(required: { status: CardStatus; expired: boolean; sample: boolean; t: ReturnType<typeof useApprovalText> }): string {
+function decisionStatus({ result }: { result: Awaited<ReturnType<StudioApiPort['approve']>> | undefined }) {
+  if (result?.ok) return 'recorded';
+  return result?.error.code === 'unauthenticated' ? 'signed_out' : 'failed';
+}
+
+function useApprovalSession({ api, runtime, sample }: ApprovalCardProps): boolean {
+  const [signedOut, setSignedOut] = useState(false);
+  useEffect(() => {
+    if (sample || !api.approvalSession) return;
+    const controller = runtime.abort();
+    void api.approvalSession({ signal: controller.signal }).then(result => {
+      if (result.ok && !controller.signal.aborted) setSignedOut(!result.value.signedIn);
+    }, () => { if (!controller.signal.aborted) setSignedOut(false); });
+    return () => controller.abort();
+  }, [api, runtime, sample]);
+  return signedOut;
+}
+
+function statusText(required: { status: CardStatus | 'signed_out'; expired: boolean; sample: boolean; t: ReturnType<typeof useApprovalText> }): string {
   const { t } = required;
   if (required.expired && required.status === "pending") return t('Expired · request a fresh server card');
   switch (required.status) {

@@ -56,7 +56,7 @@ import { bindAudience } from '../src/composition/audience-segments.js';
 
 const expectedEffects = {
     om_status: 'none', om_approvals_list: 'none', integrations_plugin_secret_status: 'none',
-    om_browser_stop: 'local', om_browser_settings: 'local', om_browser_handoff: 'local',
+    om_resume_account: 'local', om_browser_stop: 'local', om_browser_settings: 'local', om_browser_handoff: 'local',
     om_browser_tabs: 'local', om_runs_cancel: 'local', 'page.click': 'local',
     om_message_send: 'external', integrations_disconnect: 'external', om_campaign_pause: 'external-stop',
 } as const;
@@ -332,6 +332,8 @@ function assertCatalogParity({ definitions }: { definitions: readonly OmToolDefi
     const mounted = mountedRouteVariants();
     expect(parityFailures({ mounted, definitions })).toEqual([]);
     expect(routeDispositions.get('POST /api/dev/events')).toMatchObject({ kind: 'exempt', reason: 'inbound-callback' });
+    expect(parityFailures({ mounted, definitions: definitions.filter(tool => tool.name !== 'om_resume_account') }))
+        .toEqual([expect.stringContaining('om_resume_account')]);
     for (const name of ['integrations_plugin_secret_clear', 'integrations_oauth_client_clear']) {
         expect(parityFailures({ mounted, definitions: definitions.filter(tool => tool.name !== name) })).toEqual([expect.stringContaining(name)]);
         expect(parityFailures({ mounted, definitions: definitions.map(tool => tool.name === name ? { ...tool, policy: 'write', effects: ['write'] } : tool) }))
@@ -600,6 +602,28 @@ describe('real feature catalog composition', () => {
         try {
             expect(await f.call({ name: 'om_contacts_resolve', input: { identifier: { kind: 'email', raw: 'absent@example.test' } } }))
                 .toMatchObject({ status: 'completed', output: { found: false } });
+        } finally { await f.close(); }
+    });
+    it('reviews the exact resume epoch and ends the halt only after the owner answers', async () => {
+        const f = await fixture();
+        try {
+            f.services.accountLabel = async () => ({ ok: true, value: 'Sandbox Ads' });
+            const accountId = 'sandbox-account';
+            const halt = value({ result: await f.safety.halt({ context: f.owner, adAccountId: accountId }) });
+            const call = { name: 'om_resume_account', operationId: 'resume-fixture', input: { accountId, haltEpoch: halt.epoch } };
+            expect(await f.tools.dispatch({ context: f.agent, call })).toMatchObject({ ok: true, value: { status: 'pending' } });
+            const card = value({ result: await f.tools.card({ context: f.agent, operationId: call.operationId }) });
+            expect(card).toMatchObject({ allowedChoices: ['allow', 'cancel'], arguments: { tool: call.name, input: call.input },
+                reviewTitle: 'Resume ads on Sandbox Ads. Paused campaigns stay paused until you turn them on.' });
+            expect(await f.safety.snapshot({ context: f.owner, accountId })).toMatchObject({ ok: true, value: { halted: true } });
+            if (!card) throw new Error('Resume card missing');
+            expect(await f.tools.answer({ context: f.owner,
+                approver: { kind: 'local_token', ownerId: f.owner.scope.ownerId, deviceId: 'fixture-device', tokenId: 'fixture-token-reference' },
+                response: { cardId: card.cardId, operationId: card.operationId, argumentsDigest: card.argumentsDigest, choice: 'allow' },
+            })).toMatchObject({ ok: true });
+            await vi.waitFor(async () => expect(await f.tools.operation({ context: f.agent, operationId: call.operationId }))
+                .toMatchObject({ ok: true, value: { status: 'completed', output: { accountId, status: 'resumed' } } }));
+            expect(await f.safety.snapshot({ context: f.owner, accountId })).toMatchObject({ ok: true, value: { halted: false } });
         } finally { await f.close(); }
     });
     it('calls real contacts, form publication/preview, visitor verification and privacy services', async () => {

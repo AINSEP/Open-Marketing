@@ -86,6 +86,7 @@ import { createSqlContactRepo } from '@open-marketing/contacts';
 import { createSubjectLane } from './subject-lane.js';
 import { bindPrivacy } from './privacy.js';
 import { bindAgentPluginHaltJobs, createFormWorkers } from './workers.js';
+import { bindAccountLabel } from './reporting-account.js';
 import { buildHaltTargets, verifyHaltTarget, type HaltTargetPorts } from './halt-targets.js';
 import { pauseSentCampaign } from './campaign-pause.js';
 import { listProcessUsage, sampleProcessPrivateMemory } from '@jini-ai/platform/process';
@@ -265,7 +266,8 @@ async function handleBootRequest(required: BootRequestInput): Promise<HttpRespon
         return handlePublicRequest({ ...required.publicServices, request: required.request,
             context: { ...trace, principal: { kind: 'service', serviceId: 'public-ingress' } } });
     }
-    if (required.request.path === '/bootstrap') return required.auth.bootstrap({ request: required.request, origin });
+    const session = required.auth.sessionResponse({ request: required.request, origin });
+    if (session) return session;
     if (required.request.path.startsWith('/api/agent/v1/model/')) return handleModelRequest({ request: required.request, grants: required.agent.grants, clock: required.clock, observer: required.observer, trace: required.agent.modelTrace, ...required.model });
     if (required.request.path.startsWith('/api/agent/')) return tracedHttp({ tracker: required.tracker, name: 'server.http.agent',
         userId: required.context.scope.ownerId, method: required.request.method,
@@ -499,6 +501,7 @@ export async function bootServer(required: {
         const chatKernel = database.kernel as unknown as KyselyKernel<AssistantDatabase>;
         const eventReads = bindAssistantEventReads({ kernel: chatKernel });
         const conversations = createConversations({ eventReads, db: campaignDb, kernel: chatKernel, ids: required.ids, observer: required.observer, integrations, addons: resources.addons, cliInventory: input => agentCliInventory({ agent: resources.agent, refresh: input.refresh, providerEnv: input.providerEnv }),
+            closeLiveChat: input => resources.agent?.closeLiveChat(input) ?? Promise.resolve({ ok: true, value: undefined }),
             stores: ({ scope }) => createSqliteChatStore({ kernel: chatKernel, scope, clock: { nowMs: () => required.clock.now({}) } }) });
         const exactSecrets = serverFailureSecrets({ env: required.env, ownerToken: credentials.value.token, sessionTokens: [bootstrapToken, studioToken, mcpToken] });
         const eventLog = await createKernelSqliteEventLog({ kernel: chatKernel, clock: { nowMs: () => required.clock.now({}) } },
@@ -556,7 +559,8 @@ export async function bootServer(required: {
             prepare: (input, optional) => pluginBackends?.prepareCampaign(input, optional) ?? campaignUnavailable(),
             definitions: input => pluginBackends?.definitions(input) ?? campaignUnavailable(),
             execute: input => pluginBackends?.executeCampaign(input) ?? campaignUnavailable(), read: input => pluginBackends?.readCampaign(input) ?? campaignUnavailable() });
-        Object.assign(services, { safety: { ...services.safety, halt: halt.halt }, campaignPause: halt.pause });
+        Object.assign(services, { safety: { ...services.safety, halt: halt.halt, resume: halt.safety.resumeAccount },
+            accountLabel: bindAccountLabel({ bindings: catalogScope.accountBindings, host: pluginBackends, ids: required.ids }), campaignPause: halt.pause });
         const ownerSettings = bootOwnerSettings({ addons: resources.addons, unit: database.unit, timezone: config.value.timezone, ownerEmail: config.value.ownerEmail, pluginBackends });
         const alerts = bindAlerts({ unit: database.unit, clock: required.clock, ids: required.ids, confirmations: resources.confirmations, approver: services.approver!,
             accountBindings: catalogScope.accountBindings, db: campaignDb, reporting, host: pluginBackends, schedule: required.io.schedule, observer: required.observer,
@@ -623,8 +627,8 @@ export async function bootServer(required: {
         if (!workersStarted.ok) { await stopResources({ resources }); return workersStarted; }
         phase = 'readiness';
         await writeLocalEndpoint({ fs: required.io.fs, stateRoot: config.value.stateRoot, serverUrl: origin });
-        const studioUrl = auth.studioUrl({ origin });
         if (required.io.catalogEvidence) await required.io.catalogEvidence(await projectToolCatalog({ context, definitions }));
+        const studioUrl = auth.studioUrl({ origin });
         required.io.ready({ studioUrl });
         observeBoot({ ...required, context, operation: 'server.boot', outcome: 'ready' });
         return { ok: true, value: { studioUrl, stop: () => stopResources({ resources }) } };

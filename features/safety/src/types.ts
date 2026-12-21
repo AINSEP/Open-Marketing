@@ -15,7 +15,9 @@ export type ActivationLimitEvidence = {
  readonly coverage: NonNullable<EffectEnvelope["moneyExposure"]>["window"]; readonly dailyCeiling: Money; readonly flightCeiling: Money;
  readonly accountLimit: { readonly scope: "account"; readonly semantics: "resettable_cumulative"; readonly cap: Money; readonly room: Money; readonly observedAt: number };
 };
-export type SafetySnapshot = { readonly scope: Scope; readonly revision: number; readonly halted: boolean; readonly reserved: Money; readonly settled: Money };
+export type ResumeAccount = { context: CallContext; adAccountId: string; haltEpoch: number };
+export type ResumeReceipt = { readonly accountId: string; readonly status: "resumed" };
+export type SafetySnapshot = { readonly scope: Scope; readonly revision: number; readonly halted: boolean; readonly halt?: { readonly epoch: number; readonly at: number | null }; readonly reserved: Money; readonly settled: Money };
 /** Repo receives verified admission separately from caller-controlled arguments. */
 export type DispatchAdmission = { readonly maximum: Money | null; readonly window: { readonly start: number; readonly end: number } | null; readonly expiresAt: number; readonly cumulativePluginId?: string };
 /** Active owner authorization for one connection and account. */
@@ -33,6 +35,7 @@ export interface SafetyService {
  /** Holds the same barrier as halt through actual transport handoff. Callback must perform one bounded egress. */
  withDispatch<T>(required: { context: CallContext; request: FrozenDispatchRequest; dispatch: (required: { context: CallContext; permit: DispatchPermit; request: FrozenDispatchRequest }) => Promise<Outcome<T>> }, optional?: CallOptions): Promise<Outcome<T>>;
  haltAccount(required: { context: CallContext; adAccountId: string }, optional?: CallOptions): Promise<Outcome<HaltReceipt>>;
+ resumeAccount(required: ResumeAccount, optional?: CallOptions): Promise<Outcome<ResumeReceipt>>;
  authorizeHaltStop(required: { context: ServiceContext; request: HaltStopRequest }, optional?: CallOptions): Promise<Outcome<HaltStopPermit>>;
  getGenerationAllowance(required: { context: CallContext }, optional?: CallOptions): Promise<Outcome<GenerationAllowanceSettings>>;
  setGenerationAllowance(required: { context: CallContext; settings: GenerationAllowanceSettings }, optional?: CallOptions): Promise<Outcome<GenerationAllowanceSettings>>;

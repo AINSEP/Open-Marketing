@@ -489,6 +489,12 @@ export function createLocalAgent(required: {
         inventory(input: { refresh?: boolean; providerEnv?: Record<string, string[]> }) {
             return client && available ? client.inventory(input) : Promise.resolve(failure<import('@open-marketing/contracts').CliInventory>({ code: 'unavailable', message: 'Agent inventory unavailable', retryable: true }));
         },
+        async closeLiveChat({ context, conversationId }: { context: CallContext; conversationId: string }): Promise<Outcome<void>> {
+            if (!client || !available) return { ok: true, value: undefined };
+            const closed = await client.closeLiveChat({ chatId: conversationId, principalId: context.scope.ownerId,
+                correlationId: context.correlationId, traceId: context.traceId });
+            return closed.ok ? { ok: true, value: undefined } : closed;
+        },
         /** Recheck current run authority at every tool dispatch and owner continuation. */
         authorize(input: { context: CallContext }): Outcome<void> {
             const current = authorizedToolRun(input);
