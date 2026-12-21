@@ -40,7 +40,7 @@ if (element) {
       importModule: ({ url }) => import(/* @vite-ignore */ url) }) : undefined,
     calendar: api && baseUrl ? createBrowserCalendarHost({ document, runtime, baseUrl,
       importModule: ({ url }) => import(/* @vite-ignore */ url) }) : undefined,
-    frontend: api ? { root: element, transport: { baseUrl: '', openStream: ({ url }) => new EventSource(url),
+    frontend: api ? { root: element, transport: { baseUrl: '', fetchStream: browserFetch,
       request: browserFrontendRequest({ fetch: browserFetch, runtime, observer }) },
       reducedMotion: () => window.matchMedia('(prefers-reduced-motion: reduce)').matches,
       scroll: ({ element: target, options }) => target.scrollIntoView(options) } : undefined,

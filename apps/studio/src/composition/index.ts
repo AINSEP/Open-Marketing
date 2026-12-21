@@ -1,8 +1,8 @@
 import { UiKitProvider, type UiKit } from "@jini-ai/ui/react-kit";
-import { KitProvider, SecretInput, useOverlayContainer, useSecretReveal } from "@jini-ai/ui-kit/react";
+import { KitProvider, Notice, SecretInput, useOverlayContainer, useSecretReveal } from "@jini-ai/ui-kit/react";
 import { createNoopObservabilityPort } from "@jini-ai/core/contracts/observability";
 import { StudioErrorBoundary } from "../app/shell/StudioErrorBoundary.js";
-import { createElement } from "react";
+import { createElement, Fragment } from "react";
 import type { Root } from "react-dom/client";
 import { StudioI18n } from "../app/shell/i18n/StudioI18n.js";
 import { createSampleStudioApi, createStudioToolOperations, instrumentStudioApi } from "../shared/api/index.js";
@@ -23,16 +23,21 @@ import { createThemePacks } from "../themes/packs.js";
 import { THEMES, ACCENTS } from "../themes/registry.js";
 import { createChatDisplay, type ChatDisplay } from '../shared/ui/chat-display.js';
 import { AdminKitProvider } from '@jini-ai/admin/react/kit';
+import { browserFrontendStream } from "./adapters/browser.js";
 import { studioAdminKit } from '../shared/ui/admin-kit.js';
 
 export const studioUiKit = { components: { SecretInput }, hooks: { useOverlayContainer, useSecretReveal } } satisfies UiKit;
+
+type FrontendTransport = Parameters<typeof bindPageActions>[0]['transport'];
+type StudioFrontendTransport = Omit<FrontendTransport, 'openStream'> &
+  (Pick<FrontendTransport, 'openStream'> | { fetchStream: typeof fetch });
 
 export interface StudioAppDependencies { readonly root: Root; readonly runtime: StudioRuntime; readonly browser: BrowserRoutePort | null; readonly api?: StudioApiPort; readonly appearance?: AppearanceHost;
   readonly doc?: Document;
   readonly observer?: ObserverPort;
   readonly charts?: StudioChartHost;
   readonly calendar?: StudioCalendarHost;
-  readonly frontend?: { root: HTMLElement; transport: Parameters<typeof bindPageActions>[0]['transport'];
+  readonly frontend?: { root: HTMLElement; transport: StudioFrontendTransport;
     reducedMotion(required: Record<string, never>): boolean;
     scroll(required: { element: Element; options: ScrollIntoViewOptions }): void };
 }
@@ -53,6 +58,7 @@ export function createStudioApp(required: StudioAppDependencies) {
       let addonRevision = 0;
       let online: boolean | undefined;
       let reconnectVersion = 0;
+      let signInRequired = false;
       const projections = createProjectionRevisions();
       const addonsChanged = () => { if (!mounted) return; addonRevision++; paint(); };
       const frontendConnection = (input: { online: boolean }): void => {
@@ -81,16 +87,26 @@ export function createStudioApp(required: StudioAppDependencies) {
         const { status } = session.getSnapshot();
         if (['cancelling', 'cancelled', 'expired', 'unavailable', 'complete'].includes(status)) watch?.end();
       } });
+      function requireSignIn() {
+        if (!mounted || signInRequired) return;
+        signInRequired = true;
+        bridge?.close();
+        watch?.end();
+        paint();
+      }
       function openFrontend() {
-        const transport = required.frontend?.transport;
-        if (!page || !transport) return;
+        const configured = required.frontend?.transport;
+        if (!page || !configured) return;
+        const transport = 'fetchStream' in configured
+          ? { ...configured, openStream: browserFrontendStream({ fetch: configured.fetchStream, onSignInRequired: requireSignIn }) }
+          : configured;
         return bindPageActions({ runtime, driver: page.driver, transport,
           currentRun: session.currentRun, navigation: destinations?.tools, watch: watch?.execute, onBound: session.receiveFrontendBinding, onVoided: session.voidFrontendRun, onSurface: session.receiveSurface, onAddonsChanged: addonsChanged, onConnection: input => { if (!input.online) watch?.end(); frontendConnection(input); },
           onProjectionChanged: ({ projection }) => projections[projection].invalidate(),
           onError: () => { /* Individual requests report typed failures via the server relay. */ } });
       }
       async function reattachFrontend({ signal }: { signal: AbortSignal }) {
-        if (signal.aborted || !mounted || !bridge) return;
+        if (signal.aborted || !mounted || !bridge || signInRequired) return;
         bridge.close();
         frontendConnection({ online: false });
         bridge = openFrontend();
@@ -101,7 +117,7 @@ export function createStudioApp(required: StudioAppDependencies) {
       let language: { initialLocale: Locale; languageUnavailable: boolean } | undefined;
       function paint() {
         if (!language || !mounted) return;
-        const shell = createElement(StudioI18n, { api, navigation, session, runtime, appearance, doc, watch, chatDisplay, ...language, online, reconnectVersion, addonRevision,
+        const shell = signInRequired ? createElement(StudioSignInRecovery) : createElement(StudioI18n, { api, navigation, session, runtime, appearance, doc, watch, chatDisplay, ...language, online, reconnectVersion, addonRevision,
           charts: required.charts ? { host: required.charts, revision: addonRevision } : undefined, calendar: required.calendar });
         const content = createElement(KitProvider, { overlayContainer: doc?.body,
           children: createElement(UiKitProvider, { kit: studioUiKit,
@@ -120,6 +136,13 @@ export function createStudioApp(required: StudioAppDependencies) {
     },
     stop() { stopCurrent?.(); stopCurrent = null; },
   };
+}
+
+function StudioSignInRecovery() {
+  return createElement('main', null, createElement(Notice, { tone: 'warning', children: createElement(Fragment, null,
+    createElement('h1', null, 'Open Marketing restarted. Sign in again'),
+    createElement('p', null, 'Open the new sign-in link from the terminal where Open Marketing is running. If you use the desktop app, quit and reopen it.'),
+    createElement('a', { href: '/signin' }, 'Get sign-in instructions')) }));
 }
 
 /** Browser effects stay in composition. The host publishes only scoped local controls;

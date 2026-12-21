@@ -1,3 +1,4 @@
+import { openFetchFrontendStream, type FrontendSessionBridgeArgs } from "@jini-ai/chat/browser/frontend-session-bridge";
 import type { Outcome, StudioNavigationTarget, ObserverPort } from "@open-marketing/contracts";
 import { studioNavigationTargetSchema } from "@open-marketing/contracts";
 import type { BrowserRoutePort } from "../../features/navigate/index.js";
@@ -75,4 +76,15 @@ export function browserFrontendRequest(required: { fetch: typeof fetch; runtime:
       catch { /* Diagnostics cannot change response delivery. */ }
     }
   };
+}
+
+
+export function browserFrontendStream(required: { fetch: typeof fetch; onSignInRequired(): void }): FrontendSessionBridgeArgs['openStream'] {
+  return input => openFetchFrontendStream({ url: input.url, headers: () => input.headers ?? {} }, {
+    fetch: async (resource, init) => {
+      const response = await required.fetch(resource, init);
+      if (!init?.signal?.aborted && (response.status === 401 || response.status === 403)) required.onSignInRequired();
+      return response;
+    },
+  });
 }
