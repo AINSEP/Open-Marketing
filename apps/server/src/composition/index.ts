@@ -167,7 +167,7 @@ export interface ServerBootIo extends HttpEffects {
      * supplied here: tools and page both follow the add-on catalog's verdict for the bundled package. */
     readonly calendar?: { plugin: CalendarPlugin; page?: Omit<CalendarPageReader, 'findVerdict'> };
     /** Page readers for the bundled Jini Office plugin; `openCapture` replaces Google Chrome for slide export in tests. */
-    readonly office?: { page: Omit<PluginPageReader, 'findVerdict'>; openCapture?: ReturnType<typeof openChromeCapture> };
+    readonly office?: BundledOffice;
     readonly oauth?: OAuthHttpPorts & { pluginExchangeGet?: OAuthHttpPorts['fetchFn'] };
     readonly loadCredentialMaster?: (required: { configuration: KeyringConfiguration; masterHex?: string }) => Promise<Outcome<Uint8Array>>;
     /** Development only (desktop:dev): serve Studio from Vite instead of studioRoot, behind the same owner auth. */
@@ -1078,10 +1078,11 @@ export function desktopPid({ env }: { env: Readonly<Record<string, string | unde
     return Number.isInteger(pid) && pid > 0 ? pid : null;
 }
 
+interface BundledOffice { readonly page: Omit<PluginPageReader, 'findVerdict'>; readonly openCapture?: ReturnType<typeof openChromeCapture> }
 /** Bind Jini Office when serve.ts supplies it. Like the Calendar, its tools, page and commands appear
  * only while the add-on is on and the add-on catalog trusts the bundled package.
  * @complexity O(slide tools) once at boot; one trusted-package lookup per catalog or page request. */
-function bootOffice(required: { office: ServerBootIo['office']; addons: BootResources['addons']; native: Database.Database; unit: UnitOfWork; ids: IdPort; media: ChatMedia; observer: ObserverPort }) {
+function bootOffice(required: { office?: BundledOffice; addons: BootResources['addons']; native: Database.Database; unit: UnitOfWork; ids: IdPort; media: ChatMedia; observer: ObserverPort }) {
     const { addons, office: bundled } = required;
     if (!bundled || !addons) return undefined;
     const openCapture = bundled.openCapture ?? openChromeCapture({ env: process.env, platform: process.platform });

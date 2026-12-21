@@ -24,7 +24,7 @@ afterEach(() => { cleanup(); window.history.replaceState(null, '', '/'); });
 const assets = '/api/addons/v1/office-assets';
 const page: OfficePageData = {
   html: '<section class="jini-office" aria-label="Office"></section>',
-  assets: [assets + '/ui/office.css', assets + '/ui/office.mjs', assets + '/slides/page.mjs'],
+  assets: ['ui/styles.css', 'ui/office.mjs', 'docs/page.mjs', 'spreadsheets/page.mjs', 'spreadsheets/grid.mjs', 'slides/page.mjs', 'pdf/page.mjs'].map(path => assets + '/' + path),
 };
 
 it('opens Slides as a real page, not a Soon placeholder, and sends the owner to Agent Plugins when it is off', async () => {
@@ -173,7 +173,7 @@ it('mounts only Slides at the deck in the address, refreshes it on a chat write,
   const [target, options] = office.mountOffice.mock.calls[0];
   expect(target.root.getAttribute('aria-label')).toBe('Office');
   expect(options).toMatchObject({ locale: 'en', initial: { piece: 'slides', view: 'editor', params: { ref: 'q3-report' } } });
-  expect(options.disabledPieces).toEqual(['docs', 'spreadsheets', 'pdf', 'export', 'notes', 'stickies']);
+  expect(options.disabledPieces).toEqual(['docs', 'spreadsheets', 'pdf']);
 
   await (await options.loaders.slides()).mount({ host: 'kept' });
   const [context] = office.mountSlides.mock.calls[0];

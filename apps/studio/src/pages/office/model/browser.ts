@@ -21,19 +21,23 @@ export function createBrowserOfficeHost(browser: PluginPageBrowser): StudioOffic
     return createPluginPageHost(browser, { label: 'Office', section: 'section.jini-office', parse: ({ value }) => value });
 }
 
-/** Pieces whose OM parts do not exist yet. Jini leaves a disabled piece out of the page altogether. */
-const unbuiltPieces = ['docs', 'spreadsheets', 'pdf', 'export', 'notes', 'stickies'];
+/** Every Office piece the plugin ships except Slides, the only one OM has connected so far.
+ * Jini leaves a disabled piece out of the page altogether. */
+function unconnectedPieces({ assets }: { assets: readonly string[] }): string[] {
+    const pieces = assets.flatMap(path => /\/([a-z-]+)\/page\.mjs$/.exec(path)?.[1] ?? []);
+    return pieces.filter(piece => piece !== 'slides');
+}
 
 /** Mount Jini's Office with its own Slides page, adding the approved delete and the refresh signal. */
 export async function mountSlidesPage(required: SlidesOptions & {
-    host: StudioOfficeHost; entry: string; slides: string; root: HTMLElement; invoke: ReturnType<typeof officeInvoke>; route: OfficeRoute; locale?: string;
+    host: StudioOfficeHost; assets: readonly string[]; entry: string; slides: string; root: HTMLElement; invoke: ReturnType<typeof officeInvoke>; route: OfficeRoute; locale?: string;
 }): Promise<MountedOffice> {
     const { host, library, onChanged } = required;
     const mountOffice = exported<MountOffice>({ module: await host.importModule({ path: required.entry }), name: 'mountOffice' });
     const loadSlidesPage = exported<LoadSlidesPage>({ module: await host.importModule({ path: required.slides }), name: 'loadSlidesPage' });
     return mountOffice({ root: required.root, invoke: required.invoke }, {
         ...(required.locale ? { locale: required.locale } : {}),
-        disabledPieces: unbuiltPieces,
+        disabledPieces: unconnectedPieces(required),
         initial: required.route,
         loaders: { slides: async () => {
             const page = await loadSlidesPage();

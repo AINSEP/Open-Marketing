@@ -15,7 +15,7 @@ const fragmentSchema = z.object({
 /** Load the page readers for the bundled Jini Office plugin. Its slide tools are static imports of
  * `@jini-ai/office`; only the page needs the plugin package.
  * @example const office = await loadBundledOffice({ projectRoot, exists, resolve: ({ specifier }) => require.resolve(specifier), load: loadPluginModule });
- * @returns The boot port's `office`, or undefined when OM does not bundle Office.
+ * @returns The boot port's Office entry, or undefined when OM does not bundle Office.
  * @complexity One file check and one module load, once at boot.
  */
 export async function loadBundledOffice(required: {

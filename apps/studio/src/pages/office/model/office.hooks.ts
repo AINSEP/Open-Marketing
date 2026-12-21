@@ -57,7 +57,7 @@ async function openOffice(input: OpenInput): Promise<Outcome<MountedOffice>> {
     const root = host.render({ container: input.container, html });
     if (!root) return officeBroken({ message: 'The Office fragment has no Office section' });
     const mounted = await mountSlidesPage({
-        host, entry, slides, root, locale: input.locale, route: officeRoute({ hash: currentRoute() }),
+        host, assets, entry, slides, root, locale: input.locale, route: officeRoute({ hash: currentRoute() }),
         invoke: officeInvoke({ officeCommand: api.officeCommand, signal }),
         library: { deleteDeck: deckDeletion({ api, runtime, signal }) },
         onChanged: ({ listener }) => watchChatWrites({ session, changes: deckWrites, refresh: listener }),
