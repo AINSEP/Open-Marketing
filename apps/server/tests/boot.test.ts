@@ -1027,6 +1027,8 @@ it('publishes lead-form edits as a new version and refuses edits to a stale publ
         })).json();
         const listed = await call({ name: 'om_forms_list', input: {} });
         expect(listed).toMatchObject({ ok: true, value: { status: 'completed', output: [{ slug: 'lead' }] } });
+        const missing = await call({ name: 'om_forms_get', input: { slug: 'absent-form' } });
+        expect(missing).toMatchObject({ ok: true, value: { status: 'completed', output: { found: false } } });
         const read = await call({ name: 'om_forms_get', input: { slug: 'lead' } });
         expect(read).toMatchObject({ ok: true, value: { status: 'completed', output: { slug: 'lead', version: 1 } } });
         const prior = read.value.output;
