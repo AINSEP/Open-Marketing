@@ -14,6 +14,7 @@ import { libraryUploadBodyLimit } from './media.js';
 import { oauthNavigationRefusal } from './oauth-navigation-refusal.js';
 import { createLocalRequestGuard, isPublicForm, mediaType } from './local-request-guard.js';
 import { sendResponse } from './http-response.js';
+import { officeCommandMaxBytes, officeCommandPath } from './office-page.js';
 
 /** Node effects are created only at composition; schedule is a cancellable shutdown deadline. */
 export interface HttpEffects {
@@ -69,6 +70,7 @@ const ordinaryJsonMaxBytes = 128 * 1024;
 function bodyLimit(required: { path: string; query: Record<string, string> }): number {
     if (required.path === '/api/attachments' && required.query.name !== undefined) return attachmentLimit({ name: required.query.name, kind: required.query.kind });
     if (required.path === '/api/media/upload') return libraryUploadBodyLimit;
+    if (required.path === officeCommandPath) return officeCommandMaxBytes;
     if (required.path === '/api/dev/events') return 2048;
     if (required.path === '/api/addons/v1/install') return addonFolderJsonMaxBytes;
     if (/^\/api\/agent\/v1\/runs\/[^/]+\/events$/.test(required.path)) return fileToolOutputMaxBytes + ordinaryJsonMaxBytes;

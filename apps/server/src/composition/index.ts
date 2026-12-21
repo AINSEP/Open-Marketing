@@ -25,7 +25,7 @@ import { bindSqliteTrace, traceConfiguration } from './sqlite-trace.js';
 import { createRecentEvents } from '../recent-events.js';
 import { bindSandboxCampaigns, bindPausedCampaignDeployment, campaignEffectResolver, pausedCampaignPolicy, recordCampaignDeploymentCancel } from './campaigns.js';
 import { bindMediaSharing, provisionMediaShareClients, type ShareRuntime } from './media-sharing.js';
-import { bindCatalogAudit, catalogAuditPort, bindCatalogScope, bindCatalogMeasure, bindCatalogMedia, createCatalogMediaEffects, sandboxPlatformReports, type CatalogMediaHttpPorts } from './catalog.js';
+import { bindCatalogAudit, catalogAuditPort, bindCatalogScope, bindCatalogMeasure, bindCatalogMedia, createCatalogMediaEffects, sandboxPlatformReports, type CatalogMediaHttpPorts, type ChatMedia } from './catalog.js';
 import type { OmFeatureServices } from '../om-tools.js';
 import { bindServerAddons, type AddonEffects, type SyncAddonOAuth } from './addons.js';
 import { readAddonCatalog } from '../addon-tools.js';
@@ -103,6 +103,11 @@ import { writeJsonFileAtomicAsync } from '@jini-ai/platform/fs';
 import type Database from 'better-sqlite3';
 import { bindCalendarTools, calendarPluginId, type CalendarPlugin } from './calendar.js';
 import { createCalendarPage, handleCalendarPageRequest, type CalendarPageReader } from '../inbound/calendar-page.js';
+import { bindOffice } from './office.js';
+import { bindOfficeFiles, openChromeCapture } from './office-files.js';
+import { officePluginId } from './office-package.js';
+import { handleOfficePageRequest, officeAssetPrefix, officeEntryPath } from '../inbound/office-page.js';
+import { createPluginPage, type PluginPageReader } from '../inbound/plugin-page.js';
 import type { CallContext, CallOptions, ClockPort, IdPort, ObserverPort, Outcome, ServiceContext, UnitOfWork } from '@open-marketing/contracts';
 import { z } from 'zod';
 import { createSqlCampaignRepo, type CampaignSqlPort } from '@open-marketing/campaigns';
@@ -161,6 +166,8 @@ export interface ServerBootIo extends HttpEffects {
      * serve.ts supplies it when the installed @jini-ai/agent-plugins ships the calendar. Trust is not
      * supplied here: tools and page both follow the add-on catalog's verdict for the bundled package. */
     readonly calendar?: { plugin: CalendarPlugin; page?: Omit<CalendarPageReader, 'findVerdict'> };
+    /** Page readers for the bundled Jini Office plugin; `openCapture` replaces Google Chrome for slide export in tests. */
+    readonly office?: { page: Omit<PluginPageReader, 'findVerdict'>; openCapture?: ReturnType<typeof openChromeCapture> };
     readonly oauth?: OAuthHttpPorts & { pluginExchangeGet?: OAuthHttpPorts['fetchFn'] };
     readonly loadCredentialMaster?: (required: { configuration: KeyringConfiguration; masterHex?: string }) => Promise<Outcome<Uint8Array>>;
     /** Development only (desktop:dev): serve Studio from Vite instead of studioRoot, behind the same owner auth. */
@@ -487,6 +494,8 @@ export async function bootServer(required: {
         const audit = bindCatalogAudit({ unit: database.unit, clock: required.clock, ids: required.ids, observer: required.observer });
         const media = bindCatalogMedia({ db: campaignDb, context, clock: required.clock, ids: required.ids, observer: required.observer, audit,
             effects: createCatalogMediaEffects({ stateRoot: config.value.stateRoot, clock: required.clock }, { httpPorts: required.io.mediaHttpPorts }) });
+        const office = bootOffice({ office: required.io.office, addons: resources.addons, native: resources.native, unit: database.unit, ids: required.ids, media, observer: required.observer });
+        services.handleOfficeRequest = office?.handleRequest;
         const sharing = bindMediaSharing({ ...required, plugins: sharePlugins, db: campaignDb, unit: database.unit, media, integrations, addons: resources.addons });
         federationGeneration = createFederationGenerationHost({ safetyRepo: services.safety, confirmations: resources.confirmations, clock: required.clock, ids: required.ids,
             audit: catalogAuditPort({ audit }), media: sharing.media, observer: required.observer });
@@ -606,6 +615,7 @@ export async function bootServer(required: {
                     { operation: 'tool.catalog.backends', source: pluginBackends },
                     { operation: 'tool.catalog.federation', source: resources.addons?.federation },
                     { operation: 'tool.catalog.calendar', source: calendar },
+                    { operation: 'tool.catalog.office', source: office },
                 ], input, observer: required.observer });
                 if (extra.some(tool => tool.name === savedResultsToolName))
                     return localFailure({ code: 'conflict', message: 'Tool catalog contains the reserved saved-results name' });
@@ -1066,6 +1076,22 @@ async function enableConnectedPlugin(required: { context: CallContext; pluginId:
 export function desktopPid({ env }: { env: Readonly<Record<string, string | undefined>> }): number | null {
     const pid = Number(env.OM_DESKTOP_PID);
     return Number.isInteger(pid) && pid > 0 ? pid : null;
+}
+
+/** Bind Jini Office when serve.ts supplies it. Like the Calendar, its tools, page and commands appear
+ * only while the add-on is on and the add-on catalog trusts the bundled package.
+ * @complexity O(slide tools) once at boot; one trusted-package lookup per catalog or page request. */
+function bootOffice(required: { office: ServerBootIo['office']; addons: BootResources['addons']; native: Database.Database; unit: UnitOfWork; ids: IdPort; media: ChatMedia; observer: ObserverPort }) {
+    const { addons, office: bundled } = required;
+    if (!bundled || !addons) return undefined;
+    const openCapture = bundled.openCapture ?? openChromeCapture({ env: process.env, platform: process.platform });
+    const office = bindOffice({ db: required.native, unit: required.unit, ids: required.ids, files: bindOfficeFiles({ media: required.media, openCapture }) });
+    const findVerdict = (input: { context: CallContext }) => addons.findTrustedPage({ context: input.context, pluginId: officePluginId });
+    const page = createPluginPage({ reader: { ...bundled.page, findVerdict }, entryPath: officeEntryPath, assetPrefix: officeAssetPrefix });
+    return {
+        definitions: async (input: { context: CallContext }) => ({ ok: true as const, value: await findVerdict(input) ? office.definitions : [] }),
+        handleRequest: (input: { request: HttpRequest; context: CallContext }) => handleOfficePageRequest({ ...input, page, findVerdict, run: office.run, observer: required.observer }),
+    };
 }
 
 /** Bind the Jini Calendar when serve.ts supplies it: its tools join the catalog as an extra definition
