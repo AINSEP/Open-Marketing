@@ -57,6 +57,8 @@ const tabChecks = {
     await exact({ scope, text: 'No alerts' }).waitFor();
   },
   activity: ({ scope }) => exact({ scope, text: 'Your jobs, approvals, and outcomes will appear here.' }).waitFor(),
+  localAccess: ({ scope }) => scope.getByRole('radio', { name: /^Open:/, checked: true }).waitFor(),
+  chartRenderer: ({ scope }) => scope.getByRole('combobox', { name: 'Chart renderer', exact: true }).waitFor(),
   allowance: ({ scope }) => scope.getByRole('heading', { name: 'Paid sending', exact: true }).waitFor(),
   language: ({ scope }) => scope.locator('[data-agent-element="settings-language-option-en"][aria-checked=true]').waitFor(),
   async developer({ scope }) {

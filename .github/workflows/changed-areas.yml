@@ -1,0 +1,101 @@
+name: changed areas
+on:
+  workflow_call:
+    outputs:
+      full:
+        value: ${{ jobs.diff.outputs.full }}
+      studio:
+        value: ${{ jobs.diff.outputs.studio }}
+      server:
+        value: ${{ jobs.diff.outputs.server }}
+      agent:
+        value: ${{ jobs.diff.outputs.agent }}
+      desktop:
+        value: ${{ jobs.diff.outputs.desktop }}
+      features:
+        value: ${{ jobs.diff.outputs.features }}
+      packages:
+        value: ${{ jobs.diff.outputs.packages }}
+      plugins:
+        value: ${{ jobs.diff.outputs.plugins }}
+      chart_dirs:
+        value: ${{ jobs.diff.outputs.chart_dirs }}
+      e2e:
+        value: ${{ jobs.diff.outputs.e2e }}
+      desktop_build:
+        value: ${{ jobs.diff.outputs.desktop_build }}
+      tooling:
+        value: ${{ jobs.diff.outputs.tooling }}
+      lint_dirs:
+        value: ${{ jobs.diff.outputs.lint_dirs }}
+      unit_dirs:
+        value: ${{ jobs.diff.outputs.unit_dirs }}
+      plugin_dirs:
+        value: ${{ jobs.diff.outputs.plugin_dirs }}
+permissions:
+  contents: read
+jobs:
+  diff:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      full: ${{ steps.paths.outputs.full }}
+      studio: ${{ steps.paths.outputs.studio }}
+      server: ${{ steps.paths.outputs.server }}
+      agent: ${{ steps.paths.outputs.agent }}
+      desktop: ${{ steps.paths.outputs.desktop }}
+      features: ${{ steps.paths.outputs.features }}
+      packages: ${{ steps.paths.outputs.packages }}
+      plugins: ${{ steps.paths.outputs.plugins }}
+      chart_dirs: ${{ steps.paths.outputs.chart_dirs }}
+      e2e: ${{ steps.paths.outputs.e2e }}
+      desktop_build: ${{ steps.paths.outputs.desktop_build }}
+      tooling: ${{ steps.paths.outputs.tooling }}
+      lint_dirs: ${{ steps.paths.outputs.lint_dirs }}
+      unit_dirs: ${{ steps.paths.outputs.unit_dirs }}
+      plugin_dirs: ${{ steps.paths.outputs.plugin_dirs }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24.2.0
+      - id: paths
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+        run: |
+          # Compare the checked-out PR merge commit to the event's base.
+          node --input-type=module <<'JS'
+          import { execFileSync } from 'node:child_process';
+          import { appendFileSync } from 'node:fs';
+
+          const files = execFileSync('git', ['diff', '--no-renames', '--name-only', '-z', process.env.BASE, 'HEAD', '--'],
+            { encoding: 'utf8' }).split('\0').filter(Boolean);
+          const source = /\.(?:[cm]?[jt]s|[jt]sx)$/;
+          const unitFiles = files.filter(path => /\.(?:[cm]?[jt]s|[jt]sx|json|sql|ya?ml|rs|toml|snap)$/.test(path));
+          const workspace = /^(apps|features|packages)\/[^/]+\//;
+          const dirs = (paths, depth) => [...new Set(paths.map(path => path.split('/').slice(0, depth).join('/')))];
+          const has = prefix => unitFiles.some(path => path.startsWith(prefix));
+          const outputs = {
+            full: files.some(path => /^(\.github\/workflows\/|packages\/(contracts|campaign-wire)\/)/.test(path)
+              || /(?:^|\/)(?:pnpm-lock\.yaml|package-lock\.json|yarn\.lock)$/.test(path)
+              || /^(?:\.[^/]+rc(?:\.[^/]+)?|\.(?:node-version|gitignore|gitattributes|editorconfig)|[^/]+\.(?:json|[cm]?[jt]s|ya?ml|toml|lock))$/.test(path)),
+            studio: has('apps/studio/'),
+            server: has('apps/server/'),
+            agent: has('apps/agent/'),
+            desktop: has('apps/desktop/'),
+            features: has('features/'),
+            packages: has('packages/'),
+            plugins: has('content/agent-plugins/'),
+            chart_dirs: JSON.stringify(dirs(unitFiles.filter(path => path.startsWith('content/plugins/')), 3)),
+            e2e: files.some(path => source.test(path) && /^(apps\/(studio|server)\/|features\/|content\/agent-plugins\/|development\/e2e\/)/.test(path)),
+            desktop_build: files.some(path => /^(apps\/desktop\/|packaging\/|development\/(packaging\/|scripts\/package-desktop\.mjs$))/.test(path)),
+            tooling: has('development/'),
+            lint_dirs: JSON.stringify([...dirs(files.filter(path => workspace.test(path)), 2),
+              ...dirs(files.filter(path => /^content\/(agent-plugins|plugins)\/[^/]+\//.test(path)), 3)]),
+            unit_dirs: JSON.stringify(dirs(unitFiles.filter(path => workspace.test(path)), 2)),
+            plugin_dirs: JSON.stringify(dirs(unitFiles.filter(path => path.startsWith('content/agent-plugins/')), 3)),
+          };
+          appendFileSync(process.env.GITHUB_OUTPUT, Object.entries(outputs).map(([key, value]) => key + '=' + value + '\n').join(''));
+          JS
