@@ -1,6 +1,6 @@
 {
   "id": "connect",
-  "title": "Connectors (MCP)",
+  "title": "Connectors",
   "explanation": "Open the MCP connector catalog. For ad or social account setup, use Connect an ad or social account to open Agent Plugins.",
   "tools": ["find_connector", "connect_connector", "om_connectors_list", "om_connector_disconnect"],
   "approval": "When the assistant connects a connector, the owner approves the exact connector on the approval card and opens the sign-in link if the connector requires authentication."

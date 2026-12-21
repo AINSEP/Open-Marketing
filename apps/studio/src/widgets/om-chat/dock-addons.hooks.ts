@@ -21,7 +21,7 @@ export function useDockAddons({ api, runtime, available, addonRevision, installe
       byPluginRefId: new Map(rows.flatMap(row => row.pluginRefId ? [[row.pluginRefId, row] as const] : [])),
       groups: [
         { id: 'addons', label: groupLabel, items: rows.map(row => row.item) },
-        { id: 'connections', label: t('Connectors (MCP)'), items: [{ ...connectAccountItem, label: t(connectAccountItem.label) }] },
+        { id: 'connections', label: t('Connectors'), items: [{ ...connectAccountItem, label: t(connectAccountItem.label) }] },
       ],
     };
   }, [items, t]);

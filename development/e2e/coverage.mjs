@@ -80,7 +80,7 @@ const tabChecks = {
 };
 
 async function connections({ scope }) {
-  await scope.getByRole('heading', { name: 'Connectors (MCP)', level: 1 }).waitFor();
+  await scope.getByRole('heading', { name: 'Connectors', level: 1 }).waitFor();
   await scope.getByRole('searchbox', { name: 'Search connectors' }).waitFor();
   const accountSetup = scope.getByRole('link', { name: 'Connect an ad or social account' });
   assert.equal(await accountSetup.getAttribute('href'), '#/addons/agent-plugins');

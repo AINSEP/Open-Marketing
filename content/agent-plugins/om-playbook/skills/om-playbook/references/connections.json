@@ -1,6 +1,6 @@
 {
   "id": "connections",
-  "title": "Connectors (MCP)",
+  "title": "Connectors",
   "explanation": "Open the MCP connector catalog. For ad or social account setup, use Connect an ad or social account to open Agent Plugins.",
   "tools": [
     "om_workspace_current",

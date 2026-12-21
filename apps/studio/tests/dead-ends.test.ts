@@ -29,7 +29,7 @@ it('opens the connector catalog from both routes and links to ad and social acco
   try {
     const user = userEvent.setup();
     render(createElement(Shell, { ...host.props, doc: document }));
-    await user.click(await screen.findByRole('link', { name: 'Connectors (MCP)' }));
+    await user.click(await screen.findByRole('link', { name: 'Connectors' }));
     await screen.findByRole('searchbox', { name: 'Search connectors' });
     expect(window.location.hash).toBe('#/connect');
     window.location.hash = 'connections';

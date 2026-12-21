@@ -476,7 +476,7 @@ it.each([
     const link = await within(group).findByRole('link', { name: label });
     expect(group.querySelectorAll('a')).toHaveLength(4);
     expect(screen.queryByRole('link', { name: 'Integrations' })).toBeNull();
-    expect(screen.getByRole('link', { name: 'Connectors (MCP)' }).getAttribute('href')).toBe('#/connect');
+    expect(screen.getByRole('link', { name: 'Connectors' }).getAttribute('href')).toBe('#/connect');
     expect(link.getAttribute('href')).toBe('#' + route);
     fireEvent.click(link);
     await waitFor(() => expect(navigation.getSnapshot()).toBe(route));

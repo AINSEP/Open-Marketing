@@ -86,7 +86,7 @@ function signInPorts({ ports, observer }: { ports: HostedMcpStorePorts; observer
             validation: (message, field) => new ExternalMcpValidationError(message, field),
             isUnconfigured: error => error instanceof ExternalMcpSecretStoreUnconfiguredError,
             reauthRequired: ({ cause }) => new OAuthError({
-                code: 'OAUTH_INVALID_GRANT', message: 'The connector requires sign-in.', operatorAction: 'Sign in again from Connectors (MCP).',
+                code: 'OAUTH_INVALID_GRANT', message: 'The connector requires sign-in.', operatorAction: 'Sign in again from Connectors.',
             }, { cause }),
         },
         store: {
