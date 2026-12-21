@@ -223,7 +223,6 @@ function configureAgentEffects({ io, env, config }) {
 }
 
 function fixtureClock({ config, clockFile }) {
-  if (config.scenario === '60-relative-reminder') return () => Date.parse('2026-12-21T06:30:00Z');
   // The OAuth ad cases exercise explicit tool calls, not the next scheduled alert slot.
   const campaignFixtureNow = ['70-oauthads', '72-google'].includes(config.scenario) ? Date.now() : undefined;
   return () => campaignFixtureNow ?? (Date.now() + ((config.fixture === 'hard3-organic' || config.scenario === '35') && existsSync(clockFile) ? Number(readFileSync(clockFile, 'utf8')) : 0));
@@ -288,7 +287,7 @@ async function main() {
   const clockFile = join(env.OM_STATE_ROOT, 'e2e-clock-offset');
   const now = fixtureClock({ config, clockFile });
   const publicOrigin = config.landing;
-  const result = await bootServer({ env: { ...env, OM_PUBLIC_ORIGIN: publicOrigin, OM_TIMEZONE: config.scenario === '60-relative-reminder' ? 'America/Los_Angeles' : 'UTC' }, io,
+  const result = await bootServer({ env: { ...env, OM_PUBLIC_ORIGIN: publicOrigin, OM_TIMEZONE: 'UTC' }, io,
     clock: { now }, ids: { next: () => randomUUID() }, observer: { observe() {} } },
   { desktop: processChannel({ process }) });
   if (!result.ok) throw fault({ message: 'OM fixture server boot failed (' + result.error.code + ': ' + (result.error.message ?? '') + ')' });

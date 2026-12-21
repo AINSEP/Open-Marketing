@@ -180,14 +180,16 @@ it('sends the frozen workspace date and instant to the model for relative remind
         const context = await load(input);
         if (!context.ok) return context;
         const workspaceTime = { localDate: '2026-12-20', localWeekday: 'Sunday', timeZone: 'America/Los_Angeles',
-            nowIso: '2026-12-21T06:30:00.000Z', nowEpochMs: 1797834600000 };
+            nowIso: '2026-12-21T06:30:00.000Z', nowEpochMs: 1797834600000 } as const;
         return { ok: true, value: { ...context.value, workspaceTime } };
     };
     try {
         const prompt = 'Remind me tomorrow at 8am to check the results';
         value({ result: await f.runtime.startRun({ ...run({}), prompt }) });
         await vi.waitFor(() => expect(f.published.at(-1)?.kind).toBe('ended'));
-        const current = JSON.parse(f.upstreamRequests[0].body).messages.at(-1);
+        const request = JSON.parse(f.upstreamRequests[0].body);
+        expect(request.system).toContain('Current date: Sunday, 2026-12-20 (time zone: America/Los_Angeles).');
+        const current = request.messages.at(-1);
         expect(JSON.stringify(current.content)).toContain('Sunday, 2026-12-20 (America/Los_Angeles)');
         expect(JSON.stringify(current.content)).toContain('2026-12-21T06:30:00.000Z');
         expect(JSON.stringify(current.content)).toContain('1797834600000');

@@ -221,10 +221,12 @@ async function performModelTurn(required: Turn): Promise<void> {
         return;
     }
     if (!deps.adapters) throw new Error('Model adapters unavailable');
+    const { workspaceTime } = required.context;
+    const datePrompt = workspaceTime && { now: () => new Date(workspaceTime.nowEpochMs), timeZone: workspaceTime.timeZone };
     const result = await runProviderToolTurn({ protocol: required.context.protocol, adapters: deps.adapters, apiKey: state.request.runBearer!,
         model: required.context.settings.model, system, messages, tools,
         executeTool: call => callOmTool({ call, state, deps }), onEvent: event => providerEvent({ event, ...required }),
-    }, { baseUrl: deps.client.brokerBaseUrl + '/' + encodeURIComponent(required.context.settings.provider), maxTokens: 4096, maxToolTurns: agentPluginUsageLimit, signal: state.signal });
+    }, { baseUrl: deps.client.brokerBaseUrl + '/' + encodeURIComponent(required.context.settings.provider), maxTokens: 4096, maxToolTurns: agentPluginUsageLimit, signal: state.signal, datePrompt });
     if (!active(required)) throw new Error('Model run interrupted');
     if (result.stopReason !== 'stop') throw new Error('Model turn interrupted');
 }
