@@ -19,6 +19,8 @@ export interface ServerEffects {
  signalGroup(required: { pid: number; signal: NodeJS.Signals | 0 }): void;
  schedule(required: { callback: () => void; delayMs: number }): () => void;
  now(required: Record<string, never>): number;
+ /** Local app log only. Receives the exit code and a redacted stderr tail; never shown in a failure message. */
+ log?(required: { message: string }): void;
 }
 
 type Failure = Extract<Outcome<never>, { ok: false }>;
@@ -29,6 +31,19 @@ const readySchema = z.strictObject({ studioUrl: z.url().max(2048).refine(value =
  return url.protocol === "http:" && url.hostname === "127.0.0.1" && Number(url.port) > 0 && !url.username && !url.password;
 }) });
 const noGroup = z.object({ code: z.literal("ESRCH") });
+const stderrTailChars = 4096;
+const labelledSecret = /((?:token|secret|passw(?:or)?d|api[_-]?key|authorization|bearer|cookie)["'\s:=]+)[^\s"'&,;]+/gi;
+const queryValue = /([?&][^=\s&#]+=)[^\s&#]+/g;
+const opaqueWord = /[A-Za-z0-9_+=-]{40,}/g;
+
+/** The last 4096 characters of server stderr with credential-shaped values replaced.
+ * Stack frames and paths stay readable; labelled values, URL query values and long opaque words do not.
+ * @example redactStderrTail({ text: "token=abc" }) // "token=[redacted]"
+ * @complexity O(n) time and space in the bounded tail.
+ */
+export function redactStderrTail(required: { text: string }): string {
+ return required.text.slice(-stderrTailChars).replace(labelledSecret, "$1[redacted]").replace(queryValue, "$1[redacted]").replace(opaqueWord, "[redacted]").trim();
+}
 
 function failure(required: { code?: Failure["error"]["code"]; message: string }): Failure {
  return { ok: false, error: { code: required.code ?? "unavailable", message: required.message, retryable: false } };
@@ -49,7 +64,7 @@ function parseReady(required: { line: string }): Outcome<string> {
 }
 
 /** Capture exit before waiting for readiness; replay closes the ready/subscribe race.
- * Only stdout carries readiness; stderr is drained and never included in errors.
+ * Only stdout carries readiness. Stderr never reaches a failure: a bounded, redacted tail goes to the local log on exit.
  * @complexity O(n) stream work, constant 4096-character buffer, O(l) exit listeners.
  */
 function watchChild(required: { child: Child; effects: ServerEffects; bootTimeoutMs: number }) {
@@ -57,6 +72,7 @@ function watchChild(required: { child: Child; effects: ServerEffects; bootTimeou
  let exited = required.child.exitCode !== null || required.child.signalCode !== null;
  let exit: Outcome<void> | undefined;
  let pending = "";
+ let stderrTail = "";
  const listeners = new Set<(outcome: Outcome<void>) => void>();
  let resolve!: (outcome: Outcome<string>) => void;
  const ready = new Promise<Outcome<string>>(done => { resolve = done; });
@@ -107,14 +123,41 @@ function watchChild(required: { child: Child; effects: ServerEffects; bootTimeou
   if (line.startsWith("OM_READY ")) finish({ outcome: parseReady({ line }) });
  }
 
- required.child.once("exit", () => {
+ function keepStderr({ chunk }: { chunk: string }): void {
+  stderrTail = (stderrTail + chunk).slice(-stderrTailChars);
+ }
+
+ /** Exit can arrive before stderr is fully read: log once stderr ends, or after 500 ms at most. */
+ function logExit(input: { code: number | null; signal: NodeJS.Signals | null }): void {
+  const stderr = required.child.stderr;
+  let logged = false;
+  let cancel = () => {};
+  const write = () => {
+   if (logged) return;
+   logged = true;
+   cancel();
+   stderr?.off("end", write);
+   const tail = redactStderrTail({ text: stderrTail });
+   required.effects.log?.({ message: `OM server exited code=${input.code ?? "none"} signal=${input.signal ?? "none"}${tail ? `; stderr tail:\n${tail}` : "; no stderr"}` });
+  };
+  if (!stderr || stderr.readableEnded) { write(); return; }
+  stderr.once("end", write);
+  cancel = required.effects.schedule({ callback: write, delayMs: 500 });
+ }
+
+ required.child.once("exit", (code: number | null, signal: NodeJS.Signals | null) => {
   exited = true;
+  logExit({ code, signal });
   publishExit({ outcome: failure({ message: "Local OM server exited; desktop is closing" }) });
  });
- required.child.once("error", () => publishExit({ outcome: failure({ message: "Unable to run the configured OM server" }) }));
+ required.child.once("error", (error: Error & { code?: string }) => {
+  required.effects.log?.({ message: `OM server could not run: ${error.code ?? error.name}` });
+  publishExit({ outcome: failure({ message: "Unable to run the configured OM server" }) });
+ });
  required.child.stdout?.setEncoding("utf8");
  required.child.stdout?.on("data", chunk => readChunk({ chunk }));
- required.child.stderr?.resume();
+ required.child.stderr?.setEncoding("utf8");
+ required.child.stderr?.on("data", chunk => keepStderr({ chunk }));
  cancelTimer = required.effects.schedule({ callback: () => finish({ outcome: failure({ message: "OM server did not report readiness within the boot deadline" }) }), delayMs: required.bootTimeoutMs });
  if (exited) publishExit({ outcome: failure({ message: "OM server exited before readiness" }) });
  if (!required.child.stdout || !required.child.stderr) finish({ outcome: failure({ message: "OM server output pipes are unavailable" }) });

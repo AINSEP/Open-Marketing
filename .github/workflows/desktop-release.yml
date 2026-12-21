@@ -34,11 +34,11 @@ on:
         default: true
         type: boolean
       platforms:
-        description: 'Which installers to build and publish: all, or mac (macOS only, while Windows is being fixed)'
+        description: 'Which installers to build: all, mac (macOS only, while Windows is being fixed), or windows (build and smoke-test only, never published)'
         required: false
         default: all
         type: choice
-        options: [all, mac]
+        options: [all, mac, windows]
 permissions:
   contents: read
 concurrency:
@@ -62,7 +62,11 @@ jobs:
         run: |
           mac='{"name":"mac-arm64","os":"macos-15","arch":"arm64","asset":"Open-Marketing-mac-arm64.dmg","node":"node-v24.2.0-darwin-arm64.tar.gz"},{"name":"mac-x64","os":"macos-15-intel","arch":"x64","asset":"Open-Marketing-mac-x64.dmg","node":"node-v24.2.0-darwin-x64.tar.gz"}'
           win='{"name":"windows-x64","os":"windows-2022","arch":"x64","asset":"Open-Marketing-windows-x64.exe","node":"node-v24.2.0-win-x64.zip"}'
-          if [ "$PLATFORMS" = "mac" ]; then echo "matrix=[$mac]" >> "$GITHUB_OUTPUT"; else echo "matrix=[$mac,$win]" >> "$GITHUB_OUTPUT"; fi
+          case "$PLATFORMS" in
+            mac) echo "matrix=[$mac]" >> "$GITHUB_OUTPUT" ;;
+            windows) echo "matrix=[$win]" >> "$GITHUB_OUTPUT" ;;
+            *) echo "matrix=[$mac,$win]" >> "$GITHUB_OUTPUT" ;;
+          esac
   build:
     needs: plan
     name: ${{ matrix.name }}
@@ -161,8 +165,10 @@ jobs:
           codesign --verify --verbose=2 "$dmg"
           xcrun stapler validate "$dmg"
           spctl -a -vvv -t open --context context:primary-signature "$dmg"
+      # The silent NSIS install alone takes about 8 minutes on windows-2022, so 10 minutes killed the smoke test
+      # before it could print the app log.
       - name: Install and launch smoke test
-        timeout-minutes: 10
+        timeout-minutes: 20
         env:
           ASSET: ${{ matrix.asset }}
         run: node development/scripts/desktop-smoke.mjs --installer "apps/desktop/release/$ASSET" --timeout 240000
@@ -201,7 +207,8 @@ jobs:
           compression-level: 0
   publish:
     needs: build
-    if: github.event_name == 'push' || github.event.inputs.publish == 'true'
+    # A windows-only run is a diagnostic build: a release without the mac installers is never published.
+    if: github.event_name == 'push' || (github.event.inputs.publish == 'true' && github.event.inputs.platforms != 'windows')
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:

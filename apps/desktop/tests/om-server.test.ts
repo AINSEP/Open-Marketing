@@ -8,7 +8,7 @@ import { fileURLToPath } from "node:url";
 import { performance } from "node:perf_hooks";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { ChildSupervisorPort } from "../src/ports.js";
-import { createServerSupervisor, type ServerEffects } from "../src/om-server.js";
+import { createServerSupervisor, redactStderrTail, type ServerEffects } from "../src/om-server.js";
 
 const success = { ok: true, value: undefined };
 const schedule: ServerEffects["schedule"] = input => { const timer = setTimeout(input.callback, input.delayMs); return () => clearTimeout(timer); };
@@ -175,6 +175,31 @@ it("times out boot and reaps without leaking stderr diagnostics", async () => {
  expect(result).toMatchObject({ ok: false, error: { code: "unavailable" } });
  expect(JSON.stringify(result)).not.toContain("credential-looking-fixture");
  expect(adapter.isPresent()).toBe(false);
+});
+
+it("logs the exit code and a redacted stderr tail locally, never in the failure", async () => {
+ const adapter = fake();
+ const log = vi.fn();
+ adapter.effects.log = log;
+ const supervisor = createServerSupervisor({ ...adapter.effects, nodeExecutable: "/node", serverEntry: "/server.mjs", stateRoot: "/state" }, { bootTimeoutMs: 1000 });
+ const starting = supervisor.start({ child: "server" });
+ adapter.child.stderr.write("Error: Cannot find module better_sqlite3.node token=fixture-secret-value\n");
+ adapter.child.stderr.end();
+ await new Promise(resolve => setImmediate(resolve));
+ adapter.child.exit({ code: 3 });
+ const result = await starting;
+ expect(JSON.stringify(result)).not.toContain("better_sqlite3");
+ await vi.waitFor(() => expect(log).toHaveBeenCalledTimes(1));
+ const message = String(log.mock.calls[0]?.[0]?.message);
+ expect(message).toContain("code=3");
+ expect(message).toContain("Cannot find module better_sqlite3.node");
+ expect(message).not.toContain("fixture-secret-value");
+});
+
+it("redacts labelled values, query values and long opaque words from the stderr tail", () => {
+ const text = redactStderrTail({ text: "Authorization: abc123 at https://x.test/a?code=zz9&state=q " + "A".repeat(48) + " C:\\Users\\runner\\app.asar" });
+ expect(text).not.toMatch(/abc123|zz9|AAAA/);
+ expect(text).toContain("C:\\Users\\runner\\app.asar");
 });
 
 it("stop during boot wins over a subsequent readiness line", async () => {
