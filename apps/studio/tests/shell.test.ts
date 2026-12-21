@@ -446,7 +446,7 @@ it('uses frontend page calls to switch mounted tabs and operate the sidebar', as
       await go({ route });
       const prefix = route.replace(/^\//, '').replaceAll('/', '-') + '-tab-';
       const handles = pageTabWriteHandles.filter(handle => handle.startsWith(prefix));
-      if (route === 'settings') handles.push('settings-tab-local-access');
+      if (route === 'settings') handles.splice(handles.indexOf('settings-tab-chart-renderer'), 1);
       await waitFor(() => expect(screen.getAllByRole('tab').map(tab => tab.getAttribute('data-agent-element')).sort()).toEqual(handles.sort()));
     }
     await go({ route: '/addons/agent-plugins?tab=installed' });
