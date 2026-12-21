@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { boundedJsonSchema, type CallContext } from '@open-marketing/contracts';
+import { boundedJsonSchema, type CallContext, type ObserverPort } from '@open-marketing/contracts';
 import type { HttpRequest, HttpResponse } from '../ports.js';
 import type { OmTools } from '../om-tool-types.js';
 import { connectorOAuthPath, type bindHostedConnectors } from '../composition/hosted-connectors.js';
@@ -44,7 +44,7 @@ export async function beginConnectorBrowserSignIn({ request, hosted, randomToken
 
 const callbackParams = z.object({ state: z.string().min(1).max(16384), code: z.string().min(1).max(4096).optional(), error: z.string().max(256).optional() });
 
-export async function completeConnectorBrowserSignIn({ request, hosted }: { request: HttpRequest; hosted: Hosted }): Promise<HttpResponse> {
+export async function completeConnectorBrowserSignIn({ request, hosted, context, observer }: { request: HttpRequest; hosted: Hosted; context: CallContext; observer: ObserverPort }): Promise<HttpResponse> {
     const serverId = serverIdSchema.safeParse(request.path.slice((connectorOAuthPath + '/callback/').length));
     const params = callbackParams.safeParse(request.query);
     const browserBinding = request.headers?.cookie?.match(/(?:^|;\s*)om_mcp_oauth=([a-f0-9]{64})(?:;|$)/)?.[1];
@@ -54,7 +54,12 @@ export async function completeConnectorBrowserSignIn({ request, hosted }: { requ
     try {
         await hosted.oauth.completeAuthorizationCallback({ serverId: serverId.data, redirectUri, params: params.data, browserBinding });
         return { status: 303, body: '', headers: { ...headers, location: '/#/connect' } };
-    } catch { return { status: 400, body: 'Connector sign-in failed. Start again from Connectors (MCP).', headers }; }
+    } catch (error) {
+        const failure = connectorFailure({ error }).error;
+        observer.observe({ operation: 'connector.oauth.callback', outcome: failure.message.split(':', 1)[0]!,
+            correlationId: context.correlationId, traceId: context.traceId });
+        return { status: 400, body: failure.message, contentType: 'text/plain; charset=utf-8', headers };
+    }
 }
 
 function browserCookie({ value, redirectUri }: { value: string; redirectUri: string }): string {

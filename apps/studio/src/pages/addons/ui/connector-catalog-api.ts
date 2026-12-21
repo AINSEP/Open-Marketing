@@ -15,7 +15,7 @@ export function bindStudioConnectorCatalog({ api, runtime }: { api: StudioApiPor
   const list: ConnectorCatalogPort['list'] = async (input = {}) => {
     const result = await api.tool?.({ call: { name: 'om_connector_catalog', operationId: runtime.ids.next({}),
       input: { ...(input.query ? { query: input.query } : {}), ...(input.includeCommunity === undefined ? {} : { includeCommunity: input.includeCommunity }) } } });
-    if (result && !result.ok) throw new Error(result.error.message);
+    if (result && !result.ok) throw new Error(connectorErrorText({ ...result.error, fallbackCode: 'CONNECTOR_REGISTRY_UNAVAILABLE' }));
     if (result?.value.status !== 'completed') throw new Error('CONNECTOR_REGISTRY_UNAVAILABLE: The catalog returned no listing page.');
     const parsed = pageSchema.safeParse(result.value.output);
     if (!parsed.success) throw new Error('CONNECTOR_REGISTRY_INVALID_RESPONSE: The workspace server returned an invalid connector catalog page.');
@@ -56,7 +56,15 @@ export function bindStudioConnectorInstaller({ api, runtime }: { api: StudioApiP
 }
 
 function completeConnectorAction({ receipt }: { receipt?: Awaited<ReturnType<NonNullable<StudioApiPort['tool']>>> }) {
-  if (receipt && !receipt.ok) throw new Error(receipt.error.message);
+  if (receipt && !receipt.ok) throw new Error(connectorErrorText({ ...receipt.error, fallbackCode: 'CONNECTOR_SERVICE_ERROR' }));
   if (receipt?.value.status !== 'completed') throw new Error('CONNECTOR_SERVICE_UNAVAILABLE: The server did not complete the connector operation.');
   return receipt.value.output;
+}
+
+
+/** Preserve domain codes already present in OM error messages. */
+export function connectorErrorText({ message, code, fallbackCode }: { message: string; code?: unknown; fallbackCode: string }): string {
+  if (/^(?:CONNECTOR|OAUTH)_[A-Z0-9_]+: /.test(message)) return message;
+  const domainCode = typeof code === 'string' && /^(?:CONNECTOR|OAUTH)_[A-Z0-9_]+$/.test(code) ? code : undefined;
+  return (domainCode ?? fallbackCode) + ': ' + message;
 }

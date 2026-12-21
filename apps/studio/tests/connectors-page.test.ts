@@ -68,3 +68,14 @@ it('loads the catalog through the Studio tool API and displays a coded server er
   expect(await screen.findByText('CONNECTOR_REGISTRY_TIMEOUT: Registry did not respond.')).toBeDefined();
   expect(tool).toHaveBeenCalledWith(expect.objectContaining({ call: expect.objectContaining({ name: 'om_connector_catalog' }) }));
 });
+
+
+it('adds a connector code to a catalog failure that arrives without one', async () => {
+  const { runtime } = testRuntime();
+  const tool: NonNullable<import('../src/shared/api/index.js').StudioApiPort['tool']> = async ({ call }) => call.name === 'om_connectors_list'
+    ? { ok: true, value: { status: 'completed', output: [] } }
+    : { ok: false, error: { code: 'unavailable', retryable: false, message: 'The registry rejected the request.' } };
+  const api = { ...createSampleStudioApi({ runtime }), tool };
+  render(createElement(WorkspaceConnectorsPage, { host: { api, runtime } }));
+  expect(await screen.findByText('CONNECTOR_REGISTRY_UNAVAILABLE: The registry rejected the request.')).toBeDefined();
+});

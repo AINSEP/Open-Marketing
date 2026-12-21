@@ -1,25 +1,3 @@
-CREATE TABLE secrets_vault (
-    workspace_id TEXT NOT NULL,
-    id TEXT NOT NULL UNIQUE,
-    kind TEXT NOT NULL,
-    owner_key TEXT NOT NULL,
-    principal_id TEXT,
-    binding TEXT,
-    provider TEXT,
-    label TEXT NOT NULL,
-    is_default INTEGER NOT NULL,
-    revision INTEGER NOT NULL,
-    sealed_key_id TEXT,
-    sealed_ciphertext TEXT,
-    sealed_nonce TEXT,
-    sealed_alg TEXT,
-    last4 TEXT,
-    token_length INTEGER,
-    meta TEXT NOT NULL,
-    created_at TEXT NOT NULL,
-    updated_at TEXT NOT NULL,
-    PRIMARY KEY (workspace_id, id)
-);
 CREATE TABLE external_mcp_servers (
     workspace_id TEXT NOT NULL,
     server_id TEXT NOT NULL,
@@ -37,8 +15,8 @@ CREATE TABLE external_mcp_servers (
     write_grants_updated_by_principal_id TEXT,
     write_grants_updated_at TEXT,
     env_names TEXT,
-    env_secret_id TEXT REFERENCES secrets_vault(id),
-    oauth_secret_id TEXT REFERENCES secrets_vault(id),
+    env_secret_id TEXT,
+    oauth_secret_id TEXT,
     oauth_provider_id TEXT,
     oauth_grant TEXT,
     oauth_client_id TEXT,
@@ -51,5 +29,7 @@ CREATE TABLE external_mcp_servers (
     created_at TEXT NOT NULL,
     updated_at TEXT NOT NULL,
     version INTEGER NOT NULL,
-    PRIMARY KEY (workspace_id, server_id)
+    PRIMARY KEY (workspace_id, server_id),
+    FOREIGN KEY (workspace_id, env_secret_id) REFERENCES secrets_vault(workspace_id, id),
+    FOREIGN KEY (workspace_id, oauth_secret_id) REFERENCES secrets_vault(workspace_id, id)
 );

@@ -1,3 +1,4 @@
+import { redactSecrets } from '@jini-ai/core/redaction';
 import { createHash } from 'node:crypto';
 import { createConnectorToolHandlers, findConnectorHandler, getConnectorsAgentToolCatalog, previewConnectorConnect } from '@jini-ai/connectors/tools';
 import type { ConnectorCatalogPort, ConnectorListing } from '@jini-ai/connectors/ports';
@@ -57,16 +58,19 @@ Fails when: The registry cannot return a valid page and no cached page is availa
 
 // The published read handler takes the whole tool dependency shape, including the unused installer.
 async function noInstaller(): Promise<never> {
-    throw new Error('Connector installation is unavailable.');
+    throw Object.assign(new Error('Connector installation is unavailable.'), { code: 'CONNECTOR_INSTALLER_UNAVAILABLE' });
 }
 
 /** Preserve safe, package-authored diagnostics at the existing OM error boundary. */
 export function connectorFailure({ error }: { error: unknown }): { ok: false; error: AppError } {
     if (error instanceof OAuthError) return { ok: false, error: { code: 'unavailable', retryable: error.retryable, message: error.code + ': ' + error.message } };
     if (error instanceof ExternalMcpValidationError) return { ok: false, error: { code: 'invalid_input', retryable: false, message: 'CONNECTOR_INVALID_INPUT: ' + error.message } };
-    const coded = z.object({ code: z.string().regex(/^CONNECTOR_[A-Z_]+$/), message: z.string().max(850) }).safeParse(error);
-    return { ok: false, error: { code: 'unavailable', retryable: true,
-        message: coded.success ? coded.data.code + ': ' + coded.data.message : 'Connector catalog is unavailable.' } };
+    const parsed = z.object({ code: z.unknown().optional(), message: z.string() }).safeParse(typeof error === 'string' ? { message: error } : error);
+    const coded = z.string().regex(/^CONNECTOR_[A-Z_]{1,80}$/).safeParse(parsed.data?.code);
+    const code = coded.success ? coded.data : 'CONNECTOR_SERVICE_ERROR';
+    const detail = parsed.success ? parsed.data.message : 'The connector operation failed.';
+    const message = redactSecrets({ input: detail }, { policy: 'aggressive' }).slice(0, 850);
+    return { ok: false, error: { code: 'unavailable', retryable: false, message: code + ': ' + message } };
 }
 
 const target = z.strictObject({
@@ -92,7 +96,7 @@ function installerDefinitions({ hosted, catalog, deliverAuthUrl }: ConnectorInte
         },
         async invoke({ context, value }) {
             // Studio invokes this after the owner has explicitly pressed Connect.
-            if (context.principal.kind !== 'owner') return connectorFailure({ error: new Error('Connector approval is required.') });
+            if (context.principal.kind !== 'owner') return connectorFailure({ error: Object.assign(new Error('Connector approval is required.'), { code: 'CONNECTOR_APPROVAL_REQUIRED' }) });
             try {
                 const result = value.url !== undefined ? await installer.connect({ url: value.url })
                     : await installListing({ catalog, installer, id: value.id! });
@@ -104,7 +108,7 @@ function installerDefinitions({ hosted, catalog, deliverAuthUrl }: ConnectorInte
         async invoke(input: Parameters<typeof install.invoke>[0]) {
             if (input.reviewed) return runApprovedConnector({ ...input, catalog, installer, deliverAuthUrl });
             if (input.context.principal.kind === 'owner') return install.invoke(input);
-            return connectorFailure({ error: new Error('Connector approval is required.') });
+            return connectorFailure({ error: Object.assign(new Error('Connector approval is required.'), { code: 'CONNECTOR_APPROVAL_REQUIRED' }) });
         },
     };
     const list = serviceDefinition({

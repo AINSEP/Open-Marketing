@@ -116,7 +116,7 @@ import { createNodeHttpListener, prepareStudioAssets, serveStudioAsset, type Htt
 import { bindServerDatabase, provisionWorkspace } from './database.js';
 import { createSqliteDataSchemaReader } from './data-schema.js';
 import { createSqlCollectionsHost } from '../collections/sql.js';
-import { loadMigrations } from './migrations.js';
+import { loadMigrations, migrateConnectorVault } from './migrations.js';
 import { runMigrations } from '../platform/jini-compat/db/src/index.js';
 import type { StudioAssetSource } from './studio-dev.js';
 import { createLocalAuth, localApprover, localFailure, ownerSignInRequired, parseLocalEnvironment, provisionLocalOwner, readLocalEndpoint, readLocalFile, writeLocalEndpoint, type LocalFilesystem } from './local-auth.js';
@@ -267,7 +267,7 @@ async function handleBootRequest(required: BootRequestInput): Promise<HttpRespon
     if (required.request.headers?.upgrade !== undefined) return handleUpgrade({ ...required, origin });
     if (isSandboxProxyRequest({ request: required.request })) return sandboxProxyResponse({ origin });
     if (required.hostedConnectors && required.request.method === 'GET' && required.request.path.startsWith(connectorOAuthPath + '/callback/'))
-        return completeConnectorBrowserSignIn({ request: required.request, hosted: required.hostedConnectors });
+        return completeConnectorBrowserSignIn({ request: required.request, hosted: required.hostedConnectors, observer: required.observer, context: ownerContext(required) });
     if (matchesRoute({ request: required.request, route: 'GET ' + oauthCallbackPath })) return handleOAuthBrowserCallback(required);
     if (matchesRoute({ request: required.request, route: 'GET /health' })) {
         return { status: 200, body: { ok: true, value: { ready: true, mode: 'local' } } };
@@ -414,6 +414,7 @@ export async function bootServer(required: {
         const database = bindServerDatabase({ native: resources.native, context, observer: required.observer });
         const migrations = await loadMigrations({ readSql: async ({ path }) => (await readLocalFile({ fs: required.io.fs,
             path: join(required.io.projectRoot, path), maxBytes: 1048576 })).toString('utf8') });
+        await migrateConnectorVault({ kernel: database.kernel, clock: required.clock });
         await runMigrations({ pool: database.pool, migrations }, { observer: database.observe });
         await provisionWorkspace({ database: database.workspace, scope: context.scope });
         observeBoot({ ...required, context, operation: 'server.boot.database', outcome: 'ready' });

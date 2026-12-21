@@ -1,6 +1,7 @@
+import { migrateConnectorVault } from '../src/composition/migrations.js';
 import { createMemoryConfirmationExchange } from '@open-marketing/safety';
 import { createOmTools } from '../src/om-tools.js';
-import { connectorCatalogDefinitions } from '../src/om-tools/connectors.js';
+import { connectorCatalogDefinitions, connectorFailure } from '../src/om-tools/connectors.js';
 import Database from 'better-sqlite3';
 import { readFileSync } from 'node:fs';
 import { createOAuthUrlGuard } from '@jini-ai/oauth';
@@ -20,9 +21,11 @@ const context = { scope: { ownerId: 'owner', workspaceId: 'workspace' }, princip
 it('stores a hosted connector, uses Jini DCR and signs in through a browser-bound callback', async () => {
     const native = new Database(':memory:');
     try {
-        native.exec(readFileSync(new URL('../migrations/0015_hosted_connectors.sql', import.meta.url), 'utf8'));
-        const observer = { observe() {} };
+        native.pragma('foreign_keys = ON');
+        const observer = { observe: vi.fn() };
         const { kernel } = bindServerDatabase({ native, context, observer });
+        await migrateConnectorVault({ kernel, clock: { now: () => 1000 } });
+        native.exec(readFileSync(new URL('../migrations/0015_hosted_connectors.sql', import.meta.url), 'utf8'));
         const fetchFn = vi.fn(async ({ url }: { url: URL | Request | string }, _init?: RequestInit) => {
             const path = new URL(String(url)).pathname;
             if (path.startsWith('/.well-known/oauth-protected-resource')) return Response.json({ resource: listing.remoteUrl, authorization_servers: [endpoint] });
@@ -48,8 +51,12 @@ it('stores a hosted connector, uses Jini DCR and signs in through a browser-boun
         expect(authorize.searchParams.get('code_challenge_method')).toBe('S256');
         const callbackRequest = { method: 'GET' as const, path: new URL(hosted.callback({ serverId: start.serverId })).pathname,
             query: { state: authorize.searchParams.get('state')!, code: 'fixture-code' } };
-        expect((await completeConnectorBrowserSignIn({ hosted, request: callbackRequest })).status).toBe(400);
-        const callback = await completeConnectorBrowserSignIn({ hosted, request: { ...callbackRequest, headers: { cookie: 'om_mcp_oauth=' + binding } } });
+        expect((await completeConnectorBrowserSignIn({ hosted, request: callbackRequest, context, observer })).status).toBe(400);
+        const browserRequest = { ...callbackRequest, headers: { cookie: 'om_mcp_oauth=' + binding } };
+        const invalid = await completeConnectorBrowserSignIn({ hosted, request: { ...browserRequest, query: { ...browserRequest.query, state: 'invalid' } }, context, observer });
+        expect(invalid).toMatchObject({ status: 400, body: expect.stringMatching(/^OAUTH_INVALID_STATE: /), contentType: 'text/plain; charset=utf-8' });
+        expect(observer.observe).toHaveBeenCalledWith(expect.objectContaining({ operation: 'connector.oauth.callback', outcome: 'OAUTH_INVALID_STATE' }));
+        const callback = await completeConnectorBrowserSignIn({ hosted, request: browserRequest, context, observer });
         expect(callback.status).toBe(303);
         expect(await hosted.oauth.tokenResolver.resolveAccessToken({ serverId: start.serverId })).toBe('fixture-token');
         expect(await hosted.installer.list()).toMatchObject([{ id: start.serverId, status: 'connected' }]);
@@ -158,3 +165,13 @@ async function verifySendApproval({ definitions, sent }: { definitions: readonly
         expect(sent.mock.calls.map(([name]) => name)).toEqual(['list_emails', 'draft_email', 'send_draft_email']);
     } finally { await tools.dispose({}); }
 }
+
+
+it('preserves coded connector errors and redacts sensitive text in uncoded failures', () => {
+    const coded = Object.assign(new Error('Connector approval is required.'), { code: 'CONNECTOR_APPROVAL_REQUIRED' });
+    expect(connectorFailure({ error: coded }).error.message).toBe('CONNECTOR_APPROVAL_REQUIRED: Connector approval is required.');
+    const adapterError = Object.assign(new Error('Provider failed for owner@example.com.'), { code: 'ADAPTER_FAILURE' });
+    const message = connectorFailure({ error: adapterError }).error.message;
+    expect(message).toContain('CONNECTOR_SERVICE_ERROR: Provider failed');
+    expect(message).not.toContain('owner@example.com');
+});

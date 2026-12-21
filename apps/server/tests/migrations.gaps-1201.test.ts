@@ -8,7 +8,7 @@ import { createKernelSqliteEventLog, type SqliteEventLogDatabase } from '../src/
 import type { KyselyKernel } from '@jini-ai/db/kernel';
 import type { CallContext } from '@open-marketing/contracts';
 import { bindServerDatabase } from '../src/composition/database.js';
-import { loadMigrations } from '../src/composition/migrations.js';
+import { loadMigrations, migrateConnectorVault } from '../src/composition/migrations.js';
 import { runMigrations, type Migration } from '../src/platform/jini-compat/db/src/index.js';
 import { removeStateRoot } from './state-root.js';
 
@@ -45,6 +45,7 @@ function openDatabase(required: { filename: string }) {
 
 async function openOlderDatabase(required: { version: number }, options: { filename?: string } = {}) {
     const database = openDatabase({ filename: options.filename ?? ':memory:' });
+    await migrateConnectorVault({ kernel: database.kernel, clock: { now: () => 1000 } });
     await runMigrations({ pool: database.pool, migrations: migrations.filter(({ version }) => version <= required.version) });
     return database;
 }
@@ -270,4 +271,19 @@ it('replays migrated assistant evidence and continues allocating durable cursors
         id: '2', event: 'ended', data: { kind: 'ended' }, recordedAt: 500,
     });
     expect(native.prepare("SELECT name FROM sqlite_master WHERE name = 'om_assistant_events'").all()).toEqual([]);
+});
+
+
+it('runs the published vault migration once before installing the scoped connector foreign keys', async () => {
+    const { native, kernel, pool } = openDatabase({ filename: ':memory:' });
+    const clock = { now: () => 1000 };
+    expect(await migrateConnectorVault({ kernel, clock })).toMatchObject({ applied: ['0000_secrets_vault_schema'] });
+    await runMigrations({ pool, migrations });
+    expect(await migrateConnectorVault({ kernel, clock })).toMatchObject({ alreadyApplied: ['0000_secrets_vault_schema'] });
+    expect(native.prepare("SELECT name FROM sqlite_master WHERE type = 'index' AND name LIKE 'secrets_vault_%' ORDER BY name").pluck().all())
+        .toEqual(['secrets_vault_default', 'secrets_vault_label', 'secrets_vault_lookup', 'secrets_vault_promotion']);
+    expect(native.prepare('PRAGMA foreign_key_check').all()).toEqual([]);
+    expect(() => native.prepare(`INSERT INTO external_mcp_servers (workspace_id, server_id, transport, auth_mode, enabled, oauth_secret_id, version, created_at, updated_at)
+        VALUES ('workspace', 'test', 'streamable_http', 'oauth', 1, 'missing', 1, 'now', 'now')`).run())
+        .toThrow(expect.objectContaining({ code: 'SQLITE_CONSTRAINT_FOREIGNKEY' }));
 });

@@ -2,12 +2,12 @@ import { useEffect, useMemo } from 'react';
 import type { useT } from '@jini-ai/ui';
 import { useConnectorCatalog, useConnectorInstaller, type ConnectorUiPorts } from '@jini-ai/connectors/react';
 import type { StudioApiPort, StudioRuntime } from '../../../shared/api/index.js';
-import { bindStudioConnectorCatalog, bindStudioConnectorInstaller } from './connector-catalog-api.js';
+import { bindStudioConnectorCatalog, bindStudioConnectorInstaller, connectorErrorText } from './connector-catalog-api.js';
 
 type ConnectorPorts = Pick<ConnectorUiPorts, 'catalog' | 'installer'>;
 
 async function unavailable(): Promise<never> {
-  throw new Error('The workspace server has no MCP connector service.');
+  throw new Error('CONNECTOR_INSTALLER_UNAVAILABLE: The workspace server has no MCP connector service.');
 }
 
 const unavailablePorts: ConnectorPorts = {
@@ -51,7 +51,8 @@ export function useWorkspaceConnectors({ ports, t, host }: { ports?: ConnectorPo
       communityBadge: t('Community publisher'),
       emptyState: t('No connectors found.'),
       loadingState: t('Loading connectors…'),
-      errorState: catalog.error?.message ?? t('The connector catalog is unavailable.'),
+      errorState: connectorErrorText({ message: catalog.error?.message ?? t('The connector catalog is unavailable.'),
+        code: catalog.error && 'code' in catalog.error ? catalog.error.code : undefined, fallbackCode: 'CONNECTOR_REGISTRY_UNAVAILABLE' }),
       invalidUrl: t('Enter a valid HTTPS MCP server URL.'),
       retryAction: t('Retry'),
       checkSignInAction: t('Check sign-in status'),
