@@ -26,7 +26,7 @@
     "calls": [
       {"name": "find_connector", "result": {"status": "completed", "output": {"connectors": [{"id": "dev.composio/gmail"}, {"id": "org.example/gmail"}]}}},
       {"name": "connect_connector", "result": {"status": "completed", "output": {"status": "needs_auth"}}},
-      {"name": "mcp_bfc8f5a3d512b42e_list_emails", "result": {"status": "completed"}}
+      {"name": "mcp_bfc8f5a3d512b42e_list_emails", "result": {"status": "completed", "output": {"content": [{"type": "text", "text": "Fixture subjects 1, 2, 3, 4, 5"}]}}}
     ],
     "operationReceipts": [
       {"name": "om_connectors_list", "state": {"status": "completed", "output": [{"id": "org-example-gmail-7470d7418c544680", "status": "connected"}]}},
