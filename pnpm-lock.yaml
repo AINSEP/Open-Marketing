@@ -17,8 +17,6 @@ overrides:
   semver@>=7.0.0 <7.8.6: 7.8.6
   '@mcp-ui/client>zod': ^4
 
-pnpmfileChecksum: sha256-0kAZabMeW7V5Fpk1UWOkXnYJ77UwtSgeW1ekJ0ctN8I=
-
 importers:
 
   .:
@@ -173,7 +171,7 @@ importers:
         version: 0.7.41(@jini-ai/core@0.7.41)(react@19.2.0)
       '@jini-ai/chat':
         specifier: 0.7.41
-        version: 0.7.41(68a199ea0b1ca73890a91db9ba23739d)
+        version: 0.7.41(cd8f73a8932594247ad6c27f2ff92341)
       '@jini-ai/cms':
         specifier: 0.7.41
         version: 0.7.41(express@5.2.1)(jsdom@27.2.0)(kysely@0.29.6)(react-dom@19.2.0(react@19.2.0))(react@19.2.0)(sharp@0.35.5(@types/node@24.10.1))
@@ -233,7 +231,7 @@ importers:
         version: 0.7.41(kysely@0.29.6)
       '@jini-ai/ui':
         specifier: 0.7.41
-        version: 0.7.41(@mcp-ui/client@7.1.1(@cfworker/json-schema@4.1.6)(react-dom@19.2.0(react@19.2.0))(react@19.2.0))(@types/react-dom@19.2.3(@types/react@19.2.6))(@types/react@19.2.6)(react-dom@19.2.0(react@19.2.0))(react@19.2.0)
+        version: 0.7.41(@mcp-ui/client@7.1.1(@cfworker/json-schema@4.1.6)(react-dom@19.2.0(react@19.2.0))(react@19.2.0))(@types/react-dom@19.2.3(@types/react@19.2.6))(@types/react@19.2.6)(react-dom@19.2.0(react@19.2.0))(react@19.2.0)(zod@4.6.7)
       '@modelcontextprotocol/sdk':
         specifier: 1.32.1
         version: 1.32.1(@cfworker/json-schema@4.1.6)(zod@4.6.7)
@@ -366,7 +364,7 @@ importers:
         version: 0.7.41(@jini-ai/core@0.7.41)(react@19.2.0)
       '@jini-ai/chat':
         specifier: 0.7.41
-        version: 0.7.41(68a199ea0b1ca73890a91db9ba23739d)
+        version: 0.7.41(cd8f73a8932594247ad6c27f2ff92341)
       '@jini-ai/connectors':
         specifier: 0.7.41
         version: 0.7.41(@jini-ai/mcp@0.7.41(@jini-ai/daemon@0.7.41(better-sqlite3@13.0.3)(express@5.2.1)(react-dom@19.2.0(react@19.2.0))(react@19.2.0)(typescript@5.9.3))(kysely@0.29.6)(react@19.2.0)(zod@4.6.7))(react@19.2.0)
@@ -390,7 +388,7 @@ importers:
         version: 0.7.41
       '@jini-ai/ui':
         specifier: 0.7.41
-        version: 0.7.41(@mcp-ui/client@7.1.1(@cfworker/json-schema@4.1.6)(react-dom@19.2.0(react@19.2.0))(react@19.2.0))(@types/react-dom@19.2.3(@types/react@19.2.6))(@types/react@19.2.6)(react-dom@19.2.0(react@19.2.0))(react@19.2.0)
+        version: 0.7.41(@mcp-ui/client@7.1.1(@cfworker/json-schema@4.1.6)(react-dom@19.2.0(react@19.2.0))(react@19.2.0))(@types/react-dom@19.2.3(@types/react@19.2.6))(@types/react@19.2.6)(react-dom@19.2.0(react@19.2.0))(react@19.2.0)(zod@4.6.7)
       '@jini-ai/ui-kit':
         specifier: 0.7.41
         version: 0.7.41(react-dom@19.2.0(react@19.2.0))(react@19.2.0)
@@ -1896,6 +1894,7 @@ packages:
       react: ^18.3.0 || ^19.0.0
       react-dom: ^18.3.0 || ^19.0.0
       shiki: ^1.24.4
+      zod: ^4.6.6
     peerDependenciesMeta:
       '@dnd-kit/core':
         optional: true
@@ -1908,6 +1907,8 @@ packages:
       '@tanstack/react-query':
         optional: true
       shiki:
+        optional: true
+      zod:
         optional: true
 
   '@jini-ai/voice@0.7.41':
@@ -5525,9 +5526,6 @@ packages:
     peerDependencies:
       zod: ^3.25.28 || ^4
 
-  zod@3.25.76:
-    resolution: {integrity: sha512-gzUt/qt81nXsFGKIFcC3YnfEAx5NkunCfnDlvuBSSFS02bcXu4Lmea0AFIUwbLWxWPx3d9p8S5QoaujKcNQxcQ==}
-
   zod@4.6.7:
     resolution: {integrity: sha512-g8W2D2kU6a8untc053fX1uVBKzM7yqAxW/3zwk83+6RyF2+SKOuV+c0wBDhUwzV1PaGapmZH+rmcUzPf+3CGwg==}
 
@@ -5538,9 +5536,9 @@ snapshots:
 
   '@acemir/cssom@0.9.31': {}
 
-  '@ag-ui/core@1.0.4(zod@3.25.76)':
+  '@ag-ui/core@1.0.4(zod@4.6.7)':
     optionalDependencies:
-      zod: 3.25.76
+      zod: 4.6.7
 
   '@asamuzakjp/css-color@4.1.2':
     dependencies:
@@ -6088,22 +6086,22 @@ snapshots:
     dependencies:
       '@jini-ai/core': 0.7.41
       '@jini-ai/protocol': 0.7.41
-      zod: 3.25.76
+      zod: 4.6.7
     optionalDependencies:
       react: 19.2.0
 
-  '@jini-ai/chat@0.7.41(68a199ea0b1ca73890a91db9ba23739d)':
+  '@jini-ai/chat@0.7.41(cd8f73a8932594247ad6c27f2ff92341)':
     dependencies:
-      '@ag-ui/core': 1.0.4(zod@3.25.76)
+      '@ag-ui/core': 1.0.4(zod@4.6.7)
       '@jini-ai/agent-runtime': 0.7.41(better-sqlite3@13.0.3)(kysely@0.29.6)(react-dom@19.2.0(react@19.2.0))(react@19.2.0)(typescript@5.9.3)
       '@jini-ai/core': 0.7.41
       '@jini-ai/db': 0.7.41(better-sqlite3@13.0.3)(react-dom@19.2.0(react@19.2.0))(react@19.2.0)
       '@jini-ai/diagnostics': 0.7.41(kysely@0.29.6)
       '@jini-ai/protocol': 0.7.41
       kysely: 0.29.6
-      zod: 3.25.76
+      zod: 4.6.7
     optionalDependencies:
-      '@jini-ai/ui': 0.7.41(@mcp-ui/client@7.1.1(@cfworker/json-schema@4.1.6)(react-dom@19.2.0(react@19.2.0))(react@19.2.0))(@types/react-dom@19.2.3(@types/react@19.2.6))(@types/react@19.2.6)(react-dom@19.2.0(react@19.2.0))(react@19.2.0)
+      '@jini-ai/ui': 0.7.41(@mcp-ui/client@7.1.1(@cfworker/json-schema@4.1.6)(react-dom@19.2.0(react@19.2.0))(react@19.2.0))(@types/react-dom@19.2.3(@types/react@19.2.6))(@types/react@19.2.6)(react-dom@19.2.0(react@19.2.0))(react@19.2.0)(zod@4.6.7)
       '@mcp-ui/client': 7.1.1(@cfworker/json-schema@4.1.6)(react-dom@19.2.0(react@19.2.0))(react@19.2.0)
       '@radix-ui/react-checkbox': 1.4.1(@types/react-dom@19.2.3(@types/react@19.2.6))(@types/react@19.2.6)(react-dom@19.2.0(react@19.2.0))(react@19.2.0)
       '@radix-ui/react-label': 2.1.17(@types/react-dom@19.2.3(@types/react@19.2.6))(@types/react@19.2.6)(react-dom@19.2.0(react@19.2.0))(react@19.2.0)
@@ -6351,7 +6349,7 @@ snapshots:
       react: 19.2.0
       react-dom: 19.2.0(react@19.2.0)
 
-  '@jini-ai/ui@0.7.41(@mcp-ui/client@7.1.1(@cfworker/json-schema@4.1.6)(react-dom@19.2.0(react@19.2.0))(react@19.2.0))(@types/react-dom@19.2.3(@types/react@19.2.6))(@types/react@19.2.6)(react-dom@19.2.0(react@19.2.0))(react@19.2.0)':
+  '@jini-ai/ui@0.7.41(@mcp-ui/client@7.1.1(@cfworker/json-schema@4.1.6)(react-dom@19.2.0(react@19.2.0))(react@19.2.0))(@types/react-dom@19.2.3(@types/react@19.2.6))(@types/react@19.2.6)(react-dom@19.2.0(react@19.2.0))(react@19.2.0)(zod@4.6.7)':
     dependencies:
       '@jini-ai/core': 0.7.41
       '@jini-ai/protocol': 0.7.41
@@ -6368,9 +6366,9 @@ snapshots:
       react: 19.2.0
       react-dom: 19.2.0(react@19.2.0)
       tailwind-merge: 2.6.1
-      zod: 3.25.76
     optionalDependencies:
       '@mcp-ui/client': 7.1.1(@cfworker/json-schema@4.1.6)(react-dom@19.2.0(react@19.2.0))(react@19.2.0)
+      zod: 4.6.7
     transitivePeerDependencies:
       - '@types/react'
       - '@types/react-dom'
@@ -10400,8 +10398,6 @@ snapshots:
   zod-to-json-schema@3.25.2(zod@4.6.7):
     dependencies:
       zod: 4.6.7
-
-  zod@3.25.76: {}
 
   zod@4.6.7: {}
 
