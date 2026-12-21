@@ -49,11 +49,16 @@
 @media (hover:hover) {
   .media-library .jini-media-card:not(:hover):not(:focus-within) .jini-media-card-edit { opacity:0 }
 }
-.media-library .jini-media-card-body { display:grid; grid-template-columns:minmax(0,1fr) auto; gap:var(--jini-space-1) var(--jini-space-2); padding:var(--jini-space-3) }
-.media-library .jini-media-card-title { grid-area:1 / 1; overflow:hidden; white-space:nowrap; text-overflow:ellipsis; font-size:var(--jini-font-size-base) }
-.media-library .jini-media-card-meta { grid-area:1 / 2 / span 2; align-self:center }
-.media-library .jini-media-card-size { grid-area:2 / 1; color:var(--jini-text-muted); font-size:var(--jini-font-size-sm) }
-.media-library .jini-media-card-meta,.media-library .jini-editor-actions { display:flex; gap:var(--jini-space-2); align-items:center; justify-content:space-between }
+/* Title gets the full card width; size and date share the second line with the bare Share and ⋯ icons. */
+.media-library .jini-media-card-body { display:grid; grid-template-columns:minmax(0,1fr) auto; align-items:center; gap:0 var(--jini-space-1); padding:var(--jini-space-3) var(--jini-space-2) var(--jini-space-2) var(--jini-space-3) }
+.media-library .jini-media-card-title { grid-column:1 / -1; margin:0; padding-inline-end:var(--jini-space-1); overflow:hidden; white-space:nowrap; text-overflow:ellipsis; font-size:var(--jini-font-size-base); line-height:1.3 }
+.media-library .jini-media-card-meta { grid-area:2 / 2; display:flex; align-items:center; gap:0 }
+.media-library .jini-media-card-meta > .media-share-trigger { order:-1 }
+.media-library .jini-media-card-size { grid-area:2 / 1; margin:0; overflow:hidden; white-space:nowrap; text-overflow:ellipsis; color:var(--jini-text-muted); font-size:var(--jini-font-size-sm) }
+.media-library .jini-editor-actions { display:flex; gap:var(--jini-space-2); align-items:center; justify-content:space-between }
+.media-batch-toolbar { display:flex; flex-wrap:wrap; align-items:center; gap:var(--jini-space-2); margin-block-end:var(--jini-space-3) }
+/* Nothing to select or empty: the batch actions would only point at an empty grid. */
+.media-library [role="tabpanel"]:not(:has(.jini-media-card)) .media-batch-toolbar { display:none }
 .media-library .jini-media-lightbox-media video { max-width:100%; max-height:75vh }
 .media-library .jini-media-lightbox[open] {
   inset-inline-end:var(--jini-dock-width, 0px);
