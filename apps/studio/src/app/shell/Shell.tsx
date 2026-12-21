@@ -55,9 +55,7 @@ export function Shell(props: ShellProps) {
         <DedicatedSettings shell={shell} host={props} />
         {shell.target === "browser" && <BrowserPage api={props.api} runtime={props.runtime} handoffOperationId={shell.handoffOperationId} />}
         {shell.target === "playground" && <Playground onOpenAssistant={shell.focusAssistant} onPrompt={shell.openPrompt} />}
-        {shell.target === "settings" && <LocalAccessSettings api={props.api} runtime={props.runtime} />}
-        {shell.target === "appearance" && props.charts && <ChartProviderPicker charts={props.charts} preference={chartPreference} />}
-        {shell.target === "settings" && shell.settingsReady && <ShellSettings shell={shell} host={props} />}
+        {shell.target === "settings" && shell.settingsReady && <ShellSettings shell={shell} host={props} chartPreference={chartPreference} />}
         {shell.target === "measure" && <MeasureSections tracking={<TrackingPage api={props.api} runtime={props.runtime} />} results={<><MeasurePage api={props.api} runtime={props.runtime} storage={props.appearance?.storage} />{shell.snapshot && <WorkspaceCanvas target="measure" snapshot={shell.snapshot} cards={shell.session.cards} onOpenChat={shell.openChat} api={props.api} runtime={props.runtime} />}</>} />}
         {shell.target === "activity" && <ActivitySections leads={<LeadsPage api={props.api} runtime={props.runtime} />} alerts={shell.snapshot && <AlertsFeed api={props.api} runtime={props.runtime} />} activity={shell.snapshot && <WorkspaceCanvas target="activity" snapshot={shell.snapshot} cards={shell.session.cards} onOpenChat={shell.openChat} api={props.api} runtime={props.runtime} />} />}
         {shell.marketplaceTarget && <MarketplacePage target={shell.marketplaceTarget} />}
@@ -88,7 +86,9 @@ function DedicatedSettings({ shell, host }: { shell: ReturnType<typeof useShell>
   }
 }
 
-function ShellSettings({ shell, host }: { shell: ReturnType<typeof useShell>; host: ShellProps }) {
+function ShellSettings({ shell, host, chartPreference }: {
+  shell: ReturnType<typeof useShell>; host: ShellProps; chartPreference: ReturnType<typeof useChartProviderPreference>;
+}) {
   const t = useT();
   const limits = shell.mode === 'connected' && host.api.tool;
   const allowance = shell.snapshot && <>
@@ -99,7 +99,10 @@ function ShellSettings({ shell, host }: { shell: ReturnType<typeof useShell>; ho
   </>;
   const contributions = shell.allowanceTab ? [{ id: 'allowance', label: t('Allowance'), content: allowance,
     icon: <PageTabIcon path="M12 3v18 M17 6H9a3 3 0 0 0 0 6h6a3 3 0 0 1 0 6H6" /> }] : [];
-  return <SettingsSections language={<WorkspaceLanguage {...host.language} />} contributions={contributions}
+  return <SettingsSections
+    localAccess={<LocalAccessSettings api={host.api} runtime={host.runtime} />}
+    chartRenderer={host.charts && <ChartProviderPicker charts={host.charts} preference={chartPreference} />}
+    language={<WorkspaceLanguage {...host.language} />} contributions={contributions}
     developer={<Events api={host.api} runtime={host.runtime} server={shell.server} />} />;
 }
 
