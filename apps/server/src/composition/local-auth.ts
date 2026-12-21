@@ -1,3 +1,4 @@
+import { signInStyles } from '../themes/sign-in.js';
 import { matchesRoute } from '../inbound/route-match.js';
 /** Local-only owner bootstrap. Persistent credentials are one private file, not a session store. */
 import { constants } from 'node:fs';
@@ -172,15 +173,17 @@ export function ownerSignInRequired({ request, message }: { request: HttpRequest
     if (request.method !== 'GET' || request.path.startsWith('/api/') || !wantsHtml)
         return { status: 401, body: localFailure({ code: 'unauthenticated', message }) };
     return { status: 401, contentType: 'text/html; charset=utf-8', headers: {
-        'content-security-policy': "default-src 'none'; frame-ancestors 'none'", vary: 'Accept',
+        'content-security-policy': `default-src 'none'; style-src 'sha256-${createHash('sha256').update(signInStyles).digest('base64')}'; frame-ancestors 'none'`, vary: 'Accept',
     }, body: `<!doctype html>
 <html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Sign in to Open Marketing</title>
+<style>${signInStyles}</style>
 <main><h1>Sign in to Open Marketing</h1>
 <p>This browser isn't signed in. The link may have expired or opened in another browser.</p>
 <h2>Get a new sign-in link</h2>
+<p>If you opened the desktop app, quit and reopen Open Marketing.</p>
 <ol><li>In the terminal where you started Open Marketing, press <kbd>Ctrl+C</kbd>.</li>
-<li>In the same terminal, run <code>npm run dev -- --no-open</code>.</li>
+<li>In the same terminal, run <code>npm run desktop:dev -- --browser --no-open</code>.</li>
 <li>Copy the new sign-in link from the terminal and paste it into the browser you want to use.</li></ol>
 </main></html>` };
 }
@@ -192,17 +195,40 @@ export function createLocalAuth(required: {
     const bootstrap = tokenSchema.parse(required.bootstrapToken);
     const studioToken = tokenSchema.parse(required.studioToken);
     const mcpToken = tokenSchema.parse(required.mcpToken);
-    const expiresAt = required.clock.now({}) + 60000;
+    let expiresAt = 0;
     let used = false;
 
     function ownerCookie({ origin }: { origin: string }): string {
         return `om_owner_${new URL(origin).port}=${studioToken}; HttpOnly; SameSite=Strict; Path=/`;
     }
 
+    function hasOwnerCookie({ request, origin }: { request: HttpRequest; origin: string }): boolean {
+        return sameToken({ expected: studioToken, candidate: cookieToken({ cookie: request.headers?.cookie, origin }) });
+    }
+
+    function bootstrapResponse(input: { request: HttpRequest; origin: string }): HttpResponse {
+        const valid = matchesRoute({ request: input.request, route: 'GET /bootstrap' }) && expiresAt > 0 && !used && required.clock.now({}) < expiresAt
+            && sameToken({ expected: bootstrap, candidate: input.request.query?.token });
+        if (!valid) return ownerSignInRequired({ request: input.request, message: 'Bootstrap is invalid, expired or already used' });
+        used = true;
+        return { status: 303, body: '', contentType: 'text/plain; charset=utf-8', headers: {
+            location: '/', 'set-cookie': ownerCookie(input), 'referrer-policy': 'no-referrer',
+        } };
+    }
+
     return {
+        sessionResponse(input: { request: HttpRequest; origin: string }): HttpResponse | undefined {
+            const { request } = input;
+            if (request.path === '/bootstrap') return bootstrapResponse(input);
+            if (matchesRoute({ request, route: 'GET /signin' }))
+                return hasOwnerCookie(input) ? { status: 303, body: '', headers: { location: '/' } }
+                    : ownerSignInRequired({ request, message: 'Owner authentication required' });
+            if (matchesRoute({ request, route: 'GET /api/safety/approval-session' }))
+                return { status: 200, headers: { 'cache-control': 'no-store' }, body: { ok: true, value: { signedIn: hasOwnerCookie(input) } } };
+            return undefined;
+        },
         verifyStudio(input: { request: HttpRequest; origin: string }): boolean {
-            const candidate = cookieToken({ cookie: input.request.headers?.cookie, origin: input.origin });
-            return sameToken({ expected: studioToken, candidate }) && input.request.headers?.origin === input.origin;
+            return hasOwnerCookie(input) && input.request.headers?.origin === input.origin;
         },
         verify(input: { request: HttpRequest; origin: string; bearerOnly?: true; requireCredentials?: boolean }): Outcome<void> {
             if (required.mode() === 'open' && !input.requireCredentials) return { ok: true, value: undefined };
@@ -216,19 +242,13 @@ export function createLocalAuth(required: {
                 return localFailure({ code: 'forbidden', message: 'Studio writes must use the local server origin' });
             return { ok: true, value: undefined };
         },
-        bootstrap(input: { request: HttpRequest; origin: string }): HttpResponse {
-            const valid = matchesRoute({ request: input.request, route: 'GET /bootstrap' }) && !used && required.clock.now({}) < expiresAt
-                && sameToken({ expected: bootstrap, candidate: input.request.query?.token });
-            if (!valid) return ownerSignInRequired({ request: input.request, message: 'Bootstrap is invalid, expired or already used' });
-            used = true;
-            return { status: 303, body: '', contentType: 'text/plain; charset=utf-8', headers: {
-                location: '/', 'set-cookie': ownerCookie(input), 'referrer-policy': 'no-referrer',
-            } };
-        },
         lockResponse({ origin }: { origin: string }): HttpResponse {
             return { status: 200, headers: { 'set-cookie': ownerCookie({ origin }), 'cache-control': 'no-store' },
                 body: { ok: true, value: { localAccess: 'locked', mcpToken } } };
         },
-        studioUrl(input: { origin: string }): string { return `${input.origin}/bootstrap?token=${bootstrap}`; },
+        studioUrl(input: { origin: string }): string {
+            if (expiresAt === 0) expiresAt = required.clock.now({}) + 180_000;
+            return `${input.origin}/bootstrap?token=${bootstrap}`;
+        },
     };
 }

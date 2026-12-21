@@ -62,6 +62,7 @@ export const routes = {
     z.strictObject({ accountId: idSchema, status: z.enum(["requested", "pending", "completed"]) }),
     z.strictObject({ accountId: idSchema, status: z.literal("failed"), error: appErrorSchema }),
   ]) },
+  resume: { method: "POST", path: "/api/safety/resume", schema: z.strictObject({ accountId: idSchema, status: z.literal("resumed") }) },
   acknowledgeAlert: { method: "POST", path: "/api/alerts/acknowledge", schema: z.strictObject({ status: z.literal("acknowledged") }) },
   allowance: { method: "GET", path: "/api/safety/allowance", schema: allowance },
   uploadAttachment: { method: 'POST', path: '/api/attachments', schema: chatAttachmentSchema },

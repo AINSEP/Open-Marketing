@@ -56,7 +56,7 @@ import { bindAudience } from '../src/composition/audience-segments.js';
 
 const expectedEffects = {
     om_status: 'none', om_approvals_list: 'none', integrations_plugin_secret_status: 'none',
-    om_browser_stop: 'local', om_browser_settings: 'local', om_browser_handoff: 'local',
+    om_resume_account: 'local', om_browser_stop: 'local', om_browser_settings: 'local', om_browser_handoff: 'local',
     om_browser_tabs: 'local', om_runs_cancel: 'local', 'page.click': 'local',
     om_message_send: 'external', integrations_disconnect: 'external', om_campaign_pause: 'external-stop',
 } as const;
@@ -332,6 +332,8 @@ function assertCatalogParity({ definitions }: { definitions: readonly OmToolDefi
     const mounted = mountedRouteVariants();
     expect(parityFailures({ mounted, definitions })).toEqual([]);
     expect(routeDispositions.get('POST /api/dev/events')).toMatchObject({ kind: 'exempt', reason: 'inbound-callback' });
+    expect(parityFailures({ mounted, definitions: definitions.filter(tool => tool.name !== 'om_resume_account') }))
+        .toEqual([expect.stringContaining('om_resume_account')]);
     for (const name of ['integrations_plugin_secret_clear', 'integrations_oauth_client_clear']) {
         expect(parityFailures({ mounted, definitions: definitions.filter(tool => tool.name !== name) })).toEqual([expect.stringContaining(name)]);
         expect(parityFailures({ mounted, definitions: definitions.map(tool => tool.name === name ? { ...tool, policy: 'write', effects: ['write'] } : tool) }))
@@ -593,6 +595,20 @@ describe('real feature catalog composition', () => {
             for (const name of ['om_contacts_resolve', 'om_forms_publish', 'om_jobs_get', 'om_jobs_list', 'om_jobs_cancel', 'om_workspaces_list', 'om_audit_list', 'om_creative_generate', 'om_creative_status', 'om_creative_cancel', 'om_measure_report_cac', 'om_paid_sending_allowance_set']) {
                 expect(definitions.some(tool => tool.name === name)).toBe(true);
             }
+        } finally { await f.close(); }
+    });
+    it('reviews the exact resume epoch and names the account in the approval', async () => {
+        const f = await fixture();
+        try {
+            const services = { ...f.services, accountLabel: async () => ({ ok: true as const, value: 'Sandbox Ads' }) };
+            const definitions = value({ result: await buildOmToolDefinitions({ context: f.agent, services }) });
+            const resume = definitions.find(tool => tool.name === 'om_resume_account');
+            expect(resume).toMatchObject({ ownerOnly: true, exactApproval: true, ownerRoute: 'resume' });
+            const input = { accountId: 'sandbox-account', haltEpoch: 1 };
+            expect(resume?.parse({ input })).toMatchObject({ ok: true, value: input });
+            expect(await resume?.prepareReview?.({ context: f.agent, input })).toMatchObject({ ok: true, value: {
+                reviewTitle: 'Resume ads on Sandbox Ads. Paused campaigns stay paused until you turn them on.',
+            } });
         } finally { await f.close(); }
     });
     it('calls real contacts, form publication/preview, visitor verification and privacy services', async () => {

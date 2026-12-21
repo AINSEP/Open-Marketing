@@ -140,6 +140,7 @@ export interface StudioApiPort {
   runStatus?(required: { runId: string; after?: number; signal?: AbortSignal; trace?: StudioTrace }): Promise<Outcome<{ runId: string; status: 'running' | 'completed' | 'cancelled' | 'interrupted'; usage?: import('@open-marketing/contracts').AssistantUsage }>>;
   events(required: { runId: string; after: number; signal: AbortSignal; trace?: StudioTrace }): AsyncIterable<RunEventDelivery>;
   cancel(required: { runId: string; reason: "owner" | "expired"; signal?: AbortSignal; trace?: StudioTrace }): Promise<Outcome<CancellationReceipt>>;
+  approvalSession?(required: { signal: AbortSignal }): Promise<Outcome<{ signedIn: boolean }>>;
   approve(required: { response: ApprovalResponse; signal?: AbortSignal; trace?: StudioTrace }): Promise<Outcome<{ status: "recorded" }>>;
   acknowledgeNavigation(required: { result: NavigationResult; trace?: StudioTrace }): Promise<Outcome<{ status: "recorded" }>>;
 }

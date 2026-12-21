@@ -17,7 +17,8 @@ function host({ tool }: { tool: NonNullable<StudioApiPort['tool']> }) {
 
 it('pauses ads through the same halt tool as the assistant', async () => {
   const calls: unknown[] = [];
-  const f = host({ tool: async ({ call }) => { calls.push(call);
+  const f = host({ tool: async ({ call }) => { if (call.name === 'om_safety_status') return { ok: true, value: { status: 'completed', output: { halted: false } } };
+    calls.push(call);
     return { ok: true, value: { status: 'completed', output: { haltId: 'halt', adAccountId: '123', epoch: 1, remoteStatus: 'pending' } } };
   } });
   try {
@@ -39,5 +40,28 @@ it('keeps the button disabled without a valid account and reports an unconfirmed
     expect(button.disabled).toBe(false);
     await userEvent.click(button);
     expect(await screen.findByText('The halt could not be confirmed. Read the account status before trying again.')).toBeDefined();
+  } finally { f.dispose(); }
+});
+
+it('shows the current halt and resumes its exact epoch through the shared tool', async () => {
+  const calls: unknown[] = [];
+  let halted = true;
+  const f = host({ tool: async ({ call }) => {
+    calls.push(call);
+    if (call.name === 'om_resume_account') {
+      halted = false;
+      return { ok: true, value: { status: 'completed', output: { accountId: '123', status: 'resumed' } } };
+    }
+    return { ok: true, value: { status: 'completed', output: { halted, ...(halted ? { halt: { epoch: 3, at: 1000 } } : {}) } } };
+  } });
+  try {
+    render(createElement(PauseAllAds, { api: f.api, runtime: f.runtime }));
+    await userEvent.type(screen.getByRole('textbox', { name: 'Ad account ID' }), '123');
+    expect(await screen.findByText('Halted')).toBeDefined();
+    expect(screen.getByText('Account dispatch is halted by the owner.')).toBeDefined();
+    expect((screen.getByRole('button', { name: 'Pause all ads' }) as HTMLButtonElement).disabled).toBe(true);
+    await userEvent.click(screen.getByRole('button', { name: 'Resume ads' }));
+    expect(await screen.findByText('Account resumed. Paused campaigns stay paused until you turn them on.')).toBeDefined();
+    expect(calls).toContainEqual(expect.objectContaining({ name: 'om_resume_account', input: { accountId: '123', haltEpoch: 3 } }));
   } finally { f.dispose(); }
 });

@@ -110,7 +110,7 @@ export function createSafetyRepository(required: RepoDependencies): SafetyRepoPo
   },
   async snapshot(input) {
    if (!validContext(input)) return failure({ code: "invalid_input", message: "Invalid context" });
-   return required.store.transact({ context: input.context, change: ({ state }) => snapshotInState({ state, context: input.context, accountId: input.accountId }) });
+   return required.store.read({ context: input.context, change: ({ state }) => snapshotInState({ state, context: input.context, accountId: input.accountId }) });
   },
   async reserve(input) {
    if (!validContext(input) || !dispatchRequestSchema.safeParse(input.request).success || !input.admission) return failure({ code: "invalid_input", message: "Verified admission required" });
@@ -131,6 +131,18 @@ export function createSafetyRepository(required: RepoDependencies): SafetyRepoPo
     state.halts[key] = receipt;
     appendJournal({ state, context: input.context, clock: required.clock, kind: "account_halted", operationId: receipt.haltId, value: receipt });
     return success({ value: receipt });
+   } });
+  },
+  async resume(input, options) {
+   if (!validContext({ context: input.context, ownerOnly: true })) return failure({ message: "Resume requires scoped owner" });
+   if (options?.signal?.aborted) return failure({ code: "cancelled", message: "Resume cancelled" });
+   return required.store.transact({ context: input.context, change: ({ state }) => {
+    const key = recordKey({ id: input.adAccountId });
+    const halt = state.halts[key];
+    if (halt?.epoch !== input.haltEpoch) return failure({ code: "conflict", message: "The reviewed halt is no longer current" });
+    delete state.halts[key];
+    appendJournal({ state, context: input.context, clock: required.clock, kind: "account_resumed", operationId: halt.haltId, value: halt });
+    return success({ value: { accountId: input.adAccountId, status: "resumed" } });
    } });
   },
   async getHalt(input) {
@@ -284,5 +296,9 @@ function snapshotInState(required: { state: SafetyState; context: CallContext; a
  const currencies = new Set(records.map(record => record.amount?.currency).filter(Boolean));
  if (currencies.size > 1 || !Number.isSafeInteger(reserved)) return failure({ message: "Snapshot currency or total is incomparable" });
  const currency = records.find(record => record.amount)?.amount?.currency ?? "USD";
- return success({ value: { scope: required.context.scope, revision: required.state.revision, halted: !!required.state.halts[recordKey({ id: required.accountId })], reserved: { minorUnits: reserved, currency }, settled: { minorUnits: 0, currency } } });
+ const halt = required.state.halts[recordKey({ id: required.accountId })];
+ const entry = halt && required.state.journal[halt.epoch - 1];
+ const at = entry?.kind === "account_halted" && entry.operationId === halt?.haltId ? entry.at : null;
+ return success({ value: { scope: required.context.scope, revision: required.state.revision, halted: Boolean(halt),
+  ...(halt ? { halt: { epoch: halt.epoch, at } } : {}), reserved: { minorUnits: reserved, currency }, settled: { minorUnits: 0, currency } } });
 }

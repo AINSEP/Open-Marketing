@@ -258,6 +258,7 @@ export function createSafetyService(required: Dependencies, optional: Options = 
   async prepareApproval(input, options) { return boundary({ runtime, context: input.context, operation: "safety.prepareApproval", execute: ({ context }) => prepare({ runtime, ...input, context }, options) }, options); },
   async authorizeDispatch(input, options) { return boundary({ runtime, context: input.context, operation: "safety.authorizeDispatch", execute: ({ context }) => dispatchLocked({ runtime, ...input, context, dispatch: async ({ permit }) => success({ value: permit }) }, options) }, options); },
   async withDispatch(input, options) { return boundary({ runtime, context: input.context, operation: "safety.withDispatch", execute: ({ context }) => dispatchLocked({ runtime, ...input, context }, options) }, options); },
+  async resumeAccount(input, options) { return boundary({ runtime, context: input.context, operation: "safety.resumeAccount", execute: ({ context }) => resumeLocked({ runtime, ...input, context }, options) }, options); },
   async haltAccount(input, options) { return boundary({ runtime, context: input.context, operation: "safety.haltAccount", execute: ({ context }) => haltLocked({ runtime, ...input, context }, options) }, options); },
   async authorizeHaltStop(input, options) { return boundary({ runtime, context: serviceContext(input), operation: "safety.authorizeHaltStop", execute: ({ context }) => stop({ runtime, ...input, context: asServiceContext({ context }) }, options) }, options); },
   async getGenerationAllowance(input, options) { return boundary({ runtime, context: input.context, operation: "safety.getGenerationAllowance", execute: ({ context }) => required.repo.getGenerationAllowance({ context }, options) }, options); },
@@ -273,21 +274,41 @@ export function createSafetyService(required: Dependencies, optional: Options = 
   async settleGeneration(input, options) { return boundary({ runtime, context: serviceContext(input), operation: "safety.settleGeneration", execute: ({ context }) => settleLocked({ runtime, context: asServiceContext({ context }), settlement: structuredClone(input.settlement) }, options) }, options); },
  };
 }
-/** Halt commits locally under the transport barrier. Later audit failure never clears the durable halt. @complexity O(1) queue plus bounded transaction. */
+/** Halt commits locally under the transport barrier. Later audit failure never clears the durable halt. */
 async function haltLocked(required: { runtime: Runtime; context: CallContext; adAccountId: string }, optional?: CallOptions): Promise<Outcome<import("./types.js").HaltReceipt>> {
  if (!idSchema.safeParse(required.adAccountId).success || !validContext({ context: required.context, ownerOnly: true })) return failure({ message: "Halt requires scoped owner" });
- const lock = await required.runtime.dependencies.accountLocks.acquire({ purpose: "halt", context: required.context, accountId: required.adAccountId }, optional);
- if (!lock.ok) return lock;
- try {
-  const halted = await required.runtime.dependencies.repo.halt({ context: required.context, adAccountId: required.adAccountId }, optional);
+ const { runtime, context, adAccountId } = required;
+ return withAccountLock({ ...required, purpose: "halt", execute: async () => {
+  const halted = await runtime.dependencies.repo.halt({ context, adAccountId }, optional);
   if (!halted.ok) return halted;
-  const audited = await required.runtime.dependencies.audit.record({ context: required.context, operationId: halted.value.haltId, outcome: "local_halt_remote_pending" }, optional);
+  const audited = await runtime.dependencies.audit.record({ context, operationId: halted.value.haltId, outcome: "local_halt_remote_pending" }, optional);
   return audited.ok ? halted : audited;
- } finally {
-  const released = await required.runtime.dependencies.accountLocks.release({ lockId: lock.value.lockId });
-  if (!released.ok) throw new Error("Safety barrier release failed");
- }
+ } }, optional);
 }
+
+/** Serialize with halt, spend handoff and any in-flight stop from the active halt epoch. */
+async function resumeLocked(required: import("./types.js").ResumeAccount & { runtime: Runtime }, optional?: CallOptions): Promise<Outcome<import("./types.js").ResumeReceipt>> {
+ const { runtime, context, adAccountId, haltEpoch } = required;
+ if (!idSchema.safeParse(adAccountId).success || !Number.isSafeInteger(haltEpoch) || haltEpoch < 1 || !validContext({ context, ownerOnly: true }))
+  return failure({ message: "Resume requires a scoped owner and a reviewed halt epoch" });
+ return withAccountLock({ ...required, purpose: "dispatch", execute: () => runtime.dependencies.repo.resume({ context, adAccountId, haltEpoch }, optional) }, optional);
+}
+
+async function withAccountLock<T>({ runtime, context, adAccountId, purpose, execute }: {
+ runtime: Runtime; context: CallContext; adAccountId: string; purpose: "dispatch" | "halt"; execute(): Promise<Outcome<T>>;
+}, optional?: CallOptions): Promise<Outcome<T>> {
+ const locks = runtime.dependencies.accountLocks;
+ const lock = await locks.acquire({ purpose, context, accountId: adAccountId }, optional);
+ if (!lock.ok) return lock;
+ try { return await execute(); }
+ finally { await releaseAccountLock({ locks, lockId: lock.value.lockId }); }
+}
+
+async function releaseAccountLock({ locks, lockId }: { locks: Runtime["dependencies"]["accountLocks"]; lockId: string }): Promise<void> {
+ const released = await locks.release({ lockId });
+ if (!released.ok) throw new Error("Safety barrier release failed");
+}
+
 /** Generation calls enter the generic approval/barrier path; one exact request carries quote and configuration. @complexity O(g+n log n), bounded transactions. */
 async function reserveGeneration(required: { runtime: Runtime; context: CallContext; authorization: GenerationAuthorization }, optional?: CallOptions): Promise<Outcome<GenerationReservation>> {
  const authorization = required.authorization;
