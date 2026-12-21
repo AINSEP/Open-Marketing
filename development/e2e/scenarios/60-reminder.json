@@ -15,7 +15,7 @@
     {"after": "om_workspace_current", "resultIncludes": ["{{endDay}}", "UTC"],
       "calls": [{"name": "execute_delegated_tool", "input": {
         "toolId": "om_calendar_create_event", "input": {
-          "title": "Check the results", "start": "{{tomorrowDay}}T08:00:00Z", "timeZone": "UTC"
+          "title": "Check the results", "start": "{{tomorrowDay}}T08:00:00", "timeZone": "UTC"
         }
       }}]},
     {"after": "om_calendar_create_event", "text": ["I added Check the results to Calendar for tomorrow at 8:00 AM."]}
