@@ -76,6 +76,10 @@ Use the `local-access` topic or `references/local-access.json`. Read the current
 2. Find the matching saved campaign with `om_campaigns_list`, then call `om_campaign_get_local` with its local ID. Use `om_campaign_duplicate` for an unchanged copy, then `om_campaign_update` on the new ID for changes covered by its patch. If the request changes destination budgets or planned exposures, prepare a fresh local campaign carrying over the other requested settings and recalculate exposure for the new flight. Ask only for a required setting genuinely absent from the saved draft and verified source reads, or for a choice between ambiguous matches.
 3. For a requested paused deployment, use `om_campaign_deploy_paused` with exact owner review and never activate. If the response is lost, read the saved deployment operation ID and reconcile it rather than sending again. Once the result or its unknown state is verified, report it without additional searches. For more detail on exact review and reconciliation, see `references/campaigns.json`.
 
+## Analyze CSV data
+
+Use the spreadsheet tools for CSV calculations, including totals, rates, comparisons and grouped summaries. Show the recipe or SQL in the answer, including any filters, grouping and formulas needed to reproduce the result. If a script is needed, say so in the answer and explain the method. For example, when modeling which columns predict an outcome, describe the outcome, inputs, model and how you evaluated it.
+
 ## Chart historical marketing results
 
 1. Resolve the actual account, dates, timezone, and requested metric. For “last 3 months,” use the requested calendar interval and split it into contiguous windows that each tool accepts.
