@@ -252,8 +252,7 @@ function useSidebar(required: ShellProps & { target: StudioNavigationTarget; cha
     toggle: () => setClosed(value => value.includes(group.label) ? value.filter(label => label !== group.label) : [...value, group.label]),
     links: group.targets.filter(route => route !== 'settings' || required.settingsReady).map(route => link({ route })),
   }));
-  const group = navigation.find(group => group.targets.includes(required.target));
-  return { rail: effectiveRail, toggleRail, primary: NAV_TOP.map(route => link({ route })), groups, groupLabel: group && t(group.label),
+  return { rail: effectiveRail, toggleRail, primary: NAV_TOP.map(route => link({ route })), groups,
     toggleLabel: effectiveRail ? t("Expand sidebar") : t("Collapse sidebar") };
 }
 

@@ -15,16 +15,19 @@ export interface TopBarProps {
   readonly api: StudioApiPort;
   /** The assistant toggle mounts here, so the dock owns its own button, label and focus return. */
   readonly toggleRef: RefCallback<HTMLElement>;
+  /** The page title sits in the bar itself; the shell moves focus to it after each navigation. */
+  readonly heading: { readonly label: string; readonly description: string; readonly ref: Ref<HTMLHeadingElement> };
 }
 
-/** Thin bar above the page: history on the left; status, assistant and settings on the right. It sits inside the main column, so the open dock never covers it. */
+/** Thin bar above the page: history and the page title on the left; status, assistant and settings on the right. It sits inside the main column, so the open dock never covers it. */
 export function TopBar(props: TopBarProps) {
   const t = useT();
   return <div className="topbar" role="group" aria-label={t('Top bar')}>
     <div className="history-nav" role="group" aria-label={t('History')}>
-      <button className="history-button" type="button" onClick={props.history.back} disabled={!props.history.canBack} aria-label={t('Back')} title={t('Back')} data-agent-element={HISTORY_BACK_HANDLE} data-agent-label={t('Back')} data-agent-role="button"><TopBarIcon markup={NAV_ICONS.back} /></button>
-      <button className="history-button" type="button" onClick={props.history.forward} disabled={!props.history.canForward} aria-label={t('Forward')} title={t('Forward')} data-agent-element={HISTORY_FORWARD_HANDLE} data-agent-label={t('Forward')} data-agent-role="button"><TopBarIcon markup={NAV_ICONS.forward} /></button>
+      <button className="topbar-button history-button" type="button" onClick={props.history.back} disabled={!props.history.canBack} aria-label={t('Back')} title={t('Back')} data-agent-element={HISTORY_BACK_HANDLE} data-agent-label={t('Back')} data-agent-role="button"><TopBarIcon markup={NAV_ICONS.back} /></button>
+      <button className="topbar-button history-button" type="button" onClick={props.history.forward} disabled={!props.history.canForward} aria-label={t('Forward')} title={t('Forward')} data-agent-element={HISTORY_FORWARD_HANDLE} data-agent-label={t('Forward')} data-agent-role="button"><TopBarIcon markup={NAV_ICONS.forward} /></button>
     </div>
+    <header className="page-heading"><h1 tabIndex={-1} ref={props.heading.ref}>{props.heading.label}</h1>{props.heading.description && <p>{props.heading.description}</p>}</header>
     <div className="topbar-actions">
       {props.connection.state === 'connected' ? null : <span className="mode-badge" role="status" data-state={props.connection.state}>{props.connection.badge}</span>}
       <span className="topbar-chat-slot" ref={props.toggleRef} />
