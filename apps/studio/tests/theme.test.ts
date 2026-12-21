@@ -174,3 +174,10 @@ it('caps full-page chat transcript rows and gives workspace content a token-base
   expect(chat).toMatch(/\.om-jini-chat\.chat-page \.jini-message-list > \.jini-message\s*\{[^}]*max-inline-size:/);
   expect(shell).toMatch(/\.canvas-content\s*\{[^}]*padding:var\(--jini-space-6\) var\(--jini-space-gutter\)/);
 });
+
+it('uses the same theme fill across the whole report total row and clips month event labels instead of wrapping them', () => {
+  const report = readFileSync(new URL('../src/widgets/om-chat/A2uiSurface.css', import.meta.url), 'utf8');
+  const calendar = readFileSync(new URL('../src/pages/calendar/ui/calendar.css', import.meta.url), 'utf8');
+  expect(report).toMatch(/\.om-report tfoot :is\(th,td\) \{[^}]*background: var\(--om-chart-surface-2\)/);
+  expect(calendar).toMatch(/\[data-view="month"\][^{]+\{[^}]*text-overflow: ellipsis/);
+});

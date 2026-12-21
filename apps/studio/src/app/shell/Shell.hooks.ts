@@ -110,10 +110,12 @@ function useShellPageFocus({ originalTarget, navigation }: { originalTarget: Stu
     navigation.select({ target: 'settings' });
   };
   useEffect(() => {
+    const canvas = headingRef.current?.closest('main');
+    if (canvas) canvas.scrollTop = 0;
     if (originalTarget !== 'settings' && returnToSettings.current) {
       returnToSettings.current = false;
       settingsRef.current?.focus();
-    } else headingRef.current?.focus();
+    } else headingRef.current?.focus({ preventScroll: true });
     navigation.rendered({ target: originalTarget });
     return navigation.subscribe({ listener: () => {
       if (navigation.getSnapshot() === originalTarget) navigation.rendered({ target: originalTarget });
@@ -140,8 +142,8 @@ function useChatRoute({ target, navigation }: { target: StudioNavigationTarget; 
   const [sampleSelection, setSampleSelection] = useState(() => pickerSelection({ settings: null, runtimes: runtimeInventory({ sample: true, settings: null }) }));
   const focusChat = useCallback(() => { requestFocus(current => current + 1); }, []);
   useEffect(() => {
-    if (fullPageChat) { focusChat(); return () => setChatOpen(false); }
-    if (target === 'playground') setChatOpen(true);
+    if (fullPageChat) focusChat();
+    if (fullPageChat || target === 'playground') setChatOpen(true);
   }, [target, fullPageChat, focusChat]);
   const openChat = ({ sampleSelection }: { sampleSelection?: ChatPaneAgentSelection }): void => {
     if (sampleSelection) setSampleSelection(sampleSelection);

@@ -32,7 +32,7 @@
 .om-report .jini-ui-data-table th { background: var(--om-chart-surface-2); border-block: 1px solid var(--jini-border) }
 .om-report .jini-ui-data-table tbody tr { background: var(--jini-panel-bg) }
 .om-report .jini-ui-data-table tbody tr:hover { background: var(--jini-accent-soft) }
-.om-report tfoot :is(th,td) { font-weight: 600; border-block: 1px solid var(--jini-border) }
+.om-report tfoot :is(th,td) { background: var(--om-chart-surface-2); font-weight: 600; border-block: 1px solid var(--jini-border) }
 .om-report tfoot tr > :is(th,td) { border-bottom: none; color: var(--jini-text); position: static }
 
 .om-report > * { grid-area: 1 / 1; min-width: 0 }
