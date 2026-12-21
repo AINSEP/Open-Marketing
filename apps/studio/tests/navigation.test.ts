@@ -110,3 +110,8 @@ it('captures initial and committed screen views, ignoring stale/duplicate acknow
   expect(() => route.rendered({ target: 'creative' })).not.toThrow(); expect(route.getSnapshot()).toBe('creative'); route.dispose();
   route.rendered({ target: 'settings' }); expect(track).toHaveBeenCalledTimes(3);
 });
+
+it('shows Slides under Office in the default navigation', () => {
+  const office = navigationGroups({ contributions: [] }).find(group => group.label === 'OFFICE');
+  expect(office?.targets).toContain('/slides');
+});

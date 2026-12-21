@@ -201,6 +201,9 @@ it('inspects the complete boot registry, including bundled plug-ins, without dis
         expect(registered.map(({ id }) => id)).toEqual(expect.arrayContaining([
             'om_status', 'site_guide', 'search_components', 'describe_component', 'assistant_render_ui', 'assistant_chart_surface',
         ]));
+        expect(registered.map(({ id }) => id)).toEqual(expect.arrayContaining([
+            'deck.list', 'deck.get', 'deck.create', 'deck.add_slide', 'deck.update_slide', 'deck.export',
+        ]));
         expect(registered.some(({ id }) => id.startsWith('addon_agent_plugin_'))).toBe(true);
         expect(registered.some(({ id }) => id.startsWith('vendor_'))).toBe(true);
         expect(schemaOmitted).toEqual([]);
