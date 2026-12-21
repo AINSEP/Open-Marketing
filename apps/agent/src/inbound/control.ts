@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { startRunSchema, cancelRunSchema, eventSubscriptionSchema, parseBoundary, parseCliProviderEnvQuery, notImplemented } from "@open-marketing/contracts";
+import { startRunSchema, cancelRunSchema, eventSubscriptionSchema, parseBoundary, parseCliProviderEnvQuery, notImplemented, idSchema } from "@open-marketing/contracts";
 import type { Outcome, ServiceControlCredential } from "@open-marketing/contracts";
 import type { HttpRequest, HttpResponse, JiniRuntimePort } from "../ports.js";
 export interface ControlAuthPort { verify(required: { supplied: string | undefined; credential: ServiceControlCredential }): Outcome<void> }
@@ -14,11 +14,20 @@ async function routeControl(required: { request: HttpRequest; runtime: JiniRunti
  const { request } = required;
  if (request.method === "GET" && request.path === "/internal/v1/health") return healthResponse(required);
  if (request.method === 'GET' && request.path === '/internal/v1/cli-runtimes') return inventoryControl(required);
+ if (request.method === 'POST' && request.path === '/internal/v1/live-chats/close') return closeLiveChatControl(required);
  if (request.method === "POST" && request.path === "/internal/v1/runs") return startControl(required);
  if (request.method === "POST" && /^\/internal\/v1\/runs\/[^/]+\/cancel$/.test(request.path)) return cancelControl(required);
  if (request.method === "GET" && /^\/internal\/v1\/runs\/[^/]+\/events$/.test(request.path)) return eventControl(required);
 
  return { status: 501, body: notImplemented({ operation: "agent.control.route" }) };
+}
+
+const closeLiveChatSchema = z.strictObject({ chatId: idSchema, principalId: idSchema });
+
+async function closeLiveChatControl(required: { request: HttpRequest; runtime: JiniRuntimePort }): Promise<HttpResponse> {
+ const parsed = parseBoundary({ schema: closeLiveChatSchema, input: required.request.body });
+ if (!parsed.ok) return { status: 400, body: parsed };
+ return runtimeResponse({ outcome: await required.runtime.closeLiveChat?.(parsed.value) ?? notImplemented({ operation: 'agent.live-chats.close' }) });
 }
 
 /** Health reports configured runtime availability without invoking the runtime. */

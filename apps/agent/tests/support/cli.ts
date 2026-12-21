@@ -13,11 +13,11 @@ import { createAgentExecutor, createInMemoryEventLog, createRunLifecycle } from 
 import type { AssistantContext, CliLaunch, RunEvent, StartRunRequest } from '@open-marketing/contracts';
 import type { AgentExecutorRuntimePorts } from '@jini-ai/daemon/ports/runtime';
 import { createNodeCliExecutorPorts } from '../../src/composition/serve.js';
-import { createCliRuntime } from '../../src/runtime/cli.js';
+import { createCliExecutors, createCliRuntime } from '../../src/runtime/cli.js';
 import { createModelRuntime, type ModelClient } from '../../src/runtime/model.js';
 
 type CliDependencies = Parameters<typeof createCliRuntime>[0];
-type Slots = ReturnType<CliDependencies['agentRuntime']['strategies']['for']>;
+type Slots = ReturnType<Parameters<typeof createCliExecutors>[0]['agentRuntime']['strategies']['for']>;
 type StdioFixture = { registration: CliDependencies['stdioRegistration']; spawn: AgentExecutorRuntimePorts['spawn'];
  prepareBridge: CliDependencies['prepareBridge']; preparePermission: NonNullable<Slots['mcpBridge']>['prepare'] };
 
@@ -25,11 +25,11 @@ export const locked: Omit<CliLaunch, 'runtimeId' | 'pluginId' | 'pluginRevision'
  permissionMode: 'restricted', nativeToolAccess: false, cliParity: false, settingSources: [],
  nativeCapabilities: { shell: false, fileWrite: false, userMcp: false, subagents: false, userSettings: false, web: false, workflows: false, loginEnvironment: false },
 };
-export function cliRequest(required: { runId?: string } = {}): StartRunRequest {
- const runId = required.runId ?? 'run'; const scope = { ownerId: 'owner', workspaceId: 'workspace' };
- return { protocolVersion: 1, runId, agentInstanceId: 'agent', conversationId: 'chat', runBearer: 'fixture-run-bearer'.padEnd(64, 'x'), prompt: 'Offline synthetic turn',
+export function cliRequest(required: { runId?: string; conversationId?: string } = {}): StartRunRequest {
+ const runId = required.runId ?? 'run'; const conversationId = required.conversationId ?? 'chat'; const scope = { ownerId: 'owner', workspaceId: 'workspace' };
+ return { protocolVersion: 1, runId, agentInstanceId: 'agent', conversationId, runBearer: 'fixture-run-bearer'.padEnd(64, 'x'), prompt: 'Offline synthetic turn',
   context: { scope, principal: { kind: 'agent', runId, agentInstanceId: 'agent' }, runId, correlationId: 'correlation', traceId: 'trace' },
-  grant: { protocolVersion: 1, grantId: 'grant', runId, agentInstanceId: 'agent', conversationId: 'chat', scope,
+  grant: { protocolVersion: 1, grantId: 'grant', runId, agentInstanceId: 'agent', conversationId, scope,
    capabilities: ['context', 'events', 'tools', 'cli'], expiresAt: 301000, authenticationEpoch: 1000, revoked: false } };
 }
 function cliChild(required: { pid: number; prompts: string[] }) {
@@ -39,8 +39,26 @@ function cliChild(required: { pid: number; prompts: string[] }) {
  return child;
 }
 
+function replyOnLivePipe({ child, mcp }: { child: ReturnType<typeof cliChild>; mcp: unknown[] }): void {
+ const send = (frame: object) => child.stdout.write(JSON.stringify(frame) + '\n');
+ child.stdin.on('data', chunk => {
+  for (const line of String(chunk).trim().split('\n')) {
+   const frame = JSON.parse(line);
+   if (frame.type === 'control_request') {
+    if (frame.request.subtype === 'mcp_set_servers') mcp.push(frame.request.servers.jini);
+    send({ type: 'control_response', response: { subtype: 'success', request_id: frame.request_id, response: {} } });
+   }
+   if (frame.type === 'user') {
+    send(frame);
+    send({ type: 'stream_event', event: { type: 'content_block_delta', index: 0, delta: { type: 'text_delta', text: 'Live reply' } } });
+    send({ type: 'result', subtype: 'success', is_error: false, session_id: '019eef4f-7409-7c82-bebe-30504eed3959', result: 'Live reply' });
+   }
+  }
+ });
+}
+
 /** Same OM runtime contract with either a structural executor or published Jini subprocess adapter. */
-export async function cliFixture(required: { adapter: 'structural' | 'jini'; runtimeId?: string; model?: string; bridgeFails?: boolean; cwd?: string; home?: string; store?: string;
+export async function cliFixture(required: { adapter: 'structural' | 'jini'; live?: boolean; runtimeId?: string; model?: string; bridgeFails?: boolean; cwd?: string; home?: string; store?: string;
  messages?: AssistantContext['messages']; prepareBridge?: CliDependencies['prepareBridge']; deferCloseOnStop?: boolean;
  observer?: CliDependencies['observer']; exitDeadline?: ModelClient['deadline'];
  executorOptions?: NonNullable<Parameters<typeof createAgentExecutor>[1]>;
@@ -52,7 +70,7 @@ export async function cliFixture(required: { adapter: 'structural' | 'jini'; run
  await mkdir(root); await mkdir(join(home, '.codex'), { recursive: true });
  const nativeOwner = createNativeAgentRuntime({ env: { PATH: '/offline', HOME: home, USER: 'offline-user', CODEX_HOME: join(home, '.codex'), OM_AGENT_CONTROL_TOKEN: 'must-not-inherit', ANTHROPIC_API_KEY: 'server-only-key' } }, { codexSessionStoreDir: store });
  const runtimeId = required.runtimeId ?? 'codex';
- nativeOwner.state.capabilities.set(runtimeId, { effort: true, partialMessages: true, settingSources: true, chrome: true });
+ nativeOwner.state.capabilities.set(runtimeId, { effort: true, partialMessages: true, settingSources: true, chrome: true, ...(required.live ? { sessionName: true, replayUserMessages: true } : {}) });
  const def = nativeOwner.getAgentDef({ id: runtimeId })!;
  const plugin = ({ claude: 'anthropic', antigravity: 'google' } as Record<string, string>)[runtimeId] ?? 'openai';
  const manifest = JSON.parse(readFileSync(new URL('../../../../content/agent-plugins/' + plugin + '/plugin.json', import.meta.url), 'utf8'));
@@ -68,13 +86,13 @@ export async function cliFixture(required: { adapter: 'structural' | 'jini'; run
  const entered = Promise.withResolvers<void>(); const ended = Promise.withResolvers<void>();
  let launchError: unknown;
  const launches: { command: string; argv: readonly string[]; env: NodeJS.ProcessEnv; cwd?: string }[] = [];
- const prompts: string[] = [];
+ const prompts: string[] = []; const mcp: unknown[] = [];
  const stopped: number[][] = []; let bridgeClosed = 0; let factories = 0; let prepared = 0;
  let child = cliChild({ pid: 123456, prompts });
  const children = [child];
- const finishProcess = ({ code, deferClose }: { code: number; deferClose?: boolean }): void => {
-  child.exitCode = code; child.stdout.end(); child.stderr.end(); child.emit('exit', code, null);
-  if (!deferClose) child.emit('close', code, null);
+ const finishProcess = ({ code, deferClose, process = child }: { code: number; deferClose?: boolean; process?: typeof child }): void => {
+  process.exitCode = code; process.stdout.end(); process.stderr.end(); process.emit('exit', code, null);
+  if (!deferClose) process.emit('close', code, null);
  };
  const ports = createNodeCliExecutorPorts({ hostEnv: native.hostEnv });
  const stdio = await required.stdio?.({ home, ports });
@@ -88,13 +106,15 @@ export async function cliFixture(required: { adapter: 'structural' | 'jini'; run
    }
    if (launches.length > 1) { child = cliChild({ pid: child.pid + 2, prompts }); children.push(child); }
    const spawned = child;
+   if (required.live) replyOnLivePipe({ child: spawned, mcp });
    queueMicrotask(() => { spawned.emit('spawn'); entered.resolve(); });
    return spawned as unknown as ChildProcess;
   },
   processes: stdio ? ports.processes : {
-   async listProcessSnapshots() { return [{ pid: child.pid, ppid: 1, command: 'offline parent' }, { pid: child.pid + 1, ppid: child.pid, command: 'offline descendant' }]; },
+   async listProcessSnapshots() { return children.filter(process => process.exitCode === null).flatMap(process => [{ pid: process.pid, ppid: 1, command: 'offline parent' }, { pid: process.pid + 1, ppid: process.pid, command: 'offline descendant' }]); },
    async stopProcesses({ pids }) {
-    const ids = pids.map(Number); stopped.push(ids); finishProcess({ code: 1, deferClose: required.deferCloseOnStop });
+    const ids = pids.map(Number); stopped.push(ids);
+    for (const process of children.filter(process => ids.includes(process.pid))) finishProcess({ code: 1, deferClose: required.deferCloseOnStop, process });
     return { alreadyStopped: false, forcedPids: [], matchedPids: ids, remainingPids: [], stoppedPids: ids };
    },
    async waitForProcessExit() { return true; },
@@ -104,11 +124,9 @@ export async function cliFixture(required: { adapter: 'structural' | 'jini'; run
  const catalog = { models: [{ id: model, label: model, identityKind: 'concrete' as const }], source: 'offline-fallback' as const,
   freshness: 'offline-fallback' as const, fetchedAt: '2026-11-04T00:00:00Z', expiresAt: '2026-11-05T00:00:00Z', coverage: 'configured' as const, launchFingerprint: 'offline' , diagnostics: [] };
  const bindings = createAgentRuntimeBindings({ runtime: native });
+ const executorRuns: { factory: number; liveChat: unknown }[] = [];
  const launchEnvs: (NodeJS.ProcessEnv | undefined)[] = [];
- const cli = createCliRuntime({ native, lifecycle, agentIds: required.agentIds ?? [runtimeId], observer: required.observer, loginEnvironment: required.loginEnvironment, providerEnvSource: required.providerEnvSource,
-  exitDeadline: required.exitDeadline ?? (() => ({ signal: AbortSignal.timeout(5000), dispose() {} })),
-  attachmentFiles: { mkdir, mkdtemp, writeFile, rm }, cwd: required.cwd ?? root, system: 'Use OM tools.', executorRuntime,
-  stdioRegistration: stdio?.registration,
+ const executors = createCliExecutors({ native, lifecycle, executorRuntime, stdioRegistration: stdio?.registration,
   agentRuntime: { ...bindings,
    strategies: stdio ? { for: input => ({ ...bindings.strategies.for(input), mcpBridge: { prepare: stdio.preparePermission } }) } : bindings.strategies,
    defs: { ...bindings.defs, async ensureCapabilities() {} },
@@ -117,9 +135,8 @@ export async function cliFixture(required: { adapter: 'structural' | 'jini'; run
     return { model, catalog, resolution: { status: 'resolved', id: model, source: 'offline-fallback', resolvedAt: catalog.fetchedAt, launchFingerprint: 'offline' } };
    } },
   },
-  async prepareBridge(input) { prepared++; if (required.bridgeFails) throw new Error('private bridge failure'); return (stdio?.prepareBridge ?? required.prepareBridge)?.(input) ?? bridge; },
   createExecutor(input, options) {
-   factories++;
+   const factory = ++factories;
    if (required.adapter === 'jini') {
     const executor = createAgentExecutor(input, { ...options, ...required.executorOptions });
     return { ...executor, async run(args, launchOptions) {
@@ -128,12 +145,19 @@ export async function cliFixture(required: { adapter: 'structural' | 'jini'; run
     } };
    }
    return { async run(run, launchOptions) {
+    executorRuns.push({ factory, liveChat: launchOptions?.liveChat });
     prompts.push(run.prompt); launchEnvs.push(launchOptions?.env);
     input.lifecycle.onCancelRequested({ runId: run.runId, listener: () => {
      stopped.push([child.pid, child.pid + 1]); void input.lifecycle.finish({ runId: run.runId, status: 'cancelled', code: null, signal: null, resumable: false });
     } }); entered.resolve();
    }, async sendUserMessage() { return 'unsupported'; }, claimUserMessages() { return []; } };
   },
+ });
+ const cli = createCliRuntime({ native, lifecycle, agentIds: required.agentIds ?? [runtimeId], observer: required.observer, loginEnvironment: required.loginEnvironment, providerEnvSource: required.providerEnvSource,
+  exitDeadline: required.exitDeadline ?? (() => ({ signal: AbortSignal.timeout(5000), dispose() {} })),
+  attachmentFiles: { mkdir, mkdtemp, writeFile, rm }, cwd: required.cwd ?? root, system: 'Use OM tools.', executors,
+  stdioRegistration: stdio?.registration,
+  async prepareBridge(input) { prepared++; if (required.bridgeFails) throw new Error('private bridge failure'); return (stdio?.prepareBridge ?? required.prepareBridge)?.(input) ?? bridge; },
  });
  let id = 0; const publications: RunEvent[] = []; const deadlineController = new AbortController();
  const request = cliRequest();
@@ -146,7 +170,7 @@ export async function cliFixture(required: { adapter: 'structural' | 'jini'; run
   executeTool: async () => ({ ok: true, value: { status: 'completed', output: { from: 'OM' } } }),
  };
  const runtime = createModelRuntime({ clock: { now: () => 1000 }, ids: { next: () => 'id-' + ++id }, client, cli });
- return { runtime, cli, client, native, lifecycle, detection, request, context, get child() { return child; }, root, home, store, launches, launchEnvs, prompts, publications, stopped, prepared: () => prepared, factories: () => factories, bridgeClosed: () => bridgeClosed,
+ return { runtime, cli, executors, client, mcp, native, lifecycle, detection, request, context, get child() { return child; }, root, home, store, launches, launchEnvs, executorRuns, prompts, publications, stopped, prepared: () => prepared, factories: () => factories, bridgeClosed: () => bridgeClosed,
   get entered() {
    return Promise.race([entered.promise, ended.promise.then(() => {
     const payload = publications.at(-1)?.payload;
@@ -166,7 +190,7 @@ export async function cliFixture(required: { adapter: 'structural' | 'jini'; run
    await lifecycle.finish({ runId, status: code === 0 ? 'succeeded' : 'failed', code, signal: null, resumable: false }, { sessionRef });
   },
   async close() {
-   deadlineController.abort(); await runtime.dispose({}); await nativeOwner.dispose({});
+   deadlineController.abort(); await runtime.dispose({}); await executors.closeLiveChats({ shutdown: true }); await nativeOwner.dispose({});
    for (const process of children) { process.stdin.destroy(); process.stdout.destroy(); process.stderr.destroy(); }
    await rm(directory, { recursive: true, force: true });
   },
