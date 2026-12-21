@@ -26,8 +26,8 @@
   min-width: 0;
   min-height: 0;
   gap: var(--jini-space-2);
-  margin: 0 0 calc(-1 * var(--jini-border-width));
-  padding: var(--jini-space-2) 0 var(--jini-space-3);
+  margin: 0;
+  padding: var(--jini-space-2) var(--jini-space-1) var(--jini-space-3);
   border: 0;
   border-bottom: 2px solid transparent;
   border-radius: 0;
@@ -43,16 +43,13 @@
 }
 .om-tabs .om-tab:hover { background: none; color: var(--jini-panel-text); }
 .om-tabs .om-tabs-strip .om-tab--active {
-  border-bottom-color: var(--jini-primary);
+  border-bottom-color: var(--jini-accent-strong);
   background: none;
-  color: var(--jini-primary);
+  color: var(--jini-accent-strong);
 }
 .om-tab-label { white-space: nowrap; }
 /* Optional muted count after the label. */
 .om-tab-count { color: var(--jini-muted); font-size: var(--jini-font-size-xs); font-variant-numeric: tabular-nums; }
-/* Not-yet-open sections: muted contents (the tab surface stays opaque), still selectable. */
-.om-tabs--soon .om-tab > * { opacity: .55; }
-.om-tabs--soon .om-tab:hover > *, .om-tabs--soon .om-tabs-strip .om-tab--active > * { opacity: .85; }
 .om-tab-soon {
   flex-shrink: 0;
   margin-inline-start: auto;
@@ -70,7 +67,7 @@
 .om-tabpanel[hidden] { display: none; }
 .om-tabs .om-tab:focus-visible {
   outline: 2px solid var(--jini-primary);
-  outline-offset: 2px;
+  outline-offset: -3px;
   border-radius: var(--jini-radius-sm);
 }
 .om-tabpanel:focus-visible { outline: 2px solid var(--jini-primary); outline-offset: 2px; }
