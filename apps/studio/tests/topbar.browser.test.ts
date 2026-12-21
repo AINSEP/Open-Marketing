@@ -159,8 +159,8 @@ it.skipIf(!existsSync(executablePath))('wraps long media titles above the Share 
     await heading.waitFor();
     const dimensions = await heading.evaluate(element => ({ width: element.clientWidth, text: element.scrollWidth }));
     expect(dimensions.text).toBeLessThanOrEqual(dimensions.width);
-    const card = page.locator('.jini-media-card').filter({ has: heading });
-    expect(await card.getByRole('button', { name: 'Share', exact: true }).isVisible()).toBe(true);
+    const card = page.getByRole('tabpanel', { name: 'Library' }).locator('.jini-media-card').filter({ hasText: title });
+    await card.getByRole('button', { name: 'Share', exact: true }).waitFor();
   } }, { setup: input => setupHttpFixture(input, { responses: {
     '/api/studio/snapshot': { ok: true, value: { ...snapshot, mode: 'connected' } },
     '/api/media?limit=100&status=active': { ok: true, value: { items: [asset], cursor: null } },
@@ -173,5 +173,13 @@ it.skipIf(!existsSync(executablePath))('keeps inactive Marketplace tab text at t
     await page.getByRole('link', { name: 'Creators', exact: true }).click();
     const label = page.getByRole('tab', { selected: false }).getByText('Influencers', { exact: true });
     expect(await label.evaluate(element => getComputedStyle(element).opacity)).toBe('1');
+  } });
+}, 60_000);
+
+it.skipIf(!existsSync(executablePath))('shows the Chat page title in the top bar', async () => {
+  await withStudio({ async verify({ page }) {
+    await page.getByRole('link', { name: 'Chat', exact: true }).click();
+    const heading = page.getByRole('group', { name: 'Top bar' }).getByRole('heading', { name: 'Chat', level: 1 });
+    await heading.waitFor({ timeout: 3000 });
   } });
 }, 60_000);

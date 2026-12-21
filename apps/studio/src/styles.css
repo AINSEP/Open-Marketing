@@ -162,7 +162,7 @@
 .memory-dialog .jini-resources-table { width:100%; border-collapse:collapse; font-size:var(--jini-font-size-sm) }
 .memory-dialog .jini-resources-table th, .memory-dialog .jini-resources-table td { padding:4px 8px; text-align:left }
 .memory-dialog .jini-resources-table__num { text-align:right }
-.visually-hidden,.workspace-main[data-agent-page="/chat"] .page-heading { position:absolute; width:1px; height:1px; margin:-1px; padding:0; overflow:hidden; clip:rect(0 0 0 0); white-space:nowrap; border:0 }
+.visually-hidden { position:absolute; width:1px; height:1px; margin:-1px; padding:0; overflow:hidden; clip:rect(0 0 0 0); white-space:nowrap; border:0 }
 .connection { display:flex; align-items:center; gap:6px; min-width:0 }
 .status-dot { width:6px; height:6px; flex-shrink:0; border-radius:var(--jini-radius-circle); background:var(--jini-success) }
 .connection[data-state=loading] .status-dot { background:var(--jini-warning) }
