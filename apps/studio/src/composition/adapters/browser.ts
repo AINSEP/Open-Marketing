@@ -63,7 +63,14 @@ export function browserRoutes(required: { host: Window }): BrowserRoutePort {
       }
       catch { return { ok: false, error: { code: "unavailable", message: "Browser route update failed", retryable: false } }; }
     },
-    listen(input) { required.host.addEventListener("hashchange", input.listener); return () => required.host.removeEventListener("hashchange", input.listener); },
+    listen({ listener }) {
+      host.addEventListener('hashchange', listener);
+      host.addEventListener('popstate', listener);
+      return () => {
+        host.removeEventListener('hashchange', listener);
+        host.removeEventListener('popstate', listener);
+      };
+    },
   };
 }
 
