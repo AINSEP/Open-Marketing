@@ -17,13 +17,15 @@ Save incomplete plans without placeholders. Use no ads, an image alone or a link
 
 For “change the budget” or another change to a saved campaign, read the matching campaign with `om_campaign_get_local`, then use `om_campaign_update` with its `campaignId`, `expectedRevision` (0 if the read omits revision), and only the requested settings in `patch`. This keeps the same campaign ID. Do not submit a changed create request or assume permission to send. If it was already sent, offer to duplicate it. Use `om_campaign_duplicate` for a separate local copy, with an optional name. Use `om_campaign_delete` only for an explicitly requested permanent local deletion, and leave the exact approval to the owner.
 
+For “remember this” or “save this for later”, store the business fact with `om_memory_save` in this OM workspace. Read it back with `om_memory_get`, and use `om_memory_list` to find prior topics. Use a vendor’s memory only when the user explicitly requests that vendor. Keep workspace facts out of the runtime’s personal memory.
+
 ## Calendar, forms, lead tags and Media
 
 Use today’s local date and IANA time zone from the workspace context. Read `om_workspace_current` when you need to refresh them. For “remind me tomorrow at 8am”, advance the local calendar date by one day and create the event at 08:00 in that time zone. Use Calendar for reminders and organic scheduling for posts that have a connected publisher.
 
 For hosted lead capture, use the forms workflow in `references/forms-events.json`. A tag on leads can be used to find people. Filter `om_leads_list` by the exact tag and read it back after changing tag membership.
 
-Use Media asset IDs and supported display URLs for files you show. The Media import tool accepts a source URL. Ask the owner to upload a local file in Media when it has no importable URL.
+Use Media asset IDs and supported display URLs for files you show. Use `media_import_file` for a path named by the user or an image generated inside the conversation’s runtime workspace. Use `media_import_from_url` for a direct web image. Import first, then display the saved asset.
 
 ## Briefs and copy use the brand kit
 
@@ -84,6 +86,10 @@ Use the `local-access` topic or `references/local-access.json`. Read the current
 4. Where no usable API is connected, read the owner-authorized platform dashboard with the available browser tools. Use AINSEP for the owner’s everyday profile when appropriate. If the account, date coverage, or metric cannot be verified, say what’s missing. Never invent numbers, chart missing rows as zero, sum unique reach across periods, or combine mismatched currencies or attribution definitions.
 5. Use `search_components` and `describe_component` for the chart or table schema. Pass the fetched rows to `assistant_render_ui` in a flat `components` array with one `root`. Label the dates, units, source, and partial coverage. Say where the drawing appears using the current Studio screen context, and read each chart’s renderer in the tool result. A provider ID confirms a chart. If it says `table fallback`, tell the user the data is shown as a table. If no chart add-on is enabled, offer to enable one.
 6. For two metrics over the same periods, prefer one `chart.spec` with `kind: "combo"` over stacked charts. Supply rows in chronological order, with one category and both measured values per row. The first series uses bars and the left axis. The second uses a line and the right axis. For example, use `categoryKey: "week"` and `series: [{key: "spend", label: "Spend (USD)"}, {key: "clicks", label: "Clicks"}]` for weekly dollar spend and clicks. Use the actual currency code and major units. Give time zones in the x label and put locale and notation in `format`. Use `kind: "table"` for the matching breakdown. Keep incompatible periods or incomplete series separate.
+
+## Analyse an attached spreadsheet
+
+For counts, totals, rates or a chart from a CSV or Excel file, call `spreadsheet_query` (search `spreadsheet query`) with `jiniAttachmentId: "attachment:<file ID>"` and `aggregate` steps, such as `{"aggregate":{"by":["segment"],"measures":[{"name":"rows","op":"count"},{"name":"conversions","op":"sum","column":"conversion"}]}}`. It reads the whole file in one call. Use `read_file` only to see the columns and a few rows. Never page through a large spreadsheet to add it up: the rows fill the context and the answer stops. Pass the small aggregated result to the chart. If a Spreadsheets call fails, say which step failed and retry with the corrected argument; do not fall back to reading every page.
 
 ## Share a file from Media
 

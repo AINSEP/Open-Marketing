@@ -16,6 +16,7 @@ import { createToolInvocation } from './invocation.js';
 import { createToolApproval } from './approval.js';
 import type { WorkTrace } from '../composition/work-trace.js';
 import { createOperationLifecycle } from './operation-lifecycle.js';
+import { observeOperationFailure } from './operation-observation.js';
 
 type Prepared = { operation: Operation; definition: OmToolDefinition; context: CallContext; signal?: AbortSignal };
 
@@ -112,7 +113,10 @@ export function createOmTools(required: Dependencies): OmTools {
     async function reserveAndDispatch(input: { context: CallContext; call: ToolCall; definition: OmToolDefinition; digest: string; signal?: AbortSignal }): Promise<Outcome<ToolResult>> {
         const { definition } = input;
         const policy = reviewedDispatchPolicy(input);
-        if (!policy.ok) return policy;
+        if (!policy.ok) {
+            observeOperationFailure({ observer: required.observer, operation: input, name: 'om.tools.refused', failure: policy.error });
+            return policy;
+        }
         const operation = freezeOperation({ ...input, policy: policy.value, clock: required.clock });
         const retained = await retain({ operation });
         if (!retained.ok) return retained;

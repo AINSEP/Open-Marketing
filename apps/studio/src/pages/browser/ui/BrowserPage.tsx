@@ -75,8 +75,9 @@ function TabRow(props: BrowserTabRow) {
   const t = useT();
   const site = props.tab.origin ?? t("Unknown page");
   const mine = props.tab.controller === 'user';
+  const control = mine ? t("You are in control") : props.stopped ? t("Stopped") : t("Assistant in control");
   return <li>
-    <span><strong>{site}</strong> <span className="om-browser-muted">{mine ? t("You are in control") : t("Assistant in control")}</span></span>
+    <span><strong>{site}</strong> <span className="om-browser-muted">{control}</span></span>
     <button type="button" ref={props.focusRef} data-agent-element={props.handle} onClick={props.onToggle}
       aria-label={mine ? t("Hand back {site}", { site }) : t("Take over {site}", { site })}>{mine ? t("Hand back") : t("Take over")}</button>
   </li>;

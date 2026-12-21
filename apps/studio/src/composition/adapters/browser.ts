@@ -35,17 +35,42 @@ function browserTimers(required: { host: Window }): TimerPort {
     },
   };
 }
-/** Same-document hash routes are allowlisted before browser history is touched. */
+/** Studio pathnames carry the page; the existing hash carries Studio tab and selection state. */
 export function browserRoutes(required: { host: Window }): BrowserRoutePort {
+  const { host } = required;
   return {
-    read() { return required.host.location.hash.slice(1); },
+    read() {
+      const { hash, pathname } = host.location;
+      if (hash) return hash.slice(1);
+      const route = studioNavigationTargetSchema.safeParse(pathname);
+      return route.success ? route.data : pathname.slice(1);
+    },
     write(input): Outcome<StudioNavigationTarget> {
       const parsed = studioNavigationTargetSchema.safeParse(input.target);
       if (!parsed.success) return { ok: false, error: { code: "invalid_input", message: "Unsupported browser route", retryable: false } };
-      try { required.host.location.hash = parsed.data + (input.query ? '?' + input.query : ''); return { ok: true, value: parsed.data }; }
+      try {
+        const { pathname, search, hash } = host.location;
+        const target = '/' + parsed.data.replace(/^\//u, '');
+        const route = '#' + parsed.data + (input.query ? '?' + input.query : '');
+        if (pathname !== target || hash !== route) {
+          host.history.pushState(host.history.state, '', target + search + route);
+          // pushState does not fire hashchange. Existing tab and history consumers still observe the route.
+          const change = host.document.createEvent('Event');
+          change.initEvent('hashchange', false, false);
+          host.dispatchEvent(change);
+        }
+        return { ok: true, value: parsed.data };
+      }
       catch { return { ok: false, error: { code: "unavailable", message: "Browser route update failed", retryable: false } }; }
     },
-    listen(input) { required.host.addEventListener("hashchange", input.listener); return () => required.host.removeEventListener("hashchange", input.listener); },
+    listen({ listener }) {
+      host.addEventListener('hashchange', listener);
+      host.addEventListener('popstate', listener);
+      return () => {
+        host.removeEventListener('hashchange', listener);
+        host.removeEventListener('popstate', listener);
+      };
+    },
   };
 }
 

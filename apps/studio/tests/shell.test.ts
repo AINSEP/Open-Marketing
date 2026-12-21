@@ -605,7 +605,7 @@ it("collapses each group with the keyboard and keeps Creative navigable", async 
     expect(screen.getByRole("link", { name: "Dashboard" }).getAttribute("href")).toBe("#workspaces");
     await user.keyboard(" "); expect(group.getAttribute("aria-expanded")).toBe("true");
     const creative = screen.getByRole("link", { name: "Creative" });
-    expect(creative.textContent).not.toContain("Soon"); expect(creative.querySelector("svg")?.getAttribute("stroke-width")).toBe("1.75");
+    expect(creative.textContent).toContain("Soon"); expect(creative.querySelector("svg")?.getAttribute("stroke-width")).toBe("1.75");
     creative.focus(); await user.keyboard("{Enter}");
     expect(host.route()).toBe("creative"); expect(creative.getAttribute("aria-current")).toBe("page");
     expect(document.activeElement).toBe(screen.getByRole("heading", { name: "Creative", level: 1 }));
@@ -790,3 +790,13 @@ it('opens each dedicated settings page from the assistant and marks its sidebar 
     }
   } finally { await f.dispose(); }
 }, 20000);
+
+it('keeps process memory diagnostics out of the workspace menu', () => {
+  const host = testStudio();
+  try {
+    host.props.api.memory = async () => ({ ok: false, error: { code: 'unavailable', message: 'Unavailable', retryable: false } });
+    render(createElement(Shell, host.props));
+    fireEvent.click(screen.getByRole('button', { name: 'Workspace menu' }));
+    expect(within(screen.getByRole('menu')).queryByText('Memory use')).toBeNull();
+  } finally { host.dispose(); }
+});

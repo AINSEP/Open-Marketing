@@ -1,0 +1,34 @@
+import { readFile } from 'node:fs/promises';
+import { expect, it } from 'vitest';
+import { runAttachmentDefinition, runFileResult } from '../src/om-tools/run-attachments.js';
+
+const attachmentId = '52e3ad41-8900-4ce2-b641-4a00ec9930eb';
+const page = { header: ['segment', 'conversion'], rows: [['Mens E-Mail', '1']] };
+const csv = ({ nextCursor }: { nextCursor?: string }) => ({ ok: true as const, name: 'hillstrom.csv', mime: 'text/csv', size: 3_964_977,
+    content: { kind: 'csv' as const, ...page, ...(nextCursor === undefined ? {} : { nextCursor }) } });
+
+// Root: a 64k-row CSV was paged into the model ten times and the run stopped; nothing pointed it at spreadsheet_query.
+it('points a spreadsheet that continues past one page at spreadsheet_query with the attachment ID', () => {
+    const outcome = runFileResult({ result: csv({ nextCursor: '2000' }), attachmentId });
+    expect(outcome.ok && outcome.value.guidance).toContain(`"attachment:${attachmentId}"`);
+    expect(outcome.ok && outcome.value.guidance).toContain('spreadsheet_query');
+});
+
+it('adds no guidance when the whole spreadsheet fits in one page', () => {
+    const outcome = runFileResult({ result: csv({}), attachmentId });
+    expect(outcome.ok && outcome.value.guidance).toBeUndefined();
+});
+
+it('flags a workbook sheet that continues', () => {
+    const result = { ok: true as const, name: 'book.xlsx', mime: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', size: 9,
+        content: { kind: 'workbook' as const, sheets: [{ name: 'Sheet1', ...page, nextCursor: '2000' }] } };
+    const outcome = runFileResult({ result, attachmentId });
+    expect(outcome.ok && outcome.value.guidance).toContain('spreadsheet_query');
+});
+
+it('tells the model to aggregate spreadsheets instead of paging them', async () => {
+    const definition = runAttachmentDefinition({ read: async () => ({ ok: true, value: { ...csv({}), untrusted: true } }) as never });
+    expect(definition.description).toContain('use spreadsheet_query');
+    const playbook = await readFile(new URL('../../../content/agent-plugins/om-playbook/skills/om-playbook/SKILL.md', import.meta.url), 'utf8');
+    expect(playbook).toContain('## Analyse an attached spreadsheet');
+});

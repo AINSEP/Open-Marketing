@@ -141,12 +141,13 @@ export function useBrowserPage(required: BrowserPageProps) {
     if (controller && !busy) void choose({ pluginId, signal: controller.signal });
   }
   const settings = state?.settings;
+  const stopped = settings?.stopped ?? false;
   const effectiveId = settings?.backendPluginId;
   const options = (backends ?? []).map(item => ({ value: item.pluginId, label: item.label }));
   const effectiveOption = options.find(item => item.value === effectiveId);
   const backend = effectiveId ? effectiveOption?.label ?? (form?.pluginId === effectiveId ? form.label : effectiveId) : '';
   if (effectiveId && !effectiveOption) options.unshift({ value: effectiveId, label: backend });
-  const tabs = (state?.tabs ?? []).map(tab => ({ tab, focusRef: tab.tabId === handoffTab && tab.controller === 'user' ? handbackRef : undefined, handle: handle({ prefix: 'browser-handoff', value: tab.tabId }), onToggle: () => { void command({ command: tab.controller === 'user' ? { kind: 'handback', tabId: tab.tabId } : { kind: 'handoff', body: { tabId: tab.tabId, op: 'take_over' } } }); } }));
+  const tabs = (state?.tabs ?? []).map(tab => ({ tab, stopped, focusRef: tab.tabId === handoffTab && tab.controller === 'user' ? handbackRef : undefined, handle: handle({ prefix: 'browser-handoff', value: tab.tabId }), onToggle: () => { void command({ command: tab.controller === 'user' ? { kind: 'handback', tabId: tab.tabId } : { kind: 'handoff', body: { tabId: tab.tabId, op: 'take_over' } } }); } }));
   const sites = Object.entries(settings?.sites ?? {}).sort(([a], [b]) => a.localeCompare(b))
     .map(([origin, mode]) => ({ origin, mode, handle: handle({ prefix: 'browser-site-remove', value: origin }), onRemove: () => { void command({ command: { kind: 'sites', body: { url: origin, mode: 'allow' } } }); } }));
   const postingAccounts = Object.entries(state?.postingAccounts ?? {}).sort(([a], [b]) => a.localeCompare(b))
@@ -157,7 +158,7 @@ export function useBrowserPage(required: BrowserPageProps) {
       onValueChange, onChange: (event: ChangeEvent<HTMLInputElement>) => onValueChange({ value: event.currentTarget.value }) };
   });
   return {
-    busy, error: error && t(error), ready, stopped: settings?.stopped ?? false, backend, backends, tabs, sites, postingAccounts,
+    busy, error: error && t(error), ready, stopped, backend, backends, tabs, sites, postingAccounts,
     onStop: () => { void command({ command: { kind: 'stop' } }); }, onResume: () => { void command({ command: { kind: 'resume' } }); },
     siteForm: { url: site.url, mode: site.mode, onSubmit: addSite, options: [{ value: 'read', label: t('Read only') }, { value: 'block', label: t('Blocked') }],
       onUrl: (event: ChangeEvent<HTMLInputElement>) => { const url = event.target.value; setSite(current => ({ ...current, url })); },

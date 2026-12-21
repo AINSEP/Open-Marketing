@@ -29,7 +29,11 @@ export function useHistoryNav(required: { host?: HistoryHost | null; doc?: Docum
     if (!host) return undefined;
     const listener = (): void => setTrail(previous => advanceTrail({ trail: previous, hash: host.location.hash }));
     host.addEventListener('hashchange', listener);
-    return () => host.removeEventListener('hashchange', listener);
+    host.addEventListener('popstate', listener);
+    return () => {
+      host.removeEventListener('hashchange', listener);
+      host.removeEventListener('popstate', listener);
+    };
   }, [host]);
   const back = useCallback((): void => { host?.history.back(); }, [host]);
   const forward = useCallback((): void => { host?.history.forward(); }, [host]);
