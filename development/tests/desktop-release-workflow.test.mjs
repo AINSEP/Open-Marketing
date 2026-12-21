@@ -9,6 +9,10 @@ const repo = fileURLToPath(new URL('../..', import.meta.url));
 const workflow = parse(readFileSync(join(repo, '.github/workflows/desktop-release.yml'), 'utf8'));
 const { build, publish } = workflow.jobs;
 const runs = ({ steps }) => steps.flatMap(({ run }) => run ? [run] : []);
+// The build matrix comes from the plan job's shell rows, so a manual dispatch can build macOS only.
+const planScript = workflow.jobs.plan.steps.find(({ id }) => id === 'matrix').run;
+const planRows = name => JSON.parse(`[${planScript.match(new RegExp(`^\\s*${name}='(.*)'$`, 'm'))[1]}]`);
+const include = [...planRows('mac'), ...planRows('win')];
 
 it('runs on desktop-v tags and manual dispatch only', () => {
  expect(Object.keys(workflow.on).sort()).toEqual(['push', 'workflow_dispatch']);
@@ -17,10 +21,15 @@ it('runs on desktop-v tags and manual dispatch only', () => {
 });
 
 it('builds the three installers on their own runners, with fixed asset names', () => {
- const { include } = build.strategy.matrix;
+ expect(build.strategy.matrix.include).toBe('${{ fromJSON(needs.plan.outputs.matrix) }}');
  expect(include.map(({ os }) => os)).toEqual(['macos-15', 'macos-15-intel', 'windows-2022']);
  expect(include.map(({ asset }) => asset).sort()).toEqual(Object.values(releaseAssets).sort());
  expect(build.strategy['fail-fast']).toBe(false);
+});
+
+it('builds only the macOS rows when platforms is mac', () => {
+ expect(planScript).toContain('if [ "$PLATFORMS" = "mac" ]; then echo "matrix=[$mac]"');
+ expect(planRows('mac').map(({ name }) => name)).toEqual(['mac-arm64', 'mac-x64']);
 });
 
 it('builds the desktop snapshot the way desktop-build.yml does, then packages and smoke-tests', () => {
@@ -73,7 +82,7 @@ const stage = build.steps.find(({ name }) => name === 'Stage the installer and i
 const mergeScript = 'development/scripts/merge-latest-mac.mjs';
 
 it('gives each mac job a per-architecture manifest name, so the second job cannot overwrite the first', () => {
- expect(build.strategy.matrix.include.map(({ name, arch }) => `${name}:${arch}`)).toEqual(['mac-arm64:arm64', 'mac-x64:x64', 'windows-x64:x64']);
+ expect(include.map(({ name, arch }) => `${name}:${arch}`)).toEqual(['mac-arm64:arm64', 'mac-x64:x64', 'windows-x64:x64']);
  expect(stage.run).toContain('cp latest-mac.yml "upload/latest-mac-$ARCH.yml"');
  expect(stage.run).not.toMatch(/cp latest-mac\.yml upload\/?\s*$/m);
  expect(stage.run).toContain('grep -q "url: $zip" latest-mac.yml');
