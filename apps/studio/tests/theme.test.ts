@@ -167,3 +167,10 @@ it('connects theme-pack materials, metric colors and pill-tab text through token
   const shell = readFileSync(new URL('../src/app/shell/Shell.tsx', import.meta.url), 'utf8');
   expect(shell).toContain('strokeWidth={1.75}');
 });
+
+it('caps full-page chat transcript rows and gives workspace content a token-based page inset', () => {
+  const chat = readFileSync(new URL('../src/widgets/om-chat/chat.css', import.meta.url), 'utf8');
+  const shell = readFileSync(new URL('../src/styles.css', import.meta.url), 'utf8');
+  expect(chat).toMatch(/\.om-jini-chat\.chat-page \.jini-message-list > \.jini-message\s*\{[^}]*max-inline-size:/);
+  expect(shell).toMatch(/\.canvas-content\s*\{[^}]*padding:var\(--jini-space-6\) var\(--jini-space-gutter\)/);
+});

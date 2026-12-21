@@ -29,7 +29,7 @@ import { useOMChatHistory } from './dock-history.hooks.js';
 import { savedMessages, useDockRegistry, type StudioChatBinding } from './dock-transcript.hooks.js';
 
 export { savedMessages, slotIdentity } from './dock-transcript.hooks.js';
-export interface OMChatPaneProps { readonly fullPage?: boolean; readonly addonRevision?: number; readonly installedAddons?: InstalledAddons; readonly inventory?: ReturnType<typeof useStudioRuntimeInventory>; readonly deferDefault?: boolean; readonly sampleSelection?: ChatPaneAgentSelection; readonly onSampleSelection?: (selection: ChatPaneAgentSelection) => void; readonly focusRequest?: number; readonly watch?: WatchMode; readonly storage?: Pick<Storage, 'getItem' | 'setItem'> | null; readonly display?: ChatDisplay; readonly siteProvider?: string; readonly charts?: { host: StudioChartHost; revision: number | string }; readonly session: ChatSession; readonly api: StudioApiPort; readonly runtime: StudioRuntime; readonly sample: boolean; readonly available: boolean; readonly open: boolean; readonly toggle: () => void; readonly prefill?: { text: string }; readonly setupRequest?: number; readonly toggleSlot?: HTMLElement | null }
+export interface OMChatPaneProps { readonly workspace?: string; readonly fullPage?: boolean; readonly addonRevision?: number; readonly installedAddons?: InstalledAddons; readonly inventory?: ReturnType<typeof useStudioRuntimeInventory>; readonly deferDefault?: boolean; readonly sampleSelection?: ChatPaneAgentSelection; readonly onSampleSelection?: (selection: ChatPaneAgentSelection) => void; readonly focusRequest?: number; readonly watch?: WatchMode; readonly storage?: Pick<Storage, 'getItem' | 'setItem'> | null; readonly display?: ChatDisplay; readonly siteProvider?: string; readonly charts?: { host: StudioChartHost; revision: number | string }; readonly session: ChatSession; readonly api: StudioApiPort; readonly runtime: StudioRuntime; readonly sample: boolean; readonly available: boolean; readonly open: boolean; readonly toggle: () => void; readonly prefill?: { text: string }; readonly setupRequest?: number; readonly toggleSlot?: HTMLElement | null }
 
 export interface OMChatPaneModel {
   readonly hasOpened: boolean;
@@ -91,7 +91,7 @@ export function useOMChatPane(required: OMChatPaneProps & { providers?: ChartPro
   const [folderLimit, setFolderLimit] = useState(false);
   const renderedMessages = useRef<StudioChatBinding['renderedMessages']['current']>([]);
   const binding: StudioChatBinding = {
-    session: required.session, renderedMessages, setFolderLimit, draftStorage: required.runtime.draftStorage, sample: required.sample,
+    session: required.session, renderedMessages, setFolderLimit, draftStorage: required.available ? required.runtime.draftStorage : undefined, workspace: required.workspace, sample: required.sample,
     releaseQueuedAttachments(input) {
       releaseAttachments(input);
       setOverLimit(null);

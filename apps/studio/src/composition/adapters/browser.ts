@@ -15,10 +15,10 @@ export function browserRuntime(required: { host: Window; now: () => number; next
   const timers = browserTimers({ host: required.host });
   const clock = { now: required.now };
   const voiceInput = browserVoiceInput({ host: required.host, clock, timers });
-  return { clock, voiceInput, ids: { next: required.nextId }, timers, abort: () => new AbortController(), draftStorage: tabStorage(required) };
+  return { clock, voiceInput, ids: { next: required.nextId }, timers, abort: () => new AbortController(), draftStorage: browserDraftStorage(required) };
 }
-function tabStorage({ host }: { host: Window }): StudioRuntime['draftStorage'] {
-  try { return host.sessionStorage; }
+function browserDraftStorage({ host }: { host: Window }): StudioRuntime['draftStorage'] {
+  try { return host.localStorage; }
   catch { return undefined; }
 }
 function browserTimers(required: { host: Window }): TimerPort {

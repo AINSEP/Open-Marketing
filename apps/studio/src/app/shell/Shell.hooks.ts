@@ -184,7 +184,8 @@ function useWorkspaceSnapshot(required: Pick<ShellProps, "api" | "runtime" | "se
   const [error, setError] = useState("");
   const storage = required.appearance?.storage;
   const hydrated = useRef<{ session: ChatSession; pending?: Promise<void> } | null>(null);
-  useEffect(() => rememberChatHistory({ session, storage }), [session, storage]);
+  const workspace = snapshot?.mode === 'connected' ? snapshot.workspace : undefined;
+  useEffect(() => workspace ? rememberChatHistory({ session, storage, workspace }) : undefined, [session, storage, workspace]);
   useEffect(() => {
     const controller = runtime.abort();
     const deadline = runtime.timers.schedule({ delayMs: 10000, callback: () => { controller.abort(); setError("Workspace request timed out. No external action is implied."); } });
@@ -197,7 +198,7 @@ function useWorkspaceSnapshot(required: Pick<ShellProps, "api" | "runtime" | "se
       if (!parsed.ok) { setError("Workspace data could not be safely displayed."); return; }
       if (hydrated.current?.session !== session) {
         session.hydrate({ input: parsed.value });
-        hydrated.current = { session, pending: parsed.value.mode === 'sample' ? undefined : restoreChatHistory({ session, storage }) };
+        hydrated.current = { session, pending: parsed.value.mode === 'sample' ? undefined : restoreChatHistory({ session, storage, workspace: parsed.value.workspace }) };
       }
       await hydrated.current?.pending;
       if (!controller.signal.aborted) { setError(""); setSnapshot(parsed.value); }

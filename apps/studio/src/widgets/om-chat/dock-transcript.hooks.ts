@@ -23,6 +23,7 @@ import { useConversationDraft } from './dock-draft.hooks.js';
 export interface StudioChatBinding {
   session: ChatSession;
   draftStorage?: StudioRuntime['draftStorage'];
+  workspace?: string;
   sample: boolean;
   setFolderLimit: Dispatch<SetStateAction<boolean>>;
   renderedMessages: { current: readonly JiniMessage[] };
@@ -40,7 +41,7 @@ export function useStudioChatPane(input: Parameters<typeof useChatPane>[0]): Ret
   const state = usePortSnapshot(session);
   const composer = useBoundedFolderComposer({ composer: pane.composer, onLimit: binding.setFolderLimit });
   const { draft, setDraft } = composer;
-  useConversationDraft({ storage: sample ? undefined : draftStorage, conversationId: state.conversationId, draft, setDraft });
+  useConversationDraft({ storage: sample ? undefined : draftStorage, workspace: binding.workspace, conversationId: state.conversationId, draft, setDraft });
   const { messages, setMessages, isStreaming } = pane.conversation;
   const retained = isStreaming ? undefined : state.unconfirmedMessage;
   const visible = retainUnconfirmedMessage({ messages, retained });
