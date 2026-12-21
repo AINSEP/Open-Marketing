@@ -1,6 +1,8 @@
 import { COMMAND_SURFACE_GUIDANCE, META_TOOLS } from '@jini-ai/mcp';
 import { addonZipExtension } from '@open-marketing/contracts';
 import { z } from 'zod';
+import { commandValueAt, readCommandInputRecovery } from '@jini-ai/core';
+import { toolFailureDetailSchema } from '@open-marketing/contracts';
 import { readFetchResponseText } from '@jini-ai/platform/fetch-with-timeout';
 import { readDelegatedOperationReceipt } from '@jini-ai/protocol';
 import { agentPluginUsageItemSchema, assistantContextSchema, appErrorSchema, boundedJsonSchema, chatDocumentMaxBytes, chatImageMaxBytes, chatMaxImages, confirmationCardSchema, fileToolOutputMaxBytes, idSchema, parseBoundary, toolDisplayNameSchema, toolDescriptorSchema, toolOperationSchema, toolResultSchema } from "@open-marketing/contracts";
@@ -58,7 +60,7 @@ async function modelToolCall(required: ModelTransport & { call: ToolCall }): Pro
 
 function modelToolResult({ call, result }: { call: ToolCall; result: z.infer<typeof rpcCallSchema>['result'] }): ModelToolReply {
  const content = result.content.map(block => block.text).join('\n');
- if (result.isError) return modelToolError({ content, details: result.structuredContent });
+ if (result.isError) return modelToolError({ content, details: result.structuredContent, input: call.input });
  try {
   const output = JSON.parse(result.content[0].text) as unknown;
   if (isDelegated({ name: call.name })) return delegatedResult({ call, value: output, receipt: result.structuredContent });
@@ -67,13 +69,35 @@ function modelToolResult({ call, result }: { call: ToolCall; result: z.infer<typ
  } catch { return { ok: false, error: { code: 'protocol_mismatch', message: 'Invalid OM tool response', retryable: false } }; }
 }
 
-function modelToolError({ content, details }: { content: string; details: unknown }): ModelToolReply {
+function modelToolError({ content, details, input }: { content: string; details: unknown; input: unknown }): ModelToolReply {
  const refusal = appErrorSchema.safeParse({ ...z.object({ code: z.string(), message: z.string() }).safeParse(details).data, retryable: false });
  const repair = z.object({ stage: z.literal('invalid_command_arguments') }).safeParse(details);
  const envelope = z.object({ failureStage: z.literal('invalid_envelope') }).safeParse(details);
  const failureStage = repair.data?.stage ?? envelope.data?.failureStage;
  return { ok: false, modelContent: content, failureStage,
-  error: refusal.data ?? { code: 'invalid_input', message: content.slice(0, 1024), retryable: false } };
+  error: refusal.data ?? { code: 'invalid_input', message: commandFailureDetail({ details, input }) ?? content.slice(0, 1024), retryable: false } };
+}
+
+/** Use Jini's recovery paths, but forward only declared fields and authored reasons. */
+function commandFailureDetail({ details, input }: { details: unknown; input: unknown }) {
+ const recovery = readCommandInputRecovery({ value: details });
+ const issue = recovery?.issues.find(({ kind }) => kind !== 'unknown');
+ if (!recovery || !issue?.path.startsWith('/')) return;
+ const parts = issue.path.slice(1).split('/');
+ const schema = commandValueAt({ value: recovery.command.inputSchema, path: parts.flatMap(part =>
+  /^[0-9]{1,6}$/.test(part) ? ['items'] : ['properties', part]) });
+ if (!schema || typeof schema !== 'object') return;
+ const path = parts.reduce((label, part) => /^[0-9]{1,6}$/.test(part) ? label + '[' + part + ']' : label ? label + '.' + part : part, '');
+ const value = commandValueAt({ value: input, path: ['input', ...parts] });
+ const reason = commandFailureReason({ kind: issue.kind, value, schema });
+ return toolFailureDetailSchema.safeParse(path + ': ' + reason).data;
+}
+
+function commandFailureReason({ kind, value, schema }: { kind: string; value: unknown; schema: object }) {
+ if (kind === 'missing' || kind === 'wrong_type') return 'has the wrong type or is missing';
+ if (value === '' && 'minLength' in schema && schema.minLength === 1) return 'must not be empty';
+ if ('enum' in schema) return 'use a supported value';
+ return 'has an invalid format';
 }
 
 function callbackResponseLimit({ operation, toolCall }: { operation: string; toolCall: boolean }): number {
