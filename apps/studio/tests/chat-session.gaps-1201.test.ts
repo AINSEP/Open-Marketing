@@ -631,3 +631,24 @@ it('forwards only the latest valid plugin exclusions from Jini for the selected 
     host.dispose();
   }
 });
+
+it('projects friendly running tool titles with their original operation IDs', async () => {
+  const host = testStudio();
+  const { api, session } = host.props;
+  const display = displayRecorder();
+  const onEvent = vi.fn();
+  api.start = async () => ({ ok: true, value: receipt({ runId }) });
+  api.events = async function* () {
+    yield { ok: true, value: { ...runEvent({ sequence: 1 }), kind: 'tool_requested',
+      payload: { type: 'tool_requested', call: { name: 'om_contacts_resolve', operationId: 'contacts', input: {} } } } };
+    yield { ok: true, value: { ...runEvent({ sequence: 2 }), kind: 'tool_requested',
+      payload: { type: 'tool_requested', displayName: 'Image generation', call: { name: 'mcp_aabb_generate_image', operationId: 'image', input: {} } } } };
+    yield { ok: true, value: runEvent({ sequence: 3 }) };
+  };
+  try {
+    await session.transport.startRun(turn({ text: draft }), { ...display.handlers, onEvent });
+    await vi.waitFor(() => expect(display.onDone).toHaveBeenCalledTimes(1));
+    expect(onEvent).toHaveBeenCalledWith(expect.objectContaining({ kind: 'tool_use', id: 'contacts', name: 'Contacts Resolve', title: 'Contacts Resolve' }));
+    expect(onEvent).toHaveBeenCalledWith(expect.objectContaining({ kind: 'tool_use', id: 'image', name: 'Image generation', title: 'Image generation' }));
+  } finally { host.dispose(); }
+});

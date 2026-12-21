@@ -1,3 +1,4 @@
+import { displayName as resolveDisplayName } from '../../../shared/api/addon-display-name.js';
 import { projectAddonInstall } from './addon-install-events.js';
 import { readAgentPluginChatState } from "@jini-ai/chat/react";
 import { redactUserText } from "@jini-ai/chat";
@@ -1043,7 +1044,10 @@ function displayAssistantMessage({ message, messages }: { message: ChatMessage; 
 }
 
 function displayToolRequest({ call, displayName }: Extract<StudioPayload, { type: 'tool_requested' }>): AgentEvent | null {
-  return call.name === postGuardName ? null : { kind: 'tool_use', id: call.operationId, name: displayName ?? call.name, input: call.input };
+  if (call.name === postGuardName) return null;
+  const id = call.name.replace(/^(?:om_|mcp_[a-f0-9]{8,}_)/u, '');
+  const title = displayName || (id !== call.name ? resolveDisplayName({ id }) : undefined);
+  return { kind: 'tool_use', id: call.operationId, name: title ?? call.name, input: call.input, ...(title ? { title } : {}) };
 }
 
 function displayToolResult({ result, operationId }: Extract<StudioPayload, { type: 'tool_result' }>): AgentEvent | null {
