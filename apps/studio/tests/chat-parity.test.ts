@@ -132,6 +132,22 @@ it('allows a ready API model while a local CLI is still being discovered', async
   } finally { host.dispose(); }
 });
 
+it('waits for the selected model catalog without showing a standing banner', async () => {
+  const host = testStudio();
+  host.props.api.settings = async () => ({ ok: true, value: {
+    settings: { mode: 'cli', provider: 'fixture', runtimeId: 'fixture', model: 'default', connectionId: null },
+    ready: false, status: 'ready', runtimes: [{ id: 'cli:fixture', runtimeId: 'fixture', mode: 'cli', name: 'Fixture CLI',
+      available: true, discoveryPending: true, authStatus: 'unknown', models: [], reasoningOptions: [] }],
+  } });
+  try {
+    await host.props.session.refresh();
+    render(createElement(OMChatPane, { ...host.props, sample: false, available: true, open: true, toggle() {} }), { wrapper: TestChatProviders });
+    expect(screen.queryByText('Waiting for the active model catalog.')).toBeNull();
+    expect(screen.queryByText('Checking your AI tools…')).toBeNull();
+    expect(screen.getByPlaceholderText<HTMLTextAreaElement>('Ask the assistant to do something…').disabled).toBe(false);
+  } finally { host.dispose(); }
+});
+
 it('renders real model and effort drop-ups in sample mode and never writes preview selections', async () => {
   const host = testStudio(), writes: unknown[] = [];
   host.props.api.setSettings = async input => { writes.push(input); return { ok: true, value: status() }; };
@@ -1225,9 +1241,31 @@ it('shows reported CLI costs and preserves the server partial total without deri
  expect(unknown[0]).not.toHaveProperty('costUsd');
 });
 
+it('renders the approval decision beside its saved assistant reply after reopening a chat', async () => {
+  const host = testStudio();
+  const card: ConfirmationCard = { cardId: 'decided-card', operationId: 'delete-operation', argumentsDigest: 'a'.repeat(64),
+    classification: 'destructive', expiresAt: 0, allowedChoices: ['allow', 'cancel'], decision: 'denied',
+    arguments: { tool: 'om_conversations_delete', input: { conversationId: 'old-conversation' } } };
+  host.props.api.approvalCard = vi.fn(async () => ({ ok: true as const, value: card }));
+  host.props.api.conversation = async ({ conversationId }) => ({ ok: true, value: {
+    conversation: { conversationId, title: 'Saved approval', createdAt: 1, updatedAt: 1 }, cursor: null,
+    messages: [{ id: 'saved-reply', role: 'assistant', text: 'I kept the conversation.', approvalCardIds: [card.cardId] }],
+  } });
+  try {
+    render(createElement(OMChatPane, { ...host.props, sample: false, available: true, open: true, toggle() {} }), { wrapper: TestChatProviders });
+    await act(async () => host.props.session.selectConversation({ conversationId: 'saved-conversation' }));
+    expect(await screen.findByText('Denied · Delete this conversation?')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Allow once' })).toBeNull();
+    expect(host.props.api.approvalCard).toHaveBeenCalledWith(expect.objectContaining({ cardId: card.cardId }));
+  } finally { host.dispose(); }
+});
+
 it('uses the built-in live plugin strip and sends its exclusion only for the same chat', async () => {
   const host = testStudio(), starts: Array<string[] | undefined> = [];
   const conversationId = 'usage-chat';
+  host.props.api.addons!.list = async () => ({ ok: true, value: { items: [
+    { id: 'fixture-guide', name: 'Workspace field guide', kind: 'agent-plugin', version: '1', revision: '1', description: '', enabled: true },
+  ], cursor: null } });
   host.props.api.conversation = async ({ conversationId }) => ({ ok: true, value: { conversation: { conversationId, title: 'Chat', createdAt: 1, updatedAt: 1 }, messages: [], cursor: null } });
   host.props.api.start = async input => {
     starts.push(input.excludedAgentPluginIds);
@@ -1239,7 +1277,7 @@ it('uses the built-in live plugin strip and sends its exclusion only for the sam
     const events: RunEvent[] = [
       { ...identity, eventId: 'usage', sequence: 1, kind: 'agent_plugins', payload: {
         type: 'agent_plugins', conversationId: input.runId === 'run-3' ? 'other-chat' : conversationId,
-        state: { decision: null, excluded: [] }, plugins: first ? [{ id: 'fixture-guide', name: 'Fixture guide' }] : [],
+        state: { decision: null, excluded: [] }, plugins: first ? [{ id: 'fixture-guide', name: 'fixture-guide' }] : [],
       } },
       { ...identity, eventId: 'end', sequence: 2, kind: 'ended', payload: {} },
     ];
@@ -1251,8 +1289,8 @@ it('uses the built-in live plugin strip and sends its exclusion only for the sam
     const composer = screen.getByPlaceholderText('Ask the assistant to do something…');
     fireEvent.change(composer, { target: { value: 'Load guidance' } });
     await user.click(screen.getByRole('button', { name: 'Send' }));
-    await user.click(await screen.findByRole('button', { name: 'Stop using Fixture guide' }));
-    expect(screen.queryByRole('button', { name: 'Stop using Fixture guide' })).toBeNull();
+    await user.click(await screen.findByRole('button', { name: 'Stop using Workspace field guide' }));
+    expect(screen.queryByRole('button', { name: 'Stop using Workspace field guide' })).toBeNull();
     await waitFor(() => expect(host.props.session.getSnapshot().status).toBe('complete'));
     fireEvent.change(composer, { target: { value: 'Follow up' } });
     await user.click(screen.getByRole('button', { name: 'Send' }));

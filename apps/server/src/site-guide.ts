@@ -166,7 +166,7 @@ function projectFact(required: { tool: string; value: unknown; context: CallCont
             return setting.success ? { data: setting.data, truncated: false } : null;
         }
         case 'om_workspace_current': {
-            const scope = scopeSchema.safeParse(required.value);
+            const scope = scopeSchema.strip().safeParse(required.value);
             if (!scope.success || scope.data.ownerId !== required.context.scope.ownerId || scope.data.workspaceId !== required.context.scope.workspaceId) return null;
             return { data: { workspaceId: scope.data.workspaceId }, truncated: false };
         }

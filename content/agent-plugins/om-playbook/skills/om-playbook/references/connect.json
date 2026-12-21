@@ -1,8 +1,8 @@
 {
   "id": "connect",
   "title": "Connections",
-  "status": "not built yet",
-  "explanation": "Use Add-ons → Integrations for currently supported account setup.",
+  "status": "available through Add-ons → Agent Plugins",
+  "explanation": "The legacy Connections route opens Add-ons → Agent Plugins. Use the connection controls for the selected plugin.",
   "tools": [],
-  "approval": "There are no actions on this page. Existing tools elsewhere retain their own server policy."
+  "approval": "Account setup and subsequent tool calls use their own server policy."
 }

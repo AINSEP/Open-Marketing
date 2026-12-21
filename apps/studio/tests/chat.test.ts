@@ -11,6 +11,7 @@ import { useOMChatPane } from "../src/widgets/om-chat/OMChatPane.hooks.js";
 import { useConversationDraft, useDockDraft } from '../src/widgets/om-chat/dock-draft.hooks.js';
 import { testStudio, TestChatProviders } from "./support/studio.js";
 import { createHttpStudioApi } from '../src/shared/api/index.js';
+import { rememberChatHistory, restoreChatHistory } from '../src/app/shell/chat-history.js';
 import { testRuntime } from './support/runtime.js';
 
 afterEach(() => { cleanup(); localStorage.clear(); });
@@ -320,16 +321,16 @@ it('explains an empty turn and resends it on another runtime', async () => {
     yield { ok: true, value: { protocolVersion: 1, eventId: 'delta-2', runId: 'run-2', sequence: 1, correlationId: 'c', traceId: 't', kind: 'delta', payload: { type: 'text_delta', text: 'Recovered reply.' } } };
     yield { ok: true, value: { protocolVersion: 1, eventId: 'end-2', runId: 'run-2', sequence: 2, correlationId: 'c', traceId: 't', kind: 'ended', payload: { type: 'status', text: 'done' } } };
   };
-  const view = renderHook(() => useOMChatPane({ ...host.props, sample: false, available: true, open: true, toggle() {} }), { wrapper: TestChatProviders });
+  const view = render(createElement(OMChatPane, { ...host.props, sample: false, available: true, open: true, toggle() {} }), { wrapper: TestChatProviders });
   try {
     await act(async () => { await host.props.session.refresh(); });
     await act(async () => { await host.props.session.send({ text: 'Please retry this' }); });
-    expect(view.result.current.runtime.recovery?.message).toBe('First CLI finished without a reply.');
-    expect(view.result.current.runtime.recovery?.retry).toBeDefined();
-    await act(async () => { view.result.current.runtime.recovery!.retry!(); });
+    const notice = screen.getByText('First CLI finished without a reply.').closest('[role="alert"]')!;
+    expect(within(notice as HTMLElement).getByRole('button', { name: 'Dismiss' })).toBeTruthy();
+    fireEvent.click(within(notice as HTMLElement).getByRole('button', { name: 'Try again with another AI' }));
     await waitFor(() => expect(starts).toEqual(['Please retry this', 'Please retry this']));
     expect(writes).toEqual([{ mode: 'model', provider: 'second', model: 'remote', connectionId: null }]);
-    await waitFor(() => expect(view.result.current.runtime.recovery).toBeUndefined());
+    await waitFor(() => expect(screen.queryByText('First CLI finished without a reply.')).toBeNull());
   } finally { view.unmount(); host.dispose(); }
 });
 it('owns renderer registrations per dock and unregisters them independently', () => {
@@ -378,6 +379,33 @@ function draftTab() {
   };
   return { storage, values };
 }
+
+it('keeps last-active conversations and unsent drafts independent across workspace restarts', async () => {
+  const { storage } = draftTab();
+  const a = testStudio(), b = testStudio();
+  const workspaceA = { session: a.props.session, storage, workspace: 'workspace-a' };
+  const workspaceB = { session: b.props.session, storage, workspace: 'workspace-b' };
+  const select = ({ id }: { id: string }) => ({ ok: true as const, value: { conversation: { conversationId: id, title: id, createdAt: 1, updatedAt: 1 }, messages: [], cursor: null } });
+  a.props.api.conversation = async ({ conversationId }) => select({ id: conversationId });
+  b.props.api.conversation = a.props.api.conversation;
+  const rememberA = rememberChatHistory(workspaceA), rememberB = rememberChatHistory(workspaceB);
+  try {
+    await a.props.session.selectConversation({ conversationId: 'first' });
+    await b.props.session.selectConversation({ conversationId: 'second' });
+    await restoreChatHistory(workspaceA);
+    expect(a.props.session.getSnapshot().conversationId).toBe('first');
+    await restoreChatHistory(workspaceB);
+    expect(b.props.session.getSnapshot().conversationId).toBe('second');
+    const setDraft = vi.fn();
+    for (const [workspace, draft] of [['workspace-a', 'Draft A'], ['workspace-b', 'Draft B']]) {
+      const input = { workspace, storage, conversationId: null, draft, setDraft };
+      renderHook(() => useConversationDraft(input)).unmount();
+    }
+    const input = { workspace: 'workspace-a', storage, conversationId: null, draft: '', setDraft };
+    renderHook(() => useConversationDraft(input)).unmount();
+    expect(setDraft).toHaveBeenLastCalledWith('Draft A');
+  } finally { rememberA(); rememberB(); a.dispose(); b.dispose(); }
+});
 
 it('keeps an unsent draft across a reload that reattaches before the chat ID is known', () => {
   const { storage, values } = draftTab(), setDraft = vi.fn();

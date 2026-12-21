@@ -3,21 +3,22 @@ import { chartProviderCursorSchema, chartProviderPageSchema, idSchema, pageQuery
 import { z } from 'zod';
 import { type OwnerServices, readStudioSnapshot } from '../inbound/owner.js';
 import { localFailure } from '../composition/local-auth.js';
+import { readWorkspaceTime, type WorkspaceClock } from '../composition/local-calendar.js';
 import type { OmFeatureServices } from './feature-services.js';
 import { serviceDefinition } from './service-definition.js';
 import { routes } from '../cli/http.js';
 
-export function currentWorkspaceDefinitions() {
+export function currentWorkspaceDefinitions({ workspaceClock }: { workspaceClock?: WorkspaceClock }) {
     const empty = z.strictObject({});
     return [
-        { ...serviceDefinition({ name: 'om_workspace_current', capability: `Show the identity of the workspace you are using.
-Use when: You need to know which workspace or owner scope applies to the current call.
+        { ...serviceDefinition({ name: 'om_workspace_current', capability: `Show the current workspace and its date, time and time zone.
+Use when: You need to identify the active workspace or resolve a relative date or time.
 Don't use when: You want to browse other workspaces — use om_workspaces_list instead.
 Arguments: The authenticated session supplies the active workspace.
-Returns: An object with ownerId and workspaceId. Use workspaceId to identify the active workspace.
+Returns: ownerId, workspaceId, nowIso, nowEpochMs, timeZone, localDate and localWeekday. Use the local date and time zone for relative scheduling.
 Side effects: None; read-only.
 Fails when: Unexpected arguments are supplied to this zero-input lookup (invalid_input)`, schema: empty, policy: 'read',
-            invoke: async ({ context }) => ({ ok: true, value: context.scope }) }),
+            invoke: async ({ context }) => ({ ok: true, value: { ...context.scope, ...(workspaceClock && readWorkspaceTime(workspaceClock)) } }) }),
             search: { keywords: ['current workspace', 'active', 'where am I'],
                 queries: ['Which workspace am I in?', 'What\'s the name of this workspace?'] } },
     ];

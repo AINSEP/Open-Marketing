@@ -1,7 +1,7 @@
 import { bindAssistantEventReads } from '../assistant-event-reads.js';
 import { createKernelSqliteEventLog } from './assistant-event-log.js';
 import { safetyCalendar } from './local-calendar.js';
-import { localAccessPath, localAccessStatusSchema } from '@open-marketing/contracts';
+import { appErrorSchema, localAccessPath, localAccessStatusSchema } from '@open-marketing/contracts';
 import { projectToolCatalog } from './tool-catalog-evidence.js';
 import { readSqlAddonChoices } from './bundled-addon-choices.js';
 import { matchesRoute } from '../inbound/route-match.js';
@@ -381,7 +381,7 @@ export async function bootServer(required: {
 }, optional: { tracker?: Tracker; desktop?: DesktopChannel } = {}): Promise<Outcome<BootedServer>> {
     const config = parseBootEnvironment({ env: required.env });
     if (!config.ok) return config;
-    const { appDb, trace } = config.value;
+    const { appDb, toolFaults, trace } = config.value;
     const resources: BootResources = {};
     let context: CallContext | undefined;
     let phase = 'local credentials';
@@ -506,7 +506,8 @@ export async function bootServer(required: {
         const exactSecrets = serverFailureSecrets({ env: required.env, ownerToken: credentials.value.token, sessionTokens: [bootstrapToken, studioToken, mcpToken] });
         const eventLog = await createKernelSqliteEventLog({ kernel: chatKernel, clock: { nowMs: () => required.clock.now({}) } },
             { schemaSetup: 'host', maxEntriesPerRun: assistantEventLimit });
-        const persistence = createAssistantRuns({ eventReads, eventLog, kernel: chatKernel, conversations, media, exactSecrets, clock: required.clock, ids: required.ids, observer: required.observer,
+        const workspaceClock = { clock: { nowMs: () => required.clock.now({}) }, timeZone: config.value.timezone };
+        const persistence = createAssistantRuns({ workspaceClock, eventReads, eventLog, kernel: chatKernel, conversations, media, exactSecrets, clock: required.clock, ids: required.ids, observer: required.observer,
             durable: createDurableRunStore({ kernel: chatKernel, isDaemonRunId: () => true }),
             ledger: createChatRunLedger({ kernel: chatKernel, isDaemonRunId: () => true }, { now: () => required.clock.now({}) }) });
         readWorkspaceDocument = persistence.readWorkspaceDocument;
@@ -586,7 +587,7 @@ export async function bootServer(required: {
                 if (input.name === runCancelToolName) return { ok: true, value: [runCancelDefinition({ ...input, services })] };
                 if (services.browser && isBrowserControl(input))
                     return { ok: true, value: await browserToolDefinitions({ ...input, browser: services.browser }) };
-                const base = await buildOmToolDefinitions({ ...input, services: { ...services, localAccess }, siteGuide, readRunAttachmentFile: persistence.readAttachmentFile,
+                const base = await buildOmToolDefinitions({ ...input, workspaceClock, services: { ...services, localAccess }, siteGuide, readRunAttachmentFile: persistence.readAttachmentFile,
                     providerSettings: ownerSettings.providerSettings,
                     chartProviders: resources.addons?.listChartProviders,
                     addons: services.addons ? { addons: services.addons, integrations, observer: required.observer, verifyOAuth: resources.addons?.federation?.verifyOAuth,
@@ -607,7 +608,7 @@ export async function bootServer(required: {
             };
         services.tracking = bindTracking({ host: pluginBackends, accounts: services.accountBindings!, webEvents: identity.webEvents, forms: forms.forms, publicOrigin: config.value.publicOrigin });
         resources.tools = createOmTools({ store: withProjectionInvalidation({ store: createSqlToolOperationStore({ unit: database.unit }), changed: resources.frontend.projectionChanged }), clock: required.clock, observer: required.observer,
-            confirmations: resources.confirmations, testSelfApproval, authorize, definitions, trace: traceWork, watch: resources.frontend.watch });
+            confirmations: resources.confirmations, testSelfApproval, authorize, definitions, toolFaults, trace: traceWork, watch: resources.frontend.watch });
         await restoreTools({ tools: resources.tools, context });
         services.tools = resources.tools;
         if (resources.addons) services.tokenPaste = createTokenPaste({ ids: required.ids, integrations, addons: resources.addons.addons, readCredentialCards: resources.addons.readCredentialCards });
@@ -657,6 +658,18 @@ async function startBootRuntime(required: { app: LifecyclePort; listener: NodeHt
     return addons.ok ? { ok: true, value: origin } : addons;
 }
 
+const toolFaultSchema = z.string().max(16_384)
+    .transform(value => value.split(',').map(entry => entry.trim().split(':')))
+    .pipe(z.array(z.tuple([z.string().min(1).max(256).regex(/^[a-zA-Z0-9_.-]+$/), appErrorSchema.shape.code])).max(64));
+
+function parseToolFaults({ env }: { env: Readonly<Record<string, string | undefined>> }) {
+    const value = env.NODE_ENV === 'development' || env.NODE_ENV === 'test' ? env.OM_FAULT : undefined;
+    if (!value) return { ok: true as const, value: undefined };
+    const parsed = toolFaultSchema.safeParse(value);
+    return parsed.success ? { ok: true as const, value: new Map(parsed.data) }
+        : localFailure<never>({ code: 'invalid_input', message: 'OM_FAULT must use toolName:code pairs separated by commas.' });
+}
+
 /** Local environment, optional recipient and HTTPS public origin, validated before resources; never echoed. */
 export function parseBootEnvironment(required: { env: Readonly<Record<string, string | undefined>> }) {
     const config = parseLocalEnvironment(required);
@@ -669,10 +682,12 @@ export function parseBootEnvironment(required: { env: Readonly<Record<string, st
     }).transform(value => new URL(value).origin).optional().safeParse(required.env.OM_PUBLIC_ORIGIN);
     if (!publicOrigin.success) return localFailure<never>({ code: 'invalid_input', message: 'Invalid OM_PUBLIC_ORIGIN' });
     if (!ownerEmail.success) return localFailure<never>({ code: 'invalid_input', message: 'Invalid OM_OWNER_EMAIL' });
+    const faults = parseToolFaults(required);
+    if (!faults.ok) return faults;
     const appDb = join(config.value.stateRoot, 'om.sqlite');
     const trace = traceConfiguration({ env: required.env, appDb });
     return trace.ok
-        ? { ok: true as const, value: { ...config.value, ownerEmail: ownerEmail.data, publicOrigin: publicOrigin.data, appDb, trace: trace.value } }
+        ? { ok: true as const, value: { ...config.value, ownerEmail: ownerEmail.data, publicOrigin: publicOrigin.data, appDb, trace: trace.value, ...(faults.value ? { toolFaults: faults.value } : {}) } }
         : trace;
 }
 

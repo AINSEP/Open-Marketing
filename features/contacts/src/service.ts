@@ -122,7 +122,7 @@ async function resolve(required: { dependencies: Dependencies; input: Parameters
 }
 function requireSubject(required: { outcome: Outcome<Subject | null> }): Outcome<Subject> {
   if (!required.outcome.ok) return required.outcome;
-  if (!required.outcome.value) return failure({ code: "unavailable", message: "Subject not found" });
+  if (!required.outcome.value) return failure({ code: "unavailable", reason: "not_found", message: "Subject not found" });
   return { ok: true, value: required.outcome.value };
 }
 

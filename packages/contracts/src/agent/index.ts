@@ -65,7 +65,14 @@ const missingCampaignFields = z.union([
  z.templateLiteral([', ', campaignMissingItemSchema]),
  z.templateLiteral([', ', campaignMissingItemSchema, ', ', campaignMissingItemSchema]),
 ]);
+export const toolFailureDetails = {
+ not_found: 'The requested record was not found.',
+ already_deleted: 'The requested record was already deleted.',
+ no_connection: 'This tool needs a connected account.',
+} as const;
+
 export const toolFailureDetailSchema = z.union([
+ z.literal(Object.values(toolFailureDetails)),
  studioToolFailureReasonSchema,
  z.templateLiteral(['Missing: ', campaignMissingItemSchema, missingCampaignFields]),
 ]);

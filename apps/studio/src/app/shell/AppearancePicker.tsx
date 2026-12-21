@@ -10,13 +10,14 @@ export function AppearancePicker(props: { appearance: Appearance }) {
   const t = useT();
   return <section className="settings-card appearance-card" aria-label={t('Appearance')}>
     <span className="eyebrow">{t('DEVICE PREFERENCES')}</span>
-    <fieldset style={{ display: "flex", flexWrap: "wrap", gap: 12, border: 0, padding: 0, minWidth: 0 }}>
+    <fieldset className="appearance-theme-grid">
       <legend>{t('Theme')}</legend>
       {renderThemeChoices(props)}
     </fieldset>
     <div className="appearance-control">
       <label htmlFor="appearance-pack-file">{t('Install theme pack')}</label>
-      <input id="appearance-pack-file" type="file" accept=".json,application/json" onChange={props.appearance.uploadPack} />
+      <input id="appearance-pack-file" type="file" accept=".json,application/json" aria-describedby="appearance-pack-format" onChange={props.appearance.uploadPack} />
+      <span className="muted" id="appearance-pack-format">JSON (.json)</span>
     </div>
     {props.appearance.packError && <p role="alert">{t(props.appearance.packError)}</p>}
     <div className="appearance-control">
@@ -57,8 +58,8 @@ function PackChoice(props: { appearance: Appearance; pack: Appearance["installed
 function ThemeChoice(props: { appearance: Appearance; theme: Appearance["themes"][number] }) {
   const t = useT();
   const label = props.theme.label === 'OM Ink' ? props.theme.label : t(props.theme.label);
-  return <label style={{ display: "grid", gap: 8, padding: 12, borderRadius: "var(--jini-radius-sm)", border: "1px solid var(--jini-control-border)", cursor: "pointer" }}>
-    <span aria-hidden="true" data-theme-preview={props.theme.id} data-scheme={props.appearance.scheme} style={{ display: "block", width: 120, height: 64, padding: 8, borderRadius: "var(--jini-radius-sm)", background: props.theme.preview[props.appearance.scheme].bg }}>
+  return <label className="appearance-theme-choice">
+    <span aria-hidden="true" data-theme-preview={props.theme.id} data-scheme={props.appearance.scheme} style={{ display: "block", width: "100%", height: 64, padding: 8, borderRadius: "var(--jini-radius-sm)", background: props.theme.preview[props.appearance.scheme].bg }}>
       <span style={{ display: "block", height: "100%", padding: 8, borderRadius: "var(--jini-radius-sm)", background: props.theme.preview[props.appearance.scheme].panel, color: props.theme.preview[props.appearance.scheme].text }}>
         <span style={{ display: "block", width: "65%", height: 3, background: "currentColor", marginBottom: 8 }} />
         <span style={{ display: "block", width: 18, height: 18, borderRadius: "var(--jini-radius-pill)", background: ACCENTS[props.appearance.accents[props.theme.id] ?? "default"].swatch[props.appearance.scheme] ?? props.theme.preview[props.appearance.scheme].accent }} />

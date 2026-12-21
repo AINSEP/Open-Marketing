@@ -15,6 +15,7 @@ import type { Conversations } from './conversations.js';
 import { conversationBoundary, nameConversation } from './conversations.js';
 import { conversationCliSessions, publicAssistantEvent } from './conversation-cli-sessions.js';
 import { localFailure } from './composition/local-auth.js';
+import { readWorkspaceTime, type WorkspaceClock } from './composition/local-calendar.js';
 import { createRunFileReader, runFileResult, type ReadRunAttachmentFile } from './om-tools/run-attachments.js';
 import type { OwnerRunPort } from './ports.js';
 import { assistantEventLimit, runDeadlineMs } from './run-limits.js';
@@ -38,7 +39,7 @@ export interface AssistantRuns {
  document?(required: { grant: RunGrantMetadata; assetId: string; signal?: AbortSignal }): Promise<Outcome<{ bytes: Uint8Array; contentType: string }>>;
  initialize(required: { context: CallContext }): Promise<Outcome<void>>;
 }
-interface Dependencies { eventReads: AssistantEventReads; eventLog: Pick<SqliteEventLogWithReceipts, 'appendWithResult'>; media: Pick<MediaLibrary, 'readImage'> & Partial<Pick<ChatMedia, 'readAttachment' | 'readPublishedAttachment' | 'packageAttachment'>>; kernel: KyselyKernel<AssistantDatabase>; durable: DurableRunStore; ledger: ChatRunLedger; conversations: Conversations; clock: ClockPort; ids: IdPort; observer: ObserverPort; exactSecrets?: readonly string[] }
+interface Dependencies { eventReads: AssistantEventReads; eventLog: Pick<SqliteEventLogWithReceipts, 'appendWithResult'>; media: Pick<MediaLibrary, 'readImage'> & Partial<Pick<ChatMedia, 'readAttachment' | 'readPublishedAttachment' | 'packageAttachment'>>; kernel: KyselyKernel<AssistantDatabase>; durable: DurableRunStore; ledger: ChatRunLedger; conversations: Conversations; clock: ClockPort; ids: IdPort; observer: ObserverPort; exactSecrets?: readonly string[]; workspaceClock?: WorkspaceClock }
 type RunRow = AssistantDatabase['om_assistant_runs'];
 type EventInput = { deps: Dependencies; context: CallContext; event: RunEvent };
 
@@ -196,7 +197,8 @@ async function prepareRun(required: { deps: Dependencies; context: CallContext; 
    const conversationId = created.value.conversationId;
    const contextResult = await deps.conversations.modelContext({ context, conversationId, settings: configuration.value.settings }, { configuration: configuration.value });
    if (!contextResult.ok) return contextResult;
-   return { ok: true, value: { conversationId, modelContext: contextResult.value } };
+   const workspaceTime = deps.workspaceClock && readWorkspaceTime(deps.workspaceClock);
+   return { ok: true, value: { conversationId, modelContext: { ...contextResult.value, ...(workspaceTime ? { workspaceTime } : {}) } } };
 }
 /** Acceptance and OM cursor metadata share one kernel transaction. The Jini launch callback only
  * records dispatch identity here; effects run after this function commits.

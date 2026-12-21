@@ -1,4 +1,5 @@
 import { useT } from '@jini-ai/ui';
+import type { ResolveAddonName } from '../../shared/api/addon-display-name.js';
 import { useEffect, useState } from 'react';
 import { useStudioRuntimeInventory } from './runtime-inventory.hooks.js';
 import type { ChatPaneAgentSelection, ChatPaneProps } from '@jini-ai/chat/react/chat-pane';
@@ -8,7 +9,7 @@ import { chatRecovery, defaultRuntimeTarget, localRuntimeTarget, pickerAgents, p
 /** Controlled Jini selections; preview changes stay local, real changes use the session's server write.
  * @complexity O(r*m), bounded by the validated catalogue. No vendor/network effect in preview.
  */
-export function useOMChatRuntime(required: { sample: boolean; state: ChatState; session: ChatSession; busy: boolean; available: boolean; inventory?: ReturnType<typeof useStudioRuntimeInventory>; deferDefault?: boolean; sampleSelection?: ChatPaneAgentSelection; onSampleSelection?: (selection: ChatPaneAgentSelection) => void }) {
+export function useOMChatRuntime(required: { sample: boolean; state: ChatState; session: ChatSession; busy: boolean; available: boolean; inventory?: ReturnType<typeof useStudioRuntimeInventory>; resolveName?: ResolveAddonName; deferDefault?: boolean; sampleSelection?: ChatPaneAgentSelection; onSampleSelection?: (selection: ChatPaneAgentSelection) => void }) {
   const t = useT();
   const runtimes = runtimeInventory({ sample: required.sample, settings: required.state.settings });
   useEffect(() => {
@@ -62,10 +63,12 @@ export function useOMChatRuntime(required: { sample: boolean; state: ChatState; 
   const inventory = useDockRuntimeInventory(required);
   const scanNotice = !inventory.scanningAgents && (inventory.runtimeInventoryError || inventory.catalogStalled)
     ? t('Could not check local AI tools. Rescan to try again.') : '';
-  const recovery = chatRecovery({ outcome: required.state.turnOutcome, sample: required.sample, runtimes, selection, settings: required.state.settings?.settings, busy: required.busy, t,
+  const [dismissedOutcome, setDismissedOutcome] = useState<ChatState['turnOutcome']>();
+  const recovery = chatRecovery({ outcome: required.state.turnOutcome, sample: required.sample, runtimes, selection, settings: required.state.settings?.settings, busy: required.busy, t, resolveName: required.resolveName,
     lastPrompt: required.state.messages.findLast(message => message.role === 'user')?.text,
     retry: ({ choice, text }) => { void retryWithAnotherRuntime({ session: required.session, choice, text }); } });
-  return { recovery, nativeBrowser, subagents: selected?.mode === 'cli' && selected.supportsSubagents === true, agents: pickerAgents({ runtimes: required.sample || executionMode === 'api' ? runtimes : runtimes.filter(item => item.mode === 'cli'), selection, t, sample: required.sample }), selection, change,
+  const dismissRecovery = () => setDismissedOutcome(required.state.turnOutcome);
+  return { recovery: dismissedOutcome === required.state.turnOutcome ? undefined : recovery, dismissRecovery, nativeBrowser, subagents: selected?.mode === 'cli' && selected.supportsSubagents === true, agents: pickerAgents({ runtimes: required.sample || executionMode === 'api' ? runtimes : runtimes.filter(item => item.mode === 'cli'), selection, t, sample: required.sample }), selection, change,
     executionMode, changeMode, apiModeAvailable: choices.length > 0, byokChange,
     byokRuntime: { providerLabel: selected?.mode === 'cli' ? t('Server models') : selected?.name, model: byok?.id, models: choices,
       reasoning: { value: choice?.effort ?? required.state.settings?.settings.effort, options: effortOptions.map(option => ({ id: option.id, label: t(option.label) })) } },

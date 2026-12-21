@@ -46,7 +46,12 @@ export async function pickerWitness({ ctx }) {
   const browser = page;
   browser.on('response', response => subscribe({ response, receipts }));
   await openChat({ page });
-  await page.getByText(/^Checking your AI tools/).first().waitFor();
+  await until({ label: 'pending runtime discovery', timeout: 30_000, check: async () => {
+    const { runtimes } = await ctx.api({ path: ownerSettings });
+    return runtimes.some(({ runtimeId, discoveryPending }) => runtimeId === 'codex' && discoveryPending);
+  } });
+  assert.equal(await page.getByText(/^Checking your AI tools|^Waiting for the active model catalog/).filter({ visible: true }).count(), 0,
+    'Discovery showed a loading banner');
   await releaseDiscovery({ ctx, runtime: 'codex' });
   await saved({ ctx, runtime: 'codex' });
   await releaseDiscovery({ ctx, runtime: 'claude' });

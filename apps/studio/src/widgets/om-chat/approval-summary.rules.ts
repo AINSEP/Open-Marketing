@@ -1,11 +1,12 @@
 import { approvalTitle, approvalTranslator, readApprovalCard, summaryMoney, trashReview, type ApprovalText } from '../../features/approve/index.js';
 import { browserCommitSchema, moneySchema, postGuardName, postGuardSchema, postingAccountSchema } from '@open-marketing/contracts';
 import { z } from 'zod';
+import type { ResolveAddonName } from '../../shared/api/addon-display-name.js';
 
 const fallback = approvalTranslator();
 
 /** Summarize the frozen server review without rebuilding or changing its exact arguments. */
-export function approvalSummary(required: { card: unknown; t?: ApprovalText; locale?: string }) {
+export function approvalSummary(required: { card: unknown; t?: ApprovalText; locale?: string; resolveName?: ResolveAddonName }) {
   const t = required.t ?? fallback;
   const parsed = readApprovalCard({ input: required.card });
   if (!parsed.ok) return { title: t('Approval unavailable'), description: t('The server card could not be validated.') };
@@ -18,7 +19,8 @@ export function approvalSummary(required: { card: unknown; t?: ApprovalText; loc
   const input = inputFields.safeParse(args.input).data ?? args;
   const title = action ? t(action.title) : genericTitle({ classification: parsed.value.classification, t });
   const fields = summaryFields({ input, keys: action?.fields ?? ['brief', 'campaignId'], t, locale: required.locale });
-  return { title, description: distinctText({ parts: [args.review, ...fields] }) };
+  const plugin = typeof input.pluginId === 'string' ? required.resolveName?.({ id: input.pluginId }) : undefined;
+  return { title, description: distinctText({ parts: [args.review, plugin, ...fields] }) };
 }
 
 const inputFields = z.record(z.string(), z.unknown());

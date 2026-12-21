@@ -105,6 +105,19 @@ describe('calendar tools', () => {
         expect(await update.invoke({ context, input: {} })).toMatchObject({ ok: false, error: { message: expect.stringContaining('CALENDAR_RESULT_INVALID') } });
     });
 
+    it('returns an empty result when reading a missing event and refuses to review deleting it', async () => {
+        const { tools, stores, native } = bound();
+        try {
+            const get = tool({ tools, name: 'om_calendar_get_event' });
+            const input = { eventId: 'evt-1' };
+            expect(await get.invoke({ context, input })).toMatchObject({ ok: true, value: { event: { id: 'evt-1' } } });
+            stores[0]!.reply = { error: 'NOT_FOUND' };
+            expect(await get.invoke({ context, input })).toEqual({ ok: true, value: { found: false } });
+            const remove = tool({ tools, name: 'om_calendar_delete_event' });
+            expect(await remove.prepareReview!({ context, input })).toMatchObject({ ok: false, error: { code: 'invalid_input' } });
+        } finally { native.close(); }
+    });
+
     it('reviews a delete with the stored event title before the destructive call', async () => {
         const { tools, stores } = bound();
         const remove = tool({ tools, name: 'om_calendar_delete_event' });

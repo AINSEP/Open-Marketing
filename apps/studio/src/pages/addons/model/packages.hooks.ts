@@ -50,7 +50,7 @@ function base64(required: { bytes: Uint8Array }): string {
  */
 export function usePackages(required: PackagePageProps) {
   const { locale, t } = useI18n();
-  const inspection = usePackageInspection(required);
+  const inspection = usePackageInspection({ ...required, revision: required.reconnectVersion });
   const operation = useAddonOperation(required);
   const [search, setSearch] = useState('');
   const changeSearch = (event: ChangeEvent<HTMLInputElement>): void => { setSearch(event.currentTarget.value); };

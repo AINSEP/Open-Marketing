@@ -12,7 +12,14 @@ type CardProps = ApprovalCardProps & { preview?: Preview; titleId?: string };
 
 /** Server-owned exact review card, rendered with native accessible controls. */
 export function ApprovalCard(props: CardProps) {
+  const t = useApprovalText();
   const card = useApprovalCard(props);
+  if (props.card.decision) return <details className="approval-card om-chat-approval">
+    <summary>{t(props.card.decision === 'approved' ? 'Approved' : 'Denied')} · {card.reviewTitle ?? props.preview?.title ?? card.title}</summary>
+    {props.preview?.description && <p>{props.preview.description}</p>}
+    {card.reviewFacts && <dl className="approval-review-facts">{card.reviewFacts.map(renderReviewFact)}</dl>}
+    <ReviewDetails card={card} compact expanded={false} />
+  </details>;
   if (card.plain) return <article className="approval-card" aria-label={card.title}>
     <h3 id={props.titleId}>{card.title}</h3>
     <Choices card={card} />

@@ -1,4 +1,4 @@
-import { boundedJsonSchema, toolResultOutputSchema, parseBoundary, type CallContext, type ObserverPort, type Outcome } from '@open-marketing/contracts';
+import { boundedJsonSchema, toolResultOutputSchema, toolFailureReasons, parseBoundary, type AppError, type CallContext, type ObserverPort, type Outcome } from '@open-marketing/contracts';
 import { localFailure } from '../composition/local-auth.js';
 import { activationOutcomeUnknown } from '../composition/campaign-activation-jobs.js';
 import { zeroHandoffCampaignHalt } from '../composition/agent-plugin-backends.js';
@@ -23,6 +23,7 @@ const mediaIngressRefusals = new Set([
 
 export function createToolInvocation(required: {
     trace?: WorkTrace;
+    toolFaults?: ReadonlyMap<string, AppError['code']>;
     observer: ObserverPort;
     admitted(input: { context: CallContext; signal?: AbortSignal }): Outcome<void>;
     beginDispatch(input: { operation: Operation; signal?: AbortSignal }): Promise<boolean>;
@@ -54,6 +55,12 @@ export function createToolInvocation(required: {
             const context = { ...input.context, runId: operation.context.runId,
                 correlationId: operation.context.correlationId, traceId: operation.context.traceId };
             if (input.definition.preflight && !await checkPreflight({ ...input, context })) return;
+            const fault = required.toolFaults?.get(operation.call.name);
+            if (fault) {
+                operation.state = { status: 'failed', operationId: operation.call.operationId,
+                    error: { code: fault, message: toolFailureReasons[fault], retryable: false } };
+                return;
+            }
             const run = () => invokeDefinition({ ...input, context });
             const result = await (required.trace ? required.trace({ context, name: 'server.tool.call', run }) : run());
             settleInvocation({ ...input, result, activationRefusal: !!input.definition.activationDispatch && result !== activationOutcomeUnknown });

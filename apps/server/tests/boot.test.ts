@@ -11,17 +11,14 @@ import type { Tracker } from '@jini-ai/core/contracts/site/diagnostics-observabi
 import Database from 'better-sqlite3';
 import * as fs from 'node:fs/promises';
 import { randomUUID } from 'node:crypto';
-import { tmpdir } from 'node:os';
 import { bundledFixtureAddons } from './addon-roster.js';
-import { removeStateRoot } from './state-root.js';
-import { fileURLToPath } from 'node:url';
+import { createFixture } from './boot-fixture.js';
 import { join } from 'node:path';
 import { confirmationCardSchema, localAccessGetTool, localAccessSetTool } from '@open-marketing/contracts';
-import type { CallContext, CampaignDeploymentRequired, ClockPort, ObserverEvent } from '@open-marketing/contracts';
+import type { CallContext, CampaignDeploymentRequired } from '@open-marketing/contracts';
 import { createSqlConfirmationExchange, digestArguments } from '@open-marketing/safety';
-import { bootServer, type BootedServer, type ServerBootIo } from '../src/composition/index.js';
+import type { ServerBootIo } from '../src/composition/index.js';
 import { createNodeAgentEffects } from '../src/composition/agent.js';
-import { createNodeBootIo } from '../src/composition/serve.js';
 import { loadCliEnvironment } from '../src/composition/cli.js';
 import { bindServerDatabase } from '../src/composition/database.js';
 import { localApprover, readLocalOwner, writeLocalEndpoint } from '../src/composition/local-auth.js';
@@ -30,41 +27,6 @@ import { createNodeHttpListener, serveStudioAsset } from '../src/inbound/http.js
 import { migrationManifest } from '../src/composition/migrations.js';
 import { createOAuthUrlGuard, type OAuthHttpPorts } from '@jini-ai/oauth';
 import { oauthCallbackPath, oauthMetadataSchema } from '../src/integration-oauth-contracts.js';
-
-/** Real native SQLite/HTTP/filesystem, owned temporary assets/state, deterministic injected time. */
-async function createFixture(_required: Record<string, never>) {
-    const directory = await fs.mkdtemp(join(tmpdir(), 'om-i1-'));
-    const stateRoot = join(directory, 'state');
-    const studioRoot = join(directory, 'studio');
-    await fs.mkdir(studioRoot);
-    await fs.mkdir(join(studioRoot, 'assets'));
-    await fs.writeFile(join(studioRoot, 'index.html'), '<!doctype html><title>OM fixture studio</title>');
-    await fs.writeFile(join(studioRoot, 'assets', 'app.js'), 'console.log("fixture")');
-    let now = 1000;
-    const clock: ClockPort = { now: () => now };
-    const handles: Database.Database[] = [];
-    const servers: BootedServer[] = [];
-    const ready: string[] = [];
-    const events: ObserverEvent[] = [];
-    const observer = { observe: (event: ObserverEvent) => { events.push(event); } };
-    const ids = { next: () => randomUUID() };
-    const nativeIo = createNodeBootIo({ projectRoot: fileURLToPath(new URL('../../../', import.meta.url)), studioRoot,
-        ready: value => { ready.push('OM_READY ' + JSON.stringify(value)); } });
-    const io: ServerBootIo = { ...nativeIo, openSqlite(input) { const native = nativeIo.openSqlite(input); handles.push(native); return native; } };
-    return { directory, stateRoot, studioRoot, handles, ready, events, ids, clock, observer, io,
-        advance({ milliseconds }: { milliseconds: number }) { now += milliseconds; },
-        async start(input: { env?: Record<string, string | undefined>; io?: Partial<ServerBootIo>; tracker?: Tracker }) {
-            const result = await bootServer({ env: { OM_STATE_ROOT: stateRoot, ...input.env }, io: { ...io, ...input.io }, clock, ids, observer }, { tracker: input.tracker });
-            if (result.ok) servers.push(result.value);
-            return result;
-        },
-        async close() {
-            for (const server of servers) await server.stop({});
-            for (const handle of handles) if (handle.open) handle.close();
-            await removeStateRoot({ path: directory });
-        },
-    };
-}
 
 it('commits owner identity and audit together through boot HTTP, rejecting agent tokens and rolling back audit/update faults', async () => {
     const f = await createFixture({});
@@ -629,7 +591,10 @@ it.each(['allow', 'cancel'] as const)('requires one exact paused deployment card
             .toMatchObject({ ok: true, value: expected });
         expect(vendor.mock.calls.map(([url]) => new URL(String(url)).pathname))
             .toEqual(choice === 'allow' ? ['/readiness', '/media', '/campaign', '/ad-set', '/ad'] : []);
-        expect(native.prepare('SELECT card_id FROM safety_confirmations').all()).toEqual(choice === 'allow' ? [{ card_id: cardId }] : []);
+        expect(native.prepare('SELECT card_id FROM safety_confirmations').all()).toEqual([{ card_id: cardId }]);
+        expect(await (await fetch(cardUrl, { headers })).json()).toMatchObject({
+            ok: true, value: { cardId, decision: choice === 'allow' ? 'approved' : 'denied' },
+        });
         if (choice === 'cancel')
             expect(native.prepare("SELECT json_extract(record_json,'$.cancelledDeployment') AS operationId FROM campaign WHERE campaign_id=?").get(saved.value.campaignId))
                 .toEqual({ operationId });
@@ -1017,6 +982,8 @@ it('publishes lead-form edits as a new version and refuses edits to a stale publ
         })).json();
         const listed = await call({ name: 'om_forms_list', input: {} });
         expect(listed).toMatchObject({ ok: true, value: { status: 'completed', output: [{ slug: 'lead' }] } });
+        const missing = await call({ name: 'om_forms_get', input: { slug: 'absent-form' } });
+        expect(missing).toMatchObject({ ok: true, value: { status: 'completed', output: { found: false } } });
         const read = await call({ name: 'om_forms_get', input: { slug: 'lead' } });
         expect(read).toMatchObject({ ok: true, value: { status: 'completed', output: { slug: 'lead', version: 1 } } });
         const prior = read.value.output;
