@@ -52,7 +52,7 @@ it("left navigation changes the center canvas and labels every route as sample d
     expect([rail.dataset.agentElement, rail.dataset.agentRole, rail.dataset.agentLabel]).toEqual(["sidebar-rail-toggle", "button", "Collapse sidebar"]);
     for (const label of ["Creative", "Media", "Campaigns", "Measure", "Activity", "Settings"]) expect(screen.getByRole("link", { name: label })).toBeDefined();
     for (const label of ["Agent Plugins", "Skills", "Plugins"]) expect(within(screen.getByRole("region", { name: "ADD-ONS" })).getByRole("link", { name: label })).toBeDefined();
-    expect(screen.getByRole("link", { name: "Connections" }).getAttribute("href")).toBe("#/connect");
+    expect(screen.getByRole("link", { name: "Connectors (MCP)" }).getAttribute("href")).toBe("#/connect");
     expect(screen.queryByRole("link", { name: "Integrations" })).toBeNull();
     await user.click(screen.getByRole("link", { name: "Campaigns" }));
     const heading = screen.getByRole("heading", { name: "Campaigns", level: 1 });

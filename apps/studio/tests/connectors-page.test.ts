@@ -1,0 +1,55 @@
+/** @vitest-environment jsdom */
+import { createElement } from 'react';
+import type { ConnectorListing, ConnectorInstaller, ConnectResult } from '@jini-ai/connectors/ports';
+import { cleanup, fireEvent, screen, within } from '@testing-library/react';
+import { afterEach, expect, it, vi } from 'vitest';
+import { WorkspaceConnectorsPage } from '../src/pages/addons/index.js';
+import { renderWithStudioUi as render } from './support/render.js';
+
+const listing: ConnectorListing = {
+  id: 'example.org/mail', name: 'example.org/mail', publisher: 'example.org',
+  title: 'Fixture mail', description: '', version: '1.0.0', transport: 'remote',
+  remoteUrl: 'https://example.org/mcp', auth: 'oauth', requiredHeaders: [],
+  verifiedPublisher: true, source: 'registry',
+};
+
+function renderConnectors({ listings, connect }: { listings: ConnectorListing[]; connect: ConnectorInstaller['connect'] }) {
+  return render(createElement(WorkspaceConnectorsPage, {
+    ports: {
+      catalog: { list: async () => ({ listings, nextCursor: null, dropped: 0, stale: false }), find: async () => undefined },
+      installer: { list: async () => [], disconnect: async () => undefined, connect },
+    },
+  }));
+}
+
+afterEach(cleanup);
+
+it('shows the empty catalog', async () => {
+  renderConnectors({ listings: [], connect: vi.fn() });
+  expect(await screen.findByText('No connectors found.')).toBeDefined();
+});
+
+it.each([
+  { result: { status: 'needs_auth', serverId: 'mail', authUrl: 'https://example.org/sign-in' }, label: 'Sign in' },
+  { result: { status: 'connected', serverId: 'mail' }, label: 'Connected' },
+] satisfies { result: ConnectResult; label: string }[])('shows installation in progress and then $label', async ({ result, label }) => {
+  const pending = Promise.withResolvers<ConnectResult>();
+  const connect = vi.fn(() => pending.promise);
+  renderConnectors({ listings: [listing], connect });
+  const card = await screen.findByRole('article');
+  fireEvent.click(within(card).getByRole('button', { name: 'Connect', exact: true }));
+  const installing = await screen.findByRole<HTMLButtonElement>('button', { name: 'Connecting…' });
+  expect(installing.disabled).toBe(true);
+  expect(connect).toHaveBeenCalledWith({ listing });
+  pending.resolve(result);
+  expect(await screen.findByText(label)).toBeDefined();
+  if (result.status === 'needs_auth') expect(screen.getByRole('link', { name: label }).getAttribute('href')).toBe(result.authUrl);
+});
+
+it('shows a specific action and error code when installation fails', async () => {
+  renderConnectors({ listings: [listing], connect: async () => { throw new Error('Connection refused'); } });
+  const card = await screen.findByRole('article');
+  fireEvent.click(within(card).getByRole('button', { name: 'Connect', exact: true }));
+  expect(await screen.findByText('CONNECTOR_CONNECT_FAILED')).toBeDefined();
+  expect(screen.getByText('Could not connect this connector.')).toBeDefined();
+});

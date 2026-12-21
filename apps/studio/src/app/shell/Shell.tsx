@@ -4,7 +4,7 @@ import { TooltipLayer, useT } from '@jini-ai/ui';
 import { OMChatPane } from "../../widgets/om-chat/index.js";
 import type { StudioApiPort } from "../../shared/api/index.js";
 import { WorkspaceCanvas, AlertsFeed, GenerationLimit, PaidSendingCard, PaidSendingLimit, PauseAllAds, Overview, BrandProfile } from "../../widgets/workspace-canvas/index.js";
-import { PluginsPage, AgentPluginsPage, SkillsPage, InstalledAgentAddons, MessagingSettings } from "../../pages/addons/index.js";
+import { PluginsPage, AgentPluginsPage, SkillsPage, InstalledAgentAddons, MessagingSettings, WorkspaceConnectorsPage } from "../../pages/addons/index.js";
 import { MarketplacePage, MarketplaceLink } from "../../pages/marketplace/index.js";
 import { AgentRuntimes } from "../../pages/ai-agents/index.js";
 import { PlannedPage } from "../../pages/planned/index.js";
@@ -106,6 +106,7 @@ function ShellSettings({ shell, host }: { shell: ReturnType<typeof useShell>; ho
 function WorkspacePage({ shell, host }: { shell: ReturnType<typeof useShell>; host: ShellProps }) {
   const t = useT();
   if (shell.target === '/ai-agents') return <AiAgents shell={shell} host={host} />;
+  if (shell.connectorTarget) return <WorkspaceConnectorsPage ports={host.connectorPorts} />;
   if (shell.addonTarget) return <AddonPage onOpenChat={shell.openChat} target={shell.addonTarget} api={host.api} runtime={host.runtime} reconnectVersion={host.addonRevision ?? host.reconnectVersion} />;
   if (!shell.canvasTarget || ['measure', 'settings', 'activity'].includes(shell.canvasTarget)) return null;
   if (!shell.snapshot) return shell.error ? null : <p role="status">{t('Opening your workspace…')}</p>;

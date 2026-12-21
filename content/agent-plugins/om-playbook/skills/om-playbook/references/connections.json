@@ -1,7 +1,7 @@
 {
   "id": "connections",
-  "title": "Connections (classic)",
-  "explanation": "Check the workspace and bound accounts. Actual setup lives in Add-ons → Integrations.",
+  "title": "Connectors (MCP)",
+  "explanation": "Open the MCP connector catalog. For ad or social account setup, use Connect an ad or social account to open Agent Plugins.",
   "tools": [
     "om_workspace_current",
     "om_account_binding_get",

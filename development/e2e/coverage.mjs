@@ -6,7 +6,7 @@ import { openChat } from './chat.mjs';
 import { coverage } from './coverage-list.mjs';
 import { captureStudioActions } from './tool-coverage/om-evidence.mjs';
 
-const aliases = { connections: '/addons/agent-plugins', '/connect': '/addons/agent-plugins', '/addons/integrations': '/addons/agent-plugins', plugins: '/addons/plugins' };
+const aliases = { '/addons/integrations': '/addons/agent-plugins', plugins: '/addons/plugins' };
 const locator = ({ scope, handle }) => scope.locator('[data-agent-element=' + JSON.stringify(handle) + ']');
 const exact = ({ scope, text }) => scope.getByText(text, { exact: true });
 
@@ -79,7 +79,16 @@ const tabChecks = {
   soon,
 };
 
+async function connections({ scope }) {
+  await scope.getByRole('heading', { name: 'Connectors (MCP)', level: 1 }).waitFor();
+  await scope.getByRole('searchbox', { name: 'Search connectors' }).waitFor();
+  const accountSetup = scope.getByRole('link', { name: 'Connect an ad or social account' });
+  assert.equal(await accountSetup.getAttribute('href'), '#/addons/agent-plugins');
+}
+
 const routeChecks = {
+  connections,
+  '/connect': connections,
   async workspaces({ scope, page }) {
     await exact({ scope, text: 'No campaigns yet' }).waitFor();
     await scope.getByRole('link', { name: 'Change limit', exact: true }).click();

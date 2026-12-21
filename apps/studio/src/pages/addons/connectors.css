@@ -1,0 +1,34 @@
+.jini-connectors-page,
+.jini-connectors-grid {
+  display: grid;
+  gap: var(--jini-space-4);
+}
+
+.jini-connectors-grid {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 18rem), 1fr));
+}
+
+.jini-connectors-page__header,
+.jini-connectors-page__controls,
+.jini-connectors-page__url,
+.jini-connectors-card__actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--jini-space-3);
+}
+
+.jini-connectors-page__header {
+  justify-content: space-between;
+}
+
+.jini-connectors-card {
+  padding: var(--jini-space-4);
+  background: var(--jini-panel-bg);
+  border: var(--jini-border-width) solid var(--jini-panel-border);
+  border-radius: var(--jini-radius-md);
+}
+
+.jini-connectors-page__error {
+  color: var(--jini-danger);
+}
