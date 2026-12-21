@@ -72,7 +72,13 @@ export const toolFailureDetails = {
 } as const;
 
 export const toolFailureDetailSchema = z.union([
- z.literal(Object.values(toolFailureDetails)),
+ z.literal([...Object.values(toolFailureDetails), 'Image source blocked by outbound policy']),
+ z.templateLiteral([
+  z.string().regex(/^(?=.{1,160}$)[A-Za-z_][A-Za-z0-9_]*(?:\.[A-Za-z_][A-Za-z0-9_]*|\[[0-9]{1,6}\])*$/),
+  ': ',
+  z.enum(['must not be empty', 'is below the minimum', 'exceeds the maximum', 'use a supported value',
+   'has the wrong type or is missing', 'has an invalid format', 'needs a country code such as +1']),
+ ]),
  studioToolFailureReasonSchema,
  z.templateLiteral(['Missing: ', campaignMissingItemSchema, missingCampaignFields]),
 ]);

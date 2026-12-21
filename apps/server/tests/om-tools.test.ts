@@ -2693,7 +2693,7 @@ it('updates the same workspace language used by Studio and next-turn context wit
         f.services.ownerLanguage = bindOwnerLanguage({ db: f.database.workspace });
         expect(await f.call(get)).toMatchObject({ value: { output: { locale: 'en' } } });
         const set = { name: 'om_workspace_language_set', input: { locale: 'es' } };
-        expect(await f.call({ ...set, operationId: 'unsupported-language', input: { locale: 'xx' } })).toMatchObject({ ok: false, error: { code: 'invalid_input' } });
+        expect(await f.call({ ...set, operationId: 'unsupported-language', input: { locale: 'xx' } })).toMatchObject({ ok: false, error: { code: 'invalid_input', message: 'locale: use a supported value' } });
         const studio = () => handleOwnerRequest({ context: owner, services: f.services, request: { method: 'GET', path: '/api/workspace/language' } });
         expect(await studio()).toMatchObject({ body: { ok: true, value: { locale: 'en' } } });
         expect(await f.call(set)).toMatchObject({ value: { status: 'completed', output: { locale: 'es' } } });
