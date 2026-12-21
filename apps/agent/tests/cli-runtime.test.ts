@@ -251,6 +251,17 @@ it.each(['codex', 'claude'])('launches %s with a scoped OM workspace cwd even wi
  } finally { await f.close(); }
 });
 
+it('tells the runtime to import its native image before trying paid generation', async () => {
+ const f = await cliFixture({ adapter: 'jini', runtimeId: 'codex' });
+ Object.assign(f.context.cliLaunch, { nativeImageGeneration: true });
+ try {
+  await f.runtime.startRun(f.request); await f.entered;
+  await vi.waitFor(() => expect(f.prompts.join('')).toContain('If image generation is available in your native tool list, try it first'));
+  expect(f.prompts.join('')).toContain('media_import_file');
+  await f.emitText({ text: 'Finished' }); await f.finish(); await f.ended;
+ } finally { await f.close(); }
+});
+
 it('launches the signed-in browser alongside the strict OM bridge with only observational Chrome tools allowed', async () => {
  const f = await cliFixture({ adapter: 'jini', runtimeId: 'claude' });
  Object.assign(f.context.cliLaunch, { nativeBrowserExtension: true });
