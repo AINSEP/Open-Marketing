@@ -38,7 +38,7 @@ async function soon({ scope }) {
 const tabChecks = {
   async brand({ scope }) {
     await scope.getByRole('button', { name: 'Refresh', exact: true }).click();
-    await exact({ scope, text: 'No confirmed profile' }).waitFor();
+    await exact({ scope, text: 'No brand profile yet' }).waitFor();
   },
   generations: ({ scope }) => exact({ scope, text: 'Your creative generation requests will appear here.' }).waitFor(),
   media: ({ canvas }) => canvas.getByRole('button', { name: 'Upload media', exact: true }).waitFor(),
@@ -69,8 +69,8 @@ const tabChecks = {
     await scope.getByRole('list').first().waitFor();
   },
   async noSkills({ scope, canvas }) {
-    await scope.getByRole('button', { name: 'Refresh', exact: true }).click();
     await scope.getByRole('heading', { name: 'No skills installed', exact: true }).waitFor();
+    assert.equal(await scope.getByRole('button', { name: 'Refresh', exact: true }).count(), 0);
     await scope.getByRole('button', { name: 'Add a skill', exact: true }).click();
     await canvas.getByRole('tab', { name: 'Add', selected: true }).waitFor();
   },
@@ -210,10 +210,12 @@ async function historyButtons({ ctx }) {
   assert(await page.evaluate(() => window.__historyNavMarker === true), 'Back or Forward reloaded the page');
 }
 
-export async function visitCoverage({ ctx, audit, capture }) {
+export async function visitCoverage({ ctx, audit, capture }, { routes } = {}) {
   // The public settings write causes the otherwise conditional Advanced tab to mount.
   await ctx.api({ path: '/api/addons/v1/provider-settings/mail', body: { selected: null, alertFrom: 'owner@example.invalid' } });
-  for (const [route, [, tabs]] of Object.entries(coverage)) await routeCoverage({ session: ctx.session, audit, capture }, { route, tabs });
+  for (const [route, [, tabs]] of Object.entries(coverage)) {
+    if (!routes || routes.has(route)) await routeCoverage({ session: ctx.session, audit, capture }, { route, tabs });
+  }
 }
 
 export async function exerciseCoverage({ ctx }) {
