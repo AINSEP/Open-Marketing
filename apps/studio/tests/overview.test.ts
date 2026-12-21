@@ -238,3 +238,23 @@ it('opens the allowance setting and refreshes the Dashboard after a confirmed ch
     expect(await screen.findByText('AI images and videos: $12.30 left today')).toBeDefined();
   } finally { host.dispose(); }
 });
+
+it('shows recent media while later pages are still arriving', async () => {
+  const host = await overviewHost({ complete: true });
+  let release: () => void = () => {};
+  const pending = new Promise<void>(resolve => { release = resolve; });
+  host.api.media!.list = async ({ cursor }) => {
+    if (!cursor) return ok({ value: { items: [media], cursor: media.id } });
+    await pending;
+    return ok({ value: { items: [], cursor: null } });
+  };
+  try {
+    render(createElement(Shell, host.props));
+    const widget = within(await screen.findByRole('region', { name: 'Recent media' }));
+    expect(await widget.findByRole('link', { name: media.title })).toBeTruthy();
+    expect(widget.queryByText('Loading media…')).toBeNull();
+  } finally {
+    await act(async () => { release(); });
+    host.dispose();
+  }
+});

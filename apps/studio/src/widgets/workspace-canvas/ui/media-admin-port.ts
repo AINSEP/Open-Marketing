@@ -4,7 +4,7 @@ import type { MediaDetails, MediaItem, Outcome } from '@open-marketing/contracts
 import type { StudioApiPort } from '../../../shared/api/index.js';
 
 export type OwnerMediaApi = NonNullable<StudioApiPort['media']>;
-type ListInput = { api: OwnerMediaApi; status: MediaItem['status']; signal?: AbortSignal };
+type ListInput = { api: OwnerMediaApi; status: MediaItem['status']; cursor?: string; signal?: AbortSignal };
 
 function value<T>(required: { result: Outcome<T> }): T {
   if (!required.result.ok) {
@@ -21,8 +21,8 @@ function adminAsset({ item }: { item: MediaItem }): MediaAsset {
 /** The gallery and Overview use the same owner media pages. */
 export async function listMediaStatus(required: ListInput): Promise<MediaItem[]> {
   const items: MediaItem[] = [];
-  let cursor: string | undefined;
-  for (let index = 0; index < 10; index++) {
+  let cursor = required.cursor;
+  for (let index = cursor ? 1 : 0; index < 10; index++) {
     const page = value({ result: await required.api.list({ status: required.status, cursor, signal: required.signal }) });
     items.push(...page.items);
     if (!page.cursor) return items;
