@@ -388,7 +388,7 @@ async function attachmentFile(required: Parameters<ReadRunAttachmentFile>[0] & {
   signal, attachments: { resolveAttachment: (input, options) => workspaceDocument({ ...required, ...input }, options) },
  });
  if (signal?.aborted || !await activeFileCaller(required)) return unavailableDocument();
- return runFileResult({ result });
+ return runFileResult({ result, attachmentId });
 }
 
 /** Resolve opaque document IDs within the active caller's workspace, including published Library assets. */
