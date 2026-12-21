@@ -17,3 +17,8 @@
 .ai-runtime-row > .jini-field > select { width: auto; }
 .ai-runtime-row a { margin-inline-start: auto; }
 .ai-agents-actions { display: flex; align-items: center; justify-content: flex-end; gap: .75rem; }
+.ai-model-row { gap:var(--jini-space-3); padding:var(--jini-space-3) var(--jini-space-4) }
+.ai-model-row .ai-model-name { background:none; border:0; color:var(--jini-text); padding:0; margin:0; font:inherit; font-weight:var(--jini-font-weight-semibold); min-height:var(--jini-space-8) }
+.ai-model-row .ai-model-name:hover, .ai-model-row .ai-model-name[aria-pressed=true] { color:var(--jini-accent-strong); text-decoration:underline; text-underline-offset:var(--jini-space-1) }
+.ai-model-row .ai-model-action { display:inline-flex; align-items:center; gap:var(--jini-space-2); min-height:var(--jini-space-8); padding-inline:var(--jini-space-2); color:var(--jini-accent-strong) }
+.ai-model-row > .jini-field { flex-basis:100% }
