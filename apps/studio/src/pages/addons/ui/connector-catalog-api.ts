@@ -38,18 +38,25 @@ const connectSchema = z.discriminatedUnion('status', [
 ]);
 
 export function bindStudioConnectorInstaller({ api, runtime }: { api: StudioApiPort; runtime: StudioRuntime }): import('@jini-ai/connectors/ports').ConnectorInstaller {
-  async function call({ name, input }: { name: string; input: Record<string, string> }) {
-    const result = await api.tool?.({ call: { name, input, operationId: runtime.ids.next({}) } });
-    if (result && !result.ok) throw new Error(result.error.message);
-    if (result?.value.status !== 'completed') throw new Error('CONNECTOR_SERVICE_UNAVAILABLE: The server did not complete the connector operation.');
-    return result.value.output;
-  }
   return {
-    async list() { return installedSchema.parse(await call({ name: 'om_connectors_list', input: {} })); },
+    async list() {
+      const receipt = await api.tool?.({ call: { name: 'om_connectors_list', input: {}, operationId: runtime.ids.next({}) } });
+      return installedSchema.parse(completeConnectorAction({ receipt }));
+    },
     async connect(request) {
       const input: Record<string, string> = 'listing' in request ? { id: request.listing.id } : { url: request.url };
-      return connectSchema.parse(await call({ name: 'connect_connector', input }));
+      const receipt = await api.tool?.({ call: { name: 'connect_connector', input, operationId: runtime.ids.next({}) } });
+      return connectSchema.parse(completeConnectorAction({ receipt }));
     },
-    async disconnect(id) { await call({ name: 'om_connector_disconnect', input: { id } }); },
+    async disconnect(id) {
+      const receipt = await api.tool?.({ call: { name: 'om_connector_disconnect', input: { id }, operationId: runtime.ids.next({}) } });
+      completeConnectorAction({ receipt });
+    },
   };
+}
+
+function completeConnectorAction({ receipt }: { receipt?: Awaited<ReturnType<NonNullable<StudioApiPort['tool']>>> }) {
+  if (receipt && !receipt.ok) throw new Error(receipt.error.message);
+  if (receipt?.value.status !== 'completed') throw new Error('CONNECTOR_SERVICE_UNAVAILABLE: The server did not complete the connector operation.');
+  return receipt.value.output;
 }
