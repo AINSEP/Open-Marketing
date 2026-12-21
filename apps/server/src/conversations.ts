@@ -35,7 +35,9 @@ export interface Conversations {
  runConfiguration(required: { context: CallContext }): Promise<Outcome<RunConfiguration>>;
  modelContext(required: { context: CallContext; conversationId: string; settings: AssistantSettings }, options?: { configuration: RunConfiguration }): Promise<Outcome<AssistantContext>>;
 }
-interface Dependencies { eventReads: Pick<AssistantEventReads, 'usageEvidence'>; cliInventory?: CliInventoryReader; stores(required: { scope: ChatOwnerScope }): ConversationStore; db: CampaignSqlPort; kernel: Pick<KyselyKernel<unknown>, 'query' | 'transaction'>; ids: IdPort; observer: ObserverPort; integrations: Pick<Integrations, 'list'>; addons?: Parameters<typeof readModelProviders>[0]['addons'] }
+interface Dependencies {
+ closeLiveChat?(required: { context: CallContext; conversationId: string }): Promise<Outcome<void>>;
+ eventReads: Pick<AssistantEventReads, 'usageEvidence'>; cliInventory?: CliInventoryReader; stores(required: { scope: ChatOwnerScope }): ConversationStore; db: CampaignSqlPort; kernel: Pick<KyselyKernel<unknown>, 'query' | 'transaction'>; ids: IdPort; observer: ObserverPort; integrations: Pick<Integrations, 'list'>; addons?: Parameters<typeof readModelProviders>[0]['addons'] }
 const defaults: AssistantSettings = { mode: 'sandbox', model: 'sandbox', connectionId: null };
 function modelChoices(required: { declaration?: ModelProvider }) {
  return (required.declaration?.models ?? []).map(model => ({ id: model.id, label: model.label.slice(0, 80), reasoning: model.efforts.map(({ id, label }) => ({ id, label: label.slice(0, 80) })) }));
@@ -142,10 +144,20 @@ export function createConversations(required: Dependencies): Conversations {
    const renamed = await store(input).rename({ id: input.conversationId, title: title.data });
    return renamed ? { ok: true, value: summary({ conversation: renamed }) } : localFailure({ code: 'forbidden', message: 'Conversation unavailable in owner scope' });
   } }),
-  delete: input => boundary({ ...input, operation: 'assistant.conversations.delete', work: async () => {
-   const result = await moveStoredConversation({ ...input, kernel: required.kernel, transition: { to: 'trashed' } });
-   return result.ok ? { ok: true, value: { deleted: true as const } } : result;
-  } }),
+  async delete(input) {
+   const result = await boundary({ ...input, operation: 'assistant.conversations.delete', work: async () => {
+    const moved = await moveStoredConversation({ ...input, kernel: required.kernel, transition: { to: 'trashed' } });
+    return moved.ok ? { ok: true, value: { deleted: true as const } } : moved;
+   } });
+   const closeLiveChat = required.closeLiveChat;
+   if (result.ok && closeLiveChat) {
+    await boundary({ ...input, operation: 'assistant.conversations.close_live_chat', work: async () => {
+     const trashed = await store({ context: input.context, disposition: 'trashed' }).get({ id: input.conversationId });
+     return trashed ? closeLiveChat(input) : { ok: true, value: undefined };
+    } });
+   }
+   return result;
+  },
   move: input => boundary({ ...input, operation: 'assistant.conversations.move', work: () =>
    moveStoredConversation({ ...input, kernel: required.kernel, transition: conversationTransitions[input.move] }) }),
   list: input => boundary({ ...input, operation: 'assistant.conversations.list', work: async () => {

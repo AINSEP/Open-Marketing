@@ -119,7 +119,7 @@ function memoryStores(required: { now(): number }): ConversationStoreFactory {
   return store;
  };
 }
-async function fixture(required: { adapter?: 'memory' | 'sqlite'; integrations?: Parameters<typeof createConversations>[0]['integrations']; addons?: Parameters<typeof createConversations>[0]['addons'] | null; cliInventory?: Parameters<typeof createConversations>[0]['cliInventory']; beforeChatUpgrade?(required: { native: Database.Database }): void } = {}) {
+async function fixture(required: { adapter?: 'memory' | 'sqlite'; integrations?: Parameters<typeof createConversations>[0]['integrations']; addons?: Parameters<typeof createConversations>[0]['addons'] | null; cliInventory?: Parameters<typeof createConversations>[0]['cliInventory']; closeLiveChat?: Parameters<typeof createConversations>[0]['closeLiveChat']; beforeChatUpgrade?(required: { native: Database.Database }): void } = {}) {
  const native = new Database(':memory:'); native.pragma('foreign_keys = ON');
  native.exec(await readFile(join(projectRoot, 'apps/server/migrations/0001_assistant.sql'), 'utf8'));
  native.exec(await readFile(join(projectRoot, 'apps/server/migrations/0005_chat_backend.sql'), 'utf8'));
@@ -134,7 +134,7 @@ async function fixture(required: { adapter?: 'memory' | 'sqlite'; integrations?:
  const kernel = db.kernel as unknown as KyselyKernel<AssistantDatabase>;
  const addons = required.addons === null ? undefined : required.addons ?? modelAddons({ providers: providerDeclarations });
  const eventReads = bindAssistantEventReads({ kernel });
- const conversations = createConversations({ eventReads, addons, cliInventory: required.cliInventory, stores: required.adapter === 'memory' ? memoryStores({ now: () => 1000 }) : ({ scope }) => createSqliteChatStore({ kernel, scope, clock: { nowMs: () => 1000 } }),
+ const conversations = createConversations({ eventReads, addons, closeLiveChat: required.closeLiveChat, cliInventory: required.cliInventory, stores: required.adapter === 'memory' ? memoryStores({ now: () => 1000 }) : ({ scope }) => createSqliteChatStore({ kernel, scope, clock: { nowMs: () => 1000 } }),
   db: sql, kernel, ids, observer,
   integrations: required.integrations ?? { async list() { return { ok: true, value: { items: [], cursor: null } }; } } });
  const eventLog = await createKernelSqliteEventLog({ kernel, clock: { nowMs: () => clock.now() } },
@@ -1054,8 +1054,12 @@ it('gives overlapping deadline polls the same single interruption event', async 
  } finally { f.close(); }
 });
 
-it('refuses deletion of running chats and chats in another workspace', async () => {
- const f = await fixture();
+it('closes only an owned, successfully deleted chat', async () => {
+ const closed: string[] = [];
+ const f = await fixture({ async closeLiveChat({ conversationId }) {
+  closed.push(conversationId);
+  return { ok: true, value: undefined };
+ } });
  try {
   const receipt = await accepted({ f });
   const foreign = { ...context, scope: { ...context.scope, workspaceId: 'foreign' } };
@@ -1063,6 +1067,9 @@ it('refuses deletion of running chats and chats in another workspace', async () 
   expect(await f.conversations.delete({ context, conversationId: receipt.conversationId! })).toMatchObject({ ok: false, error: { code: 'conflict' } });
   expect(await f.conversations.delete({ context, conversationId: otherChat.conversationId })).toMatchObject({ ok: true });
   expect(await f.conversations.read({ context: foreign, conversationId: otherChat.conversationId, query: { limit: 1 } })).toMatchObject({ ok: true });
+  expect(closed).toEqual([]);
+  expect(await f.conversations.delete({ context: foreign, conversationId: otherChat.conversationId })).toMatchObject({ ok: true });
+  expect(closed).toEqual([otherChat.conversationId]);
  } finally { f.close(); }
 });
 

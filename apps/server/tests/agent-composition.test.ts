@@ -123,6 +123,7 @@ function supervisorFixture(options: Parameters<typeof modelRuns>[0] = {}) {
     });
     const cancel = vi.fn<Control['cancel']>(async ({ request }) => ({ ok: true, value: { runId: request.runId, status: 'cancelled' } }));
     const control: Control = { start, events, cancel,
+        async closeLiveChat() { throw new Error('Unexpected live chat close'); },
         async inventory() { throw new Error('Unexpected inventory read'); },
         async health() { return { ok: true, value: { protocolVersion: 1, ready: true, runtime: 'available' } }; },
     };
