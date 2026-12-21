@@ -1,7 +1,7 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
 import type { ToolRegistration, ToolRegistry } from '@jini-ai/core';
 import type { DeckStore } from '@jini-ai/office/slides';
-import { openSlideDecks, openSlideMarkups, type SlidesSqlitePort } from '@jini-ai/office/slides/sqlite';
+import { ensureSchema, openSlideDecks, openSlideMarkups, type SlidesSqlitePort } from '@jini-ai/office/slides/sqlite';
 import { registerSlidesTools } from '@jini-ai/office/slides/tools';
 import { OfficeError } from '@jini-ai/office/storage';
 import { idSchema, toolDescriptorSchema, type AppError, type CallContext, type IdPort, type Outcome, type UnitOfWork } from '@open-marketing/contracts';
@@ -42,7 +42,7 @@ const assistantText = ({ text }: { text: string }) => text.replace(/\bdeck\.[a-z
  * exclusive lease. Library tools run outside it: their deck reads are single synchronous statements,
  * and Jini compares the revision again before it saves an export.
  * @example const office = bindOffice({ db: native, unit: database.unit, ids, files });
- * @complexity O(tools) construction, no I/O; the first call in a workspace creates its tables.
+ * @complexity O(tools) construction, no I/O; the first call in a workspace creates Jini's slide tables if they are missing.
  */
 export function bindOffice(required: { db: SlidesSqlitePort; unit: UnitOfWork; ids: IdPort; files: OfficeFiles }) {
     const calls = new AsyncLocalStorage<OfficeCall>();
@@ -50,9 +50,10 @@ export function bindOffice(required: { db: SlidesSqlitePort; unit: UnitOfWork; i
     const scopes = new Map<string, Stores>();
     async function storesFor({ context }: { context: CallContext }): Promise<Stores> {
         const workspaceId = scopeKey({ context });
-        const stores = scopes.get(workspaceId) ?? await required.unit.transaction({ work: async () => ({
-            decks: openSlideDecks({ port: required.db, workspaceId, changed() {} }), markups: openSlideMarkups({ port: required.db, workspaceId }),
-        }) });
+        const stores = scopes.get(workspaceId) ?? await required.unit.transaction({ work: async () => {
+            ensureSchema(required.db);
+            return { decks: openSlideDecks({ port: required.db, workspaceId, changed() {} }), markups: openSlideMarkups({ port: required.db, workspaceId }) };
+        } });
         scopes.delete(workspaceId);
         scopes.set(workspaceId, stores);
         const oldest = scopes.keys().next().value;

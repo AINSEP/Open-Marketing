@@ -6,7 +6,7 @@ import type { OfficeRoute, officeInvoke } from './office.js';
 interface SlidesLibrary { deleteDeck(required: { deckId: string; expectedRevision: number }): Promise<void> }
 interface SlidesOptions { library: SlidesLibrary; onChanged(required: { listener: () => void }): () => void }
 /** The adapter `loadSlidesPage` from `@jini-ai/agent-plugins/office/slides/page.mjs` resolves to. */
-interface SlidesAdapter { mount(context: object): Promise<(() => void) | undefined> }
+interface SlidesAdapter { mount(context: Readonly<Record<string, unknown>>): Promise<(() => void) | undefined> }
 interface MountedOffice { readonly ready: Promise<unknown>; destroy(): void }
 /** The surface `mountOffice` from `@jini-ai/agent-plugins/office/ui/office.mjs` returns. */
 type MountOffice = (target: { root: HTMLElement; invoke: ReturnType<typeof officeInvoke> }, options: {

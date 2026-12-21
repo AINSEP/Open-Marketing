@@ -103,7 +103,7 @@ it('hands Jini plain values, picture bytes and named files, and throws the serve
   await expect(invoke('deck.list', undefined)).resolves.toEqual({ decks: [] });
   expect(officeCommand).toHaveBeenCalledWith({ name: 'deck.list', input: {}, signal });
   await expect(invoke('deck.image', { id: 'i' })).resolves.toEqual(Uint8Array.of(1, 255));
-  await expect(invoke('deck.export', { id: 'd' })).resolves.toEqual({ name: 'Q3.pdf', bytes: new TextEncoder().encode('%PDF') });
+  await expect(invoke('deck.export', { id: 'd' })).resolves.toEqual({ name: 'Q3.pdf', bytes: Uint8Array.of(0x25, 0x50, 0x44, 0x46) });
   await expect(invoke('deck.update', { id: 'd' })).rejects.toThrow('The deck changed. Reload it.');
 });
 
@@ -140,7 +140,7 @@ function fakeChat() {
   return { chat, listeners, add(tool: { operationId: string; name: string }) { tools = [...tools, { ...tool, status: 'completed' }]; for (const listener of listeners) listener(); } };
 }
 
-interface MountOptions { initial: unknown; locale?: string; disabledPieces: string[]; loaders: { slides(): Promise<{ mount(context: object): Promise<unknown> }> } }
+interface MountOptions { initial: unknown; locale?: string; disabledPieces: string[]; loaders: { slides(): Promise<{ mount(context: Readonly<Record<string, unknown>>): Promise<unknown> }> } }
 interface SlidesContext { library: { deleteDeck: unknown }; onChanged(required: { listener: () => void }): () => void; host: string }
 
 /** Stands in for the plugin's two modules and records what the page gives them. */

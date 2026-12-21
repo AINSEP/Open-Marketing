@@ -17,6 +17,7 @@ import type { HttpRequest } from '../src/ports.js';
 import { createFixture } from './boot-fixture.js';
 
 type OpenCapture = ReturnType<typeof openChromeCapture>;
+type Capture = Awaited<ReturnType<OpenCapture>>;
 type FilesInput = Parameters<typeof bindOfficeFiles>[0];
 type Outline = { id: string; revision: number; title: string; canUndo: boolean; designed: boolean; slides: { id: string; title: string; layout: string }[] };
 
@@ -38,15 +39,15 @@ function captureFixture({ failure }: { failure?: Error } = {}) {
     const loaded: string[] = [];
     const close = vi.fn(async () => undefined);
     const openCapture: OpenCapture = async () => ({
-        load: async (html: string) => { if (failure) throw failure; loaded.push(html); },
-        captureScreenshot: async () => ({ bytes: new Uint8Array(png), mimeType: 'image/png' }),
+        load: async html => { if (failure) throw failure; loaded.push(html); },
+        captureScreenshot: async () => ({ mime: 'image/png', width: 1, height: 1, bytes: new Uint8Array(png) }),
         print: async () => {
             const page = await PDFDocument.create();
             page.addPage([960, 540]).drawText('Slide', { font: await page.embedFont(StandardFonts.Helvetica) });
             return page.save();
         },
         close,
-    }) as unknown as Awaited<ReturnType<OpenCapture>>;
+    } satisfies Partial<Capture>) as unknown as Capture;
     return { openCapture, loaded, close };
 }
 
@@ -90,13 +91,13 @@ function outline({ result }: { result: Outcome<unknown> }): Outline {
 }
 
 /** Run one case on a fresh database and always close it. */
-async function withOffice(work: (fixture: ReturnType<typeof officeFixture>) => Promise<void>, options: Parameters<typeof officeFixture>[0] = {}) {
+async function withOffice({ work, ...options }: { work(fixture: ReturnType<typeof officeFixture>): Promise<void> } & NonNullable<Parameters<typeof officeFixture>[0]>) {
     const fixture = officeFixture(options);
     try { await work(fixture); } finally { fixture.close(); }
 }
 
 describe('slide tools for the assistant', () => {
-    it('offers Jini’s deck tools as om_deck_*, and only whole-deck deletion asks first', async () => withOffice(async ({ office }) => {
+    it('offers Jini’s deck tools as om_deck_*, and only whole-deck deletion asks first', async () => withOffice({ work: async ({ office }) => {
         expect(Object.fromEntries(office.definitions.map(({ name, policy }) => [name, policy]))).toEqual({
             om_deck_list: 'read', om_deck_get: 'read', om_deck_create: 'write', om_deck_add_slide: 'write', om_deck_update_slide: 'write',
             om_deck_duplicate_slide: 'write', om_deck_move_slide: 'write', om_deck_move_to: 'write', om_deck_remove_slide: 'write',
@@ -105,9 +106,9 @@ describe('slide tools for the assistant', () => {
         const add = office.definitions.find(({ name }) => name === 'om_deck_add_slide')!;
         expect(add.inputSchema).toMatchObject({ type: 'object', required: expect.arrayContaining(['id', 'revision', 'slide']) });
         expect(JSON.stringify(office.definitions.map(({ description, inputSchema }) => [description, inputSchema]))).not.toMatch(/\bdeck\.(?:create|get|list|export|undo)\b/);
-    }));
+    } }));
 
-    it('creates, edits, undoes a removed slide and lists the deck', async () => withOffice(async ({ call }) => {
+    it('creates, edits, undoes a removed slide and lists the deck', async () => withOffice({ work: async ({ call }) => {
         const deck = outline({ result: await call({ name: 'om_deck_create', input: reportDeck }) });
         expect(deck).toMatchObject({ title: 'November report', revision: 1, designed: true });
         expect(deck.slides.map(({ title, layout }) => [title, layout])).toEqual([['Leads rose 12%', 'html'], ['Spend by campaign', 'chart']]);
@@ -117,17 +118,17 @@ describe('slide tools for the assistant', () => {
         const restored = outline({ result: await call({ name: 'om_deck_undo', input: { id: deck.id, revision: 2 } }) });
         expect(restored.slides.map(({ id }) => id)).toEqual(deck.slides.map(({ id }) => id));
         expect(await call({ name: 'om_deck_list', input: { query: 'november' } })).toMatchObject({ ok: true, value: { decks: [{ id: deck.id, title: 'November report' }] } });
-    }));
+    } }));
 
-    it('refuses an edit made from an old revision and keeps the newer one', async () => withOffice(async ({ call }) => {
+    it('refuses an edit made from an old revision and keeps the newer one', async () => withOffice({ work: async ({ call }) => {
         const deck = outline({ result: await call({ name: 'om_deck_create', input: reportDeck }) });
         await call({ name: 'om_deck_rename', input: { id: deck.id, revision: 1, title: 'December report' } });
         expect(await call({ name: 'om_deck_rename', input: { id: deck.id, revision: 1, title: 'Lost edit' } })).toMatchObject({ ok: false,
             error: { code: 'conflict', message: 'This deck changed. Load the latest revision before applying your edit.' } });
         expect(await call({ name: 'om_deck_get', input: { id: deck.id } })).toMatchObject({ ok: true, value: { title: 'December report', revision: 2 } });
-    }));
+    } }));
 
-    it('keeps each workspace’s decks out of reach of the other', async () => withOffice(async ({ call, office, tool }) => {
+    it('keeps each workspace’s decks out of reach of the other', async () => withOffice({ work: async ({ call, office, tool }) => {
         const deck = outline({ result: await call({ name: 'om_deck_create', input: reportDeck }) });
         const slideId = deck.slides[0]!.id;
         const target = { id: deck.id, revision: 1 };
@@ -141,9 +142,9 @@ describe('slide tools for the assistant', () => {
         expect(await call({ name: 'om_deck_list', input: {}, context: otherWorkspace })).toMatchObject({ ok: true, value: { decks: [] } });
         expect(await office.run({ id: 'deck.get', actor: 'user', context: otherWorkspace, value: { id: deck.id } })).toMatchObject({ ok: false });
         expect(await call({ name: 'om_deck_get', input: { id: deck.id } })).toMatchObject({ ok: true, value: { title: 'November report', revision: 1 } });
-    }));
+    } }));
 
-    it('names the deck on the delete card, then deletes only the revision the owner saw', async () => withOffice(async ({ call, tool }) => {
+    it('names the deck on the delete card, then deletes only the revision the owner saw', async () => withOffice({ work: async ({ call, tool }) => {
         const deck = outline({ result: await call({ name: 'om_deck_create', input: reportDeck }) });
         const review = await tool({ name: 'om_deck_delete' }).prepareReview!({ context, input: { id: deck.id, revision: 1 } });
         expect(review.ok).toBe(true);
@@ -154,39 +155,39 @@ describe('slide tools for the assistant', () => {
             error: { code: 'conflict', message: 'This deck changed. Load the latest revision before deleting it.' } });
         expect(await call({ name: 'om_deck_delete', input: { id: deck.id, revision: 2 } })).toEqual({ ok: true, value: { id: deck.id, deleted: true } });
         expect(await call({ name: 'om_deck_list', input: {} })).toMatchObject({ ok: true, value: { decks: [] } });
-    }));
+    } }));
 });
 
 describe('slide charts from Library spreadsheets', () => {
     const chart = ({ office, source = {}, from = context }: { office: ReturnType<typeof officeFixture>['office']; source?: Record<string, unknown>; from?: CallContext }) =>
         office.run({ id: 'deck.chart', actor: 'user', context: from, value: { source: { ...chartSlide.source, ...source } } });
 
-    it('reads the labels, numbers and column name from a CSV', async () => withOffice(async ({ office }) => {
+    it('reads the labels, numbers and column name from a CSV', async () => withOffice({ work: async ({ office }) => {
         expect(await chart({ office })).toEqual({ ok: true, value: { series: 'Spend (USD)',
             points: [{ label: 'Spring launch', value: 1250 }, { label: 'Retargeting', value: 430.5 }] } });
-    }));
+    } }));
 
-    it('says which row is not a number', async () => withOffice(async ({ office }) => {
+    it('says which row is not a number', async () => withOffice({ work: async ({ office }) => {
         expect(await chart({ office })).toMatchObject({ ok: false, error: { code: 'invalid_input', message: 'The value on row 3 must be a number.' } });
-    }, { csv: 'Campaign,Spend\nSpring launch,1250\nRetargeting,$430\n' }));
+    }, csv: 'Campaign,Spend\nSpring launch,1250\nRetargeting,$430\n' }));
 
-    it('names the sheets a file has when the chart asks for another', async () => withOffice(async ({ office }) => {
+    it('names the sheets a file has when the chart asks for another', async () => withOffice({ work: async ({ office }) => {
         expect(await chart({ office, source: { worksheet: 'Totals' } })).toMatchObject({ ok: false,
             error: { message: 'spend.csv has no sheet named Totals. Use one of: Sheet1.' } });
-    }));
+    } }));
 
-    it('refuses a file that is not a spreadsheet by name', async () => withOffice(async ({ office }) => {
+    it('refuses a file that is not a spreadsheet by name', async () => withOffice({ work: async ({ office }) => {
         expect(await chart({ office })).toMatchObject({ ok: false,
             error: { message: 'A slide chart needs a CSV, TSV or XLSX file from the Library, but brief.pdf is not one.' } });
-    }, { filename: 'brief.pdf' }));
+    }, filename: 'brief.pdf' }));
 
-    it('cannot read another workspace’s spreadsheet', async () => withOffice(async ({ office }) => {
+    it('cannot read another workspace’s spreadsheet', async () => withOffice({ work: async ({ office }) => {
         expect(await chart({ office, from: otherWorkspace })).toMatchObject({ ok: false, error: { message: 'Media asset not found' } });
-    }));
+    } }));
 });
 
 describe('slide export', () => {
-    it('saves a PDF with one page per slide to the Library and draws the CSV’s numbers', async () => withOffice(async ({ call, capture, library }) => {
+    it('saves a PDF with one page per slide to the Library and draws the CSV’s numbers', async () => withOffice({ work: async ({ call, capture, library }) => {
         const deck = outline({ result: await call({ name: 'om_deck_create', input: reportDeck }) });
         const result = await call({ name: 'om_deck_export', input: { id: deck.id, revision: 1, format: 'pdf' } });
         const libraryId = '22222222-2222-4222-8222-000000000001';
@@ -197,23 +198,23 @@ describe('slide export', () => {
         expect(capture.loaded[1]).toContain('Spend (USD)');
         expect(capture.loaded[1]).toContain('Retargeting');
         expect(capture.close).toHaveBeenCalledTimes(1);
-    }));
+    } }));
 
-    it('saves a PowerPoint file with a picture and the speaker notes for each slide', async () => withOffice(async ({ call, library }) => {
+    it('saves a PowerPoint file with a picture and the speaker notes for each slide', async () => withOffice({ work: async ({ call, library }) => {
         const deck = outline({ result: await call({ name: 'om_deck_create', input: reportDeck }) });
         expect(await call({ name: 'om_deck_export', input: { id: deck.id, format: 'pptx' } })).toMatchObject({ ok: true, value: { name: 'November report.pptx' } });
         const files = unzipSync(library.uploads[0]!.bytes);
         expect(Object.keys(files).filter(path => /^ppt\/slides\/slide\d+\.xml$/.test(path))).toHaveLength(2);
         expect(strFromU8(files['ppt/notesSlides/notesSlide1.xml']!)).toContain('Open with the result.');
-    }));
+    } }));
 
-    it('keeps the browser’s own failure text and saves nothing', async () => withOffice(async ({ call, library, capture }) => {
+    it('keeps the browser’s own failure text and saves nothing', async () => withOffice({ work: async ({ call, library, capture }) => {
         const deck = outline({ result: await call({ name: 'om_deck_create', input: reportDeck }) });
         const result = await call({ name: 'om_deck_export', input: { id: deck.id, format: 'pdf' } });
         expect(result).toMatchObject({ ok: false, error: { code: 'unavailable', message: 'Could not render the slide. Target page crashed' } });
         expect(library.uploads).toEqual([]);
         expect(capture.close).toHaveBeenCalledTimes(1);
-    }, { failure: new Error('Target page crashed') }));
+    }, failure: new Error('Target page crashed') }));
 
     it('says what to install when Chrome is missing, on every platform', async () => {
         for (const platform of ['darwin', 'win32', 'linux']) {
