@@ -13,7 +13,7 @@ import { AudiencePage } from "../../pages/audience/index.js";
 import { ReportsPage } from "../../pages/reports/index.js";
 import type { AddonNavigationTarget } from "@open-marketing/contracts";
 import { NAV_ICONS, WORKSPACE_CANVAS_HANDLE, SIDEBAR_RAIL_HANDLE, navGroupToggleHandle } from "../../shared/navigation/index.js";
-import { BrandMark, PageTabIcon, type PageSection } from "../../shared/ui/index.js";
+import { BrandMark, type PageSection } from "../../shared/ui/index.js";
 import { useOperationReview, useShell } from "./Shell.hooks.js";
 import type { ShellProps, NavLink, NavGroup } from "./Shell.hooks.js";
 import { TopBar } from "./TopBar.js";
@@ -103,8 +103,7 @@ function ShellSettings({ shell, host, chartPreference }: {
   if (host.charts) contributions.push({
     id: 'chart-renderer', label: t('Chart renderer'), content: <ChartProviderPicker charts={host.charts} preference={chartPreference} />,
   });
-  if (shell.allowanceTab) contributions.push({ id: 'allowance', label: t('Allowance'), content: allowance,
-    icon: <PageTabIcon path="M12 3v18 M17 6H9a3 3 0 0 0 0 6h6a3 3 0 0 1 0 6H6" /> });
+  if (shell.allowanceTab) contributions.push({ id: 'allowance', label: t('Allowance'), content: allowance });
   return <SettingsSections language={<WorkspaceLanguage {...host.language} />} contributions={contributions}
     developer={<Events api={host.api} runtime={host.runtime} server={shell.server} />} />;
 }
