@@ -110,7 +110,7 @@ for (const adapter of ['structural', 'http'] as const) describe('run-scoped MCP 
   } finally { await f.close(); }
  });
  it.each([
-  { name: 'business-write', isError: true, message: 'Open Marketing cancelled this approval request. Do not retry unless the user asks.' },
+  { name: 'business-write', isError: true, message: 'You canceled this approval request. Do not retry unless the user asks.' },
   { name: postGuardName, isError: false, message: '{"status":"declined"}' },
  ])('reports a cancelled $name approval without a success receipt', async ({ name, isError, message }) => {
   const f = await bridgeFixture({ adapter, pending: true, cancelled: true });
