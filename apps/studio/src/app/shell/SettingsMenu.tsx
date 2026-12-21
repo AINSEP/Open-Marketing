@@ -20,14 +20,14 @@ export interface SettingsMenuProps {
 export function SettingsMenu(props: SettingsMenuProps) {
   const t = useT();
   const menu = useSettingsMenu(props);
-  return <div className="topbar-menu" ref={menu.ref}>
+  return <div className="topbar-menu" ref={menu.ref} onBlur={menu.onBlur}>
     <button className="topbar-button" type="button" ref={props.settingsRef} onClick={menu.toggle} aria-haspopup="menu" aria-expanded={menu.open} aria-controls="topbar-menu-list"
       aria-label={t('Settings')} data-tooltip={t('Settings')} data-tooltip-placement="bottom" data-active={props.active ? 'true' : undefined}
       data-agent-element="topbar-settings" data-agent-label={t('Settings')} data-agent-role="button"><TopBarIcon markup={NAV_ICONS.gear} /></button>
-    <div id="topbar-menu-list" className="topbar-menu-list" role="menu" aria-label={t('Settings')} hidden={!menu.open}>
-      <button type="button" role="menuitem" onClick={menu.goToSettings} aria-current={props.active ? 'page' : undefined}
+    <div id="topbar-menu-list" className="topbar-menu-list" role="menu" aria-label={t('Settings')} hidden={!menu.open} onKeyDown={menu.onKeyDown}>
+      <button type="button" role="menuitem" tabIndex={-1} onClick={menu.goToSettings} aria-current={props.active ? 'page' : undefined}
         data-agent-element="topbar-go-to-settings" data-agent-label={t('Go to settings')} data-agent-role="button">{t('Go to settings')}</button>
-      <button type="button" role="menuitemcheckbox" aria-checked={menu.dark} onClick={menu.toggleDark}
+      <button type="button" role="menuitemcheckbox" tabIndex={-1} aria-checked={menu.dark} onClick={menu.toggleDark}
         data-agent-element="topbar-dark-mode" data-agent-label={t('Dark mode')} data-agent-role="button"><span>{t('Dark mode')}</span><span className="topbar-menu-switch" aria-hidden="true" /></button>
       <MemoryMonitor api={props.api} />
     </div>

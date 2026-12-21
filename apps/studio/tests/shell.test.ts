@@ -42,7 +42,7 @@ it("left navigation changes the center canvas and labels every route as sample d
   const host = testStudio();
   try {
     const user = userEvent.setup(); render(createElement(Shell, host.props));
-    await screen.findByText("Preview workspace. All content and approvals are samples; no external call or spend will run.");
+    await screen.findByText("Local sandbox · preview");
     expect(screen.getByRole("heading", { name: "What do you want to do?", level: 2 })).toBeDefined();
     expect(screen.getByRole("navigation", { name: "Features" })).toBeDefined();
     const canvas = screen.getByRole("main", { name: "Workspace canvas" });
@@ -137,7 +137,7 @@ it("refreshes the open add-on view on reattachment and preserves the search and 
     await screen.findByRole("listitem", { name: "Sample key service" });
     await user.type(screen.getByRole("searchbox", { name: "Search add-ons" }), "Sample key");
     offline = true; view.rerender(createElement(Shell, { ...props, online: false }));
-    expect(screen.getByText("Reconnecting")).toBeDefined();
+    expect(screen.getByText("Reconnecting to server")).toBeDefined();
     await user.click(screen.getByRole("button", { name: "Refresh" }));
     await screen.findByText("Fixture server offline");
     offline = false; view.rerender(createElement(Shell, { ...props, online: true, reconnectVersion: 1 }));
@@ -333,7 +333,7 @@ async function composedAppearanceFixture() {
   return { container, root: appearanceRoot, values, storage, now, responses, tool, mediaWrite, scroll,
     async startRun() {
       const user = userEvent.setup();
-      await screen.findByText("Sample data");
+      await screen.findByText("Local sandbox · preview");
       await user.click(screen.getByRole("button", { name: "Open assistant" }));
       const dock = within(screen.getByRole("complementary", { name: "Assistant" }));
       await user.type(await dock.findByPlaceholderText("Ask the assistant to do something…"), "Fixture appearance request");
@@ -626,7 +626,7 @@ it("remembers the icon rail and retains assistant draft while navigating", async
     expect(values.get("om.sidebar-rail.v1")).toBe("false");
     view.unmount(); render(createElement(Shell, props));
     expect(screen.getByRole("button", { name: "Collapse sidebar" })).toBeDefined();
-    await screen.findByText("Sample data");
+    await screen.findByText("Local sandbox · preview");
     const fab = screen.getByRole("button", { name: "Open assistant" });
     await user.click(fab);
     fireEvent.change(screen.getByPlaceholderText("Ask the assistant to do something…"), { target: { value: "Keep this draft" } });

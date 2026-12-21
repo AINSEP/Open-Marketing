@@ -36,6 +36,6 @@ export function TopBar(props: TopBarProps) {
       <span className="topbar-chat-slot" ref={props.toggleRef} />
       <SettingsMenu api={props.api} active={props.settingsActive} settingsRef={props.settingsRef} openSettings={props.openSettings} appearance={props.appearance} />
     </div>
-    {toast.visible && <Toast className="connection-toast" message={props.connection.sidebar} placement="top" ttlMs={0} onDismiss={toast.dismiss} tone={toast.tone} />}
+    {toast.visible && <div className="connection-toast-row"><Toast className="connection-toast" message={props.connection.sidebar} placement="top" ttlMs={0} onDismiss={toast.dismiss} tone={toast.tone} /></div>}
   </div>;
 }
