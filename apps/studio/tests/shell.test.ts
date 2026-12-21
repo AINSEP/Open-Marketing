@@ -132,7 +132,7 @@ it("refreshes the open add-on view on reattachment and preserves the search and 
   try {
     const user = userEvent.setup(); const view = render(createElement(Shell, props));
     await screen.findByRole("navigation", { name: "Features" });
-    act(() => props.navigation.select({ target: "connections" }));
+    act(() => props.navigation.select({ target: "/addons/agent-plugins" }));
     await screen.findByRole("listitem", { name: "Sample key service" });
     await user.type(screen.getByRole("searchbox", { name: "Search add-ons" }), "Sample key");
     offline = true; view.rerender(createElement(Shell, { ...props, online: false }));
