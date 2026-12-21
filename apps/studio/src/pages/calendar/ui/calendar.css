@@ -8,3 +8,5 @@
 }
 .om-calendar__plugin [data-view="month"] .jini-calendar__resize { flex: none; padding-inline: var(--jini-space-1) }
 .om-calendar__plugin .jini-calendar__day[data-outside="true"] > button { background: transparent }
+/* The plugin section pads itself; drop that so the toolbar and grid line up with the page title. */
+.om-calendar__plugin .jini-calendar { padding: 0 }

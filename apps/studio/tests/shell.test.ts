@@ -42,7 +42,7 @@ it("left navigation changes the center canvas and labels every route as sample d
   const host = testStudio();
   try {
     const user = userEvent.setup(); render(createElement(Shell, host.props));
-    await screen.findByText("Preview workspace. All content and approvals are samples; no external call or spend will run.");
+    await screen.findByText("Local sandbox · preview");
     expect(screen.getByRole("heading", { name: "What do you want to do?", level: 2 })).toBeDefined();
     expect(screen.getByRole("navigation", { name: "Features" })).toBeDefined();
     const canvas = screen.getByRole("main", { name: "Workspace canvas" });
@@ -105,6 +105,7 @@ it("renders the connected allowance and activity rows without optional page data
   try {
     const user = userEvent.setup(); render(createElement(Shell, { ...host.props, api }));
     await user.click(await screen.findByRole("link", { name: "Settings" }));
+    await user.click(await screen.findByRole("tab", { name: "Allowance" }));
     expect(await screen.findByRole("heading", { name: "Generation allowance" })).toBeDefined();
     const changeLimit = screen.getByRole("button", { name: "Change limit" });
     expect(changeLimit.closest('[data-generation-allowance]')?.getAttribute('data-agent-private')).toBe('');
@@ -136,7 +137,7 @@ it("refreshes the open add-on view on reattachment and preserves the search and 
     await screen.findByRole("listitem", { name: "Sample key service" });
     await user.type(screen.getByRole("searchbox", { name: "Search add-ons" }), "Sample key");
     offline = true; view.rerender(createElement(Shell, { ...props, online: false }));
-    expect(screen.getByText("Reconnecting")).toBeDefined();
+    expect(screen.getByText("Reconnecting to server")).toBeDefined();
     await user.click(screen.getByRole("button", { name: "Refresh" }));
     await screen.findByText("Fixture server offline");
     offline = false; view.rerender(createElement(Shell, { ...props, online: true, reconnectVersion: 1 }));
@@ -190,16 +191,18 @@ it("reads subscription-time changes, keeps a stable subscription and releases re
 it.each([
   ["sample", "Sample data", "Local sandbox · preview"],
   ["unavailable", "Unavailable", "Server unavailable"],
-] as const)("presents %s consistently in both connection labels", async (mode, badge, sidebar) => {
+] as const)("presents %s as one dismissible connection toast", async (mode, _badge, sidebar) => {
   const host = testStudio();
   const original = await host.props.api.snapshot({});
   if (!original.ok) throw new Error("Expected sample fixture");
   const api = { ...host.props.api, snapshot: async () => ({ ok: true, value: { ...original.value, mode } } as const) };
   try {
     render(createElement(Shell, { ...host.props, api }));
-    expect(await screen.findByText(sidebar)).toBeDefined();
-    if (badge) expect(screen.getByText(badge).closest(".mode-badge")).not.toBeNull();
-    else { expect(screen.queryByText("Connected")).toBeNull(); expect(document.querySelector(".mode-badge")).toBeNull(); }
+    expect((await screen.findByText(sidebar)).closest(".connection-toast")).not.toBeNull();
+    expect(screen.queryByText("Connected")).toBeNull();
+    expect(document.querySelector(".sidebar .connection")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Dismiss" }));
+    expect(screen.queryByText(sidebar)).toBeNull();
     expect(screen.queryByText("Connection pending")).toBeNull();
     expect(screen.queryByText("Server status unconfirmed")).toBeNull();
   } finally { host.dispose(); }
@@ -222,10 +225,8 @@ it("shows Connecting only while loading and Unavailable on timeout", async () =>
   const api = { ...host.props.api, snapshot: () => new Promise<never>(() => {}) };
   try {
     render(createElement(Shell, { ...host.props, api }));
-    expect(screen.getByText("Connecting")).toBeDefined();
     expect(screen.getByText("Connecting to server")).toBeDefined();
     act(() => host.timer.advance({ ms: 10000 }));
-    expect(screen.getByText("Unavailable")).toBeDefined();
     expect(screen.getByText("Server unavailable")).toBeDefined();
     expect(screen.getByRole("alert").textContent).toContain("timed out");
   } finally { host.dispose(); }
@@ -236,8 +237,7 @@ it("shows Unavailable when a snapshot fails", async () => {
   const api = { ...host.props.api, snapshot: async () => ({ ok: false, error: { code: "unavailable", message: "fixture", retryable: false } } as const) };
   try {
     render(createElement(Shell, { ...host.props, api }));
-    expect(await screen.findByText("Unavailable")).toBeDefined();
-    expect(screen.getByText("Server unavailable")).toBeDefined();
+    expect(await screen.findByText("Server unavailable")).toBeDefined();
   } finally { host.dispose(); }
 });
 
@@ -247,8 +247,7 @@ it("rejects malformed snapshot data instead of claiming a connection", async () 
   const api = { ...host.props.api, snapshot: async () => ({ ok: true, value: { mode: "connected", workspace: "Fixture" } }) } as unknown as StudioApiPort;
   try {
     render(createElement(Shell, { ...host.props, api }));
-    expect(await screen.findByText("Unavailable")).toBeDefined();
-    expect(screen.getByText("Server unavailable")).toBeDefined();
+    expect(await screen.findByText("Server unavailable")).toBeDefined();
     expect(screen.queryByText("Connected")).toBeNull();
   } finally { host.dispose(); }
 });
@@ -334,7 +333,7 @@ async function composedAppearanceFixture() {
   return { container, root: appearanceRoot, values, storage, now, responses, tool, mediaWrite, scroll,
     async startRun() {
       const user = userEvent.setup();
-      await screen.findByText("Sample data");
+      await screen.findByText("Local sandbox · preview");
       await user.click(screen.getByRole("button", { name: "Open assistant" }));
       const dock = within(screen.getByRole("complementary", { name: "Assistant" }));
       await user.type(await dock.findByPlaceholderText("Ask the assistant to do something…"), "Fixture appearance request");
@@ -444,7 +443,9 @@ it('uses frontend page calls to switch mounted tabs and operate the sidebar', as
     for (const route of ['creative', 'media-library', 'measure', 'settings', 'activity', '/addons/plugins', '/addons/skills', '/addons/agent-plugins', '/marketplace/plugins', '/marketplace/creators', '/marketplace/sponsorships', '/marketplace/freelancers']) {
       await go({ route });
       const prefix = route.replace(/^\//, '').replaceAll('/', '-') + '-tab-';
-      await waitFor(() => expect(screen.getAllByRole('tab').map(tab => tab.getAttribute('data-agent-element')).sort()).toEqual(pageTabWriteHandles.filter(handle => handle.startsWith(prefix)).sort()));
+      const handles = pageTabWriteHandles.filter(handle => handle.startsWith(prefix));
+      if (route === 'settings') handles.splice(handles.indexOf('settings-tab-chart-renderer'), 1);
+      await waitFor(() => expect(screen.getAllByRole('tab').map(tab => tab.getAttribute('data-agent-element')).sort()).toEqual(handles.sort()));
     }
     await go({ route: '/addons/agent-plugins?tab=installed' });
     fireEvent.change(screen.getByRole('searchbox', { name: 'Search add-ons' }), { target: { value: 'preserved' } });
@@ -602,7 +603,7 @@ it("collapses each group with the keyboard and keeps Creative navigable", async 
     expect(screen.getByRole("link", { name: "Dashboard" }).getAttribute("href")).toBe("#workspaces");
     await user.keyboard(" "); expect(group.getAttribute("aria-expanded")).toBe("true");
     const creative = screen.getByRole("link", { name: "Creative" });
-    expect(creative.textContent).not.toContain("Soon"); expect(creative.querySelector("svg")?.getAttribute("stroke-width")).toBe("1.75");
+    expect(creative.textContent).toContain("Soon"); expect(creative.querySelector("svg")?.getAttribute("stroke-width")).toBe("1.75");
     creative.focus(); await user.keyboard("{Enter}");
     expect(host.route()).toBe("creative"); expect(creative.getAttribute("aria-current")).toBe("page");
     expect(document.activeElement).toBe(screen.getByRole("heading", { name: "Creative", level: 1 }));
@@ -625,7 +626,7 @@ it("remembers the icon rail and retains assistant draft while navigating", async
     expect(values.get("om.sidebar-rail.v1")).toBe("false");
     view.unmount(); render(createElement(Shell, props));
     expect(screen.getByRole("button", { name: "Collapse sidebar" })).toBeDefined();
-    await screen.findByText("Sample data");
+    await screen.findByText("Local sandbox · preview");
     const fab = screen.getByRole("button", { name: "Open assistant" });
     await user.click(fab);
     fireEvent.change(screen.getByPlaceholderText("Ask the assistant to do something…"), { target: { value: "Keep this draft" } });
@@ -745,7 +746,7 @@ it('resets the workspace scroll position when changing pages', async () => {
   } finally { host.dispose(); }
 });
 
-it('shows the chart renderer preference on Appearance', async () => {
+it('shows the chart renderer preference in its own Settings tab', async () => {
   const host = testStudio();
   const charts = { revision: 0, host: { runtime: host.props.runtime,
     async readInventory() { return { ok: true as const, value: { providers: [] } }; },
@@ -754,8 +755,12 @@ it('shows the chart renderer preference on Appearance', async () => {
   } };
   try {
     render(createElement(Shell, { ...host.props, charts }));
+    await act(async () => host.props.navigation.select({ target: 'settings' }));
+    fireEvent.click(await screen.findByRole('tab', { name: 'Chart renderer' }));
+    const panel = screen.getByRole('tabpanel', { name: 'Chart renderer' });
+    expect(within(panel).getByRole('combobox', { name: 'Chart renderer' })).toBeTruthy();
     await act(async () => host.props.navigation.select({ target: 'appearance' }));
-    expect(screen.getByRole('combobox', { name: 'Chart renderer' })).toBeTruthy();
+    expect(screen.queryByRole('combobox', { name: 'Chart renderer' })).toBeNull();
   } finally { host.dispose(); }
 });
 
@@ -784,12 +789,12 @@ it('opens each dedicated settings page from the assistant and marks its sidebar 
   } finally { await f.dispose(); }
 }, 20000);
 
-it('keeps process memory diagnostics out of the workspace menu', () => {
+it('keeps process memory diagnostics out of the settings menu when sampling is unavailable', () => {
   const host = testStudio();
   try {
     host.props.api.memory = async () => ({ ok: false, error: { code: 'unavailable', message: 'Unavailable', retryable: false } });
     render(createElement(Shell, host.props));
-    fireEvent.click(screen.getByRole('button', { name: 'Workspace menu' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Settings' }));
     expect(within(screen.getByRole('menu')).queryByText('Memory use')).toBeNull();
   } finally { host.dispose(); }
 });

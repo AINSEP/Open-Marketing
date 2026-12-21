@@ -13,7 +13,7 @@ import { AudiencePage } from "../../pages/audience/index.js";
 import { ReportsPage } from "../../pages/reports/index.js";
 import type { AddonNavigationTarget } from "@open-marketing/contracts";
 import { NAV_ICONS, WORKSPACE_CANVAS_HANDLE, SIDEBAR_RAIL_HANDLE, navGroupToggleHandle } from "../../shared/navigation/index.js";
-import { BrandMark, PageTabIcon } from "../../shared/ui/index.js";
+import { BrandMark, type PageSection } from "../../shared/ui/index.js";
 import { useOperationReview, useShell } from "./Shell.hooks.js";
 import type { ShellProps, NavLink, NavGroup } from "./Shell.hooks.js";
 import { TopBar } from "./TopBar.js";
@@ -47,7 +47,7 @@ export function Shell(props: ShellProps) {
     <Sidebar shell={shell} api={props.api} />
     <main id={WORKSPACE_CANVAS_HANDLE} className="workspace-main" inert={review.card !== null} tabIndex={-1} aria-label={t('Workspace canvas')}
       {...agentHandle({ handle: WORKSPACE_CANVAS_HANDLE }, { role: "region", page: shell.target })}>
-      <TopBar history={shell.history} connection={shell.connection} settingsActive={shell.target === "settings"} settingsRef={shell.settingsRef} openSettings={shell.openSettings} toggleRef={toggleSlot.ref}
+      <TopBar history={shell.history} connection={shell.connection} settingsActive={shell.target === "settings"} settingsRef={shell.settingsRef} openSettings={shell.openSettings} api={props.api} appearance={shell.appearance} toggleRef={toggleSlot.ref}
         heading={{ label: shell.page.label, description: shell.page.description, ref: shell.headingRef }} />
       <div className="canvas-content">
         {shell.error && <p role="alert" className="error-notice">{shell.error}</p>}
@@ -56,9 +56,7 @@ export function Shell(props: ShellProps) {
         <DedicatedSettings shell={shell} host={props} />
         {shell.target === "browser" && <BrowserPage api={props.api} runtime={props.runtime} handoffOperationId={shell.handoffOperationId} />}
         {shell.target === "playground" && <Playground onOpenAssistant={shell.focusAssistant} onPrompt={shell.openPrompt} />}
-        {shell.target === "settings" && <LocalAccessSettings api={props.api} runtime={props.runtime} />}
-        {shell.target === "appearance" && props.charts && <ChartProviderPicker charts={props.charts} preference={chartPreference} />}
-        {shell.target === "settings" && shell.settingsReady && <ShellSettings shell={shell} host={props} />}
+        {shell.target === "settings" && shell.settingsReady && <ShellSettings shell={shell} host={props} chartPreference={chartPreference} />}
         {shell.target === "measure" && <MeasureSections tracking={<TrackingPage api={props.api} runtime={props.runtime} />} results={<><MeasurePage api={props.api} runtime={props.runtime} storage={props.appearance?.storage} />{shell.snapshot && <WorkspaceCanvas target="measure" snapshot={shell.snapshot} cards={shell.session.cards} onOpenChat={shell.openChat} api={props.api} runtime={props.runtime} />}</>} />}
         {shell.target === "activity" && <ActivitySections leads={<LeadsPage api={props.api} runtime={props.runtime} />} alerts={shell.snapshot && <AlertsFeed api={props.api} runtime={props.runtime} />} activity={shell.snapshot && <WorkspaceCanvas target="activity" snapshot={shell.snapshot} cards={shell.session.cards} onOpenChat={shell.openChat} api={props.api} runtime={props.runtime} />} />}
         {shell.marketplaceTarget && <MarketplacePage target={shell.marketplaceTarget} />}
@@ -89,7 +87,9 @@ function DedicatedSettings({ shell, host }: { shell: ReturnType<typeof useShell>
   }
 }
 
-function ShellSettings({ shell, host }: { shell: ReturnType<typeof useShell>; host: ShellProps }) {
+function ShellSettings({ shell, host, chartPreference }: {
+  shell: ReturnType<typeof useShell>; host: ShellProps; chartPreference: ReturnType<typeof useChartProviderPreference>;
+}) {
   const t = useT();
   const limits = shell.mode === 'connected' && host.api.tool;
   const allowance = shell.snapshot && <>
@@ -98,8 +98,13 @@ function ShellSettings({ shell, host }: { shell: ReturnType<typeof useShell>; ho
       paidSendingAction={limits ? <PaidSendingLimit api={host.api} runtime={host.runtime} onSaved={shell.refreshSnapshot} /> : undefined}
       paidSendingCard={limits ? <PaidSendingCard api={host.api} runtime={host.runtime} onSaved={shell.refreshSnapshot} /> : undefined} />
   </>;
-  const contributions = shell.allowanceTab ? [{ id: 'allowance', label: t('Allowance'), content: allowance,
-    icon: <PageTabIcon path="M12 3v18 M17 6H9a3 3 0 0 0 0 6h6a3 3 0 0 1 0 6H6" /> }] : [];
+  const contributions: PageSection[] = [{
+    id: 'local-access', label: t('Local access'), content: <LocalAccessSettings api={host.api} runtime={host.runtime} />,
+  }];
+  if (host.charts) contributions.push({
+    id: 'chart-renderer', label: t('Chart renderer'), content: <ChartProviderPicker charts={host.charts} preference={chartPreference} />,
+  });
+  if (shell.allowanceTab) contributions.push({ id: 'allowance', label: t('Allowance'), content: allowance });
   return <SettingsSections language={<WorkspaceLanguage {...host.language} />} contributions={contributions}
     developer={<Events api={host.api} runtime={host.runtime} server={shell.server} />} />;
 }
@@ -134,7 +139,7 @@ function Sidebar(props: { shell: ReturnType<typeof useShell>; api: StudioApiPort
   return <nav id="studio-sidebar" className="sidebar" aria-label={t('Features')} data-connection-state={props.shell.connection.state}><div className="sidebar-inner">
     <a className="brand" href="#workspaces" aria-label={t('{brand} dashboard', { brand: 'Open Marketing' })}><span className="brand-mark" aria-hidden="true"><BrandMark /></span><span className="brand-label">Open Marketing</span></a>
     <div className="nav-groups"><ul className="nav-links nav-top" data-dashboard-navigation>{props.shell.sidebar.primary.map(renderPrimaryLink)}</ul>{props.shell.sidebar.groups.map(renderNavGroup)}</div>
-    <div className="sidebar-footer">{props.shell.connection.state !== "connected" && <div className="connection" data-state={props.shell.connection.state}><span className="status-dot" aria-hidden="true" /><span>{props.shell.connection.sidebar}</span></div>}
+    <div className="sidebar-footer">
       <button className="rail-toggle" type="button" onClick={props.shell.sidebar.toggleRail} aria-controls="studio-sidebar" aria-expanded={!props.shell.sidebar.rail} aria-label={props.shell.sidebar.toggleLabel} title={props.shell.sidebar.toggleLabel} {...agentHandle({ handle: SIDEBAR_RAIL_HANDLE }, { label: props.shell.sidebar.toggleLabel, role: "button" })}><NavIcon markup={NAV_ICONS.rail} /></button>
     </div>
   </div></nav>;

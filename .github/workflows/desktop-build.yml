@@ -3,19 +3,21 @@ name: desktop-build
 on:
   push:
     branches: [main]
-    paths-ignore: ['ADS-memory/**', 'AI-Dev-Shop/**']
   pull_request:
     types: [opened, synchronize, reopened, ready_for_review]
-    paths-ignore: ['ADS-memory/**', 'AI-Dev-Shop/**']
-  workflow_dispatch:
 permissions:
   contents: read
 concurrency:
   group: ${{ github.workflow }}-${{ github.head_ref || github.ref_name }}
   cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 jobs:
+  changes:
+    if: github.event_name == 'pull_request' && !github.event.pull_request.draft
+    uses: ./.github/workflows/changed-areas.yml
+
   build:
-    if: github.event.pull_request.draft != true
+    needs: changes
+    if: ${{ !cancelled() && !github.event.pull_request.draft && ((github.event_name == 'push' || needs.changes.outputs.full == 'true') || needs.changes.outputs.desktop_build == 'true') }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -31,6 +33,7 @@ jobs:
       - name: Desktop folder preload is emitted
         run: test -f apps/desktop/dist/folder-preload.cjs
       - name: In-app browser driver contract
+        if: (github.event_name == 'push' || needs.changes.outputs.full == 'true')
         shell: bash
         env:
           ELECTRON_DISABLE_SANDBOX: '1'

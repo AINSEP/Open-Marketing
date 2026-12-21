@@ -387,6 +387,23 @@ function nativeSpawn({ deps, current }: { deps: ExecutorDependencies; current():
  };
 }
 
+type ExecutorStrategies = ExecutorDependencies['agentRuntime']['strategies'];
+
+/** Keep Jini's per-turn command when live translation drops the frozen argv carriers. */
+function frozenLiveStrategies({ strategies, current }: { strategies: ExecutorStrategies; current(): ActiveAttempt }): ExecutorStrategies {
+ return { for(request) {
+  const slots = strategies.for(request);
+  const liveChatLaunch = slots.liveChatLaunch;
+  if (!liveChatLaunch) return slots;
+  return { ...slots, liveChatLaunch(args) {
+   const live = liveChatLaunch(args);
+   const { input, launch } = current();
+   if (live && frozenCliArgv({ argv: live.args, settings: input.context.settings, launch })) return live;
+   return undefined;
+  } };
+ } };
+}
+
 type RunSnapshot = NonNullable<Awaited<ReturnType<RunLifecycle['get']>>>;
 function executorPorts({ deps, current, active, recent }: { deps: ExecutorDependencies; current(): ActiveAttempt;
  active: ReadonlyMap<string, ActiveAttempt>; recent: ReadonlyMap<string, RunSnapshot> }) {
@@ -404,6 +421,7 @@ function executorPorts({ deps, current, active, recent }: { deps: ExecutorDepend
  } };
  const agentRuntime: CreateAgentExecutorOptions['agentRuntime'] = {
   ...deps.agentRuntime, launch: { ...deps.agentRuntime.launch, planRun: planIsolatedHttpRun({ deps, current }) },
+  strategies: frozenLiveStrategies({ strategies: deps.agentRuntime.strategies, current }),
   models: { ...deps.agentRuntime.models, async resolveForLaunch(args, options) {
    const { input, signal } = current();
    const selection = await deps.agentRuntime.models.resolveForLaunch(args, { ...options, signal });
