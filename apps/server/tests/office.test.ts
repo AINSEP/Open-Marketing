@@ -228,7 +228,7 @@ describe('slide export', () => {
 
 /** Mirrors Jini's reader: an asset is served only after its fragment declared it. */
 function readerFixture() {
-    const declared = ['ui/office.css', 'ui/office.mjs', 'slides/page.mjs', 'ui/chunk-AB12CD.js'];
+    const declared = ['ui/office.css', 'ui/office.js', 'slides/page.js', 'ui/chunk-AB12CD.js'];
     const state: { verdict: object | undefined } = { verdict: { digest: 'v1' } };
     const reader: PluginPageReader = {
         findVerdict: async () => state.verdict,
@@ -256,7 +256,7 @@ describe('Office page route', () => {
     it('serves the fragment and only the assets it declares, including Jini’s uppercase chunk names', async () => {
         const { send } = pageFixture();
         expect(await send({ path: '/api/addons/v1/office-page' })).toMatchObject({ status: 200, body: { ok: true, value: {
-            html: expect.stringContaining(officeEntryPath), assets: expect.arrayContaining([officeAssetPrefix + 'slides/page.mjs', officeAssetPrefix + 'ui/chunk-AB12CD.js']) } } });
+            html: expect.stringContaining(officeEntryPath), assets: expect.arrayContaining([officeAssetPrefix + 'slides/page.js', officeAssetPrefix + 'ui/chunk-AB12CD.js']) } } });
         const chunk = await send({ path: officeAssetPrefix + 'ui/chunk-AB12CD.js' });
         expect(chunk).toMatchObject({ status: 200, contentType: 'text/javascript; charset=utf-8' });
         for (const path of ['ui/other.js', '../secret.js', 'ui/office-built.html', 'plugin.json'])
@@ -352,6 +352,8 @@ it('builds a deck from an uploaded CSV, exports both formats and shows the deck 
         const page = await (await get({ path: '/api/addons/v1/office-page' })).json() as Outcome<{ html: string; assets: string[] }>;
         if (!page.ok) throw new Error(page.error.message);
         expect(page.value.html).toContain('jini-office');
+        // The two modules Studio looks up by address; Jini serves each `.mjs` file as `.js`.
+        expect(page.value.assets).toEqual(expect.arrayContaining([officeAssetPrefix + 'ui/office.js', officeAssetPrefix + 'slides/page.js']));
         for (const path of page.value.assets) expect((await get({ path })).status, path).toBe(200);
         const listed = await (await post({ path: officeCommandPath, body: { name: 'deck.list', input: {} } })).json();
         expect(listed).toMatchObject({ ok: true, value: { kind: 'value', value: [{ id: deck.id, title: 'November report' }] } });

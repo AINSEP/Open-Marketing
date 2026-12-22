@@ -40,6 +40,17 @@ const tabChecks = {
     await scope.getByRole('button', { name: 'Refresh', exact: true }).click();
     await exact({ scope, text: 'No brand profile yet' }).waitFor();
   },
+  async cli({ scope }) {
+    // A host without the CLI, such as CI, lists it behind "Show N not installed"; either one means the list loaded.
+    const codex = exact({ scope, text: 'Codex CLI' }), more = scope.locator('.jini-local-cli-more');
+    await codex.or(more).first().waitFor();
+    if (await codex.isVisible()) return;
+    await more.click();
+    await codex.waitFor();
+    await more.click();
+  },
+  models: ({ scope }) => exact({ scope, text: 'Runs through the server.' }).waitFor(),
+  agentAddons: ({ scope }) => scope.getByRole('heading', { name: 'Installed add-ons', exact: true }).waitFor(),
   generations: ({ scope }) => exact({ scope, text: 'Your creative generation requests will appear here.' }).waitFor(),
   media: ({ canvas }) => canvas.getByRole('button', { name: 'Upload media', exact: true }).waitFor(),
   trash: ({ canvas }) => canvas.locator('[data-agent-element="media-upload-submit"]').waitFor({ state: 'hidden' }),
@@ -139,9 +150,10 @@ routeChecks['/calendar'] = async ({ scope }) => {
   await scope.locator('section.jini-calendar, .om-calendar__problem').first().waitFor();
   assert.equal(await scope.locator('[data-planned-sketch]').count(), 0, 'Calendar fell back to a planned sketch');
 };
-// Slides is Jini Office's own page: its mounted gallery, or a note that sends the owner to Agent Plugins.
+// Slides is Jini Office's own page. A problem note is a failure here: Office is on by default, so its gallery must mount.
 routeChecks['/slides'] = async ({ scope }) => {
-  await scope.locator('section.jini-office, .om-office__problem').first().waitFor();
+  await scope.locator('.jini-office-slides-root, .om-office__problem, .jini-office-status[role=alert]').first().waitFor();
+  assert.deepEqual(await scope.locator('.om-office__problem, .jini-office-status[role=alert]').allTextContents(), [], 'Slides did not open');
   assert.equal(await scope.locator('[data-planned-sketch]').count(), 0, 'Slides fell back to a planned sketch');
 };
 
@@ -225,7 +237,9 @@ async function historyButtons({ ctx }) {
   const back = locator({ scope: page, handle: 'history-back' });
   const forward = locator({ scope: page, handle: 'history-forward' });
   await page.goto(origin + '/#/calendar');
-  await page.goto(origin + '/#/inbox');
+  await page.locator('main[data-agent-page="/calendar"]').waitFor();
+  // Pages live on clean paths now, so another goto would load a new document with an empty trail. Use the sidebar.
+  await page.locator('a.nav-link[data-target="/inbox"]').click();
   await page.locator('main[data-agent-page="/inbox"]').waitFor();
   await page.evaluate(() => { window.__historyNavMarker = true; });
   await back.click();

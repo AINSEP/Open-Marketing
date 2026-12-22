@@ -23,7 +23,7 @@ export function createBrowserOfficeHost(browser: PluginPageBrowser): StudioOffic
 }
 
 /** Every Office piece the plugin ships except Slides, the only one OM has connected so far.
- * Jini leaves a disabled piece out of the page altogether. */
+ * Jini leaves a disabled piece out of the page altogether, and serves each `.mjs` file under a `.js` address. */
 function unconnectedPieces({ assets }: { assets: readonly string[] }): string[] {
     const pieces = officeDeclaredPieces({ assets });
     return pieces.filter(piece => piece !== 'slides');
