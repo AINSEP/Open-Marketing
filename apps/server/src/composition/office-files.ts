@@ -1,5 +1,6 @@
 import { access } from 'node:fs/promises';
 import { join } from 'node:path';
+import type { DocExport, DocSnapshot } from '@jini-ai/office/docs';
 import { pointsFrom, type ChartSource } from '@jini-ai/office/slides';
 import type { registerSlidesTools } from '@jini-ai/office/slides/tools';
 import { OfficeError } from '@jini-ai/office/storage';
@@ -100,4 +101,64 @@ function chromePaths({ env, platform }: { env: Readonly<Record<string, string | 
 
 function fileExists({ path }: { path: string }): Promise<boolean> {
     return access(path).then(() => true, () => false);
+}
+
+export type OfficeDocumentFiles = ReturnType<typeof bindOfficeDocumentFiles>;
+
+export function bindOfficeDocumentFiles(required: Pick<Parameters<typeof bindOfficeFiles>[0], 'media'> & ChromeEnvironment) {
+    return {
+        async importWord({ context, reference, signal }: { context: CallContext; reference: string; signal?: AbortSignal }) {
+            const assetId = reference.replace(/^LIB:/, '');
+            const { asset, bytes } = libraryValue(await required.media.readPublishedAttachment({ context, assetId, maxBytes: assetMaxBytes }));
+            const codec = await documentWordCodec();
+            return codec.importWord({ name: asset.record.originalFilename ?? reference, mimeType: 'application/octet-stream', bytes }, signal);
+        },
+        async exportDocument({ context, doc, format, signal }: { context: CallContext; doc: DocSnapshot; format: DocExport['format']; signal?: AbortSignal }) {
+            const source = { html: doc.html, title: doc.title, signal };
+            const file = format === 'docx' ? await (await documentWordCodec()).exportDocx(source) : await printDocument({ ...source, format, chrome: required });
+            return saveExport({ media: required.media, context, file: { ...file, mime: file.mimeType }, signal });
+        },
+    };
+}
+
+async function documentWordCodec() {
+    const [{ bindDocx }, { readDocxHtml, readWordText }, { docxExporter }] = await Promise.all([
+        import('@jini-ai/office/docs/docx'), import('@jini-ai/file-processor/read/docx'), import('@jini-ai/file-processor/write/docx'),
+    ]);
+    return bindDocx({ readDocxHtml, readWordText, docxExporter });
+}
+
+type ChromeEnvironment = { env: Readonly<Record<string, string | undefined>>; platform: string;
+    exists?(input: { path: string }): Promise<boolean> };
+
+async function printDocument({ html, title, format, signal, chrome }: {
+    html: string; title: string; format: Exclude<DocExport['format'], 'docx'>; signal?: AbortSignal; chrome: ChromeEnvironment;
+}) {
+    const { bindPrint } = await import('@jini-ai/office/docs/print');
+    const print = bindPrint({ pdfHtmlExporter: { write: async ({ document }) => {
+        const web = await print({ ...document, signal }, 'html');
+        return { mime: 'application/pdf', bytes: await chromePdf({ chrome, bytes: web.bytes, signal }) };
+    } } });
+    return print({ html, title, signal }, format);
+}
+
+async function chromePdf({ chrome, bytes, signal }: { chrome: ChromeEnvironment; bytes: Uint8Array; signal?: AbortSignal }) {
+    const executablePath = await findChrome({ exists: fileExists, ...chrome });
+    if (!executablePath) throw new OfficeError('missing-capability', 'Exporting documents to PDF needs Google Chrome, and it was not found on this computer. Install it from https://www.google.com/chrome and export again.');
+    signal?.throwIfAborted();
+    const { chromium } = await import('playwright');
+    const browser = await chromium.launch({ executablePath, timeout: 15_000 });
+    const close = () => browser.close();
+    signal?.addEventListener('abort', close, { once: true });
+    try {
+        signal?.throwIfAborted();
+        const context = await browser.newContext({ javaScriptEnabled: false, serviceWorkers: 'block' });
+        await context.route('**/*', route => route.abort());
+        const page = await context.newPage();
+        await page.setContent(new TextDecoder().decode(bytes), { timeout: 15_000 });
+        return await page.pdf({ format: 'Letter', printBackground: true, preferCSSPageSize: true });
+    } finally {
+        signal?.removeEventListener('abort', close);
+        await close();
+    }
 }
