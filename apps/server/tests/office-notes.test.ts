@@ -1,6 +1,9 @@
 import { readFileSync } from 'node:fs';
 import Database from 'better-sqlite3';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
+import type { CallContext } from '@open-marketing/contracts';
+import { bindServerDatabase } from '../src/composition/database.js';
+import { bindOfficeNotes, officeNoteTools, readOfficeNote } from '../src/composition/office-notes-tools.js';
 import { noteVisibility, openWorkspaceNotes } from '../src/composition/office-notes.js';
 
 const keyA = 'a'.repeat(64);
@@ -76,5 +79,62 @@ describe('workspace notes', () => {
             expect(() => noteVisibility({ workspaceKey })).toThrow('Invalid workspace key.');
         }
         expect(noteVisibility({ workspaceKey: keyA })('n.id')).toContain(`scope.workspace_id = '${keyA}'`);
+    });
+});
+
+const owner = ({ workspaceId }: { workspaceId: string }): CallContext => ({
+    scope: { ownerId: 'notes-owner', workspaceId },
+    principal: { kind: 'owner', ownerId: 'notes-owner' },
+    correlationId: 'notes-correlation', traceId: 'notes-trace',
+});
+
+function toolFixture() {
+    const { native } = fixture();
+    const context = owner({ workspaceId: 'workspace-a' });
+    const database = bindServerDatabase({ native, context, observer: { observe: vi.fn() } });
+    let sequence = 0;
+    const run = bindOfficeNotes({ db: native, unit: database.unit, ids: { next: () => 'note-' + String(++sequence) }, clock: { now: () => 1000 } });
+    const tools = officeNoteTools({ run });
+    const tool = ({ name }: { name: string }) => tools.find(definition => definition.name === name)!;
+    const call = ({ name, input, as = context }: { name: string; input: Record<string, unknown>; as?: CallContext }) =>
+        tool({ name }).invoke({ context: as, input });
+    return { native, context, run, tools, tool, call, other: owner({ workspaceId: 'workspace-b' }) };
+}
+
+describe('note tools', () => {
+    it('keeps the fields an update leaves out, and asks before trashing only', async () => {
+        const { native, context, tools, tool, call } = toolFixture();
+        try {
+            expect(tools.filter(definition => definition.prepareReview).map(({ name }) => name)).toEqual(['om_note_trash']);
+            expect(tools.map(({ name }) => name).filter(name => /delete|remove/u.test(name))).toEqual([]);
+            expect(await call({ name: 'om_note_create', input: draft })).toMatchObject({ ok: true, value: { id: 'note-1', revision: 1 } });
+            expect(await call({ name: 'om_note_rename', input: { id: 'note-1', revision: 1, title: 'Winter plan' } }))
+                .toMatchObject({ ok: true, value: { title: 'Winter plan', revision: 2 } });
+            expect(await call({ name: 'om_note_get', input: { id: 'note-1' } }))
+                .toMatchObject({ ok: true, value: { body: draft.body, tags: ['launch'] } });
+            expect(await call({ name: 'om_note_update', input: { id: 'note-1', revision: 1, body: 'Lost edit' } })).toMatchObject({ ok: false });
+            const review = await tool({ name: 'om_note_trash' }).prepareReview!({ context, input: { id: 'note-1', revision: 2 } });
+            expect(review).toMatchObject({ ok: true, value: { reviewTitle: 'Move this note to Trash?' } });
+            expect(await call({ name: 'om_note_trash', input: { id: 'note-1', revision: 2 } }))
+                .toEqual({ ok: true, value: { id: 'note-1', title: 'Winter plan', trashed: true } });
+            expect(await call({ name: 'om_note_list', input: { trashed: true } })).toMatchObject({ ok: true, value: { notes: [{ id: 'note-1' }] } });
+            expect(await call({ name: 'om_note_restore', input: { id: 'note-1' } })).toMatchObject({ ok: true, value: { id: 'note-1' } });
+        } finally { native.close(); }
+    });
+
+    it('refuses another workspace through the tools and the page reads', async () => {
+        const { native, run, tool, call, other } = toolFixture();
+        try {
+            await call({ name: 'om_note_create', input: draft });
+            const missing = { ok: false, error: { message: expect.stringContaining('This note is unavailable.') } };
+            const target = { id: 'note-1', revision: 1 };
+            expect(await call({ name: 'om_note_get', input: { id: 'note-1' }, as: other })).toMatchObject(missing);
+            expect(await call({ name: 'om_note_append', input: { ...target, markdown: 'Mine now.' }, as: other })).toMatchObject(missing);
+            expect(await call({ name: 'om_note_trash', input: target, as: other })).toMatchObject(missing);
+            expect(await tool({ name: 'om_note_trash' }).prepareReview!({ context: other, input: target })).toMatchObject({ ok: false });
+            expect(await readOfficeNote({ run, command: { id: 'note.get', value: { id: 'note-1' }, context: other } })).toMatchObject(missing);
+            expect(await readOfficeNote({ run, command: { id: 'note.list', value: {}, context: other } }))
+                .toEqual({ ok: true, value: { notes: [], truncated: false } });
+        } finally { native.close(); }
     });
 });
