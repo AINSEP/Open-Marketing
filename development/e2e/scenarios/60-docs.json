@@ -28,7 +28,7 @@
     {"do": "visible", "target": {"css": ".jini-office-docs-title:has-text('Lumen Beauty launch brief draft')"}},
     {"do": "reload"},
     {"do": "visible", "target": {"css": ".jini-office-docs-title:has-text('Lumen Beauty launch brief draft')"}},
-    {"do": "visible", "target": {"css": ".jini-office-docs-editor:has-text('25-34 year olds')"}}
+    {"do": "visible", "target": {"css": ".jini-office-docs-word-processor:has-text('25-34 year olds')"}}
   ],
   "modelTurns": [
     {"calls": [{"name": "execute_readonly_delegated_tool", "input": {"toolId": "om_doc_list", "input": {}}}]},
