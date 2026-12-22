@@ -176,3 +176,11 @@ it('offers the locally saved campaigns when there is no ad data, before asking f
   const vague = skill.slice(skill.indexOf('## When a request is vague'), skill.indexOf('## Anything that posts, sends or spends'));
   expect(vague).toContain('do not start by asking for an exported report. Call `om_campaigns_list` once and offer the campaigns');
 });
+
+it('turns a web address into an unconfirmed brand kit draft', () => {
+  const skill = read({ path: 'om-playbook/skills/om-playbook/SKILL.md' });
+  const brand = skill.slice(skill.indexOf('## Briefs and copy use the brand kit'), skill.indexOf('## Finish on the result'));
+  expect(brand).toContain('`om_web_fetch_page`');
+  expect(brand).toContain('save with `om_brand_save_draft`');
+  expect(brand).toContain('Call `om_brand_confirm` only after the owner approves it.');
+});
