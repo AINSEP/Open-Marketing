@@ -158,6 +158,49 @@ it.each([
     } finally { await browser.dispose(); }
 });
 
+it.each([
+    { installation: 'installed', missing: [], coordinates: true },
+    { installation: 'missing', missing: [], coordinates: false },
+])('declares the browser tools without starting the companion when it is $installation', async ({ installation, coordinates }) => {
+    const db = ownerSettingsDb();
+    const context: CallContext = { scope: { ownerId: 'owner', workspaceId: 'workspace' }, principal: { kind: 'agent', agentInstanceId: 'instance', runId: 'run' }, runId: 'run', correlationId: 'browser', traceId: 'browser' };
+    const unavailable = async () => ({ ok: false as const, error: { code: 'unavailable' as const, message: 'Fixture port', retryable: false } });
+    let started = 0;
+    const declared = (companion: boolean) => ({ contract: 1 as const, label: companion ? 'Companion' : 'Fallback', missing: companion ? ['popups' as const] : [],
+        upload: 'host_files' as const, download: 'host_folder' as const, approvesActionsItself: companion,
+        optional: { coordinates: companion, profiles: false, script: false, devtools: false, dragDrop: companion, resize: false, recording: false, batch: false } });
+    const create = (companion: boolean) => () => ({ tabs: async () => { if (companion) started++; return { ok: true, value: { tabs: [] } }; },
+        capabilities: () => declared(companion), stop: unavailable, look: unavailable, act: unavailable, handoff: unavailable, async dispose() {} });
+    const browser = bindBrowser({ db, stateRoot: '/unused', env: {}, ids: { next: () => 'id' }, audit: { record: unavailable },
+        media: { uploadImage: unavailable, readImage: unavailable }, agentTask: () => ({ ok: true, value: 'conversation' }),
+        plugins: { browserDriver: async ({ pluginId }) => ({ ok: true, value: { revision: 'fixture', create: create(pluginId === 'ainsep-browser'),
+            descriptor: { ...descriptor, settings: { fields: [] } },
+            ...(pluginId === 'ainsep-browser' && { probe: () => installation }) } }) } });
+    try {
+        await browserToolDefinitions({ context, browser: browser.tools });
+        expect(await browser.tools.capabilities({ context })).toMatchObject({ ok: true,
+            value: { label: 'Fallback', missing: [], optional: { coordinates, dragDrop: coordinates } } });
+        expect(started).toBe(0);
+    } finally { await browser.dispose(); }
+});
+
+it('shows the owner which browser the automatic choice uses', async () => {
+    const db = ownerSettingsDb();
+    const context: CallContext = { scope: { ownerId: 'owner', workspaceId: 'workspace' }, principal: { kind: 'owner', ownerId: 'owner' }, correlationId: 'browser', traceId: 'browser' };
+    const unavailable = async () => ({ ok: false as const, error: { code: 'unavailable' as const, message: 'Fixture port', retryable: false } });
+    const create = () => ({ tabs: async () => ({ ok: true, value: { tabs: [] } }), capabilities() {}, stop: unavailable,
+        look: unavailable, act: unavailable, handoff: unavailable, async dispose() {} });
+    const browser = bindBrowser({ db, stateRoot: '/unused', env: {}, ids: { next: () => 'id' }, audit: { record: unavailable },
+        media: { uploadImage: unavailable, readImage: unavailable },
+        plugins: { browserDriver: async ({ pluginId }) => ({ ok: true, value: { revision: 'fixture', create,
+            descriptor: { ...descriptor, settings: { fields: [] } },
+            ...(pluginId === 'ainsep-browser' && { probe: () => 'installed' }) } }) } });
+    try {
+        const response = await browser.handleRequest({ context, request: { method: 'GET', path: '/api/browser/state' } });
+        expect(JSON.stringify(response)).toContain('AINSEP is connected');
+    } finally { await browser.dispose(); }
+});
+
 it('rejects non-owner browser ingress as forbidden browser.owner_only', async () => {
     const db = ownerSettingsDb();
     const unavailable = async () => ({ ok: false as const, error: { code: 'unavailable' as const, message: 'Fixture port', retryable: false } });
