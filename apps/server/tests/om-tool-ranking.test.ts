@@ -3,6 +3,7 @@ import { chmod, mkdir, mkdtemp, readdir, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import type { ToolMetadata } from '@jini-ai/core';
 import { META_TOOLS } from '@jini-ai/mcp';
 import type { CallContext } from '@open-marketing/contracts';
 import { expect, it } from 'vitest';
@@ -113,6 +114,18 @@ it('ranks the intended built-in commands in the top three of the boot catalog', 
             if (hits.includes(expected)) passed++;
         }
         console.info(`Top three: ${passed}/${queries.length}`);
+        // Every command's own declared example requests must find it in the first three results.
+        const misses: string[] = [];
+        for (const { id, metadata } of commands) {
+            for (const query of (metadata as ToolMetadata | undefined)?.search?.queries ?? []) {
+                const reply = await surface.call({ name: META_TOOLS.search, input: { query, limit: 3 } }, { context });
+                const [block] = reply.content;
+                if (block?.type !== 'text') throw new Error('Expected text search results');
+                const hits = (JSON.parse(block.text) as { id: string }[]).map(hit => hit.id);
+                if (!hits.includes(id)) misses.push(`${id} for ${JSON.stringify(query)}: ${hits.join(', ')}`);
+            }
+        }
+        expect.soft(misses).toEqual([]);
     } finally {
         if (running.ok) await running.value.stop({});
         // Jini seals plugin snapshot directories. Make their contents removable before cleanup.
