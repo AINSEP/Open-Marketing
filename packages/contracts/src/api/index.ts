@@ -15,7 +15,7 @@ export type MarketplaceNavigationTarget = z.infer<typeof marketplaceNavigationTa
 export const plannedNavigationTargetSchema = z.enum(["/connect", "/inbox", "/automations"]);
 export type PlannedNavigationTarget = z.infer<typeof plannedNavigationTargetSchema>;
 
-export const studioNavigationTargetSchema = z.union([navigationTargetSchema, addonNavigationTargetSchema, marketplaceNavigationTargetSchema, plannedNavigationTargetSchema, z.literal("appearance"), z.literal("browser"), z.literal("playground"), z.literal("/chat"), z.literal("/ai-agents"), z.literal("/calendar"), z.literal("/slides"), z.literal("/audience"), z.literal("/reports"), z.enum(["/settings/forms", "/settings/brand", "/settings/messaging"])]);
+export const studioNavigationTargetSchema = z.union([navigationTargetSchema, addonNavigationTargetSchema, marketplaceNavigationTargetSchema, plannedNavigationTargetSchema, z.literal("appearance"), z.literal("browser"), z.literal("playground"), z.literal("/chat"), z.literal("/ai-agents"), z.literal("/calendar"), z.literal("/slides"), z.literal("/docs"), z.literal("/spreadsheets"), z.literal("/pdf"), z.literal("/audience"), z.literal("/reports"), z.enum(["/settings/forms", "/settings/brand", "/settings/messaging"])]);
 export type StudioNavigationTarget = z.infer<typeof studioNavigationTargetSchema>;
 /** The Calendar agent plugin's trusted fragment: inert HTML plus the asset URLs the server will serve for it. */
 export const calendarPageSchema = z.strictObject({
@@ -31,10 +31,9 @@ export const officePageSchema = z.strictObject({
   assets: z.array(z.string().regex(/^\/api\/addons\/v1\/office-assets\/[A-Za-z0-9_./-]{1,300}$/).refine(path => !path.split("/").includes(".."), "Asset paths stay inside the plugin")).max(64),
 });
 export type OfficePage = z.infer<typeof officePageSchema>;
-/** One read from the Slides page: whole decks, drawn slides or file bytes. Edits run the om_deck_* tools instead.
- * Jini owns and checks each command's input. */
+/** One read from an Office page, including local preview bytes. Saved edits run through the Office tools. */
 export const officeCommandSchema = z.strictObject({
-  name: z.enum(["deck.get", "deck.list", "deck.open", "deck.present", "deck.save", "deck.preview", "deck.capture", "deck.image", "deck.chart", "deck.export"]),
+  name: z.enum(["deck.get", "deck.list", "deck.open", "deck.present", "deck.save", "deck.preview", "deck.capture", "deck.image", "deck.chart", "deck.export", "doc.list", "doc.get", "sheet.list", "sheet.get", "pdf.read", "pdf.inspect", "pdf.preview", "pdf.viewerAsset", "office.library"]),
   input: z.record(z.string(), z.unknown()),
 });
 export type OfficeCommand = z.infer<typeof officeCommandSchema>;

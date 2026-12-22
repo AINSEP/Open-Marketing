@@ -25,7 +25,7 @@ import { bindSqliteTrace, traceConfiguration } from './sqlite-trace.js';
 import { createRecentEvents } from '../recent-events.js';
 import { bindSandboxCampaigns, bindPausedCampaignDeployment, campaignEffectResolver, pausedCampaignPolicy, recordCampaignDeploymentCancel } from './campaigns.js';
 import { bindMediaSharing, provisionMediaShareClients, type ShareRuntime } from './media-sharing.js';
-import { bindCatalogAudit, catalogAuditPort, bindCatalogScope, bindCatalogMeasure, bindCatalogMedia, createCatalogMediaEffects, sandboxPlatformReports, type CatalogMediaHttpPorts, type ChatMedia } from './catalog.js';
+import { bindCatalogAudit, catalogAuditPort, bindCatalogScope, bindCatalogMeasure, bindCatalogMedia, createCatalogMediaEffects, sandboxPlatformReports, type CatalogMediaHttpPorts } from './catalog.js';
 import type { OmFeatureServices } from '../om-tools.js';
 import { bindServerAddons, type AddonEffects, type SyncAddonOAuth } from './addons.js';
 import { readAddonCatalog } from '../addon-tools.js';
@@ -104,7 +104,11 @@ import type Database from 'better-sqlite3';
 import { bindCalendarTools, calendarPluginId, type CalendarPlugin } from './calendar.js';
 import { createCalendarPage, handleCalendarPageRequest, type CalendarPageReader } from '../inbound/calendar-page.js';
 import { bindOffice } from './office.js';
-import { bindOfficeFiles, openChromeCapture } from './office-files.js';
+import { bindOfficeDocuments } from './office-docs.js';
+import { officeDocumentTools, readOfficeDocument, readOfficeLibrary } from './office-doc-tools.js';
+import { bindOfficePdfReads, officePdfTools } from './office-pdf.js';
+import { bindOfficeSheets, officeSheetTools, readOfficeSheet } from './office-sheets.js';
+import { bindOfficeDocumentFiles, bindOfficeFiles, bindOfficeLibrary, listOfficeLibrary, openChromeCapture } from './office-files.js';
 import { officePluginId } from './office-package.js';
 import { handleOfficePageRequest, officeAssetPrefix, officeEntryPath } from '../inbound/office-page.js';
 import { createPluginPage, type PluginPageReader } from '../inbound/plugin-page.js';
@@ -494,7 +498,7 @@ export async function bootServer(required: {
         const audit = bindCatalogAudit({ unit: database.unit, clock: required.clock, ids: required.ids, observer: required.observer });
         const media = bindCatalogMedia({ db: campaignDb, context, clock: required.clock, ids: required.ids, observer: required.observer, audit,
             effects: createCatalogMediaEffects({ stateRoot: config.value.stateRoot, clock: required.clock }, { httpPorts: required.io.mediaHttpPorts }) });
-        const office = bootOffice({ office: required.io.office, addons: resources.addons, native: resources.native, unit: database.unit, ids: required.ids, media, observer: required.observer });
+        const office = bootOffice({ office: required.io.office, addons: resources.addons, native: resources.native, database, ids: required.ids, media, observer: required.observer });
         services.handleOfficeRequest = office?.handleRequest;
         const sharing = bindMediaSharing({ ...required, plugins: sharePlugins, db: campaignDb, unit: database.unit, media, integrations, addons: resources.addons });
         federationGeneration = createFederationGenerationHost({ safetyRepo: services.safety, confirmations: resources.confirmations, clock: required.clock, ids: required.ids,
@@ -1082,16 +1086,25 @@ interface BundledOffice { readonly page: Omit<PluginPageReader, 'findVerdict'>; 
 /** Bind Jini Office when serve.ts supplies it. Like the Calendar, its tools, page and commands appear
  * only while the add-on is on and the add-on catalog trusts the bundled package.
  * @complexity O(slide tools) once at boot; one trusted-package lookup per catalog or page request. */
-function bootOffice(required: { office?: BundledOffice; addons: BootResources['addons']; native: Database.Database; unit: UnitOfWork; ids: IdPort; media: ChatMedia; observer: ObserverPort }) {
+function bootOffice(required: { office?: BundledOffice; addons: BootResources['addons']; native: Database.Database; database: ReturnType<typeof bindServerDatabase>; ids: IdPort; media: ReturnType<typeof bindCatalogMedia>; observer: ObserverPort }) {
     const { addons, office: bundled } = required;
     if (!bundled || !addons) return undefined;
     const openCapture = bundled.openCapture ?? openChromeCapture({ env: process.env, platform: process.platform });
-    const office = bindOffice({ db: required.native, unit: required.unit, ids: required.ids, files: bindOfficeFiles({ media: required.media, openCapture }) });
+    const office = bindOffice({ db: required.native, unit: required.database.unit, ids: required.ids, files: bindOfficeFiles({ media: required.media, openCapture }) });
+    const documents = bindOfficeDocuments({ ...required.database, ids: required.ids });
+    const documentTools = officeDocumentTools({ documents, files: bindOfficeDocumentFiles({ media: required.media, env: process.env, platform: process.platform }) });
+    const library = bindOfficeLibrary(required);
+    const sheets = bindOfficeSheets(required.database);
+    const sheetTools = officeSheetTools({ sheets, library, ids: required.ids });
+    const listLibrary = listOfficeLibrary(required);
+    const pdfLibrary = { ...library, listPdfs: (input: { context: CallContext; cursor?: string }) => listLibrary({ ...input, pattern: /\.pdf$/iu }) };
+    const pdfTools = officePdfTools({ library: pdfLibrary });
+    const pdfReads = bindOfficePdfReads({ library: pdfLibrary });
     const findVerdict = (input: { context: CallContext }) => addons.findTrustedPage({ context: input.context, pluginId: officePluginId });
     const page = createPluginPage({ reader: { ...bundled.page, findVerdict }, entryPath: officeEntryPath, assetPrefix: officeAssetPrefix });
     return {
-        definitions: async (input: { context: CallContext }) => ({ ok: true as const, value: await findVerdict(input) ? office.definitions : [] }),
-        handleRequest: (input: { request: HttpRequest; context: CallContext }) => handleOfficePageRequest({ ...input, page, findVerdict, run: office.run, observer: required.observer }),
+        definitions: async (input: { context: CallContext }) => ({ ok: true as const, value: await findVerdict(input) ? [...office.definitions, ...documentTools, ...sheetTools, ...pdfTools] : [] }),
+        handleRequest: (input: { request: HttpRequest; context: CallContext }) => handleOfficePageRequest({ ...input, page, findVerdict, run: command => runOfficeCommand({ command, office, documents, sheets, pdfReads, listLibrary }), observer: required.observer }),
     };
 }
 
@@ -1113,4 +1126,13 @@ function bootCalendar(required: { calendar: ServerBootIo['calendar']; addons: Bo
         definitions: async (input: { context: CallContext }) => await findVerdict(input) ? tools : { ok: true as const, value: [] },
         handleRequest: page ? (input: { request: HttpRequest; context: CallContext }) => handleCalendarPageRequest({ ...input, calendar: page, observer: required.observer }) : undefined,
     };
+}
+
+function runOfficeCommand({ command, office, documents, sheets, pdfReads, listLibrary }: { command: Parameters<ReturnType<typeof bindOffice>['run']>[0];
+    office: ReturnType<typeof bindOffice>; documents: ReturnType<typeof bindOfficeDocuments>; sheets: ReturnType<typeof bindOfficeSheets>; pdfReads: ReturnType<typeof bindOfficePdfReads>; listLibrary: ReturnType<typeof listOfficeLibrary> }) {
+    if (command.id.startsWith('doc.')) return readOfficeDocument({ documents, command });
+    if (command.id.startsWith('sheet.')) return readOfficeSheet({ sheets, command });
+    if (command.id.startsWith('pdf.')) return pdfReads(command);
+    if (command.id === 'office.library') return readOfficeLibrary({ context: command.context, value: command.value, listLibrary });
+    return office.run(command);
 }

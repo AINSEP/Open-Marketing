@@ -157,6 +157,21 @@ routeChecks['/slides'] = async ({ scope }) => {
   assert.equal(await scope.locator('[data-planned-sketch]').count(), 0, 'Slides fell back to a planned sketch');
 };
 
+routeChecks['/docs'] = async ({ scope }) => {
+  await scope.locator('[data-piece="docs"][data-view], .om-office__problem').first().waitFor();
+  assert.equal(await scope.locator('[data-planned-sketch]').count(), 0, 'Docs fell back to a planned sketch');
+};
+
+routeChecks['/spreadsheets'] = async ({ scope }) => {
+  await scope.locator('[data-piece="spreadsheets"][data-view], .om-office__problem').first().waitFor();
+  assert.equal(await scope.locator('[data-planned-sketch]').count(), 0, 'Spreadsheets fell back to a planned sketch');
+};
+
+routeChecks['/pdf'] = async ({ scope }) => {
+  await scope.locator('[data-piece="pdf"][data-view], .om-office__problem').first().waitFor();
+  assert.equal(await scope.locator('[data-planned-sketch]').count(), 0, 'PDF fell back to a planned sketch');
+};
+
 async function appearanceChoices({ scope, page }) {
   const themes = scope.locator('input[name="admin-theme"]');
   for (const theme of await themes.all()) {

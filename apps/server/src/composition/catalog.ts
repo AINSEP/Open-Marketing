@@ -28,7 +28,7 @@ import { createUnpdfDocumentTextExtractor } from '@jini-ai/cms/media/plugins/doc
 import { createHttpClient, createNodeGuardedHttpPorts } from '@jini-ai/platform/http/guarded';
 import { canonicalMediaRecordSchema as mediaRecord, createMediaLibrary, createSqlMediaRepo, createJiniMediaAdapter,
     createJiniGuardedAssetImport, createJiniImageTransform, createImageInspectionAdapter, createJiniLibraryFiles } from '@open-marketing/media-library';
-import type { JiniMediaDependencies, JiniAssetImportDependencies, MediaLibrary } from '@open-marketing/media-library';
+import type { Asset, JiniMediaDependencies, JiniAssetImportDependencies, MediaLibrary } from '@open-marketing/media-library';
 import type { CampaignSqlPort } from '@open-marketing/campaigns';
 
 type MediaEffects = ReturnType<typeof createCatalogMediaFiles> & { pdfText: DocumentTextExtractorPort } & Pick<JiniMediaDependencies, 'blobStore' | 'imageTransformer' | 'createHash' | 'documentArchiveReader'>
@@ -82,7 +82,7 @@ export function bindCatalogMeasure(required: { repo: MeasureRepoPort; links: Tra
  * @complexity O(1) construction; canonical lists load at most 1,001 records.
  */
 export function bindCatalogMedia(required: { db: CampaignSqlPort; context: CallContext; clock: ClockPort; ids: IdPort;
-    observer: ObserverPort; audit: AuditService; effects: MediaEffects }): MediaLibrary & ChatMedia & ReturnType<typeof createJiniLibraryFiles> {
+    observer: ObserverPort; audit: AuditService; effects: MediaEffects }): MediaLibrary & ChatMedia & ReturnType<typeof createJiniLibraryFiles> & { listPublishedDocuments(input: { context: CallContext }): Promise<readonly Asset['record'][]> } {
     const scope = required.context.scope;
     const dependencies: JiniMediaDependencies = { ...required.effects, ...catalogMediaRepos({ ...required, publishedOnly: true }),
         clock: { nowMs: () => required.clock.now({}) }, idGen: { newId: () => required.ids.next({}) } };
@@ -100,6 +100,11 @@ export function bindCatalogMedia(required: { db: CampaignSqlPort; context: CallC
     return { ...library, ...createJiniLibraryFiles({ scope, dependencies, effects: required.effects.files, inspection }, observed), ...packageAttachments({ ...required, blobStore: dependencies.blobStore }),
         readAttachment: (input, options) => attachmentAdapter.read({ ...input, includeDocuments: true }, options),
         readPublishedAttachment: (input, options) => adapter.read({ ...input, includeDocuments: true }, options),
+        async listPublishedDocuments({ context }: { context: CallContext }) {
+            if (!sameMediaScope({ expected: scope, context })) throw new MediaValidationError({ message: 'Media scope mismatch' });
+            const records = await dependencies.mediaRepo.list({ workspaceId: scope.workspaceId });
+            return records.filter(record => record.kind === 'document' && record.status === 'active');
+        },
         async uploadAttachment(input, options) {
             if (!sameMediaScope({ expected: scope, context: input.context })) return localFailure({ code: 'forbidden', message: 'Media scope mismatch' });
             const unreadable = input.kind === 'document' ? await unreadablePdf({ ...input, extractor: required.effects.pdfText }, options) : undefined;

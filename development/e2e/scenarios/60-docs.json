@@ -1,0 +1,93 @@
+{
+  "id": "60-docs",
+  "why": "Draft a launch brief, revise and undo it, keep a draft copy, round-trip it through Word, approve moving it to Trash, restore it, then open the copy on the Docs page.",
+  "guards": "Only the synthetic brief in this disposable workspace can receive the exact Trash approval. The Word file is saved to the local Library.",
+  "surfaces": ["web"],
+  "live": false,
+  "seed": [
+    {"do": "tool", "name": "om_doc_create", "save": "brief", "input": {"title": "Lumen Beauty spring brief", "markdown": "# Spring brief\n\nLaunch the Glow serum to 25-34 year olds."}},
+    {"do": "tool", "name": "om_doc_edit", "save": "edited", "input": {"id": "{{brief.id}}", "revision": "{{brief.revision}}", "markdown": "# Spring brief\n\nPlaceholder to be undone."}},
+    {"do": "tool", "name": "om_doc_rename", "save": "renamed", "input": {"id": "{{brief.id}}", "revision": "{{edited.revision}}", "title": "Lumen Beauty launch brief"}},
+    {"do": "tool", "name": "om_doc_undo", "save": "undone", "input": {"id": "{{brief.id}}", "revision": "{{renamed.revision}}"}}
+  ],
+  "steps": [
+    {
+      "do": "prompt",
+      "text": "Keep a draft copy of the launch brief, make a Word version and open that as a new document, then move the original to Trash and bring it back.",
+      "decisions": [
+        {
+          "choice": "allow",
+          "exact": true,
+          "labels": ["Move this document to Trash?", "Lumen Beauty launch brief"],
+          "card": {"classification": "destructive", "arguments": {"tool": "om_doc_trash", "input": {"id": "{{brief.id}}", "revision": "{{undone.revision}}"}}}
+        }
+      ]
+    },
+    {"do": "navigate", "route": "/docs"},
+    {"do": "click", "target": {"css": "button.jini-office-docs-action:has-text('Lumen Beauty launch brief draft')"}},
+    {"do": "visible", "target": {"css": ".jini-office-docs-title:has-text('Lumen Beauty launch brief draft')"}},
+    {"do": "reload"},
+    {"do": "visible", "target": {"css": ".jini-office-docs-title:has-text('Lumen Beauty launch brief draft')"}},
+    {"do": "visible", "target": {"css": ".jini-office-docs-word-processor:has-text('25-34 year olds')"}}
+  ],
+  "modelTurns": [
+    {"calls": [{"name": "execute_readonly_delegated_tool", "input": {"toolId": "om_doc_list", "input": {}}}]},
+    {
+      "after": "om_doc_list",
+      "resultIncludes": ["Lumen Beauty launch brief"],
+      "calls": [{"name": "execute_delegated_tool", "input": {"toolId": "om_doc_duplicate", "input": {"id": "{{brief.id}}", "title": "Lumen Beauty launch brief draft"}}}]
+    },
+    {
+      "after": "om_doc_duplicate",
+      "calls": [{"name": "execute_delegated_tool", "input": {"toolId": "om_doc_export", "input": {"id": "{{brief.id}}", "revision": "{{undone.revision}}", "format": "docx"}}}]
+    },
+    {
+      "after": "om_doc_export",
+      "resultIncludes": ["Lumen Beauty launch brief.docx"],
+      "calls": [{"name": "execute_delegated_tool", "input": {"toolId": "om_doc_import_files", "input": {"reference": "{{result.om_doc_export.reference}}"}}}]
+    },
+    {
+      "after": "om_doc_import_files",
+      "calls": [{"name": "execute_readonly_delegated_tool", "input": {"toolId": "om_doc_read", "input": {"id": "{{result.om_doc_import_files.id}}"}}}]
+    },
+    {
+      "after": "om_doc_read",
+      "resultIncludes": ["25-34 year olds"],
+      "calls": [{"name": "execute_delegated_tool", "input": {"toolId": "om_doc_trash", "input": {"id": "{{brief.id}}", "revision": "{{undone.revision}}"}}}]
+    },
+    {
+      "after": "om_doc_trash",
+      "calls": [{"name": "execute_delegated_tool", "input": {"toolId": "om_doc_restore", "input": {"id": "{{brief.id}}", "revision": "{{result.om_doc_trash.revision}}"}}}]
+    },
+    {"after": "om_doc_restore", "text": ["The draft copy and the Word version are saved, and the original brief is back."]}
+  ],
+  "expect": {
+    "operationReceipts": [
+      {"name": "om_doc_create", "state": {"status": "completed", "output": {"title": "Lumen Beauty spring brief", "revision": 1, "canUndo": false}}},
+      {"name": "om_doc_edit", "state": {"status": "completed", "output": {"id": "{{brief.id}}", "revision": 2, "canUndo": true}}},
+      {"name": "om_doc_rename", "state": {"status": "completed", "output": {"id": "{{brief.id}}", "title": "Lumen Beauty launch brief", "revision": 3}}},
+      {"name": "om_doc_undo", "state": {"status": "completed", "output": {"id": "{{brief.id}}", "title": "Lumen Beauty launch brief", "revision": 4, "canUndo": false}}}
+    ],
+    "calls": [
+      {"name": "om_doc_list", "result": {"status": "completed", "output": {"items": [{"id": "{{brief.id}}", "title": "Lumen Beauty launch brief", "revision": 4, "trashed": false}]}}},
+      {"name": "om_doc_duplicate", "result": {"status": "completed", "output": {"title": "Lumen Beauty launch brief draft", "revision": 1, "canUndo": false}}},
+      {
+        "name": "om_doc_export",
+        "input": {"id": "{{brief.id}}", "revision": "{{undone.revision}}", "format": "docx"},
+        "result": {"status": "completed", "output": {"name": "Lumen Beauty launch brief.docx"}},
+        "receipt": {"status": "completed"}
+      },
+      {"name": "om_doc_import_files", "result": {"status": "completed", "output": {"title": "Lumen Beauty launch brief", "revision": 1, "canUndo": false}}},
+      {"name": "om_doc_read", "result": {"status": "completed", "output": {"title": "Lumen Beauty launch brief", "revision": 1, "offset": 0}}},
+      {
+        "name": "om_doc_trash",
+        "input": {"id": "{{brief.id}}", "revision": "{{undone.revision}}"},
+        "result": {"status": "completed", "output": {"id": "{{brief.id}}", "revision": 5, "trashed": true}},
+        "receipt": {"status": "completed"}
+      },
+      {"name": "om_doc_restore", "result": {"status": "completed", "output": {"id": "{{brief.id}}", "revision": 6, "trashed": false}}}
+    ],
+    "cards": 1,
+    "noPost": true
+  }
+}

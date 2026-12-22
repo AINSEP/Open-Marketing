@@ -1,5 +1,6 @@
 import { playgroundReport } from './playground-report.mjs';
 import { receiptPdf } from './f10-receipt-fixture.mjs';
+import { formPdf } from './office-fixture.mjs';
 import assert from 'node:assert/strict';
 import { access, readdir, readFile, truncate, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -66,7 +67,7 @@ const action = z.discriminatedUnion('do', [
   z.object({ do: z.literal('deviceValue'), key: z.enum(['om.chat-display.v1', 'om.appearance.v1']), value: text }),
   z.object({ do: z.literal('upload'), target: selector, name: text, fixture: z.enum(['e2e-video.mp4', 'alternate-image', 'invalid-pdf', 'damaged-pdf', 'oversized-pdf', 'receipt-pdf']).optional() }),
   z.object({ do: z.literal('fixtureLocalImage') }),
-  z.object({ do: z.literal('fixtureUpload'), save: text, name: text.optional(), alternate: z.boolean().optional() }),
+  z.object({ do: z.literal('fixtureUpload'), save: text, name: text.optional(), alternate: z.boolean().optional(), fixture: z.literal('form-pdf').optional() }),
   z.object({ do: z.literal('api'), path: text, body: z.json().optional(), expect: z.json().optional(), save: text.optional() }),
   z.object({ do: z.literal('backgroundPrompt'), text, save: text }),
   z.object({ do: z.literal('tool'), name: text, input: z.json(), save: text.optional(), operationId: text.optional(), ownerChoice: z.literal('allow').optional() }),
@@ -174,6 +175,11 @@ async function uploadFixture({ fixture }) {
   }
 }
 
+function fixtureBytes({ step }) {
+  if (step.fixture === 'form-pdf') return formPdf();
+  return step.alternate ? alternateImage : png;
+}
+
 async function uploadScenarioFile({ ctx, target, step }) {
   const input = target.and(ctx.session.page.locator(':enabled'));
   if (step.fixture !== 'oversized-pdf') return input.setInputFiles({ name: step.name, ...await uploadFixture({ fixture: step.fixture }) });
@@ -214,7 +220,7 @@ export async function perform({ ctx, step: raw }) {
       ctx.values.localImage = path;
       return;
     }
-    case 'fixtureUpload': ctx.values[step.save] = await ctx.api({ path: '/api/attachments?name=' + encodeURIComponent(step.name ?? 'e2e-draft.png'), body: step.alternate ? alternateImage : png }); return;
+    case 'fixtureUpload': ctx.values[step.save] = await ctx.api({ path: '/api/attachments?name=' + encodeURIComponent(step.name ?? 'e2e-draft.png'), body: fixtureBytes({ step }) }); return;
     case 'api': return apiStep({ ctx, step });
     case 'backgroundPrompt': return startBackgroundPrompt({ ctx, step });
     case 'tool': return ownerTool({ ctx, step });

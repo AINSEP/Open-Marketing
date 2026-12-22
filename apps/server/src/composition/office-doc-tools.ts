@@ -1,0 +1,129 @@
+import { fromMarkdown, OfficeError, readDocument, type DocRef, type DocSnapshot } from '@jini-ai/office/docs';
+import { idSchema, type CallContext, type Outcome } from '@open-marketing/contracts';
+import { z } from 'zod';
+import { serviceDefinition, workspaceItemReview } from '../om-tools/service-definition.js';
+import { localFailure } from './local-auth.js';
+import type { bindOfficeDocuments } from './office-docs.js';
+import type { OfficeDocumentFiles, listOfficeLibrary } from './office-files.js';
+
+type Documents = Awaited<ReturnType<ReturnType<typeof bindOfficeDocuments>>>;
+type DocumentText = { title: string; revision: number; text: string };
+const target = z.strictObject({ id: idSchema.describe('Document ID from om_doc_list.') });
+const revision = target.extend({ revision: z.number().int().positive().describe('Current document revision.') });
+const title = z.string().trim().min(1).max(200);
+const textOffset = z.number().int().nonnegative().optional().describe('Pass the previous nextOffset to continue.');
+const textPageSize = 10_000;
+
+export function pageDocument({ document, offset }: { document: DocumentText; offset: number }) {
+    const { title, revision, text } = document;
+    // JSON can escape a single UTF-16 code unit as six bytes.
+    const next = Math.min(offset + textPageSize, text.length);
+    const nextOffset = next < text.length ? next : undefined;
+    return { title, revision, offset, text: text.slice(offset, next),
+        ...(nextOffset !== undefined ? { nextOffset, message: 'Call om_doc_read again with the same ID and revision, and offset equal to nextOffset.' } : {}) };
+}
+
+export function officeDocumentTools({ documents, files }: {
+    documents: ReturnType<typeof bindOfficeDocuments>; files: OfficeDocumentFiles;
+}) {
+    function define<T>(tool: { name: string; capability: string; schema: z.ZodType<T>; policy: 'read' | 'write';
+        work(input: { docs: Documents; value: T; context: CallContext; signal?: AbortSignal }): Promise<unknown> }) {
+        return serviceDefinition({ ...tool, name: 'om_doc_' + tool.name,
+            invoke: async input => officeToolAttempt({ work: async () => tool.work({ ...input, docs: await documents(input) }) }) });
+    }
+
+    return [
+        define({ name: 'list', capability: 'List saved documents in the current workspace', policy: 'read',
+            schema: z.strictObject({ after: idSchema.optional().describe('Pass the previous next cursor to continue.'), includeTrashed: z.boolean().optional() }),
+            work: async ({ docs, value }) => {
+                const { items, next } = await docs.list({ after: value.after as DocRef | undefined, limit: 50, includeTrashed: value.includeTrashed });
+                return { items: items.map(({ ref, row, revision, trashed }) => ({ id: ref, title: row.title, revision, trashed })), ...(next === undefined ? {} : { next }) };
+            } }),
+        define({ name: 'read', capability: 'Read document text, with an offset for the next part of a long document', policy: 'read',
+            schema: target.extend({ revision: revision.shape.revision.optional(), offset: textOffset }),
+            work: async ({ docs, value }) => {
+                const doc = await docs.open({ ref: value.id as DocRef });
+                if (value.revision !== undefined && value.revision !== doc.revision) throw new OfficeError('stale-revision', 'The document changed. Read the latest revision from offset zero.');
+                return { id: value.id, ...pageDocument({ document: { ...doc, text: readDocument(doc).text }, offset: value.offset ?? 0 }) };
+            } }),
+        define({ name: 'create', capability: 'Create a document from Markdown', policy: 'write',
+            schema: z.strictObject({ title, markdown: z.string().max(60_000).default('') }),
+            work: async ({ docs, value }) => summary({ doc: await docs.create(value) }) }),
+        define({ name: 'edit', capability: 'Replace the contents of a document with editor HTML or Markdown', policy: 'write',
+            schema: revision.extend({ html: z.string().max(60_000).optional(), markdown: z.string().max(60_000).optional() })
+                .refine(input => (input.html === undefined) !== (input.markdown === undefined), 'Supply either HTML or Markdown.'),
+            work: async ({ docs, value }) => {
+                const patch = { op: 'doc.edit' as const, html: value.html ?? fromMarkdown(value.markdown ?? '') };
+                return summary({ doc: await docs.edit({ ...revisionTarget(value), patch }) });
+            } }),
+        define({ name: 'rename', capability: 'Rename a saved document', policy: 'write', schema: revision.extend({ title }),
+            work: async ({ docs, value }) => summary({ doc: await docs.rename({ ...revisionTarget(value), title: value.title }) }) }),
+        define({ name: 'duplicate', capability: 'Duplicate a document under a new title', policy: 'write', schema: target.extend({ title }),
+            work: async ({ docs, value }) => summary({ doc: await docs.duplicate({ ref: value.id as DocRef, title: value.title }) }) }),
+        serviceDefinition({ name: 'om_doc_trash', capability: 'Move a saved document to Trash after owner approval',
+            policy: 'destructive', schema: revision,
+            prepareReview: async ({ context, value }) => {
+                const result = await officeToolAttempt({ work: async () => (await documents({ context })).open(revisionTarget(value)) });
+                return result.ok ? workspaceItemReview({ title: 'Move this document to Trash?', name: result.value.title, kind: 'Document' }) : result;
+            },
+            invoke: ({ context, value }) => officeToolAttempt({ work: async () => (await documents({ context })).trash(revisionTarget(value)) }) }),
+        define({ name: 'restore', capability: 'Restore a document from Trash', policy: 'write', schema: revision,
+            work: ({ docs, value }) => docs.restore(revisionTarget(value)) }),
+        define({ name: 'undo', capability: 'Undo the most recent document content edit', policy: 'write', schema: revision,
+            work: async ({ docs, value }) => summary({ doc: await docs.undo(revisionTarget(value)) }) }),
+        define({ name: 'import_files', capability: 'Import a Word document from a Library file into a new document', policy: 'write',
+            schema: z.strictObject({ reference: z.string().min(1).max(128) }),
+            work: async ({ docs, context, value, signal }) => summary({ doc: await docs.create(await files.importWord({ context, ...value, signal })) }) }),
+        define({ name: 'export', capability: 'Export a saved document to Word or PDF in the Library', policy: 'write',
+            schema: revision.extend({ format: z.enum(['docx', 'pdf', 'md', 'html']) }),
+            work: async ({ docs, context, value, signal }) => {
+                const doc = await docs.open({ ref: value.id as DocRef });
+                if (doc.revision !== value.revision) throw new OfficeError('stale-revision', 'The document changed. Read the latest revision before exporting.');
+                return files.exportDocument({ context, doc, format: value.format, signal });
+            } }),
+    ];
+}
+
+function revisionTarget({ id, revision }: { id: string; revision: number }) {
+    return { ref: id as DocRef, expectedRevision: revision };
+}
+
+function summary({ doc }: { doc: DocSnapshot }) {
+    return { id: doc.target.ref, title: doc.title, revision: doc.revision, canUndo: doc.canUndo };
+}
+
+export async function officeToolAttempt<T>({ work }: { work(): Promise<T> }): Promise<Outcome<T>> {
+    try {
+        return { ok: true, value: await work() };
+    } catch (error) {
+        const code = error instanceof OfficeError ? ({ 'stale-revision': 'conflict', 'not-found': 'invalid_input', 'bad-format': 'invalid_input' } as const)[error.code as 'stale-revision' | 'not-found' | 'bad-format'] : undefined;
+        return localFailure({ code: code ?? 'unavailable', message: errorMessage({ error }).slice(0, 1024) });
+    }
+}
+
+function errorMessage({ error }: { error: unknown }): string {
+    if (!(error instanceof Error)) return String(error);
+    return error.cause === undefined ? error.message : error.message + ' ' + errorMessage({ error: error.cause });
+}
+
+export function readOfficeDocument({ documents, command }: { documents: ReturnType<typeof bindOfficeDocuments>;
+    command: { id: string; context: CallContext; value: unknown } }) {
+    return officeToolAttempt({ work: async () => {
+        const docs = await documents(command);
+        if (command.id === 'doc.list') {
+            const { items } = await docs.list({ limit: 500 });
+            return { items: items.map(({ ref, row, revision }) => ({ id: ref, title: row.title, revision })) };
+        }
+        const { id } = target.parse(command.value);
+        return docs.open({ ref: id as DocRef });
+    } });
+}
+
+export function readOfficeLibrary({ context, value, listLibrary }: { context: CallContext; value: unknown; listLibrary: ReturnType<typeof listOfficeLibrary> }) {
+    const input = z.strictObject({ kind: z.enum(['word', 'sheet', 'pdf']), cursor: idSchema.optional() });
+    const patterns = { word: /\.docx?$/iu, sheet: /\.(csv|tsv|xlsx)$/iu, pdf: /\.pdf$/iu };
+    return officeToolAttempt({ work: () => {
+        const { kind, cursor } = input.parse(value);
+        return listLibrary({ context, pattern: patterns[kind], cursor });
+    } });
+}
