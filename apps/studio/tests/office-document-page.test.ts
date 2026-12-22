@@ -1,5 +1,6 @@
 /** @vitest-environment jsdom */
 import { expect, it, vi } from 'vitest';
+import { z } from 'zod';
 import { createNavigationController } from '../src/features/navigate/index.js';
 import { browserRoutes } from '../src/composition/adapters/browser.js';
 import { connectDocs } from '../src/pages/office/model/office-docs.js';
@@ -35,9 +36,11 @@ it('keeps Docs routes through reload and browser Back', async () => {
     }
 });
 
+const docsAction = z.function({ input: [z.unknown()] });
+const docsSubscribe = z.function({ input: [z.unknown(), docsAction] });
 interface DocsHooks {
-    docs: { edit(input: object): Promise<unknown>; accept(input: object): Promise<unknown> };
-    subscribe(target: unknown, listener: (value: unknown) => void): () => void;
+    docs: Record<'accept' | 'edit', ReturnType<typeof docsAction.parse>>;
+    subscribe: ReturnType<typeof docsSubscribe.parse>;
 }
 
 it('shows chat edits on the open document and saves suggestions through the assistant tools', async () => {
