@@ -153,7 +153,12 @@ async function fixture(required: { decodeWithSharp?: boolean; render?: SandboxIm
         const card = value({ result: await tools.card({ context: agent, operationId: call.operationId }) });
         if (!card) throw new Error('Pending card missing');
         value({ result: await tools.answer({ context: owner, approver: { kind: 'local_token', ownerId: owner.scope.ownerId, deviceId: 'fixture-device', tokenId: 'fixture-token-reference' }, response: { cardId: card.cardId, operationId: card.operationId, argumentsDigest: card.argumentsDigest, choice: input.choice ?? 'allow' } }) });
-        const result = value({ result: await tools.operation({ context: agent, operationId: call.operationId }) });
+        // A tool that prepares its own review keeps running in the background after the answer.
+        const result = await vi.waitFor(async () => {
+            const current = value({ result: await tools.operation({ context: agent, operationId: call.operationId }) });
+            if (current.status === 'pending') throw new Error('Catalog call is still running: ' + call.name);
+            return current;
+        });
         if (result.status !== 'completed') throw new Error('Catalog call failed: ' + JSON.stringify(result));
         return { status: 'completed', output: result.output };
     }
