@@ -191,9 +191,10 @@ export function ownerSignInRequired({ request, message }: { request: HttpRequest
 <main><h1>Sign in to Open Marketing</h1>
 <p>This browser isn't signed in. The link may have expired or opened in another browser.</p>
 <h2>Get a new sign-in link</h2>
-<p>If you opened the desktop app, quit and reopen Open Marketing.</p>
-<ol><li>In the terminal where you started Open Marketing, press <kbd>Ctrl+C</kbd>.</li>
-<li>In the same terminal, run <code>npm run desktop:dev -- --browser --no-open</code>.</li>
+<p><strong>Desktop app:</strong> quit and reopen Open Marketing.</p>
+<p><strong>Started from a terminal, using your browser:</strong></p>
+<ol><li>In that terminal, press <kbd>Ctrl+C</kbd>.</li>
+<li>Run the same start command again.</li>
 <li>Copy the new sign-in link from the terminal and paste it into the browser you want to use.</li></ol>
 </main></html>` };
 }

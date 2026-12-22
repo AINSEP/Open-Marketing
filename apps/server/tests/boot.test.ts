@@ -324,7 +324,8 @@ it('shows sign-in recovery in a second browser without issuing an owner cookie',
             expect(recovery.headers.get('set-cookie')).toBeNull();
             const body = await recovery.text();
             expect(body).toContain('Get a new sign-in link');
-            expect(body).toContain('npm run desktop:dev -- --browser --no-open');
+            expect(body).toContain('Run the same start command again.');
+            expect(body).not.toContain('desktop:dev');
             expect(body).toContain('var(--jini-text)');
             expect(body).not.toContain(new URL(studioUrl).searchParams.get('token'));
         }
