@@ -10,7 +10,7 @@ import { defaultFederationMessages } from '@jini-ai/mcp/federation';
 import { browserHandoffBodySchema, browserHandoffInput } from '../browser-handoff.js';
 import type { McpStdioChannel } from '@jini-ai/mcp/federation';
 import { spawnMcpStdioChannel, stdioLaunchResolverFromEnv } from '@jini-ai/mcp/federation/stdio';
-import { browserCompanionInstallationSchema, browserCapabilitiesSchema, browserTabSchema, idSchema, parseBoundary } from '@open-marketing/contracts';
+import { browserCompanionInstallationSchema, browserCapabilitiesSchema, browserTabSchema, browserLogCause, idSchema, parseBoundary } from '@open-marketing/contracts';
 import type { BrowserBackendList, BrowserCapabilities, BrowserDriver, CallContext, CallOptions, ClockPort, IdPort, Outcome, SqlSession } from '@open-marketing/contracts';
 import { createBrowserDownloadHandoff, createBrowserService, defaultBrowserSettings } from '@open-marketing/browser';
 import type { BrowserAuditPort, BrowserBackendsPort, BrowserFilesPort, BrowserSettings } from '@open-marketing/browser';
@@ -128,13 +128,18 @@ function createBackends(required: { load: Loader; db: Db; openChannel: ChannelOp
 
 const readyTabs = z.object({ tabs: z.array(browserTabSchema).max(1024) });
 
+const loggedReadiness = new WeakMap<BrowserDriver, string>();
+
 async function checkReadiness({ driver }: { driver: BrowserDriver }, options?: CallOptions): Promise<Outcome<void>> {
     const deadline = AbortSignal.timeout(10_000);
     const signal = options?.signal ? AbortSignal.any([deadline, options.signal]) : deadline;
     const unavailable = localFailure<never>({ message: 'The requested browser is not ready. Open or connect it, then try again. Your current browser stays selected.' });
-    // The owner gets fixed advice; the server log keeps why the probe failed.
+    // The owner gets fixed advice; the server log keeps why the probe failed. The automatic choice probes
+    // again every half minute, so a driver logs a reason once until it changes or the probe succeeds.
     const dropped = ({ cause }: { cause: string }) => {
-        process.stderr.write('browser.readiness failed: ' + cause.slice(0, 4000) + '\n');
+        const line = browserLogCause({ text: cause });
+        if (loggedReadiness.get(driver) !== line) process.stderr.write('browser.readiness failed: ' + line + '\n');
+        loggedReadiness.set(driver, line);
         return unavailable;
     };
     try {
@@ -142,7 +147,9 @@ async function checkReadiness({ driver }: { driver: BrowserDriver }, options?: C
         const result = await driver.tabs({ op: 'list' }, { signal });
         if (!result.ok) return dropped({ cause: result.error.code + ' ' + result.error.message });
         if (signal.aborted) return unavailable;
-        return readyTabs.safeParse(result.value).success ? ok({ value: undefined }) : dropped({ cause: 'tab list has an unexpected shape' });
+        if (!readyTabs.safeParse(result.value).success) return dropped({ cause: 'tab list has an unexpected shape' });
+        loggedReadiness.delete(driver);
+        return ok({ value: undefined });
     } catch (error) { return dropped({ cause: String(error) }); }
 }
 

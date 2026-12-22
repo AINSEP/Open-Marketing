@@ -1,5 +1,5 @@
 import type { BrowserContext, Dialog, Download as PlaywrightDownload, Page } from "playwright-core";
-import type { Outcome } from "@open-marketing/contracts";
+import { browserLogCause, type Outcome } from "@open-marketing/contracts";
 import { createCdpBridge } from "./cdp-bridge.js";
 import { chromeMissing, launchChrome, saveChromeDownload } from "./chrome.js";
 import type { OpenCdpRelay } from "./relay.js";
@@ -95,7 +95,7 @@ export function createConnection(required: { openCdpRelay: OpenCdpRelay; profile
     } catch (error) {
       if (chromeMissing({ error })) return connectInApp();
       // The model gets fixed advice; the server log keeps why the launch failed (binary, profile, process output).
-      process.stderr.write("browser.launch failed: " + String(error).slice(0, 4000) + "\n");
+      process.stderr.write("browser.launch failed: " + browserLogCause({ text: String(error) }) + "\n");
       return { ok: false, error: { code: "unavailable", message: "Open Marketing could not open its Google Chrome profile. Close any other Open Marketing Chrome window and try again.", retryable: true } };
     }
   }
