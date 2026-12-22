@@ -51,6 +51,7 @@ Plugin-owned target options:
 - `instagramUserId`: optional; must equal the Page's linked professional Instagram ID, which is the default.
 - `callToAction`: legacy override (`LEARN_MORE`, `SIGN_UP`, `SHOP_NOW`, `CONTACT_US`, `BOOK_NOW`, `DOWNLOAD`, `SUBSCRIBE` or `GET_QUOTE`); defaults are respectively `LEARN_MORE` for traffic, `SIGN_UP` for leads and `SHOP_NOW` for sales.
 - Prefer the ad's own neutral copy: `headline`, `primaryText`, `description` and `callToAction` (`shop_now`, `learn_more`, …) on each ad. It wins over the `primaryText`/`headline`/`callToAction` options.
+- `excludedAudienceIds`: optional; 1 to 10 Meta custom audience IDs, comma-separated, whose members are not shown the ads (for example existing customers). The IDs come from the owner's Meta Ads Manager; the review lists them.
 - `pixelId`: required for website leads and sales; the selected ad account must own the pixel. Leads optimize for LEAD, sales for PURCHASE. Missing/foreign pixels fail setup; no fallback to traffic.
 
 Payment and Instagram-link blockers stop preparation before the approval card. Unknown setup evidence also stops preparation. Automatic placements remain in use. The image creative sends `instagram_user_id` beside `page_id` and an explicit CTA whose link matches the destination. Reviewed names are preserved; references and checkpoints identify objects.

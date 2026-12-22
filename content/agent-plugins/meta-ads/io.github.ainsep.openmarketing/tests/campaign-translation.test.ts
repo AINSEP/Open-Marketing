@@ -376,6 +376,19 @@ it("binds CTA, linked identity, objective and pixel into the reviewed plan diges
   expect(new Set(digests).size).toBe(cases.length);
 });
 
+it("excludes the named custom audiences and says so in the review", async () => {
+  const { candidate } = liveFixture({ options: { excludedAudienceIds: "902,901,902" } });
+  expect(await translateCampaign(candidate)).toMatchObject({ ok: true,
+    value: { adset: { targeting: { excluded_custom_audiences: [{ id: "901" }, { id: "902" }] } } },
+    review: { geography: expect.stringContaining("; excluding custom audiences 901, 902") },
+  });
+});
+it.each(["", "abc", "901,", "1,2,3,4,5,6,7,8,9,10,11"])("rejects a malformed excluded audience list before reading Meta: %s", async excludedAudienceIds => {
+  const { candidate, reads } = liveFixture({ options: { excludedAudienceIds } });
+  expect(await translateCampaign(candidate)).toMatchObject({ ok: false, error: { code: "invalid_input" } });
+  expect(reads).toEqual([]);
+});
+
 it("freezes each reviewed image and destination in a multi-ad plan", async () => {
   const { candidate } = liveFixture();
   const otherBytes = Uint8Array.of(0xff, 0xd8, 0xff, 2);

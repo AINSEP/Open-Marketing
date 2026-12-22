@@ -138,6 +138,17 @@ it.each([{ failPost: 2 }, { checkpointFail: 2 }])("retains first ID and stops on
   const f = fixture(options); expect(await deployCampaignPaused(f.input)).toMatchObject({ ok: true, value: { status: "unknown", references: { campaign: "201" } } });
   expect(f.counts().posts).toBe(options.failPost ? 2 : 1);
 });
+it("sends excluded custom audiences beside geography and accepts the reordered, named readback", async () => {
+  const geo = { countries: ["US"] };
+  const f = fixture({ change: { targeting: { geo_locations: geo, age_min: 18, age_max: 65,
+    excluded_custom_audiences: [{ id: "902", name: "Customers" }, { id: "901", name: "Trial users" }] } } });
+  const plan = f.input.plan as typeof basePlan;
+  const excluded_custom_audiences = [{ id: "901" }, { id: "902" }];
+  f.input.plan = { ...plan, adset: { ...plan.adset, targeting: { ...geo, excluded_custom_audiences, age_min: 18, age_max: 65 } } };
+  expect(await deployCampaignPaused(f.input)).toMatchObject({ ok: true, value: { status: "acknowledged" } });
+  expect(JSON.parse(f.calls[2].body.targeting)).toEqual({ geo_locations: geo, age_min: 18, age_max: 65, excluded_custom_audiences, targeting_automation: { advantage_audience: 0 } });
+});
+
 it("recovers the uniquely marked ad set after a committed 503 without creating again", async () => {
   const options: FixtureOptions = { committedPost: 2 };
   const f = fixture(options);

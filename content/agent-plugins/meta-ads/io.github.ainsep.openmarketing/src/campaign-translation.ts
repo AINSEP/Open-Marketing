@@ -37,6 +37,7 @@ const targetOptionsSchema = z.strictObject({
   primaryText: z.string().optional(), headline: z.string().optional(),
   callToAction: z.string().optional(), pixelId: z.string().optional(),
   placements: z.never({ error: "Meta supports automatic placements only." }).optional(),
+  excludedAudienceIds: z.string().regex(/^\d{1,32}(,\d{1,32}){0,9}$/, "excludedAudienceIds must be 1 to 10 Meta custom audience IDs separated by commas.").optional(),
 }, { error: "Unsupported Meta campaign target option" }).optional();
 
 /** Website traffic/leads/sales translation; supports USD fixtures or live account/Page reads.
@@ -72,7 +73,7 @@ export async function translateCampaign(required: CampaignTranslationInput, opti
   const plan = parse({ schema: campaignDeploymentPlanSchema, input: {
     campaign: { kind: "create-campaign", name: campaign.name, objective: objective.value.objective, specialAdCategories: resolved.specialAdCategories },
     adset: { kind: "create-adset", name: `${campaign.name} [om:${adsetMarker}]`, campaignId: { from: "campaign" },
-      targeting: { ...geography.value, age_min: ages?.min ?? resolved.ageMin, age_max: ages?.max ?? resolved.ageMax },
+      targeting: { ...geography.value, age_min: ages?.min ?? resolved.ageMin, age_max: ages?.max ?? resolved.ageMax, ...exclusions(options.data?.excludedAudienceIds) },
       billingEvent: "IMPRESSIONS", optimizationGoal: objective.value.optimizationGoal, ...(objective.value.promotedObject ? { promotedObject: objective.value.promotedObject } : {}), dailyBudgetMinor: target.dailyBudget.minorUnits, schedule: schedule.data },
     ...(ads.length === 1 ? { ad: ads[0] } : { ads }),
   } });
@@ -81,7 +82,15 @@ export async function translateCampaign(required: CampaignTranslationInput, opti
   const radius = targeting.custom_locations?.map(location => `${location.radius} km around ${location.latitude}, ${location.longitude}`).join(", ");
   const effectiveGeography = radius ?? targeting.countries?.join(", ") ?? `Postal keys ${targeting.zips!.map(zip => zip.key).join(", ")}`;
   return { ...plan, review: { state: "paused", dailyBudget: { minorUnits: dailyBudgetMinor, currency: resolved.currency },
-    window, ages: { min: targeting.age_min, max: targeting.age_max }, geography: effectiveGeography } };
+    window, ages: { min: targeting.age_min, max: targeting.age_max }, geography: effectiveGeography + exclusionLabel(targeting.excluded_custom_audiences) } };
+}
+
+/** People in these custom audiences are not shown the ads; sorted so the readback compares exactly. */
+function exclusions(ids: string | undefined): { excluded_custom_audiences?: { id: string }[] } {
+  return ids === undefined ? {} : { excluded_custom_audiences: [...new Set(ids.split(","))].sort().map(id => ({ id })) };
+}
+function exclusionLabel(audiences: readonly { id: string }[] | undefined): string {
+  return audiences === undefined ? "" : `; excluding custom audiences ${audiences.map(audience => audience.id).join(", ")}`;
 }
 
 function unsupportedIntent(required: CampaignTranslationInput): boolean {
