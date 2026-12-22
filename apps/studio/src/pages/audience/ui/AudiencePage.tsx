@@ -7,6 +7,7 @@ import type { AudienceProps, AudienceRowView, Segment } from '../model/audience.
 import { useSendTarget } from '../model/send-target.hooks.js';
 import { connectionOptions, keepSelected } from '../../../shared/integrations/ad-connections.hooks.js';
 import { selectChange } from '../../../shared/ui/select-change.js';
+import { AdChoiceField } from '../../../shared/integrations/AdChoiceField.js';
 import { InlineCopy } from '../../../widgets/workspace-canvas/index.js';
 import './audience.css';
 
@@ -128,7 +129,7 @@ function SegmentActions({ actions, busy, api, runtime }: AudienceProps & { actio
       <h3>{t('Send segment to an ad platform')}</h3>
       {send.failed && <p role="alert">{t('Connections could not be loaded.')}</p>}
       {empty ? <p><InlineCopy template={t('No connections available. {link} to connect an account, then return here.')} values={{ '{link}': <AgentPluginsLink /> }} /></p> : <SendFields send={send} />}
-      <button type="submit" disabled={busy || !send.target}>{t('Send to audience')}</button>
+      <button type="submit" disabled={busy || !send.target || !send.accountId || !send.audienceId}>{t('Send to audience')}</button>
     </form>
     <button type="button" disabled={busy} onClick={actions.onDelete}>{t('Delete segment')}</button>
   </div>;
@@ -149,9 +150,17 @@ function SendFields({ send }: { send: ReturnType<typeof useSendTarget> }) {
       options={[{ value: '', label: t('Choose a connection') }, ...options]} disabled={send.loading} translate={t} /></label>
     <input type="hidden" name="pluginId" value={send.target?.pluginId ?? ''} />
     <input type="hidden" name="connectionId" value={value} />
-    <label>{t('Ad account number')} <input className="jini-input" name="accountId" maxLength={256} required value={send.accountId} onChange={send.changeAccount} aria-describedby="audience-account-help" /></label>
-    <p id="audience-account-help" className="measure-help">{send.accountName && <strong>{send.accountName}. </strong>}{t('Find it in your ad platform’s account settings or account menu.')}</p>
-    <label>{t('Audience number')} <input className="jini-input" name="audienceId" maxLength={256} required aria-describedby="audience-id-help" /></label>
-    <p id="audience-id-help" className="measure-help">{t('Find it in your ad platform’s audience list, next to the audience or in its details.')}</p>
+    <AdChoiceField choices={send.accounts} value={send.accountId} change={send.changeAccount} name="accountId" required className="jini-input"
+      agentHandle="audience-send-account" hintId="audience-account-help" translate={t}
+      hint={<>{send.accountName && <strong>{send.accountName}. </strong>}{t('Find it in your ad platform’s account settings or account menu.')}</>}
+      text={{ label: t('Ad account'), numberLabel: t('Ad account number'), choose: t('Choose an ad account'), loading: t('Loading…'),
+        failed: t('The list could not be loaded. Type the number instead.'), empty: t('The list is empty. Type the number instead.'),
+        shortened: t('The list is shortened. If yours is missing, type its number.') }} />
+    <AdChoiceField choices={send.audiences} value={send.audienceId} change={send.changeAudience} name="audienceId" required className="jini-input"
+      agentHandle="audience-send-audience" hintId="audience-id-help" translate={t}
+      hint={t('Find it in your ad platform’s audience list, next to the audience or in its details.')}
+      text={{ label: t('Audience'), numberLabel: t('Audience number'), choose: t('Choose an audience'), loading: t('Loading…'),
+        failed: t('The list could not be loaded. Type the number instead.'), empty: t('The list is empty. Type the number instead.'),
+        shortened: t('The list is shortened. If yours is missing, type its number.') }} />
   </>;
 }

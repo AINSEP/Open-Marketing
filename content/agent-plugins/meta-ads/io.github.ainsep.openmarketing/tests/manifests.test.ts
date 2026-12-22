@@ -41,7 +41,7 @@ describe("actual packaged Meta manifests and evidence", () => {
     const extension = manifest.extensions["io.github.ainsep.openmarketing"];
     expect(extension.enabled).toBe(true); expect(extension.admitted).toBe(true);
     const envelopes = extension.capabilities.map(value => capabilityEnvelopeSchema.parse({ ...(value as object), pluginDigest }));
-    expect(envelopes).toHaveLength(21);
+    expect(envelopes).toHaveLength(22);
     expect(envelopes.every(value => value.admitted && value.pluginId === "meta-ads")).toBe(true);
     expect(new Set(envelopes.map(value => value.capabilityId)).size).toBe(envelopes.length);
   });
@@ -54,7 +54,7 @@ describe("actual packaged Meta manifests and evidence", () => {
       ["instagram.accounts.v1", ["read"]], ["instagram.publish-post.v1", ["publish"]],
       ["instagram.post-status.v1", ["read"]], ["instagram.media-insights.v1", ["read"]],
     ]);
-    expect(envelopes.filter(value => !value.capabilityId.startsWith("instagram."))).toHaveLength(17);
+    expect(envelopes.filter(value => !value.capabilityId.startsWith("instagram."))).toHaveLength(18);
     const fingerprint = createHash("sha256").update(readFileSync(new URL("io.github.ainsep.openmarketing/src/instagram.ts", root))).digest("hex");
     expect(envelopes.filter(value => value.capabilityId.startsWith("instagram.")).every(value => value.schemaFingerprint === fingerprint)).toBe(true);
   });
@@ -88,6 +88,13 @@ describe("actual packaged Meta manifests and evidence", () => {
     const declarations = manifest.extensions["io.github.ainsep.openmarketing"].capabilities;
     expect(declarations.filter(value => (value as { capabilityId: string }).capabilityId === "audience.member.add.v1")).toEqual([
       { capabilityId: "audience.member.add.v1", version: 1, pluginId: "meta-ads", schemaFingerprint: fingerprint, admitted: true, effects: ["write"] },
+    ]);
+  });
+  it("declares the name lists as one admitted read bound to their handler source", () => {
+    const fingerprint = createHash("sha256").update(readFileSync(new URL("io.github.ainsep.openmarketing/src/ad-choices.ts", root))).digest("hex");
+    const declarations = manifest.extensions["io.github.ainsep.openmarketing"].capabilities;
+    expect(declarations.filter(value => (value as { capabilityId: string }).capabilityId === "ad.choices.list.v1")).toEqual([
+      { capabilityId: "ad.choices.list.v1", version: 1, pluginId: "meta-ads", schemaFingerprint: fingerprint, admitted: true, effects: ["read"] },
     ]);
   });
   it("does not disguise proposed schemas as a captured actual tools/list", () => {

@@ -63,6 +63,13 @@ export function useAdConnections({ api, runtime }: Scope): AdConnections {
   return state;
 }
 
+/** The saved connection to read one plugin's lists with; none when the choice would be a guess. */
+export function connectionFor({ ads, pluginId }: { ads: AdConnections; pluginId: string }): string {
+  if (ads.account?.pluginId === pluginId) return ads.account.connectionId;
+  const [only, other] = ads.connections.filter(row => row.pluginId === pluginId);
+  return only && !other ? only.connectionId : '';
+}
+
 /** One entry per connection; the connection ID is added only to tell two of one plugin apart. */
 export function connectionOptions({ connections }: { connections: readonly AdConnection[] }): NamedOption[] {
   return connections.map(row => ({ value: row.connectionId,

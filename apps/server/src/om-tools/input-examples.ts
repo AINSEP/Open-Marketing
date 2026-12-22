@@ -21,6 +21,7 @@ export const omInputExamples: Readonly<Record<string, CommandDefinition['example
     "media_share": {"mediaId": "example-media"},
     "media_share_revoke": {"mediaId": "example-media","provider": "example-provider"},
     "media_share_status": {"mediaId": "example-media"},
+    "om_ad_choices": {"pluginId": "example-plugin","connectionId": "connection_123","accountId": "123","kind": "campaign"},
     "om_account_bind": {"pluginId": "example-plugin","connectionId": "connection_123","accountId": "123"},
     "om_account_binding_get": {"pluginId": "example-plugin","externalAccountId": "123"},
     "om_web_fetch_page": {"url": "https://example.com/about"},

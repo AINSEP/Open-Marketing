@@ -89,8 +89,14 @@ export const leadSubmissionsOutputSchema = z.strictObject({
     name: z.string().max(500).optional(), email: z.string().max(500).optional(), phone: z.string().max(500).optional() })).max(100),
   nextCursor: z.string().min(1).max(2048).optional(),
 });
+/** Names to pick from in a form, so nobody has to copy a platform ID. One bounded page; hasMore says it was cut short. */
+export const adChoicesInputSchema = z.strictObject({ kind: z.enum(['audience', 'campaign']).describe('Which list of the bound ad account to read.') });
+export const adChoicesOutputSchema = z.strictObject({
+  items: z.array(z.strictObject({ id: idSchema, label: z.string().min(1).max(500) })).max(100),
+  hasMore: z.boolean(),
+});
 export const capabilityIdSchema = z.enum(["report.metrics.v1", "campaign.status.v1", "tracking.tag.v1", "campaign.validate.v1", "campaign.deploy",
-  "campaign.activate-exact.v1", "campaign.cut.v1", "campaign.halt-stop.v1", "campaign.limit-readback.v1", "campaign.activation-evidence.v1", "brand.extract.v1", "organic.publish.v1", "audience.member.add.v1", "lead.forms-list.v1", "lead.submissions-read.v1"]);
+  "campaign.activate-exact.v1", "campaign.cut.v1", "campaign.halt-stop.v1", "campaign.limit-readback.v1", "campaign.activation-evidence.v1", "brand.extract.v1", "organic.publish.v1", "audience.member.add.v1", "lead.forms-list.v1", "lead.submissions-read.v1", "ad.choices.list.v1"]);
 export type CapabilityId = z.infer<typeof capabilityIdSchema>;
 const readFloor = Object.freeze(["read"] as const);
 const configuredStatus = z.enum(["active", "paused", "other"]);
@@ -143,6 +149,7 @@ export const capabilityCatalog = Object.freeze({
     output: z.strictObject({ status: z.enum(["published", "processing", "rejected", "unknown"]), postId: idSchema.optional(), url: z.url({ protocol: /^https$/ }).max(2048).optional() }) }),
   "lead.forms-list.v1": Object.freeze({ requiredEffects: readFloor, input: z.strictObject({}), output: leadFormsListOutputSchema }),
   "lead.submissions-read.v1": Object.freeze({ requiredEffects: readFloor, input: leadSubmissionsInputSchema, output: leadSubmissionsOutputSchema }),
+  "ad.choices.list.v1": Object.freeze({ requiredEffects: readFloor, input: adChoicesInputSchema, output: adChoicesOutputSchema }),
   "audience.member.add.v1": Object.freeze({ requiredEffects: Object.freeze(["write"] as const),
     input: z.strictObject({ audienceId: idSchema, emailSha256: z.string().regex(/^[a-f0-9]{64}$/) }),
     output: z.strictObject({ audienceId: idSchema, status: z.enum(["accepted", "unknown"]) }) }),

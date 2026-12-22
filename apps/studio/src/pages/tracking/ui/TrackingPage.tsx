@@ -2,7 +2,8 @@ import { useI18n, useT } from '@jini-ai/ui';
 import { Select } from '@jini-ai/ui/admin-widgets';
 import { InlineCopy } from '../../../widgets/workspace-canvas/index.js';
 import { keepSelected, pluginOptions } from '../../../shared/integrations/ad-connections.hooks.js';
-import { useTracking } from '../model/tracking.hooks.js';
+import { AdChoiceField } from '../../../shared/integrations/AdChoiceField.js';
+import { useCampaignChoices, useTracking } from '../model/tracking.hooks.js';
 import type { TrackingCampaignKey, TrackingProps, TrackingTemplate } from '../model/tracking.hooks.js';
 
 const collectorStatuses = { missing: "missing", stale: "stale", ready: "ready" };
@@ -95,16 +96,25 @@ function CampaignKeyFields({ index, tracking }: { index: number; tracking: Track
   const options = keepSelected({ options: pluginOptions({ connections: tracking.ads.connections }), value: value.pluginId,
     label: t("{name} (not connected)", { name: value.pluginId }) });
   const help = "tracking-campaign-help-" + index;
+  const choices = useCampaignChoices({ api: tracking.api, runtime: tracking.runtime, ads: tracking.ads, campaignKey: value });
   return <fieldset className="measure-campaign-row">
     <legend>{t('Campaign {number}', { number: new Intl.NumberFormat(locale).format(index + 1) })}</legend>
     <div className="measure-form-grid">
       <label>{t("Ad platform")}<Select aria-label={t("Ad platform")} agentHandle={"tracking-pluginId-" + index} value={value.pluginId} onChange={tracking.pluginChanges[index]!}
         options={[{ value: '', label: t("Not linked") }, ...options]} translate={t} /></label>
-      <label>{t("Ad account number")}<input data-agent-element={"tracking-accountId-" + index} name="accountId" data-row={index} maxLength={256} value={value.accountId} onChange={tracking.changeKeys} aria-describedby={help + "-account"} /></label>
-      <label>{t("Campaign number")}<input data-agent-element={"tracking-vendorCampaignId-" + index} name="vendorCampaignId" data-row={index} maxLength={256} value={value.vendorCampaignId} onChange={tracking.changeKeys} aria-describedby={help} /></label>
+      <AdChoiceField choices={choices.accounts} value={value.accountId} change={tracking.keyChanges[index]!.accountId}
+        agentHandle={"tracking-accountId-" + index} hintId={help + "-account"} translate={t}
+        hint={<>{tracking.ads.account?.accountId === value.accountId && tracking.ads.account?.pluginId === value.pluginId && <strong>{tracking.ads.account.label}. </strong>}{t("Find it in your ad platform’s account settings or account menu.")}</>}
+        text={{ label: t("Ad account"), numberLabel: t("Ad account number"), choose: t("Choose an ad account"), loading: t("Loading…"),
+          failed: t("The list could not be loaded. Type the number instead."), empty: t("The list is empty. Type the number instead."),
+          shortened: t("The list is shortened. If yours is missing, type its number.") }} />
+      <AdChoiceField choices={choices.campaigns} value={value.vendorCampaignId} change={tracking.keyChanges[index]!.vendorCampaignId}
+        agentHandle={"tracking-vendorCampaignId-" + index} hintId={help} translate={t}
+        hint={t("Find it in your ad platform’s campaign list, next to the campaign or in its details.")}
+        text={{ label: t("Campaign"), numberLabel: t("Campaign number"), choose: t("Choose a campaign"), loading: t("Loading…"),
+          failed: t("The list could not be loaded. Type the number instead."), empty: t("The list is empty. Type the number instead."),
+          shortened: t("The list is shortened. If yours is missing, type its number.") }} />
     </div>
-    <p id={help + "-account"} className="measure-help">{tracking.ads.account?.accountId === value.accountId && tracking.ads.account?.pluginId === value.pluginId && <strong>{tracking.ads.account.label}. </strong>}{t("Find it in your ad platform’s account settings or account menu.")}</p>
-    <p id={help} className="measure-help">{t("Find it in your ad platform’s campaign list, next to the campaign or in its details.")}</p>
   </fieldset>;
 }
 

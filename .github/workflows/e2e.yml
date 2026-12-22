@@ -18,11 +18,20 @@ on:
         type: choice
         options: [http, opencode]
         default: http
+      photos:
+        description: Photograph every screen for people to review, instead of the live AI lane
+        type: boolean
+        default: false
+      photo_set:
+        description: "With photos on: pilot (5 screens), core (all screens), full (also glass, empty, error, loading)"
+        type: choice
+        options: [pilot, core, full]
+        default: pilot
 
 permissions:
   contents: read
 concurrency:
-  group: ${{ github.workflow }}-${{ github.head_ref || github.ref_name }}-${{ github.event_name == 'workflow_dispatch' && 'live' || 'ci' }}
+  group: ${{ github.workflow }}-${{ github.head_ref || github.ref_name }}-${{ github.event_name == 'workflow_dispatch' && (inputs.photos && 'photos' || 'live') || 'ci' }}
   cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 defaults:
   run:
@@ -173,7 +182,7 @@ jobs:
           retention-days: 7
 
   live:
-    if: github.event_name == 'workflow_dispatch'
+    if: github.event_name == 'workflow_dispatch' && !inputs.photos
     needs: build
     environment: e2e-live
     runs-on: ubuntu-latest
@@ -255,4 +264,63 @@ jobs:
         with:
           name: e2e-live
           path: test-results/e2e/ci/
+          retention-days: 7
+
+  # On demand only (`-f photos=true`). Photos are judged by people; a green job never means the screens passed.
+  photos:
+    if: github.event_name == 'workflow_dispatch' && inputs.photos
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      max-parallel: 4
+      matrix:
+        shard: ${{ fromJSON(inputs.photo_set == 'pilot' && '[1]' || '[1,2,3,4,5,6,7,8]') }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24.2.0
+      - run: corepack enable
+      - run: pnpm install --frozen-lockfile
+      - uses: actions/download-artifact@v4
+        with:
+          name: e2e-build
+      - run: tar -xzf e2e-dist.tgz
+      - name: Install Chromium and system dependencies
+        timeout-minutes: 8
+        run: bash development/e2e/install-chromium.sh
+      - name: Photograph the screens
+        env:
+          PHOTO_SET: ${{ inputs.photo_set }}
+          SHARD: ${{ matrix.shard }}/${{ strategy.job-total }}
+        run: node development/e2e/ui-pass/capture.mjs --set "$PHOTO_SET" --shard "$SHARD" --out test-results/ui-pass
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() }}
+        with:
+          name: ui-photos-${{ matrix.shard }}
+          path: test-results/ui-pass/
+          retention-days: 7
+
+  photos-report:
+    needs: photos
+    if: ${{ !cancelled() && needs.photos.result != 'skipped' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24.2.0
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: ui-photos-*
+          path: ui-pass
+          merge-multiple: true
+      - run: node development/e2e/ui-pass/report.mjs ui-pass
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ui-pass-review
+          path: ui-pass/
           retention-days: 7
