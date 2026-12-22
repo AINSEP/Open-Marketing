@@ -47,12 +47,12 @@ function studio({ html }: { html: string }) {
   }
   return { ...destinations, navigation, officeCommand, root, settle };
 }
-const ready = (editor: string) => '<div class="om-office" aria-busy="false">' + editor + '</div>';
+const ready = ({ editor }: { editor: string }) => '<div class="om-office" aria-busy="false">' + editor + '</div>';
 
 it.each(office)('navigation.open opens a saved record on $page', async ({ page, read, url, editor }) => {
-  const f = studio({ html: ready(editor) });
+  const f = studio({ html: ready({ editor }) });
   try {
-    expect(await f.settle(f.tools.execute({ capabilityId: 'navigation.open', input: { page, item: 'rec-1' } })))
+    expect(await f.settle(f.tools.execute({ capabilityId: 'navigation.open', input: { page, item: 'rec-1' } }, {})))
       .toMatchObject({ ok: true, item: 'rec-1', selection: 'confirmed' });
     expect(f.officeCommand).toHaveBeenCalledExactlyOnceWith({ name: read, input: { id: 'rec-1' } });
     expect(window.location.pathname + window.location.hash).toBe(url);
@@ -62,7 +62,7 @@ it.each(office)('navigation.open opens a saved record on $page', async ({ page, 
 });
 
 it.each(office)('page.navigate opens a $type on $page', async ({ page, type, url, editor }) => {
-  const f = studio({ html: ready(editor) });
+  const f = studio({ html: ready({ editor }) });
   try {
     const driver = createDomPageDriver({ root: f.root, pages: f.pages });
     await f.settle(executePageCapability({ driver, capabilityId: 'page.navigate', input: { page, entity: { type, id: 'rec-1' } } }));
@@ -72,20 +72,20 @@ it.each(office)('page.navigate opens a $type on $page', async ({ page, type, url
 
 it.each([
   ['a page that is still loading', '<div class="om-office" aria-busy="true">' + office[1].editor + '</div>'],
-  ['the list', ready('<section data-piece="docs" data-view="list"></section>')],
-  ['an editor that failed to load', ready('<section data-piece="docs" data-view="editor"><p class="jini-office-status" role="alert"></p></section>')],
+  ['the list', ready({ editor: '<section data-piece="docs" data-view="list"></section>' })],
+  ['an editor that failed to load', ready({ editor: '<section data-piece="docs" data-view="editor"><p class="jini-office-status" role="alert"></p></section>' })],
 ])('does not confirm the record on %s', async (_name, html) => {
   const f = studio({ html });
   try {
-    expect(await f.settle(f.tools.execute({ capabilityId: 'navigation.open', input: { page: 'docs', item: 'rec-1' } })))
+    expect(await f.settle(f.tools.execute({ capabilityId: 'navigation.open', input: { page: 'docs', item: 'rec-1' } }, {})))
       .toMatchObject({ ok: true, selection: 'unconfirmed' });
   } finally { f.navigation.dispose(); }
 });
 
 it('refuses a record that does not exist and leaves the page alone', async () => {
-  const f = studio({ html: ready('') });
+  const f = studio({ html: ready({ editor: '' }) });
   try {
-    expect(await f.settle(f.tools.execute({ capabilityId: 'navigation.open', input: { page: 'slides', item: 'gone' } })))
+    expect(await f.settle(f.tools.execute({ capabilityId: 'navigation.open', input: { page: 'slides', item: 'gone' } }, {})))
       .toMatchObject({ ok: false, error: { code: 'unknown_item' } });
     expect(window.location.pathname).toBe('/');
   } finally { f.navigation.dispose(); }
@@ -94,7 +94,7 @@ it('refuses a record that does not exist and leaves the page alone', async () =>
 it('still refuses a page Studio does not have', async () => {
   const f = studio({ html: '' });
   try {
-    expect(await f.settle(f.tools.execute({ capabilityId: 'navigation.open', input: { page: 'decks' } })))
+    expect(await f.settle(f.tools.execute({ capabilityId: 'navigation.open', input: { page: 'decks' } }, {})))
       .toMatchObject({ ok: false, error: { code: 'unknown_page' } });
   } finally { f.navigation.dispose(); }
 });

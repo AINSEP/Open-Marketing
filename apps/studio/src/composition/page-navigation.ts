@@ -65,21 +65,21 @@ async function mediaExists({ api, id }: { api: StudioApiPort; id: string }): Pro
   return false;
 }
 
+async function campaignExists({ api, id }: { api: StudioApiPort; id: string }): Promise<boolean> {
+  if (api.campaigns) return (await api.campaigns.get({ id })).ok;
+  const snapshot = await api.snapshot({});
+  if (!snapshot.ok) return false;
+  const { rows } = snapshot.value;
+  return [...rows.workspaces ?? [], ...rows.campaigns ?? []].some(row => row.id === id);
+}
+
 function entityLookup({ api }: { api: StudioApiPort }): PageEntityLookup {
   return async ({ page, type, id }): Promise<ResolvedPageEntity | null> => {
     if (!idSchema.safeParse(id).success) return null;
     const office = officeRecord({ page });
     if (office) return (await api.officeCommand?.({ name: office.read, input: { id } }))?.ok ? { params: { ref: id } } : null;
     if (type === 'media') return await mediaExists({ api, id }) ? { params: {}, query: { tab: 'library', item: id } } : null;
-    if (api.campaigns) {
-      const found = await api.campaigns.get({ id });
-      return found.ok ? { params: {}, query: { campaign: id } } : null;
-    }
-    const snapshot = await api.snapshot({});
-    if (!snapshot.ok) return null;
-    const { rows } = snapshot.value;
-    return [...rows.workspaces ?? [], ...rows.campaigns ?? []].some(row => row.id === id)
-      ? { params: {}, query: { campaign: id } } : null;
+    return await campaignExists({ api, id }) ? { params: {}, query: { campaign: id } } : null;
   };
 }
 
