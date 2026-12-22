@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import type { createRoutineCommands, RoutineJobHandler, RoutineService } from '@jini-ai/daemon';
+import { listRoutineOccurrences, type createRoutineCommands, type Routine, type RoutineJobHandler, type RoutineService } from '@jini-ai/daemon';
 import { toolDescriptorSchema, type AppError, type CallContext, type Outcome } from '@open-marketing/contracts';
 import { serviceDefinition } from '../om-tools/service-definition.js';
 import { fitsToolOutput } from '../om-tool-schema.js';
@@ -10,7 +10,8 @@ import type { StartAgentRun } from './routine-runs.js';
 
 /** A scheduler tool module's default export, bound to one owner's command port. */
 export type SchedulerToolModule = { withWorkspace(required: { scheduler: unknown; timeZone: string; now(): number }): {
-    invoke(required: { input: unknown; signal?: AbortSignal }): Promise<unknown> } };
+    invoke(required: { input: unknown; signal?: AbortSignal }): Promise<unknown>;
+    describeAffectedResources?(required: { input: unknown }): Promise<string[]> } };
 
 /** The Jini Scheduler agent plugin as Open Marketing consumes it; scheduler-package.ts builds it. */
 export type SchedulerPlugin = {
@@ -49,12 +50,28 @@ const codes: Readonly<Record<string, AppError['code']>> = { ABORTED: 'cancelled'
 
 type CallInput = { entry: ToolEntry; context: CallContext; value: unknown; signal?: AbortSignal };
 
+const day = 86_400_000;
+const deleteNote = '.\nApproval: deleting a schedule shows an approval card. To stop it only for now use om_scheduler_pause, which needs none';
+
+/** Every assistant run costs the owner's AI account, so a saved one says how many to expect. */
+function howOften({ saved, now }: { saved: unknown; now: number }): string {
+    const routine = saved as Routine;
+    if (routine.job?.kind !== 'agent-run' || !routine.enabled || routine.schedule.kind === 'once') return '';
+    const count = (to: number) => listRoutineOccurrences([routine], { from: now, to }).length;
+    // A week is only walked for schedules that run at most daily, so frequent ones stay cheap.
+    // Plus one so the run exactly a day from now is counted.
+    const daily = count(now + day + 1);
+    const rate = daily > 1 ? 'about ' + daily + ' runs a day' : 'about ' + count(now + 7 * day) + ' runs a week';
+    return ' Also say how often it runs and that this means ' + rate + ' on their AI account.';
+}
+
 /** Map a plugin result to an Outcome. The plugin's refusal messages say what to fix, so they pass through.
  * @complexity O(result bytes). */
-function toOutcome(required: { entry: ToolEntry; result: unknown }): Outcome<unknown> {
+function toOutcome(required: { entry: ToolEntry; result: unknown; now: number }): Outcome<unknown> {
     const refused = z.object({ error: z.string().max(64), message: z.string() }).safeParse(required.result);
     if (refused.success) return localFailure({ code: codes[refused.data.error] ?? 'invalid_input', message: refused.data.message.slice(0, 500) + ' (' + refused.data.error + ')' });
-    const value = confirmingTools.has(required.entry.name) ? { saved: required.result, tellOwner: confirmToOwner } : required.result;
+    const value = confirmingTools.has(required.entry.name)
+        ? { saved: required.result, tellOwner: confirmToOwner + howOften({ saved: required.result, now: required.now }) } : required.result;
     if (!fitsToolOutput({ value })) return localFailure({ code: 'invalid_input', message: 'The schedule list or history is too long. Ask for one schedule by id, or use offset and limit.' });
     return { ok: true, value };
 }
@@ -68,18 +85,40 @@ export function bindSchedulerTools(required: { plugin: SchedulerPlugin; port(inp
     timeZone: string; now(): number; isScheduledRun?(input: { runId?: string }): boolean }): Outcome<readonly OmToolDefinition[]> {
     const manifest = manifestSchema.safeParse(required.plugin.manifest);
     if (!manifest.success) return localFailure({ message: 'The scheduler plugin tool manifest is invalid (SCHEDULER_MANIFEST_INVALID).' });
+    const bind = (input: Pick<CallInput, 'entry' | 'context'>) => required.plugin.modules[input.entry.module]!
+        .withWorkspace({ scheduler: required.port(input), timeZone: required.timeZone, now: required.now });
     const call = async (input: CallInput) => {
         if (required.isScheduledRun?.({ runId: input.context.runId }) && startsMoreRuns(input))
             return localFailure({ code: 'forbidden', message: refusedInScheduledRun });
-        const bound = required.plugin.modules[input.entry.module]!.withWorkspace({ scheduler: required.port(input), timeZone: required.timeZone, now: required.now });
-        return toOutcome({ entry: input.entry, result: await bound.invoke({ input: input.value, signal: input.signal }) });
+        const bound = bind(input);
+        return toOutcome({ entry: input.entry, now: required.now(), result: await bound.invoke({ input: input.value, signal: input.signal }) });
     };
-    return { ok: true, value: manifest.data.tools.map(entry => definition({ entry, call })) };
+    const review: Review = async input => deleteReview({ value: input.value, describe: () => bind(input).describeAffectedResources!({ input: input.value }) });
+    return { ok: true, value: manifest.data.tools.map(entry => definition({ entry, call, review })) };
 }
 
-function definition({ entry, call }: { entry: ToolEntry; call(input: CallInput): Promise<Outcome<unknown>> }): OmToolDefinition {
-    const base = serviceDefinition({ name: 'om_' + entry.name, capability: entry.description.replace(/\.$/, ''), schema: inputSchema,
-        policy: entry.effect, invoke: input => call({ entry, ...input }) });
+type Review = (input: { entry: ToolEntry; context: CallContext; value: unknown }) => ReturnType<NonNullable<OmToolDefinition['prepareReview']>>;
+
+/** Cancel removes a schedule's history from view for good, so it is a delete and asks first. */
+async function deleteReview(required: { value: unknown; describe(): Promise<string[]> }) {
+    const stopRun = z.object({ runId: z.string() }).safeParse(required.value).success;
+    let named: string[];
+    try { named = await required.describe(); }
+    catch { return localFailure({ code: 'invalid_input', message: 'No schedule has that id. List schedules to get a current id.' }); }
+    return { ok: true as const, value: {
+        reviewTitle: stopRun ? 'Stop this scheduled run?' : 'Delete this schedule permanently?',
+        reviewFacts: [
+            { label: 'Schedule', value: named.join(', ') },
+            { label: 'What happens', value: stopRun ? 'Only the run in progress stops. The schedule stays.'
+                : 'It will not run again, and its run history is removed too. This cannot be undone.' },
+        ] } };
+}
+
+function definition({ entry, call, review }: { entry: ToolEntry; call(input: CallInput): Promise<Outcome<unknown>>; review: Review }): OmToolDefinition {
+    const deletes = entry.name === 'scheduler_cancel';
+    const base = serviceDefinition({ name: 'om_' + entry.name, capability: entry.description.replace(/\.$/, '') + (deletes ? deleteNote : ''), schema: inputSchema,
+        policy: deletes ? 'destructive' : entry.effect, invoke: input => call({ entry, ...input }),
+        ...(deletes ? { prepareReview: input => review({ entry, ...input }) } : {}) });
     // Model APIs reject a top-level oneOf. The plugin re-validates every field at invoke time.
     const { oneOf: _oneOf, ...schema } = entry.inputSchema;
     return { ...base, inputSchema: schema, ...searchFields({ entry }) };

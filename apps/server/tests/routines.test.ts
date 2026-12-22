@@ -69,6 +69,7 @@ async function call(required: { routines: Awaited<ReturnType<typeof open>>; name
     const tool = required.routines.tools.value.find(entry => entry.name === required.name)!;
     const result = await tool.invoke({ context, input: required.input });
     expect(result).toMatchObject({ ok: true });
+    return (result as { value: { saved: { id: string }; tellOwner: string } }).value;
 }
 
 const assistantRun = (required: { name: string; schedule: unknown }) => ({ ...required,
@@ -115,6 +116,22 @@ it.each([
     expect(notices().map(notice => notice.at.slice(0, 16))).toEqual([first, second]);
 }, 30_000);
 
+it('says how often a scheduled assistant run costs, and asks before deleting a schedule', async () => {
+    vi.useFakeTimers({ now: Date.parse('2027-01-04T08:00:00Z') });
+    const routines = await open();
+    const created = await call({ routines, name: 'om_scheduler_create', input: assistantRun({ name: 'Inbox check',
+        schedule: { kind: 'cron', expression: '*/5 * * * *', timezone: 'UTC' } }) });
+    expect(created.tellOwner).toContain('about 288 runs a day on their AI account');
+    if (!routines.tools.ok) throw new Error(routines.tools.error.message);
+    const cancel = routines.tools.value.find(tool => tool.name === 'om_scheduler_cancel')!;
+    expect(cancel.policy).toBe('destructive');
+    expect(await cancel.prepareReview!({ context, input: { id: created.saved.id } })).toMatchObject({ ok: true, value: {
+        reviewTitle: 'Delete this schedule permanently?', reviewFacts: [
+            { label: 'Schedule', value: expect.stringContaining('Inbox check') },
+            { label: 'What happens', value: expect.stringContaining('history is removed') }] } });
+    await routines.stop({});
+});
+
 it('says what an unanswered card left undone and links the chat', async () => {
     vi.useFakeTimers({ now: Date.parse('2027-01-04T08:00:00Z') });
     const card = { cardId: 'card', operationId: 'operation', argumentsDigest: 'a'.repeat(64), arguments: { tool: 'om_email_send' },
@@ -129,7 +146,7 @@ it('says what an unanswered card left undone and links the chat', async () => {
     await vi.advanceTimersByTimeAsync(3_600_000 + 600_000);
     await routines.stop({});
     expect(notices()).toMatchObject([{ title: 'Newsletter', conversationId: 'chat-run-1',
-        body: expect.stringContaining('NOT done, because nobody approved it: Send the newsletter') }]);
+        body: expect.stringContaining('NOT done, because nobody approved it: Send the newsletter. Open the chat to ask for it again.') }]);
 });
 
 it('keeps reminders on time while assistant runs are waiting', async () => {

@@ -70,6 +70,7 @@ export async function openRoutines(required: RoutinesInput) {
     return {
         tools: tools.ok ? tools : localFailure<readonly OmToolDefinition[]>({ message: tools.error.message }),
         service,
+        isScheduledRun: agentRuns.isScheduledRun,
         start() { service.start(); },
         async stop(_required: Record<string, never>): Promise<Outcome<void>> {
             try {

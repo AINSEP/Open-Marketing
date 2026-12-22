@@ -24,7 +24,7 @@ export function routineNoticeKey({ runId }: { runId: string }): string {
 }
 
 /** Recurring assistant runs over the same run path a chat uses. An approval card is never answered here:
- * it expires on its own and the owner is told the action was not done.
+ * it expires with the run and the owner is told the action was not done.
  * @example const runs = createRoutineRuns({ runs: owner, context, unit, clock, ids }); runs.start(jobContext);
  * @complexity O(run events) per run; polls only while a run is active.
  */
@@ -132,8 +132,8 @@ function collect({ transcript, event }: { transcript: Transcript; event: RunEven
 /** What the owner must be told the run did not do, or undefined when nothing was left undone. */
 function notDone(transcript: Transcript): string | undefined {
     const waiting = [...transcript.cards.values()].filter(card => transcript.settled.get(card.cardId) !== 'completed');
-    if (waiting.length) return 'NOT done, because nobody approved it: ' + waiting.map(describeCard).join('; ') + '. Open the chat to carry on.';
-    if (transcript.status !== 'completed') return 'NOT done: the assistant run did not finish. Open the chat to carry on.';
+    if (waiting.length) return 'NOT done, because nobody approved it: ' + waiting.map(describeCard).join('; ') + '. Open the chat to ask for it again.';
+    if (transcript.status !== 'completed') return 'NOT done: the assistant run did not finish. Open the chat to ask for it again.';
     return undefined;
 }
 
