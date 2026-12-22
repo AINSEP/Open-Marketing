@@ -35,6 +35,35 @@ describe("Creative lifecycle acceptance", () => {
     await fixture.service.pollDue({ context, request: { leaseOwner: "worker", leaseMs: 1000, limit: 1 } });
     expect(fixture.audit.events).toHaveLength(completed);
   });
+  it("adds no audit row while a job is polled and stays unfinished", async () => {
+    const fixture = serviceFixture();
+    const status = await dispatchFixture({ fixture });
+    const service = createCreativeService({ ...fixture, generation: { ...fixture.generation, async pollDue() {
+      return { ok: true, value: { claimed: 1, completed: 0, failed: 0, pending: 1, unknown: 0 } };
+    } } });
+    const before = fixture.audit.events.length;
+    for (let tick = 0; tick < 3; tick += 1) await service.pollDue({ context, request: { leaseOwner: "worker", leaseMs: 1000, limit: 1 } });
+    await service.refreshJob({ context, generationId: status.generationId });
+    expect(fixture.audit.events).toHaveLength(before);
+  });
+  it("adds no audit row when a generation keeps failing to refresh", async () => {
+    const fixture = serviceFixture();
+    await dispatchFixture({ fixture });
+    const service = createCreativeService({ ...fixture, generation: { ...fixture.generation, async status() {
+      return failure({ code: "unavailable", message: "Provider unavailable" });
+    } } });
+    const before = fixture.audit.events.length;
+    for (let tick = 0; tick < 3; tick += 1) await service.pollDue({ context, request: { leaseOwner: "worker", leaseMs: 1000, limit: 1 } });
+    expect(fixture.audit.events).toHaveLength(before);
+  });
+  it("records a repeating poll failure once", async () => {
+    const fixture = serviceFixture();
+    const service = createCreativeService({ ...fixture, generation: { ...fixture.generation, async pollDue() {
+      return failure({ code: "unavailable", message: "Provider unavailable" });
+    } } });
+    for (let tick = 0; tick < 3; tick += 1) await service.pollDue({ context, request: { leaseOwner: "worker", leaseMs: 1000, limit: 1 } });
+    expect(fixture.audit.events).toHaveLength(1);
+  });
   it("constructs an inert service", () => {
     const dependencies = new Proxy({} as Parameters<typeof createCreativeService>[0], { get() { throw new Error("construction accessed a dependency"); } });
     expect(() => createCreativeService(dependencies)).not.toThrow();

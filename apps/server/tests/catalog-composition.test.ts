@@ -331,6 +331,23 @@ describe('shared generation completion', () => {
             expect(polls).toBe(2);
         } finally { await f.close(); }
     });
+    it('waits five seconds after a creative poll that failed', async () => {
+        const f = await fixture();
+        try {
+            let now = f.clock.now({}); let polls = 0;
+            Object.assign(f.clock, { now: () => now });
+            const creative = f.services.creative!;
+            creative.service = { ...creative.service, async pollDue() {
+                polls += 1;
+                return { ok: false, error: { code: 'unavailable', message: 'Generation runtime unavailable' } };
+            } };
+            value({ result: f.workers.start({}) });
+            await f.tick(); await f.tick(); now += 4999; await f.tick();
+            expect(polls).toBe(1);
+            now += 1; await f.tick();
+            expect(polls).toBe(2);
+        } finally { await f.close(); }
+    });
     it('imports a verified URL into canonical SQL/file media and preserves asset identity across retry and rebind', async () => {
         const f = await fixture({ render: failedRender });
         try {

@@ -292,7 +292,11 @@ export function createFormWorkers(required: {
         if (!required.creative || required.clock.now({}) < creativeIdleUntil) return;
         const result = await required.creative.service.pollDue({ context: required.context,
             request: { leaseOwner: 'creative:' + required.context.traceId, leaseMs: 60000, limit: 1, ...(creativeCursor ? { cursor: creativeCursor } : {}) } });
-        if (!result.ok) { observe({ ...required, outcome: 'creative_poll_' + result.error.code }); return; }
+        if (!result.ok) {
+            observe({ ...required, outcome: 'creative_poll_' + result.error.code });
+            creativeIdleUntil = required.clock.now({}) + idlePollMs;
+            return;
+        }
         creativeCursor = result.value.reconcileCursor ?? undefined;
         // Each poll opens several transactions, so wait when nothing was due and no page is left.
         if (!result.value.claimed && !creativeCursor) creativeIdleUntil = required.clock.now({}) + idlePollMs;

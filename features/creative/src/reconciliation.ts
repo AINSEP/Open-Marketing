@@ -185,15 +185,22 @@ async function reconcileGeneration(required: { deps: CreativeDependencies; conte
   let outcome: Outcome<GenerationStatus>;
   try { outcome = await refreshJob({ ...required, generationId: required.status.generationId }, optional); }
   catch { outcome = failure({ code: "unavailable", message: "Generation projection unavailable" }); }
-  if (outcome.ok) {
-    const { revision: _beforeRevision, ...before } = required.status;
-    const { revision: _afterRevision, ...after } = outcome.value;
-    return JSON.stringify(after) !== JSON.stringify(before);
-  }
+  if (outcome.ok) return statusChanged({ before: required.status, after: outcome.value });
   try {
     required.deps.observer?.observe({ operation: "creative.reconcileGeneration", outcome: outcome.error.code,
       correlationId: required.context.correlationId, traceId: required.context.traceId,
       ...(required.context.runId === undefined ? {} : { runId: required.context.runId }) });
   } catch { /* A diagnostic failure must not starve later generations. */ }
-  return true;
+  // A failed refresh changed nothing. Counting it would add an audit row on every sweep.
+  return false;
+}
+
+/** True when a generation really moved. The provider record's attempt counters and timestamps, and the
+ * row revision, change on every poll of an unfinished job and are not a change of status.
+ * @complexity O(b + c), bounded evidence.
+ */
+export function statusChanged(required: { before: GenerationStatus; after: GenerationStatus }): boolean {
+  const { revision: _beforeRevision, operation: _beforeOperation, ...before } = required.before;
+  const { revision: _afterRevision, operation: _afterOperation, ...after } = required.after;
+  return JSON.stringify(after) !== JSON.stringify(before);
 }
