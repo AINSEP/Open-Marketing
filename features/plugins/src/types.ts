@@ -5,7 +5,8 @@ import type { PluginAuditPort } from './ports.js';
 export type PreparedAddon = { summary: AddonSummary; commit(required: { previous?: AddonSummary }): Promise<void | 'catalog-published'> };
 export type AddonDiscovery = { keywords?: readonly string[]; capabilities?: readonly string[];
     toolKeywords?: Readonly<Record<string, string>> };
-export type AddonDescription = { effects?: unknown; discovery?: AddonDiscovery; instructions?: string; skills?: readonly { name: string; description: string }[];
+/** `missingFile` answers a request for a reference file the skill does not have with the ones it does. */
+export type AddonDescription = { effects?: unknown; missingFile?: { readable: readonly string[] }; discovery?: AddonDiscovery; instructions?: string; skills?: readonly { name: string; description: string }[];
     tools?: readonly { name: string; description: string; inputSchema: Readonly<Record<string, unknown>>; effects?: unknown }[] };
 /** The three concrete Jini adapters and fixture double implement this small, current-use boundary. */
 export interface AddonPackageAdapter {

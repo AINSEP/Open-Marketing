@@ -155,7 +155,9 @@ Fails when: The setup or status service is unavailable (unavailable), or the loo
 export const integrationConnectHelp = { page: '/addons/integrations', cli: 'om integrations connect --token-stdin' } as const;
 
 export const addonGuidanceInput = z.strictObject({ skill: idSchema.optional().describe('Exact skill name listed on the package’s guidance tool.'),
-    file: z.string().max(256).regex(/^references\/(?:[a-z0-9-]+\/)*[a-z0-9-]+\.json$/).optional().describe('Relative reference file to read for the selected agent plugin skill.') });
+    file: z.string().min(1).max(256).optional().describe('Reference file to read for the selected agent plugin skill, such as references/<route>.json. A wrong path returns the ones that exist.') });
+/** The only package files guidance hands out; anything else is answered with this list. */
+export const guidanceFile = /^references\/(?:[a-z0-9-]+\/)*[a-z0-9-]+\.json$/;
 
 const addonSkillMetadata = z.object({ name: idSchema, description: z.string().max(4096) });
 const sourceKinds = { skill: 'Standalone skill', plugin: 'Plugin', 'agent-plugin': 'Agent plugin' } as const;
@@ -289,8 +291,22 @@ export async function invokeAddonTool(required: { context: CallContext; sourceId
         const selected = await required.dependencies.addons.describe({ context: required.context, ...sourceReference({ addon }),
             skill: addon.kind === 'skill' ? addon.id : parsed.value.skill, file: parsed.value.file }, optional);
         if (!selected.ok) return selected;
+        if (selected.value.missingFile) return addonFailure({ code: 'invalid_input', message: missingFileMessage(selected.value.missingFile) });
         return parseBoundary({ schema: boundedJsonSchema, input: { ...selected.value, source: { id: addon.id, name: addon.name, kind: addon.kind } } });
     } }, optional);
+}
+
+/** App errors hold 1024 characters, so name as many paths as fit. */
+function missingFileMessage({ readable }: { readable: readonly string[] }): string {
+    const intro = 'This skill has no such reference file. Pass one of these as input.file: ';
+    const named: string[] = [];
+    let length = intro.length;
+    for (const path of readable) {
+        length += path.length + 2;
+        if (length > 1000) break;
+        named.push(path);
+    }
+    return intro + named.join(', ');
 }
 
 function canReadGuidanceFile({ file, skill, kind }: { file?: string; skill?: string; kind: AddonKind }): boolean {

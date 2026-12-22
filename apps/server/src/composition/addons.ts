@@ -24,6 +24,7 @@ import type { AddonSummary, CallContext, ClockPort, IdPort, ObserverPort, Outcom
 import type { CredentialSqlPort } from '@open-marketing/credentials';
 import { addonSummarySchema, addonToolEffectsSchema, boundedJsonSchema, capabilityEnvelopeSchema, digestSchema, idSchema } from '@open-marketing/contracts';
 import { createSqlAddonRepository } from '../addons.js';
+import { guidanceFile } from '../addon-tools.js';
 import { withConversionSettings } from '../integrations.js';
 import { createPluginService, addonBoundary, addonFailure } from '@open-marketing/plugins';
 import type { AddonDependencies, PluginAuditPort } from '@open-marketing/plugins';
@@ -717,7 +718,9 @@ export function bindServerAddons(required: { context: CallContext; db: Credentia
         plugin: InstalledAgentPlugin; skillPath: string; file: string; effects: unknown[];
     }): Promise<AddonDescription> {
         const reference = await lifecycle.readInstalledSkillFile({ packageRoot: plugin.packageRoot, skillPath }, { file });
-        if (!reference.text || !reference.files.includes(file)) throw addonFailure({ code: 'unavailable', message: 'Skill reference unavailable' }).error;
+        const readable = reference.files.filter(path => guidanceFile.test(path));
+        if (!readable.includes(file) && readable.length) return { effects, missingFile: { readable } };
+        if (!reference.text || !readable.includes(file)) throw addonFailure({ code: 'unavailable', message: 'Skill reference unavailable' }).error;
         return { effects, instructions: reference.text };
     }
 
