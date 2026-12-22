@@ -41,6 +41,7 @@
         "vendor_meta_ads_accounts_discover",
         "vendor_meta_ads_campaign_deploy_paused",
         "vendor_meta_ads_campaign_status_v1",
+        "vendor_meta_ads_campaign_validate_v1",
         "vendor_meta_ads_instagram_accounts",
         "vendor_meta_ads_instagram_media_insights",
         "vendor_meta_ads_instagram_post_status",
