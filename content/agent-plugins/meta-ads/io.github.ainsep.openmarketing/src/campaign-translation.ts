@@ -6,7 +6,7 @@ import { readReviewedAdImage } from "./ad-image.js";
 import { vendorIdSchema } from "./commands.js";
 import { campaignDeploymentPlanSchema, metaCallToActions } from "./campaign-deployment.js";
 import { digest, failure, parse } from "./boundary.js";
-import { metaGenders, resolveInterests } from "./audience-translation.js";
+import { metaGenders, refuseLookalikes, resolveInterests } from "./audience-translation.js";
 import type { TargetingSearch } from "./audience-translation.js";
 import { adsGraphVersion, createConfiguredDispatch } from "./instagram-fetch.js";
 import type { MetaInstagramDispatch } from "./instagram.js";
@@ -75,13 +75,14 @@ export async function translateCampaign(required: CampaignTranslationInput, opti
   const binding = validateResolvedBinding({ campaign, target, resolved });
   if (!binding.ok) return binding;
   const ads = campaign.ads.map((ad, index) => translatedAd({ input: required, ad, index, resolved, callToAction: objective.value.callToAction }));
-  const audience = await translateAudience(required, optional);
+  const excluded = exclusions(options.data?.excludedAudienceIds);
+  const audience = await translateAllowedAudience({ input: required, excluded }, optional);
   if (!audience.ok) return audience;
   const adsetMarker = digest({ value: [required.context.scope, target.accountId, target.connectionId, campaign.operationId] }).slice(0, 40);
   const plan = parse({ schema: campaignDeploymentPlanSchema, input: {
     campaign: { kind: "create-campaign", name: campaign.name, objective: objective.value.objective, ...declaredCategory({ campaign, resolved }) },
     adset: { kind: "create-adset", name: `${campaign.name} [om:${adsetMarker}]`, campaignId: { from: "campaign" },
-      targeting: { ...audience.value.targeting, ...reviewedAges({ campaign, resolved }), ...exclusions(options.data?.excludedAudienceIds) },
+      targeting: { ...audience.value.targeting, ...reviewedAges({ campaign, resolved }), ...excluded },
       billingEvent: "IMPRESSIONS", optimizationGoal: objective.value.optimizationGoal, ...(objective.value.promotedObject ? { promotedObject: objective.value.promotedObject } : {}), ...(target.lifetimeBudget ? { lifetimeBudgetMinor: target.lifetimeBudget.minorUnits } : { dailyBudgetMinor: target.dailyBudget?.minorUnits }), schedule: schedule.data },
     ...(ads.length === 1 ? { ad: ads[0] } : { ads }),
   } });
@@ -114,6 +115,18 @@ function reviewedAges({ campaign, resolved }: { campaign: CampaignTranslationInp
 /** People in these custom audiences are not shown the ads; sorted so the readback compares exactly. */
 function exclusions(ids: string | undefined): { excluded_custom_audiences?: { id: string }[] } {
   return ids === undefined ? {} : { excluded_custom_audiences: [...new Set(ids.split(","))].sort().map(id => ({ id })) };
+}
+/** The audience filters, refused first when the category does not allow one of the excluded audiences. */
+async function translateAllowedAudience({ input, excluded }: { input: CampaignTranslationInput; excluded: ReturnType<typeof exclusions> }, optional?: CallOptions): ReturnType<typeof translateAudience> {
+  const allowed = await allowedExclusions({ input, excluded }, optional);
+  return allowed.ok ? translateAudience(input, optional) : allowed;
+}
+async function allowedExclusions({ input, excluded }: { input: CampaignTranslationInput; excluded: ReturnType<typeof exclusions> }, optional?: CallOptions): Promise<Outcome<void>> {
+  const { specialCategory } = input.campaign;
+  const ids = excluded.excluded_custom_audiences?.map(audience => audience.id);
+  if (!ids || !specialCategory || specialCategory === "politics") return { ok: true, value: undefined };
+  const session = targetingSearch(input);
+  return session.ok ? refuseLookalikes({ ...session.value, audienceIds: ids }, optional) : session;
 }
 function exclusionLabel(audiences: readonly { id: string }[] | undefined): string {
   return audiences === undefined ? "" : `; excluding custom audiences ${audiences.map(audience => audience.id).join(", ")}`;

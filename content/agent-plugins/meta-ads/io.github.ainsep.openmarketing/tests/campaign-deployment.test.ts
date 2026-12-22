@@ -446,5 +446,6 @@ it("rejects a hand-written plan that declares a category without its targeting r
   const declared = { ...plan, campaign: { ...plan.campaign, specialAdCategories: ["HOUSING"], specialAdCategoryCountry: ["US"] } };
   expect(campaignDeploymentPlanSchema.safeParse(declared).success).toBe(true);
   expect(campaignDeploymentPlanSchema.safeParse({ ...declared, adset: { ...plan.adset, targeting: { countries: ["US"], age_min: 25, age_max: 65 } } }).success).toBe(false);
+  expect(campaignDeploymentPlanSchema.safeParse({ ...declared, adset: { ...plan.adset, targeting: { countries: ["DE"], age_min: 18, age_max: 65 } } }).success).toBe(false);
   expect(campaignDeploymentPlanSchema.safeParse({ ...plan, campaign: { ...plan.campaign, specialAdCategories: ["HOUSING"] } }).success).toBe(false);
 });

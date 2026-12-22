@@ -473,3 +473,12 @@ it("refuses political ads in the European Union and for an existing creative", a
   expect(await translateCampaign(political(["DE"]))).toMatchObject({ ok: false, error: { message: expect.stringContaining("European Union") } });
   expect(await translateCampaign(political(["US"]))).toMatchObject({ ok: false });
 });
+it.each([
+  { subtype: "CUSTOM", expected: { ok: true } },
+  { subtype: "LOOKALIKE", expected: { ok: false, error: { message: expect.stringContaining("Remove 555 from excludedAudienceIds") } } },
+])("excludes a $subtype audience from a housing campaign only when Meta allows it", async ({ subtype, expected }) => {
+  const fetch = vi.fn<typeof globalThis.fetch>(async () => Response.json({ id: "555", subtype }));
+  const candidate = housing({ countries: ["US"] });
+  expect(await translateCampaign({ ...candidate, target: { ...target, options: { excludedAudienceIds: "555" } }, dependencies: { ...dependencies, fetch } })).toMatchObject(expected);
+  expect(new URL(String(fetch.mock.calls[0][0])).pathname).toBe("/v26.0/555");
+});

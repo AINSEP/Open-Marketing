@@ -7,6 +7,27 @@ import type { MetaInstagramDispatch } from "./instagram-fetch.js";
 /** A guarded, account-bound reader for Meta's targeting search. */
 export interface TargetingSearch { dispatch: MetaInstagramDispatch; context: CallContext; connectionId: string; accountId: string }
 
+const audienceSubtypeSchema = z.object({ subtype: z.string().min(1).max(100) });
+/** Meta lets these categories exclude a custom audience, but not a lookalike one.
+ * @complexity <=10 sequential GETs, <=15 s each.
+ */
+export async function refuseLookalikes(required: TargetingSearch & { audienceIds: readonly string[] }, optional?: CallOptions): Promise<Outcome<void>> {
+  const { context, connectionId, accountId, dispatch } = required;
+  for (const id of required.audienceIds) {
+    const response = await dispatch({ context, connectionId, operationId: context.correlationId,
+      effect: { operationId: context.correlationId, connectionId, accountId, effects: ["read"], argumentsDigest: digest({ value: { audience: id } }), moneyExposure: null, requiredLimit: null },
+      request: { method: "GET", endpoint: `https://graph.facebook.com/${adsGraphVersion}/${id}`, parameters: { fields: "subtype" } }, timeoutMs: 15000,
+    }, optional);
+    if (!response.ok) return response;
+    const audience = audienceSubtypeSchema.safeParse(response.value);
+    if (!audience.success) return refused({ message: `Meta did not say what kind of audience ${id} is` });
+    if (audience.data.subtype === "LOOKALIKE") {
+      return refused({ message: `Meta does not allow lookalike audiences in housing, job and financial ads. Remove ${id} from excludedAudienceIds.` });
+    }
+  }
+  return { ok: true, value: undefined };
+}
+
 const interestSearchSchema = z.object({ data: z.array(z.object({ id: z.string().regex(/^[1-9][0-9]{0,31}$/), name: z.string().max(200) })).max(100) });
 /** Meta's gender codes; leaving the field out reaches everyone. */
 export const metaGenders = { male: 1, female: 2 } as const;

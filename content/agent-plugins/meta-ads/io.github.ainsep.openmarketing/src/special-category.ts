@@ -36,11 +36,17 @@ function minimumRadiusKm({ countries }: AudienceFacts): number {
 
 interface PlanFacts {
   campaign: { specialAdCategories: readonly string[]; specialAdCategoryCountry?: readonly string[] };
-  adset: { targeting: { age_min: number; age_max: number; genders?: unknown; flexible_spec?: unknown; zips?: unknown; custom_locations?: readonly { radius: number }[] } };
+  adset: { targeting: { age_min: number; age_max: number; countries?: readonly string[]; genders?: unknown; flexible_spec?: unknown; zips?: readonly { key: string }[]; custom_locations?: readonly { radius: number }[] } };
   ad?: object; ads?: readonly object[];
 }
 export function isPolitical({ campaign }: Pick<PlanFacts, "campaign">): boolean {
   return campaign.specialAdCategories.includes(metaSpecialCategories.politics);
+}
+/** The rules are read off the declared countries, so those must be the targeted ones. A radius names no country. */
+function targetsDeclared({ targeting, declared }: { targeting: PlanFacts["adset"]["targeting"]; declared: readonly string[] }): boolean {
+  const { countries, zips } = targeting;
+  if (countries) return countries.length === declared.length && countries.every(country => declared.includes(country));
+  return zips?.every(zip => declared.includes(zip.key.split(":")[0])) ?? true;
 }
 /** The same rules on a deployment plan, however it was written: no category is created without them. O(ads). */
 export function specialPlanAllowed(plan: PlanFacts): boolean {
@@ -50,6 +56,7 @@ export function specialPlanAllowed(plan: PlanFacts): boolean {
   // A political label cannot be added to a creative that already exists.
   if (isPolitical(plan) && !(plan.ads ?? [plan.ad!]).every(ad => "assetId" in ad)) return false;
   const { targeting } = plan.adset;
+  if (!targetsDeclared({ targeting, declared: specialAdCategoryCountry })) return false;
   return categoryRefusal({ category: isPolitical(plan) ? "politics" : "housing", facts: { ages: { min: targeting.age_min, max: targeting.age_max },
     gender: targeting.genders !== undefined, interests: targeting.flexible_spec !== undefined, postal: targeting.zips !== undefined,
     radiusKm: targeting.custom_locations?.[0]?.radius, countries: specialAdCategoryCountry } }) === undefined;
