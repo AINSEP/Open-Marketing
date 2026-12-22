@@ -3,6 +3,8 @@ import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 import { scriptedCall } from '@jini-ai/mcp';
 import { request as httpRequest } from 'node:http';
+import { existsSync } from 'node:fs';
+import { chromium } from 'playwright-core';
 import { expect, it, vi } from 'vitest';
 import { z } from 'zod';
 import { createSqlCampaignRepo } from '@open-marketing/campaigns';
@@ -953,6 +955,42 @@ it('local access reopens through its tool and stays open across launch', async (
         expect((await fetch(new URL('/api/status', rebooted.value.studioUrl))).status).toBe(200);
     } finally { await fixture.close(); }
 });
+
+it('opens a single-use bootstrap link in an existing browser tab', async () => {
+    const { fixture, origin, server } = await startLocalAccessFixture();
+    try {
+        const url = new URL(server.studioUrl);
+        const path = url.pathname + url.search;
+        const headers = { 'sec-fetch-site': 'cross-site', 'sec-fetch-mode': 'navigate', 'sec-fetch-dest': 'document' };
+        expect((await localAccessRequest({ origin, path, headers: { ...headers, 'sec-fetch-dest': 'iframe' } })).status).toBe(403);
+        expect((await localAccessRequest({ origin, path, headers, body: '{}' })).status).toBe(403);
+        const accepted = await localAccessRequest({ origin, path, headers });
+        expect(accepted.status).toBe(200);
+        expect(accepted.body).toContain('Continue to Open Marketing');
+        expect(accepted.headers['set-cookie']).toBeDefined();
+        expect((await localAccessRequest({ origin, path, headers })).status).toBe(401);
+    } finally { await fixture.close(); }
+});
+
+const bootstrapChromium = process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH ?? chromium.executablePath();
+it.skipIf(!existsSync(bootstrapChromium))('completes a cross-site bootstrap navigation in Chromium', async () => {
+    const browser = await chromium.launch({ executablePath: bootstrapChromium });
+    const { fixture, origin, server } = await startLocalAccessFixture();
+    try {
+        await lockWithoutCredentials({ origin });
+        const page = await browser.newPage();
+        const initiator = 'http://localhost:9123/';
+        await page.route(initiator, route => route.fulfill({ contentType: 'text/html', body: '<title>Existing tab</title>' }));
+        await page.goto(initiator);
+        await page.evaluate(url => { window.location.href = url; }, server.studioUrl);
+        await page.waitForURL(origin + '/', { timeout: 5000 });
+        expect(await page.title()).toBe('OM fixture studio');
+        expect(await page.evaluate(async () => (await fetch('/api/status')).status)).toBe(200);
+    } finally {
+        await browser.close();
+        await fixture.close();
+    }
+}, 20000);
 
 it('local access rejects cross-site OAuth navigation and presents a same-origin continuation', async () => {
     const { fixture, origin } = await startLocalAccessFixture();

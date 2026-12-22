@@ -1,0 +1,31 @@
+/** @vitest-environment jsdom */
+import { act, screen } from '@testing-library/react';
+import { createRoot } from 'react-dom/client';
+import { expect, it, vi } from 'vitest';
+import { createStudioApp } from '../src/index.js';
+import { testRuntime } from './support/runtime.js';
+
+it.each([401, 403])('shows sign-in recovery when the reconnect returns %s', async status => {
+  const container = document.createElement('div');
+  document.body.append(container);
+  const attached = JSON.stringify({ type: 'attached', sessionId: 'original', bindToken: 'fixture' });
+  const streamFetch = vi.fn<typeof fetch>()
+    .mockResolvedValueOnce(new Response('data: ' + attached + '\n\n', { headers: { 'content-type': 'text/event-stream' } }))
+    .mockResolvedValue(new Response(null, { status }));
+  const app = createStudioApp({
+    root: createRoot(container),
+    browser: null,
+    runtime: testRuntime().runtime,
+    frontend: { root: container, reducedMotion: () => true, scroll: vi.fn(),
+      transport: { baseUrl: '', fetchStream: streamFetch } },
+  });
+  try {
+    await act(async () => { app.start(); });
+    expect(await screen.findByText('Open Marketing restarted. Sign in again')).toBeDefined();
+    expect(screen.getByRole('link', { name: 'Get sign-in instructions' }).getAttribute('href')).toBe('/signin');
+    expect(streamFetch).toHaveBeenCalledTimes(2);
+  } finally {
+    await act(async () => { app.stop(); });
+    container.remove();
+  }
+});

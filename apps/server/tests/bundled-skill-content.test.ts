@@ -151,3 +151,10 @@ it.each(['om-playbook', 'strategy-and-brief', 'ad-copy-variants'])('tells %s wri
   expect(skill).toContain('om_brand_confirmed');
   expect(skill).toMatch(/placeholder/i);
 });
+
+it('teaches reproducible CSV analysis through the bundled Playbook', () => {
+  const skill = read({ path: 'om-playbook/skills/om-playbook/SKILL.md' });
+  expect(skill).toMatch(/call `om_sheet_inspect` for the column names and types, then `om_sheet_query`/);
+  expect(skill).toMatch(/Show the recipe or SQL/);
+  expect(skill).toMatch(/If a script is needed, say so in the answer and explain the method/);
+});
