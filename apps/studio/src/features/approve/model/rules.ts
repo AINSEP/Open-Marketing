@@ -35,16 +35,21 @@ const groupedLaunchSchema = z.object({ tool: z.literal('om_campaign_deploy_pause
   destinationReviews: z.array(z.object({ state: z.enum(['paused', 'draft']), dailyBudget: moneySchema.optional(), lifetimeBudget: moneySchema.optional(),
     ages: z.object({ min: z.int().positive(), max: z.int().positive() }).refine(ages => ages.min <= ages.max).optional(),
     gender: z.enum(['female', 'male']).optional(), interests: z.array(z.string().min(1).max(200)).min(1).max(10).optional(),
+    specialCategory: z.enum(['housing', 'employment', 'financial_services', 'politics']).optional(),
     geography: z.string().min(1).max(1400) }).nullable()).max(4).default([]) });
-export interface LaunchDestinationSummary { readonly key: string; readonly vendor: string; readonly account: string; readonly connection: string; readonly budgetText: string; readonly state: string; readonly ages?: string; readonly gender?: string; readonly interests?: string; readonly geography?: string; readonly validation?: string }
+export interface LaunchDestinationSummary { readonly key: string; readonly vendor: string; readonly account: string; readonly connection: string; readonly budgetText: string; readonly state: string; readonly ages?: string; readonly gender?: string; readonly interests?: string; readonly specialCategory?: string; readonly geography?: string; readonly validation?: string }
 
 function scheduleDates({ window, timezone, locale }: { window: { start: number; end: number }; timezone: string; locale: string }) {
   const date = new Intl.DateTimeFormat(locale, { dateStyle: 'medium', timeZone: timezone });
   return date.format(window.start) + ' → ' + date.format(window.end) + ' · ' + timezone;
 }
 
-function audienceLabels({ review, t }: { review: { gender?: 'female' | 'male'; interests?: string[] } | null | undefined; t: ReturnType<typeof useApprovalText> }) {
+const specialCategoryText = { housing: 'Special ad category: housing', employment: 'Special ad category: jobs',
+  financial_services: 'Special ad category: financial products and services', politics: 'Special ad category: elections and social issues' } as const;
+
+function audienceLabels({ review, t }: { review: { gender?: 'female' | 'male'; interests?: string[]; specialCategory?: keyof typeof specialCategoryText } | null | undefined; t: ReturnType<typeof useApprovalText> }) {
   return {
+    specialCategory: review?.specialCategory ? t(specialCategoryText[review.specialCategory]) : undefined,
     gender: review?.gender ? t(review.gender === 'female' ? 'Women only' : 'Men only') : undefined,
     interests: review?.interests ? t('Interests: {interests}', { interests: review.interests.join(', ') }) : undefined,
   };

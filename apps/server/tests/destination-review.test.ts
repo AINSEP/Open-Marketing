@@ -68,6 +68,15 @@ it.each([
     expect(checkDestinationReview({ ...input, campaign, review: { ...input.review, ...echoed } })).toStrictEqual({ ok: true, value: undefined });
 });
 
+it('refuses a destination that does not declare the requested special ad category', () => {
+    const input = fixture({});
+    const campaign = { ...input.campaign, specialCategory: 'housing' as const };
+    expect(checkDestinationReview({ ...input, campaign })).toMatchObject({
+        ok: false, error: { code: 'invalid_input', message: expect.stringContaining('cannot declare a special ad category') },
+    });
+    expect(checkDestinationReview({ ...input, campaign, review: { ...input.review, specialCategory: 'housing' as const } })).toStrictEqual({ ok: true, value: undefined });
+});
+
 function lifetimeFixture(required: { total: number; exposure: number }) {
     const input = fixture({});
     const { dailyBudget: _daily, ...rest } = input.target;

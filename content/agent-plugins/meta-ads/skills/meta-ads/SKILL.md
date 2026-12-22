@@ -29,6 +29,8 @@ Create paused drafts, then require complete configured-PAUSED readback for the c
 
 Daily budgets are averages. A campaign spending cap is cumulative. Neither establishes a hard daily ceiling. Give each target exactly one of `dailyBudget` or `lifetimeBudget` (a total for the whole flight; needs an end time, and Meta sets its own minimum). A lifetime budget can be spent in one day, so it counts in full against the daily cap, and it cannot be raised with a budget increase. If the required platform control or its readback is unsupported or unverified, explain that the operation is unavailable and show the server's connect or evidence action.
 
+When the offer looks like housing, a job, credit or another financial product, or elections or social issues, ask, and set `specialCategory`. For political ads also ask whether any image or video was digitally created or altered: Open Marketing labels political ads but cannot label altered media, so tell the user to create those ads in Meta Ads Manager.
+
 Conversion delivery is a typed server worker job under current measurement consent; it is not an agent tool. Do not send identifiers through chat tools or request vendor credentials. Production ad mutations and conversions require the always-on server; desktop local sandbox mode does not authorize production writes.
 
 On timeout, interruption or an ambiguous acknowledgement, show unknown outcome and use read-only reconciliation. Do not repeat creation or activation because an acknowledgement was lost. Reconnect through the generic server connection flow; neither connection nor refresh restores expired exact approval.

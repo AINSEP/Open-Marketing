@@ -8,6 +8,7 @@ import type { MetaInstagramDispatch } from "./instagram.js";
 import { paymentFix, appLiveFix } from "./connection-doctor.js";
 import { uploadAdImage } from "./ad-image.js";
 import { adsGraphVersion, createConfiguredDispatch } from "./instagram-fetch.js";
+import { isPolitical, metaSpecialCategories, specialPlanAllowed } from "./special-category.js";
 
 const targetingSchema = z.strictObject({
   countries: commandSchema.options[1].shape.targeting.shape.countries.optional(),
@@ -30,7 +31,7 @@ export const metaCallToActions = ["LEARN_MORE", "SIGN_UP", "SHOP_NOW", "CONTACT_
 const imageAdSchema = existingAdSchema.omit({ creativeId: true }).extend({ assetId: idSchema, digest: digestSchema, pageId: vendorIdSchema, instagramUserId: vendorIdSchema, callToAction: z.enum(metaCallToActions), message: z.string().min(1).max(5000), headline: z.string().min(1).max(255).optional(), description: z.string().min(1).max(255).optional(), link: z.url({ protocol: /^https?$/ }).max(2048) });
 const adSchema = z.union([existingAdSchema, imageAdSchema.refine(value => value.link === value.destinationUrl)]);
 export const campaignDeploymentPlanSchema = z.strictObject({
-  campaign: commandSchema.options[0].extend({ objective: z.enum(["OUTCOME_TRAFFIC", "OUTCOME_LEADS", "OUTCOME_SALES"]), specialAdCategories: z.array(z.never()).max(0) }),
+  campaign: commandSchema.options[0].extend({ objective: z.enum(["OUTCOME_TRAFFIC", "OUTCOME_LEADS", "OUTCOME_SALES"]), specialAdCategories: z.array(z.enum(Object.values(metaSpecialCategories))).max(1) }),
   adset: commandSchema.options[1].extend({ campaignId: z.strictObject({ from: z.literal("campaign") }), targeting: targetingSchema, schedule: commandSchema.options[1].shape.schedule.unwrap(), optimizationGoal: z.enum(["LINK_CLICKS", "OFFSITE_CONVERSIONS"]), promotedObject: z.strictObject({ pixel_id: vendorIdSchema, custom_event_type: z.enum(["LEAD", "PURCHASE"]) }).optional() }),
   ad: adSchema.optional(),
   ads: z.array(adSchema).min(1).max(20).optional(),
@@ -39,7 +40,8 @@ export const campaignDeploymentPlanSchema = z.strictObject({
   if (value.campaign.objective === "OUTCOME_TRAFFIC") return value.adset.optimizationGoal === "LINK_CLICKS" && value.adset.promotedObject === undefined;
   const event = value.campaign.objective === "OUTCOME_LEADS" ? "LEAD" : "PURCHASE";
   return value.adset.optimizationGoal === "OFFSITE_CONVERSIONS" && value.adset.promotedObject?.custom_event_type === event;
-}).refine(value => (value.adset.dailyBudgetMinor === undefined) !== (value.adset.lifetimeBudgetMinor === undefined), "Give exactly one ad set budget");
+}).refine(value => (value.adset.dailyBudgetMinor === undefined) !== (value.adset.lifetimeBudgetMinor === undefined), "Give exactly one ad set budget")
+  .refine(specialPlanAllowed, "A special ad category needs its countries and the targeting Meta allows for it");
 const referencesSchema = z.record(z.string().regex(/^(campaign|adset|(?:image|creative|ad)(?::(?:[1-9]|1[0-9]))?)$/), z.string().min(1).max(256))
   .refine(refs => Object.entries(refs).every(([key, value]) => key.startsWith("image") || vendorIdSchema.safeParse(value).success));
 type References = z.infer<typeof referencesSchema>;
@@ -71,6 +73,7 @@ function creationSteps(required: Pick<Checked, "plan">): Step[] {
 }
 const rowSchema = z.object({ id: vendorIdSchema, account_id: vendorIdSchema, configured_status: z.literal("PAUSED"), name: z.string(),
   campaign_id: vendorIdSchema.optional(), adset_id: vendorIdSchema.optional(), objective: z.string().optional(), special_ad_categories: z.array(z.string()).optional(),
+  special_ad_category_country: z.array(z.string()).transform(values => [...values].sort()).optional(), authorization_category: z.string().optional(),
   targeting: z.object({ geo_locations: z.strictObject({ countries: z.array(z.string()).optional(),
     zips: z.array(z.object({ key: z.string() })).transform(values => values.sort((a, b) => a.key.localeCompare(b.key))).optional(),
     custom_locations: z.array(z.object({ latitude: z.number(), longitude: z.number(), radius: z.number(), distance_unit: z.string() })).optional(),
@@ -197,12 +200,24 @@ async function readAds(required: Reconciliation & { failed?: CreationFailure }, 
     const id = references[stepKey(step)];
     const row = await readStep({ input, step, references }, optional);
     if (row.ok) hierarchy.push(row.value);
+    const paused = row.ok && await hasPoliticalLabel({ input, step, references }, optional);
     ads.push({ index, name: ad.name, ...(id && { id }),
-      status: row.ok ? "paused" : adAbsence({ id, index, attempted, failedAd }) });
+      status: paused ? "paused" : adAbsence({ id, index, attempted, failedAd }) });
   }
   return { hierarchy, ads };
 }
 
+/** A political ad counts only when its creative reads back with the authorization label. */
+async function hasPoliticalLabel(required: { input: Checked; step: Extract<Step, { index: number }>; references: References }, optional?: CallOptions): Promise<boolean> {
+  const { input, step, references } = required;
+  if (!isPolitical(input.plan)) return true;
+  const id = references[stepKey({ kind: "creative", index: step.index })];
+  if (!id) return false;
+  const response = await graph({ input, method: "GET", path: id, parameters: { fields: "id,account_id,authorization_category" } }, optional);
+  if (!response.ok) return false;
+  const row = rowSchema.pick({ id: true, account_id: true, authorization_category: true }).safeParse(response.value);
+  return row.success && row.data.id === id && row.data.account_id === input.accountId && row.data.authorization_category === "POLITICAL";
+}
 function adAbsence({ id, index, attempted, failedAd }: { id?: string; index: number; attempted?: number; failedAd?: number }): AdReceipt["status"] {
   return id || index === attempted || index === failedAd ? "unknown" : "not_created";
 }
@@ -263,15 +278,15 @@ function checkInput(required: { input: CampaignDeploymentRequired }): Outcome<Ch
 /** Fixed actual Graph fields, never the proposed hosted MCP command payload. O(p), p<=200 locations. */
 function creationBody(required: { input: Checked; step: Step; references: References }): Record<string, unknown> {
   const { input, step, references } = required;
-  if (step.kind === "campaign") return { name: input.plan.campaign.name, objective: input.plan.campaign.objective, special_ad_categories: input.plan.campaign.specialAdCategories, is_adset_budget_sharing_enabled: false, status: "PAUSED" };
-  if (step.kind === "creative" && "assetId" in step.ad) return creativeBody({ ad: step.ad, image: references[stepKey({ kind: "image", index: step.index })], name: input.plan.campaign.name });
+  if (step.kind === "campaign") return { name: input.plan.campaign.name, objective: input.plan.campaign.objective, special_ad_categories: input.plan.campaign.specialAdCategories, ...(input.plan.campaign.specialAdCategoryCountry && { special_ad_category_country: input.plan.campaign.specialAdCategoryCountry }), is_adset_budget_sharing_enabled: false, status: "PAUSED" };
+  if (step.kind === "creative" && "assetId" in step.ad) return creativeBody({ ad: step.ad, image: references[stepKey({ kind: "image", index: step.index })], name: input.plan.campaign.name, political: isPolitical(input.plan) });
   if (step.kind === "ad") return { name: step.ad.name, adset_id: references.adset,
     creative: { creative_id: "creativeId" in step.ad ? step.ad.creativeId : references[stepKey({ kind: "creative", index: step.index })] }, status: "PAUSED" };
   return adsetBody({ input, references });
 }
-function creativeBody(required: { ad: Extract<Ad, { assetId: unknown }>; image?: string; name: string }): Record<string, unknown> {
-  const { ad, image, name } = required;
-  return { name: name + " creative", object_story_spec: { page_id: ad.pageId, instagram_user_id: ad.instagramUserId,
+function creativeBody(required: { ad: Extract<Ad, { assetId: unknown }>; image?: string; name: string; political: boolean }): Record<string, unknown> {
+  const { ad, image, name, political } = required;
+  return { name: name + " creative", ...(political && { authorization_category: "POLITICAL" }), object_story_spec: { page_id: ad.pageId, instagram_user_id: ad.instagramUserId,
     link_data: { call_to_action: { type: ad.callToAction, value: { link: ad.link } }, image_hash: image, link: ad.link, message: ad.message, ...(ad.headline ? { name: ad.headline } : {}), ...(ad.description ? { description: ad.description } : {}) } } };
 }
 function adsetBody(required: { input: Checked; references: References }): Record<string, unknown> {
@@ -304,6 +319,7 @@ function observedFields(required: { body: Record<string, unknown> }): Record<str
   if (expected.start_time) expected.start_time = Date.parse(String(expected.start_time));
   if (expected.end_time) expected.end_time = Date.parse(String(expected.end_time));
   if (expected.creative) expected.creative = { id: (expected.creative as { creative_id: string }).creative_id };
+  if (expected.special_ad_category_country) expected.special_ad_category_country = [...expected.special_ad_category_country as string[]].sort();
   return expected;
 }
 function form(required: { body: Record<string, unknown> }): Record<string, string> { return Object.fromEntries(Object.entries(required.body).map(([key, value]) => [key, typeof value === "string" ? value : JSON.stringify(value)])); }

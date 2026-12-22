@@ -13,7 +13,7 @@ const targeting = z.strictObject({ countries: z.array(z.string().regex(/^[A-Z]{2
 
 /** Closed commands prevent generic updater, arbitrary HTTP, account-cap unit guesses and payload inflation. */
 export const commandSchema = z.discriminatedUnion("kind", [
-  z.strictObject({ kind: z.literal("create-campaign"), name, objective: z.enum(["OUTCOME_TRAFFIC", "OUTCOME_LEADS", "OUTCOME_SALES", "OUTCOME_AWARENESS"]), specialAdCategories: z.array(z.enum(["CREDIT", "EMPLOYMENT", "HOUSING", "ISSUES_ELECTIONS_POLITICS"])).max(4) }),
+  z.strictObject({ kind: z.literal("create-campaign"), name, objective: z.enum(["OUTCOME_TRAFFIC", "OUTCOME_LEADS", "OUTCOME_SALES", "OUTCOME_AWARENESS"]), specialAdCategories: z.array(z.enum(["CREDIT", "EMPLOYMENT", "FINANCIAL_PRODUCTS_SERVICES", "HOUSING", "ISSUES_ELECTIONS_POLITICS"])).max(4), specialAdCategoryCountry: z.array(z.string().regex(/^[A-Z]{2}$/)).min(1).max(25).optional() }),
   z.strictObject({ kind: z.literal("create-adset"), name, campaignId: vendorIdSchema, targeting, billingEvent: z.literal("IMPRESSIONS"), optimizationGoal: z.enum(["LINK_CLICKS", "LANDING_PAGE_VIEWS", "OFFSITE_CONVERSIONS"]), dailyBudgetMinor: minor.optional(), lifetimeBudgetMinor: minor.optional(), schedule: schedule.optional() }),
   z.strictObject({ kind: z.literal("create-ad"), name, adsetId: vendorIdSchema, creativeId: vendorIdSchema }),
   z.strictObject({ kind: z.literal("activate"), entityId: vendorIdSchema, entityType }),
@@ -42,7 +42,7 @@ export function encodeCommand(required: { input: unknown; accountId: string }): 
   if (!account.ok) return account;
   const base = { ad_account_id: account.value };
   switch (command.kind) {
-    case "create-campaign": return encoded({ command, args: { ...base, name: command.name, objective: command.objective, special_ad_categories: command.specialAdCategories, status: "PAUSED" }, effects: ["write"], claim: "paused-creation" });
+    case "create-campaign": return encoded({ command, args: { ...base, name: command.name, objective: command.objective, special_ad_categories: command.specialAdCategories, ...(command.specialAdCategoryCountry && { special_ad_category_country: command.specialAdCategoryCountry }), status: "PAUSED" }, effects: ["write"], claim: "paused-creation" });
     case "create-adset": return encoded({ command, args: { ...base, name: command.name, campaign_id: command.campaignId, targeting: command.targeting, billing_event: command.billingEvent, bid_strategy: "LOWEST_COST_WITHOUT_CAP", optimization_goal: command.optimizationGoal, ...budgetFields(command), ...scheduleFields({ schedule: command.schedule }), status: "PAUSED" }, effects: ["ad_spend"], claim: "paused-creation-budget-minor" });
     case "create-ad": return encoded({ command, args: { ...base, name: command.name, adset_id: command.adsetId, creative_id: command.creativeId, status: "PAUSED" }, effects: ["write"], claim: "paused-creation" });
     case "activate": return encoded({ command, args: { ...base, entity_id: command.entityId, entity_type: command.entityType, status: "ACTIVE" }, effects: ["ad_spend"], claim: "exact-activation" });

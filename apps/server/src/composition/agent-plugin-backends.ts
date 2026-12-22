@@ -967,16 +967,20 @@ function campaignMetadata(required: { dependencies: Dependencies; context: CallC
     return { ok: true, value: fixture.data.resolved };
 }
 
+// Mirrors the campaign contract's specialCategory values.
+const neutralSpecialCategory = z.enum(['housing', 'employment', 'financial_services', 'politics']).optional();
 const destinationReviewSchema = z.strictObject({ state: z.enum(['paused', 'draft']), dailyBudget: moneySchema.optional(), lifetimeBudget: moneySchema.optional(),
     window: timeWindowSchema, ages: z.strictObject({ min: z.int().positive(), max: z.int().positive() }).refine(ages => ages.min <= ages.max).optional(),
     gender: z.enum(['female', 'male']).optional(), interests: z.array(z.string().min(1).max(200)).min(1).max(10).optional(),
-    geography: z.string().min(1).max(1400) });
+    specialCategory: neutralSpecialCategory, geography: z.string().min(1).max(1400) });
 export type DestinationReview = z.infer<typeof destinationReviewSchema>;
 
 /** A destination must echo each requested audience filter in its review; a plugin that drops one is refused, never silently widened. */
-function unmetTargeting(required: { audience: NeutralCampaignLaunch['audience']; review: DestinationReview | null }): string | undefined {
+function unmetTargeting(required: { audience: NeutralCampaignLaunch['audience']; specialCategory: NeutralCampaignLaunch['specialCategory']; review: DestinationReview | null }): string | undefined {
     const { ageRange, gender, interests } = required.audience;
     const review = required.review;
+    if (required.specialCategory && review?.specialCategory !== required.specialCategory)
+        return 'Destination cannot declare a special ad category. Choose an ad platform that can, or create this campaign on that platform';
     if (ageRange && canonicalDigest({ value: review?.ages ?? null }) !== canonicalDigest({ value: ageRange })) return 'Destination cannot honor the requested age range';
     if (gender && review?.gender !== gender) return 'Destination cannot target by gender';
     if (interests && canonicalDigest({ value: interestKeys({ names: review?.interests }) }) !== canonicalDigest({ value: interestKeys({ names: interests }) }))
@@ -994,7 +998,7 @@ export function checkDestinationReview(required: { campaign: NeutralCampaignLaun
     const reviewed = review && [review.dailyBudget ?? null, review.lifetimeBudget ?? null, review.window];
     if (reviewed && canonicalDigest({ value: reviewed }) !== canonicalDigest({ value: [target.dailyBudget ?? null, target.lifetimeBudget ?? null, window] }))
         return localFailure({ code: 'conflict', message: 'Prepared budget, currency or flight differs from the draft' });
-    const unmet = unmetTargeting({ audience: campaign.audience, review });
+    const unmet = unmetTargeting({ audience: campaign.audience, specialCategory: campaign.specialCategory, review });
     if (unmet) return localFailure({ code: 'invalid_input', message: unmet });
     return exposureMatches({ target, window });
 }

@@ -26,7 +26,7 @@ function readFixtureResponse(required: { url: string; rows: Map<string, object>;
 function createFixtureResponse(required: { body: Record<string, string>; id: string; rows: Map<string, object>; badAck?: boolean }): Response {
   const { body, id, rows } = required;
   const row: Record<string, unknown> = { ...body, id, account_id: "123", configured_status: body.status };
-  for (const key of ["targeting", "special_ad_categories", "creative", "promoted_object"]) if (body[key]) row[key] = JSON.parse(body[key]);
+  for (const key of ["targeting", "special_ad_categories", "special_ad_category_country", "creative", "promoted_object"]) if (body[key]) row[key] = JSON.parse(body[key]);
   if (body.creative) row.creative = { id: JSON.parse(body.creative).creative_id };
   delete row.status; delete row.bid_strategy; rows.set(id, row);
   return Response.json(required.badAck ? { id: "bad" } : { id });
@@ -418,4 +418,33 @@ it.each([{ lifetimeBudgetMinor: 9000 }, { dailyBudgetMinor: undefined }])("refus
 it("refuses a plan without an end time", () => {
   const schedule = { start: plan.adset.schedule.start };
   expect(campaignDeploymentPlanSchema.safeParse({ ...plan, adset: { ...plan.adset, schedule } }).success).toBe(false);
+});
+
+it.each([
+  { labelled: true, status: "acknowledged" },
+  { labelled: false, status: "unknown" },
+])("labels a political creative and reads the label back: $labelled", async ({ labelled, status }) => {
+  const f = fixture(); const writes: Record<string, string>[] = []; const rows = new Map<string, object>();
+  f.input.plan = { ...plan, campaign: { ...plan.campaign, specialAdCategories: ["ISSUES_ELECTIONS_POLITICS"], specialAdCategoryCountry: ["US"] },
+    ad: { kind: "create-ad", name: "Traffic", adsetId: { from: "adset" }, destinationUrl: plan.ad.destinationUrl,
+      assetId: "asset", digest: imageDigest, pageId: "456", instagramUserId: "789", callToAction: "LEARN_MORE", message: "Hello", headline: "Headline", description: "Free shipping", link: plan.ad.destinationUrl } };
+  f.input.assets = { readImage: async () => ({ ok: true, value: { bytes: imageBytes } }) };
+  f.input.dependencies = { ...f.input.dependencies, fetch: async (url, init) => {
+    if (init?.method === "GET") return readFixtureResponse({ url: String(url), rows, options: {} });
+    const body = init?.body instanceof FormData ? {} : Object.fromEntries(new URLSearchParams(String(init?.body)));
+    writes.push(body);
+    if (new URL(String(url)).pathname.endsWith("/adimages")) return Response.json({ images: { image: { hash: "hash" } } });
+    const stored: Record<string, string> = { ...body };
+    if (!labelled) delete stored.authorization_category;
+    return createFixtureResponse({ body: stored, id: String(200 + writes.length), rows });
+  } };
+  expect(await deployCampaignPaused(f.input)).toMatchObject({ ok: true, value: { status } });
+  expect(writes[1].authorization_category).toBe("POLITICAL");
+  expect(JSON.parse(writes[2].special_ad_category_country)).toEqual(["US"]);
+});
+it("rejects a hand-written plan that declares a category without its targeting rules", () => {
+  const declared = { ...plan, campaign: { ...plan.campaign, specialAdCategories: ["HOUSING"], specialAdCategoryCountry: ["US"] } };
+  expect(campaignDeploymentPlanSchema.safeParse(declared).success).toBe(true);
+  expect(campaignDeploymentPlanSchema.safeParse({ ...declared, adset: { ...plan.adset, targeting: { countries: ["US"], age_min: 25, age_max: 65 } } }).success).toBe(false);
+  expect(campaignDeploymentPlanSchema.safeParse({ ...plan, campaign: { ...plan.campaign, specialAdCategories: ["HOUSING"] } }).success).toBe(false);
 });

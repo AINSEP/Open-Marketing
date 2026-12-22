@@ -441,3 +441,35 @@ it("translates a lifetime budget into the ad set total and no daily figure", asy
   expect(translated.value.adset).toMatchObject({ lifetimeBudgetMinor: 4321 });
   expect(translated.value.adset.dailyBudgetMinor).toBeUndefined();
 });
+
+const housing = (audience: CampaignTranslationInput["campaign"]["audience"]) => ({ ...input, campaign: { ...campaign, specialCategory: "housing" as const, audience } });
+it("declares the category with its countries and sends 18-65 whatever the account default is", async () => {
+  const candidate = housing({ countries: ["US", "CA"] });
+  const result = await translateCampaign({ ...candidate, resolved: { ...resolved, ageMin: 21, ageMax: 60 } });
+  expect(result).toMatchObject({ ok: true, value: {
+    campaign: { specialAdCategories: ["HOUSING"], specialAdCategoryCountry: ["CA", "US"] },
+    adset: { targeting: { age_min: 18, age_max: 65 } }, review: { specialCategory: "housing" },
+  } });
+});
+it("leaves a campaign without a category exactly as before", async () => {
+  const result = await translateCampaign({ ...input, resolved: { ...resolved, ageMin: 21 } });
+  if (!result.ok) throw new Error("Expected a plan");
+  expect(result.value.campaign).toStrictEqual({ kind: "create-campaign", name: "Traffic", objective: "OUTCOME_TRAFFIC", specialAdCategories: [] });
+  expect(result.value.adset.targeting).toStrictEqual({ countries: ["US"], age_min: 21, age_max: 65 });
+  expect(result.value.review).not.toHaveProperty("specialCategory");
+});
+it.each([
+  { audience: { countries: ["US"], ageRange: { min: 25, max: 65 } }, message: "Remove the age range" },
+  { audience: { countries: ["US"], gender: "female" as const }, message: "Remove the gender" },
+  { audience: { countries: ["US"], interests: ["yoga"] }, message: "Remove the interests" },
+  { audience: { countries: ["US"], localTargeting: { kind: "postal" as const, codes: ["94304"] } }, message: "Remove the postal codes" },
+  { audience: { countries: ["US"], localTargeting: { kind: "radius" as const, latitude: 0, longitude: 0, radiusKm: 24 } }, message: "at least 25 km" },
+  { audience: { countries: ["FR"], localTargeting: { kind: "radius" as const, latitude: 0, longitude: 0, radiusKm: 14 } }, message: "at least 15 km" },
+])("refuses restricted targeting and says what to change: $message", async ({ audience, message }) => {
+  expect(await translateCampaign(housing(audience))).toMatchObject({ ok: false, error: { code: "invalid_input", message: expect.stringContaining(message) } });
+});
+it("refuses political ads in the European Union and for an existing creative", async () => {
+  const political = (countries: string[]) => ({ ...input, campaign: { ...campaign, specialCategory: "politics" as const, audience: { countries } } });
+  expect(await translateCampaign(political(["DE"]))).toMatchObject({ ok: false, error: { message: expect.stringContaining("European Union") } });
+  expect(await translateCampaign(political(["US"]))).toMatchObject({ ok: false });
+});

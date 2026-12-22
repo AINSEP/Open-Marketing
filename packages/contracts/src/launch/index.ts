@@ -54,6 +54,8 @@ const target = z.strictObject({
 export const neutralCampaignLaunchSchema = z.preprocess((value, context) => boundLaunchJson({ value, context }), z.strictObject({
   schemaVersion: z.literal(2).describe("Version of the vendor-neutral campaign plan."), operationId: idSchema.describe("Stable identifier of the new campaign plan."), name: z.string().trim().min(1).max(200).describe("Name shown in the saved campaign list."),
   objective: z.enum(["traffic", "leads", "sales"]).describe("Primary goal of the campaign."),
+  specialCategory: z.enum(["housing", "employment", "financial_services", "politics"]).optional()
+    .describe("Set when the ads are about housing, jobs, credit or other financial offers, or elections and social issues. Ad platforms limit targeting for these. Leave out otherwise."),
   schedule: z.strictObject({ window: timeWindowSchema.refine(value => value.end <= 8640000000000000).describe("Start and end of the campaign flight."),
     timezone: z.string().min(1).max(100).refine(value => validTimezone({ value })).describe("IANA time zone for presenting the schedule.") }).describe("Campaign dates and local time zone."),
   audience: z.strictObject({ countries: countries.describe("Country codes for the target audience."), localTargeting: localTargeting.optional().describe("Optional radius or postal-code targeting."),

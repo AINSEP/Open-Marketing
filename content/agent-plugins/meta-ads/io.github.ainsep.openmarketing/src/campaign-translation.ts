@@ -12,6 +12,8 @@ import { adsGraphVersion, createConfiguredDispatch } from "./instagram-fetch.js"
 import type { MetaInstagramDispatch } from "./instagram.js";
 import { checkAccountStatus, checkPayment, checkInstagramLink } from "./connection-doctor.js";
 import { boundContext } from "./read-capabilities.js";
+import { categoryRefusal, metaSpecialCategories } from "./special-category.js";
+import type { AudienceFacts, SpecialCategory } from "./special-category.js";
 
 /** Canonical schema-validated v2 intent; plugins depend only on contracts. */
 export interface CampaignTranslationInput {
@@ -26,7 +28,7 @@ export interface CampaignTranslationInput {
 export type MetaPausedPlan = z.infer<typeof campaignDeploymentPlanSchema>;
 type ReviewedPlan = Outcome<MetaPausedPlan> & { review?: {
   state: "paused"; dailyBudget?: CampaignTranslationInput["target"]["dailyBudget"]; lifetimeBudget?: CampaignTranslationInput["target"]["lifetimeBudget"];
-  window: MetaPausedPlan["adset"]["schedule"]; ages: { min: number; max: number }; gender?: "female" | "male"; interests?: string[]; geography: string;
+  window: MetaPausedPlan["adset"]["schedule"]; ages: { min: number; max: number }; gender?: "female" | "male"; interests?: string[]; specialCategory?: SpecialCategory; geography: string;
 } };
 const resolvedSchema = z.strictObject({
   accountId: vendorIdSchema, currency: z.literal("USD"), currencyExponent: z.literal(2), timezone: idSchema,
@@ -56,7 +58,6 @@ export const lifetimeBudgets = true;
 export async function translateCampaign(required: CampaignTranslationInput, optional?: CallOptions): Promise<ReviewedPlan> {
   const { campaign, target } = required;
   if (unsupportedIntent(required)) return failure({ code: "not_implemented", message: "Meta requires single-link image ads without search terms" });
-  const ages = campaign.audience.ageRange;
   const options = targetOptionsSchema.safeParse(target.options);
   if (!options.success) return failure({ code: "invalid_input", message: options.error.issues[0].message });
   const schedule = campaignDeploymentPlanSchema.shape.adset.shape.schedule.safeParse(campaign.schedule.window);
@@ -64,6 +65,8 @@ export async function translateCampaign(required: CampaignTranslationInput, opti
     const field = ["schedule.window", ...schedule.error.issues[0].path].join(".");
     return failure({ code: "invalid_input", message: `Meta ${field} must use whole seconds and start must precede end` });
   }
+  const refused = campaign.specialCategory && categoryRefusal({ category: campaign.specialCategory, facts: audienceFacts(campaign) });
+  if (refused) return failure({ code: "invalid_input", message: refused });
   const objective = await objectiveOptions(required, optional);
   if (!objective.ok) return objective;
   const metadata = await campaignMetadata(required, optional);
@@ -76,9 +79,9 @@ export async function translateCampaign(required: CampaignTranslationInput, opti
   if (!audience.ok) return audience;
   const adsetMarker = digest({ value: [required.context.scope, target.accountId, target.connectionId, campaign.operationId] }).slice(0, 40);
   const plan = parse({ schema: campaignDeploymentPlanSchema, input: {
-    campaign: { kind: "create-campaign", name: campaign.name, objective: objective.value.objective, specialAdCategories: resolved.specialAdCategories },
+    campaign: { kind: "create-campaign", name: campaign.name, objective: objective.value.objective, ...declaredCategory({ campaign, resolved }) },
     adset: { kind: "create-adset", name: `${campaign.name} [om:${adsetMarker}]`, campaignId: { from: "campaign" },
-      targeting: { ...audience.value.targeting, age_min: ages?.min ?? resolved.ageMin, age_max: ages?.max ?? resolved.ageMax, ...exclusions(options.data?.excludedAudienceIds) },
+      targeting: { ...audience.value.targeting, ...reviewedAges({ campaign, resolved }), ...exclusions(options.data?.excludedAudienceIds) },
       billingEvent: "IMPRESSIONS", optimizationGoal: objective.value.optimizationGoal, ...(objective.value.promotedObject ? { promotedObject: objective.value.promotedObject } : {}), ...(target.lifetimeBudget ? { lifetimeBudgetMinor: target.lifetimeBudget.minorUnits } : { dailyBudgetMinor: target.dailyBudget?.minorUnits }), schedule: schedule.data },
     ...(ads.length === 1 ? { ad: ads[0] } : { ads }),
   } });
@@ -89,9 +92,25 @@ export async function translateCampaign(required: CampaignTranslationInput, opti
   const radius = targeting.custom_locations?.map(location => `${location.radius} km around ${location.latitude}, ${location.longitude}`).join(", ");
   const effectiveGeography = radius ?? targeting.countries?.join(", ") ?? `Postal keys ${targeting.zips!.map(zip => zip.key).join(", ")}`;
   return { ...plan, review: { state: "paused", ...amount,
-    window, ages: { min: targeting.age_min, max: targeting.age_max }, ...audience.value.review, geography: effectiveGeography + exclusionLabel(targeting.excluded_custom_audiences) } };
+    window, ages: { min: targeting.age_min, max: targeting.age_max }, ...audience.value.review, ...(campaign.specialCategory && { specialCategory: campaign.specialCategory }), geography: effectiveGeography + exclusionLabel(targeting.excluded_custom_audiences) } };
 }
 
+function audienceFacts({ audience }: CampaignTranslationInput["campaign"]): AudienceFacts {
+  const { ageRange: ages, gender, interests, localTargeting, countries } = audience;
+  return { ages, gender: gender !== undefined, interests: interests !== undefined, postal: localTargeting?.kind === "postal",
+    radiusKm: localTargeting?.kind === "radius" ? localTargeting.radiusKm : undefined, countries };
+}
+/** Meta also wants the countries a declared category applies to; an undeclared campaign is unchanged. */
+function declaredCategory({ campaign, resolved }: { campaign: CampaignTranslationInput["campaign"]; resolved: ResolvedMetadata }) {
+  if (!campaign.specialCategory) return { specialAdCategories: resolved.specialAdCategories };
+  return { specialAdCategories: [metaSpecialCategories[campaign.specialCategory]], specialAdCategoryCountry: [...campaign.audience.countries].sort() };
+}
+/** Housing, employment and financial ads are sent as 18-65 whatever the account default is. */
+function reviewedAges({ campaign, resolved }: { campaign: CampaignTranslationInput["campaign"]; resolved: ResolvedMetadata }): { age_min: number; age_max: number } {
+  const { specialCategory, audience: { ageRange } } = campaign;
+  if (ageRange) return { age_min: ageRange.min, age_max: ageRange.max };
+  return specialCategory && specialCategory !== "politics" ? { age_min: 18, age_max: 65 } : { age_min: resolved.ageMin, age_max: resolved.ageMax };
+}
 /** People in these custom audiences are not shown the ads; sorted so the readback compares exactly. */
 function exclusions(ids: string | undefined): { excluded_custom_audiences?: { id: string }[] } {
   return ids === undefined ? {} : { excluded_custom_audiences: [...new Set(ids.split(","))].sort().map(id => ({ id })) };
