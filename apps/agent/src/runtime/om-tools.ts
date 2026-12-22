@@ -1,10 +1,11 @@
 /** Shared OM tool and approval continuation for provider turns and native CLI MCP calls. */
 import { z } from 'zod';
-import { boundedJsonSchema, idSchema, agentPluginUsageItemSchema, addonSummarySchema, confirmationCardSchema, operationPollSchema, parseBoundary, postGuardName, toolFailureDetailSchema, toolFailureDetails, toolFailureReasons, toolDisplayNameSchema, toolCallSchema, toolOperationSchema, toolResultSchema } from '@open-marketing/contracts';
+import { boundedJsonSchema, idSchema, agentPluginUsageItemSchema, addonSummarySchema, confirmationCardSchema, operationPollSchema, parseBoundary, postGuardName, toolFailureDetailSchema, toolFailureDetails, toolFailureReasons, toolDisplayNameSchema, toolCallSchema, toolImageOutputSchema, toolOperationSchema, toolResultSchema } from '@open-marketing/contracts';
 import type { AgentPluginUsageItem, AppError, ClockPort, ConfirmationCard, IdPort, RunEvent, StartRunRequest, ToolCall, ToolDescriptor, ToolOperation, ToolResult, ToolResultPayload } from '@open-marketing/contracts';
 import type { ProviderToolCall, ProviderToolResult } from '@jini-ai/agent-runtime/providers/tool-turn';
 import { META_TOOLS } from '@jini-ai/mcp';
 import type { ModelClient, ModelToolReply } from '../ports.js';
+type CompletedResult = Extract<ToolResult, { status: 'completed' }>;
 interface ToolState { request: StartRunRequest; signal: AbortSignal; tools: readonly ToolDescriptor[] }
 interface ToolDependencies { client: ModelClient; clock: ClockPort; ids: IdPort }
 interface ToolExecution {
@@ -66,14 +67,22 @@ function deliveredSource(required: { call: ProviderToolCall; target: ToolCall; d
     return guidanceSourceSchema.safeParse(required.output).data?.source;
 }
 
-function deliverResult(required: ToolExecution & { call: ProviderToolCall; target: ToolCall; direct: boolean; completed: Extract<ToolResult, { status: 'completed' }> }): ProviderToolResult {
+/** Show a picture to the model as an image. The saved conversation keeps only its text, because the picture would fill the history. */
+function modelContent({ completed }: { completed: CompletedResult }): { content: ProviderToolResult['content']; result: CompletedResult } {
+    const picture = toolImageOutputSchema.safeParse(completed.output).data;
+    if (!picture) return { content: JSON.stringify(completed.output), result: completed };
+    const { image, text } = picture;
+    return { content: [{ type: 'text', text }, { type: 'image', ...image }], result: { ...completed, output: { text } } };
+}
+
+function deliverResult(required: ToolExecution & { call: ProviderToolCall; target: ToolCall; direct: boolean; completed: CompletedResult }): ProviderToolResult {
     if (!required.isActive({})) throw new Error('Model tool unavailable');
     const source = deliveredSource({ ...required, output: required.completed.output });
     if (source && required.state.request.excludedAgentPluginIds?.includes(source.id)) {
         return publishToolFailure({ emit: required.emit, operationId: required.target.operationId, status: 'failed', code: 'forbidden', reason: 'Plugin guidance is excluded in this conversation.' });
     }
-    const content = JSON.stringify(required.completed.output);
-    required.emit({ kind: 'tool_result', payload: { type: 'tool_result', operationId: required.target.operationId, result: required.completed } });
+    const { content, result } = modelContent({ completed: required.completed });
+    required.emit({ kind: 'tool_result', payload: { type: 'tool_result', operationId: required.target.operationId, result } });
     const plugin = source && agentPluginUsageItemSchema.safeParse({ id: source.id, name: source.name }).data;
     if (plugin) required.pluginUsed?.(plugin);
     return { content };

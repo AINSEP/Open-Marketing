@@ -347,7 +347,7 @@ export function createCatalogMediaEffects(required: { stateRoot: string; clock: 
 
 type CatalogImagePipeline = Sharp;
 /** Jini's Sharp adapter has no pixel/deadline options; configure its optional codec peer here. */
-function catalogImagePipeline(required: { bytes: Uint8Array; maxPixels: number }): CatalogImagePipeline {
+export function catalogImagePipeline(required: { bytes: Uint8Array; maxPixels: number }): CatalogImagePipeline {
     const require = createRequire(import.meta.url);
     const sharp = createRequire(require.resolve('@jini-ai/cms/media/node'))('sharp') as typeof import('sharp').default;
     return sharp(required.bytes, { limitInputPixels: required.maxPixels, failOn: 'warning' }).timeout({ seconds: 10 });

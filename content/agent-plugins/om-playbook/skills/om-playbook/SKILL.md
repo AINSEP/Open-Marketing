@@ -98,7 +98,7 @@ For counts, totals, rates or a chart from a CSV or Excel file, call `spreadsheet
 3. Draw charts as inline SVG from the checked figures. Label both axes with the real column or metric name and its unit, such as "Week starting" and "Spend (USD)". Do not write "X", "Y" or "Value". Start bar charts at zero, draw heights in proportion to the values, and print the values when there are few. Scripts do not run on slides.
 4. Use an image from the Library as `<img src="LIB:<media id>" alt="…">`.
 5. Add the remaining slides with `om_deck_add_slide`, one per call. Pass the deck ID and the `revision` returned by the previous call. If a call says that the deck changed, read it again with `om_deck_get` and retry on the new revision, so that the user's own edits stay.
-6. Read the finished deck once with `om_deck_get` and compare its figures with the query results. You cannot see the drawn slides, so do not claim that you checked how they look.
+6. Read the finished deck once with `om_deck_get` and compare its figures with the query results. Then look at each slide with `om_deck_capture` (deck ID, current `revision`, `slideId`). Fix text that is cut off, overlaps or is hard to read, and look at that slide again. It needs Google Chrome on this computer. If you could not look, say so; do not claim that you checked how the slides look.
 7. Give the user the deck as a link, `[<deck title>](#/slides/<slug>)`, with the slug from the result. They can edit it there while you keep working on it.
 8. For a file, call `om_deck_export` with `format: "pdf"` or `"pptx"`. It saves the file to the Library. Link to the returned path. Export needs Google Chrome on this computer. If the result says that it is missing, pass on that message.
 
