@@ -1,0 +1,22 @@
+{
+  "id": "docs",
+  "title": "Docs",
+  "summary": "Write and edit documents stored in this workspace.",
+  "explanation": "Open Docs for written documents. List them with om_doc_list and read one with om_doc_read before changing it. Create with om_doc_create, then change parts with om_doc_replace_section, om_doc_replace_text or om_doc_insert. Export with om_doc_export. Changes can be reversed with om_doc_undo.",
+  "tools": [
+    "om_doc_list",
+    "om_doc_read",
+    "om_doc_create",
+    "om_doc_edit",
+    "om_doc_insert",
+    "om_doc_replace_section",
+    "om_doc_replace_text",
+    "om_doc_format",
+    "om_doc_rename",
+    "om_doc_duplicate",
+    "om_doc_undo",
+    "om_doc_export",
+    "om_doc_trash"
+  ],
+  "approval": "Editing and undo need no approval. Deleting shows a card."
+}

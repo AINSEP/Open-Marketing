@@ -5,7 +5,7 @@ import { z } from 'zod';
 import { browserActionSchema, browserBackendFormSchema, browserBackendListSchema, browserCommitSchema, browserOwnerStateSchema, browserRefusal, browserConditionSchema, browserHandoffRequestSchema, browserLookRequestSchema,
     browserTabIdSchema, browserTabsRequestSchema, idSchema, parseBoundary, postGuardName, postGuardSchema, postingAccountSchema } from '@open-marketing/contracts';
 import type { BrowserCapabilities, CallContext, Outcome, PostGuardRequest } from '@open-marketing/contracts';
-import { postingReviewSchema, postingReviewText, type BrowserService, type BrowserDownloadHandoff } from '@open-marketing/browser';
+import { postingReviewSchema, postingReviewText, type BrowserService, type BrowserDownloadHandoff, type BrowserSettings } from '@open-marketing/browser';
 import { mediaFolderNameSchema } from '@open-marketing/media-library';
 import { fitsToolOutput, toolInputSchema, toolOutputMaxBytes } from './om-tool-schema.js';
 import type { OmToolDefinition, OmToolPolicy } from './om-tool-types.js';
@@ -15,6 +15,7 @@ import { postGuardPolicy, postGuardTool } from './post-guard-tool.js';
 
 /** Composition supplies the service and the selected backend's declared capabilities (an error message when none is usable). */
 export type BrowserToolBinding = { service: BrowserService; capabilities(required: { context: CallContext }): Promise<Outcome<BrowserCapabilities>>;
+    effectiveBackend?(input: { context: CallContext; settings: BrowserSettings }): Promise<{ backendPluginId: string | null; reason: string }>;
     downloads?: BrowserDownloadHandoff;
     setPostingAccount?(required: { context: CallContext } & z.infer<typeof postingAccountInput>): Promise<Outcome<void>>;
     credentialTool?: OmToolDefinition;
@@ -189,7 +190,7 @@ function oversizedBrowserResult(): Outcome<never> {
 function statePage({ state, after }: { state: z.infer<typeof browserOwnerStateSchema>; after?: string }): Outcome<unknown> {
     if (after === undefined && fitsToolOutput({ value: state })) return { ok: true, value: state };
     const sites = Object.keys(state.settings.sites).sort().filter(origin => after === undefined || origin > after);
-    const summary = { settings: { ...state.settings, sites: {} }, tabs: state.tabs.map(({ tabId, controller }) => ({ tabId, controller })) };
+    const summary = { effectiveBackend: state.effectiveBackend, settings: { ...state.settings, sites: {} }, tabs: state.tabs.map(({ tabId, controller }) => ({ tabId, controller })) };
     // Reserve enough space to repeat the last origin as the continuation.
     let bytes = Buffer.byteLength(JSON.stringify(summary)) + 3100;
     const page: [string, 'read' | 'block'][] = [];
@@ -211,12 +212,15 @@ function readSpecs({ binding }: { binding: BrowserToolBinding }): ToolSpec[] {
 Use when: You want to see which browser is selected, whether it is stopped, or who controls the open tabs.
 Don't use when: You need to switch backends or change a rule — use om_browser_settings instead.
 Arguments: For a paged site list pass nextAfter as after. Large results omit individual tab origins.
-Returns: A settings and tabs snapshot. Use settings to check the selected backend and stopped state.
+Returns: The effective backend and why it was chosen, saved settings, and tabs.
 Side effects: None; read-only.
 Fails when: The settings cannot be loaded (unavailable) or the state page exceeds the tool output limit (limit_exceeded).`,
             async invoke({ context, value, signal }) {
                 const result = await binding.service.state({ context }, { signal });
-                const parsed = result.ok ? parseBoundary({ schema: browserOwnerStateSchema, input: result.value }) : result;
+                if (!result.ok) return result;
+                const effectiveBackend = await binding.effectiveBackend?.({ context, settings: result.value.settings });
+                const parsed = parseBoundary({ schema: browserOwnerStateSchema,
+                    input: { ...result.value, ...(effectiveBackend && { effectiveBackend }) } });
                 return parsed.ok ? statePage({ state: parsed.value, ...(value as z.infer<typeof stateQuery>) }) : parsed;
             } },
         { name: readNames.list, policy: 'read', schema: empty, description: `List the browser backends available in this workspace.

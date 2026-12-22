@@ -45,7 +45,7 @@
         {
           "name": "execute_readonly_delegated_tool",
           "input": {
-            "toolId": "addon_agent_plugin_415d08de71e1e16fa54b5eff4a004fbc",
+            "toolId": "addon_agent_plugin_snapchat_ads_415d08de",
             "input": {"skill": "snapchat-ads"}
           }
         }
@@ -53,7 +53,7 @@
     },
     {
       "text": ["I read the installed snapchat-ads guidance."],
-      "after": "addon_agent_plugin_415d08de71e1e16fa54b5eff4a004fbc",
+      "after": "addon_agent_plugin_snapchat_ads_415d08de",
       "resultIncludes": ["name: snapchat-ads"]
     },
     {
@@ -61,7 +61,7 @@
         {
           "name": "execute_readonly_delegated_tool",
           "input": {
-            "toolId": "addon_agent_plugin_fee5781a1132abfdf78bda67ffafac8b",
+            "toolId": "addon_agent_plugin_tiktok_ads_fee5781a",
             "input": {"skill": "tiktok-ads"}
           }
         }
@@ -69,7 +69,7 @@
     },
     {
       "text": ["I read the installed tiktok-ads guidance."],
-      "after": "addon_agent_plugin_fee5781a1132abfdf78bda67ffafac8b",
+      "after": "addon_agent_plugin_tiktok_ads_fee5781a",
       "resultIncludes": ["name: tiktok-ads"]
     },
     {
@@ -77,7 +77,7 @@
         {
           "name": "execute_readonly_delegated_tool",
           "input": {
-            "toolId": "addon_agent_plugin_798be158564187de1fe3f78be0dec872",
+            "toolId": "addon_agent_plugin_twilio_sms_798be158",
             "input": {"skill": "twilio-sms"}
           }
         }
@@ -85,7 +85,7 @@
     },
     {
       "text": ["I read the installed twilio-sms guidance."],
-      "after": "addon_agent_plugin_798be158564187de1fe3f78be0dec872",
+      "after": "addon_agent_plugin_twilio_sms_798be158",
       "resultIncludes": ["name: twilio-sms"]
     },
     {
@@ -93,7 +93,7 @@
         {
           "name": "execute_readonly_delegated_tool",
           "input": {
-            "toolId": "addon_agent_plugin_b611cb72a0129d5e9f704c6742ae1a4e",
+            "toolId": "addon_agent_plugin_vk_ads_b611cb72",
             "input": {"skill": "vk-ads"}
           }
         }
@@ -101,7 +101,7 @@
     },
     {
       "text": ["I read the installed vk-ads guidance."],
-      "after": "addon_agent_plugin_b611cb72a0129d5e9f704c6742ae1a4e",
+      "after": "addon_agent_plugin_vk_ads_b611cb72",
       "resultIncludes": ["name: vk-ads"]
     },
     {
@@ -109,7 +109,7 @@
         {
           "name": "execute_readonly_delegated_tool",
           "input": {
-            "toolId": "addon_agent_plugin_fb37f51e296b1ecc646c8f372283523c",
+            "toolId": "addon_agent_plugin_whatsapp_business_fb37f51e",
             "input": {"skill": "whatsapp-business"}
           }
         }
@@ -117,7 +117,7 @@
     },
     {
       "text": ["I read the installed whatsapp-business guidance."],
-      "after": "addon_agent_plugin_fb37f51e296b1ecc646c8f372283523c",
+      "after": "addon_agent_plugin_whatsapp_business_fb37f51e",
       "resultIncludes": ["name: whatsapp-business"]
     },
     {
@@ -125,7 +125,7 @@
         {
           "name": "execute_readonly_delegated_tool",
           "input": {
-            "toolId": "addon_agent_plugin_d6d1095af9b54800ce11b3913cf7625f",
+            "toolId": "addon_agent_plugin_x_ads_d6d1095a",
             "input": {"skill": "x-ads"}
           }
         }
@@ -133,14 +133,14 @@
     },
     {
       "text": ["I read the installed x-ads guidance."],
-      "after": "addon_agent_plugin_d6d1095af9b54800ce11b3913cf7625f",
+      "after": "addon_agent_plugin_x_ads_d6d1095a",
       "resultIncludes": ["name: x-ads"]
     }
   ],
   "expect": {
     "calls": [
       {
-        "name": "addon_agent_plugin_415d08de71e1e16fa54b5eff4a004fbc",
+        "name": "addon_agent_plugin_snapchat_ads_415d08de",
         "input": {"skill": "snapchat-ads"},
         "result": {
           "status": "completed",
@@ -148,7 +148,7 @@
         }
       },
       {
-        "name": "addon_agent_plugin_fee5781a1132abfdf78bda67ffafac8b",
+        "name": "addon_agent_plugin_tiktok_ads_fee5781a",
         "input": {"skill": "tiktok-ads"},
         "result": {
           "status": "completed",
@@ -156,7 +156,7 @@
         }
       },
       {
-        "name": "addon_agent_plugin_798be158564187de1fe3f78be0dec872",
+        "name": "addon_agent_plugin_twilio_sms_798be158",
         "input": {"skill": "twilio-sms"},
         "result": {
           "status": "completed",
@@ -164,7 +164,7 @@
         }
       },
       {
-        "name": "addon_agent_plugin_b611cb72a0129d5e9f704c6742ae1a4e",
+        "name": "addon_agent_plugin_vk_ads_b611cb72",
         "input": {"skill": "vk-ads"},
         "result": {
           "status": "completed",
@@ -172,7 +172,7 @@
         }
       },
       {
-        "name": "addon_agent_plugin_fb37f51e296b1ecc646c8f372283523c",
+        "name": "addon_agent_plugin_whatsapp_business_fb37f51e",
         "input": {"skill": "whatsapp-business"},
         "result": {
           "status": "completed",
@@ -183,7 +183,7 @@
         }
       },
       {
-        "name": "addon_agent_plugin_d6d1095af9b54800ce11b3913cf7625f",
+        "name": "addon_agent_plugin_x_ads_d6d1095a",
         "input": {"skill": "x-ads"},
         "result": {
           "status": "completed",

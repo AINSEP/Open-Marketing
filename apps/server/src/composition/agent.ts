@@ -116,7 +116,8 @@ async function stopChild(required: { child: ChildProcess; directory: string; run
 export function createNodeAgentEffects(required: { projectRoot: string; stateRoot: string; ids: IdPort; hostEnvironment?: Readonly<Record<string, string | undefined>>; externalDriverDirectory?: string }): AgentEffects {
     if (required.externalDriverDirectory && (process.env.NODE_ENV === 'production' || process.env.JINI_PACKAGED === '1' || process.versions.electron))
         throw new Error('External driver requires an unpackaged fixture host');
-    const hostEnvironment = { ...agentProviderEnvironment({ env: required.hostEnvironment ?? {} }), ...agentHostEnvironment({ env: required.hostEnvironment ?? {} }) };
+    const hostEnvironment = { ...agentProviderEnvironment({ env: required.hostEnvironment ?? {} }), ...agentHostEnvironment({ env: required.hostEnvironment ?? {} }),
+        ...windowsRuntimeEnvironment({ env: required.hostEnvironment ?? {}, platform: process.platform }) };
     const runtime: HttpRuntime = { fetch, ids: required.ids, env: {}, deadline: { create({ timeoutMs }) {
         const controller = new AbortController(); const timer = setTimeout(() => controller.abort(), timeoutMs);
         return { signal: controller.signal, dispose: () => clearTimeout(timer) };
@@ -526,6 +527,20 @@ export function createLocalAgent(required: {
 export function agentHostEnvironment(required: { env: Readonly<Record<string, string | undefined>> }): import('@open-marketing/contracts').CliHostEnvironment {
  return cliHostEnvironmentSchema.parse(Object.fromEntries(Object.keys(cliHostEnvironmentSchema.shape).map(key => [key, required.env[key]])));
 }
+
+/** Windows system variables a Node child needs to start: without SystemRoot, Winsock cannot load and the agent
+ * cannot listen; TEMP/TMP and the per-user folders keep tmpdir() and homedir() working. None carries a credential.
+ * Other platforms get nothing, so the POSIX child environment stays the strict projection above.
+ * @example windowsRuntimeEnvironment({ env: { SystemRoot: 'C:\\Windows' }, platform: 'win32' }) // { SystemRoot: 'C:\\Windows' }
+ */
+export function windowsRuntimeEnvironment(required: { env: Readonly<Record<string, string | undefined>>; platform: NodeJS.Platform }): Record<string, string> {
+ if (required.platform !== 'win32') return {};
+ return Object.fromEntries(windowsRuntimeKeys.flatMap(key => {
+  const value = required.env[key];
+  return value && /^[^\0\r\n]{1,32768}$/.test(value) ? [[key, value]] : [];
+ }));
+}
+const windowsRuntimeKeys = ['SystemRoot', 'windir', 'SystemDrive', 'TEMP', 'TMP', 'USERPROFILE', 'APPDATA', 'LOCALAPPDATA', 'ProgramData', 'ProgramFiles', 'PATHEXT', 'COMSPEC'] as const;
 
 /** Operator opt-in for terminal/self-hosted servers: `OM_CLI_PROVIDER_ENV` lists env NAMES (max 16, each passing the shared
  * credential-name predicate; invalid entries are ignored) whose values are copied from the injected host environment into the

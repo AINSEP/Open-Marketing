@@ -3,6 +3,8 @@ import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 import { scriptedCall } from '@jini-ai/mcp';
 import { request as httpRequest } from 'node:http';
+import { existsSync } from 'node:fs';
+import { chromium } from 'playwright-core';
 import { expect, it, vi } from 'vitest';
 import { z } from 'zod';
 import { createSqlCampaignRepo } from '@open-marketing/campaigns';
@@ -139,7 +141,7 @@ it('boots on SQLite, serves built studio, publishes desktop readiness and shares
         expect(native.pragma('journal_mode', { simple: true })).toBe('wal');
         expect(native.pragma('foreign_keys', { simple: true })).toBe(1);
         expect(native.pragma('busy_timeout', { simple: true })).toBe(5000);
-        expect(migrationManifest.slice(-13)).toEqual([
+        expect(migrationManifest.slice(-14)).toEqual([
             { version: 28, feature: 'measure', local: 5, path: 'features/measure/migrations/0005_measurement_grants.sql' },
             { version: 29, feature: 'measure', local: 6, path: 'features/measure/migrations/0006_metrics_partition.sql' },
             { version: 30, feature: 'server', local: 7, path: 'apps/server/migrations/0007_workspace_account_identity.sql' },
@@ -153,8 +155,10 @@ it('boots on SQLite, serves built studio, publishes desktop readiness and shares
             { version: 38, feature: 'server', local: 12, path: 'apps/server/migrations/0012_collections.sql' },
             { version: 39, feature: 'server', local: 13, path: 'apps/server/migrations/0013_reports_audience.sql' },
             { version: 40, feature: 'server', local: 14, path: 'apps/server/migrations/0014_assistant_event_log.sql' },
+            { version: 41, feature: 'server', local: 15, path: 'apps/server/migrations/0015_hosted_connectors.sql' },
         ]);
         expect(native.prepare('SELECT version FROM om_schema_migrations ORDER BY version').all()).toEqual(migrationManifest.map(({ version }) => ({ version })));
+        expect(native.prepare('SELECT id FROM om_connector_vault_migrations').all()).toEqual([{ id: '0000_secrets_vault_schema' }]);
         for (const table of ['contact_subject', 'web_event', 'privacy_request', 'lead', 'lead_stage_event', 'server_alert_notice', 'server_alert_ack', 'measure_metrics_partition', 'measure_metrics_reach', 'brand_revision', 'brand_current', 'server_media_share', 'server_organic_schedule', 'lead_tag_event', 'server_email_draft', 'server_saved_report', 'server_audience_segment']) {
             expect(native.prepare('SELECT name FROM sqlite_master WHERE name=?').get(table)).toEqual({ name: table });
         }
@@ -866,7 +870,13 @@ it('local access listener rejects disallowed fetch sites and content types befor
         const path = '/api/workspace/language';
         expect((await localAccessRequest({ origin, path, headers: { origin, 'sec-fetch-site': 'cross-site' } })).status).toBe(403);
         expect((await localAccessRequest({ origin, path, headers: { origin, 'content-type': 'application/x-www-form-urlencoded' }, body: 'locale=es' })).status).toBe(415);
+        const navigation = { 'sec-fetch-site': 'cross-site', 'sec-fetch-mode': 'navigate', 'sec-fetch-dest': 'document' };
+        for (const [page, headers] of [[path, navigation], ['/', { ...navigation, 'sec-fetch-dest': 'iframe' }], ['/', { ...navigation, origin: 'https://foreign.example' }]] as const) {
+            expect((await localAccessRequest({ origin, path: page, headers })).status).toBe(403);
+        }
         expect(handle).not.toHaveBeenCalled();
+        // A link or an extension may open a Studio page from another site.
+        expect((await localAccessRequest({ origin, path: '/', headers: navigation })).status).toBe(200);
     } finally { await listener.stop({}); await fixture.close(); }
 });
 
@@ -951,6 +961,75 @@ it('local access reopens through its tool and stays open across launch', async (
         expect((await fetch(new URL('/api/status', rebooted.value.studioUrl))).status).toBe(200);
     } finally { await fixture.close(); }
 });
+
+it('opens a single-use bootstrap link in an existing browser tab', async () => {
+    const { fixture, origin, server } = await startLocalAccessFixture();
+    try {
+        const url = new URL(server.studioUrl);
+        const path = url.pathname + url.search;
+        const headers = { 'sec-fetch-site': 'cross-site', 'sec-fetch-mode': 'navigate', 'sec-fetch-dest': 'document' };
+        expect((await localAccessRequest({ origin, path, headers: { ...headers, 'sec-fetch-dest': 'iframe' } })).status).toBe(403);
+        expect((await localAccessRequest({ origin, path, headers, body: '{}' })).status).toBe(403);
+        const accepted = await localAccessRequest({ origin, path, headers });
+        expect(accepted.status).toBe(200);
+        expect(accepted.body).toContain('Continue to Open Marketing');
+        expect(accepted.headers['set-cookie']).toBeDefined();
+        expect((await localAccessRequest({ origin, path, headers })).status).toBe(401);
+    } finally { await fixture.close(); }
+});
+
+const bootstrapChromium = process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH ?? chromium.executablePath();
+it.skipIf(!existsSync(bootstrapChromium))('completes a cross-site bootstrap navigation in Chromium', async () => {
+    const browser = await chromium.launch({ executablePath: bootstrapChromium });
+    const { fixture, origin, server } = await startLocalAccessFixture();
+    try {
+        await lockWithoutCredentials({ origin });
+        const page = await browser.newPage();
+        const initiator = 'http://localhost:9123/';
+        await page.route(initiator, route => route.fulfill({ contentType: 'text/html', body: '<title>Existing tab</title>' }));
+        await page.goto(initiator);
+        await page.evaluate(url => { window.location.href = url; }, server.studioUrl);
+        await page.waitForURL(origin + '/', { timeout: 5000 });
+        expect(await page.title()).toBe('OM fixture studio');
+        expect(await page.evaluate(async () => (await fetch('/api/status')).status)).toBe(200);
+    } finally {
+        await browser.close();
+        await fixture.close();
+    }
+}, 20000);
+
+it('asks again from its own origin when a signed-in owner opens a locked Studio from another site', async () => {
+    const { fixture, origin } = await startLocalAccessFixture();
+    try {
+        await lockWithoutCredentials({ origin });
+        const headers = { accept: 'text/html', 'sec-fetch-site': 'cross-site', 'sec-fetch-mode': 'navigate', 'sec-fetch-dest': 'document' };
+        const landing = await localAccessRequest({ origin, path: '/?tab=a', headers });
+        expect(landing.status).toBe(200);
+        expect(landing.body).toContain('url=/?tab=a&amp;om_landed=1');
+        // A signed-out owner reaches the sign-in page on the second try, so there is no loop.
+        expect((await localAccessRequest({ origin, path: '/?tab=a&om_landed=1', headers })).status).toBe(401);
+        expect((await localAccessRequest({ origin, path: '/', headers: { ...headers, 'sec-fetch-site': 'same-origin' } })).status).toBe(401);
+    } finally { await fixture.close(); }
+});
+
+it.skipIf(!existsSync(bootstrapChromium))('opens a locked Studio for a signed-in owner who follows a link from another site', async () => {
+    const browser = await chromium.launch({ executablePath: bootstrapChromium });
+    const { fixture, origin, server } = await startLocalAccessFixture();
+    try {
+        await lockWithoutCredentials({ origin });
+        const page = await browser.newPage();
+        await page.goto(server.studioUrl);
+        const initiator = 'http://localhost:9123/';
+        await page.route(initiator, route => route.fulfill({ contentType: 'text/html', body: '<title>Existing tab</title>' }));
+        await page.goto(initiator);
+        await page.evaluate(url => { window.location.href = url; }, origin + '/');
+        await page.waitForURL(origin + '/?om_landed=1', { timeout: 5000 });
+        await page.waitForFunction(() => document.title === 'OM fixture studio', undefined, { timeout: 5000 });
+    } finally {
+        await browser.close();
+        await fixture.close();
+    }
+}, 20000);
 
 it('local access rejects cross-site OAuth navigation and presents a same-origin continuation', async () => {
     const { fixture, origin } = await startLocalAccessFixture();

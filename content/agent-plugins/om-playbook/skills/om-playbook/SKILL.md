@@ -3,9 +3,13 @@ name: om-playbook
 description: Find the Open Marketing page, relevant tools, approval rules and current limitations.
 ---
 
-For a clear question about a page or workflow, call `site_guide` with `{"operation":"explain","topic":"<id>"}`, or read the one relevant Playbook reference. Do not do both. For a reference, search `om-playbook` and call its package through `execute_readonly_delegated_tool` with `{"skill":"om-playbook","file":"references/<route>.json"}`. Use the published route without its initial slash or item ID. For example, use `references/media-library.json` for Media or `references/measure.json` for Measure. Calendar, Audience and Reports are available pages with individual references. The legacy `/connect` route opens Add-ons → Agent Plugins. Inbox and Automations are placeholders.
+For a clear question about a page or workflow, call `site_guide` with `{"operation":"explain","topic":"<id>"}`, or read the one relevant Playbook reference. Do not do both. For a reference, search `om-playbook` and call its package through `execute_readonly_delegated_tool` with `{"skill":"om-playbook","file":"references/<route>.json"}`. Use the published route without its initial slash or item ID. For example, use `references/media-library.json` for Media or `references/measure.json` for Measure. Calendar, Audience and Reports are available pages with individual references. The `/connect` route opens the connector catalog, which links to Agent Plugins for ad or social account setup. Inbox and Automations are placeholders.
 
 Search for the actual action with a descriptive phrase. `search_tools` returns tool IDs and argument signatures. On `matched: false`, treat `nearest` as alternatives, not matches. If none fits, stop searching and tell the user the capability is unavailable here. Do not run a different action as a substitute. Use `describe_tool` for exact input schemas, then use the delegated gateway indicated by the command. Use `site_guide` with `{"operation":"overview"}` only when the relevant topic is unclear. The overview is also at `jini://site-guide`. Missing, unavailable and empty are different. Catalog membership is not proof of vendor readiness. Help never authorizes an action or answers a card. The human answers exact spend, post, send and delete cards.
+
+## Find an MCP connector
+
+Use `find_connector` with the app or task name. Present the matching catalog entries with their publisher and verification status and ask the owner which one to use. Wait for the choice, including when only one match is available. The catalog lists options and makes no selection.
 
 ## Use one relevant workflow
 
@@ -114,6 +118,8 @@ Use Docs for briefs, messaging drafts, reports and text that the owner will edit
 ## Work with a spreadsheet
 
 Use Spreadsheets for editable campaign tables and formulas. Open a Library CSV, TSV or XLSX with `om_sheet_import`, or start a blank workbook with `om_sheet_create`. For a saved workbook, use `om_sheet_read_range` with an A1 range and follow `nextOffset` using the same range and revision. For totals, counts, filters or groups in a saved spreadsheet, call `om_sheet_inspect` for the column names and types, then `om_sheet_query` with one SQL `SELECT` over the table `sheet`. Do not page through ranges to add them up. A file attached to the chat uses `spreadsheet_query` instead. If the result is cut short, group the rows or save the full result to the Library with `om_sheet_save_result`. If `om_sheet_inspect` reports uncalculated formulas, a query reads those cells as empty, so say so or compute the figure from the source columns. Inspect how a file represents currency and percentages before treating those cells as numbers. Pass the current revision to `om_sheet_write_cells`. It also takes `suggest: true`, which works as in Docs; `om_sheet_accept` accepts the suggestions when the owner tells you to. Use `om_sheet_export` to save an XLSX or CSV to the Library.
+
+When you calculate from spreadsheet or CSV data, show the recipe or SQL in the answer, including any filters, grouping and formulas needed to reproduce the result. If a script is needed, say so in the answer and explain the method. For example, when modeling which columns predict an outcome, describe the outcome, inputs, model and how you evaluated it.
 
 ## Read and prepare a PDF
 

@@ -317,7 +317,45 @@ describe('Office page route', () => {
             expect(reply).toMatchObject({ status: 404, body: { ok: false, error: { message: expect.stringContaining('Office plugin is not active') } } });
         expect(run).not.toHaveBeenCalled();
     });
+
+    it('reads one fragment for page files asked for together under a shared verdict', async () => {
+        const { page, readFragment } = newestReadFixture();
+        const assets = ['ui/office.css', 'ui/office.js', 'slides/page.js', 'ui/chunk-AB12CD.js', 'ui/office.js'];
+        const [opened, ...served] = await Promise.all([page.page({ context }), ...assets.map(path => page.asset({ context, path }))]);
+        expect(opened?.html).toContain(officeEntryPath);
+        expect(served.map(asset => asset?.contentType)).toEqual(assets.map(() => 'text/javascript; charset=utf-8'));
+        expect(readFragment).toHaveBeenCalledTimes(1);
+    });
+
+    it('does not keep a refused fragment read', async () => {
+        const { page, readFragment } = newestReadFixture();
+        readFragment.mockRejectedValueOnce(new Error('Unsafe agent plugin HTML fragment'));
+        await expect(page.page({ context })).rejects.toThrow('Unsafe agent plugin HTML fragment');
+        await expect(page.asset({ context, path: 'ui/office.js' })).resolves.toMatchObject({ contentType: 'text/javascript; charset=utf-8' });
+        expect(readFragment).toHaveBeenCalledTimes(2);
+    });
 });
+
+/** Like Jini, only the newest fragment read succeeds, and no asset is served until one has finished. */
+function newestReadFixture() {
+    const { reader } = readerFixture();
+    let newest = 0;
+    let admitted = false;
+    const readFragment = vi.fn<PluginPageReader['readFragment']>(async input => {
+        const mine = ++newest;
+        admitted = false;
+        const read = await reader.readFragment(input);
+        if (mine !== newest) throw new Error('Unsafe agent plugin HTML fragment');
+        admitted = true;
+        return read;
+    });
+    const readAsset: PluginPageReader['readAsset'] = async input => {
+        if (!admitted) throw new Error('Unsafe agent plugin HTML fragment');
+        return reader.readAsset(input);
+    };
+    const page = createPluginPage({ reader: { ...reader, readFragment, readAsset }, entryPath: officeEntryPath, assetPrefix: officeAssetPrefix });
+    return { page, readFragment };
+}
 
 describe('bundled Office loader', () => {
     const fragment = { readAgentPluginHtmlFragment: vi.fn(), readAgentPluginAsset: vi.fn() };

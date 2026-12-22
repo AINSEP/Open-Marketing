@@ -24,9 +24,6 @@ function BrandProfileEditor(props: BrandProfileViewProps): ReactElement {
   return <section className="canvas-card brand-profile" aria-label={t("Brand profile")}>
     <div className="canvas-card-body">
       <BrandProfileHeader creative={props.creative} refresh={brand.refresh} disabled={brand.busy || !!brand.watchedCard} />
-      <section aria-label={t("Latest brand revision")}><h3>{t("Latest revision")}</h3><p>{brand.latest ? t('Revision {revision} · {status} · {date}', { revision: numbers.format(brand.latest.revision), status: t(brand.latest.status === 'draft' ? 'draft' : 'confirmed'), date: new Intl.DateTimeFormat(locale, { year: 'numeric', month: 'numeric', day: 'numeric', hour: 'numeric', minute: 'numeric', second: 'numeric' }).format(brand.latest.at) }) : t(props.creative ? 'No draft yet' : 'No revision loaded')}</p></section>
-      <section aria-label={t("Confirmed brand revision")}><h3>{t("Confirmed revision")}</h3><p>{brand.confirmed ? t('Revision {revision} · {name}', { revision: numbers.format(brand.confirmed.revision), name: brand.confirmed.kit.business.name }) : t(props.creative ? 'No brand profile yet' : 'No confirmed profile')}</p>
-      </section>
       <form onSubmit={brand.save}>
         <fieldset disabled={brand.disabled}>
           <legend>{t("Business facts and copy guidance")}</legend>
@@ -44,6 +41,9 @@ function BrandProfileEditor(props: BrandProfileViewProps): ReactElement {
         {brand.watchedCard && <ApprovalCard key={brand.watchedCard.cardId} card={brand.watchedCard} api={props.api} runtime={props.runtime}
         sample={false} humanOnly allowLabel={t('Save draft')} onDecision={brand.onWatchDecision} />}
       </form>
+      <section aria-label={t("Latest brand revision")}><h3>{t("Latest revision")}</h3><p>{brand.latest ? t('Revision {revision} · {status} · {date}', { revision: numbers.format(brand.latest.revision), status: t(brand.latest.status === 'draft' ? 'draft' : 'confirmed'), date: new Intl.DateTimeFormat(locale, { year: 'numeric', month: 'numeric', day: 'numeric', hour: 'numeric', minute: 'numeric' }).format(brand.latest.at) }) : t(props.creative ? 'No draft yet' : 'No revision loaded')}</p></section>
+      <section aria-label={t("Confirmed brand revision")}><h3>{t("Confirmed revision")}</h3><p>{brand.confirmed ? t('Revision {revision} · {name}', { revision: numbers.format(brand.confirmed.revision), name: brand.confirmed.kit.business.name }) : t(props.creative ? 'No brand profile yet' : 'No confirmed profile')}</p>
+      </section>
       {brand.card && <ApprovalCard key={brand.card.cardId} card={brand.card} api={props.api} runtime={props.runtime} sample={false} humanOnly={brand.card.arguments.tool === 'om_brand_save_draft'} />}
       {brand.error && <p role="alert">{brand.error}</p>}
       <p role="status">{brand.notice}</p>

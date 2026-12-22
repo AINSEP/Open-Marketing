@@ -45,7 +45,7 @@
         {
           "name": "execute_readonly_delegated_tool",
           "input": {
-            "toolId": "addon_agent_plugin_1af5db3ed6dee9468ff0b4a28cb6f990",
+            "toolId": "addon_agent_plugin_google_business_profile_1af5db3e",
             "input": {"skill": "google-business-profile"}
           }
         }
@@ -53,7 +53,7 @@
     },
     {
       "text": ["I read the installed google-business-profile guidance."],
-      "after": "addon_agent_plugin_1af5db3ed6dee9468ff0b4a28cb6f990",
+      "after": "addon_agent_plugin_google_business_profile_1af5db3e",
       "resultIncludes": ["name: google-business-profile"]
     },
     {
@@ -61,7 +61,7 @@
         {
           "name": "execute_readonly_delegated_tool",
           "input": {
-            "toolId": "addon_agent_plugin_731eab44c344ed1b2ec71e5b99d6b0da",
+            "toolId": "addon_agent_plugin_higgsfield_media_731eab44",
             "input": {"skill": "higgsfield-media"}
           }
         }
@@ -69,7 +69,7 @@
     },
     {
       "text": ["I read the installed higgsfield-media guidance."],
-      "after": "addon_agent_plugin_731eab44c344ed1b2ec71e5b99d6b0da",
+      "after": "addon_agent_plugin_higgsfield_media_731eab44",
       "resultIncludes": ["name: higgsfield-media"]
     },
     {
@@ -77,7 +77,7 @@
         {
           "name": "execute_readonly_delegated_tool",
           "input": {
-            "toolId": "addon_agent_plugin_aaae0ae2f87df9ba0f61bdb7b3a296cd",
+            "toolId": "addon_agent_plugin_kakao_ads_aaae0ae2",
             "input": {"skill": "kakao-ads"}
           }
         }
@@ -85,7 +85,7 @@
     },
     {
       "text": ["I read the installed kakao-ads guidance."],
-      "after": "addon_agent_plugin_aaae0ae2f87df9ba0f61bdb7b3a296cd",
+      "after": "addon_agent_plugin_kakao_ads_aaae0ae2",
       "resultIncludes": ["name: kakao-ads"]
     },
     {
@@ -93,7 +93,7 @@
         {
           "name": "execute_readonly_delegated_tool",
           "input": {
-            "toolId": "addon_agent_plugin_0cc0cb49cf7fd9b361dfe217f0c1445b",
+            "toolId": "addon_agent_plugin_line_ads_0cc0cb49",
             "input": {"skill": "line-ads"}
           }
         }
@@ -101,7 +101,7 @@
     },
     {
       "text": ["I read the installed line-ads guidance."],
-      "after": "addon_agent_plugin_0cc0cb49cf7fd9b361dfe217f0c1445b",
+      "after": "addon_agent_plugin_line_ads_0cc0cb49",
       "resultIncludes": ["name: line-ads"]
     },
     {
@@ -109,7 +109,7 @@
         {
           "name": "execute_readonly_delegated_tool",
           "input": {
-            "toolId": "addon_agent_plugin_9b618ff24a4e1a32644c6006b6e83df9",
+            "toolId": "addon_agent_plugin_linkedin_ads_9b618ff2",
             "input": {"skill": "linkedin-ads"}
           }
         }
@@ -117,7 +117,7 @@
     },
     {
       "text": ["I read the installed linkedin-ads guidance."],
-      "after": "addon_agent_plugin_9b618ff24a4e1a32644c6006b6e83df9",
+      "after": "addon_agent_plugin_linkedin_ads_9b618ff2",
       "resultIncludes": ["name: linkedin-ads"]
     },
     {
@@ -125,7 +125,7 @@
         {
           "name": "execute_readonly_delegated_tool",
           "input": {
-            "toolId": "addon_agent_plugin_f95f88caa9e19195ced470c94d7e63d7",
+            "toolId": "addon_agent_plugin_meta_ads_f95f88ca",
             "input": {"skill": "meta-ads"}
           }
         }
@@ -133,14 +133,14 @@
     },
     {
       "text": ["I read the installed meta-ads guidance."],
-      "after": "addon_agent_plugin_f95f88caa9e19195ced470c94d7e63d7",
+      "after": "addon_agent_plugin_meta_ads_f95f88ca",
       "resultIncludes": ["name: meta-ads"]
     }
   ],
   "expect": {
     "calls": [
       {
-        "name": "addon_agent_plugin_1af5db3ed6dee9468ff0b4a28cb6f990",
+        "name": "addon_agent_plugin_google_business_profile_1af5db3e",
         "input": {"skill": "google-business-profile"},
         "result": {
           "status": "completed",
@@ -151,7 +151,7 @@
         }
       },
       {
-        "name": "addon_agent_plugin_731eab44c344ed1b2ec71e5b99d6b0da",
+        "name": "addon_agent_plugin_higgsfield_media_731eab44",
         "input": {"skill": "higgsfield-media"},
         "result": {
           "status": "completed",
@@ -162,7 +162,7 @@
         }
       },
       {
-        "name": "addon_agent_plugin_aaae0ae2f87df9ba0f61bdb7b3a296cd",
+        "name": "addon_agent_plugin_kakao_ads_aaae0ae2",
         "input": {"skill": "kakao-ads"},
         "result": {
           "status": "completed",
@@ -170,7 +170,7 @@
         }
       },
       {
-        "name": "addon_agent_plugin_0cc0cb49cf7fd9b361dfe217f0c1445b",
+        "name": "addon_agent_plugin_line_ads_0cc0cb49",
         "input": {"skill": "line-ads"},
         "result": {
           "status": "completed",
@@ -178,7 +178,7 @@
         }
       },
       {
-        "name": "addon_agent_plugin_9b618ff24a4e1a32644c6006b6e83df9",
+        "name": "addon_agent_plugin_linkedin_ads_9b618ff2",
         "input": {"skill": "linkedin-ads"},
         "result": {
           "status": "completed",
@@ -186,7 +186,7 @@
         }
       },
       {
-        "name": "addon_agent_plugin_f95f88caa9e19195ced470c94d7e63d7",
+        "name": "addon_agent_plugin_meta_ads_f95f88ca",
         "input": {"skill": "meta-ads"},
         "result": {
           "status": "completed",

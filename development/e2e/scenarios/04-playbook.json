@@ -48,12 +48,12 @@
       "after": "search_tools"
     },
     {
-      "after": "addon_agent_plugin_79bbca7f9af11edc93336d6111d038a4",
+      "after": "addon_agent_plugin_om_playbook_79bbca7f",
       "calls": [
         {
           "name": "execute_readonly_delegated_tool",
           "input": {
-            "toolId": "addon_agent_plugin_79bbca7f9af11edc93336d6111d038a4",
+            "toolId": "addon_agent_plugin_om_playbook_79bbca7f",
             "input": {
               "skill": "om-playbook",
               "file": "references/media-library.json"
@@ -66,7 +66,7 @@
       "text": [
         "Your images are in Media."
       ],
-      "after": "addon_agent_plugin_79bbca7f9af11edc93336d6111d038a4",
+      "after": "addon_agent_plugin_om_playbook_79bbca7f",
       "resultIncludes": [
         "Media library and rights"
       ]
@@ -83,13 +83,13 @@
             }
           }
         },
-        "name": "addon_agent_plugin_79bbca7f9af11edc93336d6111d038a4",
+        "name": "addon_agent_plugin_om_playbook_79bbca7f",
         "input": {
           "skill": "om-playbook"
         }
       },
       {
-        "name": "addon_agent_plugin_79bbca7f9af11edc93336d6111d038a4",
+        "name": "addon_agent_plugin_om_playbook_79bbca7f",
         "input": {
           "skill": "om-playbook",
           "file": "references/media-library.json"

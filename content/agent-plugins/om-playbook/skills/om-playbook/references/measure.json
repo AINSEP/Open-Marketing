@@ -11,7 +11,8 @@
     "om_measure_creative_fatigue",
     "om_measure_grants_list",
     "om_measure_grant",
-    "om_measure_revoke_grant"
+    "om_measure_revoke_grant",
+    "om_measure_refresh"
   ],
   "approval": "Read evidence without a card. Conversion dispatch requires the narrow server grant and consent rechecks."
 }

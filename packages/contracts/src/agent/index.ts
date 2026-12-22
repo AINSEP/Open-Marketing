@@ -28,7 +28,6 @@ export const eventSubscriptionSchema = z.strictObject({ runId: idSchema, after: 
 export type EventSubscription = z.infer<typeof eventSubscriptionSchema>;
 export interface RunReceipt { readonly runId: string; readonly status: "requested" | "pending" }
 export interface CancellationReceipt { readonly runId: string; readonly status: "requested" | "cancelled" }
-export interface AgentHealth { readonly protocolVersion: 1; readonly ready: boolean; readonly runtime: "unavailable" | "available" }
 
 /** Typed payloads are additive: legacy runEventSchema remains compatible with sandbox events. */
 export const toolDisplayNameSchema = z.string().trim().min(1).max(200).regex(/^[^\p{Cc}\p{Cf}]+$/u);
@@ -143,16 +142,13 @@ export type AgentPluginsPayload = z.infer<typeof agentPluginsPayloadSchema>;
 
 /** Polling is cancellable via the caller's signal. deadlineAt MUST equal the run's deadline. */
 export const operationPollSchema = z.strictObject({ operationId: idSchema, intervalMs: z.number().int().min(1000).max(60000), deadlineAt: epochSchema });
-export type OperationPoll = z.infer<typeof operationPollSchema>;
 
 /** Browser invocations bind one frontend session and invocation ID to the originating run. */
 export const frontendInvocationSchema = z.strictObject({ invocationId: idSchema, runId: idSchema, frontendSessionId: idSchema, operationId: idSchema, name: idSchema, input: boundedJsonSchema });
-export type FrontendInvocation = z.infer<typeof frontendInvocationSchema>;
 export const frontendResultSchema = z.discriminatedUnion("status", [
  z.strictObject({ status: z.literal("completed"), invocationId: idSchema, runId: idSchema, frontendSessionId: idSchema, output: boundedJsonSchema }),
  z.strictObject({ status: z.literal("failed"), invocationId: idSchema, runId: idSchema, frontendSessionId: idSchema, error: appErrorSchema }),
 ]);
-export type FrontendResult = z.infer<typeof frontendResultSchema>;
 export { a2uiSurfacePayloadSchema, type A2uiSurfacePayload } from '../api/index.js';
 /** Rendered is an explicit browser acknowledgement, never inferred from silence. */
 export const surfaceAcknowledgementSchema = z.discriminatedUnion("status", [
@@ -180,15 +176,19 @@ export const cliFailureSchema = z.strictObject({ code: z.literal('unavailable'),
 ]), detail: assistantFailureDetailSchema.optional(), usage: reportedUsageSchema.optional() });
 export type CliFailure = z.infer<typeof cliFailureSchema>;
 
+/** An absolute host path: POSIX `/…`, or on Windows a drive (`C:\…`, `C:/…`) or UNC (`\\server\share`) path.
+ * The agent and its server share one host, so a Windows form only reaches the schema on Windows. */
+const hostAbsolutePath = /^(?:\/|[A-Za-z]:[\\/]|\\\\[^\\/\0\r\n])[^\0\r\n]*$/;
+
 /** Allowlisted host identity only. OM/vendor server credentials cannot be projected into a CLI. */
 export const cliHostEnvironmentSchema = z.strictObject({
  PATH: z.string().min(1).max(32768).regex(/^[^\0\r\n]+$/).optional(),
- HOME: z.string().min(1).max(4096).regex(/^\/[^\0\r\n]*$/).optional(),
+ HOME: z.string().min(1).max(4096).regex(hostAbsolutePath).optional(),
  USER: z.string().min(1).max(256).regex(/^[^\0\r\n]+$/).optional(),
  LANG: z.string().max(256).optional(), LC_ALL: z.string().max(256).optional(), LC_CTYPE: z.string().max(256).optional(),
- CLAUDE_CONFIG_DIR: z.string().max(4096).regex(/^\/[^\0\r\n]*$/).optional(),
- CODEX_HOME: z.string().max(4096).regex(/^\/[^\0\r\n]*$/).optional(),
- XDG_CONFIG_HOME: z.string().max(4096).regex(/^\/[^\0\r\n]*$/).optional(),
+ CLAUDE_CONFIG_DIR: z.string().max(4096).regex(hostAbsolutePath).optional(),
+ CODEX_HOME: z.string().max(4096).regex(hostAbsolutePath).optional(),
+ XDG_CONFIG_HOME: z.string().max(4096).regex(hostAbsolutePath).optional(),
 });
 export type CliHostEnvironment = z.infer<typeof cliHostEnvironmentSchema>;
 

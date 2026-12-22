@@ -5,14 +5,15 @@ import { addonListSchema, boundedJsonSchema, callContextSchema, chartProviderLis
 import type { CallContext, IdPort, Outcome } from '@open-marketing/contracts';
 import type { OmTools, OmToolDefinition } from './om-tools.js';
 import { toolInputSchema } from './om-tool-schema.js';
-import { siteGuideRoutes, type SiteGuideTopic } from './site-guide-references.js';
+import type { SiteGuideTopic } from './site-guide-references.js';
 import { localFailure } from './composition/local-auth.js';
 
-const topicIds = Object.keys(siteGuideRoutes) as SiteGuideTopic[];
-const topicId = z.enum(topicIds);
+/** The playbook's index names the topics, so core only bounds their shape and number. */
+const topicId = idSchema;
+const topicsMax = 100;
 const topicSchema = z.strictObject({ id: topicId, title: z.string().min(1).max(120), summary: z.string().min(1).max(400), explanation: z.string().min(1).max(6000) });
 const catalogTopicSchema = topicSchema.extend({ tools: idSchema.array().min(1).max(20) });
-const catalogSchema = boundedJsonSchema.pipe(z.strictObject({ version: idSchema, topics: catalogTopicSchema.array().min(1).max(topicIds.length) })
+const catalogSchema = boundedJsonSchema.pipe(z.strictObject({ version: idSchema, topics: catalogTopicSchema.array().min(1).max(topicsMax) })
     .refine(catalog => new Set(catalog.topics.map(topic => topic.id)).size === catalog.topics.length, 'Duplicate topic IDs'));
 /** Identity never comes from guide input. @example { operation: 'explain', topic: 'creative' } */
 export const siteGuideInputSchema = z.discriminatedUnion('operation', [
@@ -43,13 +44,13 @@ const factSchema = z.discriminatedUnion('status', [
 type Fact = z.infer<typeof factSchema>;
 const capabilitySchema = z.strictObject({ tool: idSchema, status: z.enum(['connected', 'unavailable']) });
 const resultSchema = boundedJsonSchema.pipe(z.discriminatedUnion('operation', [
-    z.strictObject({ version: idSchema, operation: z.literal('overview'), topics: topicSchema.omit({ explanation: true }).array().max(topicIds.length) }),
+    z.strictObject({ version: idSchema, operation: z.literal('overview'), topics: topicSchema.omit({ explanation: true }).array().max(topicsMax) }),
     z.strictObject({ version: idSchema, operation: z.literal('explain'), topic: topicSchema,
         capabilities: capabilitySchema.array().max(20), facts: factSchema.array().max(3), route: z.enum(['browser', '/addons/agent-plugins', 'settings']).optional() }),
 ]));
 const setupRoutes: Partial<Record<SiteGuideTopic, string>> = { browser: 'browser', 'local-access': 'settings', integrations: '/addons/agent-plugins' };
 
-const factReads: Partial<Record<z.infer<typeof topicId>, readonly string[]>> = {
+const factReads: Partial<Record<SiteGuideTopic, readonly string[]>> = {
     'local-access': [localAccessGetTool], workspaces: ['om_workspace_current'], creative: ['om_allowance_get'], settings: ['om_allowance_get'],
     integrations: ['integrations_list'], addons: ['addons_list', 'om_chart_providers_list'], media: ['om_media_list'],
 };

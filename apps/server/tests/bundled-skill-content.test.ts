@@ -25,6 +25,13 @@ it('sends OAuth sign-in to the owner\'s everyday browser, not OM\'s browser', ()
   expect(connect).not.toMatch(/integrations_oauth_start`\. Open the returned URL with `om_browser_tabs`/);
 });
 
+it('keeps a campaign-level match from being reported as proof about one ad', () => {
+  const skill = read({ path: 'om-playbook/skills/om-playbook/SKILL.md' });
+  const results = skill.slice(skill.indexOf('## Read Campaign Results'), skill.indexOf('## Reuse last week'));
+  expect(results).toContain('do not infer the specific ad from campaign-level attribution');
+  expect(results).toContain('If the requested ad-to-lead link is unverified, leave the stage unchanged and say which link is missing.');
+});
+
 const bundledDirectories = readdirSync(bundledRoot, { withFileTypes: true }).filter(entry => entry.isDirectory()).map(entry => entry.name);
 const localPlugins = bundledDirectories.filter(name => existsSync(new URL(name + '/plugin.json', bundledRoot)));
 const registryPlugins = bundledDirectories.filter(name => existsSync(new URL(name + '/package-source.json', bundledRoot)));
@@ -150,4 +157,11 @@ it.each(['om-playbook', 'strategy-and-brief', 'ad-copy-variants'])('tells %s wri
   const skill = read({ path: 'om-playbook/skills/' + name + '/SKILL.md' });
   expect(skill).toContain('om_brand_confirmed');
   expect(skill).toMatch(/placeholder/i);
+});
+
+it('teaches reproducible CSV analysis through the bundled Playbook', () => {
+  const skill = read({ path: 'om-playbook/skills/om-playbook/SKILL.md' });
+  expect(skill).toMatch(/call `om_sheet_inspect` for the column names and types, then `om_sheet_query`/);
+  expect(skill).toMatch(/show the recipe or SQL in the answer/);
+  expect(skill).toMatch(/If a script is needed, say so in the answer and explain the method/);
 });

@@ -87,7 +87,7 @@
         {
           "name": "execute_readonly_delegated_tool",
           "input": {
-            "toolId": "addon_agent_plugin_91b6da07adf530f8a9710301b4fd94c3",
+            "toolId": "addon_agent_plugin_hubspot_91b6da07",
             "input": {
               "skill": "hubspot"
             }
@@ -109,7 +109,7 @@
           }
         }
       ],
-      "after": "addon_agent_plugin_91b6da07adf530f8a9710301b4fd94c3",
+      "after": "addon_agent_plugin_hubspot_91b6da07",
       "resultIncludes": [
         "name: hubspot"
       ]
@@ -314,7 +314,7 @@
   "expect": {
     "calls": [
       {
-        "name": "addon_agent_plugin_91b6da07adf530f8a9710301b4fd94c3",
+        "name": "addon_agent_plugin_hubspot_91b6da07",
         "input": {
           "skill": "hubspot"
         },

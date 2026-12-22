@@ -1,5 +1,5 @@
 /** SG1 fixtures only: written here, execution belongs to Coordinator/T1. */
-import { readFileSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
 import Database from 'better-sqlite3';
 import { describe, expect, it } from 'vitest';
 import { z } from 'zod';
@@ -116,11 +116,11 @@ describe('OM site guide', () => {
         const f = fixture();
         try {
             // Fixture definitions expose every catalog topic, without executing these reads.
-            for (const name of ['om_media_list', 'om_measure_create_link', 'om_contacts_resolve', 'om_forms_publish', 'integrations_list', 'addons_install', 'om_campaign_save_local', 'om_browser_stop', 'om_leads_list', 'settings.local_access.get']) f.read({ name });
+            for (const name of ['om_media_list', 'om_measure_create_link', 'om_contacts_resolve', 'om_forms_publish', 'integrations_list', 'addons_install', 'om_campaign_save_local', 'om_browser_stop', 'om_leads_list', 'settings.local_access.get', 'om_calendar_list_events', 'om_reports_list', 'assistant_render_ui', 'om_conversations_list', 'addons_list', 'om_doc_list', 'om_deck_list', 'om_sheet_list', 'om_pdf_list']) f.read({ name });
             const result = value({ outcome: await f.call({ operation: 'overview' }) });
             expect(result).toMatchObject({ status: 'completed', output: { version: '1.0.0', operation: 'overview' } });
             const text = JSON.stringify(result);
-            expect(new Set(catalog.topics.map((topic: { id: string }) => topic.id)).size).toBe(17);
+            expect(new Set(catalog.topics.map((topic: { id: string }) => topic.id)).size).toBe(27);
             for (const topic of catalog.topics) { expect(text).toContain(topic.title); expect(text).not.toContain(topic.explanation); }
             expect(f.reads).toEqual([]);
             expect(value({ outcome: await f.services.confirmations.list({ context: owner, query: { limit: 100 } }) }).items).toEqual([]);
@@ -130,7 +130,7 @@ describe('OM site guide', () => {
     it.each([
         undefined, { ...catalog, unexpected: true }, { ...catalog, topics: [catalog.topics[0], catalog.topics[0]] },
         { ...catalog, topics: [{ ...catalog.topics[0], explanation: 'x'.repeat(6001) }] },
-        { ...catalog, topics: Array.from({ length: 17 }, () => catalog.topics[0]) },
+        { ...catalog, topics: Array.from({ length: 27 }, () => catalog.topics[0]) },
         { ...catalog, topics: catalog.topics.map((topic: Record<string, unknown>) => ({ ...topic, explanation: 'x'.repeat(6000) })) },
         { ...catalog, version: 'x'.repeat(300) },
     ])('fails explicitly for missing or malformed catalogs', async malformed => {
@@ -427,4 +427,30 @@ it('explains local access and points to both settings commands', async () => {
             route: 'settings', facts: [{ tool: 'settings.local_access.get', data: { localAccess: 'locked' } }],
         } } });
     } finally { await f.tools.dispose({}); }
+});
+
+it('keeps the rest of the guide when one reference cannot be read', async () => {
+    const reported: string[] = [];
+    const guide = await readSiteGuideReferences({ unreadable: ({ id }) => reported.push(id), read: async ({ path }) => {
+        if (path.endsWith('/docs.json')) return 'not json';
+        return readFileSync(new URL('../../../' + path, import.meta.url), 'utf8');
+    } }) as { topics: { id: string }[] };
+    const ids = guide.topics.map(topic => topic.id);
+    expect(ids).toContain('slides');
+    expect(ids).not.toContain('docs');
+    expect(reported).toEqual(['docs']);
+});
+
+it('lists every playbook reference in the index, as a guide topic or not', async () => {
+    const root = new URL('../../../content/agent-plugins/om-playbook/skills/om-playbook/references/', import.meta.url);
+    const index = JSON.parse(readFileSync(new URL('index.json', root), 'utf8')) as { topics: Record<string, string>; notGuideTopics: string[] };
+    const files = readdirSync(root, { recursive: true, encoding: 'utf8' }).filter(file => file.endsWith('.json') && file !== 'index.json').map(file => file.slice(0, -5));
+    expect(files.sort()).toEqual([...Object.values(index.topics), ...index.notGuideTopics].sort());
+});
+
+it('answers an unknown topic with the topics that exist', async () => {
+    const paths: string[] = [];
+    const result = await readSiteGuideReferences({ topic: 'nothing', read: async ({ path }) => { paths.push(path); return readFileSync(new URL('../../../' + path, import.meta.url), 'utf8'); } }) as { topics: { id: string }[] };
+    expect(result.topics.map(topic => topic.id)).toContain('calendar');
+    expect(paths[0]).toMatch(/\/index\.json$/);
 });

@@ -26,10 +26,11 @@ import { useHashSelection } from '../../shared/ui/hash-selection.hooks.js';
 import { useProjectionRevision } from '../../shared/api/projections.js';
 
 import type { WatchMode } from "../../features/chat-run/index.js";
+import type { ConnectorUiPorts } from '@jini-ai/connectors/react';
 import type { StudioCalendarHost } from "../../pages/calendar/index.js";
 import type { StudioOfficeHost } from "../../pages/office/index.js";
 import { goToRoute } from '../../shared/ui/route-location.js';
-export interface ShellProps { readonly watch?: WatchMode; readonly api: StudioApiPort; readonly runtime: StudioRuntime; readonly navigation: NavigationController; readonly session: ChatSession; readonly appearance?: AppearanceHost; readonly chatDisplay?: import('../../shared/ui/chat-display.js').ChatDisplay; readonly doc?: Document; readonly language?: WorkspaceLanguageProps; readonly charts?: { host: StudioChartHost; revision: number }; readonly calendar?: StudioCalendarHost; readonly office?: StudioOfficeHost; readonly online?: boolean; readonly reconnectVersion?: number; readonly addonRevision?: number }
+export interface ShellProps { readonly watch?: WatchMode; readonly api: StudioApiPort; readonly runtime: StudioRuntime; readonly navigation: NavigationController; readonly session: ChatSession; readonly appearance?: AppearanceHost; readonly chatDisplay?: import('../../shared/ui/chat-display.js').ChatDisplay; readonly doc?: Document; readonly language?: WorkspaceLanguageProps; readonly charts?: { host: StudioChartHost; revision: number }; readonly calendar?: StudioCalendarHost; readonly connectorSignIn?: string; readonly connectorPorts?: Pick<ConnectorUiPorts, 'catalog' | 'installer'>; readonly office?: StudioOfficeHost; readonly online?: boolean; readonly reconnectVersion?: number; readonly addonRevision?: number }
 export interface NavLink { readonly target: StudioNavigationTarget; readonly label: string; readonly icon: string; readonly active: boolean; readonly soon?: string; readonly title?: string; readonly onClick?: (event: MouseEvent<HTMLAnchorElement>) => void }
 export interface NavGroup { readonly label: string; readonly id: string; readonly links: readonly NavLink[]; readonly open: boolean; readonly toggle: () => void }
 const emptyReview = { getSnapshot: () => emptyOperationReview, subscribe: () => () => undefined };
@@ -52,9 +53,9 @@ export function useOperationReview(required: Pick<ShellProps, 'api' | 'runtime' 
   }, [card?.cardId, dialog.props.ref]);
   return { card, dialog, unconfirmedId, browser: card?.arguments.tool === 'om_browser_settings', stopping, stop };
 }
-/** Legacy Connections, Integrations and core Plugins links open the Add-ons pages that own the real controls. */
+/** Legacy Integrations and Plugins links resolve to their Add-ons pages. */
 const addonDestinations: Partial<Record<StudioNavigationTarget, StudioNavigationTarget>> = {
-  connections: "/addons/agent-plugins", "/connect": "/addons/agent-plugins", "/addons/integrations": "/addons/agent-plugins", plugins: "/addons/plugins",
+  "/addons/integrations": "/addons/agent-plugins", plugins: "/addons/plugins",
 };
 function addonDestination({ target }: { target: StudioNavigationTarget }): StudioNavigationTarget {
   return addonDestinations[target] ?? target;
@@ -92,11 +93,12 @@ export function useShell(required: ShellProps) {
   const route = { target };
   const addonTarget: AddonNavigationTarget | null = isAddonTarget(route) ? route.target : null;
   const marketplaceTarget: MarketplaceNavigationTarget | null = isMarketplaceTarget(route) ? route.target : null;
-  const plannedTarget: PlannedNavigationTarget | null = isPlannedTarget(route) ? route.target : null;
+  const connectorTarget = target === "/connect" || target === "connections";
+  const plannedTarget: PlannedNavigationTarget | null = !connectorTarget && isPlannedTarget(route) ? route.target : null;
   const canvasTarget: NavigationTarget | null = isCanvasTarget(route) ? route.target : null;
   const page = ROUTES[target];
   const connection = connectionLabels({ snapshot, error, online: required.online });
-  return { history, target, addonTarget, marketplaceTarget, plannedTarget, canvasTarget, snapshot, session, handoffOperationId, error: t(error), chatOpen, toggleChat, openChat, ...chatEntry, ...pageFocus, sidebar, appearance, page: { ...page, label: t(page.label), description: t(page.description) }, connection: { ...connection, badge: t(connection.badge), sidebar: t(connection.sidebar) }, ...assistant, chatRoute,
+  return { history, target, addonTarget, marketplaceTarget, plannedTarget, connectorTarget, canvasTarget, snapshot, session, handoffOperationId, error: t(error), chatOpen, toggleChat, openChat, ...chatEntry, ...pageFocus, sidebar, appearance, page: { ...page, label: t(page.label), description: t(page.description) }, connection: { ...connection, badge: t(connection.badge), sidebar: t(connection.sidebar) }, ...assistant, chatRoute,
     server: snapshot?.metrics.find(metric => metric.label === 'Server'), refreshSnapshot, allowanceTab, settingsReady };
 
 }
@@ -241,7 +243,7 @@ function useSidebar(required: ShellProps & { target: StudioNavigationTarget; cha
     catch { /* Restricted storage does not disable the visible toggle. */ }
   }, [storage, rail]);
   useSidebarEmptyClickToggle({ doc: required.doc, matchMedia: required.appearance?.matchMedia, navId: "studio-sidebar", toggleRail });
-  const link = ({ route }: { route: StudioNavigationTarget }): NavLink => ({ target: route, icon: ROUTES[route].icon, label: t(ROUTES[route].label), active: route === required.target,
+  const link = ({ route }: { route: StudioNavigationTarget }): NavLink => ({ target: route, icon: ROUTES[route].icon, label: t(ROUTES[route].label), active: route === required.target || (route === "/connect" && required.target === "connections"),
     soon: SOON_TARGETS.has(route) ? t("Soon") : undefined,
     title: effectiveRail ? t(ROUTES[route].label) : undefined,
     onClick: navigationClick({ target: route, navigation: required.navigation, onCurrent: route === '/chat' ? required.focusChat : undefined }),

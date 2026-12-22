@@ -1,3 +1,6 @@
+import { migrate } from '@jini-ai/db/migrate';
+import { secretsVaultMigrations } from '@jini-ai/db/secrets-vault';
+import type { ClockPort } from '@open-marketing/contracts';
 import { PgFoundationError } from '@open-marketing/om-db';
 import { prepareMigrations, type Migration, type MigrationSnapshot } from '../platform/jini-compat/db/src/migrations.js';
 
@@ -43,6 +46,7 @@ export const migrationManifest = [
     { version: 38, feature: 'server', local: 12, path: 'apps/server/migrations/0012_collections.sql' },
     { version: 39, feature: 'server', local: 13, path: 'apps/server/migrations/0013_reports_audience.sql' },
     { version: 40, feature: 'server', local: 14, path: 'apps/server/migrations/0014_assistant_event_log.sql' },
+    { version: 41, feature: 'server', local: 15, path: 'apps/server/migrations/0015_hosted_connectors.sql' },
 ] as const;
 
 /** Load trusted scripts through injected filesystem access; validate the full batch before execution.
@@ -60,4 +64,11 @@ export async function loadMigrations(required: { readSql: (required: { path: str
         migrations.push({ version: entry.version, name: `${entry.feature}-${entry.local}`, sql: await required.readSql({ path: entry.path }) });
     }
     return prepareMigrations({ migrations });
+}
+
+
+/** Initialize the hosted vault before the OM migration that references its rows. */
+export function migrateConnectorVault({ kernel, clock }: { kernel: Parameters<typeof migrate>[0]['kernel']; clock: ClockPort }) {
+    return migrate({ kernel, steps: secretsVaultMigrations, ledgerTable: 'om_connector_vault_migrations' },
+        { clock: { nowMs: () => clock.now({}) } });
 }

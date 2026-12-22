@@ -1,6 +1,7 @@
 {
   "id": "calendar",
   "title": "Calendar",
+  "summary": "Events, reminders and scheduled posts in one workspace calendar.",
   "status": "available",
   "explanation": "Open Calendar for workspace events and reminders. List events with om_calendar_list_events and read the current event with om_calendar_get_event before updating or deleting it. Use om_calendar_create_event for a reminder, with a local start time and the IANA zone from workspace context or an ISO time with an offset. Resolve relative dates using the workspace local date. For organic posts, use om_posts_schedule with a connected publisher, the exact account and content, scheduledAt in UTC epoch milliseconds, and the IANA time zone. Organic post schedules and calendar events are separate records. Explain when the requested destination or format has no admitted publisher. Keep the content as a preview and say that nothing was scheduled or published. Use om_posts_list to check schedules and use om_posts_reschedule or om_posts_cancel with the current schedule ID and revision while queued.",
   "tools": [

@@ -90,6 +90,7 @@ const action = z.discriminatedUnion('do', [
   z.object({ do: z.literal('taskTabIsolation') }),
   z.object({ do: z.literal('handoffRun') }),
   z.object({ do: z.literal('compareWatch') }),
+  z.object({ do: z.literal('connectorFixtureConsent') }),
   z.object({ do: z.literal('connectMatrix'), pluginId: text.optional(), missingClient: z.enum(['meta-ads', 'google-ads', 'linkedin-ads']).optional() }),
   z.object({ do: z.literal('keysUi') }),
   z.object({ do: z.literal('secureClear') }),
@@ -118,7 +119,7 @@ const turn = z.object({ calls: z.array(z.object({ name: text, input: z.json() })
   promptIncludes: text.optional(), resultIncludes: z.array(text).optional() });
 const list = z.array(text).max(40).default([]);
 const scenario = z.object({
-  id: z.string().regex(/^\d\d(?:-[a-z]+)?$/), why: text, guards: text, knownRed: text.optional(), knownRedReason: text.optional(), quarantine: text.optional(), cli: z.literal(true).optional(), hardFixture: z.enum(['browser-trust', 'higgsfield', 'analytics', 'single', 'dual', 'hard3-creative', 'hard3-deployment', 'hard3-attribution', 'hard3-organic', 'hard3-leads']).optional(),
+  id: z.string().regex(/^\d\d(?:-[a-z]+)?$/), why: text, guards: text, knownRed: text.optional(), knownRedReason: text.optional(), quarantine: text.optional(), cli: z.literal(true).optional(), ainsep: z.literal('absent').optional(), hardFixture: z.enum(['browser-trust', 'higgsfield', 'analytics', 'single', 'dual', 'hard3-creative', 'hard3-deployment', 'hard3-attribution', 'hard3-organic', 'hard3-leads']).optional(),
   surfaces: z.array(z.enum(['web', 'desktop'])).min(1).max(2), live: z.union([z.literal(false), z.enum(['web', 'desktop'])]),
   seed: z.array(action).max(20), steps: z.array(action).min(1).max(60), modelTurns: z.array(turn).max(80),
   expect: z.object({ calls: z.array(z.json()).max(60).default([]), forbiddenCalls: list, forbidText: list,
@@ -243,6 +244,7 @@ export async function perform({ ctx, step: raw }) {
     case 'taskTabIsolation': return taskTabIsolation({ ctx });
     case 'handoffRun': return handoffRun({ ctx });
     case 'compareWatch': return compareWatch({ ctx });
+    case 'connectorFixtureConsent': return (await import('./fake-services/hosted-connectors.mjs')).completeHostedConnectorFixture({ ctx });
     case 'connectMatrix': return connectMatrix({ ctx, missingClient: step.missingClient, pluginId: step.pluginId });
     case 'keysUi': return keysUi({ ctx });
     case 'secureClear': return secureClear({ ctx });

@@ -252,3 +252,21 @@ it.each([
   expect(studioWriteOccurrences({ file, source: unsafe })).toEqual([expect.objectContaining({ key: 'POST ' + route + ' [' + field + '=null]' })]);
  }
 });
+
+it('recognizes only the matching Studio connector tool routes', () => {
+ const file = 'apps/studio/src/shared/api/http.ts';
+ const source = `
+   function requestConnectorTool({ name, input, common }) {
+     switch (name) {
+       case 'om_connectors_list': return request({ ...common, path: '/api/connectors/installed', method: 'GET' });
+       case 'connect_connector': return request({ ...common, path: '/api/connectors/connect', method: 'POST', body: input });
+       case 'om_connector_disconnect': return request({ ...common, path: '/api/connectors/disconnect', method: 'POST', body: input });
+     }
+   }
+ `;
+ expect(studioWriteOccurrences({ file, source })).toEqual([]);
+ const wrongTool = source.replace("'connect_connector'", "'unrelated_tool'");
+ expect(studioWriteOccurrences({ file, source: wrongTool })).toEqual([
+   expect.objectContaining({ key: 'POST /api/connectors/connect' }),
+ ]);
+});

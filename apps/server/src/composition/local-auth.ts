@@ -36,16 +36,26 @@ export function localFailure<T>(required: { code?: AppError['code']; message: st
     return { ok: false, error: { code: required.code ?? 'unavailable', message: required.message, retryable: false } };
 }
 
+/** Windows has no POSIX mode bits: Node reports 0666 and chmod only toggles read-only. There, the
+ * per-user state root's ACL keeps the file private, so only POSIX platforms check for exactly 0600. */
+export function privateModeHolds(required: { mode: number; platform: NodeJS.Platform }): boolean {
+    return required.platform === 'win32' || (required.mode & 0o777) === 0o600;
+}
+
 /** Read at most maxBytes+1 bytes, rejecting symlinks and non-files before buffering.
- * Private files must have exactly 0600 permissions. Native failures are mapped by the caller.
+ * Private files must have exactly 0600 permissions where POSIX modes exist. Native failures are mapped by the caller.
  * @complexity O(b) time/space for b <= maxBytes+1; one open/read/close.
  */
-export async function readLocalFile(required: { fs: LocalFilesystem; path: string; maxBytes: number; private?: true }): Promise<Buffer> {
+export async function readLocalFile(
+    required: { fs: LocalFilesystem; path: string; maxBytes: number; private?: true },
+    optional: { platform?: NodeJS.Platform } = {},
+): Promise<Buffer> {
     const file = await required.fs.open(required.path, constants.O_RDONLY | constants.O_NOFOLLOW);
     try {
         const stat = await file.stat();
         if (!stat.isFile() || stat.size > required.maxBytes) throw new RangeError('Invalid local file size or type');
-        if (required.private && (stat.mode & 0o777) !== 0o600) throw new RangeError('Local credential file must be 0600');
+        if (required.private && !privateModeHolds({ mode: stat.mode, platform: optional.platform ?? process.platform }))
+            throw new RangeError('Local credential file must be 0600');
         const buffer = Buffer.alloc(stat.size + 1);
         let total = 0;
         while (total < buffer.length) {
@@ -188,6 +198,30 @@ export function ownerSignInRequired({ request, message }: { request: HttpRequest
 </main></html>` };
 }
 
+/** Commit a document at the listener origin before navigating with a Strict cookie. */
+function crossSiteBootstrapLanding({ request }: { request: HttpRequest }): boolean {
+    const site = request.headers?.['sec-fetch-site'];
+    return site === 'cross-site' || site === 'same-site';
+}
+
+function landingResponse({ target, headers }: { target: string; headers: Record<string, string> }): HttpResponse {
+    return { status: 200, contentType: 'text/html; charset=utf-8',
+        headers: { ...headers, 'content-security-policy': "default-src 'none'; frame-ancestors 'none'" },
+        body: `<!doctype html><html lang="en"><meta charset="utf-8"><meta http-equiv="refresh" content="0;url=${target}"><title>Open Marketing</title><a href="${target}">Continue to Open Marketing</a></html>` };
+}
+
+const landedParam = 'om_landed';
+
+/** A page opened from another site arrives without the Strict cookie, even when the owner is signed in. Ask
+ * again from this origin, once: the marker stops a second landing, and keeps the request from being a reload. */
+export function crossSiteSignInLanding({ request }: { request: HttpRequest }): HttpResponse | undefined {
+    if (!crossSiteBootstrapLanding({ request }) || request.headers?.['sec-fetch-mode'] !== 'navigate') return undefined;
+    if (request.method !== 'GET' || request.path.startsWith('/api/') || request.query?.[landedParam] !== undefined) return undefined;
+    const query = new URLSearchParams({ ...request.query, [landedParam]: '1' });
+    return landingResponse({ target: '/' + request.path.replace(/^[/\\]+/, '').replace(/["<>&]/g, encodeURIComponent) + '?' + query.toString().replaceAll('&', '&amp;'),
+        headers: { 'cache-control': 'no-store' } });
+}
+
 /** The launch link is single-use. Browser and external credentials have separate audiences. */
 export function createLocalAuth(required: {
     clock: ClockPort; bootstrapToken: string; studioToken: string; mcpToken: string; mode(): 'open' | 'locked';
@@ -211,9 +245,9 @@ export function createLocalAuth(required: {
             && sameToken({ expected: bootstrap, candidate: input.request.query?.token });
         if (!valid) return ownerSignInRequired({ request: input.request, message: 'Bootstrap is invalid, expired or already used' });
         used = true;
-        return { status: 303, body: '', contentType: 'text/plain; charset=utf-8', headers: {
-            location: '/', 'set-cookie': ownerCookie(input), 'referrer-policy': 'no-referrer',
-        } };
+        const headers = { 'set-cookie': ownerCookie(input), 'referrer-policy': 'no-referrer', 'cache-control': 'no-store' };
+        if (crossSiteBootstrapLanding(input)) return landingResponse({ target: '/', headers });
+        return { status: 303, body: '', contentType: 'text/plain; charset=utf-8', headers: { ...headers, location: '/' } };
     }
 
     return {

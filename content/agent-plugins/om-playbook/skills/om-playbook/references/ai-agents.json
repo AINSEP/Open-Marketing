@@ -1,0 +1,10 @@
+{
+  "id": "ai-agents",
+  "title": "AI Agents",
+  "summary": "Choose which AI does the work and see installed add-ons.",
+  "explanation": "Open AI Agents to choose which AI does the work. Sign-ins for those AI tools are completed by the person, never by the assistant. The page also lists installed add-ons, which addons_list reads. To add more, use Plugins or Marketplace.",
+  "tools": [
+    "addons_list"
+  ],
+  "approval": "Choosing an AI is the person's setting; sign-ins are theirs."
+}

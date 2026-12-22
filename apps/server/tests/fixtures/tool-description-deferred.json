@@ -87,10 +87,10 @@
         "page.wait_for"
     ],
     "jini-guide": [
-        "addon_agent_plugin_5152790e278eb89039f8bfaa354b944e",
-        "addon_agent_plugin_5cc3f82838ba7260203e4590ce03d00e",
-        "addon_agent_plugin_731eab44c344ed1b2ec71e5b99d6b0da",
-        "addon_agent_plugin_a1f88ed96997755f9cd591bb26d8e108",
-        "addon_agent_plugin_eb2bfd49b36e1ae41253c74bd57dabe4"
+        "addon_agent_plugin_calendar_5152790e",
+        "addon_agent_plugin_office_5cc3f828",
+        "addon_agent_plugin_higgsfield_media_731eab44",
+        "addon_agent_plugin_google_workspace_a1f88ed9",
+        "addon_agent_plugin_spreadsheets_eb2bfd49"
     ]
 }

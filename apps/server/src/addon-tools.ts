@@ -155,9 +155,9 @@ Fails when: The setup or status service is unavailable (unavailable), or the loo
 export const integrationConnectHelp = { page: '/addons/integrations', cli: 'om integrations connect --token-stdin' } as const;
 
 export const addonGuidanceInput = z.strictObject({ skill: idSchema.optional().describe('Exact skill name listed on the package’s guidance tool.'),
-    file: z.string().min(1).max(256).optional().describe('Reference file to read for the selected agent plugin skill, such as references/<route>.json. A wrong path returns the ones that exist.') });
+    file: z.string().min(1).max(256).optional().describe('Reference file to read for the selected agent plugin skill, such as references/<route>.json or a .md guide the instructions name. A wrong path returns the ones that exist.') });
 /** The only package files guidance hands out; anything else is answered with this list. */
-export const guidanceFile = /^references\/(?:[a-z0-9-]+\/)*[a-z0-9-]+\.json$/;
+export const guidanceFile = /^references\/(?:[a-z0-9-]+\/)*[a-z0-9-]+\.(?:json|md)$/;
 
 const addonSkillMetadata = z.object({ name: idSchema, description: z.string().max(4096) });
 const sourceKinds = { skill: 'Standalone skill', plugin: 'Plugin', 'agent-plugin': 'Agent plugin' } as const;
@@ -261,7 +261,7 @@ export async function loadAddonToolSources(required: { context: CallContext; dep
                 return metadata.success ? [metadata.data] : [];
             });
             const description = [sourceKinds[addon.kind] + ': ' + addon.name + ' (' + addon.id + ')',
-                skills.length ? 'Pass the skill name in input.skill. For an agent plugin, pass input.file to read one references/<route>.json file. Skills: ' + skills.map(skill => skill.name).join(', ') : '',
+                skills.length ? 'Pass the skill name in input.skill. For an agent plugin, pass input.file to read one references/ file (.md or .json) that the instructions name. Skills: ' + skills.map(skill => skill.name).join(', ') : '',
                 ...skills.map(skill => skill.description), addon.description].filter(Boolean).join('\n').slice(0, 4096);
             const parsed = parseBoundary({ schema: addonToolSourceSchema, input: { id: sourceName({ addon }), name: sourceName({ addon }),
                 kind: addon.kind, addonId: addon.id, description,
@@ -347,8 +347,11 @@ export async function readBoundedPages<T>(required: {
 }
 
 function sourceReference(required: { addon: AddonSummary }) { return { kind: required.addon.kind, id: required.addon.id, revision: required.addon.revision }; }
+/** Readable for the model, unique by hash. The slug cap keeps the name under provider tool-name limits. */
 function sourceName(required: { addon: AddonSummary }): string {
-    return 'addon_' + required.addon.kind.replace('-', '_') + '_' + createHash('sha256').update(required.addon.id).digest('hex').slice(0, 32);
+    const slug = required.addon.id.toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_|_$/g, '').slice(0, 23);
+    const hash = createHash('sha256').update(required.addon.id).digest('hex').slice(0, 8);
+    return ['addon', required.addon.kind.replace('-', '_'), slug, hash].join('_');
 }
 
 /** Reuse connected sign-in or begin the existing sealed OAuth flow; no credential enters chat. */

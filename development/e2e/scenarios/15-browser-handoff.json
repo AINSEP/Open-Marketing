@@ -2,6 +2,7 @@
   "id": "15",
   "why": "Login and CAPTCHA require owner handoff, and publish and send require separate exact cards.",
   "guards": "Login and CAPTCHA require owner handoff, and publish and send require separate exact cards.",
+  "ainsep": "absent",
   "surfaces": [
     "desktop"
   ],

@@ -2,7 +2,18 @@
 import { z } from 'zod';
 import { boundedJsonSchema, officeCommandSchema } from '@open-marketing/contracts';
 import type { AppError, OfficeReply, Outcome } from '@open-marketing/contracts';
+import type { useT } from '@jini-ai/ui';
 import type { StudioApiPort, StudioRuntime } from '../../../shared/api/index.js';
+
+/** What Jini reports when the edits an owner left behind could not be saved. */
+export interface OfficeSaveFailure { readonly code: string; readonly message: string; readonly title?: string }
+
+/** The heading over a page that could not open. */
+export function officeProblemTitle({ code, off, piece, t }: { code: AppError['code']; off: boolean; piece?: unknown; t: ReturnType<typeof useT> }): string {
+    if (code === 'expired') return t('Office is taking longer than usual.');
+    if (piece) return t('Office could not open.');
+    return off ? t('Turn on the Office agent plugin to make slide decks here.') : t('Your slides could not open.');
+}
 
 /** Jini's page calls invoke(name, input) positionally. */
 const pluginInvoke = z.function({ input: [z.string(), z.unknown()], output: z.unknown() });
@@ -37,17 +48,19 @@ const deckEdit = z.enum(Object.keys(deckEdits) as (keyof typeof deckEdits)[]);
 /** Run one page command as the signed-in user. Jini's page shows a thrown error's own message.
  * An edit tool answers with an outline, so the page gets the whole deck from a second read. */
 export function officeInvoke(required: DeckTools & { officeCommand: NonNullable<StudioApiPort['officeCommand']> }) {
-    const read = async ({ name, input }: { name: string; input: unknown }) => {
+    const read = async ({ name, input, signal }: { name: string; input: unknown; signal: AbortSignal }) => {
         if (!officeCommandSchema.shape.name.safeParse(name).success) throw new Error(notConnected({ name }));
-        const reply = await required.officeCommand({ name, input: input ?? {}, signal: required.signal });
+        const reply = await required.officeCommand({ name, input: input ?? {}, signal });
         if (!reply.ok) throw new Error(reply.error.message);
         return officeValue({ reply: reply.value });
     };
+    // Leaving the page must not cancel an edit that is still being saved.
+    const saving = { ...required, signal: required.runtime.abort().signal };
     return pluginInvoke.implementAsync(async (name, input) => {
         const edit = deckEdit.safeParse(name);
-        if (!edit.success) return read({ name, input });
-        const { id } = editedDeck.parse(await runDeckTool({ ...required, name: deckEdits[edit.data], input }));
-        return read({ name: 'deck.get', input: { id } });
+        if (!edit.success) return read({ name, input, signal: required.signal });
+        const { id } = editedDeck.parse(await runDeckTool({ ...saving, name: deckEdits[edit.data], input }));
+        return read({ name: 'deck.get', input: { id }, signal: saving.signal });
     });
 }
 
@@ -79,7 +92,18 @@ export function deckDeletion(required: DeckTools) {
     };
 }
 
-/** Not installed (503) or not switched on (404) both send the owner to Agent Plugins. */
+/** A save that ran out of time may still have worked, so only a real failure says "not saved".
+ * @example saveFailureText({ failure: { code: 'conflict', message: 'This file changed.', title: 'Brief' }, t }) // Brief: Your last changes were not saved. This file changed.
+ */
+export function saveFailureText({ failure, t }: { failure: OfficeSaveFailure; t: ReturnType<typeof useT> }): string {
+    const reason = failure.code === 'OFFICE_SAVE_TIMEOUT'
+        ? t('Saving took too long, so your last changes may be missing.')
+        : (t('Your last changes were not saved.') + ' ' + failure.message).trim();
+    return failure.title ? failure.title + ': ' + reason : reason;
+}
+
+/** Not installed (503) or not switched on (404) both send the owner to Agent Plugins. A server that never answered
+ * arrives as `expired` and says nothing about the plugin. */
 export function officeFailure({ error }: { error: AppError }): OfficeView {
     return { kind: 'failed', error, off: error.code === 'invalid_input' || error.code === 'unavailable' };
 }

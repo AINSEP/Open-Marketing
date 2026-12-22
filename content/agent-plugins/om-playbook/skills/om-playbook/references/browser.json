@@ -11,7 +11,8 @@
     "om_browser_capture_credential",
     "om_browser_handoff",
     "om_browser_stop",
-    "om_browser_settings"
+    "om_browser_settings",
+    "om_studio_snapshot"
   ],
   "approval": "Ordinary reads, clicks and fills are not final actions. Spend, post, send and deletion stay behind the server’s exact approval."
 }

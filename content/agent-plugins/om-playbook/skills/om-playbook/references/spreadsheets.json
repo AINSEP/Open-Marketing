@@ -1,0 +1,19 @@
+{
+  "id": "spreadsheets",
+  "title": "Spreadsheets",
+  "summary": "Work with tables: import, calculate, edit and export.",
+  "explanation": "Open Spreadsheets for tables. List them with om_sheet_list, see columns with om_sheet_inspect and read cells with om_sheet_read_range. Answer questions about the data with om_sheet_query and keep a result with om_sheet_save_result. Bring in a file with om_sheet_import, change cells with om_sheet_write_cells and export with om_sheet_export.",
+  "tools": [
+    "om_sheet_list",
+    "om_sheet_create",
+    "om_sheet_read_range",
+    "om_sheet_inspect",
+    "om_sheet_query",
+    "om_sheet_save_result",
+    "om_sheet_write_cells",
+    "om_sheet_undo",
+    "om_sheet_import",
+    "om_sheet_export"
+  ],
+  "approval": "Editing and undo need no approval."
+}

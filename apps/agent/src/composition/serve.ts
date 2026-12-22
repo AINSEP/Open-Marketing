@@ -29,6 +29,7 @@ import { createAgentApp } from './index.js';
 import { takeProviderEnvironment } from './provider-env.js';
 import { createAgentHttpListener } from '../inbound/http.js';
 import { createSandboxRuntime, type SandboxContextClient } from '../runtime/sandbox.js';
+import { bootFailureLine } from './boot-failure.js';
 
 const environmentSchema = z.strictObject({
     OM_MODE: z.literal('local-sandbox'), OM_AGENT_CONTROL_TOKEN: z.string().regex(/^[a-f0-9]{64}$/),
@@ -174,4 +175,4 @@ async function main(): Promise<void> {
     process.stdout.write('OM_AGENT_READY ' + JSON.stringify({ origin: listener.origin({}), pid: process.pid }) + '\n');
 }
 
-if (import.meta.main) void main().catch(() => { process.stderr.write('Sandbox agent failed\n'); process.exitCode = 1; });
+if (import.meta.main) void main().catch((error: unknown) => { process.stderr.write(bootFailureLine({ label: 'Sandbox agent failed', error })); process.exitCode = 1; });

@@ -32,13 +32,9 @@ Meta's [CAPI parameter docs](https://developers.facebook.com/docs/marketing-api/
 
 ## Validation and packaging
 
-Tests are **written, not run** by j13. They use hand-written fixtures and no credentials/vendor requests. Direct-double and hosted gateways share `tests/contract/gateway-suite.ts`. `tests/contract/portable-suite.ts` accepts the public j09 package inspector, so portable validation is shared with the host. The integrator must instantiate that suite in the host fixture harness; standalone manifest tests check actual files and unadmitted shared envelopes.
+Tests use hand-written fixtures and no credentials or vendor requests; cloud CI runs them. Direct-double and hosted gateways share `tests/contract/gateway-suite.ts`. `tests/contract/portable-suite.ts` accepts the public package inspector, so portable validation is shared with the host; standalone manifest tests check actual files and unadmitted shared envelopes. The build script bundles runtime dependencies into namespace `dist/index.mjs` for a host-loaded artifact.
 
-From the repository root, the integrator can run the lane's Vitest files, then package-scoped typecheck/build and `corepack pnpm om:check`. The lane is outside the existing workspace glob. Invoke existing root tooling against this directory; no install or root manifest/lockfile edit was performed. The build script bundles runtime dependencies into namespace `dist/index.mjs` for a host-loaded artifact. No build was run in this dispatch.
-
-Deferred: authenticated tools/list capture and primary hosted behavior, final OAuth wiring, full campaign-plan/creative upload, bundled write-server fallback, production/local HTTP fixtures for server credentialed CAPI egress, lifecycle admission and real-account validation. Until those gates close, default evidence refuses every hosted capability.
-
-Integrator NEEDS: install the approved host dependency `@jini-ai/agent-plugins@0.4.4` through the shared manifest/lockfile owner; supply the contacts digest mapping; adapt measure definition IDs/grants and the expanded authority payload argument; verify Graph version, dataset permissions and consent semantics. No shared contract change or dependency install was made here. A bundled write server requires a recorded owner decision before implementation. Conversion fingerprints in the two declarations match SHA-256 of concatenated `src/capi-normalization.ts` then `src/capi.ts` bytes and remain proposed/unadmitted; all OM metadata stays under the existing namespace, with closed `mcp.json` unchanged and empty.
+Deferred: authenticated tools/list capture and primary hosted behavior, full campaign-plan/creative upload, bundled write-server fallback (needs a recorded owner decision), production/local HTTP fixtures for server credentialed CAPI egress, and real-account validation. Until then default evidence refuses every hosted capability. Conversion fingerprints in the two declarations match SHA-256 of concatenated `src/capi-normalization.ts` then `src/capi.ts` bytes and remain proposed/unadmitted; `mcp.json` stays closed and empty.
 
 ## Organic Instagram (I1)
 

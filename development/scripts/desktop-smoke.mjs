@@ -109,7 +109,7 @@ const installers = {
 /** One native effect object for the real run; every step is replaceable in tests.
  * @complexity O(1) state; commands and probes are bounded by the smoke deadline.
  */
-export function nativeEffects({ platform = process.platform } = {}) {
+export function nativeEffects({ platform = process.platform, run = spawnSync, removeDirectory = rmSync } = {}) {
  if (!Object.values(installerKinds).includes(platform)) throw new Error('The desktop smoke test requires macOS or Windows.');
  return {
   tempDir: ({ prefix }) => mkdtempSync(join(tmpdir(), prefix)),
@@ -119,7 +119,7 @@ export function nativeEffects({ platform = process.platform } = {}) {
    // The smoke launch is the self-test: it must never reach the update feed.
    env: { ...process.env, HOME: home, USERPROFILE: home, APPDATA: join(home, 'AppData', 'Roaming'), LOCALAPPDATA: join(home, 'AppData', 'Local'), OM_DESKTOP_DISABLE_UPDATER: '1' }, stdio: ['ignore', 'inherit', 'inherit'],
   }),
-  stopApp: ({ app }) => stopApp({ app, platform }),
+  stopApp: ({ app }) => stopApp({ app, platform, run }),
   fetchHealth: async ({ url }) => {
    const response = await fetch(url);
    const body = await response.json().catch(() => undefined);
@@ -135,7 +135,8 @@ export function nativeEffects({ platform = process.platform } = {}) {
   },
   now: () => Date.now(),
   sleep: ({ ms }) => new Promise(resolveSleep => setTimeout(resolveSleep, ms)),
-  remove: ({ path }) => rmSync(path, { recursive: true, force: true }),
+  remove: ({ path }) => removeDirectory(path, { recursive: true, force: true,
+   ...(platform === 'win32' ? { maxRetries: 12, retryDelay: 250 } : {}) }),
   dumpLogs: ({ home, app }) => dumpLogs({ home, app }),
  };
 }
@@ -149,6 +150,7 @@ export async function smokeInstaller({ options, effects }) {
  const home = effects.tempDir({ prefix: 'om-smoke-home-' });
  const origin = `http://127.0.0.1:${options.port}`;
  let app;
+ let probeFailed = false;
  try {
   const installed = effects.install({ installer: options.installer, installDir, tempDir: effects.tempDir });
   const debugPort = await effects.freePort();
@@ -157,14 +159,27 @@ export async function smokeInstaller({ options, effects }) {
   const title = await retryUntil({ attempt: () => effects.fetchTitle({ debugPort, title: options.title, origin }), timeoutMs: options.timeoutMs, now: effects.now, sleep: effects.sleep });
   return { app: installed.app, title };
  } catch (error) {
+  probeFailed = true;
   effects.dumpLogs?.({ home, app });
   throw error;
  } finally {
-  try { await effects.stopApp({ app }); }
-  finally {
-   for (const path of [installDir, home]) effects.remove({ path });
-  }
+  await cleanupSmoke({ effects, app, paths: [installDir, home], probeFailed });
  }
+}
+
+/** Attempt both directory removals even when a previous cleanup effect fails. */
+async function cleanupSmoke({ effects, app, paths, probeFailed }) {
+ const failures = [];
+ try { await effects.stopApp({ app }); }
+ catch (error) { failures.push(error); }
+ for (const path of paths) {
+  try { effects.remove({ path }); }
+  catch (error) { failures.push(error); }
+ }
+ if (!failures.length) return;
+ const error = new AggregateError(failures, failures.map(error => error.message).join('\n'));
+ if (!probeFailed) throw error;
+ console.error(`Desktop smoke cleanup failed: ${error.message}`);
 }
 
 /** On failure, print the app's exit state and the tail of every .log file under the throwaway home. */
@@ -202,17 +217,24 @@ function runCommand({ command, args, optional = false, timeoutMs = 120_000 }) {
 /** Ask the app to drain, then force it only after the bounded grace period.
  * Windows has no graceful signal: taskkill /T ends the app and the server it owns.
  */
-async function stopApp({ app, platform }) {
+async function stopApp({ app, platform, run }) {
  if (!app || app.exitCode !== null || app.signalCode !== null) return;
- if (platform === 'win32') {
-  runCommand({ command: 'taskkill', args: ['/pid', String(app.pid), '/T', '/F'], optional: true });
-  await waitForExit({ app, timeoutMs: 20_000 });
-  return;
- }
+ if (platform === 'win32') return stopWindowsApp({ app, run });
  app.kill('SIGTERM');
  if (await waitForExit({ app, timeoutMs: 20_000 })) return;
  app.kill('SIGKILL');
  await waitForExit({ app, timeoutMs: 5000 });
+}
+
+/** Prefer tree cleanup and force the owned child directly if taskkill fails or stalls. */
+async function stopWindowsApp({ app, run }) {
+ const systemRoot = process.env.SystemRoot;
+ const command = systemRoot ? join(systemRoot, 'System32', 'taskkill.exe') : 'taskkill.exe';
+ const result = run(command, ['/pid', String(app.pid), '/T', '/F'], { windowsHide: true, timeout: 10_000 });
+ if (result.status === 0 && await waitForExit({ app, timeoutMs: 20_000 })) return;
+ app.kill();
+ if (await waitForExit({ app, timeoutMs: 5000 })) return;
+ throw new Error(`Windows desktop did not exit after taskkill (status ${result.status}, ${result.error?.code ?? 'no spawn error'}) and direct termination`);
 }
 
 /** Resolve once the child exits or the deadline expires. */

@@ -11,7 +11,17 @@
     "om_leads_history",
     "om_leads_set_stage",
     "om_alerts_list",
-    "om_alerts_acknowledge"
+    "om_alerts_acknowledge",
+    "om_status",
+    "om_audit_list",
+    "om_jobs_list",
+    "om_jobs_get",
+    "om_jobs_cancel",
+    "om_runs_events",
+    "om_leads_import_preview",
+    "om_leads_import_commit",
+    "om_leads_verified_list",
+    "om_leads_qualify_verified"
   ],
   "approval": "Adding or importing a lead stores a declared consent state only. It does not authorize contacting the lead, sharing identifiers or sending to a vendor."
 }

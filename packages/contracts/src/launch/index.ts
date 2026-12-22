@@ -38,7 +38,6 @@ export const adCopySchema = z.strictObject({
   headline: copyText({ max: 255 }).optional().describe("Headline to show in the ad."), primaryText: copyText({ max: 2200 }).optional().describe("Main ad text."),
   description: copyText({ max: 255 }).optional().describe("Short secondary copy for the ad."), callToAction: adCallToActionSchema.optional().describe("Action the viewer should take from the ad button."),
 });
-export type AdCopy = z.infer<typeof adCopySchema>;
 export type AdCallToAction = z.infer<typeof adCallToActionSchema>;
 const target = z.strictObject({
   options: z.record(z.string(), z.string()).optional().describe("Optional targeting or placement settings defined by the destination plugin."),

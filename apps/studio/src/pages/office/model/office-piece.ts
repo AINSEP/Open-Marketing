@@ -41,6 +41,11 @@ export async function listOfficeFiles({ connection, name, query }: { connection:
     return fileList.parse(await readOfficePiece({ ...connection, name, input: z.record(z.string(), z.unknown()).parse(query) })).items;
 }
 
+/** Leaving a page must not cancel a save, so writes get a signal that the page's own cleanup never aborts. */
+export function lastingSignal({ runtime }: Pick<PieceConnection, 'runtime'>): AbortSignal {
+    return runtime.abort().signal;
+}
+
 /** Jini's pages call invoke(name, input, options) positionally. */
 export const pieceInvoke = z.function({ input: [z.string(), z.unknown(), z.unknown().optional()], output: z.unknown() });
 

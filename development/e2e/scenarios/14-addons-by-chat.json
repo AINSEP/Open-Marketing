@@ -138,11 +138,11 @@
     },
     {
       "calls": [{ "name": "execute_readonly_delegated_tool", "input": {
-        "toolId": "addon_agent_plugin_b9c31bb95a75fffb98529bad30376309", "input": { "skill": "inapp-browser" }
+        "toolId": "addon_agent_plugin_browser_playwright_b9c31bb9", "input": { "skill": "inapp-browser" }
       } }]
     },
     {
-      "after": "addon_agent_plugin_b9c31bb95a75fffb98529bad30376309",
+      "after": "addon_agent_plugin_browser_playwright_b9c31bb9",
       "resultIncludes": ["Tabs:", "Where it runs"],
       "text": ["I read the browser add-on’s guidance."]
     }

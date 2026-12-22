@@ -40,10 +40,11 @@ function ConversionTools(props: OAuthVendorProps) {
 const applyMailFromLimit: RefCallback<HTMLInputElement> = input => { input?.setAttribute('maxlength', '254'); };
 
 /** Labels and connection readiness come from the server's plugin declarations. */
-export function MailProviderCard({ mail, showEmpty }: { mail: ReturnType<typeof useMailProvider>; showEmpty?: boolean }) {
+export function MailProviderCard({ mail, showEmpty, embedded }: { mail: ReturnType<typeof useMailProvider>; showEmpty?: boolean; embedded?: boolean }) {
   const t = useT();
   if (!showEmpty && !mail.hasSavedSettings && !mail.settings?.candidates.length) return null;
-  return <section className="settings-card" aria-label={t('Mail provider')} {...agentHandle({ handle: 'mail-provider' }, { label: t('Mail provider'), role: 'region' })}><h2>{t('Mail provider')}</h2>
+  // Inside the Email sender card it is a plain group: no second card, and no heading repeating the field label.
+  return <section className={embedded ? 'mail-provider-fields' : 'settings-card mail-provider-fields'} aria-label={t('Mail provider')} {...agentHandle({ handle: 'mail-provider' }, { label: t('Mail provider'), role: 'region' })}>{!embedded && <h2>{t('Mail provider')}</h2>}
     <Select className="jini-input" label={t('Mail provider')} agentHandle={false} value={mail.selected} onValueChange={mail.change} disabled={mail.busy || !mail.settings}
       options={[{ value: '', label: t('None') }, ...mail.options]} />
     <TextField label={t('From address')} type="email" value={mail.alertFrom} onValueChange={mail.changeFrom} placeholder={t('Default from plugin')}

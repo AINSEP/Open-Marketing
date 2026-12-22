@@ -1,9 +1,12 @@
-.overview { display:grid; gap:var(--jini-space-7); }
+.overview { display:grid; gap:var(--jini-space-7); container-type:inline-size; }
 .overview h2 { font-size:var(--jini-font-size-lg); margin:0 0 var(--jini-space-3); }
 .overview a { color:var(--jini-accent-strong); }
 .overview-section-heading { display:flex; align-items:baseline; justify-content:space-between; gap:var(--jini-space-3); }
 .overview-section-heading a, .overview-limit a { font-size:var(--jini-font-size-sm); }
-.overview-actions { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%, 12rem),1fr)); gap:var(--jini-space-3); }
+/* Four tiles: one row, two by two, or a column, so none is left alone on a row. */
+.overview-actions { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:var(--jini-space-3); }
+@container (max-width: 52rem) { .overview-actions { grid-template-columns:repeat(2,minmax(0,1fr)); } }
+@container (max-width: 24rem) { .overview-actions { grid-template-columns:minmax(0,1fr); } }
 .overview .overview-tile {
   display:grid; align-content:start; justify-items:start; gap:var(--jini-space-2); padding:var(--jini-space-4);
   min-height:8.5rem; height:100%; text-align:start; white-space:normal; color:var(--jini-text);

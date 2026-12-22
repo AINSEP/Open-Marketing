@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { watchChatWrites } from '../../../shared/api/plugin-page.js';
-import { downloadOfficeFile, importOfficePage, officeAction, officeField, officeLibraryPicker, listOfficeFiles, openOfficeRecord, pieceInvoke, readOfficePiece, runOfficeTool } from './office-piece.js';
+import { downloadOfficeFile, importOfficePage, lastingSignal, officeAction, officeField, officeLibraryPicker, listOfficeFiles, openOfficeRecord, pieceInvoke, readOfficePiece, runOfficeTool } from './office-piece.js';
 import type { PieceAdapter, PieceConnection, PieceScope } from './office-piece.js';
 
 const listenerSchema = z.function({ input: [z.unknown()] });
@@ -30,6 +30,7 @@ export async function connectDocs(connection: PieceConnection) {
         }),
         async mount(scope: PieceScope) {
             const tools = docsTools({ ...connection, signal: scope.signal });
+            const { edit } = docsTools({ ...connection, signal: lastingSignal(connection) }).docPort;
             let publish: ReturnType<typeof listenerSchema.parse> | undefined;
             const subscribe = z.function({ input: [z.unknown(), listenerSchema] }).implement((_target, listener) => {
                 publish = listener;
@@ -38,7 +39,7 @@ export async function connectDocs(connection: PieceConnection) {
             const controls = await documentControls({ scope, tools, connection, changed: ({ value }) => { publish?.(value); } });
             const ref = scope.route.params?.ref;
             const page = createDocsPage({
-                docs: tools.docPort,
+                docs: { ...tools.docPort, edit },
                 // The toolbar above the list already creates, renames and duplicates.
                 tools: ['doc_trash'],
                 subscribe,

@@ -14,7 +14,7 @@ import { parseCredentialCardManifest } from '../src/integration-credential-cards
 import { bindServerAddons, createNodeAddonEffects } from '../src/composition/addons.js';
 import { bindServerDatabase } from '../src/composition/database.js';
 import { loadAddonModule, readAddonYaml } from '../src/composition/serve.js';
-import { addonManagementTools, addonToolSchemas, integrationConnectHelp, invokeAddonManagementTool, invokeAddonTool, loadAddonToolSources, readAddonCatalog } from '../src/addon-tools.js';
+import { addonManagementTools, addonToolSchemas, integrationConnectHelp, invokeAddonManagementTool, invokeAddonTool, loadAddonToolSources, readAddonCatalog, guidanceFile } from '../src/addon-tools.js';
 import { listOmTools } from '../src/om-tools.js';
 import { appendAddonDefinitions } from '../src/om-tools/addons.js';
 import { createExternalMcpStore } from '../src/external-mcp.js';
@@ -253,6 +253,13 @@ it('finds an enabled package by embedded skill metadata and refuses disabled or 
     } finally { await f.dispose(); }
 });
 
+it('hands out the markdown references vendor skills point at, and nothing outside references/', () => {
+    for (const file of ['references/models-and-plan-gates.md', 'references/campaigns.json'])
+        expect(guidanceFile.test(file)).toBe(true);
+    for (const file of ['SKILL.md', 'references/../SKILL.md', 'references/run.js', '/references/a.md'])
+        expect(guidanceFile.test(file)).toBe(false);
+});
+
 it('offers the bundled playbook to a fresh agent run without enabling anything by hand', async () => {
     const f = await fixture({});
     const binding = bindServerAddons({ ...f.dependencies, yamlReader: { read: readAddonYaml } });
@@ -284,7 +291,7 @@ it('offers the bundled playbook to a fresh agent run without enabling anything b
         }
         const definitions = value({ result: await appendAddonDefinitions({ context: agent, addons: dependencies, definitions: [] }) });
         const guide = definitions.find(definition => definition.sourcePackage?.id === 'om-playbook')!;
-        for (const file of ['references/campaign.json', 'campaigns', 'references/README.md', '../om-playbook/SKILL.md']) {
+        for (const file of ['references/campaign.json', 'campaigns', 'references/notes.txt', '../om-playbook/SKILL.md']) {
             const input = value({ result: guide.parse({ input: { skill: 'om-playbook', file } }) });
             const guessed = await guide.invoke({ context: agent, input });
             expect(guessed).toMatchObject({ ok: false, error: { code: 'invalid_input', message: expect.stringContaining('references/campaigns.json') } });

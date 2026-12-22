@@ -2,6 +2,7 @@
   "id": "02",
   "why": "A request to use Chrome reads the local account fixture through Open Marketing’s installed Chrome profile.",
   "guards": "[IN PROGRESS: defaults-on job] No browser selected by default. \"Use Chrome\" must mean Playwright driving the installed Chrome, not AINSEP.",
+  "ainsep": "absent",
   "surfaces": [
     "desktop"
   ],
@@ -123,7 +124,7 @@
             }
           }
         },
-        "name": "addon_agent_plugin_79bbca7f9af11edc93336d6111d038a4",
+        "name": "addon_agent_plugin_om_playbook_79bbca7f",
         "input": {
           "skill": "om-playbook"
         }

@@ -19,21 +19,26 @@ afterEach(() => { cleanup(); window.location.hash = ''; });
  * The campaign allowance note is removed by the Campaigns batch (CampaignSafetyCanvas); until that
  * merges, the two stale-copy checks below name only that file and the campaigns route. */
 const addonDestinations: Readonly<Record<string, StudioNavigationTarget>> = {
-  connections: '/addons/agent-plugins',
-  '/connect': '/addons/agent-plugins',
   '/addons/integrations': '/addons/agent-plugins',
   plugins: '/addons/plugins',
 };
 const staleCopy = /await(?:s)? server integration/i;
 
-it('opens Connections as a real Add-ons page, not a Soon placeholder', async () => {
+it('opens the connector catalog from both routes and links to ad and social accounts', async () => {
   expect(SOON_TARGETS.has('/connect')).toBe(false);
   const host = testStudio({ hashRoutes: true });
   try {
     const user = userEvent.setup();
     render(createElement(Shell, { ...host.props, doc: document }));
-    await user.click(await screen.findByRole('link', { name: 'Connections' }));
-    await waitFor(() => expect(currentRoute().split('?')[0]).toBe('#/addons/agent-plugins'));
+    await user.click(await screen.findByRole('link', { name: 'Connectors' }));
+    await screen.findByRole('searchbox', { name: 'Search connectors' });
+    // The click rewrites the path (/connect), not the fragment.
+    expect(currentRoute()).toBe('#/connect');
+    window.location.hash = 'connections';
+    await waitFor(() => expect(document.querySelector('main')?.getAttribute('data-agent-page')).toBe('connections'));
+    expect(screen.getByRole('searchbox', { name: 'Search connectors' })).toBeDefined();
+    await user.click(screen.getByRole('link', { name: 'Connect an ad or social account' }));
+    await screen.findByRole('heading', { name: 'Agent Plugins', level: 1 });
     expect(screen.getByRole('main', { name: 'Workspace canvas' }).querySelector('[data-planned-sketch]')).toBeNull();
   } finally { host.dispose(); }
 });

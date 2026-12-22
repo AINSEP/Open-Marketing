@@ -1,10 +1,28 @@
-.om-office { display: grid; gap: var(--jini-space-4, 16px) }
+/* The column may shrink below the plugin's widest row, so an open chat does not push the editor off the right edge. */
+.om-office { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--jini-space-4, 16px) }
 .om-office__problem { display: grid; gap: var(--jini-space-2, 8px); max-width: 640px }
 .om-office__detail { color: var(--jini-panel-muted, var(--jini-muted)); font-size: var(--jini-font-size-xs); overflow-wrap: anywhere }
 /* The sidebar opens each Office piece, so Jini's own tab row would repeat the page title. */
 .om-office__plugin .jini-office-tabs { display: none }
 .om-office__plugin .jini-office-page { padding: 0 }
 .om-office__plugin .jini-office { background: transparent }
+/* No gray Office pages. Jini paints its editors from --jini-surface, which is gray here; give them the page colour.
+   Set on :root because spreadsheet menus, fullscreen slides and drag overlays render outside the page. */
+:root {
+  --jini-office-slides-surface: var(--jini-bg);
+  --jini-office-docs-surface: var(--jini-bg); --jini-office-docs-paper: var(--jini-bg);
+  --jini-office-pdf-surface: var(--jini-bg); --jini-office-pdf-surface-2: var(--jini-bg); --jini-office-pdf-paper: var(--jini-bg);
+  --jini-office-spreadsheets-grid-surface: var(--jini-bg);
+}
+/* In dark mode the spreadsheet toolbar uses the raised surface. */
+:root[data-color-scheme="dark"] { --jini-office-spreadsheets-grid-surface-raised: var(--jini-bg) }
+/* The spreadsheet engine writes dark-mode labels (the unselected ribbon tabs) in its light grays, which Jini maps to the
+   surface and border colors there. Give them the text color. */
+:root :is(.jini-office-spreadsheets__surface, [data-office-spreadsheets-portal])[data-color-scheme="dark"] {
+  --univer-gray-100: var(--jini-text); --univer-gray-200: var(--jini-text);
+}
+/* A white PDF page on a white viewer needs its own edge. */
+.om-office__plugin .jini-office-pdf-paper { outline: var(--jini-border-width, 1px) solid var(--jini-border) }
 
 .om-office__controls { display: flex; align-items: center; flex-wrap: wrap; gap: var(--jini-space-3, 12px); margin-block-end: var(--jini-space-4, 16px) }
 .om-office__controls label { display: grid; gap: var(--jini-space-1, 4px) }

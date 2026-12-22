@@ -42,6 +42,7 @@ export function bindPageActions(required: {
     onVoided(required: { runId: string; status: 'cancelled' | 'interrupted' }): void;
     onSurface(required: { input: unknown }): void;
     onAddonsChanged?(): void;
+    onConnectorSignIn?(input: { href: string }): void;
     onProjectionChanged?(required: { projection: WorkspaceProjection }): void;
     onError(required: { error: unknown }): void;
     onConnection?(required: { online: boolean }): void;
@@ -78,8 +79,7 @@ export function bindPageActions(required: {
                 }
                 if (accepted.type === 'bound') required.onBound(accepted.binding);
                 if (accepted.type === 'voided') required.onVoided(accepted.binding);
-                if (accepted.type === 'addons-changed') { event.stopImmediatePropagation(); required.onAddonsChanged?.(); return; }
-                if (accepted.type === 'projection-changed') { event.stopImmediatePropagation(); required.onProjectionChanged?.(accepted); return; }
+                if (handleFrontendNotification({ accepted, required, event })) return;
                 if (accepted.type === 'surface') required.onSurface({ input: frame });
                 if (mcpUiSurfaceFrameSchema.safeParse(frame).success) event.stopImmediatePropagation();
             } catch { event.stopImmediatePropagation(); required.onError({ error: new Error('Invalid frontend frame') }); }
@@ -144,10 +144,25 @@ export function checkedFrontendFrame(required: { input: unknown; sessionId?: str
 type FrontendFrame = { ok: true; type: 'attached'; sessionId: string }
     | { ok: true; type: 'bound'; binding: { runId: string; expiresAt: number; frontendSessionId: string } }
     | { ok: true; type: 'voided'; binding: { runId: string; status: 'cancelled' | 'interrupted' } }
+    | { ok: true; type: 'connector-sign-in'; href: string }
     | { ok: true; type: 'projection-changed'; projection: WorkspaceProjection }
     | { ok: true; type: 'surface' | 'invocation' | 'addons-changed' } | { ok: false; reason: string };
+function handleFrontendNotification({ accepted, required, event }: {
+    accepted: Extract<FrontendFrame, { ok: true }>; required: Parameters<typeof bindPageActions>[0];
+    event: Pick<Event, 'stopImmediatePropagation'>;
+}): boolean {
+    switch (accepted.type) {
+        case 'addons-changed': event.stopImmediatePropagation(); required.onAddonsChanged?.(); return true;
+        case 'connector-sign-in': event.stopImmediatePropagation(); required.onConnectorSignIn?.(accepted); return true;
+        case 'projection-changed': event.stopImmediatePropagation(); required.onProjectionChanged?.(accepted); return true;
+        default: return false;
+    }
+}
+
 const frontendControlSchema = z.discriminatedUnion('type', [
     z.strictObject({ type: z.literal('attached'), sessionId: idSchema, bindToken: z.string().min(1).max(8192) }),
+    z.strictObject({ type: z.literal('connector-sign-in'), frontendSessionId: idSchema,
+        href: z.string().regex(/^\/api\/connectors\/oauth\/start\/[A-Za-z0-9_-]{1,100}\?signin=1$/) }),
     z.strictObject({ type: z.literal('addons-changed'), frontendSessionId: idSchema }),
     z.strictObject({ type: z.literal('projection-changed'), frontendSessionId: idSchema, projection: projectionSchema }),
     z.strictObject({ type: z.literal('bound'), runId: idSchema, expiresAt: z.number().int().nonnegative(), frontendSessionId: idSchema }),
@@ -159,6 +174,7 @@ function checkedFrontendControl(required: { control: z.infer<typeof frontendCont
     if (control.type === 'attached') return { ok: true, type: 'attached', sessionId: control.sessionId };
     if (control.frontendSessionId !== required.sessionId) return { ok: false, reason: 'Frontend control belongs to another attachment' };
     if (control.type === 'addons-changed') return { ok: true, type: 'addons-changed' };
+    if (control.type === 'connector-sign-in') return { ok: true, type: control.type, href: control.href };
     if (control.type === 'projection-changed') return { ok: true, type: 'projection-changed', projection: control.projection };
     return control.type === 'bound' ? { ok: true, type: 'bound', binding: control } : { ok: true, type: 'voided', binding: control };
 }

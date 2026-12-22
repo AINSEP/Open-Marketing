@@ -226,6 +226,9 @@ it('CLI selections carry preferences while frozen launch policy validates both f
  expect(cliDeclarationSchema.safeParse({ runtimeId: 'runtime', execution: 'enabled', modelArgv: ['--model', '{model}'], effortArgv: ['--effort', '{effort}'] }).success).toBe(true);
  expect(cliDeclarationSchema.parse({ runtimeId: 'runtime', execution: 'deferred', extra: 'ignored' })).toEqual({ runtimeId: 'runtime', execution: 'deferred' });
  expect(cliHostEnvironmentSchema.safeParse({ HOME: '/owner', OM_AGENT_CONTROL_TOKEN: 'forbidden' }).success).toBe(false);
+ expect(cliHostEnvironmentSchema.safeParse({ HOME: 'C:\\Users\\owner', CODEX_HOME: '\\\\server\\share', XDG_CONFIG_HOME: 'D:/config' }).success).toBe(true);
+ expect(cliHostEnvironmentSchema.safeParse({ HOME: 'owner' }).success).toBe(false);
+ expect(cliHostEnvironmentSchema.safeParse({ HOME: 'C:owner' }).success).toBe(false);
  expect(cliFailureSchema.safeParse({ code: 'unavailable', category: 'bridge_failed', message: 'private stderr' }).success).toBe(false);
 });
 

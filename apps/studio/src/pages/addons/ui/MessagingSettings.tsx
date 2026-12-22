@@ -13,7 +13,7 @@ export function MessagingSettings(props: IntegrationsPageProps) {
     <section className="settings-card" aria-label={t('Email sender')}>
       <h2>{t('Email sender')}</h2>
       <p>{t('Choose the address that sends your workspace emails.')}</p>
-      <MailProviderCard mail={mail} showEmpty />
+      <MailProviderCard mail={mail} showEmpty embedded />
       <a href="#/addons/agent-plugins">{t('Manage sender connections')}</a>
     </section>
     <section className="settings-card" aria-label={t('Consent and opt-outs')}>

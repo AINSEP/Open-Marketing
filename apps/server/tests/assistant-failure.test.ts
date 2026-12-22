@@ -92,3 +92,17 @@ it('persists CLI error details with the run bearer redacted and the category int
   expect(f.incidents).toEqual([new Error(detail)]);
  } finally { await f.agent.stop({}); }
 });
+
+it('records why a tool call failed in the errors store', () => {
+ const errors: unknown[] = [];
+ const trace = createAssistantTrace({ clock: { now: () => 1000 }, exactSecrets: [], onFailure() {}, sink: { record() {} },
+  observability: createNoopObservabilityPort({}), reporter: {
+   describe() { throw new Error('Unexpected refusal display'); },
+   record({ error }) { errors.push(error); return { errorId: incidentId }; },
+  } });
+ const run = trace.start({ runId: 'run', context, conversationId: 'chat', prompt: 'fixture', bearer: 'fixture-bearer' });
+ run.observe({ protocolVersion: 1, eventId: 'result', sequence: 1, kind: 'tool_result', runId: 'run', correlationId: context.correlationId,
+  traceId: context.traceId, payload: { type: 'tool_result', operationId: 'operation', result: { status: 'failed',
+   error: { code: 'unavailable', message: 'OM tool call failed.' } } } });
+ expect(errors).toEqual([new Error('unavailable: OM tool call failed.')]);
+});

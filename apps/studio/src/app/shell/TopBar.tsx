@@ -18,6 +18,8 @@ export interface TopBarProps {
   readonly appearance: SettingsMenuAppearance;
   /** The assistant toggle mounts here, so the dock owns its own button, label and focus return. */
   readonly toggleRef: RefCallback<HTMLElement>;
+  /** Something that failed after its own page closed; it stays until the owner dismisses it. */
+  readonly notice?: { readonly message: string; dismiss(): void } | null;
   /** The page title sits in the bar itself; the shell moves focus to it after each navigation. */
   readonly heading: { readonly label: string; readonly description: string; readonly ref: Ref<HTMLHeadingElement> };
 }
@@ -37,5 +39,6 @@ export function TopBar(props: TopBarProps) {
       <SettingsMenu api={props.api} active={props.settingsActive} settingsRef={props.settingsRef} openSettings={props.openSettings} appearance={props.appearance} />
     </div>
     {toast.visible && <div className="connection-toast-row"><Toast className="connection-toast" message={props.connection.sidebar} placement="top" ttlMs={0} onDismiss={toast.dismiss} tone={toast.tone} /></div>}
+    {props.notice && <div className="connection-toast-row"><Toast className="connection-toast" role="alert" message={props.notice.message} placement="top" ttlMs={0} onDismiss={props.notice.dismiss} tone="error" /></div>}
   </div>;
 }
