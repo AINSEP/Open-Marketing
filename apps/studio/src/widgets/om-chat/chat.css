@@ -68,14 +68,17 @@
 .workspace-main:has(.om-jini-chat.chat-page) > .topbar { padding-bottom:var(--jini-space-1); }
 .om-jini-chat.chat-page .jini-chat-pane--workspace > .jini-chat-pane__header { padding-top:0; }
 .om-jini-chat .jini-chat-pane__heading { flex:1; min-width:0; }
-.om-jini-chat .jini-conv-title-button { max-width:100%; white-space:normal; overflow-wrap:anywhere; }
-.om-jini-chat .jini-chat-pane__title { font-size:var(--jini-font-size-base); }
+.om-jini-chat .jini-conv-title-button { flex:1 1 9em; min-width:0; max-width:100%; text-align:start; white-space:normal; overflow-wrap:anywhere; }
+/* The header buttons move under the title before it gets narrower than the title button's basis. */
+.om-jini-chat .jini-chat-pane__title { display:flex; flex-wrap:wrap; align-items:center; gap:var(--jini-space-2); font-size:var(--jini-font-size-base); }
+.om-jini-chat .jini-chat-pane__title > .jini-conv-rename { flex:1; min-width:0; }
+.om-jini-chat .om-chat-header-actions { display:flex; flex-shrink:0; margin-inline-start:auto; }
 .om-jini-chat .dock-header-tip { display:inline-flex; flex-shrink:0; }
-.om-jini-chat :is(.jini-assistant-dock-icon-button,.jini-conv-trigger) {
+.om-jini-chat :is(.jini-assistant-dock-icon-button,.jini-conv-trigger,.om-chat-header-action) {
   display:grid; place-items:center; min-width:36px; min-height:36px; padding:0;
   background:transparent; color:var(--jini-muted); border-color:transparent; box-shadow:none;
 }
-.om-jini-chat :is(.jini-assistant-dock-icon-button,.jini-conv-trigger):is(:hover,[aria-expanded=true]) { background:var(--jini-surface); color:var(--jini-text); }
+.om-jini-chat :is(.jini-assistant-dock-icon-button,.jini-conv-trigger,.om-chat-header-action):is(:hover,[aria-expanded=true]) { background:var(--jini-surface); color:var(--jini-text); }
 .om-jini-chat .jini-conv-menu, .jini-dock-settings-menu {
   display:flex; flex-direction:column; background:var(--jini-panel-bg); color:var(--jini-text);
   border:var(--jini-border-width) solid var(--jini-border); border-radius:var(--jini-radius-lg);

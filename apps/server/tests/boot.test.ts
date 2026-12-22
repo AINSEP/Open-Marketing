@@ -1100,6 +1100,6 @@ it('publishes lead-form edits as a new version and refuses edits to a stale publ
         expect(edited.value.output.publicationId).not.toBe(prior.publicationId);
         const stale = await call({ name: 'om_forms_edit', input });
         expect(stale).toMatchObject({ ok: false, error: { code: 'conflict' } });
-        expect(await call({ name: 'om_forms_list', input: {} })).toEqual({ ok: true, value: { status: 'completed', output: [{ slug: 'lead', publicationId: edited.value.output.publicationId }] } });
+        expect(await call({ name: 'om_forms_list', input: {} })).toEqual({ ok: true, value: { status: 'completed', output: [{ slug: 'lead', publicationId: edited.value.output.publicationId, responseCount: expect.any(Number) }] } });
     } finally { await f.close(); }
 });

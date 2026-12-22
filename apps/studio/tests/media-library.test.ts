@@ -296,3 +296,10 @@ it('keeps an edit refusal and the draft inside the Media editor', async () => {
   expect(await within(dialog).findByRole('alert', { hidden: true })).toHaveProperty('textContent', 'Fixture edit refused');
   expect(alt.value).toBe('Still editing');
 });
+
+it('puts the search and upload toolbar below the Library and Trash tabs', async () => {
+  render(createElement(MediaLibrary, host({ items: [] }).props));
+  const tabs = await screen.findByRole('tablist', { name: 'Page sections' });
+  const search = screen.getByRole('textbox', { name: 'Search media' });
+  expect(tabs.compareDocumentPosition(search) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+});

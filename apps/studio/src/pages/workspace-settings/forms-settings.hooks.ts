@@ -1,12 +1,13 @@
 import { useEffect, useState } from 'react';
 import { z } from 'zod';
 import { idSchema } from '@open-marketing/contracts';
+import { useFieldCounts } from './form-counts.hooks.js';
 import { useAddonOperation } from '../../shared/api/addon-operation.hooks.js';
 import type { StudioApiPort, StudioRuntime } from '../../shared/api/index.js';
 
 export type SettingsHost = { api: StudioApiPort; runtime: StudioRuntime };
 type Read = SettingsHost & { signal?: AbortSignal };
-const formsList = z.array(z.object({ slug: idSchema, publicationId: idSchema })).max(10);
+const formsList = z.array(z.object({ slug: idSchema, publicationId: idSchema, responseCount: z.number().int().min(0) })).max(10);
 const formField = z.object({ id: idSchema, label: z.string().max(200), required: z.boolean() });
 const formPublication = z.object({ slug: idSchema, publicationId: idSchema, fields: formField.array().min(1).max(20),
   consent: z.array(z.object({ fieldId: idSchema, wording: z.string().max(5000) })).max(20) });
@@ -19,6 +20,12 @@ async function read<T>(input: Read & ({ name: 'om_forms_list'; slug?: never } | 
     input: input.slug ? { slug: input.slug } : {} }, signal: input.signal });
   if (!result?.ok || result.value.status !== 'completed') throw new Error('Form read unavailable');
   return input.schema.parse(result.value.output);
+}
+
+/** Publications carry no title, so the public address name is shown as words. */
+export function formTitle({ slug }: { slug: string }) {
+  const words = slug.replace(/[-_]+/g, ' ').trim();
+  return words.charAt(0).toUpperCase() + words.slice(1);
 }
 
 export function useFormsSettings(host: SettingsHost) {
@@ -36,7 +43,10 @@ export function useFormsSettings(host: SettingsHost) {
     );
     return () => active.abort();
   }, [host.api, host.runtime]);
-  function row(item: FormItem) { return { ...item, edit: () => setSlug(item.slug) }; }
+  const fields = useFieldCounts({ api: host.api, runtime: host.runtime, forms: items });
+  function row(item: FormItem) {
+    return { ...item, fields: fields[item.publicationId], title: formTitle({ slug: item.slug }), edit: () => setSlug(item.slug) };
+  }
   return { rows: items.map(row), slug, loading, error, close: () => setSlug('') };
 }
 

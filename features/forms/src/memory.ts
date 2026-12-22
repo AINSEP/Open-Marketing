@@ -18,7 +18,7 @@ function receiptKey(required: { context: CallContext; publicationId: string; att
  * Clones prevent callers mutating immutable evidence. O(n) transaction snapshot for n stored rows.
  * Composition must coordinate other memory participants; this unit cannot roll back Jini rows.
  * @example const storage = createMemoryFormsStorage({}); */
-export function createMemoryFormsStorage(required: { submissions?: Pick<InMemoryFormSubmissionRepo, "findAnyById" | "save"> }): { publications: FormPublicationPort; receipts: FormReceiptPort; subjects: FormSubjectPort; unitOfWork: UnitOfWork } {
+export function createMemoryFormsStorage(required: { submissions?: Pick<InMemoryFormSubmissionRepo, "findAnyById" | "save" | "listByDefinition"> }): { publications: FormPublicationPort; receipts: FormReceiptPort; subjects: FormSubjectPort; unitOfWork: UnitOfWork } {
   let state: State = { publications: [], receipts: new Map(), subjects: new Map() };
   let busy = false;
   const sessions = new WeakMap<SqlSession, State>();
@@ -138,6 +138,19 @@ export function createMemoryFormsStorage(required: { submissions?: Pick<InMemory
         if (submission) answers.push(structuredClone(submission.data));
       }
       return { ok: true, value: answers };
+    } }); },
+    countAnswers(input, optional) { return formsBoundary<number>({ work: async () => {
+      unwrap({ outcome: checkContext(input, optional) });
+      idSchema.parse(input.formDefinitionId);
+      if (!required.submissions) return deny({ code: "unavailable", message: "Memory submission count adapter unavailable" });
+      const query = { workspaceId: input.context.scope.workspaceId, formDefinitionId: input.formDefinitionId, limit: 100 };
+      let page = await required.submissions.listByDefinition(query);
+      let count = page.items.length;
+      while (page.nextCursor) {
+        page = await required.submissions.listByDefinition(query, { cursor: page.nextCursor });
+        count += page.items.length;
+      }
+      return { ok: true, value: count };
     } }); },
     purgeSubject(input, optional) { return formsBoundary<void>({ work: async () => {
       unwrap({ outcome: checkContext(input, optional) });

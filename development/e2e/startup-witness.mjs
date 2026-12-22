@@ -4,7 +4,7 @@ import { runtimeMenuOption } from './cli-menu.mjs';
 import { cliSelection } from './cli-runtimes.mjs';
 import { until } from './environment.mjs';
 import { openChat } from './chat.mjs';
-import { showSettings } from './journeys.mjs';
+import { keysOpener, showSettings } from './journeys.mjs';
 import { assertTimingBudget, firstPaint } from './startup-timing.mjs';
 
 const ciBudget = 30_000;
@@ -41,8 +41,8 @@ async function chatReady({ page, timeout }) {
 async function settingsLoaded({ page }) {
   const settings = await showSettings({ page });
   await settings.getByRole('radio', { name: 'Auto', exact: true }).waitFor();
-  await settings.getByRole('button', { name: 'API keys', exact: true }).waitFor();
   await settings.getByRole('button', { name: 'Close', exact: true }).click();
+  await keysOpener({ page }).waitFor();
 }
 
 async function modelsListed({ page }) {

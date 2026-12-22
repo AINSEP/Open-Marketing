@@ -83,7 +83,10 @@
 @media(max-width:900px) { .om-jini-chat.chat-panel { top:calc(var(--jini-space-3) * 2 + 32px) } }
 :is(.operation-review,.media-dialog) { color:var(--jini-text); background:var(--jini-surface); border:var(--jini-border-width) solid var(--jini-panel-border); border-radius:var(--jini-radius-lg) }
 :is(.operation-review,.media-dialog)::backdrop { background:var(--jini-overlay-bg-preview) }
-.operation-review { width:min(560px, calc(100vw - 2rem)) }
+/* The review dialog is only a frame for the approval card: the card is the one painted surface. */
+.operation-review { width:min(560px, calc(100vw - 2rem)); padding:var(--jini-space-4) }
+.operation-review>.approval-card { margin:0; padding:0; border:0; background:transparent; box-shadow:none; backdrop-filter:none }
+.operation-review>.om-browser-stop { inline-size:100%; margin-top:var(--jini-space-3) }
 /* The column paints the entire document; only its inner content sticks and scrolls. */
 .sidebar {
   grid-column:1; grid-row:1 / 3;
@@ -462,8 +465,7 @@ select.jini-select.jini-input {
   justify-content:space-between;
   flex-wrap:wrap;
   gap:var(--jini-space-2) var(--jini-space-4);
-  padding:var(--jini-space-3) 0;
-  border-bottom:1px solid var(--jini-border)
+  padding:var(--jini-space-2) 0
 }
 .domain-facts dt { color:var(--jini-muted) }
 .domain-facts dd { margin:0; min-width:0; overflow-wrap:anywhere; font-variant-numeric:tabular-nums }
@@ -604,7 +606,7 @@ select.jini-select.jini-input {
 }
 
 /* Material roles allow future themes to change surfaces without changing component rules. */
-.canvas-card,.settings-card,.approval-card { color:var(--jini-panel-text); background-color:var(--jini-panel-bg); background-image:var(--jini-panel-texture); border-color:var(--jini-panel-border); box-shadow:var(--jini-panel-shadow),var(--jini-panel-shadow-inset); backdrop-filter:var(--jini-panel-backdrop) }
+.canvas-card,.settings-card,.approval-card,.operation-review { color:var(--jini-panel-text); background-color:var(--jini-panel-bg); background-image:var(--jini-panel-texture); border-color:var(--jini-panel-border); box-shadow:var(--jini-panel-shadow),var(--jini-panel-shadow-inset); backdrop-filter:var(--jini-panel-backdrop) }
 .canvas-card p,.settings-card p,.approval-card>.muted { color:var(--jini-panel-muted) }
 
 /* Compact shared forms and add-on lists retain native labels and keyboard behavior. */

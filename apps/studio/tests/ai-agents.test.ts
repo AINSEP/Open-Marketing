@@ -206,3 +206,12 @@ it.each(['Codex CLI', 'Fixture provider'])('shares the installed catalog and dis
   fireEvent.click(screen.getByRole('button', { name: 'Add context' }));
   expect(screen.queryByRole('menuitem', { name: /Fixture skill/ })).toBeNull();
 }, 20000);
+
+it('shows each CLI brand mark instead of its first letter', async () => {
+  mount();
+  await screen.findByRole('heading', { name: 'AI Agents', level: 1 });
+  for (const id of ['codex', 'claude']) {
+    const card = await screen.findByTestId(`jini-agent-select-${id}`);
+    expect(card.querySelector('.jini-agent-card-icon .agent-icon:not(.agent-icon-fallback)')).not.toBeNull();
+  }
+});

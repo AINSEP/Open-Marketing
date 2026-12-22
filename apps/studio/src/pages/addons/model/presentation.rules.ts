@@ -9,3 +9,11 @@ export function addonDescription(required: { description: string }): string {
     .replace(/unadmitted/gi, 'unavailable').replace(/\bR2\b/g, 'storage').replace(/\s+/g, ' ').trim()
     || 'Additional tools and instructions for the assistant.';
 }
+
+/** A chart package's lead names its own library, so it is translated as a template; other leads are whole keys.
+ * @example addonDescriptionKey({ description: 'Draws charts with Example.' }) // { key: 'Draws charts with {name}.', values: { name: 'Example' } } */
+export function addonDescriptionKey(required: { description: string }): { key: string; values?: { name: string } } {
+  const summary = addonDescription(required);
+  const name = /^Draws charts with (.+)\.$/u.exec(summary)?.[1];
+  return name ? { key: 'Draws charts with {name}.', values: { name } } : { key: summary };
+}
