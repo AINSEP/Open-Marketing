@@ -43,11 +43,11 @@ function renderFailedRow(failure: KeysRowFailure) {
   return <FailedRow key={failure.plugin.id} {...failure} />;
 }
 
-function FailedRow({ plugin, code }: KeysRowFailure) {
+function FailedRow({ plugin }: KeysRowFailure) {
   const t = useT();
   return <li>
     <h3>{pluginDisplayName({ plugin })}</h3>
-    <p role="status"><span>{t('Credential status could not be loaded.')}</span> <code>{code}</code></p>
+    <p role="status">{t('Credential status could not be loaded.')}</p>
   </li>;
 }
 

@@ -351,7 +351,7 @@ it('closes dashboard API setup without opening chat settings', async () => {
   } finally { host.dispose(); }
 });
 
-it('shows a coded failure for a named plugin while its sibling status is still loading', async () => {
+it('shows a plain failure for a named plugin while its sibling status is still loading', async () => {
   const host = testStudio();
   stubNativeDialog();
   const addons = host.props.api.addons!;
@@ -375,7 +375,7 @@ it('shows a coded failure for a named plugin while its sibling status is still l
     await dialog.findByText('Credential status could not be loaded.');
     const failedRow = dialog.getByRole('heading', { name: 'Failed account' }).closest('li')!;
     expect(within(failedRow).getByText('Credential status could not be loaded.')).toBeTruthy();
-    expect(within(failedRow).getByText('forbidden')).toBeTruthy();
+    expect(within(failedRow).queryByText('forbidden')).toBeNull();
     expect(failedRow.hasAttribute('aria-busy')).toBe(false);
     expect(failedRow.textContent).not.toContain('Internal fixture details');
     expect(dialog.getByRole('heading', { name: 'Later account' }).closest('li')?.getAttribute('aria-busy')).toBe('true');
