@@ -252,13 +252,13 @@ async function editAdSpendCap(required: { input: Parameters<SafetyRepoPort["setA
  const { input, dependencies } = required;
  if (!validContext({ context: input.context, ownerOnly: true })) return failure({ code: "forbidden", message: "Ad-spend cap setting requires scoped owner" });
  const parsed = adSpendCapEditSchema.safeParse(input.settings);
- if (!parsed.success) return failure({ code: "invalid_input", message: "Ad-spend caps require positive amounts in one currency, with daily at most monthly" });
+ if (!parsed.success) return failure({ code: "invalid_input", message: "Ad-spend caps require positive amounts in one currency, with daily at most weekly (when set) at most monthly" });
  if (optional?.signal?.aborted) return failure({ code: "cancelled", message: "Ad-spend cap setting cancelled" });
- const { daily, monthly, expectedRevision } = parsed.data;
+ const { daily, weekly, monthly, expectedRevision } = parsed.data;
  return dependencies.store.transact({ context: input.context, change: ({ state }) => {
   const before = state.adSpendCap;
   if (expectedRevision !== (before?.revision ?? 0)) return failure({ code: "conflict", message: "Stale ad-spend cap revision" });
-  const after = { daily, monthly, revision: expectedRevision + 1 };
+  const after = { daily, ...(weekly ? { weekly } : {}), monthly, revision: expectedRevision + 1 };
   state.adSpendCap = after;
   appendJournal({ state, context: input.context, clock: dependencies.clock, kind: "ad_spend_cap_changed", operationId: `ad-spend-cap:${after.revision}`, value: { before, after } });
   return success({ value: after });

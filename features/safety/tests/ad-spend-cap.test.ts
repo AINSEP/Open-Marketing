@@ -84,3 +84,16 @@ it("uses the bound owner calendar when partitioning a half-open spend window", (
   message: "Workspace monthly ad-spend cap: 60.01 USD left on 2026-12; this needs 60.02 USD",
  });
 });
+
+it("limits a Monday-to-Sunday week only when a weekly cap is set", () => {
+ const candidate = exposure({ amount: 6000 });
+ const monday = Date.parse("2026-11-30T00:00:00Z");
+ const reservations = [exposure({ amount: 8000, start: monday, end: monday + DAY_MS })];
+ const input = { ...base, reservations, candidate };
+ const limits = cap({ daily: 8000, monthly: 100000 });
+ const weekly = (minorUnits: number) => ({ ...limits, weekly: { minorUnits, currency: "USD" } });
+ expect(capDecision({ ...input, cap: limits })).toEqual({ allowed: true });
+ expect(capDecision({ ...input, cap: weekly(14000) })).toEqual({ allowed: true });
+ expect(capDecision({ ...input, cap: weekly(13999) })).toEqual({ allowed: false, period: "weekly", remaining: 5999, needed: 6000,
+  message: "Workspace weekly ad-spend cap: 59.99 USD left on the week of 2026-11-30; this needs 60.00 USD" });
+});
