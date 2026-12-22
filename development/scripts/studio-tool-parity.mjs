@@ -11,6 +11,8 @@ const ingress = new Map([
   ['POST /api/runs', ['start']], ['POST /api/runs/:id/surfaces', ['acknowledgeSurface']],
   ['POST /api/safety/approvals/:id/answer', ['approve']],
   ['POST /api/addons/v1/integrations/token', ['connect']], ['POST /api/addons/v1/integrations/token-paste', ['tokenPaste']],
+  // Office page reads: a POST only because an unsaved slide is too long for a URL. Edits run the om_* tools.
+  ['POST /api/addons/v1/office-command', ['officeCommand']],
 ]);
 const credentialSaves = new Map([
   ['POST /api/addons/v1/integrations/plugin-secret', { schema: 'pluginSecretSaveSchema', source: '@open-marketing/contracts' }],
