@@ -97,10 +97,16 @@ export function useShell(required: ShellProps) {
   const plannedTarget: PlannedNavigationTarget | null = !connectorTarget && isPlannedTarget(route) ? route.target : null;
   const canvasTarget: NavigationTarget | null = isCanvasTarget(route) ? route.target : null;
   const page = ROUTES[target];
+  useTabTitle({ doc: required.doc, page: t(page.label) });
   const connection = connectionLabels({ snapshot, error, online: required.online });
   return { history, target, addonTarget, marketplaceTarget, plannedTarget, connectorTarget, canvasTarget, snapshot, session, handoffOperationId, error: t(error), chatOpen, toggleChat, openChat, ...chatEntry, ...pageFocus, sidebar, appearance, page: { ...page, label: t(page.label), description: t(page.description) }, connection: { ...connection, badge: t(connection.badge), sidebar: t(connection.sidebar) }, ...assistant, chatRoute,
     server: snapshot?.metrics.find(metric => metric.label === 'Server'), refreshSnapshot, allowanceTab, settingsReady };
 
+}
+
+/** Browser tabs, history entries and the desktop window name the page that is open. */
+function useTabTitle({ doc, page }: { doc: Document | undefined; page: string }): void {
+  useEffect(() => { if (doc) doc.title = `${page} · Open Marketing`; }, [doc, page]);
 }
 
 /** The settings shortcut owns return focus when its page is left. */
