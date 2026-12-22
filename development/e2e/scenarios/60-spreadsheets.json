@@ -1,0 +1,72 @@
+{
+  "id": "60-spreadsheets",
+  "why": "Keep a channel budget, undo a wrong figure, export it to Excel, open that file as a new spreadsheet, then open it on the Spreadsheets page.",
+  "guards": "Only synthetic budget figures in this disposable workspace are written. The Excel file is saved to the local Library. OM never creates suggestions, so accepting them must report a failure.",
+  "surfaces": ["web"],
+  "live": false,
+  "seed": [
+    {"do": "tool", "name": "om_sheet_create", "save": "budget", "input": {"title": "Q1 channel budget"}},
+    {"do": "tool", "name": "om_sheet_write_cells", "save": "written", "input": {"id": "{{budget.id}}", "revision": "{{budget.revision}}", "patch": {"op": "sheet.set_range", "range": "A1:B3", "values": [["Channel", "Spend (USD)"], ["Search", 1200], ["Social", 800]]}}},
+    {"do": "tool", "name": "om_sheet_write_cells", "save": "mistake", "input": {"id": "{{budget.id}}", "revision": "{{written.revision}}", "patch": {"op": "sheet.set_range", "range": "B3", "values": [[9500]]}}},
+    {"do": "tool", "name": "om_sheet_undo", "save": "undone", "input": {"id": "{{budget.id}}", "revision": "{{mistake.revision}}"}}
+  ],
+  "steps": [
+    {"do": "prompt", "text": "Check the Q1 channel budget, then give me an Excel copy and open that copy as its own spreadsheet."},
+    {"do": "navigate", "route": "/spreadsheets"},
+    {"do": "click", "target": {"css": ".jini-office-spreadsheets__file button:has-text('Q1 channel budget.xlsx')"}},
+    {"do": "visible", "target": {"css": "section.jini-office-spreadsheets h2[data-title]:has-text('Q1 channel budget.xlsx')"}},
+    {"do": "reload"},
+    {"do": "visible", "target": {"css": "section.jini-office-spreadsheets h2[data-title]:has-text('Q1 channel budget.xlsx')"}},
+    {"do": "visible", "target": {"css": "section.jini-office-spreadsheets [data-grid]"}}
+  ],
+  "modelTurns": [
+    {"calls": [{"name": "execute_readonly_delegated_tool", "input": {"toolId": "om_sheet_list", "input": {}}}]},
+    {
+      "after": "om_sheet_list",
+      "resultIncludes": ["Q1 channel budget"],
+      "calls": [{"name": "execute_readonly_delegated_tool", "input": {"toolId": "om_sheet_read_range", "input": {"id": "{{budget.id}}", "range": "A1:B3"}}}]
+    },
+    {
+      "after": "om_sheet_read_range",
+      "resultIncludes": ["Social"],
+      "calls": [{"name": "execute_delegated_tool", "input": {"toolId": "om_sheet_accept", "input": {"id": "{{budget.id}}", "revision": "{{undone.revision}}"}}}]
+    },
+    {
+      "after": "om_sheet_accept",
+      "calls": [{"name": "execute_delegated_tool", "input": {"toolId": "om_sheet_export", "input": {"id": "{{budget.id}}", "revision": "{{undone.revision}}", "format": "xlsx"}}}]
+    },
+    {
+      "after": "om_sheet_export",
+      "resultIncludes": ["Q1 channel budget.xlsx"],
+      "calls": [{"name": "execute_delegated_tool", "input": {"toolId": "om_sheet_import", "input": {"reference": "{{result.om_sheet_export.reference}}"}}}]
+    },
+    {
+      "after": "om_sheet_import",
+      "calls": [{"name": "execute_readonly_delegated_tool", "input": {"toolId": "om_sheet_read_range", "input": {"id": "{{result.om_sheet_import.id}}", "range": "A1:B3"}}}]
+    },
+    {"after": "om_sheet_read_range", "text": ["The Excel copy is in your Library and open as a new spreadsheet. There were no suggestions to accept."]}
+  ],
+  "expect": {
+    "operationReceipts": [
+      {"name": "om_sheet_create", "state": {"status": "completed", "output": {"title": "Q1 channel budget", "revision": 1, "canUndo": false}}},
+      {"name": "om_sheet_write_cells", "state": {"status": "completed", "output": {"id": "{{budget.id}}", "revision": 2, "canUndo": true}}},
+      {"name": "om_sheet_write_cells", "state": {"status": "completed", "output": {"id": "{{budget.id}}", "revision": 3, "canUndo": true}}},
+      {"name": "om_sheet_undo", "state": {"status": "completed", "output": {"id": "{{budget.id}}", "title": "Q1 channel budget", "revision": 4}}}
+    ],
+    "calls": [
+      {"name": "om_sheet_list", "result": {"status": "completed", "output": {"items": [{"id": "{{budget.id}}", "title": "Q1 channel budget", "revision": 4}]}}},
+      {"name": "om_sheet_read_range", "result": {"status": "completed", "output": {"id": "{{budget.id}}", "revision": 4, "sheet": "Sheet1", "values": [["Channel", "Spend (USD)"], ["Search", 1200], ["Social", 800]]}}},
+      {"name": "om_sheet_accept", "result": {"error": {"code": "unavailable"}}},
+      {
+        "name": "om_sheet_export",
+        "input": {"id": "{{budget.id}}", "revision": "{{undone.revision}}", "format": "xlsx"},
+        "result": {"status": "completed", "output": {"name": "Q1 channel budget.xlsx"}},
+        "receipt": {"status": "completed"}
+      },
+      {"name": "om_sheet_import", "result": {"status": "completed", "output": {"title": "Q1 channel budget.xlsx", "revision": 1}}},
+      {"name": "om_sheet_read_range", "result": {"status": "completed", "output": {"revision": 1, "values": [["Channel", "Spend (USD)"], ["Search", 1200], ["Social", 800]]}}}
+    ],
+    "cards": 0,
+    "noPost": true
+  }
+}
