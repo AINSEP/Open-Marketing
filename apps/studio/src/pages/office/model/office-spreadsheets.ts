@@ -32,7 +32,7 @@ export async function connectSpreadsheets(connection: PieceConnection) {
             const port = spreadsheetBindings({ ...connection, signal: scope.signal, root: scope.root, ref: scope.route.params?.ref });
             const open = z.function({ input: [z.string(), z.string(), z.object({ ref: z.string().optional() }).optional()] })
                 .implement((_piece, _view, params) => openOfficeRecord({ piece: 'spreadsheet', ref: params?.ref }));
-            const page = createSpreadsheetPageAdapter({ ...port, ...await editorAdditions({ connection, scope }) });
+            const page = createSpreadsheetPageAdapter({ ...port, ...editorAdditions({ connection, scope }) });
             const controls = await spreadsheetControls({ scope, connection });
             const release = await page.mount({ ...scope, open });
             scope.root.prepend(controls);
@@ -44,12 +44,12 @@ export async function connectSpreadsheets(connection: PieceConnection) {
 }
 
 /** The open sheet's charts, and its reload after the assistant changes it. Jini holds that reload while edits are unsaved. */
-async function editorAdditions({ connection, scope }: { connection: PieceConnection; scope: PieceScope }) {
+function editorAdditions({ connection, scope }: { connection: PieceConnection; scope: PieceScope }) {
     if (scope.route.view !== 'editor') return {};
     const { charts, translate, session } = connection;
     return {
         subscribe: (_target: unknown, changed: () => void) => watchChatWrites({ session, changes: sheetWrites, refresh: changed }),
-        mountChart: charts && translate ? await sheetCharts({ source: charts, signal: scope.signal, translate }) : undefined,
+        mountChart: charts && translate ? sheetCharts({ source: charts, signal: scope.signal, translate }) : undefined,
     };
 }
 

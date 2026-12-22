@@ -1,3 +1,4 @@
+/** @vitest-environment jsdom */
 import { expect, it, vi } from 'vitest';
 import { officePieceRoute } from '../src/pages/office/model/office-piece.js';
 import { askPrompt, changedCells, sheetWrites, trackCaptures } from '../src/pages/office/model/office-spreadsheets.js';
@@ -62,8 +63,48 @@ it('writes the open spreadsheet and selection into the chat box text', () => {
     expect(askPrompt({ translate, id: 'sheet-1', title: 'Spend' })).toBe('In the spreadsheet "Spend" (ID sheet-1): ');
 });
 
+type ChartSource = Parameters<typeof sheetCharts>[0]['source'];
+const numbers = 'May: 4 · June: 6';
+
+/** One chart card as Jini's preview passes it, with the given plugin inventory behind it. */
+function sheetChart({ readInventory }: { readInventory: () => Promise<unknown> }) {
+    const source = { host: { readInventory } as unknown as ChartSource['host'], siteProvider: 'plugin.echarts' };
+    const mount = sheetCharts({ source, signal: new AbortController().signal, translate: { current: key => key } });
+    const container = document.createElement('figure');
+    const chart = { container, rows: [{ name: 'May', value: 4 }, { name: 'June', value: 6 }], style: 'bar' };
+    return { mount, chart, container };
+}
+const settled = () => new Promise(resolve => { setTimeout(resolve, 0); });
+const noPlugins = { ok: true, value: { providers: [] } };
+
+it('lists the numbers at once while the chart plugins never arrive, and reads them only for a chart', () => {
+    const readInventory = vi.fn(() => new Promise(() => {}));
+    const { mount, chart, container } = sheetChart({ readInventory });
+    expect(readInventory).not.toHaveBeenCalled();
+    mount(chart);
+    mount({ ...chart, container: document.createElement('figure') });
+    expect(container.textContent).toBe(numbers);
+    expect(readInventory).toHaveBeenCalledTimes(1);
+});
+
+it('draws nothing for a chart removed before the plugins arrive', async () => {
+    const { mount, chart, container } = sheetChart({ readInventory: async () => noPlugins });
+    mount(chart)();
+    await settled();
+    expect(container.querySelector('.jini-chart-host')).toBeNull();
+});
+
+it('shows a table of the numbers when no chart plugin is on', async () => {
+    const { mount, chart, container } = sheetChart({ readInventory: async () => noPlugins });
+    mount(chart);
+    await settled();
+    expect(container.querySelector('.jini-chart-host table')?.textContent).toContain('June');
+    expect(container.textContent).not.toContain(numbers);
+});
+
 it('leaves the numbers as text when chart plugins cannot be read', async () => {
-    const readInventory = async () => { throw new Error('offline'); };
-    const source = { host: { readInventory } as unknown as Parameters<typeof sheetCharts>[0]['source']['host'], siteProvider: 'plugin.echarts' };
-    await expect(sheetCharts({ source, signal: new AbortController().signal, translate: { current: key => key } })).resolves.toBeUndefined();
+    const { mount, chart, container } = sheetChart({ readInventory: async () => { throw new Error('offline'); } });
+    mount(chart);
+    await settled();
+    expect(container.textContent).toBe(numbers);
 });
