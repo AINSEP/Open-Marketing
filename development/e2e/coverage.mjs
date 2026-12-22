@@ -40,7 +40,15 @@ const tabChecks = {
     await scope.getByRole('button', { name: 'Refresh', exact: true }).click();
     await exact({ scope, text: 'No brand profile yet' }).waitFor();
   },
-  cli: ({ scope }) => exact({ scope, text: 'Codex CLI' }).waitFor(),
+  async cli({ scope }) {
+    // A host without the CLI, such as CI, lists it behind "Show N not installed"; either one means the list loaded.
+    const codex = exact({ scope, text: 'Codex CLI' }), more = scope.locator('.jini-local-cli-more');
+    await codex.or(more).first().waitFor();
+    if (await codex.isVisible()) return;
+    await more.click();
+    await codex.waitFor();
+    await more.click();
+  },
   models: ({ scope }) => exact({ scope, text: 'Runs through the server.' }).waitFor(),
   agentAddons: ({ scope }) => scope.getByRole('heading', { name: 'Installed add-ons', exact: true }).waitFor(),
   generations: ({ scope }) => exact({ scope, text: 'Your creative generation requests will appear here.' }).waitFor(),
