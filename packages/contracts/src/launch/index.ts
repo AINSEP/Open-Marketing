@@ -56,6 +56,10 @@ export const neutralCampaignLaunchSchema = z.preprocess((value, context) => boun
   audience: z.strictObject({ countries: countries.describe("Country codes for the target audience."), localTargeting: localTargeting.optional().describe("Optional radius or postal-code targeting."),
     ageRange: z.strictObject({ min: z.int().positive().describe("Minimum age in years."), max: z.int().positive().describe("Maximum age in years.") })
       .refine(value => value.min <= value.max, { message: "Minimum age must not exceed maximum age" }).optional().describe("Optional audience age range."),
+    gender: z.enum(["female", "male"]).optional().describe("Optional single gender to show the ads to. Leave out to reach everyone."),
+    interests: z.array(z.string().trim().min(1).max(80)).min(1).max(10)
+      .refine(values => new Set(values.map(value => value.toLowerCase())).size === values.length).optional()
+      .describe("Optional distinct interest names exactly as the ad platform spells them. People matching any one are reached."),
     searchTerms: z.array(z.string().trim().min(1).max(80)).min(1).max(50)
       .refine(values => new Set(values.map(value => value.toLowerCase())).size === values.length).optional().describe("Optional distinct search terms for search advertising."),
   }).refine(value => value.localTargeting?.kind !== "postal" || value.countries.length === 1).describe("Audience geography and optional targeting details."),

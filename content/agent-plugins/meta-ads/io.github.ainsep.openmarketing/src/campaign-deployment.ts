@@ -15,6 +15,8 @@ const targetingSchema = z.strictObject({
   custom_locations: z.array(z.strictObject({ latitude: z.number().min(-90).max(90), longitude: z.number().min(-180).max(180),
     radius: z.number().min(1).max(80), distance_unit: z.literal("kilometer") })).length(1).optional(),
   excluded_custom_audiences: z.array(z.strictObject({ id: vendorIdSchema })).min(1).max(10).optional(),
+  genders: z.array(z.union([z.literal(1), z.literal(2)])).length(1).optional(),
+  flexible_spec: z.array(z.strictObject({ interests: z.array(z.strictObject({ id: vendorIdSchema })).min(1).max(10) })).length(1).optional(),
   age_min: commandSchema.options[1].shape.targeting.shape.age_min,
   age_max: commandSchema.options[1].shape.targeting.shape.age_max,
 }).refine(value => [value.countries, value.zips, value.custom_locations].filter(item => item !== undefined).length === 1 && value.age_min <= value.age_max);
@@ -74,6 +76,8 @@ const rowSchema = z.object({ id: vendorIdSchema, account_id: vendorIdSchema, con
     custom_locations: z.array(z.object({ latitude: z.number(), longitude: z.number(), radius: z.number(), distance_unit: z.string() })).optional(),
     location_types: z.array(z.string()).optional(),
   }).transform(({ location_types: _locationTypes, ...geo }) => geo), age_min: z.number(), age_max: z.number(),
+    genders: z.array(z.number()).optional(),
+    flexible_spec: z.array(z.object({ interests: z.array(z.object({ id: z.string() })).transform(values => values.sort((a, b) => (a.id < b.id ? -1 : 1))) })).optional(),
     excluded_custom_audiences: z.array(z.object({ id: z.string() })).transform(values => values.sort((a, b) => (a.id < b.id ? -1 : 1))).optional() }).optional(),
   promoted_object: z.object({ pixel_id: vendorIdSchema, custom_event_type: z.enum(["LEAD", "PURCHASE"]) }).optional(),
   billing_event: z.string().optional(), optimization_goal: z.string().optional(), daily_budget: z.string().optional(),
@@ -272,10 +276,13 @@ function creativeBody(required: { ad: Extract<Ad, { assetId: unknown }>; image?:
 }
 function adsetBody(required: { input: Checked; references: References }): Record<string, unknown> {
   const command = required.input.plan.adset;
-  const { age_min, age_max, excluded_custom_audiences, ...geo_locations } = command.targeting;
+  const { age_min, age_max, excluded_custom_audiences, genders, flexible_spec, ...geo_locations } = command.targeting;
+  const filters = { ...(genders && { genders }), ...(flexible_spec && { flexible_spec }) };
+  // Automatic audience expansion would turn the reviewed filters into suggestions.
+  const fixedAudience = !command.targeting.zips || genders !== undefined || flexible_spec !== undefined;
   return { name: command.name, campaign_id: required.references.campaign, status: "PAUSED", bid_strategy: "LOWEST_COST_WITHOUT_CAP", billing_event: command.billingEvent, optimization_goal: command.optimizationGoal,
     ...(command.promotedObject ? { promoted_object: command.promotedObject } : {}), daily_budget: String(command.dailyBudgetMinor), start_time: new Date(command.schedule.start).toISOString(), end_time: new Date(command.schedule.end).toISOString(),
-    targeting: { geo_locations, age_min, age_max, ...(excluded_custom_audiences ? { excluded_custom_audiences } : {}), ...(command.targeting.zips ? {} : { targeting_automation: { advantage_audience: 0 } }) } };
+    targeting: { geo_locations, age_min, age_max, ...filters, ...(excluded_custom_audiences ? { excluded_custom_audiences } : {}), ...(fixedAudience ? { targeting_automation: { advantage_audience: 0 } } : {}) } };
 }
 /** Redact thrown journal faults; an append failure always stops creation. O(1) I/O. */
 async function checkpoint(required: { input: Checked & Pick<CampaignDeploymentRequired, "checkpoint">; step: Step; phase: "dispatch" | "acknowledged"; references: References }): Promise<boolean> {

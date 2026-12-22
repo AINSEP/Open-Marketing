@@ -6,6 +6,8 @@ import { readReviewedAdImage } from "./ad-image.js";
 import { vendorIdSchema } from "./commands.js";
 import { campaignDeploymentPlanSchema, metaCallToActions } from "./campaign-deployment.js";
 import { digest, failure, parse } from "./boundary.js";
+import { metaGenders, resolveInterests } from "./audience-translation.js";
+import type { TargetingSearch } from "./audience-translation.js";
 import { adsGraphVersion, createConfiguredDispatch } from "./instagram-fetch.js";
 import type { MetaInstagramDispatch } from "./instagram.js";
 import { checkAccountStatus, checkPayment, checkInstagramLink } from "./connection-doctor.js";
@@ -24,7 +26,7 @@ export interface CampaignTranslationInput {
 export type MetaPausedPlan = z.infer<typeof campaignDeploymentPlanSchema>;
 type ReviewedPlan = Outcome<MetaPausedPlan> & { review?: {
   state: "paused"; dailyBudget: CampaignTranslationInput["target"]["dailyBudget"];
-  window: MetaPausedPlan["adset"]["schedule"]; ages: { min: number; max: number }; geography: string;
+  window: MetaPausedPlan["adset"]["schedule"]; ages: { min: number; max: number }; gender?: "female" | "male"; interests?: string[]; geography: string;
 } };
 const resolvedSchema = z.strictObject({
   accountId: vendorIdSchema, currency: z.literal("USD"), currencyExponent: z.literal(2), timezone: idSchema,
@@ -67,13 +69,13 @@ export async function translateCampaign(required: CampaignTranslationInput, opti
   const binding = validateResolvedBinding({ campaign, target, resolved });
   if (!binding.ok) return binding;
   const ads = campaign.ads.map((ad, index) => translatedAd({ input: required, ad, index, resolved, callToAction: objective.value.callToAction }));
-  const geography = await translateGeography(required, optional);
-  if (!geography.ok) return geography;
+  const audience = await translateAudience(required, optional);
+  if (!audience.ok) return audience;
   const adsetMarker = digest({ value: [required.context.scope, target.accountId, target.connectionId, campaign.operationId] }).slice(0, 40);
   const plan = parse({ schema: campaignDeploymentPlanSchema, input: {
     campaign: { kind: "create-campaign", name: campaign.name, objective: objective.value.objective, specialAdCategories: resolved.specialAdCategories },
     adset: { kind: "create-adset", name: `${campaign.name} [om:${adsetMarker}]`, campaignId: { from: "campaign" },
-      targeting: { ...geography.value, age_min: ages?.min ?? resolved.ageMin, age_max: ages?.max ?? resolved.ageMax, ...exclusions(options.data?.excludedAudienceIds) },
+      targeting: { ...audience.value.targeting, age_min: ages?.min ?? resolved.ageMin, age_max: ages?.max ?? resolved.ageMax, ...exclusions(options.data?.excludedAudienceIds) },
       billingEvent: "IMPRESSIONS", optimizationGoal: objective.value.optimizationGoal, ...(objective.value.promotedObject ? { promotedObject: objective.value.promotedObject } : {}), dailyBudgetMinor: target.dailyBudget.minorUnits, schedule: schedule.data },
     ...(ads.length === 1 ? { ad: ads[0] } : { ads }),
   } });
@@ -82,7 +84,7 @@ export async function translateCampaign(required: CampaignTranslationInput, opti
   const radius = targeting.custom_locations?.map(location => `${location.radius} km around ${location.latitude}, ${location.longitude}`).join(", ");
   const effectiveGeography = radius ?? targeting.countries?.join(", ") ?? `Postal keys ${targeting.zips!.map(zip => zip.key).join(", ")}`;
   return { ...plan, review: { state: "paused", dailyBudget: { minorUnits: dailyBudgetMinor, currency: resolved.currency },
-    window, ages: { min: targeting.age_min, max: targeting.age_max }, geography: effectiveGeography + exclusionLabel(targeting.excluded_custom_audiences) } };
+    window, ages: { min: targeting.age_min, max: targeting.age_max }, ...audience.value.review, geography: effectiveGeography + exclusionLabel(targeting.excluded_custom_audiences) } };
 }
 
 /** People in these custom audiences are not shown the ads; sorted so the readback compares exactly. */
@@ -129,6 +131,38 @@ function adText({ ad, options, name }: { ad: NeutralCampaignLaunch["ads"][number
     ...(ad.description === undefined ? {} : { description: ad.description }) };
 }
 
+type Targeting = MetaPausedPlan["adset"]["targeting"];
+/** Geography plus the optional gender and interest filters, with what the reviewer must see of them. */
+async function translateAudience(required: CampaignTranslationInput, optional?: CallOptions): Promise<Outcome<{
+  targeting: Pick<Targeting, "countries" | "zips" | "custom_locations" | "genders" | "flexible_spec">;
+  review: { gender?: "female" | "male"; interests?: string[] };
+}>> {
+  const geography = await translateGeography(required, optional);
+  if (!geography.ok) return geography;
+  const { gender, interests } = required.campaign.audience;
+  const genders = gender === undefined ? {} : { genders: [metaGenders[gender]] };
+  const review = gender === undefined ? {} : { gender };
+  if (interests === undefined) return { ok: true, value: { targeting: { ...geography.value, ...genders }, review } };
+  const session = targetingSearch(required);
+  if (!session.ok) return session;
+  const found = await resolveInterests({ ...session.value, names: interests }, optional);
+  if (!found.ok) return found;
+  return { ok: true, value: { targeting: { ...geography.value, ...genders, flexible_spec: [{ interests: found.value.map(({ id }) => ({ id })) }] },
+    review: { ...review, interests: found.value.map(interest => interest.name) } } };
+}
+
+/** Bind the guarded reader to the selected scope and account before any search. */
+function targetingSearch(required: CampaignTranslationInput): Outcome<TargetingSearch> {
+  const configured = createConfiguredDispatch(required.dependencies);
+  if (!configured.ok) return configured;
+  const { configuration, dispatch } = configured.value;
+  const { scope, connectionId, accountId } = configuration;
+  const context = boundContext({ binding: { scope, connectionId, accountId }, call: { context: required.context,
+    connection: { connectionId: required.target.connectionId, accountId: required.target.accountId } } });
+  if (!context.ok) return context;
+  return { ok: true, value: { dispatch, context: context.value, connectionId, accountId } };
+}
+
 /** Local criteria replace countries; postal lookup binds the selected scope/account before I/O.
  * @complexity ≤20 sequential GETs, ≤30 s, ≤1 MiB each; O(p log p) sorting, O(p) keys; inputs unchanged.
  */
@@ -144,14 +178,9 @@ async function translateGeography(required: CampaignTranslationInput, optional?:
   }
   if (local?.kind !== "postal") return { ok: true, value: { countries: audience.countries } };
   if (local.codes.length > 20) return failure({ code: "invalid_input", message: "Use at most 20 postal codes, or a radius" });
-  const configured = createConfiguredDispatch(required.dependencies);
-  if (!configured.ok) return configured;
-  const { configuration, dispatch } = configured.value;
-  const { scope, connectionId, accountId } = configuration;
-  const context = boundContext({ binding: { scope, connectionId, accountId }, call: { context: required.context,
-    connection: { connectionId: required.target.connectionId, accountId: required.target.accountId } } });
-  if (!context.ok) return context;
-  const zips = await resolvePostalKeys({ dispatch, context: context.value, connectionId, accountId, codes: local.codes, country: audience.countries[0] }, optional);
+  const session = targetingSearch(required);
+  if (!session.ok) return session;
+  const zips = await resolvePostalKeys({ ...session.value, codes: local.codes, country: audience.countries[0] }, optional);
   if (!zips.ok) return zips;
   return { ok: true, value: { zips: zips.value.sort((a, b) => a.key.localeCompare(b.key)) } };
 }

@@ -1,0 +1,47 @@
+import { createDeadlineSignal, digest } from "@open-marketing/shared";
+import type { CallContext, CallOptions, Outcome } from "@open-marketing/shared";
+import { z } from "zod";
+import { adsGraphVersion } from "./instagram-fetch.js";
+import type { MetaInstagramDispatch } from "./instagram-fetch.js";
+
+/** A guarded, account-bound reader for Meta's targeting search. */
+export interface TargetingSearch { dispatch: MetaInstagramDispatch; context: CallContext; connectionId: string; accountId: string }
+
+const interestSearchSchema = z.object({ data: z.array(z.object({ id: z.string().regex(/^[1-9][0-9]{0,31}$/), name: z.string().max(200) })).max(100) });
+/** Meta's gender codes; leaving the field out reaches everyone. */
+export const metaGenders = { male: 1, female: 2 } as const;
+
+/** Resolve every name to exactly one Meta interest with that name; near matches are never substituted.
+ * @complexity <=10 sequential GETs, <=30 s, <=100 rows per response.
+ */
+export async function resolveInterests(required: TargetingSearch & { names: readonly string[] }, optional?: CallOptions): Promise<Outcome<{ id: string; name: string }[]>> {
+  const { signal, dispose } = createDeadlineSignal({ waitMs: 30000 }, { signal: optional?.signal });
+  try {
+    const interests: { id: string; name: string }[] = [];
+    for (const name of required.names) {
+      const found = await resolveInterest({ ...required, name }, { signal });
+      if (!found.ok) return found;
+      interests.push(found.value);
+    }
+    return { ok: true, value: interests.sort((a, b) => (a.id < b.id ? -1 : 1)) };
+  } finally { dispose(); }
+}
+
+async function resolveInterest(required: TargetingSearch & { name: string }, optional?: CallOptions): Promise<Outcome<{ id: string; name: string }>> {
+  const { context, connectionId, accountId, name } = required;
+  const response = await required.dispatch({ context, connectionId, operationId: context.correlationId,
+    effect: { operationId: context.correlationId, connectionId, accountId, effects: ["read"], argumentsDigest: digest({ value: { interest: name } }), moneyExposure: null, requiredLimit: null },
+    request: { method: "GET", endpoint: `https://graph.facebook.com/${adsGraphVersion}/search`, parameters: { type: "adinterest", q: name, limit: "100" } }, timeoutMs: 15000,
+  }, optional);
+  if (!response.ok) return response;
+  const result = interestSearchSchema.safeParse(response.value);
+  if (!result.success) return refused({ message: "Invalid Meta targeting search response" });
+  const matches = result.data.data.filter(row => row.name.trim().toLowerCase() === name.toLowerCase());
+  if (matches.length === 0) return refused({ message: `Meta has no interest named "${name}"` });
+  if (matches.length !== 1) return refused({ message: `Meta interest "${name}" is ambiguous` });
+  return { ok: true, value: { id: matches[0].id, name: matches[0].name.trim() } };
+}
+
+function refused({ message }: { message: string }): Outcome<never> {
+  return { ok: false, error: { code: "invalid_input", message, retryable: false } };
+}

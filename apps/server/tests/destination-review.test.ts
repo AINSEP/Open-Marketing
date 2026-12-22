@@ -57,3 +57,13 @@ it('accepts matching budget, flight, ages and nominal exposure', () => {
 it('accepts exact exposure without a review when the draft asks for no age range', () => {
     expect(checkDestinationReview({ ...fixture({}), review: null })).toStrictEqual({ ok: true, value: undefined });
 });
+
+it.each([
+    { filter: { gender: 'female' as const }, echoed: { gender: 'female' as const }, message: 'Destination cannot target by gender' },
+    { filter: { interests: ['yoga', 'Running'] }, echoed: { interests: ['Running', 'Yoga'] }, message: 'Destination cannot target by interests' },
+])('refuses a destination that drops a requested filter: $message', ({ filter, echoed, message }) => {
+    const input = fixture({});
+    const campaign = { ...input.campaign, audience: { ...input.campaign.audience, ...filter } };
+    expect(checkDestinationReview({ ...input, campaign })).toStrictEqual({ ok: false, error: { code: 'invalid_input', message, retryable: false } });
+    expect(checkDestinationReview({ ...input, campaign, review: { ...input.review, ...echoed } })).toStrictEqual({ ok: true, value: undefined });
+});

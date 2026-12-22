@@ -966,8 +966,23 @@ function campaignMetadata(required: { dependencies: Dependencies; context: CallC
 
 const destinationReviewSchema = z.strictObject({ state: z.enum(['paused', 'draft']), dailyBudget: moneySchema,
     window: timeWindowSchema, ages: z.strictObject({ min: z.int().positive(), max: z.int().positive() }).refine(ages => ages.min <= ages.max).optional(),
+    gender: z.enum(['female', 'male']).optional(), interests: z.array(z.string().min(1).max(200)).min(1).max(10).optional(),
     geography: z.string().min(1).max(1400) });
 export type DestinationReview = z.infer<typeof destinationReviewSchema>;
+
+/** A destination must echo each requested audience filter in its review; a plugin that drops one is refused, never silently widened. */
+function unmetTargeting(required: { audience: NeutralCampaignLaunch['audience']; review: DestinationReview | null }): string | undefined {
+    const { ageRange, gender, interests } = required.audience;
+    const review = required.review;
+    if (ageRange && canonicalDigest({ value: review?.ages ?? null }) !== canonicalDigest({ value: ageRange })) return 'Destination cannot honor the requested age range';
+    if (gender && review?.gender !== gender) return 'Destination cannot target by gender';
+    if (interests && canonicalDigest({ value: interestKeys({ names: review?.interests }) }) !== canonicalDigest({ value: interestKeys({ names: interests }) }))
+        return 'Destination cannot target by interests';
+    return undefined;
+}
+function interestKeys({ names = [] }: { names?: readonly string[] }): string[] {
+    return names.map(name => name.toLowerCase()).sort();
+}
 
 /** Bind prepared review facts to the draft and compute the nominal elapsed-flight exposure in minor units. */
 export function checkDestinationReview(required: { campaign: NeutralCampaignLaunch; target: NeutralCampaignLaunch['targets'][number]; review: DestinationReview | null }): Outcome<void> {
@@ -975,9 +990,8 @@ export function checkDestinationReview(required: { campaign: NeutralCampaignLaun
     const { window } = campaign.schedule;
     if (review && canonicalDigest({ value: [review.dailyBudget, review.window] }) !== canonicalDigest({ value: [target.dailyBudget, window] }))
         return localFailure({ code: 'conflict', message: 'Prepared daily budget, currency or flight differs from the draft' });
-    const { ageRange } = campaign.audience;
-    if (ageRange && canonicalDigest({ value: review?.ages ?? null }) !== canonicalDigest({ value: ageRange }))
-        return localFailure({ code: 'invalid_input', message: 'Destination cannot honor the requested age range' });
+    const unmet = unmetTargeting({ audience: campaign.audience, review });
+    if (unmet) return localFailure({ code: 'invalid_input', message: unmet });
     const flightDays = BigInt(Math.ceil((window.end - window.start) / 86400000));
     const nominal = BigInt(target.dailyBudget.minorUnits) * flightDays;
     if (nominal > BigInt(Number.MAX_SAFE_INTEGER)) return localFailure({ code: 'limit_exceeded', message: `Nominal flight estimate ${nominal} minor units ${target.dailyBudget.currency} exceeds the supported range` });

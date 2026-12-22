@@ -405,3 +405,30 @@ it("freezes each reviewed image and destination in a multi-ad plan", async () =>
     ] },
   });
 });
+
+it("targets one gender and the exact-named interests, and says so in the review", async () => {
+  const requests: URL[] = [];
+  const result = await translateCampaign({ ...input,
+    campaign: { ...campaign, audience: { countries: ["US"], gender: "female", interests: ["yoga", "Running"] } },
+    dependencies: { ...dependencies, async fetch(url) {
+      const parsed = new URL(String(url));
+      requests.push(parsed);
+      return Response.json({ data: parsed.searchParams.get("q") === "yoga"
+        ? [{ id: "900", name: "Yoga" }, { id: "901", name: "Yoga pants" }]
+        : [{ id: "800", name: "Running" }] });
+    } },
+  });
+  expect(result).toMatchObject({ ok: true,
+    value: { adset: { targeting: { genders: [2], flexible_spec: [{ interests: [{ id: "800" }, { id: "900" }] }] } } },
+    review: { gender: "female", interests: ["Running", "Yoga"] } });
+  expect(requests.map(url => url.searchParams.get("type"))).toEqual(["adinterest", "adinterest"]);
+});
+it.each([
+  { data: [{ id: "901", name: "Yoga pants" }], message: 'Meta has no interest named "Yoga"' },
+  { data: [{ id: "900", name: "Yoga" }, { id: "902", name: "yoga" }], message: 'Meta interest "Yoga" is ambiguous' },
+])("refuses an interest it cannot resolve exactly: $message", async ({ data, message }) => {
+  expect(await translateCampaign({ ...input,
+    campaign: { ...campaign, audience: { countries: ["US"], interests: ["Yoga"] } },
+    dependencies: { ...dependencies, fetch: async () => Response.json({ data }) },
+  })).toMatchObject({ ok: false, error: { code: "invalid_input", message } });
+});
