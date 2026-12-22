@@ -165,6 +165,15 @@ export async function bindSqliteTrace(required: TraceBinding): Promise<SqliteTra
     });
 }
 
+/** Jini's store keeps error messages and stacks in every capture mode; the always-on log keeps the error's type only. */
+export function withoutErrorText({ port }: { port: ObservabilityPort }): ObservabilityPort {
+    return { ...port, reportError: ({ error, context }) => {
+        const bare = new Error(error instanceof Error ? error.name : 'Error');
+        delete bare.stack;
+        return port.reportError({ error: bare, context });
+    } };
+}
+
 async function openSqliteTrace(required: TraceBinding & { config: TraceInput }): Promise<SqliteTrace> {
     const exactSecrets = serverFailureSecrets(required);
     if (!required.loadModule) throw new Error('SQLite tracing needs the server plugin loader');
@@ -191,7 +200,8 @@ async function openSqliteTrace(required: TraceBinding & { config: TraceInput }):
         obs = await providerHost.initialize({ contract: 'observability', id: providerId, input }, { factoryOptions });
         if (!ai || !obs) throw new Error('SQLite trace provider leases unavailable');
         const sink = ai.port as AiTraceSink;
-        const observability = obs.port as ObservabilityPort;
+        const provider = obs.port as ObservabilityPort;
+        const observability = codesOnly ? withoutErrorText({ port: provider }) : provider;
         const reporter = createErrorReporter({
             ids: { newId: () => mintToolErrorId({ randomHex: ({ bytes }) => randomBytes(bytes).toString('hex') }) },
             clock: { nowMs: () => required.clock.now({}) }, logger, catalog: createErrorCatalog({ sentences: [], scopes: [] }),
