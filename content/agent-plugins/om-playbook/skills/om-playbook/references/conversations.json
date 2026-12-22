@@ -9,7 +9,8 @@
     "om_conversations_create",
     "om_conversations_open",
     "om_conversation_rename",
-    "om_conversations_delete"
+    "om_conversations_delete",
+    "om_conversation_move"
   ],
   "approval": "Read or rename the intended conversation. Deletion remains subject to exact owner review."
 }

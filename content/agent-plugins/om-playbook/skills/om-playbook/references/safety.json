@@ -9,7 +9,10 @@
     "om_resume_account",
     "om_allowance_get",
     "om_approvals_list",
-    "om_approvals_get"
+    "om_approvals_get",
+    "om_allowance_view",
+    "om_paid_sending_allowance_get",
+    "om_paid_sending_allowance_set"
   ],
   "approval": "Only the owner answers the exact cards for spend, post, send or delete. Connecting tools does not grant approval."
 }
