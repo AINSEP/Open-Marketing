@@ -79,6 +79,9 @@ describe('reader', () => {
         expect(summary.groups).toEqual([expect.objectContaining({ name: 'http', label: 'GET /api/status', count: 100, failures: 2,
             p50Ms: 50, p90Ms: 90, p95Ms: 95, p99Ms: 99 })]);
         expect(summary.groups[0]!.slowest[0]).toMatchObject({ traceId, durationMs: 100, failed: true });
+        // An existing file gets the index that keeps opening one trace from scanning every span.
+        expect(db.prepare<[string], { detail: string }>('EXPLAIN QUERY PLAN SELECT span_id FROM spans WHERE trace_id = ?').all(traceId))
+            .toEqual([expect.objectContaining({ detail: expect.stringContaining('om_spans_by_trace') })]);
         expect(reader.trace({ traceId }).spans).toHaveLength(100);
         reader.close();
     });

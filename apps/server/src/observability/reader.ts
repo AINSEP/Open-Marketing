@@ -103,9 +103,12 @@ export function createTraceReader(required: { open: () => Database.Database; now
     function database(): Database.Database | undefined {
         connection ??= required.open();
         const table = connection.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='spans'").get();
-        // The index only speeds reads up, so a file that refuses writes is still read.
-        try { if (table) connection.exec('CREATE INDEX IF NOT EXISTS om_spans_by_time ON spans (started_at)'); }
-        catch { /* Read without it. */ }
+        // The indexes only speed reads up, so a file that refuses writes is still read.
+        try {
+            if (table) connection.exec(`CREATE INDEX IF NOT EXISTS om_spans_by_time ON spans (started_at);
+                CREATE INDEX IF NOT EXISTS om_spans_by_trace ON spans (trace_id, started_at)`);
+        }
+        catch { /* Read without them. */ }
         return table ? connection : undefined;
     }
 
