@@ -12,6 +12,7 @@ import { ConversionGrants } from './ConversionGrants.js';
 import { DraftsAndReviews } from './DraftsAndReviews.js';
 import { MessageComposer } from './MessageComposer.js';
 import { CredentialFields } from '../../../shared/integrations/CredentialFields.js';
+import { useFilledForm } from '../../../shared/integrations/filled-form.hooks.js';
 import { PluginLogo } from '../../../shared/ui/index.js';
 import type { PluginLogoAsset } from '../../../shared/ui/plugin-logo.rules.js';
 
@@ -112,20 +113,27 @@ function CardAction({ row }: { row: PluginCardRow }) {
     case 'oauth-client': return <><form onSubmit={row.saveClient} data-private="true" data-agent-private="true">
       <CredentialFields fields={row.fields} /><div className="integration-actions"><button type="submit" disabled={row.busy}>{t('Save client configuration')}</button><button type="button" onClick={row.clearClient} disabled={row.busy} data-action="integrations_oauth_client_clear">{t('Clear client configuration')}</button></div>
     </form><AddonApproval operation={row.clear} /></>;
-    case 'api-key': case 'app-credentials': return <form onSubmit={row.submitConnection} data-private="true" data-agent-private="true">
-      <CredentialFields fields={row.fields} /><button type="submit" className="primary-button" disabled={row.busy}>{t('Save token')}</button>
-    </form>;
+    case 'api-key': case 'app-credentials': return <TokenForm {...row} />;
     case 'plugin-secret': return <PluginSecretForm {...row} />;
     default: return <p>{t('Setup unavailable on this server.')}</p>;
   }
+}
+/** Save stays off while the form is empty; a stored token is replaced, never read back into it. */
+function TokenForm(row: PluginCardRow) {
+  const t = useT();
+  const input = useFilledForm({ fields: row.fields });
+  return <form {...input.form} onSubmit={row.submitConnection} data-private="true" data-agent-private="true">
+    <CredentialFields fields={row.fields} /><button type="submit" className="primary-button" disabled={row.busy || !input.filled}>{t('Save token')}</button>
+  </form>;
 }
 /** Only declared plugin-secret cards mount a secret status reader. */
 function PluginSecretForm(props: PluginCardRow) {
   const t = useT();
   const field = usePluginSecret({ ...props, card: props.credential });
+  const input = useFilledForm({ fields: field.fields });
   return <div><p role="status">{field.status}</p>
-    <form onSubmit={field.submit} data-private="true" data-agent-private="true"><CredentialFields fields={field.fields} />
-      <div className="integration-actions"><button type="submit" className="primary-button" disabled={field.busy}>{t('Save secret')}</button><button type="button" onClick={field.clear} disabled={field.busy} data-action="integrations_plugin_secret_clear">{t('Clear secret')}</button><button type="button" onClick={field.refresh} disabled={field.busy}>{t('Refresh secret status')}</button></div>
+    <form {...input.form} onSubmit={field.submit} data-private="true" data-agent-private="true"><CredentialFields fields={field.fields} />
+      <div className="integration-actions"><button type="submit" className="primary-button" disabled={field.busy || !input.filled}>{t('Save secret')}</button><button type="button" onClick={field.clear} disabled={field.busy} data-action="integrations_plugin_secret_clear">{t('Clear secret')}</button><button type="button" onClick={field.refresh} disabled={field.busy}>{t('Refresh secret status')}</button></div>
     </form>
     <AddonApproval operation={field.operation} />
   </div>;

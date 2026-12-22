@@ -228,8 +228,8 @@ it('validates optional credential forms, preserving integer values in structured
   } };
   const view = render(createElement(IntegrationsPage, { api, runtime: host.runtime }));
   await openIntegrationForms();
-  await waitFor(() => expect((screen.getByRole('button', { name: 'Save secret' }) as HTMLButtonElement).disabled).toBe(false));
-  await waitFor(() => expect((screen.getByRole('button', { name: 'Save token' }) as HTMLButtonElement).disabled).toBe(false));
+  await waitFor(() => expect((screen.getByLabelText('Service key') as HTMLInputElement).disabled).toBe(false));
+  await waitFor(() => expect((screen.getByLabelText('Application ID') as HTMLInputElement).disabled).toBe(false));
   expect(await screen.findByRole('listitem', { name: 'Empty service' })).toBeDefined();
   expect(screen.queryByRole('button', { name: 'Connect Empty service' })).toBeNull();
   expect(within(screen.getByRole('listitem', { name: 'Empty service' })).queryByText('No connection saved')).toBeNull();
@@ -435,7 +435,7 @@ it('clears the token before a failed response and redacts tainted errors from th
   const api: StudioApiPort = { ...sample, addons: { ...sample.addons!, connect: input => { requests.push(input.request); return pending.promise; } } };
   render(createElement(IntegrationsPage, { api, runtime: host.runtime }));
   await openIntegrationForms();
-  await waitFor(() => expect((screen.getByRole('button', { name: 'Save token' }) as HTMLButtonElement).disabled).toBe(false));
+  await waitFor(() => expect((screen.getByLabelText('Access token') as HTMLInputElement).disabled).toBe(false));
   const token = screen.getByLabelText<HTMLInputElement>('Access token');
   fireEvent.change(token, { target: { value: 'fixture-secret-never-in-chat' } });
   fireEvent.click(screen.getByRole('button', { name: 'Show Access token' }));
@@ -455,7 +455,7 @@ it('reports saved Studio credentials as unverified', async () => {
   render(createElement(IntegrationsPage, { api, runtime: host.runtime }));
   await openIntegrationForms();
   const save = await screen.findByRole<HTMLButtonElement>('button', { name: 'Save token' });
-  await waitFor(() => expect(save.disabled).toBe(false));
+  await waitFor(() => expect((screen.getByLabelText('Access token') as HTMLInputElement).disabled).toBe(false));
   fireEvent.change(screen.getByLabelText('Access token'), { target: { value: 'fixture-token' } });
   fireEvent.click(save);
   const notice = await screen.findByText('Credentials saved on the server. Vendor access is unverified.');
