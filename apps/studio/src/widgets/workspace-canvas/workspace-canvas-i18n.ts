@@ -4,6 +4,7 @@ const existing = {
   "es": {
     "Halted": "Detenida",
     "Account dispatch is halted by the owner.": "El propietario ha detenido las operaciones de esta cuenta.",
+    "Open chat": "Abrir chat",
     "Resume ads": "Reanudar anuncios",
     "Account resumed. Paused campaigns stay paused until you turn them on.": "Cuenta reanudada. Las campañas pausadas seguirán pausadas hasta que las actives.",
     "The resume could not be confirmed. Check the current halt before trying again.": "No se pudo confirmar la reanudación. Comprueba la detención actual antes de volver a intentarlo.",
@@ -275,6 +276,7 @@ const existing = {
   "id": {
     "Halted": "Dihentikan",
     "Account dispatch is halted by the owner.": "Pemilik menghentikan operasi akun ini.",
+    "Open chat": "Buka obrolan",
     "Resume ads": "Lanjutkan iklan",
     "Account resumed. Paused campaigns stay paused until you turn them on.": "Akun dilanjutkan. Kampanye yang dijeda tetap dijeda hingga Anda mengaktifkannya.",
     "The resume could not be confirmed. Check the current halt before trying again.": "Pelanjutan tidak dapat dikonfirmasi. Periksa status penghentian sebelum mencoba lagi.",
@@ -546,6 +548,7 @@ const existing = {
   "de": {
     "Halted": "Gestoppt",
     "Account dispatch is halted by the owner.": "Der Inhaber hat die Vorgänge für dieses Konto gestoppt.",
+    "Open chat": "Chat öffnen",
     "Resume ads": "Anzeigenbetrieb fortsetzen",
     "Account resumed. Paused campaigns stay paused until you turn them on.": "Das Konto ist wieder freigegeben. Pausierte Kampagnen bleiben pausiert, bis du sie aktivierst.",
     "The resume could not be confirmed. Check the current halt before trying again.": "Die Freigabe konnte nicht bestätigt werden. Prüfe den aktuellen Stopp, bevor du es erneut versuchst.",
@@ -817,6 +820,7 @@ const existing = {
   "zh-CN": {
     "Halted": "已停止",
     "Account dispatch is halted by the owner.": "所有者已停止此账户的操作。",
+    "Open chat": "打开聊天",
     "Resume ads": "恢复广告",
     "Account resumed. Paused campaigns stay paused until you turn them on.": "账户已恢复。已暂停的广告系列会保持暂停，直到你启用它们。",
     "The resume could not be confirmed. Check the current halt before trying again.": "无法确认恢复。请检查当前停止状态后再试。",
@@ -1088,6 +1092,7 @@ const existing = {
   "zh-TW": {
     "Halted": "已停止",
     "Account dispatch is halted by the owner.": "擁有者已停止此帳戶的操作。",
+    "Open chat": "開啟聊天",
     "Resume ads": "恢復廣告",
     "Account resumed. Paused campaigns stay paused until you turn them on.": "帳戶已恢復。已暫停的廣告活動將保持暫停，直到你啟用為止。",
     "The resume could not be confirmed. Check the current halt before trying again.": "無法確認恢復。請檢查目前的停止狀態後再試。",
@@ -1359,6 +1364,7 @@ const existing = {
   "pt-BR": {
     "Halted": "Interrompida",
     "Account dispatch is halted by the owner.": "O proprietário interrompeu as operações desta conta.",
+    "Open chat": "Abrir chat",
     "Resume ads": "Retomar anúncios",
     "Account resumed. Paused campaigns stay paused until you turn them on.": "Conta retomada. As campanhas pausadas permanecem pausadas até você ativá-las.",
     "The resume could not be confirmed. Check the current halt before trying again.": "Não foi possível confirmar a retomada. Confira a interrupção atual antes de tentar novamente.",
@@ -1630,6 +1636,7 @@ const existing = {
   "ru": {
     "Halted": "Остановлено",
     "Account dispatch is halted by the owner.": "Владелец остановил операции в этом аккаунте.",
+    "Open chat": "Открыть чат",
     "Resume ads": "Возобновить показ рекламы",
     "Account resumed. Paused campaigns stay paused until you turn them on.": "Работа аккаунта возобновлена. Приостановленные кампании останутся на паузе, пока вы их не включите.",
     "The resume could not be confirmed. Check the current halt before trying again.": "Не удалось подтвердить возобновление. Перед повторной попыткой проверьте текущий статус остановки.",
@@ -1901,6 +1908,7 @@ const existing = {
   "fa": {
     "Halted": "متوقف‌شده",
     "Account dispatch is halted by the owner.": "مالک عملیات این حساب را متوقف کرده است.",
+    "Open chat": "باز کردن گفتگو",
     "Resume ads": "ازسرگیری تبلیغات",
     "Account resumed. Paused campaigns stay paused until you turn them on.": "فعالیت حساب از سر گرفته شد. کمپین‌های مکث‌شده تا زمانی که آن‌ها را فعال کنید در همان وضعیت می‌مانند.",
     "The resume could not be confirmed. Check the current halt before trying again.": "ازسرگیری تأیید نشد. پیش از تلاش دوباره وضعیت توقف فعلی را بررسی کنید.",
@@ -2172,6 +2180,7 @@ const existing = {
   "ar": {
     "Halted": "متوقف",
     "Account dispatch is halted by the owner.": "أوقف المالك عمليات هذا الحساب.",
+    "Open chat": "فتح الدردشة",
     "Resume ads": "استئناف الإعلانات",
     "Account resumed. Paused campaigns stay paused until you turn them on.": "تم استئناف الحساب. ستظل الحملات المتوقفة مؤقتًا كذلك حتى تشغّلها.",
     "The resume could not be confirmed. Check the current halt before trying again.": "تعذر تأكيد الاستئناف. تحقّق من حالة الإيقاف الحالية قبل إعادة المحاولة.",
@@ -2443,6 +2452,7 @@ const existing = {
   "ja": {
     "Halted": "停止中",
     "Account dispatch is halted by the owner.": "所有者がこのアカウントの操作を停止しました。",
+    "Open chat": "チャットを開く",
     "Resume ads": "広告を再開",
     "Account resumed. Paused campaigns stay paused until you turn them on.": "アカウントを再開しました。一時停止中のキャンペーンは、有効にするまで停止したままです。",
     "The resume could not be confirmed. Check the current halt before trying again.": "再開を確認できませんでした。再試行する前に現在の停止状態を確認してください。",
@@ -2714,6 +2724,7 @@ const existing = {
   "ko": {
     "Halted": "중지됨",
     "Account dispatch is halted by the owner.": "소유자가 이 계정의 작업을 중지했습니다.",
+    "Open chat": "채팅 열기",
     "Resume ads": "광고 재개",
     "Account resumed. Paused campaigns stay paused until you turn them on.": "계정이 재개되었습니다. 일시중지된 캠페인은 직접 켤 때까지 일시중지 상태로 유지됩니다.",
     "The resume could not be confirmed. Check the current halt before trying again.": "재개를 확인할 수 없습니다. 다시 시도하기 전에 현재 중지 상태를 확인하세요.",
@@ -2985,6 +2996,7 @@ const existing = {
   "pl": {
     "Halted": "Wstrzymane",
     "Account dispatch is halted by the owner.": "Właściciel zatrzymał operacje na tym koncie.",
+    "Open chat": "Otwórz czat",
     "Resume ads": "Wznów reklamy",
     "Account resumed. Paused campaigns stay paused until you turn them on.": "Działanie konta wznowiono. Wstrzymane kampanie pozostaną wstrzymane, dopóki ich nie włączysz.",
     "The resume could not be confirmed. Check the current halt before trying again.": "Nie udało się potwierdzić wznowienia. Sprawdź bieżący stan wstrzymania przed ponowną próbą.",
@@ -3256,6 +3268,7 @@ const existing = {
   "hu": {
     "Halted": "Leállítva",
     "Account dispatch is halted by the owner.": "A tulajdonos leállította a fiók műveleteit.",
+    "Open chat": "Csevegés megnyitása",
     "Resume ads": "Hirdetések folytatása",
     "Account resumed. Paused campaigns stay paused until you turn them on.": "A fiók működése folytatódik. A szüneteltetett kampányok szüneteltetve maradnak, amíg be nem kapcsolod őket.",
     "The resume could not be confirmed. Check the current halt before trying again.": "A folytatást nem sikerült megerősíteni. Újrapróbálkozás előtt ellenőrizd a leállítás állapotát.",
@@ -3527,6 +3540,7 @@ const existing = {
   "fr": {
     "Halted": "Suspendu",
     "Account dispatch is halted by the owner.": "Le propriétaire a suspendu les opérations de ce compte.",
+    "Open chat": "Ouvrir la discussion",
     "Resume ads": "Reprendre les annonces",
     "Account resumed. Paused campaigns stay paused until you turn them on.": "Compte réactivé. Les campagnes en pause le restent jusqu’à ce que vous les activiez.",
     "The resume could not be confirmed. Check the current halt before trying again.": "La reprise n’a pas pu être confirmée. Vérifiez la suspension en cours avant de réessayer.",
@@ -3798,6 +3812,7 @@ const existing = {
   "uk": {
     "Halted": "Зупинено",
     "Account dispatch is halted by the owner.": "Власник зупинив операції цього облікового запису.",
+    "Open chat": "Відкрити чат",
     "Resume ads": "Відновити показ реклами",
     "Account resumed. Paused campaigns stay paused until you turn them on.": "Роботу облікового запису відновлено. Призупинені кампанії залишаться на паузі, доки ви їх не ввімкнете.",
     "The resume could not be confirmed. Check the current halt before trying again.": "Не вдалося підтвердити відновлення. Перевірте поточний стан зупинки, перш ніж спробувати знову.",
@@ -4069,6 +4084,7 @@ const existing = {
   "tr": {
     "Halted": "Durduruldu",
     "Account dispatch is halted by the owner.": "Hesap sahibi bu hesabın işlemlerini durdurdu.",
+    "Open chat": "Sohbeti aç",
     "Resume ads": "Reklamları sürdür",
     "Account resumed. Paused campaigns stay paused until you turn them on.": "Hesap yeniden etkin. Duraklatılan kampanyalar siz açana kadar duraklatılmış kalır.",
     "The resume could not be confirmed. Check the current halt before trying again.": "Sürdürme işlemi doğrulanamadı. Yeniden denemeden önce güncel durdurma durumunu kontrol edin.",
@@ -4340,6 +4356,7 @@ const existing = {
   "th": {
     "Halted": "หยุดแล้ว",
     "Account dispatch is halted by the owner.": "เจ้าของหยุดการดำเนินการของบัญชีนี้",
+    "Open chat": "เปิดแชท",
     "Resume ads": "เปิดการทำงานของโฆษณาต่อ",
     "Account resumed. Paused campaigns stay paused until you turn them on.": "บัญชีทำงานต่อแล้ว แคมเปญที่หยุดชั่วคราวจะยังคงหยุดอยู่จนกว่าคุณจะเปิดใช้งาน",
     "The resume could not be confirmed. Check the current halt before trying again.": "ยืนยันการทำงานต่อไม่ได้ ตรวจสอบสถานะการหยุดปัจจุบันก่อนลองอีกครั้ง",
@@ -4611,6 +4628,7 @@ const existing = {
   "it": {
     "Halted": "Sospeso",
     "Account dispatch is halted by the owner.": "Il proprietario ha sospeso le operazioni di questo account.",
+    "Open chat": "Apri chat",
     "Resume ads": "Riprendi gli annunci",
     "Account resumed. Paused campaigns stay paused until you turn them on.": "Account riattivato. Le campagne in pausa restano in pausa finché non le attivi.",
     "The resume could not be confirmed. Check the current halt before trying again.": "Impossibile confermare la ripresa. Verifica lo stato della sospensione prima di riprovare.",
@@ -4882,6 +4900,7 @@ const existing = {
   "hi": {
     "Halted": "रोक दिया गया",
     "Account dispatch is halted by the owner.": "मालिक ने इस खाते की कार्रवाइयाँ रोक दी हैं।",
+    "Open chat": "चैट खोलें",
     "Resume ads": "विज्ञापन फिर शुरू करें",
     "Account resumed. Paused campaigns stay paused until you turn them on.": "खाता फिर शुरू हो गया है। रोके गए कैंपेन तब तक रुके रहेंगे जब तक आप उन्हें चालू नहीं करते।",
     "The resume could not be confirmed. Check the current halt before trying again.": "खाता फिर शुरू होने की पुष्टि नहीं हुई। फिर से कोशिश करने से पहले रोक की मौजूदा स्थिति देखें।",
@@ -5153,6 +5172,7 @@ const existing = {
   "ur": {
     "Halted": "روک دیا گیا",
     "Account dispatch is halted by the owner.": "مالک نے اس اکاؤنٹ کی کارروائیاں روک دی ہیں۔",
+    "Open chat": "چیٹ کھولیں",
     "Resume ads": "اشتہارات دوبارہ شروع کریں",
     "Account resumed. Paused campaigns stay paused until you turn them on.": "اکاؤنٹ بحال ہو گیا ہے۔ موقوف مہمات اس وقت تک موقوف رہیں گی جب تک آپ انہیں چلانا شروع نہ کریں۔",
     "The resume could not be confirmed. Check the current halt before trying again.": "بحالی کی تصدیق نہیں ہو سکی۔ دوبارہ کوشش سے پہلے موجودہ روک کی صورتحال دیکھیں۔",
@@ -5424,6 +5444,7 @@ const existing = {
   "bn": {
     "Halted": "বন্ধ করা হয়েছে",
     "Account dispatch is halted by the owner.": "মালিক এই অ্যাকাউন্টের কার্যক্রম বন্ধ করেছেন।",
+    "Open chat": "চ্যাট খুলুন",
     "Resume ads": "বিজ্ঞাপন আবার চালু করুন",
     "Account resumed. Paused campaigns stay paused until you turn them on.": "অ্যাকাউন্ট আবার চালু হয়েছে। বিরত থাকা ক্যাম্পেইনগুলো আপনি চালু না করা পর্যন্ত বিরত থাকবে।",
     "The resume could not be confirmed. Check the current halt before trying again.": "আবার চালু করার বিষয়টি নিশ্চিত করা যায়নি। পুনরায় চেষ্টা করার আগে বন্ধের বর্তমান অবস্থা দেখুন।",

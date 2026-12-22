@@ -6,6 +6,7 @@ import { fitsToolOutput } from '../om-tool-schema.js';
 import type { OmToolDefinition } from '../om-tool-types.js';
 import { searchFields } from './calendar.js';
 import { localFailure } from './local-auth.js';
+import type { StartAgentRun } from './routine-runs.js';
 
 /** A scheduler tool module's default export, bound to one owner's command port. */
 export type SchedulerToolModule = { withWorkspace(required: { scheduler: unknown; timeZone: string; now(): number }): {
@@ -16,6 +17,7 @@ export type SchedulerPlugin = {
     manifest: unknown;
     modules: Readonly<Record<string, SchedulerToolModule>>;
     createReminderHandler(): RoutineJobHandler;
+    createAgentRunHandler(required: { startRun: StartAgentRun }): RoutineJobHandler;
     createSchedulerPort(required: { commands: ReturnType<typeof createRoutineCommands>; service: RoutineService;
         actor: { principalId: string; workspaceId: string } }): unknown;
 };
@@ -34,6 +36,15 @@ const inputSchema = z.record(z.string(), z.unknown()).refine(value => Buffer.byt
 // Creating a schedule has no approval card, so the reply is the owner's only chance to catch a mistake.
 const confirmToOwner = 'Tell the owner what will run, when or how often, in which time zone, and that they can ask you to pause it.';
 const confirmingTools = new Set(['scheduler_create', 'scheduler_update', 'scheduler_resume']);
+// A scheduled run that could schedule more assistant runs would multiply without anyone watching.
+const createKind = z.object({ remind: z.unknown().optional(), job: z.object({ kind: z.string() }).optional() });
+function startsMoreRuns({ entry, value }: { entry: ToolEntry; value: unknown }): boolean {
+    if (entry.name === 'scheduler_update' || entry.name === 'scheduler_resume') return true;
+    if (entry.name !== 'scheduler_create') return false;
+    const input = createKind.safeParse(value);
+    return !input.success || (!input.data.remind && input.data.job?.kind !== 'reminder');
+}
+const refusedInScheduledRun = 'A scheduled run can create plain reminders with "remind", but cannot create assistant runs or change or resume schedules. Tell the owner what to schedule.';
 const codes: Readonly<Record<string, AppError['code']>> = { ABORTED: 'cancelled', SCHEDULER_UNAVAILABLE: 'unavailable', SCHEDULER_FAILED: 'unavailable' };
 
 type CallInput = { entry: ToolEntry; context: CallContext; value: unknown; signal?: AbortSignal };
@@ -54,10 +65,12 @@ function toOutcome(required: { entry: ToolEntry; result: unknown }): Outcome<unk
  * @complexity O(tools) construction, no I/O.
  */
 export function bindSchedulerTools(required: { plugin: SchedulerPlugin; port(input: { context: CallContext }): unknown;
-    timeZone: string; now(): number }): Outcome<readonly OmToolDefinition[]> {
+    timeZone: string; now(): number; isScheduledRun?(input: { runId?: string }): boolean }): Outcome<readonly OmToolDefinition[]> {
     const manifest = manifestSchema.safeParse(required.plugin.manifest);
     if (!manifest.success) return localFailure({ message: 'The scheduler plugin tool manifest is invalid (SCHEDULER_MANIFEST_INVALID).' });
     const call = async (input: CallInput) => {
+        if (required.isScheduledRun?.({ runId: input.context.runId }) && startsMoreRuns(input))
+            return localFailure({ code: 'forbidden', message: refusedInScheduledRun });
         const bound = required.plugin.modules[input.entry.module]!.withWorkspace({ scheduler: required.port(input), timeZone: required.timeZone, now: required.now });
         return toOutcome({ entry: input.entry, result: await bound.invoke({ input: input.value, signal: input.signal }) });
     };

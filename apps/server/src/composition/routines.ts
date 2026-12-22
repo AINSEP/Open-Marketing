@@ -7,22 +7,28 @@ import { openSqliteConnection } from '@jini-ai/db/sqlite';
 import type { CallContext, ClockPort, IdPort, ObserverPort, Outcome, UnitOfWork } from '@open-marketing/contracts';
 import { appendAlerts } from '../alerts/index.js';
 import type { OmToolDefinition } from '../om-tool-types.js';
+import { agentRunHandler, createRoutineRuns, routineNoticeKey } from './routine-runs.js';
 import { bindSchedulerTools, type SchedulerPlugin } from './scheduler.js';
+import type { OwnerRunPort } from '../ports.js';
 import { localFailure, type LocalFilesystem } from './local-auth.js';
 
 type RoutinesInput = { plugin: SchedulerPlugin; stateRoot: string; fs: LocalFilesystem; context: CallContext;
-    unit: UnitOfWork; clock: ClockPort; ids: IdPort; observer: ObserverPort; timeZone: string;
+    unit: UnitOfWork; clock: ClockPort; ids: IdPort; observer: ObserverPort; timeZone: string; runs: OwnerRunPort;
     openSqlite(input: { path: string }): Database.Database };
 const unavailable = { reason: 'ROUTINE_UNAVAILABLE', message: 'ROUTINE_UNAVAILABLE: the scheduler is not available.' };
 
 /** A due result becomes one notice in the app's alert feed, keyed by run so a redelivery adds nothing.
  * A desktop notification channel belongs here, after the notice is stored. */
-function feedDelivery(required: Pick<RoutinesInput, 'context' | 'unit' | 'clock' | 'ids'>): RoutineDeliveryPort {
+function feedDelivery(required: Pick<RoutinesInput, 'context' | 'unit' | 'clock' | 'ids'>,
+    agentRuns: Pick<ReturnType<typeof createRoutineRuns>, 'delivery'>): RoutineDeliveryPort {
     return { async deliver({ routine, run, text }) {
-        const dedupKey = createHash('sha256').update(JSON.stringify(['routine', run.id])).digest('hex');
+        const dedupKey = routineNoticeKey({ runId: run.id });
+        const agentRun = agentRuns.delivery({ runId: run.id });
+        const late = agentRun?.late ? 'This ran late because the app was closed or asleep.\n' : '';
         const title = routine.name.slice(0, 200) || 'Reminder';
         const appended = await appendAlerts({ context: required.context, unit: required.unit, clock: required.clock, ids: required.ids,
-            candidates: [{ kind: 'reminder', dedupKey, title, body: text.slice(0, 4000) || title }] });
+            candidates: [{ kind: 'reminder', dedupKey, title, body: (late + text).slice(0, 4000) || title,
+                ...(agentRun?.conversationId ? { conversationId: agentRun.conversationId } : {}) }] });
         // Jini records the failure and retries one-time reminders.
         if (!appended.ok) throw new Error(appended.error.message);
         return { ref: dedupKey };
@@ -43,8 +49,11 @@ export async function openRoutines(required: RoutinesInput) {
     const newId = () => required.ids.next({});
     const scope = createHash('sha256').update(JSON.stringify([context.scope.ownerId, context.scope.workspaceId])).digest('hex');
     const { store, persistence } = createSqliteRoutineStore({ db, scope }, { now, newId, holderId: newId() });
-    const service = new RoutineService({ persistence, store, handlers: [required.plugin.createReminderHandler()],
-        delivery: feedDelivery(required) }, { now, newId, holderId: newId(),
+    const agentRuns = createRoutineRuns(required);
+    const handlers = [required.plugin.createReminderHandler(), agentRunHandler({ create: required.plugin.createAgentRunHandler, startRun: agentRuns.start })];
+    // Two unattended runs at most; reminders are not counted, so a waiting card never holds them up.
+    const service = new RoutineService({ persistence, store, handlers, delivery: feedDelivery(required, agentRuns) }, { now, newId, holderId: newId(),
+        maxConcurrentRunsByKind: { 'agent-run': 2 },
         log: () => required.observer.observe({ operation: 'server.routines', outcome: 'unavailable',
             correlationId: context.correlationId, traceId: context.traceId }) });
     const actor = { principalId: context.scope.ownerId, workspaceId: context.scope.workspaceId };
@@ -55,6 +64,7 @@ export async function openRoutines(required: RoutinesInput) {
             forbidden: { reason: 'ROUTINE_FORBIDDEN', message: 'ROUTINE_FORBIDDEN: these schedules belong to another workspace.' },
             missing: { reason: 'ROUTINE_NOT_FOUND', message: 'ROUTINE_NOT_FOUND: no schedule has that id. List schedules to get a current id.' } } });
     const tools = bindSchedulerTools({ plugin: required.plugin, timeZone: required.timeZone, now,
+        isScheduledRun: agentRuns.isScheduledRun,
         port: input => required.plugin.createSchedulerPort({ commands, service,
             actor: { principalId: input.context.scope.ownerId, workspaceId: input.context.scope.workspaceId } }) });
     return {
@@ -62,7 +72,11 @@ export async function openRoutines(required: RoutinesInput) {
         service,
         start() { service.start(); },
         async stop(_required: Record<string, never>): Promise<Outcome<void>> {
-            try { await service.stop({}); }
+            try {
+                await service.stop({});
+                // Cancelled runs still have to record what they did not do.
+                await agentRuns.settled({});
+            }
             finally { db.close(); }
             return { ok: true, value: undefined };
         },

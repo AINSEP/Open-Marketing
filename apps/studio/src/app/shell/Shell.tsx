@@ -60,7 +60,8 @@ export function Shell(props: ShellProps) {
         {shell.target === "playground" && <Playground onOpenAssistant={shell.focusAssistant} onPrompt={shell.openPrompt} />}
         {shell.target === "settings" && shell.settingsReady && <ShellSettings shell={shell} host={props} chartPreference={chartPreference} />}
         {shell.target === "measure" && <MeasureSections tracking={<TrackingPage api={props.api} runtime={props.runtime} />} results={<><MeasurePage api={props.api} runtime={props.runtime} storage={props.appearance?.storage} />{shell.snapshot && <WorkspaceCanvas target="measure" snapshot={shell.snapshot} cards={shell.session.cards} onOpenChat={shell.openChat} api={props.api} runtime={props.runtime} />}</>} />}
-        {shell.target === "activity" && <ActivitySections leads={<LeadsPage api={props.api} runtime={props.runtime} />} alerts={shell.snapshot && <AlertsFeed api={props.api} runtime={props.runtime} />} activity={shell.snapshot && <WorkspaceCanvas target="activity" snapshot={shell.snapshot} cards={shell.session.cards} onOpenChat={shell.openChat} api={props.api} runtime={props.runtime} />} />}
+        {shell.target === "activity" && <ActivitySections leads={<LeadsPage api={props.api} runtime={props.runtime} />} alerts={shell.snapshot && <AlertsFeed api={props.api} runtime={props.runtime}
+          openChat={({ conversationId }) => { void props.session.selectConversation({ conversationId }); shell.focusAssistant(); }} />} activity={shell.snapshot && <WorkspaceCanvas target="activity" snapshot={shell.snapshot} cards={shell.session.cards} onOpenChat={shell.openChat} api={props.api} runtime={props.runtime} />} />}
         {shell.marketplaceTarget && <MarketplacePage target={shell.marketplaceTarget} />}
         {shell.plannedTarget && <PlannedPage target={shell.plannedTarget} />}
         {shell.target === "/audience" && <AudiencePage api={props.api} runtime={props.runtime} />}

@@ -9,7 +9,8 @@ export const schedulerPluginId = basename(schedulerPackage);
 const toolsManifestSchema = z.object({ tools: z.array(z.object({ module: z.string().regex(/^tools\/[a-z-]{1,40}\.mjs$/) })).min(1).max(16) });
 const moduleSchema = z.object({ default: z.custom<SchedulerToolModule>(value => typeof (value as SchedulerToolModule | undefined)?.withWorkspace === 'function') });
 const functionSchema = <T>() => z.custom<T>(value => typeof value === 'function');
-const handlersSchema = z.object({ createReminderHandler: functionSchema<SchedulerPlugin['createReminderHandler']>() });
+const handlersSchema = z.object({ createReminderHandler: functionSchema<SchedulerPlugin['createReminderHandler']>(),
+    createAgentRunHandler: functionSchema<SchedulerPlugin['createAgentRunHandler']>() });
 const workspaceSchema = z.object({ createSchedulerPort: functionSchema<SchedulerPlugin['createSchedulerPort']>() });
 
 /** Load the bundled Jini Scheduler's tools, job handlers and command port from the installed package.

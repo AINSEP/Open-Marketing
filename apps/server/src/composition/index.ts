@@ -628,7 +628,7 @@ export async function bootServer(required: {
             federation: resources.addons?.federation, deliverAuthUrl: resources.frontend.connectorSignIn });
         connectorFederation = connectors.federation;
         resources.routines = await openBootRoutines({ bundled: required.io.routines, stateRoot: config.value.stateRoot,
-            fs: required.io.fs, openSqlite: required.io.openSqlite, context, unit: database.unit, clock: required.clock, ids: required.ids, observer: required.observer, timeZone: config.value.timezone });
+            fs: required.io.fs, openSqlite: required.io.openSqlite, context, unit: database.unit, runs: resources.agent.owner, clock: required.clock, ids: required.ids, observer: required.observer, timeZone: config.value.timezone });
         const routines = bootRoutines({ routines: resources.routines, addons: resources.addons });
         const definitions: Parameters<typeof createOmTools>[0]['definitions'] = async input => {
                 const connector = connectors.definitions.find(tool => tool.name === input.name);

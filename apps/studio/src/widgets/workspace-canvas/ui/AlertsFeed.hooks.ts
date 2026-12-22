@@ -26,7 +26,8 @@ const noticeSchema = z.object({ noticeId: idSchema, createdAt: epochSchema,
 const pageSchema = z.object({ items: z.array(noticeSchema).max(100), cursor: z.string().min(1).max(4096).nullable() });
 type Notice = z.infer<typeof noticeSchema>;
 /** The workspace's existing injected API and lifecycle dependencies. */
-export interface AlertsFeedProps { readonly api: StudioApiPort; readonly runtime: StudioRuntime }
+export interface AlertsFeedProps { readonly api: StudioApiPort; readonly runtime: StudioRuntime;
+  openChat?(required: { conversationId: string }): void }
 const titles: Record<Notice['candidate']['kind'], string> = {
   approval_waiting: 'Approval waiting', ad_disapproved: 'Ad disapproved', pacing: 'Overspend / pacing',
   weekly_report: 'Weekly report', new_lead: 'New lead', reminder: 'Reminder',
@@ -71,6 +72,12 @@ export function observationText({ item, locale, t }: Copy & { item: ReportObserv
   const text = item.finality ? t('{day}: {freshness}; {finality}; retrieved {retrieved}; data through {through}', vars)
     : t('{day}: {freshness}; retrieved {retrieved}; data through {through}', vars);
   return item.restated ? t('{observation}; restated', { observation: text }) : text;
+}
+/** A scheduled run's notice leads to its chat, where the owner can finish what was not done. */
+function chatOpener({ candidate, openChat }: { candidate: Notice['candidate']; openChat?: AlertsFeedProps['openChat'] }) {
+  if (candidate.kind !== 'reminder' || !candidate.conversationId || !openChat) return undefined;
+  const { conversationId } = candidate;
+  return (): void => { openChat({ conversationId }); };
 }
 /** Display only; no cross-campaign totals or OM/vendor arithmetic. O(rows + days), bounded by the notice. */
 function weeklyDisplay({ report, ...copy }: Copy & { report: z.infer<typeof weeklySchema> }) {
@@ -150,6 +157,7 @@ export function useAlertsFeed(required: AlertsFeedProps) {
       ? (): void => { void acknowledge({ noticeId: item.noticeId }); } : undefined,
     lead: item.candidate.kind === 'new_lead' ? item.candidate : null,
     reminder: item.candidate.kind === 'reminder' ? item.candidate : null,
+    onOpenChat: chatOpener({ candidate: item.candidate, openChat: required.openChat }),
     weekly: item.candidate.kind === 'weekly_report' ? weeklyDisplay({ report: item.candidate.report, t, locale }) : null })),
     busy, loaded, status: status && t(status), hasMore: cursor !== null, refresh, loadMore };
 }
