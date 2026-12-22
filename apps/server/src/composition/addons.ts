@@ -656,7 +656,7 @@ export function bindServerAddons(required: { context: CallContext; db: Credentia
             if (catalog?.revision !== expectedRevision || matching.length !== 1 || matching[0].archiveDigest !== current.archiveDigest)
                 refuseAgentInstall({ error });
             if (published) await publishAgentAndSyncOAuth({ context, addon: { ...previous, enabled: false }, connections });
-            await restoreAgent({ addon: previous, plugin: matching[0] });
+            await restoreAgent({ addon: previous, plugin: matching[0], deferSessions: false });
             refuseAgentInstall({ error });
         } finally { publishUpdate = undefined; }
     }
