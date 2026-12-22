@@ -4,6 +4,7 @@ import { localAccessLockSchema, localAccessPath, localAccessSetTool, localAccess
 import { budgetAlertSettingsSchema, budgetAlertSwitchSchema, budgetAlertLinkSchema, tokenPasteSchema, conversionSettingsStatusSchema, setConversionSettingsSchema, mailProviderSettingsSchema, oauthClientStatusSchema, pluginSecretQuerySchema, pluginSecretSaveSchema, pluginSecretStatusSchema, captureEventSchema, recentEventsSchema, assistantUsageSchema, confirmationCardSchema, toolOperationSchema, surfaceAcknowledgementSchema, toolCallSchema, toolResultSchema } from '@open-marketing/contracts';
 /** Cookie-authenticated owner transport. Server state is validated before reaching presentation. */
 import { z } from 'zod';
+import { readFetchResponseText, ResponseLimitExceededError } from '@jini-ai/platform/fetch-with-timeout';
 import { addonPackageFilesSchema, addonPackageFilesQuerySchema, addonListRequestSchema, addonListSchema, integrationListSchema, integrationSummarySchema, connectIntegrationTokenSchema, pageQuerySchema } from '@open-marketing/contracts';
 import { chatAttachmentSchema, assistantRunRequestSchema, assistantRunRequestError, assistantSettingsSchema, assistantSettingsStatusSchema, conversationListSchema, conversationSchema, appErrorSchema, approvalResponseSchema, epochSchema, idSchema, runEventSchema, parseBoundary , mediaItemSchema, mediaPageSchema } from '@open-marketing/contracts';
 import { addonAttachmentRefSchema, addonFolderJsonMaxBytes, addonUploadSchema, chatUploadKind, browserBackendFormSchema, browserBackendListSchema, browserOwnerStateSchema, calendarPageSchema, officePageSchema, schedulerPageSchema, officeReplySchema } from '@open-marketing/contracts';
@@ -56,25 +57,13 @@ const defaultLimits: RequestLimits = { timeoutMs: 15000, maxBytes: 262144 };
  * @complexity O(b) time/space, b <= maxBytes. Deadline stays active during consumption.
  */
 async function readJson(required: { response: Response; maxBytes: number }): Promise<Outcome<unknown>> {
-    const reader = required.response.body?.getReader();
-    if (!reader) return failure({ code: 'protocol_mismatch', message: 'Missing server response' });
-    const decoder = new TextDecoder('utf-8', { fatal: true });
-    let bytes = 0;
-    let text = '';
+    if (!required.response.body) return failure({ code: 'protocol_mismatch', message: 'Missing server response' });
     try {
-        while (true) {
-            const chunk = await reader.read();
-            if (chunk.done) break;
-            bytes += chunk.value.byteLength;
-            if (bytes > required.maxBytes) return failure({ code: 'limit_exceeded', message: 'Server response exceeds ' + String(required.maxBytes / 1024) + ' KiB' });
-            text += decoder.decode(chunk.value, { stream: true });
-        }
-        return { ok: true, value: JSON.parse(text + decoder.decode()) as unknown };
-    } catch { return failure({ code: 'protocol_mismatch', message: 'Malformed or interrupted server response' }); }
-    finally {
-        try { await reader.cancel(); }
-        catch { /* An already-errored stream is closed; preserve the typed receive failure. */ }
-        finally { reader.releaseLock(); }
+        const { text } = await readFetchResponseText({ response: required.response, maxResponseBytes: required.maxBytes, strictUtf8: true, result: 'details' });
+        return { ok: true, value: JSON.parse(text) as unknown };
+    } catch (error) {
+        if (error instanceof ResponseLimitExceededError) return failure({ code: 'limit_exceeded', message: 'Server response exceeds ' + String(required.maxBytes / 1024) + ' KiB' });
+        return failure({ code: 'protocol_mismatch', message: 'Malformed or interrupted server response' });
     }
 }
 

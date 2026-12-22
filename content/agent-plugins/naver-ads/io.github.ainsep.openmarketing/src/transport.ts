@@ -1,5 +1,6 @@
 import { createHmac } from "node:crypto";
 import { z } from "zod";
+import { readFetchResponseText, ResponseLimitExceededError } from "@jini-ai/platform/fetch-with-timeout";
 import { callContextSchema, campaignStatusInputSchema, campaignStatusOutputSchema, epochSchema, idSchema, metricBatchSchema, parseExactIntegerJson, reportMetricsInputSchema, scopeSchema, pluginConfigurationSchema, serviceContextSchema } from "@open-marketing/contracts";
 import type { AppError, CallOptions, CampaignStatusOutput, CapabilityOutput, ClockPort, MetricBatch, ObserverPort, Outcome, PluginCapabilities, PluginCapability, PluginCapabilityDependencies, ReportMetricsInput } from "@open-marketing/contracts";
 import { campaignIdSchema, customerIdSchema, encodeCommand, invocationSchema } from "./commands.js";
@@ -145,22 +146,11 @@ async function readWireResponse(required: { response: Response; deadline?: Abort
  */
 export async function readBody(required: { response: Response }, optional?: { numericTextKeys?: readonly string[] }): Promise<Outcome<unknown>> {
   if (!required.response.body) return failure({ code: "protocol_mismatch" });
-  const reader = required.response.body.getReader();
-  const chunks: Uint8Array[] = [];
-  let bytes = 0;
   try {
-    while (true) {
-      const chunk = await reader.read();
-      if (chunk.done) break;
-      bytes += chunk.value.byteLength;
-      if (bytes > 1048576) { await reader.cancel(); return failure({ code: "limit_exceeded" }); }
-      chunks.push(chunk.value);
-    }
-    const text = new TextDecoder("utf-8", { fatal: true }).decode(Buffer.concat(chunks));
+    const { text } = await readFetchResponseText({ response: required.response, maxResponseBytes: 1048576, strictUtf8: true, result: "details" });
     if (optional?.numericTextKeys) return parseExactIntegerJson({ text }, { numericTextKeys: optional.numericTextKeys });
     return { ok: true, value: JSON.parse(text) as unknown };
-  } catch { return failure({ code: "protocol_mismatch" }); }
-  finally { reader.releaseLock(); }
+  } catch (error) { return failure({ code: error instanceof ResponseLimitExceededError ? "limit_exceeded" : "protocol_mismatch" }); }
 }
 
 /** Validate every row before release; foreign ownership or mixed-validity pages reject as a whole.
