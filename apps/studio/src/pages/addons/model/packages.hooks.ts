@@ -55,6 +55,8 @@ export function usePackages(required: PackagePageProps) {
   const operation = useAddonOperation(required);
   const [search, setSearch] = useState('');
   const changeSearch = (event: ChangeEvent<HTMLInputElement>): void => { setSearch(event.currentTarget.value); };
+  const [accountType, setAccountType] = useState('');
+  const changeAccountType = (value: string): void => { setAccountType(value); };
   const [items, setItems] = useState<AddonSummary[]>([]);
   const [cursor, setCursor] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -138,11 +140,17 @@ export function usePackages(required: PackagePageProps) {
   const account = useHashSelection({ page: '/addons/agent-plugins', key: 'account' });
   const accountSetup = required.kind === 'agent-plugin' ? accountSetupView({ account, items }) : null;
   const accountItems = accountSetup?.items ?? items;
-  const visible = accountItems.map(addon => ({ ...addon, name: addonName(addon) }))
+  const typeFilterable = !accountSetup && items.some(addon => addon.accountKinds?.length);
+  const visible = byAccountType({ items: accountItems, type: typeFilterable ? accountType : '' }).map(addon => ({ ...addon, name: addonName(addon) }))
     .filter(addon => (addon.name + ' ' + addon.description + ' ' + addon.id).toLowerCase().includes(search.trim().toLowerCase()));
-  return { inspection, operation, loading, staged, stagedLabel: stagedSummary({ files: staged, locale, t }), drop: { ...drop, dropReadError: drop.dropReadError && t(drop.dropReadError) }, install, clearStage, addSkill, search, changeSearch, items, accountSetup, accountItems, busy: busy || loading, error: t(error), notice: t(notice), upload, setEnabled, uninstall, refresh, next, cursor, rows: visible.map(addon => ({ addon, connection: required.integrations?.pluginRows.find(row => row.pluginId === addon.id), connectionRows: required.integrations?.rows.filter(row => row.connection.pluginId === addon.id), busy: busy || loading, setEnabled, uninstall, inspect: inspection.open })), folderAttributes: { webkitdirectory: '', directory: '' } };
+  return { inspection, operation, loading, staged, stagedLabel: stagedSummary({ files: staged, locale, t }), drop: { ...drop, dropReadError: drop.dropReadError && t(drop.dropReadError) }, install, clearStage, addSkill, search, changeSearch, typeFilterable, accountType, changeAccountType, items, accountSetup, accountItems, busy: busy || loading, error: t(error), notice: t(notice), upload, setEnabled, uninstall, refresh, next, cursor, rows: visible.map(addon => ({ addon, connection: required.integrations?.pluginRows.find(row => row.pluginId === addon.id), connectionRows: required.integrations?.rows.filter(row => row.connection.pluginId === addon.id), busy: busy || loading, setEnabled, uninstall, inspect: inspection.open })), folderAttributes: { webkitdirectory: '', directory: '' } };
 }
 
+/** An empty type keeps every package; 'other' means the package connects no account. */
+function byAccountType({ items, type }: { items: readonly AddonSummary[]; type: string }): readonly AddonSummary[] {
+  if (type === 'ad' || type === 'social') return items.filter(addon => addon.accountKinds?.includes(type));
+  return type === 'other' ? items.filter(addon => !addon.accountKinds?.length) : items;
+}
 const accountLabels = { ad: 'Connect an ad account', social: 'Connect a social account', all: 'Connect an account' };
 function accountSetupView({ account, items }: { account: string | null; items: readonly AddonSummary[] }) {
   if (account !== 'all' && account !== 'ad' && account !== 'social') return null;
