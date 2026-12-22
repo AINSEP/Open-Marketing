@@ -36,9 +36,13 @@ function validate({ spec }: { spec: ChartSpec }): ChartSpec {
   if (next.kind === 'combo' && next.series.length !== 2) throw new ChartProviderError({ code: 'invalid_spec' });
   if (next.data.length * next.series.length > 5000) throw new ChartProviderError({ code: 'invalid_spec' });
   if (isSingleSeries({ kind: next.kind }) && next.series.length !== 1) throw new ChartProviderError({ code: 'invalid_spec' });
-  if (next.kind === 'heatmap' && next.data.length === 0) throw missingHeatmapValue({ key: next.series[0]!.key });
-  for (const row of next.data) validateRow({ row, spec: next });
+  validateRows({ spec: next });
   return next;
+}
+
+function validateRows({ spec }: { spec: ChartSpec }): void {
+  if (spec.kind === 'heatmap' && spec.data.length === 0) throw missingHeatmapValue({ key: spec.series[0]!.key });
+  for (const row of spec.data) validateRow({ row, spec });
 }
 
 function validateRow({ row, spec }: { row: ChartSpec['data'][number]; spec: ChartSpec }): void {
