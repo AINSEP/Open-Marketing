@@ -20,14 +20,14 @@
   "steps": [
     {
       "do": "prompt",
-      "text": "Add to the launch ideas note that we should film in natural light, then move it to Trash and bring it back.",
+      "text": "Add to the launch ideas note that we should film in natural light, tag it launch, rename it to Lumen Beauty launch plan, check what it links to and what links to it, then move it to Trash and bring it back.",
       "decisions": [
         {
           "choice": "allow",
           "exact": true,
           "labels": [
             "Move this note to Trash?",
-            "Lumen Beauty launch ideas"
+            "Lumen Beauty launch plan"
           ],
           "card": {
             "classification": "destructive",
@@ -35,7 +35,7 @@
               "tool": "om_note_trash",
               "input": {
                 "id": "{{note.id}}",
-                "revision": 2
+                "revision": 4
               }
             }
           }
@@ -49,7 +49,7 @@
     {
       "do": "click",
       "target": {
-        "css": ".jini-office-note-list a:has-text('Lumen Beauty launch ideas')"
+        "css": ".jini-office-note-list a:has-text('Lumen Beauty launch plan')"
       }
     },
     {
@@ -58,17 +58,46 @@
         "css": ".jini-office-notes-page [contenteditable=true]:has-text('Film it in natural light.')"
       }
     },
-    {"do": "fill", "target": {"css": ".jini-office-notes-page label:has-text('Title') input"}, "value": "Unsaved title"},
-    {"do": "click", "target": {"role": "link", "name": "Back to notes"}},
-    {"do": "visible", "target": {"text": "Discard changes?"}},
-    {"do": "click", "target": {"role": "button", "name": "Keep editing"}},
-    {"do": "value", "target": {"css": ".jini-office-notes-page label:has-text('Title') input"}, "value": "Unsaved title"},
     {
       "do": "fill",
       "target": {
         "css": ".jini-office-notes-page label:has-text('Title') input"
       },
-      "value": "Lumen Beauty launch ideas for spring"
+      "value": "Unsaved title"
+    },
+    {
+      "do": "click",
+      "target": {
+        "role": "link",
+        "name": "Back to notes"
+      }
+    },
+    {
+      "do": "visible",
+      "target": {
+        "text": "Discard changes?"
+      }
+    },
+    {
+      "do": "click",
+      "target": {
+        "role": "button",
+        "name": "Keep editing"
+      }
+    },
+    {
+      "do": "value",
+      "target": {
+        "css": ".jini-office-notes-page label:has-text('Title') input"
+      },
+      "value": "Unsaved title"
+    },
+    {
+      "do": "fill",
+      "target": {
+        "css": ".jini-office-notes-page label:has-text('Title') input"
+      },
+      "value": "Lumen Beauty launch plan for spring"
     },
     {
       "do": "click",
@@ -91,7 +120,7 @@
       "target": {
         "css": ".jini-office-notes-page label:has-text('Title') input"
       },
-      "value": "Lumen Beauty launch ideas for spring"
+      "value": "Lumen Beauty launch plan for spring"
     },
     {
       "do": "visible",
@@ -99,16 +128,73 @@
         "css": ".jini-office-notes-page [contenteditable=true]:has-text('Film it in natural light.')"
       }
     },
-    {"do": "click", "target": {"role": "button", "name": "Move to Trash"}},
-    {"do": "click", "target": {"role": "button", "name": "Allow", "within": "dialog.operation-review[open]"}},
-    {"do": "click", "target": {"role": "button", "name": "Trash"}},
-    {"do": "click", "target": {"role": "button", "name": "Restore"}},
-    {"do": "value", "target": {"css": ".jini-office-notes-page label:has-text('Title') input"}, "value": "Lumen Beauty launch ideas for spring"},
-    {"do": "navigate", "route": "/notes"},
-    {"do": "click", "target": {"role": "button", "name": "New note"}},
-    {"do": "fill", "target": {"css": ".jini-office-notes-page label:has-text('Title') input"}, "value": "Clipkit creator brief"},
-    {"do": "click", "target": {"role": "button", "name": "Save note"}},
-    {"do": "visible", "target": {"text": "Note saved."}}
+    {
+      "do": "click",
+      "target": {
+        "role": "button",
+        "name": "Move to Trash"
+      }
+    },
+    {
+      "do": "click",
+      "target": {
+        "role": "button",
+        "name": "Allow",
+        "within": "dialog.operation-review[open]"
+      }
+    },
+    {
+      "do": "click",
+      "target": {
+        "role": "button",
+        "name": "Trash"
+      }
+    },
+    {
+      "do": "click",
+      "target": {
+        "role": "button",
+        "name": "Restore"
+      }
+    },
+    {
+      "do": "value",
+      "target": {
+        "css": ".jini-office-notes-page label:has-text('Title') input"
+      },
+      "value": "Lumen Beauty launch plan for spring"
+    },
+    {
+      "do": "navigate",
+      "route": "/notes"
+    },
+    {
+      "do": "click",
+      "target": {
+        "role": "button",
+        "name": "New note"
+      }
+    },
+    {
+      "do": "fill",
+      "target": {
+        "css": ".jini-office-notes-page label:has-text('Title') input"
+      },
+      "value": "Clipkit creator brief"
+    },
+    {
+      "do": "click",
+      "target": {
+        "role": "button",
+        "name": "Save note"
+      }
+    },
+    {
+      "do": "visible",
+      "target": {
+        "text": "Note saved."
+      }
+    }
   ],
   "modelTurns": [
     {
@@ -145,12 +231,89 @@
       "after": "om_note_append",
       "calls": [
         {
+          "name": "execute_readonly_delegated_tool",
+          "input": {
+            "toolId": "om_note_get",
+            "input": {
+              "id": "{{note.id}}"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "after": "om_note_get",
+      "calls": [
+        {
+          "name": "execute_delegated_tool",
+          "input": {
+            "toolId": "om_note_update",
+            "input": {
+              "id": "{{note.id}}",
+              "revision": 2,
+              "tags": [
+                "launch"
+              ]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "after": "om_note_update",
+      "calls": [
+        {
+          "name": "execute_delegated_tool",
+          "input": {
+            "toolId": "om_note_rename",
+            "input": {
+              "id": "{{note.id}}",
+              "revision": 3,
+              "title": "Lumen Beauty launch plan"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "after": "om_note_rename",
+      "calls": [
+        {
+          "name": "execute_readonly_delegated_tool",
+          "input": {
+            "toolId": "om_note_links",
+            "input": {
+              "id": "{{note.id}}"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "after": "om_note_links",
+      "calls": [
+        {
+          "name": "execute_readonly_delegated_tool",
+          "input": {
+            "toolId": "om_note_backlinks",
+            "input": {
+              "kind": "note",
+              "id": "{{note.id}}"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "after": "om_note_backlinks",
+      "calls": [
+        {
           "name": "execute_delegated_tool",
           "input": {
             "toolId": "om_note_trash",
             "input": {
               "id": "{{note.id}}",
-              "revision": 2
+              "revision": 4
             }
           }
         }
@@ -222,16 +385,91 @@
         }
       },
       {
-        "name": "om_note_trash",
+        "name": "om_note_get",
         "input": {
-          "id": "{{note.id}}",
-          "revision": 2
+          "id": "{{note.id}}"
         },
         "result": {
           "status": "completed",
           "output": {
             "id": "{{note.id}}",
-            "title": "Lumen Beauty launch ideas",
+            "revision": 2,
+            "title": "Lumen Beauty launch ideas"
+          }
+        }
+      },
+      {
+        "name": "om_note_update",
+        "input": {
+          "id": "{{note.id}}",
+          "revision": 2,
+          "tags": [
+            "launch"
+          ]
+        },
+        "result": {
+          "status": "completed",
+          "output": {
+            "id": "{{note.id}}",
+            "revision": 3,
+            "tags": [
+              "launch"
+            ]
+          }
+        }
+      },
+      {
+        "name": "om_note_rename",
+        "input": {
+          "id": "{{note.id}}",
+          "revision": 3,
+          "title": "Lumen Beauty launch plan"
+        },
+        "result": {
+          "status": "completed",
+          "output": {
+            "id": "{{note.id}}",
+            "revision": 4,
+            "title": "Lumen Beauty launch plan"
+          }
+        }
+      },
+      {
+        "name": "om_note_links",
+        "input": {
+          "id": "{{note.id}}"
+        },
+        "result": {
+          "status": "completed",
+          "output": {
+            "links": []
+          }
+        }
+      },
+      {
+        "name": "om_note_backlinks",
+        "input": {
+          "kind": "note",
+          "id": "{{note.id}}"
+        },
+        "result": {
+          "status": "completed",
+          "output": {
+            "notes": []
+          }
+        }
+      },
+      {
+        "name": "om_note_trash",
+        "input": {
+          "id": "{{note.id}}",
+          "revision": 4
+        },
+        "result": {
+          "status": "completed",
+          "output": {
+            "id": "{{note.id}}",
+            "title": "Lumen Beauty launch plan",
             "trashed": true
           }
         },
@@ -245,8 +483,8 @@
           "status": "completed",
           "output": {
             "id": "{{note.id}}",
-            "title": "Lumen Beauty launch ideas",
-            "revision": 2
+            "title": "Lumen Beauty launch plan",
+            "revision": 4
           }
         }
       }
