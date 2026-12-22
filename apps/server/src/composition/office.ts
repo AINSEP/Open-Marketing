@@ -66,15 +66,15 @@ export function bindOffice(required: { db: SlidesSqlitePort; unit: UnitOfWork; i
         const executionId = required.ids.next({});
         const context = { executionId, principal: { id: input.context.scope.ownerId }, run: { id: input.context.runId ?? executionId },
             input: input.value, signal: input.signal ?? new AbortController().signal };
-        return attempt({ work: async () => {
+        return settle({ work: async () => {
             const call = { ...await storesFor(input), context: input.context, actor: input.actor };
-            const work = () => calls.run(call, () => tool.handler(context));
+            const work = () => attempt({ work: () => calls.run(call, () => tool.handler(context)) });
             return libraryTools.has(input.id) ? work() : required.unit.transaction({ work });
         } });
     }
-    const withDecks = <T>(input: { context: CallContext; work(decks: DeckStore): T }) => attempt({ work: async () => {
+    const withDecks = <T>(input: { context: CallContext; work(decks: DeckStore): T }) => settle({ work: async () => {
         const { decks } = await storesFor(input);
-        return required.unit.transaction({ work: async () => input.work(decks) });
+        return required.unit.transaction({ work: () => attempt({ work: async () => input.work(decks) }) });
     } });
     const definitions = [...tools.values()].filter(tool => assistantTools.has(tool.descriptor.id)).map(tool => toolDefinition({ tool, run }));
     return { run, definitions: [...definitions, deleteDefinition({ withDecks })] };
@@ -131,6 +131,13 @@ Fails when: The deck does not exist, or it changed after the given revision`,
             decks.deleteDeck({ deckId: id, workspaceId: scopeKey({ context }), expectedRevision: value.revision });
             return { id, deleted: true };
         } }) }), search: { keywords: ['delete presentation', 'remove slide deck'], queries: ['Delete the November report deck.'] } };
+}
+
+/** A transaction wraps whatever its body throws, which hides Jini's reason. So bodies return a failed Outcome,
+ * which also rolls back, and only a failure around the body is caught here. */
+async function settle<T>({ work }: { work(): Promise<Outcome<T>> }): Promise<Outcome<T>> {
+    const result = await attempt({ work });
+    return result.ok ? result.value : result;
 }
 
 /** Keep the real reason: Jini's messages are written for the caller, and a wrapped cause is added to them. */

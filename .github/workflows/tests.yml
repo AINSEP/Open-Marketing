@@ -170,7 +170,7 @@ jobs:
         if: env.SELECTED == 'true'
         env:
           # The server catalog boot tests add to the retained coverage data.
-          NODE_OPTIONS: ${{ matrix.project.name == 'server' && '--max-old-space-size=6144' || '' }}
+          NODE_OPTIONS: ${{ matrix.project.name == 'server' && '--max-old-space-size=8192' || '' }}
         run: |
           filters=(--filter "$PACKAGE_FILTER")
           related=()
