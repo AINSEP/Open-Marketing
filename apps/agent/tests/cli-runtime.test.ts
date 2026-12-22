@@ -361,13 +361,32 @@ it.each(['ENOENT', 'EACCES'])('reports a child %s error with its redacted messag
  } finally { await f.close(); }
 });
 
-it('oversized unterminated native output is bounded and cannot produce a success event', async () => {
+it('finishes an answer whose normal-sized output lines add up to more than 2 MB', async () => {
  const f = await cliFixture({ adapter: 'jini' });
  try {
   await f.runtime.startRun(f.request); await f.entered;
-  f.child.stdout.write('x'.repeat(2097153));
-  await vi.waitFor(async () => expect(await f.runtime.events({ runId: 'run', after: 0, limit: 100 })).toMatchObject({ ok: true, value: [{ kind: 'started' }, { kind: 'agent_plugins' }, { kind: 'error', payload: { category: 'cli_failed' } }] }));
-  expect(f.child.stdout.destroyed).toBe(true); expectStoppedProcessTree({ stopped: f.stopped });
+  for (let index = 0; index < 25; index++) f.child.stdout.write(JSON.stringify({ type: 'item.completed', item: {
+   id: 'read-' + index, type: 'command_execution', command: 'cat orders.csv', aggregated_output: 'x'.repeat(100_000), exit_code: 0, status: 'completed' } }) + '\n');
+  f.child.stderr.write('progress '.repeat(1000));
+  await f.emitText({ text: 'All rows read.' });
+  await f.finish(); await f.ended;
+  expect(f.publications.at(-1)).toMatchObject({ kind: 'ended' });
+  expect(f.publications.find(event => event.kind === 'delta')?.payload).toMatchObject({ text: expect.stringContaining('All rows read.') });
+  expect(f.stopped).toEqual([]);
+ } finally { await f.close(); }
+});
+
+it('stops one unterminated line that is too long to read and names that limit', async () => {
+ const f = await cliFixture({ adapter: 'jini' });
+ try {
+  await f.runtime.startRun(f.request); await f.entered;
+  f.child.stderr.write('A misleading startup warning');
+  f.child.stdout.write('x'.repeat(8_388_609));
+  await f.ended;
+  expect(f.publications.at(-1)).toMatchObject({ kind: 'error', payload: { category: 'cli_failed',
+   detail: expect.stringMatching(/^(?:Exit code 1\. )?Agent output is too large to read: one line exceeds 8,388,608 characters\./u) } });
+  expect(f.publications.some(event => event.kind === 'ended')).toBe(false);
+  await vi.waitFor(() => expectStoppedProcessTree({ stopped: f.stopped }));
  } finally { await f.close(); }
 });
 
