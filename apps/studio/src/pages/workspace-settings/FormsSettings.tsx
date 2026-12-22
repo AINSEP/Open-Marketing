@@ -24,7 +24,7 @@ type FormRow = ReturnType<typeof useFormsSettings>['rows'][number];
 function formKey({ slug }: FormRow) { return slug; }
 function formName({ title }: FormRow) { return title; }
 function fieldCount({ fields }: FormRow) { return fields; }
-function responseCount({ responses }: FormRow) { return responses; }
+function responseCount({ responseCount }: FormRow) { return responseCount; }
 
 function renderForm(row: FormRow) {
   return <EditFormButton title={row.title} edit={row.edit} />;

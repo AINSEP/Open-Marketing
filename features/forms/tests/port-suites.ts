@@ -49,6 +49,15 @@ export function formsStorageSuite(required: { name: string; create: () => Fixtur
       expect(await fixture.submissions.findById({ workspaceId: otherContext.scope.workspaceId, id: live.submissionId })).toBeNull();
       expect((await fixture.submissions.listByDefinition({ ...page, workspaceId: otherContext.scope.workspaceId })).items).toEqual([]);
     });
+    it("counts a form's unerased answers over every version, only in its workspace", async () => {
+      const published = publication();
+      await fixture.prepare({ publication: { ...published, publicationId: "version-two", version: 2 }, receipt: { ...receipt, submissionId: "submission-two", jobId: "job-two" } });
+      const count = (input: { context: typeof context }) => fixture.subjects.countAnswers({ ...input, formDefinitionId: published.formDefinitionId });
+      expect(await count({ context })).toEqual({ ok: true, value: 2 });
+      expect(await count({ context: otherContext })).toEqual({ ok: true, value: 0 });
+      await fixture.erase({ submissionId: receipt.submissionId });
+      expect(await count({ context })).toEqual({ ok: true, value: 1 });
+    });
     it("acceptance receipt is scoped, immutable, rollback-safe and retained after idempotent purge", async () => {
       await append(); await appendReceipt();
       const accepted = { submissionId: receipt.submissionId, publicationId: receipt.publicationId, subjectId: "subject-one", acceptedAt: 123 };

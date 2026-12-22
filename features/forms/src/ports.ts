@@ -29,13 +29,15 @@ export interface FormJobsPort {
 export interface FormAcceptancePort {
   accept(required: { context: CallContext; submissionId: string; publicationId: string; consent: readonly ConsentCapture[]; visitToken?: string; session?: SqlSession }, optional?: CallOptions): Promise<Outcome<{ readonly subjectId: string }>>;
 }
-/** Forms owns submission→subject linkage and answer erasure. Writes join acceptance's session.
+/** Forms owns submission→subject linkage, answer erasure and the count of answers still held. Writes join acceptance's session.
  * Reads/purge use the injected transaction owner; list is bounded to 100 ID-only receipts.
  * @example subjects.append({ context, receipt, session }); */
 export interface FormSubjectPort {
   find(required: { context: CallContext; submissionId: string; session: SqlSession }, optional?: CallOptions): Promise<Outcome<FormSubjectReceipt | null>>;
   append(required: { context: CallContext; receipt: FormSubjectReceipt; session: SqlSession }, optional?: CallOptions): Promise<Outcome<FormSubjectReceipt>>;
   list(required: { context: CallContext; limit: number }, optional?: CallOptions): Promise<Outcome<readonly FormSubjectReceipt[]>>;
+  /** Unerased answers across every version of one form; reads no answer data. */
+  countAnswers(required: { context: CallContext; formDefinitionId: string }, optional?: CallOptions): Promise<Outcome<number>>;
   /** Clears answers, source IP and visit metadata; retains ID/digest receipts. Idempotent. */
   purgeSubject(required: { context: CallContext; subjectId: string }, optional?: CallOptions): Promise<Outcome<void>>;
 }

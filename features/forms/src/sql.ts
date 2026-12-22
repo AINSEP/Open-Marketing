@@ -114,6 +114,14 @@ export function createSqlFormsStorage(required: { unitOfWork: UnitOfWork }): { p
         return { ok: true as const, value: result.rows.map(row => formSubjectSchema.parse(row)) };
       } });
     } }); },
+    countAnswers(input, optional) { return formsBoundary<number>({ work: async () => {
+      unwrap({ outcome: checkContext(input, optional) });
+      idSchema.parse(input.formDefinitionId);
+      return required.unitOfWork.transaction({ work: async ({ session }) => {
+        const result = await session.query({ text: "SELECT COUNT(*) AS count FROM om_form_submissions WHERE workspace_id=$1 AND form_definition_id=$2 AND deleted_at IS NULL", values: [input.context.scope.workspaceId, input.formDefinitionId] });
+        return { ok: true as const, value: z.number().int().min(0).parse(result.rows[0]?.count) };
+      } });
+    } }); },
     purgeSubject(input, optional) { return formsBoundary<void>({ work: async () => {
       unwrap({ outcome: checkContext(input, optional) });
       idSchema.parse(input.subjectId);

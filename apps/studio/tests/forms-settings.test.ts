@@ -21,7 +21,7 @@ it('sends only field edits when publishing an updated lead form', async () => {
   let current = publication;
   const tool: NonNullable<StudioApiPort['tool']> = async ({ call }) => {
     if (call.name === 'om_forms_list') return { ok: true, value: { status: 'completed', output: [
-      { slug: current.slug, publicationId: current.publicationId },
+      { slug: current.slug, publicationId: current.publicationId, responseCount: 0 },
     ] } };
     if (call.name === 'om_forms_get') return { ok: true, value: { status: 'completed', output: current } };
     if (call.name === 'om_forms_submissions') return { ok: true, value: { status: 'completed', output: { items: [], cursor: null } } };
@@ -43,7 +43,7 @@ it('shows the published form and its answers when asked', async () => {
   const { runtime } = testRuntime();
   const calls: unknown[] = [];
   const outputs: Record<string, unknown> = {
-    om_forms_list: [{ slug: 'contact', publicationId: 'original' }],
+    om_forms_list: [{ slug: 'contact', publicationId: 'original', responseCount: 1 }],
     om_forms_get: { slug: 'contact', publicationId: 'original', fields: [{ id: 'email', label: 'Email address', required: true }], consent: [] },
     om_forms_preview: { html: '<form>Email address</form>', publicationId: 'original' },
     om_forms_submissions: { items: [{ id: 'answer-1', data: { email: 'ada@example.test' }, submittedAt: '2026-12-01T10:00:00.000Z' }], cursor: null } satisfies Page<FormResponse>,
@@ -64,15 +64,18 @@ it('shows the published form and its answers when asked', async () => {
 it('lists each form by a readable title with its field and response counts', async () => {
   const { runtime } = testRuntime();
   const outputs: Record<string, unknown> = {
-    om_forms_list: [{ slug: 'spring-sign-up', publicationId: 'original' }],
+    om_forms_list: [{ slug: 'spring-sign-up', publicationId: 'original', responseCount: 140 }],
     om_forms_get: { fields: [{ id: 'email' }, { id: 'name' }, { id: 'updates' }] },
-    om_forms_submissions: { items: [{ id: 'answer-1' }], cursor: 'more' },
   };
-  const tool: NonNullable<StudioApiPort['tool']> = async ({ call }) =>
-    ({ ok: true, value: { status: 'completed', output: outputs[call.name] as never } });
+  const calls: string[] = [];
+  const tool: NonNullable<StudioApiPort['tool']> = async ({ call }) => {
+    calls.push(call.name);
+    return { ok: true, value: { status: 'completed', output: outputs[call.name] as never } };
+  };
   render(createElement(FormsSettings, { api: { ...createSampleStudioApi({ runtime }), tool }, runtime }));
   expect(await screen.findByRole('cell', { name: 'Spring sign up' })).toBeTruthy();
   expect(await screen.findByRole('cell', { name: '3' })).toBeTruthy();
-  expect(screen.getByRole('cell', { name: '1+' })).toBeTruthy();
+  expect(screen.getByRole('cell', { name: '140' })).toBeTruthy();
+  expect(calls).not.toContain('om_forms_submissions');
   expect(screen.queryByText('spring-sign-up')).toBeNull();
 });
