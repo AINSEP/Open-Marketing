@@ -1,5 +1,5 @@
 {
-  "id": "98-business-publish",
+  "id": "98-publish",
   "why": "Approve one synthetic Business Profile post and publish it through the real plugin adapter.",
   "guards": "Scripted model, synthetic OAuth connection and fixture-only provider writes. Only the one declared publish request is answered; any other vendor write is refused.",
   "surfaces": [

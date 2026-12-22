@@ -4,6 +4,7 @@
   "guards": "One local setting. No campaign, notification link or provider request.",
   "surfaces": ["web"],
   "live": false,
+  "seed": [],
   "steps": [{"do": "prompt", "text": "Do my campaigns pause when they overspend? Turn that off."}],
   "modelTurns": [
     {"calls": [{"name": "execute_readonly_delegated_tool", "input": {"toolId": "om_budget_alerts_get", "input": {}}}]},
