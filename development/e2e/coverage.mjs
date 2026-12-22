@@ -40,6 +40,9 @@ const tabChecks = {
     await scope.getByRole('button', { name: 'Refresh', exact: true }).click();
     await exact({ scope, text: 'No brand profile yet' }).waitFor();
   },
+  cli: ({ scope }) => exact({ scope, text: 'Codex CLI' }).waitFor(),
+  models: ({ scope }) => exact({ scope, text: 'Runs through the server.' }).waitFor(),
+  agentAddons: ({ scope }) => scope.getByRole('heading', { name: 'Installed add-ons', exact: true }).waitFor(),
   generations: ({ scope }) => exact({ scope, text: 'Your creative generation requests will appear here.' }).waitFor(),
   media: ({ canvas }) => canvas.getByRole('button', { name: 'Upload media', exact: true }).waitFor(),
   trash: ({ canvas }) => canvas.locator('[data-agent-element="media-upload-submit"]').waitFor({ state: 'hidden' }),
@@ -205,7 +208,9 @@ async function historyButtons({ ctx }) {
   const back = locator({ scope: page, handle: 'history-back' });
   const forward = locator({ scope: page, handle: 'history-forward' });
   await page.goto(origin + '/#/calendar');
-  await page.goto(origin + '/#/inbox');
+  await page.locator('main[data-agent-page="/calendar"]').waitFor();
+  // Pages live on clean paths now, so another goto would load a new document with an empty trail. Use the sidebar.
+  await page.locator('a.nav-link[data-target="/inbox"]').click();
   await page.locator('main[data-agent-page="/inbox"]').waitFor();
   await page.evaluate(() => { window.__historyNavMarker = true; });
   await back.click();
