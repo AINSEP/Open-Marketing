@@ -639,6 +639,22 @@ describe('real feature catalog composition', () => {
             expect(await f.safety.snapshot({ context: f.owner, accountId })).toMatchObject({ ok: true, value: { halted: false } });
         } finally { await f.close(); }
     });
+    it.each([
+        { found: 'the account name', label: { ok: true as const, value: 'Sandbox Ads' }, name: 'Sandbox Ads' },
+        { found: 'no name because the ad platform is down', name: 'sandbox-account',
+            label: { ok: false as const, error: { code: 'unavailable' as const, message: 'Ad platform unavailable', retryable: true } } },
+    ])('says in plain words what a halt stops when it has $found', async ({ label, name }) => {
+        const f = await fixture();
+        try {
+            f.services.accountLabel = async () => label;
+            const call = { name: 'om_halt_account', operationId: 'halt-fixture', input: { accountId: 'sandbox-account' } };
+            expect(await f.tools.dispatch({ context: f.agent, call })).toMatchObject({ ok: true, value: { status: 'pending' } });
+            expect(value({ result: await f.tools.card({ context: f.agent, operationId: call.operationId }) })).toMatchObject({
+                reviewTitle: `Pause all ads on ${name}. Nothing new starts on this account until you resume it.`,
+                reviewFacts: [{ label: 'Account ID', value: 'sandbox-account' }] });
+            expect(await f.safety.snapshot({ context: f.owner, accountId: 'sandbox-account' })).toMatchObject({ ok: true, value: { halted: false } });
+        } finally { await f.close(); }
+    });
     it('calls real contacts, form publication/preview, visitor verification and privacy services', async () => {
         const f = await fixture();
         try {
