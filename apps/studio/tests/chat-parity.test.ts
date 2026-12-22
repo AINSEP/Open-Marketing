@@ -637,8 +637,8 @@ it.each(['empty', 'user', 'assistant'] as const)('restores pending cards and sur
 });
 
 it('keeps every chart of a long chat', () => {
-  const payload = (surfaceId: string) => ({ type: 'a2ui' as const, version: 'v1.0' as const, surfaceId, invocationId: 'invocation', runId: 'run', frontendSessionId: 'frontend', messages: [{ version: 'v1.0' }] });
-  const surfaces = Array.from({ length: 30 }, (_, index) => payload('chart-' + index))
+  const payload = ({ surfaceId }: { surfaceId: string }) => ({ type: 'a2ui' as const, version: 'v1.0' as const, surfaceId, invocationId: 'invocation', runId: 'run', frontendSessionId: 'frontend', messages: [{ version: 'v1.0' }] });
+  const surfaces = Array.from({ length: 30 }, (_, index) => payload({ surfaceId: 'chart-' + index }))
     .reduce<ReturnType<typeof updateChatSurface>>((kept, next) => updateChatSurface({ surfaces: kept, payload: next }), []);
   expect(surfaces.map(surface => surface.surfaceId)).toEqual(Array.from({ length: 30 }, (_, index) => 'chart-' + index));
 });
