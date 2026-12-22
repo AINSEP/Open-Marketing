@@ -1,4 +1,5 @@
-.om-office { display: grid; gap: var(--jini-space-4, 16px) }
+/* The column may shrink below the plugin's widest row, so an open chat does not push the editor off the right edge. */
+.om-office { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--jini-space-4, 16px) }
 .om-office__problem { display: grid; gap: var(--jini-space-2, 8px); max-width: 640px }
 .om-office__detail { color: var(--jini-panel-muted, var(--jini-muted)); font-size: var(--jini-font-size-xs); overflow-wrap: anywhere }
 /* The sidebar opens each Office piece, so Jini's own tab row would repeat the page title. */
@@ -15,6 +16,11 @@
 }
 /* In dark mode the spreadsheet toolbar uses the raised surface. */
 :root[data-color-scheme="dark"] { --jini-office-spreadsheets-grid-surface-raised: var(--jini-bg) }
+/* The spreadsheet engine writes dark-mode labels (the unselected ribbon tabs) in its light grays, which Jini maps to the
+   surface and border colors there. Give them the text color. */
+:root :is(.jini-office-spreadsheets__surface, [data-office-spreadsheets-portal])[data-color-scheme="dark"] {
+  --univer-gray-100: var(--jini-text); --univer-gray-200: var(--jini-text);
+}
 /* A white PDF page on a white viewer needs its own edge. */
 .om-office__plugin .jini-office-pdf-paper { outline: var(--jini-border-width, 1px) solid var(--jini-border) }
 
