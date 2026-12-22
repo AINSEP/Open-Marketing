@@ -65,6 +65,13 @@ function anthropicResults({ messages }) {
   });
 }
 
+/** The owner's latest message. OpenAI's format sends a tool's picture as an extra user message, which is not one. */
+function activePrompt({ messages }) {
+  return messages.filter(({ role }) => role === 'user')
+    .map(({ content }) => Array.isArray(content) ? content[0]?.text : content)
+    .findLast(text => !text?.startsWith('Image output from tool `'));
+}
+
 function toolResults({ body }) {
   if (body.contents) return body.contents.flatMap(({ parts }) => parts ?? [])
     .filter(({ functionResponse }) => functionResponse).map(({ functionResponse: result }) =>
@@ -278,8 +285,7 @@ export function modelUpstream({ config, files, fault, release }) {
       return query({ db: files.db, sql: turn.waitFor }).length;
     } });
     const values = JSON.parse(readFileSync(join(dirname(files.config), 'e2e-values.json'), 'utf8'));
-    const lastUser = body.messages.findLast(({ role }) => role === 'user');
-    const prompt = Array.isArray(lastUser?.content) ? lastUser.content[0]?.text : lastUser?.content;
+    const prompt = activePrompt({ messages: body.messages });
     const message = typeof prompt === 'string' ? prompt.replace(/^Use these enabled add-ons when relevant: [^\n]+\. This selection grants no authority\.\n\n/, '') : '';
     assert(message.startsWith(values.prompt), 'Model request omitted the active Studio prompt');
     if (turn.promptIncludes) assert(message.includes(turn.promptIncludes), 'Model request omitted the expected page context');
