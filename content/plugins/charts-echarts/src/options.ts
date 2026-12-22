@@ -197,10 +197,16 @@ function cartesian({ input, theme, categories, top, bottom }: {
 
 type SeriesInput = { spec: Spec; index: number; theme: ReturnType<typeof appearance> };
 
+/** Whole-number data gets whole-number ticks: half a click is not a thing. */
+function countsOnly({ spec, index }: Pick<SeriesInput, 'spec' | 'index'>): boolean {
+  const plotted = spec.kind === 'combo' ? [spec.series[index]!] : spec.series;
+  return spec.data.every(row => plotted.every(({ key }) => typeof row[key] !== 'number' || Number.isInteger(row[key])));
+}
+
 function valueAxis({ spec, theme, index }: SeriesInput) {
   const format = metricFormat({ spec, index });
   return {
-    type: 'value' as const, splitNumber: 4, alignTicks: index === 1,
+    type: 'value' as const, splitNumber: 4, alignTicks: index === 1, ...(countsOnly({ spec, index }) && { minInterval: 1 }),
     axisLine: { show: false }, axisTick: { show: false },
     axisLabel: { color: theme.axis, fontSize: 10, fontWeight: 500, margin: 10,
       formatter: function () { return format({ value: arguments[0] }); } },

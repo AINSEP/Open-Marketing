@@ -233,6 +233,14 @@ it.each([true, false])('animates only the first paint with reduced motion set to
 const labeled = ({ overrides }: { overrides: Partial<ChartSpec> }) => spec({ overrides: { kind: 'bar', categoryKey: 'line', title: 'Clicks', series: [{ key: 'clicks', label: 'Clicks' }],
   data: [{ line: 'A', clicks: 1200000 }, { line: 'B', clicks: 5 }], ...overrides } });
 
+it('uses whole-number ticks for whole-number data only', () => {
+  for (const [clicks, step] of [[2, 1], [2.5, undefined]] as const) {
+    const instance = mount({ element: element(), theme, spec: labeled({ overrides: { data: [{ line: 'A', clicks }, { line: 'B', clicks: 1 }] } }) });
+    expect(vendor.setOption.mock.lastCall![0].yAxis.minInterval).toBe(step);
+    instance.destroy({});
+  }
+});
+
 it('names both axes from the spec and keeps the caption free of them', () => {
   const host = element();
   const instance = mount({ element: host, theme, spec: labeled({ overrides: { axes: { x: { label: 'Line item' }, y: { label: 'Clicks (count)' } } } }) });

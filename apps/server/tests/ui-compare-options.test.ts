@@ -26,3 +26,9 @@ it('names the metric column when a heatmap has no numeric values', () => {
     expect(prepareUiSurface({ surfaceId: 'surface', input: { components }, clock: { now: () => 0 }, ids: { next: () => 'unused' } }))
         .toMatchObject({ ok: false, error: { code: 'invalid_input', message: 'Heatmap column "revenue" must contain numeric values.' } });
 });
+
+it('says what was wrong when the renderer rejects a component', () => {
+    const rejected = prepareUiSurface({ surfaceId: 'surface', input: { components: [{ id: 'root', component: 'echarts.bar-chart' }] },
+        clock: { now: () => 0 }, ids: { next: () => 'unused' } });
+    expect(rejected).toMatchObject({ ok: false, error: { code: 'invalid_input', message: expect.stringContaining('echarts.bar-chart') } });
+});

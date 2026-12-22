@@ -175,3 +175,15 @@ it("refuses a non-dialog action while a dialog is open", async () => {
   expect(outcome.ok).toBe(false);
   expect(outcome.ok ? "" : outcome.error.message).toMatch(/^browser\.dialog_open/);
 });
+
+it("a failed download click does not wait out the download timeout", async () => {
+  vi.useFakeTimers();
+  const live = fakeLive();
+  let settled = false;
+  const running = perform({ live, tab: fakeTab(), dispatch: { download: true, run: async () => { throw new Error("click failed"); } } });
+  void running.then(() => { settled = true; });
+  await vi.advanceTimersByTimeAsync(2_000);
+  expect(settled).toBe(true);
+  const receipt = await running;
+  expect(receipt.ok && receipt.value.status).toBe("unknown");
+});

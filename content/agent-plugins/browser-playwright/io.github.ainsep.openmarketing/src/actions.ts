@@ -136,8 +136,8 @@ async function awaitPopup(required: { live: Live; before: { pages: Set<string>; 
   return fresh();
 }
 
-async function awaitDownload(required: { live: Live; before: number }): Promise<Live["downloads"]["last"]> {
-  const deadline = Date.now() + downloadWaitMs;
+async function awaitDownload(required: { live: Live; before: number; waitMs: number }): Promise<Live["downloads"]["last"]> {
+  const deadline = Date.now() + required.waitMs;
   while (required.live.downloads.count === required.before && Date.now() < deadline) await delay({ ms: 100 });
   return required.live.downloads.count === required.before ? undefined : required.live.downloads.last;
 }
@@ -173,8 +173,10 @@ export async function perform(required: { live: Live; tab: TabState; dispatch: D
   let status: BrowserActReceipt["status"] = "sent";
   try { if (await settle({ tab, running }, { prior: required.dispatch.priorDialog }) === "done") await delay({ ms: settleMs }); }
   catch { status = "unknown"; }
-  const staged = await exactDownload;
-  const download = exactDownload ? staged : required.dispatch.download ? await awaitDownload({ live, before: before.downloads }) : undefined;
+  // A failed action gets one short look for a download it may have started, not the full download timeout.
+  const waitMs = status === "unknown" ? settleMs : downloadWaitMs;
+  const staged = exactDownload ? await Promise.race([exactDownload, delay({ ms: waitMs }).then(() => undefined)]) : undefined;
+  const download = exactDownload ? staged : required.dispatch.download ? await awaitDownload({ live, before: before.downloads, waitMs }) : undefined;
   const newTabId = await awaitPopup({ live, before });
   const observed = observe({ tab, beforeUrl: before.url, newTabId, download });
   if (staged && observed.download) Object.defineProperty(observed.download, 'openBytes', { value: staged.openBytes });
