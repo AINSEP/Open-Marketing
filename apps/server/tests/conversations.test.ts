@@ -273,8 +273,8 @@ it('returns the saved chart on conversation read and scopes the source events', 
    } } },
   } }) });
   value({ result: await f.runs.record({ context, event: event({ runId, sequence: 3, kind: 'ended' }) }) });
-  expect(await f.eventReads.chartOperations({ ...context.scope, workspaceId: 'other-workspace', conversationId })).toEqual([]);
-  const history = value({ result: await f.conversations.read({ context, conversationId, query: { limit: 100 } }) });
+  expect(await f.eventReads.chartOperations({ ...context.scope, workspaceId: 'other-workspace', conversationId: conversationId! })).toEqual([]);
+  const history = value({ result: await f.conversations.read({ context, conversationId: conversationId!, query: { limit: 100 } }) });
   expect(history.surfaces).toEqual([expect.objectContaining({ surfaceId, runId, messages: [
    expect.objectContaining({ createSurface: expect.objectContaining({ surfaceId }) }),
    { version: 'v1.0', updateComponents: { surfaceId, components: [chart] } },
