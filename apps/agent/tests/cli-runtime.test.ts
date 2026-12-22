@@ -91,6 +91,15 @@ for (const adapter of ['structural', 'jini'] as const) describe('CLI run contrac
    expect(f.prepared()).toBe(1);
   } finally { await f.close(); }
  });
+ it('redacts a bridge token split across two CLI text pieces', async () => {
+  const f = await cliFixture({ adapter, runtimeId: 'claude' });
+  try {
+   await f.runtime.startRun(f.request); await f.entered;
+   await f.emitText({ text: 'Key: offline-end' }); await f.emitText({ text: 'point-only done.' }); await f.finish();
+   await vi.waitFor(() => expect(f.publications.at(-1)?.kind).toBe('ended'));
+   expect(f.publications.flatMap(event => event.kind === 'delta' ? [(event.payload as { text: string }).text] : []).join('')).toBe('Key: [redacted] done.');
+  } finally { await f.close(); }
+ });
  it('bridge preparation failure has zero inference spawns and a closed notice', async () => {
   const f = await cliFixture({ adapter, bridgeFails: true });
   try {

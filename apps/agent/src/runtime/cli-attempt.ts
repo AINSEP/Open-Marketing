@@ -39,7 +39,7 @@ function nativeEvent(required: { event: unknown; input: Input; evidence: Evidenc
  const text = z.object({ delta: z.string().max(65536) }).safeParse(data.data);
  if (!text.success) return failed({ ...cliFailed, detail: 'The CLI sent a piece of text that is not valid or is longer than 65,536 characters.' });
  evidence.observeText({ text: text.data.delta });
- input.onText({ text: text.data.delta.replaceAll(required.bridgeToken, '[redacted]') });
+ input.onText({ text: text.data.delta, exactSecrets: [required.bridgeToken] });
 }
 
 /** Match Jini's normalized step markers, leaving in-step status and text chunks alone. */
