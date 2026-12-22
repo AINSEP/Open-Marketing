@@ -13,6 +13,7 @@ export function MediaShareDialog(input: ShareDialogInput) {
     const records = { revoke: state.revoke, busy: state.busy, now: input.runtime.clock.now({}), labels: state.labels };
     return <dialog {...modal.props}>
         <h2 id={modal.titleId}>{t('Share media')}</h2>
+        <div className="media-share-body">
         <p>{input.item.title}</p>
         {state.error && <p role="alert">{t(state.error)}</p>}
         {state.status?.shares.map(renderRecord.bind(null, records))}
@@ -23,6 +24,7 @@ export function MediaShareDialog(input: ShareDialogInput) {
         {input.item.active && state.provider && !state.existing && <ShareCreate state={state} />}
         {emptyShare({ active: input.item.active, state }) && <p role="status">{t('Unavailable')}</p>}
         {state.busy && <p role="status">{t('Loading…')}</p>}
+        </div>
         <button type="button" onClick={input.close}>{t('Close')}</button>
     </dialog>;
 }

@@ -25,8 +25,10 @@ function MemoryDialog(props: { monitor: Monitor }) {
   const modal = useNativeDialog({ open: true, title: t('Memory and CPU'), className: 'memory-dialog', onClose: close });
   return <dialog {...modal.props}>
     <h2 id={modal.titleId}>{t('Memory and CPU')}</h2>
+    <div className="memory-dialog-body">
     <p className="memory-dialog-note">{t('Only Open Marketing\'s own processes are counted.')}</p>
     <ResourceTable groups={table.groups} labels={table.labels} format={table.format} onStop={close} classNames={{ visuallyHidden: 'visually-hidden' }} />
+    </div>
     <button className="memory-dialog-close" type="button" onClick={close} aria-label={t('Close memory details')} title={t('Close memory details')}><RemixIcon name="close-line" /></button>
   </dialog>;
 }
