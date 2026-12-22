@@ -9,6 +9,7 @@ import type { OfficePiece } from './office-piece.js';
 import { mountOfficePiece } from './office-mount.js';
 import { officePageAsset } from './office-assets.js';
 import { mountSlidesPage } from './browser.js';
+import { openImportedFiles, slidesLibrary } from './office-slides-library.js';
 import type { MountedOffice, OnSaveFailed, StudioOfficeHost } from './browser.js';
 import { deckDeletion, deckWrites, saveFailureText, officeBroken, officeFailure, officeInvoke, officeRoute, officeUnavailable, type OfficeSaveFailure, type OfficeView } from './office.js';
 
@@ -24,7 +25,7 @@ export interface OfficePageProps {
     /** Reports edits that failed to save after the owner left the page. Keep it stable: a new function reopens the page. */
     readonly onSaveFailed?: OnSaveFailed;
 }
-type OpenInput = Omit<OfficePageProps, 'revision'> & { container: HTMLElement; signal: AbortSignal; release: (() => void)[] };
+type OpenInput = Omit<OfficePageProps, 'revision'> & { container: HTMLElement; signal: AbortSignal; release: (() => void)[]; translate: { readonly current: (key: string) => string } };
 
 /** Mount the plugin fragment once per page visit. Jini's page follows the deck address in the URL by itself. */
 export function useOfficePage(props: OfficePageProps) {
@@ -32,6 +33,9 @@ export function useOfficePage(props: OfficePageProps) {
     const [view, setView] = useState<OfficeView>({ kind: 'loading' });
     const { api, runtime, session, host, revision, locale, piece, onSaveFailed } = props;
     const [attempt, setAttempt] = useState(0);
+    const t = useT();
+    const translate = useRef(t);
+    translate.current = t;
     const address = useSyncExternalStore(piece ? watchOfficeAddress : ignoreOfficeAddress, piece ? currentRoute : emptyOfficeAddress);
     useEffect(() => {
         const element = container.current;
@@ -40,7 +44,7 @@ export function useOfficePage(props: OfficePageProps) {
         const release: (() => void)[] = [];
         let mounted: MountedOffice | undefined;
         setView({ kind: 'loading' });
-        void openOffice({ api, runtime, session, locale, host, piece, onSaveFailed, container: element, signal: controller.signal, release })
+        void openOffice({ api, runtime, session, locale, host, piece, onSaveFailed, container: element, signal: controller.signal, release, translate })
             .catch((error: unknown) => officeBroken({ message: error instanceof Error ? error.message : String(error) }))
             .then(result => {
                 if (controller.signal.aborted) { if (result.ok) result.value.destroy(); return; }
@@ -89,7 +93,9 @@ async function openOffice(input: OpenInput): Promise<Outcome<MountedOffice>> {
     for (const path of assets.filter(asset => asset.endsWith('.css'))) input.release.push(await host.loadStylesheet({ path, signal }));
     const root = host.render({ container: input.container, html });
     if (!root) return officeBroken({ message: 'The Office fragment has no Office section' });
+    input.release.push(openImportedFiles({ root }));
     const mounted = await mountSlidesPage({
+        files: slidesLibrary({ connection: { api, signal, session }, translate: input.translate }),
         host, assets, entry, slides, root, locale: input.locale, onSaveFailed: input.onSaveFailed, route: officeRoute({ hash: currentRoute() }),
         invoke: officeInvoke({ api, runtime, officeCommand: api.officeCommand, signal }),
         deleteDeck: deckDeletion({ api, runtime, signal }),

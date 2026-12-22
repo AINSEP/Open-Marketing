@@ -182,12 +182,13 @@ export function libraryName({ title, originalFilename }: { title: string; origin
     return title.toLowerCase().endsWith(extension.toLowerCase()) ? title : title + extension;
 }
 
-export function listOfficeLibrary({ media }: { media: Pick<ReturnType<typeof import('./catalog.js').bindCatalogMedia>, 'listPublishedDocuments'> }) {
-    return async ({ context, pattern, cursor }: { context: CallContext; pattern: RegExp; cursor?: string }) => {
-        const records = await media.listPublishedDocuments({ context });
+/** Documents are picked by file name. Pictures are picked by their stored type: a generated one can have a title with no extension. */
+export function listOfficeLibrary({ media }: { media: Pick<ReturnType<typeof import('./catalog.js').bindCatalogMedia>, 'listPublishedDocuments' | 'listPublishedImages'> }) {
+    return async ({ context, pattern, cursor }: { context: CallContext; pattern: RegExp | 'image'; cursor?: string }) => {
+        const records = pattern === 'image' ? await media.listPublishedImages({ context }) : await media.listPublishedDocuments({ context });
         const matches = records.flatMap(record => {
-            const name = libraryName(record);
-            return pattern.test(name) ? [{ id: record.id, name: name.slice(0, 256), created: record.createdAt }] : [];
+            const name = libraryName(record) || record.id;
+            return pattern === 'image' || pattern.test(name) ? [{ id: record.id, name: name.slice(0, 256), created: record.createdAt }] : [];
         });
         const items = matches.filter(item => cursor === undefined || item.id > cursor).slice(0, 41);
         const more = items.length === 41;
