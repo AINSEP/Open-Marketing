@@ -13,6 +13,7 @@
     {"do": "visible", "target": {"text": "Claude Code", "within": "[data-agent-page='/ai-agents']"}},
     {"do": "visible", "target": {"text": "Gemini (Antigravity)", "within": "[data-agent-page='/ai-agents']"}},
     {"do": "visible", "target": {"text": "OpenCode", "within": "[data-agent-page='/ai-agents']"}},
+    {"do": "click", "target": {"role": "tab", "name": "Server models", "within": "[data-agent-page='/ai-agents']"}},
     {"do": "click", "target": {"role": "button", "name": "OpenAI", "within": "[data-agent-page='/ai-agents']"}},
     {"do": "click", "target": {"role": "button", "name": "Start chat"}},
     {"do": "visible", "target": {"css": "[data-agent-page='/chat']"}},

@@ -1,47 +1,56 @@
-import { AgentDiagnosticRow, LocalCliAgentList, useT } from '@jini-ai/ui';
-import { Select } from '@jini-ai/ui-kit/react';
+import { AgentDiagnosticRow, LocalCliAgentList, RemixIcon, useT } from '@jini-ai/ui';
+import { Badge, Select } from '@jini-ai/ui-kit/react';
+import type { ReactNode } from 'react';
 import type { AssistantSettings } from '@open-marketing/contracts';
+import { PageTabs } from '../../shared/ui/PageTabs.js';
 import { pickerId, type Runtime } from '../../widgets/om-chat/index.js';
 import { useAgentRuntimes, type AgentRuntimeProps } from './ai-agents.hooks.js';
-import { cliDiagnostic, modelCredentialLabel, pluginSetupHref, readinessLabel } from './runtime.rules.js';
+import { cliDiagnostic, modelStatusLabel, pluginSetupHref, readinessLabel } from './runtime.rules.js';
 import './ai-agents.css';
 
 const idleTest = { status: 'idle' } as const;
 // Jini requires this callback even when the host contributes no editable environment fields.
 function noEnvironmentFields() {}
 
-export function AgentRuntimes(props: AgentRuntimeProps) {
+/** Three tabs: local CLIs, server models, and the installed add-ons the host passes in. */
+export function AgentRuntimes(props: AgentRuntimeProps & { addons: ReactNode }) {
   const t = useT();
   const page = useAgentRuntimes(props);
-  return <section className="settings-card ai-agents" aria-busy={props.inventory.scanningAgents} aria-label={t('AI runtimes')}>
-    {!props.sample && <LocalCliAgentList agents={page.cards} scan={page.scan}
-      config={{ agentId: page.selectedId, modelByAgentId: page.model ? { [page.selectedId]: page.model } : {},
-        reasoningByAgentId: page.reasoning ? { [page.selectedId]: page.reasoning } : {} }}
-      scopeLabel={t('Runs on the agent host.')} agentHandle="ai-agents-cli"
-      onSelect={page.select} onModelChange={page.changeModel} onReasoningChange={page.changeReasoning}
-      cliEnvFields={[]} onEnvChange={noEnvironmentFields} agentTest={idleTest} onRescan={page.rescan} />}
-    <RuntimeDetails page={page} sample={props.sample} settings={props.state.settings?.settings} />
-    <div className="ai-agents-actions">
-      {page.error && <p role="alert" className="error-notice">{page.error}</p>}
-      <button type="button" data-agent-element="ai-agents-start-chat" disabled={page.disabled} onClick={page.start}>{t('Start chat')}</button>
-    </div>
+  const settings = props.state.settings?.settings;
+  const unknown = renderUnknownRuntimes({ runtimes: page.unknown, settings });
+  const models = renderModelRuntimes({ page, sample: props.sample });
+  const start = <StartChat page={page} />;
+  return <section className="ai-agents" aria-busy={props.inventory.scanningAgents} aria-label={t('AI runtimes')}>
+    <PageTabs page="/ai-agents" tabs={[
+      { id: 'cli', label: t('CLI'), content: <div className="ai-agents-panel">
+        {!props.sample && <LocalCliAgentList agents={page.cards} scan={page.scan}
+          config={{ agentId: page.selectedId, modelByAgentId: page.model ? { [page.selectedId]: page.model } : {},
+            reasoningByAgentId: page.reasoning ? { [page.selectedId]: page.reasoning } : {} }}
+          scopeLabel={t('Runs on the agent host.')} agentHandle="ai-agents-cli"
+          onSelect={page.select} onModelChange={page.changeModel} onReasoningChange={page.changeReasoning}
+          cliEnvFields={[]} onEnvChange={noEnvironmentFields} agentTest={idleTest} onRescan={page.rescan} />}
+        {unknown.length > 0 && <ul className="ai-runtime-list">{unknown}</ul>}
+        {start}
+      </div> },
+      { id: 'models', label: props.sample ? t('Sample data') : t('Server models'), content: <div className="ai-agents-panel">
+        {!props.sample && <p className="muted">{t('Runs through the server.')}</p>}
+        {models.length > 0 && <ul className="ai-runtime-list">{models}</ul>}
+        {start}
+      </div> },
+      { id: 'addons', label: t('Installed add-ons'), content: props.addons },
+    ]} />
   </section>;
 }
 
-type RuntimeDetailsProps = { page: ReturnType<typeof useAgentRuntimes>; sample: boolean; settings?: AssistantSettings };
-function RuntimeDetails({ page, sample, settings }: RuntimeDetailsProps) {
+function StartChat({ page }: { page: ReturnType<typeof useAgentRuntimes> }) {
   const t = useT();
-  const unknown = renderUnknownRuntimes({ runtimes: page.unknown, settings });
-  const models = renderModelRuntimes({ page, sample });
-  return <>
-    {unknown.length > 0 && <ul className="ai-runtime-list">{unknown}</ul>}
-    {models.length > 0 && <section aria-label={t('Server models')}>
-      <h2>{sample ? t('Sample data') : t('Server models')}</h2>
-      {!sample && <p className="muted">{t('Runs through the server.')}</p>}
-      <ul className="ai-runtime-list">{models}</ul>
-    </section>}
-  </>;
+  return <div className="ai-agents-actions">
+    {page.error && <p role="alert" className="error-notice">{page.error}</p>}
+    <button type="button" data-agent-element="ai-agents-start-chat" disabled={page.disabled} onClick={page.start}>{t('Start chat')}</button>
+  </div>;
 }
+
+type RuntimeDetailsProps = { page: ReturnType<typeof useAgentRuntimes>; sample: boolean; settings?: AssistantSettings };
 
 function renderUnknownRuntimes({ runtimes, settings }: { runtimes: readonly Runtime[]; settings?: AssistantSettings }) {
   const rows = [];
@@ -70,11 +79,15 @@ function ModelRuntime({ runtime, page, sample }: { runtime: Runtime; page: Runti
   const selected = page.selectedModelRuntime === runtime;
   const select = page.choose.bind(null, { id });
   const options = modelOptions({ runtime, sample, t });
-  return <li className="ai-runtime-row">
-    <button type="button" aria-pressed={selected} disabled={!runtime.available} onClick={select}>{sample ? t(runtime.name) : runtime.name}</button>
-    <span>{readinessLabel({ runtime, t })}</span>
-    {!sample && <span>{modelCredentialLabel({ runtime, t })}</span>}
-    {!sample && <a href={pluginSetupHref({ id: runtime.id })}>{runtime.authStatus === 'missing' ? t('Connect {name}', { name: runtime.name }) : t('Manage')}</a>}
+  const name = sample ? t(runtime.name) : runtime.name;
+  const connecting = runtime.authStatus === 'missing';
+  return <li className="ai-runtime-row ai-model-row">
+    {runtime.available ? <button type="button" className="ai-model-name" aria-pressed={selected} onClick={select}>{name}</button> : <strong>{name}</strong>}
+    <Badge className="row-status ai-model-status">{modelStatusLabel({ runtime, t })}</Badge>
+    {!sample && <a className="ai-model-action" href={pluginSetupHref({ id: runtime.id })}>
+      <RemixIcon name={connecting ? 'plug-line' : 'settings-3-line'} size={16} />
+      {connecting ? t('Connect {name}', { name: runtime.name }) : t('Manage')}
+    </a>}
     {selected && options.length > 0 && <Select label={t('Model')} agentHandle={false} value={page.model ?? ''} onValueChange={page.changeModelSelect} options={options} />}
   </li>;
 }

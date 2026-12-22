@@ -17,3 +17,12 @@ it('tells the assistant to use cards, not a one-row table, for options to pick b
     const tool = buildUiToolDefinitions({ runtime: null }).find(item => item.name.includes('render_ui'))!;
     expect(tool.description).toMatch(/side by side[^.]*shadcn\.card/i);
 });
+
+it('names the metric column when a heatmap has no numeric values', () => {
+    const components = [{ id: 'root', component: 'chart.spec', spec: {
+        kind: 'heatmap', categoryKey: 'day', series: [{ key: 'revenue' }],
+        data: [{ day: '2026-12-19', channel: 'Search' }],
+    } }];
+    expect(prepareUiSurface({ surfaceId: 'surface', input: { components }, clock: { now: () => 0 }, ids: { next: () => 'unused' } }))
+        .toMatchObject({ ok: false, error: { code: 'invalid_input', message: 'Heatmap column "revenue" must contain numeric values.' } });
+});

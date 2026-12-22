@@ -10,6 +10,8 @@ export type TabState = { task?: string; origin: string | null; title?: string; s
 export type Target = { settings: BrowserSettings; driver: BrowserDriver; tabs: Map<string, TabState>; task?: string; tabId: string; tab: TabState };
 type ActInput = { context: CallContext; operationId: string; tabId: string; action: BrowserAction; expect?: BrowserCondition; protectResult?: true };
 type CommitInput = { context: CallContext; request: BrowserCommit };
+/** Called once, just before the driver receives the action. A refusal without this call sent nothing. */
+type Sending = { onSending?: () => void };
 type Dependencies = {
   audit: BrowserAuditPort; files: BrowserFilesPort; digest: BrowserDigest;
   postingAccounts: ReturnType<typeof createPostingAccounts>;
@@ -27,8 +29,8 @@ export function createBrowserActions(required: Dependencies) {
     return condition?.kind === "value" ? refuseSecrets({ target: input.target, refs: [condition.ref] }, options) : ok({ value: "none" });
   }
 
-  async function readElement(input: { target: Target; ref: string }, options: CallOptions): Promise<Outcome<BrowserElement>> {
-    const read = await input.target.driver.look({ op: "element", tabId: input.target.tabId, ref: input.ref }, options);
+  async function readElement(input: { target: Target; ref: string; live?: true }, options: CallOptions): Promise<Outcome<BrowserElement>> {
+    const read = await input.target.driver.look({ op: "element", tabId: input.target.tabId, ref: input.ref, ...(input.live ? { live: true } : {}) }, options);
     if (!read.ok) return read;
     return read.value.op === "element" ? ok({ value: read.value.element }) : browserRefusal({ reason: "stale_ref" });
   }
@@ -96,7 +98,7 @@ export function createBrowserActions(required: Dependencies) {
   }
 
   /** Audit intent (fails closed) → effect → optional expect → audit outcome. Unknown outcomes are reported, never retried. */
-  async function dispatch(input: ActInput & { target: Target; fromCommit: boolean; posting?: { ref: string; origin: string; expected: PostingAccount } }, options: CallOptions): Promise<Outcome<BrowserActReceipt>> {
+  async function dispatch(input: ActInput & { target: Target; fromCommit: boolean; posting?: { ref: string; origin: string; expected: PostingAccount } } & Sending, options: CallOptions): Promise<Outcome<BrowserActReceipt>> {
     const files = await localFiles(input, options);
     if (!files.ok) return files;
     const digest = required.digest({ value: { tabId: input.tabId, action: input.action } });
@@ -104,6 +106,7 @@ export function createBrowserActions(required: Dependencies) {
     const intent = await required.audit.record({ context: input.context, operationId: input.operationId, phase: "intent", digest, references }, options);
     if (!intent.ok) return intent;
     const checked = await recheckPosting(input, options);
+    if (checked.ok) input.onSending?.();
     const sent = checked.ok ? await input.target.driver.act({ tabId: input.tabId, action: input.action, localFiles: files.value, protectResult: input.protectResult }, options) : checked;
     const receipt = sent.ok ? ok({ value: await confirm({ target: input.target, receipt: sent.value, condition: input.expect }, options) }) : sent;
     await required.audit.record({ context: input.context, operationId: input.operationId, phase: "outcome", digest,
@@ -112,20 +115,27 @@ export function createBrowserActions(required: Dependencies) {
     return receipt;
   }
 
-  async function readPostingAccount({ target, ref, origin }: { target: Target; ref: string; origin: string }, options: CallOptions): Promise<PostingAccount | null> {
-    const page = await target.driver.look({ op: "snapshot", tabId: target.tabId, includeText: false }, options);
-    if (!page.ok || page.value.op !== "snapshot" || originOf({ url: page.value.snapshot.url }) !== origin) return null;
-    const found = await readElement({ target, ref }, options);
-    if (!found.ok || found.value.frameOrigin !== origin || isSecretField({ element: found.value })) return null;
-    return { handle: found.value.name, label: found.value.name };
+  /** The signed-in account as the page shows it now; null when the element cannot name an account.
+   * Reads the address from the tab list: a snapshot would replace the refs that the agent is about to use. */
+  async function readPostingAccount({ target, ref, origin }: { target: Target; ref: string; origin: string }, options: CallOptions): Promise<Outcome<PostingAccount | null>> {
+    const open = await target.driver.tabs({ op: "list" }, options);
+    if (!open.ok) return open;
+    const tab = open.value.tabs.find(item => item.tabId === target.tabId);
+    if (!tab) return browserRefusal({ reason: "tab_gone" });
+    if (originOf({ url: tab.url }) !== origin) return browserRefusal({ reason: "stale_ref", detail: "the tab moved to another site; take a new snapshot" });
+    const found = await readElement({ target, ref, live: true }, options);
+    if (!found.ok) return found;
+    if (found.value.frameOrigin !== origin || isSecretField({ element: found.value })) return ok({ value: null });
+    return ok({ value: { handle: found.value.name, label: found.value.name } });
   }
 
   async function recheckPosting({ context, target, posting }: { context: CallContext; target: Target; posting?: { ref: string; origin: string; expected: PostingAccount } }, options: CallOptions): Promise<Outcome<unknown>> {
     if (!posting) return ok({ value: undefined });
     const observed = await readPostingAccount({ target, ...posting }, options);
-    const approved = comparePostingAccount({ ...posting, observed });
+    if (!observed.ok) return observed;
+    const approved = comparePostingAccount({ ...posting, observed: observed.value });
     if (!approved.ok) return approved;
-    const current = await required.postingAccounts.check({ context, origin: posting.origin, observed }, options);
+    const current = await required.postingAccounts.check({ context, origin: posting.origin, observed: observed.value }, options);
     return current.ok && !current.value.expected ? postingApprovalNeeded : current;
   }
 
@@ -180,7 +190,7 @@ export function createBrowserActions(required: Dependencies) {
     const ref = input.request.posting?.accountRef;
     if (!ref) return postingAccountRefusal({ origin: input.origin, expected: expected.value });
     const observed = await readPostingAccount({ ...input, ref }, options);
-    return comparePostingAccount({ ...input, observed, expected: expected.value });
+    return observed.ok ? comparePostingAccount({ ...input, observed: observed.value, expected: expected.value }) : observed;
   }
 
   /** Verify the commit target and read the signed-in account before showing the card. */
@@ -206,7 +216,7 @@ export function createBrowserActions(required: Dependencies) {
   }
 
   /** om_browser_commit rechecks the account immediately before the driver sends the click. */
-  function commit(input: CommitInput & { operationId: string; posting?: PostingReview }, options?: CallOptions): Promise<Outcome<BrowserActReceipt>> {
+  function commit(input: CommitInput & Sending & { operationId: string; posting?: PostingReview }, options?: CallOptions): Promise<Outcome<BrowserActReceipt>> {
     return required.guarded({ work: async call => {
       const checked = await openCommit(input, call);
       if (!checked.ok) return checked;
@@ -214,7 +224,7 @@ export function createBrowserActions(required: Dependencies) {
       if (!posting.ok) return posting;
       const { request } = input;
       return dispatch({ context: input.context, operationId: input.operationId, tabId: request.tabId, action: request.action, expect: request.expect,
-        target: checked.value, fromCommit: true, posting: posting.value, ...(request.kind === "credential" ? { protectResult: true } : {}) }, call);
+        target: checked.value, fromCommit: true, posting: posting.value, onSending: input.onSending, ...(request.kind === "credential" ? { protectResult: true } : {}) }, call);
     } }, options);
   }
 

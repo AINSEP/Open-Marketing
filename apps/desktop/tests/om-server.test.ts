@@ -8,7 +8,7 @@ import { fileURLToPath } from "node:url";
 import { performance } from "node:perf_hooks";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { ChildSupervisorPort } from "../src/ports.js";
-import { createServerSupervisor, redactStderrTail, type ServerEffects } from "../src/om-server.js";
+import { createServerSupervisor, DEFAULT_BOOT_TIMEOUT_MS, redactStderrTail, type ServerEffects } from "../src/om-server.js";
 
 const success = { ok: true, value: undefined };
 const schedule: ServerEffects["schedule"] = input => { const timer = setTimeout(input.callback, input.delayMs); return () => clearTimeout(timer); };
@@ -287,4 +287,16 @@ it("group signal failure is reported rather than claiming cleanup succeeded", as
  expect((await supervisor.start({ child: "server" })).ok).toBe(true);
  expect(await supervisor.stop({ child: "server" })).toMatchObject({ ok: false, error: { message: "Unable to inspect or terminate the owned OM process group" } });
  expect(adapter.isPresent()).toBe(true);
+});
+
+describe("default boot deadline", () => {
+ it("waits longer than a slow real-workspace boot (~55 s on an Intel Mac) before giving up", async () => {
+  const { effects } = fake({ autoReady: true });
+  const delays: number[] = [];
+  const supervisor = createServerSupervisor({ ...effects, schedule: input => { delays.push(input.delayMs); return schedule(input); }, nodeExecutable: "/node", serverEntry: "/server.mjs", stateRoot: "/state" });
+  expect((await supervisor.start({ child: "server" })).ok).toBe(true);
+  expect(delays[0]).toBe(DEFAULT_BOOT_TIMEOUT_MS);
+  expect(DEFAULT_BOOT_TIMEOUT_MS).toBeGreaterThanOrEqual(180_000);
+  await supervisor.stop({ child: "server" });
+ });
 });

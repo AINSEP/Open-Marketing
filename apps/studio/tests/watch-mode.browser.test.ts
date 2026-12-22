@@ -18,7 +18,8 @@ async function browserJourney({ run }: { run(page: Page): Promise<void> }): Prom
     const browser = await chromium.launch({ executablePath: binary });
     try {
       const page = await browser.newPage();
-      await page.route('**/watch-fixture', route => route.fulfill({ contentType: 'text/html', body: html }));
+      // Studio moves to clean paths such as /media-library, so every page load, reloads included, gets the fixture.
+      await page.route('**/*', route => route.request().resourceType() === 'document' ? route.fulfill({ contentType: 'text/html', body: html }) : route.fallback());
       await page.goto(server.resolvedUrls!.local[0] + 'watch-fixture');
       await page.bringToFront();
       await run(page);

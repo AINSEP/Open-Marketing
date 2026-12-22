@@ -16,7 +16,7 @@ export function PageTabs(props: PageTabsProps) {
   const tabs = usePageTabs(props);
   const id = useId();
   const views = sectionViews({ props, state: tabs, id });
-  return <div className={props.soon ? 'om-tabs om-tabs--soon' : 'om-tabs'}>
+  return <div className="om-tabs">
     <div className="om-tabs-strip" role="tablist" aria-label={t('Page sections')} onKeyDown={tabs.onKeyDown}>{views.buttons}</div>
     {views.panels}
   </div>;

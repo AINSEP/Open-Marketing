@@ -18,13 +18,15 @@ import { createSignalGroup } from "./process-group.js";
 import { buildMenuTemplate } from "./app-menu.js";
 import { spellCheckLabels } from "./spellcheck-labels.js";
 import { createDesktopUpdates } from "./updates.js";
+import { localPortCandidates, localPortFirst, localPortRangeLabel, pickLocalPort } from "./local-port.js";
 import { showBootFailure } from "./boot-failure.js";
 import { createDesktopLog } from "./desktop-log.js";
 import { activateAction, quitsWhenLastWindowCloses } from "./lifecycle.js";
 import { boundsKey, createBoundsStore, rememberWindowBounds, startupBounds } from "./window-bounds.js";
 
 // Keep the origin stable: localStorage preferences are scoped to session AND origin.
-const localServerPort = 43120;
+// 43120 first; if taken, the next free slot in the range (each slot is a stable origin).
+let localServerPort: number = localPortFirst;
 
 let desktop: ReturnType<typeof createDesktopApp> | undefined;
 let quitting: Promise<void> | undefined;
@@ -117,23 +119,26 @@ function focusPrimaryWindow(): void {
  primaryWindow.focus();
 }
 
-/** Probe the fixed loopback port before spawning; report collisions without changing origin.
- * The server still owns its actual bind, so this probe never substitutes for readiness.
- * @returns A safe native-boundary failure or success after closing the probe socket.
- */
-function checkLocalPort(): Promise<Outcome<void>> {
+/** True when a loopback listener can bind the port right now (probe socket closed again). */
+function isPortFree({ port }: { port: number }): Promise<boolean> {
  return new Promise(resolve => {
   const probe = createServer();
-  probe.once("error", error => {
-   const occupied = "code" in error && error.code === "EADDRINUSE";
-   const message = occupied ? `Local server port ${localServerPort} is already in use. Close the other process and reopen Open Marketing.` : `Unable to use local server port ${localServerPort}.`;
-   resolve({ ok: false, error: { code: "unavailable", message, retryable: false } });
-  });
-  probe.listen(localServerPort, "127.0.0.1", () => probe.close(error => {
-   if (error) resolve({ ok: false, error: { code: "unavailable", message: "Unable to close the local port check", retryable: false } });
-   else resolve({ ok: true, value: undefined });
-  }));
+  probe.once("error", () => resolve(false));
+  probe.listen(port, "127.0.0.1", () => probe.close(error => resolve(!error)));
  });
+}
+
+/** Choose the first free loopback port in the range; the server still owns its actual bind.
+ * @returns The chosen port (stored for the server env) or a boot failure naming the range.
+ */
+async function checkLocalPort(): Promise<Outcome<void>> {
+ const port = await pickLocalPort({ ports: localPortCandidates() }, { isFree: isPortFree });
+ if (port === undefined) {
+  const message = `Local server ports ${localPortRangeLabel()} are all in use. Close the other Open Marketing processes and reopen Open Marketing.`;
+  return { ok: false, error: { code: "unavailable", message, retryable: false } };
+ }
+ localServerPort = port;
+ return { ok: true, value: undefined };
 }
 
 /** Local CLIs find the owner's sign-in, and installed Chrome connects to the X11 session. */

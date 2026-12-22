@@ -5,3 +5,7 @@
 .reports-page .report-card > * { margin:0 }
 .reports-page .report-actions { display:flex; flex-wrap:wrap; gap:var(--jini-space-3, 12px) }
 .reports-page .report-actions button { margin:0 }
+.reports-page .report-header { display:flex; align-items:flex-start; justify-content:space-between; gap:var(--jini-space-4) }
+.reports-page .report-header > div:first-child { min-width:0; overflow-wrap:anywhere }
+.reports-page .report-header h3 { margin:0 }
+.reports-page .report-actions { flex:none; align-items:center; gap:var(--jini-space-1) }

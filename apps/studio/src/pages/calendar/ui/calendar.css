@@ -8,3 +8,33 @@
 }
 .om-calendar__plugin [data-view="month"] .jini-calendar__resize { flex: none; padding-inline: var(--jini-space-1) }
 .om-calendar__plugin .jini-calendar__day[data-outside="true"] > button { background: transparent }
+/* The plugin section pads itself; drop that so the toolbar and grid line up with the page title. */
+.om-calendar__plugin .jini-calendar { padding: 0 }
+/* Owner 12-21: events get a thin outline instead of the plugin's left accent bar. */
+.om-calendar__plugin .jini-calendar button.jini-calendar__event {
+  border: var(--jini-border-width, 1px) solid color-mix(in srgb, var(--jini-calendar-accent) 45%, transparent);
+  border-radius: var(--jini-radius-sm);
+  padding: 2px var(--jini-space-2);
+}
+.om-calendar__plugin .jini-calendar button.jini-calendar__event[aria-pressed="true"] { border-color: var(--jini-calendar-accent) }
+/* Event detail panel: a card with compact actions, matching OM's other side panels. */
+.om-calendar__plugin aside.jini-calendar__panel {
+  flex: 0 1 20rem; gap: var(--jini-space-2); align-self: start;
+  background: var(--jini-panel-bg, var(--jini-surface)); border-color: var(--jini-panel-border);
+  box-shadow: var(--jini-control-shadow, none); font-size: var(--jini-font-size-sm);
+}
+.om-calendar__plugin aside.jini-calendar__panel h3 { font-size: var(--jini-font-size-lg); line-height: var(--jini-line-tight, 1.25) }
+.om-calendar__plugin aside.jini-calendar__panel > div:first-of-type { color: var(--jini-muted) }
+.om-calendar__plugin aside.jini-calendar__panel > :is(strong, .jini-calendar__notes):empty { display: none }
+.om-calendar__plugin aside.jini-calendar__panel > div:has(> button) { display: flex; gap: var(--jini-space-2); margin-block-start: var(--jini-space-2) }
+.om-calendar__plugin aside.jini-calendar__panel button {
+  justify-self: start; inline-size: auto; min-block-size: 0;
+  padding: var(--jini-space-1) var(--jini-space-3); font-size: var(--jini-font-size-sm); border-radius: var(--jini-radius-sm);
+}
+.om-calendar__plugin aside.jini-calendar__panel > button[data-action="cancel"] {
+  grid-row: 1; justify-self: end; border-color: transparent; background: none; color: var(--jini-muted);
+}
+.om-calendar__plugin aside.jini-calendar__panel > button[data-action="cancel"]:hover { color: var(--jini-text); background: var(--jini-surface) }
+.om-calendar__plugin aside.jini-calendar__panel > h3 { grid-row: 1 }
+.om-calendar__plugin aside.jini-calendar__panel { grid-template-columns: minmax(0, 1fr) auto }
+.om-calendar__plugin aside.jini-calendar__panel > :not(h3, button[data-action="cancel"]) { grid-column: 1 / -1 }

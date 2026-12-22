@@ -28,7 +28,7 @@ import { createUnpdfDocumentTextExtractor } from '@jini-ai/cms/media/plugins/doc
 import { createHttpClient, createNodeGuardedHttpPorts } from '@jini-ai/platform/http/guarded';
 import { canonicalMediaRecordSchema as mediaRecord, createMediaLibrary, createSqlMediaRepo, createJiniMediaAdapter,
     createJiniGuardedAssetImport, createJiniImageTransform, createImageInspectionAdapter, createJiniLibraryFiles } from '@open-marketing/media-library';
-import type { JiniMediaDependencies, JiniAssetImportDependencies, MediaLibrary } from '@open-marketing/media-library';
+import type { Asset, JiniMediaDependencies, JiniAssetImportDependencies, MediaLibrary } from '@open-marketing/media-library';
 import type { CampaignSqlPort } from '@open-marketing/campaigns';
 
 type MediaEffects = ReturnType<typeof createCatalogMediaFiles> & { pdfText: DocumentTextExtractorPort } & Pick<JiniMediaDependencies, 'blobStore' | 'imageTransformer' | 'createHash' | 'documentArchiveReader'>
@@ -82,7 +82,7 @@ export function bindCatalogMeasure(required: { repo: MeasureRepoPort; links: Tra
  * @complexity O(1) construction; canonical lists load at most 1,001 records.
  */
 export function bindCatalogMedia(required: { db: CampaignSqlPort; context: CallContext; clock: ClockPort; ids: IdPort;
-    observer: ObserverPort; audit: AuditService; effects: MediaEffects }): MediaLibrary & ChatMedia & ReturnType<typeof createJiniLibraryFiles> {
+    observer: ObserverPort; audit: AuditService; effects: MediaEffects }): MediaLibrary & ChatMedia & ReturnType<typeof createJiniLibraryFiles> & { listPublishedDocuments(input: { context: CallContext }): Promise<readonly Asset['record'][]> } {
     const scope = required.context.scope;
     const dependencies: JiniMediaDependencies = { ...required.effects, ...catalogMediaRepos({ ...required, publishedOnly: true }),
         clock: { nowMs: () => required.clock.now({}) }, idGen: { newId: () => required.ids.next({}) } };
@@ -100,6 +100,11 @@ export function bindCatalogMedia(required: { db: CampaignSqlPort; context: CallC
     return { ...library, ...createJiniLibraryFiles({ scope, dependencies, effects: required.effects.files, inspection }, observed), ...packageAttachments({ ...required, blobStore: dependencies.blobStore }),
         readAttachment: (input, options) => attachmentAdapter.read({ ...input, includeDocuments: true }, options),
         readPublishedAttachment: (input, options) => adapter.read({ ...input, includeDocuments: true }, options),
+        async listPublishedDocuments({ context }: { context: CallContext }) {
+            if (!sameMediaScope({ expected: scope, context })) throw new MediaValidationError({ message: 'Media scope mismatch' });
+            const records = await dependencies.mediaRepo.list({ workspaceId: scope.workspaceId });
+            return records.filter(record => record.kind === 'document' && record.status === 'active');
+        },
         async uploadAttachment(input, options) {
             if (!sameMediaScope({ expected: scope, context: input.context })) return localFailure({ code: 'forbidden', message: 'Media scope mismatch' });
             const unreadable = input.kind === 'document' ? await unreadablePdf({ ...input, extractor: required.effects.pdfText }, options) : undefined;
@@ -178,7 +183,10 @@ async function storePackage(required: MediaSql & { ids: IdPort; blobStore: JiniM
         await required.db.query({ text: "INSERT INTO server_media_record (owner_id,workspace_id,kind,record_key,payload) VALUES ($1,$2,'media',$3,$4)",
             values: [ownerId, workspaceId, id, JSON.stringify(record)] });
         return { ok: true as const, value: { path: id, name: record.name, size: record.size } };
-    } catch { return localFailure<never>({ message: 'Package attachment unavailable' }); }
+    } catch (error) {
+        const cause = error instanceof Error ? error.message : String(error);
+        return localFailure<never>({ message: `Package attachment unavailable: ${cause}`.slice(0, 1024) });
+    }
 }
 
 function validPackageBytes(input: { kind: 'zip' | 'files'; bytes: Uint8Array }): boolean {
@@ -339,7 +347,7 @@ export function createCatalogMediaEffects(required: { stateRoot: string; clock: 
 
 type CatalogImagePipeline = Sharp;
 /** Jini's Sharp adapter has no pixel/deadline options; configure its optional codec peer here. */
-function catalogImagePipeline(required: { bytes: Uint8Array; maxPixels: number }): CatalogImagePipeline {
+export function catalogImagePipeline(required: { bytes: Uint8Array; maxPixels: number }): CatalogImagePipeline {
     const require = createRequire(import.meta.url);
     const sharp = createRequire(require.resolve('@jini-ai/cms/media/node'))('sharp') as typeof import('sharp').default;
     return sharp(required.bytes, { limitInputPixels: required.maxPixels, failOn: 'warning' }).timeout({ seconds: 10 });

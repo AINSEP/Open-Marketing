@@ -38,8 +38,19 @@ async function soon({ scope }) {
 const tabChecks = {
   async brand({ scope }) {
     await scope.getByRole('button', { name: 'Refresh', exact: true }).click();
-    await exact({ scope, text: 'No confirmed profile' }).waitFor();
+    await exact({ scope, text: 'No brand profile yet' }).waitFor();
   },
+  async cli({ scope }) {
+    // A host without the CLI, such as CI, lists it behind "Show N not installed"; either one means the list loaded.
+    const codex = exact({ scope, text: 'Codex CLI' }), more = scope.locator('.jini-local-cli-more');
+    await codex.or(more).first().waitFor();
+    if (await codex.isVisible()) return;
+    await more.click();
+    await codex.waitFor();
+    await more.click();
+  },
+  models: ({ scope }) => exact({ scope, text: 'Runs through the server.' }).waitFor(),
+  agentAddons: ({ scope }) => scope.getByRole('heading', { name: 'Installed add-ons', exact: true }).waitFor(),
   generations: ({ scope }) => exact({ scope, text: 'Your creative generation requests will appear here.' }).waitFor(),
   media: ({ canvas }) => canvas.getByRole('button', { name: 'Upload media', exact: true }).waitFor(),
   trash: ({ canvas }) => canvas.locator('[data-agent-element="media-upload-submit"]').waitFor({ state: 'hidden' }),
@@ -57,6 +68,8 @@ const tabChecks = {
     await exact({ scope, text: 'No alerts' }).waitFor();
   },
   activity: ({ scope }) => exact({ scope, text: 'Your jobs, approvals, and outcomes will appear here.' }).waitFor(),
+  localAccess: ({ scope }) => scope.getByRole('radio', { name: /^Open:/, checked: true }).waitFor(),
+  chartRenderer: ({ scope }) => scope.getByRole('combobox', { name: 'Chart renderer', exact: true }).waitFor(),
   allowance: ({ scope }) => scope.getByRole('heading', { name: 'Paid sending', exact: true }).waitFor(),
   language: ({ scope }) => scope.locator('[data-agent-element="settings-language-option-en"][aria-checked=true]').waitFor(),
   async developer({ scope }) {
@@ -69,8 +82,8 @@ const tabChecks = {
     await scope.getByRole('list').first().waitFor();
   },
   async noSkills({ scope, canvas }) {
-    await scope.getByRole('button', { name: 'Refresh', exact: true }).click();
     await scope.getByRole('heading', { name: 'No skills installed', exact: true }).waitFor();
+    assert.equal(await scope.getByRole('button', { name: 'Refresh', exact: true }).count(), 0);
     await scope.getByRole('button', { name: 'Add a skill', exact: true }).click();
     await canvas.getByRole('tab', { name: 'Add', selected: true }).waitFor();
   },
@@ -137,6 +150,27 @@ routeChecks['/calendar'] = async ({ scope }) => {
   await scope.locator('section.jini-calendar, .om-calendar__problem').first().waitFor();
   assert.equal(await scope.locator('[data-planned-sketch]').count(), 0, 'Calendar fell back to a planned sketch');
 };
+// Slides is Jini Office's own page. A problem note is a failure here: Office is on by default, so its gallery must mount.
+routeChecks['/slides'] = async ({ scope }) => {
+  await scope.locator('.jini-office-slides-root, .om-office__problem, .jini-office-status[role=alert]').first().waitFor();
+  assert.deepEqual(await scope.locator('.om-office__problem, .jini-office-status[role=alert]').allTextContents(), [], 'Slides did not open');
+  assert.equal(await scope.locator('[data-planned-sketch]').count(), 0, 'Slides fell back to a planned sketch');
+};
+
+routeChecks['/docs'] = async ({ scope }) => {
+  await scope.locator('[data-piece="docs"][data-view], .om-office__problem').first().waitFor();
+  assert.equal(await scope.locator('[data-planned-sketch]').count(), 0, 'Docs fell back to a planned sketch');
+};
+
+routeChecks['/spreadsheets'] = async ({ scope }) => {
+  await scope.locator('[data-piece="spreadsheets"][data-view], .om-office__problem').first().waitFor();
+  assert.equal(await scope.locator('[data-planned-sketch]').count(), 0, 'Spreadsheets fell back to a planned sketch');
+};
+
+routeChecks['/pdf'] = async ({ scope }) => {
+  await scope.locator('[data-piece="pdf"][data-view], .om-office__problem').first().waitFor();
+  assert.equal(await scope.locator('[data-planned-sketch]').count(), 0, 'PDF fell back to a planned sketch');
+};
 
 async function appearanceChoices({ scope, page }) {
   const themes = scope.locator('input[name="admin-theme"]');
@@ -173,10 +207,14 @@ async function mountTab({ scope, id }) {
   return panel;
 }
 
+function routeLandmark({ scope, route }) {
+  return route === '/chat' ? scope.locator('#om-chat') : scope.getByRole('heading', { level: 1 });
+}
+
 async function routeCoverage({ session: { page, origin }, audit, capture }, { route, tabs }) {
   const scope = page.locator('main[data-agent-page=' + JSON.stringify(aliases[route] ?? route) + ']');
   await page.goto(origin + '/#' + route);
-  await scope.getByRole('heading', { level: 1 }).waitFor();
+  await routeLandmark({ scope, route }).waitFor();
   await loadedTabs({ scope, expected: Object.keys(tabs) });
   if (audit) await audit({ scope, label: route });
   if (capture) await capture({ scope, label: route });
@@ -199,7 +237,9 @@ async function historyButtons({ ctx }) {
   const back = locator({ scope: page, handle: 'history-back' });
   const forward = locator({ scope: page, handle: 'history-forward' });
   await page.goto(origin + '/#/calendar');
-  await page.goto(origin + '/#/inbox');
+  await page.locator('main[data-agent-page="/calendar"]').waitFor();
+  // Pages live on clean paths now, so another goto would load a new document with an empty trail. Use the sidebar.
+  await page.locator('a.nav-link[data-target="/inbox"]').click();
   await page.locator('main[data-agent-page="/inbox"]').waitFor();
   await page.evaluate(() => { window.__historyNavMarker = true; });
   await back.click();
@@ -210,10 +250,12 @@ async function historyButtons({ ctx }) {
   assert(await page.evaluate(() => window.__historyNavMarker === true), 'Back or Forward reloaded the page');
 }
 
-export async function visitCoverage({ ctx, audit, capture }) {
+export async function visitCoverage({ ctx, audit, capture }, { routes } = {}) {
   // The public settings write causes the otherwise conditional Advanced tab to mount.
   await ctx.api({ path: '/api/addons/v1/provider-settings/mail', body: { selected: null, alertFrom: 'owner@example.invalid' } });
-  for (const [route, [, tabs]] of Object.entries(coverage)) await routeCoverage({ session: ctx.session, audit, capture }, { route, tabs });
+  for (const [route, [, tabs]] of Object.entries(coverage)) {
+    if (!routes || routes.has(route)) await routeCoverage({ session: ctx.session, audit, capture }, { route, tabs });
+  }
 }
 
 export async function exerciseCoverage({ ctx }) {

@@ -29,8 +29,13 @@ defaults:
     shell: bash
 
 jobs:
+  changes:
+    if: github.event_name == 'pull_request' && !github.event.pull_request.draft
+    uses: ./.github/workflows/changed-areas.yml
+
   build:
-    if: github.event.pull_request.draft != true
+    needs: changes
+    if: ${{ !cancelled() && !github.event.pull_request.draft && ((github.event_name == 'push' || github.event_name == 'workflow_dispatch' || needs.changes.outputs.full == 'true') || needs.changes.outputs.e2e == 'true') }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -52,7 +57,7 @@ jobs:
           retention-days: 1
           compression-level: 0
 
-  # Two round-robin slices of the scripted web lane; one series run outgrew the 60-minute timeout.
+  # Three round-robin slices of the scripted web lane; two outgrew the 45-minute timeout on a slow runner.
   web:
     if: github.event_name != 'workflow_dispatch'
     needs: build
@@ -61,7 +66,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2]
+        shard: [1, 2, 3]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -76,7 +81,7 @@ jobs:
       - name: Install Chromium and system dependencies
         timeout-minutes: 8
         run: bash development/e2e/install-chromium.sh
-      - run: node development/e2e/run.mjs --surface web --shard ${{ matrix.shard }}/2 --trace trace.sqlite
+      - run: node development/e2e/run.mjs --surface web --shard ${{ matrix.shard }}/3 --trace trace.sqlite
       - uses: actions/upload-artifact@v4
         if: ${{ !cancelled() }}
         with:
@@ -131,7 +136,7 @@ jobs:
 
   tool-coverage:
     needs: [web, desktop]
-    if: ${{ !cancelled() && github.event_name != 'workflow_dispatch' && needs.web.result != 'skipped' }}
+    if: ${{ !cancelled() && needs.web.result != 'skipped' }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -143,7 +148,7 @@ jobs:
           node-version: 24.2.0
       - uses: actions/download-artifact@v4
         with:
-          pattern: e2e-{web-1,web-2,desktop}
+          pattern: e2e-{web-1,web-2,web-3,desktop}
           path: tool-evidence
       - name: Compare catalog, behavior evidence, and prior exceptions
         env:

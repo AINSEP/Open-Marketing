@@ -11,6 +11,7 @@ import * as fs from 'node:fs/promises';
 import { constants } from 'node:fs';
 import { createRequire } from 'node:module';
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
+import { createNodeGuardedReaderFilesystem } from '@jini-ai/platform/fs/guarded-reader';
 import { createNodeListener } from '@jini-ai/http-kit/node-listener';
 import { homedir } from 'node:os';
 import { fileURLToPath } from 'node:url';
@@ -23,6 +24,7 @@ import { createHttpClient, createNodeGuardedHttpPorts, guardedFetch } from '@jin
 import { oauthCallbackPath } from '../integration-oauth-contracts.js';
 import { bootServer, type BootedServer, type ServerBootIo } from './index.js';
 import { loadBundledCalendar } from './calendar-package.js';
+import { loadBundledOffice } from './office-package.js';
 import { processChannel } from './desktop-bridge.js';
 import { localFailure, localStateRoot, readLocalFile, type LocalFilesystem } from './local-auth.js';
 import { createStudioDevProxy, studioDevUrl } from './studio-dev.js';
@@ -30,8 +32,16 @@ import { createStudioDevProxy, studioDevUrl } from './studio-dev.js';
 export function bundledCalendar(required: { projectRoot: string }) {
     const require = createRequire(import.meta.url);
     return loadBundledCalendar({ ...required, resolve: ({ specifier }) => require.resolve(specifier), load: loadPluginModule,
-        exists: ({ path }) => fs.stat(path).then(() => true, (error: NodeJS.ErrnoException) => { if (error.code === 'ENOENT') return false; throw error; }),
+        exists: declarationExists,
         readJson: async ({ path }) => JSON.parse(Buffer.from(await readLocalFile({ fs, path, maxBytes: 65536 })).toString('utf8')) as unknown });
+}
+/** The bundled Jini Office page readers; absent unless OM declares the plugin. */
+export function bundledOffice(required: { projectRoot: string }) {
+    const require = createRequire(import.meta.url);
+    return loadBundledOffice({ ...required, resolve: ({ specifier }) => require.resolve(specifier), load: loadPluginModule, exists: declarationExists });
+}
+function declarationExists({ path }: { path: string }): Promise<boolean> {
+    return fs.stat(path).then(() => true, (error: NodeJS.ErrnoException) => { if (error.code === 'ENOENT') return false; throw error; });
 }
 async function loadPluginModule({ moduleUrl }: { moduleUrl: string }): Promise<Record<string, unknown>> { return import(moduleUrl); }
 /** Load a verified snapshot URL's default export; import errors propagate and plugin cost is unbounded. */
@@ -43,7 +53,7 @@ export async function loadAddonModule(required: { moduleUrl: string }): Promise<
  */
 export function createNodeBootIo(required: { projectRoot: string; studioRoot: string; ready: ServerBootIo['ready'] }, optional: { studioDevUrl?: string; mediaShareFetch?: typeof fetch } = {}): ServerBootIo {
     const require = createRequire(import.meta.url);
-    return { ...required, fs, ...(optional.studioDevUrl ? { studioAsset: createStudioDevProxy({ devUrl: optional.studioDevUrl, fetch }) } : {}), createNodeListener, openSqlite: ({ path }) => new Database(path), loadPluginModule,
+    return { ...required, fs, memoryFiles: fs, importFiles: createNodeGuardedReaderFilesystem({}), ...(optional.studioDevUrl ? { studioAsset: createStudioDevProxy({ devUrl: optional.studioDevUrl, fetch }) } : {}), createNodeListener, openSqlite: ({ path }) => new Database(path), loadPluginModule,
         randomToken: () => randomBytes(32).toString('hex'),
         addonEffects: input => createNodeAddonEffects({ ...input, loadModule: loadAddonModule }),
         addonYaml: { read: readAddonYaml }, oauth: createOAuthHttp({}),
@@ -176,7 +186,7 @@ async function main(): Promise<void> {
             process.stdout.write('OM_READY ' + JSON.stringify(value) + '\n');
         } }, { studioDevUrl: devUrl.value });
     const result = await bootServer({ env: { ...process.env, OM_STATE_ROOT: localStateRoot({ env: process.env, home: homedir() }),
-        OM_TIMEZONE: process.env.OM_TIMEZONE ?? Intl.DateTimeFormat().resolvedOptions().timeZone }, io: { ...io, calendar: await bundledCalendar({ projectRoot: io.projectRoot }) }, clock, ids, observer },
+        OM_TIMEZONE: process.env.OM_TIMEZONE ?? Intl.DateTimeFormat().resolvedOptions().timeZone }, io: { ...io, calendar: await bundledCalendar({ projectRoot: io.projectRoot }), office: await bundledOffice({ projectRoot: io.projectRoot }) }, clock, ids, observer },
         { desktop: processChannel({ process }) });
     if (!result.ok) {
         process.off('SIGTERM', onSignal);

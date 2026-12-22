@@ -1,6 +1,6 @@
 import { campaignKeySchema, idSchema, timeWindowSchema } from '@open-marketing/contracts';
 import type { z } from 'zod';
-import { useHashSelection } from '../../../shared/navigation/hash-selection.hooks.js';
+import { useHashSelection } from '../../../shared/ui/hash-selection.hooks.js';
 
 function readJson<T>({ value, schema }: { value: string | null; schema: z.ZodType<T> }): T | undefined {
   if (!value || value.length > 1024) return undefined;

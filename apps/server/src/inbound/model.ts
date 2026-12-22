@@ -179,7 +179,8 @@ async function openModelStream(required: { input: BrokerInput; grant: RunGrantMe
         const selection = await modelSelection({ ...required, signal });
         if (!selection.ok) { await cancel(); return selectionFailure(selection); }
         return await dispatchModel({ ...required, selection: selection.value, modelTrace, lifetime });
-    } catch {
+    } catch (error) {
+        reportStreamInterruption({ input, grant, modelTrace, deadline: deadline.signal, signal, error, secrets: [required.token, ...(input.exactSecrets ?? [])] });
         await cancel();
         return rejected({ status: 503, code: 'unavailable' });
     }

@@ -12,7 +12,8 @@ import { addonPackageMaxBytes, addonZipExtension, addonSummarySchema, addonUnins
 import type { AddonKind, AddonSummary, AddonPackageFiles, InstallAddon, Outcome } from '@open-marketing/contracts';
 import type { StudioApiPort, StudioRuntime } from '../../../shared/api/index.js';
 import { readInstalledAddons } from '../../../shared/api/installed-addons.hooks.js';
-import { useHashSelection } from '../../../shared/navigation/hash-selection.hooks.js';
+import { useHashSelection } from '../../../shared/ui/hash-selection.hooks.js';
+import { goToRoute } from '../../../shared/ui/route-location.js';
 
 export interface PackagePageProps { api: StudioApiPort; runtime: StudioRuntime; kind: AddonKind; onOpenChat?: () => void; reconnectVersion?: number; integrations?: ReturnType<typeof useIntegrations>; mail?: ReturnType<typeof useMailProvider> }
 export interface PackageRowProps { connection?: OAuthVendorProps; connectionRows?: ReturnType<typeof useIntegrations>['rows']; connectionLogo?: ReactNode; connectionBadge?: ReactNode; connectionButton?: ReactNode; connectionDetails?: ReactNode; connectionExpanded?: boolean; addon: AddonSummary; busy: boolean; setEnabled?(required: { addon: AddonSummary }): Promise<void>; uninstall?(required: { addon: AddonSummary }): Promise<void>; inspect(required: { addon: AddonSummary }): void }
@@ -128,7 +129,7 @@ export function usePackages(required: PackagePageProps) {
     return result;
   } }); };
   const clearStage = (): void => { if (!lock.current) setStaged([]); };
-  const addSkill = (): void => { window.location.hash = '/addons/skills?tab=add'; };
+  const addSkill = (): void => { goToRoute({ route: '/addons/skills?tab=add' }); };
   const setEnabled = (input: { addon: AddonSummary }): Promise<void> => mutate({ message: ({ value }) => value.enabled ? 'Enabled.' : 'Disabled.', run: () => operation.run({ name: 'addons_set_enabled', input: { kind: required.kind, id: input.addon.id, enabled: !input.addon.enabled }, schema: addonSummarySchema }) });
   const uninstall = (input: { addon: AddonSummary }): Promise<void> => mutate({ message: () => 'Uninstalled.', run: () => operation.run({ name: 'addons_uninstall', input: { kind: required.kind, id: input.addon.id }, schema: addonUninstallReceiptSchema }) });
   const refresh = (): void => { setError(''); void load(); required.integrations?.refresh(); };

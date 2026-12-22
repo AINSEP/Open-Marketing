@@ -1,5 +1,5 @@
 /** @vitest-environment jsdom */
-import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, configure, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { userEvent } from '@testing-library/user-event';
 import { createElement } from 'react';
 import { afterEach, expect, it, vi } from 'vitest';
@@ -10,6 +10,10 @@ import { createChatSession } from '../src/features/chat-run/index.js';
 import type { StudioApiPort } from '../src/shared/api/index.js';
 import { renderWithStudioUi as render } from './support/render.js';
 import { stubStudioDialogs, testStudio } from './support/studio.js';
+
+// The Dashboard fills in over several requests, which takes longer than the default second on a busy CI machine.
+configure({ asyncUtilTimeout: 5000 });
+vi.setConfig({ testTimeout: 20_000 });
 
 afterEach(cleanup);
 const campaign = { id: 'campaign-1', title: 'Summer hats', detail: 'traffic · References: 52544890305398', status: 'partial', channelIds: ['search-ads'] };
@@ -129,7 +133,7 @@ it('updates the campaign accessible name in place and keeps its selection target
   host.api.addons!.list = async input => { await gate; return list(input); };
   try {
     render(createElement(Shell, host.props));
-    const pending = await screen.findByRole('link', { name: /Summer hats Channel unavailable Not finished: open to complete/ });
+    const pending = await screen.findByRole('link', { name: /Summer hats Not finished: open to complete/ });
     expect(pending.getAttribute('href')).toBe('#campaigns?campaign=campaign-1');
     expect(screen.queryByRole('link', { name: /Summer hats Search Ads/ })).toBeNull();
     await act(async () => { release(); });
@@ -197,8 +201,7 @@ it('remembers a checklist dismissal after returning to the Dashboard', async () 
   const host = await overviewHost();
   try {
     render(createElement(Shell, host.props));
-    await screen.findByRole('link', { name: 'Connect a social account' });
-    await userEvent.click(screen.getByRole('button', { name: 'Dismiss checklist' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Dismiss checklist' }));
     await userEvent.click(screen.getByRole('link', { name: 'See all campaigns' }));
     await screen.findByRole('heading', { level: 1, name: 'Campaigns' });
     await userEvent.click(screen.getByRole('link', { name: 'Dashboard' }));
@@ -238,4 +241,24 @@ it('opens the allowance setting and refreshes the Dashboard after a confirmed ch
     await userEvent.click(screen.getByRole('link', { name: 'Dashboard' }));
     expect(await screen.findByText('AI images and videos: $12.30 left today')).toBeDefined();
   } finally { host.dispose(); }
+});
+
+it('shows recent media while later pages are still arriving', async () => {
+  const host = await overviewHost({ complete: true });
+  let release: () => void = () => {};
+  const pending = new Promise<void>(resolve => { release = resolve; });
+  host.api.media!.list = async ({ cursor }) => {
+    if (!cursor) return ok({ value: { items: [media], cursor: media.id } });
+    await pending;
+    return ok({ value: { items: [], cursor: null } });
+  };
+  try {
+    render(createElement(Shell, host.props));
+    const widget = within(await screen.findByRole('region', { name: 'Recent media' }));
+    expect(await widget.findByRole('link', { name: media.title })).toBeTruthy();
+    expect(widget.queryByText('Loading media…')).toBeNull();
+  } finally {
+    await act(async () => { release(); });
+    host.dispose();
+  }
 });

@@ -11,6 +11,7 @@ import { completedTool } from './support/addon-calls.js';
 import { renderWithStudioUi as render } from './support/render.js';
 import { testRuntime } from './support/runtime.js';
 import { TestStudioUi } from './support/studio.js';
+import { currentRoute } from '../src/shared/ui/route-location.js';
 
 /** The copy the assistant drafted, parsed through the same wire schema the owner API answers with. */
 const campaign = campaignDetailSchema.parse({
@@ -65,9 +66,16 @@ it('shows the creative thumbnail, headline and View and Edit buttons on the camp
   expect(card.getByText('Dewy Skin Tint Launch')).toBeDefined();
   expect(screen.getByRole('article', { name: 'Lumen skin tint launch' }).querySelector('img')?.getAttribute('src')).toBe('/media/tint-photo');
   fireEvent.click(card.getByRole('button', { name: 'View Lumen skin tint launch' }));
-  expect(window.location.hash).toBe('#campaigns?campaign=lumen-launch');
-  fireEvent.click(card.getByRole('button', { name: 'Edit Lumen skin tint launch' }));
-  expect(window.location.hash).toBe('#campaigns?campaign=lumen-launch&edit=1');
+  expect(currentRoute()).toBe('#campaigns?campaign=lumen-launch');
+  // Clean routes open the detail at once; go back to the list before checking Edit.
+  act(() => { window.history.replaceState(null, '', '/campaigns'); window.dispatchEvent(new HashChangeEvent('hashchange')); });
+  const pushed = vi.spyOn(window.history, 'pushState');
+  fireEvent.click(within(screen.getByRole('article', { name: 'Lumen skin tint launch' })).getByRole('button', { name: 'Edit Lumen skin tint launch' }));
+  expect(pushed.mock.calls.at(-1)?.[2]).toBe('/campaigns?campaign=lumen-launch&edit=1');
+  pushed.mockRestore();
+  // The detail consumes edit=1 once the editor opens.
+  expect(currentRoute()).toBe('#campaigns?campaign=lumen-launch');
+  act(() => { window.history.replaceState(null, '', '/campaigns'); window.dispatchEvent(new HashChangeEvent('hashchange')); });
   const sent = within(screen.getByRole('article', { name: 'Lumen sent' }));
   expect(sent.getByRole('button', { name: 'View Lumen sent' })).toBeDefined();
   expect(sent.queryByRole('button', { name: 'Edit Lumen sent' })).toBeNull();
@@ -78,7 +86,7 @@ it('opens the editor when the campaign is opened through Edit, then drops the fl
   window.history.replaceState(null, '', '#campaigns?campaign=lumen-launch&edit=1');
   const view = renderHook(useCampaignDetail, { initialProps: { row: campaign, api, runtime, refresh() {}, startEditing: true }, wrapper: TestStudioUi });
   expect(view.result.current.editor?.fields.ads[0]?.headline).toBe('Dewy Skin Tint Launch');
-  expect(window.location.hash).toBe('#campaigns?campaign=lumen-launch');
+  expect(currentRoute()).toBe('#campaigns?campaign=lumen-launch');
 });
 
 it('edits the ad copy and saves it on the ad, ignoring a button value the contract does not know', async () => {

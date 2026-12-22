@@ -1,5 +1,6 @@
 export const copyJaKoPl = {
   "ja": {
+    "Some charts from this reply are no longer shown. Ask the assistant to draw them again.": "この返信の一部のグラフは表示されなくなりました。アシスタントにもう一度描くよう依頼してください。",
     "Only images saved in Media can be shown here.": "ここに表示できるのは、メディアに保存された画像のみです。",
     "Add-on install": "アドオンのインストール",
     "Install requested": "インストールをリクエストしました",
@@ -143,6 +144,7 @@ export const copyJaKoPl = {
     "Try again with another AI": "別の AI で再試行"
   },
   "ko": {
+    "Some charts from this reply are no longer shown. Ask the assistant to draw them again.": "이 답변의 일부 차트가 더 이상 표시되지 않습니다. 어시스턴트에게 다시 그려 달라고 요청하세요.",
     "Only images saved in Media can be shown here.": "여기에는 미디어에 저장된 이미지만 표시할 수 있습니다.",
     "Add-on install": "추가 기능 설치",
     "Install requested": "설치 요청됨",
@@ -286,6 +288,7 @@ export const copyJaKoPl = {
     "Try again with another AI": "다른 AI로 다시 시도"
   },
   "pl": {
+    "Some charts from this reply are no longer shown. Ask the assistant to draw them again.": "Niektóre wykresy z tej odpowiedzi nie są już wyświetlane. Poproś asystenta, aby narysował je ponownie.",
     "Only images saved in Media can be shown here.": "Tutaj można wyświetlać tylko obrazy zapisane w Mediach.",
     "Add-on install": "Instalacja dodatku",
     "Install requested": "Zlecono instalację",

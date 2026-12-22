@@ -48,10 +48,11 @@ function cliFacts({ runtime, t }: RuntimeLabels) {
   return runtime.authStatus === 'ok' ? [t('Signed in')] : [t('Installed')];
 }
 
-export function modelCredentialLabel({ runtime, t }: RuntimeLabels) {
-  if (runtime.authStatus === 'ok') return t('Connected');
+export function modelStatusLabel({ runtime, t }: RuntimeLabels) {
+  if (runtime.discoveryPending) return t('Scanning…');
   if (runtime.authStatus === 'missing') return t('Disconnected');
-  return t('Connection status unknown');
+  if (runtime.authStatus === 'unknown') return t('Connection status unknown');
+  return readinessLabel({ runtime, t });
 }
 
 export function pluginSetupHref({ id }: { id: string }) {

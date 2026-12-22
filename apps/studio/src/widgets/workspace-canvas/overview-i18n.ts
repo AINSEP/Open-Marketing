@@ -27,7 +27,6 @@ const english = {
   'Not finished: open to complete': 'Not finished: open to complete',
   'Needs a check': 'Needs a check',
   'Running': 'Running',
-  'Channel unavailable': 'Channel unavailable',
   'Recent media': 'Recent media',
   'Untitled': 'Untitled',
   'Open Media': 'Open Media',

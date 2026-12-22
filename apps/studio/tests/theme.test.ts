@@ -174,7 +174,8 @@ it('caps full-page chat tool rows, charts and tables but not the transcript, and
   expect(chat).not.toMatch(/\.jini-message-list > \.jini-message\s*\{[^}]*max-inline-size:/);
   expect(chat).toMatch(/\.chat-page :is\(\.jini-message-assistant, \.jini-message-user\) > \.jini-message-content \{ max-inline-size:80%; \}/);
   expect(chat).toMatch(/\.chat-page :is\(\.jini-message-tools, \.jini-tool-group, \.jini-message-ext-events\) \{ max-inline-size:600px; \}/);
-  expect(chat).toMatch(/\.chat-page \.jini-message-content table \{[^}]*overflow-x:auto/);
+  // Tables use the dock's own table layout on the full page too.
+  expect(chat).not.toMatch(/\.chat-page \.jini-message-content table \{/);
   expect(chat).not.toMatch(/\.jini-message-list \{ overflow-wrap:anywhere/);
   expect(shell).toMatch(/\.canvas-content\s*\{[^}]*padding:var\(--jini-space-6\) var\(--jini-space-gutter\)/);
 });

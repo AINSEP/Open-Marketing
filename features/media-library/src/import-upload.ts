@@ -5,7 +5,7 @@ import type { StagedMediaFile } from '@jini-ai/cms/media';
 import type { CallContext, CallOptions, Outcome, ObserverPort } from '@open-marketing/contracts';
 import type { Asset } from './types.js';
 import type { JiniMediaDependencies } from './ports.js';
-import { boundary, MediaBoundaryFailure } from './boundary.js';
+import { boundary, causeMessage, MediaBoundaryFailure } from './boundary.js';
 import { createJiniBlobStore } from './blob-adapter.js';
 import { createJiniMediaAdapter } from './jini-media.js';
 import { blobSchema, checkContext, fail, recordSchema, success } from './validation.js';
@@ -47,7 +47,8 @@ export async function uploadCanonical(required: Upload, optional?: { observer?: 
       if (attempt.blob) await tombstoneBlobIfUnreferenced({ deps: required.deps, input: { workspaceId: required.context.scope.workspaceId, sha256: attempt.blob.sha256 } });
       return success({ value: undefined });
     } }, optional);
-    if (!cleanup.ok) return fail({ code: 'unavailable', message: 'Import cleanup incomplete; reconcile before retrying' });
+    if (!cleanup.ok) return fail({ code: 'unavailable', message: causeMessage({ error:
+      `${causeMessage({ error })} Import cleanup also failed (${cleanup.error.message}); reconcile before retrying.` }) });
     throw error;
   }
 }

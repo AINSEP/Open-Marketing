@@ -92,11 +92,13 @@ export function accountBindingDefinitions({ services }: { services: Pick<OmFeatu
         { ...serviceDefinition({ name: 'om_account_binding_get', capability: `Look up the workspace binding for an external account.
 Use when: You want to find which saved integration connection owns a particular account ID.
 Don't use when: You need to link a newly discovered account — use om_account_bind instead.
-Arguments: Use the exact external account ID. Include the pluginId when it could match multiple providers.
+Arguments: Use the exact external account ID. Omit it when unknown. Include the pluginId when it could match multiple providers.
 Returns: A binding or null. Use connectionId and externalAccountId for later calls.
 Side effects: None; read-only.
-Fails when: The account ID matches multiple providers without a plugin filter (conflict), or workspace access is denied (forbidden)`, policy: 'read', schema: z.strictObject({ externalAccountId: idSchema.describe('Account ID assigned by the external platform.'), pluginId: idSchema.optional().describe('Plugin ID to disambiguate account IDs shared by providers.') }),
-            invoke: ({ context, value, signal }) => services.accountBindings!.find({ context, ...value }, { signal }) }),
+Fails when: The account ID matches multiple providers without a plugin filter (conflict), or workspace access is denied (forbidden)`, policy: 'read', schema: z.strictObject({ externalAccountId: idSchema.or(z.literal('')).optional().describe('Account ID assigned by the external platform, if known.'), pluginId: idSchema.optional().describe('Plugin ID to disambiguate account IDs shared by providers.') }),
+            invoke: async ({ context, value: { externalAccountId, pluginId }, signal }) => externalAccountId
+                ? services.accountBindings!.find({ context, externalAccountId, pluginId }, { signal })
+                : { ok: true, value: null } }),
             search: { keywords: ['connected account', 'account mapping', 'linked'],
                 queries: ['Is this ad account linked here?', 'Which workspace is this account bound to?'] } },
     ];

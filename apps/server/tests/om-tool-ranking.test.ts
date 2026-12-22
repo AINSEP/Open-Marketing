@@ -68,6 +68,7 @@ const queries = [
     ["Change the caption and credit on my photo.", "om_media_update_details"],
     ["Empty all the deleted files from the library trash.", "om_media_empty_trash"],
     ["Who's in my saved group of repeat customers?", "om_audience_segment_members"],
+    ["Text everyone tagged VIP.", "om_message_send"],
     ["Save a group of recent prospects with the VIP label.", "om_audience_segment_save"],
     ["Find my old chat about summer ads.", "om_conversations_list"],
     ["Start a fresh chat for this campaign.", "om_conversations_create"],
@@ -121,3 +122,21 @@ it('ranks the intended built-in commands in the top three of the boot catalog', 
         await rm(root, { recursive: true, force: true });
     }
 }, 120000);
+
+it('prefers the first-party tool for the same action before applying the search limit', async () => {
+    const input = { type: 'object', properties: {} };
+    const commands: readonly SurfaceCommand[] = [
+        { id: 'mcp_aabb_save_memory', description: 'Open Marketing assistant memory. Save memory.', input, readOnly: false },
+        { id: 'om_memory_save', description: 'Save a business fact in workspace memory.', input, readOnly: false },
+        { id: 'om_memory_list', description: 'List saved business facts.', input, readOnly: true },
+    ];
+    const surface = bindOmCommandSurface({ commands, dispatch() { throw new Error('Discovery must not dispatch'); } });
+    const callContext: CallContext = { scope: { ownerId: 'owner', workspaceId: 'workspace' },
+        principal: { kind: 'owner', ownerId: 'owner' }, traceId: 'trace', correlationId: 'correlation' };
+    const reply = await surface.call({ name: META_TOOLS.search, input: { query: 'save memory', limit: 1 } }, {
+        context: { callContext, operationId: 'search' },
+    });
+    const [block] = reply.content;
+    if (block?.type !== 'text') throw new Error('Expected text search results');
+    expect(JSON.parse(block.text)).toMatchObject([{ id: 'om_memory_save' }]);
+});

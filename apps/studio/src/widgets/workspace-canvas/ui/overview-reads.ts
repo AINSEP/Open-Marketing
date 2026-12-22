@@ -1,5 +1,5 @@
 import { addonListSchema, integrationListSchema } from '@open-marketing/contracts';
-import type { AddonList, Outcome } from '@open-marketing/contracts';
+import type { AddonList, MediaItem, Outcome } from '@open-marketing/contracts';
 import type { StudioApiPort } from '../../../shared/api/index.js';
 import { listMediaStatus } from './media-admin-port.js';
 
@@ -33,8 +33,17 @@ export async function readSavedConnections({ api }: { api: Addons }) {
   return new Set(rows.filter(row => row.status === 'saved').map(row => row.pluginId));
 }
 
-export async function readOverviewMedia({ api }: { api: NonNullable<StudioApiPort['media']> }) {
-  const items = await listMediaStatus({ api, status: 'active' });
+type MediaApi = NonNullable<StudioApiPort['media']>;
+
+export async function readOverviewMediaFirstPage({ api }: { api: MediaApi }) {
+  return value({ result: await api.list({ status: 'active' }) });
+}
+
+export async function readOverviewMediaRemaining({ api, cursor }: { api: MediaApi; cursor: string }) {
+  return listMediaStatus({ api, status: 'active', cursor });
+}
+
+export function overviewMedia({ items }: { items: MediaItem[] }) {
   const recent = items.filter(item => /^(image|video)\//.test(item.contentType ?? ''))
     .sort((left, right) => right.createdAt.localeCompare(left.createdAt)).slice(0, 6);
   return { recent, uploaded: items.some(item => item.origin === 'upload' || item.origin === 'picked-folder') };

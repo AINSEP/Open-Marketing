@@ -3,13 +3,13 @@ Private build source; not an npm chart dependency of any OM application.
 
 Packaging recipe and scoped theme conventions adapted from Jini's
 packages/charts-recharts (Apache-2.0), https://github.com/AINSEP/Jini.
-Provider targets the published @jini-ai/ui@0.7.33 neutral chart contract.
+Provider targets the published @jini-ai/ui@0.7.43 neutral chart contract.
 Chart.js 4.6.1: https://github.com/chartjs/Chart.js (MIT).
 
 Standalone bundle; all runtime dependencies are included.
 
 Bundled dependency licenses:
-@jini-ai/core 0.7.33 (Apache-2.0)
+@jini-ai/core 0.7.43 (Apache-2.0)
 
 LICENSE
                                  Apache License
@@ -215,7 +215,7 @@ LICENSE
    limitations under the License.
 
 
-@jini-ai/ui 0.7.33 (Apache-2.0)
+@jini-ai/ui 0.7.43 (Apache-2.0)
 
 LICENSE
                                  Apache License
@@ -449,7 +449,7 @@ The above copyright notice and this permission notice shall be included in all c
 THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 
-zod 3.25.76 (MIT)
+zod 4.6.7 (MIT)
 
 LICENSE
 MIT License

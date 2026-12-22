@@ -13,6 +13,7 @@ import { ChatApproval } from '../src/widgets/om-chat/ChatApproval.js';
 import { chatRecovery, pickerAgents, pickerSelection, recoveryRuntime, runtimeChoice, runtimeInventory, runtimeReadiness, sampleRuntimes } from '../src/widgets/om-chat/runtime.rules.js';
 import { approvalSummary } from '../src/widgets/om-chat/approval-summary.rules.js';
 import { usageEvents } from '../src/features/chat-run/index.js';
+import { updateChatSurface } from '../src/features/chat-run/model/a2ui-slot.js';
 import { createHttpStudioApi, parseStudioEvent } from '../src/shared/api/index.js';
 import { getAgentDef } from '@jini-ai/agent-runtime';
 import { conversationUsage, formatUsageCost } from '@jini-ai/chat';
@@ -385,8 +386,7 @@ it('renames the active conversation through Jini’s title callback despite stal
     const title = screen.getByRole('textbox', { name: 'Rename chat' });
     fireEvent.change(title, { target: { value: 'My requested title' } });
     fireEvent.keyDown(title, { key: 'Enter' });
-    // Owner rule: the header title is cut at 20 characters.
-    expect(await screen.findByText('Accepted normalized…')).toBeDefined();
+    expect(await screen.findByText(renamed.title)).toBeDefined();
     expect(host.props.api.renameConversation).toHaveBeenCalledExactlyOnceWith({ conversationId: saved.conversationId, title: 'My requested title' });
     expect(host.props.session.getSnapshot().conversations.find(row => row.conversationId === saved.conversationId)?.title).toBe(renamed.title);
     await user.click(screen.getByRole('button', { name: 'Chat history' }));
@@ -633,6 +633,24 @@ it.each(['empty', 'user', 'assistant'] as const)('restores pending cards and sur
     ]);
     expect(state).toEqual(before);
     expect(savedMessages({ state })).toEqual(messages);
+  } finally { host.dispose(); }
+});
+
+it('keeps every chart of a long chat', () => {
+  const payload = ({ surfaceId }: { surfaceId: string }) => ({ type: 'a2ui' as const, version: 'v1.0' as const, surfaceId, invocationId: 'invocation', runId: 'run', frontendSessionId: 'frontend', messages: [{ version: 'v1.0' }] });
+  const surfaces = Array.from({ length: 30 }, (_, index) => payload({ surfaceId: 'chart-' + index }))
+    .reduce<ReturnType<typeof updateChatSurface>>((kept, next) => updateChatSurface({ surfaces: kept, payload: next }), []);
+  expect(surfaces.map(surface => surface.surfaceId)).toEqual(Array.from({ length: 30 }, (_, index) => 'chart-' + index));
+});
+
+it('marks the reply whose saved charts were left out', () => {
+  const host = testStudio();
+  try {
+    const messages = ['old', 'new'].map(runId => ({ id: runId, role: 'assistant' as const, text: runId, runId }));
+    const saved = savedMessages({ state: { ...host.props.session.getSnapshot(), messages, omittedChartRunIds: ['old', 'not-loaded'] } });
+    expect(saved).toHaveLength(2);
+    expect(saved[0].events).toEqual([{ kind: 'text', text: 'old' }, { kind: 'ext', name: 'om.omitted-charts', data: { id: 'old' } }]);
+    expect(saved[1].events).toBeUndefined();
   } finally { host.dispose(); }
 });
 
@@ -976,7 +994,7 @@ it('rolls back only the failed selection even when its first upload acknowledgem
     const [kept, partial, rejected, lost, skipped] = ['kept.txt', 'partial.csv', 'rejected.pdf', 'lost.txt', 'skipped.md']
       .map(name => new File(['fixture'], name));
     await expect(upload([kept])).resolves.toEqual([attachmentReference({ file: kept })]);
-    await expect(upload([partial, rejected])).rejects.toThrow('This PDF could not be read. Choose a readable PDF and try again.');
+    await expect(upload([partial, rejected])).rejects.toThrow('This PDF could not be read. Choose a readable PDF and try again. Fixture rejected the document.');
     await expect(upload([lost, skipped])).rejects.toThrow('outcome unknown');
     expect(uploads).toHaveLength(4);
     expect(uploads.map(upload => upload.kind)).toEqual(Array(4).fill('document'));
@@ -1030,6 +1048,32 @@ it('opens a document from reloaded chat history through the scoped media downloa
     render(createElement(OMChatPane, { ...host.props, sample: false, available: true, open: true, toggle() {} }), { wrapper: TestChatProviders });
     await user.click(await screen.findByRole('button', { name: 'Open saved-plan.pdf' }));
     expect(open).toHaveBeenCalledWith('/api/media/saved-document/content', '_blank', 'noopener');
+  } finally { open.mockRestore(); host.dispose(); }
+});
+
+it('previews a CSV from reloaded chat history instead of downloading it', async () => {
+  const host = testStudio(), user = userEvent.setup();
+  const open = vi.spyOn(window, 'open').mockReturnValue(null);
+  const fetch = vi.fn<typeof globalThis.fetch>()
+    .mockResolvedValueOnce(Response.json({ ok: false, error: { code: 'unavailable', message: 'Saved file is gone', retryable: false } }, { status: 404 }))
+    .mockResolvedValue(new Response('keyword,clicks\nlipstick,12\n'));
+  const api = createHttpStudioApi({ baseUrl: 'http://localhost', runtime: host.props.runtime, fetch, observer: { observe() {} } });
+  host.props.api.media = api.media;
+  host.props.api.conversation = async () => ({ ok: true, value: {
+    conversation: { conversationId: 'restored-csv', title: 'Saved CSV chat', createdAt: 100, updatedAt: 100 },
+    messages: [{ id: 'saved-message', role: 'user', text: 'Review the attachment.',
+      attachments: [{ path: 'saved-csv', kind: 'file', name: 'keywords.csv', size: 27 }] }], cursor: null,
+  } });
+  try {
+    await host.props.session.selectConversation({ conversationId: 'restored-csv' });
+    render(createElement(OMChatPane, { ...host.props, sample: false, available: true, open: true, toggle() {} }), { wrapper: TestChatProviders });
+    const chip = await screen.findByRole('button', { name: 'Open keywords.csv' });
+    await user.click(chip);
+    expect(await screen.findByText('keywords.csv: Saved file is gone')).toBeTruthy();
+    await user.click(chip);
+    expect(await screen.findByRole('cell', { name: 'lipstick', hidden: true })).toBeTruthy();
+    expect(String(fetch.mock.calls[0]![0])).toBe('http://localhost/api/media/saved-csv/content');
+    expect(open).not.toHaveBeenCalled();
   } finally { open.mockRestore(); host.dispose(); }
 });
 

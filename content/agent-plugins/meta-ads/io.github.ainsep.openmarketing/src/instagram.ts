@@ -141,7 +141,7 @@ async function invokeCommand(required: { dependencies: Dependencies; call: Insta
   const { dependencies, call } = required;
   const command = dependencies.request.command;
   switch (command.kind) {
-    case "accounts_discover": return discoverAccounts({ call, command });
+    case "accounts_discover": return discoverAccounts({ call, command: { accountId: command.accountId ?? dependencies.accountId } });
     case "token_access": return readTokenAccess({ call });
     case "setup_check": return dependencies.accountId
       ? checkConnection({ call, accountId: dependencies.accountId, pageId: command.pageId, now: dependencies.clock.now({}) })

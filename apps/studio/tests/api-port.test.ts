@@ -50,3 +50,24 @@ it('reads bounded operation evidence and rejects a different operation or secret
   expect(await api.operation!({ operationId: 'expected' })).toMatchObject({ ok: true, value: { status: 'unknown', operationId: 'expected' } });
   expect(host.pending()).toBe(0);
 });
+
+it('gives slide commands room for whole files and names the one that ran out of time', async () => {
+  const host = testRuntime();
+  const dependencies = { runtime: host.runtime, baseUrl: 'http://fixture.test', observer: { observe() {} } };
+  const base64 = 'A'.repeat(400_000);
+  const answering = createHttpStudioApi({ ...dependencies, fetch: async (url, init) => {
+    expect(new URL(String(url)).pathname).toBe('/api/addons/v1/office-command');
+    expect(JSON.parse(String(init?.body))).toEqual({ name: 'deck.export', input: { id: 'd1', format: 'pdf' } });
+    return Response.json({ ok: true, value: { kind: 'bytes', base64, name: 'Q3.pdf' } });
+  } });
+  expect(await answering.officeCommand!({ name: 'deck.export', input: { id: 'd1', format: 'pdf' } })).toEqual({ ok: true, value: { kind: 'bytes', base64, name: 'Q3.pdf' } });
+
+  const silent = createHttpStudioApi({ ...dependencies, fetch: (_url, init) => new Promise((_resolve, reject) => {
+    init?.signal?.addEventListener('abort', () => reject(new Error('aborted')), { once: true });
+  }) });
+  const waiting = silent.officeCommand!({ name: 'deck.export', input: { id: 'd1', format: 'pdf' } });
+  host.advance({ ms: 299_999 });
+  expect(host.pending()).toBe(1);
+  host.advance({ ms: 1 });
+  expect(await waiting).toEqual({ ok: false, error: { code: 'expired', message: 'The slides did not answer within five minutes (deck.export). Try again.', retryable: false } });
+});

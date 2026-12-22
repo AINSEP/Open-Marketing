@@ -25,6 +25,11 @@ export function redactCliDetail({ text, exactSecrets }: { text?: string; exactSe
  return redactSecrets({ input: plain }, { exactSecrets: normalized, policy: 'aggressive' }).trim() || undefined;
 }
 
+/** Redacted text of a caught error, so the detail says what stopped the answer. */
+export function redactedErrorText({ error, exactSecrets }: { error: unknown; exactSecrets: readonly (string | undefined)[] }): string | undefined {
+ return redactCliDetail({ text: nativeErrorText({ error }), exactSecrets });
+}
+
 function diagnosticText({ text }: { text: string }): string {
  return stripVTControlCharacters(text).replace(/\p{Cc}/gu, ' ');
 }

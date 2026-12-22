@@ -3,7 +3,7 @@ import type { FormEvent } from 'react';
 import { z } from 'zod';
 import type { StudioApiPort, StudioRuntime } from '../../../shared/api/index.js';
 import { useAddonOperation } from '../../../shared/api/addon-operation.hooks.js';
-import { useHashSelection } from '../../../shared/navigation/hash-selection.hooks.js';
+import { useHashSelection } from '../../../shared/ui/hash-selection.hooks.js';
 
 export interface NewGenerationProps { readonly api: StudioApiPort; readonly runtime: StudioRuntime; readonly sample: boolean }
 

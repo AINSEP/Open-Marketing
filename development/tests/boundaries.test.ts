@@ -185,6 +185,17 @@ it('rejects business READ_POST, raw tool ingress and indirect fetch', () => {
  expect(studioWriteOccurrences({ file: 'apps/studio/src/example.ts', source: indirect })).toHaveLength(2);
 });
 
+it('allows the Office page read only from officeCommand, and only once', () => {
+ const file = 'apps/studio/src/shared/api/http.ts';
+ const source = `function createHttpStudioApi() { const api = { async officeCommand({ name, input }) {
+   return request({ method: 'READ_POST', path: '/api/addons/v1/office-command', body: { name, input } });
+ } }; return api; }`;
+ const flagged = [expect.objectContaining({ key: 'POST /api/addons/v1/office-command' })];
+ expect(studioWriteOccurrences({ file, source })).toEqual([]);
+ expect(studioWriteOccurrences({ file, source: source.repeat(2) })).toEqual(flagged);
+ expect(studioWriteOccurrences({ file, source: source.replace('async officeCommand', 'async saveDeck') })).toEqual(flagged);
+});
+
 it('allows exact tool transport once and rejects increases over the PR base', () => {
  const file = 'apps/studio/src/shared/api/http.ts';
  const source = `function createHttpStudioApi() { const api = { async tool(input) {

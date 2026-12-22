@@ -1,0 +1,20 @@
+.settings-page {
+  min-inline-size: 0;
+}
+
+.settings-page .settings-chart-renderer .jini-field,
+.settings-page .allowance-action form {
+  display: grid;
+  gap: var(--jini-space-2);
+  max-inline-size: 24rem;
+}
+
+.settings-page .settings-chart-renderer select.jini-input {
+  min-block-size: var(--jini-control-h);
+  padding-inline-end: var(--jini-space-7);
+}
+
+.settings-page .allowance-action .section-heading {
+  justify-content: flex-start;
+  gap: var(--jini-space-2);
+}

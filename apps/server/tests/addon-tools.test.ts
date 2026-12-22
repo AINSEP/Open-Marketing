@@ -282,6 +282,13 @@ it('offers the bundled playbook to a fresh agent run without enabling anything b
             expect(page).toMatchObject({ instructions: expect.stringContaining(tool), source: { id: 'om-playbook' } });
             expect(instructions).toMatchObject({ instructions: expect.stringContaining(file) });
         }
+        const definitions = value({ result: await appendAddonDefinitions({ context: agent, addons: dependencies, definitions: [] }) });
+        const guide = definitions.find(definition => definition.sourcePackage?.id === 'om-playbook')!;
+        for (const file of ['references/campaign.json', 'campaigns', 'references/README.md', '../om-playbook/SKILL.md']) {
+            const input = value({ result: guide.parse({ input: { skill: 'om-playbook', file } }) });
+            const guessed = await guide.invoke({ context: agent, input });
+            expect(guessed).toMatchObject({ ok: false, error: { code: 'invalid_input', message: expect.stringContaining('references/campaigns.json') } });
+        }
     } finally { await binding.dispose(); await f.dispose(); }
 });
 

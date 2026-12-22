@@ -1,0 +1,31 @@
+{
+  "id": "98-workspace",
+  "why": "Save and recall a workspace fact and import a user-named local image.",
+  "guards": "The fake model uses only an isolated workspace and a synthetic PNG. No vendor requests or publication.",
+  "surfaces": ["web"],
+  "live": false,
+  "seed": [{"do": "fixtureLocalImage"}],
+  "steps": [
+    {"do": "prompt", "text": "Remember that the sample launch is on January 10 and read it back.", "reply": "The sample launch is on January 10."},
+    {"do": "prompt", "text": "Import this image into Media: \"{{localImage}}\".", "reply": "I imported the fixture image into Media."},
+    {"do": "click", "target": {"role": "link", "name": "Media"}},
+    {"do": "visible", "target": {"role": "button", "name": "View \"fixture-local-image\" larger"}}
+  ],
+  "modelTurns": [
+    {"calls": [{"name": "execute_delegated_tool", "input": {"toolId": "om_memory_save", "input": {"name": "Sample launch", "fact": "Launch on January 10."}}}]},
+    {"after": "om_memory_save", "resultIncludes": ["Sample launch"], "calls": [{"name": "execute_readonly_delegated_tool", "input": {"toolId": "om_memory_list", "input": {}}}]},
+    {"after": "om_memory_list", "resultIncludes": ["Sample launch"], "calls": [{"name": "execute_readonly_delegated_tool", "input": {"toolId": "om_memory_get", "input": {"id": "{{result.om_memory_list.items.0.id}}"}}}]},
+    {"after": "om_memory_get", "resultIncludes": ["Launch on January 10."], "text": ["The sample launch is on January 10."]},
+    {"calls": [{"name": "execute_delegated_tool", "input": {"toolId": "media_import_file", "input": {"path": "{{localImage}}"}}}]},
+    {"after": "media_import_file", "resultIncludes": ["/api/media/", "/content"], "text": ["I imported the fixture image into Media."]}
+  ],
+  "expect": {
+    "calls": [
+      {"name": "om_memory_save", "result": {"status": "completed", "output": {"name": "Sample launch"}}},
+      {"name": "om_memory_list", "result": {"status": "completed", "output": {"items": [{"name": "Sample launch", "type": "fact"}]}}},
+      {"name": "om_memory_get", "result": {"status": "completed", "output": {"name": "Sample launch", "body": "Launch on January 10.\n"}}},
+      {"name": "media_import_file", "input": {"path": "{{localImage}}"}, "result": {"status": "completed", "output": {}}}
+    ],
+    "noPost": true
+  }
+}

@@ -22,12 +22,14 @@ import { NAV_TOP, ROUTES, SOON_TARGETS, isAddonTarget, isCanvasTarget, isMarketp
 import { useSidebarEmptyClickToggle } from "./sidebar-blank-click.hooks.js";
 import { stopBrowser } from '../../pages/browser/index.js';
 import { emptyOperationReview } from '../../shared/api/tool-operation.js';
-import { useHashSelection } from '../../shared/navigation/hash-selection.hooks.js';
+import { useHashSelection } from '../../shared/ui/hash-selection.hooks.js';
 import { useProjectionRevision } from '../../shared/api/projections.js';
 
 import type { WatchMode } from "../../features/chat-run/index.js";
 import type { StudioCalendarHost } from "../../pages/calendar/index.js";
-export interface ShellProps { readonly watch?: WatchMode; readonly api: StudioApiPort; readonly runtime: StudioRuntime; readonly navigation: NavigationController; readonly session: ChatSession; readonly appearance?: AppearanceHost; readonly chatDisplay?: import('../../shared/ui/chat-display.js').ChatDisplay; readonly doc?: Document; readonly language?: WorkspaceLanguageProps; readonly charts?: { host: StudioChartHost; revision: number }; readonly calendar?: StudioCalendarHost; readonly online?: boolean; readonly reconnectVersion?: number; readonly addonRevision?: number }
+import type { StudioOfficeHost } from "../../pages/office/index.js";
+import { goToRoute } from '../../shared/ui/route-location.js';
+export interface ShellProps { readonly watch?: WatchMode; readonly api: StudioApiPort; readonly runtime: StudioRuntime; readonly navigation: NavigationController; readonly session: ChatSession; readonly appearance?: AppearanceHost; readonly chatDisplay?: import('../../shared/ui/chat-display.js').ChatDisplay; readonly doc?: Document; readonly language?: WorkspaceLanguageProps; readonly charts?: { host: StudioChartHost; revision: number }; readonly calendar?: StudioCalendarHost; readonly office?: StudioOfficeHost; readonly online?: boolean; readonly reconnectVersion?: number; readonly addonRevision?: number }
 export interface NavLink { readonly target: StudioNavigationTarget; readonly label: string; readonly icon: string; readonly active: boolean; readonly soon?: string; readonly title?: string; readonly onClick?: (event: MouseEvent<HTMLAnchorElement>) => void }
 export interface NavGroup { readonly label: string; readonly id: string; readonly links: readonly NavLink[]; readonly open: boolean; readonly toggle: () => void }
 const emptyReview = { getSnapshot: () => emptyOperationReview, subscribe: () => () => undefined };
@@ -64,7 +66,7 @@ export function useShell(required: ShellProps) {
   const originalTarget = usePortSnapshot(required.navigation);
   const target = addonDestination({ target: originalTarget });
   useEffect(() => {
-    if (originalTarget !== target && required.doc?.defaultView) required.doc.defaultView.location.hash = target;
+    if (originalTarget !== target && required.doc?.defaultView) goToRoute({ route: target }, { host: required.doc.defaultView });
   }, [originalTarget, target, required.doc]);
   const history = useHistoryNav({ host: required.doc?.defaultView, doc: required.doc });
   const session: ChatState = usePortSnapshot(required.session);
@@ -167,7 +169,7 @@ function useChatEntry({ available, setChatOpen }: { available: boolean; setChatO
   const setup = useHashSelection({ page: 'workspaces', key: 'setup' });
   useEffect(() => {
     if (!available || setup !== 'ai') return;
-    window.history.replaceState(window.history.state, '', '#workspaces');
+    goToRoute({ route: '#workspaces' }, { replace: true });
     setChatOpen(true);
     setSetupRequest(value => value + 1);
   }, [available, setup, setChatOpen]);
@@ -252,8 +254,7 @@ function useSidebar(required: ShellProps & { target: StudioNavigationTarget; cha
     toggle: () => setClosed(value => value.includes(group.label) ? value.filter(label => label !== group.label) : [...value, group.label]),
     links: group.targets.filter(route => route !== 'settings' || required.settingsReady).map(route => link({ route })),
   }));
-  const group = navigation.find(group => group.targets.includes(required.target));
-  return { rail: effectiveRail, toggleRail, primary: NAV_TOP.map(route => link({ route })), groups, groupLabel: group && t(group.label),
+  return { rail: effectiveRail, toggleRail, primary: NAV_TOP.map(route => link({ route })), groups,
     toggleLabel: effectiveRail ? t("Expand sidebar") : t("Collapse sidebar") };
 }
 

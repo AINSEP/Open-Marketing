@@ -122,6 +122,7 @@ export function createCompanionDouble(required: { pages: Record<string, DoublePa
     calls.push(input);
     if (optional.browser === "firefox" && !firefoxTools.has(input.name)) throw new Error("This tool is unavailable in Firefox.");
     if (input.name === "browser_list_tabs") return { tabs: [...grants].map(tabId => ({ tabId, url: tabs.get(tabId)!.page.url })), paused: false };
+    if (input.name === "browser_open") { const tabId = openTab({ url: String(input.args.url) }); grants.add(tabId); return { tabId, shared: true }; }
     if (tablessTools.has(input.name)) return { status: "waiting_for_user", next: "Ask the user to open Ainsep and share a tab with this session." };
     const target = shared({ args: input.args });
     if (target.tab.handoff && input.name !== "browser_handoff") throw new Error("The tab is waiting for you to resume it in the sidebar.");

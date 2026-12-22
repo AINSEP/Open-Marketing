@@ -6,6 +6,7 @@ import { toolPolicy, type ActivationGuard, type StoredToolOperation as Operation
 import { checkedDigest, financialToolInput, unknownState } from './dispatch-operation.js';
 import type { WorkTrace } from '../composition/work-trace.js';
 import { observeOperationFailure } from './operation-observation.js';
+import { isUnsentRefusal } from './unsent-refusal.js';
 import { readRunAttachmentToolName } from './run-attachments.js';
 import { fitsToolOutput } from '../om-tool-schema.js';
 
@@ -44,6 +45,7 @@ export function createToolInvocation(required: {
             return false;
         }
         if (checked.ok) return true;
+        observeOperationFailure({ observer: required.observer, operation, name: 'om.tools.invoke', failure: checked.error });
         operation.state = { status: 'failed', operationId: operation.call.operationId, error: checked.error };
         return false;
     }
@@ -59,25 +61,27 @@ export function createToolInvocation(required: {
             if (fault) {
                 operation.state = { status: 'failed', operationId: operation.call.operationId,
                     error: { code: fault, message: toolFailureReasons[fault], retryable: false } };
+                observeOperationFailure({ observer: required.observer, operation, name: 'om.tools.invoke', failure: operation.state.error });
                 return;
             }
             const run = () => invokeDefinition({ ...input, context });
             const result = await (required.trace ? required.trace({ context, name: 'server.tool.call', run }) : run());
             settleInvocation({ ...input, result, activationRefusal: !!input.definition.activationDispatch && result !== activationOutcomeUnknown });
         } catch (thrown) {
-            settleInvocation({ ...input, result: localFailure({ code: 'unavailable', message: 'Tool outcome unknown; reconcile before another attempt' }) });
+            settleInvocation({ ...input, threw: true, result: localFailure({ code: 'unavailable', message: 'Tool outcome unknown; reconcile before another attempt' }) });
             observeOperationFailure({ observer: required.observer, operation, name: 'om.tools.invoke', failure: { thrown } });
         } finally { await persist({ operation }, { retryTerminal: true }); operation.executing = false; }
     }
-    function settleInvocation(input: { operation: Operation; definition: OmToolDefinition; result: Outcome<unknown>; activationRefusal?: boolean }): void {
+    function settleInvocation(input: { operation: Operation; definition: OmToolDefinition; result: Outcome<unknown>; activationRefusal?: boolean; threw?: boolean }): void {
         const { operation, result } = input;
         if (operation.state.status !== 'pending') return;
         const schema = operation.call.name === readRunAttachmentToolName ? toolResultOutputSchema : toolOutputSchema;
         const parsed = result.ok ? parseBoundary({ schema, input: result.value }) : result;
         const operationId = operation.call.operationId;
         if (parsed.ok) { operation.state = { status: 'completed', operationId, output: parsed.value }; return; }
+        if (!input.threw) observeOperationFailure({ observer: required.observer, operation, name: 'om.tools.invoke', failure: parsed.error });
         const mediaImport = operation.call.name === 'om_media_import' || operation.call.name === 'media_import_from_url';
-        const refused = input.definition.sideEffects === 'external-stop' || input.activationRefusal || parsed === zeroHandoffCampaignHalt || (input.definition.preflight && parsed.error.code === 'forbidden')
+        const refused = input.definition.sideEffects === 'external-stop' || input.activationRefusal || isUnsentRefusal({ result: parsed }) || parsed === zeroHandoffCampaignHalt || (input.definition.preflight && parsed.error.code === 'forbidden')
             || (mediaImport && mediaIngressRefusals.has(parsed.error.code + ':' + parsed.error.message));
         operation.state = refused || (operation.policy === 'read' && !result.ok)
             ? { status: 'failed', operationId, error: parsed.error } : unknownState({ operation, error: parsed.error });
