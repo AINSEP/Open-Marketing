@@ -19,7 +19,7 @@ function attributesOf(text: string): TraceSpan['attributes'] {
     try {
         const value: unknown = JSON.parse(text);
         if (typeof value !== 'object' || value === null) return {};
-        return Object.fromEntries(Object.entries(value).flatMap(([key, item]) => typeof item === 'string' ? [[key, item.slice(0, 256)]]
+        return Object.fromEntries(Object.entries(value).flatMap(([key, item]): [string, string | number | boolean][] => typeof item === 'string' ? [[key, item.slice(0, 256)]]
             : typeof item === 'number' || typeof item === 'boolean' ? [[key, item]] : []));
     } catch { return {}; }
 }

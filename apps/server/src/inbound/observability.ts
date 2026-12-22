@@ -34,7 +34,7 @@ function readTrace({ request, service }: { request: HttpRequest; service: Observ
 }
 
 async function recordSpans({ request, service }: { request: HttpRequest; service: ObservabilityService }): Promise<HttpResponse> {
-    const body = await request.readBody({});
+    const body = request.readBody ? await request.readBody({}) : { ok: true as const, value: request.body };
     const batch = body.ok ? parseBoundary({ schema: browserSpanBatchSchema, input: body.value }) : body;
     if (!batch.ok) return respond({ outcome: batch, schema: browserSpanReceiptSchema });
     return respond({ outcome: { ok: true, value: service.record(batch.value) }, schema: browserSpanReceiptSchema });
