@@ -252,13 +252,14 @@ it('saves on the first approval and rechecks the same draft without another card
     expect(capabilities).not.toHaveBeenCalled();
 });
 
-it('shows the signed-in account on a card before a browser publish, then clicks once it is allowed', async () => {
+/** A publish that waits on its approval card, in a tab signed in as @alice. */
+async function publishAwaitingApproval() {
     const url = 'https://social.example/compose';
     const control = { role: 'button', tag: 'button', submitsForm: false, frameOrigin: 'https://social.example', disabled: false };
-    const { tools, driver, postingAccounts } = dispatcher({ pages: { [url]: { url, title: 'Compose', text: '',
+    const f = dispatcher({ pages: { [url]: { url, title: 'Compose', text: '',
         elements: [{ ...control, ref: 'account', name: '@alice' }, { ...control, ref: 'publish', name: 'Publish' }] } } });
     async function run({ name, input }: Pick<ToolCall, 'name' | 'input'>) {
-        const result = await tools.dispatch({ context: agent, call: { name, input, operationId: crypto.randomUUID() } });
+        const result = await f.tools.dispatch({ context: agent, call: { name, input, operationId: crypto.randomUUID() } });
         if (!result.ok || result.value.status !== 'completed') throw new Error('Expected a completed ' + name);
         return result.value.output;
     }
@@ -268,12 +269,39 @@ it('shows the signed-in account on a card before a browser publish, then clicks 
     const refOf = ({ name }: { name: string }) => fields.find(field => field.name === name)!.ref;
     const input = { operationId: 'publish', tabId, kind: 'publish', action: { kind: 'click', button: 'left', ref: refOf({ name: 'Publish' }) }, label: 'Publish',
         summary: 'Publish the note', posting: { accountRef: refOf({ name: '@alice' }), destination: 'Feed', content: 'Hello', media: [] } };
-    expect(await tools.dispatch({ context: agent, call: { name: 'om_browser_commit', operationId: 'publish', input } })).toMatchObject({ ok: true, value: { status: 'pending' } });
+    expect(await f.tools.dispatch({ context: agent, call: { name: 'om_browser_commit', operationId: 'publish', input } })).toMatchObject({ ok: true, value: { status: 'pending' } });
+    return { ...f, accountRef: input.posting.accountRef };
+}
+
+it('shows the signed-in account on a card before a browser publish, then clicks once it is allowed', async () => {
+    const { tools, driver, postingAccounts } = await publishAwaitingApproval();
     expect(await tools.card({ context: owner, operationId: 'publish' })).toMatchObject({ value: { arguments: { review: expect.stringContaining('Posting as @alice') } } });
     expect(driver.calls).not.toContain('act:click');
     await answerPost({ tools, operationId: 'publish', choice: 'allow' });
     await vi.waitFor(() => expect(driver.calls).toContain('act:click'));
     expect(await postingAccounts.get({ context: owner, origin: 'https://social.example' })).toMatchObject({ value: { handle: '@alice' } });
+});
+
+it('says why nothing was posted when the signed-in account changes before the click', async () => {
+    const { tools, driver, accountRef } = await publishAwaitingApproval();
+    const look = driver.look.bind(driver);
+    vi.spyOn(driver, 'look').mockImplementation(async (query, options) => {
+        const result = await look(query, options);
+        if (query.op !== 'element' || query.ref !== accountRef || !result.ok || result.value.op !== 'element') return result;
+        return { ok: true, value: { op: 'element', element: { ...result.value.element, name: '@bob' } } };
+    });
+    await answerPost({ tools, operationId: 'publish', choice: 'allow' });
+    await vi.waitFor(async () => expect(await tools.operation({ context: owner, operationId: 'publish' })).toMatchObject({ value: {
+        status: 'failed', error: { code: 'forbidden', message: expect.stringContaining('Switch to @alice') } } }));
+    expect(driver.calls).not.toContain('act:click');
+});
+
+it('keeps the outcome unknown when the browser fails after it received the click', async () => {
+    const { tools, driver } = await publishAwaitingApproval();
+    const act = vi.spyOn(driver, 'act').mockResolvedValue({ ok: false, error: { code: 'forbidden', message: 'browser.tab_gone', retryable: false } });
+    await answerPost({ tools, operationId: 'publish', choice: 'allow' });
+    await vi.waitFor(async () => expect(await tools.operation({ context: owner, operationId: 'publish' })).toMatchObject({ value: { status: 'unknown' } }));
+    expect(act).toHaveBeenCalledOnce();
 });
 
 it('raises no card on a mismatch and stops when the owner declines the matching card', async () => {

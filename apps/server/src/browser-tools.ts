@@ -10,6 +10,7 @@ import { mediaFolderNameSchema } from '@open-marketing/media-library';
 import { fitsToolOutput, toolInputSchema, toolOutputMaxBytes } from './om-tool-schema.js';
 import type { OmToolDefinition, OmToolPolicy } from './om-tool-types.js';
 import { localFailure } from './composition/local-auth.js';
+import { unsentRefusal } from './om-tools/unsent-refusal.js';
 import { postGuardPolicy, postGuardTool } from './post-guard-tool.js';
 
 /** Composition supplies the service and the selected backend's declared capabilities (an error message when none is usable). */
@@ -134,7 +135,7 @@ Use when: The user wants to submit a form, post, publish, send or delete with an
 Don't use when: The owner needs to enter payment or sign-in information — use om_browser_handoff instead.
 Arguments: Use the exact current control label, action ref and plain summary. For posting, sending, publishing or spending provide the exact destination, text, media names and account ref. Use kind credential for protected credential results.
 Returns: An action receipt with status and observed effects. Inspect the actual page or active session before reporting success.
-Side effects: After approval, can perform the reviewed external action. Cancellation performs no commit. Unknown outcomes require verification before another action.
+Side effects: After approval, can perform the reviewed external action. Cancellation performs no commit. A failed result means nothing was sent. Unknown outcomes require verification before another action.
 Fails when: The label or reference changed (conflict), the browser is stopped (cancelled), or the action lacks owner authority (forbidden).` + (capabilities.optional.script ? ' This backend also supports approved page scripts.' : ''),
             async prepareReview({ context, input, signal }) {
                 const parsed = parseBoundary({ schema: commitSchema, input });
@@ -144,8 +145,13 @@ Fails when: The label or reference changed (conflict), the browser is stopped (c
                 const { posting, origin } = checked.value;
                 return { ok: true, value: posting ? { review: postingReviewText(posting), origin, posting } : { origin } };
             },
-            invoke: ({ context, value, signal, reviewed }) => service.commit({ context, operationId: (value as { operationId: string }).operationId,
-                request: withoutOperation({ value }), posting: postingReviewSchema.safeParse(reviewed?.arguments.posting).data }, { signal }) },
+            async invoke({ context, value, signal, reviewed }) {
+                let sending = false;
+                const result = await service.commit({ context, operationId: (value as { operationId: string }).operationId,
+                    request: withoutOperation({ value }), posting: postingReviewSchema.safeParse(reviewed?.arguments.posting).data,
+                    onSending: () => { sending = true; } }, { signal });
+                return sending ? result : unsentRefusal({ result });
+            } },
         { name: 'om_browser_handoff', policy: 'write', effects: ['read'], sideEffects: 'local', ownerOnly: true, schema: browserHandoffRequestSchema,
             description: `Hand a browser tab to the owner for a private or manual step.
 Use when: The site needs the owner to sign in, enter a code, complete payment, handle a CAPTCHA or give consent.

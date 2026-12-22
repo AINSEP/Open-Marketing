@@ -4,6 +4,7 @@ import { digestArguments } from '@open-marketing/safety';
 import { localFailure } from './composition/local-auth.js';
 import { toolInputSchema } from './om-tool-schema.js';
 import type { OmToolDefinition, OmToolPolicy, StoredToolOperation } from './om-tool-types.js';
+import { unsentRefusal } from './om-tools/unsent-refusal.js';
 
 const description = `Review the destination, draft and signed-in account for an exact browser action.
 Use when: A browser action will post, publish, send or spend and the owner needs to review exactly what will happen.
@@ -35,8 +36,9 @@ export function postGuardTool({ service }: { service: BrowserService }): OmToolD
             const review = postingReviewSchema.safeParse(reviewed?.arguments.posting);
             const result = recheck ? await service.postingAccounts.check({ context, origin, observed }, { signal })
                 : review.success ? await service.postingAccounts.confirm({ context, review: review.data }, { signal }) : postingApprovalNeeded;
-            if (!result.ok) return result;
-            return result.value.expected ? { ok: true, value: { status: 'approved' } } : postingApprovalNeeded;
+            // The guard never clicks, so a refusal here always means that nothing was posted.
+            if (!result.ok) return unsentRefusal({ result });
+            return result.value.expected ? { ok: true, value: { status: 'approved' } } : unsentRefusal({ result: postingApprovalNeeded });
         },
     };
 }
