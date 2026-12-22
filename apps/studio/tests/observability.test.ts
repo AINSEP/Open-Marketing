@@ -99,12 +99,12 @@ it('Events displays capture on manual Refresh and reports absent capability', as
   expect(screen.getByText('Local events unavailable')).toBeDefined();
 });
 function Crashes(): never { throw new Error('secret-render-message'); }
-it('the shell boundary renders a fallback and captures only screen and a fixed crash code', async () => {
+it('the shell boundary renders a fallback and captures the screen, error name and code position, never the message', async () => {
   vi.spyOn(console, 'error').mockImplementation(() => {}); const { runtime } = testRuntime(); const raw = createSampleStudioApi({ runtime });
   const observed = instrumentStudioApi({ api: raw, runtime, observability: createNoopObservabilityPort({}) });
   render(createElement(StudioErrorBoundary, { track: observed.runtime.track, screen: () => 'campaigns' as const }, createElement(Crashes)));
   expect(screen.getByRole('alert').textContent).toContain('Reload');
-  expect(await raw.recentEvents!({})).toEqual({ ok: true, value: { items: [{ kind: 'error', name: 'studio.render_crash', at: 1000, screen: 'campaigns', errorCode: 'render_crash' }] } });
+  expect(await raw.recentEvents!({})).toEqual({ ok: true, value: { items: [{ kind: 'error', name: 'studio.render_crash', at: 1000, screen: 'campaigns', errorCode: 'render_crash', errorName: 'Error', location: expect.stringMatching(/^observability\.test\.ts:\d+:\d+$/) }] } });
 });
 
 it('production composition injects navigation capture into the sample Settings demo', async () => {
