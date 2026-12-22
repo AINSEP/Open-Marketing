@@ -6,7 +6,9 @@ import { mountChart } from '@jini-ai/ui/charts/browser';
 import { ChartProviderError, mount } from '../src/provider.js';
 
 const vendor = vi.hoisted(() => ({ use: vi.fn(), init: vi.fn(), getInstanceByDom: vi.fn(), setOption: vi.fn(), dispose: vi.fn(), resize: vi.fn(), observe: vi.fn(), disconnect: vi.fn(), resized: undefined as (() => void) | undefined }));
-vi.mock('echarts/core', () => ({ use: vendor.use, init: vendor.init, getInstanceByDom: vendor.getInstanceByDom }));
+vi.mock('echarts/core', () => ({ use: vendor.use, init: vendor.init, getInstanceByDom: vendor.getInstanceByDom,
+  format: { getTextRect: function () { return { width: String(arguments[0]).length * 6 }; } },
+}));
 vi.mock('echarts/charts', () => ({ LineChart: 'line', BarChart: 'bar', FunnelChart: 'funnel', HeatmapChart: 'heatmap', PieChart: 'pie' }));
 vi.mock('echarts/components', () => ({ GridComponent: 'grid', TooltipComponent: 'tooltip', LegendComponent: 'legend', VisualMapComponent: 'visualMap', GraphicComponent: 'graphic' }));
 vi.mock('echarts/features', () => ({ LabelLayout: 'labelLayout', LegacyGridContainLabel: 'containLabel' }));
@@ -380,5 +382,19 @@ it('shows real heatmap limits and centers the two colors at zero while leaving m
   expect(visualMap.inRange.color[1]).not.toBe(tooltip.backgroundColor);
   expect(series[0].data).toEqual([[0, 0, -50, -1], [1, 0, 125, 1], [1, 1, 0, 0]]);
   expect(series[0].encode.tooltip).toEqual([2]);
+  instance.destroy({});
+});
+
+it('uses the same precision for grouped bar labels and omits labels wider than their slot', () => {
+  const host = element();
+  vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(540);
+  const instance = mount({ element: host, theme, spec: spec({ overrides: {
+    kind: 'bar', categoryKey: 'channel', series: [{ key: 'clicks', label: 'Clicks' }, { key: 'conversions', label: 'Conversions' }],
+    data: [{ channel: 'Search', clicks: 5, conversions: 2.25 }, { channel: 'Social', clicks: 987654.25, conversions: 0 }],
+  } }) });
+  const [clicks, conversions] = vendor.setOption.mock.lastCall![0].series;
+  expect(clicks.label.formatter({ value: 5 })).toBe('5.00');
+  expect(conversions.label.formatter({ value: 0 })).toBe('0.00');
+  expect(clicks.label.formatter({ value: 987654.25 })).toBe('');
   instance.destroy({});
 });

@@ -1,6 +1,7 @@
 import { formatter, metricFormat } from './metrics.js';
 import { categoryLabels, dateLabels } from './category-labels.js';
 import { axisNames } from './axis-names.js';
+import { format as echartsFormat } from 'echarts/core';
 import type { EChartsOption, TooltipComponentOption } from 'echarts';
 import type { BarSeriesOption, LineSeriesOption } from 'echarts/charts';
 import type { ChartRenderInput, ChartSpec } from '@jini-ai/core/contracts/charts';
@@ -145,10 +146,11 @@ export function chartOption(input: OptionsInput): EChartsOption {
   const showLegend = spec.series.length > 1 && spec.kind !== 'combo';
   if (spec.kind === 'heatmap') return heatmap({ input, base, theme, categories, top });
   const axes = cartesian({ input, theme, categories, top, bottom: showLegend ? 37 : 7 });
+  const labelDecimals = spec.kind === 'line' ? 0 : barFractionDigits({ spec });
   return { ...base, ...axes, legend: { ...legend({ theme }), show: showLegend },
     tooltip: { ...base.tooltip, trigger: 'axis', axisPointer: { type: 'shadow', shadowStyle: { color: theme.palette[0], opacity: 0.06 } } },
     series: spec.series.map((item, index) => cartesianSeries({
-      spec, index, theme, lineY: input.lineY, width: element.clientWidth || 360, color: item.color ? theme.seriesColor({ element, value: item.color }) : theme.palette[index % theme.palette.length]!,
+      spec, index, theme, labelDecimals, lineY: input.lineY, width: element.clientWidth || 360, color: item.color ? theme.seriesColor({ element, value: item.color }) : theme.palette[index % theme.palette.length]!,
     })),
   };
 }
@@ -206,18 +208,42 @@ function valueAxis({ spec, theme, index }: SeriesInput) {
   };
 }
 
-function cartesianSeries({ spec, index, theme, color, width, lineY }: SeriesInput & Pick<OptionsInput, 'lineY'> & { color: string; width: number }): BarSeriesOption | LineSeriesOption {
+const barMaxWidth = 26;
+const barCategoryGap = 54;
+const barLabelFont = { fontSize: 11, fontWeight: 600 };
+
+function barFractionDigits({ spec }: { spec: Spec }): number {
+  const bars = spec.kind === 'combo' ? spec.series.slice(0, 1) : spec.series;
+  return bars.some(({ key }) => spec.data.some(row => typeof row[key] === 'number' && !Number.isInteger(row[key]))) ? 2 : 0;
+}
+
+function barLabel({ spec, index, theme, width, decimals }: SeriesInput & { width: number; decimals: number }): BarSeriesOption['label'] {
+  const count = spec.kind === 'combo' ? 1 : spec.series.length;
+  const slot = (width - 110) / Math.max(1, spec.data.length);
+  const groupWidth = slot * (1 - barCategoryGap / 100);
+  const available = count > 1 ? Math.min(groupWidth / count, barMaxWidth * 1.3) : slot;
+  const font = `${barLabelFont.fontWeight} ${barLabelFont.fontSize}px ${theme.fontFamily}`;
+  const format = metricFormat({ spec, index, overrides: { minimumFractionDigits: decimals, maximumFractionDigits: decimals } });
+  return {
+    show: available > 12, position: 'top', distance: 7, ...barLabelFont, color: theme.text,
+    formatter: ({ value }) => {
+      if (typeof value !== 'number') return '';
+      const label = format({ value });
+      return echartsFormat.getTextRect(label, font).width + 6 <= available ? label : '';
+    },
+  };
+}
+
+function cartesianSeries({ spec, index, theme, color, width, lineY, labelDecimals }: SeriesInput & Pick<OptionsInput, 'lineY'> & { color: string; width: number; labelDecimals: number }): BarSeriesOption | LineSeriesOption {
   const item = spec.series[index];
   const name = item.label ?? item.key;
   const format = metricFormat({ spec, index });
   const tooltip = { valueFormatter: function () { return format({ value: arguments[0] }); } };
   const combo = spec.kind === 'combo';
   if (spec.kind === 'bar' || (combo && !index)) return {
-    type: 'bar', name, tooltip, barMaxWidth: 26, barCategoryGap: '54%', itemStyle: { color },
+    type: 'bar', name, tooltip, barMaxWidth, barCategoryGap: `${barCategoryGap}%`, itemStyle: { color },
     emphasis: { itemStyle: { opacity: 0.85 } },
-    label: { show: spec.data.length <= 8 && (width - 110) / spec.data.length >= (combo ? 1 : spec.series.length) * 58,
-      position: 'top', distance: 7, fontSize: 11, fontWeight: 600, color: theme.text,
-      formatter: ({ value }) => format({ value }) },
+    label: barLabel({ spec, index, theme, width, decimals: labelDecimals }),
     // Lift a label only when its own secondary marker would cross it.
     labelLayout: ({ dataIndex, labelRect }) => {
       if (!combo || dataIndex === undefined) return { hideOverlap: true };
