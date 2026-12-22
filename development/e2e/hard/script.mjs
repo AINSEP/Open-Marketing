@@ -1,5 +1,5 @@
 import { META_TOOLS, scriptedCall } from '@jini-ai/mcp';
-export const playbook = 'addon_agent_plugin_79bbca7f9af11edc93336d6111d038a4';
+export const playbook = 'addon_agent_plugin_om_playbook_79bbca7f';
 export const playbookInput = { skill: 'om-playbook' };
 
 export function tool({ name, input, after, resultIncludes, readOnly }) {

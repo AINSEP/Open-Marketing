@@ -1146,7 +1146,8 @@ it('restores owner-disabled and owner-enabled states for a bundled agent plugin 
             }
             return names;
         };
-        const expected = 'addon_agent_plugin_' + createHash('sha256').update(seeded.id).digest('hex').slice(0, 32);
+        const slug = seeded.id.toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_|_$/g, '').slice(0, 23);
+        const expected = 'addon_agent_plugin_' + slug + '_' + createHash('sha256').update(seeded.id).digest('hex').slice(0, 8);
         expect(await found({ name: expected })).toContain(expected);
         const omNames = await found({ name: 'om_' });
         for (const name of ['om_media_list', 'om_media_import', 'om_media_crop', 'om_media_record_provenance',

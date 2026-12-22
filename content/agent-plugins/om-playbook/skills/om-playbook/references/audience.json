@@ -14,7 +14,12 @@
     "om_audience_segments_list",
     "om_audience_segment_members",
     "om_audience_segment_delete",
-    "om_audience_segment_send"
+    "om_audience_segment_send",
+    "om_email_readiness",
+    "om_email_draft_save",
+    "om_email_drafts_list",
+    "om_email_schedule_review",
+    "om_email_review_cancel"
   ],
   "approval": "Saving a segment and editing tags are local. Sending a segment to an ad platform and deleting a segment each open an exact owner approval card."
 }

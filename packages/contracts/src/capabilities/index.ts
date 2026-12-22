@@ -35,7 +35,6 @@ export type ReportMetricsInput = z.infer<typeof reportMetricsInputSchema>;
 export const campaignStatusInputSchema = z.strictObject({
   vendorCampaignIds: z.array(idSchema).min(1).max(100).refine(values => new Set(values).size === values.length),
 });
-export type CampaignStatusInput = z.infer<typeof campaignStatusInputSchema>;
 export const campaignStatusOutputSchema = z.strictObject({
   observedAt: epochSchema, complete: z.boolean(),
   campaigns: z.array(z.strictObject({
@@ -66,7 +65,6 @@ export const trackingTagOutputSchema = z.strictObject({ snippet: z.string().max(
 export type TrackingTagOutput = z.infer<typeof trackingTagOutputSchema>;
 /** Vendor dry run of one exact deployment plan; the plugin owns the plan schema. */
 export const campaignValidateInputSchema = z.strictObject({ operationId: idSchema, plan: z.record(z.string(), z.unknown()) });
-export type CampaignValidateInput = z.infer<typeof campaignValidateInputSchema>;
 /** Vendor rejection/uncertainty is a failed Outcome, never a status. */
 export const campaignValidateOutputSchema = z.strictObject({ status: z.literal("validated") });
 export type CampaignValidateOutput = z.infer<typeof campaignValidateOutputSchema>;
