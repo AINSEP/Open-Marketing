@@ -1506,8 +1506,9 @@ function definition(required: Omit<Execution, 'input' | 'signal'>): OmToolDefini
     const inputSchema: Record<string, unknown> = z.toJSONSchema(selectionSchema, { io: 'input' });
     const properties = inputSchema.properties as Record<string, unknown>;
     properties.arguments = contribution.inputSchema;
-    // Preserve shallow descriptors' fingerprints. Hoist only plans that exceed the wire depth.
-    if (contribution.name === deploymentName && !toolDescriptorSchema.shape.inputSchema.safeParse(inputSchema).success) {
+    // Preserve shallow descriptors' fingerprints. Hoist only plans too deep to fingerprint: digests stop at
+    // depth 16, while a descriptor allows 64, so the descriptor check cannot decide this.
+    if (contribution.name === deploymentName && !digestArguments({ arguments: inputSchema }).ok) {
         const args = contribution.inputSchema.properties as { plan: Record<string, unknown> };
         const { $schema: _dialect, ...deploymentPlan } = args.plan;
         inputSchema.$defs = { deploymentPlan };
