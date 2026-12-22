@@ -34,11 +34,11 @@ function rotate(required: { files: LogFiles; path: string; keep: number }): void
  * @example createDesktopLog({ files, directory: app.getPath("logs"), now: () => new Date() }).info({ message: "ready" });
  * @complexity O(keep) per rotation, O(1) otherwise.
  */
-export function createDesktopLog(required: { files: LogFiles; directory: string; now: () => Date }, optional: { maxBytes?: number; keep?: number } = {}): DesktopLog {
+export function createDesktopLog(required: { files: LogFiles; directory: string; now: () => Date }, optional: { maxBytes?: number; keep?: number; name?: string } = {}): DesktopLog {
  const { files, directory, now } = required;
  const maxBytes = optional.maxBytes ?? defaultMaxBytes;
  const keep = optional.keep ?? defaultKeep;
- const path = `${directory.replace(/[\\/]+$/, "")}/app.log`;
+ const path = `${directory.replace(/[\\/]+$/, "")}/${optional.name ?? "app"}.log`;
  let ready = false;
 
  function write(input: { level: string; message: string }): void {

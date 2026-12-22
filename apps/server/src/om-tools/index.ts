@@ -23,6 +23,7 @@ import { mediaShareDefinitions } from './media-share.js';
 import { experimentDefinitions, measureDefinitions, measurementGrantDefinitions, webEventDefinitions, trackingDefinitions } from './measure.js';
 import { brandDefinitions } from './brand.js';
 import { organicPostDefinitions } from './organic-posts.js';
+import { postDraftDefinitions } from './post-drafts.js';
 import { leadEntryDefinitions } from './lead-entry.js';
 import { formSettingsDefinitions } from './form-settings.js';
 import { leadDefinitions, contactDefinitions, formDefinitions, privacyDefinitions } from './contacts.js';
@@ -75,6 +76,7 @@ export async function buildOmToolDefinitions(required: { context: CallContext; n
         ...leadDefinitions({ leads: services.leads }),
         ...leadEntryDefinitions(services),
         ...organicPostDefinitions(services),
+        ...postDraftDefinitions(services),
         ...creativeDefinitions({ creative: services.creative }),
         ...contactDefinitions({ contacts: services.contacts, language: services.ownerLanguage }),
         ...contactListDefinitions({ contacts: services.contacts }),

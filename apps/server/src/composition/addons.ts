@@ -1121,7 +1121,8 @@ function actorId(required: { context: CallContext }): string {
 }
 function agentSummary(required: { plugin: InstalledAgentPlugin; enabled: boolean; revision: string }): AddonSummary {
     return addonSummarySchema.parse({ id: required.plugin.pluginId, kind: 'agent-plugin', name: required.plugin.displayName ?? required.plugin.pluginId,
-        description: required.plugin.description ?? '', version: required.plugin.version ?? '1', enabled: required.enabled, revision: required.revision });
+        description: required.plugin.description ?? '', version: required.plugin.version ?? '1', enabled: required.enabled, revision: required.revision,
+        skills: required.plugin.skills.slice(0, 100).map(skill => skill.name) });
 }
 
 /** Bound metadata traversal preserves declared ad_spend; missing/unknown declarations remain write. */

@@ -5,6 +5,8 @@ import { afterEach, expect, it } from 'vitest';
 import { FormsSettings } from '../src/pages/workspace-settings/index.js';
 import { createSampleStudioApi } from '../src/shared/api/index.js';
 import type { StudioApiPort } from '../src/shared/api/index.js';
+import type { Page } from '@open-marketing/contracts';
+import type { FormResponse } from '../src/pages/workspace-settings/form-responses.hooks.js';
 import { testRuntime } from './support/runtime.js';
 
 afterEach(cleanup);
@@ -34,4 +36,26 @@ it('sends only field edits when publishing an updated lead form', async () => {
   expect(writes).toEqual([{ slug: 'contact', expectedPublicationId: 'original', fields: [
     { id: 'email', label: 'Work email', required: true }, { id: 'updates', label: 'Email updates', required: false },
   ] }]);
+});
+
+it('shows the published form and its answers when asked', async () => {
+  const { runtime } = testRuntime();
+  const calls: unknown[] = [];
+  const outputs: Record<string, unknown> = {
+    om_forms_list: [{ slug: 'contact', publicationId: 'original' }],
+    om_forms_get: { slug: 'contact', publicationId: 'original', fields: [{ id: 'email', label: 'Email address', required: true }], consent: [] },
+    om_forms_preview: { html: '<form>Email address</form>', publicationId: 'original' },
+    om_forms_submissions: { items: [{ id: 'answer-1', data: { email: 'ada@example.test' }, submittedAt: '2026-12-01T10:00:00.000Z' }], cursor: null } satisfies Page<FormResponse>,
+  };
+  const tool: NonNullable<StudioApiPort['tool']> = async ({ call }) => {
+    calls.push({ name: call.name, input: call.input });
+    return { ok: true, value: { status: 'completed', output: outputs[call.name] } };
+  };
+  render(createElement(FormsSettings, { api: { ...createSampleStudioApi({ runtime }), tool }, runtime }));
+  fireEvent.click(await screen.findByRole('button', { name: 'Edit contact' }));
+  fireEvent.click(await screen.findByRole('button', { name: 'Preview form' }));
+  expect((await screen.findByTitle('Preview form')).getAttribute('sandbox')).toBe('');
+  fireEvent.click(screen.getByRole('button', { name: 'Show responses' }));
+  expect(await screen.findByText(/email: ada@example\.test/)).toBeTruthy();
+  expect(calls).toContainEqual({ name: 'om_forms_submissions', input: { publicationId: 'original', allVersions: true, page: { limit: 25 } } });
 });

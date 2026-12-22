@@ -126,6 +126,30 @@ it('lists leads and lead-less contacts in one table, searches, filters by segmen
   } finally { f.toolOperations.dispose(); }
 });
 
+it('saves a segment from the filled-in filters and chooses it', async () => {
+  const f = setup({ outputs: {
+    om_leads_list: () => ({ items: [], cursor: null }),
+    om_contacts_list: () => ({ items: [], cursor: null }),
+    om_audience_segments_list: () => ({ items: [], cursor: null }),
+    om_audience_segment_members: () => ({ items: [], truncated: false }),
+    om_audience_segment_save: input => ({ segmentId: 'new-seg', revision: 1, name: String(input.name), rules: input.rules }),
+  } });
+  try {
+    render(createElement(AudiencePage, { api: f.api, runtime: f.runtime }));
+    const form = await screen.findByRole('form', { name: 'Save segment' });
+    fireEvent.change(within(form).getByLabelText('Segment name'), { target: { value: 'Recent wins' } });
+    fireEvent.change(within(form).getByLabelText('Stage'), { target: { value: 'won' } });
+    fireEvent.change(within(form).getByLabelText('Added within days'), { target: { value: '30' } });
+    const button = within(form).getByRole('button', { name: 'Save segment' }) as HTMLButtonElement;
+    await waitFor(() => expect(button.disabled).toBe(false));
+    fireEvent.click(button);
+    await waitFor(() => expect(f.tool).toHaveBeenCalledWith(expect.objectContaining({ call: expect.objectContaining({ name: 'om_audience_segment_save',
+      input: { name: 'Recent wins', rules: { stage: 'won', createdWithinDays: 30 } } }) })));
+    await waitFor(() => expect(f.tool).toHaveBeenCalledWith(expect.objectContaining({ call: expect.objectContaining({ name: 'om_audience_segment_members',
+      input: { segmentId: 'new-seg', limit: 500 } }) })));
+  } finally { f.toolOperations.dispose(); }
+});
+
 it('reports an unavailable audience instead of an empty one', async () => {
   const f = setup({ outputs: {} });
   render(createElement(AudiencePage, { api: f.api, runtime: f.runtime }));

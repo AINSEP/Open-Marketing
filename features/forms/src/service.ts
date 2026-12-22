@@ -88,7 +88,7 @@ export function createFormsService(required: { definitions: FormDefinitionRepoPo
       if (publication.publicationId !== input.publicationId) return deny({ code: "conflict", message: "Publication identity mismatch" });
       const result = unwrap({ outcome: parseBoundary({ schema: submissionPageSchema, input: await required.submissions.listByDefinition({ workspaceId: input.context.scope.workspaceId, formDefinitionId: publication.formDefinitionId, limit: page.limit }, { cursor: page.cursor }) }) });
       if (result.items.length > page.limit) return deny({ code: "unavailable", message: "Submission page exceeds limit" });
-      return { ok: true, value: { items: result.items.filter(item => item.workspaceId === input.context.scope.workspaceId && item.formDefinitionId === publication.formDefinitionId && item.data.om_publication === publication.publicationId), cursor: result.nextCursor } };
+      return { ok: true, value: { items: result.items.filter(item => item.workspaceId === input.context.scope.workspaceId && item.formDefinitionId === publication.formDefinitionId && (input.allVersions || item.data.om_publication === publication.publicationId)), cursor: result.nextCursor } };
     } }); },
   };
 }

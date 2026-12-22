@@ -11,7 +11,8 @@ const publisher = z.strictObject({
     tool: idSchema.describe('Registered publishing tool or image review destination.'), connectionId: idSchema.describe('Saved connection ID for the destination.'), accountId: idSchema.describe('Account ID for the selected social destination.'), arguments: capabilityCatalog[organicCapability].input.describe('Exact content and language to review.'),
 });
 const revision = epochSchema.min(1).max(Number.MAX_SAFE_INTEGER - 1).describe('Current revision from the schedule list.');
-export const scheduleInput = z.strictObject({ publisher: publisher.describe('Target account, action and exact post content.'), ...reviewTime, imageAssetId: idSchema.optional().describe('Optional Media asset ID for a still-image review.') });
+export const scheduleInput = z.strictObject({ publisher: publisher.describe('Target account, action and exact post content.'), ...reviewTime, imageAssetId: idSchema.optional().describe('Optional Media asset ID for a still-image review.'),
+    draftId: idSchema.optional().describe('Saved post draft this schedule comes from.') });
 export const imageSnapshot = z.strictObject({ assetId: idSchema.describe('Media library image ID.'), title: z.string().min(1).max(256).describe('Saved image title displayed in the review.'), sha256: digestSchema.describe('Digest of the exact saved image.') });
 export const scheduleKey = z.strictObject({ scheduleId: idSchema.describe('Saved schedule ID from the social post list.'), revision });
 export const rescheduleInput = scheduleKey.extend(reviewTime);

@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 import { createTimeoutScheduler } from '@jini-ai/daemon/scheduler';
 import { parseDocument } from 'yaml';
+import { createLogObserver } from './log-observer.js';
 import { loadMediaSharePlugins } from './media-sharing.js';
 import { createNodeAddonEffects } from './addons.js';
 import { createNodeFederationEffects } from './addon-federation-node.js';
@@ -16,7 +17,7 @@ import { createNodeListener } from '@jini-ai/http-kit/node-listener';
 import { homedir } from 'node:os';
 import { fileURLToPath } from 'node:url';
 import { setTimeout as waitFor } from 'node:timers/promises';
-import type { ClockPort, ObserverPort, Outcome } from '@open-marketing/contracts';
+import type { ClockPort, Outcome } from '@open-marketing/contracts';
 import type { KeyringConfiguration } from '@open-marketing/credentials';
 import { z } from 'zod';
 import { createOAuthUrlGuard, type OAuthHttpPorts } from '@jini-ai/oauth';
@@ -175,7 +176,7 @@ async function createMaster(required: { fs: LocalFilesystem; configuration: Keyr
 async function main(): Promise<void> {
     const clock: ClockPort = { now: () => Date.now() };
     const ids = { next: () => randomUUID() };
-    const observer: ObserverPort = { observe(event) { process.stderr.write(JSON.stringify({ timestamp: clock.now({}), service: 'om-server', ...event }) + '\n'); } };
+    const observer = createLogObserver({ clock, write: ({ text }) => { process.stderr.write(text); } });
     let stopping = false;
     let owned: BootedServer | undefined;
     /** Node signal ABI; duplicate signals share the idempotent resource stop. */

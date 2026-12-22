@@ -316,3 +316,15 @@ it('P10 ignores a previous kindâ€™s pending inventory and presents the new kindâ
   expect(screen.getByRole('heading', { name: 'No skills installed' }).textContent).toBe('No skills installed');
   expect(screen.queryByRole('listitem', { name: addOn.name })).toBeNull();
 });
+
+it('lists the skills that come with agent plugins, built in and added', async () => {
+  const plugin = { kind: 'agent-plugin' as const, description: 'Fixture', version: '1.0', revision: '1', enabled: true };
+  const list: List = async ({ query }) => ({ ok: true, value: { cursor: null, items: query.kind === 'skill' ? [] : [
+    { ...plugin, id: 'om-playbook', name: 'Playbook', builtIn: true, skills: ['om-playbook'] },
+    { ...plugin, id: 'added-pack', name: 'Added pack', skills: ['added-skill'] },
+  ] } });
+  render(createElement(SkillsPage, { ...fixture({ list }) }));
+  expect(within(await screen.findByRole('region', { name: 'Built in' })).getByText('om-playbook')).toBeTruthy();
+  expect(within(screen.getByRole('region', { name: 'From agent plugins' })).getByText('added-skill')).toBeTruthy();
+  expect(screen.queryByRole('heading', { name: 'No skills installed' })).toBeNull();
+});

@@ -1,6 +1,7 @@
 import { DataTable } from '@jini-ai/admin/react';
 import { Button, Checkbox, Notice, Spinner, TextField } from '@jini-ai/ui-kit/react';
 import { useT } from '@jini-ai/ui';
+import { FormResponses } from './FormResponses.js';
 import { useFormEditor, useFormsSettings, type SettingsHost } from './forms-settings.hooks.js';
 
 export function FormsSettings(props: SettingsHost) {
@@ -43,6 +44,7 @@ function FormEditor(props: SettingsHost & { slug: string; close(): void }) {
     </fieldset>}
     {form.operation.waiting && <p role="status">{t('Waiting for publication…')}</p>}
     {form.notice && <p role="status">{t(form.notice)}</p>}
+    {!form.loading && <FormResponses api={props.api} runtime={props.runtime} slug={props.slug} />}
   </section>;
 }
 

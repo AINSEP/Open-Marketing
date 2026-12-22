@@ -69,8 +69,9 @@ async function fixture(optional: { calls?: readonly ScriptCall[]; pluginFetch?: 
     const pluginFetch = optional.pluginFetch ?? refuse;
     // Adapt the platform fetch signature at the host port.
     const fetchPlugin: typeof fetch = (url, init) => pluginFetch({ url, init });
-    const boot = ({ path, mode = 'test' }: { path?: string; mode?: string }) => bootServer({
-        env: { NODE_ENV: mode, OM_STATE_ROOT: stateRoot, OM_TRACE_PATH: path, OM_TRACE_SCENARIO: 'trace-test', OM_TRACE_COMMIT: 'fixture-commit' },
+    const boot = ({ path, mode = 'test', capture }: { path?: string; mode?: string; capture?: string }) => bootServer({
+        env: { NODE_ENV: mode, OM_STATE_ROOT: stateRoot, OM_TRACE_PATH: path, OM_TRACE_SCENARIO: 'trace-test', OM_TRACE_COMMIT: 'fixture-commit',
+            OM_TRACE_CAPTURE: capture },
         io: { ...io, addonEffects: optional.calls ? bundledFixtureAddons({ io, pluginIds: ['openai', 'meta-ads'] }) : io.addonEffects, openSqlite, modelUpstream: scriptedUpstream(optional),
             agentPlugins: { ...io.agentPlugins!, fetch: fetchPlugin },
             addonFederation: { exchange: { send: refuse }, openStdio: refuse } },
@@ -184,6 +185,28 @@ it('ignores the trace destination in production', async () => {
         await removeStateRoot({ path: f.directory });
     }
 });
+
+it('keeps names and codes, never message text, in the always-on log', async () => {
+    const f = await fixture();
+    const path = join(f.directory, 'trace.sqlite');
+    const boot = await f.boot({ path, mode: 'production', capture: 'metadata' });
+    try {
+        const server = value({ result: boot });
+        await runScript({ studioUrl: server.studioUrl, stateRoot: f.stateRoot, observed: f.observed });
+        expect(await server.stop({})).toEqual({ ok: true, value: undefined });
+        const db = new Database(path, { readonly: true, fileMustExist: true });
+        try {
+            expect(db.prepare('SELECT name FROM tool_calls').all()).toEqual([{ name: 'om_workspace_current' }]);
+            const tables = db.prepare("SELECT name FROM sqlite_master WHERE type='table'").all() as { name: string }[];
+            const everything = JSON.stringify(tables.map(({ name }) => db.prepare('SELECT * FROM "' + name + '"').all()));
+            expect(everything).not.toContain('Trace this scripted turn');
+            expect(everything).not.toContain('sealed-fixture-key');
+        } finally { db.close(); }
+    } finally {
+        if (boot.ok) await boot.value.stop({});
+        await removeStateRoot({ path: f.directory });
+    }
+}, 60000);
 
 const traceIdentity = { 'om.correlation_id': 'fixture-correlation', 'om.trace_id': 'fixture-trace' };
 const personal = 'unconsented.person@example.test';

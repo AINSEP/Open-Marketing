@@ -7,6 +7,7 @@ import type { ContactService } from '@open-marketing/contacts';
 import type { FormSettings } from './form-settings.js';
 import type { FormsService } from '@open-marketing/forms';
 import type { bindOrganicSchedules } from '../composition/organic-schedules.js';
+import type { bindPostDrafts } from '../composition/post-drafts.js';
 import type { WorkspaceMemory } from './workspace-memory.js';
 import type { ReadLocalImport } from '../composition/local-import.js';
 import type { LeadEntry } from './lead-entry.js';
@@ -44,6 +45,7 @@ export interface OmFeatureServices {
     leads?: LeadsService;
     leadEntry?: LeadEntry;
     organicSchedules?: ReturnType<typeof bindOrganicSchedules>;
+    postDrafts?: ReturnType<typeof bindPostDrafts>;
     webEvents?: WebEventService;
     tracking?: ReturnType<typeof bindTracking>;
     privacy?: PrivacyService;
