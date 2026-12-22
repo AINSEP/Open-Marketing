@@ -17,7 +17,11 @@
     "page.select_option",
     "page.click",
     "page.fill",
-    "navigation.open"
+    "navigation.open",
+    "om_memory_list",
+    "om_memory_get",
+    "om_memory_save",
+    "om_assistant_cli_launches"
   ],
   "approval": "Ordinary scoped settings use their existing write rules. Never ask for credentials in chat."
 }

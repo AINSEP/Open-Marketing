@@ -63,7 +63,7 @@ const guidanceSourceSchema = z.object({
 
 /** Recognize guidance only from the reserved instruction source. */
 function deliveredSource(required: { call: ProviderToolCall; target: ToolCall; direct: boolean; output: unknown }) {
-    if (!required.direct || !isDelegated({ name: required.call.name }) || !/^addon_agent_plugin_[a-f0-9]{32}$/.test(required.target.name)) return;
+    if (!required.direct || !isDelegated({ name: required.call.name }) || !/^addon_agent_plugin_[a-z0-9_]+$/.test(required.target.name)) return;
     return guidanceSourceSchema.safeParse(required.output).data?.source;
 }
 

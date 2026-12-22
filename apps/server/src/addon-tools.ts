@@ -347,8 +347,11 @@ export async function readBoundedPages<T>(required: {
 }
 
 function sourceReference(required: { addon: AddonSummary }) { return { kind: required.addon.kind, id: required.addon.id, revision: required.addon.revision }; }
+/** Readable for the model, unique by hash. The slug cap keeps the name under provider tool-name limits. */
 function sourceName(required: { addon: AddonSummary }): string {
-    return 'addon_' + required.addon.kind.replace('-', '_') + '_' + createHash('sha256').update(required.addon.id).digest('hex').slice(0, 32);
+    const slug = required.addon.id.toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_|_$/g, '').slice(0, 23);
+    const hash = createHash('sha256').update(required.addon.id).digest('hex').slice(0, 8);
+    return ['addon', required.addon.kind.replace('-', '_'), slug, hash].join('_');
 }
 
 /** Reuse connected sign-in or begin the existing sealed OAuth flow; no credential enters chat. */

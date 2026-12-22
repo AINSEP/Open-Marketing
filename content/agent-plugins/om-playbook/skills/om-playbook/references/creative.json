@@ -12,7 +12,8 @@
     "om_brand_get",
     "om_brand_confirmed",
     "om_brand_save_draft",
-    "om_brand_confirm"
+    "om_brand_confirm",
+    "om_posts_image_snapshot"
   ],
   "approval": "Follow the generation allowance and exact spend rule. Brand confirmation records who confirmed the exact revision."
 }
