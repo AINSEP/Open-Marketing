@@ -849,21 +849,9 @@ importers:
 
   features/plugins:
     dependencies:
-      '@jini-ai/agent-plugins':
-        specifier: 0.7.44
-        version: 0.7.44(@e965/xlsx@0.20.3)(@jini-ai/core@0.7.44)(better-sqlite3@13.0.3)(react@19.2.0)
       '@open-marketing/contracts':
         specifier: workspace:*
         version: link:../../packages/contracts
-      semver:
-        specifier: 7.8.6
-        version: 7.8.6
-      yaml:
-        specifier: 2.8.4
-        version: 2.8.4
-      zod:
-        specifier: 4.6.7
-        version: 4.6.7
     devDependencies:
       vitest:
         specifier: 4.1.12

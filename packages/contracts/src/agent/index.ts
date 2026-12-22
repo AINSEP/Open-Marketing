@@ -49,6 +49,7 @@ export const toolFailureReasons = {
 } as const satisfies Record<z.infer<typeof appErrorSchema>['code'], string>;
 
 export const studioToolFailureText = {
+ page: '" is not a Studio page. Read navigation.list for the page IDs.',
  query: '. Use navigation.open with a tab.',
  component: '].props. Put fields directly beside id and component.',
  chartFallback: 'The chart could not be rendered. Studio displays its data as a table fallback.',
@@ -102,6 +103,7 @@ export const toolFailureDetailSchema = z.union([
  studioToolFailureReasonSchema,
  browserFailureReasonSchema,
  z.templateLiteral(['Missing: ', campaignMissingItemSchema, missingCampaignFields]),
+ z.templateLiteral(['"', z.string().regex(/^[A-Za-z0-9/_-]{1,120}$/), studioToolFailureText.page]),
 ]);
 
 export const toolResultPayloadSchema = z.strictObject({

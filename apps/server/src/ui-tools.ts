@@ -30,7 +30,7 @@ const renderSchema = z.strictObject({ components: z.array(boundedJsonSchema).min
 const allowanceHandoff = 'allowance-owner-handoff';
 const allowanceProposalSchema = z.strictObject({ minorUnits: moneySchema.shape.minorUnits, revision: epochSchema });
 const tabExample = 'Use navigation.open({page:"activity",tab:"leads"}) for a tab.';
-const entityExample = 'For an entity, use page.navigate({page:"media-library",entity:{type:"media",id:"<asset-id>"}}) or navigation.open({page:"media-library",tab:"library",item:"<asset-id>"}).';
+const entityExample = 'For an entity, use page.navigate({page:"media-library",entity:{type:"media",id:"<asset-id>"}}) or navigation.open({page:"media-library",tab:"library",item:"<asset-id>"}). The Slides, Docs, Spreadsheets and PDF pages each open a saved file by its ID, for example navigation.open({page:"slides",item:"<deck-id>"}).';
 const selectionAdvice = 'If selection is unconfirmed, check page.context and offer to open the item from the visible list if it is not already open.';
 const descriptions: Readonly<Record<string, string>> = {
     'page.scroll_to': `

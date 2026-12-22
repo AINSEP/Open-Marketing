@@ -86,12 +86,23 @@ async function save(input: Query & { value: z.infer<typeof saveInput>; operation
     return result.rows.length ? { ok: true as const, value: { ...data, reportId: input.operationId, revision: 1, updatedAt: input.now } } : stale();
 }
 
-async function list(input: Query & { cursor?: string; limit?: number }) {
+/** Newest first, so a report someone just saved is on the first page. The cursor carries the last
+ * row's save time as well as its ID, so paging still works after that row is deleted. */
+async function list(input: Query & { cursor?: string; limit?: number }): Promise<Outcome<{ items: SavedReport[]; cursor: string | null }>> {
     const limit = input.limit ?? 50;
-    const result = await input.session.query({ text: 'SELECT ' + columns + ' FROM server_saved_report WHERE owner_id=$1 AND workspace_id=$2 AND report_id>$3 ORDER BY report_id LIMIT $4',
-        values: [...scopeValues(input), input.cursor ?? '', limit + 1] });
+    const after = readListCursor({ cursor: input.cursor });
+    if (!after) return localFailure({ code: 'invalid_input', message: 'Unknown report page. List reports again without a cursor.' });
+    const result = await input.session.query({ text: 'SELECT ' + columns + ' FROM server_saved_report WHERE owner_id=$1 AND workspace_id=$2 AND (updated_at<$3 OR (updated_at=$3 AND report_id>$4)) ORDER BY updated_at DESC, report_id LIMIT $5',
+        values: [...scopeValues(input), after.updatedAt, after.reportId, limit + 1] });
     const items = result.rows.slice(0, limit).map(value => readRow({ value }));
-    return { ok: true as const, value: { items, cursor: result.rows.length > limit ? items.at(-1)!.reportId : null } };
+    const last = items.at(-1);
+    return { ok: true, value: { items, cursor: last && result.rows.length > limit ? last.updatedAt + ':' + last.reportId : null } };
+}
+
+function readListCursor({ cursor }: { cursor?: string }): { updatedAt: number; reportId: string } | undefined {
+    if (cursor === undefined) return { updatedAt: Number.MAX_SAFE_INTEGER, reportId: '' };
+    const match = /^(\d{1,15}):(.+)$/.exec(cursor);
+    return match ? { updatedAt: Number(match[1]), reportId: match[2] } : undefined;
 }
 
 async function remove(input: Query & { value: z.infer<typeof reportKey> }) {

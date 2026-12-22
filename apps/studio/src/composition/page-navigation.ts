@@ -2,11 +2,12 @@ import { createNavigationTools, resolvePageNavigation, type NavigationPorts, typ
 import type { AgentNavigationScreen, PageEntityLookup, ResolvedPageEntity } from '@jini-ai/core/contracts/site/agentic';
 import type { AcknowledgePageSelection, PageNavigationInput } from '@jini-ai/core/contracts/site/agentic-dom';
 import type { DomPageDriverRequired } from '@jini-ai/agentic/dom';
-import { idSchema, type StudioNavigationTarget, type StudioScreen } from '@open-marketing/contracts';
+import { idSchema, type OfficeCommand, type StudioNavigationTarget, type StudioScreen } from '@open-marketing/contracts';
 import type { NavigationController } from '../features/navigate/index.js';
 import type { StudioApiPort, StudioRuntime } from '../shared/api/index.js';
 import { NAV_GROUPS, ROUTES, isAddonTarget } from '../shared/navigation/index.js';
 import { studioPageTabs } from '../shared/ui/page-tab-handles.js';
+import { currentRoute } from '../shared/ui/route-location.js';
 
 type Host = {
   api: StudioApiPort;
@@ -18,16 +19,38 @@ type Host = {
   visibleItems(): PageContext['visibleItems'];
 };
 
+/** Office pages keep the open record in the address, and each reads its own records by id. */
+const officeRecords = {
+  '/slides': { type: 'deck', read: 'deck.get' },
+  '/docs': { type: 'doc', read: 'doc.get' },
+  '/spreadsheets': { type: 'spreadsheet', read: 'sheet.get' },
+  '/pdf': { type: 'pdf', read: 'pdf.inspect' },
+} as const satisfies Partial<Record<StudioNavigationTarget, { type: string; read: OfficeCommand['name'] }>>;
+
+/** Jini marks the open deck with its editor's class, and the other pieces with the view they show. */
+const openOfficeRecordSelector = '.jini-office-slides-editor, [data-piece][data-view]:not([data-view="list"], [data-piece="slides"])';
+
+function officeRecord({ page }: { page: string }) {
+  return Object.hasOwn(officeRecords, page) ? officeRecords[page as keyof typeof officeRecords] : undefined;
+}
+
+function entityRoute({ page, path }: { page: StudioNavigationTarget; path: string }): { type: string; routeTemplate: string } | undefined {
+  const office = officeRecord({ page });
+  if (office) return { type: office.type, routeTemplate: path + '/:ref' };
+  const type = page === 'campaigns' ? 'campaign' : page === 'media-library' ? 'media' : undefined;
+  return type ? { type, routeTemplate: path } : undefined;
+}
+
 type SelectionEffect = NonNullable<ReturnType<Host['currentRun']>>;
 
 function publishedScreen({ page }: { page: StudioNavigationTarget }): AgentNavigationScreen {
   const path = page.startsWith('/') ? page : '/' + page;
-  const type = page === 'campaigns' ? 'campaign' : page === 'media-library' ? 'media' : undefined;
+  const entity = entityRoute({ page, path });
   const tabs = studioPageTabs({ page });
-  const entityQuery: AgentNavigationScreen['allowedQueryParams'] = type === 'campaign' ? { campaign: null } : type === 'media' ? { item: null } : {};
+  const entityQuery: AgentNavigationScreen['allowedQueryParams'] = entity?.type === 'campaign' ? { campaign: null } : entity?.type === 'media' ? { item: null } : {};
   return { id: page, path, label: ROUTES[page].label, description: ROUTES[page].description,
     allowedQueryParams: { ...entityQuery, ...(tabs.length ? { tab: tabs } : {}) },
-    routeTemplates: [path], entityTargets: type ? [{ type, routeTemplate: path }] : [] };
+    routeTemplates: entity ? [...new Set([path, entity.routeTemplate])] : [path], entityTargets: entity ? [entity] : [] };
 }
 
 async function mediaExists({ api, id }: { api: StudioApiPort; id: string }): Promise<boolean> {
@@ -42,19 +65,21 @@ async function mediaExists({ api, id }: { api: StudioApiPort; id: string }): Pro
   return false;
 }
 
+async function campaignExists({ api, id }: { api: StudioApiPort; id: string }): Promise<boolean> {
+  if (api.campaigns) return (await api.campaigns.get({ id })).ok;
+  const snapshot = await api.snapshot({});
+  if (!snapshot.ok) return false;
+  const { rows } = snapshot.value;
+  return [...rows.workspaces ?? [], ...rows.campaigns ?? []].some(row => row.id === id);
+}
+
 function entityLookup({ api }: { api: StudioApiPort }): PageEntityLookup {
-  return async ({ type, id }): Promise<ResolvedPageEntity | null> => {
+  return async ({ page, type, id }): Promise<ResolvedPageEntity | null> => {
     if (!idSchema.safeParse(id).success) return null;
+    const office = officeRecord({ page });
+    if (office) return (await api.officeCommand?.({ name: office.read, input: { id } }))?.ok ? { params: { ref: id } } : null;
     if (type === 'media') return await mediaExists({ api, id }) ? { params: {}, query: { tab: 'library', item: id } } : null;
-    if (api.campaigns) {
-      const found = await api.campaigns.get({ id });
-      return found.ok ? { params: {}, query: { campaign: id } } : null;
-    }
-    const snapshot = await api.snapshot({});
-    if (!snapshot.ok) return null;
-    const { rows } = snapshot.value;
-    return [...rows.workspaces ?? [], ...rows.campaigns ?? []].some(row => row.id === id)
-      ? { params: {}, query: { campaign: id } } : null;
+    return await campaignExists({ api, id }) ? { params: {}, query: { campaign: id } } : null;
   };
 }
 
@@ -93,6 +118,22 @@ async function waitForCampaignSelection({ host, entityId, run }: { host: Host; e
   return 'unconfirmed' as const;
 }
 
+/** The address changes first. The record is open once the page has finished loading its editor or viewer without an error. */
+async function waitForOfficeRecord({ host, page, record, run }: { host: Host; page: StudioNavigationTarget; record: string; run: SelectionEffect }, options?: { signal?: AbortSignal }) {
+  const deadline = host.runtime.clock.now({}) + 4000;
+  const address = '#' + page + '/' + encodeURIComponent(record);
+  while (host.runtime.clock.now({}) < deadline) {
+    // Wait first: the page still shows the previous record until it has seen the new address.
+    await host.runtime.timers.wait({ delayMs: 30, signal: options?.signal });
+    options?.signal?.throwIfAborted();
+    liveRun(host, { run });
+    if (currentRoute() !== address) break;
+    const office = host.root.querySelector('.om-office[aria-busy="false"]');
+    if (office?.querySelector(openOfficeRecordSelector) && !office.querySelector('.jini-office-status[role="alert"]')) return 'confirmed' as const;
+  }
+  return 'unconfirmed' as const;
+}
+
 /** Reuse the same Jini resolver for legacy page.navigate and published navigation.open. */
 function studioDestination({ host, page, lookup }: { host: Host; page: StudioNavigationTarget; lookup: PageEntityLookup }) {
   const screen = publishedScreen({ page });
@@ -106,11 +147,13 @@ function studioDestination({ host, page, lookup }: { host: Host; page: StudioNav
     } });
     options?.signal?.throwIfAborted();
     liveRun(host, { run });
-    const result = await host.navigation.apply({ input: { kind: 'navigate', actionId: host.runtime.ids.next({}), target: page }, query: resolved.path.split('?')[1] });
+    const record = officeRecord({ page }) ? input.entity?.id.trim() : undefined;
+    const result = await host.navigation.apply({ input: { kind: 'navigate', actionId: host.runtime.ids.next({}), target: page }, query: resolved.path.split('?')[1], record });
     liveRun(host, { run });
     if (result.status !== 'completed') throw new Error(result.status === 'failed' ? result.error.message : 'Navigation did not complete');
     if (page === 'campaigns' && input.entity)
       return { ...resolved, selection: await waitForCampaignSelection({ host, entityId: input.entity.id, run }, options) };
+    if (record !== undefined) return { ...resolved, selection: await waitForOfficeRecord({ host, page, record, run }, options) };
     return resolved;
   }
   const dom: DomPageDriverRequired['pages'][string] = { label: screen.label, navigation: screen,
@@ -130,8 +173,8 @@ export function studioPageDestinations(host: Host) {
   const lookup = entityLookup({ api: host.api });
   const destinations = new Map((Object.keys(ROUTES) as StudioNavigationTarget[]).map(page => [page, studioDestination({ host, page, lookup })]));
   const pages = Object.fromEntries([...destinations].map(([id, target]) => [id, target.dom]));
-  // The tool accepts the Reports handle while the route keeps its slash-prefixed ID.
-  pages.reports = pages['/reports'];
+  // The tools accept 'slides' as well as '/slides', the slash-prefixed ID the route keeps.
+  for (const id of destinations.keys()) if (id.startsWith('/')) pages[id.slice(1)] ??= pages[id];
   const ports: NavigationPorts = {
     listPages() {
       liveRun(host);
@@ -150,7 +193,15 @@ export function studioPageDestinations(host: Host) {
     },
     acknowledgeSelection: selectionReceipt(host),
   };
-  return { pages, tools: createNavigationTools({ ports }) };
+  const tools = createNavigationTools({ ports });
+  return { pages, tools: { ...tools, execute: ({ capabilityId, input }, options) =>
+    tools.execute({ capabilityId, input: capabilityId === 'navigation.open' ? slashedPage({ input, destinations }) : input }, options) } satisfies typeof tools };
+}
+
+/** Jini compares the page with the listed IDs before OM sees it, so 'slides' becomes '/slides' here. */
+function slashedPage({ input, destinations }: { input: Record<string, unknown>; destinations: ReadonlyMap<string, unknown> }): Record<string, unknown> {
+  if (typeof input?.page !== 'string') return input;
+  return !destinations.has(input.page) && destinations.has('/' + input.page) ? { ...input, page: '/' + input.page } : input;
 }
 
 function requestedTabs({ page, item }: NavigationTarget): readonly string[] {

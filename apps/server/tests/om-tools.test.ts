@@ -1833,6 +1833,20 @@ for (const throughHttp of [false, true]) describe('bound frontend relay / ' + (t
             expect(await result).toEqual({ ok: true, value: body.output });
         } finally { await f.dispose(); }
     });
+    it.each([
+        { message: '"decks" is not a published page. Available: ' + '/slides (Slides), '.repeat(80),
+            error: { code: 'invalid_input', message: '"decks" is not a Studio page. Read navigation.list for the page IDs.' } },
+        { message: 'Entity "gone" was not found on /slides. List the screen\'s items to get valid ids.', error: { code: 'invalid_input', reason: 'not_found' } },
+    ])('tells the model why the browser refused a page / $error', async ({ message, error }) => {
+        const f = await frontendFixture({ throughHttp });
+        try {
+            const result = f.relay.frontend.page({ context: agent, name: 'page.navigate', input: { page: 'decks' } });
+            const { invocationId } = await f.next();
+            const path = '/api/frontend-sessions/' + f.attachment.sessionId + '/responses';
+            expect((await f.request({ method: 'POST', path, body: { invocationId, ok: false, message } })).status).toBe(200);
+            expect(await result).toMatchObject({ ok: false, error });
+        } finally { await f.dispose(); }
+    });
     it('requires matching rendered evidence and does not complete on sent alone', async () => {
         const f = await frontendFixture({ throughHttp });
         try {
