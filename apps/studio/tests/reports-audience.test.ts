@@ -11,6 +11,7 @@ import type { StudioApiPort } from '../src/shared/api/index.js';
 import { renderWithStudioUi as render } from './support/render.js';
 import { testRuntime } from './support/runtime.js';
 import { testStudio } from './support/studio.js';
+import { adAddons } from './support/ad-addons.js';
 import { currentRoute } from '../src/shared/ui/route-location.js';
 
 afterEach(cleanup);
@@ -103,7 +104,8 @@ it('lists leads and lead-less contacts in one table, searches, filters by segmen
   } });
   f.run.mockResolvedValue({ ok: true, value: { accepted: 1, unknown: 0, not_permitted: 2, no_email: 0, failed: 0 } });
   try {
-    render(createElement(AudiencePage, { api: f.api, runtime: f.runtime }));
+    const addons = adAddons({ addons: f.api.addons!, connections: [{ pluginId: 'example-ads', name: 'Example Ads', connectionId: 'conn' }] });
+    render(createElement(AudiencePage, { api: { ...f.api, addons }, runtime: f.runtime }));
     const people = await screen.findByRole('region', { name: 'People' });
     await within(people).findByRole('button', { name: 'Ada' });
     expect(within(people).getByText('LA').classList.contains('audience-tag')).toBe(true);
@@ -124,8 +126,9 @@ it('lists leads and lead-less contacts in one table, searches, filters by segmen
     fireEvent.click(await within(detail).findByRole('button', { name: 'Remove tag LA' }));
     await waitFor(() => expect(f.tool).toHaveBeenCalledWith(expect.objectContaining({ call: expect.objectContaining({ name: 'om_leads_tag_remove', input: expect.objectContaining({ leadIds: ['a'], tag: 'LA' }) }) })));
     const send = screen.getByRole('form', { name: 'Send segment to an ad platform' });
-    for (const [label, value] of [['Ad platform plugin ID', 'example-ads'], ['Connection ID', 'conn'], ['Account ID', 'acct'], ['Custom audience ID', 'aud']])
-      fireEvent.change(within(send).getByLabelText(label), { target: { value } });
+    await waitFor(() => expect(within(send).getByRole('combobox', { name: 'Connection' }).textContent).toContain('Example Ads'));
+    for (const [label, value] of [['Ad account number', 'acct'], ['Audience number', 'aud']])
+      fireEvent.change(within(send).getByLabelText(label!), { target: { value } });
     await waitFor(() => expect((within(send).getByRole('button', { name: 'Send to audience' }) as HTMLButtonElement).disabled).toBe(false));
     fireEvent.click(within(send).getByRole('button', { name: 'Send to audience' }));
     expect(await screen.findByText('Sent to the ad platform: 1 accepted, 2 skipped.')).toBeTruthy();

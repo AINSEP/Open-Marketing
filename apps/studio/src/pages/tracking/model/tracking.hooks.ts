@@ -6,6 +6,9 @@ import { z } from 'zod';
 import { campaignKeySchema, epochSchema, parseBoundary } from '@open-marketing/contracts';
 import type { Outcome, ToolCall } from '@open-marketing/contracts';
 import type { StudioApiPort, StudioRuntime } from '../../../shared/api/index.js';
+import { useAdConnections } from '../../../shared/integrations/ad-connections.hooks.js';
+import type { MeasureAccount } from '../../../shared/integrations/default-account.js';
+import { selectChange } from '../../../shared/ui/select-change.js';
 
 const destinationSchema = z.url({ protocol: /^https$/ }).max(2048);
 const campaignKeysSchema = z.array(campaignKeySchema).max(2);
@@ -39,12 +42,20 @@ async function trackingCall(required: TrackingProps & { name: 'om_web_events_sni
   finally { runtime.timers.cancel({ handle }); }
 }
 
+/** A plugin choice prefills its only account. A typed account is kept; an earlier prefill follows the plugin. */
+export function withPlugin({ key, pluginId, account }: { key: TrackingCampaignKey; pluginId: string; account: MeasureAccount | null }): TrackingCampaignKey {
+  const prefill = (id: string) => account?.pluginId === id ? account.accountId : '';
+  const typed = key.accountId && key.accountId !== prefill(key.pluginId) ? key.accountId : '';
+  return { ...key, pluginId, accountId: typed || prefill(pluginId) };
+}
+
 /** Form state and visitor-install text; editing inputs discards previous evidence.
  * @example useTracking({ api, runtime })
  * @complexity <=2 campaign keys and one bounded tool request per action, no background work.
  */
 export function useTracking(required: TrackingProps) {
   const t = useT();
+  const ads = useAdConnections(required);
   const [destinationUrl, setDestination] = useState('');
   const [campaignKeys, setCampaignKeys] = useState<TrackingCampaignKey[]>([
     { pluginId: '', accountId: '', vendorCampaignId: '' }, { pluginId: '', accountId: '', vendorCampaignId: '' },
@@ -73,7 +84,7 @@ export function useTracking(required: TrackingProps) {
   const generate = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault(); setSetup(null);
     const input = setupInput({ destinationUrl, campaignKeys, consentBanner });
-    if (!input.ok) { setError('Enter an HTTPS destination. For each campaign, enter all three IDs or leave the row blank.'); return; }
+    if (!input.ok) { setError('Enter an HTTPS destination. For each campaign, fill in all three fields or leave the row blank.'); return; }
     const result = await request({ name: 'om_web_events_snippet', input: input.value });
     const parsed = result.ok ? setupOutputSchema.safeParse(result.value) : null;
     if (!parsed?.success) { setError('Could not generate tracking setup. Check the destination and connected accounts.'); return; }
@@ -97,10 +108,18 @@ export function useTracking(required: TrackingProps) {
     setCampaignKeys(current => current.map((key, row) => row === index ? { ...key, [field]: value } : key));
     setSetup(null);
   };
+  function choosePlugin({ index, pluginId }: { index: number; pluginId: string }) {
+    setCampaignKeys(current => current.map((key, row) => row === index ? withPlugin({ key, pluginId, account: ads.account }) : key));
+    setSetup(null);
+  }
+  const pluginChanges = [
+    selectChange({ change: ({ value }) => choosePlugin({ index: 0, pluginId: value }) }),
+    selectChange({ change: ({ value }) => choosePlugin({ index: 1, pluginId: value }) }),
+  ];
   const changeConsentBanner = (event: ChangeEvent<HTMLInputElement>) => { setConsentBanner(event.target.checked); setSetup(null); };
   const changeFallback = (event: ChangeEvent<HTMLInputElement>) => { setFallback(event.target.value); setReadiness(null); };
   const selectSource = () => { sourceRef.current?.focus(); sourceRef.current?.select(); };
   const selectFallback = () => { if (readiness?.fallbackUrl) { setDestination(readiness.fallbackUrl); setSetup(null); setReadiness(null); } };
-  return { destinationUrl, campaignKeys, fallbackSlug, consentBanner, setup, readiness, busy, error: error && t(error), sourceRef,
+  return { ads, pluginChanges, destinationUrl, campaignKeys, fallbackSlug, consentBanner, setup, readiness, busy, error: error && t(error), sourceRef,
     generate, checkReadiness, changeDestination, changeKeys, changeConsentBanner, changeFallback, selectSource, selectFallback };
 }

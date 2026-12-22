@@ -1,8 +1,13 @@
 import { RemixIcon, useI18n, useT } from '@jini-ai/ui';
+import { Select } from '@jini-ai/ui/admin-widgets';
 import { agentHandle, agentHandleSegment } from '@jini-ai/core/agent-handles';
 import { IconButton } from '@jini-ai/ui-kit/react';
 import { useAudience, useDetailHeading } from '../model/audience.hooks.js';
 import type { AudienceProps, AudienceRowView, Segment } from '../model/audience.hooks.js';
+import { useSendTarget } from '../model/send-target.hooks.js';
+import { connectionOptions, keepSelected } from '../../../shared/integrations/ad-connections.hooks.js';
+import { selectChange } from '../../../shared/ui/select-change.js';
+import { InlineCopy } from '../../../widgets/workspace-canvas/index.js';
 import './audience.css';
 
 type Audience = ReturnType<typeof useAudience>;
@@ -24,7 +29,7 @@ export function AudiencePage(props: AudienceProps) {
     </form>
     <SaveSegment onSave={audience.onSaveSegment} busy={audience.busy} />
     <Status audience={audience} />
-    {audience.actions && <SegmentActions actions={audience.actions} busy={audience.busy} />}
+    {audience.actions && <SegmentActions actions={audience.actions} busy={audience.busy} api={props.api} runtime={props.runtime} />}
     {empty && <p>{t('No people match.')}</p>}
     <div className="measure-table-scroll" role="region" aria-label={t('People')} tabIndex={0}>
       <table className="measure-table"><thead><tr>
@@ -114,17 +119,39 @@ function SaveSegment({ onSave, busy }: { onSave: Audience['onSaveSegment']; busy
   </details>;
 }
 
-function SegmentActions({ actions, busy }: { actions: NonNullable<Audience['actions']>; busy: boolean }) {
+function SegmentActions({ actions, busy, api, runtime }: AudienceProps & { actions: NonNullable<Audience['actions']>; busy: boolean }) {
   const t = useT();
+  const send = useSendTarget({ api, runtime });
+  const empty = !send.loading && !send.failed && !send.target && send.connections.length === 0;
   return <div className="audience-segment">
     <form onSubmit={actions.onSend} aria-label={t('Send segment to an ad platform')}>
       <h3>{t('Send segment to an ad platform')}</h3>
-      <label>{t('Ad platform plugin ID')} <input className="jini-input" name="pluginId" maxLength={256} required /></label>
-      <label>{t('Connection ID')} <input className="jini-input" name="connectionId" maxLength={256} required /></label>
-      <label>{t('Account ID')} <input className="jini-input" name="accountId" maxLength={256} required /></label>
-      <label>{t('Custom audience ID')} <input className="jini-input" name="audienceId" maxLength={256} required /></label>
-      <button type="submit" disabled={busy}>{t('Send to audience')}</button>
+      {send.failed && <p role="alert">{t('Connections could not be loaded.')}</p>}
+      {empty ? <p><InlineCopy template={t('No connections available. {link} to connect an account, then return here.')} values={{ '{link}': <AgentPluginsLink /> }} /></p> : <SendFields send={send} />}
+      <button type="submit" disabled={busy || !send.target}>{t('Send to audience')}</button>
     </form>
     <button type="button" disabled={busy} onClick={actions.onDelete}>{t('Delete segment')}</button>
   </div>;
+}
+
+function AgentPluginsLink() {
+  const t = useT();
+  return <a href="#/addons/agent-plugins">{t('Open Agent Plugins')}</a>;
+}
+
+function SendFields({ send }: { send: ReturnType<typeof useSendTarget> }) {
+  const t = useT();
+  const value = send.target?.connectionId ?? '';
+  const listed = connectionOptions({ connections: send.connections });
+  const options = keepSelected({ options: listed, value, label: t('{name} (not connected)', { name: send.target?.name ?? value }) });
+  return <>
+    <label>{t('Connection')}<Select aria-label={t('Connection')} agentHandle="audience-send-connection" value={value} onChange={selectChange({ change: send.chooseConnection })}
+      options={[{ value: '', label: t('Choose a connection') }, ...options]} disabled={send.loading} translate={t} /></label>
+    <input type="hidden" name="pluginId" value={send.target?.pluginId ?? ''} />
+    <input type="hidden" name="connectionId" value={value} />
+    <label>{t('Ad account number')} <input className="jini-input" name="accountId" maxLength={256} required value={send.accountId} onChange={send.changeAccount} aria-describedby="audience-account-help" /></label>
+    <p id="audience-account-help" className="measure-help">{send.accountName && <strong>{send.accountName}. </strong>}{t('Find it in your ad platform’s account settings or account menu.')}</p>
+    <label>{t('Audience number')} <input className="jini-input" name="audienceId" maxLength={256} required aria-describedby="audience-id-help" /></label>
+    <p id="audience-id-help" className="measure-help">{t('Find it in your ad platform’s audience list, next to the audience or in its details.')}</p>
+  </>;
 }

@@ -1,5 +1,7 @@
 import { useI18n, useT } from '@jini-ai/ui';
+import { Select } from '@jini-ai/ui/admin-widgets';
 import { InlineCopy } from '../../../widgets/workspace-canvas/index.js';
+import { keepSelected, pluginOptions } from '../../../shared/integrations/ad-connections.hooks.js';
 import { useTracking } from '../model/tracking.hooks.js';
 import type { TrackingCampaignKey, TrackingProps, TrackingTemplate } from '../model/tracking.hooks.js';
 
@@ -22,9 +24,7 @@ export function TrackingPage(props: TrackingProps) {
         <label>{t("Destination URL")}<input data-agent-element="tracking-change-destination" type="url" required maxLength={2048} value={tracking.destinationUrl} onChange={tracking.changeDestination} placeholder="https://your-site.com/landing" aria-describedby="tracking-destination-help" /></label>
         <p id="tracking-destination-help" className="measure-help">{t("The HTTPS page visitors reach from your campaign.")}</p>
         <details className="measure-disclosure"><summary data-agent-element="tracking-attribution">{t("Campaign attribution (optional, up to 2)")}</summary>
-          <p className="measure-help">{t("Link this page to a campaign using its plugin, account and campaign IDs. Leave unused rows blank.")}</p>
-          <CampaignKeyFields index={0} value={tracking.campaignKeys[0]!} onChange={tracking.changeKeys} />
-          <CampaignKeyFields index={1} value={tracking.campaignKeys[1]!} onChange={tracking.changeKeys} />
+          <CampaignRows tracking={tracking} />
         </details>
         <label className="measure-checkbox"><input data-agent-element="tracking-change-consent-banner" type="checkbox" checked={tracking.consentBanner} onChange={tracking.changeConsentBanner} /><span>{t("Show OM consent banner (turn off if your site has its own consent manager)")}</span></label>
         <div className="measure-actions"><button data-agent-element="tracking-generate-setup" className="primary-button" type="submit">{t("Generate setup")}</button></div>
@@ -68,16 +68,43 @@ function renderPublishedForm(form: NonNullable<Tracking['readiness']>['published
   return <li key={form.publicationId}><a href={form.url}>{form.slug}</a></li>;
 }
 
+function CampaignRows({ tracking }: { tracking: Tracking }) {
+  const t = useT();
+  const { ads, campaignKeys } = tracking;
+  if (ads.failed) return <p className="error-notice" role="alert">{t("Connections could not be loaded.")}</p>;
+  if (ads.loading) return <p className="measure-help">{t("Loading…")}</p>;
+  if (!ads.connections.length && !campaignKeys.some(key => key.pluginId)) {
+    return <p className="measure-notice"><InlineCopy template={t("No connections available. {link} to connect an account, then return here.")} values={{ "{link}": <AgentPluginsLink /> }} /></p>;
+  }
+  return <>
+    <p className="measure-help">{t("Link this page to a campaign by choosing its ad platform and entering the account and campaign numbers. Leave unused rows blank.")}</p>
+    <CampaignKeyFields index={0} tracking={tracking} />
+    <CampaignKeyFields index={1} tracking={tracking} />
+  </>;
+}
+
+function AgentPluginsLink() {
+  const t = useT();
+  return <a href="#/addons/agent-plugins">{t("Open Agent Plugins")}</a>;
+}
+
 /** Two fixed optional rows share native labels and the same bounded change handler. */
-function CampaignKeyFields(props: { index: number; value: TrackingCampaignKey; onChange: Tracking['changeKeys'] }) {
+function CampaignKeyFields({ index, tracking }: { index: number; tracking: Tracking }) {
   const { t, locale } = useI18n();
+  const value = tracking.campaignKeys[index]!;
+  const options = keepSelected({ options: pluginOptions({ connections: tracking.ads.connections }), value: value.pluginId,
+    label: t("{name} (not connected)", { name: value.pluginId }) });
+  const help = "tracking-campaign-help-" + index;
   return <fieldset className="measure-campaign-row">
-    <legend>{t('Campaign {number}', { number: new Intl.NumberFormat(locale).format(props.index + 1) })}</legend>
+    <legend>{t('Campaign {number}', { number: new Intl.NumberFormat(locale).format(index + 1) })}</legend>
     <div className="measure-form-grid">
-      <label>{t("Plugin ID")}<input data-agent-element={"tracking-pluginId-" + props.index} name="pluginId" data-row={props.index} maxLength={256} value={props.value.pluginId} onChange={props.onChange} /></label>
-      <label>{t("Account ID")}<input data-agent-element={"tracking-accountId-" + props.index} name="accountId" data-row={props.index} maxLength={256} value={props.value.accountId} onChange={props.onChange} /></label>
-      <label>{t("Campaign ID")}<input data-agent-element={"tracking-vendorCampaignId-" + props.index} name="vendorCampaignId" data-row={props.index} maxLength={256} value={props.value.vendorCampaignId} onChange={props.onChange} /></label>
+      <label>{t("Ad platform")}<Select aria-label={t("Ad platform")} agentHandle={"tracking-pluginId-" + index} value={value.pluginId} onChange={tracking.pluginChanges[index]!}
+        options={[{ value: '', label: t("Not linked") }, ...options]} translate={t} /></label>
+      <label>{t("Ad account number")}<input data-agent-element={"tracking-accountId-" + index} name="accountId" data-row={index} maxLength={256} value={value.accountId} onChange={tracking.changeKeys} aria-describedby={help + "-account"} /></label>
+      <label>{t("Campaign number")}<input data-agent-element={"tracking-vendorCampaignId-" + index} name="vendorCampaignId" data-row={index} maxLength={256} value={value.vendorCampaignId} onChange={tracking.changeKeys} aria-describedby={help} /></label>
     </div>
+    <p id={help + "-account"} className="measure-help">{tracking.ads.account?.accountId === value.accountId && tracking.ads.account?.pluginId === value.pluginId && <strong>{tracking.ads.account.label}. </strong>}{t("Find it in your ad platform’s account settings or account menu.")}</p>
+    <p id={help} className="measure-help">{t("Find it in your ad platform’s campaign list, next to the campaign or in its details.")}</p>
   </fieldset>;
 }
 

@@ -1,5 +1,6 @@
 import type { z } from 'zod';
-import { titleCaseFromPluginId } from '@jini-ai/agent-plugins/connect';
+import { pluginDisplayName } from '../../shared/integrations/plugin-name.js';
+export { pluginDisplayName };
 import { connectIntegrationTokenSchema, pluginSecretSaveSchema } from '@open-marketing/contracts';
 import type { AddonSummary, AppError, CredentialCard, IntegrationSummary, Outcome, credentialPluginStatusSchema } from '@open-marketing/contracts';
 import type { StudioApiPort, StudioRuntime } from '../../shared/api/index.js';
@@ -60,16 +61,6 @@ async function readKeysRow(required: { addons: KeysApi; signal: AbortSignal; plu
   });
   const row = cards.length ? { plugin: { ...plugin, name: pluginDisplayName({ plugin, cardTitles: cards.map(({ card }) => card.title) }) }, status, cards, logo: findPluginLogo({ cards: declared, pluginId: plugin.id }) } : null;
   return { ok: true, row };
-}
-
-/** Prefer the declared catalog name, then the plugin's credential copy; never show the raw manifest id. */
-export function pluginDisplayName({ plugin, cardTitles = [] }: { plugin: AddonSummary; cardTitles?: readonly string[] }): string {
-  const catalog = plugin.name.trim();
-  if (catalog && catalog !== plugin.id) return catalog;
-  const title = cardTitles.map(label => label.trim()).find(label => label && label !== plugin.id);
-  if (title) return title;
-  const formatted = titleCaseFromPluginId({ pluginId: plugin.id.replaceAll('.', '-') });
-  return formatted === plugin.id ? 'API keys' : formatted;
 }
 
 /** Reuse the scoped status page; only overflow needs the paginated inventory. */
