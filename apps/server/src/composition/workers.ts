@@ -25,7 +25,7 @@ import { alertEvaluationJob, alertEvaluationPayloadSchema, evaluateAlerts, alert
 
 const idlePollMs = 5000;
 /** Short, because a newly queued job waits up to this long after an idle look. */
-const idleOutboxMs = 1000;
+const idleOutboxTicks = 3;
 const payloadSchema = z.strictObject({ publicationId: idSchema, submissionId: idSchema });
 const formJobSchema = z.strictObject({ handler: z.literal('forms.accept'), operationId: idSchema, idempotencyKey: idSchema,
     argumentsDigest: z.string().regex(/^[a-f0-9]{64}$/), payload: payloadSchema });
@@ -294,11 +294,12 @@ export function createFormWorkers(required: {
     let running = false;
     let creativeCursor: string | undefined;
     let creativeIdleUntil = 0;
-    let outboxIdleUntil = 0;
-    /** Looking for work writes (recovery and claim), so the pump rests briefly after finding none. */
+    let outboxRestTicks = 0;
+    /** Looking for work writes (recovery and claim), so the pump rests about a second after finding none.
+     * Counted in ticks: a frozen or stepped-back clock must not stop the pump. */
     async function pollOutbox(): Promise<void> {
-        if (required.clock.now({}) < outboxIdleUntil) return;
-        if ((await processOne()).kind === 'idle') outboxIdleUntil = required.clock.now({}) + idleOutboxMs;
+        if (outboxRestTicks > 0) { outboxRestTicks -= 1; return; }
+        if ((await processOne()).kind === 'idle') outboxRestTicks = idleOutboxTicks;
     }
     /** One due operation and one projection per tick; keep pagination across ticks, including empty outbox ticks.
      * @complexity O(1) bounded service calls; no second queue or concurrent worker. */

@@ -314,11 +314,10 @@ describe('shared generation completion', () => {
             expect(f.native.prepare('SELECT COUNT(*) AS count FROM job').get()).toEqual({ count: 0 });
         } finally { await f.close(); }
     });
-    it('waits a second before asking an empty outbox for work again', async () => {
+    it('rests an empty outbox for three ticks, even when the clock does not move', async () => {
         const f = await fixture();
         try {
-            let now = f.clock.now({}); let claims = 0;
-            Object.assign(f.clock, { now: () => now });
+            let claims = 0;
             const transaction = f.database.unit.transaction.bind(f.database.unit);
             Object.assign(f.database.unit, { transaction: (input: Parameters<typeof transaction>[0]) => { claims += 1; return transaction(input); } });
             const creative = f.services.creative!;
@@ -328,9 +327,9 @@ describe('shared generation completion', () => {
             value({ result: f.workers.start({}) });
             await f.tick();
             const first = claims;
-            await f.tick(); now += 999; await f.tick();
+            await f.tick(); await f.tick(); await f.tick();
             expect(claims).toBe(first);
-            now += 1; await f.tick();
+            await f.tick();
             expect(claims).toBeGreaterThan(first);
         } finally { await f.close(); }
     });
