@@ -368,7 +368,7 @@ describe('shared generation completion', () => {
             const creative = f.services.creative!;
             creative.service = { ...creative.service, async pollDue() {
                 polls += 1;
-                return { ok: false, error: { code: 'unavailable', message: 'Generation runtime unavailable' } };
+                return { ok: false, error: { code: 'unavailable', message: 'Generation runtime unavailable', retryable: false } };
             } };
             value({ result: f.workers.start({}) });
             await f.tick(); await f.tick(); now += 4999; await f.tick();
@@ -688,7 +688,7 @@ describe('real feature catalog composition', () => {
             const target = { pluginId: 'unknown-plugin', connectionId: 'fixture-connection', accountId: '123', dailyBudget: budget, expectedExposure: budget };
             const unknown = { ...plan, targets: [target] };
             const known = { ...plan, targets: [{ ...target, pluginId: addon.id }] };
-            const save = ({ operationId, input }: { operationId: string; input: unknown }) =>
+            const save = ({ operationId, input }: { operationId: string; input: ToolCall['input'] }) =>
                 tools.dispatch({ context: f.owner, call: { name: 'om_campaign_save_local', operationId, input } });
             for (const [operationId, extra] of [['cost', { targetCostPerLead: budget }], ['offer', { offer: 'Spring offer' }]] as const) {
                 expect(await save({ operationId, input: { campaign: unknown, ...extra } }))
@@ -1373,7 +1373,7 @@ it('renames a document that is in no folder by title alone and keeps its other d
             filename: 'brief.csv', kind: 'document', contentTypes: ['image/png'] }) });
         const assetId = staged.record.id;
         const kept = { alt: 'Alternative', caption: 'Caption', credit: 'Credit' };
-        const update = ({ operationId, details }: { operationId: string; details: object }) =>
+        const update = ({ operationId, details }: { operationId: string; details: Record<string, string> }) =>
             f.tools.dispatch({ context: f.owner, call: { name: 'om_media_update_details', operationId, input: { assetId, details } } });
         expect(await update({ operationId: 'describe', details: { title: 'brief', ...kept } })).toMatchObject({ ok: true, value: { status: 'completed' } });
         expect(await update({ operationId: 'rename', details: { title: 'Signed brief' } })).toMatchObject({
