@@ -73,7 +73,7 @@ export function useApprovalCard(required: ApprovalCardProps) {
   const draft = reviewed?.arguments.tool === postGuardName ? postGuardSchema.safeParse(reviewed.arguments.input).data : undefined;
   const expired = parsed.ok && now >= parsed.value.expiresAt;
   return {
-    valid: parsed.ok, buttons, capEdit, draft, reviewTitle: reviewed?.reviewTitle, reviewFacts: reviewed?.reviewFacts, plain: Boolean(shareReview),
+    valid: parsed.ok, buttons, capEdit, draft, readableArguments: readableArguments({ card: reviewed }), reviewTitle: reviewed?.reviewTitle, reviewFacts: reviewed?.reviewFacts, plain: Boolean(shareReview),
     title: resolvedTitle({ parsed, shareReview, t }),
     classification: t(parsed.ok ? parsed.value.classification : "unavailable"), argumentsText: approvalArgumentsText({ card: parsed.ok ? parsed.value : undefined, t }),
     operationId: parsed.ok ? parsed.value.operationId : "", digest: parsed.ok ? parsed.value.argumentsDigest : "",
@@ -82,6 +82,11 @@ export function useApprovalCard(required: ApprovalCardProps) {
     statusText: statusText({ status, expired, sample: required.sample, t }),
   };
 }
+/** Chat settings are already summarized in plain words by approvalArgumentsText. */
+function readableArguments({ card }: { card?: ConfirmationCard }) {
+  return card && card.arguments.tool !== 'om_assistant_settings_set' ? card.arguments : undefined;
+}
+
 function decisionStatus({ result }: { result: Awaited<ReturnType<StudioApiPort['approve']>> | undefined }) {
   if (result?.ok) return 'recorded';
   return result?.error.code === 'unauthenticated' ? 'signed_out' : 'failed';

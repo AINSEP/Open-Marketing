@@ -357,6 +357,10 @@ select.jini-select.jini-input {
 .approval-review-facts { display:grid; gap:var(--jini-space-2); margin-block:var(--jini-space-3) }
 .approval-review-facts dt { font-weight:600 }
 .approval-review-facts dd { margin:0 }
+.approval-arguments { display:grid; gap:var(--jini-space-2); margin-block:var(--jini-space-3); min-width:0 }
+.approval-arguments dt { font-weight:600 }
+.approval-arguments dd { margin:0; overflow-wrap:anywhere; white-space:pre-wrap }
+.approval-arguments :is(ol,dl) { margin-block:var(--jini-space-1); padding-inline-start:var(--jini-space-4, 16px) }
 .approval-card pre {
   font-size:var(--jini-font-size-xs);
   color:var(--jini-text);
