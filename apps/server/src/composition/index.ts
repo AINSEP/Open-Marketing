@@ -505,7 +505,7 @@ export async function bootServer(required: {
         // The assistant migrations supply these table types on the existing kernel; this assertion opens no second kernel.
         const chatKernel = database.kernel as unknown as KyselyKernel<AssistantDatabase>;
         const eventReads = bindAssistantEventReads({ kernel: chatKernel });
-        const conversations = createConversations({ eventReads, db: campaignDb, kernel: chatKernel, ids: required.ids, observer: required.observer, integrations, addons: resources.addons, cliInventory: input => agentCliInventory({ agent: resources.agent, refresh: input.refresh, providerEnv: input.providerEnv }),
+        const conversations = createConversations({ eventReads, storedCharts: { chartOperations: eventReads.chartOperations, clock: required.clock, ids: required.ids }, db: campaignDb, kernel: chatKernel, ids: required.ids, observer: required.observer, integrations, addons: resources.addons, cliInventory: input => agentCliInventory({ agent: resources.agent, refresh: input.refresh, providerEnv: input.providerEnv }),
             closeLiveChat: input => resources.agent?.closeLiveChat(input) ?? Promise.resolve({ ok: true, value: undefined }),
             stores: ({ scope }) => createSqliteChatStore({ kernel: chatKernel, scope, clock: { nowMs: () => required.clock.now({}) } }) });
         const exactSecrets = serverFailureSecrets({ env: required.env, ownerToken: credentials.value.token, sessionTokens: [bootstrapToken, studioToken, mcpToken] });
@@ -526,7 +526,7 @@ export async function bootServer(required: {
         const model = { exactSecrets, usage: { db: campaignDb, ids: required.ids }, credentials: bindModelCredentials({ integrations, persistence, addons: resources.addons }), upstream: required.io.modelUpstream ?? createModelUpstream({ fetch }) };
         const surfaceExchanges = createSurfaceExchangeStore({ scheduler: { schedule: required.io.schedule },
             clock: { nowMs: () => required.clock.now({}) }, idGenerator: { newId: () => required.ids.next({}) }, defaultChannel: 'mcp-ui' }, { idleTtlMs: ownerQuestionMs, maxLifetimeMs: ownerQuestionMs });
-        resources.frontend = createFrontendSessions({ surfaceExchanges, observer: required.observer, clock: required.clock, ids: required.ids, schedule: required.io.schedule, randomToken: required.io.randomToken,
+        resources.frontend = createFrontendSessions({ surfaceExchanges, storedCharts: eventReads, observer: required.observer, clock: required.clock, ids: required.ids, schedule: required.io.schedule, randomToken: required.io.randomToken,
             authorize: input => input.context.principal.kind === 'owner' ? scopedOwnerAuthority({ context: input.context, expected: context! })
                 : resources.agent?.authorize(input) ?? localFailure({ message: 'Agent authority unavailable' }),
             disconnected: async input => { await resources.tools?.cancel(input); } });

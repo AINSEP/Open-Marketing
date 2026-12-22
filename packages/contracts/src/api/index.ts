@@ -119,6 +119,26 @@ export const boundedJsonSchema = z.unknown()
  .pipe(z.json())
  .refine(value => new TextEncoder().encode(JSON.stringify(value)).length <= 65536, "JSON exceeds 64 KiB");
 
+/** Count declared components across create/update messages without interpreting vendor wire data.
+ * @complexity O(1) time/space per message; component bodies are not traversed here.
+ */
+function surfaceComponentCount(required: { message: z.infer<typeof boundedJsonSchema> }): number {
+ const message = required.message;
+ if (typeof message !== "object" || message === null || Array.isArray(message)) return 0;
+ return [message.createSurface, message.updateComponents].reduce<number>((total, body) => {
+  if (typeof body !== "object" || body === null || Array.isArray(body)) return total;
+  return total + (Array.isArray(body.components) ? body.components.length : 0);
+ }, 0);
+}
+
+/** A2UI v1.0 transport envelope. Jini owns message, catalog, props and component-tree validation.
+ * Transport bounds: depth 16 and 64 KiB per envelope, 100 declared components in total.
+ */
+export const a2uiSurfacePayloadSchema = z.strictObject({ type: z.literal("a2ui"), surfaceId: idSchema, invocationId: idSchema, runId: idSchema, frontendSessionId: idSchema, version: z.literal("v1.0"), messages: z.array(boundedJsonSchema).min(1).max(100) })
+ .refine(value => value.messages.reduce<number>((total, message) => total + surfaceComponentCount({ message }), 0) <= 100, "Surface exceeds 100 components")
+ .refine(value => boundedJsonSchema.safeParse(value).success, "Surface exceeds JSON limits");
+export type A2uiSurfacePayload = z.infer<typeof a2uiSurfacePayloadSchema>;
+
 /** A tool's JSON Schema document. No byte or description limit: vendor catalogs ship large schemas.
  * The only bound is nesting depth 64, a stack guard for the recursive parsers and Ajv compile;
  * one pathological schema then drops only its own tool, never the catalog.
@@ -255,7 +275,7 @@ export type ConversationSummary = z.infer<typeof conversationSummarySchema>;
 export const conversationCursorSchema = z.string().min(1).max(8192);
 export const conversationListSchema = z.strictObject({ items: z.array(conversationSummarySchema).max(100), cursor: conversationCursorSchema.nullable() });
 export type ConversationList = z.infer<typeof conversationListSchema>;
-export const conversationSchema = z.strictObject({ conversation: conversationSummarySchema, messages: z.array(chatMessageSchema).max(100), cursor: conversationCursorSchema.nullable() });
+export const conversationSchema = z.strictObject({ conversation: conversationSummarySchema, messages: z.array(chatMessageSchema).max(100), surfaces: z.array(a2uiSurfacePayloadSchema).max(20).optional(), cursor: conversationCursorSchema.nullable() });
 export type Conversation = z.infer<typeof conversationSchema>;
 export const conversationReadSchema = z.strictObject({ conversationId: idSchema, limit: z.number().int().min(1).max(100), cursor: conversationCursorSchema.optional() });
 export type ConversationRead = z.infer<typeof conversationReadSchema>;

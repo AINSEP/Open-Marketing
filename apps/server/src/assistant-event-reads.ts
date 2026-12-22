@@ -11,6 +11,7 @@ export interface AssistantEventReads {
  byIdentity(required: { runId: string; sequence: number; eventId: string }): Promise<string | undefined>;
  latestCliEvent(required: Scope & { conversationId: string; messageId: string; runtimeId: string | undefined; model: string }): Promise<string | undefined>;
  approvalCardRefs(required: Scope & { runIds: readonly string[] }): Promise<readonly { runId: string; cardId: string }[]>;
+ chartOperations(required: Scope & { conversationId: string }): Promise<readonly unknown[]>;
  usageEvidence(required: UsageScope): Promise<readonly Record<string, unknown>[]>;
 }
 
@@ -48,6 +49,21 @@ export function bindAssistantEventReads(required: { kernel: Pick<KyselyKernel<un
     WHERE r.owner_id=${ownerId} AND r.workspace_id=${workspaceId} AND e.run_id IN (${sql.join(runIds)})
     AND e.event='tool_requested' AND json_extract(e.data,'$.payload.type')='confirmation'
     GROUP BY e.run_id, cardId ORDER BY r.expires_at DESC, MAX(e.cursor) DESC LIMIT 50`);
+  },
+  async chartOperations({ ownerId, workspaceId, conversationId }) {
+   const rows = await kernel.query(sql<{ call: string; result: string }>`SELECT
+    json_extract(request.data, '$.payload.call') AS call, json_extract(receipt.data, '$.payload.result') AS result
+    FROM om_assistant_runs r JOIN ai_chat_messages m ON m.id = r.message_id
+    JOIN jini_event_log_entries request ON request.run_id = r.run_id
+    JOIN jini_event_log_entries receipt ON receipt.run_id = r.run_id AND receipt.cursor > request.cursor
+     AND json_extract(receipt.data, '$.payload.operationId') = json_extract(request.data, '$.payload.call.operationId')
+    WHERE r.owner_id = ${ownerId} AND r.workspace_id = ${workspaceId} AND r.conversation_id = ${conversationId}
+      AND request.event = 'tool_requested' AND receipt.event = 'tool_result'
+      AND json_extract(request.data, '$.payload.call.name') IN ('assistant_render_ui', 'assistant_chart_surface')
+      AND json_extract(receipt.data, '$.payload.result.status') = 'completed'
+      AND json_extract(receipt.data, '$.payload.result.output.status') = 'rendered'
+    ORDER BY m.position DESC, receipt.cursor DESC LIMIT 100`);
+   return rows.reverse().map(row => ({ call: JSON.parse(row.call) as unknown, result: JSON.parse(row.result) as unknown }));
   },
   usageEvidence: required => kernel.query(sql<Record<string, unknown>>`SELECT r.run_id, json_extract(r.settings_json,'$.settings.mode') AS mode,
  COUNT(CASE WHEN u.kind='intent' THEN 1 END) AS intents, COUNT(CASE WHEN u.kind='completion' THEN 1 END) AS receipts,

@@ -76,6 +76,25 @@ it('loads a saved conversation and passes its identity into the next shared run'
  await f.session.send({ text: 'continue' }); expect(requests).toEqual(['chat']);
  await f.session.newConversation(); expect(f.session.getSnapshot().conversationId).toBeNull(); expect(f.session.getSnapshot().messages).toEqual([]); f.session.dispose();
 });
+it('restores a chart from the saved conversation with its original surface identity', async () => {
+ const surfaceId = 'saved-chart';
+ const surface = { type: 'a2ui' as const, version: 'v1.0' as const, surfaceId, runId: 'original-run',
+  invocationId: 'original-invocation', frontendSessionId: 'original-session', messages: [
+   { version: 'v1.0', createSurface: { surfaceId, catalogId: 'lab', dataModel: {} } },
+   { version: 'v1.0', updateComponents: { surfaceId, components: [{ id: 'root', component: 'chart.spec',
+    spec: { kind: 'bar', categoryKey: 'stage', series: [{ key: 'clicks' }], data: [{ stage: 'Search', clicks: 12 }] } }] } },
+  ] };
+ const f = fixture({ api: { async conversation() { return { ok: true, value: {
+  conversation: { conversationId: 'chat', title: 'Saved chat', createdAt: 1000, updatedAt: 1000 },
+  messages: [{ id: 'saved', role: 'assistant', text: 'Here is the chart.', runId: surface.runId }],
+  surfaces: [surface], cursor: null,
+ } }; } } });
+ try {
+  await f.session.selectConversation({ conversationId: 'chat' });
+  expect(f.session.getSnapshot().surfaces).toEqual([surface]);
+ } finally { f.session.dispose(); }
+});
+
 it('displays actual tool completion and resolves a run-bound inline card', async () => {
  const f = fixture(); const snapshot = await f.api.snapshot({}); if (!snapshot.ok) throw new Error('Fixture snapshot unavailable');
  const card = snapshot.value.cards[0];

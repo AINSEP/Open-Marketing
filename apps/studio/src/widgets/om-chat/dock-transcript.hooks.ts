@@ -124,7 +124,14 @@ export function savedMessages(required: { state: ChatState; sample?: boolean }):
     createdAt: message.createdAt, startedAt: message.startedAt, endedAt: message.endedAt, runId: message.runId, runStatus: message.runStatus,
     events: savedMessageEvents({ message, sample: required.sample }) }));
   const slots: AgentEvent[] = [...(required.state.mcpSurfaces ?? []).map(surface => ({ kind: 'ext' as const, name: 'mcp-ui', data: surface.resource })),...required.state.cards.map(card => ({ kind: 'ext' as const, name: 'om.approval', data: { id: card.cardId } })),
-    ...required.state.surfaces.map(surface => ({ kind: 'ext' as const, name: a2uiSlotName, data: surfaceSlotData(surface) }))];
+    ];
+  const byRun = new Map(messages.filter(message => message.role === 'assistant' && message.runId).map(message => [message.runId, message]));
+  for (const surface of required.state.surfaces) {
+    const slot = { kind: 'ext' as const, name: a2uiSlotName, data: surfaceSlotData(surface) };
+    const message = byRun.get(surface.anchorRunId ?? surface.runId);
+    if (message) message.events = [...(message.events ?? [{ kind: 'text', text: message.content }]), slot];
+    else slots.push(slot);
+  }
   if (!slots.length) return messages;
   const last = messages.findLast(message => message.role === 'assistant');
   if (!last) return [...messages, { id: 'om-extensions', role: 'assistant', content: '', events: slots }];
@@ -186,7 +193,12 @@ function ApprovalRecord({ active, cardId, host }: { active?: ConfirmationCard; c
 function SurfaceSlot(required: { render: ExtEventRenderProps; host: TranscriptHost; providers?: ChartProviderRegistry }) {
   const state = usePortSnapshot(required.host.session);
   const id = slotIdentity({ data: required.render.events.at(-1) });
-  const surface = state.surfaces.find(item => a2uiSlotId(item) === id);
+  const slot = state.surfaces.find(item => a2uiSlotId(item) === id);
+  const surface = useMemo(() => {
+    if (!slot) return;
+    const { anchorRunId: _anchorRunId, ...payload } = slot;
+    return payload;
+  }, [slot]);
   return surface ? createElement(A2uiSurface, { surface, api: required.host.api, runtime: required.host.runtime, providers: required.providers, chartsLoading: required.host.chartsLoading,
     siteProvider: required.host.siteProvider,
     acknowledgementEnabled: required.host.session.currentRun()?.runId === surface.runId,

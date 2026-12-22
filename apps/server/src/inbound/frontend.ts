@@ -7,7 +7,8 @@ import { a2uiSurfacePayloadSchema, boundedJsonSchema, idSchema, parseBoundary, s
 import type { AssistantRunRequest, CallContext, ClockPort, IdPort, ObserverPort, Outcome } from '@open-marketing/contracts';
 import type { HttpRequest, HttpResponse } from '../ports.js';
 import { prepareUiSurface, type UiFrontendPort } from '../ui-tools.js';
-import { createLiveChartSurfaces } from '../chart-surfaces.js';
+import type { AssistantEventReads } from '../assistant-event-reads.js';
+import { createLiveChartSurfaces, surfaceHasChart } from '../chart-surfaces.js';
 import { localFailure } from '../composition/local-auth.js';
 import type { WorkspaceProjection } from '../om-tools/projection-invalidation.js';
 
@@ -55,6 +56,7 @@ function frame(required: { value: unknown }): Uint8Array {
  */
 export function createFrontendSessions(required: {
     observer?: ObserverPort;
+    storedCharts?: Pick<AssistantEventReads, 'chartOperations'>;
     surfaceExchanges?: Pick<SurfaceExchangeStore, 'deliver'>;
     clock: ClockPort; ids: IdPort; schedule: Schedule; randomToken(required: Record<string, never>): string;
     authorize(required: { context: CallContext }): Outcome<void>;
@@ -199,6 +201,12 @@ export function createFrontendSessions(required: {
         return result.ok ? parseBoundary({ schema: surfaceAcknowledgementSchema, input: result.value }) : result;
     }
 
+    async function restoreCharts({ session, context, conversationId }: Binding): Promise<void> {
+        if (!required.storedCharts || !conversationId) return;
+        const operations = await required.storedCharts.chartOperations({ ...context.scope, conversationId });
+        session.charts.restore({ conversationId, operations });
+    }
+
     const frontend: UiFrontendPort = {
         page(input) { return invocation({ ...input, value: ({ invocationId, binding }) => {
             if (!binding.session.capabilities.has(input.name)) return localFailure({ code: 'unavailable', message: 'Frontend does not serve this page capability' });
@@ -209,6 +217,8 @@ export function createFrontendSessions(required: {
         } }); },
         async render(input) {
             const binding = liveBinding(input);
+            if (binding.ok && surfaceHasChart({ messages: input.messages }))
+                await restoreCharts(binding.value);
             const result = await relaySurface(input);
             if (binding.ok && binding.value.conversationId && result.ok)
                 binding.value.session.charts.remember({ conversationId: binding.value.conversationId, result: result.value, messages: input.messages });
@@ -221,6 +231,7 @@ export function createFrontendSessions(required: {
             if (!binding.ok) return binding;
             const { session, conversationId } = binding.value;
             if (!conversationId) return localFailure({ code: 'unavailable', message: 'No live conversation is bound to this run' });
+            await restoreCharts(binding.value);
             if (input.input.action === 'read') return session.charts.read({ conversationId, surfaceId: input.input.surfaceId });
             return session.charts.applyEdit({ conversationId, edit: input.input, replace: replacement => {
                 const messages = prepareUiSurface({ ...required, input: { components: replacement.components }, surfaceId: replacement.surfaceId });

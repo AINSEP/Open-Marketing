@@ -139,25 +139,7 @@ export const frontendResultSchema = z.discriminatedUnion("status", [
  z.strictObject({ status: z.literal("failed"), invocationId: idSchema, runId: idSchema, frontendSessionId: idSchema, error: appErrorSchema }),
 ]);
 export type FrontendResult = z.infer<typeof frontendResultSchema>;
-/** Count declared components across create/update messages without interpreting vendor wire data.
- * @complexity O(1) time/space per message; component bodies are not traversed here.
- */
-function surfaceComponentCount(required: { message: z.infer<typeof boundedJsonSchema> }): number {
- const message = required.message;
- if (typeof message !== "object" || message === null || Array.isArray(message)) return 0;
- return [message.createSurface, message.updateComponents].reduce<number>((total, body) => {
-  if (typeof body !== "object" || body === null || Array.isArray(body)) return total;
-  return total + (Array.isArray(body.components) ? body.components.length : 0);
- }, 0);
-}
-
-/** A2UI v1.0 transport envelope. Jini owns message, catalog, props and component-tree validation.
- * Transport bounds: depth 16 and 64 KiB per envelope, 100 declared components in total.
- */
-export const a2uiSurfacePayloadSchema = z.strictObject({ type: z.literal("a2ui"), surfaceId: idSchema, invocationId: idSchema, runId: idSchema, frontendSessionId: idSchema, version: z.literal("v1.0"), messages: z.array(boundedJsonSchema).min(1).max(100) })
- .refine(value => value.messages.reduce<number>((total, message) => total + surfaceComponentCount({ message }), 0) <= 100, "Surface exceeds 100 components")
- .refine(value => boundedJsonSchema.safeParse(value).success, "Surface exceeds JSON limits");
-export type A2uiSurfacePayload = z.infer<typeof a2uiSurfacePayloadSchema>;
+export { a2uiSurfacePayloadSchema, type A2uiSurfacePayload } from '../api/index.js';
 /** Rendered is an explicit browser acknowledgement, never inferred from silence. */
 export const surfaceAcknowledgementSchema = z.discriminatedUnion("status", [
  z.strictObject({ status: z.literal("sent"), surfaceId: idSchema, invocationId: idSchema, runId: idSchema, frontendSessionId: idSchema }),
