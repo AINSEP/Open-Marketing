@@ -146,7 +146,8 @@ it('opens from chat, lists enabled credentials, validates and saves through toke
     expect(modal.getByRole('link', { name: 'Open Plugins' }).getAttribute('href')).toBe('#/addons/agent-plugins');
 
     const input = modal.getByLabelText<HTMLInputElement>('Access key');
-    const save = modal.getByRole('button', { name: 'Save' });
+    const save = modal.getByRole<HTMLButtonElement>('button', { name: 'Save' });
+    expect(save.disabled).toBe(true);
     expect(input.type).toBe('password');
     const reveal = modal.getByRole('button', { name: 'Show Access key' });
     expect(reveal.parentElement).toBe(input.parentElement);

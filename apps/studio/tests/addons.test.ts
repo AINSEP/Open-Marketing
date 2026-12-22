@@ -548,6 +548,7 @@ it('renders declared OAuth extras and posts them while clearing private inputs b
   const service = within(await screen.findByRole('listitem', { name: 'Sample OAuth service' }));
   await waitFor(() => expect(service.getByText('Client configuration required')).toBeDefined());
   fireEvent.click(service.getByText('OAuth client configuration'));
+  expect(service.getByRole<HTMLButtonElement>('button', { name: 'Save client configuration' }).disabled).toBe(true);
   fireEvent.change(service.getByLabelText('Client ID'), { target: { value: 'fixture-client' } });
   fireEvent.change(service.getByLabelText('Client secret'), { target: { value: 'fixture-private-client' } });
   fireEvent.change(service.getByLabelText('Tenant ID'), { target: { value: 'tenant-fixture' } });

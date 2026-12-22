@@ -9,6 +9,7 @@ import { PluginLogo } from '../../shared/ui/index.js';
 import { cardFields, submitOAuthClient } from '../../shared/integrations/credential-form.js';
 import { useApiKeysDialog, useKeyForm } from './ApiKeysDialog.hooks.js';
 import type { KeysHost, UpdateKey } from './ApiKeysDialog.hooks.js';
+import { useFilledForm } from '../../shared/integrations/filled-form.hooks.js';
 import { pluginDisplayName } from './api-keys.rules.js';
 import type { KeyCard, KeysRow, KeysRowFailure } from './api-keys.rules.js';
 
@@ -76,13 +77,14 @@ function KeyForm(props: FormProps) {
   const t = useT();
   const { card, saved } = props.row;
   const form = useKeyForm({ ...props, addons: props.api.addons! });
+  const input = useFilledForm({ fields: form.fields });
   return <section aria-label={card.label}>
     <p className="om-keys-status"><KeyStatus saved={saved} /> <CardHelp card={card} /></p>
-    <form onSubmit={form.submit} data-private="true" data-agent-private="true">
+    <form {...input.form} onSubmit={form.submit} data-private="true" data-agent-private="true">
       <fieldset disabled={form.busy || !form.fields.length || !card.actionSupported}>
         <CredentialFields fields={form.fields} onBlur={card.saveKind === 'api-key' && !card.tokenPattern ? form.checkFormat : undefined} />
         {form.warning && <p role="status">{t('Double-check the API key format.')}</p>}
-        <Button type="submit" className="primary-button" agentHandle={false}>{t('Save')}</Button>
+        <Button type="submit" className="primary-button" agentHandle={false} disabled={!input.filled}>{t('Save')}</Button>
       </fieldset>
     </form>
     {form.outcome && <Notice outcome={{ ...form.outcome, message: t(form.outcome.message) }} />}
@@ -121,11 +123,13 @@ function OAuthSection(props: RowProps & { oauth?: KeyCard; client?: KeyCard }) {
 
 function OAuthClientForm(props: { card: CredentialCard; busy: boolean; saveClient: ReturnType<typeof usePluginOAuth>['saveClient'] }) {
   const t = useT();
-  return <form onSubmit={submitOAuthClient(props)} data-private="true" data-agent-private="true">
+  const fields = cardFields({ ...props, prefix: 'api-keys-' });
+  const input = useFilledForm({ fields });
+  return <form {...input.form} onSubmit={submitOAuthClient(props)} data-private="true" data-agent-private="true">
     <p className="om-keys-status"><KeyStatus saved={false} /> <CardHelp card={props.card} /></p>
     <fieldset disabled={props.busy}>
-      <CredentialFields fields={cardFields({ ...props, prefix: 'api-keys-' })} />
-      <Button type="submit" className="primary-button" agentHandle={false}>{t('Save')}</Button>
+      <CredentialFields fields={fields} />
+      <Button type="submit" className="primary-button" agentHandle={false} disabled={!input.filled}>{t('Save')}</Button>
     </fieldset>
   </form>;
 }

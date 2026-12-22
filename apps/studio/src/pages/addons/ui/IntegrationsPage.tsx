@@ -110,13 +110,19 @@ function CardAction({ row }: { row: PluginCardRow }) {
         {row.challenge && <OAuthHandoff url={row.challenge.authorizationUrl} name={row.label} copyLink={row.copyLink} />}</div>
       {row.card && <ApprovalCard key={row.card.cardId} card={row.card} api={row.api} runtime={row.runtime} sample={false} />}
     </div>;
-    case 'oauth-client': return <><form onSubmit={row.saveClient} data-private="true" data-agent-private="true">
-      <CredentialFields fields={row.fields} /><div className="integration-actions"><button type="submit" disabled={row.busy}>{t('Save client configuration')}</button><button type="button" onClick={row.clearClient} disabled={row.busy} data-action="integrations_oauth_client_clear">{t('Clear client configuration')}</button></div>
-    </form><AddonApproval operation={row.clear} /></>;
+    case 'oauth-client': return <ClientForm {...row} />;
     case 'api-key': case 'app-credentials': return <TokenForm {...row} />;
     case 'plugin-secret': return <PluginSecretForm {...row} />;
     default: return <p>{t('Setup unavailable on this server.')}</p>;
   }
+}
+/** Save stays off while the form is empty; clearing a stored configuration has its own button. */
+function ClientForm(row: PluginCardRow) {
+  const t = useT();
+  const input = useFilledForm({ fields: row.fields });
+  return <><form {...input.form} onSubmit={row.saveClient} data-private="true" data-agent-private="true">
+    <CredentialFields fields={row.fields} /><div className="integration-actions"><button type="submit" disabled={row.busy || !input.filled}>{t('Save client configuration')}</button><button type="button" onClick={row.clearClient} disabled={row.busy} data-action="integrations_oauth_client_clear">{t('Clear client configuration')}</button></div>
+  </form><AddonApproval operation={row.clear} /></>;
 }
 /** Save stays off while the form is empty; a stored token is replaced, never read back into it. */
 function TokenForm(row: PluginCardRow) {
