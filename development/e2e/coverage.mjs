@@ -198,12 +198,21 @@ async function appearanceChoices({ scope, page }) {
   await page.locator('html[data-admin-theme="om-ink"][data-accent="violet"]').waitFor();
 }
 
-async function loadedTabs({ scope, expected }) {
+// The Jini Connectors page brings its own view tabs. They carry no Studio tab id, so they are listed by name.
+const connectorViews = ['Connectors', 'Marketplace'];
+const pageViews = { connections: connectorViews, '/connect': connectorViews };
+
+async function loadedTabs({ scope, expected, views = [] }) {
   const tabs = scope.getByRole('tab');
-  await until({ label: 'mounted Studio tab inventory', check: async () => (await tabs.count()) >= expected.length });
-  const actual = [];
-  for (const tab of await tabs.all()) actual.push(await tab.getAttribute('data-tab-id'));
+  await until({ label: 'mounted Studio tab inventory', check: async () => (await tabs.count()) >= expected.length + views.length });
+  const actual = [], named = [];
+  for (const tab of await tabs.all()) {
+    const id = await tab.getAttribute('data-tab-id');
+    if (id === null) named.push((await tab.textContent()).trim());
+    else actual.push(id);
+  }
   assert.deepEqual(actual.sort(), expected.sort(), 'Studio tab inventory differs');
+  assert.deepEqual(named, views, 'Page view tabs differ');
 }
 
 async function mountTab({ scope, id }) {
@@ -224,7 +233,7 @@ async function routeCoverage({ session: { page, origin }, audit, capture }, { ro
   const scope = page.locator('main[data-agent-page=' + JSON.stringify(aliases[route] ?? route) + ']');
   await page.goto(origin + '/#' + route);
   await routeLandmark({ scope, route }).waitFor();
-  await loadedTabs({ scope, expected: Object.keys(tabs) });
+  await loadedTabs({ scope, expected: Object.keys(tabs), views: pageViews[route] });
   if (audit) await audit({ scope, label: route });
   if (capture) await capture({ scope, label: route });
   for (const [id, behavior] of Object.entries(tabs))
