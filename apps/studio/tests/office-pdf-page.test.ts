@@ -58,6 +58,12 @@ it.each(['', '   ', '.pdf', ' .PDF '])('asks for a name instead of saving %j', a
     expect(run).not.toHaveBeenCalled();
 });
 
+it.each(['Q1/Q2 plan', 'Q1\\Q2 plan', 'x'.repeat(241)])('says what is wrong with the name %j before saving', async name => {
+    const { run, connection, changed } = renaming();
+    await expect(renamePdf({ connection, changed, id: 'unfiled', name })).rejects.toThrow("PDF names can't include / or \\");
+    expect(run).not.toHaveBeenCalled();
+});
+
 it('leaves out only the share toggle, since the assistant already reads every Library PDF', () => {
     const scope = { root: { ownerDocument: { documentElement: { lang: 'en' } } }, t: (key: string) => key };
     const { IconButton } = pdfUiSlots(scope as unknown as Parameters<typeof pdfUiSlots>[0]);

@@ -115,12 +115,21 @@ function nextPdfView({ previous, changes }: { previous: PdfViewState; changes: P
 
 const renamedMedia = z.object({ createdAt: z.string() });
 
+/** The Library refuses these as a document title, in words that do not say which part of the name is wrong. */
+function documentTitle({ name }: { name: string }) {
+    const title = name.trim().replace(/\.pdf$/iu, '').trim();
+    if (!title) throw failure({ code: 'invalid-data', message: 'Enter a name for this PDF.' });
+    if (title.length > 240 || /[\\/\p{Cc}]/u.test(title)) {
+        throw failure({ code: 'invalid-data', message: "PDF names can't include / or \\ and can be at most 240 characters." });
+    }
+    return title;
+}
+
 /** Sends the title alone: the Library keeps the fields left out, and no lookup can miss a PDF that is in no folder. */
 export async function renamePdf({ connection, changed, id, name }: {
     connection: Pick<PieceConnection, 'api' | 'runtime' | 'signal'>; changed: { emit(): void }; id: string; name: string;
 }) {
-    const title = name.trim().replace(/\.pdf$/iu, '').trim();
-    if (!title) throw failure({ code: 'invalid-data', message: 'Enter a name for this PDF.' });
+    const title = documentTitle({ name });
     const saved = renamedMedia.parse(await runOfficeTool({ ...connection, name: 'om_media_update_details', input: { assetId: id, details: { title } } }));
     changed.emit();
     return { id, name: title + '.pdf', created: saved.createdAt, status: 'local' as const, pages: null, signing: { fields: 0, pending: 0 } };
