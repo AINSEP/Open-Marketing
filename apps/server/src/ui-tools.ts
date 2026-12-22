@@ -5,6 +5,7 @@ import { findCapabilityInputError } from '@jini-ai/core/contracts/capabilities';
 import { A2UI_DISPLAY_ONLY_PROPERTY, createA2uiInterpreter, createLabCatalog, flattenRenderTree } from '@jini-ai/protocol/a2ui';
 import type { Catalog, ComponentInstance } from '@jini-ai/protocol/a2ui';
 import { describeComponentTool, searchComponentsTool } from '@jini-ai/mcp';
+import { CHART_SPEC_COMPONENT_ID, chartSpecSchema } from '@jini-ai/ui/charts';
 import { toJsonSchemaCompat } from '@modelcontextprotocol/sdk/server/zod-json-schema-compat.js';
 import { boundedJsonSchema, chatDisplayActionHandle, chatDisplaySchema, chatWatchPreferenceHandle, epochSchema, idSchema, moneySchema, parseBoundary, studioPageToolIds, studioToolFailureText, themePackActionSchema, themePackCapability, surfaceAcknowledgementSchema, toolDescriptorSchema, watchPreferenceSchema } from '@open-marketing/contracts';
 import type { CallContext, ClockPort, IdPort, Outcome, SurfaceAcknowledgement } from '@open-marketing/contracts';
@@ -78,6 +79,9 @@ export function createUiCatalog(required: Record<string, never>): Catalog {
 export function prepareUiSurface(required: { input: unknown; surfaceId: string; clock: ClockPort; ids: IdPort }): Outcome<readonly unknown[]> {
     const parsed = checkedRenderInput({ input: required.input });
     if (!parsed.ok) return parsed;
+    const missingColumn = parsed.value.components.map(component => missingHeatmapColumn({ component })).find(key => key !== undefined);
+    if (missingColumn !== undefined) return localFailure({ code: 'invalid_input',
+        message: studioToolFailureText.heatmapColumnPrefix + missingColumn + studioToolFailureText.heatmapColumnSuffix });
     const catalog = createUiCatalog({});
     const messages = [
         { version: 'v1.0', createSurface: { surfaceId: required.surfaceId, catalogId: catalog.catalogId, dataModel: {},
@@ -93,6 +97,16 @@ export function prepareUiSurface(required: { input: unknown; surfaceId: string; 
             return localFailure({ code: 'invalid_input', message: 'Jini rejected the surface wire, component or props' });
     }
     return checkedSurfaceTree({ interpreter, surfaceId: required.surfaceId, componentCount: parsed.value.components.length, messages });
+}
+
+const neutralChart = z.object({ component: z.literal(CHART_SPEC_COMPONENT_ID), spec: z.unknown() });
+
+function missingHeatmapColumn({ component }: { component: unknown }): string | undefined {
+    const chart = neutralChart.safeParse(component).data;
+    if (!chart) return;
+    const spec = chartSpecSchema.safeParse(chart.spec).data;
+    if (spec?.kind !== 'heatmap') return;
+    return spec.series.find(({ key }) => !spec.data.some(row => typeof row[key] === 'number'))?.key;
 }
 
 /** Reject missing/cyclic references and expansion beyond the declared rendering bounds. */

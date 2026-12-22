@@ -93,8 +93,8 @@ export function chartOption(input: OptionsInput): EChartsOption {
       formatter: ({ name, value }) => name + ': ' + formatValue({ value }) },
   }] };
   const showLegend = spec.series.length > 1 && spec.kind !== 'combo';
-  const axes = cartesian({ input, theme, categories, top, bottom: showLegend || spec.kind === 'heatmap' ? 37 : 7 });
-  if (spec.kind === 'heatmap') return heatmap({ spec, base: { ...base, ...axes }, theme });
+  if (spec.kind === 'heatmap') return heatmap({ input, base, theme, categories, top });
+  const axes = cartesian({ input, theme, categories, top, bottom: showLegend ? 37 : 7 });
   return { ...base, ...axes, legend: { ...legend({ theme }), show: showLegend },
     tooltip: { ...base.tooltip, trigger: 'axis', axisPointer: { type: 'shadow', shadowStyle: { color: theme.palette[0], opacity: 0.06 } } },
     series: spec.series.map((item, index) => cartesianSeries({
@@ -229,17 +229,46 @@ function donutTooltip({ element, formatValue, percent }: { element: HTMLElement;
   };
 }
 
-/** Bound extrema and retain a nonzero visual range for empty/all-zero heatmaps. */
-function heatmap({ spec, base, theme }: { spec: Spec; base: EChartsOption; theme: ReturnType<typeof appearance> }): EChartsOption {
-  const data = spec.series.flatMap((item, y) => spec.data.map((row, x) => [x, y, row[item.key] as number]));
-  const values = data.map(cell => cell[2]!);
-  const labels = spec.series.map(item => item.label ?? item.key);
+function longHeatmapKey({ spec }: { spec: Spec }): string | undefined {
+  if (spec.series.length !== 1) return;
+  const metric = spec.series[0]!.key;
+  const keys = Object.keys(spec.data[0] ?? {}).filter(key => key !== spec.categoryKey && key !== metric);
+  const categorical = keys.filter(key => spec.data.every(row => typeof row[key] === 'string'));
+  if (categorical.length === 1) return categorical[0];
+  return categorical.find(key => key.toLowerCase() === spec.axes?.y?.label?.toLowerCase());
+}
+
+function heatmapCells({ spec, categories }: { spec: Spec; categories: string[] }) {
+  const key = longHeatmapKey({ spec });
+  if (!key) return {
+    categories,
+    labels: spec.series.map(item => item.label ?? item.key),
+    data: spec.series.flatMap((item, y) => spec.data.map((row, x) => [x, y, row[item.key] as number])),
+  };
+  const ys = spec.data.map(row => row[key] as string);
+  const x = new Map([...new Set(categories)].map((label, index) => [label, index]));
+  const y = new Map([...new Set(ys)].map((label, index) => [label, index]));
+  const metric = spec.series[0]!.key;
+  return {
+    categories: [...x.keys()], labels: [...y.keys()],
+    data: spec.data.map((row, index) => [x.get(categories[index]!)!, y.get(ys[index]!)!, row[metric] as number]),
+  };
+}
+
+/** Bound extrema and retain a nonzero visual range for all-zero heatmaps. */
+function heatmap({ input, base, theme, categories, top }: {
+  input: OptionsInput; base: EChartsOption; theme: Theme; categories: string[]; top: number;
+}): EChartsOption {
+  const { spec } = input;
+  const cells = heatmapCells({ spec, categories });
+  const axes = cartesian({ input, theme, categories: cells.categories, top, bottom: 37 });
+  const values = cells.data.map(cell => cell[2]!);
   const name = axisNames({ spec }).y;
-  return { ...base,
-    yAxis: { type: 'category', data: labels, axisLabel: { color: theme.axis },
+  return { ...base, ...axes,
+    yAxis: { type: 'category', data: cells.labels, axisLabel: { color: theme.axis },
       ...axisTitle({ name, theme, limit: 200 }) },
     visualMap: { min: Math.min(0, ...values), max: Math.max(1, ...values), bottom: 0, orient: 'horizontal',
       calculable: false, textStyle: { color: theme.text }, inRange: { color: [theme.surface, theme.palette[0]!] } },
-    series: [{ type: 'heatmap', data }],
+    series: [{ type: 'heatmap', data: cells.data }],
   };
 }

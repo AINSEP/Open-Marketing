@@ -52,12 +52,15 @@ export const studioToolFailureText = {
  query: '. Use navigation.open with a tab.',
  component: '].props. Put fields directly beside id and component.',
  chartFallback: 'The chart could not be rendered. Studio displays its data as a table fallback.',
+ heatmapColumnPrefix: 'Heatmap column "',
+ heatmapColumnSuffix: '" must contain numeric values.',
 } as const;
 
 export const phoneValidationReason = 'needs a valid number with an area code or country code';
 
 const studioToolFailureReasonSchema = z.union([
  z.literal(studioToolFailureText.chartFallback),
+ z.templateLiteral([studioToolFailureText.heatmapColumnPrefix, z.string().regex(/^[\p{L}\p{N}_. -]{1,120}$/u), studioToolFailureText.heatmapColumnSuffix]),
  z.templateLiteral(['Invalid ', z.enum(['query', 'query.tab']), studioToolFailureText.query]),
  z.templateLiteral(['Invalid components[', z.string().regex(/^[0-9]{1,2}$/), studioToolFailureText.component]),
 ]);

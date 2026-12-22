@@ -84,6 +84,31 @@ it('maps every heatmap cell with stable row and column indices', () => {
     visualMap: { min: -1, max: 3 },
   }); instance.destroy({});
 });
+const revenueHeatmap: Partial<ChartSpec> = {
+  kind: 'heatmap', categoryKey: 'day', series: [{ key: 'revenue', label: 'Revenue' }],
+  axes: { y: { label: 'Channel' } },
+  data: [
+    { day: '2026-12-19', channel: 'Search', revenue: 125 },
+    { day: '2026-12-19', channel: 'Social', revenue: 0 },
+    { day: '2026-12-20', channel: 'Search', revenue: 75 },
+  ],
+};
+
+it('plots long heatmap rows at unique day and channel coordinates', () => {
+  const instance = mount({ element: element(), theme, spec: spec({ overrides: revenueHeatmap }) });
+  expect(vendor.setOption.mock.lastCall![0]).toMatchObject({
+    xAxis: { data: ['2026-12-19', '2026-12-20'] },
+    yAxis: { data: ['Search', 'Social'], name: 'Channel' },
+    series: [{ data: [[0, 0, 125], [0, 1, 0], [1, 0, 75]] }],
+  });
+  instance.destroy({});
+});
+
+it('names a heatmap metric without numeric values before mounting', () => {
+  const input = spec({ overrides: { ...revenueHeatmap, data: [{ day: '2026-12-19', channel: 'Search' }] } });
+  expect(() => mount({ element: element(), theme, spec: input })).toThrow(/revenue/);
+  expect(vendor.init).not.toHaveBeenCalled();
+});
 it.each<Partial<ChartSpec>>([
   { kind: 'pie' }, { kind: 'pie', series: [{ key: 'b' }] }, { series: [] }, { categoryKey: undefined }, { series: Array.from({ length: 17 }, () => ({ key: 'a' })) },
   { data: [{ date: 'x', a: 1, b: null }] }, { data: [{ date: 'x', a: 1, b: '2' }] },
