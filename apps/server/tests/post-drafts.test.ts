@@ -2,13 +2,17 @@ import { readFileSync } from 'node:fs';
 import Database from 'better-sqlite3';
 import { expect, it } from 'vitest';
 import type { CallContext, UnitOfWork } from '@open-marketing/contracts';
-import { bindPostDrafts } from '../src/composition/post-drafts.js';
+import { draftProblem } from '../src/composition/organic-schedules.js';
+import { insertSchedule, settleSchedule } from '../src/composition/organic-schedule-store.js';
+import { bindPostDrafts, linkDraft, unlinkDraft } from '../src/composition/post-drafts.js';
+import { fitsToolOutput } from '../src/om-tool-schema.js';
 
 const context = { scope: { ownerId: 'owner', workspaceId: 'workspace' } } as CallContext;
 
 function fixture() {
     const native = new Database(':memory:');
-    native.exec(readFileSync(new URL('../migrations/0016_post_drafts.sql', import.meta.url), 'utf8'));
+    for (const migration of ['0010_organic_schedules', '0016_post_drafts'])
+        native.exec(readFileSync(new URL('../migrations/' + migration + '.sql', import.meta.url), 'utf8'));
     const session = { async query<Row>({ text, values = [] }: { text: string; values?: unknown[] }) {
         const statement = native.prepare(text);
         const parameters = Object.fromEntries(values.map((value, index) => [String(index + 1), value]));
@@ -16,7 +20,8 @@ function fixture() {
         return { rows: [] as Row[], rowCount: statement.run(parameters).changes };
     } };
     const unit = { transaction: ({ work }: { work(input: { session: typeof session }): unknown }) => work({ session }) } as unknown as UnitOfWork;
-    return bindPostDrafts({ unit, clock: { now: () => 1000 } });
+    let now = 1000;
+    return { ...bindPostDrafts({ unit, clock: { now: () => now++ } }), session };
 }
 
 it('saves a draft without a publisher and refuses an older copy', async () => {
@@ -36,4 +41,36 @@ it('deletes only the reviewed revision', async () => {
     expect(await drafts.remove({ context, key: { draftId: 'draft-one', revision: 2 } })).toMatchObject({ ok: false, error: { code: 'conflict' } });
     expect(await drafts.remove({ context, key: { draftId: 'draft-one', revision: 1 } })).toMatchObject({ ok: true, value: { deleted: true } });
     expect(await drafts.list({ context })).toMatchObject({ ok: true, value: { items: [] } });
+});
+
+it('pages through long drafts newest first without passing the tool output limit', async () => {
+    const drafts = fixture();
+    for (let index = 0; index < 10; index += 1)
+        await drafts.save({ context, operationId: 'draft-' + index, request: { text: String(index).repeat(10_000) } });
+    const seen: string[] = [];
+    let cursor: string | undefined;
+    do {
+        const page = await drafts.list({ context, ...(cursor ? { cursor } : {}) });
+        if (!page.ok) throw new Error(page.error.message);
+        expect(fitsToolOutput({ value: page.value })).toBe(true);
+        seen.push(...page.value.items.map(item => item.draftId));
+        cursor = page.value.cursor ?? undefined;
+    } while (cursor);
+    expect(seen).toEqual(Array.from({ length: 10 }, (_, index) => 'draft-' + (9 - index)));
+});
+
+it('holds one queued post per draft until that post is cancelled', async () => {
+    const drafts = fixture();
+    const { session } = drafts;
+    await drafts.save({ context, operationId: 'draft-one', request: { text: 'Caption' } });
+    const key = { scheduleId: 'schedule-one', revision: 1 };
+    const data = { publisher: { tool: 'publish', connectionId: 'connection', accountId: 'account', arguments: { text: 'Caption' } },
+        scheduledAt: 5000, timeZone: 'UTC', publisherRevision: 'one', draftId: 'draft-one' };
+    await insertSchedule({ context, session, ...key, jobId: 'job', state: 'scheduled', data });
+    await linkDraft({ context, session, draftId: 'draft-one', scheduleId: key.scheduleId });
+    expect(await draftProblem({ context, session, draftId: 'draft-one' })).toMatchObject({ error: { code: 'conflict' } });
+    await settleSchedule({ context, session, key, state: 'cancelled' });
+    await unlinkDraft({ context, session, scheduleId: key.scheduleId });
+    expect(await drafts.get({ context, draftId: 'draft-one' })).toEqual({ ok: true, value: expect.not.objectContaining({ scheduleId: expect.anything() }) });
+    expect(await draftProblem({ context, session, draftId: 'draft-one' })).toBeUndefined();
 });

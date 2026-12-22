@@ -88,6 +88,15 @@ function future(input: { deps: Dependencies; scheduledAt: number }): Outcome<voi
         : localFailure({ code: 'invalid_input', message: 'Choose a future scheduled time.' });
 }
 
+/** A draft holds one queued post at a time, so cancelling it cannot hide another. */
+export async function draftProblem(input: Parameters<typeof readDraft>[0]) {
+    const draft = await readDraft(input);
+    if (!draft) return localFailure<never>({ code: 'invalid_input', message: 'That post draft no longer exists.' });
+    const linked = draft.scheduleId ? await readSchedule({ ...input, scheduleId: draft.scheduleId }) : null;
+    return linked?.state === 'scheduled' || linked?.state === 'awaiting_approval' ? localFailure<never>({ code: 'conflict',
+        message: 'This draft is already queued. Cancel that post first, or save a copy as a new draft.' }) : undefined;
+}
+
 /** Compose a post intent on the only existing leased outbox. The due worker presents an exact
  * card through the ordinary dispatcher. A scheduled or queued post has not been published. */
 export function bindOrganicSchedules(deps: Dependencies) {
@@ -105,8 +114,8 @@ export function bindOrganicSchedules(deps: Dependencies) {
         return deps.unit.transaction({ work: async ({ session }) => {
             const prior = await readSchedule({ ...input, ...key, session });
             if (prior) return localFailure<never>({ code: 'conflict', message: 'Schedule ID is already in use.' });
-            if (data.draftId && !await readDraft({ ...input, session, draftId: data.draftId }))
-                return localFailure<never>({ code: 'invalid_input', message: 'That post draft no longer exists.' });
+            const blocked = data.draftId ? await draftProblem({ ...input, session, draftId: data.draftId }) : undefined;
+            if (blocked) return blocked;
             const job = await queue({ ...input, key, data, session });
             if (!job.ok) return job;
             const row = { ...key, jobId: job.value.jobId, data, state: 'scheduled' as const };

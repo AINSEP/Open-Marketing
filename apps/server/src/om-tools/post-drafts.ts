@@ -11,7 +11,7 @@ Use when: You want to keep captions or a planned post for later, or no publisher
 Don't use when: The post should be queued for review with a connected publisher — use om_posts_schedule instead.
 Arguments: Give text. channel, mediaAssetIds, plannedAt with timeZone are optional. To change a draft, give its draftId and revision from om_posts_draft_list.
 Returns: The saved draft with draftId and revision.
-Side effects: Writes a local draft. It never posts.
+Side effects: Writes a local draft. It never posts. Editing a draft that has a scheduleId does not change the queued post: tell the user, and change that post with om_posts_reschedule or om_posts_cancel.
 Fails when: The draft changed or was deleted (conflict) or the text is empty (invalid_input)`,
             policy: 'write', schema: saveDraftInput, invoke: ({ context, value, operationId }) => operationId
                 ? drafts.save({ context, request: value, operationId }) : Promise.resolve(localFailure({ code: 'invalid_input', message: 'Draft operation ID is required.' })) }),
@@ -21,7 +21,7 @@ Fails when: The draft changed or was deleted (conflict) or the text is empty (in
 Use when: You want to find a draft to read, change, schedule or delete.
 Don't use when: You want posts already queued for review — use om_posts_list instead.
 Arguments: The default page size is 20. Continue using the returned cursor.
-Returns: A page of drafts in items. A draft with scheduleId is already queued.
+Returns: Drafts in items, newest first; pass cursor back for the next page. A draft with scheduleId has been queued.
 Side effects: None; read-only.
 Fails when: The pagination input is invalid (invalid_input) or the drafts cannot be read (unavailable)`,
             policy: 'read', schema: listDraftsInput, invoke: ({ context, value }) => drafts.list({ context, ...value }) }),
@@ -37,7 +37,8 @@ Side effects: Removes the local draft. Media and queued posts are kept.
 Fails when: The draft changed (conflict) or it cannot be found during review (unavailable)`,
             async prepareReview({ context, value }) {
                 const found = await drafts.get({ context, draftId: value.draftId });
-                return found ? workspaceItemReview({ title: 'Delete this post draft?', name: found.text.slice(0, 80), kind: 'Post draft' })
+                if (!found.ok) return found;
+                return found.value ? workspaceItemReview({ title: 'Delete this post draft?', name: found.value.text.slice(0, 80), kind: 'Post draft' })
                     : localFailure({ message: 'This draft no longer exists.' });
             },
             invoke: ({ context, value }) => drafts.remove({ context, key: value }) }),

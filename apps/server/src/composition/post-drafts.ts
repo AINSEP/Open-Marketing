@@ -1,6 +1,8 @@
+import { decodeKeysetCursor, encodeKeysetCursor } from '@jini-ai/core/keyset-cursor';
 import type { CallContext, ClockPort, Outcome, SqlSession, UnitOfWork } from '@open-marketing/contracts';
 import { epochSchema, idSchema, pageQuerySchema } from '@open-marketing/contracts';
 import { z } from 'zod';
+import { fitsToolOutput } from '../om-tool-schema.js';
 import { localFailure } from './local-auth.js';
 import { reviewTime } from './organic-schedule-types.js';
 
@@ -60,6 +62,26 @@ function contained<T>(work: { run(): Promise<Outcome<T>> }): Promise<Outcome<T>>
     return work.run().catch(() => localFailure({ message: 'Post drafts are unavailable. List the drafts before retrying.' }));
 }
 
+function pagePosition({ cursor }: { cursor?: string }) {
+    if (cursor === undefined) return { updatedAt: Number.MAX_SAFE_INTEGER, draftId: '' };
+    try {
+        const { createdAt, id } = decodeKeysetCursor({ cursor });
+        return { updatedAt: Date.parse(createdAt), draftId: id };
+    } catch { return undefined; }
+}
+
+function pageOf({ drafts, count }: { drafts: PostDraft[]; count: number }) {
+    const items = drafts.slice(0, count);
+    const last = items.at(-1);
+    return { items, cursor: last && drafts.length > count ? encodeKeysetCursor({ createdAt: new Date(last.updatedAt).toISOString(), id: last.draftId }) : null };
+}
+
+function fittingPage({ drafts, limit }: { drafts: PostDraft[]; limit: number }) {
+    let count = Math.min(limit, drafts.length);
+    while (count > 1 && !fitsToolOutput({ value: pageOf({ drafts, count }) })) count -= 1;
+    return pageOf({ drafts, count });
+}
+
 /** Post drafts need no publisher and are never queued, so saving one can never post it. */
 export function bindPostDrafts({ unit, clock }: { unit: UnitOfWork; clock: ClockPort }) {
     async function insert(input: InSession & { draftId: string; data: Content }) {
@@ -81,13 +103,15 @@ export function bindPostDrafts({ unit, clock }: { unit: UnitOfWork; clock: Clock
             ? insert({ ...input, session, draftId: input.operationId, data })
             : update({ ...input, session, key: { draftId, revision: current! }, data }) });
     }
+    /** Newest first. A page holds as many rows as the tool output can carry, and always at least one. */
     async function list(input: Scoped & { limit?: number; cursor?: string }) {
+        const after = pagePosition({ cursor: input.cursor });
+        if (!after) return localFailure<never>({ code: 'invalid_input', message: 'That cursor is not valid. List the drafts again without one.' });
         const limit = input.limit ?? 20;
         const result = await unit.transaction({ work: ({ session }) => session.query({
-            text: 'SELECT ' + projection + ' FROM server_post_draft WHERE owner_id=$1 AND workspace_id=$2 AND draft_id>$3 ORDER BY draft_id LIMIT $4',
-            values: [...scope(input), input.cursor ?? '', limit + 1] }) });
-        const items = result.rows.slice(0, limit).map(row => decode({ row }));
-        return { ok: true as const, value: { items, cursor: result.rows.length > limit ? items.at(-1)!.draftId : null } };
+            text: 'SELECT ' + projection + ' FROM server_post_draft WHERE owner_id=$1 AND workspace_id=$2 AND (updated_at<$3 OR (updated_at=$3 AND draft_id<$4)) ORDER BY updated_at DESC, draft_id DESC LIMIT $5',
+            values: [...scope(input), after.updatedAt, after.draftId, limit + 1] }) });
+        return { ok: true as const, value: fittingPage({ drafts: result.rows.map(row => decode({ row })), limit }) };
     }
     async function remove(input: Scoped & { key: DraftKey }) {
         return unit.transaction({ work: async ({ session }) => {
@@ -101,7 +125,8 @@ export function bindPostDrafts({ unit, clock }: { unit: UnitOfWork; clock: Clock
     return {
         save: (input: Parameters<typeof save>[0]) => contained({ run: () => save(input) }),
         list: (input: Parameters<typeof list>[0]) => contained({ run: () => list(input) }),
-        get: (input: Scoped & { draftId: string }) => unit.transaction({ work: ({ session }) => readDraft({ ...input, session }) }),
+        get: (input: Scoped & { draftId: string }) => contained({ run: async () => ({ ok: true as const,
+            value: await unit.transaction({ work: ({ session }) => readDraft({ ...input, session }) }) }) }),
         remove: (input: Parameters<typeof remove>[0]) => contained({ run: () => remove(input) }),
     };
 }
