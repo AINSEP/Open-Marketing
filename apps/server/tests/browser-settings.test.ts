@@ -201,6 +201,39 @@ it('shows the owner which browser the automatic choice uses', async () => {
     } finally { await browser.dispose(); }
 });
 
+it('uses Playwright within two seconds while AINSEP is installed but not connected, and notices a later connection', async () => {
+    vi.useFakeTimers();
+    onTestFinished(() => { vi.useRealTimers(); });
+    const db = ownerSettingsDb();
+    const owner: CallContext = { scope: { ownerId: 'owner', workspaceId: 'workspace' }, principal: { kind: 'owner', ownerId: 'owner' }, correlationId: 'browser', traceId: 'browser' };
+    const unavailable = async () => ({ ok: false as const, error: { code: 'unavailable' as const, message: 'Fixture port', retryable: false } });
+    let time = 0;
+    let connected = false;
+    let checks = 0;
+    // A closed Chrome: the companion's answer never arrives.
+    const tabs = async () => { checks++; return connected ? { ok: true, value: { tabs: [] } } : new Promise<never>(() => {}); };
+    const create = () => ({ tabs, capabilities() {}, stop: unavailable, look: unavailable, act: unavailable, handoff: unavailable, async dispose() {} });
+    const browser = bindBrowser({ db, stateRoot: '/unused', env: {}, ids: { next: () => 'id' }, clock: { now: () => time }, audit: { record: unavailable },
+        media: { uploadImage: unavailable, readImage: unavailable },
+        plugins: { browserDriver: async ({ pluginId }) => ({ ok: true, value: { revision: 'fixture', create,
+            descriptor: { ...descriptor, settings: { fields: [] } },
+            ...(pluginId === 'ainsep-browser' && { probe: () => 'installed' }) } }) } });
+    const chosen = () => browser.tools.effectiveBackend!({ context: owner, settings: { backendPluginId: 'browser-playwright', stopped: false, sites: {} } });
+    try {
+        let settled: string | null | undefined;
+        const first = chosen().then(result => { settled = result.backendPluginId; });
+        await vi.advanceTimersByTimeAsync(2_000);
+        expect(settled).toBe('browser-playwright');
+        await first;
+        connected = true;
+        time = 29_999;
+        expect(await chosen()).toMatchObject({ backendPluginId: 'browser-playwright' });
+        expect(checks).toBe(1);
+        time = 30_000;
+        expect(await chosen()).toMatchObject({ backendPluginId: 'ainsep-browser' });
+    } finally { await browser.dispose(); }
+});
+
 it('rejects non-owner browser ingress as forbidden browser.owner_only', async () => {
     const db = ownerSettingsDb();
     const unavailable = async () => ({ ok: false as const, error: { code: 'unavailable' as const, message: 'Fixture port', retryable: false } });
