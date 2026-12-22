@@ -191,8 +191,12 @@ describe('slide charts from Library spreadsheets', () => {
     } }));
 
     it('says which row is not a number', async () => withOffice({ work: async ({ office }) => {
-        expect(await chart({ office })).toMatchObject({ ok: false, error: { code: 'invalid_input', message: 'The value on row 3 must be a number.' } });
-    }, csv: 'Campaign,Spend\nSpring launch,1250\nRetargeting,$430\n' }));
+        expect(await chart({ office })).toMatchObject({ ok: false, error: { code: 'invalid_input', message: 'The value on row 3, column 2 must be a number. Found "n/a".' } });
+    }, csv: 'Campaign,Spend\nSpring launch,1250\nRetargeting,n/a\n' }));
+
+    it('reads amounts written with a currency sign', async () => withOffice({ work: async ({ office }) => {
+        expect(await chart({ office })).toMatchObject({ ok: true, value: { points: [{ value: 1250 }, { value: 430 }] } });
+    }, csv: 'Campaign,Spend\nSpring launch,"$1,250"\nRetargeting,$430\n' }));
 
     it('names the sheets a file has when the chart asks for another', async () => withOffice({ work: async ({ office }) => {
         expect(await chart({ office, source: { worksheet: 'Totals' } })).toMatchObject({ ok: false,
