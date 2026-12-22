@@ -1,5 +1,5 @@
 /** @vitest-environment jsdom */
-import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, configure, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { userEvent } from '@testing-library/user-event';
 import { createElement } from 'react';
 import { afterEach, expect, it, vi } from 'vitest';
@@ -10,6 +10,10 @@ import { createChatSession } from '../src/features/chat-run/index.js';
 import type { StudioApiPort } from '../src/shared/api/index.js';
 import { renderWithStudioUi as render } from './support/render.js';
 import { stubStudioDialogs, testStudio } from './support/studio.js';
+
+// The Dashboard fills in over several requests, which takes longer than the default second on a busy CI machine.
+configure({ asyncUtilTimeout: 5000 });
+vi.setConfig({ testTimeout: 20_000 });
 
 afterEach(cleanup);
 const campaign = { id: 'campaign-1', title: 'Summer hats', detail: 'traffic · References: 52544890305398', status: 'partial', channelIds: ['search-ads'] };

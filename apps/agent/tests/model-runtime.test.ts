@@ -295,6 +295,7 @@ it.each([
     { code: 'invalid_input' as const, message: 'Invalid components[0].props. Put fields directly beside id and component.' },
     { code: 'unavailable' as const, message: 'The chart could not be rendered. Studio displays its data as a table fallback.' },
     { code: 'invalid_input' as const, message: 'Missing: image, link' },
+    { code: 'invalid_input' as const, message: '"decks" is not a Studio page. Read navigation.list for the page IDs.' },
     { code: 'invalid_input' as const, message: 'externalAccountId: must not be empty' },
     { code: 'forbidden' as const, message: 'Image source blocked by outbound policy' },
     { code: 'forbidden' as const, message: 'The ad account is halted.' },

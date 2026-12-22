@@ -68,6 +68,7 @@ const queries = [
     ["Change the caption and credit on my photo.", "om_media_update_details"],
     ["Empty all the deleted files from the library trash.", "om_media_empty_trash"],
     ["Who's in my saved group of repeat customers?", "om_audience_segment_members"],
+    ["Text everyone tagged VIP.", "om_message_send"],
     ["Save a group of recent prospects with the VIP label.", "om_audience_segment_save"],
     ["Find my old chat about summer ads.", "om_conversations_list"],
     ["Start a fresh chat for this campaign.", "om_conversations_create"],
