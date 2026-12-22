@@ -8,7 +8,7 @@ import { createDaemonAttachmentUploader } from '@jini-ai/chat/react/chat-pane';
 import type { ComposerCapabilityProjection } from '@jini-ai/admin/screens/plugins/composer-capabilities';
 import type { ChatPaneAgentSelection, ChatPaneProps } from '@jini-ai/chat/react/chat-pane';
 import type { AppError } from '@open-marketing/contracts';
-import { chatAttachmentSchema, addonZipExtension, addonPackageMaxBytes, chatUploadKind, chatDocumentMaxBytes, chatImageMaxBytes, chatMaxAttachments, chatMaxAttachmentBytes, chatMaxImages } from '@open-marketing/contracts';
+import { chatAttachmentSchema, addonPackageMaxBytes, chatUploadKind, chatDocumentMaxBytes, chatImageMaxBytes, chatMaxAttachments, chatMaxAttachmentBytes, chatMaxImages } from '@open-marketing/contracts';
 import { usePortSnapshot } from '../../shared/ui/index.js';
 import type { ChatSession, ChatState } from '../../features/chat-run/index.js';
 import { localizedChatTransport, localizeChatRunNotice, type WatchMode } from '../../features/chat-run/index.js';
@@ -17,6 +17,7 @@ import { useStudioChartProviders } from '../../features/chart-providers/index.js
 import type { StudioChartHost, ChartProviderRegistry } from '../../features/chart-providers/index.js';
 import type { useStudioRuntimeInventory } from './runtime-inventory.hooks.js';
 import { useOMChatRuntime } from './OMChatRuntime.hooks.js';
+import { openSentAttachment } from './restored-attachment-preview.js';
 import { useTokenPaste } from './token-paste.hooks.js';
 import { useChatDisplay } from './chat-display.hooks.js';
 import { useDockDraft } from './dock-draft.hooks.js';
@@ -174,6 +175,8 @@ export function useOMChatPane(required: OMChatPaneProps & { providers?: ChartPro
       uploader.cleanupAttempted.delete(batchId);
     }
   };
+  const previewReplay = useRef(false);
+  const [previewError, setPreviewError] = useState('');
   // Jini's composer has no host removal callback. Queued messages use the pane's cancellation action.
   const click = (event: MouseEvent<HTMLElement>): void => {
     const target = event.target as Element;
@@ -184,16 +187,7 @@ export function useOMChatPane(required: OMChatPaneProps & { providers?: ChartPro
       setOverLimit(null);
     }
     // A restored Jini chip has no in-memory File. Use the saved message's scoped document ID.
-    const sent = target.closest('.jini-message-attachment-chip');
-    const row = sent?.closest<HTMLElement>('.jini-message-user[data-message-id]');
-    if (row && sent) {
-      const index = Array.from(row.querySelectorAll('.jini-message-attachment-chip')).indexOf(sent);
-      const attachment = state.messages.find(message => message.id === row.dataset.messageId)?.attachments?.[index];
-      if (attachment?.kind === 'file' && !addonZipExtension.test(attachment.name) && required.api.media) {
-        event.stopPropagation();
-        window.open(required.api.media.contentUrl({ id: attachment.path }), '_blank', 'noopener');
-      }
-    }
+    openSentAttachment({ event, messages: state.messages, media: required.api.media, replay: previewReplay, onError: ({ message }) => setPreviewError(message) });
     tokenPaste.click(event);
   };
   const reply = useDockReplyPreferences(required);
@@ -251,14 +245,15 @@ export function useOMChatPane(required: OMChatPaneProps & { providers?: ChartPro
   } satisfies ChatPaneProps;
   return { hasOpened: opened, binding, voice: draft.voice, folderLimit, keys, keysCapture, state, busy, pane, runtime, panelRef, watch, fab, keyDown, click, history, registry, settings, display, composerCapabilities, refreshAddons, reply,
     chooseAnother: () => panelRef.current?.querySelector<HTMLElement>('.jini-runtime-trigger')?.click(),
-    attachmentNotice: overLimit?.quota === quota ? t(overLimit.message) : '',
+    attachmentNotice: overLimit?.quota === quota ? t(overLimit.message) : previewError,
     secureText: t(state.secureNotice ?? '', state.secureNoticeVars), navigationText: navigationText({ state, t }), statusNotice: localizeChatRunNotice({ message: statusNotice({ state }), t }), modeText: state.notice === 'Assistant selection could not be saved.' ? t(state.notice) : runtime.notice };
 }
 
 /** Keep Jini's attachment error and retry state, with an actionable message for a rejected PDF. */
 function attachmentUploadError({ file, error, t }: { file: File; error: AppError; t: I18nContextValue['t'] }): AppError {
   if (error.code !== 'invalid_input' || !/\.pdf$/i.test(file.name)) return error;
-  return { ...error, message: t('This PDF could not be read. Choose a readable PDF and try again.') };
+  // Keep the server's real cause after the friendly lead; the lead alone hides why the PDF failed.
+  return { ...error, message: [t('This PDF could not be read. Choose a readable PDF and try again.'), error.message].filter(Boolean).join(' ') };
 }
 
 /** Check every file before the first POST. Server byte inspection remains authoritative. */

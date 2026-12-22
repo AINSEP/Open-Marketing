@@ -71,11 +71,10 @@ it('observes outcome/correlation and contains throwing telemetry', async () => {
   const throwing = createMediaLibrary(ports, { observer: { observe() { throw new Error('Telemetry failed'); } } });
   expect(await throwing.recordProvenance({ context, link: { provenance } })).toEqual({ ok: true, value: undefined });
 });
-it('dependency exceptions become explicit unavailable outcomes with no driver details', async () => {
+it('dependency exceptions become explicit unavailable outcomes that keep the cause', async () => {
   const { ports } = serviceFixture(); ports.media.list = vi.fn().mockRejectedValue(new Error('secret driver information'));
   const result = await createMediaLibrary(ports).list({ context, query: { limit: 1 } });
-  expect(result).toMatchObject({ ok: false, error: { code: 'unavailable', retryable: false } });
-  expect(JSON.stringify(result)).not.toContain('secret');
+  expect(result).toMatchObject({ ok: false, error: { code: 'unavailable', message: 'secret driver information', retryable: false } });
 });
 
 it.each(['adapter', 'memory'] as const)('reads only active scoped images within the requested bound / %s', async adapter => {

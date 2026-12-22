@@ -18,6 +18,6 @@ export async function unreadablePdf(required: { bytes: Uint8Array; filename: str
         return undefined;
     } catch (error) {
         if (!(error instanceof DocumentTextExtractionError) || error.code !== 'DOCUMENT_TEXT_FAILED') return undefined;
-        return { code: 'invalid_input', message: 'This PDF could not be read. It may be damaged or password-protected.', retryable: false };
+        return { code: 'invalid_input', message: `The PDF is damaged or password-protected (${error.message})`.slice(0, 1024), retryable: false };
     }
 }

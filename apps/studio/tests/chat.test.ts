@@ -366,7 +366,7 @@ it.each(['Keep my unsent draft', 'fixture' + 'A'.repeat(60)])('retains only safe
   const textarea = document.createElement('textarea'); textarea.className = 'jini-composer-input'; panel.append(textarea);
   const panelRef = { current: panel }, toggle = vi.fn();
   const state = host.props.session.getSnapshot();
-  const hook = renderHook(({ open }) => useDockDraft({ state, open, toggle, panelRef }), { initialProps: { open: true } });
+  const hook = renderHook(({ open }) => useDockDraft({ state, open, toggle, panelRef, available: true }), { initialProps: { open: true } });
   const insertText = vi.fn(); hook.result.current.handle.current = { insertText, addFolders() {} };
   try {
     textarea.value = draft;

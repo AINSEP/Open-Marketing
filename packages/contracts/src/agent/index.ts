@@ -77,6 +77,17 @@ export const toolFailureDetails = {
 } as const;
 
 export const browserDownloadMessage = 'This link starts a file download. Open the browser Downloads folder and attach the file to this chat. Download is starting.';
+/** One line of authored text, so a refusal can carry the site, account or next step. */
+const failureLine = z.string().regex(/^.{1,1000}$/);
+/** A browser refusal must reach the user with its reason: what stopped the action and what to do next. */
+const browserFailureReasonSchema = z.union([
+ z.literal(['Get approval for this exact post before clicking.', 'The post changed after approval. Ask for approval of the updated version before clicking.',
+  'Ask the owner to approve this while they are here.', 'The owner must confirm the posting account.']),
+ z.templateLiteral(['browser.', z.string().regex(/^[a-z_]{1,40}$/)]),
+ z.templateLiteral(['browser.', z.string().regex(/^[a-z_]{1,40}$/), ': ', failureLine]),
+ z.templateLiteral(['Switch to ', failureLine, ' in Chrome, then tell me.']),
+ z.templateLiteral(['Open the account menu on ', failureLine, ' so I can see which account is signed in, then tell me.']),
+]);
 
 export const toolFailureDetailSchema = z.union([
  z.literal([...Object.values(toolFailureDetails), browserDownloadMessage, 'Image source blocked by outbound policy',
@@ -89,6 +100,7 @@ export const toolFailureDetailSchema = z.union([
    'has the wrong type or is missing', 'has an invalid format', phoneValidationReason]),
  ]),
  studioToolFailureReasonSchema,
+ browserFailureReasonSchema,
  z.templateLiteral(['Missing: ', campaignMissingItemSchema, missingCampaignFields]),
 ]);
 
