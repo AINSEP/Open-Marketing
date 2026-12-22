@@ -185,7 +185,10 @@ export interface ServerBootIo extends HttpEffects {
     readonly studioAsset?: StudioAssetSource;
 }
 /** Explicit owned lifecycle returned after successful boot. stop is idempotent and closes SQLite last. */
-export interface BootedServer { readonly studioUrl: string; stop(required: Record<string, never>): Promise<Outcome<void>> }
+export interface BootedServer { readonly studioUrl: string;
+    /** For the process that started the server only. Never log or store the returned link. */
+    renewSignInLink(required: Record<string, never>): string;
+    stop(required: Record<string, never>): Promise<Outcome<void>> }
 interface BootResources { trace?: Awaited<ReturnType<typeof bindSqliteTrace>>; recentEvents?: ReturnType<typeof createRecentEvents>; frontend?: FrontendSessions; tools?: OmTools; addons?: ReturnType<typeof bindBootAddons>; native?: Database.Database; app?: LifecyclePort; confirmations?: ConfirmationExchangePort; workers?: ReturnType<typeof createFormWorkers>; privacy?: ReturnType<typeof bindPrivacy>; agent?: ReturnType<typeof createLocalAgent>; browser?: ReturnType<typeof bindBrowser>; stopped?: Promise<Outcome<void>> }
 
 /** Best-effort low-cardinality lifecycle diagnostics; no credential/token or raw exception details. */
@@ -686,7 +689,8 @@ export async function bootServer(required: {
         const studioUrl = auth.studioUrl({ origin });
         required.io.ready({ studioUrl });
         observeBoot({ ...required, context, operation: 'server.boot', outcome: 'ready' });
-        return { ok: true, value: { studioUrl, stop: () => stopResources({ resources }) } };
+        return { ok: true, value: { studioUrl, renewSignInLink: () => auth.renewLink({ origin, token: required.io.randomToken({}) }),
+            stop: () => stopResources({ resources }) } };
     } catch (error) {
         return failedBoot({ resources, context, observer: required.observer, phase, cause: error });
     }

@@ -27,6 +27,7 @@ import { loadBundledCalendar } from './calendar-package.js';
 import { loadBundledOffice } from './office-package.js';
 import { createWebReader } from './web-reader.js';
 import { processChannel } from './desktop-bridge.js';
+import { serveSignInLinks } from './sign-in-channel.js';
 import { localFailure, localStateRoot, readLocalFile, type LocalFilesystem } from './local-auth.js';
 import { createStudioDevProxy, studioDevUrl } from './studio-dev.js';
 /** The bundled Jini Calendar, loaded through this file's URL import; absent unless OM declares it. */
@@ -180,10 +181,12 @@ async function main(): Promise<void> {
     const observer: ObserverPort = { observe(event) { process.stderr.write(JSON.stringify({ timestamp: clock.now({}), service: 'om-server', ...event }) + '\n'); } };
     let stopping = false;
     let owned: BootedServer | undefined;
+    let stopSignInLinks = () => {};
     /** Node signal ABI; duplicate signals share the idempotent resource stop. */
     async function stop(): Promise<void> {
         stopping = true;
         if (!owned) return;
+        stopSignInLinks();
         const result = await owned.stop({});
         if (!result.ok) { process.stderr.write(result.error.message + '\n'); process.exitCode = 1; }
         process.off('SIGTERM', onSignal);
@@ -199,9 +202,12 @@ async function main(): Promise<void> {
             if (stopping) throw new Error('Startup cancelled');
             process.stdout.write('OM_READY ' + JSON.stringify(value) + '\n');
         } }, { studioDevUrl: devUrl.value });
+    const channel = processChannel({ process });
+    // The browser launcher uses the channel for sign-in links only; it has no in-app browser to drive.
+    const desktop = process.env.OM_SIGNIN_CHANNEL === 'launcher' ? undefined : channel;
     const result = await bootServer({ env: { ...process.env, OM_STATE_ROOT: localStateRoot({ env: process.env, home: homedir() }),
         OM_TIMEZONE: process.env.OM_TIMEZONE ?? Intl.DateTimeFormat().resolvedOptions().timeZone }, io: { ...io, calendar: await bundledCalendar({ projectRoot: io.projectRoot }), office: await bundledOffice({ projectRoot: io.projectRoot }) }, clock, ids, observer },
-        { desktop: processChannel({ process }) });
+        { desktop });
     if (!result.ok) {
         process.off('SIGTERM', onSignal);
         process.off('SIGINT', onSignal);
@@ -210,6 +216,7 @@ async function main(): Promise<void> {
         return;
     }
     owned = result.value;
+    if (channel) stopSignInLinks = serveSignInLinks({ channel, renew: () => result.value.renewSignInLink({}) });
     if (stopping) await stop();
 }
 

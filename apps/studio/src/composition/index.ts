@@ -145,7 +145,7 @@ export function createStudioApp(required: StudioAppDependencies) {
 function StudioSignInRecovery() {
   return createElement('main', null, createElement(Notice, { tone: 'warning', children: createElement(Fragment, null,
     createElement('h1', null, 'Open Marketing restarted. Sign in again'),
-    createElement('p', null, 'Open the new sign-in link from the terminal where Open Marketing is running. If you use the desktop app, quit and reopen it.'),
+    createElement('p', null, 'In the terminal where Open Marketing is running, press Enter and use the new sign-in link. If you use the desktop app, quit and reopen it.'),
     createElement('a', { href: '/signin' }, 'Get sign-in instructions')) }));
 }
 

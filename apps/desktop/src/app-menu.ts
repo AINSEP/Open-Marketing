@@ -12,6 +12,7 @@ export interface MenuActions {
  checkForUpdates?(): void;
  openExternal(required: { url: string }): void;
  openLogsFolder(): void;
+ openInBrowser?(): void;
 }
 
 type Item = MenuItemConstructorOptions;
@@ -46,10 +47,16 @@ function viewMenu(required: { packaged: boolean }): Item {
  ] };
 }
 
+function browserItems(required: { actions: MenuActions }): Item[] {
+ const { openInBrowser } = required.actions;
+ return openInBrowser ? [{ label: "Open in Your Browser", click: () => openInBrowser() }] : [];
+}
+
 function helpMenu(required: { mac: boolean; actions: MenuActions }): Item {
  const own: Item[] = required.mac ? [] : [...checkItems(required), { role: "about" }, separator];
  return { role: "help", submenu: [
   ...own,
+  ...browserItems(required),
   { label: "Open Marketing Website", click: () => required.actions.openExternal({ url: websiteUrl }) },
   { label: "Open Logs Folder", click: () => required.actions.openLogsFolder() },
  ] };
