@@ -65,7 +65,8 @@ function daemonCalendarAllowed({ from, specifier, names }) {
 }
 const daemonRoutineFiles = /^apps\/server\/src\/composition\/(routines|routine-runs|schedule-erasure|scheduler)\.ts$/;
 const daemonRoutineExports = new Set(['createRoutineCommands', 'listRoutineOccurrences', 'Routine', 'RoutineDeliveryPort', 'RoutineJobHandler', 'RoutineRun', 'RoutineService']);
-/** The Jini scheduler only: these files may use its routine service and store, never the agent executor. */
+/** The Jini scheduler only: these files may use its routine service and store, never the agent executor.
+ * @param {{ from: string, specifier: string, names: string[] }} input */
 function daemonRoutineAllowed({ from, specifier, names }) {
  if (!daemonRoutineFiles.test(from)) return false;
  return specifier === '@jini-ai/daemon/routines/sqlite'

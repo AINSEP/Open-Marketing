@@ -180,10 +180,12 @@ it('labels a lifetime budget as the total for the whole flight, with no daily fi
   const { runtime } = testRuntime(); const card = groupedCard({ runtime });
   const [first] = card.arguments.campaign.targets;
   const { dailyBudget: _daily, ...rest } = first;
-  card.arguments.campaign.targets = [{ ...rest, lifetimeBudget: { minorUnits: 10000, currency: 'USD' } }];
-  card.arguments.destinationReviews = [{ state: 'paused', lifetimeBudget: { minorUnits: 10000, currency: 'USD' }, geography: 'US' }];
-  card.arguments.validation = [card.arguments.validation[0]];
-  render(createElement(ApprovalCard, { card, api: createSampleStudioApi({ runtime }), runtime, sample: false }));
+  const lifetimeBudget = { minorUnits: 10000, currency: 'USD' };
+  const lifetimeCard = { ...card, arguments: { ...card.arguments,
+    campaign: { ...card.arguments.campaign, targets: [{ ...rest, lifetimeBudget }] },
+    destinationReviews: [{ state: 'paused', lifetimeBudget, geography: 'US' }],
+    validation: [card.arguments.validation[0]] } };
+  render(createElement(ApprovalCard, { card: lifetimeCard, api: createSampleStudioApi({ runtime }), runtime, sample: false }));
   expect(screen.getByText('Lifetime budget: $100.00 (total for the whole flight)')).toBeDefined();
   expect(screen.queryByText(/Daily budget/)).toBeNull();
 });
