@@ -1,5 +1,5 @@
 {
-  "id": "905",
+  "id": "90-spendcap",
   "why": "Set a daily, weekly and monthly ad-spend cap from chat.",
   "guards": "The cap changes only after the owner accepts the exact card. No campaign or ad account is touched.",
   "surfaces": [
