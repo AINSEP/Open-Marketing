@@ -1,5 +1,6 @@
 export const copyRuFaAr = {
   "ru": {
+    "Some charts from this reply are no longer shown. Ask the assistant to draw them again.": "Некоторые диаграммы из этого ответа больше не показываются. Попросите ассистента нарисовать их снова.",
     "Only images saved in Media can be shown here.": "Здесь можно показывать только изображения, сохранённые в разделе «Медиа».",
     "Add-on install": "Установка дополнения",
     "Install requested": "Установка запрошена",
@@ -143,6 +144,7 @@ export const copyRuFaAr = {
     "Try again with another AI": "Повторить с другим ИИ"
   },
   "fa": {
+    "Some charts from this reply are no longer shown. Ask the assistant to draw them again.": "برخی از نمودارهای این پاسخ دیگر نمایش داده نمی‌شوند. از دستیار بخواهید آن‌ها را دوباره رسم کند.",
     "Only images saved in Media can be shown here.": "اینجا فقط تصاویری که در رسانه ذخیره شده‌اند نمایش داده می‌شوند.",
     "Add-on install": "نصب افزونه",
     "Install requested": "درخواست نصب ثبت شد",
@@ -286,6 +288,7 @@ export const copyRuFaAr = {
     "Try again with another AI": "با هوش مصنوعی دیگری دوباره امتحان کنید"
   },
   "ar": {
+    "Some charts from this reply are no longer shown. Ask the assistant to draw them again.": "لم تعد بعض الرسوم البيانية في هذا الرد معروضة. اطلب من المساعد رسمها مرة أخرى.",
     "Only images saved in Media can be shown here.": "يمكن عرض الصور المحفوظة في الوسائط فقط هنا.",
     "Add-on install": "تثبيت إضافة",
     "Install requested": "طُلب التثبيت",

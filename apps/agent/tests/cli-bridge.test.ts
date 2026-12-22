@@ -1,5 +1,5 @@
 /** Written-only Cloud suite: structural HTTP host and real Jini SDK listener, no CLI inference. */
-import { describe, expect, it, vi } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import { startMcpHttpToolServer } from '@jini-ai/mcp';
 import { postGuardName } from '@open-marketing/contracts';
 import type { AgentPluginUsageItem, ToolDescriptor } from '@open-marketing/contracts';
@@ -131,7 +131,8 @@ it('a failed authenticated listener preflight closes the prepared bridge and fai
  await expect(prepareCliBridge({ tools: [descriptor], signal: new AbortController().signal,
   startHttp: async () => ({ url: 'http://127.0.0.1:39999/mcp', token: 'endpoint-only', async close() { closed++; } }),
   fetch: async () => new Response(null, { status: 403 }), executeTool: async () => { throw new Error('Must not execute'); },
- })).rejects.toEqual({ code: 'unavailable', category: 'bridge_failed' });
+ })).rejects.toMatchObject({ code: 'unavailable', category: 'bridge_failed',
+  message: 'The CLI bridge listener returned HTTP 403 during preflight (expected 405).' });
  expect(closed).toBe(1);
 });
 

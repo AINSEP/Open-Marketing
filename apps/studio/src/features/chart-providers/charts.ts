@@ -3,7 +3,7 @@ import { chartProviderListSchema } from '@open-marketing/contracts';
 import type { ChartProviderDescriptor, Outcome } from '@open-marketing/contracts';
 import { createChartProviderRegistry } from '@jini-ai/ui/charts';
 import type { ChartProviderRegistry } from '@jini-ai/ui/charts';
-import type { ChartInstance, ChartProvider, ChartProviderEntry } from '@jini-ai/core/contracts/charts';
+import type { ChartInstance, ChartProvider, ChartProviderEntry, ChartSpec } from '@jini-ai/core/contracts/charts';
 import { loadChartProvider } from '@jini-ai/ui/charts/browser';
 
 export interface StudioChartDependencies {
@@ -68,10 +68,10 @@ async function loadProvider(required: ProviderInput): Promise<ChartProvider<HTML
         const provider = await loadChartProvider({ url: required.descriptor.javascript }, { importModule: required.importModule });
         assertActive({ signal });
         return provider;
-    } catch {
+    } catch (error) {
         signal.removeEventListener('abort', cleanup);
         cleanup();
-        throw new Error('Chart provider unavailable');
+        throw error;
     }
 }
 
@@ -82,7 +82,7 @@ function revocableProvider(required: { provider: ChartProvider<HTMLElement>; sig
     return { mount(input, options) {
         assertActive(required);
         input = { ...input, spec: providerSpec({ spec: input.spec }) };
-        if (!required.supports({ spec: input.spec })) throw new Error('Chart provider does not support the specification');
+        if (!required.supports({ spec: input.spec })) throw new Error(unsupportedChartMessage({ id: required.id, spec: input.spec }));
         input.element.dataset.omChartProvider = required.id;
         const instance = mountReported({ ...required, input, options });
         let destroyed = false;
@@ -102,6 +102,13 @@ function revocableProvider(required: { provider: ChartProvider<HTMLElement>; sig
             update(next) { if (destroyed) return; assertActive(required); return instance.update(next); }, destroy };
         return wrapped;
     } };
+}
+
+export function unsupportedChartMessage({ id, spec }: { id: string; spec: ChartSpec }): string {
+    const details = [spec.series.length + ' series'];
+    if (spec.axes) details.push('axis settings');
+    if (spec.format) details.push('number formatting');
+    return `${id} does not support this ${spec.kind} chart with ${new Intl.ListFormat('en-US').format(details)}.`;
 }
 
 /** Providers built against an older Jini schema reject newer keys (strict objects), so hand them only

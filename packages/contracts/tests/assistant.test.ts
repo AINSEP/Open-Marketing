@@ -280,3 +280,9 @@ it('accepts a bounded CLI failure detail alongside the existing category and usa
  expect(cliFailureSchema.parse(payload)).toEqual(payload);
  expect(cliFailureSchema.safeParse({ ...payload, detail: 'x'.repeat(501) }).success).toBe(false);
 });
+
+it('accepts the browser download guidance in the assistant tool result', () => {
+ const message = 'This link starts a file download. Open the browser Downloads folder and attach the file to this chat. Download is starting.';
+ expect(toolResultPayloadSchema.safeParse({ type: 'tool_result', operationId: 'op',
+  result: { status: 'failed', error: { code: 'unavailable', message } } }).success).toBe(true);
+});

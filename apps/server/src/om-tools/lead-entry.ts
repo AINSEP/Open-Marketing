@@ -15,7 +15,7 @@ export function leadEntryDefinitions({ leadEntry }: { leadEntry?: LeadEntry }) {
 Use when: You have the person's name and email or phone number to record as a new enquiry.
 Don't use when: You have an attached spreadsheet of leads — use om_leads_import instead.
 Arguments: Enter the original source and declared consent. Use unknown unless the contact's consent is known.
-Returns: The new lead with leadId and revision. Use leadId to read it or change its stage.
+Returns: The new lead with leadId and revision. Use leadId to read it, change its stage or add tags. The lead has no tags until you call om_leads_tag_add once for each tag.
 Side effects: Stores a lead and its identity locally. Declared consent conveys no authority to send or share.
 Fails when: The contact already has a lead (conflict), processing is blocked (forbidden), or identity is invalid (invalid_input)`,
             policy: 'write', schema: manualLeadAddSchema, invoke: ({ context, value, operationId, signal }) => operationId

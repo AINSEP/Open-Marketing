@@ -1,5 +1,6 @@
 export const copyHiUrBn = {
   "hi": {
+    "Some charts from this reply are no longer shown. Ask the assistant to draw them again.": "इस जवाब के कुछ चार्ट अब नहीं दिखाए जा रहे हैं। सहायक से उन्हें फिर से बनाने को कहें।",
     "Only images saved in Media can be shown here.": "यहाँ केवल मीडिया में सहेजी गई छवियाँ ही दिखाई जा सकती हैं।",
     "Add-on install": "ऐड-ऑन इंस्टॉल करना",
     "Install requested": "इंस्टॉल करने का अनुरोध भेजा गया",
@@ -143,6 +144,7 @@ export const copyHiUrBn = {
     "Try again with another AI": "किसी अन्य AI के साथ फिर कोशिश करें"
   },
   "ur": {
+    "Some charts from this reply are no longer shown. Ask the assistant to draw them again.": "اس جواب کے کچھ چارٹ اب نہیں دکھائے جا رہے۔ اسسٹنٹ سے کہیں کہ انہیں دوبارہ بنائے۔",
     "Only images saved in Media can be shown here.": "یہاں صرف میڈیا میں محفوظ کی گئی تصاویر دکھائی جا سکتی ہیں۔",
     "Add-on install": "ایڈ آن کی تنصیب",
     "Install requested": "تنصیب کی درخواست بھیجی گئی",
@@ -286,6 +288,7 @@ export const copyHiUrBn = {
     "Try again with another AI": "کسی دوسرے AI کے ساتھ دوبارہ کوشش کریں"
   },
   "bn": {
+    "Some charts from this reply are no longer shown. Ask the assistant to draw them again.": "এই উত্তরের কিছু চার্ট আর দেখানো হচ্ছে না। সহকারীকে সেগুলো আবার আঁকতে বলুন।",
     "Only images saved in Media can be shown here.": "এখানে শুধু মিডিয়াতে সংরক্ষিত ছবিই দেখানো যায়।",
     "Add-on install": "অ্যাড-অন ইনস্টল",
     "Install requested": "ইনস্টলের অনুরোধ পাঠানো হয়েছে",
