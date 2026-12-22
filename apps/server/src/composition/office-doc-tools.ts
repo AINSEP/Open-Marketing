@@ -141,12 +141,19 @@ export async function officeToolAttempt<T>({ work }: { work(): Promise<T> }): Pr
     try {
         return { ok: true, value: await work() };
     } catch (error) {
-        // SQLite failures carry a code without being an OfficeError.
-        const code = error instanceof Error && 'code' in error ? failureCodes[String(error.code)] : undefined;
+        const known = knownFailure({ error });
         // Jini's errors name its own read command. The assistant only has ours.
-        const message = errorMessage({ error }).replaceAll('doc.read', 'om_doc_read');
-        return localFailure({ code: code ?? 'unavailable', message: message.slice(0, 1024) });
+        const message = errorMessage({ error: known?.error ?? error }).replaceAll('doc.read', 'om_doc_read');
+        return localFailure({ code: known?.code ?? 'unavailable', message: message.slice(0, 1024) });
     }
+}
+
+/** The transaction wraps what its body throws, so the reason the caller can act on may be a cause further down. */
+function knownFailure({ error }: { error: unknown }): { error: Error; code: 'conflict' | 'invalid_input' } | undefined {
+    if (!(error instanceof Error)) return undefined;
+    // SQLite failures carry a code without being an OfficeError.
+    const code = 'code' in error ? failureCodes[String(error.code)] : undefined;
+    return code ? { error, code } : knownFailure({ error: error.cause });
 }
 
 function errorMessage({ error }: { error: unknown }): string {

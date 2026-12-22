@@ -83,7 +83,8 @@ it('changes one part of a document and leaves the rest as the owner wrote it', a
         expect(positions.every(position => position >= 0), html).toBe(true);
         expect(positions).toEqual([...positions].sort((left, right) => left - right));
         expect(html).not.toContain('To be agreed.');
-        expect(await call({ name: 'om_doc_insert', input: { revision: 1, markdown: 'Too late.' } })).toMatchObject({ ok: false, error: { code: 'conflict' } });
+        expect(await call({ name: 'om_doc_insert', input: { revision: 1, markdown: 'Too late.' } })).toMatchObject({
+            ok: false, error: { code: 'conflict', message: expect.not.stringContaining('ransaction') } });
         expect(await call({ name: 'om_doc_replace_section', input: { revision: 5, section: 9, markdown: 'Nowhere.' } })).toMatchObject({
             ok: false, error: { code: 'invalid_input', message: expect.stringContaining('om_doc_read') } });
     } finally {
