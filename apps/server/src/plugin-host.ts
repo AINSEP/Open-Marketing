@@ -98,6 +98,8 @@ Fails when: The selected ${preview.name} revision has changed (conflict), or the
             if (input.enabled) await assertClaims({ record, context: input.context, discovery });
             // Unregister immediately, even when persistence or Jini's disable callback fails.
             if (!input.enabled) detach({ pluginId: input.addon.id });
+            // Jini refuses unknown plugins. One whose files are gone is already off.
+            if (!input.enabled && !record) return;
             await setPluginEnabled({ input: { workspaceId: input.context.scope.workspaceId, pluginId: input.addon.id, enabled: input.enabled },
                 deps: { clock: required.clock, repo: required.activations, discovery,
                     onEnabled: async () => { await enable({ record: record! }); },
