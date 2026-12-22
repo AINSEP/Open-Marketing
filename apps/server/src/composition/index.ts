@@ -85,6 +85,8 @@ import { bindReporting } from './reporting.js';
 import { bindSavedReports } from './saved-reports.js';
 import { bindAudience } from './audience-segments.js';
 import { bindAlerts } from './alerts.js';
+import { bindBudgetPause } from './budget-pause.js';
+import { handleBudgetAlertsRequest } from '../inbound/budget-alerts.js';
 import { bindIdentity, createVisitTokens, localKey, observedCampaignMembership } from './identity.js';
 import { bindTracking } from './tracking.js';
 import { createSqlContactRepo } from '@open-marketing/contacts';
@@ -349,6 +351,8 @@ function handleOwnerApi(required: {
         if (!required.providerSettings) return Promise.resolve({ status: 503, body: localFailure({ message: 'Provider settings unavailable' }) });
         return handleProviderSettingsRequest({ ...required.providerSettings, request: required.request, context: required.context });
     }
+    if (required.request.path.startsWith('/api/addons/v1/budget-alerts'))
+        return handleBudgetAlertsRequest({ request: required.request, context: required.context, settings: required.services.budgetAlerts });
     if (required.request.path.startsWith('/api/addons/v1/integrations')) return handleIntegrationRequest(required);
     return handleOwnerRequest(required);
 }
@@ -593,15 +597,19 @@ export async function bootServer(required: {
         Object.assign(services, { safety: { ...services.safety, halt: halt.halt, resume: halt.safety.resumeAccount },
             accountLabel: bindAccountLabel({ bindings: catalogScope.accountBindings, host: pluginBackends, ids: required.ids }), campaignPause: halt.pause });
         const ownerSettings = bootOwnerSettings({ addons: resources.addons, unit: database.unit, timezone: config.value.timezone, ownerEmail: config.value.ownerEmail, pluginBackends });
-        const alerts = bindAlerts({ unit: database.unit, clock: required.clock, ids: required.ids, confirmations: resources.confirmations, approver: services.approver!,
+        const alertDependencies = { unit: database.unit, clock: required.clock, ids: required.ids, confirmations: resources.confirmations, approver: services.approver!,
             accountBindings: catalogScope.accountBindings, db: campaignDb, reporting, host: pluginBackends, schedule: required.io.schedule, observer: required.observer,
-            intervalMs: required.io.alertEvaluationIntervalMs });
+            intervalMs: required.io.alertEvaluationIntervalMs };
+        const alerts = bindAlerts(alertDependencies);
         services.alerts = alerts;
+        const budgetPause = bindBudgetPause({ ...alertDependencies, integrations, campaigns: services.campaigns, deployedCampaign: halt.stopTargets,
+            pause: pluginBackends?.pauseCampaign });
+        services.budgetAlerts = budgetPause;
         const organicSchedules = bindOrganicSchedules({ ...required, unit: database.unit, owner: context,
             definitions: input => pluginBackends?.definitions(input) ?? Promise.resolve({ ok: true as const, value: [] }),
             dispatch: input => resources.tools!.dispatch(input), operation: input => resources.tools!.operation(input) });
         services.organicSchedules = organicSchedules;
-        resources.workers = createFormWorkers({ organicSchedules, alerts, reporting, alertEmail: ownerSettings.alertEmail, unit: database.unit, forms, creative: services.creative, halt, clock: required.clock, ids: required.ids, observer: required.observer, context, schedule: required.io.schedule });
+        resources.workers = createFormWorkers({ organicSchedules, budgetPause, alerts, reporting, alertEmail: ownerSettings.alertEmail, unit: database.unit, forms, creative: services.creative, halt, clock: required.clock, ids: required.ids, observer: required.observer, context, schedule: required.io.schedule });
         phase = 'alert seeding';
         await alerts.seed({ context });
         const authorize: Parameters<typeof createOmTools>[0]['authorize'] = input => input.context.principal.kind === 'owner'
@@ -999,7 +1007,7 @@ function bindBootHalt(required: { services: OwnerServices; audit: Parameters<typ
     const jobs = bindAgentPluginJobs(required);
     return { ...bindAgentPluginHaltJobs({ ...required, safety,
         targets: input => required.pluginBackends ? buildHaltTargets({ ...ports, ...input }) : Promise.resolve({ ok: true, value: [] }),
-        stop: input => required.pluginBackends?.haltStop(input) ?? unavailable() }), safety,
+        stop: input => required.pluginBackends?.haltStop(input) ?? unavailable() }), safety, stopTargets: jobs.campaignStopTargets,
         // A hand pause reuses the same deployment evidence and connection list as the halt targets.
         pause: (input: { context: CallContext; campaignId: string; operationId: string }, optional?: CallOptions) => pauseSentCampaign({ ...input,
             listConnections: ports.listConnections, deployedCampaign: (read, options) => jobs.campaignStopTargets({ context: read.context, campaignId: read.campaignId }, options),

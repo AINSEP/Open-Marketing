@@ -53,6 +53,8 @@ const tools = {
     'POST /api/addons/v1/uninstall': ['addons_uninstall', { kind: 'agent-plugin', id: 'fixture' }],
     'GET /api/addons/v1/chart-providers': ['om_chart_providers_list', {}],
     'GET /api/addons/v1/provider-settings/mail': ['om_mail_provider_get', {}],
+    'GET /api/addons/v1/budget-alerts': ['om_budget_alerts_get', {}],
+    'POST /api/addons/v1/budget-alerts': ['om_budget_alerts_set', { pauseOnAlert: false }],
     'POST /api/addons/v1/provider-settings/mail': ['om_mail_provider_set', { selected: null }],
     'GET /api/addons/v1/integrations': ['integrations_list', { limit: 25 }],
     'POST /api/addons/v1/integrations/disconnect': ['integrations_disconnect', { connectionId: 'fixture' }],
@@ -92,7 +94,8 @@ const exempt = [
     ['bytes-download', 'Slides page reads that return whole decks, drawn slides or file bytes; every edit goes through an om_deck_* tool', ['POST /api/addons/v1/office-command']],
     ['secret-once', 'Owner enters sealed credentials or receives launch credentials', [
         'POST ' + localAccessPath, 'POST /api/addons/v1/integrations/token', 'POST /api/addons/v1/integrations/token-paste',
-        'POST /api/addons/v1/integrations/plugin-secret [values=object]', 'POST /api/addons/v1/integrations/oauth/client [client=object]']],
+        'POST /api/addons/v1/integrations/plugin-secret [values=object]', 'POST /api/addons/v1/integrations/oauth/client [client=object]',
+        'POST /api/addons/v1/budget-alerts/link']],
     ['human-act', 'Authenticated owner answers an exact approval card', ['POST /api/safety/approvals/:id/answer']],
     ['inbound-callback', 'Plugin verifies the signed messaging callback', ['POST /hooks/agent-plugins/:pluginId/:connectionId/:accountId']],
     ['inbound-callback', 'Authenticated Studio diagnostics enter the bounded boot-local Developer buffer', ['POST /api/dev/events']],

@@ -356,3 +356,4 @@ export const toolOperationSchema = z.discriminatedUnion("status", [
  z.strictObject({ status: z.literal("unknown"), operationId: idSchema, error: appErrorSchema }),
 ]);
 export type ToolOperation = z.infer<typeof toolOperationSchema>;
+export * from './budget-alerts.js';

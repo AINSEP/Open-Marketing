@@ -1,7 +1,7 @@
 /** Alert bindings reuse local approvals, notice persistence and the single jobs outbox. */
 import { createHash } from 'node:crypto';
 import { parseBoundary } from '@open-marketing/contracts';
-import type { AppError, ApproverRef, CallContext, CallOptions, CampaignStatusOutput, ClockPort, IdPort, ObserverPort, Outcome, PageQuery, UnitOfWork } from '@open-marketing/contracts';
+import type { AppError, ApproverRef, CallContext, CallOptions, CampaignKey, CampaignStatusOutput, ClockPort, IdPort, ObserverPort, Outcome, PageQuery, UnitOfWork } from '@open-marketing/contracts';
 import type { ConfirmationExchangePort } from '@open-marketing/safety';
 import { listCredentialConnections, type CredentialSqlPort } from '@open-marketing/credentials';
 import type { AccountBinding, AccountBindingListPort } from '@open-marketing/workspaces';
@@ -10,7 +10,7 @@ import { readBoundedPages } from '../addon-tools.js';
 import { withDeadline, type bindReporting } from './reporting.js';
 import type { bindAgentPluginBackends } from './agent-plugin-backends.js';
 import type { HttpEffects } from '../inbound/http.js';
-import { accountLocalDay, acknowledgeAlert, ALERT_EVALUATION_INTERVAL_MS, dailyPacingEvidence, enqueueAlertEvaluation, lifetimePacingEvidence, listAlerts, type AlertEvidence, type PacingEvidence } from '../alerts/index.js';
+import { accountLocalDay, acknowledgeAlert, ALERT_EVALUATION_INTERVAL_MS, dailyPacingEvidence, enqueueAlertEvaluation, lifetimePacingEvidence, listAlerts, type AlertEvidence, type CampaignPacingReading, type PacingEvidence } from '../alerts/index.js';
 import { alertFailure, historyDayCovered, LIFETIME_HISTORY_DAYS, shiftDay } from '../alerts/rules.js';
 
 /** Inert bindings: sources read at evaluation time; seed is explicitly called before startup.
@@ -226,6 +226,39 @@ async function appendAccountEvidence(required: Dependencies & { context: CallCon
     if (!options?.signal?.aborted) required.evidence.pacing.push(...lifetime);
 }
 
+/** Yesterday and today in UTC cover every account's current local day. */
+function recentDays({ now }: { now: number }): MetricDay['batch']['days'] {
+    const utcDay = Math.floor(now / 86400000) * 86400000;
+    return { start: new Date(utcDay - 86400000).toISOString().slice(0, 10), end: new Date(utcDay + 86400000).toISOString().slice(0, 10) };
+}
+
+/** Read one campaign's status and stored spend again, just before an automatic pause.
+ * @complexity One account listing, one stored read, one status call and, for lifetime budgets, its history. */
+export async function readCampaignPacing(required: Dependencies & { context: CallContext; campaign: CampaignKey }, options?: CallOptions): Promise<Outcome<CampaignPacingReading>> {
+    const { pluginId, accountId, vendorCampaignId } = required.campaign;
+    const accounts = await joinedAccounts(required, options);
+    if (!accounts.ok) return accounts;
+    const account = accounts.value.find(row => row.pluginId === pluginId && row.externalAccountId === accountId);
+    if (!account || !required.host) return alertFailure({ code: 'unavailable', message: 'Campaign account unavailable' });
+    const now = required.clock.now({});
+    const days = recentDays({ now });
+    const { connectionId } = account;
+    const stored = await required.reporting.repo.readDays({ context: required.context,
+        query: { pluginId, connectionId, accountId, grain: 'campaign', days } }, options);
+    if (!stored.ok) return stored;
+    const partitions = parseBoundary({ schema: metricDaySchema.array(), input: stored.value });
+    if (!partitions.ok) return partitions;
+    const status = await required.host.invokeCapability({ context: required.context, pluginId, capabilityId: 'campaign.status.v1',
+        connection: { connectionId, accountId }, input: { vendorCampaignIds: [vendorCampaignId] } }, options);
+    if (!status.ok) return status;
+    const observation = status.value.campaigns.find(row => row.vendorCampaignId === vendorCampaignId);
+    if (!observation) return alertFailure({ code: 'unavailable', message: 'Campaign status unavailable' });
+    const daily = dailyPacingEvidence({ campaign: required.campaign, observation, observedAt: status.value.observedAt, partitions: partitions.value, now });
+    const lifetime = daily ? [] : await lifetimeEvidence({ ...required, account, status: { ...status.value, campaigns: [observation] },
+        partitions: partitions.value, days, now }, options);
+    return { ok: true, value: { connectionId, status: observation.status, evidence: daily ?? lifetime[0] ?? null } };
+}
+
 /** Sequential account collection shares one deadline. Stop on abort and retain earlier evidence.
  * Each typed account/listing gap is observed once; never reject approval evidence.
  * @complexity <=1,000 accounts, <=100 discovered campaigns accepted, <=5,000 rows/read;
@@ -236,8 +269,7 @@ async function collectEvidence(required: Dependencies & { context: CallContext; 
     if (options?.signal?.aborted) { evidenceGap({ ...required, code: 'cancelled' }); return; }
     if (!accounts.ok) { evidenceGap({ ...required, code: accounts.error.code }); return; }
     const now = required.clock.now({});
-    const utcDay = Math.floor(now / 86400000) * 86400000;
-    const days = { start: new Date(utcDay - 86400000).toISOString().slice(0, 10), end: new Date(utcDay + 86400000).toISOString().slice(0, 10) };
+    const days = recentDays({ now });
     let count = 0;
     for (const account of accounts.value) {
         const result = await accountEvidence({ ...required, account, days, now, remaining: 100 - count }, options);

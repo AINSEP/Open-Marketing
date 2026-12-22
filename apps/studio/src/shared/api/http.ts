@@ -1,7 +1,7 @@
 import { conversationMoveSchema } from '@open-marketing/contracts';
 import { campaignDetailSchema, campaignSummarySchema } from '@open-marketing/campaign-wire';
 import { localAccessLockSchema, localAccessPath, localAccessSetTool, localAccessStatusSchema, memoryPath, memorySnapshotSchema, workspaceLanguagePath, workspaceLanguageSchema } from '@open-marketing/contracts';
-import { tokenPasteSchema, conversionSettingsStatusSchema, setConversionSettingsSchema, mailProviderSettingsSchema, oauthClientStatusSchema, pluginSecretQuerySchema, pluginSecretSaveSchema, pluginSecretStatusSchema, captureEventSchema, recentEventsSchema, assistantUsageSchema, confirmationCardSchema, toolOperationSchema, surfaceAcknowledgementSchema, toolCallSchema, toolResultSchema } from '@open-marketing/contracts';
+import { budgetAlertSettingsSchema, budgetAlertSwitchSchema, budgetAlertLinkSchema, tokenPasteSchema, conversionSettingsStatusSchema, setConversionSettingsSchema, mailProviderSettingsSchema, oauthClientStatusSchema, pluginSecretQuerySchema, pluginSecretSaveSchema, pluginSecretStatusSchema, captureEventSchema, recentEventsSchema, assistantUsageSchema, confirmationCardSchema, toolOperationSchema, surfaceAcknowledgementSchema, toolCallSchema, toolResultSchema } from '@open-marketing/contracts';
 /** Cookie-authenticated owner transport. Server state is validated before reaching presentation. */
 import { z } from 'zod';
 import { addonPackageFilesSchema, addonPackageFilesQuerySchema, addonListRequestSchema, addonListSchema, integrationListSchema, integrationSummarySchema, connectIntegrationTokenSchema, pageQuerySchema } from '@open-marketing/contracts';
@@ -291,6 +291,11 @@ export function createHttpStudioApi(required: Dependencies): StudioApiPort {
             }),
         approvalCard: input => request({ dependencies: required, origin, path: '/api/safety/approvals/' + encodeURIComponent(input.cardId), method: 'GET', signal: input.signal, trace: input.trace,
             parse: value => parseBoundary({ schema: confirmationCardSchema, input: value.input }) }),
+        budgetAlerts: {
+            read: input => addonRead({ dependencies: required, origin, path: '/api/addons/v1/budget-alerts', schema: budgetAlertSettingsSchema, querySchema: z.strictObject({}), query: {}, signal: input.signal }),
+            setSwitch: input => addonWrite({ dependencies: required, origin, ...input, path: '/api/addons/v1/budget-alerts', schema: budgetAlertSettingsSchema, inputSchema: budgetAlertSwitchSchema }),
+            setLink: input => addonWrite({ dependencies: required, origin, ...input, path: '/api/addons/v1/budget-alerts/link', schema: budgetAlertSettingsSchema, inputSchema: budgetAlertLinkSchema }),
+        },
         acknowledgeAlert: ({ noticeId, ...options }) => action({ ...options, name: 'om_alerts_acknowledge', input: { noticeId }, schema: acknowledgedSchema }),
         async acknowledgeSurface(input) {
             const result = parseBoundary({ schema: surfaceAcknowledgementSchema, input: input.result });

@@ -27,7 +27,7 @@ import { leadEntryDefinitions } from './lead-entry.js';
 import { formSettingsDefinitions } from './form-settings.js';
 import { leadDefinitions, contactDefinitions, formDefinitions, privacyDefinitions } from './contacts.js';
 import { creativeDefinitions } from './creative.js';
-import { auditDefinitions, alertDefinitions, jobDefinitions } from './activity.js';
+import { auditDefinitions, alertDefinitions, budgetAlertDefinitions, jobDefinitions } from './activity.js';
 import { readRunAttachmentToolName, runAttachmentDefinition, type ReadRunAttachmentFile } from './run-attachments.js';
 import { savedResultsDefinition, reportingDefinitions, savedResultsToolName } from './reporting.js';
 import { dataDescribeDefinitions } from './data-describe.js';
@@ -93,6 +93,7 @@ export async function buildOmToolDefinitions(required: { context: CallContext; n
         ...accountBindingDefinitions({ services }),
         ...auditDefinitions({ services }),
         ...alertDefinitions({ services }),
+        ...budgetAlertDefinitions({ services }),
         ...workspaceListDefinitions({ services }),
         ...jobDefinitions({ services }),
         ...paidSendingDefinitions({ services }),

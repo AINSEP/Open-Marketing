@@ -21,7 +21,7 @@ import { TopBar } from "./TopBar.js";
 import { useToggleSlot } from "./TopBar.hooks.js";
 import { LocalAccessSettings } from './LocalAccessSettings.js';
 import { Events } from "./Events.js";
-import { FormsSettings } from '../../pages/workspace-settings/index.js';
+import { BudgetAlertSettings, FormsSettings } from '../../pages/workspace-settings/index.js';
 import { AppearancePicker } from "./AppearancePicker.js";
 import { ChartProviderPicker } from './ChartProviderPicker.js';
 import { useChartProviderPreference } from '../../features/chart-providers/index.js';
@@ -111,6 +111,9 @@ function ShellSettings({ shell, host, chartPreference }: {
   }];
   if (host.charts) contributions.push({
     id: 'chart-renderer', label: t('Chart renderer'), content: <ChartProviderPicker charts={host.charts} preference={chartPreference} />,
+  });
+  if (host.api.budgetAlerts) contributions.push({
+    id: 'budget-alerts', label: t('Budget alerts'), content: <BudgetAlertSettings api={host.api} runtime={host.runtime} />,
   });
   if (shell.allowanceTab) contributions.push({ id: 'allowance', label: t('Allowance'), content: allowance });
   return <SettingsSections language={<WorkspaceLanguage {...host.language} />} contributions={contributions}

@@ -18,6 +18,8 @@ import { localFailure } from './local-auth.js';
 import { reportingJob, type bindReporting } from './reporting.js';
 import type { EgressAttempt } from './egress-lane.js';
 import type { bindAgentPluginBackends } from './agent-plugin-backends.js';
+import type { bindBudgetPause } from './budget-pause.js';
+import { budgetPauseJob, budgetPausePayloadSchema } from '../alerts/index.js';
 import { alertEvaluationJob, alertEvaluationPayloadSchema, evaluateAlerts, alertEmailJob, alertEmailPayloadSchema, dispatchAlertEmail,
     appendAlerts, resolveAlertSender, weeklyReportJob, weeklyReportPayloadSchema, generateWeeklyReport, type AlertEmailDependencies } from '../alerts/index.js';
 
@@ -43,8 +45,9 @@ const conversionJobSchema = z.strictObject({ handler: z.literal('measure.convers
 const weeklyJobSchema = z.strictObject({ handler: z.literal('alerts.weekly_report'), operationId: idSchema, idempotencyKey: idSchema,
     argumentsDigest: z.string().regex(/^[a-f0-9]{64}$/), payload: weeklyReportPayloadSchema });
 const leadAlertJobSchema = formJobSchema.extend({ handler: z.literal('alerts.new_lead'), payload: leadAlertPayloadSchema });
+const budgetPauseJobSchema = formJobSchema.extend({ handler: z.literal('alerts.pause'), payload: budgetPausePayloadSchema });
 const organicJobSchema = formJobSchema.extend({ handler: z.literal(organicReviewHandler), payload: scheduleKey });
-const jobSchema = z.discriminatedUnion('handler', [formJobSchema, creativeJobSchema, stopJobSchema, alertJobSchema, emailJobSchema, reportingJobSchema, conversionJobSchema, weeklyJobSchema, organicJobSchema, leadAlertJobSchema]);
+const jobSchema = z.discriminatedUnion('handler', [formJobSchema, creativeJobSchema, stopJobSchema, alertJobSchema, emailJobSchema, reportingJobSchema, conversionJobSchema, weeklyJobSchema, organicJobSchema, leadAlertJobSchema, budgetPauseJobSchema]);
 type ConversionDispatch = ReturnType<ReturnType<typeof bindAgentPluginBackends>['conversions']>['dispatch'];
 /** Jobs validates the durable envelope; this binding owns handler payloads, IDs and local scope. */
 function decode(required: { job: JobRequest; context: CallContext; expectedContext: CallContext }) {
@@ -62,6 +65,7 @@ function checkJobIdentity(required: { job: z.infer<typeof jobSchema>; context: C
         case organicReviewHandler: return checkJobIdentityMatch({ job, expected: reviewJob({ key: job.payload }) });
         case 'measure.sync_metrics': return checkJobIdentityMatch({ job, expected: reportingJob({ context: required.context, request: job.payload }) });
         case 'alerts.new_lead': return checkJobIdentityMatch({ job, expected: leadAlertJob({ context: required.context, ...job.payload }) });
+        case 'alerts.pause': return checkJobIdentityMatch({ job, expected: budgetPauseJob({ context: required.context, payload: job.payload }) });
         case 'alerts.weekly_report': return checkJobIdentityMatch({ job, expected: weeklyReportJob({ context: required.context, ...job.payload }) });
         case 'alerts.email': {
             const expected = alertEmailJob({ context: required.context, payload: job.payload });
@@ -192,6 +196,11 @@ function registerWorkers(required: Parameters<typeof createFormWorkers>[0] & { r
                 return { kind: 'failure', classification: 'unknown' };
             }
         } },
+        ...(required.budgetPause ? [{ name: 'alerts.pause', async handle(input: Parameters<JobHandler['handle']>[0]): Promise<TransportResult> {
+            const result = await required.budgetPause!.run({ context: input.context, payload: budgetPausePayloadSchema.parse(input.job.payload), operationId: input.job.operationId });
+            observe({ ...required, context: input.context, outcome: result.ok ? 'budget_pause_checked' : result.error.code });
+            return result.ok ? { kind: 'success' } : { kind: 'failure', classification: result.error.code === 'unavailable' ? 'transient' : 'permanent' };
+        } }] : []),
         ...(alerts ? [{ name: 'alerts.evaluate', async handle(input: Parameters<JobHandler['handle']>[0]): Promise<TransportResult> {
             const payload = alertEvaluationPayloadSchema.parse(input.job.payload);
             let email: { senderConnectionId: string } | undefined;
@@ -258,6 +267,7 @@ export function createFormWorkers(required: {
     halt?: Pick<ReturnType<typeof bindAgentPluginHaltJobs>, 'dispatch'>;
     alerts?: Pick<Parameters<typeof evaluateAlerts>[0], 'sources'> & { intervalMs?: number };
     alertEmail?: AlertEmailDependencies;
+    budgetPause?: Pick<ReturnType<typeof bindBudgetPause>, 'run'>;
     reporting?: Pick<ReturnType<typeof bindReporting>, 'sync' | 'results'>;
     conversions?: {
         dispatch: ConversionDispatch;
@@ -267,13 +277,13 @@ export function createFormWorkers(required: {
     organicSchedules?: Pick<ReturnType<typeof bindOrganicSchedules>, 'offerReview'>;
     forms: Pick<ReturnType<typeof bindForms>, 'accept'>; schedule: SchedulerPort['schedule'];
 }) {
-    const registry = createJobHandlerRegistry({ maxHandlers: 9, maxActive: 1 });
+    const registry = createJobHandlerRegistry({ maxHandlers: 10, maxActive: 1 });
     const repo = createSqlJobRepo({ database: required.unit, clock: required.clock, ids: required.ids, retryPolicy: formRetryPolicy });
     registerWorkers({ ...required, registry, outbox: repo.outbox });
     const service = createJobService({ repo, dispatcher: registry, clock: required.clock, ids: required.ids, retryPolicy: formRetryPolicy,
         authorization: { async authorize(input) {
             try { const job = decode({ ...input, expectedContext: required.context });
-                return { ok: true, value: { allowed: workerEnabled({ handler: job.handler, creative: !!required.creative, halt: !!required.halt, alerts: !!required.alerts, reporting: !!required.reporting, conversions: !!required.conversions, organic: !!required.organicSchedules }) } };
+                return { ok: true, value: { allowed: workerEnabled({ handler: job.handler, creative: !!required.creative, halt: !!required.halt, alerts: !!required.alerts, reporting: !!required.reporting, conversions: !!required.conversions, organic: !!required.organicSchedules, budgetPause: !!required.budgetPause }) } };
             } catch { return { ok: true, value: { allowed: false } }; }
         } },
     }, { observer: required.observer });
@@ -316,7 +326,7 @@ export function createFormWorkers(required: {
         },
     };
 }
-function workerEnabled(required: { handler: z.infer<typeof jobSchema>['handler']; creative: boolean; halt: boolean; alerts: boolean; reporting: boolean; conversions: boolean; organic: boolean }): boolean {
+function workerEnabled(required: { handler: z.infer<typeof jobSchema>['handler']; creative: boolean; halt: boolean; alerts: boolean; reporting: boolean; conversions: boolean; organic: boolean; budgetPause: boolean }): boolean {
     switch (required.handler) {
         case 'forms.accept': return true;
         case 'alerts.new_lead':
@@ -324,6 +334,7 @@ function workerEnabled(required: { handler: z.infer<typeof jobSchema>['handler']
         case 'creative.generate': return required.creative;
         case 'agent-plugin.halt-stop': return required.halt;
         case 'alerts.evaluate': return required.alerts;
+        case 'alerts.pause': return required.budgetPause;
         case 'measure.sync_metrics': return required.reporting;
         case 'alerts.weekly_report': return required.reporting;
         case 'measure.conversion': return required.conversions;

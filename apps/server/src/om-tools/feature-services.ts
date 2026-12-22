@@ -32,6 +32,7 @@ import type { Audience } from '../composition/audience-segments.js';
 /** Composition supplies public feature services. The catalog lists tools for the supplied services. */
 export interface OmFeatureServices {
     alerts?: Pick<ReturnType<typeof bindAlerts>, 'list' | 'acknowledge'>;
+    budgetAlerts?: import('../inbound/budget-alerts.js').BudgetAlertSettingsPort;
     brand?: { repo: BrandRepoPort; clock: ClockPort };
     media?: MediaLibrary;
     readLocalImport?: ReadLocalImport;

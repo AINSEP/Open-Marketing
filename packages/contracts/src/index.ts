@@ -98,6 +98,7 @@ export type { BrowserCapabilities, BrowserTab, BrowserTabsRequest, BrowserTabsRe
 export { mediaShareExpirySchema, mediaShareInputSchema, mediaShareUrlSchema, mediaShareLinkSchema,
   mediaShareRecordSchema, mediaShareStatusSchema, mediaShareRevokeSchema } from './api/media-share.js';
 export { declaredLeadConsentSchema, manualLeadAddSchema, manualLeadProfileSchema, type ManualLeadAdd } from "./api/manual-lead.js";
+export { budgetAlertSettingsSchema, budgetAlertSwitchSchema, budgetAlertLinkSchema, type BudgetAlertSettings, type BudgetAlertLink } from "./api/budget-alerts.js";
 export { teamRoleSchema, teamMemberSchema, teamInviteSchema, approverContextSchema, mayAnswerCard } from "./team/index.js";
 export type { TeamRole, TeamMember, TeamInvite, ApproverContext, ApprovalCardClass } from "./team/index.js";
 export { localAccessPath, localAccessStatusSchema, localAccessLockSchema, localAccessGetTool, localAccessSetTool, type LocalAccess } from "./values/index.js";

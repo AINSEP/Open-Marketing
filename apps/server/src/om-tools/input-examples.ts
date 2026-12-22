@@ -24,6 +24,7 @@ export const omInputExamples: Readonly<Record<string, CommandDefinition['example
     "om_account_bind": {"pluginId": "example-plugin","connectionId": "connection_123","accountId": "123"},
     "om_account_binding_get": {"pluginId": "example-plugin","externalAccountId": "123"},
     "om_alerts_acknowledge": {"noticeId": "example-notice"},
+    "om_budget_alerts_set": {"pauseOnAlert": false},
     "om_allowance_set": {"amount": {"currency": "USD","minorUnits": 725},"dayTimezone": "UTC","revision": 0},
     "om_approvals_get": {"id": "record_123"},
     "om_assistant_settings_set": {"mode": "sandbox","model": "sandbox","connectionId": null},

@@ -20,6 +20,8 @@ const weeklySchema = z.object({ days: z.object({ start: z.iso.date(), end: z.iso
 const noticeSchema = z.object({ noticeId: idSchema, createdAt: epochSchema,
   candidate: z.discriminatedUnion('kind', [z.object({ kind: z.enum(['approval_waiting', 'ad_disapproved', 'pacing']) }),
     z.object({ kind: z.literal('weekly_report'), report: weeklySchema }),
+    z.object({ kind: z.literal('budget_pause'), outcome: z.enum(['paused', 'not_paused']), reason: z.string().max(40).optional(),
+      campaignName: z.string().max(200).optional(), campaign: z.object({ vendorCampaignId: idSchema }) }),
     z.object({ kind: z.literal('new_lead'), source: z.object({ kind: idSchema }), replyDraft: z.string().min(1).max(1000) })]),
   acknowledgement: z.object({ at: epochSchema }).nullable() });
 const pageSchema = z.object({ items: z.array(noticeSchema).max(100), cursor: z.string().min(1).max(4096).nullable() });
@@ -28,8 +30,21 @@ type Notice = z.infer<typeof noticeSchema>;
 export interface AlertsFeedProps { readonly api: StudioApiPort; readonly runtime: StudioRuntime }
 const titles: Record<Notice['candidate']['kind'], string> = {
   approval_waiting: 'Approval waiting', ad_disapproved: 'Ad disapproved', pacing: 'Overspend / pacing',
-  weekly_report: 'Weekly report', new_lead: 'New lead',
+  weekly_report: 'Weekly report', new_lead: 'New lead', budget_pause: 'Budget pause',
 };
+const unchecked = 'Not paused: current figures could not be checked.';
+const notPaused: Record<string, string> = {
+  already_paused: 'Not paused: it was already paused.', ended: 'Not paused: it has ended.',
+  no_longer_over: 'Not paused: it is no longer over its budget.', no_current_figures: unchecked, figures_incomplete: unchecked, status_unavailable: unchecked,
+  other_currency: 'Not paused: its spend is in a different currency from its budget.',
+  pause_unconfirmed: 'Not paused: the ad platform did not confirm it. Check the campaign there.',
+};
+
+type BudgetPause = Extract<z.infer<typeof noticeSchema>['candidate'], { kind: 'budget_pause' }>;
+function pauseDisplay({ candidate, t }: Pick<ReturnType<typeof useI18n>, 't'> & { candidate: BudgetPause }) {
+  return { campaign: candidate.campaignName ?? candidate.campaign.vendorCampaignId,
+    text: t(candidate.outcome === 'paused' ? 'Paused because it passed its budget.' : notPaused[candidate.reason ?? ''] ?? unchecked) };
+}
 
 type Copy = Pick<ReturnType<typeof useI18n>, 'locale' | 't'>;
 
@@ -148,6 +163,7 @@ export function useAlertsFeed(required: AlertsFeedProps) {
     onAcknowledge: item.acknowledgement === null && required.api.acknowledgeAlert
       ? (): void => { void acknowledge({ noticeId: item.noticeId }); } : undefined,
     lead: item.candidate.kind === 'new_lead' ? item.candidate : null,
+    pause: item.candidate.kind === 'budget_pause' ? pauseDisplay({ candidate: item.candidate, t }) : null,
     weekly: item.candidate.kind === 'weekly_report' ? weeklyDisplay({ report: item.candidate.report, t, locale }) : null })),
     busy, loaded, status: status && t(status), hasMore: cursor !== null, refresh, loadMore };
 }

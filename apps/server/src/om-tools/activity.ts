@@ -1,4 +1,4 @@
-import { idSchema, pageQuerySchema } from '@open-marketing/contracts';
+import { budgetAlertSettingsSchema, budgetAlertSwitchSchema, idSchema, pageQuerySchema } from '@open-marketing/contracts';
 import type { OmFeatureServices } from './feature-services.js';
 import { serviceDefinition } from './service-definition.js';
 import { z } from 'zod';
@@ -48,6 +48,32 @@ Fails when: The alert is absent from the workspace or the caller is ineligible (
             } }),
             search: { keywords: ['dismiss', 'mark read', 'acknowledge notification'],
                 queries: ['Can you mark this warning as read?', 'Clear this alert from my unread list.'] } },
+    ];
+}
+
+export function budgetAlertDefinitions({ services }: { services: Pick<OmFeatureServices, 'budgetAlerts'> }) {
+    if (!services.budgetAlerts) return [];
+    return [
+        { ...serviceDefinition({ name: 'om_budget_alerts_get', capability: `Show whether campaigns pause on overspend and whether a notification link is saved.
+Use when: You need to know what happens when a campaign spends past its budget.
+Don't use when: You want to know why a campaign was paused — use om_alerts_list instead.
+Arguments: None.
+Returns: pauseOnAlert, and linkConfigured. The saved link itself is never returned.
+Side effects: None; read-only.
+Fails when: The settings cannot be read (unavailable) or the caller is ineligible (forbidden)`, policy: 'read', schema: z.strictObject({}),
+            invoke: ({ context }) => services.budgetAlerts!.get({ context }) }),
+            search: { keywords: ['auto pause', 'overspend', 'budget alert settings'],
+                queries: ['Will my campaigns pause if they overspend?', 'Is a Slack link saved for budget alerts?'] } },
+        { ...serviceDefinition({ name: 'om_budget_alerts_set', capability: `Turn automatic pausing of overspending campaigns on or off.
+Use when: The user asks to stop or restart automatic pausing when a campaign spends past its budget.
+Don't use when: You want to add the Slack or Discord link — the user enters it in Settings.
+Arguments: pauseOnAlert true pauses, false only records an alert.
+Returns: pauseOnAlert, and linkConfigured.
+Side effects: Saves the switch. It does not pause or resume any campaign now.
+Fails when: The settings cannot be saved (unavailable) or the caller is ineligible (forbidden)`, policy: 'write', schema: budgetAlertSwitchSchema,
+            outputSchema: budgetAlertSettingsSchema, invoke: ({ context, value }) => services.budgetAlerts!.setSwitch({ context, ...value }) }),
+            search: { keywords: ['auto pause', 'overspend', 'stop pausing campaigns'],
+                queries: ['Stop pausing my campaigns automatically.', 'Pause campaigns when they go over budget.'] } },
     ];
 }
 

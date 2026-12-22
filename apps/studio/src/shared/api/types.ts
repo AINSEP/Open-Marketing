@@ -97,6 +97,12 @@ export interface StudioApiPort {
   acknowledgeAlert?(required: { noticeId: string; signal?: AbortSignal; trace?: StudioTrace }): Promise<Outcome<{ status: 'acknowledged' }>>;
   acknowledgeSurface?(required: { result: SurfaceAcknowledgement; trace?: StudioTrace }): Promise<Outcome<{ status: 'recorded' }>>;
 
+  /** Owner budget-alert settings; the notification link is write-only. */
+  readonly budgetAlerts?: {
+    read(required: { signal?: AbortSignal }): Promise<Outcome<import('@open-marketing/contracts').BudgetAlertSettings>>;
+    setSwitch(required: { request: { pauseOnAlert: boolean }; signal?: AbortSignal }): Promise<Outcome<import('@open-marketing/contracts').BudgetAlertSettings>>;
+    setLink(required: { request: import('@open-marketing/contracts').BudgetAlertLink; signal?: AbortSignal }): Promise<Outcome<import('@open-marketing/contracts').BudgetAlertSettings>>;
+  };
   /** Owner upload/connection forms use this surface; plaintext never enters chat. */
   readonly addons?: {
     conversionSettings(required: { pluginId: string; signal?: AbortSignal; trace?: StudioTrace }): Promise<Outcome<ConversionSettingsStatus>>;

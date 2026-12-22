@@ -49,6 +49,7 @@ export interface OwnerServices {
     readonly campaigns: CampaignRepoPort;
     campaignDeployments?: (required: { context: CallContext; drafts: readonly { campaignId: string; draftOperationId: string }[] }, optional?: CallOptions) => Promise<Outcome<CampaignDeploymentSummary[]>>;
     readonly safety: SafetyRepoPort;
+    budgetAlerts?: import('./budget-alerts.js').BudgetAlertSettingsPort;
     accountLabel?(required: { context: CallContext; accountId: string }, optional?: CallOptions): Promise<Outcome<string>>;
     readonly confirmations: ConfirmationExchangePort;
     formSubjects?: FormSubjectPort;
