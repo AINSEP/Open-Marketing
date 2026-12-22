@@ -398,3 +398,17 @@ it('uses the same precision for grouped bar labels and omits labels wider than t
   expect(clicks.label.formatter({ value: 987654.25 })).toBe('');
   instance.destroy({});
 });
+
+it.each([
+  { axes: { y: { label: 'Spend (USD)' } } },
+  { title: 'Weekly spend (USD) by channel' },
+])('uses the chart currency for channel series without currency in their labels', overrides => {
+  const instance = mount({ element: element(), theme, spec: spec({ overrides: {
+    ...overrides, kind: 'bar', categoryKey: 'week', series: [{ key: 'search', label: 'Search' }, { key: 'social', label: 'Social' }],
+    data: [{ week: '2026-12-01', search: 98.15, social: 100 }],
+  } }) });
+  const { yAxis, series } = vendor.setOption.mock.lastCall![0];
+  expect(yAxis.axisLabel.formatter(100)).toBe('$100.00');
+  expect(series[1].tooltip.valueFormatter(98.15)).toBe('$98.15');
+  instance.destroy({});
+});

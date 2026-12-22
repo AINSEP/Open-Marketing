@@ -1,13 +1,23 @@
 import type { ChartSpec } from '@jini-ai/core/contracts/charts';
 
-type Metric = Pick<ChartSpec, 'format' | 'axes' | 'series'>;
+type Metric = Pick<ChartSpec, 'kind' | 'title' | 'format' | 'axes' | 'series'>;
+const currencyCodes = new Set(Intl.supportedValuesOf('currency'));
+
+function currencyIn({ text }: { text?: string }): string | undefined {
+  const codes = new Set(text?.match(/\b[A-Z]{3}\b/g)?.filter(code => currencyCodes.has(code)));
+  if (codes.size === 1) return codes.values().next().value;
+}
+
+function sharedCurrency({ spec, index }: { spec: Metric; index: number }): string | undefined {
+  if (spec.kind === 'combo' && index !== 0) return;
+  if (spec.kind !== 'combo' && spec.series.some(({ label, key }) => currencyIn({ text: label ?? key }))) return;
+  return currencyIn({ text: spec.axes?.y?.label }) ?? currencyIn({ text: spec.title });
+}
 
 /** The current chart ABI carries units in axis/series labels, never in numeric cells. */
 export function metricFormat({ spec, index, overrides }: { spec: Metric; index: number; overrides?: Intl.NumberFormatOptions }) {
   const label = spec.series[index].label ?? spec.series[index].key;
-  const fallback = spec.series.length === 1 ? spec.axes?.y?.label : undefined;
-  const unit = /\b([A-Z]{3})\)?$/.exec(label)?.[1] ?? /\b([A-Z]{3})\)?$/.exec(fallback ?? '')?.[1];
-  const currency = unit && Intl.supportedValuesOf('currency').includes(unit) ? unit : undefined;
+  const currency = currencyIn({ text: label }) ?? sharedCurrency({ spec, index });
   return formatter({ format: spec.axes?.y?.format ?? spec.format, currency, overrides });
 }
 
