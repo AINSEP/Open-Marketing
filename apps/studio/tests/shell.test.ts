@@ -64,6 +64,17 @@ it("left navigation changes the center canvas and labels every route as sample d
     expect(host.route()).toBe("campaigns");
   } finally { host.dispose(); }
 });
+it("names the open page in the browser tab title", async () => {
+  const host = testStudio();
+  try {
+    const user = userEvent.setup(); render(createElement(Shell, { ...host.props, doc: document }));
+    await screen.findByText("Local sandbox · preview");
+    await user.click(screen.getByRole("link", { name: "Campaigns" }));
+    expect(document.title).toBe("Campaigns · Open Marketing");
+    await user.click(screen.getByRole("link", { name: "Media" }));
+    expect(document.title).toBe("Media · Open Marketing");
+  } finally { host.dispose(); }
+});
 it("renders Agent Plugins and opens chat with the published Jini surfaces", async () => {
   const host = testStudio({ hashRoutes: true });
   try {
