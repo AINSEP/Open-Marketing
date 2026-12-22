@@ -10,6 +10,7 @@ import { localFailure } from './local-auth.js';
 import { formRetryPolicy } from './forms.js';
 import { bindErasurePhasePlan } from './privacy-plan.js';
 import type { createSubjectLane } from './subject-lane.js';
+import { eraseScheduledMentions, type ScheduleErasurePort } from './privacy-schedules.js';
 
 type Identity = ReturnType<typeof bindIdentity>;
 type PhaseInput = Parameters<ErasureParticipantPort['run']>[0];
@@ -46,13 +47,13 @@ function localParticipant(required: { id: string; identity: Identity; purge: (in
 /** Registry lifetime belongs to the sole server root. Durable suppression blocks before phases;
  * contacts retains HMAC tombstones and privacy retains their IDs/key versions/purpose/topic/reason.
  * No external removal is claimed beyond this fixed local sandbox's data inventory.
- * @example bindPrivacy({ unit, identity, subjects, measure, clock, ids, observer, subjectLane });
- * @complexity Seven participants, bounded lineage/digest scans; no cross-feature SQL. */
+ * @example bindPrivacy({ unit, identity, subjects, measure, clock, ids, observer, subjectLane }, { schedules });
+ * @complexity Eight participants, bounded lineage/digest scans; no cross-feature SQL. */
 export function bindPrivacy(required: {
     unit: UnitOfWork; identity: Identity; subjects: FormSubjectPort; measure: MeasurePrivacyPort;
     clock: ClockPort; ids: IdPort; observer: ObserverPort;
     subjectLane: ReturnType<typeof createSubjectLane>;
-}) {
+}, optional: { schedules?: ScheduleErasurePort } = {}) {
     const participants = createErasureParticipantRegistry({});
     const plan = bindErasurePhasePlan({ clock: required.clock });
     const leadsRepo = createSqlLeadsRepo({ unitOfWork: required.unit });
@@ -69,7 +70,13 @@ export function bindPrivacy(required: {
         // Cancellation commits with the processing block before any erasure phase.
         return { ok: true, value: { complete: true, removedCount: 0 } };
     } };
-    const inventory = [contacts, policy, jobs,
+    const schedules = phaseParticipant({ id: 'schedules', phase: 'purgeLocal', async run(input) {
+        const subjects = await subjectIds({ identity: required.identity, input });
+        if (!subjects.ok) return subjects;
+        return eraseScheduledMentions({ context: input.context, subjectId: input.subjectId, subjectIds: subjects.value,
+            contacts: required.identity.contactsRepo, leads: leadsRepo, subjects: required.subjects, unit: required.unit }, optional);
+    } });
+    const inventory = [schedules, contacts, policy, jobs,
         localParticipant({ id: 'forms', identity: required.identity, purge: input => required.subjects.purgeSubject(input) }),
         localParticipant({ id: 'web-events', identity: required.identity, purge: input => required.identity.webRepo.purgeSubject(input) }),
         localParticipant({ id: 'measure', identity: required.identity, purge: input => required.measure.purgeSubject(input) }),

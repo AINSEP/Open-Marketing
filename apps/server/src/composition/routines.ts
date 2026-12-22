@@ -9,6 +9,8 @@ import { appendAlerts } from '../alerts/index.js';
 import type { OmToolDefinition } from '../om-tool-types.js';
 import { agentRunHandler, createRoutineRuns, routineNoticeKey } from './routine-runs.js';
 import { bindSchedulerTools, type SchedulerPlugin } from './scheduler.js';
+import { eraseFromSchedules } from './schedule-erasure.js';
+import type { ScheduleErasurePort } from './privacy-schedules.js';
 import type { OwnerRunPort } from '../ports.js';
 import { localFailure, type LocalFilesystem } from './local-auth.js';
 
@@ -71,6 +73,7 @@ export async function openRoutines(required: RoutinesInput) {
         tools: tools.ok ? tools : localFailure<readonly OmToolDefinition[]>({ message: tools.error.message }),
         service,
         isScheduledRun: agentRuns.isScheduledRun,
+        erase: ((input) => eraseFromSchedules({ scheduler: { store, persistence, service }, matcher: input.matcher })) satisfies ScheduleErasurePort,
         start() { service.start(); },
         async stop(_required: Record<string, never>): Promise<Outcome<void>> {
             try {

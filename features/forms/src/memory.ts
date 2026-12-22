@@ -127,6 +127,18 @@ export function createMemoryFormsStorage(required: { submissions?: Pick<InMemory
       items.sort((a, b) => b.acceptedAt - a.acceptedAt || (a.submissionId < b.submissionId ? 1 : -1));
       return { ok: true, value: structuredClone(items.slice(0, limit)) };
     } }); },
+    answers(input, optional) { return formsBoundary<readonly Readonly<Record<string, unknown>>[]>({ work: async () => {
+      unwrap({ outcome: checkContext(input, optional) });
+      idSchema.parse(input.subjectId);
+      if (!required.submissions) return deny({ code: "unavailable", message: "Memory submission erasure adapter unavailable" });
+      const answers: Readonly<Record<string, unknown>>[] = [];
+      for (const [key, item] of state.subjects) {
+        if (JSON.parse(key)[0] !== input.context.scope.workspaceId || item.subjectId !== input.subjectId) continue;
+        const submission = await required.submissions.findAnyById({ workspaceId: input.context.scope.workspaceId, id: item.submissionId });
+        if (submission) answers.push(structuredClone(submission.data));
+      }
+      return { ok: true, value: answers };
+    } }); },
     purgeSubject(input, optional) { return formsBoundary<void>({ work: async () => {
       unwrap({ outcome: checkContext(input, optional) });
       idSchema.parse(input.subjectId);
