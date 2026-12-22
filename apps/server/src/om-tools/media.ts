@@ -94,6 +94,10 @@ Fails when: Evidence is invalid (invalid_input) or attempts to overwrite an exis
     ];
 }
 
+/** The Library keeps a field that is left out, so a rename needs the title alone. */
+const detailsChange = mediaDetailsSchema.partial()
+    .refine(details => Object.values(details).some(value => value !== undefined), 'Change at least one field.')
+    .describe('Editorial details to change on the asset.');
 const mediaPreview = z.string().max(64);
 const mediaCatalogItemSchema = z.strictObject({
     record: z.strictObject({ id: idSchema, workspaceId: idSchema, status: mediaStatusSchema, title: mediaPreview,
@@ -121,11 +125,11 @@ Fails when: The library page filters are invalid (invalid_input) or the read is 
         { ...serviceDefinition({ name: 'om_media_update_details', capability: `Change the saved title, alt text, caption and credit of one media item.
 Use when: You want to rename an image or revise its descriptive text and attribution credit.
 Don't use when: You need to change framing for an ad placement — use om_media_crop instead.
-Arguments: Use assetId from om_media_list and provide the full set of editorial fields.
+Arguments: Use assetId from om_media_list. Send only the fields to change; fields left out keep their saved values.
 Returns: The updated media item with its ID and new details.
 Side effects: Updates editorial metadata. Original file bytes stay intact.
 Fails when: The item ID or editorial text fails validation (invalid_input), or the caller is out of scope (forbidden)`, policy: 'write',
-            schema: assetId.extend({ details: mediaDetailsSchema.describe('New editorial details for the asset.') }), outputSchema: mediaItemSchema,
+            schema: assetId.extend({ details: detailsChange }), outputSchema: mediaItemSchema,
             invoke: async ({ context, value, signal }) => mediaReceipt({ result: await media.updateDetails({ context, ...value }, { signal }) }) }),
             search: { keywords: ['change caption', 'photo credit', 'alt text', 'rename image'],
                 queries: ['Change the caption and credit on my photo.', 'Can you add alt text to this image?'] } },

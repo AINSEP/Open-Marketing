@@ -7,7 +7,12 @@ function Glyph({ name, size, className }: { name: string; size?: number; classNa
     return <RemixIcon name={name} size={size} className={className} />;
 }
 
+/**
+ * Jini's page always draws a toggle for sharing a PDF with the assistant and offers no way to leave it out.
+ * The assistant already reads every Library PDF, so this slot omits that one control, known by its icon.
+ */
 function IconButton({ label, icon, ...props }: Omit<ComponentProps<'button'>, 'type'> & { label: string; icon: string }) {
+    if (icon.startsWith('sparkling-2-')) return null;
     return <button {...props} type="button" aria-label={label} title={label}><Glyph name={icon} size={16} /></button>;
 }
 

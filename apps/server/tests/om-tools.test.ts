@@ -2531,7 +2531,7 @@ it('updates and restores media without a card, but requires an exact Trash card'
         const input = { assetId: asset.record.id };
         const details = { title: 'Edited', alt: 'Alternative', caption: 'Caption', credit: 'Credit' };
         const update = vi.spyOn(media, 'updateDetails');
-        expect(await f.call({ name: 'om_media_update_details', operationId: 'bad', input: { ...input, details: { title: 'Incomplete' } } })).toMatchObject({ ok: false });
+        expect(await f.call({ name: 'om_media_update_details', operationId: 'bad', input: { ...input, details: {} } })).toMatchObject({ ok: false });
         expect(update).not.toHaveBeenCalled();
         expect(await f.call({ name: 'om_media_update_details', input: { ...input, details } })).toMatchObject({ value: { status: 'completed', output: details } });
         expect(await f.tools.card({ context: owner, operationId: 'om_media_update_details' })).toEqual({ ok: true, value: null });

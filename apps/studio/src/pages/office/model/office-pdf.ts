@@ -99,7 +99,7 @@ function pdfBridge({ connection, changed, viewChanged, state, counts }: { connec
         },
         find: async input => await readOfficePiece({ ...connection, name: 'pdf.find', input: { id: input.id, query: input.query, pages: input.pages } }) as Awaited<ReturnType<PdfBridge['find']>>,
         import: async () => [],
-        // The assistant can already read every Library PDF, so there is nothing to switch on.
+        // Required by Jini's port. PdfUiSlots leaves the share toggle out: the assistant already reads every Library PDF.
         share: async () => undefined,
         rename: input => renamePdf({ connection, changed, ...input }),
         save: unavailable,
@@ -113,27 +113,17 @@ function nextPdfView({ previous, changes }: { previous: PdfViewState; changes: P
     return { ...previous, ...changes, pageNavigation: previous.pageNavigation + (changes.page === undefined ? 0 : 1) };
 }
 
-async function renamePdf({ connection, changed, id, name }: { connection: PieceConnection; changed: ReturnType<typeof signals>; id: string; name: string }) {
-    const item = await mediaItem({ connection, id });
-    const title = name.trim().replace(/\.pdf$/iu, '');
-    await runOfficeTool({ ...connection, name: 'om_media_update_details',
-        input: { assetId: id, details: { title, alt: item.alt, caption: item.caption, credit: item.credit } } });
-    changed.emit();
-    return { id, name: title + '.pdf', created: item.createdAt, status: 'local' as const, pages: null, signing: { fields: 0, pending: 0 } };
-}
+const renamedMedia = z.object({ createdAt: z.string() });
 
-/** The media update replaces every editorial field, so read the current ones first. */
-async function mediaItem({ connection, id }: { connection: PieceConnection; id: string }) {
-    const media = connection.api.media;
-    if (!media) throw failure({ code: 'missing-capability', message: 'This Studio has no Library connection.' });
-    let cursor: string | undefined;
-    do {
-        const page = requireValue({ result: await media.list({ status: 'active', cursor, signal: connection.signal }) });
-        const item = page.items.find(entry => entry.id === id);
-        if (item) return item;
-        cursor = page.cursor ?? undefined;
-    } while (cursor && !connection.signal.aborted);
-    throw failure({ code: 'not-found', message: 'This PDF is unavailable in the Library.' });
+/** Sends the title alone: the Library keeps the fields left out, and no lookup can miss a PDF that is in no folder. */
+export async function renamePdf({ connection, changed, id, name }: {
+    connection: Pick<PieceConnection, 'api' | 'runtime' | 'signal'>; changed: { emit(): void }; id: string; name: string;
+}) {
+    const title = name.trim().replace(/\.pdf$/iu, '').trim();
+    if (!title) throw failure({ code: 'invalid-data', message: 'Enter a name for this PDF.' });
+    const saved = renamedMedia.parse(await runOfficeTool({ ...connection, name: 'om_media_update_details', input: { assetId: id, details: { title } } }));
+    changed.emit();
+    return { id, name: title + '.pdf', created: saved.createdAt, status: 'local' as const, pages: null, signing: { fields: 0, pending: 0 } };
 }
 
 const pageCount = z.object({ pageCount: z.number().int().positive() });
