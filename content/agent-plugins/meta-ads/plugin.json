@@ -295,7 +295,7 @@
           "capabilityId": "lead.forms-list.v1",
           "version": 1,
           "pluginId": "meta-ads",
-          "schemaFingerprint": "cdb393b3dc0930150f2f713f3f2e2964af17a824559f2852d929ae46ddf584cb",
+          "schemaFingerprint": "746b2e5bc0f7495605a18ee421711ee200bf194fd45bac5e76fe85a7f5b38325",
           "admitted": true,
           "effects": [
             "read"
@@ -305,7 +305,7 @@
           "capabilityId": "lead.submissions-read.v1",
           "version": 1,
           "pluginId": "meta-ads",
-          "schemaFingerprint": "cdb393b3dc0930150f2f713f3f2e2964af17a824559f2852d929ae46ddf584cb",
+          "schemaFingerprint": "746b2e5bc0f7495605a18ee421711ee200bf194fd45bac5e76fe85a7f5b38325",
           "admitted": true,
           "effects": [
             "read"

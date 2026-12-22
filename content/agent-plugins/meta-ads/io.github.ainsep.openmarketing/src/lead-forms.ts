@@ -52,9 +52,18 @@ async function get<T>(required: { read: Read; path: string; parameters: Record<s
   const response = await dispatch({ context, connectionId, operationId: context.correlationId,
     effect: { operationId: context.correlationId, connectionId, accountId, effects: ["read"], argumentsDigest: digest({ value: { path: required.path } }), moneyExposure: null, requiredLimit: null },
     request: { method: "GET", endpoint: `https://graph.facebook.com/${adsGraphVersion}/${required.path}`, parameters: required.parameters }, timeoutMs: 15000 }, { signal });
-  if (!response.ok) return response;
+  if (!response.ok) return leadAccess(response);
   const json = boundedJson({ input: response.value, maxBytes: 1048576 });
   return json.ok ? parse({ schema: required.schema, input: json.value }) : json;
+}
+
+const lacksLeadAccess = "This Meta connection lacks lead access. It needs the leads_retrieval and pages_manage_ads permissions: grant both to the connection's token and save it again.";
+
+/** Meta codes 10 and 200-299 are permission refusals; say what to grant in place of the raw vendor error. */
+function leadAccess(failed: Extract<Outcome<unknown>, { ok: false }>): Outcome<never> {
+  const code = /^\{"vendorError":\{"httpStatus":\d+,"code":(\d+)/.exec(failed.error.message)?.[1];
+  if (code === undefined || !(code === "10" || (Number(code) >= 200 && Number(code) <= 299))) return failed;
+  return failure({ code: "forbidden", message: lacksLeadAccess });
 }
 
 /** A page the person cannot read is skipped and reported as an incomplete list. */

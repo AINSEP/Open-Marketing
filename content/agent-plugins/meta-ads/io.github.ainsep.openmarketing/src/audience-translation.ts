@@ -37,9 +37,16 @@ async function resolveInterest(required: TargetingSearch & { name: string }, opt
   const result = interestSearchSchema.safeParse(response.value);
   if (!result.success) return refused({ message: "Invalid Meta targeting search response" });
   const matches = result.data.data.filter(row => row.name.trim().toLowerCase() === name.toLowerCase());
-  if (matches.length === 0) return refused({ message: `Meta has no interest named "${name}"` });
-  if (matches.length !== 1) return refused({ message: `Meta interest "${name}" is ambiguous` });
+  if (matches.length === 0) return refused({ message: `Meta has no interest named "${name}"${suggestions({ rows: result.data.data, name, lead: "Closest" })}` });
+  if (matches.length !== 1) return refused({ message: `Meta interest "${name}" is ambiguous: several interests have that name${suggestions({ rows: result.data.data, name, lead: "Use a more specific one, such as" })}` });
   return { ok: true, value: { id: matches[0].id, name: matches[0].name.trim() } };
+}
+
+/** Up to five other names Meta returned, for the caller to choose from; one is never picked for them. */
+function suggestions({ rows, name, lead }: { rows: readonly { name: string }[]; name: string; lead: string }): string {
+  const others = rows.map(row => row.name.trim()).filter(other => other.length <= 80 && other.toLowerCase() !== name.toLowerCase());
+  const names = [...new Set(others)].slice(0, 5);
+  return names.length === 0 ? "" : `. ${lead}: ${names.join(", ")}. Use one exactly.`;
 }
 
 function refused({ message }: { message: string }): Outcome<never> {

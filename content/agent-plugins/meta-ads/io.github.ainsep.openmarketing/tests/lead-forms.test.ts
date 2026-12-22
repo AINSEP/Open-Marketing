@@ -35,6 +35,12 @@ it("lists each page's forms with that page's own token and reports a refused pag
   expect(JSON.stringify(result)).not.toContain("token");
 });
 
+it("names the missing permissions when Meta refuses for lack of them", async () => {
+  const { capabilities } = fixture(() => ({ status: 403, body: { error: { message: "(#200) Permissions error", code: 200 } } }));
+  const result = await capabilities["lead.submissions-read.v1"]!({ context, connection, input: { formId: "900" } });
+  expect(result).toMatchObject({ ok: false, error: { code: "forbidden", message: expect.stringContaining("leads_retrieval and pages_manage_ads") } });
+});
+
 it("reads one page of submissions and takes consent only from the form's own boxes", async () => {
   const lead = (id: string, extra: object) => ({ id, created_time: "2026-03-08T10:00:00+0000", ...extra });
   const { capabilities } = fixture(() => ({ body: { paging: { next: "https://graph.facebook.com/next", cursors: { after: "cursor-2" } }, data: [

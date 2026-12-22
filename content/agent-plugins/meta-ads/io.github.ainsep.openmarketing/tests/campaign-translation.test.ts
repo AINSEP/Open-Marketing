@@ -424,8 +424,8 @@ it("targets one gender and the exact-named interests, and says so in the review"
   expect(requests.map(url => url.searchParams.get("type"))).toEqual(["adinterest", "adinterest"]);
 });
 it.each([
-  { data: [{ id: "901", name: "Yoga pants" }], message: 'Meta has no interest named "Yoga"' },
-  { data: [{ id: "900", name: "Yoga" }, { id: "902", name: "yoga" }], message: 'Meta interest "Yoga" is ambiguous' },
+  { data: [{ id: "901", name: "Yoga pants" }], message: 'Meta has no interest named "Yoga". Closest: Yoga pants. Use one exactly.' },
+  { data: [{ id: "900", name: "Yoga" }, { id: "902", name: "yoga" }], message: 'Meta interest "Yoga" is ambiguous: several interests have that name' },
 ])("refuses an interest it cannot resolve exactly: $message", async ({ data, message }) => {
   expect(await translateCampaign({ ...input,
     campaign: { ...campaign, audience: { countries: ["US"], interests: ["Yoga"] } },
