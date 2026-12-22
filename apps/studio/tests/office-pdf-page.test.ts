@@ -1,6 +1,6 @@
-import { expect, it } from 'vitest';
+import { expect, it, vi } from 'vitest';
 import { officePieceRoute } from '../src/pages/office/model/office-piece.js';
-import { pdfListWrites, pdfPageTool } from '../src/pages/office/model/office-pdf.js';
+import { pdfListWrites, pdfPageCounts, pdfPageTool } from '../src/pages/office/model/office-pdf.js';
 
 it('restores a PDF viewer target and maps Jini page edits to their OM tools', () => {
     const id = '11111111-1111-4111-8111-111111111111';
@@ -18,4 +18,19 @@ it('refreshes the PDF list after chat calls that change Library files', () => {
     const reads = ['om_pdf_list', 'om_pdf_extract', 'mcp__om__om_pdf_find_text', 'om_media_list', 'om_doc_edit', 'om_deck_get'];
     expect(changes.filter(name => !pdfListWrites.test(name))).toEqual([]);
     expect(reads.filter(name => pdfListWrites.test(name))).toEqual([]);
+});
+
+it('fills in PDF page counts after the list is shown and inspects each file once', async () => {
+    const inspected: string[] = [];
+    const counted = vi.fn();
+    const counts = pdfPageCounts({ counted, signal: new AbortController().signal, inspect: async ({ id }) => {
+        inspected.push(id);
+        if (id === 'damaged') throw new Error('This PDF cannot be read.');
+        return { pageCount: 3 };
+    } });
+    const files = [{ id: 'plan', pages: null }, { id: 'damaged', pages: null }];
+    expect(counts.fill({ files })).toEqual(files);
+    await vi.waitFor(() => expect(counted).toHaveBeenCalledTimes(1));
+    expect(counts.fill({ files })).toEqual([{ id: 'plan', pages: 3 }, { id: 'damaged', pages: null }]);
+    expect(inspected).toEqual(['plan', 'damaged']);
 });
