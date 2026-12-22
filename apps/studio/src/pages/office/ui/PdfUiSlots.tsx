@@ -23,12 +23,14 @@ function PageDialog({ title, close, children }: { title: string; close(): void; 
     return <dialog open aria-label={title}><h2>{title}</h2><IconButton label="Close" icon="close-line" onClick={close} />{children}</dialog>;
 }
 
-function ViewerSheet({ children, open, onOpen, onClose, content, summary }: {
-    children: ReactNode; open: boolean; onOpen(): void; onClose(): void; content?: ReactNode; summary?: ReactNode;
+/** Jini also passes a `summary` of signing progress with its own buttons. It is ignored until signing is turned on.
+ * TODO: replace with Jini's "signing off" setting (planned for 0.7.47). */
+function ViewerSheet({ children, open, onOpen, onClose, content }: {
+    children: ReactNode; open: boolean; onOpen(): void; onClose(): void; content?: ReactNode;
 }) {
     return <div className="om-office__pdf-sheet">
         {children}
-        <aside><button aria-expanded={open} type="button" onClick={open ? onClose : onOpen}>{summary ?? 'PDF fields'}</button>
+        <aside><button aria-expanded={open} type="button" onClick={open ? onClose : onOpen}>PDF fields</button>
             {open && content}</aside>
     </div>;
 }

@@ -1,6 +1,7 @@
+import { initialPdfView } from '@jini-ai/office/pdf';
 import { expect, it, vi } from 'vitest';
 import { officePieceRoute } from '../src/pages/office/model/office-piece.js';
-import { pdfListWrites, pdfPageCounts, pdfPageTool } from '../src/pages/office/model/office-pdf.js';
+import { nextPdfView, pdfListWrites, pdfPageCounts, pdfPageTool } from '../src/pages/office/model/office-pdf.js';
 
 it('restores a PDF viewer target and maps Jini page edits to their OM tools', () => {
     const id = '11111111-1111-4111-8111-111111111111';
@@ -33,4 +34,12 @@ it('fills in PDF page counts after the list is shown and inspects each file once
     await vi.waitFor(() => expect(counted).toHaveBeenCalledTimes(1));
     expect(counts.fill({ files })).toEqual([{ id: 'plan', pages: 3 }, { id: 'damaged', pages: null }]);
     expect(inspected).toEqual(['plan', 'damaged']);
+});
+
+it('opens the form fields when the signing panel is asked for, and leaves other panels alone', () => {
+    expect(nextPdfView({ previous: initialPdfView, changes: { panel: 'sign' } }).panel).toBe('fields');
+    expect(nextPdfView({ previous: initialPdfView, changes: { panel: 'fields' } }).panel).toBe('fields');
+    expect(nextPdfView({ previous: initialPdfView, changes: { page: 2 } })).toEqual({
+        ...initialPdfView, page: 2, pageNavigation: initialPdfView.pageNavigation + 1,
+    });
 });

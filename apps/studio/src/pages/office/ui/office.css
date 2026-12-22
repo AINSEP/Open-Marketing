@@ -23,6 +23,9 @@
 }
 /* A white PDF page on a white viewer needs its own edge. */
 .om-office__plugin .jini-office-pdf-paper { outline: var(--jini-border-width, 1px) solid var(--jini-border) }
+/* TODO: replace with Jini's "signing off" setting (planned for 0.7.47). Open Marketing stores no signatures yet, so the
+   Sign button and its field palette would lead nowhere. Form filling is separate and stays. */
+.om-office__plugin :is(.jini-office-sign-trigger, .jini-office-sign-palette) { display: none }
 
 .om-office__controls { display: flex; align-items: center; flex-wrap: wrap; gap: var(--jini-space-3, 12px); margin-block-end: var(--jini-space-4, 16px) }
 .om-office__controls label { display: grid; gap: var(--jini-space-1, 4px) }

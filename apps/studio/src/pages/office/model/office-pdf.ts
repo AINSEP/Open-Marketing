@@ -108,8 +108,13 @@ function pdfBridge({ connection, changed, viewChanged, state, counts }: { connec
     };
 }
 
-function nextPdfView({ previous, changes }: { previous: PdfViewState; changes: PdfViewChanges }) {
-    return { ...previous, ...changes, pageNavigation: previous.pageNavigation + (changes.page === undefined ? 0 : 1) };
+/**
+ * The viewer state after `changes`. The signing panel opens the form fields instead, because Open Marketing cannot
+ * sign yet. TODO: replace with Jini's "signing off" setting (planned for 0.7.47).
+ */
+export function nextPdfView({ previous, changes }: { previous: PdfViewState; changes: PdfViewChanges }): PdfViewState {
+    const next = { ...previous, ...changes, pageNavigation: previous.pageNavigation + (changes.page === undefined ? 0 : 1) };
+    return next.panel === 'sign' ? { ...next, panel: 'fields' } : next;
 }
 
 const pageCount = z.object({ pageCount: z.number().int().positive() });
