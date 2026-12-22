@@ -4,7 +4,7 @@ import { withoutErrorText } from '../src/composition/sqlite-trace.js';
 
 it('passes the error type but no message or stack to the always-on log', () => {
     const seen: unknown[] = [];
-    const port = { reportError: (input: unknown) => { seen.push(input); } } as unknown as ObservabilityPort;
+    const port = { reportError: (input: Parameters<ObservabilityPort['reportError']>[0]) => { seen.push(input); } } as unknown as ObservabilityPort;
     const context = { operation: 'server.http.owner' };
     withoutErrorText({ port }).reportError({ error: new TypeError('message text from a request'), context });
     const { error } = seen[0] as { error: Error };

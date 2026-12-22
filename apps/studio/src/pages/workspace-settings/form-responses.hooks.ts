@@ -36,9 +36,14 @@ export function useFormResponses(host: SettingsHost & { slug: string }) {
     const page = current && await read({ host, schema: submissions, call: { name: 'om_forms_submissions',
       input: { publicationId: current.publicationId, allVersions: true, page: { limit: 25, ...(after ? { cursor: after } : {}) } } } });
     if (!page) { setError('Could not load responses.'); return; }
-    setResponses(shown => after ? [...shown ?? [], ...page.items] : page.items);
+    setResponses(shown => [...(after ? shown ?? [] : []), ...page.items]);
     setCursor(page.cursor);
   }
   return { html, responses, error, preview: () => void showPreview(), show: () => void showResponses({ after: null }),
     more: cursor ? () => void showResponses({ after: cursor }) : null };
+}
+
+/** The om_ fields are bookkeeping the form sends with the answers. */
+export function answerText({ data }: { data: FormResponse['data'] }) {
+  return Object.entries(data).filter(([field]) => !field.startsWith('om_')).map(([field, value]) => field + ': ' + String(value)).join(', ');
 }

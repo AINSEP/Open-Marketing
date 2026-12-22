@@ -75,7 +75,7 @@ export const audienceI18n = {
   "de": {
     "Save segment": "Segment speichern",
     "Segment name": "Segmentname",
-    "Tag": "Tag",
+    "Tag": "Schlagwort",
     "Any stage": "Jede Phase",
     "Added within days": "Hinzugefügt in den letzten Tagen",
     "Could not save this segment. Add at least one filter.": "Dieses Segment konnte nicht gespeichert werden. Füge mindestens einen Filter hinzu.",

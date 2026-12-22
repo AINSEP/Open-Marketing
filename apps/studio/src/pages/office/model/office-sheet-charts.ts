@@ -1,14 +1,14 @@
 import { loadStudioChartProviders, mountChart, type StudioChartHost } from '../../../features/chart-providers/index.js';
+import type { OfficeTranslation } from './office-module.js';
 
 export interface SheetChartSource { readonly host: StudioChartHost; readonly siteProvider: string }
-type Translate = { readonly current: (key: string) => string };
 type SheetChart = { container: HTMLElement; rows: { name: string; value: number }[]; style: string };
 type Registry = Extract<Awaited<ReturnType<typeof loadStudioChartProviders>>, { ok: true }>['value'];
 
 /** The sheet's charts use the same chart plugins and table fallback as chat and Reports.
  * The plugins load with the first chart, so a sheet opens without waiting for them. Until they arrive,
  * or if they cannot be read, the numbers are listed as text. */
-export function sheetCharts({ source, signal, translate }: { source: SheetChartSource; signal: AbortSignal; translate: Translate }) {
+export function sheetCharts({ source, signal, translate }: { source: SheetChartSource; signal: AbortSignal; translate: OfficeTranslation }) {
     let pending: Promise<Registry | undefined> | undefined;
     return (chart: SheetChart) => {
         pending ??= chartRegistry({ host: source.host, signal }).catch(() => undefined);
@@ -24,7 +24,7 @@ async function chartRegistry({ host, signal }: { host: StudioChartHost; signal: 
     return loaded.ok ? loaded.value : undefined;
 }
 
-type Drawing = { chart: SheetChart; siteProvider: string; translate: Translate };
+type Drawing = { chart: SheetChart; siteProvider: string; translate: OfficeTranslation };
 
 /** Jini's page removes a chart by calling what this returns, which may happen before the plugins arrive. */
 function drawSheetChart({ chart, registry, siteProvider, translate }: Drawing & { registry: Promise<Registry | undefined> }) {

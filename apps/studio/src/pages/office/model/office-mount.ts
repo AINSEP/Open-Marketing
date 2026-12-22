@@ -1,5 +1,6 @@
 import { currentRoute } from '../../../shared/ui/route-location.js';
-import { exported, type MountedOffice, type OnSaveFailed } from './browser.js';
+import type { MountedOffice, OnSaveFailed } from './browser.js';
+import { exported } from './office-module.js';
 import { officeDeclaredPieces, officePageAsset } from './office-assets.js';
 import { officePieceRoute, type pieceInvoke, type OfficePiece, type PieceAdapter, type PieceConnection, type PieceRoute } from './office-piece.js';
 

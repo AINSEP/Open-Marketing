@@ -1,7 +1,7 @@
 import { conversationMoveSchema } from '@open-marketing/contracts';
 import { campaignDetailSchema, campaignSummarySchema } from '@open-marketing/campaign-wire';
 import { localAccessLockSchema, localAccessPath, localAccessSetTool, localAccessStatusSchema, memoryPath, memorySnapshotSchema, workspaceLanguagePath, workspaceLanguageSchema } from '@open-marketing/contracts';
-import { budgetAlertSettingsSchema, budgetAlertSwitchSchema, budgetAlertLinkSchema, tokenPasteSchema, conversionSettingsStatusSchema, setConversionSettingsSchema, mailProviderSettingsSchema, oauthClientStatusSchema, pluginSecretQuerySchema, pluginSecretSaveSchema, pluginSecretStatusSchema, captureEventSchema, recentEventsSchema, assistantUsageSchema, confirmationCardSchema, toolOperationSchema, surfaceAcknowledgementSchema, toolCallSchema, toolResultSchema } from '@open-marketing/contracts';
+import { budgetAlertSettingsSchema, budgetAlertLinkSchema, tokenPasteSchema, conversionSettingsStatusSchema, setConversionSettingsSchema, mailProviderSettingsSchema, oauthClientStatusSchema, pluginSecretQuerySchema, pluginSecretSaveSchema, pluginSecretStatusSchema, captureEventSchema, recentEventsSchema, assistantUsageSchema, confirmationCardSchema, toolOperationSchema, surfaceAcknowledgementSchema, toolCallSchema, toolResultSchema } from '@open-marketing/contracts';
 /** Cookie-authenticated owner transport. Server state is validated before reaching presentation. */
 import { z } from 'zod';
 import { readFetchResponseText, ResponseLimitExceededError } from '@jini-ai/platform/fetch-with-timeout';
@@ -284,7 +284,7 @@ export function createHttpStudioApi(required: Dependencies): StudioApiPort {
             parse: value => parseBoundary({ schema: confirmationCardSchema, input: value.input }) }),
         budgetAlerts: {
             read: input => addonRead({ dependencies: required, origin, path: '/api/addons/v1/budget-alerts', schema: budgetAlertSettingsSchema, querySchema: z.strictObject({}), query: {}, signal: input.signal }),
-            setSwitch: input => addonWrite({ dependencies: required, origin, ...input, path: '/api/addons/v1/budget-alerts', schema: budgetAlertSettingsSchema, inputSchema: budgetAlertSwitchSchema }),
+            setSwitch: input => action({ name: 'om_budget_alerts_set', input: input.request, schema: budgetAlertSettingsSchema, signal: input.signal }),
             setLink: input => addonWrite({ dependencies: required, origin, ...input, path: '/api/addons/v1/budget-alerts/link', schema: budgetAlertSettingsSchema, inputSchema: budgetAlertLinkSchema }),
         },
         acknowledgeAlert: ({ noticeId, ...options }) => action({ ...options, name: 'om_alerts_acknowledge', input: { noticeId }, schema: acknowledgedSchema }),

@@ -7,6 +7,7 @@ import {
     openOfficeRecord, pieceInvoke, readOfficePiece, runOfficeTool, type PieceAdapter, type PieceConnection, type PieceScope,
 } from './office-piece.js';
 import { sheetCharts } from './office-sheet-charts.js';
+import type { OfficeTranslation } from './office-module.js';
 import { watchChatWrites } from '../../../shared/api/plugin-page.js';
 
 /** Assistant calls that can change a spreadsheet or the list of spreadsheets. */
@@ -48,7 +49,9 @@ function editorAdditions({ connection, scope }: { connection: PieceConnection; s
     if (scope.route.view !== 'editor') return {};
     const { charts, translate, session } = connection;
     return {
-        subscribe: (_target: unknown, changed: () => void) => watchChatWrites({ session, changes: sheetWrites, refresh: changed }),
+        // Jini passes the open sheet and then what to call when it changed.
+        subscribe: z.function({ input: z.tuple([z.unknown(), z.custom<() => void>()], z.unknown()) })
+            .implement((_target, changed) => watchChatWrites({ session, changes: sheetWrites, refresh: changed })),
         mountChart: charts && translate ? sheetCharts({ source: charts, signal: scope.signal, translate }) : undefined,
     };
 }
@@ -62,7 +65,7 @@ function reloadList({ root }: { root: HTMLElement }) {
 
 /** Text for the chat box. The person finishes the question and sends it. */
 export function askPrompt({ translate, id, title, selection }: {
-    translate: { readonly current: (key: string) => string }; id: string; title: string; selection?: { sheet?: string; range?: string };
+    translate: OfficeTranslation; id: string; title: string; selection?: { sheet?: string; range?: string };
 }) {
     const { sheet, range } = selection ?? {};
     const template = translate.current(sheet && range
@@ -129,11 +132,14 @@ function spreadsheetBindings(connection: Pick<PieceConnection, 'api' | 'runtime'
 function listActions(connection: Pick<PieceConnection, 'api' | 'runtime' | 'signal'>) {
     const run = ({ name, row, title }: { name: 'om_sheet_rename' | 'om_sheet_duplicate' | 'om_sheet_trash' | 'om_sheet_restore'; row: unknown; title?: string }) =>
         runOfficeTool({ ...connection, name, input: { ...listRow.parse(row), title } });
+    // Jini's list passes the row, a new name when renaming, and then its own signal.
+    const rowOnly = z.function({ input: z.tuple([z.unknown()], z.unknown()) });
     return {
-        rename: (row: unknown, title: string) => run({ name: 'om_sheet_rename', row, title }),
-        duplicate: (row: unknown) => run({ name: 'om_sheet_duplicate', row }),
-        trash: (row: unknown) => run({ name: 'om_sheet_trash', row }),
-        restore: (row: unknown) => run({ name: 'om_sheet_restore', row }),
+        rename: z.function({ input: z.tuple([z.unknown(), z.string()], z.unknown()) })
+            .implementAsync(async (row, title) => run({ name: 'om_sheet_rename', row, title })),
+        duplicate: rowOnly.implementAsync(async row => run({ name: 'om_sheet_duplicate', row })),
+        trash: rowOnly.implementAsync(async row => run({ name: 'om_sheet_trash', row })),
+        restore: rowOnly.implementAsync(async row => run({ name: 'om_sheet_restore', row })),
     };
 }
 

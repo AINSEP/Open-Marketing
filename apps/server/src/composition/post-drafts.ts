@@ -84,27 +84,27 @@ function fittingPage({ drafts, limit }: { drafts: PostDraft[]; limit: number }) 
 
 /** Post drafts need no publisher and are never queued, so saving one can never post it. */
 export function bindPostDrafts({ unit, clock }: { unit: UnitOfWork; clock: ClockPort }) {
-    async function insert(input: InSession & { draftId: string; data: Content }) {
+    async function insert(input: InSession & { draftId: string; data: Content }): Promise<Outcome<PostDraft>> {
         if (await readDraft(input)) return stale();
         await input.session.query({ text: 'INSERT INTO server_post_draft(owner_id, workspace_id, draft_id, revision, updated_at, payload) VALUES($1,$2,$3,1,$4,$5)',
             values: [...scope(input), input.draftId, clock.now({}), JSON.stringify(input.data)] });
         return { ok: true as const, value: (await readDraft(input))! };
     }
-    async function update(input: InSession & { key: DraftKey; data: Content }) {
+    async function update(input: InSession & { key: DraftKey; data: Content }): Promise<Outcome<PostDraft>> {
         const old = await readDraft({ ...input, draftId: input.key.draftId });
         if (old?.revision !== input.key.revision) return stale();
         await input.session.query({ text: 'UPDATE server_post_draft SET revision=$4, updated_at=$5, payload=$6 WHERE owner_id=$1 AND workspace_id=$2 AND draft_id=$3',
             values: [...scope(input), input.key.draftId, input.key.revision + 1, clock.now({}), JSON.stringify(input.data)] });
         return { ok: true as const, value: (await readDraft({ ...input, draftId: input.key.draftId }))! };
     }
-    function save(input: Scoped & { request: SaveDraftInput; operationId: string }) {
+    function save(input: Scoped & { request: SaveDraftInput; operationId: string }): Promise<Outcome<PostDraft>> {
         const { draftId, revision: current, ...data } = input.request;
         return unit.transaction({ work: ({ session }) => draftId === undefined
             ? insert({ ...input, session, draftId: input.operationId, data })
             : update({ ...input, session, key: { draftId, revision: current! }, data }) });
     }
     /** Newest first. A page holds as many rows as the tool output can carry, and always at least one. */
-    async function list(input: Scoped & { limit?: number; cursor?: string }) {
+    async function list(input: Scoped & { limit?: number; cursor?: string }): Promise<Outcome<ReturnType<typeof fittingPage>>> {
         const after = pagePosition({ cursor: input.cursor });
         if (!after) return localFailure<never>({ code: 'invalid_input', message: 'That cursor is not valid. List the drafts again without one.' });
         const limit = input.limit ?? 20;
@@ -113,7 +113,7 @@ export function bindPostDrafts({ unit, clock }: { unit: UnitOfWork; clock: Clock
             values: [...scope(input), after.updatedAt, after.draftId, limit + 1] }) });
         return { ok: true as const, value: fittingPage({ drafts: result.rows.map(row => decode({ row })), limit }) };
     }
-    async function remove(input: Scoped & { key: DraftKey }) {
+    async function remove(input: Scoped & { key: DraftKey }): Promise<Outcome<{ draftId: string; deleted: boolean }>> {
         return unit.transaction({ work: async ({ session }) => {
             const old = await readDraft({ ...input, session, draftId: input.key.draftId });
             if (old?.revision !== input.key.revision) return stale();

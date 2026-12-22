@@ -57,7 +57,7 @@ it('reloads after assistant calls that change a spreadsheet, not after ones that
 });
 
 it('writes the open spreadsheet and selection into the chat box text', () => {
-    const translate = { current: (key: string) => key };
+    const translate: Parameters<typeof askPrompt>[0]['translate'] = { current: key => key };
     expect(askPrompt({ translate, id: 'sheet-1', title: 'Spend {range}', selection: { sheet: 'May', range: 'A1:B4' } }))
         .toBe('In the spreadsheet "Spend {range}" (ID sheet-1), sheet "May", cells A1:B4: ');
     expect(askPrompt({ translate, id: 'sheet-1', title: 'Spend' })).toBe('In the spreadsheet "Spend" (ID sheet-1): ');

@@ -201,7 +201,7 @@ function campaignObservation(required: { campaign: z.infer<typeof campaignSchema
 function hasOwnBudget(row: { daily_budget?: string; lifetime_budget?: string }): boolean {
   return [row.daily_budget, row.lifetime_budget].some(amount => amount !== undefined && amount !== "0");
 }
-function metaTime(value: string | undefined): number {
+function metaTime({ value }: { value?: string }): number {
   return Date.parse(value?.replace(/([+-]\d{2})(\d{2})$/, "$1:$2") ?? "");
 }
 /** Exactly one set amount, else unknown; only a lifetime amount carries a flight. O(1). */
@@ -210,7 +210,7 @@ function budgetOf(required: { daily?: string; lifetime?: string; start?: string;
   const lifetime = required.lifetime === "0" ? undefined : required.lifetime;
   if (Boolean(daily) === Boolean(lifetime)) return undefined;
   if (daily) return { kind: "daily", minor: BigInt(daily) };
-  return { kind: "lifetime", minor: BigInt(lifetime!), start: metaTime(required.start), end: metaTime(required.end) };
+  return { kind: "lifetime", minor: BigInt(lifetime!), start: metaTime({ value: required.start }), end: metaTime({ value: required.end }) };
 }
 function ownBudget(row: z.infer<typeof campaignSchema>): Budget | undefined {
   return budgetOf({ daily: row.daily_budget, lifetime: row.lifetime_budget, start: row.start_time, end: row.stop_time });
@@ -220,7 +220,7 @@ function adsetBudget(row: z.infer<typeof budgetAdsetSchema>): Budget | undefined
   return budgetOf({ daily: row.daily_budget, lifetime: row.lifetime_budget, start: row.start_time, end: row.end_time });
 }
 /** All daily, or all lifetime on one flight; anything else is unknown, never a partial total. O(rows). */
-function totalBudget(rows: z.infer<typeof budgetAdsetSchema>[]): Budget | undefined {
+function totalBudget({ rows }: { rows: z.infer<typeof budgetAdsetSchema>[] }): Budget | undefined {
   const budgets = rows.map(adsetBudget);
   const first = budgets[0];
   if (!first) return undefined;
@@ -243,7 +243,7 @@ async function adsetBudgets(required: { dependencies: Dependencies; read: ReadCa
   if (adsets.value.some(row => row.account_id !== required.dependencies.binding.accountId || !ids.includes(row.campaign_id))) return failure({ code: "forbidden", message: "Foreign Meta ad set" });
   if (new Set(adsets.value.map(row => row.id)).size !== adsets.value.length) return failure({ code: "invalid_input", message: "Duplicate Meta status row" });
   for (const id of ids) {
-    const total = totalBudget(adsets.value.filter(row => row.campaign_id === id));
+    const total = totalBudget({ rows: adsets.value.filter(row => row.campaign_id === id) });
     if (total) budgets.set(id, total);
   }
   return { ok: true, value: budgets };

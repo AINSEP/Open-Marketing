@@ -1,6 +1,6 @@
 import { Button, Notice } from '@jini-ai/ui-kit/react';
 import { useI18n } from '@jini-ai/ui';
-import { useFormResponses, type FormResponse } from './form-responses.hooks.js';
+import { answerText, useFormResponses, type FormResponse } from './form-responses.hooks.js';
 import type { SettingsHost } from './forms-settings.hooks.js';
 
 export function FormResponses(props: SettingsHost & { slug: string }) {
@@ -24,9 +24,5 @@ function renderResponse(response: FormResponse) {
 function ResponseItem({ response }: { response: FormResponse }) {
   const { locale } = useI18n();
   const received = new Intl.DateTimeFormat(locale, { dateStyle: 'medium', timeStyle: 'short' }).format(new Date(response.submittedAt));
-  return <li><time dateTime={response.submittedAt}>{received}</time> {Object.entries(response.data).filter(isAnswer).map(answer).join(', ')}</li>;
+  return <li><time dateTime={response.submittedAt}>{received}</time> {answerText({ data: response.data })}</li>;
 }
-
-/** The om_ fields are bookkeeping the form sends with the answers. */
-function isAnswer([field]: [string, unknown]) { return !field.startsWith('om_'); }
-function answer([field, value]: [string, unknown]) { return field + ': ' + String(value); }

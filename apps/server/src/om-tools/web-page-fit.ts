@@ -29,20 +29,20 @@ function cutList({ page, key, flag }: { page: Page; key: 'images' | 'links'; fla
 
 function dropExtras({ page }: { page: Page }): Page {
     if (fitsToolOutput({ value: page })) return page;
-    const short = (value: unknown) => typeof value === 'string' ? value.slice(0, 500) : value;
-    return { ...page, stylesheets: [], meta: {}, title: short(page.title), description: short(page.description), truncated: true };
+    const short = ({ value }: { value: unknown }) => typeof value === 'string' ? value.slice(0, 500) : value;
+    return { ...page, stylesheets: [], meta: {}, title: short({ value: page.title }), description: short({ value: page.description }), truncated: true };
 }
 
 /** Keeps the longest start of the text that fits, never half of a two-unit character. */
 function cutContent({ page }: { page: Page }): Page {
     if (fitsToolOutput({ value: page })) return page;
-    const cut = (length: number) => ({ ...page, content: page.content.slice(0, length).replace(/[\uD800-\uDBFF]$/, ''), truncated: true });
+    const cut = ({ length }: { length: number }) => ({ ...page, content: page.content.slice(0, length).replace(/[\uD800-\uDBFF]$/, ''), truncated: true });
     let low = 0;
     let high = page.content.length;
     while (low < high) {
         const middle = Math.ceil((low + high) / 2);
-        if (fitsToolOutput({ value: cut(middle) })) low = middle;
+        if (fitsToolOutput({ value: cut({ length: middle }) })) low = middle;
         else high = middle - 1;
     }
-    return cut(low);
+    return cut({ length: low });
 }

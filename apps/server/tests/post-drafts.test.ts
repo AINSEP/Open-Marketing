@@ -53,7 +53,7 @@ it('pages through long drafts newest first without passing the tool output limit
         const page = await drafts.list({ context, ...(cursor ? { cursor } : {}) });
         if (!page.ok) throw new Error(page.error.message);
         expect(fitsToolOutput({ value: page.value })).toBe(true);
-        seen.push(...page.value.items.map(item => item.draftId));
+        for (const item of page.value.items) seen.push(item.draftId);
         cursor = page.value.cursor ?? undefined;
     } while (cursor);
     expect(seen).toEqual(Array.from({ length: 10 }, (_, index) => 'draft-' + (9 - index)));
@@ -76,7 +76,7 @@ it('holds one queued post per draft until that post is cancelled', async () => {
 });
 
 /** A draft whose post got an approval card, with the card's operation reporting `status`. */
-async function reviewed(operation: unknown) {
+async function reviewed({ operation }: { operation: unknown }) {
     const drafts = fixture();
     const { session, unit } = drafts;
     await drafts.save({ context, operationId: 'draft-one', request: { text: 'Caption' } });
@@ -91,23 +91,23 @@ async function reviewed(operation: unknown) {
     return draftProblem({ context, session, draftId: 'draft-one', reviewed: post });
 }
 
-const answered = (value: object) => ({ ok: true, value });
+const answered = ({ value }: { value: object }) => ({ ok: true, value });
 
 it.each([
-    ['declined', answered({ status: 'cancelled' })],
-    ['failed', answered({ status: 'failed' })],
-    ['published', answered({ status: 'completed', output: { status: 'published' } })],
+    ['declined', answered({ value: { status: 'cancelled' } })],
+    ['failed', answered({ value: { status: 'failed' } })],
+    ['published', answered({ value: { status: 'completed', output: { status: 'published' } } })],
 ])('frees a draft whose post was %s', async (_name, operation) => {
-    expect(await reviewed(operation)).toBeUndefined();
+    expect(await reviewed({ operation })).toBeUndefined();
 });
 
 it('holds a draft while its approval card is waiting', async () => {
-    expect(await reviewed(answered({ status: 'pending', cardId: 'card' }))).toMatchObject({ error: { message: expect.stringContaining('already queued') } });
+    expect(await reviewed({ operation: answered({ value: { status: 'pending', cardId: 'card' } }) })).toMatchObject({ error: { message: expect.stringContaining('already queued') } });
 });
 
 it.each([
-    ['unknown', answered({ status: 'unknown' })],
+    ['unknown', answered({ value: { status: 'unknown' } })],
     ['unavailable', { ok: false, error: { code: 'unavailable', message: 'gone' } }],
 ])('says it cannot tell whether the draft was posted when the outcome is %s', async (_name, operation) => {
-    expect(await reviewed(operation)).toMatchObject({ error: { code: 'conflict', message: expect.stringContaining('cannot tell') } });
+    expect(await reviewed({ operation })).toMatchObject({ error: { code: 'conflict', message: expect.stringContaining('cannot tell') } });
 });

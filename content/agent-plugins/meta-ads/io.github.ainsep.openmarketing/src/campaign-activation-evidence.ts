@@ -87,17 +87,24 @@ function fixedBudget(required: { campaign: Entity; sets: Entity[]; currency: str
   let total = 0n;
   const budgetKind = sets.every(set => isUnset({ value: set.daily_budget })) ? "lifetime" as const : undefined;
   for (const set of sets) {
-    const window = schedule.safeParse(set);
-    const amount = units.safeParse(budgetKind ? set.lifetime_budget : set.daily_budget);
-    const other = budgetKind ? set.daily_budget : set.lifetime_budget;
-    if (!window.success || !amount.success || amount.data === 0n || set.is_budget_schedule_enabled !== false || !isUnset({ value: other })) return;
-    if (window.data.start !== expected.data.start || window.data.end !== expected.data.end) return;
-    budgets.push([set.id, String(amount.data)]);
-    total += amount.data;
+    const amount = fixedSetBudget({ set, budgetKind, coverage: expected.data });
+    if (amount === undefined) return;
+    budgets.push([set.id, String(amount)]);
+    total += amount;
   }
   const configuredBudget = money({ amount: total, currency, roundUp: true });
   if (configuredBudget.minorUnits !== money({ amount: total, currency, roundUp: false }).minorUnits) return;
   return { budgets: budgets.sort(), coverage: expected.data, configuredBudget, budgetKind };
+}
+
+/** One positive amount of the shared kind on the shared flight, with no budget schedule. */
+function fixedSetBudget({ set, budgetKind, coverage }: { set: Entity; budgetKind?: "lifetime"; coverage: { start: unknown; end: unknown } }): bigint | undefined {
+  const window = schedule.safeParse(set);
+  const amount = units.safeParse(budgetKind ? set.lifetime_budget : set.daily_budget);
+  const other = budgetKind ? set.daily_budget : set.lifetime_budget;
+  if (!window.success || !amount.success || amount.data === 0n || set.is_budget_schedule_enabled !== false || !isUnset({ value: other })) return;
+  if (window.data.start !== coverage.start || window.data.end !== coverage.end) return;
+  return amount.data;
 }
 
 function unsetBudget({ row }: { row: Entity }): boolean {

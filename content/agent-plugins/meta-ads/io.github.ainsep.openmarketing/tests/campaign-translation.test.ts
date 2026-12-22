@@ -469,9 +469,9 @@ it.each([
   expect(await translateCampaign(housing(audience))).toMatchObject({ ok: false, error: { code: "invalid_input", message: expect.stringContaining(message) } });
 });
 it("refuses political ads in the European Union and for an existing creative", async () => {
-  const political = (countries: string[]) => ({ ...input, campaign: { ...campaign, specialCategory: "politics" as const, audience: { countries } } });
-  expect(await translateCampaign(political(["DE"]))).toMatchObject({ ok: false, error: { message: expect.stringContaining("European Union") } });
-  expect(await translateCampaign(political(["US"]))).toMatchObject({ ok: false });
+  const political = ({ countries }: { countries: string[] }) => ({ ...input, campaign: { ...campaign, specialCategory: "politics" as const, audience: { countries } } });
+  expect(await translateCampaign(political({ countries: ["DE"] }))).toMatchObject({ ok: false, error: { message: expect.stringContaining("European Union") } });
+  expect(await translateCampaign(political({ countries: ["US"] }))).toMatchObject({ ok: false });
 });
 it.each([
   { subtype: "CUSTOM", expected: { ok: true } },

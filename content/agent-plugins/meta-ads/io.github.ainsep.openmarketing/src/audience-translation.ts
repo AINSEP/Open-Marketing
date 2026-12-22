@@ -1,8 +1,9 @@
-import { createDeadlineSignal, digest } from "@open-marketing/shared";
-import type { CallContext, CallOptions, Outcome } from "@open-marketing/shared";
+import { createDeadlineSignal } from "@jini-ai/platform/fetch-with-timeout";
+import type { CallContext, CallOptions, Outcome } from "@open-marketing/contracts";
 import { z } from "zod";
+import { digest } from "./boundary.js";
 import { adsGraphVersion } from "./instagram-fetch.js";
-import type { MetaInstagramDispatch } from "./instagram-fetch.js";
+import type { MetaInstagramDispatch } from "./ports.js";
 
 /** A guarded, account-bound reader for Meta's targeting search. */
 export interface TargetingSearch { dispatch: MetaInstagramDispatch; context: CallContext; connectionId: string; accountId: string }

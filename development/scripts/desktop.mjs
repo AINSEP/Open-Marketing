@@ -94,7 +94,7 @@ function serveInBrowser() {
     const server = spawn(process.execPath, serverArgs, { cwd: root, stdio: ['ignore', 'pipe', 'inherit', 'ipc'],
         env: { ...env, OM_SIGNIN_CHANNEL: 'launcher', OM_MODE: 'local-sandbox', OM_HOST: '127.0.0.1', OM_PORT: process.env.OM_PORT ?? '43120' } });
     const noOpen = process.argv.includes('--no-open');
-    const open = url => spawnSync(process.platform === 'darwin' ? 'open' : 'xdg-open', [url]);
+    const open = ({ url }) => spawnSync(process.platform === 'darwin' ? 'open' : 'xdg-open', [url]);
     const enter = hasTerminal({ input: process.stdin, pid: process.pid });
     signInOnRequest({ input: enter ? process.stdin : undefined, signals: process, server, open, print: console.log, noOpen });
     forwardStopSignals({ signals: process, server });
@@ -104,7 +104,7 @@ function serveInBrowser() {
         const { studioUrl } = JSON.parse(ready[1]);
         console.log('Open Marketing is running at ' + studioUrl + ' (Ctrl+C stops it)');
         if (enter) console.log('Press Enter for a new sign-in link.');
-        if (!noOpen) open(studioUrl);
+        if (!noOpen) open({ url: studioUrl });
     });
     return new Promise(resolve => server.on('exit', code => resolve(code ?? 1)));
 }

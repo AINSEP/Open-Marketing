@@ -103,10 +103,10 @@ async function readSubmissions(required: { read: Read; input: { formId: string; 
 
 function submission(row: Submission) {
   const fields = new Map((row.field_data ?? []).map(field => [field.name, field.values[0]?.trim().slice(0, 500)]));
-  const first = (...names: string[]) => names.map(name => fields.get(name)).find(Boolean);
-  const name = first("full_name") ?? [first("first_name"), first("last_name")].filter(Boolean).join(" ").slice(0, 500);
-  const email = first("email", "work_email");
-  const phone = first("phone_number", "work_phone_number");
+  const first = ({ names }: { names: string[] }) => names.map(name => fields.get(name)).find(Boolean);
+  const name = first({ names: ["full_name"] }) ?? [first({ names: ["first_name"] }), first({ names: ["last_name"] })].filter(Boolean).join(" ").slice(0, 500);
+  const email = first({ names: ["email", "work_email"] });
+  const phone = first({ names: ["phone_number", "work_phone_number"] });
   return { submissionId: row.id, submittedAt: Date.parse(row.created_time.replace(/([+-]\d{2})(\d{2})$/, "$1:$2")), consent: consent(row),
     ...(name ? { name } : {}), ...(email ? { email } : {}), ...(phone ? { phone } : {}) };
 }

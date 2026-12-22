@@ -55,6 +55,14 @@ describe('boundary conformance', () => {
   expect(edgeViolations({ ...edge, names: ['*'] })).toContain('server-agent-runtime');
   expect(edgeViolations({ ...edge, names: ['partsInTimezone', 'createRoutineService'] })).toContain('server-agent-runtime');
  });
+ it('allows only the routine service and store through server scheduler composition', () => {
+  const edge = { from: 'apps/server/src/composition/routines.ts', to: 'node_modules/@jini-ai/daemon', packages };
+  expect(edgeViolations({ ...edge, specifier: '@jini-ai/daemon', names: ['RoutineService', 'createRoutineCommands'] })).toEqual([]);
+  expect(edgeViolations({ ...edge, specifier: '@jini-ai/daemon/routines/sqlite' })).toEqual([]);
+  expect(edgeViolations({ ...edge, specifier: '@jini-ai/daemon', names: ['*'] })).toContain('server-agent-runtime');
+  expect(edgeViolations({ ...edge, specifier: '@jini-ai/daemon', names: ['RoutineService', 'createDaemonHost'] })).toContain('server-agent-runtime');
+  expect(edgeViolations({ ...edge, from: 'apps/server/src/runs.ts', specifier: '@jini-ai/daemon/routines/sqlite' })).toContain('server-agent-runtime');
+ });
  it('relocation changes one glob and leaves consumer spelling/graph unchanged', async () => {
   const root = mkdtempSync(join(tmpdir(),'om-relocate-'));
   try {

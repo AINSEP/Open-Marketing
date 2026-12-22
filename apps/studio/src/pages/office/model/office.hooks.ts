@@ -10,6 +10,7 @@ import type { SheetChartSource } from './office-sheet-charts.js';
 import { defaultSiteChartProvider, type StudioChartHost } from '../../../features/chart-providers/index.js';
 import { mountOfficePiece } from './office-mount.js';
 import { officePageAsset } from './office-assets.js';
+import type { OfficeTranslation } from './office-module.js';
 import { mountSlidesPage } from './browser.js';
 import { openImportedFiles, slidesLibrary } from './office-slides-library.js';
 import type { MountedOffice, OnSaveFailed, StudioOfficeHost } from './browser.js';
@@ -32,7 +33,7 @@ export interface OfficePageProps {
     /** Reports edits that failed to save after the owner left the page. Keep it stable: a new function reopens the page. */
     readonly onSaveFailed?: OnSaveFailed;
 }
-type OpenInput = Omit<OfficePageProps, 'revision'> & { container: HTMLElement; signal: AbortSignal; release: (() => void)[]; translate: { readonly current: (key: string) => string }; charts?: SheetChartSource };
+type OpenInput = Omit<OfficePageProps, 'revision'> & { container: HTMLElement; signal: AbortSignal; release: (() => void)[]; translate: OfficeTranslation; charts?: SheetChartSource };
 
 /** Mount the plugin fragment once per page visit. Jini's page follows the deck address in the URL by itself. */
 export function useOfficePage(props: OfficePageProps) {
