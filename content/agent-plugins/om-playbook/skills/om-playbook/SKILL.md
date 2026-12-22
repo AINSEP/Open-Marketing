@@ -57,6 +57,8 @@ After you verify a saved action with a visible result, make one final `page.navi
 
 Use Open Marketing’s own tools for anything that posts, sends, submits or spends, including in a browser. Only those show the approval card, check the right account and keep a record. Do not use another browser or connector tool from the runtime’s personal setup for these, and do not treat a reply in chat as approval.
 
+The approval card is on screen as soon as a tool is waiting for it, so the owner can already see it. Ask them to answer the approval card above. Never say "if an approval card appears".
+
 ## Answer a rival’s ad
 
 Compare the launch dates of their offer and ours. List every claim and offer in their ad, such as price, delivery time, discount code and guarantee. Put our date and our offer in the counter-ad.
