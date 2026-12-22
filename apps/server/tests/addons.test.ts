@@ -1380,3 +1380,18 @@ it('cancels a ZIP being read, closes its reader and leaves no install behind', a
         expect(value({ result: await binding.addons.list({ context, query: { limit: 100 } }) }).items).toEqual([]);
     } finally { await binding.dispose(); await f.dispose(); }
 });
+
+it('restarts an unchanged enabled Agent Plugin without switching it on again', async () => {
+    const f = await fixture({});
+    const restarted = bindServerAddons(f.dependencies);
+    try {
+        const addon = value({ result: await f.binding.addons.install({ context, request: { upload: upload({ kind: 'agent-plugin' }) } }) });
+        value({ result: await f.binding.addons.setEnabled({ context, request: { kind: addon.kind, id: addon.id, enabled: true } }) });
+        const root = join(f.root, 'addons');
+        const path = join(root, (await fs.readdir(root, { recursive: true })).find(name => name.endsWith('/activations.json'))!);
+        const before = await fs.readFile(path, 'utf8');
+        value({ result: await restarted.start() });
+        expect(await fs.readFile(path, 'utf8')).toBe(before);
+        expect(value({ result: await restarted.addons.list({ context, query: { limit: 100 } }) }).items[0]).toMatchObject({ enabled: true });
+    } finally { await restarted.dispose(); await f.dispose(); }
+});

@@ -9,7 +9,7 @@ import { createRequire } from 'node:module';
 import { basename, dirname, join, relative } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { z } from 'zod';
-import { AgentPluginHostIncompatibleError, AgentPluginInstallError, AgentPluginUpdateError, createAgentPluginLayout, createAgentPluginLifecycle, isAgentPluginName, PackagePathViolation, parseAgentPluginManifest, planAgentPluginUpdate } from '@jini-ai/agent-plugins/lifecycle';
+import { AgentPluginHostIncompatibleError, AgentPluginInstallError, AgentPluginUpdateError, createAgentPluginLayout, createAgentPluginLifecycle, describeAgentPluginCompatibility, isAgentPluginName, PackagePathViolation, parseAgentPluginManifest, planAgentPluginUpdate } from '@jini-ai/agent-plugins/lifecycle';
 import type { AgentPluginLayout, AgentPluginLifecycleRequired, InstalledAgentPlugin } from '@jini-ai/agent-plugins/lifecycle';
 import { createNodeAgentPluginEffects } from '@jini-ai/node-adapters/agent-plugins';
 import { writeJsonFileAtomicAsync } from '@jini-ai/platform/fs';
@@ -806,7 +806,7 @@ export function bindServerAddons(required: { context: CallContext; db: Credentia
         const legacyDisabled = await legacyDisabledAddons({ context, pluginIds: legacy, readChoices: required.readChoices }) ?? new Set<string>();
         for (const plugin of installed) await restoreBundledSummary({ plugin, bundled: input.bundled.get(plugin.pluginId),
             record: activation.plugins[plugin.pluginId], catalog, legacyDisabled });
-        for (const addon of catalog.values()) await restoreAgent({ addon, plugin: findCredentialPackage({ row: addon, installed }) });
+        for (const addon of catalog.values()) await restoreAgent({ addon, plugin: findCredentialPackage({ row: addon, installed }), installed });
         const directories = await bundledSourceEntries({ effects, path: world.root });
         const unlisted = directories.filter(entry => entry.isDirectory() && isAgentPluginName({ value: entry.name }) && !catalog.has(entry.name));
         for (const { name: pluginId } of unlisted) {
@@ -834,7 +834,7 @@ export function bindServerAddons(required: { context: CallContext; db: Credentia
     }
 
     /** Isolate a package declaration or session failure. SQL and workspace activation errors propagate. */
-    async function restoreAgent(input: { addon: AddonSummary; plugin: InstalledAgentPlugin | undefined }): Promise<void> {
+    async function restoreAgent(input: { addon: AddonSummary; plugin: InstalledAgentPlugin | undefined; installed: readonly InstalledAgentPlugin[] }): Promise<void> {
         const { addon, plugin } = input;
         const { context } = required;
         const activation = await lifecycle.resolveAgentPluginActivation({ workspaceRoot: world.root, pluginId: addon.id });
@@ -846,7 +846,7 @@ export function bindServerAddons(required: { context: CallContext; db: Credentia
         checked({ result: await externalMcp.setPluginEnabled({ context, pluginId: addon.id, enabled: false }) });
         await publishAgent({ context, addon, connections });
         try {
-            if (addon.enabled || activation.verdict === 'active')
+            if (await needsActivationWrite({ addon, active: activation.verdict === 'active', installed: input.installed }))
                 await lifecycle.setAgentPluginEnabled({ workspaceId: scopeId, pluginId: addon.id, enabled: addon.enabled, actor: 'system:restore' });
         } catch (error) {
             if (!(error instanceof AgentPluginHostIncompatibleError)) throw error;
@@ -857,6 +857,17 @@ export function bindServerAddons(required: { context: CallContext; db: Credentia
         const enabled = await externalMcp.setPluginEnabled({ context, pluginId: addon.id, enabled: true });
         if (!enabled.ok && enabled.error.message === mcpSessionUnavailable) await quarantineAgent({ addon });
         else checked({ result: enabled });
+    }
+
+    /** Jini's switch re-indexes every installed package, so boot uses it only when something differs: the
+     * record disagrees with the catalog, or an enabled plugin no longer fits this host. */
+    async function needsActivationWrite(input: { addon: AddonSummary; active: boolean; installed: readonly InstalledAgentPlugin[] }): Promise<boolean> {
+        const { addon, installed } = input;
+        if (addon.enabled !== input.active) return true;
+        if (!addon.enabled) return false;
+        const activations = await lifecycle.readAgentPluginActivations({ workspaceRoot: world.root });
+        const revisions = installed.filter(plugin => plugin.pluginId === addon.id);
+        return !revisions.length || revisions.some(plugin => !describeAgentPluginCompatibility({ plugin, installed: [...installed], activations }).hostOk);
     }
 
     async function quarantineAgent(input: { addon: AddonSummary }): Promise<void> {
