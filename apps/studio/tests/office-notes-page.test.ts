@@ -1,4 +1,5 @@
 import { expect, it, vi } from 'vitest';
+import { notesI18n } from '../src/pages/office/notes-i18n.js';
 import { officePieceRoute } from '../src/pages/office/model/office-piece.js';
 import { noteWrites, notesBridge } from '../src/pages/office/model/office-notes.js';
 
@@ -26,4 +27,9 @@ it('removes a note by moving it to the trash through the note tool', async () =>
     await expect(notesBridge(connection).mutate({ operation: 'remove', id, revision: 3 })).resolves.toBeNull();
 
     expect(run.mock.calls.map(([call]) => [call.name, call.input])).toEqual([['om_note_trash', { id, revision: 3 }]]);
+});
+
+it('translates the same Notes text in every language', () => {
+    const [first, ...others] = Object.values(notesI18n).map(copy => Object.keys(copy!));
+    expect(others.filter(keys => keys.join('\n') !== first!.join('\n'))).toEqual([]);
 });
