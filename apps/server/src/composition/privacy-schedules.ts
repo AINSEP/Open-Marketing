@@ -54,16 +54,25 @@ async function noticesNaming(required: { context: CallContext; unit: UnitOfWork;
     return { ok: true, value: count };
 }
 
-/** `complete: false` leaves the request unfinished while later participants still run. It stays so once
- * contacts has erased the identifiers, because what remains can no longer be checked.
+/** 'remaining' means the person is still named somewhere, or can no longer be looked up. 'unchecked' means
+ * the check itself failed, so whatever it searches with must be kept for the retry. */
+export type MentionCheck = 'clear' | 'remaining' | 'unchecked';
+
+/** Never fails: a failed participant would hold back the purges after it.
  * @example eraseScheduledMentions({ context, subjectId, subjectIds, contacts, leads, subjects, unit }, { schedules }) */
 export async function eraseScheduledMentions(required: Sources & Subject & { unit: UnitOfWork },
-    optional: { schedules?: ScheduleErasurePort } = {}): Promise<Outcome<{ complete: boolean; removedCount: number }>> {
+    optional: { schedules?: ScheduleErasurePort } = {}): Promise<MentionCheck> {
+    return checkMentions(required, optional).catch(() => 'unchecked' as const);
+}
+
+async function checkMentions(required: Sources & Subject & { unit: UnitOfWork },
+    optional: { schedules?: ScheduleErasurePort }): Promise<MentionCheck> {
     const matcher = await personMatcher(required);
-    if (!matcher.ok) return matcher.error.code === 'forbidden' ? { ok: true, value: { complete: false, removedCount: 0 } } : matcher;
-    if (matcher.value.empty) return { ok: true, value: { complete: true, removedCount: 0 } };
+    // Forbidden means contacts already erased the identifiers, so there is nothing left to keep.
+    if (!matcher.ok) return matcher.error.code === 'forbidden' ? 'remaining' : 'unchecked';
+    if (matcher.value.empty) return 'clear';
     const scheduled = await optional.schedules?.({ matcher: matcher.value });
     const notices = await noticesNaming({ context: required.context, unit: required.unit, matcher: matcher.value });
-    if (!notices.ok) return notices;
-    return { ok: true, value: { complete: !scheduled?.left && notices.value === 0, removedCount: 0 } };
+    if (!notices.ok) return 'unchecked';
+    return scheduled?.left || notices.value > 0 ? 'remaining' : 'clear';
 }
