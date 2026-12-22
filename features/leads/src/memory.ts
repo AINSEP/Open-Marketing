@@ -124,13 +124,13 @@ export function createMemoryLeadsRepo(_required: Record<string, never>): LeadsRe
     },
   };
 }
-/** Reference aggregation matching the SQL adapter: half-open creation time, spam excluded. O(n log n). */
+/** Reference aggregation matching the SQL adapter: half-open creation time, spam and hand-entered leads excluded. O(n log n). */
 function cohortCounts(required: { input: LeadCohortInput; leads: readonly Lead[] }): Outcome<LeadCohortCounts> {
   const { createdAt, pluginId, accountId } = required.input;
   const counts = new Map<string, number>();
   let unattributed = 0;
   for (const lead of required.leads) {
-    if (lead.stage === "spam" || lead.createdAt < createdAt.start || lead.createdAt >= createdAt.end) continue;
+    if (lead.stage === "spam" || lead.source.kind === "manual" || lead.createdAt < createdAt.start || lead.createdAt >= createdAt.end) continue;
     const campaign = lead.attribution.campaign;
     if (campaign === null) unattributed += 1;
     else if (campaign.pluginId === pluginId && campaign.accountId === accountId) counts.set(campaign.vendorCampaignId, (counts.get(campaign.vendorCampaignId) ?? 0) + 1);

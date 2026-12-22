@@ -135,6 +135,7 @@ import { bindServerDatabase, provisionWorkspace } from './database.js';
 import { createSqliteDataSchemaReader } from './data-schema.js';
 import { createSqlCollectionsHost } from '../collections/sql.js';
 import type { StudioAssetSource } from './studio-dev.js';
+import { withRouteFaults } from './route-faults.js';
 import { createLocalAuth, crossSiteSignInLanding, localApprover, localFailure, ownerSignInRequired, parseLocalEnvironment, provisionLocalOwner, readLocalEndpoint, readLocalFile, writeLocalEndpoint, type LocalFilesystem } from './local-auth.js';
 
 /** Retain the inert grant-authenticated shell; boot supplies its concrete HTTP dispatcher.
@@ -693,8 +694,8 @@ export async function bootServer(required: {
         if (resources.addons) services.tokenPaste = createTokenPaste({ ids: required.ids, integrations, addons: resources.addons.addons, readCredentialCards: resources.addons.readCredentialCards });
         const agent = resources.agent;
         const bootContext = context;
-        resources.app = createServerApp({ listener, handle: request => handleBootRequest({ request, auth, listener, localAccess, connectorRoutes: connectors.routes, providerSettings: ownerSettings.providerSettings, fs: required.io.fs,
-            studioRoot: assets.value, studioAsset: required.io.studioAsset, context: bootContext, services, integrations, ids: required.ids, publicServices, agent, model, clock: required.clock, observer: required.observer, tracker }) });
+        resources.app = createServerApp({ listener, handle: withRouteFaults({ faults: toolFaults, handle: request => handleBootRequest({ request, auth, listener, localAccess, connectorRoutes: connectors.routes, providerSettings: ownerSettings.providerSettings, fs: required.io.fs,
+            studioRoot: assets.value, studioAsset: required.io.studioAsset, context: bootContext, services, integrations, ids: required.ids, publicServices, agent, model, clock: required.clock, observer: required.observer, tracker }) }) });
         const runtime = await startBootRuntime({ app: resources.app, listener, agent, resources, setPhase: input => { phase = input.phase; } });
         if (!runtime.ok) { await stopResources({ resources }); return runtime; }
         const origin = runtime.value;

@@ -22,6 +22,14 @@ const element = (): HTMLDivElement => { const host = document.createElement('div
 beforeEach(() => { vi.resetAllMocks(); vendor.instances.length = 0; document.body.replaceChildren(); });
 afterEach(() => { vi.restoreAllMocks(); });
 
+it('uses whole-number ticks for whole-number data only', () => {
+  for (const [a, precision] of [[2, 0], [2.5, undefined]] as const) {
+    const instance = mount({ element: element(), theme, spec: spec({ overrides: { data: [{ date: '2026-10-01', a, b: 1 }] } }) });
+    expect((vendor.instances.at(-1)!.options!.scales!.y!.ticks as { precision?: number }).precision).toBe(precision);
+    instance.destroy();
+  }
+});
+
 it('registers only line/bar controllers, their elements, scales and used plugins', async () => {
   vi.resetModules();
   await import('../src/provider.js');
