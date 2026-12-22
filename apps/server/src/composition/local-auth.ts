@@ -36,16 +36,26 @@ export function localFailure<T>(required: { code?: AppError['code']; message: st
     return { ok: false, error: { code: required.code ?? 'unavailable', message: required.message, retryable: false } };
 }
 
+/** Windows has no POSIX mode bits: Node reports 0666 and chmod only toggles read-only. There, the
+ * per-user state root's ACL keeps the file private, so only POSIX platforms check for exactly 0600. */
+export function privateModeHolds(required: { mode: number; platform: NodeJS.Platform }): boolean {
+    return required.platform === 'win32' || (required.mode & 0o777) === 0o600;
+}
+
 /** Read at most maxBytes+1 bytes, rejecting symlinks and non-files before buffering.
- * Private files must have exactly 0600 permissions. Native failures are mapped by the caller.
+ * Private files must have exactly 0600 permissions where POSIX modes exist. Native failures are mapped by the caller.
  * @complexity O(b) time/space for b <= maxBytes+1; one open/read/close.
  */
-export async function readLocalFile(required: { fs: LocalFilesystem; path: string; maxBytes: number; private?: true }): Promise<Buffer> {
+export async function readLocalFile(
+    required: { fs: LocalFilesystem; path: string; maxBytes: number; private?: true },
+    optional: { platform?: NodeJS.Platform } = {},
+): Promise<Buffer> {
     const file = await required.fs.open(required.path, constants.O_RDONLY | constants.O_NOFOLLOW);
     try {
         const stat = await file.stat();
         if (!stat.isFile() || stat.size > required.maxBytes) throw new RangeError('Invalid local file size or type');
-        if (required.private && (stat.mode & 0o777) !== 0o600) throw new RangeError('Local credential file must be 0600');
+        if (required.private && !privateModeHolds({ mode: stat.mode, platform: optional.platform ?? process.platform }))
+            throw new RangeError('Local credential file must be 0600');
         const buffer = Buffer.alloc(stat.size + 1);
         let total = 0;
         while (total < buffer.length) {

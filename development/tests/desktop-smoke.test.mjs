@@ -1,7 +1,8 @@
+import { EventEmitter } from 'node:events';
 import { resolve } from 'node:path';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import {
- healthyBody, healthUrl, parseSmokeOptions, retryUntil, smokeInstaller, windowTitleFromTargets,
+ healthyBody, healthUrl, nativeEffects, parseSmokeOptions, retryUntil, smokeInstaller, windowTitleFromTargets,
 } from '../scripts/desktop-smoke.mjs';
 
 describe('smoke options', () => {
@@ -115,4 +116,45 @@ it('always stops the app and removes the install when readiness never arrives', 
  await expect(smokeInstaller({ options: { ...options, timeoutMs: 2000 }, effects })).rejects.toThrow('Not ready within 2000ms: offline');
  expect(calls).toContainEqual(['stop', 4321]);
  expect(calls.filter(([name]) => name === 'remove')).toHaveLength(2);
+});
+
+it('terminates the Windows child directly when taskkill fails', async () => {
+ const app = Object.assign(new EventEmitter(), { pid: 4321, exitCode: null, signalCode: null, kill: vi.fn() });
+ const run = vi.fn(() => ({ status: 1, stderr: 'Access is denied' }));
+ vi.useFakeTimers();
+ app.kill.mockImplementation(() => { Object.assign(app, { exitCode: 1 }); return true; });
+ const effects = nativeEffects({ platform: 'win32', run });
+ try {
+  const stopped = effects.stopApp({ app });
+  await vi.runAllTimersAsync();
+  await stopped;
+  expect(run).toHaveBeenCalledWith(expect.any(String), ['/pid', '4321', '/T', '/F'], expect.any(Object));
+  expect(app.kill).toHaveBeenCalledOnce();
+ } finally { vi.useRealTimers(); }
+});
+
+it('configures Windows directory removal to retry transient EPERM', () => {
+ const removeDirectory = vi.fn();
+ const path = 'C:\\Users\\RUNNER~1\\AppData\\Local\\Temp\\om-smoke-install';
+ nativeEffects({ platform: 'win32', removeDirectory }).remove({ path });
+ expect(removeDirectory).toHaveBeenCalledWith(path, {
+  recursive: true, force: true, maxRetries: expect.any(Number), retryDelay: expect.any(Number),
+ });
+ expect(removeDirectory.mock.calls[0][1].maxRetries).toBeGreaterThan(0);
+});
+
+it('keeps the original readiness error and attempts both removals after Windows cleanup fails', async () => {
+ let time = 0;
+ const { calls, effects } = fakeEffects({ health: async () => { throw new Error('offline'); }, now: () => time, sleep: async () => { time += 1000; } });
+ const remove = effects.remove;
+ effects.remove = ({ path }) => {
+  remove({ path });
+  if (path.includes('om-smoke-install-')) throw Object.assign(new Error('install directory still open'), { code: 'EPERM' });
+ };
+ const report = vi.spyOn(console, 'error').mockImplementation(() => {});
+ try {
+  await expect(smokeInstaller({ options: { ...options, kind: 'win32', timeoutMs: 2000 }, effects })).rejects.toThrow('Not ready within 2000ms: offline');
+  expect(calls.filter(([name]) => name === 'remove')).toHaveLength(2);
+  expect(report).toHaveBeenCalledWith(expect.stringContaining('install directory still open'));
+ } finally { report.mockRestore(); }
 });

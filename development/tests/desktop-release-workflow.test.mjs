@@ -1,4 +1,6 @@
-import { readFileSync } from 'node:fs';
+import { execFileSync, spawnSync } from 'node:child_process';
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { expect, it } from 'vitest';
@@ -7,12 +9,8 @@ import { releaseAssets } from '../../apps/desktop/electron-builder.config.mjs';
 
 const repo = fileURLToPath(new URL('../..', import.meta.url));
 const workflow = parse(readFileSync(join(repo, '.github/workflows/desktop-release.yml'), 'utf8'));
-const { build, publish } = workflow.jobs;
+const { plan, build, publish } = workflow.jobs;
 const runs = ({ steps }) => steps.flatMap(({ run }) => run ? [run] : []);
-// The build matrix comes from the plan job's shell rows, so a manual dispatch can build macOS only.
-const planScript = workflow.jobs.plan.steps.find(({ id }) => id === 'matrix').run;
-const planRows = ({ name }) => JSON.parse(`[${planScript.match(new RegExp(`^\\s*${name}='(.*)'$`, 'm'))[1]}]`);
-const include = [...planRows({ name: 'mac' }), ...planRows({ name: 'win' })];
 
 it('runs on desktop-v tags and manual dispatch only', () => {
  expect(Object.keys(workflow.on).sort()).toEqual(['push', 'workflow_dispatch']);
@@ -20,16 +18,48 @@ it('runs on desktop-v tags and manual dispatch only', () => {
  expect(workflow.on.workflow_dispatch.inputs.tag.required).toBe(true);
 });
 
+function planMatrix({ platforms }) {
+ const directory = mkdtempSync(join(tmpdir(), 'om-desktop-matrix-'));
+ const output = join(directory, 'output');
+ try {
+  execFileSync('bash', ['-ec', plan.steps[0].run], {
+   cwd: repo, env: { ...process.env, PLATFORMS: platforms, GITHUB_OUTPUT: output },
+  });
+  return JSON.parse(readFileSync(output, 'utf8').trim().slice('matrix='.length));
+ } finally {
+  rmSync(directory, { recursive: true });
+ }
+}
+
 it('builds the three installers on their own runners, with fixed asset names', () => {
+ const include = planMatrix({ platforms: 'all' });
+ expect(build.needs).toBe('plan');
  expect(build.strategy.matrix.include).toBe('${{ fromJSON(needs.plan.outputs.matrix) }}');
  expect(include.map(({ os }) => os)).toEqual(['macos-15', 'macos-15-intel', 'windows-2022']);
  expect(include.map(({ asset }) => asset).sort()).toEqual(Object.values(releaseAssets).sort());
  expect(build.strategy['fail-fast']).toBe(false);
 });
 
-it('builds only the macOS rows when platforms is mac', () => {
- expect(planScript).toContain('if [ "$PLATFORMS" = "mac" ]; then echo "matrix=[$mac]"');
- expect(planRows({ name: 'mac' }).map(({ name }) => name)).toEqual(['mac-arm64', 'mac-x64']);
+it.each([
+ ['mac', ['mac-arm64', 'mac-x64']],
+ ['windows', ['windows-x64']],
+])('builds only the requested %s installers', (platforms, names) => {
+ expect(planMatrix({ platforms }).map(({ name }) => name)).toEqual(names);
+});
+
+it.each([
+ ['-win-test', 'windows', 'false', 0],
+ ['-win-test', 'windows', 'true', 1],
+ ['-win-test', 'mac', 'false', 1],
+ ['-wrong', 'windows', 'false', 1],
+ ['', 'all', 'true', 0],
+])('checks release tag suffix %j for %s with publish=%s', (suffix, platforms, publishInput, status) => {
+ const { version } = JSON.parse(readFileSync(join(repo, 'apps/desktop/package.json'), 'utf8'));
+ const step = build.steps.find(({ name }) => name === 'Tag matches the desktop version');
+ const result = spawnSync('bash', ['-ec', step.run], {
+  cwd: repo, env: { ...process.env, RELEASE_TAG: 'desktop-v' + version + suffix, PLATFORMS: platforms, PUBLISH: publishInput },
+ });
+ expect(result.status).toBe(status);
 });
 
 it('builds the desktop snapshot the way desktop-build.yml does, then packages and smoke-tests', () => {
@@ -39,7 +69,7 @@ it('builds the desktop snapshot the way desktop-build.yml does, then packages an
  expect(commands).toContain('pnpm om:build-plugins');
  expect(commands.join('\n').includes('pnpm om:package -- --node-dir')).toBe(true);
  const smoke = build.steps.find(({ run }) => run?.includes('desktop-smoke.mjs'));
- expect(smoke['timeout-minutes']).toBeLessThanOrEqual(10);
+ expect(smoke['timeout-minutes']).toBe("${{ runner.os == 'Windows' && 20 || 10 }}");
  expect(smoke.run).toContain('--installer');
 });
 
@@ -82,7 +112,7 @@ const stage = build.steps.find(({ name }) => name === 'Stage the installer and i
 const mergeScript = 'development/scripts/merge-latest-mac.mjs';
 
 it('gives each mac job a per-architecture manifest name, so the second job cannot overwrite the first', () => {
- expect(include.map(({ name, arch }) => `${name}:${arch}`)).toEqual(['mac-arm64:arm64', 'mac-x64:x64', 'windows-x64:x64']);
+ expect(planMatrix({ platforms: 'all' }).map(({ name, arch }) => `${name}:${arch}`)).toEqual(['mac-arm64:arm64', 'mac-x64:x64', 'windows-x64:x64']);
  expect(stage.run).toContain('cp latest-mac.yml "upload/latest-mac-$ARCH.yml"');
  expect(stage.run).not.toMatch(/cp latest-mac\.yml upload\/?\s*$/m);
  expect(stage.run).toContain('grep -q "url: $zip" latest-mac.yml');

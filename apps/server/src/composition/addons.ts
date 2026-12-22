@@ -225,13 +225,22 @@ export function bindServerAddons(required: { context: CallContext; db: Credentia
             return { ok: true, value: charts.list({}) };
         } }),
         start: () => addonBoundary({ context: required.context, dependencies: required, operation: 'addons.start', run: async () => {
-            await lifecycle.reconcileAgentPluginUpdates({ workspaceId: scopeId });
-            await seedCharts();
-            bundledDefaults = await seedBundledAgentPlugins({ lifecycle, layout, workspaceId: scopeId, effects: required.effects,
-                sourceRoot: join(required.projectRoot, 'content', 'agent-plugins') });
-            await restoreAgentPlugins({ bundled: bundledDefaults });
-            for (const addon of await repo.list({ context: required.context })) {
-                if (addon.kind !== 'agent-plugin') await restore({ addon });
+            let step = 'update reconcile';
+            try {
+                await lifecycle.reconcileAgentPluginUpdates({ workspaceId: scopeId });
+                step = 'chart seeding';
+                await seedCharts();
+                step = 'bundled Agent Plugin seeding';
+                bundledDefaults = await seedBundledAgentPlugins({ lifecycle, layout, workspaceId: scopeId, effects: required.effects,
+                    sourceRoot: join(required.projectRoot, 'content', 'agent-plugins') });
+                step = 'Agent Plugin restore';
+                await restoreAgentPlugins({ bundled: bundledDefaults });
+                step = 'add-on restore';
+                for (const addon of await repo.list({ context: required.context })) {
+                    if (addon.kind !== 'agent-plugin') await restore({ addon });
+                }
+            } catch (error) {
+                return addonFailure({ code: 'unavailable', message: addonStartFailure({ step, cause: error }) });
             }
             return { ok: true, value: undefined };
         } }),
@@ -348,9 +357,12 @@ export function bindServerAddons(required: { context: CallContext; db: Credentia
         const sourceDir = join(required.projectRoot, 'content', 'plugins', input.id, bundledChartVersion);
         const entries = await bundledSourceEntries({ effects, path: sourceDir });
         if (!entries.length) return;
+        // readBundledPath refuses any file whose realpath differs from its joined path, so join onto the
+        // canonical root: an install under a link or a Windows 8.3 name (C:\Users\RUNNER~1) is not a link inside the package.
+        const canonicalDir = await effects.filesystem.realpath(sourceDir);
         const scan: BundledScan = { files: new Map(), bytes: 0, entries: 0 };
         for (const path of ['jini.plugin.json', 'client/provider.js', 'client/styles.css', 'server/index.mjs', 'NOTICE']) {
-            await readBundledPath({ effects, sourceDir, path, scan });
+            await readBundledPath({ effects, sourceDir: canonicalDir, path, scan });
         }
         const upload = { kind: 'files' as const, files: [...scan.files].map(([path, content]) => ({ path, base64: Buffer.from(content).toString('base64') })) };
         const previous = input.previous;
@@ -1058,6 +1070,16 @@ async function readBundledPath(required: { effects: AddonEffects; sourceDir: str
     const bytes = await required.effects.skillFilesystem.readFile({ path, maxBytes: Math.min(16777216, 33554432 - required.scan.bytes) });
     required.scan.bytes += bytes.byteLength;
     required.scan.files.set(required.path, bytes);
+}
+
+/** Names the add-on start step and the error's class and errno code, so a boot that fails on another machine says
+ * where and what kind. The message stays out: add-on and plugin errors may carry secrets (addonBoundary redacts them).
+ */
+export function addonStartFailure(required: { step: string; cause: unknown }): string {
+    const name = required.cause instanceof Error ? required.cause.name : typeof required.cause;
+    const code = (required.cause as { code?: unknown } | null)?.code;
+    const errno = typeof code === 'string' && /^[A-Z][A-Z0-9_]{1,40}$/.test(code) ? ' ' + code : '';
+    return `Add-on startup failed during ${required.step} (${name}${errno})`;
 }
 
 /** Filter before traversal so dependency/build trees are never read or copied. */

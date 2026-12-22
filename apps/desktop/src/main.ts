@@ -234,6 +234,7 @@ async function start(): Promise<void> {
    }),
    schedule: required => { const timer = setTimeout(required.callback, required.delayMs); return () => clearTimeout(timer); },
    now: () => performance.now(),
+   log: ({ message }) => log.error({ message }),
   },
   electron: {
    pickFolder,

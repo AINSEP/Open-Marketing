@@ -1,0 +1,2 @@
+# Versioned plugin manifests pin the exact packaged bytes.
+content/plugins/*/[0-9]*/** -text
