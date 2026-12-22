@@ -9,7 +9,7 @@ import { serviceDefinition } from '../om-tools/service-definition.js';
 import { scopeKey } from './calendar.js';
 import type { bindServerDatabase } from './database.js';
 import { bindOfficeLibrary } from './office-files.js';
-import { exportNote, officeToolAttempt, pendingNote, suggest } from './office-doc-tools.js';
+import { exportNote, officeFileList, officeToolAttempt, pendingNote, suggest } from './office-doc-tools.js';
 
 type Database = Pick<ReturnType<typeof bindServerDatabase>, 'kernel' | 'unit' | 'reads'>;
 const maxRangeCells = 256;
@@ -206,10 +206,7 @@ export function readOfficeSheet({ sheets, command }: { sheets: ReturnType<typeof
     command: { id: string; context: CallContext; value: unknown } }) {
     return officeToolAttempt({ work: async () => {
         const scoped = await sheets(command);
-        if (command.id === 'sheet.list') {
-            const { items } = await scoped.list({ limit: 500 });
-            return { items: items.map(({ ref, row, revision }) => ({ id: ref, title: row.title, revision })) };
-        }
+        if (command.id === 'sheet.list') return officeFileList({ value: command.value, list: scoped.list });
         const { id } = target.parse(command.value);
         return scoped.port.open({ ref: id as WorkbookRef });
     } });

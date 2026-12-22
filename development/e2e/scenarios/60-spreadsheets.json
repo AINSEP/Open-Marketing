@@ -13,7 +13,7 @@
   "steps": [
     {"do": "prompt", "text": "Check and total the Q1 channel budget, save the total as a CSV, suggest 900 for Social and accept that, then give me an Excel copy and open that copy as its own spreadsheet."},
     {"do": "navigate", "route": "/spreadsheets"},
-    {"do": "click", "target": {"css": ".jini-office-spreadsheets__file button:has-text('Q1 channel budget.xlsx')"}},
+    {"do": "click", "target": {"css": "button.jini-office-file-title:has-text('Q1 channel budget.xlsx')"}},
     {"do": "visible", "target": {"css": "section.jini-office-spreadsheets h2[data-title]:has-text('Q1 channel budget.xlsx')"}},
     {"do": "reload"},
     {"do": "visible", "target": {"css": "section.jini-office-spreadsheets h2[data-title]:has-text('Q1 channel budget.xlsx')"}},

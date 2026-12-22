@@ -1,5 +1,6 @@
 import Database from 'better-sqlite3';
 import { describe, expect, it, vi } from 'vitest';
+import type { DocRef } from '@jini-ai/office/docs';
 import { boundedJsonSchema, type CallContext } from '@open-marketing/contracts';
 import { bindServerDatabase } from '../src/composition/database.js';
 import { bindOfficeDocuments } from '../src/composition/office-docs.js';
@@ -45,6 +46,27 @@ describe('Office Docs SQLite storage', () => {
             native.close();
         }
     });
+});
+
+it('searches the Docs page list by name and keeps Trash apart', async () => {
+    const { readOfficeDocument } = await import('../src/composition/office-doc-tools.js');
+    const native = new Database(':memory:');
+    try {
+        const context = owner({ workspaceId: 'workspace-a' });
+        const database = bindServerDatabase({ native, context, observer: { observe: vi.fn() } });
+        const ids = ['brief', 'plan', 'old-brief'];
+        const documents = bindOfficeDocuments({ ...database, ids: { next: () => ids.shift()! } });
+        const docs = await documents({ context });
+        for (const title of ['Launch brief', 'Media plan', 'Old brief']) await docs.create({ title, markdown: '' });
+        await docs.trash({ ref: 'old-brief' as DocRef, expectedRevision: 1 });
+        const list = (value: { search?: string; trash?: boolean }) => readOfficeDocument({ documents, command: { id: 'doc.list', context, value } });
+        const brief = { id: 'brief', title: 'Launch brief', revision: 1, trashed: false };
+        expect(await list({})).toEqual({ ok: true, value: { items: [brief, { id: 'plan', title: 'Media plan', revision: 1, trashed: false }] } });
+        expect(await list({ search: 'BRIEF' })).toEqual({ ok: true, value: { items: [brief] } });
+        expect(await list({ trash: true })).toEqual({ ok: true, value: { items: [{ id: 'old-brief', title: 'Old brief', revision: 2, trashed: true }] } });
+    } finally {
+        native.close();
+    }
 });
 
 it('paginates a long document without exceeding the tool result budget', async () => {

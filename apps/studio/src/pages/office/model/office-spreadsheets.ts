@@ -3,8 +3,8 @@ import { boundedJsonSchema } from '@open-marketing/contracts';
 import type { SheetDocument, SheetEdit, SheetPatch } from '@jini-ai/office/spreadsheets';
 import type { mountSheetGrid } from '@jini-ai/office/spreadsheets/univer';
 import {
-    downloadOfficeFile, failure, importOfficePage, officeAction, officeField, officeLibraryPicker,
-    openOfficeRecord, readOfficePiece, runOfficeTool, type PieceAdapter, type PieceConnection, type PieceScope,
+    downloadOfficeFile, failure, importOfficePage, officeAction, officeField, officeLibraryPicker, listOfficeFiles,
+    openOfficeRecord, pieceInvoke, readOfficePiece, runOfficeTool, type PieceAdapter, type PieceConnection, type PieceScope,
 } from './office-piece.js';
 
 type SheetTarget = { ref: string };
@@ -13,14 +13,13 @@ type SheetDownload = SheetTarget & { revision: number; format: 'csv' | 'xlsx'; s
 type MountGrid = typeof mountSheetGrid;
 type CreatePage = (options: Record<string, unknown>) => PieceAdapter;
 type NativeGrid = { grid: ReturnType<MountGrid>; document: SheetDocument; saved: SheetEdit[] };
-const list = z.object({ items: z.array(z.object({ id: z.string(), title: z.string() })) });
 const record = z.object({ id: z.string() });
 const gridTabs = z.object({ sheetOrder: z.array(z.string()), sheets: z.record(z.string(), z.object({ name: z.string() })) });
 
 export async function connectSpreadsheets(connection: PieceConnection) {
     const createSpreadsheetPageAdapter = await importOfficePage<CreatePage>({ ...connection, piece: 'spreadsheet', name: 'createSpreadsheetPageAdapter' });
     return {
-        invoke: async () => list.parse(await readOfficePiece({ ...connection, name: 'sheet.list' })).items,
+        invoke: pieceInvoke.implement((_name, query) => listOfficeFiles({ connection, name: 'sheet.list', query })),
         async mount(scope: PieceScope) {
             if (scope.route.view === 'editor') await import('@jini-ai/office/spreadsheets/styles.css');
             const port = spreadsheetBindings({ ...connection, signal: scope.signal, root: scope.root });
