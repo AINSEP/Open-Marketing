@@ -67,7 +67,7 @@ it('draws one nonnegative series as a donut with category labels and a total', (
   const instance = mount({ element: element(), theme, spec: spec({ overrides: { kind: 'pie', series: [{ key: 'a' }] } }) });
   expect(vendor.setOption.mock.lastCall![0]).toMatchObject({
     legend: { icon: 'circle' },
-    series: [{ type: 'pie', radius: ['55%', '84%'], label: { show: false },
+    series: [{ type: 'pie', radius: ['55%', '84%'], label: { show: true },
       data: [{ name: '2026-10-25', value: 0 }, { name: '2026-10-01', value: 3 }] }],
   });
   expect(vendor.setOption.mock.lastCall![0].graphic.elements[0].children[0].style.text).toBe('3');
@@ -330,5 +330,27 @@ it('distinguishes labels that also share a longer prefix with one neighbor', () 
   } }) });
   const tick = vendor.setOption.mock.lastCall![0].xAxis.axisLabel.formatter;
   expect(campaigns.map(campaign => tick(campaign).slice(0, 5))).toEqual(['…Fran', '…Spai', '…East']);
+  instance.destroy({});
+});
+
+it('shows a readable currency total and formatted value and share on donut slices', () => {
+  const instance = mount({ element: element(), theme, spec: spec({ overrides: {
+    kind: 'pie', categoryKey: 'channel', series: [{ key: 'spend', label: 'Spend (USD)' }],
+    data: [{ channel: 'Search', spend: 1484.15 }, { channel: 'Social', spend: 1484 }],
+  } }) });
+  const { graphic, series } = vendor.setOption.mock.lastCall![0];
+  expect(graphic.elements[0].children[0].style.text).toBe('$2.97K');
+  expect(series[0].label.show).toBe(true);
+  expect(series[0].label.formatter({ name: 'Search', value: 1484.15 })).toBe('$1,484.15\n50%');
+  instance.destroy({});
+});
+
+it('labels an all-zero pie instead of leaving the plot blank', () => {
+  const instance = mount({ element: element(), theme, spec: spec({ overrides: {
+    kind: 'pie', categoryKey: 'channel', series: [{ key: 'spend', label: 'Spend (USD)' }],
+    data: [{ channel: 'Search', spend: 0 }, { channel: 'Social', spend: 0 }],
+  } }) });
+  const { graphic } = vendor.setOption.mock.lastCall![0];
+  expect(graphic.elements[0].children[0].style.text).toBe('All values are zero');
   instance.destroy({});
 });

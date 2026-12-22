@@ -125,7 +125,7 @@ export function chartOption(input: OptionsInput): EChartsOption {
   const categories = spec.data.map(row => xFormat({ value: row[spec.categoryKey!] }));
   const top = 12;
   const base = baseOption({ input, theme, formatValue });
-  if (spec.kind === 'pie') return pie({ input, base, theme, categories, top, formatValue });
+  if (spec.kind === 'pie') return pie({ input, base, theme, categories, top });
   if (spec.kind === 'funnel') return { ...base, series: [{
     type: 'funnel', sort: 'none', top, bottom: 12, name: spec.series[0]!.label ?? spec.series[0]!.key,
     left: 12, right: 132, minSize: '20%', gap: 2,
@@ -237,13 +237,14 @@ function slices({ spec, categories }: { spec: Spec; categories: string[] }) {
   return spec.data.map((row, index) => ({ name: categories[index]!, value: row[key] as number }));
 }
 
-function pie({ input, base, theme, categories, top, formatValue }: {
-  input: OptionsInput; base: EChartsOption; theme: ReturnType<typeof appearance>; categories: string[]; top: number; formatValue: ValueFormatter;
+function pie({ input, base, theme, categories, top }: {
+  input: OptionsInput; base: EChartsOption; theme: ReturnType<typeof appearance>; categories: string[]; top: number;
 }): EChartsOption {
   const { spec, element } = input;
   const data = slices({ spec, categories });
   const total = data.reduce((sum, row) => sum + row.value, 0);
-  const totalFormat = formatter({ format: { notation: 'compact', ...spec.format } });
+  const formatValue = metricFormat({ spec, index: 0 });
+  const totalFormat = metricFormat({ spec, index: 0, overrides: { notation: 'compact', maximumFractionDigits: 2 } });
   const percent = new Intl.NumberFormat(spec.format?.locale ?? 'en-US', { style: 'percent', maximumFractionDigits: 1 });
   const bottom = 32;
   const center = ((element.clientHeight || 280) + top - bottom) / 2;
@@ -252,11 +253,14 @@ function pie({ input, base, theme, categories, top, formatValue }: {
   return { ...base, color: palette, legend: legend({ theme }),
     tooltip: { ...base.tooltip, trigger: 'item', formatter: donutTooltip({ element, formatValue, percent }) },
     graphic: { elements: [{ type: 'group', silent: true, left: 'center', top: center - 19, children: [
-      { type: 'text', style: { text: totalFormat({ value: total }), align: 'center', fill: theme.text, fontFamily: theme.fontFamily, fontSize: 22, fontWeight: 600 } },
-      { type: 'text', y: 25, style: { text: 'Total', align: 'center', fill: theme.axis, fontFamily: theme.fontFamily, fontSize: 11 } },
+      { type: 'text', style: { text: total ? totalFormat({ value: total }) : 'All values are zero', align: 'center', fill: theme.text,
+        fontFamily: theme.fontFamily, fontSize: total ? 22 : 14, fontWeight: 600 } },
+      { type: 'text', y: 25, style: { text: total ? 'Total' : '', align: 'center', fill: theme.axis, fontFamily: theme.fontFamily, fontSize: 11 } },
     ] }] },
     series: [{ type: 'pie', top, bottom, radius: ['55%', '84%'], padAngle: 2, stillShowZeroSum: false,
-      itemStyle: { borderRadius: 3 }, label: { show: false }, data }],
+      itemStyle: { borderRadius: 3 }, label: { show: total > 0, position: 'outside', alignTo: 'edge', edgeDistance: 4, fontSize: 11, lineHeight: 13,
+        color: theme.text, formatter: ({ value }) => typeof value === 'number' && value > 0
+          ? `${formatValue({ value })}\n${percent.format(value / total)}` : '' }, data }],
   };
 }
 
