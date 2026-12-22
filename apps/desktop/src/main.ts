@@ -42,7 +42,7 @@ const pickFolder: NonNullable<ElectronEffects['pickFolder']> = ({ window }) => c
 }).openFolderDialog({});
 
 /** Local-only log under the app's logs path; created on first use because getPath("logs") needs no ready event. */
-const log = createDesktopLog({
+const logTarget = {
  directory: app.getPath("logs"),
  now: () => new Date(),
  files: {
@@ -52,7 +52,9 @@ const log = createDesktopLog({
   rename: ({ from, to }) => { renameSync(from, to); },
   remove: ({ path }) => { rmSync(path, { force: true }); },
  },
-});
+} satisfies Parameters<typeof createDesktopLog>[0];
+const log = createDesktopLog(logTarget);
+const serverLog = createDesktopLog(logTarget, { name: "server" });
 
 const openLogFolder = () => { void shell.openPath(app.getPath("logs")); };
 
@@ -235,6 +237,7 @@ async function start(): Promise<void> {
    schedule: required => { const timer = setTimeout(required.callback, required.delayMs); return () => clearTimeout(timer); },
    now: () => performance.now(),
    log: ({ message }) => log.error({ message }),
+   logServer: ({ line }) => serverLog.info({ message: line }),
   },
   electron: {
    pickFolder,
