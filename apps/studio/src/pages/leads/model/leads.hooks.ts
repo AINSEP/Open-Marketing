@@ -11,6 +11,7 @@ import type { LeadDisplay } from '../../../shared/api/validation.js';
 import { goToRoute } from '../../../shared/ui/route-location.js';
 
 export type LeadsProps = { api: StudioApiPort; runtime: StudioRuntime };
+const unread = 'Lead inbox unavailable.';
 const taggedLead = leadDisplaySchema.extend({ tags: z.array(z.string().min(1).max(64)).max(32).optional() });
 const inboxSchema = z.strictObject({ items: z.array(taggedLead).max(50), cursor: idSchema.nullable() });
 
@@ -49,11 +50,19 @@ export function useLeads(required: LeadsProps) {
     try {
       const leads = await readInbox({ api, runtime, filters, ...input });
       if (input.signal.aborted) return false;
-      if (leads === null) { setError('Lead inbox unavailable.'); return false; }
+      if (leads === null) { setError(unread); return false; }
       setItems(leads);
       return true;
-    } catch { if (!input.signal.aborted) setError('Lead inbox unavailable.'); return false; }
+    } catch { if (!input.signal.aborted) setError(unread); return false; }
     finally { if (!input.signal.aborted) setBusy(false); }
+  }
+
+  /** Reads the inbox again with the filters as they are. */
+  function retry() {
+    const controller = active.current;
+    if (!controller) return;
+    setBusy(true); setError('');
+    void load({ signal: controller.signal });
   }
 
   /** Compare-and-set the displayed revision once; a conflict reloads authoritative rows. */
@@ -100,6 +109,6 @@ export function useLeads(required: LeadsProps) {
   }
   const rows = items.map(lead => ({ lead, tagLinks: (lead.tags ?? []).map(tag => ({ tag, href: tagLink({ tag }) })), disabled: busy || lead.erased,
     onChange: ({ value }: { value: string }) => { void change({ lead, to: value }); } }));
-  return { rows, add, busy, filterTag, tag: filters.tag, scoped: !!(filters.leadId || filters.tag || filters.campaign), error: error && t(error) };
+  return { rows, add, busy, filterTag, tag: filters.tag, scoped: !!(filters.leadId || filters.tag || filters.campaign), error: error && t(error), retry: error === unread ? retry : undefined };
 }
 export type LeadRowProps = ReturnType<typeof useLeads>['rows'][number];

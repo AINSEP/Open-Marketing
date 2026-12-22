@@ -89,6 +89,18 @@ it('shows an empty inbox, disables erased rows, and rejects malformed tool outpu
   await screen.findByText('Lead inbox unavailable.');
 });
 
+it('reads the inbox again on Try again, with the filter unchanged', async () => {
+  const f = fixture({ items: [] });
+  vi.mocked(f.tool).mockResolvedValueOnce({ ok: false, error: { code: 'unavailable', message: 'Fixture', retryable: true } });
+  render(<LeadsPage api={f.api} runtime={f.host.runtime} />);
+  await screen.findByText('Lead inbox unavailable.');
+  fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+  await screen.findByText('No leads yet.');
+  expect(f.tool).toHaveBeenCalledTimes(2);
+  expect(vi.mocked(f.tool).mock.calls[1]![0].call.input).toEqual(vi.mocked(f.tool).mock.calls[0]![0].call.input);
+  expect(screen.queryByRole('button', { name: 'Try again' })).toBeNull();
+});
+
 it('sends a wire-safe email-only lead and refreshes the list', async () => {
   const f = fixture({ items: [] });
   const tool = vi.fn<NonNullable<StudioApiPort['tool']>>().mockResolvedValue({

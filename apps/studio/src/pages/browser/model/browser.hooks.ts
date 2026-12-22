@@ -23,6 +23,8 @@ function handle(required: { prefix: string; value: string }): string {
   return required.prefix + '-' + (slug || 'item');
 }
 
+const unread = 'Browser unavailable.';
+
 type Command = BrowserCommand | { kind: 'stop' } | { kind: 'resume' } | { kind: 'handback'; tabId: string } | { kind: 'remove-posting-account'; origin: string };
 
 export async function stopBrowser({ api, runtime, signal }: BrowserPageProps & { signal?: AbortSignal }): Promise<boolean> {
@@ -101,9 +103,17 @@ export function useBrowserPage(required: BrowserPageProps) {
     const read = ++stateRead.current;
     const next = await api.browserState?.({ signal: input.signal }).catch(() => undefined);
     if (input.signal.aborted || read !== stateRead.current) return;
-    if (!next?.ok) { setError('Browser unavailable.'); return; }
+    if (!next?.ok) { setError(unread); return; }
     setState(next.value);
     if (input.pick) void choose({ pluginId: next.value.settings.backendPluginId ?? '', signal: input.signal });
+  }
+  /** Reads the page again after a failed state read; nothing is sent to the browser. */
+  async function reload() {
+    const controller = active.current;
+    if (!controller || busy) return;
+    setBusy(true); setError('');
+    await refresh({ signal: controller.signal, pick: true });
+    if (!controller.signal.aborted) setBusy(false);
   }
   async function invokeCommand({ command, signal }: { command: Command; signal: AbortSignal }): Promise<boolean> {
     if (command.kind === 'stop') return stopBrowser({ api, runtime, signal });
@@ -158,7 +168,7 @@ export function useBrowserPage(required: BrowserPageProps) {
       onValueChange, onChange: (event: ChangeEvent<HTMLInputElement>) => onValueChange({ value: event.currentTarget.value }) };
   });
   return {
-    busy, error: error && t(error), ready, stopped, backend, backends, tabs, sites, postingAccounts,
+    busy, error: error && t(error), retry: error === unread ? () => { void reload(); } : undefined, ready, stopped, backend, backends, tabs, sites, postingAccounts,
     onStop: () => { void command({ command: { kind: 'stop' } }); }, onResume: () => { void command({ command: { kind: 'resume' } }); },
     siteForm: { url: site.url, mode: site.mode, onSubmit: addSite, options: [{ value: 'read', label: t('Read only') }, { value: 'block', label: t('Blocked') }],
       onUrl: (event: ChangeEvent<HTMLInputElement>) => { const url = event.target.value; setSite(current => ({ ...current, url })); },

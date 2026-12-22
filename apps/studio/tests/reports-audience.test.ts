@@ -46,6 +46,15 @@ it('opens Audience and Reports as real pages from the sidebar', async () => {
   } finally { host.dispose(); }
 });
 
+it('offers Try again only when the report list could not be read', async () => {
+  let reads = 0;
+  const f = setup({ outputs: { om_reports_list: () => (reads += 1) > 1 ? { items: [report], cursor: null } : {} } });
+  render(createElement(ReportsPage, { api: f.api, runtime: f.runtime }));
+  fireEvent.click(await screen.findByRole('button', { name: 'Try again' }));
+  expect(await screen.findByRole('heading', { name: 'Spend by campaign' })).toBeTruthy();
+  expect(screen.queryByRole('button', { name: 'Try again' })).toBeNull();
+});
+
 it('lists pinned charts with Jini’s table fallback, refreshes from ad data, exports CSV, and deletes through the approval runner', async () => {
   const refreshed = { ...report, revision: 2, refreshedAt: Date.UTC(2026, 11, 16, 12), spec: { ...report.spec, data: [{ campaign: 'Fall', spend: 30 }] } };
   const f = setup({ outputs: { om_reports_list: () => ({ items: [report], cursor: null }), om_reports_get: () => refreshed,

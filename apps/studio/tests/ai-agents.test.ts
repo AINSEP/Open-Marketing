@@ -138,6 +138,8 @@ it('preserves the current draft when the settings write is rejected', async () =
   expect(setSettings).toHaveBeenCalledTimes(1);
   expect(session.getSnapshot().transcriptVersion).toBe(before);
   expect(currentRoute().split('?')[0]).toBe('#/ai-agents');
+  fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+  await waitFor(() => expect(setSettings).toHaveBeenCalledTimes(2));
   fireEvent.click(screen.getByRole('link', { name: 'Chat' }));
   expect(draft).toHaveProperty('value', 'Keep this draft');
 });
