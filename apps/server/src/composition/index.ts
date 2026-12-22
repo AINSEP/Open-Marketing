@@ -75,6 +75,7 @@ import { handleProviderSettingsRequest } from '../inbound/provider-settings.js';
 import { resolveAlertSender } from '../alerts/index.js';
 import type { AlertMailPort, ProviderReaders } from '../alerts/index.js';
 import { bindManualLeads } from './manual-leads.js';
+import { bindPostDrafts } from './post-drafts.js';
 import { bindOrganicSchedules } from './organic-schedules.js';
 import { createNoteStore, type NoteStoreFilesystemPort } from '@jini-ai/memory';
 import { bindLocalImport } from './local-import.js';
@@ -601,6 +602,7 @@ export async function bootServer(required: {
             definitions: input => pluginBackends?.definitions(input) ?? Promise.resolve({ ok: true as const, value: [] }),
             dispatch: input => resources.tools!.dispatch(input), operation: input => resources.tools!.operation(input) });
         services.organicSchedules = organicSchedules;
+        services.postDrafts = bindPostDrafts({ unit: database.unit, clock: required.clock });
         resources.workers = createFormWorkers({ organicSchedules, alerts, reporting, alertEmail: ownerSettings.alertEmail, unit: database.unit, forms, creative: services.creative, halt, clock: required.clock, ids: required.ids, observer: required.observer, context, schedule: required.io.schedule });
         phase = 'alert seeding';
         await alerts.seed({ context });

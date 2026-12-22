@@ -7,6 +7,7 @@ import { toolNeedsExactApproval } from '../om-tool-types.js';
 import { formRetryPolicy } from './forms.js';
 import { localFailure } from './local-auth.js';
 import { insertSchedule, listSchedules, readSchedule, replaceSchedule, settleSchedule } from './organic-schedule-store.js';
+import { linkDraft, readDraft, unlinkDraft } from './post-drafts.js';
 import { imageReviewName } from './organic-image-review.js';
 import { imageSnapshot, organicCapability, reviewJob, type RescheduleInput, type ScheduleData, type ScheduleInput, type ScheduleKey } from './organic-schedule-types.js';
 
@@ -104,10 +105,13 @@ export function bindOrganicSchedules(deps: Dependencies) {
         return deps.unit.transaction({ work: async ({ session }) => {
             const prior = await readSchedule({ ...input, ...key, session });
             if (prior) return localFailure<never>({ code: 'conflict', message: 'Schedule ID is already in use.' });
+            if (data.draftId && !await readDraft({ ...input, session, draftId: data.draftId }))
+                return localFailure<never>({ code: 'invalid_input', message: 'That post draft no longer exists.' });
             const job = await queue({ ...input, key, data, session });
             if (!job.ok) return job;
             const row = { ...key, jobId: job.value.jobId, data, state: 'scheduled' as const };
             await insertSchedule({ ...input, ...row, session });
+            if (data.draftId) await linkDraft({ ...input, session, draftId: data.draftId, scheduleId: key.scheduleId });
             return { ok: true as const, value: publicSchedule({ row }) };
         } });
     }
@@ -127,6 +131,7 @@ export function bindOrganicSchedules(deps: Dependencies) {
         if (!cancelled.value.cancelled) return closedSchedule();
         if (!input.at) {
             await settleSchedule({ ...input, state: 'cancelled' });
+            await unlinkDraft({ ...input, scheduleId: old.scheduleId });
             return { ok: true as const, value: publicSchedule({ row: { ...old, state: 'cancelled' } }) };
         }
         const key = { scheduleId: old.scheduleId, revision: old.revision + 1 };

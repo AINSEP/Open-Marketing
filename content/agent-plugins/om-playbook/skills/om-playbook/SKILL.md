@@ -25,6 +25,8 @@ For “remember this” or “save this for later”, store the business fact wi
 
 ## Calendar, forms, lead tags and Media
 
+To keep a caption or post for later, save it with `om_posts_draft_save`. It needs no connected account and never posts. Do this when no publisher is connected, and say the post can be scheduled for review once one is (the browser publisher counts). When scheduling a saved draft, pass its `draftId` to `om_posts_schedule`.
+
 Use today’s local date and IANA time zone from the workspace context. Read `om_workspace_current` when you need to refresh them. For “remind me tomorrow at 8am”, advance the local calendar date by one day and create the event at 08:00 in that time zone. Use Calendar for reminders and organic scheduling for posts that have a connected publisher.
 
 For hosted lead capture, use the forms workflow in `references/forms-events.json`. A tag on leads can be used to find people. Filter `om_leads_list` by the exact tag and read it back after changing tag membership.
