@@ -66,7 +66,7 @@ async function runDeckTool({ api, runtime, signal, name, input }: DeckTools & { 
     return result.value;
 }
 
-function officeValue({ reply }: { reply: OfficeReply }): unknown {
+export function officeValue({ reply }: { reply: OfficeReply }): unknown {
     if (reply.kind === 'value') return reply.value;
     const bytes = Uint8Array.from(atob(reply.base64), character => character.charCodeAt(0));
     return reply.name === undefined ? bytes : { name: reply.name, bytes };

@@ -1,0 +1,94 @@
+import { z } from 'zod';
+import { failure, downloadOfficeFile, importOfficePage, officeAction, officeField, officeLibraryPicker, openOfficeRecord, readOfficePiece, useOfficeTool } from './office-piece.js';
+import type { PieceAdapter, PieceConnection, PieceScope } from './office-piece.js';
+
+const id = z.object({ id: z.string() });
+const documentList = z.object({ items: z.array(z.object({ id: z.string(), title: z.string() })) });
+const documentSnapshot = z.object({ title: z.string(), revision: z.number() }).passthrough();
+type DocTarget = { ref: string; expectedRevision: number };
+type MountDocs = (hooks: Record<string, unknown>) => PieceAdapter;
+
+export async function connectDocs(connection: PieceConnection) {
+    const createDocsPage = await importOfficePage<MountDocs>({ ...connection, piece: 'docs', name: 'createDocsPage' });
+    return {
+        invoke: async () => documentList.parse(await readOfficePiece({ ...connection, name: 'doc.list' })).items,
+        async mount(scope: PieceScope) {
+            const tools = docsTools({ ...connection, signal: scope.signal });
+            const open = (_piece: string, _view: string, params?: { ref: string }) => openOfficeRecord({ piece: 'docs', ref: params?.ref });
+            let publish: ((value: unknown) => void) | undefined;
+            const controls = await documentControls({ scope, tools, connection, changed: value => publish?.(value) });
+            const page = createDocsPage({
+                docs: tools.docPort,
+                subscribe: (_target: unknown, listener: typeof publish) => { publish = listener; return () => { publish = undefined; }; },
+                loadEditor: async () => {
+                    await import('@jini-ai/office/docs/styles.css');
+                    return import('@jini-ai/office/docs/tiptap');
+                },
+                delivery: { download: (file: unknown) => downloadOfficeFile({ file, root: scope.root }) },
+            });
+            const release = await page.mount({ ...scope, open });
+            scope.root.prepend(controls);
+            return release;
+        },
+    };
+}
+
+function docsTools(connection: Pick<PieceConnection, 'api' | 'runtime' | 'signal'>) {
+    const open = ({ ref }: { ref: string }) => readOfficePiece({ ...connection, name: 'doc.get', input: { id: ref } });
+    const run = ({ name, input }: { name: string; input: unknown }) => useOfficeTool({ ...connection, name: 'om_doc_' + name, input });
+    const update = async ({ name, target, fields }: { name: string; target: DocTarget; fields?: Record<string, unknown> }) => {
+        await run({ name, input: { id: target.ref, revision: target.expectedRevision, ...fields } });
+        return open(target);
+    };
+    return { open, run, docPort: {
+        open, edit: ({ patch, ...target }: DocTarget & { patch: { html: string; review?: boolean } }) => {
+            if (patch.review) throw failure({ code: 'missing-capability', message: 'Open Marketing does not save document suggestions.' });
+            return update({ name: 'edit', target, fields: { html: patch.html } });
+        },
+        undo: (target: DocTarget) => update({ name: 'undo', target }),
+        export: ({ ref, expectedRevision, format }: DocTarget & { format: string }) =>
+            run({ name: 'export', input: { id: ref, revision: expectedRevision, format } }),
+    } };
+}
+
+async function documentControls({ scope, tools, connection, changed }: {
+    scope: PieceScope; tools: ReturnType<typeof docsTools>; connection: PieceConnection; changed(value: unknown): void;
+}) {
+    const { root, route, signal, t } = scope;
+    const toolbar = root.ownerDocument.createElement('div');
+    toolbar.className = 'om-office__controls';
+    const status = root.ownerDocument.createElement('p');
+    status.setAttribute('role', 'status');
+    const title = officeField({ root, label: t('Document title'), name: 'title' });
+    const ref = route.params?.ref;
+    const snapshot = ref ? documentSnapshot.parse(await tools.open({ ref })) : undefined;
+    title.input.value = snapshot?.title ?? '';
+    const open = (value: unknown) => openOfficeRecord({ piece: 'docs', ref: id.parse(value).id });
+    if (ref) toolbar.append(officeAction({ root, label: t('All documents'), run: () => openOfficeRecord({ piece: 'docs' }) }));
+    const submit = (name: string, input: () => unknown, complete: (value: unknown) => void) => () => {
+        status.textContent = '';
+        void tools.run({ name, input: input() }).then(value => { if (!signal.aborted) complete(value); })
+            .catch((error: unknown) => { if (!signal.aborted) status.textContent = error instanceof Error ? error.message : String(error); });
+    };
+    if (ref && snapshot) {
+        const current = async () => documentSnapshot.parse(await tools.open({ ref }));
+        const rename = async () => {
+            try {
+                const { revision } = await current();
+                await tools.run({ name: 'rename', input: { id: ref, revision, title: title.input.value } });
+                status.textContent = t('Document renamed.');
+                changed(await tools.open({ ref }));
+            } catch (error) { status.textContent = error instanceof Error ? error.message : String(error); }
+        };
+        toolbar.append(title.wrapper, officeAction({ root, label: t('Rename'), run: () => { void rename(); } }),
+            officeAction({ root, label: t('Duplicate'), run: submit('duplicate', () => ({ id: ref, title: title.input.value }), open) }));
+    } else {
+        const source = await officeLibraryPicker({ root, label: t('Word file from Library'), connection, kind: 'word' });
+        const importWord = officeAction({ root, label: t('Import Word file'), run: submit('import_files', () => ({ reference: source.select.value }), open) });
+        importWord.disabled = source.select.options.length === 0;
+        toolbar.append(title.wrapper, officeAction({ root, label: t('New document'), run: submit('create', () => ({ title: title.input.value }), open) }),
+            source.wrapper, importWord);
+    }
+    toolbar.append(status);
+    return toolbar;
+}

@@ -1,27 +1,18 @@
 import type { OfficeFile } from '@jini-ai/office/export';
 import { createPdf, type PdfApi, type PdfBytes, type PdfResult } from '@jini-ai/office/pdf';
 import { OfficeError } from '@jini-ai/office/storage';
-import type { MediaLibrary } from '@open-marketing/media-library';
 import { idSchema, type CallContext } from '@open-marketing/contracts';
 import { z } from 'zod';
 import { serviceDefinition } from '../om-tools/service-definition.js';
 import { officeToolAttempt } from './office-doc-tools.js';
-import type { bindOfficeLibrary } from './office-files.js';
+import type { bindOfficeLibrary, listOfficeLibrary } from './office-files.js';
 
 const target = z.strictObject({ id: idSchema.describe('PDF Library ID from om_pdf_list.') });
 const page = z.number().int().positive();
 const selection = target.extend({ pages: z.array(page).min(1).max(500) });
-type Library = ReturnType<typeof bindOfficeLibrary> & { listPdfs: ReturnType<typeof listOfficePdfs> };
-
-export function listOfficePdfs({ media }: { media: Pick<MediaLibrary, 'list'> }) {
-    return async ({ context, cursor }: { context: CallContext; cursor?: string }) => {
-        const result = await media.list({ context, query: { query: '.pdf', limit: 40, cursor } });
-        if (!result.ok) throw new OfficeError('io-failed', result.error.message);
-        return { cursor: result.value.cursor,
-            items: result.value.items.filter(({ record }) => record.source.contentType === 'application/pdf')
-                .map(({ record }) => ({ id: record.id, name: record.originalFilename ?? record.title, created: record.createdAt })) };
-    };
-}
+type Library = ReturnType<typeof bindOfficeLibrary> & {
+    listPdfs(input: { context: CallContext; cursor?: string }): ReturnType<ReturnType<typeof listOfficeLibrary>>;
+};
 
 export function officePdfTools({ library }: { library: Library }) {
     let api: ReturnType<typeof pdfApi> | undefined;

@@ -174,3 +174,17 @@ async function chromePdf({ chrome, bytes, signal }: { chrome: ChromeEnvironment;
         await close();
     }
 }
+
+export function listOfficeLibrary({ media }: { media: Pick<ReturnType<typeof import('./catalog.js').bindCatalogMedia>, 'listPublishedDocuments'> }) {
+    return async ({ context, pattern, cursor }: { context: CallContext; pattern: RegExp; cursor?: string }) => {
+        const records = await media.listPublishedDocuments({ context });
+        const matches = records.flatMap(record => {
+            const name = record.originalFilename ?? record.title;
+            return pattern.test(name) ? [{ id: record.id, name: name.slice(0, 256), created: record.createdAt }] : [];
+        });
+        const items = matches.filter(item => cursor === undefined || item.id > cursor).slice(0, 41);
+        const more = items.length === 41;
+        if (more) items.pop();
+        return { items, cursor: more ? items.at(-1)!.id : null };
+    };
+}

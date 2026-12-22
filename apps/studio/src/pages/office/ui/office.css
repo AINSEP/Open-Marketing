@@ -1,7 +1,11 @@
 .om-office { display: grid; gap: var(--jini-space-4, 16px) }
 .om-office__problem { display: grid; gap: var(--jini-space-2, 8px); max-width: 640px }
 .om-office__detail { color: var(--jini-panel-muted, var(--jini-muted)); font-size: var(--jini-font-size-xs); overflow-wrap: anywhere }
-/* The sidebar opens each Office piece, and Slides is the only one so far, so Jini's own tab row would repeat the page title. */
+/* The sidebar opens each Office piece, so Jini's own tab row would repeat the page title. */
 .om-office__plugin .jini-office-tabs { display: none }
 .om-office__plugin .jini-office-page { padding: 0 }
 .om-office__plugin .jini-office { background: transparent }
+
+.om-office__controls { display: flex; align-items: center; flex-wrap: wrap; gap: var(--jini-space-3, 12px); margin-block-end: var(--jini-space-4, 16px) }
+.om-office__controls label { display: grid; gap: var(--jini-space-1, 4px) }
+.om-office__controls [role=status]:empty { display: none }

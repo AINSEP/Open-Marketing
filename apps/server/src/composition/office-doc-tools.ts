@@ -4,7 +4,7 @@ import { z } from 'zod';
 import { serviceDefinition } from '../om-tools/service-definition.js';
 import { localFailure } from './local-auth.js';
 import type { bindOfficeDocuments } from './office-docs.js';
-import type { OfficeDocumentFiles } from './office-files.js';
+import type { OfficeDocumentFiles, listOfficeLibrary } from './office-files.js';
 
 type Documents = Awaited<ReturnType<ReturnType<typeof bindOfficeDocuments>>>;
 type DocumentText = { title: string; revision: number; text: string };
@@ -95,4 +95,26 @@ export async function officeToolAttempt({ work }: { work(): Promise<unknown> }):
 function errorMessage({ error }: { error: unknown }): string {
     if (!(error instanceof Error)) return String(error);
     return error.cause === undefined ? error.message : error.message + ' ' + errorMessage({ error: error.cause });
+}
+
+export function readOfficeDocument({ documents, command }: { documents: ReturnType<typeof bindOfficeDocuments>;
+    command: { id: string; context: CallContext; value: unknown } }) {
+    return officeToolAttempt({ work: async () => {
+        const docs = await documents(command);
+        if (command.id === 'doc.list') {
+            const { items } = await docs.list({ limit: 500 });
+            return { items: items.map(({ ref, row, revision }) => ({ id: ref, title: row.title, revision })) };
+        }
+        const { id } = target.parse(command.value);
+        return docs.open({ ref: id as DocRef });
+    } });
+}
+
+export function readOfficeLibrary({ context, value, listLibrary }: { context: CallContext; value: unknown; listLibrary: ReturnType<typeof listOfficeLibrary> }) {
+    const input = z.strictObject({ kind: z.enum(['word', 'sheet', 'pdf']), cursor: idSchema.optional() });
+    const patterns = { word: /\.docx?$/iu, sheet: /\.(csv|tsv|xlsx)$/iu, pdf: /\.pdf$/iu };
+    return officeToolAttempt({ work: () => {
+        const { kind, cursor } = input.parse(value);
+        return listLibrary({ context, pattern: patterns[kind], cursor });
+    } });
 }

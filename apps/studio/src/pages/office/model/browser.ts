@@ -46,7 +46,7 @@ export async function mountSlidesPage(required: SlidesOptions & {
     });
 }
 
-function exported<T>({ module, name }: { module: unknown; name: string }): T {
+export function exported<T>({ module, name }: { module: unknown; name: string }): T {
     const value = typeof module === 'object' && module !== null ? (module as Record<string, unknown>)[name] : undefined;
     if (typeof value !== 'function') throw new Error('The Office plugin module does not export ' + name);
     return value as T;

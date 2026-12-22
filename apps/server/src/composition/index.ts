@@ -25,7 +25,7 @@ import { bindSqliteTrace, traceConfiguration } from './sqlite-trace.js';
 import { createRecentEvents } from '../recent-events.js';
 import { bindSandboxCampaigns, bindPausedCampaignDeployment, campaignEffectResolver, pausedCampaignPolicy, recordCampaignDeploymentCancel } from './campaigns.js';
 import { bindMediaSharing, provisionMediaShareClients, type ShareRuntime } from './media-sharing.js';
-import { bindCatalogAudit, catalogAuditPort, bindCatalogScope, bindCatalogMeasure, bindCatalogMedia, createCatalogMediaEffects, sandboxPlatformReports, type CatalogMediaHttpPorts, type ChatMedia } from './catalog.js';
+import { bindCatalogAudit, catalogAuditPort, bindCatalogScope, bindCatalogMeasure, bindCatalogMedia, createCatalogMediaEffects, sandboxPlatformReports, type CatalogMediaHttpPorts } from './catalog.js';
 import type { OmFeatureServices } from '../om-tools.js';
 import { bindServerAddons, type AddonEffects, type SyncAddonOAuth } from './addons.js';
 import { readAddonCatalog } from '../addon-tools.js';
@@ -105,10 +105,10 @@ import { bindCalendarTools, calendarPluginId, type CalendarPlugin } from './cale
 import { createCalendarPage, handleCalendarPageRequest, type CalendarPageReader } from '../inbound/calendar-page.js';
 import { bindOffice } from './office.js';
 import { bindOfficeDocuments } from './office-docs.js';
-import { officeDocumentTools } from './office-doc-tools.js';
-import { listOfficePdfs, officePdfTools } from './office-pdf.js';
+import { officeDocumentTools, readOfficeDocument, readOfficeLibrary } from './office-doc-tools.js';
+import { officePdfTools } from './office-pdf.js';
 import { bindOfficeSheets, officeSheetTools } from './office-sheets.js';
-import { bindOfficeDocumentFiles, bindOfficeFiles, bindOfficeLibrary, openChromeCapture } from './office-files.js';
+import { bindOfficeDocumentFiles, bindOfficeFiles, bindOfficeLibrary, listOfficeLibrary, openChromeCapture } from './office-files.js';
 import { officePluginId } from './office-package.js';
 import { handleOfficePageRequest, officeAssetPrefix, officeEntryPath } from '../inbound/office-page.js';
 import { createPluginPage, type PluginPageReader } from '../inbound/plugin-page.js';
@@ -1095,12 +1095,13 @@ function bootOffice(required: { office?: BundledOffice; addons: BootResources['a
     const documentTools = officeDocumentTools({ documents, files: bindOfficeDocumentFiles({ media: required.media, env: process.env, platform: process.platform }) });
     const library = bindOfficeLibrary(required);
     const sheets = officeSheetTools({ sheets: bindOfficeSheets(required.database), library, ids: required.ids });
-    const pdfTools = officePdfTools({ library: { ...library, listPdfs: listOfficePdfs(required) } });
+    const listLibrary = listOfficeLibrary(required);
+    const pdfTools = officePdfTools({ library: { ...library, listPdfs: input => listLibrary({ ...input, pattern: /\.pdf$/iu }) } });
     const findVerdict = (input: { context: CallContext }) => addons.findTrustedPage({ context: input.context, pluginId: officePluginId });
     const page = createPluginPage({ reader: { ...bundled.page, findVerdict }, entryPath: officeEntryPath, assetPrefix: officeAssetPrefix });
     return {
         definitions: async (input: { context: CallContext }) => ({ ok: true as const, value: await findVerdict(input) ? [...office.definitions, ...documentTools, ...sheets, ...pdfTools] : [] }),
-        handleRequest: (input: { request: HttpRequest; context: CallContext }) => handleOfficePageRequest({ ...input, page, findVerdict, run: office.run, observer: required.observer }),
+        handleRequest: (input: { request: HttpRequest; context: CallContext }) => handleOfficePageRequest({ ...input, page, findVerdict, run: command => runOfficeCommand({ command, office, documents, listLibrary }), observer: required.observer }),
     };
 }
 
@@ -1122,4 +1123,11 @@ function bootCalendar(required: { calendar: ServerBootIo['calendar']; addons: Bo
         definitions: async (input: { context: CallContext }) => await findVerdict(input) ? tools : { ok: true as const, value: [] },
         handleRequest: page ? (input: { request: HttpRequest; context: CallContext }) => handleCalendarPageRequest({ ...input, calendar: page, observer: required.observer }) : undefined,
     };
+}
+
+function runOfficeCommand({ command, office, documents, listLibrary }: { command: Parameters<ReturnType<typeof bindOffice>['run']>[0];
+    office: ReturnType<typeof bindOffice>; documents: ReturnType<typeof bindOfficeDocuments>; listLibrary: ReturnType<typeof listOfficeLibrary> }) {
+    if (command.id.startsWith('doc.')) return readOfficeDocument({ documents, command });
+    if (command.id === 'office.library') return readOfficeLibrary({ context: command.context, value: command.value, listLibrary });
+    return office.run(command);
 }

@@ -35,6 +35,7 @@ export const coverage = {
   '/calendar': [['25'], {}],
   '/audience': [['25', '79-audience'], {}],
   '/inbox': [['25'], {}],
+  '/docs': [['25'], {}],
   '/slides': [['25'], {}],
   '/automations': [['25'], {}],
   '/reports': [['25', '79-reports'], {}],
