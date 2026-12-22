@@ -25,6 +25,8 @@ export type CutMandate = { readonly connectionId: string; readonly accountId: st
 /** `weekly` is optional: there is no weekly limit unless the owner sets one. Weeks start on Monday. */
 export type AdSpendCap = { readonly daily: Money; readonly weekly?: Money; readonly monthly: Money; readonly revision: number };
 export type AdSpendCapSettings = Omit<AdSpendCap, "revision"> & { readonly expectedRevision: number };
+/** Removes the whole cap, after which there is no limit. */
+export type AdSpendCapRemoval = { readonly remove: true; readonly expectedRevision: number };
 export type AdSpendCapView = AdSpendCap & { readonly usedToday: Money; readonly usedThisWeek?: Money; readonly usedThisMonth: Money };
 export type GenerationReservation = { readonly reservationId: string; readonly operationId: string; readonly quoteId: string; readonly dispatchDay: string; readonly allowanceRevision: number; readonly amount: Money; readonly kind: "normal_write" | "exact_spend" };
 /** Observations are append-only. A correction names the prior observation it replaces. */

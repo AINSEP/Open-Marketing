@@ -37,7 +37,7 @@ On timeout, interruption or an ambiguous acknowledgement, show unknown outcome a
 
 - When the catalog lists `om_campaign_activate`, pass `{ campaignId, deploymentOperationId }` for one acknowledged paused deployment. A verified provider-enforced campaign billing cap, fixed schedule and current account spending room are required. Wait for the owner to approve the fresh spend card. Report configured activation separately from delivery. For an unknown outcome, pass the activation operation ID to `om_campaign_reconcile_deployment` for read-only recovery.
 - Use `om_campaign_cut` to pause one object or lower an ad set's daily budget. A cut can run without a card only under the owner's active cut mandate for that account. **End** means pause in v1.
-- `om_cut_mandate_set` is owner-only. `om_ad_spend_cap_get` reads the daily, weekly and monthly OM ad-spend cap; `om_ad_spend_cap_set` changes it and needs the owner's approval. No cap means no limit. The OM ad-spend cap and the spending limit configured in Meta Ads Manager are separate controls.
+- `om_cut_mandate_set` is owner-only. `om_ad_spend_cap_get` reads the daily, weekly and monthly OM ad-spend cap; `om_ad_spend_cap_set` changes it and needs the owner's approval. No cap means no limit; to remove one, set daily, weekly and monthly to null. The OM ad-spend cap and the spending limit configured in Meta Ads Manager are separate controls.
 - `om_halt_account` halts OM dispatch and requests vendor pauses. Report the vendor stop as confirmed when configured-PAUSED readback covers every target.
 
 ## Paused image ads and setup checks

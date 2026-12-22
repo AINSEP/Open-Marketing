@@ -18,7 +18,10 @@ const withinLimit = (smaller: AdSpendCap["daily"], larger: AdSpendCap["daily"]) 
  smaller.currency === larger.currency && smaller.minorUnits <= larger.minorUnits;
 const validCapAmounts = ({ daily, weekly, monthly }: Pick<AdSpendCap, "daily" | "weekly" | "monthly">) =>
  withinLimit(daily, monthly) && (!weekly || (withinLimit(daily, weekly) && withinLimit(weekly, monthly)));
-export const adSpendCapEditSchema = z.strictObject({ ...adSpendCapFields, expectedRevision: epochSchema }).refine(validCapAmounts);
+export const adSpendCapEditSchema = z.union([
+ z.strictObject({ ...adSpendCapFields, expectedRevision: epochSchema }).refine(validCapAmounts),
+ z.strictObject({ remove: z.literal(true), expectedRevision: epochSchema }),
+]);
 const adSpendCap = z.strictObject({ ...adSpendCapFields, revision: epochSchema }).refine(validCapAmounts);
 /** Durable snapshots are tainted DB output; strict decoding must precede any decision. */
 export const safetyStateSchema = z.strictObject({
