@@ -111,7 +111,7 @@ it('names a heatmap metric without numeric values before mounting', () => {
 });
 it.each<Partial<ChartSpec>>([
   { kind: 'pie' }, { kind: 'pie', series: [{ key: 'b' }] }, { series: [] }, { categoryKey: undefined }, { series: Array.from({ length: 17 }, () => ({ key: 'a' })) },
-  { data: [{ date: 'x', a: 1, b: null }] }, { data: [{ date: 'x', a: 1, b: '2' }] },
+  { kind: 'line', data: [{ date: 'x', a: 1, b: false }] }, { data: [{ date: 'x', a: 1, b: '2' }] },
   { data: [{ date: 'x', a: 1, b: Infinity }] }, { data: [{ date: 'x', a: 1 }] },
   { data: [{ date: true, a: 1, b: 2 }] },
   { data: Array.from({ length: 5001 }, () => ({ date: 'x', a: 1 })), series: [{ key: 'a' }] },
@@ -270,4 +270,22 @@ it('keeps axis labels in the caption for pie, which has no axes, and falls back 
   const bar = mount({ element: bare, theme, spec: labeled({ overrides: { title: undefined, axes: { y: { label: 'Clicks (count)' } } } }) });
   expect(bare.querySelector('.om-plot-caption')?.textContent).toBe('Clicks (count)');
   bar.destroy({});
+});
+
+const weeklySpend: Partial<ChartSpec> = {
+  categoryKey: 'week', series: [{ key: 'spend', label: 'Spend (USD)' }],
+  data: [{ week: '2026-12-01', spend: 0 }, { week: '2026-12-08', spend: null }, { week: '2026-12-15', spend: '' }],
+};
+
+it.each(['line', 'bar'])('represents blank %s cells as gaps while keeping zero and the source rows', kind => {
+  const instance = mount({ element: element(), theme, spec: spec({ overrides: { ...weeklySpend, kind } }) });
+  const plotted: (number | null | { value: number | null })[] = vendor.setOption.mock.lastCall![0].series[0].data;
+  expect(plotted.map(point => point && typeof point === 'object' ? point.value : point)).toEqual([0, null, null]);
+  instance.destroy({});
+});
+
+it.each(['$1,234', '12%'])('names the row and column that contain formatted text %s', text => {
+  const data = [weeklySpend.data![0], { week: '2026-12-08', spend: text }];
+  expect(() => mount({ element: element(), theme, spec: spec({ overrides: { ...weeklySpend, data } }) }))
+    .toThrow(/Row 2, column "spend"/);
 });

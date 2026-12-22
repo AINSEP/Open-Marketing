@@ -9,8 +9,8 @@ Chart.register(LineController, BarController, LineElement, PointElement, BarElem
 
 /** Boundary failure: Jini's host keeps the data table available. */
 export class ChartProviderError extends Error {
-  constructor(readonly details: { code: 'invalid_spec' | 'render_failed'; cause?: unknown }) {
-    super(`Chart.js provider: ${details.code}`, { cause: details.cause });
+  constructor(readonly details: { code: 'invalid_spec' | 'render_failed'; cause?: unknown; message?: string }) {
+    super(details.message ?? `Chart.js provider: ${details.code}`, { cause: details.cause });
     this.name = 'ChartProviderError';
   }
 }
@@ -27,17 +27,27 @@ function validate({ spec }: { spec: ChartSpec }): ChartSpec & { kind: Kind } {
   const next = parsed.data;
   if (next.kind !== 'line' && next.kind !== 'bar') throw new ChartProviderError({ code: 'invalid_spec' });
   if (!next.categoryKey || next.series.length === 0 || next.data.length * next.series.length > 5000) throw new ChartProviderError({ code: 'invalid_spec' });
-  for (const row of next.data) validateRow({ row, spec: next });
+  for (const [index, row] of next.data.entries()) validateRow({ row, spec: next, rowNumber: index + 1 });
   return { ...next, kind: next.kind };
 }
 
-function validateRow({ row, spec }: { row: ChartSpec['data'][number]; spec: ChartSpec }): void {
-  const category = row[spec.categoryKey!];
-  if (typeof category !== 'string' && !(typeof category === 'number' && Number.isFinite(category))) throw new ChartProviderError({ code: 'invalid_spec' });
-  for (const series of spec.series) {
-    const value = row[series.key];
-    if (typeof value !== 'number' || !Number.isFinite(value)) throw new ChartProviderError({ code: 'invalid_spec' });
+function validateRow({ row, spec, rowNumber }: { row: ChartSpec['data'][number]; spec: ChartSpec; rowNumber: number }): void {
+  const categoryKey = spec.categoryKey!;
+  const category = row[categoryKey];
+  if (typeof category !== 'string' && typeof category !== 'number')
+    throw invalidCell({ rowNumber, key: categoryKey, expected: 'a category name or number' });
+  for (const { key } of spec.series) {
+    const value = row[key];
+    if ((value === null || (typeof value === 'string' && !value.trim()))) {
+      row[key] = null;
+      continue;
+    }
+    if (typeof value !== 'number' || !Number.isFinite(value)) throw invalidCell({ rowNumber, key, expected: 'a number' });
   }
+}
+
+function invalidCell({ rowNumber, key, expected }: { rowNumber: number; key: string; expected: string }): ChartProviderError {
+  return new ChartProviderError({ code: 'invalid_spec', message: `Row ${rowNumber}, column "${key}" must contain ${expected}.` });
 }
 
 /** Resolve host/theme CSS variables to actual canvas paint colors in the supplied document. */
@@ -68,7 +78,7 @@ function formatter({ format }: { format: ChartSpec['format'] }) {
 }
 
 /** Translate only admitted numeric series; no mutation of host data. O(plotted values) space/time. */
-function configuration({ spec, element, input }: { spec: ChartSpec & { kind: Kind }; element: HTMLElement; input: ChartRenderInput }): ChartConfiguration<Kind, number[], string> {
+function configuration({ spec, element, input }: { spec: ChartSpec & { kind: Kind }; element: HTMLElement; input: ChartRenderInput }): ChartConfiguration<Kind, (number | null)[], string> {
   const theme = appearance({ element, input });
   const xFormat = formatter({ format: spec.axes?.x?.format });
   const yFormat = formatter({ format: spec.axes?.y?.format ?? spec.format });
@@ -83,7 +93,7 @@ function configuration({ spec, element, input }: { spec: ChartSpec & { kind: Kin
       labels: rows.map(row => xFormat({ value: row[spec.categoryKey!] })),
       datasets: series.map((item, index) => {
         const ink = color({ element, value: item.color ?? theme.palette[index % theme.palette.length]! });
-        return { label: item.label ?? item.key, data: rows.map(row => row[item.key] as number), backgroundColor: ink, borderColor: ink };
+        return { label: item.label ?? item.key, data: rows.map(row => row[item.key] as number | null), backgroundColor: ink, borderColor: ink };
       }),
     },
     options: {
@@ -116,7 +126,7 @@ export function mount({ element, ...input }: RenderInput & { element: HTMLElemen
   frame.className = 'jini-chart'; frame.dataset.chartProvider = 'plugin.chartjs';
   const canvas = element.ownerDocument.createElement('canvas');
   frame.append(canvas); element.append(frame);
-  let chart: Chart<Kind, number[], string> | undefined;
+  let chart: Chart<Kind, (number | null)[], string> | undefined;
   let destroyed = false;
   /** Chart.js releases its listeners/observers; always remove only the owned frame. */
   function destroy(_input = {}, _options = {}): void {
@@ -144,7 +154,7 @@ export function mount({ element, ...input }: RenderInput & { element: HTMLElemen
   }
   try { update({ ...input, spec }); }
   catch (cause) {
-    chart ??= Chart.getChart(canvas) as Chart<Kind, number[], string> | undefined;
+    chart ??= Chart.getChart(canvas) as Chart<Kind, (number | null)[], string> | undefined;
     destroy();
     throw new ChartProviderError({ code: 'render_failed', cause });
   }

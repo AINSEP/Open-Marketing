@@ -207,12 +207,15 @@ function cartesianSeries({ spec, index, theme, color, width, lineY }: SeriesInpu
     // Lift a label only when its own secondary marker would cross it.
     labelLayout: ({ dataIndex, labelRect }) => {
       if (!combo || dataIndex === undefined) return { hideOverlap: true };
-      const point = lineY({ value: spec.data[dataIndex][spec.series[1].key] as number });
+      const value = spec.data[dataIndex][spec.series[1].key];
+      if (typeof value !== 'number') return { hideOverlap: true };
+      const point = lineY({ value });
       const offset = point - (labelRect.y + labelRect.height / 2);
       return { hideOverlap: true, dy: Math.abs(offset) < 16 ? offset - 16 : 0 };
     },
     data: spec.data.map(row => {
-      const value = row[item.key] as number;
+      const value = row[item.key] as number | null;
+      if (value === null) return { value };
       return { value, label: { position: value < 0 ? 'bottom' : 'top' },
         itemStyle: { borderRadius: value < 0 ? [0, 0, 6, 6] : [6, 6, 0, 0] } };
     }),
@@ -220,7 +223,7 @@ function cartesianSeries({ spec, index, theme, color, width, lineY }: SeriesInpu
   return { type: 'line', name, tooltip, yAxisIndex: combo ? 1 : 0, smooth: 0.24, symbol: 'circle', symbolSize: 7,
     lineStyle: { width: 2.5 }, itemStyle: { color, borderWidth: 2, borderColor: theme.surface },
     areaStyle: spec.series.length === 1 ? { color, opacity: 0.09 } : undefined,
-    data: spec.data.map(row => row[item.key] as number),
+    data: spec.data.map(row => row[item.key] as number | null),
   };
 }
 

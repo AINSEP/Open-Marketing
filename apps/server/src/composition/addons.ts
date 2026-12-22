@@ -77,6 +77,9 @@ type DeclarationPackage = PackageFiles & { raw: string };
 const supersededChartRevisions = new Set([
     'feb8cf431938e9a8c93aace4926ed7865877a217beb2e49b9d5347da523294ee',
     'a78f800cb005654798aa389a418f03e72f9c53884dee59839441fdfa7784b91c',
+    'e1ebe2f1fbf0a8ef7d4523014763398c945a9b8b406e70f534cbe2c4fb352be5',
+    '38ba4084d7d28c77a2bc3ec8f9ec0a8ffa8afba78956a3c0bddf45a93e5d3a47',
+    '79aeab019b023bdb34fd57c7df174c6802e580e378c2a1557717c988b10d6f04',
 ]);
 
 /** One binding per authenticated owner/workspace. The hash binds both identity fields into paths.

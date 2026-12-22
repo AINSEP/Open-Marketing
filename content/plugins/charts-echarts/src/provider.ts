@@ -32,31 +32,42 @@ function validate({ spec }: { spec: ChartSpec }): ChartSpec {
   const parsed = chartSpecSchema.safeParse(spec);
   if (!parsed.success) throw new ChartProviderError({ code: 'invalid_spec', cause: parsed.error });
   const next = parsed.data;
-  if (!kinds.includes(next.kind) || !next.categoryKey || next.series.length === 0) throw new ChartProviderError({ code: 'invalid_spec' });
-  if (next.kind === 'combo' && next.series.length !== 2) throw new ChartProviderError({ code: 'invalid_spec' });
-  if (next.data.length * next.series.length > 5000) throw new ChartProviderError({ code: 'invalid_spec' });
-  if (isSingleSeries({ kind: next.kind }) && next.series.length !== 1) throw new ChartProviderError({ code: 'invalid_spec' });
+  if (!kinds.includes(next.kind) || !next.categoryKey) throw new ChartProviderError({ code: 'invalid_spec' });
+  if (!validSeriesCount({ spec: next }) || next.data.length * next.series.length > 5000) throw new ChartProviderError({ code: 'invalid_spec' });
   if (next.kind === 'heatmap' && next.data.length === 0) throw missingHeatmapValue({ key: next.series[0]!.key });
-  for (const row of next.data) validateRow({ row, spec: next });
+  for (const [index, row] of next.data.entries()) validateRow({ row, spec: next, rowNumber: index + 1 });
   return next;
 }
 
-function validateRow({ row, spec }: { row: ChartSpec['data'][number]; spec: ChartSpec }): void {
-  const category = row[spec.categoryKey!];
-  if (typeof category !== 'string' && !(typeof category === 'number' && Number.isFinite(category))) throw new ChartProviderError({ code: 'invalid_spec' });
-  for (const series of spec.series) {
-    const value = row[series.key];
-    if (typeof value !== 'number' || !Number.isFinite(value)) throw invalidValue({ kind: spec.kind, key: series.key });
-    if (isSingleSeries({ kind: spec.kind }) && value < 0) throw new ChartProviderError({ code: 'invalid_spec' });
+function validSeriesCount({ spec }: { spec: ChartSpec }): boolean {
+  if (spec.kind === 'combo') return spec.series.length === 2;
+  if (isSingleSeries({ kind: spec.kind })) return spec.series.length === 1;
+  return spec.series.length > 0;
+}
+
+function validateRow({ row, spec, rowNumber }: { row: ChartSpec['data'][number]; spec: ChartSpec; rowNumber: number }): void {
+  const categoryKey = spec.categoryKey!;
+  const category = row[categoryKey];
+  if (typeof category !== 'string' && typeof category !== 'number')
+    throw invalidCell({ rowNumber, key: categoryKey, expected: 'a category name or number' });
+  const allowsGap = spec.kind === 'line' || spec.kind === 'bar' || spec.kind === 'combo';
+  for (const { key } of spec.series) {
+    const value = row[key];
+    if (allowsGap && (value === null || (typeof value === 'string' && !value.trim()))) {
+      row[key] = null;
+      continue;
+    }
+    if (typeof value !== 'number' || !Number.isFinite(value)) throw invalidCell({ rowNumber, key, expected: 'a number' });
+    if (isSingleSeries({ kind: spec.kind }) && value < 0) throw invalidCell({ rowNumber, key, expected: 'a nonnegative number' });
   }
+}
+
+function invalidCell({ rowNumber, key, expected }: { rowNumber: number; key: string; expected: string }): ChartProviderError {
+  return new ChartProviderError({ code: 'invalid_spec', message: `Row ${rowNumber}, column "${key}" must contain ${expected}.` });
 }
 
 function missingHeatmapValue({ key }: { key: string }): ChartProviderError {
   return new ChartProviderError({ code: 'invalid_spec', message: `Heatmap column "${key}" must contain numeric values.` });
-}
-
-function invalidValue({ kind, key }: { kind: ChartSpec['kind']; key: string }): ChartProviderError {
-  return kind === 'heatmap' ? missingHeatmapValue({ key }) : new ChartProviderError({ code: 'invalid_spec' });
 }
 
 function isSingleSeries({ kind }: { kind: ChartSpec['kind'] }): boolean {
