@@ -139,9 +139,10 @@ routeChecks['/calendar'] = async ({ scope }) => {
   await scope.locator('section.jini-calendar, .om-calendar__problem').first().waitFor();
   assert.equal(await scope.locator('[data-planned-sketch]').count(), 0, 'Calendar fell back to a planned sketch');
 };
-// Slides is Jini Office's own page: its mounted gallery, or a note that sends the owner to Agent Plugins.
+// Slides is Jini Office's own page. A problem note is a failure here: Office is on by default, so its gallery must mount.
 routeChecks['/slides'] = async ({ scope }) => {
-  await scope.locator('section.jini-office, .om-office__problem').first().waitFor();
+  await scope.locator('.jini-office-slides-root, .om-office__problem, .jini-office-status[role=alert]').first().waitFor();
+  assert.deepEqual(await scope.locator('.om-office__problem, .jini-office-status[role=alert]').allTextContents(), [], 'Slides did not open');
   assert.equal(await scope.locator('[data-planned-sketch]').count(), 0, 'Slides fell back to a planned sketch');
 };
 

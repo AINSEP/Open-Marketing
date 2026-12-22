@@ -24,7 +24,7 @@ afterEach(() => { cleanup(); window.history.replaceState(null, '', '/'); });
 const assets = '/api/addons/v1/office-assets';
 const page: OfficePageData = {
   html: '<section class="jini-office" aria-label="Office"></section>',
-  assets: ['ui/styles.css', 'ui/office.mjs', 'docs/page.mjs', 'spreadsheets/page.mjs', 'spreadsheets/grid.mjs', 'slides/page.mjs', 'pdf/page.mjs'].map(path => assets + '/' + path),
+  assets: ['ui/styles.css', 'ui/office.js', 'docs/page.js', 'spreadsheets/page.js', 'spreadsheets/grid.js', 'slides/page.js', 'pdf/page.js'].map(path => assets + '/' + path),
 };
 
 it('opens Slides as a real page, not a Soon placeholder, and sends the owner to Agent Plugins when it is off', async () => {
@@ -177,7 +177,7 @@ function fakeOffice() {
   const host: StudioOfficeHost = {
     render: ({ container, html }) => { container.innerHTML = html; return container.querySelector<HTMLElement>('section.jini-office') ?? undefined; },
     loadStylesheet: vi.fn(async () => removeStylesheet),
-    importModule: vi.fn(async ({ path }: { path: string }) => path.endsWith('/office.mjs') ? { mountOffice } : { loadSlidesPage: async () => ({ mount: mountSlides }) }),
+    importModule: vi.fn(async ({ path }: { path: string }) => path.endsWith('/office.js') ? { mountOffice } : { loadSlidesPage: async () => ({ mount: mountSlides }) }),
   };
   return { host, destroy, mountOffice, mountSlides, removeStylesheet };
 }
@@ -241,6 +241,6 @@ it('loads the Office modules by absolute URL so the dev server cannot add a quer
   const { runtime } = testRuntime();
   const importModule = vi.fn(async () => ({}));
   const host = createBrowserOfficeHost({ document, runtime, baseUrl: 'http://127.0.0.1:4310', importModule });
-  await host.importModule({ path: assets + '/slides/page.mjs' });
-  expect(importModule).toHaveBeenCalledWith({ url: 'http://127.0.0.1:4310/api/addons/v1/office-assets/slides/page.mjs' });
+  await host.importModule({ path: assets + '/slides/page.js' });
+  expect(importModule).toHaveBeenCalledWith({ url: 'http://127.0.0.1:4310/api/addons/v1/office-assets/slides/page.js' });
 });

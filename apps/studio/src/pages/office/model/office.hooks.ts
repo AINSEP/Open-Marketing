@@ -50,8 +50,8 @@ async function openOffice(input: OpenInput): Promise<Outcome<MountedOffice>> {
     const page = await api.officePage({ signal });
     if (!page.ok) return page;
     const { assets, html } = page.value;
-    const entry = assets.find(path => path.endsWith('/ui/office.mjs'));
-    const slides = assets.find(path => path.endsWith('/slides/page.mjs'));
+    const entry = assets.find(path => path.endsWith('/ui/office.js'));
+    const slides = assets.find(path => path.endsWith('/slides/page.js'));
     if (!entry || !slides) return officeBroken({ message: 'The Office page declares no Slides page' });
     for (const path of assets.filter(asset => asset.endsWith('.css'))) input.release.push(await host.loadStylesheet({ path, signal }));
     const root = host.render({ container: input.container, html });
