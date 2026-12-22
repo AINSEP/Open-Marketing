@@ -1,6 +1,7 @@
 import { realpath } from 'node:fs/promises';
 import { readPluginPackageFiles } from '@jini-ai/plugins/host/node';
 import { createPackageInspection, type PackageDirectory } from '../addon-package-files.js';
+import { createDeferredSessions } from './addon-sessions.js';
 /** Independent add-on composition; boot integration is sequenced by the Coordinator. */
 import * as fs from 'node:fs/promises';
 import type { Dirent } from 'node:fs';
@@ -92,6 +93,7 @@ export function bindServerAddons(required: { context: CallContext; db: Credentia
     const registry = createPluginContributionRegistry({});
     const charts = createChartAssets({});
     const externalMcp = createExternalMcpStore(required);
+    const deferred = createDeferredSessions({ failed: () => reportRestore({ operation: 'addons.agent-plugin.restore', outcome: 'connect_failed' }) });
     const layout = createAgentPluginLayout({ root: join(root, 'agent-plugins') });
     const world = layout.forWorkspace({ workspaceId: scopeId });
     // The service's workspace mutation guard gives one update ownership of the Jini callback.
@@ -225,7 +227,8 @@ export function bindServerAddons(required: { context: CallContext; db: Credentia
             catch { return addonFailure({ code: 'forbidden' }); }
             return { ok: true, value: charts.list({}) };
         } }),
-        start: () => addonBoundary({ context: required.context, dependencies: required, operation: 'addons.start', run: async () => {
+        /** deferSessions returns before saved MCP sessions connect, so dozens of them cannot outlast the host's boot deadline. */
+        start: (options?: { deferSessions?: boolean }) => addonBoundary({ context: required.context, dependencies: required, operation: 'addons.start', run: async () => {
             let step = 'update reconcile';
             try {
                 await lifecycle.reconcileAgentPluginUpdates({ workspaceId: scopeId });
@@ -235,7 +238,7 @@ export function bindServerAddons(required: { context: CallContext; db: Credentia
                 bundledDefaults = await seedBundledAgentPlugins({ lifecycle, layout, workspaceId: scopeId, effects: required.effects,
                     sourceRoot: join(required.projectRoot, 'content', 'agent-plugins') });
                 step = 'Agent Plugin restore';
-                await restoreAgentPlugins({ bundled: bundledDefaults });
+                await restoreAgentPlugins({ bundled: bundledDefaults, deferSessions: options?.deferSessions === true });
                 step = 'add-on restore';
                 for (const addon of await repo.list({ context: required.context })) {
                     if (addon.kind !== 'agent-plugin') await restore({ addon });
@@ -243,9 +246,11 @@ export function bindServerAddons(required: { context: CallContext; db: Credentia
             } catch (error) {
                 return addonFailure({ code: 'unavailable', message: addonStartFailure({ step, cause: error }) });
             }
+            deferred.run({});
             return { ok: true, value: undefined };
         } }),
         dispose: () => addonBoundary({ context: required.context, dependencies: required, operation: 'addons.dispose', run: async () => {
+            await deferred.stop({});
             charts.dispose({});
             for (const contributions of registry.list({})) registry.detach({ pluginId: contributions.pluginId });
             return externalMcp.dispose({ context: required.context });
@@ -696,6 +701,7 @@ export function bindServerAddons(required: { context: CallContext; db: Credentia
             },
             async setEnabled(input) {
                 const pluginId = input.addon.id;
+                await deferred.claim({ pluginId });
                 if (!input.enabled) checked({ result: await externalMcp.setPluginEnabled({ context: input.context, pluginId, enabled: false }) });
                 const connections = input.enabled ? await installedRoster({ plugin: await credentialPackage({ pluginId, catalog: input.addon }) }) : [];
                 if (input.enabled) await publishAgent({ ...input, addon: { ...input.addon, enabled: false }, connections });
@@ -706,6 +712,7 @@ export function bindServerAddons(required: { context: CallContext; db: Credentia
                 }
             },
             async remove(input) {
+                await deferred.claim({ pluginId: input.addon.id });
                 await lifecycle.uninstallAgentPlugin({ layout, workspaceId: scopeId, pluginId: input.addon.id });
                 checked({ result: await externalMcp.removePlugin({ context: input.context, pluginId: input.addon.id }) });
             },
@@ -784,7 +791,7 @@ export function bindServerAddons(required: { context: CallContext; db: Credentia
         };
     }
 
-    async function restoreAgentPlugins(input: { bundled: ReadonlyMap<string, BundledDefault> }): Promise<void> {
+    async function restoreAgentPlugins(input: { bundled: ReadonlyMap<string, BundledDefault>; deferSessions: boolean }): Promise<void> {
         const { context, effects } = required;
         const installed = await lifecycle.listInstalledPlugins({ workspaceRoot: world.root });
         const activation = await lifecycle.readAgentPluginActivations({ workspaceRoot: world.root });
@@ -798,7 +805,7 @@ export function bindServerAddons(required: { context: CallContext; db: Credentia
         const legacyDisabled = await legacyDisabledAddons({ context, pluginIds: legacy, readChoices: required.readChoices }) ?? new Set<string>();
         for (const plugin of installed) await restoreBundledSummary({ plugin, bundled: input.bundled.get(plugin.pluginId),
             record: activation.plugins[plugin.pluginId], catalog, legacyDisabled });
-        for (const addon of catalog.values()) await restoreAgent({ addon, plugin: findCredentialPackage({ row: addon, installed }) });
+        for (const addon of catalog.values()) await restoreAgent({ addon, plugin: findCredentialPackage({ row: addon, installed }), deferSessions: input.deferSessions });
         const directories = await bundledSourceEntries({ effects, path: world.root });
         const unlisted = directories.filter(entry => entry.isDirectory() && isAgentPluginName({ value: entry.name }) && !catalog.has(entry.name));
         for (const { name: pluginId } of unlisted) {
@@ -826,7 +833,7 @@ export function bindServerAddons(required: { context: CallContext; db: Credentia
     }
 
     /** Isolate a package declaration or session failure. SQL and workspace activation errors propagate. */
-    async function restoreAgent(input: { addon: AddonSummary; plugin: InstalledAgentPlugin | undefined }): Promise<void> {
+    async function restoreAgent(input: { addon: AddonSummary; plugin: InstalledAgentPlugin | undefined; deferSessions: boolean }): Promise<void> {
         const { addon, plugin } = input;
         const { context } = required;
         const activation = await lifecycle.resolveAgentPluginActivation({ workspaceRoot: world.root, pluginId: addon.id });
@@ -846,8 +853,16 @@ export function bindServerAddons(required: { context: CallContext; db: Credentia
             return;
         }
         if (!addon.enabled) return;
-        const enabled = await externalMcp.setPluginEnabled({ context, pluginId: addon.id, enabled: true });
-        if (!enabled.ok && enabled.error.message === mcpSessionUnavailable) await quarantineAgent({ addon });
+        if (!input.deferSessions) return connectAgent({ addon });
+        deferred.add({ pluginId: addon.id, connect: async () => {
+            await connectAgent({ addon });
+            required.changed?.({ context, pluginId: addon.id });
+        } });
+    }
+
+    async function connectAgent(input: { addon: AddonSummary }): Promise<void> {
+        const enabled = await externalMcp.setPluginEnabled({ context: required.context, pluginId: input.addon.id, enabled: true });
+        if (!enabled.ok && enabled.error.message === mcpSessionUnavailable) await quarantineAgent(input);
         else checked({ result: enabled });
     }
 
@@ -868,7 +883,7 @@ export function bindServerAddons(required: { context: CallContext; db: Credentia
         reportRestore({ operation: 'addons.agent-plugin.restore', outcome: input.outcome });
     }
 
-    function reportRestore(input: { operation: 'addons.agent-plugin.restore' | 'addons.restore'; outcome: 'uncataloged_package' | 'package_disabled' }): void {
+    function reportRestore(input: { operation: 'addons.agent-plugin.restore' | 'addons.restore'; outcome: 'uncataloged_package' | 'package_disabled' | 'connect_failed' }): void {
         const { correlationId, traceId, runId } = required.context;
         try { required.observer.observe({ operation: input.operation, outcome: input.outcome, correlationId, traceId, runId }); }
         catch { /* Observation cannot change boot admission. */ }

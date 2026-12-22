@@ -290,6 +290,17 @@ it("group signal failure is reported rather than claiming cleanup succeeded", as
  expect(adapter.isPresent()).toBe(true);
 });
 
+it("keeps the boot error when the cleanup after it also fails", async () => {
+ const adapter = fake();
+ const log = vi.fn();
+ const supervisor = createServerSupervisor({ ...adapter.effects, log,
+  nodeExecutable: "/node", serverEntry: "/server.mjs", stateRoot: "/state",
+  signalGroup: () => { throw Object.assign(new Error("denied"), { code: "EPERM" }); },
+ }, { bootTimeoutMs: 20 });
+ expect(await supervisor.start({ child: "server" })).toMatchObject({ ok: false, error: { message: "OM server did not report readiness within the boot deadline" } });
+ expect(log).toHaveBeenCalledWith({ message: "Unable to inspect or terminate the owned OM process group" });
+});
+
 describe("default boot deadline", () => {
  it("waits longer than a slow real-workspace boot (~55 s on an Intel Mac) before giving up", async () => {
   const { effects } = fake({ autoReady: true });
