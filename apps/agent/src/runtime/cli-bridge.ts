@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { boundedJsonSchema, toolDescriptorSchema } from '@open-marketing/contracts';
 import type { ToolDescriptor } from '@open-marketing/contracts';
 import { COMMAND_SURFACE_GUIDANCE, type startMcpHttpToolServer } from '@jini-ai/mcp';
+import { nativeErrorText, redactCliDetail } from './cli-failure.js';
 import type { ProviderToolCall, ProviderToolResult } from '@jini-ai/agent-runtime/providers/tool-turn';
 
 type StartHttp = typeof startMcpHttpToolServer;
@@ -35,11 +36,30 @@ export async function prepareCliBridge(required: {
  try {
   await verifyListener({ endpoint, signal: required.signal, fetch: required.fetch });
   return endpoint;
- } catch {
-  await endpoint.close({});
-  throw { code: 'unavailable', category: 'bridge_failed' };
+ } catch (error) {
+  return releaseFailedListener({ endpoint, error });
  }
 }
+
+async function releaseFailedListener({ endpoint, error }: { endpoint: CliBridge; error: unknown }): Promise<never> {
+ const message = preflightDetail({ error, token: endpoint.token });
+ try { await endpoint.close({}); }
+ catch (cleanup) {
+  throw bridgeFailure({ message: message + ' Closing the listener also failed: ' + preflightDetail({ error: cleanup, token: endpoint.token }) });
+ }
+ throw bridgeFailure({ message });
+}
+
+function bridgeFailure({ message }: { message: string }) {
+ return Object.assign(new Error(message), { code: 'unavailable', category: 'bridge_failed' });
+}
+
+function preflightDetail({ error, token }: { error: unknown; token: string }): string {
+ const cause = error instanceof Error ? nativeErrorText({ error: error.cause }) : undefined;
+ const text = [nativeErrorText({ error }), cause].filter(Boolean).join(': ');
+ return redactCliDetail({ text, exactSecrets: [token] }) ?? 'The CLI bridge listener failed during preflight.';
+}
+
 /** Validate the protocol-required root type before handing a tainted descriptor to Jini. */
 function inputSchema(required: { tool: ToolDescriptor }): { type: 'object'; [key: string]: unknown } {
  return z.object({ type: z.literal('object') }).passthrough().parse(required.tool.inputSchema);
@@ -52,7 +72,8 @@ async function verifyListener(required: { endpoint: CliBridge; signal: AbortSign
  const response = await required.fetch(url, { method: 'HEAD', redirect: 'error',
   headers: { authorization: 'Bearer ' + required.endpoint.token }, signal: required.signal });
  await response.body?.cancel();
- if (response.status !== 405 || required.signal.aborted) throw new Error('Bridge unavailable');
+ if (response.status !== 405) throw new Error('The CLI bridge listener returned HTTP ' + response.status + ' during preflight (expected 405).');
+ required.signal.throwIfAborted();
 }
 
 /** Both bridge transports accept only OM's fixed private loopback MCP route. */
