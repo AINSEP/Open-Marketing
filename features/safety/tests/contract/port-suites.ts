@@ -47,6 +47,9 @@ export function SafetyRepoPortSuite(required: { create: () => { repo: SafetyRepo
      expect(await repo.setAdSpendCap({ context, settings: { ...settings, daily, expectedRevision: 1 } })).toMatchObject({ ok: false, error: { code: "invalid_input" } });
     }
     expect(await repo.getAdSpendCap({ context })).toMatchObject({ ok: true, value: { daily: settings.daily, revision: 1 } });
+    expect(await repo.setAdSpendCap({ context, settings: { remove: true, expectedRevision: 0 } })).toMatchObject({ ok: false, error: { code: "conflict" } });
+    expect(await repo.setAdSpendCap({ context, settings: { remove: true, expectedRevision: 1 } })).toEqual({ ok: true, value: null });
+    expect(await repo.getAdSpendCap({ context })).toEqual({ ok: true, value: null });
    } finally { fixture.close(); }
   });
   it("atomically gives one of two accounts the last daily room and retains unknown reservations after permit expiry", async () => {
