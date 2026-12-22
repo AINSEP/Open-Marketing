@@ -660,6 +660,36 @@ describe('real feature catalog composition', () => {
             expect(await tools.dispatch({ context: f.owner, call: corrected })).toMatchObject({ ok: true, value: { status: 'completed' } });
         } finally { await tools.dispose({}); await f.close(); }
     });
+    it('checks plugin IDs for a wrapped draft without state and skips the check for a paused plan', async () => {
+        const f = await fixture();
+        const unavailable = async () => ({ ok: false as const, error: { code: 'unavailable' as const, message: 'Fixture denied', retryable: false } });
+        const addon = { id: 'fixture-ads', kind: 'agent-plugin' as const, name: 'Fixture Ads', description: '', version: '1', revision: 'fixture-revision', enabled: false };
+        const addons = { observer: { observe() {} }, addons: {
+            async list() { return { ok: true as const, value: { items: [addon], cursor: null } }; },
+            describe: unavailable, install: unavailable, setEnabled: unavailable, uninstall: unavailable,
+        }, integrations: { list: unavailable, disconnect: unavailable } };
+        const now = 1792000000123;
+        const tools = createOmTools({ definitions: input => buildOmToolDefinitions({ ...input, services: f.services, addons }),
+            clock: { now: () => now }, observer: addons.observer, confirmations: f.services.confirmations, authorize: () => ({ ok: true, value: undefined }) });
+        try {
+            const budget = { currency: 'USD', minorUnits: 500 };
+            const plan = { schemaVersion: 2, operationId: 'wrapped', name: 'Traffic', objective: 'traffic', schedule: { window: { start: now, end: now + 86400000 }, timezone: 'UTC' },
+                audience: { countries: ['US'] }, ads: [{ destinationUrl: 'https://fixture.invalid/offer' }] };
+            const target = { pluginId: 'unknown-plugin', connectionId: 'fixture-connection', accountId: '123', dailyBudget: budget, expectedExposure: budget };
+            const unknown = { ...plan, targets: [target] };
+            const known = { ...plan, targets: [{ ...target, pluginId: addon.id }] };
+            const save = ({ operationId, input }: { operationId: string; input: unknown }) =>
+                tools.dispatch({ context: f.owner, call: { name: 'om_campaign_save_local', operationId, input } });
+            for (const [operationId, extra] of [['cost', { targetCostPerLead: budget }], ['offer', { offer: 'Spring offer' }]] as const) {
+                expect(await save({ operationId, input: { campaign: unknown, ...extra } }))
+                    .toMatchObject({ ok: false, error: { code: 'invalid_input', message: expect.stringContaining('targets.pluginId') } });
+            }
+            expect(await save({ operationId: 'known', input: { campaign: known, offer: 'Spring offer' } }))
+                .toMatchObject({ ok: true, value: { status: 'completed' } });
+            expect(await save({ operationId: 'paused', input: { state: 'paused', campaign: { ...unknown, operationId: 'wrapped-paused' } } }))
+                .toMatchObject({ ok: true, value: { status: 'completed' } });
+        } finally { await tools.dispose({}); await f.close(); }
+    });
     it('checks mounted route variants, Studio references and side effects against actual catalog bindings', async () => {
         const f = await fixture();
         try {
