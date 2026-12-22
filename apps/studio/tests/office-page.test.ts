@@ -1,4 +1,5 @@
 /** @vitest-environment jsdom */
+import { useT } from '@jini-ai/ui';
 import { createElement } from 'react';
 import { act, cleanup, renderHook, screen, waitFor, within } from '@testing-library/react';
 import { userEvent } from '@testing-library/user-event';
@@ -146,7 +147,7 @@ it('finishes a deck edit after the owner leaves the page, but stops its reads', 
 });
 
 it('says a timed-out save may be missing and a refused save was not kept', () => {
-  const t = (key: string) => key;
+  const { current: t } = renderHook(() => useT(), { wrapper: TestStudioUi }).result;
   expect(saveFailureText({ t, failure: { code: 'conflict', message: 'This file changed.', title: 'Brief' } })).toBe('Brief: Your last changes were not saved. This file changed.');
   expect(saveFailureText({ t, failure: { code: 'OFFICE_SAVE_TIMEOUT', message: 'Late' } })).toBe('Saving took too long, so your last changes may be missing.');
 });
