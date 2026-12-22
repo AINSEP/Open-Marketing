@@ -5,6 +5,7 @@ import type { CallContext } from '@open-marketing/contracts';
 import { bindServerDatabase } from '../src/composition/database.js';
 import { bindOfficeNotes, officeNoteTools, readOfficeNote } from '../src/composition/office-notes-tools.js';
 import { noteVisibility, openWorkspaceNotes } from '../src/composition/office-notes.js';
+import { fitsToolOutput } from '../src/om-tool-schema.js';
 
 const keyA = 'a'.repeat(64);
 const keyB = 'b'.repeat(64);
@@ -119,6 +120,35 @@ describe('note tools', () => {
                 .toEqual({ ok: true, value: { id: 'note-1', title: 'Winter plan', trashed: true } });
             expect(await call({ name: 'om_note_list', input: { trashed: true } })).toMatchObject({ ok: true, value: { notes: [{ id: 'note-1' }] } });
             expect(await call({ name: 'om_note_restore', input: { id: 'note-1' } })).toMatchObject({ ok: true, value: { id: 'note-1' } });
+        } finally { native.close(); }
+    });
+
+    it('pages long lists and long texts so that every result fits the tool limit', async () => {
+        const { native, call } = toolFixture();
+        try {
+            const tags = Array.from({ length: 30 }, (_, index) => String(index).padEnd(48, 'x'));
+            for (let index = 0; index < 50; index += 1)
+                await call({ name: 'om_note_create', input: { title: 'Note ' + String(index), tags } });
+            const first = await call({ name: 'om_note_list', input: {} }) as { ok: true; value: { notes: unknown[]; nextOffset: number } };
+            expect(fitsToolOutput({ value: first })).toBe(true);
+            expect(first.value.notes.length).toBeLessThan(50);
+            const rest = await call({ name: 'om_note_list', input: { offset: first.value.nextOffset } });
+            expect(rest).toMatchObject({ ok: true });
+            expect(first.value.notes.length + (rest as typeof first).value.notes.length).toBe(50);
+
+            const body = '\u0001'.repeat(12_000);
+            const links = Array.from({ length: 40 }, (_, index) => ({ kind: 'task', id: String(index).padEnd(200, 'x') }));
+            await call({ name: 'om_note_create', input: { title: 'Long', body, links } });
+            let text = '';
+            let offset: number | undefined = 0;
+            while (offset !== undefined) {
+                const part = await call({ name: 'om_note_get', input: { id: 'note-51', offset } }) as
+                    { ok: true; value: { body: string; nextOffset?: number } };
+                expect(fitsToolOutput({ value: part })).toBe(true);
+                text += part.value.body;
+                offset = part.value.nextOffset;
+            }
+            expect(text).toBe(body);
         } finally { native.close(); }
     });
 

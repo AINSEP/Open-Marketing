@@ -2,6 +2,7 @@ import type Database from 'better-sqlite3';
 import type { Note } from '@jini-ai/office/notes';
 import { idSchema, type CallContext, type ClockPort, type IdPort, type Outcome, type UnitOfWork } from '@open-marketing/contracts';
 import { z } from 'zod';
+import { fitsToolOutput } from '../om-tool-schema.js';
 import { serviceDefinition, workspaceItemReview } from '../om-tools/service-definition.js';
 import type { OmToolDefinition } from '../om-tool-types.js';
 import { scopeKey } from './calendar.js';
@@ -22,6 +23,7 @@ const kind = z.enum(['note', 'task', 'pdf', 'document']).describe('What the link
 const links = z.array(z.strictObject({ kind, id: idSchema.describe('ID of the linked item.') })).max(40)
     .describe('Items this note links to. A linked note must be one of this workspace.');
 const target = z.strictObject({ id });
+const offset = z.number().int().nonnegative().default(0).describe('Pass the previous nextOffset to continue.');
 const revised = target.extend({ revision });
 const changes = revised.extend({ title: title.optional(), body: body.optional(), tags: tags.optional(), links: links.optional() });
 
@@ -50,15 +52,37 @@ function change({ notes, value }: { notes: WorkspaceNotes; value: z.infer<typeof
         body: value.body ?? current.body, tags: value.tags ?? current.tags, links: value.links ?? current.links }) });
 }
 
-function listPage({ notes, trashed, query, offset }: { notes: WorkspaceNotes; trashed: boolean; query: string; offset: number }) {
-    const found = trashed ? notes.trashed() : notes.find({ query }).notes;
-    const next = offset + pageSize;
-    return { notes: found.slice(offset, next), ...(next < found.length ? { nextOffset: next } : {}) };
+type List = { key: 'notes' | 'links'; items: readonly unknown[]; offset: number };
+
+function slicePage({ key, items, offset, end }: List & { end: number }) {
+    return { [key]: items.slice(offset, end), ...(end < items.length ? { nextOffset: end } : {}) };
 }
 
-function readPage({ note, offset }: { note: Note; offset: number }) {
-    const next = offset + bodyPage;
+/** At most a page of items from `offset`, fewer when they would not fit one tool result. */
+function listPage({ key, items, offset }: List) {
+    let end = Math.min(items.length, offset + pageSize);
+    let page = slicePage({ key, items, offset, end });
+    while (end > offset + 1 && !fitsToolOutput({ value: { ok: true, value: page } })) {
+        end -= 1;
+        page = slicePage({ key, items, offset, end });
+    }
+    return page;
+}
+
+function cutNote({ note, offset, size }: { note: Note; offset: number; size: number }) {
+    const next = offset + size;
     return { ...note, body: note.body.slice(offset, next), ...(next < note.body.length ? { nextOffset: next } : {}) };
+}
+
+/** One part of a note's text. nextOffset marks a cut; the part shrinks until the whole result fits. */
+function readPage({ note, offset }: { note: Note; offset: number }) {
+    let size = bodyPage;
+    let page = cutNote({ note, offset, size });
+    while (size > 1 && !fitsToolOutput({ value: { ok: true, value: page } })) {
+        size = Math.floor(size / 2);
+        page = cutNote({ note, offset, size });
+    }
+    return page;
 }
 
 function readTools({ run }: { run: Run }): OmToolDefinition[] {
@@ -69,8 +93,9 @@ Returns: Up to 50 note titles with IDs, tags and revisions, and nextOffset when 
 Fails when: The note store cannot be read`,
             schema: z.strictObject({ query: z.string().max(200).default('').describe('Words to search for. Empty lists the newest notes.'),
                 trashed: z.boolean().default(false).describe('List the notes in the trash instead. The query is then ignored.'),
-                offset: z.number().int().nonnegative().default(0).describe('Pass the previous nextOffset to continue.') }),
-            invoke: ({ context, value }) => run({ context, work: notes => listPage({ notes, ...value }) }) }),
+                offset }),
+            invoke: ({ context, value }) => run({ context, work: notes => listPage({ key: 'notes', offset: value.offset,
+                items: value.trashed ? notes.trashed() : notes.find({ query: value.query }).notes }) }) }),
         serviceDefinition({ name: 'om_note_get', policy: 'read', capability: `Read one note with its text, tags, links and revision.
 Use when: You need a note's text, or its revision before changing it.
 Returns: The note. A long text comes in parts, with nextOffset for the next part.
@@ -79,15 +104,17 @@ Fails when: The note is not found in this workspace, or is in the trash`,
             invoke: ({ context, value }) => run({ context, work: notes => readPage({ note: notes.get({ id: value.id }), offset: value.offset }) }) }),
         serviceDefinition({ name: 'om_note_links', policy: 'read', capability: `List what one note links to.
 Use when: The user asks which notes, files or tasks a note refers to.
-Returns: The kind and ID of each linked item.
+Returns: The kind and ID of each linked item, with nextOffset when there are more.
 Fails when: No such note is available to link from`,
-            schema: target, invoke: ({ context, value }) => run({ context, work: notes => ({ links: notes.links(value) }) }) }),
+            schema: target.extend({ offset }), invoke: ({ context, value }) => run({ context,
+                work: notes => listPage({ key: 'links', items: notes.links({ id: value.id }), offset: value.offset }) }) }),
         serviceDefinition({ name: 'om_note_backlinks', policy: 'read', capability: `List the notes that link to an item.
 Use when: The user asks which notes mention a note, file or task.
-Returns: The linking notes' titles, IDs and revisions.
+Returns: Up to 50 linking notes' titles, IDs and revisions, with nextOffset when there are more.
 Fails when: A note given as the item is not found in this workspace`,
-            schema: z.strictObject({ kind, id: idSchema.describe('ID of the item the notes link to.') }),
-            invoke: ({ context, value }) => run({ context, work: notes => ({ notes: notes.backlinks(value) }) }) }),
+            schema: z.strictObject({ kind, id: idSchema.describe('ID of the item the notes link to.'), offset }),
+            invoke: ({ context, value }) => run({ context, work: notes => listPage({ key: 'notes', offset: value.offset,
+                items: notes.backlinks({ kind: value.kind, id: value.id }) }) }) }),
     ];
 }
 
