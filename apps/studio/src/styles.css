@@ -83,7 +83,9 @@
 @media(max-width:900px) { .om-jini-chat.chat-panel { top:calc(var(--jini-space-3) * 2 + 32px) } }
 :is(.operation-review,.media-dialog) { color:var(--jini-text); background:var(--jini-surface); border:var(--jini-border-width) solid var(--jini-panel-border); border-radius:var(--jini-radius-lg) }
 :is(.operation-review,.media-dialog)::backdrop { background:var(--jini-overlay-bg-preview) }
-.operation-review { width:min(560px, calc(100vw - 2rem)) }
+/* The review dialog is only a frame for the approval card: the card is the one painted surface. */
+.operation-review { width:min(560px, calc(100vw - 2rem)); padding:0; border:0; background:transparent }
+.operation-review>.approval-card { margin:0 }
 /* The column paints the entire document; only its inner content sticks and scrolls. */
 .sidebar {
   grid-column:1; grid-row:1 / 3;
