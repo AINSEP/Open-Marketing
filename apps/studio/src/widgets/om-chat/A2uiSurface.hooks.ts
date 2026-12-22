@@ -159,13 +159,21 @@ function inspectSurface({ element, identity }: { element: HTMLElement; identity:
 /** Jini hides its table only after the active provider is ready. Read charts in surface order. */
 function readChartReceipts({ root }: { root: HTMLElement }): ChartReceipt[] | undefined {
     const charts: ChartReceipt[] = [];
-    for (const host of root.querySelectorAll('.jini-chart-host')) {
-        const fallback = host.querySelector<HTMLElement>('[data-chart-fallback]');
-        const id = host.querySelector<HTMLElement>('[data-om-chart-provider]')?.dataset.omChartProvider;
-        if (!fallback) return;
-        if (fallback.hidden && id) charts.push({ renderer: id });
-        else if (!fallback.hidden && host.getAttribute('aria-busy') === 'false') charts.push({ renderer: 'table fallback' });
-        else return;
+    for (const host of root.querySelectorAll<HTMLElement>('.jini-chart-host')) {
+        const receipt = readChartReceipt({ host });
+        if (!receipt) return;
+        charts.push(receipt);
     }
     return charts;
+}
+
+function readChartReceipt({ host }: { host: HTMLElement }): ChartReceipt | undefined {
+    if (host.hasAttribute('data-om-chart-empty')) return { renderer: 'no data' };
+    const fallback = host.querySelector<HTMLElement>('[data-chart-fallback]');
+    if (!fallback) return;
+    if (fallback.hidden) {
+        const renderer = host.querySelector<HTMLElement>('[data-om-chart-provider]')?.dataset.omChartProvider;
+        return renderer ? { renderer } : undefined;
+    }
+    if (host.getAttribute('aria-busy') === 'false') return { renderer: 'table fallback' };
 }

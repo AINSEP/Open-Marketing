@@ -3,6 +3,7 @@ import type { Locale } from '@open-marketing/contracts';
 /** English source text is the lookup key and the English fallback. */
 export const reportsI18n = {
   "es": {
+    "No data for this period": "No hay datos para este período",
     "Could not finish that report action.": "No se pudo completar esa acción del informe.",
     "Delete report": "Eliminar informe",
     "Export CSV": "Exportar CSV",
@@ -13,6 +14,7 @@ export const reportsI18n = {
     "Updated {date}": "Actualizado: {date}",
   },
   "id": {
+    "No data for this period": "Tidak ada data untuk periode ini",
     "Could not finish that report action.": "Tindakan laporan itu tidak dapat diselesaikan.",
     "Delete report": "Hapus laporan",
     "Export CSV": "Ekspor CSV",
@@ -23,6 +25,7 @@ export const reportsI18n = {
     "Updated {date}": "Diperbarui {date}",
   },
   "de": {
+    "No data for this period": "Für diesen Zeitraum liegen keine Daten vor",
     "Could not finish that report action.": "Diese Berichtsaktion konnte nicht abgeschlossen werden.",
     "Delete report": "Bericht löschen",
     "Export CSV": "CSV exportieren",
@@ -33,6 +36,7 @@ export const reportsI18n = {
     "Updated {date}": "Aktualisiert: {date}",
   },
   "zh-CN": {
+    "No data for this period": "此期间无数据",
     "Could not finish that report action.": "无法完成该报告操作。",
     "Delete report": "删除报告",
     "Export CSV": "导出 CSV",
@@ -43,6 +47,7 @@ export const reportsI18n = {
     "Updated {date}": "更新于 {date}",
   },
   "zh-TW": {
+    "No data for this period": "此期間無資料",
     "Could not finish that report action.": "無法完成該報告操作。",
     "Delete report": "刪除報告",
     "Export CSV": "匯出 CSV",
@@ -53,6 +58,7 @@ export const reportsI18n = {
     "Updated {date}": "更新於 {date}",
   },
   "pt-BR": {
+    "No data for this period": "Não há dados para este período",
     "Could not finish that report action.": "Não foi possível concluir essa ação do relatório.",
     "Delete report": "Excluir relatório",
     "Export CSV": "Exportar CSV",
@@ -63,6 +69,7 @@ export const reportsI18n = {
     "Updated {date}": "Atualizado em {date}",
   },
   "ru": {
+    "No data for this period": "Нет данных за этот период",
     "Could not finish that report action.": "Не удалось выполнить это действие с отчётом.",
     "Delete report": "Удалить отчёт",
     "Export CSV": "Экспорт в CSV",
@@ -73,6 +80,7 @@ export const reportsI18n = {
     "Updated {date}": "Обновлено {date}",
   },
   "fa": {
+    "No data for this period": "داده‌ای برای این دوره وجود ندارد",
     "Could not finish that report action.": "انجام این عملیات گزارش ممکن نشد.",
     "Delete report": "حذف گزارش",
     "Export CSV": "خروجی CSV",
@@ -83,6 +91,7 @@ export const reportsI18n = {
     "Updated {date}": "به‌روزشده در {date}",
   },
   "ar": {
+    "No data for this period": "لا توجد بيانات لهذه الفترة",
     "Could not finish that report action.": "تعذّر إكمال إجراء التقرير هذا.",
     "Delete report": "حذف التقرير",
     "Export CSV": "تصدير CSV",
@@ -93,6 +102,7 @@ export const reportsI18n = {
     "Updated {date}": "تم التحديث {date}",
   },
   "ja": {
+    "No data for this period": "この期間のデータはありません",
     "Could not finish that report action.": "そのレポート操作を完了できませんでした。",
     "Delete report": "レポートを削除",
     "Export CSV": "CSV をエクスポート",
@@ -103,6 +113,7 @@ export const reportsI18n = {
     "Updated {date}": "{date} に更新",
   },
   "ko": {
+    "No data for this period": "이 기간에 해당하는 데이터가 없습니다",
     "Could not finish that report action.": "보고서 작업을 완료할 수 없습니다.",
     "Delete report": "보고서 삭제",
     "Export CSV": "CSV 내보내기",
@@ -113,6 +124,7 @@ export const reportsI18n = {
     "Updated {date}": "{date} 업데이트됨",
   },
   "pl": {
+    "No data for this period": "Brak danych za ten okres",
     "Could not finish that report action.": "Nie udało się wykonać tej czynności na raporcie.",
     "Delete report": "Usuń raport",
     "Export CSV": "Eksportuj CSV",
@@ -123,6 +135,7 @@ export const reportsI18n = {
     "Updated {date}": "Zaktualizowano {date}",
   },
   "hu": {
+    "No data for this period": "Nincs adat erre az időszakra",
     "Could not finish that report action.": "Nem sikerült befejezni a jelentésműveletet.",
     "Delete report": "Jelentés törlése",
     "Export CSV": "CSV exportálása",
@@ -133,6 +146,7 @@ export const reportsI18n = {
     "Updated {date}": "Frissítve: {date}",
   },
   "fr": {
+    "No data for this period": "Aucune donnée pour cette période",
     "Could not finish that report action.": "Impossible de terminer cette action sur le rapport.",
     "Delete report": "Supprimer le rapport",
     "Export CSV": "Exporter en CSV",
@@ -143,6 +157,7 @@ export const reportsI18n = {
     "Updated {date}": "Mis à jour le {date}",
   },
   "uk": {
+    "No data for this period": "За цей період немає даних",
     "Could not finish that report action.": "Не вдалося виконати цю дію зі звітом.",
     "Delete report": "Видалити звіт",
     "Export CSV": "Експорт у CSV",
@@ -153,6 +168,7 @@ export const reportsI18n = {
     "Updated {date}": "Оновлено {date}",
   },
   "tr": {
+    "No data for this period": "Bu dönem için veri yok",
     "Could not finish that report action.": "Bu rapor işlemi tamamlanamadı.",
     "Delete report": "Raporu sil",
     "Export CSV": "CSV olarak dışa aktar",
@@ -163,6 +179,7 @@ export const reportsI18n = {
     "Updated {date}": "{date} tarihinde güncellendi",
   },
   "th": {
+    "No data for this period": "ไม่มีข้อมูลสำหรับช่วงเวลานี้",
     "Could not finish that report action.": "ไม่สามารถดำเนินการกับรายงานนี้ให้เสร็จได้",
     "Delete report": "ลบรายงาน",
     "Export CSV": "ส่งออก CSV",
@@ -173,6 +190,7 @@ export const reportsI18n = {
     "Updated {date}": "อัปเดตเมื่อ {date}",
   },
   "it": {
+    "No data for this period": "Nessun dato per questo periodo",
     "Could not finish that report action.": "Impossibile completare questa azione sul report.",
     "Delete report": "Elimina report",
     "Export CSV": "Esporta CSV",
@@ -183,6 +201,7 @@ export const reportsI18n = {
     "Updated {date}": "Aggiornato il {date}",
   },
   "hi": {
+    "No data for this period": "इस अवधि के लिए कोई डेटा नहीं है",
     "Could not finish that report action.": "रिपोर्ट की यह कार्रवाई पूरी नहीं हो सकी।",
     "Delete report": "रिपोर्ट हटाएँ",
     "Export CSV": "CSV निर्यात करें",
@@ -193,6 +212,7 @@ export const reportsI18n = {
     "Updated {date}": "{date} को अपडेट किया गया",
   },
   "ur": {
+    "No data for this period": "اس مدت کے لیے کوئی ڈیٹا نہیں ہے",
     "Could not finish that report action.": "رپورٹ کی یہ کارروائی مکمل نہیں ہو سکی۔",
     "Delete report": "رپورٹ حذف کریں",
     "Export CSV": "CSV ایکسپورٹ کریں",
@@ -203,6 +223,7 @@ export const reportsI18n = {
     "Updated {date}": "{date} کو اپ ڈیٹ کیا گیا",
   },
   "bn": {
+    "No data for this period": "এই সময়ের জন্য কোনো তথ্য নেই",
     "Could not finish that report action.": "রিপোর্টের এই কাজটি শেষ করা যায়নি।",
     "Delete report": "রিপোর্ট মুছুন",
     "Export CSV": "CSV রপ্তানি করুন",

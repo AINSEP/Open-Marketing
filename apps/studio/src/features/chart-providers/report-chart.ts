@@ -25,7 +25,7 @@ export function reportRegistry(input: Inventory) {
                 const parsed = kind ? legacyChartSpec({ kind, props }) : chartSpecSchema.parse(props.spec);
                 return withSeriesLabels({ spec: generic ? parsed : { ...parsed, provider: manifest.provider } });
             }, [props]);
-            return useReportFrame({ ...input, spec });
+            return createElement(ReportFrame, { ...input, spec });
         }
         return { ...manifest, Component: ReportChart };
     });
@@ -35,10 +35,18 @@ export function reportRegistry(input: Inventory) {
 
 /** One saved chart drawn outside chat with the same frame, provider choice and table fallback. */
 export function SavedReportChart(props: Inventory & { spec: ChartSpec }) {
-    return useReportFrame(props);
+    return createElement(ReportFrame, props);
 }
 
-function useReportFrame({ spec, providers, siteProvider, loading }: Inventory & { spec: ChartSpec }) {
+function ReportFrame(props: Inventory & { spec: ChartSpec }) {
+    const t = useT();
+    if (props.spec.data.length) return createElement(MountedReportFrame, props);
+    return createElement('div', { className: 'om-report' },
+        createElement('div', { className: 'jini-chart-host', 'data-om-chart-empty': '' },
+            createElement('p', { role: 'status' }, t('No data for this period'))));
+}
+
+function MountedReportFrame({ spec, providers, siteProvider, loading }: Inventory & { spec: ChartSpec }) {
     const ref = useRef<HTMLDivElement>(null);
     const mounted = useRef<{ chart: MountedChart; signature: string } | null>(null);
     const failure = useRef<string | undefined>(undefined);

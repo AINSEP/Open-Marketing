@@ -7,7 +7,7 @@ import { cleanup, render, waitFor } from '@testing-library/react';
 import { createTranscriptProjection, readableAssistantMessage } from '../src/widgets/om-chat/dock-markdown.rules.js';
 import type { ChatMessage } from '@jini-ai/chat';
 import { CHART_SPEC_COMPONENT_ID } from '@jini-ai/ui/charts';
-import { reportRegistry, loadStudioChartProviders } from '../src/features/chart-providers/index.js';
+import { reportRegistry, loadStudioChartProviders, SavedReportChart } from '../src/features/chart-providers/index.js';
 
 afterEach(cleanup);
 const descriptor = { id: 'echarts', pluginId: 'fixture-charts', version: '1.0.0', digest: 'a'.repeat(64), contractVersion: 1, kinds: ['bar', 'combo'],
@@ -51,7 +51,7 @@ function strictMount(input: { element: HTMLElement; spec: Record<string, unknown
 }
 const demoSpec = { kind: 'combo', provider: 'echarts', title: 'Weekly spend and clicks', description: 'Nov 16-Dec 13', categoryKey: 'week',
     series: [{ key: 'spend', label: 'Spend (USD)' }, { key: 'clicks', label: 'Clicks' }],
-    axes: { x: { label: 'Week (UTC)' }, y: { label: 'Spend (USD)' } }, format: { locale: 'en-US', notation: 'standard' },
+    axes: { x: { label: 'Week (UTC)' }, y: { label: 'Spend (USD)' } }, format: { locale: 'en-US', notation: 'standard' as const },
     data: [{ week: 'Nov 16', spend: 98.15, clicks: 182 }, { week: 'Nov 23', spend: 115.52, clicks: 213 }], totals: { spend: 213.67, clicks: 395 } };
 
 it('hands a strict-schema provider the demo chart.spec without totals and draws it', async () => {
@@ -125,4 +125,18 @@ it('keeps the provider error visible when the chart falls back to its table', as
     const entry = reportRegistry({ providers: loaded.value, siteProvider: 'echarts' }).list().find(item => item.id === CHART_SPEC_COMPONENT_ID)!;
     const view = render(createElement(entry.Component, { spec: demoSpec }));
     await waitFor(() => expect(view.container.querySelector('[data-chart-failure]')?.textContent).toBe(message));
+});
+
+it('shows an empty-period message without mounting axes, then draws when rows arrive', async () => {
+    const mount = vi.fn(strictMount);
+    const loaded = await loadStudioChartProviders({ descriptors: [descriptor], importModule: async () => ({ mount }),
+        dependencies: { signal: new AbortController().signal, loadStylesheet: async () => () => {} } });
+    if (!loaded.ok) throw new Error(loaded.error.code);
+    const inventory = { providers: loaded.value, siteProvider: 'echarts' };
+    const view = render(createElement(SavedReportChart, { ...inventory, spec: { ...demoSpec, data: [], totals: {} } }));
+    expect(view.getByRole('status').textContent).toBe('No data for this period');
+    expect(mount).not.toHaveBeenCalled();
+    view.rerender(createElement(SavedReportChart, { ...inventory, spec: demoSpec }));
+    await waitFor(() => expect(view.container.querySelector('canvas')).toBeTruthy());
+    expect(mount).toHaveBeenCalledTimes(1);
 });
