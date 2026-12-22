@@ -7,6 +7,7 @@ import { alertCandidates, appendAlerts, runBudgetPause, writePauseOnBudget, type
     type CampaignPacingReading } from '../src/alerts/index.js';
 import { bindBudgetPause, type BudgetPauseDependencies } from '../src/composition/budget-pause.js';
 import { bindServerDatabase } from '../src/composition/database.js';
+import { createFormWorkers } from '../src/composition/workers.js';
 
 const context: CallContext = { scope: { ownerId: 'owner', workspaceId: 'workspace' }, principal: { kind: 'owner', ownerId: 'owner' },
     correlationId: 'pause-correlation', traceId: 'pause-trace', runId: 'pause-run' };
@@ -24,11 +25,14 @@ const reading = (input: Partial<CampaignPacingReading>): CampaignPacingReading =
 
 /** Fake ports; `readings` are served in order and the last one repeats. */
 function ports(required: { readings: CampaignPacingReading[]; paused?: boolean; enabled?: boolean; notifyFails?: boolean }) {
+    let sent = false;
     const seen = { pauses: 0, reads: 0, notices: [] as Record<string, unknown>[], messages: [] as string[] };
     const value: BudgetPausePorts = {
         async enabled() { return required.enabled ?? true; },
         async read() { return { ok: true, value: required.readings[Math.min(seen.reads++, required.readings.length - 1)]! }; },
         async pause() { seen.pauses += 1; return required.paused ?? true; },
+        async pauseSent() { return sent; },
+        async markPauseSent() { sent = true; },
         async name() { return 'Autumn launch'; },
         async record({ candidate }) { seen.notices.push(candidate); return { ok: true, value: 1 }; },
         async notify({ text }) { seen.messages.push(text); if (required.notifyFails) throw new Error('send failed'); },
@@ -84,6 +88,34 @@ it('never reports an unconfirmed pause as paused unless a fresh read shows it', 
     await run(confirmed.value);
     expect(confirmed.seen.notices[0]).toMatchObject({ outcome: 'paused' });
     expect(confirmed.seen.pauses).toBe(1);
+});
+
+it('still says it paused the campaign when recording failed after the pause', async () => {
+    const fake = ports({ readings: [reading({}), reading({ status: 'paused', evidence: null })] });
+    const record = fake.value.record;
+    let failures = 1;
+    fake.value.record = async input => failures-- > 0
+        ? { ok: false, error: { code: 'unavailable', message: 'storage', retryable: true } } : record(input);
+    expect((await run(fake.value)).ok).toBe(false);
+    expect(await run(fake.value)).toEqual({ ok: true, value: undefined });
+    expect(fake.seen.pauses).toBe(1);
+    expect(fake.seen.notices[0]).toMatchObject({ outcome: 'paused' });
+    expect(fake.seen.messages[0]).toContain('Open Marketing paused "Autumn launch"');
+});
+
+it('runs a queued pause through the worker: decode, identity check, one pause', async () => {
+    const f = fixture({});
+    const fake = ports({ readings: [reading({})] });
+    const workers = createFormWorkers({ unit: f.unit, clock: f.clock, ids: f.ids, observer: { observe() {} }, context,
+        forms: { async accept() { throw new Error('unused'); } }, schedule: () => () => {},
+        budgetPause: { run: input => runBudgetPause({ ...input, now, ports: fake.value }) } });
+    await appendAlerts({ ...f, context, candidates: overspend() });
+    await workers.processOne();
+    await workers.processOne();
+    expect(fake.seen.pauses).toBe(1);
+    expect(fake.seen.notices).toHaveLength(1);
+    await workers.stop({});
+    f.native.close();
 });
 
 /** Real SQLite notice, settings and job tables; the link is held by a fake sealed store. */

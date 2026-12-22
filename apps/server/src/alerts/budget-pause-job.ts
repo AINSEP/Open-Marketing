@@ -34,6 +34,22 @@ export async function writePauseOnBudget(required: { context: CallContext; unit:
             values: [ownerId, workspaceId, SETTING, JSON.stringify(required.enabled)] });
     } });
 }
+/** Written just before a pause is sent; one row per campaign and local day. O(1). */
+export async function writePauseSent(required: { context: CallContext; unit: UnitOfWork; operationId: string }): Promise<void> {
+    const { ownerId, workspaceId } = required.context.scope;
+    await required.unit.transaction({ work: async ({ session }) => {
+        await session.query({ text: 'INSERT INTO om_owner_settings(owner_id,workspace_id,key,value_json) VALUES ($1,$2,$3,$4) ON CONFLICT(owner_id,workspace_id,key) DO NOTHING',
+            values: [ownerId, workspaceId, 'alerts.pauseSent:' + required.operationId, 'true'] });
+    } });
+}
+export async function readPauseSent(required: { context: CallContext; unit: UnitOfWork; operationId: string }): Promise<boolean> {
+    const { ownerId, workspaceId } = required.context.scope;
+    return required.unit.transaction({ work: async ({ session }) => {
+        const { rows } = await session.query({ text: 'SELECT 1 AS sent FROM om_owner_settings WHERE owner_id=$1 AND workspace_id=$2 AND key=$3',
+            values: [ownerId, workspaceId, 'alerts.pauseSent:' + required.operationId] });
+        return rows.length > 0;
+    } });
+}
 /** Queue the pause when the switch is on. Re-enqueueing the same campaign/day returns the first job.
  * @complexity One setting read and one bounded outbox enqueue. */
 export async function enqueueBudgetPause(required: { context: CallContext; payload: BudgetPausePayload; unit: UnitOfWork; clock: ClockPort; ids: IdPort }): Promise<Outcome<void>> {
