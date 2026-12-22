@@ -4,7 +4,7 @@ import type { CliSession } from '@open-marketing/contracts';
 import type { CliTurnRunner } from './model.js';
 import type { CliBridge, prepareCliBridge } from './cli-bridge.js';
 import { nativeAttemptEvidence, nativeUsage } from './cli-session.js';
-import { nativeErrorText, redactCliDetail, type Failed, type Failure } from './cli-failure.js';
+import { redactedErrorText, type Failed, type Failure } from './cli-failure.js';
 
 type Input = Parameters<CliTurnRunner['run']>[0];
 type Evidence = ReturnType<typeof nativeAttemptEvidence>;
@@ -24,11 +24,11 @@ const cliFailed = { code: 'unavailable', category: 'cli_failed' } as const;
 function nativeEvent(required: { event: unknown; input: Input; evidence: Evidence; failed: Failed; bridgeToken: string }): void {
  const { evidence, input, failed } = required;
  const envelope = z.object({ kind: z.string(), payload: z.unknown() }).safeParse(required.event);
- if (!envelope.success) return failed(cliFailed);
+ if (!envelope.success) return failed({ ...cliFailed, detail: 'The CLI sent an event that Open Marketing could not read.' });
  if (envelope.data.kind === 'end') return evidence.observeEnd(envelope.data);
  if (envelope.data.kind !== 'agent') return;
  const data = z.object({ type: z.string() }).passthrough().safeParse(envelope.data.payload);
- if (!data.success) return failed(cliFailed);
+ if (!data.success) return failed({ ...cliFailed, detail: 'The CLI sent an agent event without a type.' });
  if (data.data.type === 'usage') return evidence.observeUsage({ payload: data.data });
  if (isNativeStepBoundary(data.data)) return input.onTextBoundary();
  if (['tool_use', 'tool_result', 'a2ui', 'mcp-ui'].includes(data.data.type)) {
@@ -37,7 +37,7 @@ function nativeEvent(required: { event: unknown; input: Input; evidence: Evidenc
  }
  if (data.data.type !== 'text_delta' || input.signal.aborted) return;
  const text = z.object({ delta: z.string().max(65536) }).safeParse(data.data);
- if (!text.success) return failed(cliFailed);
+ if (!text.success) return failed({ ...cliFailed, detail: 'The CLI sent a piece of text that is not valid or is longer than 65,536 characters.' });
  evidence.observeText({ text: text.data.delta });
  input.onText({ text: text.data.delta.replaceAll(required.bridgeToken, '[redacted]') });
 }
@@ -76,23 +76,27 @@ async function prepareAttemptBridge(required: Attempt, options: { signal: AbortS
   } });
   required.trace({ outcome: 'bridge_ready' });
   return bridge;
- } catch { required.trace({ outcome: 'bridge_failed' }); throw { code: 'unavailable', category: 'bridge_failed' }; }
+ } catch (error) {
+  required.trace({ outcome: 'bridge_failed' });
+  throw { code: 'unavailable', category: 'bridge_failed', detail: redactedErrorText({ error, exactSecrets: required.exactSecrets }) };
+ }
 }
 
 async function subscribeAttempt(required: Attempt, options: { evidence: Evidence; failed: Failed; remember: Failed; bridgeToken: string }) {
  let streamError = false;
+ const reason = ({ error }: { error: unknown }) => ({ ...cliFailed,
+  detail: redactedErrorText({ error, exactSecrets: [...required.exactSecrets, options.bridgeToken] }) });
  const subscription = await required.lifecycle.stream({ runId: required.runId, onEvent: event => {
   // Let a failed resume finish and clean up before starting another native process.
   if (event.kind === 'error') {
    streamError = true;
-   const failure = { ...cliFailed, detail: redactCliDetail({ text: nativeErrorText({ error: event.payload }),
-    exactSecrets: [...required.exactSecrets, options.bridgeToken] }) };
+   const failure = reason({ error: event.payload });
    return required.resume ? options.remember(failure) : options.failed(failure);
   }
   try { nativeEvent({ ...options, event, input: required.input }); }
-  catch { options.failed(cliFailed); }
+  catch (error) { options.failed(reason({ error })); }
  } });
- if (subscription.kind !== 'ok') throw cliFailed;
+ if (subscription.kind !== 'ok') throw { ...cliFailed, detail: 'Open Marketing could not follow the CLI output (' + subscription.kind + ').' };
  return { unsubscribe: subscription.unsubscribe, streamError: () => streamError };
 }
 
@@ -135,10 +139,15 @@ function settleNativeAttempt(required: Pick<Attempt, 'input' | 'resume'> & Retur
   return { retry: true, detail: required.detail({ message: required.failure?.detail }) };
  const { usage, cumulativeCostUsdMicros } = nativeUsage({ snapshot, sessionRef, resume });
  if (usage) required.input.onUsage(usage);
- if (!succeeded) throw { ...cliFailed, ...required.failure };
+ if (!succeeded) throw { ...cliFailed, ...required.failure, detail: required.failure?.detail ?? unansweredDetail({ state, output }) };
  const session = sessionRef ? { sessionRef, sessionKey, systemDigest, screenDigest,
   ...(cumulativeCostUsdMicros === undefined ? {} : { cumulativeCostUsdMicros }) } : undefined;
  return { retry: false, session };
+}
+
+/** A clean exit has no exit code to show, so name the missing answer instead of the last stderr line. */
+function unansweredDetail({ state, output }: { state: string; output: boolean }): string | undefined {
+ return state === 'succeeded' && !output ? 'The CLI finished without writing an answer.' : undefined;
 }
 
 function attemptFailure({ attempt, failure, error }: { attempt: Attempt; failure?: Failure; error: unknown }) {

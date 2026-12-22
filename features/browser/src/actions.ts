@@ -27,8 +27,8 @@ export function createBrowserActions(required: Dependencies) {
     return condition?.kind === "value" ? refuseSecrets({ target: input.target, refs: [condition.ref] }, options) : ok({ value: "none" });
   }
 
-  async function readElement(input: { target: Target; ref: string }, options: CallOptions): Promise<Outcome<BrowserElement>> {
-    const read = await input.target.driver.look({ op: "element", tabId: input.target.tabId, ref: input.ref }, options);
+  async function readElement(input: { target: Target; ref: string; live?: true }, options: CallOptions): Promise<Outcome<BrowserElement>> {
+    const read = await input.target.driver.look({ op: "element", tabId: input.target.tabId, ref: input.ref, ...(input.live ? { live: true } : {}) }, options);
     if (!read.ok) return read;
     return read.value.op === "element" ? ok({ value: read.value.element }) : browserRefusal({ reason: "stale_ref" });
   }
@@ -112,20 +112,27 @@ export function createBrowserActions(required: Dependencies) {
     return receipt;
   }
 
-  async function readPostingAccount({ target, ref, origin }: { target: Target; ref: string; origin: string }, options: CallOptions): Promise<PostingAccount | null> {
-    const page = await target.driver.look({ op: "snapshot", tabId: target.tabId, includeText: false }, options);
-    if (!page.ok || page.value.op !== "snapshot" || originOf({ url: page.value.snapshot.url }) !== origin) return null;
-    const found = await readElement({ target, ref }, options);
-    if (!found.ok || found.value.frameOrigin !== origin || isSecretField({ element: found.value })) return null;
-    return { handle: found.value.name, label: found.value.name };
+  /** The signed-in account as the page shows it now; null when the element cannot name an account.
+   * Reads the address from the tab list: a snapshot would replace the refs that the agent is about to use. */
+  async function readPostingAccount({ target, ref, origin }: { target: Target; ref: string; origin: string }, options: CallOptions): Promise<Outcome<PostingAccount | null>> {
+    const open = await target.driver.tabs({ op: "list" }, options);
+    if (!open.ok) return open;
+    const tab = open.value.tabs.find(item => item.tabId === target.tabId);
+    if (!tab) return browserRefusal({ reason: "tab_gone" });
+    if (originOf({ url: tab.url }) !== origin) return browserRefusal({ reason: "stale_ref", detail: "the tab moved to another site; take a new snapshot" });
+    const found = await readElement({ target, ref, live: true }, options);
+    if (!found.ok) return found;
+    if (found.value.frameOrigin !== origin || isSecretField({ element: found.value })) return ok({ value: null });
+    return ok({ value: { handle: found.value.name, label: found.value.name } });
   }
 
   async function recheckPosting({ context, target, posting }: { context: CallContext; target: Target; posting?: { ref: string; origin: string; expected: PostingAccount } }, options: CallOptions): Promise<Outcome<unknown>> {
     if (!posting) return ok({ value: undefined });
     const observed = await readPostingAccount({ target, ...posting }, options);
-    const approved = comparePostingAccount({ ...posting, observed });
+    if (!observed.ok) return observed;
+    const approved = comparePostingAccount({ ...posting, observed: observed.value });
     if (!approved.ok) return approved;
-    const current = await required.postingAccounts.check({ context, origin: posting.origin, observed }, options);
+    const current = await required.postingAccounts.check({ context, origin: posting.origin, observed: observed.value }, options);
     return current.ok && !current.value.expected ? postingApprovalNeeded : current;
   }
 
@@ -180,7 +187,7 @@ export function createBrowserActions(required: Dependencies) {
     const ref = input.request.posting?.accountRef;
     if (!ref) return postingAccountRefusal({ origin: input.origin, expected: expected.value });
     const observed = await readPostingAccount({ ...input, ref }, options);
-    return comparePostingAccount({ ...input, observed, expected: expected.value });
+    return observed.ok ? comparePostingAccount({ ...input, observed: observed.value, expected: expected.value }) : observed;
   }
 
   /** Verify the commit target and read the signed-in account before showing the card. */

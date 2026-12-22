@@ -6,6 +6,7 @@ import { agentPluginUsageLimit, cliFailureSchema, assistantContextSchema, modelB
 import type { AgentPluginsPayload, AgentPluginUsageItem, AppError, AssistantContext, CliSession, ClockPort, IdPort, Outcome, RunEvent, StartRunRequest, ToolDescriptor, ToolResultPayload } from '@open-marketing/contracts';
 import { executeOmTool } from './om-tools.js';
 import { replyLanguage } from './reply-language.js';
+import { savedToolResult } from './saved-tool-result.js';
 import type { JiniRuntimePort, ModelClient, RunDocument } from '../ports.js';
 
 export type { ModelClient } from '../ports.js';
@@ -16,7 +17,7 @@ interface ModelRun {
     reply: { started: boolean; breakBeforeText: boolean };
     usage?: { inputTokens?: number; outputTokens?: number; costUsdMicros?: string };
     replaceableEvents: Set<number>;
-    terminal: boolean; settled: boolean; bytes: number; tools: readonly ToolDescriptor[]; publications: Promise<void>; work?: Promise<void>; releaseDeadline(): void;
+    terminal: boolean; settled: boolean; bytes: number; savedToolBytes: number; limitReached?: string; tools: readonly ToolDescriptor[]; publications: Promise<void>; work?: Promise<void>; releaseDeadline(): void;
 }
 /** Native adapter shares OM's event owner and tool continuation; it owns only CLI transport. */
 export interface CliTurnRunner {
@@ -61,19 +62,31 @@ function active(required: { state: ModelRun; deps: ModelDependencies }): boolean
     return !required.state.terminal && !required.state.signal.aborted && admitted({ run: required.state.request, clock: required.deps.clock });
 }
 
+/** Every limit that can end an answer names itself, so the owner and the trace see why it stopped. */
+function historyLimit({ state, bytes }: { state: ModelRun; bytes: number }): string | undefined {
+    if (state.events.length >= 8191) return 'This answer reached the limit of 8,192 saved steps for one answer.';
+    if (state.bytes + bytes > 2095104) return 'This answer reached the limit of 2,097,152 bytes of saved history for one answer.';
+}
+
 /** Append before publication for control polling. Reserve one terminal slot and 2 KiB;
+ * big tool results are shortened in saved history once their share is used, never sent short to the assistant;
  * callback publication is ordered and bounded by the same retained-event limits.
  * @complexity O(b) per event serialization; <=8,192 events and <=2 MiB retained data/run.
  */
 function append(required: { state: ModelRun; deps: ModelDependencies; kind: RunEvent['kind']; payload: RunEvent['payload']; terminal?: boolean }): Promise<ProviderToolResult | undefined> {
     const { state, deps } = required;
+    const tool = completedToolPayload(required);
+    const saved = tool && savedToolResult({ payload: tool, usedBytes: state.savedToolBytes });
     const event: RunEvent = { protocolVersion: 1, eventId: deps.ids.next({}), runId: state.request.runId,
         sequence: state.events.length + 1, correlationId: state.request.context.correlationId, traceId: state.request.context.traceId,
-        kind: required.kind, payload: required.payload };
+        kind: required.kind, payload: saved?.payload ?? required.payload };
     const bytes = new TextEncoder().encode(JSON.stringify(event)).length;
-    if (!required.terminal && (state.events.length >= 8191 || state.bytes + bytes > 2095104)) throw new Error('Model event limit reached');
-    state.bytes += bytes; state.events.push(event);
-    const tool = completedToolPayload({ event });
+    const limit = required.terminal ? undefined : historyLimit({ state, bytes });
+    if (limit) {
+        state.limitReached = limit;
+        throw new Error(limit);
+    }
+    state.bytes += bytes; state.savedToolBytes += saved?.bytes ?? 0; state.events.push(event);
     if (tool) state.replaceableEvents.add(event.sequence);
     const publication = state.publications.then(() => publishEvent({ state, deps, event, tool, bytes }))
         .finally(() => { state.replaceableEvents.delete(event.sequence); });
@@ -82,9 +95,9 @@ function append(required: { state: ModelRun; deps: ModelDependencies; kind: RunE
     return publication;
 }
 
-function completedToolPayload({ event }: { event: RunEvent }): ToolResultPayload | undefined {
-    if (event.kind !== 'tool_result') return;
-    const payload = toolResultPayloadSchema.safeParse(event.payload).data;
+function completedToolPayload({ kind, payload: input }: Pick<RunEvent, 'kind' | 'payload'>): ToolResultPayload | undefined {
+    if (kind !== 'tool_result') return;
+    const payload = toolResultPayloadSchema.safeParse(input).data;
     if (payload?.result.status === 'completed') return payload;
 }
 
@@ -323,10 +336,11 @@ async function executeRun(required: { state: ModelRun; deps: ModelDependencies }
 
 /** Only our closed CLI failure envelope crosses the process boundary. */
 function runtimeFailure(required: { error: unknown; state: ModelRun }): RunEvent['payload'] {
- if (!required.state.request.grant.capabilities.includes('cli')) return { code: 'unavailable' };
+ const limit: Record<string, string> = required.state.limitReached ? { detail: required.state.limitReached } : {};
+ if (!required.state.request.grant.capabilities.includes('cli')) return { code: 'unavailable', ...limit };
  if (required.state.signal.aborted) return { code: 'unavailable', category: 'timeout' };
  const parsed = cliFailureSchema.safeParse(required.error);
- return parsed.success ? parsed.data : { code: 'unavailable', category: 'cli_failed' };
+ return { ...(parsed.success ? parsed.data : { code: 'unavailable', category: 'cli_failed' }), ...limit };
 }
 
 /** Inert, instance-owned provider/CLI run owner, retaining at most 32 runs. No composition or service
@@ -354,7 +368,7 @@ export function createModelRuntime(required: ModelDependencies): JiniRuntimePort
             const deadline = required.client.deadline({ timeoutMs: deadlineAt - required.clock.now({}) });
             const controller = new AbortController();
             const state: ModelRun = { request: structuredClone(parsed.value), events: [], controller, signal: AbortSignal.any([controller.signal, deadline.signal]),
-                terminal: false, settled: false, bytes: 0, replaceableEvents: new Set(), tools: [], usedPlugins: new Map(), reply: { started: false, breakBeforeText: false }, publications: Promise.resolve(), releaseDeadline: deadline.dispose };
+                terminal: false, settled: false, bytes: 0, savedToolBytes: 0, replaceableEvents: new Set(), tools: [], usedPlugins: new Map(), reply: { started: false, breakBeforeText: false }, publications: Promise.resolve(), releaseDeadline: deadline.dispose };
             runs.set(input.runId, state);
             state.work = executeRun({ state, deps: required });
             return { ok: true, value: { runId: input.runId, status: 'pending' } };
