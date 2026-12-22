@@ -204,6 +204,24 @@ function crossSiteBootstrapLanding({ request }: { request: HttpRequest }): boole
     return site === 'cross-site' || site === 'same-site';
 }
 
+function landingResponse({ target, headers }: { target: string; headers: Record<string, string> }): HttpResponse {
+    return { status: 200, contentType: 'text/html; charset=utf-8',
+        headers: { ...headers, 'content-security-policy': "default-src 'none'; frame-ancestors 'none'" },
+        body: `<!doctype html><html lang="en"><meta charset="utf-8"><meta http-equiv="refresh" content="0;url=${target}"><title>Open Marketing</title><a href="${target}">Continue to Open Marketing</a></html>` };
+}
+
+const landedParam = 'om_landed';
+
+/** A page opened from another site arrives without the Strict cookie, even when the owner is signed in. Ask
+ * again from this origin, once: the marker stops a second landing, and keeps the request from being a reload. */
+export function crossSiteSignInLanding({ request }: { request: HttpRequest }): HttpResponse | undefined {
+    if (!crossSiteBootstrapLanding({ request }) || request.headers?.['sec-fetch-mode'] !== 'navigate') return undefined;
+    if (request.method !== 'GET' || request.path.startsWith('/api/') || request.query?.[landedParam] !== undefined) return undefined;
+    const query = new URLSearchParams({ ...request.query, [landedParam]: '1' });
+    return landingResponse({ target: '/' + request.path.replace(/^[/\\]+/, '').replace(/["<>&]/g, encodeURIComponent) + '?' + query.toString().replaceAll('&', '&amp;'),
+        headers: { 'cache-control': 'no-store' } });
+}
+
 /** The launch link is single-use. Browser and external credentials have separate audiences. */
 export function createLocalAuth(required: {
     clock: ClockPort; bootstrapToken: string; studioToken: string; mcpToken: string; mode(): 'open' | 'locked';
@@ -228,11 +246,7 @@ export function createLocalAuth(required: {
         if (!valid) return ownerSignInRequired({ request: input.request, message: 'Bootstrap is invalid, expired or already used' });
         used = true;
         const headers = { 'set-cookie': ownerCookie(input), 'referrer-policy': 'no-referrer', 'cache-control': 'no-store' };
-        if (crossSiteBootstrapLanding(input)) {
-            return { status: 200, contentType: 'text/html; charset=utf-8',
-                headers: { ...headers, 'content-security-policy': "default-src 'none'; frame-ancestors 'none'" },
-                body: '<!doctype html><html lang="en"><meta charset="utf-8"><meta http-equiv="refresh" content="0;url=/"><title>Open Marketing</title><a href="/">Continue to Open Marketing</a></html>' };
-        }
+        if (crossSiteBootstrapLanding(input)) return landingResponse({ target: '/', headers });
         return { status: 303, body: '', contentType: 'text/plain; charset=utf-8', headers: { ...headers, location: '/' } };
     }
 

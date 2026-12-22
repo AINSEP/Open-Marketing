@@ -12,14 +12,8 @@ function rejectRequest({ request, origin, publicOrigin }: { request: HttpRequest
     const headers = request.headers ?? {};
     if (headers.host !== bound.host) {
         if (!publicOrigin || !admitsPublishedRequest({ request, origin, publicOrigin })) return 403;
-    } else if (!sameLocalOrigin({ request, origin }) && !isBootstrapNavigation({ request })) return 403;
+    } else if (!sameLocalOrigin({ request, origin })) return 403;
     return requiresJson({ request }) && mediaType(request) !== 'application/json' ? 415 : null;
-}
-
-function isBootstrapNavigation({ request }: { request: HttpRequest }): boolean {
-    const headers = request.headers ?? {};
-    return request.method === 'GET' && request.path === '/bootstrap' && headers.upgrade === undefined
-        && headers['sec-fetch-mode'] === 'navigate' && headers['sec-fetch-dest'] === 'document';
 }
 
 function sameLocalOrigin({ request, origin }: { request: HttpRequest; origin: string }): boolean {
@@ -31,7 +25,7 @@ function sameLocalOrigin({ request, origin }: { request: HttpRequest; origin: st
 
 /** A browser opening a Studio page from a link or an extension. Framed loads and the API keep the site rule. */
 function isPageNavigation({ request: { method, path, headers = {} } }: { request: HttpRequest }): boolean {
-    return method === 'GET' && headers['sec-fetch-mode'] === 'navigate' && headers['sec-fetch-dest'] === 'document'
+    return method === 'GET' && headers.upgrade === undefined && headers['sec-fetch-mode'] === 'navigate' && headers['sec-fetch-dest'] === 'document'
         && !path.startsWith('/api/');
 }
 

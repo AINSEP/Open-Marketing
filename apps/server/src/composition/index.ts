@@ -126,7 +126,7 @@ import { bindServerDatabase, provisionWorkspace } from './database.js';
 import { createSqliteDataSchemaReader } from './data-schema.js';
 import { createSqlCollectionsHost } from '../collections/sql.js';
 import type { StudioAssetSource } from './studio-dev.js';
-import { createLocalAuth, localApprover, localFailure, ownerSignInRequired, parseLocalEnvironment, provisionLocalOwner, readLocalEndpoint, readLocalFile, writeLocalEndpoint, type LocalFilesystem } from './local-auth.js';
+import { createLocalAuth, crossSiteSignInLanding, localApprover, localFailure, ownerSignInRequired, parseLocalEnvironment, provisionLocalOwner, readLocalEndpoint, readLocalFile, writeLocalEndpoint, type LocalFilesystem } from './local-auth.js';
 
 /** Retain the inert grant-authenticated shell; boot supplies its concrete HTTP dispatcher.
  * @example const app = createServerApp({ listener, handle }); await app.start({});
@@ -303,7 +303,7 @@ async function handleAuthenticatedBootRequest(required: BootRequestInput & { ori
     const requireCredentials = required.request.method === 'POST' && /^\/api\/safety\/approvals\/[^/]+\/answer$/.test(required.request.path);
     const authenticated = required.auth.verify({ request: required.request, origin, bearerOnly, requireCredentials });
     if (!authenticated.ok) return authenticated.error.code === 'forbidden' ? { status: 403, body: authenticated }
-        : ownerSignInRequired({ request: required.request, message: authenticated.error.message });
+        : crossSiteSignInLanding(required) ?? ownerSignInRequired({ request: required.request, message: authenticated.error.message });
     if (matchesRoute({ request: required.request, route: 'GET ' + localAccessPath })
         || matchesRoute({ request: required.request, route: 'POST ' + localAccessPath })) return handleLocalAccessRequest(required);
     if (bearerOnly) return handleExternalMcp(required);

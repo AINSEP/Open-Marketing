@@ -998,6 +998,39 @@ it.skipIf(!existsSync(bootstrapChromium))('completes a cross-site bootstrap navi
     }
 }, 20000);
 
+it('asks again from its own origin when a signed-in owner opens a locked Studio from another site', async () => {
+    const { fixture, origin } = await startLocalAccessFixture();
+    try {
+        await lockWithoutCredentials({ origin });
+        const headers = { accept: 'text/html', 'sec-fetch-site': 'cross-site', 'sec-fetch-mode': 'navigate', 'sec-fetch-dest': 'document' };
+        const landing = await localAccessRequest({ origin, path: '/?tab=a', headers });
+        expect(landing.status).toBe(200);
+        expect(landing.body).toContain('url=/?tab=a&amp;om_landed=1');
+        // A signed-out owner reaches the sign-in page on the second try, so there is no loop.
+        expect((await localAccessRequest({ origin, path: '/?tab=a&om_landed=1', headers })).status).toBe(401);
+        expect((await localAccessRequest({ origin, path: '/', headers: { ...headers, 'sec-fetch-site': 'same-origin' } })).status).toBe(401);
+    } finally { await fixture.close(); }
+});
+
+it.skipIf(!existsSync(bootstrapChromium))('opens a locked Studio for a signed-in owner who follows a link from another site', async () => {
+    const browser = await chromium.launch({ executablePath: bootstrapChromium });
+    const { fixture, origin, server } = await startLocalAccessFixture();
+    try {
+        await lockWithoutCredentials({ origin });
+        const page = await browser.newPage();
+        await page.goto(server.studioUrl);
+        const initiator = 'http://localhost:9123/';
+        await page.route(initiator, route => route.fulfill({ contentType: 'text/html', body: '<title>Existing tab</title>' }));
+        await page.goto(initiator);
+        await page.evaluate(url => { window.location.href = url; }, origin + '/');
+        await page.waitForURL(origin + '/?om_landed=1', { timeout: 5000 });
+        await page.waitForFunction(() => document.title === 'OM fixture studio', undefined, { timeout: 5000 });
+    } finally {
+        await browser.close();
+        await fixture.close();
+    }
+}, 20000);
+
 it('local access rejects cross-site OAuth navigation and presents a same-origin continuation', async () => {
     const { fixture, origin } = await startLocalAccessFixture();
     try {
