@@ -46,12 +46,27 @@ function startsMoreRuns({ entry, value }: { entry: ToolEntry; value: unknown }):
     return !input.success || (!input.data.remind && input.data.job?.kind !== 'reminder');
 }
 const refusedInScheduledRun = 'A scheduled run can create plain reminders with "remind", but cannot create assistant runs or change or resume schedules. Tell the owner what to schedule.';
+const jobSchema = z.object({ input: z.record(z.string(), z.unknown()) });
+const runJobSchema = z.object({ job: jobSchema.optional(), patch: z.object({ job: jobSchema.optional() }).optional() });
+// Jini accepts these, but a run here starts over the chat path, which would silently drop them.
+const unsupportedRunFields = {
+    agentId: 'Scheduled runs use the default assistant; leave it out.',
+    model: 'Scheduled runs use the default model; leave it out.',
+    skillId: 'Ask for the skill by name inside job.input.prompt instead.',
+};
+
+function unsupportedRunField(value: unknown): string | undefined {
+    const parsed = runJobSchema.safeParse(value);
+    const input = parsed.success ? (parsed.data.job ?? parsed.data.patch?.job)?.input : undefined;
+    const field = Object.entries(unsupportedRunFields).find(([name]) => input?.[name] !== undefined);
+    return field && 'job.input.' + field[0] + ' is not supported. ' + field[1];
+}
 const codes: Readonly<Record<string, AppError['code']>> = { ABORTED: 'cancelled', SCHEDULER_UNAVAILABLE: 'unavailable', SCHEDULER_FAILED: 'unavailable' };
 
 type CallInput = { entry: ToolEntry; context: CallContext; value: unknown; signal?: AbortSignal };
 
 const day = 86_400_000;
-const deleteNote = '.\nApproval: deleting a schedule shows an approval card. To stop it only for now use om_scheduler_pause, which needs none';
+const deleteNote = '.\nApproval: deleting a schedule (no runId) shows an approval card. To stop it for now but keep it, use om_scheduler_pause, which needs none. Stopping one active run (with runId) needs none';
 
 /** Every assistant run costs the owner's AI account, so a saved one says how many to expect. */
 function howOften({ saved, now }: { saved: unknown; now: number }): string {
@@ -88,6 +103,8 @@ export function bindSchedulerTools(required: { plugin: SchedulerPlugin; port(inp
     const bind = (input: Pick<CallInput, 'entry' | 'context'>) => required.plugin.modules[input.entry.module]!
         .withWorkspace({ scheduler: required.port(input), timeZone: required.timeZone, now: required.now });
     const call = async (input: CallInput) => {
+        const unsupported = unsupportedRunField(input.value);
+        if (unsupported) return localFailure({ code: 'invalid_input', message: unsupported });
         if (required.isScheduledRun?.({ runId: input.context.runId }) && startsMoreRuns(input))
             return localFailure({ code: 'forbidden', message: refusedInScheduledRun });
         const bound = bind(input);
@@ -99,27 +116,30 @@ export function bindSchedulerTools(required: { plugin: SchedulerPlugin; port(inp
 
 type Review = (input: { entry: ToolEntry; context: CallContext; value: unknown }) => ReturnType<NonNullable<OmToolDefinition['prepareReview']>>;
 
+const stopsOneRun = (input: unknown) => z.object({ runId: z.string() }).safeParse(input).success;
+
 /** Cancel removes a schedule's history from view for good, so it is a delete and asks first. */
 async function deleteReview(required: { value: unknown; describe(): Promise<string[]> }) {
-    const stopRun = z.object({ runId: z.string() }).safeParse(required.value).success;
+    // Stopping a run shows no card, so there is nothing to describe.
+    if (stopsOneRun(required.value)) return { ok: true as const, value: {} };
     let named: string[];
     try { named = await required.describe(); }
     catch { return localFailure({ code: 'invalid_input', message: 'No schedule has that id. List schedules to get a current id.' }); }
     return { ok: true as const, value: {
-        reviewTitle: stopRun ? 'Stop this scheduled run?' : 'Delete this schedule permanently?',
+        reviewTitle: 'Delete this schedule permanently?',
         reviewFacts: [
             { label: 'Schedule', value: named.join(', ') },
-            { label: 'What happens', value: stopRun ? 'Only the run in progress stops. The schedule stays.'
-                : 'It will not run again, and its run history is removed too. This cannot be undone.' },
+            { label: 'What happens', value: 'It will not run again, and its run history is removed too. This cannot be undone.' },
         ] } };
 }
 
 function definition({ entry, call, review }: { entry: ToolEntry; call(input: CallInput): Promise<Outcome<unknown>>; review: Review }): OmToolDefinition {
     const deletes = entry.name === 'scheduler_cancel';
     const base = serviceDefinition({ name: 'om_' + entry.name, capability: entry.description.replace(/\.$/, '') + (deletes ? deleteNote : ''), schema: inputSchema,
-        policy: deletes ? 'destructive' : entry.effect, invoke: input => call({ entry, ...input }),
+        policy: entry.effect, invoke: input => call({ entry, ...input }),
         ...(deletes ? { prepareReview: input => review({ entry, ...input }) } : {}) });
     // Model APIs reject a top-level oneOf. The plugin re-validates every field at invoke time.
     const { oneOf: _oneOf, ...schema } = entry.inputSchema;
-    return { ...base, inputSchema: schema, ...searchFields({ entry }) };
+    const argumentPolicy = deletes ? { argumentPolicy: ({ input }: { input: unknown }) => stopsOneRun(input) ? 'write' as const : 'destructive' as const } : {};
+    return { ...base, ...argumentPolicy, inputSchema: schema, ...searchFields({ entry }) };
 }

@@ -17,6 +17,8 @@ type Transcript = { status: string; text: string; cards: Map<string, Confirmatio
 type Delivery = { conversationId?: string; late: boolean };
 
 const pollMs = 1_000;
+// A few in a row, so one busy database read does not end the watch on a run that is still going.
+const readAttempts = 5;
 
 /** One key per occurrence, shared with the delivery port so each scheduled run raises one notice. */
 export function routineNoticeKey({ runId }: { runId: string }): string {
@@ -59,7 +61,8 @@ export function createRoutineRuns(required: Deps) {
         try {
             const transcript = await follow({ runs: required.runs, context, runId, signal: job.signal });
             const missed = notDone(transcript);
-            if (missed) await notice({ job, conversationId, body: late + missed + (transcript.text ? '\n\n' + transcript.text : '') });
+            const said = input.notifyWhen === 'judged' ? withoutVerdict(transcript.text) : transcript.text;
+            if (missed) await notice({ job, conversationId, body: late + missed + (said ? '\n\n' + said : '') });
             if (transcript.status === 'completed') return { status: 'succeeded', text: transcript.text };
             return failed({ code: 'ROUTINE_RUN_NOT_COMPLETED', message: 'The assistant run ' + transcript.status + '.' });
         } finally { active.delete(runId); }
@@ -103,19 +106,33 @@ function failed({ code, message }: { code: string; message: string }): Result {
 async function follow(required: { runs: OwnerRunPort; context: CallContext; runId: string; signal: AbortSignal }): Promise<Transcript> {
     const transcript: Transcript = { status: 'running', text: '', cards: new Map(), settled: new Map() };
     let after = 0;
+    let failures = 0;
     for (;;) {
-        if (required.signal.aborted) {
-            await required.runs.cancel({ context: required.context, runId: required.runId });
-            return { ...transcript, status: 'cancelled' };
-        }
+        if (required.signal.aborted) return stop({ ...required, transcript, status: 'cancelled' });
         const page = await required.runs.events({ context: required.context, runId: required.runId, after });
-        if (!page.ok) return { ...transcript, status: 'interrupted' };
-        for (const event of page.value.events) collect({ transcript, event });
-        after = page.value.events.at(-1)?.sequence ?? after;
+        if (!page.ok) {
+            // Cancel before giving up: an unwatched run must not carry on as an ordinary chat run.
+            if (++failures >= readAttempts) return stop({ ...required, transcript, status: 'interrupted' });
+            await pause({ signal: required.signal });
+            continue;
+        }
+        failures = 0;
+        after = absorb({ transcript, events: page.value.events, after });
         const more = page.value.events.length > 0;
         if (page.value.status !== 'running' && !more) return { ...transcript, status: page.value.status };
         if (!more) await pause({ signal: required.signal });
     }
+}
+
+async function stop(required: { runs: OwnerRunPort; context: CallContext; runId: string; transcript: Transcript; status: string }): Promise<Transcript> {
+    await required.runs.cancel({ context: required.context, runId: required.runId });
+    return { ...required.transcript, status: required.status };
+}
+
+/** Fold a page of events into the transcript and return where to read from next. */
+function absorb({ transcript, events, after }: { transcript: Transcript; events: readonly RunEvent[]; after: number }): number {
+    for (const event of events) collect({ transcript, event });
+    return events.at(-1)?.sequence ?? after;
 }
 
 function collect({ transcript, event }: { transcript: Transcript; event: RunEvent }): void {
@@ -129,16 +146,31 @@ function collect({ transcript, event }: { transcript: Transcript; event: RunEven
     else transcript.settled.set(approval.data.cardId, approval.data.status);
 }
 
-/** What the owner must be told the run did not do, or undefined when nothing was left undone. */
+// Each way a card can end up says something different; claiming "not done" too readily gets things sent twice.
+const outcomes = [
+    { statuses: [undefined, 'cancelled'], say: (what: string) => 'NOT done, because nobody approved it: ' + what + '.' },
+    { statuses: ['interrupted'], say: (what: string) => 'NOT done, it was stopped before it started: ' + what + '.' },
+    { statuses: ['unknown'], say: (what: string) => 'May have been done, check before you repeat it: ' + what + '.' },
+];
+
+/** What the owner must be told the run did not do, or may not have done; undefined when nothing was left open. */
 function notDone(transcript: Transcript): string | undefined {
-    const waiting = [...transcript.cards.values()].filter(card => transcript.settled.get(card.cardId) !== 'completed');
-    if (waiting.length) return 'NOT done, because nobody approved it: ' + waiting.map(describeCard).join('; ') + '. Open the chat to ask for it again.';
-    if (transcript.status !== 'completed') return 'NOT done: the assistant run did not finish. Open the chat to ask for it again.';
-    return undefined;
+    const cards = [...transcript.cards.values()];
+    const lines = outcomes.flatMap(({ statuses, say }) => {
+        const matching = cards.filter(card => statuses.includes(transcript.settled.get(card.cardId)));
+        return matching.length ? [say(matching.map(describeCard).join('; '))] : [];
+    });
+    if (transcript.status !== 'completed') lines.push('The assistant run did not finish; some steps may already be done.');
+    return lines.length ? lines.join(' ') + ' Open the chat to check or ask again.' : undefined;
 }
 
 function describeCard(card: ConfirmationCard): string {
     return card.reviewTitle ?? String(card.arguments.tool ?? card.classification);
+}
+
+/** The judged verdict is for the scheduler, not for the owner to read. */
+function withoutVerdict(text: string): string {
+    return text.replace(/\s*(?:```(?:json)?\s*)?\{\s*"(?:notify|text)"\s*:[\s\S]*\}\s*(?:```)?\s*$/, '');
 }
 
 function pause({ signal }: { signal: AbortSignal }): Promise<void> {

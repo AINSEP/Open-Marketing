@@ -291,7 +291,8 @@ function reviewedDispatchPolicy({ definition, context, call }: { definition: OmT
     if (definition.unavailableReason) return localFailure({ code: 'not_implemented', message: definition.unavailableReason });
     const valid = definition.parse({ input: call.input });
     if (!valid.ok) return valid;
-    const policy = browserControlPolicy({ definition, context, parsed: valid.value }) ?? { ok: true, value: toolPolicy({ effects: definition.effects }) };
+    const declared = definition.argumentPolicy?.({ input: valid.value }) ?? toolPolicy({ effects: definition.effects });
+    const policy = browserControlPolicy({ definition, context, parsed: valid.value }) ?? { ok: true, value: declared };
     if (!policy.ok) return policy;
     if (policy.value === 'internal') return localFailure({ code: 'forbidden', message: 'Conversion delivery and halt stops require typed server jobs; generic tool authority is insufficient' });
     return policy;

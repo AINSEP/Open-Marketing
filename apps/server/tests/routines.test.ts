@@ -32,8 +32,9 @@ afterEach(async () => {
 });
 
 /** A run port with no model: each run stays running for `lasts` milliseconds, then reports `events`. */
-function fakeRuns(required: { lasts: number; events?: RunEvent[] }) {
+function fakeRuns(required: { lasts: number; events?: RunEvent[]; unreadable?: boolean }) {
     const started: { runId: string; at: number; prompt: string }[] = [];
+    const cancelled: string[] = [];
     const port = {
         async start({ prompt }: { prompt: string }) {
             const runId = 'run-' + String(started.length + 1);
@@ -41,13 +42,14 @@ function fakeRuns(required: { lasts: number; events?: RunEvent[] }) {
             return { ok: true, value: { runId, status: 'pending', conversationId: 'chat-' + runId } };
         },
         async events({ runId, after }: { runId: string; after: number }) {
+            if (required.unreadable) return { ok: false, error: { code: 'unavailable', message: 'busy', retryable: true } };
             const done = Date.now() - started.find(run => run.runId === runId)!.at >= required.lasts;
             const events = done ? (required.events ?? []).filter(event => event.sequence > after) : [];
             return { ok: true, value: { runId, status: done ? 'completed' : 'running', events } };
         },
-        async cancel() { return { ok: true, value: {} }; },
+        async cancel({ runId }: { runId: string }) { cancelled.push(runId); return { ok: true, value: {} }; },
     } as unknown as OwnerRunPort;
-    return { port, started };
+    return { port, started, cancelled };
 }
 
 async function open(required: { runs: OwnerRunPort } = { runs: fakeRuns({ lasts: 0 }).port }) {
@@ -124,11 +126,12 @@ it('says how often a scheduled assistant run costs, and asks before deleting a s
     expect(created.tellOwner).toContain('about 288 runs a day on their AI account');
     if (!routines.tools.ok) throw new Error(routines.tools.error.message);
     const cancel = routines.tools.value.find(tool => tool.name === 'om_scheduler_cancel')!;
-    expect(cancel.policy).toBe('destructive');
     expect(await cancel.prepareReview!({ context, input: { id: created.saved.id } })).toMatchObject({ ok: true, value: {
         reviewTitle: 'Delete this schedule permanently?', reviewFacts: [
             { label: 'Schedule', value: expect.stringContaining('Inbox check') },
             { label: 'What happens', value: expect.stringContaining('history is removed') }] } });
+    expect(cancel.argumentPolicy!({ input: { id: created.saved.id } })).toBe('destructive');
+    expect(cancel.argumentPolicy!({ input: { id: created.saved.id, runId: 'run-1' } })).toBe('write');
     await routines.stop({});
 });
 
@@ -146,7 +149,53 @@ it('says what an unanswered card left undone and links the chat', async () => {
     await vi.advanceTimersByTimeAsync(3_600_000 + 600_000);
     await routines.stop({});
     expect(notices()).toMatchObject([{ title: 'Newsletter', conversationId: 'chat-run-1',
-        body: expect.stringContaining('NOT done, because nobody approved it: Send the newsletter. Open the chat to ask for it again.') }]);
+        body: expect.stringContaining('NOT done, because nobody approved it: Send the newsletter. Open the chat to check or ask again.') }]);
+});
+
+it.each([
+    { status: 'interrupted', says: 'NOT done, it was stopped before it started: Send the newsletter.' },
+    { status: 'unknown', says: 'May have been done, check before you repeat it: Send the newsletter.' },
+])('does not call a card that ended $status unapproved', async ({ status, says }) => {
+    vi.useFakeTimers({ now: Date.parse('2027-01-04T08:00:00Z') });
+    const card = { cardId: 'card', operationId: 'operation', argumentsDigest: 'a'.repeat(64), arguments: { tool: 'om_email_send' },
+        allowedChoices: ['allow', 'cancel'], expiresAt: Date.parse('2027-01-04T10:00:00Z'), classification: 'write', reviewTitle: 'Send the newsletter' };
+    const runs = fakeRuns({ lasts: 1_000, events: [
+        { sequence: 1, kind: 'tool_requested', payload: { type: 'confirmation', card } },
+        { sequence: 2, kind: 'delta', payload: { text: 'Drafted it. {"notify": true, "text": "Check it"}' } },
+        { sequence: 3, kind: 'tool_result', payload: { type: 'confirmation_resolved', cardId: 'card', operationId: 'operation', status } },
+    ] as unknown as RunEvent[] });
+    const routines = await open({ runs: runs.port });
+    await call({ routines, name: 'om_scheduler_create', input: { name: 'Newsletter',
+        schedule: { kind: 'once', at: Date.parse('2027-01-04T09:00:00Z'), timezone: 'UTC' },
+        job: { kind: 'agent-run', input: { prompt: 'Send it', notifyWhen: 'judged' } } } });
+    await vi.advanceTimersByTimeAsync(3_600_000 + 60_000);
+    await routines.stop({});
+    const body = notices().find(notice => notice.body.includes(says))!.body;
+    expect(body).not.toContain('nobody approved');
+    expect(body).not.toContain('"notify"');
+});
+
+it('cancels a run it can no longer read, and does not claim it did nothing', async () => {
+    vi.useFakeTimers({ now: Date.parse('2027-01-04T08:00:00Z') });
+    const runs = fakeRuns({ lasts: 0, unreadable: true });
+    const routines = await open({ runs: runs.port });
+    await call({ routines, name: 'om_scheduler_create', input: assistantRun({ name: 'Newsletter',
+        schedule: { kind: 'once', at: Date.parse('2027-01-04T09:00:00Z'), timezone: 'UTC' } }) });
+    await vi.advanceTimersByTimeAsync(3_600_000 + 60_000);
+    await routines.stop({});
+    expect(runs.cancelled).toEqual(['run-1']);
+    expect(notices()).toMatchObject([{ body: expect.stringContaining('some steps may already be done') }]);
+});
+
+it.each(['agentId', 'model', 'skillId'])('refuses a schedule that sets %s, which a run would ignore', async field => {
+    const routines = await open();
+    if (!routines.tools.ok) throw new Error(routines.tools.error.message);
+    const create = routines.tools.value.find(tool => tool.name === 'om_scheduler_create')!;
+    const input = { name: 'Inbox check', schedule: { kind: 'daily', time: '09:00', timezone: 'UTC' },
+        job: { kind: 'agent-run', input: { prompt: 'Check', notifyWhen: 'always', [field]: 'other' } } };
+    expect(await create.invoke({ context, input })).toMatchObject({ ok: false,
+        error: { code: 'invalid_input', message: expect.stringContaining('job.input.' + field + ' is not supported') } });
+    await routines.stop({});
 });
 
 it('keeps reminders on time while assistant runs are waiting', async () => {
