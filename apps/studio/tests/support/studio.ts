@@ -14,9 +14,12 @@ import { studioUiKit } from "../../src/composition/index.js";
 import { AdminKitProvider } from '@jini-ai/admin/react/kit';
 import { studioAdminKit } from '../../src/shared/ui/admin-kit.js';
 import { testRuntime } from "./runtime.js";
+import { DOCK_OPEN_KEY } from '../../src/app/shell/dock-open.hooks.js';
 
 /** Mirrors the production composition while retaining host effects for assertions. */
 export function testStudio(required: { hashRoutes?: boolean; frontendSessionId?: () => string | undefined } = {}) {
+  // Each harness is a fresh tab: an earlier case's open dock must not carry over.
+  globalThis.sessionStorage?.removeItem(DOCK_OPEN_KEY);
   const restore = required.hashRoutes ? startAtWorkspace() : undefined;
   const timer = testRuntime();
   let route: unknown = "workspaces";
