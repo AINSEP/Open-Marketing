@@ -18,13 +18,13 @@ const record = z.object({ id: z.string() });
 const gridTabs = z.object({ sheetOrder: z.array(z.string()), sheets: z.record(z.string(), z.object({ name: z.string() })) });
 
 export async function connectSpreadsheets(connection: PieceConnection) {
-    const createSpreadsheetPageAdapter = await importOfficePage<CreatePage>({ ...connection, piece: 'spreadsheets', name: 'createSpreadsheetPageAdapter' });
+    const createSpreadsheetPageAdapter = await importOfficePage<CreatePage>({ ...connection, piece: 'spreadsheet', name: 'createSpreadsheetPageAdapter' });
     return {
         invoke: async () => list.parse(await readOfficePiece({ ...connection, name: 'sheet.list' })).items,
         async mount(scope: PieceScope) {
             if (scope.route.view === 'editor') await import('@jini-ai/office/spreadsheets/styles.css');
             const port = spreadsheetBindings({ ...connection, signal: scope.signal, root: scope.root });
-            const open = (_piece: string, _view: string, params?: { ref: string }) => openOfficeRecord({ piece: 'spreadsheets', ref: params?.ref });
+            const open = (_piece: string, _view: string, params?: { ref: string }) => openOfficeRecord({ piece: 'spreadsheet', ref: params?.ref });
             const page = createSpreadsheetPageAdapter(port);
             const controls = await spreadsheetControls({ scope, connection });
             const release = await page.mount({ ...scope, open });
@@ -107,7 +107,7 @@ async function spreadsheetControls({ scope, connection }: { scope: PieceScope; c
     const toolbar = root.ownerDocument.createElement('div');
     toolbar.className = 'om-office__controls';
     if (route.params?.ref) {
-        toolbar.append(officeAction({ root, label: t('All spreadsheets'), run: () => openOfficeRecord({ piece: 'spreadsheets' }) }));
+        toolbar.append(officeAction({ root, label: t('All spreadsheets'), run: () => openOfficeRecord({ piece: 'spreadsheet' }) }));
         return toolbar;
     }
     const title = officeField({ root, name: 'title', label: t('Spreadsheet title') });
@@ -117,7 +117,7 @@ async function spreadsheetControls({ scope, connection }: { scope: PieceScope; c
     const open = ({ name, input }: { name: string; input: unknown }) => {
         status.textContent = '';
         void runOfficeTool({ ...connection, signal, name, input }).then(value => {
-            if (!signal.aborted) openOfficeRecord({ piece: 'spreadsheets', ref: record.parse(value).id });
+            if (!signal.aborted) openOfficeRecord({ piece: 'spreadsheet', ref: record.parse(value).id });
         }).catch((error: unknown) => { if (!signal.aborted) status.textContent = error instanceof Error ? error.message : String(error); });
     };
     const importSheet = officeAction({ root, label: t('Open from Library'), run: () =>

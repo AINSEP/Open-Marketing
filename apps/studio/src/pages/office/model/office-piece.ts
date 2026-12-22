@@ -6,13 +6,14 @@ import { currentRoute, goToRoute } from '../../../shared/ui/route-location.js';
 import { exported, type MountedOffice, type StudioOfficeHost } from './browser.js';
 import { officeValue } from './office.js';
 
-export type OfficePiece = 'docs' | 'spreadsheets' | 'pdf';
-export type PieceRoute = { piece: OfficePiece; view: 'list' | 'editor' | 'viewer' | 'signing'; params?: { ref: string } };
+const officePaths = { docs: '/docs', spreadsheet: '/spreadsheets', pdf: '/pdf' } as const;
+export type OfficePiece = keyof typeof officePaths;
+export type PieceRoute = { piece: string; view: 'list' | 'editor' | 'viewer' | 'signing'; params?: { ref: string } };
 export type PieceScope = { root: HTMLElement; route: PieceRoute; signal: AbortSignal; t(key: string): string };
 export type PieceAdapter = { mount(input: PieceScope & Record<string, unknown>): Promise<(() => void) | void> | (() => void) | void };
 export type PieceConnection = { host: StudioOfficeHost; api: StudioApiPort; runtime: StudioRuntime; signal: AbortSignal; page: OfficePage };
 type MountPiece = (target: { root: HTMLElement; invoke(name: string): Promise<unknown> }, options: {
-    locale?: string; initial: PieceRoute; disabledPieces: string[]; loaders: Partial<Record<OfficePiece, () => Promise<PieceAdapter>>>;
+    locale?: string; initial: PieceRoute; disabledPieces: string[]; loaders: Record<string, () => Promise<PieceAdapter>>;
 }) => MountedOffice;
 
 export function officePageAsset({ assets, module }: { assets: readonly string[]; module: string }) {
@@ -21,12 +22,13 @@ export function officePageAsset({ assets, module }: { assets: readonly string[];
 
 export function officePieceRoute({ piece, hash }: { piece: OfficePiece; hash: string }): PieceRoute {
     const [route, ref, action] = hash.replace(/^#\/?/u, '').split('?')[0]!.split('/');
-    if (route !== piece || !ref) return { piece, view: 'list' };
-    return { piece, view: piece === 'pdf' ? (action === 'sign' ? 'signing' : 'viewer') : 'editor', params: { ref: decodeURIComponent(ref) } };
+    const declaredPiece = officePaths[piece].slice(1);
+    if (route !== declaredPiece || !ref) return { piece: declaredPiece, view: 'list' };
+    return { piece: declaredPiece, view: piece === 'pdf' ? (action === 'sign' ? 'signing' : 'viewer') : 'editor', params: { ref: decodeURIComponent(ref) } };
 }
 
 export function openOfficeRecord({ piece, ref, view }: { piece: OfficePiece; ref?: string; view?: string }) {
-    goToRoute({ route: '#/' + piece + (ref ? '/' + encodeURIComponent(ref) : '') + (view === 'signing' ? '/sign' : '') });
+    goToRoute({ route: '#' + officePaths[piece] + (ref ? '/' + encodeURIComponent(ref) : '') + (view === 'signing' ? '/sign' : '') });
 }
 
 export async function mountOfficePiece(input: PieceConnection & { root: HTMLElement; piece: OfficePiece; locale?: string }) {
@@ -35,10 +37,11 @@ export async function mountOfficePiece(input: PieceConnection & { root: HTMLElem
     const mount = exported<MountPiece>({ module: await input.host.importModule({ path: entry }), name: 'mountOffice' });
     const { piece } = input;
     const adapter = await loadPiece(input);
+    const initial = officePieceRoute({ piece, hash: currentRoute() });
+    const declaredPieces = input.page.assets.flatMap(path => /\/([a-z-]+)\/page\.(?:js|mjs)$/u.exec(path)?.[1] ?? []);
     return mount({ root: input.root, invoke: adapter.invoke }, {
-        locale: input.locale, initial: officePieceRoute({ piece, hash: currentRoute() }),
-        disabledPieces: ['docs', 'slides', 'spreadsheets', 'pdf', 'export', 'notes', 'stickies'].filter(name => name !== piece),
-        loaders: { [piece]: async () => adapter },
+        locale: input.locale, initial, disabledPieces: declaredPieces.filter(name => name !== initial.piece),
+        loaders: { [initial.piece]: async () => adapter },
     });
 }
 
@@ -47,7 +50,7 @@ async function loadPiece(input: PieceConnection & { piece: OfficePiece }) {
         const { connectPdf } = await import('./office-pdf.js');
         return connectPdf(input);
     }
-    if (input.piece === 'spreadsheets') {
+    if (input.piece === 'spreadsheet') {
         const { connectSpreadsheets } = await import('./office-spreadsheets.js');
         return connectSpreadsheets(input);
     }
@@ -56,7 +59,7 @@ async function loadPiece(input: PieceConnection & { piece: OfficePiece }) {
 }
 
 export async function importOfficePage<T>({ host, page, piece, name }: Pick<PieceConnection, 'host' | 'page'> & { piece: OfficePiece; name: string }) {
-    const path = officePageAsset({ assets: page.assets, module: piece + '/page' });
+    const path = officePageAsset({ assets: page.assets, module: officePaths[piece].slice(1) + '/page' });
     if (!path) throw new Error('The Office fragment does not declare the ' + piece + ' page.');
     return exported<T>({ module: await host.importModule({ path }), name });
 }
