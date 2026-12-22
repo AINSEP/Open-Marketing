@@ -28,6 +28,7 @@ import { loadBundledScheduler } from './scheduler-package.js';
 import { loadBundledCalendar } from './calendar-package.js';
 import { loadBundledOffice } from './office-package.js';
 import { createWebReader } from './web-reader.js';
+import { createOutboundTiming, type OutboundTiming } from '../observability/outbound.js';
 import { processChannel } from './desktop-bridge.js';
 import { serveSignInLinks, stopWithLauncher } from './sign-in-channel.js';
 import { localFailure, localStateRoot, readLocalFile, type LocalFilesystem } from './local-auth.js';
@@ -64,28 +65,30 @@ const connectorHttpMethod = z.enum(['GET', 'POST', 'DELETE']).optional();
  * Paths are supplied by composition, independent of cwd; no resource is opened by this factory.
  * @example const io = createNodeBootIo({ projectRoot, studioRoot, ready });
  */
-export function createNodeBootIo(required: { projectRoot: string; studioRoot: string; ready: ServerBootIo['ready'] }, optional: { studioDevUrl?: string; mediaShareFetch?: typeof fetch } = {}): ServerBootIo {
+export function createNodeBootIo(required: { projectRoot: string; studioRoot: string; ready: ServerBootIo['ready'] }, optional: { studioDevUrl?: string; mediaShareFetch?: typeof fetch; outbound?: OutboundTiming } = {}): ServerBootIo {
     const require = createRequire(import.meta.url);
+    const outbound = optional.outbound ?? createOutboundTiming();
+    const timedFetch = outbound.wrap({ fetch });
     const connectorClient = createHttpClient({ ...createNodeGuardedHttpPorts({}), userAgent: 'Open-Marketing', policy: {
         allowedSchemes: ['https'], denyPrivateAddresses: true, devHostAllowlist: [], maxRedirects: 0,
         connectTimeoutMs: 15000, maxResponseBytes: 4 * 1024 * 1024, maxDecompressedBytes: 4 * 1024 * 1024,
     } });
-    const connectorExchange = createNodeFederationEffects({ stdio: input => new StdioClientTransport(input), fetch: (input, init) =>
+    const connectorExchange = createNodeFederationEffects({ stdio: input => new StdioClientTransport(input), fetch: outbound.wrap({ fetch: (input, init) =>
         guardedFetch({ client: connectorClient, url: String(input), timeoutMs: 15000 }, {
             method: connectorHttpMethod.parse(init?.method), headers: init?.headers,
             body: typeof init?.body === 'string' ? init.body : undefined, signal: init?.signal ?? undefined, redirect: 'error',
-        }) }).exchange;
-    return { ...required, connectorFederationExchange: connectorExchange, fs, memoryFiles: fs, importFiles: createNodeGuardedReaderFilesystem({}), ...(optional.studioDevUrl ? { studioAsset: createStudioDevProxy({ devUrl: optional.studioDevUrl, fetch }) } : {}), createNodeListener, openSqlite: ({ path }) => new Database(path), loadPluginModule,
+        }) }) }).exchange;
+    return { ...required, outbound, connectorFederationExchange: connectorExchange, fs, memoryFiles: fs, importFiles: createNodeGuardedReaderFilesystem({}), ...(optional.studioDevUrl ? { studioAsset: createStudioDevProxy({ devUrl: optional.studioDevUrl, fetch }) } : {}), createNodeListener, openSqlite: ({ path }) => new Database(path), loadPluginModule,
         randomToken: () => randomBytes(32).toString('hex'),
         addonEffects: input => createNodeAddonEffects({ ...input, loadModule: loadAddonModule }),
         addonYaml: { read: readAddonYaml }, oauth: createOAuthHttp({}),
         web: createWebReader({ loadSearch: () => loadPluginModule({ moduleUrl: pathToFileURL(require.resolve('@jini-ai/agent-plugins/web-search/search.mjs')).href }) }),
-        connectorRegistryFetch: ({ url, signal }) => fetch(url, { signal, redirect: 'error' }),
-        mediaSharePlugins: ({ env }) => loadMediaSharePlugins({ ...required, env, fetch: optional.mediaShareFetch ?? fetch,
+        connectorRegistryFetch: ({ url, signal }) => timedFetch(url, { signal, redirect: 'error' }),
+        mediaSharePlugins: ({ env }) => loadMediaSharePlugins({ ...required, env, fetch: optional.mediaShareFetch ?? timedFetch,
             entries: ({ path }) => fs.readdir(path), read: async ({ path }) => Buffer.from(await readLocalFile({ fs, path, maxBytes: 4096 })).toString('utf8'),
             registryJson: ({ path }) => require(path) as unknown, load: loadPluginModule }),
-        addonFederation: createNodeFederationEffects({ fetch, stdio: input => new StdioClientTransport(input) }),
-        agentPlugins: { fetch, loadModule: loadPluginModule,
+        addonFederation: createNodeFederationEffects({ fetch: timedFetch, stdio: input => new StdioClientTransport(input) }),
+        agentPlugins: { fetch: timedFetch, loadModule: loadPluginModule,
             async moduleDigest({ moduleUrl }) { return createHash('sha256').update(await readLocalFile({ fs, path: fileURLToPath(moduleUrl), maxBytes: 8388608 })).digest('hex'); },
             async wait(input, options) {
             if (!Number.isInteger(input.milliseconds) || input.milliseconds < 0 || input.milliseconds > 60000)
@@ -187,7 +190,10 @@ async function createMaster(required: { fs: LocalFilesystem; configuration: Keyr
 async function main(): Promise<void> {
     const clock: ClockPort = { now: () => Date.now() };
     const ids = { next: () => randomUUID() };
-    const observer = createLogObserver({ clock, write: ({ text }) => { process.stderr.write(text); } });
+    const outbound = createOutboundTiming();
+    // The desktop app keeps stderr as its server log; everywhere else log services read stdout.
+    const logs = process.env.OM_DESKTOP_PID ? process.stderr : process.stdout;
+    const observer = createLogObserver({ clock, write: ({ text }) => { logs.write(text); } }, { activeIds: outbound.activeIds });
     let stopping = false;
     let owned: BootedServer | undefined;
     let stopSignInLinks = () => {};
@@ -211,7 +217,7 @@ async function main(): Promise<void> {
         studioRoot: fileURLToPath(new URL('../../../studio/dist/', import.meta.url)), ready(value) {
             if (stopping) throw new Error('Startup cancelled');
             process.stdout.write('OM_READY ' + JSON.stringify(value) + '\n');
-        } }, { studioDevUrl: devUrl.value });
+        } }, { studioDevUrl: devUrl.value, outbound });
     const channel = processChannel({ process });
     // The browser launcher uses the channel for sign-in links only; it has no in-app browser to drive.
     const desktop = launcher ? undefined : channel;

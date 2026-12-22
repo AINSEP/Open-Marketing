@@ -14,7 +14,9 @@ import { createErrorCatalog } from '@jini-ai/core/errors/catalog';
 import { mintToolErrorId } from '@jini-ai/core/errors/error-id';
 import { createErrorReporter } from '@jini-ai/core/errors/reporter';
 import { createConsoleLogger } from '@jini-ai/core/primitives';
+import { combineObservabilityPorts } from '@jini-ai/diagnostics/observability';
 import { createTracker } from '@jini-ai/diagnostics/observability/node';
+import { createSpanOverrides, type SpanOverrides } from '../observability/span-overrides.js';
 import { createPluginContributionCapture, createPluginContributionRegistry, createPluginProviderHost } from '@jini-ai/plugins/host';
 import type { PluginProviderLease } from '@jini-ai/plugins/host';
 import type { ClockPort } from '@open-marketing/contracts';
@@ -34,9 +36,10 @@ const traceEnv = z.object({
 const metadataLimits = { capture: 'metadata', maxAgeMs: 14 * 24 * 60 * 60 * 1000, maxBytes: 50 * 1024 * 1024 } as const;
 
 export function traceConfiguration({ env, appDb }: { env: Readonly<Record<string, string | undefined>>; appDb: string }) {
+    if (env.OM_TRACE === 'off') return { ok: true as const, value: undefined };
     // Full capture stays limited to development and test. Metadata capture is safe for any launch.
     const allowed = env.NODE_ENV === 'development' || env.NODE_ENV === 'test' || env.OM_TRACE_CAPTURE === 'metadata';
-    if (!allowed || env.OM_TRACE_PATH === undefined) return { ok: true as const, value: undefined };
+    if (!allowed || env.OM_TRACE_PATH === undefined) return { ok: true as const, value: defaultTrace({ env, appDb }) };
     const parsed = traceEnv.safeParse(env);
     if (!parsed.success) return localFailure<never>({ code: 'invalid_input', message: 'Invalid SQLite trace environment' });
     const path = resolve(parsed.data.OM_TRACE_PATH);
@@ -46,6 +49,12 @@ export function traceConfiguration({ env, appDb }: { env: Readonly<Record<string
     // One fixed commit tag keeps age pruning covering rows written by earlier releases.
     const commit = parsed.data.OM_TRACE_COMMIT ?? (capture === 'metadata' ? 'release' : undefined);
     return { ok: true as const, value: { path, scenario, commit, capture } };
+}
+
+/** Timing is recorded on every launch, beside the app database. Test runs record only where they ask to. */
+function defaultTrace({ env, appDb }: { env: Readonly<Record<string, string | undefined>>; appDb: string }) {
+    if (env.NODE_ENV === 'test' || env.VITEST !== undefined) return undefined;
+    return { path: join(dirname(appDb), 'observability.sqlite'), scenario: 'default', commit: 'release', capture: 'metadata' as const };
 }
 
 function canonicalPath({ path }: { path: string }): string {
@@ -117,14 +126,20 @@ const pluginModule = z.object({ default: z.object({ definition: z.object({
     setup: z.custom<Setup>(value => typeof value === 'function'),
 }) }) });
 
-async function sqliteTraceContributions({ loadModule }: { loadModule: LoadModule }) {
-    const manifestPath = createRequire(import.meta.url).resolve('@jini-ai/provider-plugins/observability-sqlite-trace');
-    const manifest = manifestSchema.parse(JSON.parse(readFileSync(manifestPath, 'utf8')));
+function sqliteTraceContributions({ loadModule }: { loadModule: LoadModule }) {
+    return providerContributions({ loadModule, id: pluginId, schema: manifestSchema });
+}
+
+/** One bundled Jini provider plugin, admitted only when its entry matches the manifest digest. */
+export async function providerContributions(required: { loadModule: LoadModule; id: string;
+    schema: z.ZodType<{ version: string; integrity: Readonly<Record<string, string>> }> }) {
+    const manifestPath = createRequire(import.meta.url).resolve('@jini-ai/provider-plugins/' + required.id);
+    const manifest = required.schema.parse(JSON.parse(readFileSync(manifestPath, 'utf8')));
     const entry = join(dirname(manifestPath), entryName);
     const digest = 'sha256-' + createHash('sha256').update(readFileSync(entry)).digest('hex');
-    if (digest !== manifest.integrity[entryName]) throw new Error(pluginId + ': server/index.mjs does not match its manifest digest');
-    const plugin = pluginModule.parse(await loadModule({ moduleUrl: pathToFileURL(entry).href })).default;
-    const capture = createPluginContributionCapture({ manifest });
+    if (digest !== manifest.integrity[entryName]) throw new Error(required.id + ': server/index.mjs does not match its manifest digest');
+    const plugin = pluginModule.parse(await required.loadModule({ moduleUrl: pathToFileURL(entry).href })).default;
+    const capture = createPluginContributionCapture({ manifest: manifest as unknown as Parameters<typeof createPluginContributionCapture>[0]['manifest'] });
     await plugin.definition.setup({ providers: capture.providers });
     const registry = createPluginContributionRegistry({});
     // The headless plugin claims only providers. Sealing never creates a tool or invocation SDK.
@@ -132,7 +147,7 @@ async function sqliteTraceContributions({ loadModule }: { loadModule: LoadModule
     return { registry, version: manifest.version };
 }
 
-function hasMethods({ port, methods }: { port: unknown; methods: readonly string[] }): boolean {
+export function hasMethods({ port, methods }: { port: unknown; methods: readonly string[] }): boolean {
     return typeof port === 'object' && port !== null && methods.every(name => typeof Reflect.get(port, name) === 'function');
 }
 
@@ -148,12 +163,21 @@ type TraceInput = NonNullable<Extract<ReturnType<typeof traceConfiguration>, { o
 
 interface SqliteTrace {
     tracker: Tracker; assistant: AssistantTraceHost; dispose(): Promise<void>;
+    /** The local store itself, for spans recorded with their own ids and times. */
+    local: { port: ObservabilityPort; overrides: SpanOverrides; path: string };
 }
 
 type TraceBinding = {
     config?: TraceInput; openSqlite: OpenSqlite; loadModule?: LoadModule; appDb: string; projectRoot: string; clock: ClockPort;
     env: Readonly<Record<string, string | undefined>>; ownerToken: string; sessionTokens: readonly string[];
+    /** Further sinks that receive the same spans as the local store. */
+    fanOut?: readonly ObservabilityPort[];
 };
+
+/** A failing sink is skipped; the others and the request carry on. */
+export function fanOut({ local, others = [] }: { local: ObservabilityPort; others?: readonly ObservabilityPort[] }): ObservabilityPort {
+    return others.length ? combineObservabilityPorts({ ports: [local, ...others] }) : local;
+}
 
 /** A development trace that cannot start stops the boot. The always-on log never does. */
 export async function bindSqliteTrace(required: TraceBinding): Promise<SqliteTrace | undefined> {
@@ -189,6 +213,7 @@ async function openSqliteTrace(required: TraceBinding & { config: TraceInput }):
     const codesOnly = capture === 'metadata';
     const input = { path, app: 'open-marketing', scenario, commit, ...(codesOnly ? metadataLimits : {}) };
     const factoryOptions = { open, exactSecrets, onFailure };
+    const overrides = createSpanOverrides({ now: () => required.clock.now({}) });
     let ai: PluginProviderLease | undefined;
     let obs: PluginProviderLease | undefined;
     async function dispose() {
@@ -197,11 +222,13 @@ async function openSqliteTrace(required: TraceBinding & { config: TraceInput }):
     }
     try {
         ai = await providerHost.initialize({ contract: 'ai_trace', id: providerId, input }, { factoryOptions });
-        obs = await providerHost.initialize({ contract: 'observability', id: providerId, input }, { factoryOptions });
+        obs = await providerHost.initialize({ contract: 'observability', id: providerId, input },
+            { factoryOptions: { ...factoryOptions, ...overrides.factoryOptions } });
         if (!ai || !obs) throw new Error('SQLite trace provider leases unavailable');
         const sink = ai.port as AiTraceSink;
         const provider = obs.port as ObservabilityPort;
-        const observability = codesOnly ? withoutErrorText({ port: provider }) : provider;
+        const local = codesOnly ? withoutErrorText({ port: provider }) : provider;
+        const observability = fanOut({ local, others: required.fanOut });
         const reporter = createErrorReporter({
             ids: { newId: () => mintToolErrorId({ randomHex: ({ bytes }) => randomBytes(bytes).toString('hex') }) },
             clock: { nowMs: () => required.clock.now({}) }, logger, catalog: createErrorCatalog({ sentences: [], scopes: [] }),
@@ -209,7 +236,7 @@ async function openSqliteTrace(required: TraceBinding & { config: TraceInput }):
         }, { redaction: { exactSecrets } });
         const tracker = createTracker({ observability });
         const assistant = createAssistantTrace({ ...required, codesOnly, exactSecrets, sink, observability, reporter, onFailure });
-        return { tracker, assistant, dispose };
+        return { tracker, assistant, dispose, local: { port: local, overrides, path: resolve(path) } };
     } catch (error) {
         await dispose();
         throw error;

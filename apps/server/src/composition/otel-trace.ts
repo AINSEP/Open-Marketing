@@ -1,0 +1,51 @@
+/** Optional export through the bundled OpenTelemetry provider plugin, configured only by the standard
+ * OTEL_* settings. Core names no service: any OTLP endpoint works. */
+import type { ObservabilityPort } from '@jini-ai/core/contracts/observability';
+import { createConsoleLogger } from '@jini-ai/core/primitives';
+import { observabilityProviderContract } from '@jini-ai/diagnostics/observability';
+import { createAsyncLocalSpanScope } from '@jini-ai/diagnostics/observability/node';
+import { createPluginProviderHost } from '@jini-ai/plugins/host';
+import { z } from 'zod';
+import { hasMethods, providerContributions } from './sqlite-trace.js';
+
+type Env = Readonly<Record<string, string | undefined>>;
+const pluginId = 'observability-opentelemetry';
+const manifestSchema = z.looseObject({ id: z.literal(pluginId), version: z.string().min(1),
+    integrity: z.record(z.string(), z.string().regex(/^sha256-[0-9a-f]{64}$/)) });
+const text = z.string().trim().min(1).max(4096).optional().catch(undefined);
+const otelEnv = z.object({ OTEL_EXPORTER_OTLP_ENDPOINT: text, OTEL_EXPORTER_OTLP_TRACES_ENDPOINT: text,
+    OTEL_EXPORTER_OTLP_HEADERS: text, OTEL_SERVICE_NAME: text });
+
+/** Undefined when no endpoint is set, which is the default: nothing leaves this computer. */
+export function otelSettings({ env }: { env: Env }) {
+    const parsed = otelEnv.parse(env);
+    const endpoint = parsed.OTEL_EXPORTER_OTLP_ENDPOINT;
+    const tracesEndpoint = parsed.OTEL_EXPORTER_OTLP_TRACES_ENDPOINT;
+    if (!endpoint && !tracesEndpoint) return undefined;
+    return { ...(endpoint ? { endpoint } : {}), ...(tracesEndpoint ? { tracesEndpoint } : {}),
+        ...(parsed.OTEL_EXPORTER_OTLP_HEADERS ? { headers: parsed.OTEL_EXPORTER_OTLP_HEADERS } : {}),
+        serviceName: parsed.OTEL_SERVICE_NAME ?? 'open-marketing' };
+}
+
+/** A broken exporter or setting is one warning; it never stops the server.
+ * @example const exporter = await bindOtelTrace({ env, loadModule }); */
+export async function bindOtelTrace(required: { env: Env; loadModule?: Parameters<typeof providerContributions>[0]['loadModule'] }):
+    Promise<{ port: ObservabilityPort; dispose(): Promise<void> } | undefined> {
+    const settings = otelSettings(required);
+    if (!settings || !required.loadModule) return undefined;
+    const logger = createConsoleLogger({ prefix: '[telemetry export]' });
+    const warn = () => logger.warn({ message: 'Telemetry export is unavailable' });
+    try {
+        const { registry } = await providerContributions({ loadModule: required.loadModule, id: pluginId, schema: manifestSchema });
+        const host = createPluginProviderHost({ contributions: registry, contracts: [{ contract: 'observability',
+            validate: ({ provider }) => hasMethods({ port: provider, methods: ['trackOperation', 'trackOutboundCall', 'reportError'] }) ? undefined : 'expected an observability port' }] },
+        { onError: warn });
+        const lease = await host.initialize({ contract: 'observability', id: 'opentelemetry', input: settings }, { factoryOptions: {
+            context: observabilityProviderContract.context, scope: createAsyncLocalSpanScope({}), exportEnabled: true } });
+        if (!lease) { warn(); return undefined; }
+        return { port: lease.port as ObservabilityPort, async dispose() {
+            await lease.dispose({}).catch(warn);
+            await host.dispose({});
+        } };
+    } catch { warn(); return undefined; }
+}

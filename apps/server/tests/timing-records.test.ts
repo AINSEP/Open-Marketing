@@ -1,0 +1,126 @@
+import Database from 'better-sqlite3';
+import { describe, expect, it, vi } from 'vitest';
+import { createNoopTracker } from '@jini-ai/diagnostics/observability';
+import { createNoopObservabilityPort } from '@jini-ai/core/contracts/observability';
+import { observabilitySummarySchema, traceDetailSchema } from '@open-marketing/contracts';
+import { createLogObserver } from '../src/composition/log-observer.js';
+import { otelSettings } from '../src/composition/otel-trace.js';
+import { handleObservabilityRequest } from '../src/inbound/observability.js';
+import { describeStatement, timeDatabase } from '../src/observability/database-timing.js';
+import { createTraceReader, percentile } from '../src/observability/reader.js';
+import { routeLabel } from '../src/observability/route-label.js';
+import { createObservabilityService } from '../src/observability/service.js';
+import { createTiming, parseTraceparent } from '../src/observability/timing.js';
+
+const traceId = '4bf92f3577b34da6a3ce929d0e0e4736';
+const traceparent = '00-' + traceId + '-00f067aa0ba902b7-01';
+
+describe('route labels', () => {
+    it('keeps ids, queries and asset names out of labels', () => {
+        expect(routeLabel({ method: 'GET', path: '/api/observability/traces/' + traceId })).toBe('GET /api/observability/traces/:traceId');
+        expect(routeLabel({ method: 'GET', path: '/assets/index-a1b2.js' })).toBe('GET /:studioAsset');
+        expect(routeLabel({ method: 'POST', path: '/private/person@example.test' })).toBe('POST unmatched');
+    });
+});
+
+describe('statements', () => {
+    it('reads keywords only', () => {
+        expect(describeStatement("SELECT secret FROM lead WHERE email='person@example.test'")).toEqual({ operation: 'select', table: 'lead' });
+    });
+
+    it('times each run without changing the result', () => {
+        const native = new Database(':memory:');
+        const sink = vi.fn();
+        timeDatabase({ native, sink });
+        native.prepare('CREATE TABLE item (id INTEGER)').run();
+        native.prepare('INSERT INTO item (id) VALUES (?)').run(1);
+        expect(native.prepare('SELECT id FROM item').all()).toEqual([{ id: 1 }]);
+        expect(sink).toHaveBeenLastCalledWith(expect.objectContaining({ failed: false }));
+        expect(sink.mock.lastCall![0].describe()).toEqual({ operation: 'select', table: 'item' });
+        native.close();
+    });
+});
+
+describe('timing', () => {
+    it('accepts only a well formed traceparent', () => {
+        expect(parseTraceparent(traceparent)).toEqual({ traceId, spanId: '00f067aa0ba902b7' });
+        expect(parseTraceparent('00-' + '0'.repeat(32) + '-00f067aa0ba902b7-01')).toBeUndefined();
+    });
+
+    it('accepts no browser span when nothing is stored locally', () => {
+        const timing = createTiming({ tracker: createNoopTracker({}), port: createNoopObservabilityPort({}) });
+        expect(timing.browser({ spans: [{ name: 'page.open', label: '/', startedAt: 1, durationMs: 2, outcome: 'ok', traceparent }] })).toBe(0);
+    });
+});
+
+function spans(): Database.Database {
+    const db = new Database(':memory:');
+    db.exec(`CREATE TABLE spans (trace_id TEXT, span_id TEXT, parent_span_id TEXT, kind TEXT, name TEXT, started_at INTEGER,
+        ended_at INTEGER, outcome TEXT, failed INTEGER, attributes TEXT)`);
+    const add = db.prepare('INSERT INTO spans VALUES (?,?,NULL,\'operation\',?,?,?,\'ok\',?,?)');
+    for (let index = 1; index <= 100; index += 1)
+        add.run(traceId, String(index).padStart(16, '0'), 'http GET /api/status', 1000, 1000 + index, index > 98 ? 1 : 0, JSON.stringify({ 'om.label': 'GET /api/status' }));
+    return db;
+}
+
+describe('reader', () => {
+    it('uses nearest rank percentiles', () => {
+        expect(percentile({ sorted: [1, 2, 3, 4], rank: 50 })).toBe(2);
+        expect(percentile({ sorted: [], rank: 99 })).toBe(0);
+    });
+
+    it('groups stored spans with counts, failures and the slowest traces', async () => {
+        const db = spans();
+        const reader = createTraceReader({ open: () => db, now: () => 2000 });
+        const summary = await reader.summary({ window: '1h' });
+        expect(summary.groups).toEqual([expect.objectContaining({ name: 'http', label: 'GET /api/status', count: 100, failures: 2,
+            p50Ms: 50, p90Ms: 90, p95Ms: 95, p99Ms: 99 })]);
+        expect(summary.groups[0]!.slowest[0]).toMatchObject({ traceId, durationMs: 100, failed: true });
+        expect(reader.trace({ traceId }).spans).toHaveLength(100);
+        reader.close();
+    });
+
+    it('reads back a span longer than the browser input limit', async () => {
+        const db = spans();
+        db.prepare("INSERT INTO spans VALUES (?,?,NULL,'operation','job.run',?,?,'ok',0,'{}')").run(traceId, 'f'.repeat(16), 1000, 7_201_000);
+        const reader = createTraceReader({ open: () => db, now: () => 8_000_000 });
+        const summary = observabilitySummarySchema.parse(await reader.summary({ window: '24h' }));
+        expect(summary.groups[0]).toMatchObject({ name: 'job.run', p99Ms: 7_200_000 });
+        expect(traceDetailSchema.parse(reader.trace({ traceId })).spans).toContainEqual(expect.objectContaining({ durationMs: 7_200_000 }));
+        reader.close();
+    });
+});
+
+describe('owner endpoints', () => {
+    const service = createObservabilityService({ timing: createTiming({ tracker: createNoopTracker({}), port: createNoopObservabilityPort({}) }), now: () => 5 });
+    const call = ({ method, path, body, query }: { method: string; path: string; body?: unknown; query?: Record<string, string> }) =>
+        handleObservabilityRequest({ services: { observability: service }, request: { method, path, query, headers: {},
+            readBody: async () => ({ ok: true, value: body }) } as never });
+
+    it('answers with no records when there is no local store', async () => {
+        expect((await call({ method: 'GET', path: '/api/observability/summary' })).body)
+            .toEqual({ ok: true, value: { window: '24h', from: 5, to: 5, recording: false, truncated: false, groups: [] } });
+        expect((await call({ method: 'GET', path: '/api/observability/traces/' + traceId })).status).toBe(200);
+    });
+
+    it('refuses unknown windows and malformed browser spans', async () => {
+        expect((await call({ method: 'GET', path: '/api/observability/summary', query: { window: '1y' } })).status).toBe(400);
+        expect((await call({ method: 'POST', path: '/api/observability/browser-spans', body: { spans: [{ name: 'other' }] } })).status).toBe(400);
+    });
+});
+
+describe('export and logs', () => {
+    it('sends nothing until an endpoint is set', () => {
+        expect(otelSettings({ env: {} })).toBeUndefined();
+        expect(otelSettings({ env: { OTEL_EXPORTER_OTLP_ENDPOINT: 'http://127.0.0.1:4318' } }))
+            .toEqual({ endpoint: 'http://127.0.0.1:4318', serviceName: 'open-marketing' });
+    });
+
+    it('writes one JSON line carrying the running trace', () => {
+        const lines: string[] = [];
+        const observer = createLogObserver({ clock: { now: () => 0 }, write: ({ text }) => { lines.push(text); } },
+            { activeIds: () => ({ traceId, spanId: '00f067aa0ba902b7' }) });
+        observer.observe({ operation: 'server.boot', outcome: 'failed' } as never);
+        expect(JSON.parse(lines[0]!)).toMatchObject({ time: '1970-01-01T00:00:00.000Z', level: 'error', message: 'server.boot failed', traceId, spanId: '00f067aa0ba902b7' });
+    });
+});

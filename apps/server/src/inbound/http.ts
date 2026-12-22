@@ -1,4 +1,5 @@
 /** Node transport only: bounded metadata/body reads, static studio assets, explicit lifecycle. */
+import { browserSpanBatchMaxBytes, observabilityBrowserSpansPath } from '@open-marketing/contracts';
 import { addAbortListener } from 'node:events';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { readBoundedBody } from '@jini-ai/http-kit/node-bridge';
@@ -70,6 +71,7 @@ function bodyLimit(required: { path: string; query: Record<string, string> }): n
     if (required.path === '/api/attachments' && required.query.name !== undefined) return attachmentLimit({ name: required.query.name, kind: required.query.kind });
     if (required.path === '/api/media/upload') return libraryUploadBodyLimit;
     if (required.path === '/api/dev/events') return 2048;
+    if (required.path === observabilityBrowserSpansPath) return browserSpanBatchMaxBytes;
     if (required.path === '/api/addons/v1/install') return addonFolderJsonMaxBytes;
     if (/^\/api\/agent\/v1\/runs\/[^/]+\/events$/.test(required.path)) return fileToolOutputMaxBytes + ordinaryJsonMaxBytes;
     return required.path.startsWith('/api/agent/v1/model/') ? modelBrokerMaxBytes : ordinaryJsonMaxBytes;

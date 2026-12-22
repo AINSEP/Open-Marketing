@@ -273,14 +273,14 @@ function assertCorrelatedSpans({ path, runId, ownerToken }: { path: string; runI
     try {
         const rows = db.prepare('SELECT name, trace_id, span_id, parent_span_id, outcome, attributes FROM spans ORDER BY rowid').all() as SpanRow[];
         const run = db.prepare('SELECT trace_id FROM runs WHERE run_id=?').get(runId) as { trace_id: string };
-        const spans = rows.filter(row => row.trace_id === run.trace_id && !row.name.startsWith('server.http.'));
+        const spans = rows.filter(row => row.trace_id === run.trace_id && !row.name.startsWith('http ') && !row.name.startsWith('server.boot') && row.name !== 'db.query');
         expect(spans.map(row => [row.name, row.outcome])).toEqual([
             ['server.assistant.run', 'succeeded'], ['server.tool.approval', 'completed'], ['server.tool.call', 'completed'],
             ['server.tool.call', 'completed'], ['server.plugin.call', 'completed'],
         ]);
         expect(spans.map(row => JSON.parse(row.attributes))).toEqual(spans.map(() => ({ ...traceIdentity, 'om.run_id': runId })));
         const ingress = rows.find(row => row.span_id === spans[0].parent_span_id);
-        expect(ingress).toMatchObject({ name: 'server.http.owner', trace_id: run.trace_id });
+        expect(ingress).toMatchObject({ name: expect.stringMatching(/^http POST /), trace_id: run.trace_id });
         expect(spans.map(row => row.parent_span_id)).toEqual([ingress?.span_id, spans[0].span_id, spans[0].span_id, spans[0].span_id, spans[3].span_id]);
         const attributes = JSON.stringify(rows.map(row => JSON.parse(row.attributes)));
         for (const value of [personal, secret, rawVendor, pluginToken, ownerToken]) expect(attributes).not.toContain(value);

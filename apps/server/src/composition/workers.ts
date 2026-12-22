@@ -1,4 +1,6 @@
 /** One bounded host loop over the existing jobs outbox, with acceptance registered before start. */
+import { timedJob } from '../observability/jobs.js';
+import type { Timing } from '../observability/timing.js';
 import { createSerialPump } from '@jini-ai/infra/events/outbox';
 import type { SchedulerPort } from '@jini-ai/daemon/scheduler';
 import type { bindOrganicSchedules } from './organic-schedules.js';
@@ -224,7 +226,7 @@ function registerWorkers(required: Parameters<typeof createFormWorkers>[0] & { r
         } }] : []),
     ];
     for (const entry of entries) {
-        const registered = required.registry.register({ name: entry.name, handler: { handle: entry.handle, handleClaim: entry.handleClaim, async dispose() {} } });
+        const registered = required.registry.register({ name: entry.name, handler: { ...timedJob({ name: entry.name, handler: { handle: entry.handle, handleClaim: entry.handleClaim } }, { job: required.jobSpan }), async dispose() {} } });
         if (!registered.ok) throw new Error('Worker registration failed: ' + entry.name);
     }
     registerConversion(required);
@@ -232,10 +234,10 @@ function registerWorkers(required: Parameters<typeof createFormWorkers>[0] & { r
 /** Register a lease-owning conversion handler only when its committed evidence loader is bound.
  * A3 owns dispatch-start, consent and completion; no ordinary transport may send this job.
  * @complexity O(1) time/space registration; one bounded load and dispatch per claim. */
-function registerConversion(required: Pick<Parameters<typeof createFormWorkers>[0], 'conversions' | 'observer'> & { registry: JobHandlerRegistry }): void {
+function registerConversion(required: Pick<Parameters<typeof createFormWorkers>[0], 'conversions' | 'observer' | 'jobSpan'> & { registry: JobHandlerRegistry }): void {
     const { conversions } = required;
     if (!conversions) return;
-    const registered = required.registry.register({ name: 'measure.conversion', handler: {
+    const handler: Pick<JobHandler, 'handle' | 'handleClaim'> = {
         async handle() { return { kind: 'failure', classification: 'unknown' }; },
         async handleClaim(claim, options) {
             const { subjectId, eventId, deliveryId } = conversionPayloadSchema.parse(claim.job.payload);
@@ -251,8 +253,9 @@ function registerConversion(required: Pick<Parameters<typeof createFormWorkers>[
             observe({ observer: required.observer, context: claim.context, outcome: result.ok ? 'conversion_dispatched' : result.error.code });
             return result;
         },
-        async dispose() {},
-    } });
+    };
+    const registered = required.registry.register({ name: 'measure.conversion', handler: {
+        ...timedJob({ name: 'measure.conversion', handler }, { job: required.jobSpan }), async dispose() {} } });
     if (!registered.ok) throw new Error('Worker registration failed: measure.conversion');
 }
 /** Timer-free creation and registration; admission stays scoped to enabled handlers, stop cancels scheduling,
@@ -274,6 +277,7 @@ export function createFormWorkers(required: {
     };
     organicSchedules?: Pick<ReturnType<typeof bindOrganicSchedules>, 'offerReview'>;
     forms: Pick<ReturnType<typeof bindForms>, 'accept'>; schedule: SchedulerPort['schedule'];
+    jobSpan?: Timing['job'];
 }) {
     const registry = createJobHandlerRegistry({ maxHandlers: 10, maxActive: 1 });
     const repo = createSqlJobRepo({ database: required.unit, clock: required.clock, ids: required.ids, retryPolicy: formRetryPolicy });

@@ -1,11 +1,11 @@
 {
   "id": "90",
-  "why": "Read the current workspace, its Studio status and local Developer diagnostics.",
+  "why": "Read the current workspace, its Studio status, local Developer diagnostics and timings.",
   "guards": "Read-only fixture run. Developer ingestion uses a fixed, harmless owner event and the diagnostics report process names only.",
   "surfaces": ["web"],
   "live": false,
   "seed": [{"do": "api", "path": "/api/dev/events", "body": {"kind": "product", "name": "screen.viewed", "at": 1000, "screen": "settings"}}],
-  "steps": [{"do": "prompt", "text": "Read the current workspace, its Studio status and local Developer diagnostics."}],
+  "steps": [{"do": "prompt", "text": "Read the current workspace, its Studio status and local Developer diagnostics, including how long things took."}],
   "modelTurns": [
     {
       "calls": [
@@ -14,6 +14,7 @@
         {"name": "execute_readonly_delegated_tool", "input": {"toolId": "om_status", "input": {}}},
         {"name": "execute_readonly_delegated_tool", "input": {"toolId": "om_studio_snapshot", "input": {}}},
         {"name": "execute_readonly_delegated_tool", "input": {"toolId": "om_diagnostics_memory_get", "input": {}}},
+        {"name": "execute_readonly_delegated_tool", "input": {"toolId": "om_observability_summary", "input": {"window": "1h"}}},
         {"name": "execute_readonly_delegated_tool", "input": {"toolId": "om_dev_events_list", "input": {}}},
         {"name": "execute_readonly_delegated_tool", "input": {"toolId": "om_alerts_list", "input": {"limit": 5}}}
       ]
@@ -30,6 +31,7 @@
         "result": {"status": "completed", "output": {"mode": "connected", "allowance": {"daily": {"currency": "USD", "minorUnits": 1000}}}}
       },
       {"name": "om_diagnostics_memory_get", "result": {"status": "completed", "output": {"status": "available"}}},
+      {"name": "om_observability_summary", "result": {"status": "completed", "output": {"window": "1h"}}},
       {"name": "om_dev_events_list", "result": {"status": "completed"}, "receipt": {"status": "completed"}},
       {"name": "om_alerts_list", "result": {"status": "completed", "output": {"items": [], "cursor": null}}}
     ],

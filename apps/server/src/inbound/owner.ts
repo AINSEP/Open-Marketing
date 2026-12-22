@@ -1,4 +1,6 @@
 import { conversationDispositionSchema, conversationMoveSchema } from '@open-marketing/contracts';
+import type { ObservabilityService } from '../observability/service.js';
+import { handleObservabilityRequest } from './observability.js';
 import { matchesRoute } from './route-match.js';
 import { handleAddonRequest } from './addons.js';
 import { handleIntegrationRequest } from './integrations.js';
@@ -75,6 +77,7 @@ export interface OwnerServices {
     tokenPaste?: ReturnType<typeof import('../integration-connection-card.js').createTokenPaste>;
     tools?: OmTools;
     alerts?: Pick<ReturnType<typeof bindAlerts>, 'list' | 'acknowledge'>;
+    observability?: ObservabilityService;
 }
 type OwnerInput = { request: HttpRequest; context: CallContext; services: OwnerServices };
 type CampaignRow = z.infer<typeof routes.campaigns.schema>["items"][number];
@@ -390,6 +393,7 @@ export async function handleOwnerRequest(required: OwnerInput): Promise<HttpResp
         ? required.services.ui.sessions.handle(required) : { status: 503, body: localFailure({ message: 'Frontend transport unavailable' }) };
     if (required.request.path === '/api/tools' || required.request.path.startsWith('/api/tools/')) return ownerToolRequest(required);
     if (required.request.path.startsWith('/api/addons/v1/')) return addonOwnerRequest(required);
+    if (required.request.path.startsWith('/api/observability/')) return handleObservabilityRequest(required);
     switch (required.request.method + ' ' + required.request.path) {
         case 'POST /api/dev/events': return captureEvent(required);
         case 'GET /api/dev/events': return respond({ outcome: required.services.recentEvents

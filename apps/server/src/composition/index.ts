@@ -19,11 +19,14 @@ import { bindSandboxCreative } from './creative.js';
 import { createFederationGenerationHost, type FederationGenerationHost } from './addon-federation-generation.js';
 import type { SandboxImageRenderer } from './creative-sandbox.js';
 import { bindAccountTool } from './account-binding.js';
-import { createNoopTracker } from '@jini-ai/diagnostics/observability';
 import { createWorkTrace } from './work-trace.js';
 import type { Tracker } from '@jini-ai/core/contracts/site/diagnostics-observability';
 import { serverFailureSecrets } from '../failure-detail.js';
-import { bindSqliteTrace, traceConfiguration } from './sqlite-trace.js';
+import { traceConfiguration } from './sqlite-trace.js';
+import { bindObservability, type Observability } from './observability.js';
+import { createBootPhases } from '../observability/timing.js';
+import { timeDatabase } from '../observability/database-timing.js';
+import type { OutboundTiming } from '../observability/outbound.js';
 import { createRecentEvents } from '../recent-events.js';
 import { bindSandboxCampaigns, bindPausedCampaignDeployment, campaignEffectResolver, pausedCampaignPolicy, recordCampaignDeploymentCancel } from './campaigns.js';
 import { bindMediaSharing, provisionMediaShareClients, type ShareRuntime } from './media-sharing.js';
@@ -153,6 +156,8 @@ export function createServerApp(required: { listener: HttpListenerPort; grants: 
  * ready is the only OM_READY sink and is called after migrations, assets and listener are ready.
  */
 export interface ServerBootIo extends HttpEffects {
+    /** Times outbound requests once the trace store is open. */
+    readonly outbound?: OutboundTiming;
     readonly fs: LocalFilesystem;
     readonly importFiles?: GuardedReaderFilesystem;
     readonly memoryFiles?: NoteStoreFilesystemPort;
@@ -198,7 +203,7 @@ export interface BootedServer { readonly studioUrl: string;
     /** For the process that started the server only. Never log or store the returned link. */
     renewSignInLink(required: Record<string, never>): string;
     stop(required: Record<string, never>): Promise<Outcome<void>> }
-interface BootResources { routines?: Awaited<ReturnType<typeof openRoutines>>; trace?: Awaited<ReturnType<typeof bindSqliteTrace>>; recentEvents?: ReturnType<typeof createRecentEvents>; frontend?: FrontendSessions; tools?: OmTools; addons?: ReturnType<typeof bindBootAddons>; native?: Database.Database; app?: LifecyclePort; confirmations?: ConfirmationExchangePort; workers?: ReturnType<typeof createFormWorkers>; privacy?: ReturnType<typeof bindPrivacy>; agent?: ReturnType<typeof createLocalAgent>; browser?: ReturnType<typeof bindBrowser>; stopped?: Promise<Outcome<void>> }
+interface BootResources { routines?: Awaited<ReturnType<typeof openRoutines>>; trace?: Observability; recentEvents?: ReturnType<typeof createRecentEvents>; frontend?: FrontendSessions; tools?: OmTools; addons?: ReturnType<typeof bindBootAddons>; native?: Database.Database; app?: LifecyclePort; confirmations?: ConfirmationExchangePort; workers?: ReturnType<typeof createFormWorkers>; privacy?: ReturnType<typeof bindPrivacy>; agent?: ReturnType<typeof createLocalAgent>; browser?: ReturnType<typeof bindBrowser>; stopped?: Promise<Outcome<void>> }
 
 /** Best-effort low-cardinality lifecycle diagnostics; no credential/token or raw exception details. */
 function observeBoot(required: { observer: ObserverPort; context: CallContext; operation: string; outcome: string }): void {
@@ -264,7 +269,6 @@ function stopResources(required: { resources: BootResources }): Promise<Outcome<
 
 type BootRequestInput = {
     connectorRoutes: ReturnType<typeof composeBootConnectors>['routes'];
-    tracker: Tracker;
     providerSettings?: ProviderReaders;
     request: HttpRequest; auth: ReturnType<typeof createLocalAuth>; localAccess: LocalAccessSettings; listener: NodeHttpListener;
     fs: LocalFilesystem; studioRoot: string; studioAsset?: StudioAssetSource; context: CallContext; services: OwnerServices; integrations: Integrations; ids: IdPort; agent: ReturnType<typeof createLocalAgent>; clock: ClockPort; observer: ObserverPort; model: { credentials: ModelCredentials; upstream: ModelUpstream; exactSecrets?: readonly string[]; usage?: Parameters<typeof handleModelRequest>[0]['usage'] }; publicServices: Omit<Parameters<typeof handlePublicRequest>[0], 'request' | 'context'>;
@@ -274,18 +278,6 @@ type BootRequestInput = {
 function consentReceiptStore(required: { stateRoot: string }) {
     return createConsentFileRecords({ directory: join(required.stateRoot, 'consent-receipts'),
         files: createNodeConsentFiles({ atomicWrite: (input, options) => writeJsonFileAtomicAsync(input, options) }) });
-}
-
-/** Trace one HTTP handler using only trusted owner identity, method and response status.
- * Returns the original response; application errors propagate to the listener's existing 503 boundary.
- * @complexity O(1) instrumentation time/space around one handler invocation; no request data retained.
- */
-function tracedHttp(required: { tracker: Tracker; name: string; userId: string; method: string; run: () => Promise<HttpResponse> }): Promise<HttpResponse> {
-    return required.tracker.trace({ name: required.name, run: async span => {
-        const response = await required.run();
-        span.setOutcome({ outcome: 'responded', failed: response.status >= 500, attributes: { 'http.status_code': response.status } });
-        return response;
-    } }, { attributes: { 'user.id': required.userId, 'http.method': required.method } });
 }
 
 /** Authenticate before bodies and derive owner scope locally. Studio configuration is supplied
@@ -310,9 +302,7 @@ async function handleBootRequest(required: BootRequestInput): Promise<HttpRespon
     const session = required.auth.sessionResponse({ request: required.request, origin });
     if (session) return session;
     if (required.request.path.startsWith('/api/agent/v1/model/')) return handleModelRequest({ request: required.request, grants: required.agent.grants, clock: required.clock, observer: required.observer, trace: required.agent.modelTrace, ...required.model });
-    if (required.request.path.startsWith('/api/agent/')) return tracedHttp({ tracker: required.tracker, name: 'server.http.agent',
-        userId: required.context.scope.ownerId, method: required.request.method,
-        run: () => handleOmRequest({ request: required.request, grants: required.agent.grants, callbacks: required.agent.callbacks, clock: required.clock, tools: required.services.tools, ids: required.ids }) });
+    if (required.request.path.startsWith('/api/agent/')) return handleOmRequest({ request: required.request, grants: required.agent.grants, callbacks: required.agent.callbacks, clock: required.clock, tools: required.services.tools, ids: required.ids });
     return handleAuthenticatedBootRequest({ ...required, origin });
 }
 
@@ -330,8 +320,7 @@ async function handleAuthenticatedBootRequest(required: BootRequestInput & { ori
     if (!required.request.path.startsWith('/api/')) return configuredStudioAsset(required);
     const context = ownerContext({ request: required.request, context: required.context, ids: required.ids });
     return required.connectorRoutes.action({ request: required.request, context, tools: required.services.tools })
-        ?? tracedHttp({ tracker: required.tracker, name: 'server.http.owner', userId: context.scope.ownerId, method: required.request.method,
-        run: () => handleOwnerApi({ request: required.request, context, services: required.services, integrations: required.integrations, providerSettings: required.providerSettings }) });
+        ?? handleOwnerApi({ request: required.request, context, services: required.services, integrations: required.integrations, providerSettings: required.providerSettings });
 }
 
 function handleExternalMcp(required: Pick<BootRequestInput, 'request' | 'services' | 'context' | 'ids'>): Promise<HttpResponse> {
@@ -428,39 +417,41 @@ export async function bootServer(required: {
     const { appDb, toolFaults, trace } = config.value;
     const resources: BootResources = {};
     let context: CallContext | undefined;
-    let phase = 'local credentials';
+    const phases = createBootPhases();
+    let phase = phases.enter({ name: 'local credentials' });
     try {
         const credentials = await provisionLocalOwner({ fs: required.io.fs, stateRoot: config.value.stateRoot, ids: required.ids, randomToken: required.io.randomToken });
         if (!credentials.ok) return credentials;
         context = { scope: { ownerId: credentials.value.ownerId, workspaceId: credentials.value.workspaceId },
             principal: { kind: 'owner', ownerId: credentials.value.ownerId }, correlationId: required.ids.next({}), traceId: required.ids.next({}) };
-        phase = 'studio assets';
+        phase = phases.enter({ name: 'studio assets' });
         const assets = await prepareStudioAssets({ fs: required.io.fs, studioRoot: required.io.studioRoot });
         if (!assets.ok) return assets;
-        phase = 'SQLite migrations';
+        phase = phases.enter({ name: 'SQLite migrations' });
         resources.native = openSqliteConnection({ filePath: appDb,
             open: ({ filePath }) => required.io.openSqlite({ path: filePath }) });
+        timeDatabase({ native: resources.native, sink: input => resources.trace?.timing.query(input) });
         const database = bindServerDatabase({ native: resources.native, context, observer: required.observer });
         await migrateBootConnectorDatabase({ database, clock: required.clock,
             readSql: async ({ path }) => (await readLocalFile({ fs: required.io.fs,
                 path: join(required.io.projectRoot, path), maxBytes: 1048576 })).toString('utf8') });
         await provisionWorkspace({ database: database.workspace, scope: context.scope });
         observeBoot({ ...required, context, operation: 'server.boot.database', outcome: 'ready' });
-        phase = 'local access settings';
+        phase = phases.enter({ name: 'local access settings' });
         const sealFile = localAccessSealFile({ fs: required.io.fs, stateRoot: config.value.stateRoot, randomToken: required.io.randomToken,
             write: input => writeJsonFileAtomicAsync(input, { mode: 0o600, refuseSymlink: true, verifyOwnerOnly: true }) });
         const localAccess = await bindLocalAccessSettings({ db: database.workspace, scope: context.scope, ownerKey: credentials.value.token, sealFile });
-        phase = 'HTTP listener';
+        phase = phases.enter({ name: 'HTTP listener' });
         const preferredPort = await previousHttpPort({ ...config.value, fs: required.io.fs });
         const listener = createNodeHttpListener({ ...config.value, preferredPort, effects: required.io, ids: required.ids, observer: required.observer });
         const bootstrapToken = required.io.randomToken({});
         const studioToken = required.io.randomToken({});
         const mcpToken = required.io.randomToken({});
         const auth = createLocalAuth({ mode: localAccess.mode, clock: required.clock, bootstrapToken, studioToken, mcpToken });
-        phase = 'SQLite trace provider';
-        resources.trace = await bindSqliteTrace({ config: trace, appDb, ownerToken: credentials.value.token, sessionTokens: [bootstrapToken, studioToken, mcpToken],
-            openSqlite: required.io.openSqlite, loadModule: required.io.loadPluginModule, projectRoot: required.io.projectRoot, clock: required.clock, env: required.env });
-        phase = 'HTTP listener';
+        phase = phases.enter({ name: 'SQLite trace provider' });
+        resources.trace = await bindObservability({ config: trace, outbound: required.io.outbound, appDb, ownerToken: credentials.value.token, sessionTokens: [bootstrapToken, studioToken, mcpToken],
+            openSqlite: required.io.openSqlite, loadModule: required.io.loadPluginModule, projectRoot: required.io.projectRoot, clock: required.clock, env: required.env }, { tracker: optional.tracker });
+        phase = phases.enter({ name: 'HTTP listener' });
         const safetyDb: SafetySqlDatabase = database.unit;
         const testSpendBudget = readTestSpendBudget(required);
         const testSelfApproval = testSpendBudget !== undefined;
@@ -488,7 +479,7 @@ export async function bootServer(required: {
             readCredentialCards: async (input, options) => resources.addons?.readCredentialCards(input, options) ?? localFailure({ message: 'Connection cards unavailable' }),
             readCredentialAsset: async input => resources.addons?.readCredentialAsset(input) ?? localFailure({ message: 'Connection asset unavailable' }),
             redirectUri: () => { const origin = listener.origin({}); return origin ? origin + oauthCallbackPath : null; } });
-        const tracker = resources.trace?.tracker ?? optional.tracker ?? createNoopTracker({});
+        const { tracker, timing } = resources.trace;
         const services: OwnerServices & OmFeatureServices = {
             contributions: composeStudioContributions(),
             recentEvents: resources.recentEvents = createRecentEvents({}),
@@ -562,13 +553,14 @@ export async function bootServer(required: {
         readWorkspaceDocument = persistence.readWorkspaceDocument;
         bindWorkspaceFileServices({ ...required, services, stateRoot: config.value.stateRoot, runScope: persistence.localImportScope });
         services.ownerLanguage = bindOwnerLanguage({ db: campaignDb });
+        services.observability = resources.trace.service;
         const manualLeads = bindManualLeads({ ...required, language: services.ownerLanguage, unit: database.unit, reads: database.reads, digestKey, tokens: visits.tokens, subjectLane });
         services.leadEntry = { ...manualLeads, ...bindLeadImport({ manual: manualLeads, read: media.readPublishedAttachment, readLocalImport: services.readLocalImport, canRead: persistence.hasLeadAttachment, resolveName: persistence.leadAttachmentIdByName }) };
-        phase = 'assistant recovery';
+        phase = phases.enter({ name: 'assistant recovery' });
         const interrupted = await persistence.initialize({ context });
         if (!interrupted.ok) throw new Error('Assistant recovery unavailable');
         services.conversations = conversations;
-        const model = { exactSecrets, usage: { db: campaignDb, ids: required.ids }, credentials: bindModelCredentials({ integrations, persistence, addons: resources.addons }), upstream: required.io.modelUpstream ?? createModelUpstream({ fetch }) };
+        const model = { exactSecrets, usage: { db: campaignDb, ids: required.ids }, credentials: bindModelCredentials({ integrations, persistence, addons: resources.addons }), upstream: required.io.modelUpstream ?? createModelUpstream({ fetch: required.io.outbound?.wrap({ fetch }) ?? fetch }) };
         const surfaceExchanges = createSurfaceExchangeStore({ scheduler: { schedule: required.io.schedule },
             clock: { nowMs: () => required.clock.now({}) }, idGenerator: { newId: () => required.ids.next({}) }, defaultChannel: 'mcp-ui' }, { idleTtlMs: ownerQuestionMs, maxLifetimeMs: ownerQuestionMs });
         resources.frontend = createFrontendSessions({ surfaceExchanges, storedCharts: eventReads, observer: required.observer, clock: required.clock, ids: required.ids, schedule: required.io.schedule, randomToken: required.io.randomToken,
@@ -630,8 +622,8 @@ export async function bootServer(required: {
             dispatch: input => resources.tools!.dispatch(input), operation: input => resources.tools!.operation(input) });
         services.organicSchedules = organicSchedules;
         services.postDrafts = bindPostDrafts({ unit: database.unit, clock: required.clock });
-        resources.workers = createFormWorkers({ organicSchedules, budgetPause, alerts, reporting, alertEmail: ownerSettings.alertEmail, unit: database.unit, forms, creative: services.creative, halt, clock: required.clock, ids: required.ids, observer: required.observer, context, schedule: required.io.schedule });
-        phase = 'alert seeding';
+        resources.workers = createFormWorkers({ organicSchedules, budgetPause, alerts, reporting, alertEmail: ownerSettings.alertEmail, unit: database.unit, forms, creative: services.creative, halt, clock: required.clock, ids: required.ids, observer: required.observer, context, schedule: required.io.schedule, jobSpan: timing.job });
+        phase = phases.enter({ name: 'alert seeding' });
         await alerts.seed({ context });
         const authorize: Parameters<typeof createOmTools>[0]['authorize'] = input => input.context.principal.kind === 'owner'
                 ? scopedOwnerAuthority({ context: input.context, expected: context! })
@@ -647,7 +639,7 @@ export async function bootServer(required: {
             federation: resources.addons?.federation, deliverAuthUrl: resources.frontend.connectorSignIn });
         connectorFederation = connectors.federation;
         resources.routines = await openBootRoutines({ bundled: required.io.routines, stateRoot: config.value.stateRoot,
-            fs: required.io.fs, openSqlite: required.io.openSqlite, context, unit: database.unit, runs: resources.agent.owner, clock: required.clock, ids: required.ids, observer: required.observer, timeZone: config.value.timezone });
+            fs: required.io.fs, openSqlite: required.io.openSqlite, context, unit: database.unit, runs: resources.agent.owner, clock: required.clock, ids: required.ids, observer: required.observer, timeZone: config.value.timezone, jobSpan: timing.job });
         const routines = bootRoutines({ routines: resources.routines, addons: resources.addons, reader: required.io.routines?.page, observer: required.observer });
         services.handleSchedulerRequest = routines?.handleRequest;
         const definitions: Parameters<typeof createOmTools>[0]['definitions'] = async input => {
@@ -687,30 +679,32 @@ export async function bootServer(required: {
         services.leadForms = bindLeadForms({ host: pluginBackends, manual: services.leadEntry! });
         resources.tools = createOmTools({ store: withProjectionInvalidation({ store: createSqlToolOperationStore({ unit: database.unit }), changed: resources.frontend.projectionChanged }), clock: required.clock, observer: required.observer,
             confirmations: resources.confirmations, testSelfApproval, isScheduledRun: input => !!resources.routines?.isScheduledRun(input), authorize, definitions, toolFaults, trace: traceWork, watch: resources.frontend.watch });
-        phase = 'tool recovery';
+        phase = phases.enter({ name: 'tool recovery' });
         await restoreTools({ tools: resources.tools, context });
-        phase = 'HTTP listener';
+        phase = phases.enter({ name: 'HTTP listener' });
         services.tools = resources.tools;
         if (resources.addons) services.tokenPaste = createTokenPaste({ ids: required.ids, integrations, addons: resources.addons.addons, readCredentialCards: resources.addons.readCredentialCards });
         const agent = resources.agent;
         const bootContext = context;
-        resources.app = createServerApp({ listener, handle: withRouteFaults({ faults: toolFaults, handle: request => handleBootRequest({ request, auth, listener, localAccess, connectorRoutes: connectors.routes, providerSettings: ownerSettings.providerSettings, fs: required.io.fs,
-            studioRoot: assets.value, studioAsset: required.io.studioAsset, context: bootContext, services, integrations, ids: required.ids, publicServices, agent, model, clock: required.clock, observer: required.observer, tracker }) }) });
-        const runtime = await startBootRuntime({ app: resources.app, listener, agent, resources, setPhase: input => { phase = input.phase; } });
+        const serve = withRouteFaults({ faults: toolFaults, handle: request => handleBootRequest({ request, auth, listener, localAccess, connectorRoutes: connectors.routes, providerSettings: ownerSettings.providerSettings, fs: required.io.fs,
+            studioRoot: assets.value, studioAsset: required.io.studioAsset, context: bootContext, services, integrations, ids: required.ids, publicServices, agent, model, clock: required.clock, observer: required.observer }) });
+        resources.app = createServerApp({ listener, handle: request => timing.request({ request, run: async () => serve(request) }) });
+        const runtime = await startBootRuntime({ app: resources.app, listener, agent, resources, setPhase: input => { phase = phases.enter({ name: input.phase }); } });
         if (!runtime.ok) { await stopResources({ resources }); return runtime; }
         const origin = runtime.value;
         await syncInstalledOAuthProviders({ context, addons: resources.addons, observer: required.observer }, { providers });
         await provisionMediaShareClients({ context, integrations, clients: sharePlugins?.clients });
-        phase = 'creative recovery';
+        phase = phases.enter({ name: 'creative recovery' });
         await recoverBootCreative({ creative: services.creative, context, observer: required.observer });
         const workersStarted = resources.workers.start({});
         if (!workersStarted.ok) { await stopResources({ resources }); return workersStarted; }
         resources.routines?.start();
-        phase = 'readiness';
+        phase = phases.enter({ name: 'readiness' });
         await writeLocalEndpoint({ fs: required.io.fs, stateRoot: config.value.stateRoot, serverUrl: origin });
         if (required.io.catalogEvidence) await required.io.catalogEvidence(await projectToolCatalog({ context, definitions }));
         const studioUrl = auth.studioUrl({ origin });
         required.io.ready({ studioUrl });
+        timing.boot({ phases: phases.finish() });
         observeBoot({ ...required, context, operation: 'server.boot', outcome: 'ready' });
         return { ok: true, value: { studioUrl, renewSignInLink: () => auth.renewLink({ origin, token: required.io.randomToken({}) }),
             stop: () => stopResources({ resources }) } };

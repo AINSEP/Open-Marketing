@@ -23,7 +23,7 @@ const modelKeys = Object.values(modelProtocols).map(protocol => 'POST /api/agent
 type RouteSource = { file: string; source?: string; constants?: Readonly<Record<string, string>>; map?: string };
 const sourceFiles: RouteSource[] = [
     { file: 'composition/local-auth.ts' }, { file: 'inbound/chart-assets.ts' }, { file: 'inbound/calendar-page.ts' }, { file: 'inbound/office-page.ts' },
-    { file: 'inbound/public.ts' },
+    { file: 'inbound/public.ts' }, { file: 'inbound/observability.ts' },
     { file: 'inbound/messaging-webhooks.ts' }, { file: 'inbound/om.ts' },
     { file: 'inbound/frontend.ts', constants: Object.fromEntries(frontendRouteKeys.map((route, index) => ['frontendRouteKeys[' + index + ']', route])) },
     { file: 'inbound/sandbox-proxy.ts', constants: { sandboxProxyPath } },

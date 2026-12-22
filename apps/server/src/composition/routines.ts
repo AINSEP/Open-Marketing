@@ -8,6 +8,8 @@ import type { CallContext, ClockPort, IdPort, ObserverPort, Outcome, UnitOfWork 
 import { appendAlerts } from '../alerts/index.js';
 import type { OmToolDefinition } from '../om-tool-types.js';
 import { agentRunHandler, createRoutineRuns, routineNoticeKey } from './routine-runs.js';
+import { timedRoutine } from '../observability/jobs.js';
+import type { Timing } from '../observability/timing.js';
 import { bindSchedulerTools, type SchedulerPlugin } from './scheduler.js';
 import { eraseFromSchedules } from './schedule-erasure.js';
 import type { ScheduleErasurePort } from './privacy-schedules.js';
@@ -16,7 +18,8 @@ import { localFailure, type LocalFilesystem } from './local-auth.js';
 
 type RoutinesInput = { plugin: SchedulerPlugin; stateRoot: string; fs: LocalFilesystem; context: CallContext;
     unit: UnitOfWork; clock: ClockPort; ids: IdPort; observer: ObserverPort; timeZone: string; runs: OwnerRunPort;
-    openSqlite(input: { path: string }): Database.Database };
+    openSqlite(input: { path: string }): Database.Database;
+    jobSpan?: Timing['job'] };
 const unavailable = { reason: 'ROUTINE_UNAVAILABLE', message: 'ROUTINE_UNAVAILABLE: the scheduler is not available.' };
 
 /** A due result becomes one notice in the app's alert feed, keyed by run so a redelivery adds nothing.
@@ -52,7 +55,8 @@ export async function openRoutines(required: RoutinesInput) {
     const scope = createHash('sha256').update(JSON.stringify([context.scope.ownerId, context.scope.workspaceId])).digest('hex');
     const { store, persistence } = createSqliteRoutineStore({ db, scope }, { now, newId, holderId: newId() });
     const agentRuns = createRoutineRuns(required);
-    const handlers = [required.plugin.createReminderHandler(), agentRunHandler({ create: required.plugin.createAgentRunHandler, startRun: agentRuns.start })];
+    const handlers = [required.plugin.createReminderHandler(), agentRunHandler({ create: required.plugin.createAgentRunHandler, startRun: agentRuns.start })]
+        .map(handler => timedRoutine({ handler }, { job: required.jobSpan }));
     // Two unattended runs at most; reminders are not counted, so a waiting card never holds them up.
     const service = new RoutineService({ persistence, store, handlers, delivery: feedDelivery(required, agentRuns) }, { now, newId, holderId: newId(),
         maxConcurrentRunsByKind: { 'agent-run': 2 },

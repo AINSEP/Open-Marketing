@@ -108,3 +108,4 @@ export type { ConversationDisposition, ConversationMove } from './api/index.js';
 
 export { themePackActionSchema, themePackCapability, themePackIdSchema, themePackJsonLimit } from './api/theme-packs.js';
 export { campaignMissingItemSchema } from "./launch/index.js";
+export * from './observability/index.js';

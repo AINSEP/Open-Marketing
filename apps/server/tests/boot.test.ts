@@ -183,12 +183,13 @@ it('boots on SQLite, serves built studio, publishes desktop readiness and shares
         const owner = await readLocalOwner({ fs, stateRoot: fixture.stateRoot });
         if (!owner.ok) throw new Error(owner.error.message);
         expect((await fetch(origin + '/api/status', { headers: { cookie } })).status).toBe(200);
-        expect(records).toEqual([{ name: 'server.http.owner',
-            options: { attributes: { 'user.id': owner.value.ownerId, 'http.method': 'GET' } },
-            outcome: { outcome: 'responded', failed: false, attributes: { 'http.status_code': 200 } } }]);
+        // Every request is timed under its route template, the sign-in page and assets included.
+        expect(records).toContainEqual({ name: 'http GET /api/status',
+            options: { attributes: { 'om.label': 'GET /api/status', 'http.method': 'GET' } },
+            outcome: { outcome: 'responded', failed: false, attributes: { 'http.status_code': 200, 'om.db.count': expect.any(Number), 'om.db.ms': expect.any(Number) } } });
+        expect(records.map(record => record.name)).toEqual(expect.arrayContaining(['http GET /health', 'http GET /bootstrap', 'http GET /:studioAsset']));
         const recorded = JSON.stringify(records);
         expect(recorded).not.toContain(owner.value.token);
-        expect(recorded).not.toContain('/api/status');
         expect(recorded).not.toContain(cookie);
         const catalog = await fetch(origin + '/api/addons/v1/packages?kind=agent-plugin&limit=100', { headers: { cookie } });
         expect(catalog.status).toBe(200);
