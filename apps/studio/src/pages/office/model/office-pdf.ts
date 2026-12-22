@@ -1,5 +1,6 @@
 import { initialPdfView, type PdfBridge, type PdfViewState, type PdfViewChanges } from '@jini-ai/office/pdf';
 import { z } from 'zod';
+import { watchChatWrites } from '../../../shared/api/plugin-page.js';
 import { pdfUiSlots } from '../ui/PdfUiSlots.js';
 import { officePageAsset } from './office-assets.js';
 import {
@@ -10,6 +11,8 @@ import {
 const pdfResult = z.object({ libraryId: z.string(), name: z.string(), path: z.string() });
 const pdfList = z.object({ items: z.array(z.object({ id: z.string(), name: z.string(), created: z.string() })), cursor: z.string().nullable() });
 const target = z.object({ id: z.string() });
+/** Chat calls that can add, rename or remove a Library PDF. Page edits always save a new file. */
+export const pdfListWrites = /^(?:.*__)?om_(?:pdf_(?!(?:list|inspect|extract|find_text)$)[a-z_]{1,40}|media_(?!(?:list|evidence)$)[a-z_]{1,40}|(?:doc|sheet|deck)_export)$/;
 
 type LoadPdfPage = (options: { pdf: PdfBridge; library: { onChanged(input: { listener(): void }): () => void }; ui: unknown }) => Promise<PieceAdapter>;
 type PdfChanges = Parameters<PdfBridge['view']>[0];
@@ -25,17 +28,19 @@ export async function connectPdf(connection: PieceConnection) {
         invoke: async () => undefined,
         async mount(scope: PieceScope) {
             await import('@jini-ai/office/pdf/styles.css');
-            const ports = pdfPorts({ ...connection, signal: scope.signal, scope });
+            const changed = signals();
+            const ports = pdfPorts({ ...connection, signal: scope.signal, scope, changed });
             const page = await loadPdfPage(ports);
             const open = z.function({ input: [z.string(), z.string(), z.object({ id: z.string().optional(), ref: z.string().optional() }).optional()] })
                 .implement((_piece, view, params) => openOfficeRecord({ piece: 'pdf', ref: params?.id ?? params?.ref, view }));
-            return page.mount({ ...scope, open });
+            const release = await page.mount({ ...scope, open });
+            const unwatch = watchChatWrites({ session: connection.session, changes: pdfListWrites, refresh: changed.emit });
+            return () => { unwatch(); if (typeof release === 'function') release(); };
         },
     };
 }
 
-function pdfPorts(connection: PieceConnection & { scope: PieceScope }) {
-    const changed = signals();
+function pdfPorts({ changed, ...connection }: PieceConnection & { scope: PieceScope; changed: ReturnType<typeof signals> }) {
     const viewChanged = signals();
     const state = { current: initialPdfView };
     const pdf = pdfBridge({ connection, changed, viewChanged, state });
