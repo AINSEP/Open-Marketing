@@ -1,6 +1,7 @@
 import { expect, it, vi } from 'vitest';
 import { officePieceRoute } from '../src/pages/office/model/office-piece.js';
-import { changedCells, trackCaptures } from '../src/pages/office/model/office-spreadsheets.js';
+import { askPrompt, changedCells, sheetWrites, trackCaptures } from '../src/pages/office/model/office-spreadsheets.js';
+import { sheetCharts } from '../src/pages/office/model/office-sheet-charts.js';
 
 it('sends only changed cells in a large workbook and restores values when a cell is reverted in Univer', () => {
     const sheet = 'Sheet1';
@@ -43,4 +44,26 @@ it('binds the Studio spreadsheet route to the workbook piece in the Office manif
     expect(officePieceRoute({ piece: 'spreadsheet', hash: '#' + path + '/campaign-spend' })).toEqual({
         piece: path.slice(1), view: 'editor', params: { ref: 'campaign-spend' },
     });
+});
+
+it('reloads after assistant calls that change a spreadsheet, not after ones that only read', () => {
+    for (const name of ['om_sheet_write_cells', 'mcp__om__om_sheet_create', 'om_sheet_accept', 'om_sheet_trash', 'om_sheet_add_chart']) {
+        expect(sheetWrites.test(name), name).toBe(true);
+    }
+    for (const name of ['om_sheet_list', 'om_sheet_read_range', 'om_sheet_inspect', 'om_sheet_query', 'om_sheet_export', 'om_doc_edit']) {
+        expect(sheetWrites.test(name), name).toBe(false);
+    }
+});
+
+it('writes the open spreadsheet and selection into the chat box text', () => {
+    const translate = { current: (key: string) => key };
+    expect(askPrompt({ translate, id: 'sheet-1', title: 'Spend {range}', selection: { sheet: 'May', range: 'A1:B4' } }))
+        .toBe('In the spreadsheet "Spend {range}" (ID sheet-1), sheet "May", cells A1:B4: ');
+    expect(askPrompt({ translate, id: 'sheet-1', title: 'Spend' })).toBe('In the spreadsheet "Spend" (ID sheet-1): ');
+});
+
+it('leaves the numbers as text when chart plugins cannot be read', async () => {
+    const readInventory = async () => { throw new Error('offline'); };
+    const source = { host: { readInventory } as unknown as Parameters<typeof sheetCharts>[0]['source']['host'], siteProvider: 'plugin.echarts' };
+    await expect(sheetCharts({ source, signal: new AbortController().signal, translate: { current: key => key } })).resolves.toBeUndefined();
 });
