@@ -134,7 +134,7 @@ function providerEvent(required: { event: ProviderTurnEvent; state: ModelRun; de
     }
 }
 
-/** One redactor for the whole reply, so a secret split across stream pieces is still caught. The
+/** One redactor between tool steps, so a secret split across stream pieces is still caught. The
  * server saves the same pieces. Exact values only: unknown key shapes are not detected here.
  * Every caller secret is known by its first piece of text, which creates the redactor.
  */
@@ -151,6 +151,13 @@ function appendText({ state, deps, text }: { state: ModelRun; deps: ModelDepende
 /** Releases the text still held before the run's last event. */
 function flushReply(required: { state: ModelRun; deps: ModelDependencies }): void {
     appendText({ ...required, text: required.state.redactor?.flush() ?? '' });
+}
+
+/** A tool step: held text is released ahead of it, and the next piece starts a new paragraph and redactor. */
+function markTextBoundary(required: { state: ModelRun; deps: ModelDependencies }): void {
+    flushReply(required);
+    required.state.redactor = undefined;
+    required.state.reply.breakBeforeText = required.state.reply.started;
 }
 
 /** A full history must not hide how a failed or cancelled run ended. */
@@ -204,7 +211,7 @@ function validContext(required: { context: AssistantContext; run: StartRunReques
 }
 /** Both transports use exactly this OM execution/approval seam. */
 async function callOmTool(required: { call: ProviderToolCall; state: ModelRun; deps: ModelDependencies; signal?: AbortSignal }): Promise<ProviderToolResult> {
- required.state.reply.breakBeforeText = required.state.reply.started;
+ markTextBoundary(required);
  const signal = required.signal ? AbortSignal.any([required.state.signal, required.signal]) : required.state.signal;
  const results: Promise<ProviderToolResult | undefined>[] = [];
  const output = await executeOmTool({ ...required, state: { ...required.state, signal }, isActive: () => !signal.aborted && active(required),
@@ -234,7 +241,7 @@ async function performCliTurn(required: Turn): Promise<CliSession | void> {
  if (!required.deps.cli) throw new Error('CLI adapter unavailable');
  const session = await required.deps.cli.run({ run: required.state.request, context: required.context, documents: required.documents, tools: required.state.tools, signal: required.state.signal,
   executeTool: input => callOmTool({ ...required, ...input }), onUsage: usage => { required.state.usage = usage; }, onText: input => providerEvent({ ...required, exactSecrets: input.exactSecrets, event: { type: 'text_delta', delta: input.text } }),
-  onTextBoundary: () => { required.state.reply.breakBeforeText = required.state.reply.started; } });
+  onTextBoundary: () => markTextBoundary(required) });
  if (!active(required)) throw new Error('CLI run interrupted');
  return session;
 }

@@ -100,6 +100,18 @@ for (const adapter of ['structural', 'jini'] as const) describe('CLI run contrac
    expect(f.publications.flatMap(event => event.kind === 'delta' ? [(event.payload as { text: string }).text] : []).join('')).toBe('Key: [redacted] done.');
   } finally { await f.close(); }
  });
+ it('releases held text ahead of a tool step', async () => {
+  const f = await cliFixture({ adapter, runtimeId: 'claude' });
+  const reply = () => f.publications.flatMap(event => event.kind === 'delta' ? [(event.payload as { text: string }).text] : []).join('');
+  try {
+   await f.runtime.startRun(f.request); await f.entered;
+   await f.emitText({ text: 'Press offline-end' }); await f.nativeReceipt();
+   await vi.waitFor(() => expect(reply()).toBe('Press offline-end'));
+   await f.emitText({ text: 'next' }); await f.finish();
+   await vi.waitFor(() => expect(f.publications.at(-1)?.kind).toBe('ended'));
+   expect(reply()).toBe('Press offline-end\n\nnext');
+  } finally { await f.close(); }
+ });
  it('bridge preparation failure has zero inference spawns and a closed notice', async () => {
   const f = await cliFixture({ adapter, bridgeFails: true });
   try {
@@ -852,6 +864,16 @@ describe('owner-selected provider keys', () => {
   const g = await fixture({ loginEnvironment: async () => ({ PATH: '/offline' }), providerEnvSource: source }); fullAccess({ fixture: g });
   Object.assign(g.context.cliLaunch, { providerEnv: ['SUBQ_API_KEY'] });
   try { await g.runtime.startRun(g.request); await g.entered; expect(g.launchEnvs[0]).toMatchObject({ SUBQ_API_KEY: fake }); expect(g.launchEnvs[0]).not.toHaveProperty('OTHER_API_KEY'); } finally { await g.close(); }
+ });
+ it('redacts a launched provider value that the CLI repeats in its reply across two pieces', async () => {
+  const f = await fixture({ loginEnvironment: async () => ({ PATH: '/offline' }), providerEnvSource: ({ names }) => Object.fromEntries(names.map(name => [name, fake])) });
+  fullAccess({ fixture: f }); Object.assign(f.context.cliLaunch, { providerEnv: ['SUBQ_API_KEY'] });
+  try {
+   await f.runtime.startRun(f.request); await f.entered;
+   await f.emitText({ text: 'Key: ' + fake.slice(0, 5) }); await f.emitText({ text: fake.slice(5) + ' done.' }); await f.finish();
+   await vi.waitFor(() => expect(f.publications.at(-1)?.kind).toBe('ended'));
+   expect(f.publications.flatMap(event => event.kind === 'delta' ? [(event.payload as { text: string }).text] : []).join('')).toBe('Key: [redacted] done.');
+  } finally { await f.close(); }
  });
  it('a failed launch never carries the value into events, audits or the thrown failure', async () => {
   const observed: unknown[] = []; const f = await fixture({ bridgeFails: true, observer: { observe: event => { observed.push(event); } } });
