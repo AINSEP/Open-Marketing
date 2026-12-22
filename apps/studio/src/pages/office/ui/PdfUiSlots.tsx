@@ -16,8 +16,12 @@ function IconButton({ label, icon, ...props }: Omit<ComponentProps<'button'>, 't
     return <button {...props} type="button" aria-label={label} title={label}><Glyph name={icon} size={16} /></button>;
 }
 
-function PageHeading({ title, description, actions }: { title: string; description?: string; actions?: ReactNode }) {
-    return <header className="om-office__controls"><h2>{title}</h2>{description && <p>{description}</p>}{actions}</header>;
+/**
+ * The drop area under the heading says what the page is for and opens the file chooser.
+ * Jini's description and its add button only repeat it, so this slot draws the title alone.
+ */
+function PageHeading({ title }: { title: string; description?: string; actions?: ReactNode }) {
+    return <header className="om-office__controls"><h2>{title}</h2></header>;
 }
 
 function EmptyState({ title, hint, action }: { title: string; hint?: string; action?: ReactNode }) {

@@ -24,6 +24,9 @@
 /* A white PDF page on a white viewer needs its own edge. */
 .om-office__plugin .jini-office-pdf-paper { outline: var(--jini-border-width, 1px) solid var(--jini-border) }
 
+/* Jini's PDF list spaces its parts with a token that Studio does not define, so the search box touched its neighbours. */
+.om-office__plugin { --jini-office-pdf-section-gap: var(--jini-space-4, 16px) }
+
 .om-office__controls { display: flex; align-items: center; flex-wrap: wrap; gap: var(--jini-space-3, 12px); margin-block-end: var(--jini-space-4, 16px) }
 .om-office__controls label { display: grid; gap: var(--jini-space-1, 4px) }
 .om-office__controls [role=status]:empty { display: none }
