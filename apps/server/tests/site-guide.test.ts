@@ -1,5 +1,5 @@
 /** SG1 fixtures only: written here, execution belongs to Coordinator/T1. */
-import { readFileSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
 import Database from 'better-sqlite3';
 import { describe, expect, it } from 'vitest';
 import { z } from 'zod';
@@ -439,4 +439,18 @@ it('keeps the rest of the guide when one reference cannot be read', async () => 
     expect(ids).toContain('slides');
     expect(ids).not.toContain('docs');
     expect(reported).toEqual(['docs']);
+});
+
+it('lists every playbook reference in the index, as a guide topic or not', async () => {
+    const root = new URL('../../../content/agent-plugins/om-playbook/skills/om-playbook/references/', import.meta.url);
+    const index = JSON.parse(readFileSync(new URL('index.json', root), 'utf8')) as { topics: Record<string, string>; notGuideTopics: string[] };
+    const files = readdirSync(root, { recursive: true, encoding: 'utf8' }).filter(file => file.endsWith('.json') && file !== 'index.json').map(file => file.slice(0, -5));
+    expect(files.sort()).toEqual([...Object.values(index.topics), ...index.notGuideTopics].sort());
+});
+
+it('answers an unknown topic with the topics that exist', async () => {
+    const paths: string[] = [];
+    const result = await readSiteGuideReferences({ topic: 'nothing', read: async ({ path }) => { paths.push(path); return readFileSync(new URL('../../../' + path, import.meta.url), 'utf8'); } }) as { topics: { id: string }[] };
+    expect(result.topics.map(topic => topic.id)).toContain('calendar');
+    expect(paths[0]).toMatch(/\/index\.json$/);
 });
