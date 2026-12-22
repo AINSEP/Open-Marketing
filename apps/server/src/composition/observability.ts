@@ -27,6 +27,7 @@ export async function bindObservability(required: Input, optional: { tracker?: T
         open: () => required.openSqlite({ path: trace.local.path }) }, {
         warn: ({ error }) => createConsoleLogger({ prefix: '[sqlite trace]' }).warn({ message: 'The local trace log could not be read' }, { error }),
         fileBytes: () => storeBytes({ path: trace.local.path }),
+        failedAt: trace.local.failedAt,
         exporting: exporter !== undefined,
     }) : undefined;
     const service = createObservabilityService({ timing, now: () => required.clock.now({}) }, { reader, exporting: exporter !== undefined });

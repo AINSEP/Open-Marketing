@@ -76,10 +76,11 @@ function Status({ summary }: { summary: ObservabilitySummary }) {
   const { t, locale } = useI18n();
   const { status } = summary;
   const times = new Intl.DateTimeFormat(locale, { dateStyle: 'medium', timeStyle: 'medium' });
+  const working = status.saveFailed ? t('Problem saving') : t('On');
   return <>
     {!summary.recording && <Notice tone="danger">{t('Timings are not being recorded right now.')}</Notice>}
     <dl className="observability-status">
-      <Fact label={t('Recording')} value={summary.recording ? t('On') : t('Off')} />
+      <Fact label={t('Recording')} value={summary.recording ? working : t('Off')} />
       <Fact label={t('Last record')} value={status.lastRecordAt === null ? t('None yet') : times.format(status.lastRecordAt)} />
       <Fact label={t('Records kept')} value={status.records.toLocaleString(locale)} />
       <Fact label={t('File size')} value={status.fileBytes === null ? t('Unknown') : megabytes({ bytes: status.fileBytes, locale })} />

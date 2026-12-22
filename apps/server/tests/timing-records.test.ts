@@ -83,6 +83,19 @@ describe('reader', () => {
         reader.close();
     });
 
+    it('reports a failed write until a newer record is stored', async () => {
+        const db = spans();
+        let failedAt: number | null = null;
+        const reader = createTraceReader({ open: () => db, now: () => 2000 }, { failedAt: () => failedAt });
+        const saveFailed = async () => (await reader.summary({ window: '1h' })).status.saveFailed;
+        expect(await saveFailed()).toBe(false);
+        failedAt = 1500;
+        expect(await saveFailed()).toBe(true);
+        failedAt = 500;
+        expect(await saveFailed()).toBe(false);
+        reader.close();
+    });
+
     it('reads back a span longer than the browser input limit', async () => {
         const db = spans();
         db.prepare("INSERT INTO spans VALUES (?,?,NULL,'operation','job.run',?,?,'ok',0,'{}')").run(traceId, 'f'.repeat(16), 1000, 7_201_000);
@@ -122,7 +135,7 @@ describe('owner endpoints', () => {
     it('answers with no records when there is no local store', async () => {
         expect((await call({ method: 'GET', path: '/api/observability/summary' })).body)
             .toEqual({ ok: true, value: { window: '24h', from: 5, to: 5, recording: false, truncated: false, groups: [],
-                status: { lastRecordAt: null, records: 0, fileBytes: null, exporting: false } } });
+                status: { lastRecordAt: null, records: 0, fileBytes: null, saveFailed: false, exporting: false } } });
         expect((await call({ method: 'GET', path: '/api/observability/traces/' + traceId })).status).toBe(200);
     });
 

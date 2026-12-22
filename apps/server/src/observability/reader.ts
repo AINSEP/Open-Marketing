@@ -82,7 +82,8 @@ export function storeBytes({ path }: { path: string }): number | null {
 }
 
 export function createTraceReader(required: { open: () => Database.Database; now: () => number },
-    optional: { warn?: (input: { error: unknown }) => void; fileBytes?: () => number | null; exporting?: boolean } = {}) {
+    optional: { warn?: (input: { error: unknown }) => void; fileBytes?: () => number | null;
+        failedAt?: () => number | null; exporting?: boolean } = {}) {
     const exporting = optional.exporting ?? false;
     let connection: Database.Database | undefined;
     /** One warning per outage; a good read arms it again. */
@@ -124,11 +125,18 @@ export function createTraceReader(required: { open: () => Database.Database; now
         return { groups, truncated: true };
     }
 
+    /** A record that started after the last failed write shows that saving works again. */
+    function unsaved({ lastRecordAt }: { lastRecordAt: number | null }): boolean {
+        const failedAt = optional.failedAt?.() ?? null;
+        return failedAt !== null && (lastRecordAt === null || lastRecordAt <= failedAt);
+    }
+
     async function readSummary({ window }: { window: ObservabilityWindow }, range: { from: number; to: number }): Promise<ObservabilitySummary> {
         const db = database();
         const read = db ? await readGroups({ db, from: range.from }) : { groups: new Map() as Groups, truncated: false };
         const groups = [...read.groups.values()].map(group).sort((left, right) => right.p95Ms - left.p95Ms);
-        const status = { ...storedRecords({ db }), fileBytes: optional.fileBytes?.() ?? null, exporting };
+        const stored = storedRecords({ db });
+        const status = { ...stored, fileBytes: optional.fileBytes?.() ?? null, saveFailed: unsaved(stored), exporting };
         return { window, ...range, recording: true, truncated: read.truncated || groups.length > maxGroups, groups: groups.slice(0, maxGroups), status };
     }
 
@@ -142,7 +150,7 @@ export function createTraceReader(required: { open: () => Database.Database; now
         } catch (error) {
             unreadable({ error });
             return { window, ...range, recording: false, truncated: false, groups: [],
-                status: { lastRecordAt: null, records: 0, fileBytes: null, exporting } };
+                status: { lastRecordAt: null, records: 0, fileBytes: null, saveFailed: false, exporting } };
         }
     }
 

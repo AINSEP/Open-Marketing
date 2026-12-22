@@ -164,7 +164,7 @@ type TraceInput = NonNullable<Extract<ReturnType<typeof traceConfiguration>, { o
 interface SqliteTrace {
     tracker: Tracker; assistant: AssistantTraceHost; dispose(): Promise<void>;
     /** The local store itself, for spans recorded with their own ids and times. */
-    local: { port: ObservabilityPort; overrides: SpanOverrides; path: string };
+    local: { port: ObservabilityPort; overrides: SpanOverrides; path: string; failedAt(): number | null };
 }
 
 type TraceBinding = {
@@ -198,12 +198,21 @@ export function withoutErrorText({ port }: { port: ObservabilityPort }): Observa
     } };
 }
 
+/** The provider's codes for a failure that drops records; retention and close failures drop none. */
+function lostRecords({ error }: { error: unknown }): boolean {
+    return error instanceof Error && /^sqlite_trace_(open|migration|launch|batch)_failed$/.test(String(Reflect.get(error, 'code')));
+}
+
 async function openSqliteTrace(required: TraceBinding & { config: TraceInput }): Promise<SqliteTrace> {
     const exactSecrets = serverFailureSecrets(required);
     if (!required.loadModule) throw new Error('SQLite tracing needs the server plugin loader');
     const { registry, version } = await sqliteTraceContributions({ loadModule: required.loadModule });
     const logger = createConsoleLogger({ prefix: '[sqlite trace]' });
-    const onFailure = ({ error }: { error: unknown }) => logger.warn({ message: 'SQLite trace provider failed' }, { error });
+    let failedAt: number | null = null;
+    const onFailure = ({ error }: { error: unknown }) => {
+        if (lostRecords({ error })) failedAt = required.clock.now({});
+        logger.warn({ message: 'SQLite trace provider failed' }, { error });
+    };
     const providerHost = createPluginProviderHost({ contributions: registry, contracts: [
         { contract: 'ai_trace', validate: ({ provider }) => hasMethods({ port: provider, methods: ['record', 'flush', 'shutdown'] }) ? undefined : 'expected an AI trace sink' },
         { contract: 'observability', validate: ({ provider }) => hasMethods({ port: provider, methods: ['trackOperation', 'trackRequest', 'trackAgentRun', 'trackDbQuery', 'trackOutboundCall', 'metric', 'reportError'] }) ? undefined : 'expected an observability port' },
@@ -236,7 +245,7 @@ async function openSqliteTrace(required: TraceBinding & { config: TraceInput }):
         }, { redaction: { exactSecrets } });
         const tracker = createTracker({ observability });
         const assistant = createAssistantTrace({ ...required, codesOnly, exactSecrets, sink, observability, reporter, onFailure });
-        return { tracker, assistant, dispose, local: { port: local, overrides, path: resolve(path) } };
+        return { tracker, assistant, dispose, local: { port: local, overrides, path: resolve(path), failedAt: () => failedAt } };
     } catch (error) {
         await dispose();
         throw error;

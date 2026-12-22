@@ -15,7 +15,7 @@ export function createObservabilityService(required: { timing: Timing; now: () =
     return {
         summary: async ({ window }) => reader ? reader.summary({ window })
             : { window, from: required.now(), to: required.now(), recording: false, truncated: false, groups: [],
-                status: { lastRecordAt: null, records: 0, fileBytes: null, exporting } },
+                status: { lastRecordAt: null, records: 0, fileBytes: null, saveFailed: false, exporting } },
         trace: ({ traceId }) => reader ? reader.trace({ traceId }) : { traceId, truncated: false, spans: [] },
         record: ({ spans }) => ({ accepted: required.timing.browser({ spans }) }),
     };

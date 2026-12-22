@@ -62,6 +62,8 @@ export const observabilityStatusSchema = z.strictObject({
     records: count,
     /** Size of the local store on disk; null when there is none to measure. */
     fileBytes: count.nullable(),
+    /** True after a failed write to the local store, until a newer record is stored. */
+    saveFailed: z.boolean(),
     /** True when timing is also sent to an outside service. */
     exporting: z.boolean(),
 });
