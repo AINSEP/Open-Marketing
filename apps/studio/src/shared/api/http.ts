@@ -266,12 +266,13 @@ export function createHttpStudioApi(required: Dependencies): StudioApiPort {
             const call = parseBoundary({ schema: toolCallSchema, input: input.call });
             if (!call.ok) return call;
             const body = input.runId || input.frontendSessionId ? { call: call.value, runId: input.runId, frontendSessionId: input.frontendSessionId, watchToken: input.watchToken } : call.value;
+            const common = { dependencies: required, origin, signal: input.signal, trace: input.trace, parse: parseToolReceipt };
+            if (!input.runId && !input.frontendSessionId) {
+                const connector = requestConnectorTool({ name: call.value.name, input: call.value.input, common });
+                if (connector) return connector;
+            }
             const method = readOnlyTools.has(call.value.name) ? 'READ_POST' : 'POST';
-            return request({ dependencies: required, origin, path: '/api/tools/call', method, body, signal: input.signal, trace: input.trace,
-                parse: value => {
-                    const result = parseBoundary({ schema: toolResultSchema, input: value.input });
-                    return result.ok ? result : failure({ code: 'protocol_mismatch', message: 'Invalid tool response' });
-                } });
+            return request({ ...common, path: '/api/tools/call', method, body });
         },
         operation: input => addonRead({ dependencies: required, origin, path: '/api/tools/operations/' + encodeURIComponent(input.operationId), schema: toolOperationSchema,
             querySchema: z.strictObject({}), query: {}, signal: input.signal, trace: input.trace }).then(result => {
@@ -506,4 +507,21 @@ function* pageDeliveries(required: { events: readonly import('@open-marketing/co
  for (const [index, event] of required.events.entries()) {
   yield index < required.events.length - 1 ? { ok: true, value: event, more: true } : { ok: true, value: event };
  }
+}
+
+
+function parseToolReceipt({ input }: { input: unknown }) {
+    const result = parseBoundary({ schema: toolResultSchema, input });
+    return result.ok ? result : failure({ code: 'protocol_mismatch', message: 'Invalid tool response' });
+}
+
+function requestConnectorTool({ name, input, common }: {
+    name: string; input: unknown;
+    common: { dependencies: Dependencies; origin: Outcome<string>; signal?: AbortSignal; trace?: StudioTrace; parse: typeof parseToolReceipt };
+}) {
+    switch (name) {
+        case 'om_connectors_list': return request({ ...common, path: '/api/connectors/installed', method: 'GET' });
+        case 'connect_connector': return request({ ...common, path: '/api/connectors/connect', method: 'POST', body: input });
+        case 'om_connector_disconnect': return request({ ...common, path: '/api/connectors/disconnect', method: 'POST', body: input });
+    }
 }

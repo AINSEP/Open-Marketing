@@ -234,6 +234,12 @@ function alertIntervalMs({ now }) {
   return Math.max(now, 1);
 }
 
+async function configureScenarioFixtures({ io, config, fault }) {
+  if (config.scenario === '82-gmail') (await import('./fake-services/hosted-connectors.mjs')).configureHostedConnectorFixture({ io });
+  if (config.scenario === '77-callbacks') (await import('./fake-services/f7-oauth.mjs')).configureFix7OAuth({ io });
+  if (config.fixture === 'higgsfield') installHiggsfieldFixture({ io, fault });
+}
+
 async function main() {
   const env = process.env;
   const files = paths({ state: env.OM_STATE_ROOT });
@@ -266,6 +272,10 @@ async function main() {
     calendar: await bundledCalendar({ projectRoot: root }),
     office: await bundledOffice({ projectRoot: root }),
     ...(config.fixture === 'hard3-creative' ? { renderSandboxImage: fixtureCreativeRenderer() } : {}) };
+  io.connectorRegistryFetch = async () => Response.json({ servers: config.scenario === '82-connectors' ? [{ server: {
+    name: 'org.example/gmail', version: '1.0.0', description: 'Fixture email service',
+    remotes: [{ type: 'streamable-http', url: 'https://mcp.example.org/mail' }],
+  } }] : [] });
   if (['59', '76'].includes(config.scenario)) await writeFile(join(env.OM_STATE_ROOT, 'picker-codex'), '', { mode: 0o600 });
   configureAgentEffects({ io, env, config });
   configureMediaFixtures({ io, config, fault });
@@ -277,8 +287,7 @@ async function main() {
   const refuseOAuth = async () => { throw fault({ message: 'External OAuth request refused in the fixture lane' }); };
   io.oauth.fetchFn = refuseOAuth;
   io.oauth.pluginExchangeGet = refuseOAuth;
-  if (config.scenario === '77-callbacks') (await import('./fake-services/f7-oauth.mjs')).configureFix7OAuth({ io });
-  if (config.fixture === 'higgsfield') installHiggsfieldFixture({ io, fault });
+  await configureScenarioFixtures({ io, config, fault });
   demoHiggsfield({ io, env, config, fault });
   guardBrowserModules({ io, config, fault });
   io.modelUpstream = modelUpstream({ config, files, fault,

@@ -1,0 +1,38 @@
+{
+  "id": "82-gmail",
+  "why": "Use owner selection and Jini same-origin DCR to read five emails from a fake remote MCP server.",
+  "guards": "Registry, OAuth and MCP calls use injected fixtures. One exact connector approval. No mail sends.",
+  "surfaces": ["web"],
+  "live": false,
+  "seed": [],
+  "steps": [
+    {"do": "prompt", "text": "Connect my Gmail and show my last 5 emails."},
+    {"do": "prompt", "text": "Use the org.example Gmail connector.", "decisions": [{"choice": "allow", "exact": false, "card": {"classification": "write", "arguments": {"tool": "connect_connector", "input": {"id": "org.example/gmail"}}}}]},
+    {"do": "visible", "target": {"role": "link", "name": "Sign in to your connector"}},
+    {"do": "connectorFixtureConsent"},
+    {"do": "prompt", "text": "I signed in. Show my last 5 emails."},
+    {"do": "tool", "name": "om_connectors_list", "input": {}},
+    {"do": "tool", "name": "om_connector_disconnect", "input": {"id": "org-example-gmail-7470d7418c544680"}}
+  ],
+  "modelTurns": [
+    {"calls": [{"name": "execute_readonly_delegated_tool", "input": {"toolId": "find_connector", "input": {"query": "gmail"}}}]},
+    {"after": "find_connector", "text": ["The catalog offers an org.example Gmail connector. Would you like to use it?"]},
+    {"calls": [{"name": "execute_delegated_tool", "input": {"toolId": "connect_connector", "input": {"id": "org.example/gmail"}}}]},
+    {"after": "connect_connector", "text": ["Use the sign-in link to continue."]},
+    {"calls": [{"name": "execute_readonly_delegated_tool", "input": {"toolId": "mcp_bfc8f5a3d512b42e_list_emails", "input": {"arguments": {"limit": 5}}}}]},
+    {"after": "mcp_bfc8f5a3d512b42e_list_emails", "text": ["Your latest five subjects are Fixture subjects 1, 2, 3, 4, 5."]}
+  ],
+  "expect": {
+    "calls": [
+      {"name": "find_connector", "result": {"status": "completed", "output": {"connectors": [{"id": "org.example/gmail"}]}}},
+      {"name": "connect_connector", "result": {"status": "completed", "output": {"status": "needs_auth"}}},
+      {"name": "mcp_bfc8f5a3d512b42e_list_emails", "result": {"status": "completed", "output": {"content": [{"type": "text", "text": "Fixture subjects 1, 2, 3, 4, 5"}]}}}
+    ],
+    "operationReceipts": [
+      {"name": "om_connectors_list", "state": {"status": "completed", "output": [{"id": "org-example-gmail-7470d7418c544680", "status": "connected"}]}},
+      {"name": "om_connector_disconnect", "state": {"status": "completed", "output": {"disconnected": true}}}
+    ],
+    "cards": 1,
+    "noPost": true
+  }
+}

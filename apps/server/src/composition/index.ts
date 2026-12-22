@@ -1,3 +1,5 @@
+import { composeBootConnectors, migrateBootConnectorDatabase } from './boot-connectors.js';
+import type { RegistryFetch } from '@jini-ai/connectors/ports';
 import { bindAssistantEventReads } from '../assistant-event-reads.js';
 import { createKernelSqliteEventLog } from './assistant-event-log.js';
 import { safetyCalendar } from './local-calendar.js';
@@ -123,8 +125,6 @@ import { createNodeHttpListener, prepareStudioAssets, serveStudioAsset, type Htt
 import { bindServerDatabase, provisionWorkspace } from './database.js';
 import { createSqliteDataSchemaReader } from './data-schema.js';
 import { createSqlCollectionsHost } from '../collections/sql.js';
-import { loadMigrations } from './migrations.js';
-import { runMigrations } from '../platform/jini-compat/db/src/index.js';
 import type { StudioAssetSource } from './studio-dev.js';
 import { createLocalAuth, localApprover, localFailure, ownerSignInRequired, parseLocalEnvironment, provisionLocalOwner, readLocalEndpoint, readLocalFile, writeLocalEndpoint, type LocalFilesystem } from './local-auth.js';
 
@@ -159,6 +159,7 @@ export interface ServerBootIo extends HttpEffects {
     readonly addonEffects?: (required: { clock: ClockPort; ids: IdPort }) => AddonEffects;
     readonly addonYaml?: YamlReaderPort;
     readonly addonFederation?: AddonFederationEffects;
+    readonly connectorFederationExchange?: AddonFederationEffects['exchange'];
     readonly agentPlugins?: AgentPluginEffects;
     /** Imports verified first-party plugin code by URL; only serve.ts may implement it. */
     readonly loadPluginModule?: (required: { moduleUrl: string }) => Promise<Record<string, unknown>>;
@@ -172,6 +173,7 @@ export interface ServerBootIo extends HttpEffects {
     readonly calendar?: { plugin: CalendarPlugin; page?: Omit<CalendarPageReader, 'findVerdict'> };
     /** Page readers for the bundled Jini Office plugin; `openCapture` replaces Google Chrome for slide export in tests. */
     readonly office?: BundledOffice;
+    readonly connectorRegistryFetch?: RegistryFetch;
     readonly oauth?: OAuthHttpPorts & { pluginExchangeGet?: OAuthHttpPorts['fetchFn'] };
     readonly loadCredentialMaster?: (required: { configuration: KeyringConfiguration; masterHex?: string }) => Promise<Outcome<Uint8Array>>;
     /** Development only (desktop:dev): serve Studio from Vite instead of studioRoot, behind the same owner auth. */
@@ -241,6 +243,7 @@ function stopResources(required: { resources: BootResources }): Promise<Outcome<
 }
 
 type BootRequestInput = {
+    connectorRoutes: ReturnType<typeof composeBootConnectors>['routes'];
     tracker: Tracker;
     providerSettings?: ProviderReaders;
     request: HttpRequest; auth: ReturnType<typeof createLocalAuth>; localAccess: LocalAccessSettings; listener: NodeHttpListener;
@@ -273,6 +276,8 @@ async function handleBootRequest(required: BootRequestInput): Promise<HttpRespon
     if (!origin) return { status: 503, body: localFailure({ message: 'Server is stopping' }) };
     if (required.request.headers?.upgrade !== undefined) return handleUpgrade({ ...required, origin });
     if (isSandboxProxyRequest({ request: required.request })) return sandboxProxyResponse({ origin });
+    const connectorCallback = required.connectorRoutes.callback({ request: required.request, context: () => ownerContext(required) });
+    if (connectorCallback) return connectorCallback;
     if (matchesRoute({ request: required.request, route: 'GET ' + oauthCallbackPath })) return handleOAuthBrowserCallback(required);
     if (matchesRoute({ request: required.request, route: 'GET /health' })) {
         return { status: 200, body: { ok: true, value: { ready: true, mode: 'local' } } };
@@ -304,7 +309,8 @@ async function handleAuthenticatedBootRequest(required: BootRequestInput & { ori
     if (bearerOnly) return handleExternalMcp(required);
     if (!required.request.path.startsWith('/api/')) return configuredStudioAsset(required);
     const context = ownerContext({ request: required.request, context: required.context, ids: required.ids });
-    return tracedHttp({ tracker: required.tracker, name: 'server.http.owner', userId: context.scope.ownerId, method: required.request.method,
+    return required.connectorRoutes.action({ request: required.request, context, tools: required.services.tools })
+        ?? tracedHttp({ tracker: required.tracker, name: 'server.http.owner', userId: context.scope.ownerId, method: required.request.method,
         run: () => handleOwnerApi({ request: required.request, context, services: required.services, integrations: required.integrations, providerSettings: required.providerSettings }) });
 }
 
@@ -413,9 +419,9 @@ export async function bootServer(required: {
         resources.native = openSqliteConnection({ filePath: appDb,
             open: ({ filePath }) => required.io.openSqlite({ path: filePath }) });
         const database = bindServerDatabase({ native: resources.native, context, observer: required.observer });
-        const migrations = await loadMigrations({ readSql: async ({ path }) => (await readLocalFile({ fs: required.io.fs,
-            path: join(required.io.projectRoot, path), maxBytes: 1048576 })).toString('utf8') });
-        await runMigrations({ pool: database.pool, migrations }, { observer: database.observe });
+        await migrateBootConnectorDatabase({ database, clock: required.clock,
+            readSql: async ({ path }) => (await readLocalFile({ fs: required.io.fs,
+                path: join(required.io.projectRoot, path), maxBytes: 1048576 })).toString('utf8') });
         await provisionWorkspace({ database: database.workspace, scope: context.scope });
         observeBoot({ ...required, context, operation: 'server.boot.database', outcome: 'ready' });
         phase = 'local access settings';
@@ -475,8 +481,9 @@ export async function bootServer(required: {
         const sharePlugins = await required.io.mediaSharePlugins?.({ env: required.env });
         // Media and audit are bound after addons; the priced-generation host joins once they exist.
         let federationGeneration: FederationGenerationHost | undefined;
+        let connectorFederation: ReturnType<typeof composeBootConnectors>['federation'];
         let readWorkspaceDocument: WorkspaceDocumentReader | undefined;
-        resources.addons = bindBootAddons({ ...required, generation: () => federationGeneration, readWorkspaceDocument: async (input, options) => readWorkspaceDocument?.(input, options), oauthOverlay: sharePlugins?.oauth, context, db: campaignDb, unit: database.unit, stateRoot: config.value.stateRoot, integrations, syncOAuthProvider: syncProvider, changed: addonsChanged });
+        resources.addons = bindBootAddons({ ...required, generation: () => federationGeneration, hosted: () => connectorFederation, readWorkspaceDocument: async (input, options) => readWorkspaceDocument?.(input, options), oauthOverlay: sharePlugins?.oauth, context, db: campaignDb, unit: database.unit, stateRoot: config.value.stateRoot, integrations, syncOAuthProvider: syncProvider, changed: addonsChanged });
         services.addons = resources.addons?.addons;
         services.handleChartRequest = resources.addons?.handleChartRequest;
         const calendar = bootCalendar({ calendar: required.io.calendar, addons: resources.addons, native: resources.native, unit: database.unit, timeZone: config.value.timezone, observer: required.observer });
@@ -597,7 +604,15 @@ export async function bootServer(required: {
         const siteGuide = siteGuideDefinition({ invoke: input => runOmSiteGuide({ ...input, readCatalog: ({ topic }) => readSiteGuideReferences({ topic,
             read: async ({ path }) => (await readLocalFile({ fs: required.io.fs, path: join(required.io.projectRoot, path), maxBytes: 8192 })).toString('utf8') }),
             tools: resources.tools!, ids: required.ids, definitions, authorize }, { signal: input.signal }) });
+        const connectors = composeBootConnectors({ kernel: database.kernel, context, clock: required.clock, ids: required.ids,
+            observer: required.observer, origin: () => listener.origin({}) ?? null, randomToken: () => required.io.randomToken({}),
+            stateRoot: config.value.stateRoot, masterHex: required.env.OM_CREDENTIAL_KEY, http: required.io.oauth,
+            loadCredentialMaster: required.io.loadCredentialMaster, registryFetch: required.io.connectorRegistryFetch,
+            federation: resources.addons?.federation, deliverAuthUrl: resources.frontend.connectorSignIn });
+        connectorFederation = connectors.federation;
         const definitions: Parameters<typeof createOmTools>[0]['definitions'] = async input => {
+                const connector = connectors.definitions.find(tool => tool.name === input.name);
+                if (connector) return { ok: true, value: [connector] };
                 if (targetsAssistantUi(input))
                     return { ok: true, value: buildUiToolDefinitions({ runtime: services.ui?.runtime ?? null, frontend: services.ui?.frontend }) };
                 // Saved results require only persisted reporting data, even while discovery is in flight.
@@ -612,9 +627,10 @@ export async function bootServer(required: {
                     addons: services.addons ? { addons: services.addons, integrations, observer: required.observer, verifyOAuth: resources.addons?.federation?.verifyOAuth,
                         packageFiles: services.addons.packageFiles, packages: media.packageAttachment, hasRunPackage: persistence.hasRunPackage } : undefined });
                 if (!base.ok) return base;
-                const value = [...base.value, bindAccountTool({ ...required, context: context!, repo: catalogScope.accountBindings, plugins: pluginBackends })];
+                const value = [...base.value, ...connectors.definitions, bindAccountTool({ ...required, context: context!, repo: catalogScope.accountBindings, plugins: pluginBackends })];
                 if (resources.addons) value.push(createIntegrationConnectionCard({ ids: required.ids, integrations, addons: resources.addons.addons,
                     readCredentialCards: resources.addons.readCredentialCards, frontend: resources.frontend!, surfaceExchanges }));
+                await connectorFederation?.refresh({});
                 const extra = await bootExtraDefinitions({ sources: [
                     { operation: 'tool.catalog.backends', source: pluginBackends },
                     { operation: 'tool.catalog.federation', source: resources.addons?.federation },
@@ -634,7 +650,7 @@ export async function bootServer(required: {
         if (resources.addons) services.tokenPaste = createTokenPaste({ ids: required.ids, integrations, addons: resources.addons.addons, readCredentialCards: resources.addons.readCredentialCards });
         const agent = resources.agent;
         const bootContext = context;
-        resources.app = createServerApp({ listener, handle: request => handleBootRequest({ request, auth, listener, localAccess, providerSettings: ownerSettings.providerSettings, fs: required.io.fs,
+        resources.app = createServerApp({ listener, handle: request => handleBootRequest({ request, auth, listener, localAccess, connectorRoutes: connectors.routes, providerSettings: ownerSettings.providerSettings, fs: required.io.fs,
             studioRoot: assets.value, studioAsset: required.io.studioAsset, context: bootContext, services, integrations, ids: required.ids, publicServices, agent, model, clock: required.clock, observer: required.observer, tracker }) });
         const runtime = await startBootRuntime({ app: resources.app, listener, agent, resources, setPhase: input => { phase = input.phase; } });
         if (!runtime.ok) { await stopResources({ resources }); return runtime; }
@@ -1018,12 +1034,12 @@ function unavailableAddonSessions(): ExternalMcpSessions {
  */
 function bindBootAddons(required: { io: ServerBootIo; context: CallContext; db: CampaignSqlPort; unit: UnitOfWork; stateRoot: string; clock: ClockPort; ids: IdPort;
     observer: ObserverPort; integrations: Integrations; oauthOverlay?: ReadonlyMap<string, unknown>; syncOAuthProvider: SyncAddonOAuth;
-    readWorkspaceDocument?: WorkspaceDocumentReader; generation?(): FederationGenerationHost | undefined; changed(input: { context: CallContext; pluginId: string }): void }): (ReturnType<typeof bindServerAddons> & { federation?: ReturnType<typeof bindAddonFederationSessions> }) | undefined {
+    readWorkspaceDocument?: WorkspaceDocumentReader; generation?(): FederationGenerationHost | undefined; hosted?(): ReturnType<typeof composeBootConnectors>['federation']; changed(input: { context: CallContext; pluginId: string }): void }): (ReturnType<typeof bindServerAddons> & { federation?: ReturnType<typeof bindAddonFederationSessions> }) | undefined {
     if (!required.io.addonEffects || !required.io.addonYaml) return undefined;
     let binding: ReturnType<typeof bindServerAddons>;
     const federation = required.io.addonFederation
         ? bindAddonFederationSessions({ context: required.context, effects: required.io.addonFederation, integrations: required.integrations, observer: required.observer,
-            pluginState: input => binding.agentPluginState(input), generation: required.generation, readWorkspaceDocument: required.readWorkspaceDocument,
+            pluginState: input => binding.agentPluginState(input), generation: required.generation, hosted: required.hosted, hostedExchange: required.io.connectorFederationExchange, readWorkspaceDocument: required.readWorkspaceDocument,
             jobs: bindAgentPluginJobs({ unit: required.unit, clock: required.clock, ids: required.ids, observer: required.observer }) }) : undefined;
     const audit = bindCatalogAudit(required);
     binding = bindServerAddons({ ...required, projectRoot: required.io.projectRoot,

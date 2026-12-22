@@ -1,0 +1,71 @@
+import { useEffect, useMemo } from 'react';
+import type { useT } from '@jini-ai/ui';
+import { useConnectorCatalog, useConnectorInstaller, type ConnectorUiPorts } from '@jini-ai/connectors/react';
+import type { StudioApiPort, StudioRuntime } from '../../../shared/api/index.js';
+import { bindStudioConnectorCatalog, bindStudioConnectorInstaller, connectorErrorText } from './connector-catalog-api.js';
+
+type ConnectorPorts = Pick<ConnectorUiPorts, 'catalog' | 'installer'>;
+
+async function unavailable(): Promise<never> {
+  throw new Error('CONNECTOR_INSTALLER_UNAVAILABLE: The workspace server has no connector service.');
+}
+
+const unavailablePorts: ConnectorPorts = {
+  catalog: { list: unavailable, find: unavailable },
+  installer: { list: unavailable, connect: unavailable, disconnect: unavailable },
+};
+
+/** Keep the Jini page mounted while reporting an unavailable server capability. */
+export function useWorkspaceConnectors({ ports, t, host }: { ports?: ConnectorPorts; t: ReturnType<typeof useT>; host?: { api: StudioApiPort; runtime: StudioRuntime } }) {
+  const api = host?.api;
+  const runtime = host?.runtime;
+  const catalogPort = useMemo(() => ports?.catalog ?? (api && runtime ? bindStudioConnectorCatalog({ api, runtime }) : unavailablePorts.catalog),
+    [api, runtime, ports?.catalog]);
+  const installer = useMemo(() => ports?.installer ?? (api && runtime ? bindStudioConnectorInstaller({ api, runtime }) : unavailablePorts.installer),
+    [api, runtime, ports?.installer]);
+  const catalog = useConnectorCatalog({ catalog: catalogPort });
+  const installation = useConnectorInstaller({ installer });
+  const { refresh } = installation;
+  useEffect(() => {
+    window.addEventListener('focus', refresh);
+    return () => window.removeEventListener('focus', refresh);
+  }, [refresh]);
+  const codedError = /^(?:CONNECTOR|OAUTH)_[A-Z_]+: /.test(installation.error?.message ?? '') ? installation.error?.message : undefined;
+  const uiPorts: ConnectorUiPorts = {
+    catalog: catalogPort,
+    installer,
+    copy: {
+      pageTitle: t('Connector catalog'),
+      settingsLink: '#/addons/agent-plugins',
+      settingsLabel: t('Connect an ad or social account'),
+      searchPlaceholder: t('Search connectors'),
+      showCommunityLabel: t('Show community connectors'),
+      pasteUrlLabel: t('Connector address (URL)'),
+      urlPlaceholder: 'https://example.com/mcp',
+      connectAction: t('Connect'),
+      connectingAction: t('Connecting…'),
+      connectedStatus: t('Connected'),
+      needsAuthStatus: t('Sign in'),
+      disconnectAction: t('Disconnect'),
+      verifiedBadge: t('Verified publisher'),
+      communityBadge: t('Community publisher'),
+      emptyState: t('No connectors found.'),
+      loadingState: t('Loading connectors…'),
+      errorState: connectorErrorText({ message: catalog.error?.message ?? t('The connector catalog is unavailable.'),
+        code: catalog.error && 'code' in catalog.error ? catalog.error.code : undefined, fallbackCode: 'CONNECTOR_REGISTRY_UNAVAILABLE' }),
+      invalidUrl: t('Enter a valid HTTPS connector address.'),
+      retryAction: t('Retry'),
+      checkSignInAction: t('Check sign-in status'),
+    },
+  };
+  const latest = installation.lastConnect?.result ?? installation.urlConnect?.result;
+  const recovery = installation.installed.filter(row => row.status === 'needs_auth' || !catalog.listings.some(listing => listing.remoteUrl === row.url))
+    .map(row => ({ ...row, remove: () => { void installation.disconnect(row.id).catch(onInstallerFailure); } }));
+  return { uiPorts, recovery, useCatalog: () => catalog, useInstaller: () => codedError ? { ...installation, failure: undefined } : installation,
+    codedError, signInReady: latest?.status === 'needs_auth' && Boolean(latest.authUrl) };
+}
+
+
+function onInstallerFailure(): void {
+  // Jini stores the failure in the installer hook and exposes it back to the owner.
+}

@@ -181,6 +181,9 @@ importers:
       '@jini-ai/cms':
         specifier: 0.7.46
         version: 0.7.46(express@5.2.1)(jsdom@27.2.0)(kysely@0.29.6)(react-dom@19.2.0(react@19.2.0))(react@19.2.0)(sharp@0.35.5(@types/node@24.10.1))
+      '@jini-ai/connectors':
+        specifier: 0.7.46
+        version: 0.7.46(@jini-ai/mcp@0.7.46(@jini-ai/daemon@0.7.46(better-sqlite3@13.0.3)(express@5.2.1)(react-dom@19.2.0(react@19.2.0))(react@19.2.0)(typescript@5.9.3))(kysely@0.29.6)(react@19.2.0)(zod@4.6.7))(react@19.2.0)
       '@jini-ai/cookie-consent':
         specifier: 0.7.46
         version: 0.7.46(kysely@0.29.6)(react@19.2.0)
@@ -208,6 +211,9 @@ importers:
       '@jini-ai/infra':
         specifier: 0.7.46
         version: 0.7.46
+      '@jini-ai/integrations':
+        specifier: 0.7.46
+        version: 0.7.46(better-sqlite3@13.0.3)(kysely@0.29.6)(react-dom@19.2.0(react@19.2.0))(react@19.2.0)(typescript@5.9.3)
       '@jini-ai/mcp':
         specifier: 0.7.46
         version: 0.7.46(@jini-ai/daemon@0.7.46(better-sqlite3@13.0.3)(express@5.2.1)(react-dom@19.2.0(react@19.2.0))(react@19.2.0)(typescript@5.9.3))(kysely@0.29.6)(react@19.2.0)(zod@4.6.7)
@@ -404,6 +410,9 @@ importers:
       '@jini-ai/chat':
         specifier: 0.7.46
         version: 0.7.46(737b2945cea2792915f5a2e1e1d864c5)
+      '@jini-ai/connectors':
+        specifier: 0.7.46
+        version: 0.7.46(@jini-ai/mcp@0.7.46(@jini-ai/daemon@0.7.46(better-sqlite3@13.0.3)(express@5.2.1)(react-dom@19.2.0(react@19.2.0))(react@19.2.0)(typescript@5.9.3))(kysely@0.29.6)(react@19.2.0)(zod@4.6.7))(react@19.2.0)
       '@jini-ai/core':
         specifier: 0.7.46
         version: 0.7.46
@@ -1723,6 +1732,17 @@ packages:
       react-dom:
         optional: true
       sharp:
+        optional: true
+
+  '@jini-ai/connectors@0.7.46':
+    resolution: {integrity: sha512-kbuFEsS0dWQrxLvagTZfEb5DnLGa39vDaPdxg7xFivvlHuxIUNumKT6i5T5ydE8vRIGSFksmZrRYYEwzrTUsow==}
+    peerDependencies:
+      '@jini-ai/mcp': ^0.7.46
+      react: ^18.3.0 || ^19.0.0
+    peerDependenciesMeta:
+      '@jini-ai/mcp':
+        optional: true
+      react:
         optional: true
 
   '@jini-ai/cookie-consent@0.7.46':
@@ -7406,6 +7426,14 @@ snapshots:
       sharp: 0.35.5(@types/node@24.10.1)
     transitivePeerDependencies:
       - '@napi-rs/canvas'
+
+  '@jini-ai/connectors@0.7.46(@jini-ai/mcp@0.7.46(@jini-ai/daemon@0.7.46(better-sqlite3@13.0.3)(express@5.2.1)(react-dom@19.2.0(react@19.2.0))(react@19.2.0)(typescript@5.9.3))(kysely@0.29.6)(react@19.2.0)(zod@4.6.7))(react@19.2.0)':
+    dependencies:
+      '@jini-ai/core': 0.7.46
+      zod: 4.6.7
+    optionalDependencies:
+      '@jini-ai/mcp': 0.7.46(@jini-ai/daemon@0.7.46(better-sqlite3@13.0.3)(express@5.2.1)(react-dom@19.2.0(react@19.2.0))(react@19.2.0)(typescript@5.9.3))(kysely@0.29.6)(react@19.2.0)(zod@4.6.7)
+      react: 19.2.0
 
   '@jini-ai/cookie-consent@0.7.46(kysely@0.29.6)(react@19.2.0)':
     dependencies:

@@ -4,7 +4,7 @@ import { TooltipLayer, useT } from '@jini-ai/ui';
 import { OMChatPane } from "../../widgets/om-chat/index.js";
 import type { StudioApiPort } from "../../shared/api/index.js";
 import { WorkspaceCanvas, AlertsFeed, GenerationLimit, PaidSendingCard, PaidSendingLimit, PauseAllAds, Overview, BrandProfile } from "../../widgets/workspace-canvas/index.js";
-import { PluginsPage, AgentPluginsPage, SkillsPage, InstalledAgentAddons, MessagingSettings } from "../../pages/addons/index.js";
+import { PluginsPage, AgentPluginsPage, SkillsPage, InstalledAgentAddons, MessagingSettings, WorkspaceConnectorsPage } from "../../pages/addons/index.js";
 import { MarketplacePage, MarketplaceLink } from "../../pages/marketplace/index.js";
 import { AgentRuntimes } from "../../pages/ai-agents/index.js";
 import { PlannedPage } from "../../pages/planned/index.js";
@@ -69,8 +69,11 @@ export function Shell(props: ShellProps) {
         {(shell.target === "/docs" || shell.target === "/spreadsheets") && <OfficePage piece={shell.target === "/docs" ? "docs" : "spreadsheet"} api={props.api} runtime={props.runtime} session={props.session} host={props.office} onSaveFailed={officeSaves.onSaveFailed} revision={props.addonRevision ?? props.reconnectVersion} />}
         {shell.target === "/pdf" && <OfficePage piece="pdf" api={props.api} runtime={props.runtime} session={props.session} host={props.office} onSaveFailed={officeSaves.onSaveFailed} revision={props.addonRevision ?? props.reconnectVersion} />}
         {shell.target === "/slides" && <OfficePage api={props.api} runtime={props.runtime} session={props.session} host={props.office} onSaveFailed={officeSaves.onSaveFailed} revision={props.addonRevision ?? props.reconnectVersion} />}
-        <WorkspacePage shell={shell} host={props} />
+        <WorkspaceRoute shell={shell} host={props} />
       </div>
+      {props.connectorSignIn && <aside className="connector-sign-in-notice" role="status">
+        <a href={props.connectorSignIn} target="_blank" rel="noreferrer">{t('Sign in to your connector')}</a>
+      </aside>}
       <OMChatPane workspace={shell.snapshot?.workspace} fullPage={fullPageChat} inventory={shell.inventory} deferDefault={shell.target === '/ai-agents'} installedAddons={shell.installedAddons} siteProvider={chartPreference.provider}
         focusRequest={shell.chatRoute.focusRequest} sampleSelection={shell.chatRoute.sampleSelection} onSampleSelection={shell.chatRoute.setSampleSelection} toggleSlot={toggleSlot.element} watch={props.watch} storage={props.appearance?.storage} display={props.chatDisplay} session={props.session} api={props.api} runtime={props.runtime} charts={props.charts} addonRevision={props.addonRevision} sample={shell.mode === "sample"} available={shell.chatAvailable} open={fullPageChat || shell.chatOpen} toggle={shell.toggleChat} prefill={shell.prefill} setupRequest={shell.setupRequest} />
     </main>
@@ -112,6 +115,11 @@ function ShellSettings({ shell, host, chartPreference }: {
   if (shell.allowanceTab) contributions.push({ id: 'allowance', label: t('Allowance'), content: allowance });
   return <SettingsSections language={<WorkspaceLanguage {...host.language} />} contributions={contributions}
     developer={<Events api={host.api} runtime={host.runtime} server={shell.server} />} />;
+}
+
+function WorkspaceRoute({ shell, host }: { shell: ReturnType<typeof useShell>; host: ShellProps }) {
+  if (shell.connectorTarget) return <WorkspaceConnectorsPage ports={host.connectorPorts} host={host} />;
+  return <WorkspacePage shell={shell} host={host} />;
 }
 
 function WorkspacePage({ shell, host }: { shell: ReturnType<typeof useShell>; host: ShellProps }) {

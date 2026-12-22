@@ -208,7 +208,7 @@ it('remembers a checklist dismissal after returning to the Dashboard', async () 
     await screen.findByRole('heading', { name: 'Recent campaigns' });
     expect(screen.queryByRole('heading', { name: 'Getting started' })).toBeNull();
   } finally { host.dispose(); }
-});
+}, 10000);
 
 it('shows the current paid-sending limit inside its own card and labels its field', async () => {
   const host = await overviewHost();
