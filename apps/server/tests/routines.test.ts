@@ -129,7 +129,7 @@ it('says how often a scheduled assistant run costs, and asks before deleting a s
     expect(await cancel.prepareReview!({ context, input: { id: created.saved.id } })).toMatchObject({ ok: true, value: {
         reviewTitle: 'Delete this schedule permanently?', reviewFacts: [
             { label: 'Schedule', value: expect.stringContaining('Inbox check') },
-            { label: 'What happens', value: expect.stringContaining('history is removed') }] } });
+            { label: 'What happens', value: expect.stringContaining('history no longer shows') }] } });
     expect(cancel.argumentPolicy!({ input: { id: created.saved.id } })).toBe('destructive');
     expect(cancel.argumentPolicy!({ input: { id: created.saved.id, runId: 'run-1' } })).toBe('write');
     await routines.stop({});

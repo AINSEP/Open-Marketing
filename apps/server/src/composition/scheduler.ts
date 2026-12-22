@@ -129,7 +129,7 @@ async function deleteReview(required: { value: unknown; describe(): Promise<stri
         reviewTitle: 'Delete this schedule permanently?',
         reviewFacts: [
             { label: 'Schedule', value: named.join(', ') },
-            { label: 'What happens', value: 'It will not run again, and its run history is removed too. This cannot be undone.' },
+            { label: 'What happens', value: 'It will not run again, and its run history no longer shows. This cannot be undone.' },
         ] } };
 }
 
