@@ -464,8 +464,7 @@ select.jini-select.jini-input {
   justify-content:space-between;
   flex-wrap:wrap;
   gap:var(--jini-space-2) var(--jini-space-4);
-  padding:var(--jini-space-3) 0;
-  border-bottom:1px solid var(--jini-border)
+  padding:var(--jini-space-2) 0
 }
 .domain-facts dt { color:var(--jini-muted) }
 .domain-facts dd { margin:0; min-width:0; overflow-wrap:anywhere; font-variant-numeric:tabular-nums }

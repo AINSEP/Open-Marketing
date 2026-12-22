@@ -37,7 +37,6 @@
 .overview-media span { position:absolute; inset:var(--jini-space-2) auto auto var(--jini-space-2); display:grid; place-items:center; background:var(--jini-panel-bg); border-radius:var(--jini-radius-pill); }
 .overview-media strong { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; padding:var(--jini-space-2); font-size:var(--jini-font-size-sm); }
 .overview-limit { display:flex; align-items:center; flex-wrap:wrap; gap:var(--jini-space-3); color:var(--jini-text-muted); font-size:var(--jini-font-size-sm); }
-.canvas-card[data-selected-campaign="true"] { border-color:var(--jini-accent-strong); }
 
 @media (max-width:640px) {
   .overview a.overview-campaign { grid-template-columns:minmax(0,1fr) auto; }
