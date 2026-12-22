@@ -9,7 +9,7 @@ import { PreviewModalShell } from '@jini-ai/ui/preview-modal-shell';
 /** Three named routes share the owner package list and upload controls. */
 import { usePackages, usePackageRow, usePackageModal, usePackageInspection } from '../model/packages.hooks.js';
 import type { InstalledAddons } from '../../../shared/api/installed-addons.hooks.js';
-import { addonDescription, addonName } from '../model/presentation.rules.js';
+import { addonDescriptionKey, addonName } from '../model/presentation.rules.js';
 import type { PackagePageProps, PackageRowProps } from '../model/packages.hooks.js';
 import { PluginSkills, usePluginSkills } from './PluginSkills.js';
 
@@ -95,7 +95,8 @@ function PackageRow(props: InstalledRowProps) {
   const t = useT();
   const row = usePackageRow(props);
   const expanded = row.expanded || props.connectionExpanded;
-  const description = t(addonDescription({ description: props.addon.description }));
+  const lead = addonDescriptionKey({ description: props.addon.description });
+  const description = t(lead.key, lead.values);
   return <li className="package-row" data-enabled={props.addon.enabled && !props.addon.catalogFailed} aria-label={props.addon.name} data-agent-selection={expanded ? 'addon' : 'row'} data-agent-selection-id={props.addon.id}>
     <PackageGlyph addon={props.addon} connectionLogo={props.connectionLogo} />
     <PackageDetail addon={props.addon} connectionBadge={props.connectionBadge} description={description} expanded={row.expanded} expand={row.expand} />
