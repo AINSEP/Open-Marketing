@@ -99,7 +99,7 @@ function registerTools({ calls, files }: { calls: AsyncLocalStorage<OfficeCall>;
     const cannotNavigate = () => { throw new OfficeError('missing-capability', 'The assistant cannot open the Slides page. Give the user the deck link instead.'); };
     const slides = files.slides({ context: () => current().context });
     registerSlidesTools({ registry, policy: { authorize: () => 'allow' }, caller: ({ signal }) => ({ actor: current().actor, signal }), ...slides,
-        store: { list: () => current().decks.list(), get: input => current().decks.get(input), create: (...input) => current().decks.create(...input),
+        store: { get workspaceId() { return current().decks.workspaceId; }, list: () => current().decks.list(), get: input => current().decks.get(input), create: (...input) => current().decks.create(...input),
             edit: (...input) => current().decks.edit(...input), deleteDeck: input => current().decks.deleteDeck(input) },
         markups: { save: input => current().markups.save(input), get: input => current().markups.get(input) },
         navigate: cannotNavigate, setWorkspace: cannotNavigate });
