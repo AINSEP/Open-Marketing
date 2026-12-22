@@ -21,6 +21,7 @@ import type { bindAgentPluginBackends } from './agent-plugin-backends.js';
 import { alertEvaluationJob, alertEvaluationPayloadSchema, evaluateAlerts, alertEmailJob, alertEmailPayloadSchema, dispatchAlertEmail,
     appendAlerts, resolveAlertSender, weeklyReportJob, weeklyReportPayloadSchema, generateWeeklyReport, type AlertEmailDependencies } from '../alerts/index.js';
 
+const idlePollMs = 5000;
 const payloadSchema = z.strictObject({ publicationId: idSchema, submissionId: idSchema });
 const formJobSchema = z.strictObject({ handler: z.literal('forms.accept'), operationId: idSchema, idempotencyKey: idSchema,
     argumentsDigest: z.string().regex(/^[a-f0-9]{64}$/), payload: payloadSchema });
@@ -284,14 +285,17 @@ export function createFormWorkers(required: {
     }
     let running = false;
     let creativeCursor: string | undefined;
+    let creativeIdleUntil = 0;
     /** One due operation and one projection per tick; keep pagination across ticks, including empty outbox ticks.
      * @complexity O(1) bounded service calls; no second queue or concurrent worker. */
     async function pollCreative(): Promise<void> {
-        if (!required.creative) return;
+        if (!required.creative || required.clock.now({}) < creativeIdleUntil) return;
         const result = await required.creative.service.pollDue({ context: required.context,
             request: { leaseOwner: 'creative:' + required.context.traceId, leaseMs: 60000, limit: 1, ...(creativeCursor ? { cursor: creativeCursor } : {}) } });
         if (!result.ok) { observe({ ...required, outcome: 'creative_poll_' + result.error.code }); return; }
         creativeCursor = result.value.reconcileCursor ?? undefined;
+        // Each poll opens several transactions, so wait when nothing was due and no page is left.
+        if (!result.value.claimed && !creativeCursor) creativeIdleUntil = required.clock.now({}) + idlePollMs;
     }
     // Reuse Jini's serial cadence while preserving OM's durable job leases and retry semantics.
     const pump = createSerialPump({ scheduler: { schedule: input => ({ cancel: required.schedule(input) }) },
