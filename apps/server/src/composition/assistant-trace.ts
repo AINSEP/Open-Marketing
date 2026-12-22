@@ -33,6 +33,13 @@ function traceToolResult({ payload }: { payload: RunEvent['payload'] }) {
     return { type: 'tool_result', toolUseId: operationId, content: JSON.stringify(result), isError: result.status !== 'completed' };
 }
 
+/** The reason a tool call failed, for the errors store. Refusals and interruptions are not faults. */
+function failedToolCall({ kind, payload }: RunEvent): Error | undefined {
+    if (kind !== 'tool_result') return;
+    const result = toolResultPayloadSchema.safeParse(payload).data?.result;
+    if (result?.status === 'failed') return new Error(result.error.code + ': ' + result.error.message);
+}
+
 /** Use the server's validated run events so the sandbox never needs filesystem access. */
 function assistantSignal({ kind, payload }: RunEvent) {
     switch (kind) {
@@ -130,6 +137,8 @@ function startAssistantTrace(required: Dependencies & TraceRun) {
         observe(event: RunEvent) {
             const signal = assistantSignal(event);
             if (signal) open().observe(signal);
+            const failed = failedToolCall(event);
+            if (failed) required.reporter.record({ error: failed, step: 'Call tool', operation: 'om.tools.invoke', tracker }, { exactSecrets });
             const outcome = runOutcome(event);
             if (!outcome) return;
             const ai = open();
