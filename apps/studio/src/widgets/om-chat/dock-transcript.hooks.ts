@@ -18,7 +18,7 @@ import { readApprovalCard } from '../../features/approve/index.js';
 import { ChatApproval } from './ChatApproval.js';
 import { A2uiSurface } from './A2uiSurface.js';
 import { sandboxProxyUrl } from './sandbox-proxy-url.js';
-import { readableAssistantMessage } from './dock-markdown.rules.js';
+import { createTranscriptProjection, readableAssistantMessage } from './dock-markdown.rules.js';
 import { useBoundedFolderComposer } from './dock-folders.hooks.js';
 import { useConversationDraft } from './dock-draft.hooks.js';
 
@@ -60,7 +60,10 @@ export function useStudioChatPane(input: Parameters<typeof useChatPane>[0]): Ret
     pane.cancelQueuedMessage(request, options);
     if (queued) releaseQueuedAttachments({ attachments: queued.attachments });
   };
-  const displayed = useMemo(() => visible.map(message => readableAssistantMessage({ message: displayPluginNames({ message: displayFailure(message), resolveName: binding.resolveName }) })), [visible, binding.resolveName]);
+  const projectTranscript = useMemo(() => createTranscriptProjection({
+    project: ({ message }) => readableAssistantMessage({ message: displayPluginNames({ message: displayFailure(message), resolveName: binding.resolveName }) }),
+  }), [binding.resolveName]);
+  const displayed = useMemo(() => projectTranscript({ messages: visible }), [visible, projectTranscript]);
   return { ...pane, sendBlocker: pane.sendBlocker === 'model-resolving' ? null : pane.sendBlocker, composer, cancelQueuedMessage, conversation: { ...pane.conversation, messages: displayed, cancel,
     sendError: retained ? null : pane.conversation.sendError } };
 }

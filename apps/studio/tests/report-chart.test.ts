@@ -4,6 +4,8 @@ import { readFileSync } from 'node:fs';
 import { afterEach, expect, it, vi } from 'vitest';
 import { createElement } from 'react';
 import { cleanup, render, waitFor } from '@testing-library/react';
+import { createTranscriptProjection, readableAssistantMessage } from '../src/widgets/om-chat/dock-markdown.rules.js';
+import type { ChatMessage } from '@jini-ai/chat';
 import { CHART_SPEC_COMPONENT_ID } from '@jini-ai/ui/charts';
 import { reportRegistry, loadStudioChartProviders } from '../src/features/chart-providers/index.js';
 
@@ -72,4 +74,44 @@ it('names the rejected key in a console warning when a provider refuses a spec',
     expect(() => provider.mount({ element: document.createElement('div'), spec: { ...demoSpec, mystery: 1 } as never, theme: {} as never, applyTheme: () => {} } as never, { onError: vi.fn() })).toThrow();
     expect(warn.mock.calls[0][0]).toContain('mystery');
     warn.mockRestore();
+});
+
+it('keeps the canvas for equal chart.spec updates and updates it when weekly data changes', async () => {
+    const update = vi.fn();
+    const mount = vi.fn(({ element }: { element: HTMLElement }) => {
+        const canvas = element.ownerDocument.createElement('canvas');
+        element.append(canvas);
+        return { update, destroy: () => canvas.remove() };
+    });
+    const loaded = await loadStudioChartProviders({ descriptors: [descriptor], importModule: async () => ({ mount }),
+        dependencies: { signal: new AbortController().signal, loadStylesheet: async () => () => {} } });
+    if (!loaded.ok) throw new Error(loaded.error.code);
+    const entry = reportRegistry({ providers: loaded.value, siteProvider: 'echarts' }).list().find(item => item.id === CHART_SPEC_COMPONENT_ID)!;
+    const view = render(createElement(entry.Component, { spec: demoSpec }));
+    const host = view.container.querySelector('.jini-chart-host')!;
+    await waitFor(() => expect(host.getAttribute('aria-busy')).toBe('false'));
+    const canvas = host.querySelector('canvas');
+    const equal = structuredClone(demoSpec);
+    view.rerender(createElement(entry.Component, { spec: equal }));
+    await waitFor(() => expect(host.getAttribute('aria-busy')).toBe('false'));
+    expect(mount).toHaveBeenCalledTimes(1);
+    expect(update).not.toHaveBeenCalled();
+    expect(host.querySelector('canvas')).toBe(canvas);
+
+    equal.data[0].spend = 102.15;
+    view.rerender(createElement(entry.Component, { spec: equal }));
+    await waitFor(() => expect(update).toHaveBeenCalledTimes(1));
+    expect(update.mock.calls[0][0].spec.data[0].spend).toBe(102.15);
+    expect(mount).toHaveBeenCalledTimes(1);
+    expect(host.querySelector('canvas')).toBe(canvas);
+});
+
+it('keeps the finished assistant row when a new reply streams', () => {
+    const project = createTranscriptProjection({ project: readableAssistantMessage });
+    const completed: ChatMessage = { id: 'assistant-1', role: 'assistant', runId: 'run-1', runStatus: 'succeeded', content: '#### Weekly spend', createdAt: 1766232000000,
+        events: [{ kind: 'text', text: '#### Weekly spend' }] };
+    const first = project({ messages: [completed] });
+    const next = project({ messages: [completed, { id: 'assistant-2', role: 'assistant', content: 'Checking spend…', createdAt: 1766232001000 }] });
+    expect(first[0]?.content).toBe('### Weekly spend');
+    expect(next[0]).toBe(first[0]);
 });

@@ -8,7 +8,7 @@ import { CanvasRenderer } from 'echarts/renderers';
 import { chartSpecSchema } from '@jini-ai/ui/charts';
 import type { ChartInstance, ChartMountOptions, ChartRenderInput, ChartSpec } from '@jini-ai/core/contracts/charts';
 import { renderHeading } from './heading.js';
-import { chartOption } from './options.js';
+import { appearanceAttributes, appearanceKey, chartOption } from './options.js';
 import { applyChartTheme } from '@jini-ai/ui/charts/browser';
 
 use([LineChart, BarChart, FunnelChart, HeatmapChart, PieChart, GridComponent, TooltipComponent, LegendComponent, VisualMapComponent, GraphicComponent, LabelLayout, LegacyGridContainLabel, CanvasRenderer]);
@@ -83,15 +83,20 @@ export function mount({ element, ...input }: RenderInput & { element: HTMLElemen
   let observer: ResizeObserver | undefined;
   let destroyed = false;
   let current: RenderInput | undefined;
+  let themeSignature: string | undefined;
   let width = 0;
   let height = 0;
   const view = element.ownerDocument.defaultView!;
+  const scheme = view.matchMedia?.('(prefers-color-scheme: dark)');
+  const appearanceObserver = new view.MutationObserver(refreshAppearance);
   const lineY = ({ value }: { value: number }) => chart!.convertToPixel({ yAxisIndex: 1 }, value);
   /** Disconnect callbacks before disposing the renderer; always remove the owned frame. */
   function destroy(_input = {}, _options = {}): void {
     if (destroyed) return;
     destroyed = true;
     observer?.disconnect(); view.removeEventListener('resize', resize);
+    appearanceObserver.disconnect();
+    scheme?.removeEventListener?.('change', refreshAppearance);
     try { chart?.dispose(); }
     catch (cause) { throw new ChartProviderError({ code: 'render_failed', cause }); }
     finally { frame.remove(); }
@@ -111,6 +116,7 @@ export function mount({ element, ...input }: RenderInput & { element: HTMLElemen
       else if (width !== plot.clientWidth || height !== plot.clientHeight) chart.resize();
       chart.setOption(nextOption, { notMerge: true });
       current = render;
+      themeSignature = appearanceKey({ element: plot, theme: next.theme }).signature;
       width = plot.clientWidth;
       height = plot.clientHeight;
     } catch (cause) { throw new ChartProviderError({ code: 'render_failed', cause }); }
@@ -126,8 +132,24 @@ export function mount({ element, ...input }: RenderInput & { element: HTMLElemen
       height = plot.clientHeight;
     } catch (cause) { options.onError?.(new ChartProviderError({ code: 'render_failed', cause })); }
   }
+  function refreshAppearance(): void {
+    if (destroyed || !current) return;
+    const { signature } = appearanceKey({ element: plot, theme: current.theme });
+    if (signature === themeSignature) return;
+    try {
+      chart!.setOption(chartOption({ ...current, element: plot, lineY, initial: false }), { notMerge: true });
+      themeSignature = signature;
+    }
+    catch (cause) { options.onError?.(new ChartProviderError({ code: 'render_failed', cause })); }
+  }
   try {
     update({ ...input, spec });
+    const root = element.ownerDocument.documentElement;
+    const { scope } = appearanceKey({ element: plot, theme: input.theme });
+    const attributeOptions = { attributeFilter: appearanceAttributes };
+    appearanceObserver.observe(root, attributeOptions);
+    if (scope !== root) appearanceObserver.observe(scope, attributeOptions);
+    scheme?.addEventListener?.('change', refreshAppearance);
     const Observer = (view as Window & { ResizeObserver?: typeof ResizeObserver }).ResizeObserver;
     if (Observer) { observer = new Observer(resize); observer.observe(plot); }
     else view.addEventListener('resize', resize);

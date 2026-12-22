@@ -7,7 +7,7 @@ import { chartCapability, chartCatalogManifests, chartSpecPropsSchema, chartSpec
 import type { ChartProviderRegistry } from '@jini-ai/ui/charts';
 import type { ChartSpec } from '@jini-ai/core/contracts/charts';
 import { providerSpec } from './charts.js';
-import { mountChart } from '@jini-ai/ui/charts/browser';
+import { mountChart, type MountedChart } from '@jini-ai/ui/charts/browser';
 
 type Inventory = { providers: ChartProviderRegistry; siteProvider: string; loading?: boolean };
 
@@ -40,23 +40,33 @@ export function SavedReportChart(props: Inventory & { spec: ChartSpec }) {
 
 function useReportFrame({ spec, providers, siteProvider, loading }: Inventory & { spec: ChartSpec }) {
     const ref = useRef<HTMLDivElement>(null);
+    const mounted = useRef<{ chart: MountedChart; signature: string } | null>(null);
     const t = useT();
     const label = t('Total');
     const reporter = useUiFailureReporter();
+    const signature = JSON.stringify(spec);
+    useLayoutEffect(() => () => {
+        mounted.current?.chart.destroy({});
+        mounted.current = null;
+    }, [providers, siteProvider, loading, reporter]);
     useLayoutEffect(() => {
         const element = ref.current!;
+        if (mounted.current?.signature === signature) return;
         element.setAttribute('aria-busy', 'true');
         if (loading) return;
-        // OM draws its own formatted totals row, so Jini's fallback must not also draw one.
-        const chart = mountChart({ element, spec: providerSpec({ spec }), registry: providers }, { siteProvider, reporter });
-        let active = true;
-        void chart.ready.then(() => {
-            if (!active) return;
+        const model = providerSpec({ spec });
+        const previous = mounted.current;
+        // OM formats totals after Jini presents the provider or its fallback.
+        const chart = previous?.chart ?? mountChart({ element, spec: model, registry: providers }, { siteProvider, reporter });
+        const revision = { chart, signature };
+        mounted.current = revision;
+        const ready = previous ? chart.update({ spec: model }) : chart.ready;
+        void ready.then(() => {
+            if (mounted.current !== revision) return;
             presentReportTable({ element, spec, label });
             element.setAttribute('aria-busy', 'false');
         });
-        return () => { active = false; chart.destroy({}); };
-    }, [spec, providers, siteProvider, loading, reporter, label]);
+    });
     return createElement('div', { className: 'om-report' },
         createElement('div', { ref, className: 'jini-chart-host' }),
         createElement(Skeleton, { className: 'om-chart-loading', height: 'var(--jini-chart-height, 17.5rem)', width: '100%' }));

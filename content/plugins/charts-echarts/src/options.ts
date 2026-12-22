@@ -33,15 +33,55 @@ function color({ element, value }: { element: HTMLElement; value: string }): str
   return resolved;
 }
 
-function appearance({ element, theme }: OptionsInput) {
-  const dark = chartMode({ element, theme }) === 'dark';
+const schemeAttributes = ['data-color-scheme', 'data-admin-theme', 'data-accent'];
+export const appearanceAttributes = [...schemeAttributes, 'style'];
+
+const appearances = new WeakMap<Element, Map<string, ReturnType<typeof resolveAppearance>>>();
+
+function inlineTokens({ element }: { element: Element }) {
+  const style = (element as HTMLElement).style;
+  if (!style) return [];
+  return Array.from(style).filter(name => name.startsWith('--')).sort().map(name => [name, style.getPropertyValue(name)]);
+}
+
+export function appearanceKey({ element, theme }: Pick<OptionsInput, 'element' | 'theme'>) {
+  const root = element.ownerDocument.documentElement;
+  const scope = element.closest('[data-color-scheme], [data-admin-theme], [data-accent]') ?? root;
+  const mode = chartMode({ element, theme });
+  const scopes = scope === root ? [root] : [root, scope];
+  const attributes = scopes.map(node => [schemeAttributes.map(name => node.getAttribute(name)), inlineTokens({ element: node })]);
+  return { scope, dark: mode === 'dark', signature: JSON.stringify([mode, attributes, theme.tokens]) };
+}
+
+function appearance(input: OptionsInput) {
+  const { element } = input;
+  const { scope, dark, signature } = appearanceKey(input);
+  const cache = appearances.get(scope) ?? new Map<string, ReturnType<typeof resolveAppearance>>();
+  appearances.set(scope, cache);
+  const existing = cache.get(signature);
+  if (existing) return existing;
+  const resolved = resolveAppearance({ element, dark });
+  if (cache.size >= 24) cache.delete(cache.keys().next().value!);
+  cache.set(signature, resolved);
+  return resolved;
+}
+
+function resolveAppearance({ element, dark }: { element: HTMLElement; dark: boolean }) {
   const defaults = dark ? darkPalette : lightPalette;
   const palette = defaults.map((fallback, index) => color({ element,
     value: `var(--jini-chart-${index + 1}, var(--jini-chart-default-${index + 1}, ${index === 0
       ? `var(--om-accent-text, ${fallback})` : fallback}))`,
   }));
+  const customColors = new Map<string, string>();
+  function seriesColor({ value, element }: { value: string; element: HTMLElement }): string {
+    const existing = customColors.get(value);
+    if (existing) return existing;
+    const resolved = color({ element, value });
+    if (customColors.size < 64) customColors.set(value, resolved);
+    return resolved;
+  }
   return {
-    palette,
+    palette, seriesColor,
     fontFamily: element.ownerDocument.defaultView!.getComputedStyle(element).fontFamily || 'sans-serif',
     text: color({ element, value: `var(--jini-chart-text, var(--om-text, ${dark ? '#E2E8F0' : '#172033'}))` }),
     axis: color({ element, value: `var(--jini-chart-axis, var(--om-text-muted, ${dark ? '#A2B1C4' : '#526278'}))` }),
@@ -98,7 +138,7 @@ export function chartOption(input: OptionsInput): EChartsOption {
   return { ...base, ...axes, legend: { ...legend({ theme }), show: showLegend },
     tooltip: { ...base.tooltip, trigger: 'axis', axisPointer: { type: 'shadow', shadowStyle: { color: theme.palette[0], opacity: 0.06 } } },
     series: spec.series.map((item, index) => cartesianSeries({
-      spec, index, theme, lineY: input.lineY, width: element.clientWidth || 360, color: item.color ? color({ element, value: item.color }) : theme.palette[index % theme.palette.length]!,
+      spec, index, theme, lineY: input.lineY, width: element.clientWidth || 360, color: item.color ? theme.seriesColor({ element, value: item.color }) : theme.palette[index % theme.palette.length]!,
     })),
   };
 }
@@ -200,7 +240,7 @@ function pie({ input, base, theme, categories, top, formatValue }: {
   const bottom = 32;
   const center = ((element.clientHeight || 280) + top - bottom) / 2;
   const firstColor = spec.series[0]!.color;
-  const palette = firstColor ? [color({ element, value: firstColor }), ...theme.palette.slice(1)] : theme.palette;
+  const palette = firstColor ? [theme.seriesColor({ element, value: firstColor }), ...theme.palette.slice(1)] : theme.palette;
   return { ...base, color: palette, legend: legend({ theme }),
     tooltip: { ...base.tooltip, trigger: 'item', formatter: donutTooltip({ element, formatValue, percent }) },
     graphic: { elements: [{ type: 'group', silent: true, left: 'center', top: center - 19, children: [
