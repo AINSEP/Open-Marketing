@@ -66,12 +66,12 @@ it("logs why Chrome did not start and keeps that out of the model's message", as
   const written: string[] = [];
   const stderr = vi.spyOn(process.stderr, "write").mockImplementation(chunk => { written.push(String(chunk)); return true; });
   const driver = createBrowserBackend({ profileRoot: "/om/profiles/workspace", openCdpRelay: unavailableRelay() },
-    { launch: async () => { throw new Error("browserType.launchPersistentContext: exit code 21 at ws://127.0.0.1:9/relay-s3cret for https://site.test/cb?code=abc"); } });
+    { launch: async () => { throw new Error("browserType.launchPersistentContext: exit code 21 at ws://127.0.0.1:9/relay-s3cret for https://site.test/cb?code=abc, tried /Users/pat-doe/Library/chrome"); } });
   try {
     const result = await driver.tabs({ op: "list" });
     expect(result).toMatchObject({ ok: false, error: { code: "unavailable" } });
     if (!result.ok) expect(result.error.message).not.toContain("exit code 21");
-    expect(written.join("")).toContain("browser.launch failed: Error: browserType.launchPersistentContext: exit code 21 at ws://[removed] for https://[removed]");
-    expect(written.join("")).not.toMatch(/relay-s3cret|code=abc/);
+    expect(written.join("")).toContain("browser.launch failed: Error: browserType.launchPersistentContext: exit code 21 at ws://[removed] for https://[removed] tried /Users/[removed]/Library/chrome");
+    expect(written.join("")).not.toMatch(/relay-s3cret|code=abc|pat-doe/);
   } finally { stderr.mockRestore(); await driver.dispose({}); }
 });

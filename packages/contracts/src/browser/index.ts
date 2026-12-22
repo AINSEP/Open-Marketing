@@ -165,7 +165,8 @@ const refusalCode = { stale_ref: "conflict", needs_user: "forbidden", commit_req
   site_blocked: "forbidden", stopped: "cancelled", attended_only: "forbidden", unsupported: "not_implemented",
   tab_gone: "conflict", sensitive_field: "forbidden", label_mismatch: "conflict" } as const satisfies Record<BrowserRefusal, AppError["code"]>;
 /** A browser failure cause made safe for the server log: an address keeps only its scheme (its path, query
- * or sign-in part can be a secret, as a relay's is) and labelled tokens are blanked.
+ * or sign-in part can be a secret, as a relay's is), labelled tokens are blanked and a home folder loses
+ * the account name (the rest of a path stays, to show which browser binary was tried).
  * @complexity O(characters). */
 export function browserLogCause({ text }: { text: string }): string {
   return text
@@ -173,6 +174,7 @@ export function browserLogCause({ text }: { text: string }): string {
     .replace(/\?[^\s"'<>`?]*=[^\s"'<>`]*/g, '?[removed]')
     .replace(/\b(bearer)\s+[^\s"',;]+/gi, '$1 [removed]')
     .replace(/\b((?:access_|refresh_)?token|secret|password|cookie|api[-_]?key)(["']?\s*[:=]\s*["']?)[^\s"',;]+/gi, '$1$2[removed]')
+    .replace(/([\\/](?:Users|home)[\\/])[^\\/\n"'`:]+/g, '$1[removed]')
     .slice(0, 4000);
 }
 
