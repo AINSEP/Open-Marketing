@@ -152,6 +152,36 @@ describe('note tools', () => {
         } finally { native.close(); }
     });
 
+    it('will not replace a long text from one part of it', async () => {
+        const { native, call } = toolFixture();
+        try {
+            const body = 'a'.repeat(10_001);
+            await call({ name: 'om_note_create', input: { title: 'Long', body } });
+            const change = { id: 'note-1', revision: 1, body: body.slice(0, 10_000) };
+            expect(await call({ name: 'om_note_update', input: change }))
+                .toMatchObject({ ok: false, error: { message: expect.stringContaining('replaceWholeText') } });
+            expect(await call({ name: 'om_note_get', input: { id: 'note-1', offset: 10_000 } })).toMatchObject({ ok: true, value: { body: 'a', revision: 1 } });
+            expect(await call({ name: 'om_note_update', input: { ...change, replaceWholeText: true } }))
+                .toMatchObject({ ok: true, value: { revision: 2 } });
+        } finally { native.close(); }
+    });
+
+    it('keeps a link to a trashed note through update, rename and append', async () => {
+        const { native, call } = toolFixture();
+        try {
+            await call({ name: 'om_note_create', input: { title: 'Target' } });
+            await call({ name: 'om_note_create', input: { title: 'Source', links: [{ kind: 'note', id: 'note-1' }] } });
+            await call({ name: 'om_note_trash', input: { id: 'note-1', revision: 1 } });
+            await call({ name: 'om_note_update', input: { id: 'note-2', revision: 1, body: 'New text' } });
+            await call({ name: 'om_note_rename', input: { id: 'note-2', revision: 2, title: 'Renamed' } });
+            expect(await call({ name: 'om_note_append', input: { id: 'note-2', revision: 3, markdown: 'More.' } }))
+                .toMatchObject({ ok: true, value: { revision: 4 } });
+            await call({ name: 'om_note_restore', input: { id: 'note-1' } });
+            expect(await call({ name: 'om_note_links', input: { id: 'note-2' } }))
+                .toMatchObject({ ok: true, value: { links: [{ kind: 'note', id: 'note-1' }] } });
+        } finally { native.close(); }
+    });
+
     it('refuses another workspace through the tools and the page reads', async () => {
         const { native, run, tool, call, other } = toolFixture();
         try {

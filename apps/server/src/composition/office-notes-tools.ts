@@ -1,5 +1,6 @@
 import type Database from 'better-sqlite3';
 import type { Note } from '@jini-ai/office/notes';
+import { OfficeError } from '@jini-ai/office/storage';
 import { idSchema, type CallContext, type ClockPort, type IdPort, type Outcome, type UnitOfWork } from '@open-marketing/contracts';
 import { z } from 'zod';
 import { fitsToolOutput } from '../om-tool-schema.js';
@@ -26,6 +27,10 @@ const target = z.strictObject({ id });
 const offset = z.number().int().nonnegative().default(0).describe('Pass the previous nextOffset to continue.');
 const revised = target.extend({ revision });
 const changes = revised.extend({ title: title.optional(), body: body.optional(), tags: tags.optional(), links: links.optional() });
+const replaceWholeText = z.boolean().optional()
+    .describe('Required with body when the saved text is longer than one om_note_get part. Set it only after reading every part.');
+const updates = changes.extend({ body: body.optional()
+    .describe('New text in Markdown. It replaces the whole text; read every part first, or use om_note_append.'), replaceWholeText });
 
 /**
  * Run note work for the caller's workspace in one unit of work. A refusal comes back as a failed Outcome, which
@@ -85,6 +90,16 @@ function readPage({ note, offset }: { note: Note; offset: number }) {
     return page;
 }
 
+/** om_note_get gives a long text in parts, so new text written from one part would drop the rest. */
+function update({ notes, value }: { notes: WorkspaceNotes; value: z.infer<typeof updates> }) {
+    const { replaceWholeText: confirmed, ...fields } = value;
+    const unread = fields.body !== undefined && !confirmed && readPage({ note: notes.get({ id: fields.id }), offset: 0 }).nextOffset !== undefined;
+    if (unread) {
+        throw new OfficeError('invalid-data', 'This note is longer than one part. Read every part and set replaceWholeText, or use om_note_append.');
+    }
+    return change({ notes, value: fields });
+}
+
 function readTools({ run }: { run: Run }): OmToolDefinition[] {
     return [
         serviceDefinition({ name: 'om_note_list', policy: 'read', capability: `List or search the notes of this workspace.
@@ -128,9 +143,10 @@ Fails when: The title is empty, or a linked note is unavailable`,
             invoke: ({ context, value }) => run({ context, work: notes => saved({ note: notes.create(value) }) }) }),
         serviceDefinition({ name: 'om_note_update', policy: 'write', capability: `Change a note's title, text, tags or links.
 Use when: The user asks to rewrite or edit a saved note. Fields left out stay as they are.
+A new body replaces the whole text; read every part first, or use om_note_append.
 Returns: The note's new revision.
-Fails when: The note is not found, or it changed after the given revision`,
-            schema: changes, invoke: ({ context, value }) => run({ context, work: notes => change({ notes, value }) }) }),
+Fails when: The note is not found, it changed after the given revision, or a long text would be replaced without replaceWholeText`,
+            schema: updates, invoke: ({ context, value }) => run({ context, work: notes => update({ notes, value }) }) }),
         serviceDefinition({ name: 'om_note_append', policy: 'write', capability: `Add text to the end of a note.
 Use when: The user asks to add to a note without rewriting it.
 Returns: The note's revision after the addition.

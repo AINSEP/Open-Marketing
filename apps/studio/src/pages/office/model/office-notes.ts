@@ -67,6 +67,8 @@ async function changeNote({ connection, mutation, get }: {
     }
     const { operation, ...input } = mutation;
     const name = operation === 'create' ? 'om_note_create' : 'om_note_update';
-    const { id } = saved.parse(await runOfficeTool({ ...saving, name, input }));
+    // The editor loads the whole note, so its text may replace all of the saved text.
+    const change = operation === 'create' ? input : { ...input, replaceWholeText: true };
+    const { id } = saved.parse(await runOfficeTool({ ...saving, name, input: change }));
     return get({ id });
 }
