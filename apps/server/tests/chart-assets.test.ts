@@ -276,7 +276,7 @@ it.each(['charts-echarts', 'charts-chartjs'])('%s ships a standalone bundle with
     expect(Buffer.from(files.get('server/index.mjs')!).toString()).not.toContain('import');
 });
 
-it('seeds all three chart plugins enabled, upgrades shipped revisions, and preserves owner disables on restart', async () => {
+it('seeds all three chart plugins enabled, replaces any older shipped build, and preserves owner disables on restart', async () => {
     const root = await fs.realpath(await fs.mkdtemp(join(tmpdir(), 'om-chart-seed-')));
     const native = new Database(':memory:');
     let binding: ReturnType<typeof bindServerAddons> | undefined;
@@ -310,13 +310,9 @@ it('seeds all three chart plugins enabled, upgrades shipped revisions, and prese
         expect((await binding.handleChartRequest({ context, request: { method: 'GET', path: asset } })).status).toBe(200);
         expect(await binding.addons.setEnabled({ context, request: { kind: 'plugin', id: 'charts-recharts', enabled: false } })).toMatchObject({ ok: true });
         const repo = createSqlAddonRepository({ db });
-        const shippedRevisions = new Map([
-            ['charts-echarts', 'e1ebe2f1fbf0a8ef7d4523014763398c945a9b8b406e70f534cbe2c4fb352be5'],
-            ['charts-chartjs', '79aeab019b023bdb34fd57c7df174c6802e580e378c2a1557717c988b10d6f04'],
-        ]);
+        const olderRevision = 'f'.repeat(64);
         for (const addon of initial.value.items) {
-            const revision = shippedRevisions.get(addon.id);
-            if (revision) await repo.save({ context, addon: { ...addon, revision } });
+            await repo.save({ context, addon: { ...addon, enabled: addon.id !== 'charts-recharts', revision: olderRevision } });
         }
         await binding.dispose();
         binding = bindServerAddons(dependencies);

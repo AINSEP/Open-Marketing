@@ -43,7 +43,11 @@ export async function connectPdf(connection: PieceConnection) {
 function pdfPorts({ changed, ...connection }: PieceConnection & { scope: PieceScope; changed: ReturnType<typeof signals> }) {
     const viewChanged = signals();
     const state = { current: initialPdfView };
-    const pdf = pdfBridge({ connection, changed, viewChanged, state });
+    const counts = pdfPageCounts({
+        inspect: ({ id }) => readOfficePiece({ ...connection, name: 'pdf.inspect', input: { id } }),
+        counted: changed.emit, signal: connection.signal,
+    });
+    const pdf = pdfBridge({ connection, changed, viewChanged, state, counts });
     return { pdf, library: { onChanged: changed.listen }, ui: {
         ...pdfUiSlots(connection.scope),
         bindPdfViewer: ({ bridge }: { bridge: PdfBridge }) => ({
@@ -71,11 +75,11 @@ function unavailable() {
     return Promise.reject(failure({ code: 'missing-capability', message: 'This PDF action has no workspace-safe Jini binding in Open Marketing.' }));
 }
 
-function pdfBridge({ connection, changed, viewChanged, state }: { connection: PieceConnection & { scope: PieceScope };
-    changed: ReturnType<typeof signals>; viewChanged: ReturnType<typeof signals>; state: { current: PdfViewState } }): PdfBridge {
+function pdfBridge({ connection, changed, viewChanged, state, counts }: { connection: PieceConnection & { scope: PieceScope };
+    changed: ReturnType<typeof signals>; viewChanged: ReturnType<typeof signals>; state: { current: PdfViewState }; counts: ReturnType<typeof pdfPageCounts> }): PdfBridge {
     return {
         open: async ({ id }) => openOfficeRecord({ piece: 'pdf', ref: id }),
-        list: () => libraryPdfs(connection),
+        list: async () => counts.fill({ files: await libraryPdfs(connection) }),
         read: async ({ id }) => {
             const [data, inspection] = await Promise.all([
                 readOfficePiece({ ...connection, name: 'pdf.read', input: { id } }),
@@ -106,6 +110,37 @@ function pdfBridge({ connection, changed, viewChanged, state }: { connection: Pi
 
 function nextPdfView({ previous, changes }: { previous: PdfViewState; changes: PdfViewChanges }) {
     return { ...previous, ...changes, pageNavigation: previous.pageNavigation + (changes.page === undefined ? 0 : 1) };
+}
+
+const pageCount = z.object({ pageCount: z.number().int().positive() });
+
+/**
+ * Library listings carry no page count, so each PDF is inspected once, a few at a time, after the list is shown.
+ * Counts are kept by id because page edits always save a new file. A PDF that can't be read stays unknown.
+ */
+export function pdfPageCounts({ inspect, counted, signal }: {
+    inspect(input: { id: string }): Promise<unknown>; counted(): void; signal: AbortSignal;
+}) {
+    const known = new Map<string, number | null>();
+    const count = async ({ id }: { id: string }) => {
+        const result = pageCount.safeParse(await inspect({ id }).catch(() => undefined));
+        if (result.success) known.set(id, result.data.pageCount);
+        return result.success;
+    };
+    const countAll = async ({ files }: { files: { id: string }[] }) => {
+        for (let start = 0; start < files.length && !signal.aborted; start += 4) {
+            const found = await Promise.all(files.slice(start, start + 4).map(count));
+            if (found.includes(true) && !signal.aborted) counted();
+        }
+    };
+    return {
+        fill<File extends { id: string; pages: number | null }>({ files }: { files: File[] }): File[] {
+            const missing = files.filter(({ id }) => !known.has(id));
+            for (const { id } of missing) known.set(id, null);
+            void countAll({ files: missing });
+            return files.map(file => ({ ...file, pages: known.get(file.id) ?? file.pages }));
+        },
+    };
 }
 
 async function libraryPdfs(connection: PieceConnection): Promise<Awaited<ReturnType<PdfBridge['list']>>> {
