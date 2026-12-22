@@ -118,7 +118,14 @@ export function capDecision(required: Accounting & { cap: AdSpendCap | null; can
  const flight = flightFor({ exposure: candidate, timezone, calendar: required.calendar });
  const flights = reservedFlights(required);
  if (!flight || !flights) return { ...denied, message: `${prefix}: invalid flight window` };
- return checkFlight({ cap, flight, flights });
+ return explainLifetime({ decision: checkFlight({ cap, flight, flights }), candidate });
+}
+
+/** Meta and similar platforms may spend a whole lifetime budget in one day, so say why the total counts. */
+function explainLifetime(required: { decision: { allowed: true } | Denial; candidate: Exposure }): { allowed: true } | Denial {
+ const { decision, candidate } = required;
+ if (decision.allowed || !candidate.lifetimeBudget) return decision;
+ return { ...decision, message: `${decision.message}. A lifetime budget can be spent in one day, so it counts in full against the ${decision.period} cap. Raise the cap or use a daily budget.` };
 }
 
 function checkFlight(required: { cap: AdSpendCap; flight: Flight; flights: readonly Flight[] }): { allowed: true } | Denial {

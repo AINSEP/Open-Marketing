@@ -365,7 +365,7 @@ export function bindPausedCampaignDeployment(required: {
     return { name, description: `Send a saved campaign to its ad platforms in a paused or draft state.
 Use when: The user explicitly asks to send a saved campaign and its creative to the listed ad accounts. “Save it paused” means save locally, not send. This review cannot start ads or spend. Turning ads on requires separate exact approval.
 Don't use when: You want to save a campaign only in the workspace — use om_campaign_save_local instead.
-Arguments: Use campaignId from the saved plan. Complete its images, links and target accounts before review.
+Arguments: Use campaignId from the saved plan. Complete its images, links and target accounts before review. A lifetime budget is Meta only, needs a flight end time, and counts in full against the spend cap because it can be spent in one day.
 Returns: A deployment receipt can include operationId, hierarchy and per-account outcomes. Use operationId for reconciliation after an uncertain response.
 Side effects: After exact approval it creates non-serving entities at the destinations. Activation and spend require separate approval.
 Fails when: Required campaign details are missing (invalid_input), the review changed (conflict), or the campaign schedule ended (expired).`, capability: 'Send paused to ad platforms',

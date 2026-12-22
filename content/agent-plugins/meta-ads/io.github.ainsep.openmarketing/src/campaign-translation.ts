@@ -16,7 +16,7 @@ import { boundContext } from "./read-capabilities.js";
 /** Canonical schema-validated v2 intent; plugins depend only on contracts. */
 export interface CampaignTranslationInput {
   campaign: NeutralCampaignLaunch;
-  target: Pick<NeutralCampaignLaunch["targets"][number], "connectionId" | "accountId" | "dailyBudget" | "options">;
+  target: Pick<NeutralCampaignLaunch["targets"][number], "connectionId" | "accountId" | "dailyBudget" | "lifetimeBudget" | "options">;
   resolved: unknown;
   context: CallContext;
   dependencies: PluginCapabilityDependencies;
@@ -25,7 +25,7 @@ export interface CampaignTranslationInput {
 /** Fixed parent slots accept only earlier acknowledged IDs; these are not executable commands. */
 export type MetaPausedPlan = z.infer<typeof campaignDeploymentPlanSchema>;
 type ReviewedPlan = Outcome<MetaPausedPlan> & { review?: {
-  state: "paused"; dailyBudget: CampaignTranslationInput["target"]["dailyBudget"];
+  state: "paused"; dailyBudget?: CampaignTranslationInput["target"]["dailyBudget"]; lifetimeBudget?: CampaignTranslationInput["target"]["lifetimeBudget"];
   window: MetaPausedPlan["adset"]["schedule"]; ages: { min: number; max: number }; gender?: "female" | "male"; interests?: string[]; geography: string;
 } };
 const resolvedSchema = z.strictObject({
@@ -41,6 +41,9 @@ const targetOptionsSchema = z.strictObject({
   placements: z.never({ error: "Meta supports automatic placements only." }).optional(),
   excludedAudienceIds: z.string().regex(/^\d{1,32}(,\d{1,32}){0,9}$/, "excludedAudienceIds must be 1 to 10 Meta custom audience IDs separated by commas.").optional(),
 }, { error: "Unsupported Meta campaign target option" }).optional();
+
+/** Tells the host this translator accepts `lifetimeBudget` in place of `dailyBudget`. */
+export const lifetimeBudgets = true;
 
 /** Website traffic/leads/sales translation; supports USD fixtures or live account/Page reads.
  * @param required - Parsed v2 intent, target, account/creative metadata and call-scoped guarded dependencies.
@@ -76,14 +79,16 @@ export async function translateCampaign(required: CampaignTranslationInput, opti
     campaign: { kind: "create-campaign", name: campaign.name, objective: objective.value.objective, specialAdCategories: resolved.specialAdCategories },
     adset: { kind: "create-adset", name: `${campaign.name} [om:${adsetMarker}]`, campaignId: { from: "campaign" },
       targeting: { ...audience.value.targeting, age_min: ages?.min ?? resolved.ageMin, age_max: ages?.max ?? resolved.ageMax, ...exclusions(options.data?.excludedAudienceIds) },
-      billingEvent: "IMPRESSIONS", optimizationGoal: objective.value.optimizationGoal, ...(objective.value.promotedObject ? { promotedObject: objective.value.promotedObject } : {}), dailyBudgetMinor: target.dailyBudget.minorUnits, schedule: schedule.data },
+      billingEvent: "IMPRESSIONS", optimizationGoal: objective.value.optimizationGoal, ...(objective.value.promotedObject ? { promotedObject: objective.value.promotedObject } : {}), ...(target.lifetimeBudget ? { lifetimeBudgetMinor: target.lifetimeBudget.minorUnits } : { dailyBudgetMinor: target.dailyBudget?.minorUnits }), schedule: schedule.data },
     ...(ads.length === 1 ? { ad: ads[0] } : { ads }),
   } });
   if (!plan.ok) return plan;
-  const { dailyBudgetMinor, schedule: window, targeting } = plan.value.adset;
+  const { dailyBudgetMinor, lifetimeBudgetMinor, schedule: window, targeting } = plan.value.adset;
+  const amount = lifetimeBudgetMinor === undefined ? { dailyBudget: { minorUnits: dailyBudgetMinor!, currency: resolved.currency } }
+    : { lifetimeBudget: { minorUnits: lifetimeBudgetMinor, currency: resolved.currency } };
   const radius = targeting.custom_locations?.map(location => `${location.radius} km around ${location.latitude}, ${location.longitude}`).join(", ");
   const effectiveGeography = radius ?? targeting.countries?.join(", ") ?? `Postal keys ${targeting.zips!.map(zip => zip.key).join(", ")}`;
-  return { ...plan, review: { state: "paused", dailyBudget: { minorUnits: dailyBudgetMinor, currency: resolved.currency },
+  return { ...plan, review: { state: "paused", ...amount,
     window, ages: { min: targeting.age_min, max: targeting.age_max }, ...audience.value.review, geography: effectiveGeography + exclusionLabel(targeting.excluded_custom_audiences) } };
 }
 
@@ -104,7 +109,7 @@ function unsupportedIntent(required: CampaignTranslationInput): boolean {
 type ResolvedMetadata = z.infer<typeof resolvedSchema> & { pageId?: string; instagramUserId?: string; imageDigests?: string[] };
 
 function validateResolvedBinding({ campaign, target, resolved }: Pick<CampaignTranslationInput, "campaign" | "target"> & { resolved: ResolvedMetadata }): Outcome<void> {
-  if (target.accountId !== resolved.accountId || target.dailyBudget.currency !== resolved.currency || campaign.schedule.timezone !== resolved.timezone) {
+  if (target.accountId !== resolved.accountId || (target.lifetimeBudget ?? target.dailyBudget)?.currency !== resolved.currency || campaign.schedule.timezone !== resolved.timezone) {
     return failure({ code: "conflict", message: "Meta account, currency or timezone differs" });
   }
   if (campaign.ads[0].creativeId !== resolved.creativeId || campaign.creativeDigest !== resolved.creativeDigest) {

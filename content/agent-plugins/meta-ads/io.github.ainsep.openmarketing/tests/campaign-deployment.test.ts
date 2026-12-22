@@ -402,3 +402,20 @@ it("keeps readback of created ads and distinguishes an uncertain write from an u
   expect(f.counts().posts).toBe(4);
   expect(f.calls.filter(call => call.method === "POST").every(({ body }) => body.status === "PAUSED")).toBe(true);
 });
+
+it("sends a lifetime budget as lifetime_budget and reads it back", async () => {
+  const f = fixture();
+  const { dailyBudgetMinor: _daily, ...adset } = plan.adset;
+  const result = await deployCampaignPaused({ ...f.input, plan: { ...plan, adset: { ...adset, lifetimeBudgetMinor: 9000 } } });
+  expect(result).toMatchObject({ ok: true, value: { status: "acknowledged" } });
+  expect(f.calls[2].body.lifetime_budget).toBe("9000"); expect(f.calls[2].body.daily_budget).toBeUndefined();
+});
+
+it.each([{ lifetimeBudgetMinor: 9000 }, { dailyBudgetMinor: undefined }])("refuses a plan without exactly one ad set budget: %j", change => {
+  expect(campaignDeploymentPlanSchema.safeParse({ ...plan, adset: { ...plan.adset, ...change } }).success).toBe(false);
+});
+
+it("refuses a plan without an end time", () => {
+  const schedule = { start: plan.adset.schedule.start };
+  expect(campaignDeploymentPlanSchema.safeParse({ ...plan, adset: { ...plan.adset, schedule } }).success).toBe(false);
+});

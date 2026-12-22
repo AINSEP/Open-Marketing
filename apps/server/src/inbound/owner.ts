@@ -120,9 +120,10 @@ function adPreview({ ads }: { ads: NeutralCampaignRecord['campaign']['ads'] }) {
 /** A saved cap wins; an unpaused draft keeps its budget on each target, so show their per-day total (one currency only). */
 function dailyLimit({ record }: { record: NeutralCampaignRecord }) {
     if (record.dailySpendCap) return record.dailySpendCap;
-    const budgets = record.campaign.targets.map(target => target.dailyBudget);
+    const budgets = record.campaign.targets.flatMap(target => target.dailyBudget ?? []);
     const currency = budgets[0]?.currency;
-    if (!currency || budgets.some(budget => budget.currency !== currency)) return null;
+    // A lifetime budget has no per-day figure; a partial total would read as the whole one.
+    if (!currency || budgets.length !== record.campaign.targets.length || budgets.some(budget => budget.currency !== currency)) return null;
     return { currency, minorUnits: budgets.reduce((sum, budget) => sum + budget.minorUnits, 0) };
 }
 

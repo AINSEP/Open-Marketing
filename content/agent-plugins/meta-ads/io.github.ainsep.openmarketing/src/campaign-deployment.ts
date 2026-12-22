@@ -2,7 +2,7 @@ import { z } from "zod";
 import { isDeepStrictEqual } from "node:util";
 import { callContextSchema, pluginConfigurationSchema, idSchema, digestSchema } from "@open-marketing/contracts";
 import type { CampaignDeploymentRequired, CampaignDeploymentReceipt, CallOptions, Outcome } from "@open-marketing/contracts";
-import { commandSchema, vendorIdSchema } from "./commands.js";
+import { budgetFields, commandSchema, vendorIdSchema } from "./commands.js";
 import { boundedJson, digest, failure, parse } from "./boundary.js";
 import type { MetaInstagramDispatch } from "./instagram.js";
 import { paymentFix, appLiveFix } from "./connection-doctor.js";
@@ -39,7 +39,7 @@ export const campaignDeploymentPlanSchema = z.strictObject({
   if (value.campaign.objective === "OUTCOME_TRAFFIC") return value.adset.optimizationGoal === "LINK_CLICKS" && value.adset.promotedObject === undefined;
   const event = value.campaign.objective === "OUTCOME_LEADS" ? "LEAD" : "PURCHASE";
   return value.adset.optimizationGoal === "OFFSITE_CONVERSIONS" && value.adset.promotedObject?.custom_event_type === event;
-});
+}).refine(value => (value.adset.dailyBudgetMinor === undefined) !== (value.adset.lifetimeBudgetMinor === undefined), "Give exactly one ad set budget");
 const referencesSchema = z.record(z.string().regex(/^(campaign|adset|(?:image|creative|ad)(?::(?:[1-9]|1[0-9]))?)$/), z.string().min(1).max(256))
   .refine(refs => Object.entries(refs).every(([key, value]) => key.startsWith("image") || vendorIdSchema.safeParse(value).success));
 type References = z.infer<typeof referencesSchema>;
@@ -80,7 +80,7 @@ const rowSchema = z.object({ id: vendorIdSchema, account_id: vendorIdSchema, con
     flexible_spec: z.array(z.object({ interests: z.array(z.object({ id: z.string() })).transform(values => values.sort((a, b) => (a.id < b.id ? -1 : 1))) })).optional(),
     excluded_custom_audiences: z.array(z.object({ id: z.string() })).transform(values => values.sort((a, b) => (a.id < b.id ? -1 : 1))).optional() }).optional(),
   promoted_object: z.object({ pixel_id: vendorIdSchema, custom_event_type: z.enum(["LEAD", "PURCHASE"]) }).optional(),
-  billing_event: z.string().optional(), optimization_goal: z.string().optional(), daily_budget: z.string().optional(),
+  billing_event: z.string().optional(), optimization_goal: z.string().optional(), daily_budget: z.string().optional(), lifetime_budget: z.string().optional(),
   start_time: z.string().transform(Date.parse).optional(), end_time: z.string().transform(Date.parse).optional(), creative: z.object({ id: vendorIdSchema }).optional() });
 
 /** Execute once within the host's approved job. The checkpoint rejects repeated dispatch intents.
@@ -281,7 +281,7 @@ function adsetBody(required: { input: Checked; references: References }): Record
   // Automatic audience expansion would turn the reviewed filters into suggestions.
   const fixedAudience = !command.targeting.zips || genders !== undefined || flexible_spec !== undefined;
   return { name: command.name, campaign_id: required.references.campaign, status: "PAUSED", bid_strategy: "LOWEST_COST_WITHOUT_CAP", billing_event: command.billingEvent, optimization_goal: command.optimizationGoal,
-    ...(command.promotedObject ? { promoted_object: command.promotedObject } : {}), daily_budget: String(command.dailyBudgetMinor), start_time: new Date(command.schedule.start).toISOString(), end_time: new Date(command.schedule.end).toISOString(),
+    ...(command.promotedObject ? { promoted_object: command.promotedObject } : {}), ...budgetFields(command), start_time: new Date(command.schedule.start).toISOString(), end_time: new Date(command.schedule.end).toISOString(),
     targeting: { geo_locations, age_min, age_max, ...filters, ...(excluded_custom_audiences ? { excluded_custom_audiences } : {}), ...(fixedAudience ? { targeting_automation: { advantage_audience: 0 } } : {}) } };
 }
 /** Redact thrown journal faults; an append failure always stops creation. O(1) I/O. */

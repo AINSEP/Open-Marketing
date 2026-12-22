@@ -42,8 +42,11 @@ export type AdCopy = z.infer<typeof adCopySchema>;
 export type AdCallToAction = z.infer<typeof adCallToActionSchema>;
 const target = z.strictObject({
   options: z.record(z.string(), z.string()).optional().describe("Optional targeting or placement settings defined by the destination plugin."),
-  pluginId: idSchema.describe("Installed ad platform plugin ID."), connectionId: idSchema.describe("Saved integration connection ID."), accountId: idSchema.describe("Ad account ID bound to the connection."), dailyBudget: positiveMoney.describe("Requested daily budget for this account."), expectedExposure: positiveMoney.describe("Projected exposure for this destination over the campaign flight."),
-}).refine(value => value.dailyBudget.currency === value.expectedExposure.currency);
+  pluginId: idSchema.describe("Installed ad platform plugin ID."), connectionId: idSchema.describe("Saved integration connection ID."), accountId: idSchema.describe("Ad account ID bound to the connection."), dailyBudget: positiveMoney.optional().describe("Requested daily budget for this account. Give this or lifetimeBudget, never both."),
+  lifetimeBudget: positiveMoney.optional().describe("Total budget for the whole flight, on platforms that support it. It can be spent in one day, so it counts in full against the spend cap."),
+  expectedExposure: positiveMoney.describe("Projected exposure for this destination over the campaign flight. Equals lifetimeBudget when that is used."),
+}).refine(value => (value.dailyBudget === undefined) !== (value.lifetimeBudget === undefined), { message: "Give exactly one of dailyBudget or lifetimeBudget" })
+  .refine(value => [value.dailyBudget, value.lifetimeBudget].every(budget => !budget || budget.currency === value.expectedExposure.currency), { message: "Budget and expected exposure must use one currency" });
 /** V2 intent, never deployment authority. Per-account exposure is not a hard cap or FX conversion.
  * Strict JSON <=64 KiB; each ad carries its explicit HTTP(S) destination and optional neutral copy. No v1 decoder.
  * @example neutralCampaignLaunchSchema.safeParse({ schemaVersion: 2, ...intent })

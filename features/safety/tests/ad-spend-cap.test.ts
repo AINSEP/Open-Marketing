@@ -106,3 +106,10 @@ it("ignores last month's part of the week when no weekly cap is set", () => {
  expect(adSpendCapView(view)).toMatchObject({ ok: true, value: { usedToday: { minorUnits: 0 }, usedThisMonth: { minorUnits: 0 } } });
  expect(adSpendCapView({ ...view, cap: { ...limits, weekly: { minorUnits: 100, currency: "USD" } } }).ok).toBe(false);
 });
+
+it("counts a lifetime budget in full against the daily cap and says why", () => {
+ const candidate = { ...exposure({ amount: 6001 }), dailyCeiling: { minorUnits: 6001, currency: "USD" }, lifetimeBudget: true as const };
+ const input = { ...base, cap: cap({ daily: 6000, monthly: 20000 }), candidate };
+ expect(capDecision(input)).toMatchObject({ allowed: false, period: "daily", needed: 6001,
+  message: expect.stringContaining("A lifetime budget can be spent in one day, so it counts in full against the daily cap. Raise the cap or use a daily budget.") });
+});

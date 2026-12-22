@@ -432,3 +432,12 @@ it.each([
     dependencies: { ...dependencies, fetch: async () => Response.json({ data }) },
   })).toMatchObject({ ok: false, error: { code: "invalid_input", message } });
 });
+
+it("translates a lifetime budget into the ad set total and no daily figure", async () => {
+  const { dailyBudget, ...rest } = target;
+  const translated = await translateCampaign({ ...input, target: { ...rest, lifetimeBudget: dailyBudget } });
+  expect(translated).toMatchObject({ ok: true, review: { lifetimeBudget: dailyBudget } });
+  if (!translated.ok) throw new Error("Expected translated fixture");
+  expect(translated.value.adset).toMatchObject({ lifetimeBudgetMinor: 4321 });
+  expect(translated.value.adset.dailyBudgetMinor).toBeUndefined();
+});

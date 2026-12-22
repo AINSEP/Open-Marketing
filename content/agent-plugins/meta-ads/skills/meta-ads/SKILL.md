@@ -27,7 +27,7 @@ Each new attempt needs a new `operationId`. An ambiguous attempt must reconcile 
 
 Create paused drafts, then require complete configured-PAUSED readback for the campaign, ad sets and ads. Use the live controls only when the server exposes them for the bound account.
 
-Daily budgets are averages. A campaign spending cap is cumulative. Neither establishes a hard daily ceiling. If the required platform control or its readback is unsupported or unverified, explain that the operation is unavailable and show the server's connect or evidence action.
+Daily budgets are averages. A campaign spending cap is cumulative. Neither establishes a hard daily ceiling. Give each target exactly one of `dailyBudget` or `lifetimeBudget` (a total for the whole flight; needs an end time, and Meta sets its own minimum). A lifetime budget can be spent in one day, so it counts in full against the daily cap, and it cannot be raised with a budget increase. If the required platform control or its readback is unsupported or unverified, explain that the operation is unavailable and show the server's connect or evidence action.
 
 Conversion delivery is a typed server worker job under current measurement consent; it is not an agent tool. Do not send identifiers through chat tools or request vendor credentials. Production ad mutations and conversions require the always-on server; desktop local sandbox mode does not authorize production writes.
 

@@ -930,6 +930,9 @@ async function prepareDestination(required: { dependencies: Dependencies; contex
     const configured = pluginDependencies(execution);
     if (!configured.ok) return configured;
     if (typeof module.translateCampaign !== 'function') return localFailure({ code: 'not_implemented', message: 'NEEDS: live campaign translator' });
+    // A translator that does not declare support would read a lifetime draft as having no budget at all.
+    if (target.lifetimeBudget && module.lifetimeBudgets !== true)
+        return localFailure({ code: 'invalid_input', message: `${target.pluginId} supports daily budgets only. Use dailyBudget for this destination.` });
     const translated = await pluginEgressOutcome({ execution, work: async () => exported<(input: Record<string, unknown>, options?: CallOptions) => (Outcome<unknown> & { review?: unknown }) | Promise<Outcome<unknown> & { review?: unknown }>>({ module, name: 'translateCampaign' })({
         campaign: required.campaign, target, resolved: resolved.value, context, dependencies: configured.value, assets: campaignAssets(execution) }, { signal: optional?.signal }) });
     if (!translated.ok) return translated;
@@ -964,7 +967,7 @@ function campaignMetadata(required: { dependencies: Dependencies; context: CallC
     return { ok: true, value: fixture.data.resolved };
 }
 
-const destinationReviewSchema = z.strictObject({ state: z.enum(['paused', 'draft']), dailyBudget: moneySchema,
+const destinationReviewSchema = z.strictObject({ state: z.enum(['paused', 'draft']), dailyBudget: moneySchema.optional(), lifetimeBudget: moneySchema.optional(),
     window: timeWindowSchema, ages: z.strictObject({ min: z.int().positive(), max: z.int().positive() }).refine(ages => ages.min <= ages.max).optional(),
     gender: z.enum(['female', 'male']).optional(), interests: z.array(z.string().min(1).max(200)).min(1).max(10).optional(),
     geography: z.string().min(1).max(1400) });
@@ -988,14 +991,21 @@ function interestKeys({ names = [] }: { names?: readonly string[] }): string[] {
 export function checkDestinationReview(required: { campaign: NeutralCampaignLaunch; target: NeutralCampaignLaunch['targets'][number]; review: DestinationReview | null }): Outcome<void> {
     const { campaign, target, review } = required;
     const { window } = campaign.schedule;
-    if (review && canonicalDigest({ value: [review.dailyBudget, review.window] }) !== canonicalDigest({ value: [target.dailyBudget, window] }))
-        return localFailure({ code: 'conflict', message: 'Prepared daily budget, currency or flight differs from the draft' });
+    const reviewed = review && [review.dailyBudget ?? null, review.lifetimeBudget ?? null, review.window];
+    if (reviewed && canonicalDigest({ value: reviewed }) !== canonicalDigest({ value: [target.dailyBudget ?? null, target.lifetimeBudget ?? null, window] }))
+        return localFailure({ code: 'conflict', message: 'Prepared budget, currency or flight differs from the draft' });
     const unmet = unmetTargeting({ audience: campaign.audience, review });
     if (unmet) return localFailure({ code: 'invalid_input', message: unmet });
-    const flightDays = BigInt(Math.ceil((window.end - window.start) / 86400000));
-    const nominal = BigInt(target.dailyBudget.minorUnits) * flightDays;
-    if (nominal > BigInt(Number.MAX_SAFE_INTEGER)) return localFailure({ code: 'limit_exceeded', message: `Nominal flight estimate ${nominal} minor units ${target.dailyBudget.currency} exceeds the supported range` });
-    if (nominal !== BigInt(target.expectedExposure.minorUnits)) return localFailure({ code: 'invalid_input', message: `Set expected exposure for ${target.pluginId} account ${target.accountId} to ${nominal} minor units ${target.dailyBudget.currency}` });
+    return exposureMatches({ target, window });
+}
+
+/** A lifetime budget is itself the exposure; a daily budget is counted over every elapsed flight day. */
+function exposureMatches({ target, window }: { target: NeutralCampaignLaunch['targets'][number]; window: { start: number; end: number } }): Outcome<void> {
+    const { currency } = target.expectedExposure;
+    const days = BigInt(Math.ceil((window.end - window.start) / 86400000));
+    const nominal = target.lifetimeBudget ? BigInt(target.lifetimeBudget.minorUnits) : BigInt(target.dailyBudget!.minorUnits) * days;
+    if (nominal > BigInt(Number.MAX_SAFE_INTEGER)) return localFailure({ code: 'limit_exceeded', message: `Nominal flight estimate ${nominal} minor units ${currency} exceeds the supported range` });
+    if (nominal !== BigInt(target.expectedExposure.minorUnits)) return localFailure({ code: 'invalid_input', message: `Set expected exposure for ${target.pluginId} account ${target.accountId} to ${nominal} minor units ${currency}` });
     return { ok: true, value: undefined };
 }
 

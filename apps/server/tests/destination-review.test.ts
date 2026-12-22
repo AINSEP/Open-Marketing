@@ -26,7 +26,7 @@ it.each([
 ])('rejects a prepared review with a changed $label', ({ change }) => {
     const input = fixture({});
     expect(checkDestinationReview({ ...input, review: { ...input.review, ...change } })).toStrictEqual({
-        ok: false, error: { code: 'conflict', message: 'Prepared daily budget, currency or flight differs from the draft', retryable: false },
+        ok: false, error: { code: 'conflict', message: 'Prepared budget, currency or flight differs from the draft', retryable: false },
     });
 });
 
@@ -66,4 +66,35 @@ it.each([
     const campaign = { ...input.campaign, audience: { ...input.campaign.audience, ...filter } };
     expect(checkDestinationReview({ ...input, campaign })).toStrictEqual({ ok: false, error: { code: 'invalid_input', message, retryable: false } });
     expect(checkDestinationReview({ ...input, campaign, review: { ...input.review, ...echoed } })).toStrictEqual({ ok: true, value: undefined });
+});
+
+function lifetimeFixture(required: { total: number; exposure: number }) {
+    const input = fixture({});
+    const { dailyBudget: _daily, ...rest } = input.target;
+    const lifetimeBudget = { minorUnits: required.total, currency: 'USD' };
+    const target = { ...rest, lifetimeBudget, expectedExposure: { minorUnits: required.exposure, currency: 'USD' } };
+    const review: DestinationReview = { state: 'paused', lifetimeBudget, window: input.campaign.schedule.window, geography: 'US' };
+    return { campaign: { ...input.campaign, targets: [target] }, target, review };
+}
+
+it('counts a lifetime budget as the whole exposure, whatever the flight length', () => {
+    expect(checkDestinationReview(lifetimeFixture({ total: 5000, exposure: 5000 }))).toStrictEqual({ ok: true, value: undefined });
+    expect(checkDestinationReview(lifetimeFixture({ total: 5000, exposure: 10000 }))).toMatchObject({
+        ok: false, error: { message: 'Set expected exposure for fixture-ads account 123 to 5000 minor units USD' },
+    });
+});
+
+it('rejects a prepared review that turned a lifetime budget into a daily one', () => {
+    const input = lifetimeFixture({ total: 5000, exposure: 5000 });
+    const review: DestinationReview = { ...input.review, lifetimeBudget: undefined, dailyBudget: { minorUnits: 5000, currency: 'USD' } };
+    expect(checkDestinationReview({ ...input, review })).toMatchObject({ ok: false, error: { code: 'conflict' } });
+});
+
+it.each([
+    { label: 'neither budget', budgets: {} },
+    { label: 'both budgets', budgets: { dailyBudget: { minorUnits: 1, currency: 'USD' }, lifetimeBudget: { minorUnits: 2, currency: 'USD' } } },
+])('requires exactly one budget: $label', ({ budgets }) => {
+    const { campaign, target } = fixture({});
+    const { dailyBudget: _daily, ...rest } = target;
+    expect(neutralCampaignLaunchSchema.safeParse({ ...campaign, targets: [{ ...rest, ...budgets }] }).success).toBe(false);
 });

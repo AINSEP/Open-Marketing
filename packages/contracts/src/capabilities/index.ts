@@ -6,7 +6,8 @@ import type { CallContext, CallOptions, ClockPort, ObserverPort, Outcome, Servic
 import { metricBatchSchema, metricDaysSchema, metricGrainSchema, metricValuesSchema } from "../metrics/index.js";
 export const effectCategorySchema = z.enum(["read", "write", "destructive", "ad_spend", "generation", "halt_stop", "conversion", "post", "publish", "send"]);
 export type EffectCategory = z.infer<typeof effectCategorySchema>;
-export const moneyExposureSchema = z.strictObject({ amount: moneySchema.describe("Total exposure for the reviewed window."), window: timeWindowSchema.describe("Time window covered by the exposure."), dailyCeiling: moneySchema.optional().describe("Maximum exposure on any one day, when supplied.") })
+export const moneyExposureSchema = z.strictObject({ amount: moneySchema.describe("Total exposure for the reviewed window."), window: timeWindowSchema.describe("Time window covered by the exposure."), dailyCeiling: moneySchema.optional().describe("Maximum exposure on any one day, when supplied."),
+  lifetimeBudget: z.literal(true).optional().describe("Set when the reviewed budget is one total that may be spent on any day.") })
   .refine(value => !value.dailyCeiling || (value.dailyCeiling.minorUnits > 0 && value.dailyCeiling.currency === value.amount.currency));
 export type MoneyExposure = z.infer<typeof moneyExposureSchema>;
 export const dailyLimitRequirementSchema = z.strictObject({ amount: moneySchema.describe("Required daily limit amount."), timezone: idSchema.describe("Provider account time zone for this limit."), semantics: z.enum(["hard_limit", "average_budget", "maximum_billed"]).describe("How the provider interprets or enforces this limit."), evidenceId: idSchema.describe("Verified evidence identifier for this limit.") });
@@ -104,7 +105,7 @@ const activationEvidence = z.strictObject({ accountId: idSchema, campaignId: idS
   dailyCeiling: moneySchema.extend({ minorUnits: positiveMinor }), flightCeiling: moneySchema.extend({ minorUnits: positiveMinor }),
   accountLimit: z.strictObject({ scope: z.literal("account"), semantics: z.literal("resettable_cumulative"),
     cap: moneySchema.extend({ minorUnits: positiveMinor }), room: moneySchema, observedAt: epochSchema }),
-  materialDigest: digestSchema }).refine(evidence => {
+  budgetKind: z.literal("lifetime").optional(), materialDigest: digestSchema }).refine(evidence => {
     const { entities, campaignId } = evidence;
     const parents = new Map(entities.map(entity => [entity.entityId, entity.kind]));
     const root = entities.find(entity => entity.entityId === campaignId);
