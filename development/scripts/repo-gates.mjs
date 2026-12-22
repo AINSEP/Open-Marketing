@@ -16,6 +16,7 @@ export function migrationEntries({ source }) {
   return [...source.matchAll(pattern)].map(([, version, feature, local]) => ({ version: Number(version), id: `${feature}-${local}` }));
 }
 
+/** @param {{ entries: Array<{ version: number, id: string }>, stacked: string }} required */
 function sequenceError({ entries, stacked }) {
   const index = entries.findIndex((entry, at) => entry.version !== at + 1);
   if (index < 0) return undefined;
@@ -25,6 +26,7 @@ function sequenceError({ entries, stacked }) {
     + 'base this branch on it or merge it first; otherwise take the next free number.';
 }
 
+/** @param {{ entries: Array<{ version: number, id: string }>, main: Array<{ version: number, id: string }> }} required */
 function mainError({ entries, main }) {
   const changed = main.find((entry, at) => entries[at]?.id !== entry.id || entries[at]?.version !== entry.version);
   if (!changed) return undefined;
@@ -50,9 +52,9 @@ function read({ root, path }) { return readFileSync(join(root, path), 'utf8'); }
 
 /** Reads main's manifest from the remote; a failed fetch fails the gate rather than passing it unchecked. */
 function mainEntries({ root }) {
-  const git = args => execFileSync('git', args, { cwd: root, encoding: 'utf8' });
-  git(['fetch', '--no-tags', '--depth=1', 'origin', 'main']);
-  return migrationEntries({ source: git(['show', `FETCH_HEAD:${manifestPath}`]) });
+  const git = ({ args }) => execFileSync('git', args, { cwd: root, encoding: 'utf8' });
+  git({ args: ['fetch', '--no-tags', '--depth=1', 'origin', 'main'] });
+  return migrationEntries({ source: git({ args: ['show', `FETCH_HEAD:${manifestPath}`] }) });
 }
 
 export function checkRepoGates({ root = process.cwd() } = {}, { pullRequest = Boolean(process.env.OM_PR_NUMBER), base = process.env.GITHUB_BASE_REF || 'main' } = {}) {

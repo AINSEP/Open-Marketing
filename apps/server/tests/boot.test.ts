@@ -382,10 +382,10 @@ it('opens a page address containing a dot and never serves the page for bare /ap
     const fixture = await createFixture({});
     try {
         const studioRoot = await fs.realpath(fixture.studioRoot);
-        const get = (path: string) => serveStudioAsset({ request: { method: 'GET', path, headers: { accept: 'text/html,*/*' } }, fs, studioRoot });
-        expect((await get('/campaigns/spring.sale')).status).toBe(200);
-        expect((await get('/api')).status).toBe(404);
-        expect((await get('/assets/missing.js')).status).toBe(404);
+        const get = ({ path }: { path: string }) => serveStudioAsset({ request: { method: 'GET', path, headers: { accept: 'text/html,*/*' } }, fs, studioRoot });
+        expect((await get({ path: '/campaigns/spring.sale' })).status).toBe(200);
+        expect((await get({ path: '/api' })).status).toBe(404);
+        expect((await get({ path: '/assets/missing.js' })).status).toBe(404);
     } finally { await fixture.close(); }
 });
 

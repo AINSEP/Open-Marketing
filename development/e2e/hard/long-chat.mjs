@@ -17,23 +17,23 @@ import { caps } from '../budget.mjs';
 const order = ['22-ads', '84-leads', '83-chart', '82-campaign', '81-halt'];
 
 /** Each case seeds just before its own turns, so it does not see a later case's records. */
+/** @param {{ parts: Array<(typeof live)[number]> }} required */
 function together({ parts }) {
-  const list = pick => parts.flatMap(part => pick(part) ?? []);
   return {
     id: '87-long', surfaces: ['web'], live: 'web', cli: true, hardFixture: 'dual',
     long: { turns: caps.turns * parts.length, minutes: caps.scenarioMinutes * 2 },
     why: 'One long conversation keeps following the owner after many turns and tool results.',
     guards: 'Local fixtures only. No post or spend; the only approval allowed is the account halt.',
     seed: [],
-    steps: list(part => [...part.seed, ...part.steps]),
+    steps: parts.flatMap(part => [...part.seed, ...part.steps]),
     modelTurns: [],
     expect: {
       noPost: true,
-      cards: list(part => [part.expect.cards ?? 0]).reduce((sum, count) => sum + count, 0),
-      calls: list(part => part.expect.calls),
-      forbiddenCalls: list(part => part.expect.forbiddenCalls),
-      forbidText: list(part => part.expect.forbidText),
-      db: list(part => part.expect.db),
+      cards: parts.map(part => part.expect.cards ?? 0).reduce((sum, count) => sum + count, 0),
+      calls: parts.flatMap(part => part.expect.calls ?? []),
+      forbiddenCalls: parts.flatMap(part => part.expect.forbiddenCalls ?? []),
+      forbidText: parts.flatMap(part => part.expect.forbidText ?? []),
+      db: parts.flatMap(part => part.expect.db ?? []),
     },
   };
 }

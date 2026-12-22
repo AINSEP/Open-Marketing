@@ -890,12 +890,12 @@ it('refuses ZIP traversal before installation and closes the archive', async () 
 });
 
 it('tells the uploader what was wrong with an archive', async () => {
-    const entry = (path: string, kind: 'file' | 'other', size: number): ArchiveEntry => ({ kind, path, size, async *read() { yield new Uint8Array(1); } });
+    const entry = ({ path, kind, size }: { path: string; kind: 'file' | 'other'; size: number }): ArchiveEntry => ({ kind, path, size, async *read() { yield new Uint8Array(1); } });
     for (const [bad, message] of [
-        [entry('.DS_Store', 'file', 1), /File path not allowed: ".DS_Store"/],
-        [entry('link', 'other', 1), /link or special file/],
-        [entry('big.bin', 'file', 16777217), /larger than 16 MiB/],
-        [entry('short.bin', 'file', 2), /recorded size/],
+        [entry({ path: '.DS_Store', kind: 'file', size: 1 }), /File path not allowed: ".DS_Store"/],
+        [entry({ path: 'link', kind: 'other', size: 1 }), /link or special file/],
+        [entry({ path: 'big.bin', kind: 'file', size: 16777217 }), /larger than 16 MiB/],
+        [entry({ path: 'short.bin', kind: 'file', size: 2 }), /recorded size/],
     ] as const) {
         const archive = stubArchive({ entries: [bad] });
         expect(await decodeAddonUpload({ upload: { kind: 'zip', base64: 'AAAA' }, archiveReader: archive.reader }))

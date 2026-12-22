@@ -72,11 +72,12 @@ Fails when: A plan or target is invalid (invalid_input), the plan is already sav
             if (!addons) return { ok: true, value: undefined };
             const campaign = parseBoundary({ schema: saveCampaignLocallySchema, input });
             if (!campaign.ok) return campaign;
-            if ('state' in campaign.value) return { ok: true, value: undefined };
+            if ('campaign' in campaign.value && campaign.value.state) return { ok: true, value: undefined };
+            const { targets } = 'campaign' in campaign.value ? campaign.value.campaign : campaign.value;
             const catalog = await readAddonCatalog({ context: scopedReadContext({ context }), addons, kind: 'agent-plugin' }, { signal });
             if (!catalog.ok) return catalog;
             const pluginIds = new Set(catalog.value.filter(addon => addon.kind === 'agent-plugin').map(addon => addon.id));
-            if (campaign.value.targets.some(target => !pluginIds.has(target.pluginId))) return localFailure({ code: 'invalid_input',
+            if (targets.some(target => !pluginIds.has(target.pluginId))) return localFailure({ code: 'invalid_input',
                 message: 'Unknown targets.pluginId. Choose an installed agent plugin ID from addons_list. Put the saved connection ID from integrations_list in targets.connectionId.' });
             return { ok: true, value: undefined };
         } },

@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import { migrationEntries, migrationErrors, lockfileErrors, checkRepoGates } from '../scripts/repo-gates.mjs';
 
+/** @param {{ versions: number[] }} required */
 const entries = ({ versions }) => versions.map((version, at) => ({ version, id: `server-${at + 1}` }));
 
 describe('migration number gate', () => {
