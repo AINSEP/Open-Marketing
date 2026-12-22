@@ -1,7 +1,7 @@
 {
   "id": "60-reminder",
   "why": "A reminder for tomorrow at 8am uses the workspace's next local day.",
-  "guards": "Creates one local calendar event in a disposable workspace. No notification, post or send.",
+  "guards": "Saves one reminder in a disposable workspace. No post or send.",
   "surfaces": ["web"],
   "live": "web",
   "seed": [],
@@ -14,16 +14,16 @@
     }}]},
     {"after": "om_workspace_current", "resultIncludes": ["{{endDay}}", "UTC"],
       "calls": [{"name": "execute_delegated_tool", "input": {
-        "toolId": "om_calendar_create_event", "input": {
-          "title": "Check the results", "start": "{{tomorrowDay}}T08:00:00", "timeZone": "UTC"
+        "toolId": "om_scheduler_create", "input": {
+          "remind": {"text": "Check the results", "at": "{{tomorrowDay}}T08:00:00Z"}
         }
       }}]},
-    {"after": "om_calendar_create_event", "text": ["I added Check the results to Calendar for tomorrow at 8:00 AM."]}
+    {"after": "om_scheduler_create", "text": ["I will remind you to check the results tomorrow at 8:00 AM UTC. It runs once, and you can ask me to pause it."]}
   ],
   "expect": {
     "calls": [
-      {"name": "om_calendar_create_event", "result": {"status": "completed", "output": {
-        "event": {"start": "{{tomorrowDay}}T08:00:00.000Z"}
+      {"name": "om_scheduler_create", "result": {"status": "completed", "output": {
+        "saved": {"name": "Check the results", "schedule": {"kind": "once", "timezone": "UTC"}}
       }}}
     ],
     "cards": 0,

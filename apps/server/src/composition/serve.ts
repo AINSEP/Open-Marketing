@@ -24,6 +24,7 @@ import { createOAuthUrlGuard, type OAuthHttpPorts } from '@jini-ai/oauth';
 import { createHttpClient, createNodeGuardedHttpPorts, guardedFetch } from '@jini-ai/platform/http/guarded';
 import { oauthCallbackPath } from '../integration-oauth-contracts.js';
 import { bootServer, type BootedServer, type ServerBootIo } from './index.js';
+import { loadBundledScheduler } from './scheduler-package.js';
 import { loadBundledCalendar } from './calendar-package.js';
 import { loadBundledOffice } from './office-package.js';
 import { createWebReader } from './web-reader.js';
@@ -35,6 +36,13 @@ import { createStudioDevProxy, studioDevUrl } from './studio-dev.js';
 export function bundledCalendar(required: { projectRoot: string }) {
     const require = createRequire(import.meta.url);
     return loadBundledCalendar({ ...required, resolve: ({ specifier }) => require.resolve(specifier), load: loadPluginModule,
+        exists: declarationExists,
+        readJson: async ({ path }) => JSON.parse(Buffer.from(await readLocalFile({ fs, path, maxBytes: 65536 })).toString('utf8')) as unknown });
+}
+/** The bundled Jini Scheduler, loaded like the Calendar; absent unless OM declares it. */
+export function bundledScheduler(required: { projectRoot: string }) {
+    const require = createRequire(import.meta.url);
+    return loadBundledScheduler({ ...required, resolve: ({ specifier }) => require.resolve(specifier), load: loadPluginModule,
         exists: declarationExists,
         readJson: async ({ path }) => JSON.parse(Buffer.from(await readLocalFile({ fs, path, maxBytes: 65536 })).toString('utf8')) as unknown });
 }
@@ -208,7 +216,7 @@ async function main(): Promise<void> {
     // The browser launcher uses the channel for sign-in links only; it has no in-app browser to drive.
     const desktop = launcher ? undefined : channel;
     const result = await bootServer({ env: { ...process.env, OM_STATE_ROOT: localStateRoot({ env: process.env, home: homedir() }),
-        OM_TIMEZONE: process.env.OM_TIMEZONE ?? Intl.DateTimeFormat().resolvedOptions().timeZone }, io: { ...io, calendar: await bundledCalendar({ projectRoot: io.projectRoot }), office: await bundledOffice({ projectRoot: io.projectRoot }) }, clock, ids, observer },
+        OM_TIMEZONE: process.env.OM_TIMEZONE ?? Intl.DateTimeFormat().resolvedOptions().timeZone }, io: { ...io, calendar: await bundledCalendar({ projectRoot: io.projectRoot }), routines: await bundledScheduler({ projectRoot: io.projectRoot }), office: await bundledOffice({ projectRoot: io.projectRoot }) }, clock, ids, observer },
         { desktop });
     if (!result.ok) {
         process.off('SIGTERM', onSignal);

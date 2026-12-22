@@ -118,7 +118,7 @@ function definition(required: { entry: ToolEntry; getEntry?: ToolEntry;
     return { ...base, inputSchema: entry.inputSchema, ...searchFields({ entry }) };
 }
 
-function searchFields(required: { entry: ToolEntry }) {
+export function searchFields(required: { entry: Pick<ToolEntry, 'metadata'> }) {
     const search = required.entry.metadata?.search;
     if (!search) return {};
     const keywords = typeof search.keywords === 'string' ? [search.keywords] : search.keywords ?? [];

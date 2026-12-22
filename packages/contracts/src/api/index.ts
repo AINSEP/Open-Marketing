@@ -12,11 +12,17 @@ export const marketplaceNavigationTargetSchema = z.enum(["/marketplace/creators"
 export type MarketplaceNavigationTarget = z.infer<typeof marketplaceNavigationTargetSchema>;
 /** Every page a user can open; assistant navigation accepts exactly this set (one schema, no second list). */
 /** Pages the sidebar shows before they open: each renders a layout sketch and a Soon note. */
-export const plannedNavigationTargetSchema = z.enum(["/connect", "/inbox", "/automations"]);
+export const plannedNavigationTargetSchema = z.enum(["/connect", "/inbox"]);
 export type PlannedNavigationTarget = z.infer<typeof plannedNavigationTargetSchema>;
 
-export const studioNavigationTargetSchema = z.union([navigationTargetSchema, addonNavigationTargetSchema, marketplaceNavigationTargetSchema, plannedNavigationTargetSchema, z.literal("appearance"), z.literal("browser"), z.literal("playground"), z.literal("/chat"), z.literal("/ai-agents"), z.literal("/calendar"), z.literal("/slides"), z.literal("/docs"), z.literal("/spreadsheets"), z.literal("/pdf"), z.literal("/audience"), z.literal("/reports"), z.enum(["/settings/forms", "/settings/brand", "/settings/messaging"])]);
+export const studioNavigationTargetSchema = z.union([navigationTargetSchema, addonNavigationTargetSchema, marketplaceNavigationTargetSchema, plannedNavigationTargetSchema, z.literal("appearance"), z.literal("browser"), z.literal("playground"), z.literal("/chat"), z.literal("/ai-agents"), z.literal("/calendar"), z.literal("/automations"), z.literal("/slides"), z.literal("/docs"), z.literal("/spreadsheets"), z.literal("/pdf"), z.literal("/audience"), z.literal("/reports"), z.enum(["/settings/forms", "/settings/brand", "/settings/messaging"])]);
 export type StudioNavigationTarget = z.infer<typeof studioNavigationTargetSchema>;
+/** The Scheduler agent plugin's trusted fragment, shown as the Automations page. */
+export const schedulerPageSchema = z.strictObject({
+  html: z.string().max(1_048_576),
+  assets: z.array(z.string().regex(/^\/api\/addons\/v1\/scheduler-assets\/[A-Za-z0-9_./-]{1,300}$/).refine(path => !path.split("/").includes(".."), "Asset paths stay inside the plugin")).max(32),
+});
+export type SchedulerPage = z.infer<typeof schedulerPageSchema>;
 /** The Calendar agent plugin's trusted fragment: inert HTML plus the asset URLs the server will serve for it. */
 export const calendarPageSchema = z.strictObject({
   html: z.string().max(1_048_576),

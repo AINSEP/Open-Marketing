@@ -108,6 +108,10 @@ import { isDeepStrictEqual } from 'node:util';
 import { createConsentFileRecords, createNodeConsentFiles } from '@jini-ai/cookie-consent/node';
 import { writeJsonFileAtomicAsync } from '@jini-ai/platform/fs';
 import type Database from 'better-sqlite3';
+import { openRoutines } from './routines.js';
+import { createSchedulerPage, handleSchedulerPageRequest, type SchedulerPageReader } from '../inbound/scheduler-page.js';
+import { schedulerPluginId } from './scheduler-package.js';
+import type { SchedulerPlugin } from './scheduler.js';
 import { bindCalendarTools, calendarPluginId, type CalendarPlugin } from './calendar.js';
 import { createCalendarPage, handleCalendarPageRequest, type CalendarPageReader } from '../inbound/calendar-page.js';
 import { bindOffice } from './office.js';
@@ -176,6 +180,8 @@ export interface ServerBootIo extends HttpEffects {
      * serve.ts supplies it when the installed @jini-ai/agent-plugins ships the calendar. Trust is not
      * supplied here: tools and page both follow the add-on catalog's verdict for the bundled package. */
     readonly calendar?: { plugin: CalendarPlugin; page?: Omit<CalendarPageReader, 'findVerdict'> };
+    /** The Jini Scheduler plugin; serve.ts supplies it when OM bundles it. */
+    readonly routines?: { plugin: SchedulerPlugin; page?: Omit<SchedulerPageReader, 'findVerdict'> };
     /** Page readers for the bundled Jini Office plugin; `openCapture` replaces Google Chrome for slide export in tests. */
     readonly office?: BundledOffice;
     /** Public web search and page reading for assistant runs; serve.ts supplies it. */
@@ -191,7 +197,7 @@ export interface BootedServer { readonly studioUrl: string;
     /** For the process that started the server only. Never log or store the returned link. */
     renewSignInLink(required: Record<string, never>): string;
     stop(required: Record<string, never>): Promise<Outcome<void>> }
-interface BootResources { trace?: Awaited<ReturnType<typeof bindSqliteTrace>>; recentEvents?: ReturnType<typeof createRecentEvents>; frontend?: FrontendSessions; tools?: OmTools; addons?: ReturnType<typeof bindBootAddons>; native?: Database.Database; app?: LifecyclePort; confirmations?: ConfirmationExchangePort; workers?: ReturnType<typeof createFormWorkers>; privacy?: ReturnType<typeof bindPrivacy>; agent?: ReturnType<typeof createLocalAgent>; browser?: ReturnType<typeof bindBrowser>; stopped?: Promise<Outcome<void>> }
+interface BootResources { routines?: Awaited<ReturnType<typeof openRoutines>>; trace?: Awaited<ReturnType<typeof bindSqliteTrace>>; recentEvents?: ReturnType<typeof createRecentEvents>; frontend?: FrontendSessions; tools?: OmTools; addons?: ReturnType<typeof bindBootAddons>; native?: Database.Database; app?: LifecyclePort; confirmations?: ConfirmationExchangePort; workers?: ReturnType<typeof createFormWorkers>; privacy?: ReturnType<typeof bindPrivacy>; agent?: ReturnType<typeof createLocalAgent>; browser?: ReturnType<typeof bindBrowser>; stopped?: Promise<Outcome<void>> }
 
 /** Best-effort low-cardinality lifecycle diagnostics; no credential/token or raw exception details. */
 function observeBoot(required: { observer: ObserverPort; context: CallContext; operation: string; outcome: string }): void {
@@ -225,12 +231,15 @@ async function disposeService(required: { service?: Pick<OmTools, 'dispose'>; me
 
 /** Close admission, revoke/reap the agent, stop workers, and close SQLite last. */
 async function closeResources(required: { resources: BootResources }): Promise<Outcome<void>> {
+    // Stop first so no new scheduled work starts while the rest shuts down.
+    const routines = await stopService({ service: required.resources.routines, message: 'Scheduler cleanup failed' });
     const tools = disposeService({ service: required.resources.tools, message: 'Tool cleanup failed' });
     const frontend = await disposeService({ service: required.resources.frontend, message: 'Frontend cleanup failed' });
     let result = await stopService({ service: required.resources.app, message: 'Server transport cleanup failed' });
     const agent = await stopService({ service: required.resources.agent, message: 'Sandbox agent cleanup failed' });
     const toolResult = await tools;
     if (!toolResult.ok) result = toolResult;
+    if (!routines.ok) result = routines;
     if (!frontend.ok) result = frontend;
     if (!agent.ok) result = agent;
     const workers = await stopService({ service: required.resources.workers, message: 'Worker cleanup failed' });
@@ -634,6 +643,10 @@ export async function bootServer(required: {
             loadCredentialMaster: required.io.loadCredentialMaster, registryFetch: required.io.connectorRegistryFetch,
             federation: resources.addons?.federation, deliverAuthUrl: resources.frontend.connectorSignIn });
         connectorFederation = connectors.federation;
+        resources.routines = await openBootRoutines({ bundled: required.io.routines, stateRoot: config.value.stateRoot,
+            fs: required.io.fs, openSqlite: required.io.openSqlite, context, unit: database.unit, runs: resources.agent.owner, clock: required.clock, ids: required.ids, observer: required.observer, timeZone: config.value.timezone });
+        const routines = bootRoutines({ routines: resources.routines, addons: resources.addons, reader: required.io.routines?.page, observer: required.observer });
+        services.handleSchedulerRequest = routines?.handleRequest;
         const definitions: Parameters<typeof createOmTools>[0]['definitions'] = async input => {
                 const connector = connectors.definitions.find(tool => tool.name === input.name);
                 if (connector) return { ok: true, value: [connector] };
@@ -660,6 +673,7 @@ export async function bootServer(required: {
                     { operation: 'tool.catalog.federation', source: resources.addons?.federation },
                     { operation: 'tool.catalog.calendar', source: calendar },
                     { operation: 'tool.catalog.office', source: office },
+                    { operation: 'tool.catalog.routines', source: routines },
                 ], input, observer: required.observer });
                 if (extra.some(tool => tool.name === savedResultsToolName))
                     return localFailure({ code: 'conflict', message: 'Tool catalog contains the reserved saved-results name' });
@@ -669,7 +683,7 @@ export async function bootServer(required: {
         services.tracking = bindTracking({ host: pluginBackends, accounts: services.accountBindings!, webEvents: identity.webEvents, forms: forms.forms, publicOrigin: config.value.publicOrigin });
         services.leadForms = bindLeadForms({ host: pluginBackends, manual: services.leadEntry! });
         resources.tools = createOmTools({ store: withProjectionInvalidation({ store: createSqlToolOperationStore({ unit: database.unit }), changed: resources.frontend.projectionChanged }), clock: required.clock, observer: required.observer,
-            confirmations: resources.confirmations, testSelfApproval, authorize, definitions, toolFaults, trace: traceWork, watch: resources.frontend.watch });
+            confirmations: resources.confirmations, testSelfApproval, isScheduledRun: input => !!resources.routines?.isScheduledRun(input), authorize, definitions, toolFaults, trace: traceWork, watch: resources.frontend.watch });
         phase = 'tool recovery';
         await restoreTools({ tools: resources.tools, context });
         phase = 'HTTP listener';
@@ -688,6 +702,7 @@ export async function bootServer(required: {
         await recoverBootCreative({ creative: services.creative, context, observer: required.observer });
         const workersStarted = resources.workers.start({});
         if (!workersStarted.ok) { await stopResources({ resources }); return workersStarted; }
+        resources.routines?.start();
         phase = 'readiness';
         await writeLocalEndpoint({ fs: required.io.fs, stateRoot: config.value.stateRoot, serverUrl: origin });
         if (required.io.catalogEvidence) await required.io.catalogEvidence(await projectToolCatalog({ context, definitions }));
@@ -1158,6 +1173,26 @@ function bootOffice(required: { office?: BundledOffice; addons: BootResources['a
     return {
         definitions: async (input: { context: CallContext }) => ({ ok: true as const, value: await findVerdict(input) ? [...office.definitions, ...documentTools, ...sheetTools, ...pdfTools] : [] }),
         handleRequest: (input: { request: HttpRequest; context: CallContext }) => handleOfficePageRequest({ ...input, page, findVerdict, run: command => runOfficeCommand({ command, office, documents, sheets, pdfReads, listLibrary }), observer: required.observer }),
+    };
+}
+
+/** No scheduler unless serve.ts supplies the bundled plugin. */
+async function openBootRoutines({ bundled, ...input }: Omit<Parameters<typeof openRoutines>[0], 'plugin'> & { bundled: ServerBootIo['routines'] }) {
+    return bundled && openRoutines({ ...input, plugin: bundled.plugin });
+}
+
+/** The scheduler's tools and page show only while the add-on catalog trusts the bundled package; saved schedules still fire.
+ * @complexity One trusted-package lookup per catalog or page request. */
+function bootRoutines(required: { routines: BootResources['routines']; addons: BootResources['addons']; reader: Omit<SchedulerPageReader, 'findVerdict'> | undefined; observer: ObserverPort }) {
+    const { routines, addons, reader } = required;
+    if (!routines || !addons) return undefined;
+    const pluginId = schedulerPluginId;
+    if (!routines.tools.ok) addons.markCatalogFailed({ pluginId });
+    const findVerdict = (input: { context: CallContext }) => addons.findTrustedPage({ context: input.context, pluginId });
+    const page = reader && createSchedulerPage({ reader: { ...reader, findVerdict } });
+    return {
+        definitions: async (input: { context: CallContext }) => await findVerdict(input) ? routines.tools : { ok: true as const, value: [] },
+        handleRequest: page ? (input: { request: HttpRequest; context: CallContext }) => handleSchedulerPageRequest({ ...input, page, observer: required.observer }) : undefined,
     };
 }
 

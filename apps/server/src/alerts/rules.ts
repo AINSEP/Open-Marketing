@@ -66,6 +66,8 @@ export const alertCandidateSchema = z.discriminatedUnion('kind', [
     z.strictObject({ kind: z.literal('weekly_report'), dedupKey: idSchema, report: weeklyReportSchema }),
     z.strictObject({ kind: z.literal('new_lead'), dedupKey: idSchema, leadId: idSchema,
         source: leadSourceSchema, replyDraft: z.string().min(1).max(1000) }),
+    z.strictObject({ kind: z.literal('reminder'), dedupKey: idSchema, title: z.string().min(1).max(200),
+        body: z.string().min(1).max(4000), conversationId: idSchema.optional() }),
 ]).refine(candidate => new TextEncoder().encode(JSON.stringify(candidate)).length <= 32768);
 export type AlertCandidate = z.infer<typeof alertCandidateSchema>;
 

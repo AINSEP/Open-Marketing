@@ -26,6 +26,7 @@ type Dependencies = { definitions(required: CatalogRequest): Promise<Outcome<rea
     /** Omitted only by existing ephemeral callers; boot always injects durable storage. */
     store?: ToolOperationStore;
     testSelfApproval?: boolean;
+    isScheduledRun?(input: { runId?: string }): boolean;
     toolFaults?: ReadonlyMap<string, AppError['code']>;
     watch?(input: { context: CallContext; signal?: AbortSignal; message: WatchMessage }): Promise<Outcome<unknown>>;
     authorize(required: { context: CallContext }): Outcome<void> };
@@ -46,7 +47,7 @@ export function createOmTools(required: Dependencies): OmTools {
         admitted, beginDispatch, interrupt, operationSignal, persist, observer: required.observer, trace: required.trace, toolFaults: required.toolFaults,
     });
     const { useRetainedGrant, present, answer } = createToolApproval({ clock: required.clock,
-        confirmations: required.confirmations, testSelfApproval: required.testSelfApproval, trace: required.trace, admitted, catalog, interrupt, invoke, operations, owned, persist, state,
+        confirmations: required.confirmations, testSelfApproval: required.testSelfApproval, isScheduledRun: required.isScheduledRun, trace: required.trace, admitted, catalog, interrupt, invoke, operations, owned, persist, state,
         launch: ({ work }) => {
             const pending = work();
             active.add(pending);
@@ -290,7 +291,8 @@ function reviewedDispatchPolicy({ definition, context, call }: { definition: OmT
     if (definition.unavailableReason) return localFailure({ code: 'not_implemented', message: definition.unavailableReason });
     const valid = definition.parse({ input: call.input });
     if (!valid.ok) return valid;
-    const policy = browserControlPolicy({ definition, context, parsed: valid.value }) ?? { ok: true, value: toolPolicy({ effects: definition.effects }) };
+    const declared = definition.argumentPolicy?.({ input: valid.value }) ?? toolPolicy({ effects: definition.effects });
+    const policy = browserControlPolicy({ definition, context, parsed: valid.value }) ?? { ok: true, value: declared };
     if (!policy.ok) return policy;
     if (policy.value === 'internal') return localFailure({ code: 'forbidden', message: 'Conversion delivery and halt stops require typed server jobs; generic tool authority is insufficient' });
     return policy;

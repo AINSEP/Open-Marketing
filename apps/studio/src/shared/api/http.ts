@@ -6,7 +6,7 @@ import { budgetAlertSettingsSchema, budgetAlertSwitchSchema, budgetAlertLinkSche
 import { z } from 'zod';
 import { addonPackageFilesSchema, addonPackageFilesQuerySchema, addonListRequestSchema, addonListSchema, integrationListSchema, integrationSummarySchema, connectIntegrationTokenSchema, pageQuerySchema } from '@open-marketing/contracts';
 import { chatAttachmentSchema, assistantRunRequestSchema, assistantRunRequestError, assistantSettingsSchema, assistantSettingsStatusSchema, conversationListSchema, conversationSchema, appErrorSchema, approvalResponseSchema, epochSchema, idSchema, runEventSchema, parseBoundary , mediaItemSchema, mediaPageSchema } from '@open-marketing/contracts';
-import { addonAttachmentRefSchema, addonFolderJsonMaxBytes, addonUploadSchema, chatUploadKind, browserBackendFormSchema, browserBackendListSchema, browserOwnerStateSchema, calendarPageSchema, officePageSchema, officeReplySchema } from '@open-marketing/contracts';
+import { addonAttachmentRefSchema, addonFolderJsonMaxBytes, addonUploadSchema, chatUploadKind, browserBackendFormSchema, browserBackendListSchema, browserOwnerStateSchema, calendarPageSchema, officePageSchema, schedulerPageSchema, officeReplySchema } from '@open-marketing/contracts';
 import type { AppError, ObserverPort, Outcome } from '@open-marketing/contracts';
 import type { BrowserCommand, RunEventDelivery, StudioApiPort, StudioRuntime, StudioStartResult, StudioTrace } from './types.js';
 import { withRefreshHint } from './write-error.js';
@@ -241,6 +241,8 @@ export function createHttpStudioApi(required: Dependencies): StudioApiPort {
             parse: value => parseBoundary({ schema: browserOwnerStateSchema, input: value.input }) }),
         calendarPage: input => request({ dependencies: required, origin, path: '/api/addons/v1/calendar-page', method: 'GET', signal: input.signal,
             limits: pluginPageLimits, parse: value => parseBoundary({ schema: calendarPageSchema, input: value.input }) }),
+        schedulerPage: input => request({ dependencies: required, origin, path: '/api/addons/v1/scheduler-page', method: 'GET', signal: input.signal,
+            limits: pluginPageLimits, parse: value => parseBoundary({ schema: schedulerPageSchema, input: value.input }) }),
         officePage: input => request({ dependencies: required, origin, path: '/api/addons/v1/office-page', method: 'GET',
             signal: input.signal, limits: pluginPageLimits, parse: value => parseBoundary({ schema: officePageSchema, input: value.input }) }),
         // A read sent as POST because a draft slide to preview is too long for a URL.
