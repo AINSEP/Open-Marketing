@@ -28,3 +28,16 @@ it('names the missing file instead of reporting that it cannot be accessed', asy
     expect(read).not.toHaveBeenCalled();
     expect(result).toMatchObject({ ok: false, error: { code: 'invalid_input', message: expect.stringContaining('nope.csv') } });
 });
+
+it('keeps the contact columns of UTF-16 and semicolon exports', async () => {
+    const table = ({ separator }: { separator: string }) => `name${separator}email${separator}source\r\nAna Ruiz${separator}ana@example.test${separator}Google Ads`;
+    const files = [Buffer.from(`\uFEFF${table({ separator: '\t' })}`, 'utf16le'), Buffer.from(table({ separator: ';' })), Buffer.from(table({ separator: ',' }))];
+    for (const bytes of files) {
+        const add = vi.fn(async () => failure);
+        const importer = bindLeadImport({ manual: { add } as never, read: vi.fn() as never, canRead: async () => true,
+            readLocalImport: (async () => ({ ok: true, value: { name: 'leads.csv', bytes: new Uint8Array(bytes) } })) as never });
+        await importer.importPath({ context, path: '/leads.csv', operationId: 'op-1' } as never);
+        expect(JSON.stringify(add.mock.calls)).toContain('ana@example.test');
+        expect(JSON.stringify(add.mock.calls)).toContain('Google Ads');
+    }
+});
