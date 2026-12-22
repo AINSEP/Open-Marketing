@@ -1290,6 +1290,25 @@ it('stores a TSV attachment with its original filename and bytes', async () => {
     } finally { await f.close(); }
 });
 
+it('renames a document that is in no folder by title alone and keeps its other details', async () => {
+    const f = await fixture();
+    try {
+        const staged = value({ result: await f.services.media!.uploadAttachment!({ context: f.owner, bytes: Buffer.from('name\nPat\n'),
+            filename: 'brief.csv', kind: 'document', contentTypes: ['image/png'] }) });
+        const assetId = staged.record.id;
+        const kept = { alt: 'Alternative', caption: 'Caption', credit: 'Credit' };
+        const update = ({ operationId, details }: { operationId: string; details: object }) =>
+            f.tools.dispatch({ context: f.owner, call: { name: 'om_media_update_details', operationId, input: { assetId, details } } });
+        expect(await update({ operationId: 'describe', details: { title: 'brief', ...kept } })).toMatchObject({ ok: true, value: { status: 'completed' } });
+        expect(await update({ operationId: 'rename', details: { title: 'Signed brief' } })).toMatchObject({
+            ok: true, value: { status: 'completed', output: { title: 'Signed brief', filename: 'brief.csv', ...kept } },
+        });
+        expect(await listOfficeLibrary({ media: f.media })({ context: f.owner, pattern: /\.csv$/iu }))
+            .toMatchObject({ items: [{ id: assetId, name: 'Signed brief.csv' }] });
+        expect((await bindOfficeLibrary({ media: f.media }).read({ context: f.owner, reference: 'LIB:' + assetId })).name).toBe('Signed brief.csv');
+    } finally { await f.close(); }
+});
+
 it('imports a verified XLSX worksheet and erases the local profile with its contact', async () => {
     const f = await fixture();
     try {

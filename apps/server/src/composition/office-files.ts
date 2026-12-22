@@ -109,7 +109,7 @@ export function bindOfficeLibrary({ media }: Pick<Parameters<typeof bindOfficeFi
         async read({ context, reference }: { context: CallContext; reference: string }): Promise<OfficeFile> {
             const assetId = reference.replace(/^LIB:/, '');
             const { asset, bytes } = libraryValue(await media.readPublishedAttachment({ context, assetId, maxBytes: assetMaxBytes }));
-            return { name: asset.record.originalFilename ?? reference, mimeType: asset.record.source.contentType ?? 'application/octet-stream', bytes };
+            return { name: libraryName(asset.record) || reference, mimeType: asset.record.source.contentType ?? 'application/octet-stream', bytes };
         },
         save: ({ context, signal, file }: { context: CallContext; signal?: AbortSignal; file: OfficeFile }) =>
             saveExport({ media, context, signal, file: { ...file, mime: file.mimeType } }),
