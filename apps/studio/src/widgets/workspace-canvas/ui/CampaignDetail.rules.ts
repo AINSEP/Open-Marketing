@@ -9,7 +9,7 @@ export const campaignHref = ({ id }: { id: string }) => campaignsHref + '?campai
 export const campaignEditHref = ({ id }: { id: string }) => campaignHref({ id }) + '&edit=1';
 export const objectives = { traffic: 'Website visits', leads: 'Leads', sales: 'Sales' } as const;
 type Ad = NonNullable<StudioRow['ads']>[number];
-export type EditFields = { name: string; objective: keyof typeof objectives; amount: string; currency: string; start: string; end: string; timezone: string; ads: Ad[] };
+export type EditFields = { name: string; objective: keyof typeof objectives; amount: string; currency: string; start: string; end: string; timezone: string; ads: Ad[]; targetAmount: string; offer: string };
 
 function currencyFormat({ currency, locale }: { currency: string; locale?: string }) {
   return new Intl.NumberFormat(locale, { style: 'currency', currency, minimumFractionDigits: 0 });
@@ -30,11 +30,16 @@ function dateValue({ epoch, timezone }: { epoch: number; timezone: string }) {
   return formatTimestamp({ iso: new Date(epoch).toISOString() }, { viewerTimeZone: timezone }).split(' ')[0];
 }
 
+function amountText({ money }: { money: Money | null | undefined }) {
+  return money ? String(money.minorUnits / currencyUnits(money)) : '';
+}
+
 export function editFields({ row }: { row: StudioRow }): EditFields {
-  const { dailySpendCap: cap, schedule } = row;
+  const { dailySpendCap: cap, targetCostPerLead: target, schedule } = row;
   const timezone = schedule?.timezone ?? 'UTC';
   return { name: row.title, objective: row.objective ?? 'traffic', timezone, ads: row.ads ?? [],
-    amount: cap ? String(cap.minorUnits / currencyUnits(cap)) : '', currency: cap?.currency ?? 'USD',
+    amount: amountText({ money: cap }), currency: cap?.currency ?? target?.currency ?? 'USD',
+    targetAmount: amountText({ money: target }), offer: row.offer ?? '',
     start: schedule ? dateValue({ epoch: schedule.window.start, timezone }) : '',
     end: schedule ? dateValue({ epoch: schedule.window.end, timezone }) : '' };
 }
@@ -61,12 +66,20 @@ function schedulePatch({ row, original, fields }: { row: StudioRow; original: Ed
   } };
 }
 
-function limitPatch({ original, fields }: { original: EditFields; fields: EditFields }) {
-  if (original.amount === fields.amount && original.currency === fields.currency) return;
-  if (!fields.amount.trim()) return null;
-  const scaled = Number(fields.amount) * currencyUnits(fields);
-  if (!/^\d+(?:\.\d+)?$/.test(fields.amount.trim()) || Math.abs(scaled - Math.round(scaled)) > 1e-7) throw new Error('Invalid daily limit');
+/** Blank clears, unchanged is left out, and the amount is stored in the currency's minor units. */
+function moneyPatch({ original, fields, key }: { original: EditFields; fields: EditFields; key: 'amount' | 'targetAmount' }) {
+  const amount = fields[key].trim();
+  if (original[key] === fields[key] && (original.currency === fields.currency || !amount)) return;
+  if (!amount) return null;
+  const scaled = Number(amount) * currencyUnits(fields);
+  if (!/^\d+(?:\.\d+)?$/.test(amount) || Math.abs(scaled - Math.round(scaled)) > 1e-7) throw new Error('Invalid amount');
   return { currency: fields.currency, minorUnits: Math.round(scaled) };
+}
+
+/** Lets the form name the target when it is the amount that cannot be saved. */
+export function validTarget({ original, fields }: { original: EditFields; fields: EditFields }) {
+  try { return moneyPatch({ original, fields, key: 'targetAmount' })?.minorUnits !== 0; }
+  catch { return false; }
 }
 
 /** Cleared fields leave no undefined keys, which the JSON tool boundary refuses; a fully blank ad is dropped. */
@@ -78,12 +91,15 @@ function savedAds({ ads }: { ads: Ad[] }): Ad[] {
 export function updateInput({ row, original, fields }: { row: StudioRow; original: EditFields; fields: EditFields }) {
   try {
     const schedule = schedulePatch({ row, original, fields });
-    const dailySpendCap = limitPatch({ original, fields });
+    const dailySpendCap = moneyPatch({ original, fields, key: 'amount' });
+    const targetCostPerLead = moneyPatch({ original, fields, key: 'targetAmount' });
     return updateCampaignSchema.safeParse({ campaignId: row.id, expectedRevision: row.revision, patch: {
       ...(original.name !== fields.name ? { name: fields.name } : {}),
       ...(original.objective !== fields.objective ? { objective: fields.objective } : {}),
       ...(schedule ? { schedule } : {}),
       ...(dailySpendCap !== undefined ? { dailySpendCap } : {}),
+      ...(targetCostPerLead !== undefined ? { targetCostPerLead } : {}),
+      ...(original.offer !== fields.offer ? { offer: fields.offer || null } : {}),
       ...(JSON.stringify(original.ads) !== JSON.stringify(fields.ads) ? { ads: savedAds({ ads: fields.ads }) } : {}),
     } }).data;
   } catch { return undefined; }

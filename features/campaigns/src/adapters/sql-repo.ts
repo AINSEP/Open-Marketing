@@ -4,7 +4,7 @@ import type { CampaignRepoPort, CampaignSqlPort } from "../ports.js";
 import type { CampaignRecord, LaunchProposal } from "../types.js";
 import { campaignId, createInputSchema, fail, parseBoundary, recordSchema, proposalBinding, proposalSchema, success, digest, observationSchema } from "../rules.js";
 import { boundRecord, checkCancelled, existingDraft, existingProposal, getInputSchema, listInputSchema, recentInputSchema, observeInputSchema, proposalInputSchema, proposalGetSchema, proposalForRecord, withObservation, neutralSaveResult } from "../repo-rules.js";
-import { deleteNeutralSchema, updateNeutralSchema } from "../campaign-edit.schemas.js";
+import { deleteNeutralSchema, recordSettings, updateNeutralSchema } from "../campaign-edit.schemas.js";
 import { revisionConflict } from "../campaign-edit.rules.js";
 import { storedLocalCampaignSchema, saveLocalCampaignRecordSchema, type NeutralCampaignRecord } from "../neutral-launch.js";
 
@@ -140,19 +140,25 @@ function neutralValues({ context, campaignId, expectedRevision }: z.infer<typeof
 async function updateNeutral({ dependencies, input }: { dependencies: Dependencies; input: z.input<typeof updateNeutralSchema> }): Promise<Outcome<NeutralCampaignRecord>> {
   const parsed = parseBoundary({ schema: updateNeutralSchema, input });
   if (!parsed.ok) return parsed;
-  const { context, campaignId, campaign, dailySpendCap } = parsed.value;
+  const { context, campaignId, campaign } = parsed.value;
   const values = [...neutralValues(parsed.value), JSON.stringify(campaign), "neutral:" + campaign.operationId];
   const base = "json_set(record_json,'$.campaign',json($5),'$.revision',$4+1)";
-  const json = capPatch({ base, dailySpendCap });
-  if (dailySpendCap) values.push(JSON.stringify(dailySpendCap));
+  const json = settingsPatch({ base, values, settings: parsed.value });
   const result = await dependencies.db.query({ text: `UPDATE campaign SET record_json=${json} WHERE ${neutralCas}
     AND operation_id=$6 RETURNING operation_id,record_json`, values });
   const row = result.rows[0];
   return row ? decodeNeutral({ context, campaignId, row }) : revisionConflict();
 }
-function capPatch({ base, dailySpendCap }: { base: string; dailySpendCap: z.infer<typeof updateNeutralSchema>["dailySpendCap"] }) {
-  if (dailySpendCap === undefined) return base;
-  return dailySpendCap === null ? `json_remove(${base},'$.dailySpendCap')` : `json_set(${base},'$.dailySpendCap',json($7))`;
+/** Wraps the record expression once per changed setting and appends each new value as its parameter. */
+function settingsPatch({ base, values, settings }: { base: string; values: unknown[]; settings: z.infer<typeof updateNeutralSchema> }) {
+  let json = base;
+  for (const key of recordSettings) {
+    const value = settings[key];
+    if (value === undefined) continue;
+    if (value === null) json = `json_remove(${json},'$.${key}')`;
+    else json = `json_set(${json},'$.${key}',json($${values.push(JSON.stringify(value))}))`;
+  }
+  return json;
 }
 function decodePage(required: { context: CallContext; rows: readonly Record<string, unknown>[] }) {
   const items: (CampaignRecord | NeutralCampaignRecord)[] = [];

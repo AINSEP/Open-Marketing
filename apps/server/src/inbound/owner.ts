@@ -145,7 +145,9 @@ export async function readCampaign(required: { context: CallContext; services: O
     const record = neutral.value;
     return { ok: true, value: { ...campaignRow({ record, deployment }), revision: record.revision ?? 0,
         missing: missingItems(record), countries: record.campaign.audience.countries, ads: record.campaign.ads,
-        targetAccountIds: record.campaign.targets.map(target => target.accountId), localState: record.localState ?? 'draft' } };
+        targetAccountIds: record.campaign.targets.map(target => target.accountId), localState: record.localState ?? 'draft',
+        ...(record.targetCostPerLead ? { targetCostPerLead: record.targetCostPerLead } : {}), ...(record.offer ? { offer: record.offer } : {}),
+        ...(deployment ? { vendorReferences: deployment.references } : {}) } };
 }
 
 /** One bounded repository page and a scoped lookup of saved deployment evidence. */

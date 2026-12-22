@@ -15,6 +15,8 @@ export function neutralSaveResult({ saved, input }: { saved: NeutralCampaignReco
     return fail({ code: "conflict", message: "Local paused state was not saved" });
   if (input.localState && digest({ value: saved.dailySpendCap ?? null }) !== digest({ value: input.dailySpendCap ?? null }))
     return neutralSaveConflict({ saved });
+  if (digest({ value: [saved.targetCostPerLead ?? null, saved.offer ?? null] }) !== digest({ value: [input.targetCostPerLead ?? null, input.offer ?? null] }))
+    return neutralSaveConflict({ saved });
   return success({ value: saved });
 }
 
