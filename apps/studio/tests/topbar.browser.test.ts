@@ -37,8 +37,9 @@ it.skipIf(!existsSync(executablePath))('supports keyboard navigation in the gear
     await page.keyboard.press('ArrowDown');
     expect(await dark.evaluate(element => element === document.activeElement)).toBe(true);
     await page.keyboard.press('Space');
-    expect(await dark.getAttribute('aria-checked')).toBe('true');
-    expect(await page.locator('html').getAttribute('data-color-scheme')).toBe('dark');
+    // The key press returns before React has drawn the new state.
+    await expect.poll(() => dark.getAttribute('aria-checked')).toBe('true');
+    await expect.poll(() => page.locator('html').getAttribute('data-color-scheme')).toBe('dark');
     await page.keyboard.press('Escape');
     expect(await menu.isVisible()).toBe(false);
     expect(await gear.evaluate(element => element === document.activeElement)).toBe(true);
