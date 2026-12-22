@@ -16,13 +16,18 @@ export type PluginPageReader = {
 };
 const headers = { 'cache-control': 'no-store', 'x-content-type-options': 'nosniff' };
 
-/** Remember which verdict objects have had their fragment read. The Jini reader admits assets per
- * verdict object, so a new verdict must read the fragment again before any asset is served. */
+/** Read each verdict object's fragment once and share that read. The Jini reader admits assets per
+ * verdict object and lets only its newest read of an entry succeed, while page files asked for together
+ * can share one verdict, so a second read would refuse the first and take its assets away meanwhile.
+ * A new verdict reads the fragment again before any asset is served; a failed read is not kept. */
 export function createPluginPage(required: { reader: PluginPageReader; entryPath: string; assetPrefix: string }) {
-    const fragmentRead = new WeakSet<object>();
-    const fragment = async ({ plugin }: { plugin: object }) => {
-        const read = await required.reader.readFragment({ plugin, entryPath: required.entryPath });
-        fragmentRead.add(plugin);
+    const reads = new WeakMap<object, ReturnType<PluginPageReader['readFragment']>>();
+    const fragment = ({ plugin }: { plugin: object }) => {
+        const stored = reads.get(plugin);
+        if (stored) return stored;
+        const read = required.reader.readFragment({ plugin, entryPath: required.entryPath });
+        reads.set(plugin, read);
+        read.catch(() => reads.delete(plugin));
         return read;
     };
     return {
@@ -35,7 +40,7 @@ export function createPluginPage(required: { reader: PluginPageReader; entryPath
         async asset(input: { context: CallContext; path: string }) {
             const plugin = await required.reader.findVerdict({ context: input.context });
             if (!plugin) return undefined;
-            if (!fragmentRead.has(plugin)) await fragment({ plugin });
+            await fragment({ plugin });
             return required.reader.readAsset({ plugin, assetPath: input.path });
         },
     };
