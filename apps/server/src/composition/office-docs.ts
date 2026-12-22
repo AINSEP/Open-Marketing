@@ -1,21 +1,22 @@
 import { cleanDocument, fromMarkdown, patchDocument, OfficeError, type DocCreate, type DocEdit, type DocRef, type DocSnapshot, type EditorTarget, type RevisionTarget } from '@jini-ai/office/docs';
 import { createSqliteUnitOfWork, type OfficeSqliteKernel } from '@jini-ai/office/storage/sqlite';
 import type { RowQuery, Versioned } from '@jini-ai/office/storage';
-import type { CallContext, IdPort } from '@open-marketing/contracts';
+import type { CallContext, ClockPort, IdPort } from '@open-marketing/contracts';
 import { scopeKey } from './calendar.js';
 import type { bindServerDatabase } from './database.js';
+import { datedStore } from './office-store.js';
 
 /** `html` holds the text on screen. `review` keeps the owner's accepted text while suggestions wait. */
 type DocumentRow = { title: string; html: string; undo: { revision: number } | null;
-    review?: { pending: number; html: string; revision: number } };
+    review?: { pending: number; html: string; revision: number }; updatedAt?: number };
 
-export function bindOfficeDocuments({ kernel, unit, reads, ids }: Pick<ReturnType<typeof bindServerDatabase>, 'kernel' | 'unit' | 'reads'> & { ids: IdPort }) {
+export function bindOfficeDocuments({ kernel, unit, reads, ids }: Pick<ReturnType<typeof bindServerDatabase>, 'kernel' | 'unit' | 'reads'> & { ids: IdPort }, { clock }: { clock?: ClockPort } = {}) {
     const transact: OfficeSqliteKernel['transact'] = work => unit.transaction({ work });
     const initialize = () => unit.transaction({ work: () => createSqliteUnitOfWork<Record<string, DocumentRow>>({ ...kernel, transact }) });
     let storage: ReturnType<typeof initialize> | undefined;
     return async ({ context }: { context: CallContext }) => {
         storage ??= initialize().catch((error: unknown) => { storage = undefined; throw error; });
-        const store = (await storage).store('doc:' + scopeKey({ context }));
+        const store = datedStore({ store: (await storage).store('doc:' + scopeKey({ context })) }, { clock });
         const newRef = () => ids.next({}) as DocRef;
         const setTrash = ({ ref, expectedRevision, trashed }: RevisionTarget & { trashed: boolean }) => store.transact(async tx => {
             const current = await tx.read(ref);

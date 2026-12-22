@@ -36,7 +36,7 @@ export async function readOfficePiece({ api, signal, name, input = {} }: Pick<Pi
     return officeValue({ reply: requireValue({ result: await api.officeCommand({ name, input, signal }) }) });
 }
 
-const fileList = z.object({ items: z.array(z.object({ id: z.string(), title: z.string(), revision: z.number(), trashed: z.boolean() })) });
+const fileList = z.object({ items: z.array(z.object({ id: z.string(), title: z.string(), revision: z.number(), trashed: z.boolean(), updatedAt: z.number().optional() })) });
 export async function listOfficeFiles({ connection, name, query }: { connection: Pick<PieceConnection, 'api' | 'signal'>; name: 'doc.list' | 'sheet.list'; query: unknown }) {
     return fileList.parse(await readOfficePiece({ ...connection, name, input: z.record(z.string(), z.unknown()).parse(query) })).items;
 }
@@ -53,8 +53,8 @@ type OfficeToolName =
     | 'om_doc_accept' | 'om_doc_create' | 'om_doc_duplicate' | 'om_doc_edit' | 'om_doc_export' | 'om_doc_import_files'
     | 'om_doc_rename' | 'om_doc_restore' | 'om_doc_trash' | 'om_doc_undo'
     | 'om_sheet_accept' | 'om_sheet_create' | 'om_sheet_export' | 'om_sheet_import'
-    | 'om_sheet_undo' | 'om_sheet_write_cells'
-    | 'om_pdf_fill' | 'om_pdf_reorder_pages' | 'om_pdf_rotate_pages' | 'om_media_trash';
+    | 'om_sheet_undo' | 'om_sheet_write_cells' | 'om_sheet_rename' | 'om_sheet_duplicate' | 'om_sheet_trash' | 'om_sheet_restore'
+    | 'om_pdf_fill' | 'om_pdf_reorder_pages' | 'om_pdf_rotate_pages' | 'om_media_trash' | 'om_media_update_details';
 
 export async function runOfficeTool({ api, runtime, signal, name, input }: Pick<PieceConnection, 'api' | 'runtime' | 'signal'> & { name: OfficeToolName; input: unknown }) {
     const operations = api.toolOperations;
@@ -81,11 +81,11 @@ export function downloadOfficeFile({ file, root }: { file: unknown; root: HTMLEl
     link.click();
 }
 
-export function officeField({ root, label, name }: { root: HTMLElement; label: string; name: string }) {
+export function officeField({ root, label, name }: { root: HTMLElement; label: string; name: string }, { maxLength = 200 }: { maxLength?: number } = {}) {
     const wrapper = root.ownerDocument.createElement('label');
     const input = root.ownerDocument.createElement('input');
     input.name = name;
-    input.maxLength = 200;
+    input.maxLength = maxLength;
     input.required = true;
     wrapper.append(label, input);
     return { wrapper, input };

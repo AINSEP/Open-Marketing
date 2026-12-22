@@ -141,6 +141,24 @@ function baseName({ name }: { name: string }) {
     return name.replace(/\.pdf$/iu, '');
 }
 
+/** The command takes a Library id of its own shape. The file is already read, so any well-formed one does. */
+const loadedFile = '00000000-0000-4000-8000-000000000000';
+
+/** Matches with their place on the page, for the viewer's highlights. Jini's own find command does the matching. */
+export async function pageMatches({ api, file, query }: { api: PdfApi; file: OfficeFile; query: { query?: string; pages?: number[] } }) {
+    const { registerPdfCommands, runPdfCommand } = await import('@jini-ai/office/pdf/tools');
+    type Command = Parameters<typeof runPdfCommand>[0];
+    const commands = new Map<string, Command>();
+    const layout = async ({ pages, includeRules }: { pages?: number[]; includeRules?: boolean }) =>
+        pdfValue({ result: await api.layout({ bytes: file.bytes, pages, includeRules }) });
+    registerPdfCommands({
+        registry: { register: (command: Command) => { commands.set(command.id, command); } },
+        library: { entry: () => ({}), read: async () => file }, signing: { layout }, canAccess: () => true, changed: () => undefined,
+    } as unknown as Parameters<typeof registerPdfCommands>[0]);
+    const { output } = await runPdfCommand(commands.get('pdf.find_text')!, { id: loadedFile, ...query, includeLines: false }, { actor: 'user' });
+    return output;
+}
+
 async function findText({ api, file, text }: { api: PdfApi; file: OfficeFile; text: string }) {
     const pages = pdfValue({ result: await api.extractText({ bytes: file.bytes }) });
     // PDF text breaks lines inside phrases, so any run of spaces matches any other.
@@ -156,11 +174,16 @@ export function bindOfficePdfReads({ library }: { library: Library }) {
     let api: ReturnType<typeof pdfApi> | undefined;
     const getApi = () => api ??= pdfApi().catch((error: unknown) => { api = undefined; throw error; });
     const asset = z.strictObject({ kind: z.enum(['cMapUrl', 'standardFontDataUrl', 'wasmUrl']), filename: z.string().max(128) });
+    const search = target.extend({ query: z.string().trim().max(240).optional(), pages: z.array(z.number().int().positive()).min(1).max(1000).optional() });
     const preview = target.extend({ values: z.record(z.string(), z.union([z.string(), z.boolean(), z.array(z.string()), z.null()])).optional() });
     return (command: { id: string; value: unknown; context: CallContext }) => officeToolAttempt({ work: async () => {
         if (command.id === 'pdf.viewerAsset') {
             const { readPdfViewerAsset } = await import('@jini-ai/office/pdf/pdfjs-node');
             return readPdfViewerAsset(asset.parse(command.value));
+        }
+        if (command.id === 'pdf.find') {
+            const { id, ...query } = search.parse(command.value);
+            return pageMatches({ api: await getApi(), file: await readPdf({ library, context: command.context, id }), query });
         }
         const { id, values } = preview.parse(command.value);
         const file = await readPdf({ library, context: command.context, id });

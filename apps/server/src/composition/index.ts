@@ -526,7 +526,7 @@ export async function bootServer(required: {
         const audit = bindCatalogAudit({ unit: database.unit, clock: required.clock, ids: required.ids, observer: required.observer });
         const media = bindCatalogMedia({ db: campaignDb, context, clock: required.clock, ids: required.ids, observer: required.observer, audit,
             effects: createCatalogMediaEffects({ stateRoot: config.value.stateRoot, clock: required.clock }, { httpPorts: required.io.mediaHttpPorts }) });
-        const office = bootOffice({ office: required.io.office, addons: resources.addons, native: resources.native, database, ids: required.ids, media, observer: required.observer });
+        const office = bootOffice({ office: required.io.office, addons: resources.addons, native: resources.native, database, ids: required.ids, clock: required.clock, media, observer: required.observer });
         services.handleOfficeRequest = office?.handleRequest;
         const sharing = bindMediaSharing({ ...required, plugins: sharePlugins, db: campaignDb, unit: database.unit, media, integrations, addons: resources.addons });
         federationGeneration = createFederationGenerationHost({ safetyRepo: services.safety, confirmations: resources.confirmations, clock: required.clock, ids: required.ids,
@@ -1154,15 +1154,15 @@ interface BundledOffice { readonly page: Omit<PluginPageReader, 'findVerdict'>; 
 /** Bind Jini Office when serve.ts supplies it. Like the Calendar, its tools, page and commands appear
  * only while the add-on is on and the add-on catalog trusts the bundled package.
  * @complexity O(slide tools) once at boot; one trusted-package lookup per catalog or page request. */
-function bootOffice(required: { office?: BundledOffice; addons: BootResources['addons']; native: Database.Database; database: ReturnType<typeof bindServerDatabase>; ids: IdPort; media: ReturnType<typeof bindCatalogMedia>; observer: ObserverPort }) {
+function bootOffice(required: { office?: BundledOffice; addons: BootResources['addons']; native: Database.Database; database: ReturnType<typeof bindServerDatabase>; ids: IdPort; clock: ClockPort; media: ReturnType<typeof bindCatalogMedia>; observer: ObserverPort }) {
     const { addons, office: bundled } = required;
     if (!bundled || !addons) return undefined;
     const openCapture = bundled.openCapture ?? openChromeCapture({ env: process.env, platform: process.platform });
     const office = bindOffice({ db: required.native, unit: required.database.unit, ids: required.ids, files: bindOfficeFiles({ media: required.media, openCapture }) });
-    const documents = bindOfficeDocuments({ ...required.database, ids: required.ids });
+    const documents = bindOfficeDocuments({ ...required.database, ids: required.ids }, { clock: required.clock });
     const documentTools = officeDocumentTools({ documents, files: bindOfficeDocumentFiles({ media: required.media, env: process.env, platform: process.platform }) });
     const library = bindOfficeLibrary(required);
-    const sheets = bindOfficeSheets(required.database);
+    const sheets = bindOfficeSheets(required.database, { clock: required.clock });
     const sheetTools = officeSheetTools({ sheets, library, ids: required.ids });
     const listLibrary = listOfficeLibrary(required);
     const pdfLibrary = { ...library, listPdfs: (input: { context: CallContext; cursor?: string }) => listLibrary({ ...input, pattern: /\.pdf$/iu }) };

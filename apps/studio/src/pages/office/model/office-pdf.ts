@@ -97,10 +97,11 @@ function pdfBridge({ connection, changed, viewChanged, state, counts }: { connec
             viewChanged.emit();
             return state.current;
         },
-        find: unavailable,
+        find: async input => await readOfficePiece({ ...connection, name: 'pdf.find', input: { id: input.id, query: input.query, pages: input.pages } }) as Awaited<ReturnType<PdfBridge['find']>>,
         import: async () => [],
-        share: unavailable,
-        rename: unavailable,
+        // Required by Jini's port. PdfUiSlots leaves the share toggle out: the assistant already reads every Library PDF.
+        share: async () => undefined,
+        rename: input => renamePdf({ connection, changed, ...input }),
         save: unavailable,
         startSigning: unavailable,
         signing: { state: async () => ({ draft: { revision: 0, fields: [], appearances: {} }, saved: null }),
@@ -110,6 +111,19 @@ function pdfBridge({ connection, changed, viewChanged, state, counts }: { connec
 
 function nextPdfView({ previous, changes }: { previous: PdfViewState; changes: PdfViewChanges }) {
     return { ...previous, ...changes, pageNavigation: previous.pageNavigation + (changes.page === undefined ? 0 : 1) };
+}
+
+const renamedMedia = z.object({ createdAt: z.string() });
+
+/** Sends the title alone: the Library keeps the fields left out, and no lookup can miss a PDF that is in no folder. */
+export async function renamePdf({ connection, changed, id, name }: {
+    connection: Pick<PieceConnection, 'api' | 'runtime' | 'signal'>; changed: { emit(): void }; id: string; name: string;
+}) {
+    const title = name.trim().replace(/\.pdf$/iu, '').trim();
+    if (!title) throw failure({ code: 'invalid-data', message: 'Enter a name for this PDF.' });
+    const saved = renamedMedia.parse(await runOfficeTool({ ...connection, name: 'om_media_update_details', input: { assetId: id, details: { title } } }));
+    changed.emit();
+    return { id, name: title + '.pdf', created: saved.createdAt, status: 'local' as const, pages: null, signing: { fields: 0, pending: 0 } };
 }
 
 const pageCount = z.object({ pageCount: z.number().int().positive() });

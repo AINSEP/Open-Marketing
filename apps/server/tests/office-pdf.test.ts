@@ -1,7 +1,8 @@
 import { PDFDocument } from 'pdf-lib';
 import { expect, it, vi } from 'vitest';
 import { boundedJsonSchema, type CallContext } from '@open-marketing/contracts';
-import { officePdfTools } from '../src/composition/office-pdf.js';
+import { bindOfficePdfReads, officePdfTools } from '../src/composition/office-pdf.js';
+import { libraryName } from '../src/composition/office-files.js';
 import { OfficeError } from '@jini-ai/office/storage';
 
 const owner = ({ workspaceId }: { workspaceId: string }): CallContext => ({
@@ -53,4 +54,29 @@ it('reads and edits a Library PDF only in its own workspace', async () => {
     expect(files).toEqual([{ name: 'Campaign agreement pages 1-2.pdf', pages: 2 }, { name: 'Campaign agreement page 2.pdf', pages: 1 }, { name: 'Agreement pack.pdf', pages: 4 }]);
     expect(await call({ name: 'om_pdf_split', input: { id, ranges: [{ start: 2, end: 9 }] } })).toMatchObject({ ok: false });
     expect(await call({ name: 'om_pdf_merge', input: { ids: [id, id], name: 'Pack' }, principal: other })).toMatchObject({ ok: false });
+});
+
+it('returns where each match sits on the page for the viewer', async () => {
+    const context = owner({ workspaceId: 'workspace-a' });
+    const pdf = await PDFDocument.create();
+    pdf.addPage().drawText('Campaign agreement');
+    pdf.addPage().drawText('Payment terms');
+    const bytes = await pdf.save();
+    const reads = bindOfficePdfReads({ library: {
+        save: async () => { throw new Error('A search saves nothing'); },
+        read: async () => ({ name: 'Agreement.pdf', mimeType: 'application/pdf', bytes }),
+        listPdfs: async () => ({ items: [], cursor: null }),
+    } });
+    const result = await reads({ id: 'pdf.find', value: { id: '11111111-1111-4111-8111-111111111111', query: 'payment' }, context });
+    expect(result).toMatchObject({ ok: true, value: [{ page: 2, text: 'Payment terms', source: 'text' }] });
+    const [match] = (result as unknown as { value: { bounds: { width: number; height: number } }[] }).value;
+    expect(match!.bounds.width).toBeGreaterThan(0);
+    expect(match!.bounds.height).toBeGreaterThan(0);
+});
+
+it('names a renamed document by its new title and keeps the extension', () => {
+    expect(libraryName({ title: 'brief', originalFilename: 'brief.pdf' })).toBe('brief.pdf');
+    expect(libraryName({ title: 'Signed brief', originalFilename: 'brief.pdf' })).toBe('Signed brief.pdf');
+    expect(libraryName({ title: 'Signed brief.PDF', originalFilename: 'brief.pdf' })).toBe('Signed brief.PDF');
+    expect(libraryName({ title: '', originalFilename: 'brief.pdf' })).toBe('brief.pdf');
 });

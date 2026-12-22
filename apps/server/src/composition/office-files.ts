@@ -109,7 +109,7 @@ export function bindOfficeLibrary({ media }: Pick<Parameters<typeof bindOfficeFi
         async read({ context, reference }: { context: CallContext; reference: string }): Promise<OfficeFile> {
             const assetId = reference.replace(/^LIB:/, '');
             const { asset, bytes } = libraryValue(await media.readPublishedAttachment({ context, assetId, maxBytes: assetMaxBytes }));
-            return { name: asset.record.originalFilename ?? reference, mimeType: asset.record.source.contentType ?? 'application/octet-stream', bytes };
+            return { name: libraryName(asset.record) || reference, mimeType: asset.record.source.contentType ?? 'application/octet-stream', bytes };
         },
         save: ({ context, signal, file }: { context: CallContext; signal?: AbortSignal; file: OfficeFile }) =>
             saveExport({ media, context, signal, file: { ...file, mime: file.mimeType } }),
@@ -175,11 +175,18 @@ async function chromePdf({ chrome, bytes, signal }: { chrome: ChromeEnvironment;
     }
 }
 
+/** A rename changes the title, which holds a document's name without its extension; the stored filename keeps the extension. */
+export function libraryName({ title, originalFilename }: { title: string; originalFilename?: string | null }): string {
+    const extension = /\.[^./\\]+$/u.exec(originalFilename ?? '')?.[0] ?? '';
+    if (!title) return originalFilename ?? '';
+    return title.toLowerCase().endsWith(extension.toLowerCase()) ? title : title + extension;
+}
+
 export function listOfficeLibrary({ media }: { media: Pick<ReturnType<typeof import('./catalog.js').bindCatalogMedia>, 'listPublishedDocuments'> }) {
     return async ({ context, pattern, cursor }: { context: CallContext; pattern: RegExp; cursor?: string }) => {
         const records = await media.listPublishedDocuments({ context });
         const matches = records.flatMap(record => {
-            const name = record.originalFilename ?? record.title;
+            const name = libraryName(record);
             return pattern.test(name) ? [{ id: record.id, name: name.slice(0, 256), created: record.createdAt }] : [];
         });
         const items = matches.filter(item => cursor === undefined || item.id > cursor).slice(0, 41);
