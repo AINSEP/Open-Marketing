@@ -870,7 +870,13 @@ it('local access listener rejects disallowed fetch sites and content types befor
         const path = '/api/workspace/language';
         expect((await localAccessRequest({ origin, path, headers: { origin, 'sec-fetch-site': 'cross-site' } })).status).toBe(403);
         expect((await localAccessRequest({ origin, path, headers: { origin, 'content-type': 'application/x-www-form-urlencoded' }, body: 'locale=es' })).status).toBe(415);
+        const navigation = { 'sec-fetch-site': 'cross-site', 'sec-fetch-mode': 'navigate', 'sec-fetch-dest': 'document' };
+        for (const [page, headers] of [[path, navigation], ['/', { ...navigation, 'sec-fetch-dest': 'iframe' }], ['/', { ...navigation, origin: 'https://foreign.example' }]] as const) {
+            expect((await localAccessRequest({ origin, path: page, headers })).status).toBe(403);
+        }
         expect(handle).not.toHaveBeenCalled();
+        // A link or an extension may open a Studio page from another site.
+        expect((await localAccessRequest({ origin, path: '/', headers: navigation })).status).toBe(200);
     } finally { await listener.stop({}); await fixture.close(); }
 });
 

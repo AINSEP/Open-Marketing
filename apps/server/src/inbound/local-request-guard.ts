@@ -26,7 +26,13 @@ function sameLocalOrigin({ request, origin }: { request: HttpRequest; origin: st
     const headers = request.headers ?? {};
     if (headers.origin !== undefined && headers.origin !== origin) return false;
     const site = headers['sec-fetch-site'];
-    return site === undefined || site === 'same-origin' || site === 'none';
+    return site === undefined || site === 'same-origin' || site === 'none' || isPageNavigation({ request });
+}
+
+/** A browser opening a Studio page from a link or an extension. Framed loads and the API keep the site rule. */
+function isPageNavigation({ request: { method, path, headers = {} } }: { request: HttpRequest }): boolean {
+    return method === 'GET' && headers['sec-fetch-mode'] === 'navigate' && headers['sec-fetch-dest'] === 'document'
+        && !path.startsWith('/api/');
 }
 
 /** A separately configured public authority can serve only public resources. */

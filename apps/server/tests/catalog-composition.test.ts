@@ -302,7 +302,7 @@ describe('shared generation completion', () => {
             const creative = f.services.creative!;
             creative.service = { ...creative.service, async pollDue(input) {
                 requests.push(input.request);
-                return { ok: true, value: { claimed: 0, completed: 0, failed: 0, pending: 0, unknown: 0, reconcileCursor: requests.length === 1 ? 'next-generation' : null } };
+                return { ok: true, value: { claimed: requests.length === 2 ? 1 : 0, completed: 0, failed: 0, pending: 0, unknown: 0, reconcileCursor: requests.length === 1 ? 'next-generation' : null } };
             } };
             value({ result: f.workers.start({}) });
             await f.tick(); await f.tick(); await f.tick();
@@ -312,6 +312,23 @@ describe('shared generation completion', () => {
             expect(requests[1].cursor).toBe('next-generation');
             expect(requests[2].cursor).toBeUndefined();
             expect(f.native.prepare('SELECT COUNT(*) AS count FROM job').get()).toEqual({ count: 0 });
+        } finally { await f.close(); }
+    });
+    it('waits five seconds after a creative poll that found nothing due', async () => {
+        const f = await fixture();
+        try {
+            let now = f.clock.now({}); let polls = 0;
+            Object.assign(f.clock, { now: () => now });
+            const creative = f.services.creative!;
+            creative.service = { ...creative.service, async pollDue() {
+                polls += 1;
+                return { ok: true, value: { claimed: 0, completed: 0, failed: 0, pending: 0, unknown: 0, reconcileCursor: null } };
+            } };
+            value({ result: f.workers.start({}) });
+            await f.tick(); await f.tick(); now += 4999; await f.tick();
+            expect(polls).toBe(1);
+            now += 1; await f.tick();
+            expect(polls).toBe(2);
         } finally { await f.close(); }
     });
     it('imports a verified URL into canonical SQL/file media and preserves asset identity across retry and rebind', async () => {
