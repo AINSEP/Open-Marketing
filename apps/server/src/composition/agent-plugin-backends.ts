@@ -1,4 +1,5 @@
 import type { WorkTrace } from './work-trace.js';
+import { capabilityDescriptions } from './capability-descriptions.js';
 import { cooldownRefusal, type createEgressLane, type EgressAttempt } from './egress-lane.js';
 /** Installed vendor namespaces contribute to the ONE catalog. Vendor codecs stay in their packages. */
 import { createHash } from 'node:crypto';
@@ -465,8 +466,10 @@ function capabilityContributions(required: { module: Namespace; state: AgentPlug
         const catalog = capabilityCatalog[capability.capabilityId];
         const effects = effectiveCapabilityEffects({ capabilityId: capability.capabilityId, declaredEffects: capability.effects });
         if (!effects.ok || !catalog.input) throw new Error('Capability unavailable');
-        return { capability, ownerOnly: assistantWriteCapabilities.has(capability.capabilityId) ? true as const : undefined, name: capability.capabilityId, description: 'Plugin capability ' + capability.capabilityId,
-            effects: effects.value, inputSchema: z.toJSONSchema(catalog.input, { io: 'input' }),
+        const written = capabilityDescriptions[capability.capabilityId];
+        const schema = z.toJSONSchema(catalog.input, { io: 'input' });
+        return { capability, ownerOnly: assistantWriteCapabilities.has(capability.capabilityId) ? true as const : undefined, name: capability.capabilityId, description: written?.description ?? 'Plugin capability ' + capability.capabilityId,
+            effects: effects.value, inputSchema: written ? { ...schema, description: written.arguments } : schema,
             parse: input => parseBoundary<unknown>({ schema: catalog.input!, input: input.input }) };
     });
 }

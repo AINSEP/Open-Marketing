@@ -327,7 +327,8 @@ it('shows sign-in recovery in a second browser without issuing an owner cookie',
             expect(recovery.headers.get('set-cookie')).toBeNull();
             const body = await recovery.text();
             expect(body).toContain('Get a new sign-in link');
-            expect(body).toContain('Run the same start command again.');
+            expect(body).toContain('press <kbd>Enter</kbd>');
+            expect(body).toContain('run the same start command again.');
             expect(body).not.toContain('desktop:dev');
             expect(body).toContain('var(--jini-text)');
             expect(body).not.toContain(new URL(studioUrl).searchParams.get('token'));
@@ -443,6 +444,8 @@ it('bind/readiness failures close SQLite and never publish another readiness lin
         const failedReady = await fixture.start({ env: { OM_STATE_ROOT: join(fixture.directory, 'failed-ready') }, io: { ready() { throw new Error('Injected stdout failure'); } } });
         expect(failedReady.ok).toBe(false);
         expect(fixture.handles[2].open).toBe(false);
+        // Only the running server's timing database stays open.
+        expect(fixture.sidecars.filter(handle => handle.open)).toHaveLength(1);
         expect(fixture.ready).toHaveLength(1);
         expect((await fetch(new URL('/health', first.value.studioUrl))).status).toBe(200);
     } finally { await fixture.close(); }

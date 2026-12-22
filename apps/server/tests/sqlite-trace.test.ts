@@ -3,7 +3,7 @@ import * as fs from 'node:fs/promises';
 import { randomUUID } from 'node:crypto';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
-import { dirname, join } from 'node:path';
+import { basename, dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import Database from 'better-sqlite3';
 import { expect, it, vi } from 'vitest';
@@ -178,7 +178,8 @@ it('ignores the trace destination in production', async () => {
         const response = await fetch(new URL('/api/status', server.studioUrl), { headers: { authorization: 'Bearer ' + owner.token } });
         expect(response.ok).toBe(true);
         expect(await server.stop({})).toEqual({ ok: true, value: undefined });
-        expect(f.openSqlite).toHaveBeenCalledTimes(1);
+        // The app's own database and the always-on timing records; never the requested trace destination.
+        expect(f.openSqlite.mock.calls.map(([input]) => basename(input.path))).toEqual(['om.sqlite', 'observability.sqlite']);
         await expect(fs.stat(path)).rejects.toMatchObject({ code: 'ENOENT' });
     } finally {
         if (boot.ok) await boot.value.stop({});

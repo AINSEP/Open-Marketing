@@ -824,7 +824,7 @@ it('reports safe ZIP, manifest, integrity, active upgrade and downgrade refusals
         const corrupt = { ...executable, files: executable.files.map(file => file.path === 'server/index.mjs'
             ? { ...file, base64: Buffer.from('private-fixture-value').toString('base64') } : file) };
         const cases: [AddonUpload, RegExp][] = [
-            [{ kind: 'zip', base64: 'AAAA' }, /valid ZIP/],
+            [{ kind: 'zip', base64: 'AAAA' }, /Could not read the ZIP/],
             [filesUpload({ files: { 'plugin.json': '{}', 'jini.plugin.json': '{}' } }), /exactly one add-on package root/],
             [filesUpload({ files: { ...agent, 'plugin.json': JSON.stringify({ ...manifest, name: undefined }) } }), /name in plugin.json/],
             [filesUpload({ files: { ...agent, 'plugin.json': JSON.stringify({ ...manifest,

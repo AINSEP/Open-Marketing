@@ -2,7 +2,9 @@ import { createHash } from 'node:crypto';
 import { join } from 'node:path';
 import type Database from 'better-sqlite3';
 import { createRoutineCommands, RoutineService, type RoutineDeliveryPort } from '@jini-ai/daemon';
-import { createSqliteRoutineStore } from '@jini-ai/daemon/routines/sqlite';
+import { createSqliteRoutineStore, migrateJiniRoutines } from '@jini-ai/daemon/routines/sqlite';
+import { sqliteKernel } from '@jini-ai/db/kernel/sqlite';
+import { runMigrations } from '@jini-ai/db/migrate';
 import { openSqliteConnection } from '@jini-ai/db/sqlite';
 import type { CallContext, ClockPort, IdPort, ObserverPort, Outcome, UnitOfWork } from '@open-marketing/contracts';
 import { appendAlerts } from '../alerts/index.js';
@@ -49,6 +51,8 @@ export async function openRoutines(required: RoutinesInput) {
     const filePath = join(required.stateRoot, 'routines.sqlite');
     const db = openSqliteConnection({ filePath, open: () => required.openSqlite({ path: filePath }) });
     await required.fs.chmod(filePath, 0o600);
+    // The store only checks the schema history; the host creates and upgrades its tables.
+    await migrateJiniRoutines({ kernel: sqliteKernel<unknown>({ source: db }), runMigrations });
     const { context } = required;
     const now = () => required.clock.now({});
     const newId = () => required.ids.next({});

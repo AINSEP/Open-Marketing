@@ -120,7 +120,7 @@ describe('OM site guide', () => {
             const result = value({ outcome: await f.call({ operation: 'overview' }) });
             expect(result).toMatchObject({ status: 'completed', output: { version: '1.0.0', operation: 'overview' } });
             const text = JSON.stringify(result);
-            expect(new Set(catalog.topics.map((topic: { id: string }) => topic.id)).size).toBe(27);
+            expect(new Set(catalog.topics.map((topic: { id: string }) => topic.id)).size).toBe(30);
             for (const topic of catalog.topics) { expect(text).toContain(topic.title); expect(text).not.toContain(topic.explanation); }
             expect(f.reads).toEqual([]);
             expect(value({ outcome: await f.services.confirmations.list({ context: owner, query: { limit: 100 } }) }).items).toEqual([]);

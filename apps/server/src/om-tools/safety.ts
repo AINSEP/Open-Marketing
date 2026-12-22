@@ -11,8 +11,10 @@ import { scopedReadContext, serviceDefinition } from './service-definition.js';
 
 const accountNameWaitMs = 5000;
 // Every limit is spelled out, so the approval card always shows what is kept and what goes.
-const adSpendCapInput = z.strictObject({ daily: moneySchema.nullable(), weekly: moneySchema.nullable(), monthly: moneySchema.nullable(),
-    revision: z.number().int().min(0) }).refine(value => (value.daily === null) === (value.monthly === null) && (value.daily !== null || value.weekly === null),
+const adSpendCapInput = z.strictObject({ daily: moneySchema.nullable().describe('Daily limit, or null together with weekly and monthly to remove the cap.'),
+    weekly: moneySchema.nullable().describe('Weekly limit, or null for no weekly limit.'),
+    monthly: moneySchema.nullable().describe('Monthly limit, or null together with daily and weekly to remove the cap.'),
+    revision: z.number().int().min(0).describe('Revision from om_ad_spend_cap_get, or 0 when no cap exists.') }).refine(value => (value.daily === null) === (value.monthly === null) && (value.daily !== null || value.weekly === null),
     { message: 'Give daily and monthly amounts, or null for daily, weekly and monthly to remove the cap' });
 
 function adSpendCapSettings({ daily, weekly, monthly, revision }: z.infer<typeof adSpendCapInput>) {

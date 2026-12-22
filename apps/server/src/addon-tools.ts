@@ -261,6 +261,9 @@ export async function loadAddonToolSources(required: { context: CallContext; dep
                 return metadata.success ? [metadata.data] : [];
             });
             const description = [sourceKinds[addon.kind] + ': ' + addon.name + ' (' + addon.id + ')',
+                'Use when: The task involves this add-on and you need its instructions before acting.',
+                'Returns: The add-on’s instructions, or the one reference file you asked for.',
+                'Fails when: The add-on is switched off or its instructions cannot be read.',
                 skills.length ? 'Pass the skill name in input.skill. For an agent plugin, pass input.file to read one references/ file (.md or .json) that the instructions name. Skills: ' + skills.map(skill => skill.name).join(', ') : '',
                 ...skills.map(skill => skill.description), addon.description].filter(Boolean).join('\n').slice(0, 4096);
             const parsed = parseBoundary({ schema: addonToolSourceSchema, input: { id: sourceName({ addon }), name: sourceName({ addon }),

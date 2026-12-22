@@ -1,3 +1,4 @@
+import { strToU8, zipSync } from 'fflate';
 import { bindHostedConnectors } from '../src/composition/hosted-connectors.js';
 import { connectorCatalogDefinitions } from '../src/om-tools/connectors.js';
 import { createOAuthUrlGuard } from '@jini-ai/oauth';
@@ -93,6 +94,15 @@ function answerAudit() {
 }
 
 function value<T>(required: { result: Outcome<T> }): T { if (!required.result.ok) throw new Error('Fixture precondition: ' + required.result.error.message); return required.result.value; }
+/** The smallest package the upload check accepts as a presentation. */
+function presentationBytes(): Buffer {
+    const namespace = 'http://schemas.openxmlformats.org';
+    return Buffer.from(zipSync({
+        '[Content_Types].xml': strToU8(`<Types xmlns="${namespace}/package/2006/content-types"><Override PartName="/ppt/presentation.xml" ContentType="application/vnd.openxmlformats-officedocument.presentationml.presentation.main+xml"/></Types>`),
+        '_rels/.rels': strToU8(`<Relationships xmlns="${namespace}/package/2006/relationships"><Relationship Id="rId1" Type="${namespace}/officeDocument/2006/relationships/officeDocument" Target="ppt/presentation.xml"/></Relationships>`),
+        'ppt/presentation.xml': strToU8(`<presentation xmlns="${namespace}/presentationml/2006/main"/>`),
+    }, { level: 0 }));
+}
 const imageBytes = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aQx8AAAAASUVORK5CYII=', 'base64');
 const imageUrl = 'https://fixture.invalid/generated.png';
 async function fixture(required: { decodeWithSharp?: boolean; render?: SandboxImageRenderer; publisher?: OmToolDefinition } = {}) {
@@ -540,7 +550,7 @@ async function parityCatalog({ fixture: f }: { fixture: Awaited<ReturnType<typeo
         sealFile: { async read() { return undefined; }, async rotate() { throw new Error('Unexpected fixture seal rotation'); } } });
     const services = { ...f.services, tracking: { snippet: unavailable, readiness: unavailable }, reporting, mediaSharing, localAccess,
         formSettings: { forms: f.forms.forms, publications: f.forms.publications, clock: f.clock, ids: f.ids },
-        alerts: { list: unavailable, acknowledge: unavailable }, browser, campaignDeployment, campaignPause: unavailable,
+        alerts: { list: unavailable, acknowledge: unavailable }, budgetAlerts: { get: unavailable, setSwitch: unavailable, setLink: unavailable }, browser, campaignDeployment, campaignPause: unavailable,
         savedReports: bindSavedReports({ unit: f.database.unit, clock: f.clock }), audience: bindAudience({ unit: f.database.unit, clock: f.clock, leads: f.services.leads! }) };
     const providerSettings = { unit: { transaction: unavailable }, addons: { list: unavailable }, agentPluginState: unavailable } as never;
     const addons = catalogAddonFixture();
@@ -1382,7 +1392,7 @@ it('lists pictures and presentations for the Slides pickers', async () => {
         const upload = async ({ filename, bytes, kind }: { filename: string; bytes: Buffer; kind: 'media' | 'document' }) =>
             value({ result: await f.services.media!.uploadAttachment!({ context: f.owner, bytes, filename, kind, contentTypes: ['image/png'] }) }).record.id;
         const picture = await upload({ filename: 'banner.png', bytes: png, kind: 'media' });
-        const deck = await upload({ filename: 'pitch.pptx', bytes: Buffer.from('PK\u0003\u0004deck'), kind: 'document' });
+        const deck = await upload({ filename: 'pitch.pptx', bytes: presentationBytes(), kind: 'document' });
         const list = listOfficeLibrary({ media: f.media });
         expect((await list({ context: f.owner, pattern: 'image' })).items.map(({ id }) => id)).toEqual([picture]);
         expect((await list({ context: f.owner, pattern: /\.pptx$/iu })).items.map(({ id }) => id)).toEqual([deck]);

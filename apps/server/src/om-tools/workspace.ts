@@ -25,7 +25,8 @@ Fails when: Unexpected arguments are supplied to this zero-input lookup (invalid
     ];
 }
 
-const observabilityToolInput = z.strictObject({ window: observabilityWindowSchema.optional(), traceId: traceIdSchema.optional() });
+const observabilityToolInput = z.strictObject({ window: observabilityWindowSchema.optional().describe('How far back to summarize: 1h, 24h (default) or 7d.'),
+    traceId: traceIdSchema.optional().describe('Trace ID of one slow example, to see that request step by step.') });
 
 /** The owner routes and tools share the same scoped language binding and boot-local buffer. */
 export function workspaceSettingsDefinitions({ services }: { services: OwnerServices }) {
