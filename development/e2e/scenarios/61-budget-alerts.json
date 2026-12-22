@@ -1,5 +1,5 @@
 {
-  "id": "61-budget-alerts",
+  "id": "61-budget",
   "why": "Read and turn off automatic pausing of overspending campaigns through Chat.",
   "guards": "One local setting. No campaign, notification link or provider request.",
   "surfaces": ["web"],
