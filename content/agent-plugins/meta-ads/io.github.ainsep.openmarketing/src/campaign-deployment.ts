@@ -147,7 +147,7 @@ async function dryRunCampaign(required: { input: Checked }, optional?: CallOptio
   const body = { ...creationBody({ input, step: { kind: "campaign" }, references: {} }), ...validationOnly };
   const reply = await graph({ input, method: "POST", path: `act_${input.accountId}/campaigns`, parameters: form({ body }) }, { ...optional, effect: "read" });
   if (!reply.ok) return uncheckedOrRejected(reply);
-  const answer = z.object({ success: z.unknown(), id: z.unknown() }).safeParse(reply.value);
+  const answer = z.object({ success: z.unknown().optional(), id: z.unknown().optional() }).safeParse(reply.value);
   if (!answer.success) return { ok: true, value: notChecked };
   if (answer.data.id !== undefined) return failure({ code: "conflict", message: `Meta answered a check with campaign ${String(answer.data.id).slice(0, 64)}. A paused campaign may have been created; look for it in Ads Manager before launching.` });
   return { ok: true, value: answer.data.success === true ? campaignChecked : notChecked };

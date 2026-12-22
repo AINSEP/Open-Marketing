@@ -763,7 +763,7 @@ async function replyFrom(required: { pieces: string[] }): Promise<{ saved: strin
     const runtime = createModelRuntime({ clock: { now: () => 1000 }, ids: { next: () => 'id' }, client: f.client,
         adapters: { ...f.adapters, async anthropic(input) {
             for (const delta of required.pieces) input.onEvent({ type: 'text_delta', delta });
-            return { stopReason: 'end_turn', toolTurns: 0 };
+            return { stopReason: 'stop', toolTurns: 0 };
         } } });
     try {
         value({ result: await runtime.startRun(run({})) });
@@ -801,7 +801,7 @@ it('keeps the held text of a cancelled run ahead of its cancelled event', async 
             input.onEvent({ type: 'text_delta', delta: 'Press ' + bearer.slice(0, 3) });
             streamed.resolve();
             await release.promise;
-            return { stopReason: 'end_turn', toolTurns: 0 };
+            return { stopReason: 'stop', toolTurns: 0 };
         } } });
     try {
         value({ result: await runtime.startRun(run({})) });
