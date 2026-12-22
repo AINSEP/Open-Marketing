@@ -25,6 +25,7 @@ const officeRecords = {
   '/docs': { type: 'doc', read: 'doc.get' },
   '/spreadsheets': { type: 'spreadsheet', read: 'sheet.get' },
   '/pdf': { type: 'pdf', read: 'pdf.inspect' },
+  '/notes': { type: 'note', read: 'note.get' },
 } as const satisfies Partial<Record<StudioNavigationTarget, { type: string; read: OfficeCommand['name'] }>>;
 
 /** Jini marks the open deck with its editor's class, and the other pieces with the view they show. */

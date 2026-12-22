@@ -99,6 +99,7 @@ export const NAV_ICONS = {
   "connect": "<path d=\"M9 17H7A5 5 0 0 1 7 7h2\" />\n  <path d=\"M15 7h2a5 5 0 1 1 0 10h-2\" />\n  <line x1=\"8\" x2=\"16\" y1=\"12\" y2=\"12\" />",
   "pdf": "<path d=\"M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8ZM14 2v6h6M8 16h8\"/>",
   "spreadsheet": "<rect x=\"3\" y=\"3\" width=\"18\" height=\"18\" rx=\"2\"/><path d=\"M3 9h18m-18 6h18M9 3v18m6-18v18\"/>",
+  "notes": "<path d=\"M16 3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V8Z\"/><path d=\"M15 3v4a2 2 0 0 0 2 2h4M7 13h10M7 17h6\"/>",
   "docs": "<path d=\"M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8Z\"/><path d=\"M14 2v6h6M8 13h8M8 17h8\"/>",
   "slides": "<path d=\"M2 3h20\" />\n  <path d=\"M21 3v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V3\" />\n  <path d=\"m7 21 5-5 5 5\" />",
   "calendar": "<path d=\"M8 2v4\" />\n  <path d=\"M16 2v4\" />\n  <rect width=\"18\" height=\"18\" x=\"3\" y=\"4\" rx=\"2\" />\n  <path d=\"M3 10h18\" />\n  <path d=\"M8 14h.01\" />\n  <path d=\"M12 14h.01\" />\n  <path d=\"M16 14h.01\" />\n  <path d=\"M8 18h.01\" />\n  <path d=\"M12 18h.01\" />\n  <path d=\"M16 18h.01\" />",
@@ -149,6 +150,7 @@ export const ROUTES: Readonly<Record<StudioNavigationTarget, { label: string; de
   "/docs": { label: "Docs", description: "Write and edit documents.", icon: NAV_ICONS.docs },
   "/spreadsheets": { label: "Spreadsheets", description: "Edit and analyze spreadsheets.", icon: NAV_ICONS.spreadsheet },
   "/pdf": { label: "PDF", description: "Read and arrange Library PDFs.", icon: NAV_ICONS.pdf },
+  "/notes": { label: "Notes", description: "Write and keep notes.", icon: NAV_ICONS.notes },
   "/slides": { label: "Slides", description: "Make slide decks here or ask the assistant to build one.", icon: NAV_ICONS.slides },
   "/reports": { label: "Reports", description: "Shareable summaries built from Measure.", icon: NAV_ICONS.reports },
 };
@@ -177,7 +179,7 @@ export const NAV_TOP = ["workspaces", "/ai-agents", "/chat", "playground"] as co
 export const NAV_GROUPS: readonly { label: string; targets: readonly StudioNavigationTarget[] }[] = [
   { label: "CREATE", targets: ["creative", "media-library", "campaigns", "/calendar"] },
   { label: "AUDIENCE", targets: ["/audience", "/inbox"] },
-  { label: "OFFICE", targets: ["/docs", "/slides", "/spreadsheets", "/pdf"] },
+  { label: "OFFICE", targets: ["/docs", "/slides", "/spreadsheets", "/pdf", "/notes"] },
   { label: "INSIGHTS", targets: ["measure", "/reports", "activity"] },
   { label: "AUTOMATE", targets: ["/automations", "browser"] },
   { label: "MARKETPLACE", targets: ["/marketplace/creators", "/marketplace/sponsorships", "/marketplace/freelancers", "/marketplace/plugins"] },
