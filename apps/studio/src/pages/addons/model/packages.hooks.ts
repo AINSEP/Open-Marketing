@@ -56,7 +56,7 @@ export function usePackages(required: PackagePageProps) {
   const [search, setSearch] = useState('');
   const changeSearch = (event: ChangeEvent<HTMLInputElement>): void => { setSearch(event.currentTarget.value); };
   const [accountType, setAccountType] = useState('');
-  const changeAccountType = (value: string): void => { setAccountType(value); };
+  const changeAccountType = ({ value }: { value: string }): void => { setAccountType(value); };
   const [items, setItems] = useState<AddonSummary[]>([]);
   const [cursor, setCursor] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);

@@ -2,7 +2,7 @@ import { useI18n } from '@jini-ai/ui';
 import { studioAdminKit } from '../../../shared/ui/admin-kit.js';
 import type { StudioApiPort, StudioRow, StudioRuntime } from '../../../shared/api/index.js';
 import { dailyAmount } from './CampaignDetail.rules.js';
-import { useBrandOffers, useCostPerLead } from './CampaignGoals.hooks.js';
+import { offerOptions, useBrandOffers, useCostPerLead } from './CampaignGoals.hooks.js';
 
 const { Select, TextField } = studioAdminKit.components;
 const brandHref = '#creative?tab=brand-profile';
@@ -29,10 +29,9 @@ type FieldsProps = Reads & { offer: string; targetAmount: string;
 export function CampaignGoalFields({ row, api, runtime, offer, targetAmount, onOffer, onTargetAmount }: FieldsProps) {
   const { t } = useI18n();
   const offers = useBrandOffers({ api, runtime, wanted: true });
-  const names = [...new Set([...(offers ?? []), ...(row.offer ? [row.offer] : [])])];
   return <>
     <Select label={t('Offer')} value={offer} onValueChange={onOffer}
-      options={[{ value: '', label: t('No offer') }, ...names.map(name => ({ value: name, label: name }))]} />
+      options={offerOptions({ offers, saved: row.offer, none: t('No offer') })} />
     {offers?.length === 0 && <p>{t('The confirmed brand kit has no offers yet.')} <a href={brandHref}>{t('Open Brand')}</a></p>}
     <TextField label={t('Target cost per lead')} value={targetAmount} onValueChange={onTargetAmount} />
   </>;

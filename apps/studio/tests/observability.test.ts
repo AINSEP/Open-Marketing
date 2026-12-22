@@ -4,7 +4,7 @@ import { createElement } from 'react';
 import { createRoot } from 'react-dom/client';
 import { createStudioApp } from '../src/composition/index.js';
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
-import { createNoopObservabilityPort } from '@jini-ai/core/contracts/observability';
+import { createNoopObservabilityPort, type ObservabilityPort } from '@jini-ai/core/contracts/observability';
 import { captureEventSchema } from '@open-marketing/contracts';
 import type { CaptureEvent, Outcome } from '@open-marketing/contracts';
 import { createHttpStudioApi, createSampleStudioApi, instrumentStudioApi } from '../src/shared/api/index.js';
@@ -60,7 +60,7 @@ it('one click/request/failure pair uses existing headers and preserves the respo
     headers = new Headers(init?.headers); writes++;
     return new Response(JSON.stringify(failed), { status: 503, headers: { 'x-incident-id': headers.get('x-trace-id')! } });
   } });
-  const observability = { ...createNoopObservabilityPort({}), trackOperation() { return { run<T>(fn: () => T) { return fn(); }, end() { throw new Error('tracker'); } }; } };
+  const observability: ObservabilityPort = { ...createNoopObservabilityPort({}), trackOperation() { return { run: fn => fn(), end() { throw new Error('tracker'); } }; } };
   const { api, runtime: observed } = instrumentStudioApi({ api: raw, runtime, observability });
   observed.track({ name: 'approval.clicked' }, { properties: { cardId: card.cardId, operationId: card.operationId, choice: 'allow', durationMs: 12 } });
   expect(await api.approve({ response: { cardId: card.cardId, operationId: card.operationId, argumentsDigest: card.argumentsDigest, choice: 'allow' } })).toEqual({

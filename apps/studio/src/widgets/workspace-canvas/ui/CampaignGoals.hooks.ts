@@ -23,8 +23,8 @@ async function readCostPerLead({ row, api, runtime, signal }: Reads & { row: Stu
   if (!found.success || !found.data.account) return null;
   const account = found.data.account;
   const now = runtime.clock.now({});
-  const date = (epoch: number) => new Date(epoch).toISOString().slice(0, 10);
-  const query = { ...account, days: { start: date(now - 29 * day), end: date(now + day) } };
+  const date = ({ epoch }: { epoch: number }) => new Date(epoch).toISOString().slice(0, 10);
+  const query = { ...account, days: { start: date({ epoch: now - 29 * day }), end: date({ epoch: now + day }) } };
   const results = resultsSchema.safeParse(await toolOutput({ api, runtime, name: 'om_measure_results', input: { query }, signal }));
   if (!results.success) return null;
   return costFromRows({ results: results.data, accountId: account.accountId, references: row.vendorReferences ?? [] });
@@ -50,6 +50,12 @@ export function useCostPerLead({ row, api, runtime }: Reads & { row: StudioRow }
     return () => request.abort();
   }, [api, runtime, row, wanted]);
   return cost;
+}
+
+/** A saved offer stays in the list after the brand kit drops it. */
+export function offerOptions({ offers, saved, none }: { offers: readonly string[] | null; saved: string | undefined; none: string }) {
+  const names = [...new Set([...(offers ?? []), ...(saved ? [saved] : [])])];
+  return [{ value: '', label: none }, ...names.map(name => ({ value: name, label: name }))];
 }
 
 /** Offer names in the confirmed brand kit; null until a read succeeds. */

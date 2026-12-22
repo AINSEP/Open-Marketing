@@ -6,7 +6,7 @@ import type { StudioRow } from '../src/shared/api/index.js';
 const row: StudioRow = { id: '00000000-0000-4000-8000-000000000001', title: 'Spring', detail: '', status: 'Draft', objective: 'leads', localState: 'draft', revision: 0,
   offer: 'Starter kit', targetCostPerLead: { currency: 'USD', minorUnits: 1500 } };
 const original = editFields({ row });
-const patch = (change: Partial<typeof original>) => updateInput({ id: row.id, revision: 0, original, fields: { ...original, ...change } })?.patch;
+const patch = (change: Partial<typeof original>) => updateInput({ row, original, fields: { ...original, ...change } })?.patch;
 
 it('writes only the changed offer or cost target and clears them with null', () => {
   expect(original).toMatchObject({ offer: 'Starter kit', targetAmount: '15', currency: 'USD' });
