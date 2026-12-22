@@ -1,6 +1,7 @@
 /** @vitest-environment jsdom */
+import { useT } from '@jini-ai/ui';
 import { createElement } from 'react';
-import { act, cleanup, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, renderHook, screen, waitFor, within } from '@testing-library/react';
 import { userEvent } from '@testing-library/user-event';
 import type { OfficePage as OfficePageData, OfficeReply, Outcome } from '@open-marketing/contracts';
 import { afterEach, expect, it, vi } from 'vitest';
@@ -8,9 +9,9 @@ import { Shell } from '../src/app/shell/Shell.js';
 import { browserRoutes } from '../src/composition/adapters/browser.js';
 import { createNavigationController } from '../src/features/navigate/index.js';
 import { SOON_TARGETS } from '../src/shared/navigation/index.js';
-import { OfficePage, createBrowserOfficeHost } from '../src/pages/office/index.js';
+import { OfficePage, createBrowserOfficeHost, useOfficeSaveNotice } from '../src/pages/office/index.js';
 import type { StudioOfficeHost } from '../src/pages/office/index.js';
-import { deckDeletion, deckWrites, officeInvoke, officeRoute } from '../src/pages/office/model/office.js';
+import { deckDeletion, deckWrites, officeInvoke, officeRoute, saveFailureText } from '../src/pages/office/model/office.js';
 import { createSampleStudioApi, createStudioToolOperations } from '../src/shared/api/index.js';
 import { currentRoute, installCleanRoutes } from '../src/shared/ui/route-location.js';
 import { settledWrites } from '../src/shared/api/plugin-page.js';
@@ -18,7 +19,7 @@ import type { PluginPageChat } from '../src/shared/api/plugin-page.js';
 import { renderWithStudioUi as render } from './support/render.js';
 import { testRuntime } from './support/runtime.js';
 import { installedOfficePage, officeAssets as assets } from './support/office-page.js';
-import { testStudio } from './support/studio.js';
+import { testStudio, TestStudioUi } from './support/studio.js';
 
 afterEach(() => { cleanup(); window.history.replaceState(null, '', '/'); });
 
@@ -121,12 +122,43 @@ it('runs a page edit through the assistant tool, then hands Jini the whole deck'
   try {
     await expect(invoke('deck.update_slide', { id: 'd1', revision: 4, slideId: 's1', patch: { title: 'Leads', notes: undefined } })).resolves.toEqual(deck);
     expect(run).toHaveBeenCalledWith(expect.objectContaining({ name: 'om_deck_update_slide', input: { id: 'd1', revision: 4, slideId: 's1', patch: { title: 'Leads' } } }));
-    expect(officeCommand.mock.calls).toEqual([[{ name: 'deck.get', input: { id: 'd1' }, signal }]]);
+    expect(officeCommand).toHaveBeenCalledWith(expect.objectContaining({ name: 'deck.get', input: { id: 'd1' } }));
     await expect(invoke('deck.rename', { id: 'd1', revision: 4, title: 'Lost' })).rejects.toThrow('This deck changed.');
     await expect(invoke('deck.update_slide', { patch: { html: 'x'.repeat(70_000) } })).rejects.toThrow('This change cannot be saved: JSON exceeds 64 KiB');
     expect(run).toHaveBeenCalledTimes(2);
     expect(officeCommand).toHaveBeenCalledTimes(1);
   } finally { toolOperations.dispose(); }
+});
+
+it('finishes a deck edit after the owner leaves the page, but stops its reads', async () => {
+  const { runtime } = testRuntime();
+  const page = new AbortController();
+  const toolOperations = createStudioToolOperations();
+  const run = vi.spyOn(toolOperations, 'run').mockResolvedValue({ ok: true, value: { id: 'd1' } });
+  const officeCommand = vi.fn(async (_input: { name: string; signal?: AbortSignal }): Promise<Outcome<OfficeReply>> => ({ ok: true, value: { kind: 'value', value: {} } }));
+  const invoke = officeInvoke({ api: { ...createSampleStudioApi({ runtime }), toolOperations }, runtime, officeCommand, signal: page.signal });
+  try {
+    page.abort();
+    await invoke('deck.rename', { id: 'd1', revision: 4, title: 'Spring' });
+    await invoke('deck.list', {});
+    expect(run.mock.lastCall?.[0].signal?.aborted).toBe(false);
+    expect(officeCommand.mock.calls.map(([call]) => [call.name, call.signal?.aborted])).toEqual([['deck.get', false], ['deck.list', true]]);
+  } finally { toolOperations.dispose(); }
+});
+
+it('says a timed-out save may be missing and a refused save was not kept', () => {
+  const { current: t } = renderHook(() => useT(), { wrapper: TestStudioUi }).result;
+  expect(saveFailureText({ t, failure: { code: 'conflict', message: 'This file changed.', title: 'Brief' } })).toBe('Brief: Your last changes were not saved. This file changed.');
+  expect(saveFailureText({ t, failure: { code: 'OFFICE_SAVE_TIMEOUT', message: 'Late' } })).toBe('Saving took too long, so your last changes may be missing.');
+});
+
+it('keeps a failed save on screen after its page closes, until the owner dismisses it', async () => {
+  const { result } = renderHook(() => useOfficeSaveNotice(), { wrapper: TestStudioUi });
+  expect(result.current.notice).toBeNull();
+  act(() => result.current.onSaveFailed({ code: 'conflict', message: 'This file changed.', title: 'Brief' }));
+  expect(result.current.notice?.message).toBe('Brief: Your last changes were not saved. This file changed.');
+  act(() => result.current.notice?.dismiss());
+  expect(result.current.notice).toBeNull();
 });
 
 it('deletes a deck through the tool with the approval card and keeps its error text', async () => {
@@ -163,7 +195,7 @@ function fakeChat() {
 }
 
 interface MountOptions { initial: unknown; locale?: string; disabledPieces: string[]; loaders: { slides(): Promise<{ mount(context: Readonly<Record<string, unknown>>): Promise<unknown> }> } }
-interface SlidesContext { library: { deleteDeck: unknown }; onChanged(required: { listener: () => void }): () => void; host: string }
+interface SlidesContext { deleteDeck: unknown; ui: { renderStructured: unknown }; onChanged(required: { listener: () => void }): () => void; host: string }
 
 /** Stands in for the plugin's two modules and records what the page gives them. */
 function fakeOffice() {
@@ -200,7 +232,8 @@ it('mounts only Slides at the deck in the address, refreshes it on a chat write,
   await (await options.loaders.slides()).mount({ host: 'kept' });
   const [context] = office.mountSlides.mock.calls[0];
   expect(context.host).toBe('kept');
-  expect(context.library.deleteDeck).toBeTypeOf('function');
+  expect(context.deleteDeck).toBeTypeOf('function');
+  expect(context.ui.renderStructured).toBeTypeOf('function');
   const refresh = vi.fn();
   const stop = context.onChanged({ listener: refresh });
   act(() => add({ operationId: 'read', name: 'om_deck_get' }));

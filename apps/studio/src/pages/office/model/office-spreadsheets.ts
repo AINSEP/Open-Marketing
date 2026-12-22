@@ -3,7 +3,7 @@ import { boundedJsonSchema } from '@open-marketing/contracts';
 import type { SheetDocument, SheetEdit, SheetPatch } from '@jini-ai/office/spreadsheets';
 import type { mountSheetGrid } from '@jini-ai/office/spreadsheets/univer';
 import {
-    downloadOfficeFile, failure, importOfficePage, officeAction, officeField, officeLibraryPicker, listOfficeFiles,
+    downloadOfficeFile, failure, importOfficePage, lastingSignal, officeAction, officeField, officeLibraryPicker, listOfficeFiles,
     openOfficeRecord, pieceInvoke, readOfficePiece, runOfficeTool, type PieceAdapter, type PieceConnection, type PieceScope,
 } from './office-piece.js';
 
@@ -12,7 +12,7 @@ type SheetWrite = SheetTarget & { revision: number; patch: SheetPatch | { op: 'a
 type SheetDownload = SheetTarget & { revision: number; format: 'csv' | 'xlsx'; sheet?: string };
 type MountGrid = typeof mountSheetGrid;
 type CreatePage = (options: Record<string, unknown>) => PieceAdapter;
-type NativeGrid = { grid: ReturnType<MountGrid>; document: SheetDocument; saved: SheetEdit[] };
+type NativeGrid = { document: SheetDocument; saved: SheetEdit[]; captured?: Promise<SheetEdit[]> };
 const record = z.object({ id: z.string() });
 const gridTabs = z.object({ sheetOrder: z.array(z.string()), sheets: z.record(z.string(), z.object({ name: z.string() })) });
 
@@ -38,16 +38,19 @@ function spreadsheetBindings(connection: Pick<PieceConnection, 'api' | 'runtime'
     let native: NativeGrid | undefined;
     const open = ({ ref }: SheetTarget) => readOfficePiece({ ...connection, name: 'sheet.get', input: { id: ref } });
     const commands = { accept: 'om_sheet_accept', undo: 'om_sheet_undo', write_cells: 'om_sheet_write_cells', export: 'om_sheet_export' } as const;
-    const run = ({ name, input }: { name: keyof typeof commands; input: unknown }) =>
-        runOfficeTool({ ...connection, name: commands[name], input: JSON.parse(JSON.stringify(input)) });
+    const run = ({ name, input, signal = connection.signal }: { name: keyof typeof commands; input: unknown; signal?: AbortSignal }) =>
+        runOfficeTool({ ...connection, signal, name: commands[name], input: JSON.parse(JSON.stringify(input)) });
+    const saving = { ...connection, signal: lastingSignal(connection) };
+    const write = (command: { name: keyof typeof commands; input: unknown }) => run({ ...command, signal: saving.signal });
+    const reopen = ({ ref }: SheetTarget) => readOfficePiece({ ...saving, name: 'sheet.get', input: { id: ref } });
     return {
         async loadGrid() {
             await import('@jini-ai/office/spreadsheets/univer.css');
             const { mountSheetGrid } = await import('@jini-ai/office/spreadsheets/univer');
             const mount: MountGrid = options => {
-                const grid = mountSheetGrid(options);
-                native = { grid, document: options.document, saved: [] };
-                return grid;
+                const tracked = trackCaptures({ grid: mountSheetGrid(options), document: options.document });
+                native = tracked.native;
+                return tracked.grid;
             };
             return mount;
         },
@@ -56,14 +59,15 @@ function spreadsheetBindings(connection: Pick<PieceConnection, 'api' | 'runtime'
             async patch({ ref, revision, patch }: SheetWrite) {
                 const target = { id: ref, revision };
                 if (patch.op === 'undo' || patch.op === 'accept') {
-                    await run({ name: patch.op, input: target });
-                    return open({ ref });
+                    await write({ name: patch.op, input: target });
+                    return reopen({ ref });
                 }
-                const current = patch.op === 'sheet.capture' ? await native?.grid.edits({}) : undefined;
-                const write = current && native ? compactCapture({ native, current, target, patch }) : patch;
-                await run({ name: 'write_cells', input: { ...target, patch: write } });
-                if (current && native) native.saved = current;
-                return open({ ref });
+                const sheet = native;
+                const current = patch.op === 'sheet.capture' ? await sheet?.captured : undefined;
+                const change = current && sheet ? compactCapture({ native: sheet, current, target, patch }) : patch;
+                await write({ name: 'write_cells', input: { ...target, patch: change } });
+                if (current && sheet) sheet.saved = current;
+                return reopen({ ref });
             },
             async download({ ref, revision, format, sheet }: SheetDownload) {
                 const file = await run({ name: 'export', input: { id: ref, revision, format, sheet } });
@@ -71,6 +75,26 @@ function spreadsheetBindings(connection: Pick<PieceConnection, 'api' | 'runtime'
             },
         },
     };
+}
+
+/** Reads the changed cells when Jini captures the workbook: on leave, Jini disposes the grid before it saves the capture. */
+export function trackCaptures({ grid, document }: { grid: ReturnType<MountGrid>; document: SheetDocument }) {
+    const native: NativeGrid = { document, saved: [] };
+    let reading = false;
+    const tracked: ReturnType<MountGrid> = {
+        ...grid,
+        capture: () => {
+            reading = true;
+            native.captured = grid.edits({}).finally(() => { reading = false; });
+            return grid.capture();
+        },
+        dispose: input => {
+            if (!reading) { grid.dispose(input); return; }
+            const close = () => { grid.dispose(input); };
+            void native.captured?.then(close, close);
+        },
+    };
+    return { grid: tracked, native };
 }
 
 function compactCapture({ native, current, target, patch }: { native: NativeGrid; current: SheetEdit[]; target: unknown; patch: SheetWrite['patch'] }) {

@@ -57,7 +57,8 @@ it('shows chat edits on the open document and saves suggestions through the assi
     let hooks: DocsHooks | undefined;
     const createDocsPage = (input: DocsHooks) => ({ mount: async () => { hooks = input; return input.subscribe({}, shown); } });
     const root = document.createElement('section');
-    const { signal } = new AbortController();
+    const leave = new AbortController();
+    const { signal } = leave;
     try {
         const page = await connectDocs({ runtime, signal, session, page: await installedOfficePage(),
             api: { ...createSampleStudioApi({ runtime }), toolOperations, officeCommand },
@@ -80,6 +81,9 @@ it('shows chat edits on the open document and saves suggestions through the assi
         expect(run).toHaveBeenLastCalledWith(expect.objectContaining({ name: 'om_doc_accept', input: { id: 'brief', revision: 3 } }));
         release?.();
         expect(listeners.size).toBe(0);
+        leave.abort();
+        await hooks!.docs.edit({ ref: 'brief', expectedRevision: 3, suggestion: false, patch: { op: 'doc.edit', html: '<p>Left</p>' } });
+        expect(run.mock.lastCall?.[0].signal?.aborted).toBe(false);
     } finally { toolOperations.dispose(); }
 });
 

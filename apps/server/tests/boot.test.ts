@@ -139,7 +139,7 @@ it('boots on SQLite, serves built studio, publishes desktop readiness and shares
         expect(native.pragma('journal_mode', { simple: true })).toBe('wal');
         expect(native.pragma('foreign_keys', { simple: true })).toBe(1);
         expect(native.pragma('busy_timeout', { simple: true })).toBe(5000);
-        expect(migrationManifest.slice(-13)).toEqual([
+        expect(migrationManifest.slice(-14)).toEqual([
             { version: 28, feature: 'measure', local: 5, path: 'features/measure/migrations/0005_measurement_grants.sql' },
             { version: 29, feature: 'measure', local: 6, path: 'features/measure/migrations/0006_metrics_partition.sql' },
             { version: 30, feature: 'server', local: 7, path: 'apps/server/migrations/0007_workspace_account_identity.sql' },
@@ -153,8 +153,10 @@ it('boots on SQLite, serves built studio, publishes desktop readiness and shares
             { version: 38, feature: 'server', local: 12, path: 'apps/server/migrations/0012_collections.sql' },
             { version: 39, feature: 'server', local: 13, path: 'apps/server/migrations/0013_reports_audience.sql' },
             { version: 40, feature: 'server', local: 14, path: 'apps/server/migrations/0014_assistant_event_log.sql' },
+            { version: 41, feature: 'server', local: 15, path: 'apps/server/migrations/0015_hosted_connectors.sql' },
         ]);
         expect(native.prepare('SELECT version FROM om_schema_migrations ORDER BY version').all()).toEqual(migrationManifest.map(({ version }) => ({ version })));
+        expect(native.prepare('SELECT id FROM om_connector_vault_migrations').all()).toEqual([{ id: '0000_secrets_vault_schema' }]);
         for (const table of ['contact_subject', 'web_event', 'privacy_request', 'lead', 'lead_stage_event', 'server_alert_notice', 'server_alert_ack', 'measure_metrics_partition', 'measure_metrics_reach', 'brand_revision', 'brand_current', 'server_media_share', 'server_organic_schedule', 'lead_tag_event', 'server_email_draft', 'server_saved_report', 'server_audience_segment']) {
             expect(native.prepare('SELECT name FROM sqlite_master WHERE name=?').get(table)).toEqual({ name: table });
         }

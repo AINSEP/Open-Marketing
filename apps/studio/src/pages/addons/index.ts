@@ -7,3 +7,4 @@ export { messagingDictionaries } from './messaging-i18n.js';
 
 export { InstalledAgentAddons } from './ui/PackagePages.js';
 export { MessagingSettings } from './ui/MessagingSettings.js';
+export { WorkspaceConnectorsPage } from './ui/WorkspaceConnectorsPage.js';

@@ -5,6 +5,18 @@
 .om-office__plugin .jini-office-tabs { display: none }
 .om-office__plugin .jini-office-page { padding: 0 }
 .om-office__plugin .jini-office { background: transparent }
+/* No gray Office pages. Jini paints its editors from --jini-surface, which is gray here; give them the page colour.
+   Set on :root because spreadsheet menus, fullscreen slides and drag overlays render outside the page. */
+:root {
+  --jini-office-slides-surface: var(--jini-bg);
+  --jini-office-docs-surface: var(--jini-bg); --jini-office-docs-paper: var(--jini-bg);
+  --jini-office-pdf-surface: var(--jini-bg); --jini-office-pdf-surface-2: var(--jini-bg); --jini-office-pdf-paper: var(--jini-bg);
+  --jini-office-spreadsheets-grid-surface: var(--jini-bg);
+}
+/* In dark mode the spreadsheet toolbar uses the raised surface. */
+:root[data-color-scheme="dark"] { --jini-office-spreadsheets-grid-surface-raised: var(--jini-bg) }
+/* A white PDF page on a white viewer needs its own edge. */
+.om-office__plugin .jini-office-pdf-paper { outline: var(--jini-border-width, 1px) solid var(--jini-border) }
 
 .om-office__controls { display: flex; align-items: center; flex-wrap: wrap; gap: var(--jini-space-3, 12px); margin-block-end: var(--jini-space-4, 16px) }
 .om-office__controls label { display: grid; gap: var(--jini-space-1, 4px) }

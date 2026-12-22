@@ -53,6 +53,7 @@ export function createStudioApp(required: StudioAppDependencies) {
       const doc = required.doc ?? required.frontend?.root.ownerDocument;
       let mounted = true;
       let addonRevision = 0;
+      let connectorSignIn: string | undefined;
       let online: boolean | undefined;
       let reconnectVersion = 0;
       const projections = createProjectionRevisions();
@@ -88,6 +89,7 @@ export function createStudioApp(required: StudioAppDependencies) {
         if (!page || !transport) return;
         return bindPageActions({ runtime, driver: page.driver, transport,
           currentRun: session.currentRun, navigation: destinations?.tools, watch: watch?.execute, onBound: session.receiveFrontendBinding, onVoided: session.voidFrontendRun, onSurface: session.receiveSurface, onAddonsChanged: addonsChanged, onConnection: input => { if (!input.online) watch?.end(); frontendConnection(input); },
+          onConnectorSignIn: ({ href }) => { connectorSignIn = href; paint(); },
           onProjectionChanged: ({ projection }) => projections[projection].invalidate(),
           onError: () => { /* Individual requests report typed failures via the server relay. */ } });
       }
@@ -103,7 +105,7 @@ export function createStudioApp(required: StudioAppDependencies) {
       let language: { initialLocale: Locale; languageUnavailable: boolean } | undefined;
       function paint() {
         if (!language || !mounted) return;
-        const shell = createElement(StudioI18n, { api, navigation, session, runtime, appearance, doc, watch, chatDisplay, ...language, online, reconnectVersion, addonRevision,
+        const shell = createElement(StudioI18n, { api, navigation, session, runtime, appearance, doc, watch, chatDisplay, ...language, online, reconnectVersion, addonRevision, connectorSignIn,
           charts: required.charts ? { host: required.charts, revision: addonRevision } : undefined, calendar: required.calendar, office: required.office });
         const content = createElement(KitProvider, { overlayContainer: doc?.body,
           children: createElement(UiKitProvider, { kit: studioUiKit,
