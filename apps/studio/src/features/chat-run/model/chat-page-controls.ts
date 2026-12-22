@@ -51,7 +51,7 @@ function runtimePortal({ scope, triggerHandle }: { scope: HTMLElement; triggerHa
 
 function publishedControl({ dock, handle }: { dock: HTMLElement; handle: string }): HTMLElement | undefined {
   const selector = resolveHandleSelector({ handle });
-  if (handle === 'chat-api-keys') return one({ root: dock, selector: '.jini-chat-settings-dialog ' + selector });
+  if (handle === 'chat-api-keys') return one({ root: dock, selector: header + ' ' + selector });
   if (handle.startsWith('chat-watch-')) return one({ root: dock, selector: '.jini-chat-pane > .om-chat-status ' + selector });
   const direct = one({ root: dock, selector: composer + ' ' + selector });
   if (direct || !handle.startsWith('chat-runtime-') && !handle.startsWith('chat-server-effort-')) return direct;
