@@ -1272,6 +1272,9 @@ it('trusts the bundled Calendar page without admitting an Open Marketing backend
         const catalog = async () => value({ result: await binding.addons.list({ context, query: { limit: 100 } }) }).items;
         expect(await catalog()).toMatchObject([{ id: pluginId, enabled: true }]);
         expect(await binding.findTrustedPage({ context, pluginId })).toMatchObject({ pluginId });
+        // Page files are asked for together; they share one integrity check, so they get the same verdict.
+        const [first, second] = await Promise.all([binding.findTrustedPage({ context, pluginId }), binding.findTrustedPage({ context, pluginId })]);
+        expect(second).toBe(first);
         expect(await binding.agentPluginState({ context, pluginId })).toMatchObject({
             enabled: true, bundled: true, capabilities: [], metadata: {},
         });
