@@ -608,6 +608,7 @@ export async function bootServer(required: {
                 ? scopedOwnerAuthority({ context: input.context, expected: context! })
                 : resources.agent!.authorize(input);
         const siteGuide = siteGuideDefinition({ invoke: input => runOmSiteGuide({ ...input, readCatalog: ({ topic }) => readSiteGuideReferences({ topic,
+            unreadable: ({ id }) => required.observer.observe({ operation: 'server.site-guide.reference.' + id, outcome: 'unavailable', correlationId: context!.correlationId, traceId: context!.traceId }),
             read: async ({ path }) => (await readLocalFile({ fs: required.io.fs, path: join(required.io.projectRoot, path), maxBytes: 8192 })).toString('utf8') }),
             tools: resources.tools!, ids: required.ids, definitions, authorize }, { signal: input.signal }) });
         const connectors = composeBootConnectors({ kernel: database.kernel, context, clock: required.clock, ids: required.ids,

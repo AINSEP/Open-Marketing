@@ -44,10 +44,14 @@ async function readReference({ read, id }: { read: Read; id: SiteGuideTopic }) {
 }
 
 /** Read nothing until the built-in guide is requested. Explanations need exactly one file.
- * A broken file drops its own topic, never the whole guide. */
-export async function readSiteGuideReferences({ read, topic }: { read: Read; topic?: SiteGuideTopic }): Promise<unknown> {
+ * A broken file drops its own topic, never the whole guide, and is reported by topic id. */
+export async function readSiteGuideReferences({ read, topic, unreadable }: { read: Read; topic?: SiteGuideTopic; unreadable?: (input: { id: SiteGuideTopic }) => void }): Promise<unknown> {
     const topics = topic ? [topic] : Object.keys(siteGuideRoutes) as SiteGuideTopic[];
     const results = await Promise.allSettled(topics.map(id => readReference({ read, id })));
-    const values = results.flatMap(result => result.status === 'fulfilled' ? [result.value] : []);
+    const values = results.flatMap((result, index) => {
+        if (result.status === 'fulfilled') return [result.value];
+        unreadable?.({ id: topics[index]! });
+        return [];
+    });
     return values.length ? { version: '1.0.0', topics: values } : undefined;
 }

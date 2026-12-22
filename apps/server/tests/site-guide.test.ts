@@ -430,11 +430,13 @@ it('explains local access and points to both settings commands', async () => {
 });
 
 it('keeps the rest of the guide when one reference cannot be read', async () => {
-    const guide = await readSiteGuideReferences({ read: async ({ path }) => {
+    const reported: string[] = [];
+    const guide = await readSiteGuideReferences({ unreadable: ({ id }) => reported.push(id), read: async ({ path }) => {
         if (path.endsWith('/docs.json')) return 'not json';
         return readFileSync(new URL('../../../' + path, import.meta.url), 'utf8');
     } }) as { topics: { id: string }[] };
     const ids = guide.topics.map(topic => topic.id);
     expect(ids).toContain('slides');
     expect(ids).not.toContain('docs');
+    expect(reported).toEqual(['docs']);
 });
