@@ -114,6 +114,14 @@ export function createSqlFormsStorage(required: { unitOfWork: UnitOfWork }): { p
         return { ok: true as const, value: result.rows.map(row => formSubjectSchema.parse(row)) };
       } });
     } }); },
+    answers(input, optional) { return formsBoundary<readonly Readonly<Record<string, unknown>>[]>({ work: async () => {
+      unwrap({ outcome: checkContext(input, optional) });
+      idSchema.parse(input.subjectId);
+      return required.unitOfWork.transaction({ work: async ({ session }) => {
+        const result = await session.query({ text: "SELECT data_json AS data FROM om_form_submissions WHERE workspace_id=$1 AND id IN (SELECT submission_id FROM om_form_subject_receipts WHERE workspace_id=$1 AND subject_id=$2)", values: [input.context.scope.workspaceId, input.subjectId] });
+        return { ok: true as const, value: result.rows.map(row => z.record(z.string(), z.unknown()).parse(JSON.parse(z.string().parse((row as { data: unknown }).data)))) };
+      } });
+    } }); },
     purgeSubject(input, optional) { return formsBoundary<void>({ work: async () => {
       unwrap({ outcome: checkContext(input, optional) });
       idSchema.parse(input.subjectId);

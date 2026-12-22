@@ -36,6 +36,8 @@ export interface FormSubjectPort {
   find(required: { context: CallContext; submissionId: string; session: SqlSession }, optional?: CallOptions): Promise<Outcome<FormSubjectReceipt | null>>;
   append(required: { context: CallContext; receipt: FormSubjectReceipt; session: SqlSession }, optional?: CallOptions): Promise<Outcome<FormSubjectReceipt>>;
   list(required: { context: CallContext; limit: number }, optional?: CallOptions): Promise<Outcome<readonly FormSubjectReceipt[]>>;
+  /** The submitted answers one subject still has stored, so erasure can learn the name they gave. */
+  answers(required: { context: CallContext; subjectId: string }, optional?: CallOptions): Promise<Outcome<readonly Readonly<Record<string, unknown>>[]>>;
   /** Clears answers, source IP and visit metadata; retains ID/digest receipts. Idempotent. */
   purgeSubject(required: { context: CallContext; subjectId: string }, optional?: CallOptions): Promise<Outcome<void>>;
 }
