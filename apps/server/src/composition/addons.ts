@@ -173,12 +173,15 @@ export function bindServerAddons(required: { context: CallContext; db: Credentia
         uninstall: (input, options) => publishChange({ context: input.context, result: service.uninstall(input, options) }),
         packageFiles: createPackageInspection({ packageDirectory, realpath, readFiles: readPluginPackageFiles }) };
     async function publishChange<T extends { id: string }>({ context, result }: { context: CallContext; result: Promise<Outcome<T>> }): Promise<Outcome<T>> {
-        catalogDisplays.clear();
-        const completed = await result.finally(() => catalogDisplays.clear());
+        dropPackageReads();
+        const completed = await result.finally(dropPackageReads);
         if (completed.ok) required.changed?.({ context, pluginId: completed.value.id });
         return completed;
     }
     let pageCheck: Promise<Awaited<ReturnType<typeof lifecycle.findTrustedPluginPackages>>> | undefined;
+    /** Verdicts the tool catalog reuses between changes. Pages and their files never read these. */
+    const toolVerdicts = new Map<string, object>();
+    let packageGeneration = 0;
     return { addons, packageDirectory, externalMcp, registry, charts, discoverAgentPlugins, readCredentialCards,
         markCatalogFailed({ pluginId }: { pluginId: string }) { failedCatalogs.add(pluginId); },
         /** Optional installed OAuth metadata, including disabled packages; bounded to 16 KiB. */
@@ -218,6 +221,7 @@ export function bindServerAddons(required: { context: CallContext; db: Credentia
             if (!(await repo.readAgentPlugin(input))?.enabled) return undefined;
             return trustedPage(input);
         },
+        findTrustedToolPage,
         // Coordinator selects this only after the existing owner cookie/origin authentication.
         async handleChartRequest(input: { request: HttpRequest; context: CallContext }) {
             try { assertScope(input); }
@@ -233,6 +237,7 @@ export function bindServerAddons(required: { context: CallContext; db: Credentia
         /** deferSessions returns before saved MCP sessions connect, so dozens of them cannot outlast the host's boot deadline. */
         start: (options?: { deferSessions?: boolean }) => addonBoundary({ context: required.context, dependencies: required, operation: 'addons.start', run: async () => {
             let step = 'update reconcile';
+            dropPackageReads();
             try {
                 await lifecycle.reconcileAgentPluginUpdates({ workspaceId: scopeId });
                 step = 'chart seeding';
@@ -514,6 +519,32 @@ export function bindServerAddons(required: { context: CallContext; db: Credentia
             .finally(() => { pageCheck = undefined; });
         const verdicts = await pageCheck;
         return verdicts.flatMap(verdict => 'trusted' in verdict && verdict.trusted.pluginId === input.pluginId ? [verdict.trusted] : [])[0];
+    }
+
+    function dropPackageReads(): void {
+        catalogDisplays.clear();
+        toolVerdicts.clear();
+        pageCheck = undefined;
+        packageGeneration += 1;
+    }
+
+    /** Whether a bundled page's tools are listed; asked on every tool call, so a trusted verdict is kept per
+     * catalog revision until a package changes. Refusals are not kept, and the catalog switch and Jini's
+     * activation record are still read each time. */
+    async function findTrustedToolPage(input: { context: CallContext; pluginId: string }): Promise<object | undefined> {
+        assertScope(input);
+        const row = await repo.readAgentPlugin(input);
+        if (!row?.enabled) return undefined;
+        const key = JSON.stringify([row.id, row.revision]);
+        const kept = toolVerdicts.get(key);
+        if (kept) {
+            const activation = await lifecycle.resolveAgentPluginActivation({ workspaceRoot: world.root, pluginId: input.pluginId });
+            return activation.verdict === 'active' ? kept : undefined;
+        }
+        const generation = packageGeneration;
+        const found = await trustedPage(input);
+        if (found && generation === packageGeneration) toolVerdicts.set(key, found);
+        return found;
     }
 
     /** Catalog visibility uses the same validated manifest as the connection panel. */
