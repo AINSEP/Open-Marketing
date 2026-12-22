@@ -161,9 +161,15 @@ const serverDevLoader = studioDevUrl && process.env.OM_DEV_SERVER_LOADER;
 function localTraceEnvironment() {
  const { OM_TRACE_PATH, OM_TRACE_SCENARIO, OM_TRACE_COMMIT, NODE_ENV } = process.env;
  if (app.isPackaged || !OM_TRACE_PATH) {
-  const directory = app.getPath("logs");
-  mkdirSync(directory, { recursive: true, mode: 0o700 });
-  return { OM_TRACE_PATH: join(directory, "trace.sqlite"), OM_TRACE_CAPTURE: "metadata" };
+  // A full or read-only disk must not stop the app from starting.
+  try {
+   const directory = app.getPath("logs");
+   mkdirSync(directory, { recursive: true, mode: 0o700 });
+   return { OM_TRACE_PATH: join(directory, "trace.sqlite"), OM_TRACE_CAPTURE: "metadata" };
+  } catch {
+   log.error({ message: "The local trace log folder could not be created; starting without it" });
+   return {};
+  }
  }
  return { OM_TRACE_PATH, OM_TRACE_SCENARIO, OM_TRACE_COMMIT, NODE_ENV: studioDevUrl ? 'development' : NODE_ENV };
 }
