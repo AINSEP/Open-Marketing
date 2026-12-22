@@ -10,6 +10,9 @@ export type BudgetPausePorts = {
     read(input: { context: CallContext; campaign: CampaignKey }): Promise<Outcome<CampaignPacingReading>>;
     /** True only when the platform readback shows the campaign paused. */
     pause(input: { context: CallContext; campaign: CampaignKey; connectionId: string; operationId: string }): Promise<boolean>;
+    /** Whether an earlier try of this job already sent the pause, so a retry can still say we paused it. */
+    pauseSent(input: { context: CallContext; operationId: string }): Promise<boolean>;
+    markPauseSent(input: { context: CallContext; operationId: string }): Promise<void>;
     name(input: { context: CallContext; campaign: CampaignKey }): Promise<string | null>;
     /** Returns the number of new notices; repeats of one outcome are dropped. */
     record(input: { context: CallContext; candidate: AlertCandidate }): Promise<Outcome<number>>;
@@ -46,8 +49,12 @@ function money({ micros, currency }: { micros: string; currency: string }): stri
 }
 function messageText({ notice, now }: { notice: Notice; now: number }): string {
     const name = notice.campaignName ?? 'campaign ' + notice.campaign.vendorCampaignId;
-    return `Open Marketing paused "${name}" because it passed its budget. Spend: ${money({ micros: notice.spendMicros!, currency: notice.currency! })}. `
-        + `Budget: ${money({ micros: notice.budgetMicros!, currency: notice.currency! })}. Time: ${new Date(now).toISOString()}.`;
+    return `Open Marketing paused "${name}" because it passed its budget. ${figureText(notice)}Time: ${new Date(now).toISOString()}.`;
+}
+/** A retry after a sent pause may have no current figures; the message then leaves them out. O(1). */
+function figureText({ spendMicros, budgetMicros, currency }: Notice): string {
+    if (!spendMicros || !budgetMicros || !currency) return '';
+    return `Spend: ${money({ micros: spendMicros, currency })}. Budget: ${money({ micros: budgetMicros, currency })}. `;
 }
 /** Store one outcome; a new "paused" notice also sends the link message, whose failure is ignored. */
 async function finish(required: Run & { outcome: Notice['outcome']; reason?: Reason; evidence: PacingEvidence | null }): Promise<Outcome<void>> {
@@ -79,7 +86,9 @@ export async function runBudgetPause(required: Run): Promise<Outcome<void>> {
     if (!reading.ok) return skip({ ...required, reason: 'status_unavailable', evidence: null });
     const { evidence, connectionId } = reading.value;
     const reason = skipReason({ reading: reading.value, localDay, now: required.now });
+    if (reason === 'already_paused' && await ports.pauseSent(required)) return finish({ ...required, outcome: 'paused', evidence });
     if (reason) return skip({ ...required, reason, evidence });
+    await ports.markPauseSent(required);
     if (await confirmPause({ ...required, connectionId })) return finish({ ...required, outcome: 'paused', evidence });
     return finish({ ...required, outcome: 'not_paused', reason: 'pause_unconfirmed', evidence });
 }

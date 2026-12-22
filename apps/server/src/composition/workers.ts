@@ -197,18 +197,14 @@ function registerWorkers(required: Parameters<typeof createFormWorkers>[0] & { r
             }
         } },
         ...(required.budgetPause ? [{ name: 'alerts.pause', async handle(input: Parameters<JobHandler['handle']>[0]): Promise<TransportResult> {
-            const result = await required.budgetPause!.run({ context: input.context, payload: budgetPausePayloadSchema.parse(input.job.payload), operationId: input.job.operationId });
+            const email = await alertSender({ ...required, context: input.context });
+            const result = await required.budgetPause!.run({ context: input.context, payload: budgetPausePayloadSchema.parse(input.job.payload), operationId: input.job.operationId, email });
             observe({ ...required, context: input.context, outcome: result.ok ? 'budget_pause_checked' : result.error.code });
             return result.ok ? { kind: 'success' } : { kind: 'failure', classification: result.error.code === 'unavailable' ? 'transient' : 'permanent' };
         } }] : []),
         ...(alerts ? [{ name: 'alerts.evaluate', async handle(input: Parameters<JobHandler['handle']>[0]): Promise<TransportResult> {
             const payload = alertEvaluationPayloadSchema.parse(input.job.payload);
-            let email: { senderConnectionId: string } | undefined;
-            if (required.alertEmail) {
-                const sender = await resolveAlertSender({ context: input.context, unit: required.unit, agentPluginState: required.alertEmail.agentPluginState });
-                // A broken/unavailable sender must never stop in-app alerts or the successor slot.
-                if (sender.ok && sender.value) email = { senderConnectionId: sender.value.connectionId };
-            }
+            const email = await alertSender({ ...required, context: input.context });
             const result = await evaluateAlerts({ ...required, intervalMs: alerts.intervalMs, context: input.context, ...payload, sources: alerts.sources, email });
             return result.ok ? { kind: 'success' } : { kind: 'failure', classification: result.error.code === 'unavailable' ? 'transient' : 'permanent' };
         } }] : []),
@@ -325,6 +321,12 @@ export function createFormWorkers(required: {
             return disposed.ok ? { ok: true, value: undefined } : disposed;
         },
     };
+}
+/** The alert email sender when alert emails are set up; a broken one never stops in-app alerts. */
+async function alertSender(required: { context: CallContext; unit: UnitOfWork; alertEmail?: AlertEmailDependencies }): Promise<{ senderConnectionId: string } | undefined> {
+    if (!required.alertEmail) return undefined;
+    const sender = await resolveAlertSender({ context: required.context, unit: required.unit, agentPluginState: required.alertEmail.agentPluginState });
+    return sender.ok && sender.value ? { senderConnectionId: sender.value.connectionId } : undefined;
 }
 function workerEnabled(required: { handler: z.infer<typeof jobSchema>['handler']; creative: boolean; halt: boolean; alerts: boolean; reporting: boolean; conversions: boolean; organic: boolean; budgetPause: boolean }): boolean {
     switch (required.handler) {

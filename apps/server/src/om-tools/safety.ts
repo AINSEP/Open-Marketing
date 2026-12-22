@@ -1,4 +1,4 @@
-import { generationAllowanceSettingsSchema, idSchema, pageQuerySchema, type CallContext } from '@open-marketing/contracts';
+import { generationAllowanceSettingsSchema, idSchema, moneySchema, pageQuerySchema, type CallContext } from '@open-marketing/contracts';
 import { resourceId } from '../om-tool-schema.js';
 import { z } from 'zod';
 import { paidSendingAllowanceSchema } from '@open-marketing/safety';
@@ -10,6 +10,33 @@ import type { OmFeatureServices } from './feature-services.js';
 import { scopedReadContext, serviceDefinition } from './service-definition.js';
 
 const accountNameWaitMs = 5000;
+const adSpendCapInput = z.strictObject({ daily: moneySchema, weekly: moneySchema.optional(), monthly: moneySchema,
+    revision: z.number().int().min(0) });
+
+/** The workspace's own ad-spend cap. It is separate from any limit set on the ad platform. */
+function adSpendCapDefinitions({ services, exactApproval }: { services: OwnerServices; exactApproval?: true }) {
+    return [
+        serviceDefinition({ name: 'om_ad_spend_cap_get', capability: `Read the workspace's daily, weekly and monthly ad-spend cap.
+Use when: You want the current ad-spend limits, what is reserved against them or the revision before an edit.
+Don't use when: You mean the creative generation budget — use om_allowance_get instead.
+Arguments: This reads the active workspace's cap.
+Returns: An object with cap, which is null when no cap is set. Otherwise it has the limits, amounts used and revision.
+Side effects: None; read-only.
+Fails when: Reserved ad spend uses a different currency from the cap (unavailable) or the read is interrupted (cancelled)`, policy: 'read', schema: z.strictObject({}),
+            invoke: async ({ context, signal }) => {
+                const found = await services.safety.getAdSpendCap({ context }, { signal });
+                return found.ok ? { ok: true, value: { cap: found.value } } : found;
+            } }),
+        { ...serviceDefinition({ name: 'om_ad_spend_cap_set', capability: `Change the workspace's daily, weekly and monthly ad-spend cap.
+Use when: The owner wants Open Marketing to limit how much ad spend it can start per day, week or month.
+Don't use when: You want to change a campaign's budget or the spending limit in the ad platform itself.
+Arguments: Give daily and monthly in minor units, weekly only if wanted, and the revision from om_ad_spend_cap_get (0 when no cap exists). Omitting weekly removes the weekly limit.
+Returns: The saved cap with its new revision.
+Side effects: Changes the local cap only. It does not change any campaign or ad account.
+Fails when: The revision is stale (conflict), amounts are not positive, mix currencies or daily exceeds weekly or monthly (invalid_input), or the caller is not the scoped owner (forbidden)`, schema: adSpendCapInput, policy: 'write', ownerOnly: true,
+            invoke: ({ context, value: { revision, ...limits }, signal }) => services.safety.setAdSpendCap({ context, settings: { ...limits, expectedRevision: revision } }, { signal }) }), exactApproval },
+    ];
+}
 
 export function safetyReadDefinitions({ services }: { services: OwnerServices }) {
     const empty = z.strictObject({});
@@ -82,6 +109,7 @@ Returns: The saved allowance with its new revision. Read amount to confirm the c
 Side effects: Changes the local generation allowance. It does not change the ad account budget or pay for generation.
 Fails when: The revision is stale (conflict), the currency or timezone is invalid (invalid_input), or the caller is not the scoped owner (forbidden)`, schema: generationAllowanceSettingsSchema, policy: 'write', ownerOnly: true,
             invoke: ({ context, value: settings, signal }) => services.safety.setGenerationAllowance({ context, settings }, { signal }) }), exactApproval },
+        ...adSpendCapDefinitions({ services, exactApproval }),
         { ...serviceDefinition({ name: 'om_halt_account', sideEffects: 'local', capability: `Halt local dispatch for one ad account and attempt to pause deployed campaigns.
 Use when: You need an emergency stop for a specific bound ad account.
 Don't use when: You want to pause one campaign while leaving the account enabled — use om_campaign_pause instead.

@@ -152,7 +152,8 @@ export function adSpendCapView(required: Accounting & { cap: AdSpendCap | null }
  if (!flights || !Number.isFinite(day)) return failure({ code: "unavailable", message: "Ad-spend calendar unavailable" });
  const currency = cap.daily.currency;
  const today = reservedUsage({ flights, currency, range: { first: day, last: day } });
- const thisWeek = reservedUsage({ flights, currency, range: weekAt({ day }) });
+ /* A week can reach into last month, so it is only counted when a weekly cap is set. */
+ const thisWeek = cap.weekly ? reservedUsage({ flights, currency, range: weekAt({ day }) }) : 0n;
  const thisMonth = reservedUsage({ flights, currency, range: monthAt({ day }) });
  if (today === null || thisWeek === null || thisMonth === null) return failure({ code: "unavailable", message: "Ad-spend reservations use a different currency" });
  if ([today, thisWeek, thisMonth].some(used => !Number.isSafeInteger(Number(used)))) return failure({ code: "unavailable", message: "Ad-spend usage exceeds the supported amount" });

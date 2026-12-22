@@ -3,10 +3,11 @@ import { sendTextNotification } from '@jini-ai/integrations/webhooks';
 import { budgetAlertSettingsSchema, capabilityCatalog, parseBoundary } from '@open-marketing/contracts';
 import type { BudgetAlertSettings, CallContext, CallOptions, CampaignKey, Outcome } from '@open-marketing/contracts';
 import type { CampaignRepoPort } from '@open-marketing/campaigns';
-import { appendAlerts, readPauseOnBudget, runBudgetPause, writePauseOnBudget, type BudgetPausePayload } from '../alerts/index.js';
+import { appendAlerts, readPauseOnBudget, runBudgetPause, writePauseOnBudget, readPauseSent, writePauseSent, type BudgetPausePayload, type BudgetPausePorts } from '../alerts/index.js';
 import { alertFailure } from '../alerts/rules.js';
 import type { Integrations } from '../integrations.js';
 import { readCampaignPacing, type bindAlerts } from './alerts.js';
+import { withDeadline } from './reporting.js';
 import type { bindAgentPluginBackends, CampaignStopTarget } from './agent-plugin-backends.js';
 
 /** Sealed-storage name of the user's notification link. */
@@ -63,6 +64,25 @@ async function setLink(required: BudgetPauseDependencies & { context: CallContex
     return saved.ok ? settings(required) : saved;
 }
 
+/** Reads share the alert evaluator's deadline, so a hanging status call cannot hold the single worker. */
+async function boundedRead(required: BudgetPauseDependencies & { context: CallContext; campaign: CampaignKey }, options?: CallOptions) {
+    try { return await withDeadline({ schedule: required.schedule, work: ({ signal }) => readCampaignPacing(required, { ...options, signal }) }, options); }
+    catch { return alertFailure({ code: 'unavailable', message: 'Campaign figures unavailable' }); }
+}
+
+/** A sent pause is never cancelled. A slow one counts as unconfirmed here and is read back. */
+async function boundedPause(required: BudgetPauseDependencies & Parameters<BudgetPausePorts['pause']>[0], options?: CallOptions): Promise<boolean> {
+    const { context, campaign, connectionId, operationId } = required;
+    let cancel = () => {};
+    const slow = new Promise<undefined>(resolve => { cancel = required.schedule({ delayMs: 25000, callback: () => resolve(undefined) }); });
+    try {
+        const result = await Promise.race([required.pause?.({ context, pluginId: campaign.pluginId, operationId,
+            connection: { connectionId, accountId: campaign.accountId }, entityId: campaign.vendorCampaignId }, options), slow]);
+        const observed = cutOutput.safeParse(result?.ok ? result.value : undefined);
+        return observed.success && observed.data.status === 'observed' && observed.data.configured === 'paused';
+    } finally { cancel(); }
+}
+
 /** Inert until the worker or a settings request calls it.
  * @example const budget = bindBudgetPause({ ...alertDependencies, integrations, campaigns, deployedCampaign, pause }) */
 export function bindBudgetPause(required: BudgetPauseDependencies) {
@@ -71,18 +91,15 @@ export function bindBudgetPause(required: BudgetPauseDependencies) {
         get: (input: { context: CallContext }) => settings({ ...required, ...input }),
         setSwitch: (input: { context: CallContext; pauseOnAlert: boolean }) => setSwitch({ ...required, ...input }),
         setLink: (input: { context: CallContext; notificationLink: string | null }) => setLink({ ...required, ...input }),
-        run: (input: { context: CallContext; payload: BudgetPausePayload; operationId: string }, options?: CallOptions) => runBudgetPause({ ...input,
+        run: (input: { context: CallContext; payload: BudgetPausePayload; operationId: string; email?: { senderConnectionId: string } }, options?: CallOptions) => runBudgetPause({ ...input,
             now: required.clock.now({}), ports: {
                 enabled: ({ context }) => readPauseOnBudget({ ...required, context }),
-                read: ({ context, campaign }) => readCampaignPacing({ ...required, context, campaign }, options),
-                pause: async ({ context, campaign, connectionId, operationId }) => {
-                    const result = await required.pause?.({ context, pluginId: campaign.pluginId, operationId,
-                        connection: { connectionId, accountId: campaign.accountId }, entityId: campaign.vendorCampaignId }, options);
-                    const observed = cutOutput.safeParse(result?.ok ? result.value : undefined);
-                    return observed.success && observed.data.status === 'observed' && observed.data.configured === 'paused';
-                },
+                read: ({ context, campaign }) => boundedRead({ ...required, context, campaign }, options),
+                pause: pauseInput => boundedPause({ ...required, ...pauseInput }, options),
+                pauseSent: ({ context, operationId }) => readPauseSent({ ...required, context, operationId }),
+                markPauseSent: ({ context, operationId }) => writePauseSent({ ...required, context, operationId }),
                 name: ({ context, campaign }) => campaignName({ ...required, context, campaign }),
-                record: ({ context, candidate }) => appendAlerts({ ...required, context, candidates: [candidate] }),
+                record: ({ context, candidate }) => appendAlerts({ ...required, context, candidates: [candidate] }, { email: input.email }),
                 notify: async ({ context, text }) => {
                     const link = await required.integrations.hostSecret({ context, id: LINK_ID });
                     if (link.ok && link.value !== null) await send({ url: link.value, text });

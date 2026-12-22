@@ -1,6 +1,6 @@
 import { expect, it } from "vitest";
 import type { AdSpendCap } from "../index.js";
-import { capDecision } from "../src/ad-spend-cap.js";
+import { adSpendCapView, capDecision } from "../src/ad-spend-cap.js";
 
 const DAY_MS = 86_400_000;
 const NOW = Date.parse("2026-12-03T00:00:00Z");
@@ -96,4 +96,13 @@ it("limits a Monday-to-Sunday week only when a weekly cap is set", () => {
  expect(capDecision({ ...input, cap: weekly(14000) })).toEqual({ allowed: true });
  expect(capDecision({ ...input, cap: weekly(13999) })).toEqual({ allowed: false, period: "weekly", remaining: 5999, needed: 6000,
   message: "Workspace weekly ad-spend cap: 59.99 USD left on the week of 2026-11-30; this needs 60.00 USD" });
+});
+
+it("ignores last month's part of the week when no weekly cap is set", () => {
+ const euros = exposure({ amount: 100, start: Date.parse("2026-11-30T00:00:00Z"), end: Date.parse("2026-12-01T00:00:00Z") });
+ const reservations = [{ ...euros, amount: { ...euros.amount, currency: "EUR" } }];
+ const limits = cap({ daily: 8000, monthly: 100000 });
+ const view = { ...base, now: NOW, reservations, cap: limits };
+ expect(adSpendCapView(view)).toMatchObject({ ok: true, value: { usedToday: { minorUnits: 0 }, usedThisMonth: { minorUnits: 0 } } });
+ expect(adSpendCapView({ ...view, cap: { ...limits, weekly: { minorUnits: 100, currency: "USD" } } }).ok).toBe(false);
 });

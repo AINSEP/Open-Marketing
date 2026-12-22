@@ -1,6 +1,6 @@
 /** Server-local alerts public API; construction and imports perform no I/O. */
 export { alertCandidates, accountLocalDay, dailyPacingEvidence, lifetimePacingEvidence } from './rules.js';
-export { budgetPausePayloadSchema, budgetPauseJob, readPauseOnBudget, writePauseOnBudget } from './budget-pause-job.js';
+export { budgetPausePayloadSchema, budgetPauseJob, readPauseOnBudget, writePauseOnBudget, readPauseSent, writePauseSent } from './budget-pause-job.js';
 export type { BudgetPausePayload } from './budget-pause-job.js';
 export { runBudgetPause } from './budget-pause.js';
 export type { BudgetPausePorts, CampaignPacingReading } from './budget-pause.js';
