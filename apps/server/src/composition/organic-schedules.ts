@@ -88,13 +88,37 @@ function future(input: { deps: Dependencies; scheduledAt: number }): Outcome<voi
         : localFailure({ code: 'invalid_input', message: 'Choose a future scheduled time.' });
 }
 
+type ReviewedPost = { scheduleId: string; state: string };
+
+/** What became of the post a draft is linked to. Stored state stays `awaiting_approval` after the card is
+ * answered, so ask the owning operation, before the transaction that queues a new post. */
+export async function draftLink(input: ScopeInput & { deps: Dependencies; draftId: string }): Promise<ReviewedPost | undefined> {
+    const linked = await input.deps.unit.transaction({ work: async ({ session }) => {
+        const draft = await readDraft({ ...input, session });
+        return draft?.scheduleId ? readSchedule({ ...input, session, scheduleId: draft.scheduleId }) : null;
+    } });
+    return linked ? withReviewStatus({ item: publicSchedule({ row: linked }), context: input.context, deps: input.deps }) : undefined;
+}
+
+/** Review states that say the earlier post is over: not sent, or sent. */
+const finishedPost = new Set(['cancelled', 'declined', 'review_unavailable', 'reviewed', 'published', 'processing', 'rejected']);
+
 /** A draft holds one queued post at a time, so cancelling it cannot hide another. */
-export async function draftProblem(input: Parameters<typeof readDraft>[0]) {
+export async function draftProblem(input: Parameters<typeof readDraft>[0] & { reviewed?: ReviewedPost }) {
     const draft = await readDraft(input);
     if (!draft) return localFailure<never>({ code: 'invalid_input', message: 'That post draft no longer exists.' });
     const linked = draft.scheduleId ? await readSchedule({ ...input, scheduleId: draft.scheduleId }) : null;
-    return linked?.state === 'scheduled' || linked?.state === 'awaiting_approval' ? localFailure<never>({ code: 'conflict',
-        message: 'This draft is already queued. Cancel that post first, or save a copy as a new draft.' }) : undefined;
+    if (!linked) return undefined;
+    // A link made after the review was read has not been checked yet.
+    const reviewed = input.reviewed?.scheduleId === linked.scheduleId ? input.reviewed.state : undefined;
+    return queuedProblem({ state: linked.state === 'awaiting_approval' ? reviewed ?? 'status_unavailable' : linked.state });
+}
+
+function queuedProblem({ state }: { state: string }) {
+    if (finishedPost.has(state)) return undefined;
+    return localFailure<never>({ code: 'conflict', message: state === 'scheduled' || state === 'awaiting_approval'
+        ? 'This draft is already queued. Cancel that post first, or save a copy as a new draft.'
+        : 'We cannot tell whether this draft was posted. Check the account first, then save a copy as a new draft if it was not.' });
 }
 
 /** Compose a post intent on the only existing leased outbox. The due worker presents an exact
@@ -111,10 +135,11 @@ export function bindOrganicSchedules(deps: Dependencies) {
         const checked = await resolveSchedule({ ...input, deps, key, data: input.request });
         if (!checked.ok) return checked;
         const data = checked.value;
+        const reviewed = data.draftId ? await draftLink({ ...input, deps, draftId: data.draftId }) : undefined;
         return deps.unit.transaction({ work: async ({ session }) => {
             const prior = await readSchedule({ ...input, ...key, session });
             if (prior) return localFailure<never>({ code: 'conflict', message: 'Schedule ID is already in use.' });
-            const blocked = data.draftId ? await draftProblem({ ...input, session, draftId: data.draftId }) : undefined;
+            const blocked = data.draftId ? await draftProblem({ ...input, session, draftId: data.draftId, reviewed }) : undefined;
             if (blocked) return blocked;
             const job = await queue({ ...input, key, data, session });
             if (!job.ok) return job;
