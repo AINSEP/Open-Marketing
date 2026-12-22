@@ -25,6 +25,8 @@ Use today’s local date and IANA time zone from the workspace context. Read `om
 
 For hosted lead capture, use the forms workflow in `references/forms-events.json`. A tag on leads can be used to find people. Filter `om_leads_list` by the exact tag and read it back after changing tag membership.
 
+Names and tags belong to the lead, not to the contact. `om_contacts_upsert` saves identifiers such as an email address, and never a name or a tag. When someone asks for a contact detail and tags together, save the detail, then add every tag with `om_leads_tag_add`. Before you say that tags are saved, compare each requested tag with the tags on the lead you read back, and name any that is missing.
+
 Use Media asset IDs and supported display URLs for files you show. Use `media_import_file` for a path named by the user or an image generated inside the conversation’s runtime workspace. Use `media_import_from_url` for a direct web image. Import first, then display the saved asset.
 
 ## Briefs and copy use the brand kit
@@ -86,6 +88,7 @@ Use the `local-access` topic or `references/local-access.json`. Read the current
 4. Where no usable API is connected, read the owner-authorized platform dashboard with the available browser tools. Use AINSEP for the owner’s everyday profile when appropriate. If the account, date coverage, or metric cannot be verified, say what’s missing. Never invent numbers, chart missing rows as zero, sum unique reach across periods, or combine mismatched currencies or attribution definitions.
 5. Use `search_components` and `describe_component` for the chart or table schema. Pass the fetched rows to `assistant_render_ui` in a flat `components` array with one `root`. Label the dates, units, source, and partial coverage. Say where the drawing appears using the current Studio screen context, and read each chart’s renderer in the tool result. A provider ID confirms a chart. If it says `table fallback`, tell the user the data is shown as a table. If no chart add-on is enabled, offer to enable one.
 6. For two metrics over the same periods, prefer one `chart.spec` with `kind: "combo"` over stacked charts. Supply rows in chronological order, with one category and both measured values per row. The first series uses bars and the left axis. The second uses a line and the right axis. For example, use `categoryKey: "week"` and `series: [{key: "spend", label: "Spend (USD)"}, {key: "clicks", label: "Clicks"}]` for weekly dollar spend and clicks. Use the actual currency code and major units. Give time zones in the x label and put locale and notation in `format`. Use `kind: "table"` for the matching breakdown. Keep incompatible periods or incomplete series separate.
+7. When a chat covers several clients or accounts, write each report only from the rows read for that report. Name only its own client. Before you send it, check the title, the text and the recommendations for a client from an earlier turn. Compare clients only when the owner asks for it.
 
 ## Analyse an attached spreadsheet
 

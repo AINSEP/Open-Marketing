@@ -153,7 +153,12 @@ async function fixture(required: { decodeWithSharp?: boolean; render?: SandboxIm
         const card = value({ result: await tools.card({ context: agent, operationId: call.operationId }) });
         if (!card) throw new Error('Pending card missing');
         value({ result: await tools.answer({ context: owner, approver: { kind: 'local_token', ownerId: owner.scope.ownerId, deviceId: 'fixture-device', tokenId: 'fixture-token-reference' }, response: { cardId: card.cardId, operationId: card.operationId, argumentsDigest: card.argumentsDigest, choice: input.choice ?? 'allow' } }) });
-        const result = value({ result: await tools.operation({ context: agent, operationId: call.operationId }) });
+        // A tool that prepares its own review keeps running in the background after the answer.
+        const result = await vi.waitFor(async () => {
+            const current = value({ result: await tools.operation({ context: agent, operationId: call.operationId }) });
+            if (current.status === 'pending') throw new Error('Catalog call is still running: ' + call.name);
+            return current;
+        });
         if (result.status !== 'completed') throw new Error('Catalog call failed: ' + JSON.stringify(result));
         return { status: 'completed', output: result.output };
     }
@@ -637,6 +642,22 @@ describe('real feature catalog composition', () => {
             await vi.waitFor(async () => expect(await f.tools.operation({ context: f.agent, operationId: call.operationId }))
                 .toMatchObject({ ok: true, value: { status: 'completed', output: { accountId, status: 'resumed' } } }));
             expect(await f.safety.snapshot({ context: f.owner, accountId })).toMatchObject({ ok: true, value: { halted: false } });
+        } finally { await f.close(); }
+    });
+    it.each([
+        { found: 'the account name', label: { ok: true as const, value: 'Sandbox Ads' }, name: 'Sandbox Ads' },
+        { found: 'no name because the ad platform is down', name: 'sandbox-account',
+            label: { ok: false as const, error: { code: 'unavailable' as const, message: 'Ad platform unavailable', retryable: true } } },
+    ])('says in plain words what a halt stops when it has $found', async ({ label, name }) => {
+        const f = await fixture();
+        try {
+            f.services.accountLabel = async () => label;
+            const call = { name: 'om_halt_account', operationId: 'halt-fixture', input: { accountId: 'sandbox-account' } };
+            expect(await f.tools.dispatch({ context: f.agent, call })).toMatchObject({ ok: true, value: { status: 'pending' } });
+            expect(value({ result: await f.tools.card({ context: f.agent, operationId: call.operationId }) })).toMatchObject({
+                reviewTitle: `Pause all ads on ${name}. Nothing new starts on this account until you resume it.`,
+                reviewFacts: [{ label: 'Account ID', value: 'sandbox-account' }] });
+            expect(await f.safety.snapshot({ context: f.owner, accountId: 'sandbox-account' })).toMatchObject({ ok: true, value: { halted: false } });
         } finally { await f.close(); }
     });
     it('calls real contacts, form publication/preview, visitor verification and privacy services', async () => {

@@ -33,11 +33,11 @@ Fails when: The identifier is invalid or click-only (invalid_input), or the cont
             search: { keywords: ['find person', 'lookup email', 'phone number'],
                 queries: ['Do we already have a contact for this email?', 'Who has this phone number?'] } },
         { ...serviceDefinition({ name: 'om_contacts_upsert', capability: `Save a new contact or add identifiers to an existing contact.
-Use when: You have an email, phone number or external customer ID and want to save the person's details.
-Don't use when: You have two existing records to combine — use om_contacts_merge instead.
+Use when: You have an email, phone number or external customer ID and want to save it for a person.
+Don't use when: You have two existing records to combine — use om_contacts_merge instead. Names and tags are kept on the lead — use om_leads_add for a name and om_leads_tag_add for a tag.
 Arguments: Include at least one stable identifier such as email. Omit timezone to retain the saved value.
 Returns: A contact record with subjectId for later lookup, merge or privacy requests.
-Side effects: Creates or updates a contact and saves its identifiers. Separate contacts are never merged by this call.
+Side effects: Creates or updates a contact and saves its identifiers. No name or tag is saved. Separate contacts are never merged by this call.
 Fails when: Stable identity is missing (invalid_input) or the supplied identifiers resolve to different contacts (conflict)`, policy: 'write', schema: z.strictObject({ identifiers: identifierInput.array().min(1).max(20).describe('Identifiers for one person, including at least one stable identifier.'), timezone: z.string().min(1).max(100).optional().describe('Saved time zone for the contact. Omit to retain the current value.') }),
             async invoke({ context, value, signal }) {
                 const normalized = await contactToolIdentifiers({ context, identifiers: value.identifiers, language: required.language });

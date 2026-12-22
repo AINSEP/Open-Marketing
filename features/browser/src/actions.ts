@@ -10,6 +10,8 @@ export type TabState = { task?: string; origin: string | null; title?: string; s
 export type Target = { settings: BrowserSettings; driver: BrowserDriver; tabs: Map<string, TabState>; task?: string; tabId: string; tab: TabState };
 type ActInput = { context: CallContext; operationId: string; tabId: string; action: BrowserAction; expect?: BrowserCondition; protectResult?: true };
 type CommitInput = { context: CallContext; request: BrowserCommit };
+/** Called once, just before the driver receives the action. A refusal without this call sent nothing. */
+type Sending = { onSending?: () => void };
 type Dependencies = {
   audit: BrowserAuditPort; files: BrowserFilesPort; digest: BrowserDigest;
   postingAccounts: ReturnType<typeof createPostingAccounts>;
@@ -96,7 +98,7 @@ export function createBrowserActions(required: Dependencies) {
   }
 
   /** Audit intent (fails closed) → effect → optional expect → audit outcome. Unknown outcomes are reported, never retried. */
-  async function dispatch(input: ActInput & { target: Target; fromCommit: boolean; posting?: { ref: string; origin: string; expected: PostingAccount } }, options: CallOptions): Promise<Outcome<BrowserActReceipt>> {
+  async function dispatch(input: ActInput & { target: Target; fromCommit: boolean; posting?: { ref: string; origin: string; expected: PostingAccount } } & Sending, options: CallOptions): Promise<Outcome<BrowserActReceipt>> {
     const files = await localFiles(input, options);
     if (!files.ok) return files;
     const digest = required.digest({ value: { tabId: input.tabId, action: input.action } });
@@ -104,6 +106,7 @@ export function createBrowserActions(required: Dependencies) {
     const intent = await required.audit.record({ context: input.context, operationId: input.operationId, phase: "intent", digest, references }, options);
     if (!intent.ok) return intent;
     const checked = await recheckPosting(input, options);
+    if (checked.ok) input.onSending?.();
     const sent = checked.ok ? await input.target.driver.act({ tabId: input.tabId, action: input.action, localFiles: files.value, protectResult: input.protectResult }, options) : checked;
     const receipt = sent.ok ? ok({ value: await confirm({ target: input.target, receipt: sent.value, condition: input.expect }, options) }) : sent;
     await required.audit.record({ context: input.context, operationId: input.operationId, phase: "outcome", digest,
@@ -213,7 +216,7 @@ export function createBrowserActions(required: Dependencies) {
   }
 
   /** om_browser_commit rechecks the account immediately before the driver sends the click. */
-  function commit(input: CommitInput & { operationId: string; posting?: PostingReview }, options?: CallOptions): Promise<Outcome<BrowserActReceipt>> {
+  function commit(input: CommitInput & Sending & { operationId: string; posting?: PostingReview }, options?: CallOptions): Promise<Outcome<BrowserActReceipt>> {
     return required.guarded({ work: async call => {
       const checked = await openCommit(input, call);
       if (!checked.ok) return checked;
@@ -221,7 +224,7 @@ export function createBrowserActions(required: Dependencies) {
       if (!posting.ok) return posting;
       const { request } = input;
       return dispatch({ context: input.context, operationId: input.operationId, tabId: request.tabId, action: request.action, expect: request.expect,
-        target: checked.value, fromCommit: true, posting: posting.value, ...(request.kind === "credential" ? { protectResult: true } : {}) }, call);
+        target: checked.value, fromCommit: true, posting: posting.value, onSending: input.onSending, ...(request.kind === "credential" ? { protectResult: true } : {}) }, call);
     } }, options);
   }
 
