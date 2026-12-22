@@ -132,11 +132,18 @@ async function checkReadiness({ driver }: { driver: BrowserDriver }, options?: C
     const deadline = AbortSignal.timeout(10_000);
     const signal = options?.signal ? AbortSignal.any([deadline, options.signal]) : deadline;
     const unavailable = localFailure<never>({ message: 'The requested browser is not ready. Open or connect it, then try again. Your current browser stays selected.' });
+    // The owner gets fixed advice; the server log keeps why the probe failed.
+    const dropped = ({ cause }: { cause: string }) => {
+        process.stderr.write('browser.readiness failed: ' + cause.slice(0, 4000) + '\n');
+        return unavailable;
+    };
     try {
         if (signal.aborted) return unavailable;
         const result = await driver.tabs({ op: 'list' }, { signal });
-        return result.ok && !signal.aborted && readyTabs.safeParse(result.value).success ? ok({ value: undefined }) : unavailable;
-    } catch { return unavailable; }
+        if (!result.ok) return dropped({ cause: result.error.code + ' ' + result.error.message });
+        if (signal.aborted) return unavailable;
+        return readyTabs.safeParse(result.value).success ? ok({ value: undefined }) : dropped({ cause: 'tab list has an unexpected shape' });
+    } catch (error) { return dropped({ cause: String(error) }); }
 }
 
 function auditPort(required: { audit: Pick<AuditService, 'record'> }): BrowserAuditPort {

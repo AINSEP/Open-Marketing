@@ -94,6 +94,8 @@ export function createConnection(required: { openCdpRelay: OpenCdpRelay; profile
       return { ok: true, value: attach({ context, close, cancel: close, resume: () => undefined, downloads, windowsOpened, savedDownload }) };
     } catch (error) {
       if (chromeMissing({ error })) return connectInApp();
+      // The model gets fixed advice; the server log keeps why the launch failed (binary, profile, process output).
+      process.stderr.write("browser.launch failed: " + String(error).slice(0, 4000) + "\n");
       return { ok: false, error: { code: "unavailable", message: "Open Marketing could not open its Google Chrome profile. Close any other Open Marketing Chrome window and try again.", retryable: true } };
     }
   }
