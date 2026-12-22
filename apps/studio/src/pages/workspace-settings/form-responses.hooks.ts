@@ -1,11 +1,12 @@
 import { useState } from 'react';
 import { z } from 'zod';
-import { idSchema } from '@open-marketing/contracts';
+import { idSchema, type Page } from '@open-marketing/contracts';
 import type { SettingsHost } from './forms-settings.hooks.js';
 
 const preview = z.object({ html: z.string(), publicationId: idSchema });
-const submissions = z.object({ items: z.array(z.object({ id: idSchema, data: z.record(z.string(), z.unknown()), submittedAt: z.string() })).max(100), nextCursor: idSchema.nullable() });
-export type FormResponse = z.infer<typeof submissions>['items'][number];
+export type FormResponse = { id: string; data: Record<string, unknown>; submittedAt: string };
+// Typed as the forms service's own page, so a renamed field fails the type check.
+const submissions: z.ZodType<Page<FormResponse>> = z.object({ items: z.array(z.object({ id: idSchema, data: z.record(z.string(), z.unknown()), submittedAt: z.string() })).max(100), cursor: idSchema.nullable() });
 type Call = { name: 'om_forms_preview'; input: { slug: string } }
   | { name: 'om_forms_submissions'; input: { publicationId: string; allVersions: true; page: { limit: number; cursor?: string } } };
 
@@ -35,7 +36,7 @@ export function useFormResponses(host: SettingsHost & { slug: string }) {
       input: { publicationId: current.publicationId, allVersions: true, page: { limit: 25, ...(after ? { cursor: after } : {}) } } } });
     if (!page) { setError('Could not load responses.'); return; }
     setResponses(shown => after ? [...shown ?? [], ...page.items] : page.items);
-    setCursor(page.nextCursor);
+    setCursor(page.cursor);
   }
   return { html, responses, error, preview: () => void showPreview(), show: () => void showResponses({ after: null }),
     more: cursor ? () => void showResponses({ after: cursor }) : null };
